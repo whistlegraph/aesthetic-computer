@@ -43,19 +43,22 @@ const name = (m) => NAMES[mod(m, 12)] + (Math.floor(m / 12) - 1);
 // home: the pitch a sample plays at untransposed. level: where its bus is set after rendering (dB, loud-part
 // RMS). pan is azimuth (−1 left … 1 right), dist is metres from the listener.
 // A club kit: the drums stand close, the low drum dry and in the middle.
+// (2026-11-28, @jeffrey: "less loud percussion, better mix overall, cuter vibe". Every drum is down 2.5 to
+// 3.5 dB; the keys, the chime, the high sine and the bubble pops are up; the booms and implosions are down;
+// the mix is driven less hard (1.3, was 1.6) and the chords dip less under the kick.)
 const KIT = {
-  S: { guns: ["smg-micro-burst-01"], takes: true, home: 60, hold: .11, fat: 2.5, level: -19.5, pan: .55, dist: 2.5, wet: .15, label: "lead drum · PPSh burst" },
-  A: { guns: ["pistol-heavy-shot-02"], takes: true, home: 57, hold: .16, fat: 3, level: -19, pan: -.45, dist: 2, wet: .14, label: "middle drum · Desert Eagle" },
-  snare: { guns: ["m4-shot-01"], takes: true, home: 60, hold: .12, fat: 3.5, level: -18.5, pan: .1, dist: 1.6, wet: .2, highpass: 220, label: "slap · M4" },
+  S: { guns: ["smg-micro-burst-01"], takes: true, home: 60, hold: .11, fat: 2.5, level: -23, pan: .55, dist: 2.5, wet: .15, label: "lead drum · PPSh burst" },
+  A: { guns: ["pistol-heavy-shot-02"], takes: true, home: 57, hold: .16, fat: 3, level: -22.5, pan: -.45, dist: 2, wet: .14, label: "middle drum · Desert Eagle" },
+  snare: { guns: ["m4-shot-01"], takes: true, home: 60, hold: .12, fat: 3.5, level: -22, pan: .1, dist: 1.6, wet: .2, highpass: 220, label: "slap · M4" },
   // the snare's other half: things bitten with the mouth open, a different one each time (chips, apple,
   // carrot, celery, popcorn, a bone)
   crunch: { guns: ["crunch-bite-02", "crunch-apple-01", "crunch-chew-01", "crunch-celery-01", "crunch-crispy-01", "crunch-carrot-01", "crunch-bite-03",
-    "crunch-bone-01", "crunch-apple-02", "crunch-popcorn-01", "crunch-tortilla-01", "crunch-snap-01", "crunch-chew-02"], home: 60, hold: .3, fat: 2.2, level: -17.5, pan: .12, dist: 1.2, wet: .1, label: "crunch · chips, apple, carrot, celery, bone" },
+    "crunch-bone-01", "crunch-apple-02", "crunch-popcorn-01", "crunch-tortilla-01", "crunch-snap-01", "crunch-chew-02"], home: 60, hold: .3, fat: 2.2, level: -20.5, pan: .12, dist: 1.2, wet: .1, label: "crunch · chips, apple, carrot, celery, bone" },
   // robot cries from ElevenLabs (bin/robot-cries.mjs): twelve generated ones, and four crunches said back by a voice
   cry: { guns: [...Array.from({ length: 12 }, (_, i) => `cry-${String(i + 1).padStart(2, "0")}`), "mouth-01", "mouth-02", "mouth-03", "mouth-04"], home: 60, hold: .45, fat: 1.6, level: -17, pan: -.1, dist: 1.5, wet: .18, label: "robot cries · ElevenLabs" },
-  ghost: { guns: ["pistol-9mm-shot-02"], takes: true, home: 60, hold: .09, fat: 2.5, level: -24, pan: -.2, dist: 2.5, wet: .15, label: "touches and rolls · Glock" },
-  kick: { guns: ["sniper-50cal-shot-01"], takes: true, home: 60, hold: .16, fat: 3, level: -16, pan: 0, dist: 0, wet: 0, lowpass: 700, label: "low drum · Barrett .50" },
-  hat: { guns: ["pistol-9mm-slide-drop-01", "pistol-heavy-slide-release-01", "pistol-9mm-mag-detach-01"], home: 60, hold: .06, fat: 1.5, level: -24.5, pan: .7, dist: 1.2, wet: .06, label: "shaker · slides, magazine" },
+  ghost: { guns: ["pistol-9mm-shot-02"], takes: true, home: 60, hold: .09, fat: 2.5, level: -27, pan: -.2, dist: 2.5, wet: .15, label: "touches and rolls · Glock" },
+  kick: { guns: ["sniper-50cal-shot-01"], takes: true, home: 60, hold: .16, fat: 3, level: -19, pan: 0, dist: 0, wet: 0, lowpass: 700, label: "low drum · Barrett .50" },
+  hat: { guns: ["pistol-9mm-slide-drop-01", "pistol-heavy-slide-release-01", "pistol-9mm-mag-detach-01"], home: 60, hold: .06, fat: 1.5, level: -27, pan: .7, dist: 1.2, wet: .06, label: "shaker · slides, magazine" },
   orn: { guns: [], home: 60, hold: 1, fat: 1.5, level: -28, pan: 0, dist: 6, wet: .35, label: "bolts, magazines, reloads" },
 };
 // the three shaker clicks stand in three places: right, left, half right
@@ -1470,11 +1473,11 @@ for (const [v, b] of Object.entries(bus)) {
 }
 { const g = 10 ** (SUB_LEVEL / 20) / loudPart(subBus); for (let i = 0; i < N; i++) subBus[i] = soft(subBus[i] * g, .7); levels.sub = { gainDb: dB(g) }; }
 // the clean layers are set against the driven mix, and are never clipped
-const CLEAN = { brush: [brushBus, -23], whoosh: [whooshBus, -21], implode: [implodeBus, -18], bullet: [bulletBus, -27], keys: [keysBus, -18.5], bite: [biteBus, -18], drink: [drinkBus, -19], sheep: [sheepBus, -17], stamp: [stampBus, -15], cuckoo: [cuckooBus, -20], rock: [rockBus, -16], spring: [springBus, -22], mouse: [mouseBus, -27], donkey: [donkeyBus, -19], upright: [uprightBus, -15.5], pop: [popBus, -25], mid: [midBus, -19], hi: [hiBus, -19.5], pad: [padBus, -19.5], bell: [bellBus, -20], gong: [gongBus, -20], boom: [boomBus, -19] };
+const CLEAN = { brush: [brushBus, -23], whoosh: [whooshBus, -21], implode: [implodeBus, -21], bullet: [bulletBus, -29], keys: [keysBus, -17], bite: [biteBus, -18], drink: [drinkBus, -19], sheep: [sheepBus, -17], stamp: [stampBus, -15], cuckoo: [cuckooBus, -20], rock: [rockBus, -16], spring: [springBus, -22], mouse: [mouseBus, -27], donkey: [donkeyBus, -19], upright: [uprightBus, -15.5], pop: [popBus, -21], mid: [midBus, -19], hi: [hiBus, -18], pad: [padBus, -19.5], bell: [bellBus, -18.5], gong: [gongBus, -20], boom: [boomBus, -22] };
 const scale = (b, to) => { const lp = loudPart(b.L, b.R); if (!(lp > 0)) return null; const g = 10 ** (to / 20) / lp; for (let i = 0; i < N; i++) { b.L[i] *= g; b.R[i] *= g; } return dB(g); };
 for (const [v, [b, to]] of Object.entries(CLEAN)) levels[v] = { gainDb: scale(b, to), loudRms: to };
 // the pump: the chords, the keys and the chime dip under every kick and swell back between them
-{ const pump = kickDuck(.45, .11); for (const b of [padBus, keysBus, bellBus, hiBus]) for (let i = 0; i < N; i++) { b.L[i] *= pump[i]; b.R[i] *= pump[i]; } }
+{ const pump = kickDuck(.3, .11); for (const b of [padBus, keysBus, bellBus, hiBus]) for (let i = 0; i < N; i++) { b.L[i] *= pump[i]; b.R[i] *= pump[i]; } }
 { const g = 10 ** (-17 / 20) / loudPart(boomSendL, boomSendR); for (let i = 0; i < N; i++) { boomSendL[i] *= g; boomSendR[i] *= g; } }
 { const g = 10 ** (-19 / 20) / loudPart(drop); for (let i = 0; i < N; i++) drop[i] *= g; levels.drop = { gainDb: dB(g), loudRms: -19 }; }
 
@@ -1569,7 +1572,7 @@ for (let i = 0, j = 0; i < N; i++) {
 for (let i = 0; i < N; i++) { L[i] *= DYN[i]; R[i] *= DYN[i]; }
 
 // ── master: the guns drive into a soft knee; the clean layers join after ──
-const DRIVE = Number(process.env.GUNDRUM_DRIVE ?? 1.6), CEIL = 10 ** (-1.5 / 20), LOOK = 240;
+const DRIVE = Number(process.env.GUNDRUM_DRIVE ?? 1.3), CEIL = 10 ** (-1.5 / 20), LOOK = 240;
 let kneed = 0, sounding = 0;
 for (let i = 0; i < N; i++) {
   const l = L[i] * DRIVE, r = R[i] * DRIVE, top = Math.max(Math.abs(l), Math.abs(r));

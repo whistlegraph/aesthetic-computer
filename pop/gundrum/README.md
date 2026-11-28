@@ -269,8 +269,11 @@ chime, call, keys and drinks are sent to it (never the low drum or the bass):
 fully in the breaks and on the last chord, most of it in the intro, a third in
 the grooves, where the tail ducks under each kick.
 
-Measured: -9.6 LUFS integrated at -1.4 dBTP (the mp3 is cut 1 dB
-lower). Chips and drinks are CC0 from Freesound; authors are in
+Measured: -9.5 LUFS integrated at -1.4 dBTP (the mp3 is cut 1 dB
+lower). The drums are 2.5 to 3.5 dB down from the first mix and the knee is
+driven at 1.3 (was 1.6), so the loudness loop adds 2.6 dB to reach −9.5
+(`GUNDRUM_LUFS`) and the limiter takes off 1.1 dB on average (was 0.75). At
+`GUNDRUM_LUFS=-11` it adds nothing and takes off 0.3. Chips and drinks are CC0 from Freesound; authors are in
 [`assets/snacks/SOURCES.json`](assets/snacks/SOURCES.json). The script still
 carries the engine's unused layers (rock kit, animals, mid synth, shotgun),
 which stay silent.
