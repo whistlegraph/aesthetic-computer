@@ -4351,11 +4351,21 @@ export async function createView(canvas) {
       // 🔫 One small picture, at the left: the gun from its side, and the finger's pressure drawn inside its slide (the line of the last moments, the break a red row across it), the trigger going back as it is squeezed, and the flash out of the muzzle at a shot. (It was a gun and a chart beside it, in the middle, until 2026-11-28.)
       const { unit } = hud, cols = 30, rows = 6;
       // (At the bottom of the screen in the middle, room asked of the pack, and on nothing: no plate behind it. It stood over the face cam at the left on a dark plate until 2026-11-28.)
-      const at = hudPack.reserve('trigger', 'bc', 46 * unit, 22 * unit), gx = at.x - W / 2 + 2 * unit, y = H / 2 - at.y - at.h + 2 * unit;
+      // (Beside it, at its right: the gun's own $code, and under that the rounds left in it, red when nearly out. They stood with the face cam's lines.)
+      const codeSaid = trigger.code ? `$${trigger.code}` : '', ammoSaid = Number.isFinite(ammo) ? `${ammo}` : '', beside = Math.max(smallWidth(codeSaid), ammoSaid ? 6 + smallWidth(ammoSaid) : 0);
+      const at = hudPack.reserve('trigger', 'bc', (46 + (beside ? beside + 4 : 0)) * unit, 25 * unit), gx = at.x - W / 2 + 2 * unit, y = H / 2 - at.y - at.h + 5 * unit;
       const fresh = now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
-      const m = model(({ rect: worldRect }) => {
+      const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
         const px = (cx, cy, w, h, c, z = 0.000002) => rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c);
+        {
+          const left = gx + 44 * unit, say = (t, x, yy, c) => { const cx = x + (smallWidth(t) * unit) / 2; small(t, cx + unit, yy - unit, 0.000002, unit, INK); small(t, cx, yy, 0, unit, c); };
+          if (codeSaid) { say('$', left, y + 12 * unit, 0x5fd0d6); say(codeSaid.slice(1), left + smallWidth('$') * unit, y + 12 * unit, 0x7dff7a); }
+          if (ammoSaid) {
+            ['.###.', '.###.', '.###.', '.###.', '..#..'].forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') { px(44 + c + 1, 7 - r - 1, 1, 1, INK, 0.000003); px(44 + c, 7 - r, 1, 1, 0xffc400, 0); } }));
+            say(ammoSaid, left + 6 * unit, y + 3 * unit, ammo <= 3 ? 0xff6b6b : 0xffe066);
+          }
+        }
         const kick = fresh ? 2 : 0, pull = Math.round(Math.max(0, Math.min(1, trigger.value ?? 0)) * 4), dark = 0x5a5f70, sx = 4 - kick;
         px(sx, 9, cols + 2, rows + 3, 0x8b90a0); px(sx + 1, 10, cols, rows + 1, 0x1b1e26, 0.000001); // the slide, and the window in it
         px(sx + 28, 18, 2, 1, dark); // the front sight
@@ -4688,7 +4698,7 @@ export async function createView(canvas) {
           });
         }
         // 🔫 Rounds left in the gun in hand: a small round and the count, red when nearly out.
-        if (Number.isFinite(ammo)) {
+        if (Number.isFinite(ammo) && !trigger) {
           const n = `${ammo}`;
           line('ammo', 9 + smallWidth(n), (left, top) => {
             icon(['.###.', '.###.', '.###.', '.###.', '..#..'], left + 1, top, 0xffc400);

@@ -111,7 +111,7 @@ function leave() {
     releaseInput();
     if (locked()) document.exitPointerLock();
     toHost({ type: 'rax:sheet:leave' });
-  } else location.href = '/';
+  } else location.href = /(^|\.)rax\.ac$/.test(location.hostname) ? 'https://aesthetic.computer/' : '/'; // (rax.ac is rax at its root: the prompt is aesthetic.computer's)
 }
 // 🌍 rax is one persistent world: you come back where you last stood. This
 // browser remembers the place so the right room is up before the socket is;
@@ -2937,6 +2937,13 @@ document.addEventListener('keydown', (e) => {
     toHost({ type: 'rax:sheet:density', step: e.key === '0' ? 0 : e.key === '-' ? -1 : 1 });
     return;
   }
+  // (Standing alone in the Mac app there is no page over us and a web view has no zoom of its own on those keys: they are the picture's own density, as [ and ] are. In a browser they are left to the browser.)
+  if (!hosted && window.webkit?.messageHandlers && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
+    e.preventDefault();
+    const step = e.key === '0' ? 0 : e.key === '-' ? -1 : 1;
+    view.density?.(-step); sfx.shutter?.(-step); // (⌘+ is larger pixels, as it is under the prompt: a step down in density)
+    return;
+  }
   if (radial.bumper && e.code !== 'Escape') { e.preventDefault(); return; }
   if (down && e.code !== 'Escape') {
     e.preventDefault();
@@ -3043,7 +3050,8 @@ document.addEventListener('keydown', (e) => {
     sfx.ringBack();
     return;
   }
-  if (hosted && e.code === 'Escape' && !e.repeat && !prompt.open) {
+  // (Standing alone too, 2026-11-28: on rax.ac Escape let the mouse go and a second did nothing. The second goes to the prompt, as the corner does.)
+  if (e.code === 'Escape' && !e.repeat && !prompt.open && !chat.open && !menu && !(!hosted && seat < 0 && lockOn)) {
     e.preventDefault();
     if (locked()) document.exitPointerLock();
     else if (performance.now() - unlockedAt > 250) leave();
@@ -4435,7 +4443,7 @@ function step(now, xr) {
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk,
     stickAim: gamepad?.lookRaw ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
-    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt) } : null,
+    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,
