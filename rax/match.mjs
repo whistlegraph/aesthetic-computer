@@ -874,9 +874,13 @@ export class Match {
         s.moves = (s.moves || 0) + 1; // ⏱️ the body's own time: one for each step it has lived (snapshot `moves`)
         // Waiting is a movement warmup; the match countdown locks both spawns.
         if (this.phase === 'playing' || this.phase === 'waiting') {
+          const stood = board ? [p.x, p.y, p.z] : null;
+          const left = input.bike && p.bike;
           if (board) p = { ...p, x: board.x, z: board.z }; // (in at its seat: the hop in)
           p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half);
-          if (board && p.bike) { board.rider = p.seat; board.lidAt = this.tick; }
+          if (board && p.bike) { board.rider = p.seat; board.lidAt = this.tick; board.from = stood; } // (where it stood: the hop in is drawn from there, bike.mjs hopAt)
+          // 🤸 Getting out is a hop too: up and out over the left side.
+          if (left && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
           if (p.alive && p.y < FALL_Y) {
@@ -1159,7 +1163,7 @@ export class Match {
       winner: this.winner,
       players: this.seats.map((s) => s && { ...s.player }),
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
-      ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1]) } : {}),
+      ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1, ...(b.rider >= 0 && b.from && this.tick - b.lidAt < 60 ? b.from.map((v) => Math.round(v * 100) / 100) : [])]) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are.
       ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw)]), wave: this.wave, left: this.heads.length + this.headsOwed, armed: this.wave > 0 || [...this.items.values()].some((it) => it.kind === 'shoot' && it.holder >= 0) } : {}),
       // 🩸 (All the stains, every two seconds and whenever one was just made: the events carry them as they happen, this is for whoever was not here.)

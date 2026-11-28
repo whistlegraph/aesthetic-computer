@@ -56,3 +56,23 @@ test('the cabin goes up quickly, is held, and comes down', () => {
   assert.ok(lidAt(45) > 0 && lidAt(45) < 1);
   assert.equal(lidAt(LID_TICKS), 0);
 });
+
+test('getting in is a hop from where the body stood, and getting out a hop off the side', async () => {
+  const { hopAt, HOP_FROM, HOP_TO } = await import('../bike.mjs');
+  const { g, seat, run } = room();
+  run(5);
+  const b = g.bikes[0];
+  g.seats[seat].player = { ...g.seats[seat].player, x: b.x - 1.8, z: b.z };
+  const stood = { ...g.seats[seat].player };
+  let p = run(1, { bike: true });
+  let row = g.snapshot().bikes[0];
+  assert.deepEqual(row.slice(7, 10), [stood.x, stood.y, stood.z].map((v) => Math.round(v * 100) / 100), 'the snapshot says where it stood');
+  const start = hopAt([...row.slice(0, 6), HOP_FROM, ...row.slice(7)], p), mid = hopAt([...row.slice(0, 6), (HOP_FROM + HOP_TO) / 2, ...row.slice(7)], p);
+  assert.ok(Math.abs(start.x - stood.x) < 0.01 && Math.abs(start.y - stood.y) < 0.01, 'it begins there');
+  assert.ok(mid.y > Math.max(stood.y, p.y) + 0.3 && mid.x > stood.x && mid.x < p.x, 'and is in the air between, on its way');
+  assert.equal(hopAt([...row.slice(0, 6), HOP_TO, ...row.slice(7)], p), null);
+  run(70);
+  assert.equal(g.snapshot().bikes[0].length, 7, 'said only while it matters');
+  p = run(1, { bike: true });
+  assert.ok(!p.bike && p.vy > 3 && Math.hypot(p.vx, p.vz) > 2, `thrown up and out: vy ${p.vy}`);
+});

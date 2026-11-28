@@ -14,7 +14,7 @@ import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, sh
 import { describeCrossing } from './solids.mjs';
 import { phase, stepOf, skyAt, airColor, stars as fixedStars, STEPS, blend as blendInk } from './sky.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
-import { BIKE, lidAt, LID_OPEN } from './bike.mjs';
+import { BIKE, lidAt, LID_OPEN, hopAt } from './bike.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
 // solids that share volume are named once in the console, and the ones that
 // would flicker are drawn magenta.
@@ -2082,8 +2082,10 @@ export async function createView(canvas) {
       aim = { x: 0, y: 0, z: 0 };
     let through = false; // The third-person camera, looking through what hides you.
     if (me) {
+      // 🤸 (Hopping in to a bike, the eye goes with the body: bike.mjs hopAt. The sightline is still the seat's.)
+      const hopping = me.bike ? hopAt(bikes.find((b) => b[5] === seat), me) : null;
       const dir = direction(me.yaw, me.pitch),
-        origin = { x: me.x, y: me.y, z: me.z };
+        origin = hopping || { x: me.x, y: me.y, z: me.z };
       eye = origin;
       camDt = Math.min(0.1, (now - (camAt || now)) / 1000); camAt = now;
       // 🚶 Through the body's own eye a walk is felt: the eye rises and falls twice a stride and sways once, more the faster it goes, and not at all in the air or on a bike.
@@ -2940,14 +2942,16 @@ export async function createView(canvas) {
     for (let n = 0; n < inRoom + beyond.length; n++) {
       // (After the room's own: the people beyond it, each drawn as the seat they hold there.)
       const far = n >= inRoom ? beyond[n - inRoom] : null, i = far ? far.seat : n;
-      const p = far || (i === seat && me ? me : players[i]);
+      let p = far || (i === seat && me ? me : players[i]);
       if (!p?.alive) continue;
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)
       const f = fighters[i % fighters.length],
-        yaw = (p.yaw * Math.PI) / 180,
-        base = p.y - CFG.eyeHeight - (game ? ducked(p) : 0); // 🦆 a ducking body sits lower
+        yaw = (p.yaw * Math.PI) / 180;
+      let base = p.y - CFG.eyeHeight - (game ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
+      // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
+      { const hop = !far && p.bike ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
       if (far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7)) {
         draw(f.torso, p.x, base, p.z, yaw);
         draw(f.head, p.x, base, p.z, yaw);
