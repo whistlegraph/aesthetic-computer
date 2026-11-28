@@ -171,6 +171,26 @@ export function liftAt(ms, half = WORLD) {
 export function stepLifts(ms) {
   for (const [half, list] of roofs) for (const b of list) if (b.lift) { const y = liftAt(ms, half).y; b.yMax = y; b.yMin = y - 0.2; }
 }
+// 🏙️ The city's buildings as solids: what view.mjs city() draws round a roof and move() has no need of, because no
+// body gets to them. A head does (match.mjs stepHeads), and it does not fly through a building: the tower the roof
+// is the top of, the clock tower with its cap and its spire, the billboard's building, the body of the annex's
+// tower, and the street.
+const cities = new Map();
+export function cityBoxes(half = WORLD) {
+  if (!cities.has(half)) {
+    const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * half - 1.2;
+    cities.set(half, [
+      box(-shaft / 2, shaft / 2, -drop, -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2),
+      box(c.x - wide / 2, c.x + wide / 2, -drop, c.top, c.z - wide / 2, c.z + wide / 2),
+      box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + 1.2, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
+      box(c.x - 0.6, c.x + 0.6, c.top + 1.1, c.top + 6.1, c.z - 0.6, c.z + 0.6),
+      box(-SCREEN - 12.2, -SCREEN - 0.2, -drop, 22, -18, 18),
+      box(T.x0 + 0.3, T.x1 - 0.3, -drop, hallY - 0.2, T.z0 + 0.3, T.z1 - 0.3),
+      box(-210, 210, -drop - 1, -drop, -210, 210),
+    ].map((b) => ({ ...b, city: true })));
+  }
+  return cities.get(half);
+}
 const roofs = new Map();
 export function roofBoxes(half = WORLD) {
   if (!roofs.has(half)) {

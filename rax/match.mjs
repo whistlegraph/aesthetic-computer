@@ -18,6 +18,7 @@ import {
   CFG,
   annexOf,
   stepLifts,
+  cityBoxes,
  HORIZON, FALL_Y, muzzleOf, muzzleAt } from './world.mjs';
 import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -957,20 +958,83 @@ export class Match {
     if (this.headsOwed && this.tick >= this.headAt) {
       // (Out of the top of the clock tower, on its bell: thrown up and outward from its cap, one after another, and then they come. They flew in from a ring all round the roof until 2026-11-28.)
       const a = this.random() * Math.PI * 2, out = 3 + this.random() * 4;
-      this.heads.push({ id: `head-${++this.headId}`, head: true, x: CLOCK.x, y: CLOCK.top + 1, z: CLOCK.z, vx: Math.sin(a) * out, vy: 5 + this.random() * 4, vz: Math.cos(a) * out, yaw: 0 });
+      // (From on the cap, beside the spire: the tower is solid to them now, and one born inside it would be put out of its nearest face.)
+      this.heads.push({ id: `head-${++this.headId}`, head: true, x: CLOCK.x + Math.sin(a) * 1.3, y: CLOCK.top + 1.2 + HEAD.r + 0.05, z: CLOCK.z + Math.cos(a) * 1.3, vx: Math.sin(a) * out, vy: 5 + this.random() * 4, vz: Math.cos(a) * out, yaw: 0 });
       this.headsOwed--;
       this.headAt = this.tick + Math.round(HZ * (this.headsOwed ? HEAD.gap : HEAD.rest));
     }
     const cruise = Math.min(HEAD.fastest, HEAD.speed + this.wave * 0.25);
+    // 🧱 A head is solid to the place (2026-11-28, @jeffrey: "the red heads can fly through buildings… that makes no sense"): the room's own walls, floors and rails, and round a roof the city's buildings (world.mjs cityBoxes).
+    if (this.headWalls !== this.walls || this.headHalf !== this.half) {
+      this.headWalls = this.walls; this.headHalf = this.half;
+      this.headSolids = [...this.walls.filter((b) => !b.water), ...(this.walls.some((b) => b.slab) ? cityBoxes(this.half) : [])];
+    }
+    const solids = this.headSolids, R = HEAD.r;
+    // Whether the way from a to b is clear for a head (a ray against every solid, grown by most of a head).
+    const clear = (a, b) => {
+      const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }, g = R * 0.9;
+      for (const s of solids) {
+        let t0 = 0, t1 = 1, out = false;
+        for (const k of ['x', 'y', 'z']) {
+          const lo = s[k + 'Min'] - g, hi = s[k + 'Max'] + g;
+          if (Math.abs(d[k]) < 1e-9) { if (a[k] <= lo || a[k] >= hi) { out = true; break; } continue; }
+          let u = (lo - a[k]) / d[k], v = (hi - a[k]) / d[k];
+          if (u > v) [u, v] = [v, u];
+          t0 = Math.max(t0, u); t1 = Math.min(t1, v);
+          if (t0 >= t1) { out = true; break; }
+        }
+        if (!out) return s;
+      }
+      return null;
+    };
     for (const h of this.heads) {
       // (The tower stands well off the roof: over the gap between they fly three times as fast, and slow to their own pace as they come over its edge.)
       const speed = cruise * (Math.max(Math.abs(h.x), Math.abs(h.z)) > this.half + 6 ? 3 : 1);
       let to = null, near = Infinity;
       for (const p of bodies) { const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z); if (d < near) { near = d; to = p; } }
       const dx = to.x - h.x, dy = to.y - h.y, dz = to.z - h.z, d = near || 1;
+      // (Going round something: it makes for the edge it chose until it is there, or for a few seconds.)
+      if (h.round && (this.tick > h.round.until || Math.hypot(h.round.x - h.x, h.round.y - h.y, h.round.z - h.z) < 0.5)) h.round = h.round.then && this.tick <= h.round.until ? { ...h.round.then, until: h.round.until } : null;
+      const gx = h.round ? h.round.x - h.x : dx, gy = h.round ? h.round.y - h.y : dy, gz = h.round ? h.round.z - h.z : dz, gd = Math.hypot(gx, gy, gz) || 1;
       // (It leans into its turn: a head that is dodged swings wide and comes round again.)
-      h.vx += ((dx / d) * speed - h.vx) * 0.045; h.vy += ((dy / d) * speed - h.vy) * 0.045; h.vz += ((dz / d) * speed - h.vz) * 0.045;
+      h.vx += ((gx / gd) * speed - h.vx) * 0.045; h.vy += ((gy / gd) * speed - h.vy) * 0.045; h.vz += ((gz / gd) * speed - h.vz) * 0.045;
       h.x += h.vx * DT; h.y += h.vy * DT; h.z += h.vz * DT;
+      // What it has flown into puts it back out, along the shortest way, and takes the part of its speed that went in: it slides along a wall and over a roof.
+      let block = null, facing = -0.5;
+      for (const s of solids) {
+        const cx = Math.max(s.xMin, Math.min(s.xMax, h.x)), cy = Math.max(s.yMin, Math.min(s.yMax, h.y)), cz = Math.max(s.zMin, Math.min(s.zMax, h.z));
+        const ox = h.x - cx, oy = h.y - cy, oz = h.z - cz, o2 = ox * ox + oy * oy + oz * oz;
+        if (o2 >= R * R) continue;
+        let nx, ny, nz, pen;
+        if (o2 > 1e-9) { const o = Math.sqrt(o2); nx = ox / o; ny = oy / o; nz = oz / o; pen = R - o; }
+        else { // (its middle is inside: out through the nearest face)
+          const [far, fx, fy, fz] = [[h.x - s.xMin, -1, 0, 0], [s.xMax - h.x, 1, 0, 0], [h.y - s.yMin, 0, -1, 0], [s.yMax - h.y, 0, 1, 0], [h.z - s.zMin, 0, 0, -1], [s.zMax - h.z, 0, 0, 1]].sort((p, q) => p[0] - q[0])[0];
+          nx = fx; ny = fy; nz = fz; pen = far + R;
+        }
+        h.x += nx * pen; h.y += ny * pen; h.z += nz * pen;
+        const into = h.vx * nx + h.vy * ny + h.vz * nz;
+        if (into < 0) { h.vx -= into * nx; h.vy -= into * ny; h.vz -= into * nz; }
+        const against = (nx * gx + ny * gy + nz * gz) / gd;
+        if (against < facing) { facing = against; block = { s, nx, ny, nz }; }
+      }
+      // Stopped by something that stands between it and where it is going: it goes round by the edge that makes the shortest way, one it can fly to, and for choice one the body can be seen from.
+      if (block && !h.round) {
+        const { s, nx, ny, nz } = block, axis = Math.abs(nx) >= Math.abs(ny) && Math.abs(nx) >= Math.abs(nz) ? 'x' : Math.abs(ny) >= Math.abs(nz) ? 'y' : 'z'; // (met at an edge or a corner: the face it leans on most)
+        h.rounded = (h.rounded || []).filter((e) => e.until > this.tick);
+        let best = null;
+        if (axis) for (const k of ['x', 'y', 'z']) if (k !== axis) for (const side of [-1, 1]) {
+          const wp = { x: h.x + nx * 0.25, y: h.y + ny * 0.25, z: h.z + nz * 0.25 };
+          wp[k] = side < 0 ? s[k + 'Min'] - R - 0.4 : s[k + 'Max'] + R + 0.4;
+          if (clear(h, wp)) continue;
+          // (…and past the edge, on to the far side of the thing: over a roof's edge and down beside it, round a corner and along the next face.)
+          let then = { ...wp }; then[axis] = block['n' + axis] > 0 ? s[axis + 'Min'] - R - 0.4 : s[axis + 'Max'] + R + 0.4;
+          if (clear(wp, then)) then = null;
+          const last = then || wp, beyond = clear(last, to);
+          const cost = Math.hypot(wp.x - h.x, wp.y - h.y, wp.z - h.z) + Math.hypot(last.x - wp.x, last.y - wp.y, last.z - wp.z) + Math.hypot(to.x - last.x, to.y - last.y, to.z - last.z) + (beyond ? 6 : 0) + (beyond && h.rounded.some((e) => e.s === beyond) ? 60 : 0);
+          if (!best || cost < best.cost) best = { ...wp, then, cost };
+        }
+        if (best) { h.round = { x: best.x, y: best.y, z: best.z, then: best.then, until: this.tick + Math.round(HZ * 6) }; h.rounded.push({ s, until: this.tick + HZ * 12 }); }
+      }
       h.yaw = (Math.atan2(h.vx, h.vz) * 180) / Math.PI;
       if (near < HEAD.bite && to.alive) {
         const dir = { x: dx / d, y: dy / d, z: dz / d };

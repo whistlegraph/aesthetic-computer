@@ -77,3 +77,40 @@ test('a head that reaches a body ends it: the body comes apart, the wave is over
   for (let k = 0; k < HZ * (HEAD.down + 0.5); k++) m.step();
   assert.ok(m.seats[seat].player.alive, 'stood up again');
 });
+
+// 🧱 A head is solid to the place: the roof's own boxes and the city's buildings (world.mjs cityBoxes).
+const roofStage = async (place, seconds) => {
+  const { roofBoxes, cityBoxes, WORLD } = await import('../world.mjs');
+  const m = new Match(), seat = m.join();
+  let r = 1; m.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  m.waves = true; m.setWalls(roofBoxes(WORLD)); m.setObjects(rackFor('origin'));
+  Object.assign(m.seats[seat].player, { x: 0, z: 0 });
+  for (let k = 0; k < HZ; k++) m.step(); // (the gun is taken up)
+  const solids = [...roofBoxes(WORLD), ...cityBoxes(WORLD)];
+  let inside = 0, flown = 0, bitten = false;
+  for (let k = 0; k < HZ * seconds && !bitten; k++) {
+    const p = m.seats[seat].player;
+    if (p.alive) Object.assign(p, place, { vx: 0, vy: 0, vz: 0 });
+    m.step();
+    for (const h of m.heads) {
+      flown++;
+      for (const s of solids) if (Math.min(h.x - s.xMin, s.xMax - h.x, h.y - s.yMin, s.yMax - h.y, h.z - s.zMin, s.zMax - h.z) > 0.02) inside++;
+    }
+    bitten = !m.seats[seat].player.alive;
+  }
+  return { inside, flown, bitten };
+};
+
+test('a head comes down from the clock to a body on the roof without flying through the tower or the roof', async () => {
+  const { inside, flown, bitten } = await roofStage({ x: 0, y: 1.7, z: 0 }, 60);
+  assert.ok(flown > 100, 'heads flew');
+  assert.equal(inside, 0, 'no head was ever inside a solid');
+  assert.ok(bitten, 'and it still got there');
+});
+
+test('a body in the office under the roof is reached through the door, not through the roof or a wall', async () => {
+  const { ESCAPE_DROP } = await import('../world.mjs');
+  const { inside, bitten } = await roofStage({ x: 6.5, y: -ESCAPE_DROP + 1.7, z: 6.5 }, 180);
+  assert.equal(inside, 0, 'no head was ever inside a solid');
+  assert.ok(bitten, 'and it found the way in');
+});
