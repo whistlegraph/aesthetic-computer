@@ -1,7 +1,6 @@
 import { BASEMENT, DEPTH, cellarFixtures } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
-import { startRaxAudience } from './rax-audience.mjs';
 import { flyover } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
@@ -2130,7 +2129,6 @@ function connect(adopt = null) {
       sfx.ringMove(data.seat === seat ? 5 : 8);
     }
     if (data.type === 'identity') {
-      socket.audienceIdentified = true;
       owner = data.owner;
       prompt.busy = seat >= 0 && jobs.filter((j) => j.owner === owner).length >= 3;
       // 🧱 Known to the room again (a new socket): a build of ours it already spoke of joins the line, and an asking it never answered is said again under its own name.
@@ -2616,11 +2614,6 @@ function pressKey(type, code, key) {
   document.dispatchEvent(e);
 }
 const typing = () => prompt.open || chat.open;
-const sampleAudience = startRaxAudience(window, {
-  open: () => sheetOpen && sheetShown && !typing(),
-  socket: () => ws && !ws.left && ws.readyState <= WebSocket.OPEN ? ws : null,
-  send: message => ws?.audienceIdentified && send(message),
-});
 const touchMode = () => (seat < 0 || down || radial.open || menu ? null : chalkMode ? 'chalk' : typing() ? 'typing' : canBike() ? 'play' : null);
 // 👆 A tap on the play surface is an order, as in a game of units: a place on the ground, and the body walks there; a gun lying loose, and it walks on to it (which takes it up); a head, with a gun in hand, and it turns to the head and fires. A stick moved, or a second tap, replaces the order.
 let tapWalk = null, tapFireAt = 0;
@@ -3610,7 +3603,6 @@ function step(now, xr) {
     chalkMode = null;
     releaseInput();
   }
-  sampleAudience(pads, xr);
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
   if (!xr) { xrTable = null; xrBody = false; }
   inHeadset = !!xr;
