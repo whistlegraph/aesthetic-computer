@@ -16,6 +16,8 @@ import {
   WORLD,
   CLOCK,
   CFG,
+  annexOf,
+  stepLifts,
  HORIZON, FALL_Y, muzzleOf, muzzleAt } from './world.mjs';
 import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -717,7 +719,10 @@ export class Match {
   parkBikes() {
     if (this.arena || !rideable(this.walls, false)) return;
     while (this.bikes.length < Math.min(4, this.count)) {
-      const n = this.bikes.length, at = spawn(0, 0, this.half), home = { x: at.x + 2.6 + n * 1.7, y: at.y + BIKE.hover + BIKE.seat, z: at.z - 1.2, yaw: 0 };
+      // (On a roof with the annex they stand on the second tower's roof: the way to a bike is down the stairs, along the hall and up the lift.)
+      const n = this.bikes.length, at = spawn(0, 0, this.half), A = this.walls.some((b) => b.lift) ? annexOf(this.half) : null;
+      const home = A ? { x: A.bikes.x + n * A.bikes.gap, y: A.bikes.y + CFG.eyeHeight + BIKE.hover + BIKE.seat, z: A.bikes.z, yaw: 0 }
+        : { x: at.x + 2.6 + n * 1.7, y: at.y + BIKE.hover + BIKE.seat, z: at.z - 1.2, yaw: 0 };
       this.bikes.push({ id: `bike-${++this.bikeId}`, ...home, rider: -1, vy: 0, lidAt: -999, home });
     }
   }
@@ -815,6 +820,7 @@ export class Match {
 
   step() {
     this.tick++;
+    for (const b of this.walls) if (b.lift) { stepLifts(this.now()); break; } // 🛗 the annex's lift, where the clock has it
     if (this.phase === 'finished' && this.tick >= this.until) this.reset();
     if (this.phase === 'countdown' && this.tick >= this.until) this.phase = 'playing';
     const shots = [];

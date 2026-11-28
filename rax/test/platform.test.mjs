@@ -55,7 +55,7 @@ test('the fire escape: stepped off the roof a body lands on the landing and clim
   const fixed = roofBoxes(WORLD), go = (p, cmd, n) => { for (let i = 0; i < n; i++) p = move(p, cmd, [], 0, fixed); return p; };
   const east = { yaw: 90, pitch: 0, right: 0, buttons: 0 };
   // Stepped off, slowly, a little north of the steps.
-  let p = go({ ...spawn(0), x: WORLD - 0.5, z: -6, yaw: 90 }, { ...east, fwd: 0.25 }, 240);
+  let p = go({ ...spawn(0), x: WORLD - 0.5, z: -3.5, yaw: 90 }, { ...east, fwd: 0.25 }, 240); // (between the annex's gate and the steps)
   assert.ok(p.onGround && Math.abs(p.y - CFG.eyeHeight + ESCAPE_DROP) < 0.01, `on the landing: y ${p.y}`);
   assert.ok(p.x > WORLD && p.x < WORLD + ESCAPE_WIDE, 'held by the rail');
   // Along the landing to the foot of the steps and up them: back level with the roof.
@@ -66,7 +66,7 @@ test('the fire escape: stepped off the roof a body lands on the landing and clim
   p = go({ ...p, yaw: 270 }, { yaw: 270, pitch: 0, right: 0, buttons: 0, fwd: 0.6 }, 60);
   assert.ok(p.x < WORLD && p.onGround && Math.abs(p.y - CFG.eyeHeight) < 0.01, `back on the roof: x ${p.x} y ${p.y}`);
   // Run off: over the rail and down.
-  p = go({ ...spawn(0), x: 0, z: -6, yaw: 90 }, { ...east, fwd: 1 }, 600);
+  p = go({ ...spawn(0), x: 0, z: -3.5, yaw: 90 }, { ...east, fwd: 1 }, 600);
   assert.ok(p.y < FALL_Y, 'the street');
 });
 
@@ -102,4 +102,23 @@ test('a ledge is climbed: from the fire escape, facing the roof, a jump held goe
   let r = on;
   for (let i = 0; i < 40; i++) r = move(r, { yaw: 180, pitch: 0, right: 0, fwd: 0, buttons: 1 }, [], 0, fixed);
   assert.ok(r.y < 0.5, `not lifted: y ${r.y}`);
+});
+
+test('the annex: through the gate in the east rail, down the stairs, along the glass hall to the second tower, and up its lift to the roof where the bikes stand', async () => {
+  const { annexOf, liftAt, stepLifts, LIFT_MS } = await import('../world.mjs');
+  const fixed = roofBoxes(WORLD), A = annexOf(WORLD), east = { yaw: 90, pitch: 0, right: 0, buttons: 0, fwd: 1 };
+  stepLifts(0);
+  let p = { ...spawn(0), x: WORLD + 1.2, y: CFG.eyeHeight - ESCAPE_DROP, z: -6, yaw: 90, onGround: true };
+  for (let i = 0; i < 900 && p.x < A.lift.x0 + 1.2; i++) p = move(p, east, [], 0, fixed);
+  assert.ok(Math.abs(p.z + 6) < 1.05, `kept in the hall: z ${p.z}`);
+  assert.ok(p.x >= A.lift.x0 + 1.2 && p.onGround && Math.abs(p.y - CFG.eyeHeight - A.hallY) < 0.01, `on the lift's pad at the hall's level: x ${p.x} y ${p.y}`);
+  // The lift goes up under it, a tick at a time, and it is carried.
+  const still = { yaw: 90, pitch: 0, right: 0, buttons: 0, fwd: 0 };
+  for (let ms = 0; ms <= LIFT_MS.low + LIFT_MS.up + 500; ms += 1000 / 60) { stepLifts(ms); p = move(p, still, [], 0, fixed); }
+  assert.equal(liftAt(LIFT_MS.low + LIFT_MS.up + 500).part, 'high');
+  assert.ok(p.onGround && Math.abs(p.y - CFG.eyeHeight - A.tower.top) < 0.02, `carried to the roof: y ${p.y}`);
+  // Off it on to the roof, toward where the bikes are.
+  for (let i = 0; i < 24; i++) p = move(p, { yaw: 270, pitch: 0, right: 0, buttons: 0, fwd: 1 }, [], 0, fixed);
+  assert.ok(p.x < A.lift.x0 && p.onGround && Math.abs(p.y - CFG.eyeHeight - A.tower.top) < 0.01, `standing on the second roof: x ${p.x} y ${p.y}`);
+  stepLifts(0);
 });

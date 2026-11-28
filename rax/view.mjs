@@ -256,7 +256,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, surfaceHit, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
+  slabOf, surfaceHit, annexOf, liftAt, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
 } from './world.mjs';
 
 // The $ history's thumbnails: TINY-square base64 RGB from the server, decoded
@@ -422,10 +422,40 @@ export async function createView(canvas) {
       }
       if (part === 'street') {
         box(0, -drop - 0.5, 0, 420, 1, 420, 0x1b1e26, 0x15171e, 0x15171e); // the street
-        for (const [x, z, w, h] of [[-46, -30, 22, 70], [38, -52, 26, 96], [58, 24, 20, 48], [-34, 46, 30, 84], [8, 64, 18, 36], [-72, 8, 24, 58], [84, -8, 22, 104], [-12, -70, 26, 62]]) {
-          box(x, -drop + h / 2, z, w, h, w, 0x303646, 0x262b38, 0x20242f);
-          box(x, -drop + h + 0.2, z, w - 2, 0.4, w - 2, 0x3a4154, 0x3a4154, 0x3a4154);
+        // (No buildings stand about for the look of it, 2026-11-28: what is in the city is what is used. The roof's own tower, the clock, the billboard, and the annex.)
+      }
+      // 🌉 The annex (world.mjs annexOf): the stairs down from the fire escape's east gate, the glass hall, and the second tower with its lobby and its roof. Glass is its frame: posts, rails and beams, pale, with the air between (nothing here is drawn half-clear).
+      if (part === 'annex') {
+        const A = annexOf(W), T = A.tower, L = A.lift, top = A.landing, iron = 0x3a3f4d, dark = 0x262a35, pane = 0xbfe6ff, frame = 0x8fa3b8, zm = (A.gate.z0 + A.gate.z1) / 2, wide = A.gate.z1 - A.gate.z0;
+        for (let k = 0; k < A.stairs.steps; k++) { // each tread, down to the hall's floor
+          const y = top - (k + 1) * A.stairs.rise, x = A.stairs.x0 + (k + 0.5) * A.stairs.run;
+          box(x, (y + A.hallY - 0.2) / 2, zm, A.stairs.run, y - A.hallY + 0.2, wide, iron, dark, dark);
         }
+        box((A.hall.x0 + A.hall.x1) / 2, A.hallY - 0.1, zm, A.hall.x1 - A.hall.x0, 0.2, wide, 0x596074, dark, dark); // the hall's floor
+        const roofY = A.hallY + A.hall.tall;
+        for (const z of [A.gate.z0 - 0.05, A.gate.z1 + 0.05]) {
+          for (let x = A.stairs.x0; x <= A.hall.x1 + 0.01; x += 2) { // a post every two metres, from the floor there to the glass roof (over the stairs, to the rail's height at the landing)
+            const k = Math.min(A.stairs.steps, Math.max(0, Math.ceil((x - A.stairs.x0) / A.stairs.run))), foot = x < A.hall.x0 ? top - k * A.stairs.rise : A.hallY, head = x < A.hall.x0 ? top + ESCAPE_RAIL : roofY;
+            box(x, (foot + head) / 2, z, 0.08, head - foot, 0.08, frame, frame, frame);
+          }
+          // Rails along it: at the hip and at the head in the hall; one slanting line of short ones down the stairs.
+          for (const y of [A.hallY + 1, roofY]) box((A.hall.x0 + A.hall.x1) / 2, y, z, A.hall.x1 - A.hall.x0, 0.06, 0.06, pane, pane, pane);
+          for (let k = 0; k < A.stairs.steps; k++) box(A.stairs.x0 + (k + 0.5) * A.stairs.run, top - (k + 0.5) * A.stairs.rise + ESCAPE_RAIL, z, A.stairs.run + 0.02, 0.06, 0.06, pane, pane, pane);
+        }
+        for (let x = A.hall.x0; x <= A.hall.x1 + 0.01; x += 2) box(x, roofY, zm, 0.08, 0.06, wide + 0.2, pane, pane, pane); // the glass roof's beams
+        // The second tower: its body from the street, the lobby's floor and walls, and its roof round the lift's well.
+        const cx = (T.x0 + T.x1) / 2, cz = (T.z0 + T.z1) / 2, tw = T.x1 - T.x0, td = T.z1 - T.z0, wallTop = T.top - 0.3;
+        box(cx, (A.hallY - 0.2 - drop) / 2, cz, tw - 0.6, drop + A.hallY - 0.2, td - 0.6, 0x2a2f3c, 0x232733, 0x1d2029);
+        box(cx, A.hallY - 0.1, cz, tw, 0.2, td, 0x4a5166, dark, dark);
+        const wall = (x0, x1, z0, z1) => box((x0 + x1) / 2, (A.hallY + wallTop) / 2, (z0 + z1) / 2, x1 - x0, wallTop - A.hallY, z1 - z0, 0x3a4154, 0x323848, 0x2c3140);
+        wall(T.x0, T.x0 + 0.3, T.z0, A.gate.z0); wall(T.x0, T.x0 + 0.3, A.gate.z1, T.z1); wall(T.x1 - 0.3, T.x1, T.z0, T.z1); wall(T.x0, T.x1, T.z0, T.z0 + 0.3); wall(T.x0, T.x1, T.z1 - 0.3, T.z1);
+        for (const [x0, x1, z0, z1] of [[T.x0, L.x0, T.z0, T.z1], [L.x1, T.x1, T.z0, T.z1], [L.x0, L.x1, T.z0, L.z0], [L.x0, L.x1, L.z1, T.z1]])
+          box((x0 + x1) / 2, T.top - 0.15, (z0 + z1) / 2, x1 - x0, 0.3, z1 - z0, p.floor, p.walls.east, p.walls.north);
+        // The lift's four guides, from the lobby's floor to over the roof.
+        for (const x of [L.x0, L.x1]) for (const z of [L.z0, L.z1]) box(x, (A.hallY + T.top + 2.6) / 2, z, 0.1, T.top + 2.6 - A.hallY, 0.1, frame, frame, frame);
+        // A line of lamps along the lobby's ceiling, and the pads the bikes stand on.
+        for (let x = T.x0 + 2; x < L.x0; x += 3) box(x, wallTop - 0.05, cz, 1.2, 0.06, 0.3, 0xfff1c8, 0xfff1c8, 0xfff1c8);
+        for (let n = 0; n < 4; n++) box(A.bikes.x + n * A.bikes.gap, T.top + 0.01, A.bikes.z, 1.1, 0.02, 2.4, 0xffe066, 0xffe066, 0xffe066);
       }
       if (part === 'clock') {
           const c = CLOCK, wide = 2 * c.r + 2.4, stone = 0x5b6172, shade = 0x444a59;
@@ -467,10 +497,12 @@ export async function createView(canvas) {
           const out = W + ESCAPE_WIDE, top = -ESCAPE_DROP, iron = 0x3a3f4d, dark = 0x262a35, rail = 0x8b90a0;
           for (const [x, z, w, d] of [[(W + out) / 2, 0, ESCAPE_WIDE, 2 * out], [-(W + out) / 2, 0, ESCAPE_WIDE, 2 * out], [0, (W + out) / 2, 2 * W, ESCAPE_WIDE], [0, -(W + out) / 2, 2 * W, ESCAPE_WIDE]])
             box(x, top - 0.1, z, w, 0.2, d, iron, dark, dark);
-          for (const [x, z, w, d] of [[out - 0.05, 0, 0.06, 2 * out], [-out + 0.05, 0, 0.06, 2 * out], [0, out - 0.05, 2 * out, 0.06], [0, -out + 0.05, 2 * out, 0.06]])
+          const gate = annexOf(W).gate; // 🌉 (the east rail is open there: the annex's stairs go down from it)
+          for (const [x, z, w, d] of [[out - 0.05, (-out + gate.z0) / 2, 0.06, gate.z0 + out], [out - 0.05, (gate.z1 + out) / 2, 0.06, out - gate.z1], [-out + 0.05, 0, 0.06, 2 * out], [0, out - 0.05, 2 * out, 0.06], [0, -out + 0.05, 2 * out, 0.06]])
             box(x, top + ESCAPE_RAIL, z, w, 0.06, d, rail, rail, rail);
           for (let n = -out; n <= out + 0.01; n += 2.6) for (const [x, z] of [[out - 0.05, n], [-out + 0.05, n], [n, out - 0.05], [n, -out + 0.05]])
-            box(x, top + ESCAPE_RAIL / 2, z, 0.06, ESCAPE_RAIL, 0.06, rail, rail, rail);
+            if (!(x > 0 && Math.abs(x - (out - 0.05)) < 0.01 && z > gate.z0 - 0.1 && z < gate.z1 + 0.1)) box(x, top + ESCAPE_RAIL / 2, z, 0.06, ESCAPE_RAIL, 0.06, rail, rail, rail);
+          for (const z of [gate.z0, gate.z1]) box(out - 0.05, top + ESCAPE_RAIL / 2, z, 0.08, ESCAPE_RAIL, 0.08, 0xffe066, 0xffe066, 0xffe066); // (the gate's two posts, yellow: here)
           const rise = ESCAPE_DROP / ESCAPE_STEPS;
           for (const side of [1, -1]) for (let k = 0; k < ESCAPE_STEPS; k++)
             box(side * (W + 0.65), top + ((k + 1) * rise) / 2, side * (-2 + (k + 0.5) * ESCAPE_RUN), 1.3, (k + 1) * rise, ESCAPE_RUN, k % 2 ? 0x4a5061 : iron, dark, dark);
@@ -527,6 +559,16 @@ export async function createView(canvas) {
   // comes closer; rebuilt only when the world's clock steps on.
   const starField = fixedStars();
   const WALL_TEXTURE = 192; // 🖼️ a KidLisp wall's texture, pixels a side
+  // 🛗 The annex's lift car, about the middle of its pad's top.
+  let liftCarKept = null;
+  const liftCar = (w, d) => (liftCarKept ||= model(({ box }) => {
+    const frame = 0x8fa3b8, dark = 0x1d2230;
+    box(0, -0.1, 0, w, 0.2, d, 0x596074, 0x3a3f4d, 0x3a3f4d); // the pad
+    for (const x of [-w / 2 + 0.08, w / 2 - 0.08]) for (const z of [-d / 2 + 0.08, d / 2 - 0.08]) box(x, 1.15, z, 0.08, 2.3, 0.08, frame, frame, frame);
+    box(0, 2.34, 0, w, 0.08, d, frame, 0x6f8196, 0x6f8196); // its lid
+    box(w / 2 - 0.1, 1.5, 0, 0.06, 1.1, d - 0.5, dark, dark, dark); // the screen's own dark, on the far side from the door
+    box(w / 2 - 0.1, 0.5, 0, 0.04, 1, d - 0.3, 0xbfe6ff, 0xbfe6ff, 0xbfe6ff); // a rail under it
+  }));
   let domeKept = null;
   let magazine = 0, magazineOf = null; // 🔫 the most rounds the gun in hand has been seen to hold (its magazine), and which gun that was
   function skyDome(step) {
@@ -2500,7 +2542,15 @@ export async function createView(canvas) {
         const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
         const over = (eye.y > 0.05 && Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
         if (!over) draw(city('shaft'));
-        draw(city('street')); draw(city('clock')); draw(city('board'));
+        draw(city('street')); draw(city('clock')); draw(city('board')); draw(city('annex'));
+        // 🛗 The lift, where the clock has it: its pad, four posts and a lid, and on its far side a screen that says which way it goes next and in how many seconds.
+        {
+          const A = annexOf(half), L = A.lift, at = liftAt(Date.now(), half), cx = (L.x0 + L.x1) / 2, cz = (L.z0 + L.z1) / 2;
+          draw(liftCar(L.x1 - L.x0, L.z1 - L.z0), cx, at.y, cz);
+          const said = at.part === 'low' ? `up in ${Math.ceil(at.left)}` : at.part === 'high' ? `down in ${Math.ceil(at.left)}` : at.part === 'up' ? 'going up' : 'going down';
+          draw(labelModel(said), L.x1 - 0.16, at.y + 1.75, cz, Math.PI / 2, 0, 2.2);
+          draw(labelModel(at.part === 'low' || at.part === 'down' ? 'hall' : 'roof'), L.x1 - 0.16, at.y + 1.3, cz, Math.PI / 2, 0, 2.2);
+        }
       }
     }
     for (const m of staged) {

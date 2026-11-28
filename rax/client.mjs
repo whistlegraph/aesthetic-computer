@@ -21,7 +21,7 @@ import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks } from './presentation.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
-import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf } from './world.mjs';
+import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLifts } from './world.mjs';
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
@@ -3580,6 +3580,7 @@ function frame(now, xr) {
 }
 function step(now, xr) {
   const elapsed = Math.max(0, (now - last) / 1000);
+  stepLifts(Date.now() + (clockOffset || 0)); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
   const pads = navigator.getGamepads?.();
   // A controller should just work: if it's touched while the game is in the
   // background, ask the rig to bring the game to the front.

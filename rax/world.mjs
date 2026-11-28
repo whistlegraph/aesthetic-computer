@@ -147,6 +147,30 @@ export const ESCAPE_DROP = 2.6, ESCAPE_WIDE = 2.4, ESCAPE_STEPS = 10, ESCAPE_RAI
 export const OFFICE_DOOR = 1.1, OFFICE_WALL = 0.3;
 // Whether a point is in the office (under the roof, over its floor, inside its walls): the camera is the body's own eye there.
 export const inOffice = (p, half = WORLD) => !!p && p.y < 0 && p.y > -ESCAPE_DROP - 0.5 && Math.abs(p.x) < half && Math.abs(p.z) < half;
+// 🌉 The annex (2026-11-28): on from the office. On the fire escape's east side a gate in the rail opens on stairs going down, to a glass hallway a storey lower, which runs east to a second tower. In at that tower's foot is a lobby, and in the lobby a lift, with a screen, that rides up through the roof and down again by the room's clock: five seconds at the foot, three going up, five at the top, three coming down. On that roof the bikes stand.
+// Everything about where it is, for a roof of this half-width: the gate's span along z, the stairs' and the hall's along x, the hall's floor, the tower's footprint and its roof's height, the lift's pad, and where the bikes are parked.
+// (A body's moves come in bursts, several in one tick and none in the next, and the pad moves every tick: it holds a body standing on it from this far under or over its feet.)
+export const LIFT_HOLD = 0.7;
+export const LIFT_MS = { low: 5000, up: 3000, high: 5000, down: 3000 };
+export function annexOf(half = WORLD) {
+  const out = half + ESCAPE_WIDE, landing = -ESCAPE_DROP, hallY = landing - 2.6, run = 0.64, steps = 10;
+  const stairs = { x0: out, x1: out + steps * run, steps, run, rise: (landing - hallY) / steps };
+  const tower = { x0: stairs.x1 + 16, x1: stairs.x1 + 28, z0: -12, z1: 0, top: 2 };
+  const lift = { x0: tower.x1 - 4.4, x1: tower.x1 - 1.6, z0: -7.4, z1: -4.6 };
+  return { gate: { z0: -7, z1: -5 }, landing, hallY, stairs, hall: { x0: stairs.x1, x1: tower.x0, tall: 2.4 }, tower, lift, bikes: { x: tower.x0 + 2, z: tower.z0 + 2.2, y: tower.top, gap: 1.7 } };
+}
+// How high the lift's floor is, `ms` on the room's clock; and which part of its round it is in (with the seconds left of that part).
+export function liftAt(ms, half = WORLD) {
+  const a = annexOf(half), L = LIFT_MS, round = L.low + L.up + L.high + L.down, t = ((ms % round) + round) % round, ease = (k) => k * k * (3 - 2 * k), span = a.tower.top - a.hallY;
+  if (t < L.low) return { y: a.hallY, part: 'low', left: (L.low - t) / 1000 };
+  if (t < L.low + L.up) return { y: a.hallY + span * ease((t - L.low) / L.up), part: 'up', left: (L.low + L.up - t) / 1000 };
+  if (t < L.low + L.up + L.high) return { y: a.tower.top, part: 'high', left: (L.low + L.up + L.high - t) / 1000 };
+  return { y: a.tower.top - span * ease((t - L.low - L.up - L.high) / L.down), part: 'down', left: (round - t) / 1000 };
+}
+// Put every roof's lift where the clock has it (the match each tick, a page each frame: both move bodies over the same boxes).
+export function stepLifts(ms) {
+  for (const [half, list] of roofs) for (const b of list) if (b.lift) { const y = liftAt(ms, half).y; b.yMax = y; b.yMin = y - 0.2; }
+}
 const roofs = new Map();
 export function roofBoxes(half = WORLD) {
   if (!roofs.has(half)) {
@@ -154,7 +178,27 @@ export function roofBoxes(half = WORLD) {
     const landing = (xMin, xMax, zMin, zMax) => list.push({ ...box(xMin, xMax, top - 0.2, top, zMin, zMax), platform: true, escape: 'landing' });
     landing(half, out, -out, out); landing(-out, -half, -out, out); landing(-half, half, half, out); landing(-half, half, -out, -half);
     const rail = (xMin, xMax, zMin, zMax) => list.push({ ...box(xMin, xMax, top, top + ESCAPE_RAIL, zMin, zMax), escape: 'rail' });
-    rail(out - 0.1, out, -out, out); rail(-out, -out + 0.1, -out, out); rail(-out, out, out - 0.1, out); rail(-out, out, -out, -out + 0.1);
+const A = annexOf(half);
+    rail(out - 0.1, out, -out, A.gate.z0); rail(out - 0.1, out, A.gate.z1, out); // (the east rail, with the annex's gate in it)
+    rail(-out, -out + 0.1, -out, out); rail(-out, out, out - 0.1, out); rail(-out, out, -out, -out + 0.1);
+    // 🌉 The annex. Its stairs: each a block from the hall's floor up to its own tread, lower the further east.
+    for (let k = 0; k < A.stairs.steps; k++)
+      list.push({ ...box(A.stairs.x0 + k * A.stairs.run, A.stairs.x0 + (k + 1) * A.stairs.run, A.hallY - 0.2, top - (k + 1) * A.stairs.rise, A.gate.z0, A.gate.z1), stair: true, annex: 'step' });
+    // The hall's floor, and glass to either side of it and of the stairs (solid: nobody falls out of a hallway).
+    list.push({ ...box(A.hall.x0, A.hall.x1, A.hallY - 0.2, A.hallY, A.gate.z0, A.gate.z1), platform: true, annex: 'hall' });
+    for (const [z0, z1] of [[A.gate.z0 - 0.1, A.gate.z0], [A.gate.z1, A.gate.z1 + 0.1]]) {
+      list.push({ ...box(A.stairs.x0, A.stairs.x1, A.hallY, top + ESCAPE_RAIL, z0, z1), annex: 'glass' });
+      list.push({ ...box(A.hall.x0, A.hall.x1, A.hallY, A.hallY + A.hall.tall, z0, z1), annex: 'glass' });
+    }
+    // The second tower: a lobby at the hall's level (its floor, and four walls with the hall's doorway in the west one), and its roof round the lift's well.
+    const T = A.tower, L = A.lift, wallTop = T.top - 0.3;
+    list.push({ ...box(T.x0, T.x1, A.hallY - 0.2, A.hallY, T.z0, T.z1), platform: true, annex: 'lobby' });
+    for (const [x0, x1, z0, z1] of [[T.x0, T.x0 + 0.3, T.z0, A.gate.z0], [T.x0, T.x0 + 0.3, A.gate.z1, T.z1], [T.x1 - 0.3, T.x1, T.z0, T.z1], [T.x0, T.x1, T.z0, T.z0 + 0.3], [T.x0, T.x1, T.z1 - 0.3, T.z1]])
+      list.push({ ...box(x0, x1, A.hallY, wallTop, z0, z1), annex: 'wall' });
+    for (const [x0, x1, z0, z1] of [[T.x0, L.x0, T.z0, T.z1], [L.x1, T.x1, T.z0, T.z1], [L.x0, L.x1, T.z0, L.z0], [L.x0, L.x1, L.z1, T.z1]])
+      list.push({ ...box(x0, x1, wallTop, T.top, z0, z1), platform: true, annex: 'roof' });
+    // The lift's pad: a floor that goes up and down (stepLifts), caught like a stair's tread so a body riding it is kept on it.
+    list.push({ ...box(L.x0, L.x1, A.hallY - 0.2, A.hallY, L.z0, L.z1), platform: true, stair: true, lift: true, annex: 'lift' });
     // The steps: each a block from the landing up to its own tread, the last tread level with the roof beside it.
     const rise = ESCAPE_DROP / ESCAPE_STEPS, run = ESCAPE_RUN;
     for (const side of [1, -1]) for (let k = 0; k < ESCAPE_STEPS; k++) {
@@ -285,7 +329,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     return next;
   }
   if (player.bike) player = { ...player, bike: false, onGround: false }; // got off (or rode somewhere a bike is not): from here the body falls
-  const support = [...boxes, ...ledges].find((b) => under(b, player) && Math.abs(feet - b.yMax) < 0.02);
+  // (🛗 A lift's pad moves under the feet between one tick and the next: it is still what the body stands on a little way off it, and it is asked before the floor it rises from.)
+  const support = ledges.find((b) => b.lift && under(b, player) && Math.abs(feet - b.yMax) < LIFT_HOLD) || [...boxes, ...ledges].find((b) => under(b, player) && Math.abs(feet - b.yMax) < 0.02);
   // 🪐 Standing on a planet: its top under the feet is the ground.
   let dome = null;
   if (player.onGround) for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && Math.abs(feet - top) < 0.06) dome = top; }
@@ -335,8 +380,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   // A ledge catches only what was above it.
   for (const b of ledges)
-    if (under(b, next) && feet + (b.stair && (grounded || afloat) ? step : 0.02) >= b.yMax && nextFeet <= b.yMax + (b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, b.yMax);
-  if (next.vy <= 0 && next.y - CFG.eyeHeight <= floor + (grounded ? step : 0.001)) {
+    if (under(b, next) && feet + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.02) >= b.yMax && nextFeet <= b.yMax + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, b.yMax);
+  if (next.vy <= 0 && next.y - CFG.eyeHeight <= floor + (grounded ? (support?.lift ? LIFT_HOLD : step) : 0.001)) {
     next.y = floor + CFG.eyeHeight;
     next.vy = 0;
     next.onGround = true;
