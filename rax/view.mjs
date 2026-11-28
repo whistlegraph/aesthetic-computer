@@ -1943,6 +1943,7 @@ export async function createView(canvas) {
     stats = false, // Shared frame chart and Rax diagnostics.
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
+    beat = false, // 🥁 the tower's beat is sounding
     tapTo = null, // 👆 { x, y, z, grab }: where a tap has sent the body
     stickAim = null, // 🕹️ { x, y, dead }: the look stick as it lies and its deadzone, on a pad
     trigger = null, // 🔫 { curve, breakAt, resetAt, armed, firedAt }: the right trigger's pressure lately, with a gun in hand
@@ -2801,7 +2802,7 @@ export async function createView(canvas) {
       const said = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase();
       draw(labelModel(said), c.x, c.y - c.r - 2.6, z, 0, 0, 7);
       // 🥁 The beat it keeps (sfx.mjs clockBeat), seen: four lamps under the time, one for each quarter of the second, the one now sounding lit: white on the kicks (the second and its half), yellow on the hats between. And the whole row of them flashes with each kick.
-      {
+      if (beat) {
         const part = (Date.now() % 1000) / 250, q = Math.floor(part), fresh = part - q < 0.45, kickNow = q % 2 === 0 && part - q < 0.3, gap = 2.1;
         for (let k = 0; k < 4; k++) draw(clockLamps[k === q && fresh ? (k % 2 ? 1 : 3) : kickNow ? 2 : 0], c.x + (k - 1.5) * gap, c.y - c.r - 4.8, z, 0, 0, k === q && fresh ? 1.5 : 1);
       }

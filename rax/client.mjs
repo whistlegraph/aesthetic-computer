@@ -2463,6 +2463,8 @@ function heldMuzzle() {
   if (id !== muzzleFor) { muzzleFor = id; muzzleKept = muzzleOf(objects.find((o) => o.id === id)?.geometry); }
   return muzzleKept;
 }
+// 🥁 The tower's beat is the quest's: silent until a gun has been taken up, then kept for as long as waves come.
+const stageBeat = () => (snapshot?.wave || 0) > 0 || !!snapshot?.items?.some((i) => i.kind === 'shoot' && i.holder >= 0);
 // 🎯 Where the stage's goals are: the nearest gun lying loose, the nearest head to this body.
 function goalGun() {
   const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10);
@@ -2939,14 +2941,14 @@ document.addEventListener('keydown', (e) => {
   // pixels on its grid), so hand them up and the new grid comes back down.
   if (hosted && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
     e.preventDefault();
-    toHost({ type: 'rax:sheet:density', step: e.key === '0' ? 0 : e.key === '-' ? -1 : 1 });
+    keys.clear(); toHost({ type: 'rax:sheet:density', step: e.key === '0' ? 0 : e.key === '-' ? -1 : 1 });
     return;
   }
   // (Standing alone in the Mac app there is no page over us and a web view has no zoom of its own on those keys: they are the picture's own density, as [ and ] are. In a browser they are left to the browser.)
   if (!hosted && window.webkit?.messageHandlers && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
     e.preventDefault();
     const step = e.key === '0' ? 0 : e.key === '-' ? -1 : 1;
-    view.density?.(-step); sfx.shutter?.(-step); // (⌘+ is larger pixels, as it is under the prompt: a step down in density)
+    keys.clear(); view.density?.(-step); sfx.shutter?.(-step); // (⌘+ is larger pixels, as it is under the prompt: a step down in density)
     return;
   }
   if (radial.bumper && e.code !== 'Escape') { e.preventDefault(); return; }
@@ -3203,6 +3205,8 @@ document.addEventListener('keyup', (e) => {
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
   keys.delete(e.code);
+  // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
+  if (e.code === 'MetaLeft' || e.code === 'MetaRight') keys.clear();
   if (keyHolds && (e.code === 'Enter' || e.code === 'NumpadEnter')) { keyHolds = false; panels.release(); }
 });
 document.addEventListener('mousedown', (e) => {
@@ -3801,7 +3805,7 @@ function step(now, xr) {
       const at = { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z };
       if (!first && second % (BELL_MS / 1000) === 0) sfx.bell(at, second % 60 === 0 ? 3 : 1, Math.floor(second / (BELL_MS / 1000)));
       else if (!first) sfx.clockTick(at, second % (BELL_MS / 1000));
-      if (!first) sfx.clockBeat(at, second % (BELL_MS / 1000)); // 🥁 (and under either, the second's bar of its beat)
+      if (!first && stageBeat()) sfx.clockBeat(at, second % (BELL_MS / 1000)); // 🥁 (and under either, the second's bar of its beat: once the gun is up)
     }
     // 🪧 …and the billboard runs its KidLisp (the west wall's machinery, stood on a building's side): asked for once, the handle's newest piece if the site will say, else the one named.
     if (room === STAGE && !billboardAsked) {
@@ -4457,7 +4461,7 @@ function step(now, xr) {
       : snapshot.left ? { text: 'blast the red heads!', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
       : { text: `wait for wave ${snapshot.wave + 1} on the bell`, count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null,
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
-    tapTo: tapWalk,
+    tapTo: tapWalk, beat: stageBeat(),
     stickAim: gamepad?.lookRaw ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
     trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
