@@ -110,6 +110,7 @@ const assets = new Map([
     'orbits', // 🪐 the planets going round (view.mjs's sky)
     'bike', 'bike-decor', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
+    'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
   ...['rax-audience', 'visit-model'].map(name => [

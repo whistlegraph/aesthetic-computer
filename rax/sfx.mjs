@@ -9,6 +9,13 @@ const SCALE = [0, 2, 4, 7, 9];
 const note = (step, root = 392) =>
   root * 2 ** ((SCALE[((step % 5) + 5) % 5] + 12 * Math.floor(step / 5)) / 12);
 
+// 💥 The world's own physics of what breaks, lands and goes off (smash.mjs), voiced as it happens
+// (smash-sfx.mjs): a blast is its shock as a microphone takes it, a shot is a gram of the same, a piece of
+// a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
+// cannot have it (an older server) plays on with the sounds below and nothing more.
+let Smash = null;
+import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
+
 export class Sfx {
   constructor() {
     this.audio = null;
@@ -594,8 +601,14 @@ export class Sfx {
     this.voice(65, 0.12, { volume: 0.04 });
     this.noise(0.12, { volume: 0.02 });
   }
+  // (null until smash-sfx.mjs has come and the page has made a sound)
+  smash() {
+    if (!Smash || this.audio?.state !== 'running') return null;
+    return (this.smashed ||= new Smash.SmashSfx(this.audio, { output: (at) => this.positionedOutput(at), most: 20, perBlow: 4, master: 0.1 * MASTER }));
+  }
   blast() {
     this.noise(0.35, { volume: 0.05, from: 2400, to: 120 });
+    this.smash()?.blast({ kg: 0.4, metres: 8 }); // 💥 a rocket's charge, heard across the room
   }
   frag(mine) {
     if (mine) [0, 2, 4].forEach((s, i) => this.voice(note(s + 5), 0.18, { at: i * 0.06 }));
@@ -606,6 +619,7 @@ export class Sfx {
   shot() {
     this.voice(900, 0.12, { slide: 0.25, volume: 0.035, type: 'square' });
     this.noise(0.08, { volume: 0.03, from: 5000, to: 800 });
+    this.smash()?.shot({ grams: 1.2, metres: 1.5 }); // 🔫 the muzzle's own blast
   }
   poke() {
     this.noise(0.14, { volume: 0.035, from: 800, to: 4000 });
@@ -721,6 +735,8 @@ export class Sfx {
     this.thump(out, t, long + 0.02, f, f * 0.45, 0.08 * k * big);
     this.wet(out, t, long, { type: 'lowpass', from: 900 + 1700 * k, to: 240, q: 0.8, volume: 0.06 * k * big });
     this.wet(out, t + 0.006, long * 0.8, { from: 1300, to: 520, q: 3.5, volume: 0.045 * k, wobble: 40 });
+    // 🦴 …and the piece itself, as what it is made of: a small one is mostly bone and knocks, a big one is flesh and slaps
+    this.smash()?.gib({ bone: size < 0.8, size: 0.16 * big, speed: speed * 0.6 ** bounce, on: 'concrete', seed: Math.round(size * 97) + 1 }, at);
   }
   // 🩸 Blood sprays: a short soft hiss, shaken (`strength` 0..1).
   bloodSpurt(at, strength = 1) {
