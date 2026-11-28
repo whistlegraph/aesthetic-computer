@@ -38,6 +38,7 @@ import { Radial, HOLD_SECONDS, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, bikeButtons, tapSteer } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones } from './sfx.mjs';
+import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
 // on a cold cache (measured 2026-11-19). Now it comes when the first screen
@@ -1563,6 +1564,8 @@ async function peekRoom() {
 if (hosted) void peekRoom();
 
 // A read-only window into the aim, for end-to-end checks (?debug only).
+// (…and a way to set an effect off by hand, as the wire would bring it: raxEffect({ type: 'headpop', at, dir, off }). ?debug only.)
+if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (query.has('debug'))
   window.raxDebug = () => ({
     gyro: gyro.status(),
@@ -2289,6 +2292,8 @@ function connect(adopt = null) {
       if (event.type === 'headshot') sfx.headshot();
       // 🏙️ Instagib: a body comes apart (view.mjs 'gib'); 🚁 a drone shot down is set back at its perch.
       if (event.type === 'gib') sfx.blast();
+      // 🏙️ …and one that fell the whole way to the street meets it hard (sfx.mjs streetHit: the blow, and the body coming apart on it).
+      if (event.type === 'gib' && event.at && event.at.y < -TOWER_DROP / 2) sfx.streetHit(event.at);
       if (event.type === 'headpop') { sfx.bounce(); sfx.ricochet?.(0.8); }
       if (event.type === 'headbump' && event.at) sfx.headBump(event.at);
       if (event.type === 'downed' && event.eye === myEye && seat < 0) {
@@ -3796,6 +3801,7 @@ function step(now, xr) {
       const at = { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z };
       if (!first && second % (BELL_MS / 1000) === 0) sfx.bell(at, second % 60 === 0 ? 3 : 1, Math.floor(second / (BELL_MS / 1000)));
       else if (!first) sfx.clockTick(at, second % (BELL_MS / 1000));
+      if (!first) sfx.clockBeat(at, second % (BELL_MS / 1000)); // 🥁 (and under either, the second's bar of its beat)
     }
     // 🪧 …and the billboard runs its KidLisp (the west wall's machinery, stood on a building's side): asked for once, the handle's newest piece if the site will say, else the one named.
     if (room === STAGE && !billboardAsked) {
@@ -4413,6 +4419,16 @@ function step(now, xr) {
   if (filmShot) { freecam = { ...freecam, x: filmShot.x, y: filmShot.y + (filmShot.rides ? lift : 0), z: filmShot.z }; yaw = filmShot.yaw; pitch = filmShot.pitch; }
   const blocks = around(), sceneScreens = visibleScreens(blocks);
   if (!miniature) tendScreens(now, sceneScreens);
+  // 🩸🔊 What gore did in the last frame is heard (gore.mjs hears, the view hands it over, sfx.mjs makes the sounds): a body or a head coming apart, each piece that lands or bounces, blood spraying and its drops landing. Six a frame at most (pickGoreSounds); sfx.mjs keeps its own count of how many sound at once.
+  {
+    const heard = view.goreEvents?.() || [];
+    if (heard.length && sfx.ready) for (const e of pickGoreSounds(heard, 6)) {
+      if (e.kind === 'burst') { if (e.at.y > -TOWER_DROP / 2) sfx.gibBurst(e.at, e.size); } // (at the street the blow itself brings it: streetHit)
+      else if (e.kind === 'land') sfx.gibLand(e.at, e);
+      else if (e.kind === 'spurt') sfx.bloodSpurt(e.at, e.size);
+      else if (e.kind === 'patter') sfx.bloodPatter(e.at, e.size);
+    }
+  }
   view.render({
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),

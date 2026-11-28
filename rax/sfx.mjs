@@ -1,6 +1,7 @@
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
+const GORE_VOICES = 14; // 🩸 gore's sounds at once, at most (goreOut)
 // Small synth cues, no samples. Everything sits on one pentatonic scale so
 // ring moves, picks and build progress play as a melody rather than beeps.
 
@@ -89,6 +90,37 @@ export class Sfx {
     v.g.gain.setTargetAtTime(armed && pressure >= 0.03 ? (0.006 + 0.02 * travel) * MASTER : 0, t, 0.03);
   }
   // 🕰️ The clock tower's seconds, where it stands. Not one tick over and over: each second is a note of a slow tune that takes the fifteen seconds between two bells to go round (a pentatonic music box, low then climbing toward the bell), a soft sine with its octave ringing over it, the last three seconds before the bell rising and louder: it is heard coming.
+  // 🥁 The tower is a machine that keeps time by striking things: on every second, a bar of a dance beat at 120 to the minute, heard from where it stands. A kick on the second and on its half (four on the floor), a clap with the second kick, a closed hat on the quarters between and an open one on the last; in the three seconds before the bell the hats double and a snare rolls up to it. All of it scheduled a second ahead on the audio clock, so it is even.
+  clockBeat(at, second = 0) {
+    if (!this.ready) return;
+    const a = this.audio, t0 = a.currentTime + 0.01, step = ((second % 15) + 15) % 15, near = step >= 12, out = a.createGain();
+    out.gain.value = 3.2 * MASTER; // (it stands forty metres off: struck hard, to be heard on the roof)
+    out.connect(this.positionedOutput(at));
+    if (!this.beatNoise) { const b = a.createBuffer(1, a.sampleRate, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.beatNoise = b; }
+    const kick = (t, loud = 1) => {
+      const o = a.createOscillator(), g = a.createGain(), click = a.createOscillator(), cg = a.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.11);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      click.type = 'square'; click.frequency.value = 1100; cg.gain.setValueAtTime(0.12 * loud, t); cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
+      o.connect(g).connect(out); click.connect(cg).connect(out);
+      o.start(t); o.stop(t + 0.28); click.start(t); click.stop(t + 0.02);
+    };
+    const hiss = (t, long, hz, type, q, loud) => {
+      const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+      s.buffer = this.beatNoise; f.type = type; f.frequency.value = hz; f.Q.value = q;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + long);
+      s.connect(f).connect(g).connect(out);
+      s.start(t, Math.random() * 0.5, long + 0.02);
+    };
+    kick(t0); kick(t0 + 0.5, 0.9);
+    hiss(t0 + 0.5, 0.1, 1500, 'bandpass', 1.2, 0.5); hiss(t0 + 0.512, 0.09, 1900, 'bandpass', 1.5, 0.35); // the clap, twice a hair apart
+    hiss(t0 + 0.25, 0.035, 8000, 'highpass', 0.7, 0.3); hiss(t0 + 0.75, 0.16, 7000, 'highpass', 0.7, 0.26); // closed, then open
+    if (near) {
+      for (const k of [0.125, 0.375, 0.625, 0.875]) hiss(t0 + k, 0.03, 9000, 'highpass', 0.7, 0.2);
+      const rolls = step === 14 ? 8 : step === 13 ? 4 : 2;
+      for (let n = 0; n < rolls; n++) hiss(t0 + 1 - (rolls - n) * (step === 14 ? 0.0625 : 0.125), 0.07, 2600, 'bandpass', 0.9, 0.18 + 0.3 * (n / rolls));
+    }
+  }
   clockTick(at, second = 0) {
     if (!this.ready) return;
     const TUNE = [0, 7, 4, 9, 7, 12, 9, 4, 7, 2, 9, 12, 14, 16, 19], step = ((second % 15) + 15) % 15, near = step >= 12;
@@ -612,6 +644,107 @@ export class Sfx {
   }
   bounce() {
     this.voice(140, 0.06, { slide: 0.7, volume: 0.02 });
+  }
+
+  // 🩸 Gore's sounds, all made here (no samples): gore.mjs says what happened (its events), client.mjs plays them.
+  // Each is placed where it happened and is short; no more than GORE_VOICES sound at once (a body's worth of pieces lands in one frame): past that a new one is not made.
+  goreOut(at, seconds, { cheap = false, always = false } = {}) {
+    const a = this.audio, t = a.currentTime;
+    this.goreEnds = (this.goreEnds || []).filter((end) => end > t);
+    if (!always && this.goreEnds.length >= GORE_VOICES) return null;
+    this.goreEnds.push(t + seconds);
+    const out = this.positionedOutput(at);
+    // (Heard across a roof: it falls away with distance more gently than a held tone does. A drop's tick is not worth HRTF.)
+    if (out !== a.destination) { out.refDistance = 4; out.rolloffFactor = 1; if (cheap) out.panningModel = 'equalpower'; }
+    return out;
+  }
+  // (One second of white noise, made once: every wet sound is a filtered stretch of it from a different place.)
+  goreNoise() {
+    if (!this.goreBuffer) {
+      const a = this.audio, buffer = a.createBuffer(1, a.sampleRate, a.sampleRate), data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      this.goreBuffer = buffer;
+    }
+    return this.goreBuffer;
+  }
+  // Wet: noise through a filter that sweeps `from` → `to`; `wobble` (Hz) shakes the filter as it goes, which is what makes it a squelch and not a hiss.
+  wet(out, t, seconds, { type = 'bandpass', from = 900, to = 260, q = 1, volume = 0.05, attack = 0.004, wobble = 0 } = {}) {
+    const a = this.audio, src = a.createBufferSource(), filter = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = this.goreNoise(); src.loop = true;
+    filter.type = type; filter.Q.value = q;
+    filter.frequency.setValueAtTime(from, t);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + seconds);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * MASTER), t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    if (wobble) {
+      const lfo = a.createOscillator(), depth = a.createGain();
+      lfo.type = 'triangle'; lfo.frequency.value = wobble; depth.gain.value = Math.min(from, to) * 0.5;
+      lfo.connect(depth).connect(filter.frequency);
+      lfo.start(t); lfo.stop(t + seconds + 0.03);
+    }
+    src.connect(filter).connect(g).connect(out);
+    src.start(t, Math.random() * 0.8); src.stop(t + seconds + 0.03);
+  }
+  // A thump: one oscillator that falls (or, a bubble, rises) from `from` to `to`.
+  thump(out, t, seconds, from, to, volume, type = 'sine') {
+    const a = this.audio, o = a.createOscillator(), g = a.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + seconds);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * MASTER), t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    o.connect(g).connect(out);
+    o.start(t); o.stop(t + seconds + 0.03);
+  }
+  // 💥 A body (or a head) comes apart: a low thump, a squelch over it (two bands of noise, shaken, falling), and two bubbles after. `size`: 1 a body, less a head.
+  gibBurst(at, size = 1, { delay = 0, always = false } = {}) {
+    if (!this.ready) return;
+    const out = this.goreOut(at, 0.4 + delay, { always });
+    if (!out) return;
+    const t = this.audio.currentTime + delay, k = Math.sqrt(Math.max(0.2, size));
+    this.thump(out, t, 0.24, 96 / k, 36, 0.13 * k);
+    this.wet(out, t, 0.3, { type: 'lowpass', from: 1900, to: 190, q: 0.7, volume: 0.085 * k, wobble: 23 });
+    this.wet(out, t + 0.012, 0.34, { from: 760, to: 230, q: 4, volume: 0.11 * k, wobble: 31 });
+    this.thump(out, t + 0.06, 0.04, 230, 610, 0.03 * k);
+    this.thump(out, t + 0.13, 0.05, 170, 480, 0.022 * k);
+  }
+  // 🥩 A piece meets a surface: a wet slap over a thud. Lower and longer the bigger the piece (`size`: a hand 0.5, a torso 1.6), louder and brighter the faster it came (`speed`, m/s), quieter each `bounce`.
+  gibLand(at, { size = 1, speed = 5, bounce = 0 } = {}) {
+    if (!this.ready) return;
+    const k = Math.max(0.15, Math.min(1, speed / 10)) * 0.6 ** bounce;
+    if (k < 0.04) return;
+    const big = Math.sqrt(Math.max(0.1, size)), long = 0.05 + 0.035 * big, out = this.goreOut(at, long + 0.03);
+    if (!out) return;
+    const t = this.audio.currentTime, f = (175 / big) * (0.9 + Math.random() * 0.2);
+    this.thump(out, t, long + 0.02, f, f * 0.45, 0.08 * k * big);
+    this.wet(out, t, long, { type: 'lowpass', from: 900 + 1700 * k, to: 240, q: 0.8, volume: 0.06 * k * big });
+    this.wet(out, t + 0.006, long * 0.8, { from: 1300, to: 520, q: 3.5, volume: 0.045 * k, wobble: 40 });
+  }
+  // 🩸 Blood sprays: a short soft hiss, shaken (`strength` 0..1).
+  bloodSpurt(at, strength = 1) {
+    if (!this.ready || strength < 0.1) return;
+    const out = this.goreOut(at, 0.2, { cheap: true });
+    if (!out) return;
+    this.wet(out, this.audio.currentTime, 0.19, { from: 3600 + Math.random() * 800, to: 1700, q: 1.2, volume: 0.03 * Math.min(1, strength), attack: 0.03, wobble: 13 });
+  }
+  // 💧 A drop lands: a tick, each a little different.
+  bloodPatter(at, size = 1) {
+    if (!this.ready) return;
+    const out = this.goreOut(at, 0.045, { cheap: true });
+    if (!out) return;
+    this.wet(out, this.audio.currentTime, 0.035, { from: 2200 + Math.random() * 2000, to: 800, q: 5, volume: 0.028 * Math.min(1.4, size) });
+  }
+  // 🏙️ A body meets the street after the whole fall: a hard, heavy blow (a deep thump, a knock over it, a crack and a wide slam of noise), and the body comes apart on it.
+  streetHit(at) {
+    if (!this.ready) return;
+    const out = this.goreOut(at, 0.6, { always: true }), t = this.audio.currentTime;
+    this.thump(out, t, 0.55, 82, 24, 0.2);
+    this.thump(out, t, 0.12, 170, 52, 0.12, 'triangle');
+    this.wet(out, t, 0.022, { type: 'highpass', from: 2600, to: 1800, q: 0.7, volume: 0.09, attack: 0.001 });
+    this.wet(out, t, 0.45, { type: 'lowpass', from: 4200, to: 80, q: 0.6, volume: 0.17 });
+    this.gibBurst(at, 1.7, { delay: 0.035, always: true });
   }
 
   // Build ring.

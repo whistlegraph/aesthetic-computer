@@ -30,6 +30,6 @@ export const loaders = {
   image: (url, size) => picture(url, size),
   async kidlisp(code, { width, height }) {
     const { kidlispWall } = await import('./kidlisp-wall.mjs');
-    return kidlispWall(code, { width, height });
+    return kidlispWall(code, { width, height, logical: Math.max(128, width, height) }); // (the program runs on the texture's own grid, not on 320 across and shrunk: a quarter the work at 160)
   },
 };

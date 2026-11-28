@@ -14,6 +14,7 @@ import {
   surfaceHit,
   reflect,
   WORLD,
+  CLOCK,
  HORIZON, FALL_Y, muzzleOf, muzzleAt } from './world.mjs';
 import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -901,13 +902,16 @@ export class Match {
       this.emit('wave', { wave: this.wave, heads: this.headsOwed });
     }
     if (this.headsOwed && this.tick >= this.headAt) {
-      const a = this.random() * Math.PI * 2, far = this.half + HEAD.from;
-      this.heads.push({ id: `head-${++this.headId}`, head: true, x: Math.sin(a) * far, y: 2.5 + this.random() * 4, z: Math.cos(a) * far, vx: 0, vy: 0, vz: 0, yaw: 0 });
+      // (Out of the top of the clock tower, on its bell: thrown up and outward from its cap, one after another, and then they come. They flew in from a ring all round the roof until 2026-11-28.)
+      const a = this.random() * Math.PI * 2, out = 3 + this.random() * 4;
+      this.heads.push({ id: `head-${++this.headId}`, head: true, x: CLOCK.x, y: CLOCK.top + 1, z: CLOCK.z, vx: Math.sin(a) * out, vy: 5 + this.random() * 4, vz: Math.cos(a) * out, yaw: 0 });
       this.headsOwed--;
       this.headAt = this.tick + Math.round(HZ * (this.headsOwed ? HEAD.gap : HEAD.rest));
     }
-    const speed = Math.min(HEAD.fastest, HEAD.speed + this.wave * 0.25);
+    const cruise = Math.min(HEAD.fastest, HEAD.speed + this.wave * 0.25);
     for (const h of this.heads) {
+      // (The tower stands well off the roof: over the gap between they fly three times as fast, and slow to their own pace as they come over its edge.)
+      const speed = cruise * (Math.max(Math.abs(h.x), Math.abs(h.z)) > this.half + 6 ? 3 : 1);
       let to = null, near = Infinity;
       for (const p of bodies) { const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z); if (d < near) { near = d; to = p; } }
       const dx = to.x - h.x, dy = to.y - h.y, dz = to.z - h.z, d = near || 1;

@@ -34,6 +34,9 @@ const SPLAT_SECONDS = 40;
 export const MAX_SPLATS = 96;
 const MAX_DROPS = 260;
 const DAMPEN = 0.65;
+export const MAX_EVENTS = 64;
+// How big a piece sounds when it lands (a torso thuds, a hand slaps).
+const HEFT = { torso: 1.6, head: 1.1, limb: 0.9, hand: 0.5, meat: 0.4, bit: 0.35 };
 
 // The body as view.mjs draws it, from the feet (base): joints and lengths.
 const LIMB = 0.46, HIP = 0.68, SHOULDER = 1.27, NECK = 1.33, PELVIS = 0.71, CROWN = 1.88;
@@ -103,10 +106,27 @@ export class Gore {
     this.drops = [];
     this.splats = [];
     this.time = 0;
+    this.events = [];
   }
 
   clear() {
-    this.dolls = []; this.gibs = []; this.spurts = []; this.drops = []; this.splats = [];
+    this.dolls = []; this.gibs = []; this.spurts = []; this.drops = []; this.splats = []; this.events = [];
+  }
+
+  // 🔊 What was heard since last asked (the simulation has no sound of its own: whoever owns it and the sound plays these, client.mjs):
+  // { kind, at, speed, size, bounce }. `kind`: burst (a body or a head comes apart), land (a piece meets a surface; `bounce` counts its earlier ones),
+  // spurt (blood sprays), patter (a drop lands). No more than MAX_EVENTS wait at once; a burst is always kept.
+  hear(kind, at, speed = 0, size = 1, bounce = 0) {
+    if (this.events.length >= MAX_EVENTS) {
+      if (kind !== 'burst') return;
+      this.events.shift();
+    }
+    this.events.push({ kind, at: { x: at.x, y: at.y, z: at.z }, speed, size, bounce });
+  }
+  takeEvents() {
+    const out = this.events;
+    this.events = [];
+    return out;
   }
 
   // A body ended: `body` { x, base, z, yaw, pitch, vx, vy, vz }, `e` the match's gib event.
@@ -116,6 +136,7 @@ export class Gore {
     const carry = v(body.vx || 0, body.vy || 0, body.vz || 0);
     const hit = e.hit ? v(e.hit.x, e.hit.y, e.hit.z) : joints.pelvis;
     this.bloodBurst(hit, dir, e.kind === 'blast' ? 70 : 26);
+    this.hear('burst', hit, len(carry), e.kind === 'blast' ? 1.5 : 0.8);
     if (e.kind === 'blast') return this.explode(joints, hit, dir, carry, seat);
     const zone = ZONES[e.zone];
     const doll = this.ragdoll(joints, carry, seat);
@@ -156,6 +177,30 @@ export class Gore {
     return doll;
   }
 
+  // 🎆 A firework of gore: `count` pieces and `blood` drops thrown out from one point, evenly round it (a sphere's worth of directions, turned at random),
+  // each then falling in its own arc, trailing blood, bouncing on what it meets and staining it. `dir` the way the round went and `off` where it struck
+  // from the middle: the burst leans on along the one and away from the other. `parts` the pieces' names (the view's gib-<name> models), `seat` whose colours.
+  firework(at, { dir = v(), off = v(), count = 12, blood = 32, speed = 8, parts = ['meat'], seat, sound = 1 } = {}) {
+    const lean = add(v(dir.x * 3, dir.y * 3, dir.z * 3), off, -2.5);
+    const round = (n, k, turn) => {
+      const y = 1 - (2 * (k + 0.5)) / n, r = Math.sqrt(Math.max(0, 1 - y * y)), a = k * 2.399963 + turn;
+      return v(Math.cos(a) * r, y, Math.sin(a) * r);
+    };
+    const turn = this.random() * Math.PI * 2;
+    for (let k = 0; k < count; k++) {
+      const out = round(count, k, turn), part = parts[k % parts.length];
+      const g = this.piece(part, seat, add(at, out, 0.15), frame(v(this.random() - 0.5, 1, this.random() - 0.5), v(1, 0, 0)), add(lean, out, speed * (0.75 + this.random() * 0.5)), part === 'meat' ? 'meat' : 'bit');
+      g.scale = 1 + this.random() * 0.9;
+      g.trailFor = 0.8; g.trailEvery = 0.08; g.life = 5; // (a short stream behind each, so a dozen do not fill the air)
+    }
+    const spin = this.random() * Math.PI * 2;
+    for (let k = 0; k < blood; k++) this.drop(at, add(lean, round(blood, k, spin), speed * (0.35 + this.random() * 0.6)));
+    if (sound) {
+      this.hear('burst', at, speed, sound);
+      this.hear('spurt', at, speed, Math.min(1, blood / 40));
+    }
+  }
+
   // A blast: every part its own piece, and meat besides.
   explode(joints, hit, dir, carry, seat) {
     const out = (at, k = 1) => add(add(carry, unit(add(sub(at, hit), dir, 0.6)), (6 + this.random() * 7) * k), v(0, 4 + this.random() * 5, 0));
@@ -174,15 +219,18 @@ export class Gore {
   // A flying piece, placed by its middle (the view's gib- models are centred, so it spins about itself).
   piece(part, seat, at, f, velocity, kind) {
     const a = anglesOf(f.X, f.Y, f.Z);
-    this.gibs.push({ part: `gib-${part}`, seat, at: { ...at }, vel: { ...velocity }, ...a,
+    const g = { part: `gib-${part}`, seat, at: { ...at }, vel: { ...velocity }, ...a,
       spin: v((this.random() - 0.5) * 16, (this.random() - 0.5) * 16, (this.random() - 0.5) * 16),
-      born: this.time, trail: 0, resting: false, kind, scale: kind === 'meat' ? 0.6 + this.random() * 0.8 : 1 });
+      born: this.time, trail: 0, resting: false, kind, bounces: 0, scale: kind === 'meat' ? 0.6 + this.random() * 0.8 : 1 };
+    this.gibs.push(g);
     while (this.gibs.length > 48) this.gibs.shift();
+    return g;
   }
 
   bloodBurst(at, dir, count) {
     for (let k = 0; k < count; k++)
       this.drop(at, add(v((this.random() - 0.5) * 5, this.random() * 4, (this.random() - 0.5) * 5), dir, 2 + this.random() * 4));
+    if (count > 0) this.hear('spurt', at, 5, Math.min(1, count / 50));
   }
 
   drop(at, velocity, size = 1) {
@@ -208,7 +256,7 @@ export class Gore {
     for (const sp of this.spurts) this.stepSpurt(sp);
     for (const d of this.drops) this.stepDrop(d, dt, solids, half);
     this.drops = this.drops.filter((d) => !d.dead && this.time - d.born < 4);
-    this.gibs = this.gibs.filter((g) => this.time - g.born < GIB_SECONDS);
+    this.gibs = this.gibs.filter((g) => this.time - g.born < (g.life || GIB_SECONDS));
     this.dolls = this.dolls.filter((d) => this.time - d.born < CORPSE_SECONDS);
     this.spurts = this.spurts.filter((sp) => this.time - sp.born < SPURT_SECONDS && this.dolls.includes(sp.doll));
     this.splats = this.splats.filter((p) => this.time - p.born < SPLAT_SECONDS);
@@ -237,6 +285,11 @@ export class Gore {
         pb.at = add(pb.at, gap, -fix);
       }
       for (const name of JOINTS) this.collide(ps[name], solids, half);
+    }
+    // 🔊 The body meets the floor, once.
+    if (!d.thud && ps.pelvis.at.y < 0.22 && ps.pelvis.at.y > 0) {
+      d.thud = true;
+      this.hear('land', ps.pelvis.at, len(sub(ps.pelvis.at, ps.pelvis.was)) / h, 1.8);
     }
   }
 
@@ -267,13 +320,15 @@ export class Gore {
       g.vel = add(g.vel, n, -2 * d);
       g.vel = v(g.vel.x * DAMPEN, g.vel.y * DAMPEN, g.vel.z * DAMPEN);
       g.spin = v((this.random() - 0.5) * 14, (this.random() - 0.5) * 14, (this.random() - 0.5) * 14);
-      if (speed > 2.5 && g.kind !== 'drop') this.splat(add(g.at, n, -0.02), n, g.kind === 'meat' ? 0.7 : 1.1);
+      if (speed > 2.5 && g.kind !== 'drop') this.splat(add(g.at, n, -0.02), n, g.kind === 'bit' ? 0.5 : g.kind === 'meat' ? 0.7 : 1.1);
+      if (speed > 0.8) this.hear('land', g.at, speed, (HEFT[g.kind] || 0.5) * (g.kind === 'meat' || g.kind === 'bit' ? g.scale : 1), g.bounces);
+      g.bounces = (g.bounces || 0) + 1;
       if (len(g.vel) < 0.6 && n.y > 0.5) { g.resting = true; g.vel = v(); }
     } else g.at = add(g.at, g.vel, dt);
     if (half && !this.slab) for (const k of ['x', 'z']) if (Math.abs(g.at[k]) > half - 0.1) { g.at[k] = Math.sign(g.at[k]) * (half - 0.1); g.vel[k] *= -DAMPEN; }
     g.yaw += g.spin.y * dt; g.pitch += g.spin.x * dt; g.roll += g.spin.z * dt;
     // The trail: drops shed as it flies, for its first 1.8 s.
-    if (this.time - g.born < TRAIL_SECONDS && (g.trail += dt) > 0.035) {
+    if (this.time - g.born < (g.trailFor || TRAIL_SECONDS) && (g.trail += dt) > (g.trailEvery || 0.035)) {
       g.trail = 0;
       this.drop(g.at, add(g.vel, v((this.random() - 0.5) * 0.6, 0, (this.random() - 0.5) * 0.6), 0.2), 0.6);
     }
@@ -285,6 +340,9 @@ export class Gore {
     const beat = (age * 1.7) % 1, strength = Math.max(0, 1 - age / SPURT_SECONDS);
     if (beat > 0.35 || this.time < sp.next) return;
     sp.next = this.time + 0.02;
+    // 🔊 (each beat's jet is heard once, while there is strength in it)
+    const beatNo = Math.floor(age * 1.7);
+    if (beatNo !== sp.heard && strength > 0.15) { sp.heard = beatNo; this.hear('spurt', sp.doll.points[sp.joint].at, 4 * strength, strength); }
     const p = sp.doll.points[sp.joint], away = sp.doll.points[sp.away] || p;
     const out = unit(sub(p.at, sp.doll.points.pelvis.at), v(0, 1, 0)); // (out from the body's middle)
     const along = unit(add(out, unit(sub(away.at, p.at)), 0.3), out);
@@ -299,6 +357,7 @@ export class Gore {
     const hit = dist > 1e-5 ? surfaceHit(d.at, unit(d.vel), dist, solids, 0, half, null, this.slab) : null;
     if (hit) {
       d.dead = true;
+      this.hear('patter', d.at, speed, d.size);
       if (this.random() < 0.18) this.splat(add(d.at, unit(d.vel), hit.t), hit.normal, 0.35 * d.size);
       return;
     }
@@ -337,4 +396,14 @@ export class Gore {
       if (b.startsWith('hand')) put('hand', P(b), f);
     }
   }
+}
+
+// 🔊 Of a frame's events, the few that are played (many pieces land in the same frame): the bursts first, then the pieces that landed, the spurts, the drops;
+// within a kind the hardest and heaviest. No more than `most`.
+const RANK = { burst: 0, land: 1, spurt: 2, patter: 3 };
+export function pickGoreSounds(events, most = 6) {
+  const weight = (e) => (e.speed || 0) * (e.size || 1) * 0.6 ** (e.bounce || 0);
+  const left = { spurt: 2, patter: 2 }; // (of these, two a frame at most: a rain of drops is a few ticks, not a hundred)
+  return [...events].sort((a, b) => (RANK[a.kind] ?? 9) - (RANK[b.kind] ?? 9) || weight(b) - weight(a))
+    .filter((e) => !(e.kind in left) || left[e.kind]-- > 0).slice(0, most);
 }

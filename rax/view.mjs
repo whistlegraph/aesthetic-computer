@@ -3,7 +3,7 @@ import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './base
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { LensScene3D, lensWide, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
-import { wearAll, skinOf } from './skin.mjs';
+import { wearAll, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
@@ -526,7 +526,9 @@ export async function createView(canvas) {
   // stars at night. Drawn at the eye and far behind everything, so it never
   // comes closer; rebuilt only when the world's clock steps on.
   const starField = fixedStars();
+  const WALL_TEXTURE = 192; // 🖼️ a KidLisp wall's texture, pixels a side
   let domeKept = null;
+  let magazine = 0, magazineOf = null; // 🔫 the most rounds the gun in hand has been seen to hold (its magazine), and which gun that was
   function skyDome(step) {
     if (domeKept?.step === step) return domeKept.model;
     const s = skyAt(step / STEPS), R = 2350, n = 32;
@@ -1111,6 +1113,8 @@ export async function createView(canvas) {
     partCounts = new Map();
   // 🚁 A drone that is no longer there went in a puff of its own grey (it took its body, or left).
   const HEAD_BITS = [0xb3202a, 0x7d141c, 0xb3202a, 0xf2f2f2, 0x10131c, 0xfff3c4].map((c) => model(({ box }) => box(0, 0, 0, 0.13, 0.13, 0.13, c, c, c)));
+  // (They fly as gore's pieces: gib-bit0 … gib-bit5.)
+  const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
   function burstColor(x, y, z, count, models) {
@@ -1579,21 +1583,15 @@ export async function createView(canvas) {
       // 🩸 The body comes down as a ragdoll or comes apart (gore.mjs), from how it last stood.
       const was = e.zombie ? null : lastPose.get(e.seat), fresh = was && performance.now() - was.at < 1500; // (a zombie shares a seat's colour, not its pose)
       gore.gib(e, fresh ? was : { x: e.at.x, base: e.at.y - 0.9, z: e.at.z, yaw: 0, pitch: 0 });
-      burstColor(e.at.x, e.at.y + 0.6, e.at.z, e.kind === 'blast' ? 24 : 8, GIB);
+      // (Meat thrown out round it, that falls and lands: gore.mjs firework. A blast's body is already all pieces. Until 2026-11-28 a puff of squares that curled upward.)
+      if (e.kind !== 'blast') gore.firework({ x: e.at.x, y: e.at.y + 0.3, z: e.at.z }, { dir: e.dir, count: 5, blood: 0, speed: 5, parts: ['meat'], seat: e.seat, sound: 0 });
     }
     // 👹 A head shot out of the air: a burst of its own red, its teeth and the dark of its mouth, and sparks. No body, no ragdoll.
     if (e.at && e.type === 'headpop') {
       // (Where it was struck matters: its bits are thrown away from that spot and on along the round's way, the struck side's hardest; a clip to one cheek sends it spinning that way.)
-      const off = e.off || { x: 0, y: 0, z: 0 }, dir = e.dir || { x: 0, y: 0, z: 0 }, born = performance.now();
-      for (let i = 0; i < 34 && sparkles.length < 400; i++) {
-        const a = Math.random() * Math.PI * 2, s = 0.5 + Math.random() * 1.6;
-        sparkles.push({ x: e.at.x + off.x * 0.3, y: e.at.y + off.y * 0.3, z: e.at.z + off.z * 0.3,
-          vx: Math.cos(a) * s - off.x * 3.5 + dir.x * 4, vy: 1.5 + Math.random() * 2.5 - off.y * 3 + dir.y * 3, vz: Math.sin(a) * s - off.z * 3.5 + dir.z * 4,
-          spin: (Math.random() - 0.5) * 6 + (off.x - off.z) * 9, born, life: 700 + Math.random() * 800, model: HEAD_BITS[i % HEAD_BITS.length] });
-      }
-      burst(e.at.x, e.at.y, e.at.z, 12, 0.9);
-      // 🩸 …and blood: a burst of it thrown on along the round's way, that falls and stains where it lands (gore.mjs), the way a body's does.
-      gore.bloodBurst({ x: e.at.x + off.x * 0.3, y: e.at.y + off.y * 0.3, z: e.at.z + off.z * 0.3 }, { x: dir.x - off.x * 0.8, y: dir.y - off.y * 0.8, z: dir.z - off.z * 0.8 }, 46);
+      const off = e.off || { x: 0, y: 0, z: 0 }, dir = e.dir || { x: 0, y: 0, z: 0 };
+      // 🎆 A firework of it (gore.mjs firework): a dozen bits and its blood thrown out fast, evenly round where it was, each then falling in an arc with a stream of blood behind it, bouncing on the roof and staining it. (Until 2026-11-28 squares that curled round and drifted up: confetti.)
+      gore.firework({ x: e.at.x + off.x * 0.3, y: e.at.y + off.y * 0.3, z: e.at.z + off.z * 0.3 }, { dir, off, count: 14, blood: 32, speed: 8, parts: HEAD_PARTS, sound: 0.7 });
     }
     if (e.at && e.type === 'damage') {
       burst(e.at.x, e.at.y, e.at.z, e.crit ? 14 : 8, e.crit ? 0.9 : 0.6);
@@ -2802,6 +2800,11 @@ export async function createView(canvas) {
       draw(clockHands[2], c.x, c.y, z - 0.06, 0, 0, c.r * 0.84, (s / 60) * Math.PI * 2);
       const said = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase();
       draw(labelModel(said), c.x, c.y - c.r - 2.6, z, 0, 0, 7);
+      // 🥁 The beat it keeps (sfx.mjs clockBeat), seen: four lamps under the time, one for each quarter of the second, the one now sounding lit: white on the kicks (the second and its half), yellow on the hats between. And the whole row of them flashes with each kick.
+      {
+        const part = (Date.now() % 1000) / 250, q = Math.floor(part), fresh = part - q < 0.45, kickNow = q % 2 === 0 && part - q < 0.3, gap = 2.1;
+        for (let k = 0; k < 4; k++) draw(clockLamps[k === q && fresh ? (k % 2 ? 1 : 3) : kickNow ? 2 : 0], c.x + (k - 1.5) * gap, c.y - c.r - 4.8, z, 0, 0, k === q && fresh ? 1.5 : 1);
+      }
       // ⏳ While a wave is waited for, the wait is on the tower: a row of lamps over the face, one for each second between two bells, lit one by one from the left; the last three red and blinking. Full, the bell.
       if (goal?.tag === 'clock') {
         const n = BELL_MS / 1000, done = Math.floor(Date.now() / 1000) % n, step = (2 * c.r + 2) / n;
@@ -3442,13 +3445,13 @@ export async function createView(canvas) {
           }
         };
         // (Your own position is in the column beside the face cam.)
-        // 🕰️🔋 On your own line, after your handle: the time of day here, and the machine's battery where the browser tells it.
+        // 🔋 On your own line, after your handle: the machine's battery where the browser tells it. (The time of day stood here too until 2026-11-28: it is with the place now, in the column beside the face cam. Where and when, together.)
         const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
         const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
         // (Said in parts, each its colour: the hour, the colon, the minutes, am or pm. Before it the sun by day and the moon by night, as the hour here has them.)
         const hour = new Date().getHours(), byDay = hour >= 6 && hour < 18, [, hh = clock, mm = '', half2 = ''] = clock.match(/^(\d+):(\d+)\s*(.*)$/) || [];
         const clockParts = mm ? [[byDay ? 'day' : 'night', byDay ? 0xffe066 : 0x9db4ff, 4], [hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, half2 ? 3 : 6], ...(half2 ? [[half2, byDay ? 0xffb86b : 0xb46bff]] : [])] : [[clock, 0xd0d4e0]];
-        const system = [...clockParts, ...(charge ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
+        const system = [...(charge ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
         if (ownTag && !game) place(me || { x: 0, y: 0, z: 0 }, ownTag.x, ownTag.y, me ? bops[seat] || 0 : 0, !!face || !me, system);
         // 🎮 In a game the score is the headline: top centre, large. A
         // chain in the air reads under it as +points (and xN from the
@@ -3800,18 +3803,19 @@ export async function createView(canvas) {
     if (goal?.at && !bare && !xr && !menu && !radial && !prompt?.open) {
       const { unit } = hud, to = goal.at, s = projector.project(to.x, to.y, to.z);
       const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z), said = `${goal.tag || ''} ${far.toFixed(0)}m`.trim();
-      const seen = s && Math.abs(s.x) < 0.94 && Math.abs(s.y) < 0.9;
-      if (!(seen && goal.edgeOnly)) {
-        let x, y, ax = 0, ay = -1; // (where the marker stands, and the way its point faces: down on the thing when seen)
-        if (seen) { x = (s.x * W) / 2; y = (s.y * H) / 2 + (10 + Math.abs(Math.sin(now / 240)) * 5) * unit; }
-        else {
-          const r = projector.right, u = projector.up, f = projector.forward, d = [to.x - eye.x, to.y - eye.y, to.z - eye.z];
-          let rx = d[0] * r[0] + d[1] * r[1] + d[2] * r[2], uy = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
-          const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+      // (Not a mark floating over the thing, nor one at the screen's edge: a chevron at the crosshair, a short way out from it, pointing through space at the goal: the way to look, or to walk. It is the goal word's own colour and goes round the crosshair as the body turns; with the aim nearly on the goal it is gone, and the crosshair itself has it. 2026-11-28.)
+      const r = projector.right, u = projector.up, f = projector.forward, d = [to.x - eye.x, to.y - eye.y, to.z - eye.z];
+      let rx = d[0] * r[0] + d[1] * r[1] + d[2] * r[2], uy = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
+      const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+      const onIt = s && ahead > 0 && Math.hypot((s.x * W) / 2, (s.y * H) / 2) < 22 * unit;
+      if (!onIt && !(goal.edgeOnly && s && Math.abs(s.x) < 0.94 && Math.abs(s.y) < 0.9)) {
+        let x, y, ax, ay;
+        {
           if (ahead < 0 && Math.abs(rx) < 0.01) rx = 0.01; // (straight behind: turn right)
           const n = Math.hypot(rx, uy) || 1; ax = rx / n; ay = uy / n;
           if (ahead < 0) { ax = Math.sign(ax || 1) * Math.max(0.6, Math.abs(ax)); const m2 = Math.hypot(ax, ay); ax /= m2; ay /= m2; }
-          x = ax * (W / 2 - 26 * unit); y = ay * (H / 2 - 30 * unit);
+          // (Further out when it points up, where the goal's word stands.)
+          const ring = (ay > 0.5 ? 44 : 30) * unit; x = ax * ring; y = ay * ring;
         }
         const m = model(({ quad, rect: worldRect, text, small }) => {
           // A chevron of two true lines meeting at its point, along (ax, ay): each a thin slanted quad, not squares stepped along a slope (those read as a saw's edge at any angle but four).
@@ -3851,20 +3855,22 @@ export async function createView(canvas) {
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !game) {
-        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['rax.ac', 'play'];
+        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play!'];
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 20 * unit, size); // (the code, and two columns of letters up its left side)
+          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 10 * unit, size + 10 * unit); // (the code, a word up its left side, and its address under it)
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect, text, small }) => {
             const rect = flip(worldRect);
             const left = at.x + at.w - size - W / 2, top = H / 2 - at.y; // (the code's own left edge and top, from the middle of the screen, y up)
             rect(left, top - size, 0.000002, size, size, 0xffffff);
             cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
+            // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
+            small('rax.ac', left + size / 2 + unit, top - size - 8 * unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - 8 * unit, 0, unit, 0xffffff);
             // (Up the code's left side, turned a quarter round to read from the foot: the address next the code, the word outside it. All of it in the corner's own region, nothing under.)
             label.forEach((word, col) => {
               let pen = 0;
-              const x0 = left - (10 + col * 10) * unit, y0 = top - size + unit, color = col ? 0xffe066 : 0xffffff;
+              const x0 = left - (10 + col * 10) * unit, y0 = top - size + unit, color = 0xffe066;
               for (const ch of word) {
                 const g = chunky[ch];
                 if (!g) { pen += 4; continue; }
@@ -4162,15 +4168,20 @@ export async function createView(canvas) {
       const mix = (a, b, k) => (Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * k) << 16) | (Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * k) << 8) | Math.round((a & 255) + ((b & 255) - (a & 255)) * k);
       let color = afraid ? 0xffe066 : threat !== null ? mix(0x00ffff, 0xff3b3b, eased) : lockedOn ? 0xffe066 : focusObject ? (focusObject.owner === owner ? 0x3fb950 : THEME.verb) : paint !== null ? (paint ? TILE_COLORS[paint - 1] : 0x9aa0b0) : 0x00ffff;
       // 😱 (Falling, the face grows the whole way down: and it shakes harder as it does.)
-      const fell = falling ? Math.min(1, Math.max(0, -me.y / TOWER_DROP)) : 0, faceK = 2 + Math.round(fell * fell * 10); // (slowly at first, then fast: twelve units a square at the street)
+      const fell = falling ? Math.min(1, Math.max(0, -me.y / TOWER_DROP)) : 0, faceK = 2 + Math.round(fell * 2); // (a little: two units a square at the edge, four at the street. Still a cursor. It grew to twelve, most of the screen, for an hour on 2026-11-28.)
       if (afraid) {
         const far = falling ? Math.max(0, me.y + TOWER_DROP - 1.6) : threat;
-        const said = `${far.toFixed(0)}m`, close = !falling && threat < 6, quick = (falling || threat < 8) && Math.floor(now / 140) % 2, ink = falling ? (quick ? 0xffffff : 0xffe066) : quick ? 0xff3b3b : 0xffe066;
+        const said = `${far.toFixed(0)}m`, close = !falling && threat < 6, quick = (falling || threat < 8) && Math.floor(now / 140) % 2, ink = falling ? [0xff3b3b, 0xffe066, 0x7dff7a, 0x00ffff, 0xb46bff, 0xff7ac8, 0xffffff][Math.floor(now / 90) % 7] : quick ? 0xff3b3b : 0xffe066; // (falling: every colour in turn)
         // (It lives: it blinks now and then; it cries, a tear running down from each eye in turn; and with the head right on it, it winces: eyes screwed shut, teeth set, shaking. Afraid, not angry.)
         // (Eleven squares by eleven, two units each, an empty row at the top and the bottom and an empty column each side: every face stands in the middle of its plate. It was seven by seven and its faces sat high in it.)
-        const blinkNow = now % 2600 < 140, tear = Math.floor(now / 160) % 6, shake = close || falling ? (Math.floor(now / 50) % 2 ? 1 : -1) * unit * (1 + Math.round(fell * 5)) : 0;
+        const blinkNow = now % 2600 < 140, tear = Math.floor(now / 160) % 6, shake = close || falling ? (Math.floor(now / 50) % 2 ? 1 : -1) * unit * (1 + Math.round(fell * 2)) : 0;
         const brows = ['...........', '...#...#...', '.##.....##.', '...........'], frown = ['...........', '...........', '...#####...', '..#.....#..', '...........'];
-        const face = falling
+        // (A fall's face comes on in three: first two dots and a line, as it is noticed; then the eyes widen and the mouth is a small round; then the scream.)
+        const face = falling && fell < 0.07
+          ? ['...........', '...........', '..#.....#..', '...........', '...........', '...........', '...........', '...#####...', '...........', '...........', '...........']
+          : falling && fell < 0.18
+          ? ['...........', '..##...##..', '..##...##..', '...........', '...........', '....###....', '...#...#...', '...#...#...', '....###....', '...........', '...........']
+          : falling
           ? ['...........', '.###...###.', '.#.#...#.#.', '.###...###.', '...........', ...(Math.floor(now / 120) % 2
             ? ['...#####...', '..#.....#..', '..#.....#..', '..#.....#..', '...#####...']
             : ['..#######..', '..#.....#..', '..#.....#..', '..#.....#..', '..#######..']), '...........']
@@ -4351,19 +4362,21 @@ export async function createView(canvas) {
       // 🔫 One small picture, at the left: the gun from its side, and the finger's pressure drawn inside its slide (the line of the last moments, the break a red row across it), the trigger going back as it is squeezed, and the flash out of the muzzle at a shot. (It was a gun and a chart beside it, in the middle, until 2026-11-28.)
       const { unit } = hud, cols = 30, rows = 6;
       // (At the bottom of the screen in the middle, room asked of the pack, and on nothing: no plate behind it. It stood over the face cam at the left on a dark plate until 2026-11-28.)
-      // (Beside it, at its right: the gun's own $code, and under that the rounds left in it, red when nearly out. They stood with the face cam's lines.)
-      const codeSaid = trigger.code ? `$${trigger.code}` : '', ammoSaid = Number.isFinite(ammo) ? `${ammo}` : '', beside = Math.max(smallWidth(codeSaid), ammoSaid ? 6 + smallWidth(ammoSaid) : 0);
-      const at = hudPack.reserve('trigger', 'bc', (46 + (beside ? beside + 4 : 0)) * unit, 25 * unit), gx = at.x - W / 2 + 2 * unit, y = H / 2 - at.y - at.h + 5 * unit;
+      // (Its name over it and its rounds under it, neither on the other: the gun's own $code centred above the slide, and below the grip a row of rounds, one mark for each the magazine holds, the spent ones dim and the last three red. No number: they are counted by looking. 2026-11-28.)
+      const codeSaid = trigger.code ? `$${trigger.code}` : '', rounds = Number.isFinite(ammo) ? ammo : null;
+      if (rounds !== null) magazine = Math.max(rounds, trigger.code === magazineOf ? magazine : 0); magazineOf = trigger.code;
+      const at = hudPack.reserve('trigger', 'bc', 46 * unit, 46 * unit), gx = at.x - W / 2 + 2 * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
       const fresh = now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
-      const m = model(({ rect: worldRect, small }) => {
+      const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect);
         const px = (cx, cy, w, h, c, z = 0.000002) => rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c);
-        {
-          const left = gx + 44 * unit, say = (t, x, yy, c) => { const cx = x + (smallWidth(t) * unit) / 2; small(t, cx + unit, yy - unit, 0.000002, unit, INK); small(t, cx, yy, 0, unit, c); };
-          if (codeSaid) { say('$', left, y + 12 * unit, 0x5fd0d6); say(codeSaid.slice(1), left + smallWidth('$') * unit, y + 12 * unit, 0x7dff7a); }
-          if (ammoSaid) {
-            ['.###.', '.###.', '.###.', '.###.', '..#..'].forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') { px(44 + c + 1, 7 - r - 1, 1, 1, INK, 0.000003); px(44 + c, 7 - r, 1, 1, 0xffc400, 0); } }));
-            say(ammoSaid, left + 6 * unit, y + 3 * unit, ammo <= 3 ? 0xff6b6b : 0xffe066);
+        if (codeSaid) drawSpans({ rect, text }, [{ text: '$', color: 0x5fd0d6 }, { text: codeSaid.slice(1), color: 0x7dff7a }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (in the large letters: it is the thing's name)
+        if (rounds !== null && magazine > 0) {
+          // (Each round two units wide and five tall with a pointed nose, a unit between; more than sixteen and they are a unit wide.)
+          const w = magazine > 16 ? 1 : 2, pitch = w + 1, from = 20 - (magazine * pitch - 1) / 2;
+          for (let k = 0; k < magazine; k++) {
+            const live = k < rounds, c = !live ? 0x3a3f50 : rounds <= 3 ? 0xff5a5f : 0xffc400, x = Math.round(from + k * pitch);
+            px(x + 1, -8 - 1, w, 5, INK, 0.000003); px(x, -8, w, 4, c, 0); px(x, -4, w > 1 ? 1 : w, 1, c, 0);
           }
         }
         const kick = fresh ? 2 : 0, pull = Math.round(Math.max(0, Math.min(1, trigger.value ?? 0)) * 4), dark = 0x5a5f70, sx = 4 - kick;
@@ -4721,6 +4734,15 @@ export async function createView(canvas) {
             for (const [t, c] of parts) { word(t, left, top, c); left += smallWidth(t) + 6; }
           });
         }
+        // 🕰️ …and under where, when: the time of day here, in parts, each its colour (day or night, the hour, the colon, the minutes, am or pm).
+        {
+          const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
+          const hour = new Date().getHours(), byDay = hour >= 6 && hour < 18, [, hh = clock, mm = '', half2 = ''] = clock.match(/^(\d+):(\d+)\s*(.*)$/) || [];
+          const parts = mm ? [[byDay ? 'day' : 'night', byDay ? 0xffe066 : 0x9db4ff, 4], [hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, 3], ...(half2 ? [[half2, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[clock, 0xd0d4e0, 0]];
+          line('time', parts.reduce((w, [t, , gap]) => w + smallWidth(t) + gap, 0), (left, top) => {
+            for (const [t, c, gap] of parts) { word(t, left, top, c); left += smallWidth(t) + gap; }
+          });
+        }
         // The health bar under it, in health colours.
         const hpc = hp > 60 ? 0x3fb950 : hp > 30 ? 0xffe066 : 0xff6b6b;
         px(0, -3, 24, 2, 0x2c3040, 0.000001);
@@ -4993,6 +5015,30 @@ export async function createView(canvas) {
         });
         if (!seen && !remix) continue;
       }
+      // 🖼️ The wall as one picture: two triangles wearing the piece as a texture (textures.mjs `$code`), which runs it and sends it to the GPU twenty times a second. It was a square of colour for every cell of the piece, ten thousand triangles turned in JavaScript every frame, and the frame rate went with them. The picture is the middle band of the texture's square, so nothing is stretched. (While Aesel remixes it the old grid stands, split in two.)
+      if (!remix) {
+        const key = keyOf(`$${w.code}:${WALL_TEXTURE}`);
+        if (w.sheetKey !== key) {
+          w.sheetKey = key;
+          const tall = (32 * w.height) / w.width, base = 1.5, d = SCREEN - 0.03, north = w.face === 'north';
+          const made = model(({ quad }) => {
+            if (north) quad([16, base, d], [-16, base, d], [-16, base + tall, d], [16, base + tall, d], 0xffffff);
+            else quad([-d, base, -16], [-d, base, 16], [-d, base + tall, 16], [-d, base + tall, -16], 0xffffff);
+          });
+          const tris = made.length / 18, skin = new Float32Array(tris * SKIN_FLOATS), band = tall / 32;
+          for (let t = 0; t < tris; t++) {
+            skin[t * SKIN_FLOATS] = key;
+            for (let k = 0; k < 3; k++) {
+              const o = t * 18 + k * 6, along = north ? (16 - made[o]) / 32 : (made[o + 2] + 16) / 32, up = (made[o + 1] - base) / tall;
+              skin[t * SKIN_FLOATS + 1 + k * 2] = along;
+              skin[t * SKIN_FLOATS + 2 + k * 2] = 0.5 + (0.5 - up) * band;
+            }
+          }
+          setSkin(made, skin);
+          w.sheet = screen(made);
+        }
+        if (textures.resolve(key) >= 0) draw(w.sheet, 0, 0, 0);
+      } else
       if (!w.model || now - (w.at || 0) > 40 || w.wasRemix !== remix) { // (twenty-five times a second: a KidLisp piece moves by its frames, and at eight a second it crawled)
         w.at = now;
         w.wasRemix = remix;
@@ -5017,7 +5063,7 @@ export async function createView(canvas) {
           });
         }));
       }
-      draw(w.model, 0, 0, 0);
+      if (remix && w.model) draw(w.model, 0, 0, 0);
       const tall = (32 * w.height) / w.width;
       if (remixJob) {
         // The new source streams onto the right half of the screen itself.
@@ -5403,6 +5449,7 @@ export async function createView(canvas) {
     },
     effect,
     clearGore: () => gore.clear(), // 🩸 (a room left: what fell there stays there)
+    goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures,
     // 🎭 Models put on the stage by hand (the texture bench, demos): each
