@@ -27,6 +27,7 @@ let drag; // { moved } while a finger is down
 let hits = []; // tap targets from the last paint: { x, y, w, h, go }
 let contentH = 0;
 let noprofileAction, noprofileBtn;
+let ask; // the open tile's choices: { label, color, text, btns: [{ label, go, tone }] }
 
 export function meta({ piece }) {
   return { title: `${piece} - aesthetic.computer`, desc: `Profile for ${piece}.` };
@@ -35,7 +36,7 @@ export function meta({ piece }) {
 export function boot({ params, handle, user, net: n, hud: h, store }) {
   net = n; hud = h;
   visiting = normalize(params[0] || handle());
-  card = cardError = drag = undefined;
+  card = cardError = drag = ask = undefined;
   tab = "mime"; feeds = {}; images = {}; hits = []; scroll = 0; bg = [16, 26, 22];
   if (!visiting) {
     noprofileAction = user ? user.email_verified ? "handle" : "email" : "imnew";
@@ -129,7 +130,53 @@ export function paint({ api, wipe, ink, screen, paste, text, pen, ui }) {
     y += 20;
   }
   contentH = y - scroll - TOP + TOP + PAD;
+  if (ask) paintAsk({ ink, screen, text, pen, paste });
 }
+
+// A tapped tile asks before it goes anywhere, as a link in chat does.
+const TONES = {
+  yes: [[40, 90, 40], [70, 130, 70], [150, 220, 150]],
+  alt: [[0, 90, 105], [120, 255, 255], [170, 240, 240]],
+  no: [[90, 35, 35], [130, 60, 60], [220, 150, 150]],
+};
+function paintAsk({ ink, screen, text, pen, paste }) {
+  hits = [];
+  ink(20, 15, 30, 230).box(0, 0, screen.width, screen.height);
+  // The media sits on top, as large as the screen leaves room for: a lightbox
+  // with the choices under it.
+  const w = min(screen.width - 24, 180), foot = 58;
+  const img = image(ask.post);
+  const room = min(w - 12, screen.height - 24 - foot - 6);
+  const scale = img?.width && room >= 24 ? min(room / img.width, room / img.height) : 0;
+  const iw = scale ? max(1, round(img.width * scale)) : 0, ih = scale ? max(1, round(img.height * scale)) : 0;
+  const top = ih ? ih + 6 : 0, h = foot + top;
+  const x = floor((screen.width - w) / 2), y0 = floor((screen.height - h) / 2), y = y0 + top;
+  ink(35, 30, 50).box(x, y0, w, h);
+  ink(45, 40, 65).box(x + 1, y0 + 1, w - 2, h - 2);
+  ink(80, 70, 110).box(x, y0, w, h, "outline");
+  ink(100, 90, 140).box(x + 1, y0, w - 2, 1);
+  if (ih) {
+    const ix = x + floor((w - iw) / 2);
+    ink(20, 15, 30).box(ix, y0 + 6, iw, ih);
+    paste(img.frames ? img.frames[frameAt(img)] : img, ix, y0 + 6, { scale });
+  }
+  ink(ask.color).write(ask.label, { x: x + 6, y: y + 4 }, undefined, undefined, false, SMALL);
+  const fits = floor((w - 12) / 6);
+  ink(255).write(ask.text.length > fits ? ask.text.slice(0, fits - 1) + "…" : ask.text, { x: x + 6, y: y + 16 });
+  const n = ask.btns.length, bw = 40, bh = 14, gap = n > 2 ? 6 : 12;
+  let bx = x + floor((w - (bw * n + gap * (n - 1))) / 2);
+  const by = y + foot - bh - 6;
+  for (const b of ask.btns) {
+    b.box = { x: bx, y: by, w: bw, h: bh };
+    const over = pen && inside(pen, b.box);
+    const [fill, edge, word] = TONES[b.tone].map((c) => over ? c.map((v) => min(255, round(v * 1.4))) : c);
+    ink(fill).box(bx, by, bw, bh);
+    ink(edge).box(bx, by, bw, bh, "outline");
+    ink(word).write(b.label, { x: bx + floor((bw - text.width(b.label, SMALL)) / 2), y: by + 3 }, undefined, undefined, false, SMALL);
+    bx += bw + gap;
+  }
+}
+const inside = (p, b) => p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h;
 
 function paintTile({ ink, paste, text, pen }, post, x, y, s) {
   const kind = post.media?.kind || "mime";
@@ -172,6 +219,15 @@ export function act({ event: e, jump, store, user, screen }) {
     });
     return;
   }
+  if (ask) {
+    drag = undefined;
+    if (e.is("lift")) {
+      const btn = ask.btns.find((b) => b.box && inside(e, b.box));
+      ask = undefined; // a tap off the buttons closes it
+      btn?.go?.(jump);
+    }
+    return;
+  }
   if (e.is("touch")) drag = { moved: 0 };
   if (e.is("draw") && drag) {
     scroll += e.delta?.y || 0;
@@ -205,18 +261,25 @@ function switchTab(k) {
   if (!feeds[k]) loadFeed(k);
 }
 
-// Where a tap goes. MIMEs open the thread, where the comments are; a kind
-// tab opens the thing itself.
+// Where a tap goes: a tile asks first, then opens the thing itself here.
+// The mime thread, where the comments are, is the second choice; it is the
+// only one for a post that is words or a file and nothing on AC.
 function open(post) {
-  return (jump) => {
-    const m = post.media;
-    if (tab === "mime" || !m) return jump("out:https://mime.ac/" + encodeURIComponent(post.code));
-    if (m.kind === "painting" && m.code) return jump("painting~" + m.code);
-    if (m.kind === "kidlisp" && m.code) return jump("$" + m.code);
-    if (m.kind === "tape" && m.code) return jump("!" + m.code);
-    if (m.kind === "piece" && m.url) return jump(new URL(m.url).pathname.slice(1));
-    if (m.kind === "whistlegraph") return jump("out:" + (m.tokenUrl || m.url));
-    jump("out:https://mime.ac/" + encodeURIComponent(post.code));
+  return () => {
+    const m = post.media, code = m?.code;
+    const thread = (jump) => jump("out:https://mime.ac/" + encodeURIComponent(post.code));
+    const to = (path) => (jump) => jump(path);
+    const [label, text, go] =
+      m?.kind === "painting" && code ? ["View painting?", "#" + code, to("painting~" + code)]
+      : m?.kind === "kidlisp" && code ? ["Run code?", "$" + code, to("$" + code)]
+      : m?.kind === "tape" && code ? ["Play tape?", "!" + code, to("!" + code)]
+      : m?.kind === "piece" && m.url ? ["Run?", tileLabel(post, "piece"), to(new URL(m.url).pathname.slice(1))]
+      : m?.kind === "whistlegraph" && (m.tokenUrl || m.url) ? ["Open URL?", m.title || "whistlegraph", to("out:" + (m.tokenUrl || m.url))]
+      : ["Open URL?", "mime.ac/" + post.code, thread];
+    const btns = [{ label: "open", go, tone: "yes" }];
+    if (go !== thread) btns.push({ label: "thread", go: thread, tone: "alt" });
+    btns.push({ label: "no", tone: "no" });
+    ask = { post, label, color: KIND_COLOR[m?.kind] || KIND_COLOR.mime, text, btns };
   };
 }
 
