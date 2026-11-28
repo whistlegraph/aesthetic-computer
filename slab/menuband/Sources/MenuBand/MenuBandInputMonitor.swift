@@ -21,8 +21,12 @@ final class MenuBandInputMonitor {
     private let dryBus = AVAudioMixerNode()
     private let monoMixer = AVAudioMixerNode()
     /// Tone on the monitored voice (dry path only; the tape's raw stem is
-    /// tapped upstream): a rumble cut and an "air" shelf that takes the
-    /// hiss above 6 kHz down. `notepat.voiceAirCutDb` (default -4) sets it.
+    /// tapped upstream). Wide by default — a headset's own sidetone is the
+    /// reference, and it carries the whole voice: only subsonic rumble and
+    /// the top of the band are trimmed. Three prefs narrow it for a noisy
+    /// mic: `notepat.voiceHighPassHz` (default 20; 0 = off),
+    /// `notepat.voiceLowPassHz` (default 20000; 0 = off) and
+    /// `notepat.voiceAirCutDb` (shelf above 5 kHz, default 0).
     private let voiceEQ = AVAudioUnitEQ(numberOfBands: 3)
     // Downward expander (gate) on the dry voice: hiss between phrases eases
     // down `gateDepth` when the input sits under `gateThreshold`; opens in a
@@ -115,6 +119,39 @@ final class MenuBandInputMonitor {
     private var lastCallbackFrames = 0
     private var monitorChannel = 0      // 0 = mix all, k = device channel k
     private var underflows = 0
+    // MARK: Gap smoothing
+    //
+    // A skipped IO cycle used to reach the ear as a hard edge: the voice cut
+    // to zeros mid-wave, then restarted mid-wave. Two things soften it.
+    // While the ring is empty the missing samples are PREDICTED from the
+    // last few milliseconds of voice (a 16-pole Burg linear predictor run
+    // forward, fading out over ~20 ms) instead of written as silence. And
+    // wherever the read position jumps — after a gap, or when backlog is
+    // shed — the step between the last sample played and the next one is
+    // carried as an offset that eases to nothing over 64 samples, so the
+    // waveform stays continuous. `notepat.monitorConceal` = 0 turns both off.
+    private static let concealOrder = 16
+    private static let concealHistory = 256          // power of two
+    private static let healLength = 64
+    private let concealEnabled: Bool = UserDefaults.standard.object(forKey: "notepat.monitorConceal") == nil
+        || UserDefaults.standard.bool(forKey: "notepat.monitorConceal")
+    private let concealHist = MenuBandInputMonitor.scratch(concealHistory)
+    private let concealF = MenuBandInputMonitor.scratch(concealHistory)
+    private let concealB = MenuBandInputMonitor.scratch(concealHistory)
+    private let concealA = MenuBandInputMonitor.scratch(concealOrder + 1)
+    private let concealTmp = MenuBandInputMonitor.scratch(concealOrder + 1)
+    private var concealIndex = 0
+    private var concealing = false
+    private var concealGain: Float = 0
+    private var lastDry: Float = 0
+    private var healOffset: Float = 0
+    private var healLeft = 0
+    private var heals = 0
+    private static func scratch(_ count: Int) -> UnsafeMutablePointer<Float> {
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        p.initialize(repeating: 0, count: count)
+        return p
+    }
     private var overflows = 0
     private var drops = 0
     private var leadAccum = 0
@@ -198,19 +235,21 @@ final class MenuBandInputMonitor {
         // name — on the main mixer that is the limiter's bus, and taking it
         // unplugs every instrument.
         let outBus = (output as? AVAudioMixerNode)?.nextAvailableInputBus ?? 0
+        let tone = Self.voiceTone(sampleRate: monoFormat.sampleRate)
         let hp = voiceEQ.bands[0]
-        hp.filterType = .highPass; hp.frequency = 80; hp.bandwidth = 0.7; hp.bypass = false
+        hp.filterType = .highPass; hp.frequency = Float(max(1, tone.highPass)); hp.bandwidth = 0.7
+        hp.bypass = tone.highPass <= 0
         let air = voiceEQ.bands[1]
-        let cut = UserDefaults.standard.object(forKey: "notepat.voiceAirCutDb") == nil
-            ? -6.0 : UserDefaults.standard.double(forKey: "notepat.voiceAirCutDb")
-        air.filterType = .highShelf; air.frequency = 5000; air.gain = Float(cut); air.bypass = false
+        let cut = tone.airCut
+        air.filterType = .highShelf; air.frequency = 5000; air.gain = Float(cut); air.bypass = cut == 0
         let lp = voiceEQ.bands[2]
-        lp.filterType = .lowPass; lp.frequency = 12_000; lp.bandwidth = 0.7; lp.bypass = false
+        lp.filterType = .lowPass; lp.frequency = Float(max(1, tone.lowPass)); lp.bandwidth = 0.7
+        lp.bypass = tone.lowPass <= 0
         engine.attach(voiceEQ)
         engine.connect(monoMixer, to: voiceEQ, format: monoFormat)
         engine.connect(voiceEQ, to: [AVAudioConnectionPoint(node: output, bus: outBus)],
                        fromBus: 0, format: monoFormat)
-        NSLog("MenuBand monitor: voice tone — high-pass 80 Hz, air shelf 6 kHz \(cut) dB")
+        NSLog("MenuBand monitor: voice tone — high-pass \(tone.highPass) Hz, low-pass \(tone.lowPass) Hz, air shelf 5 kHz \(cut) dB")
         // Wet → its OWN reader of the ring → time-pitch → echo/space sends.
         // Time-pitch pulls its input on its own cadence; branching the dry
         // source node would drain the ring twice and underflow every other
@@ -318,7 +357,10 @@ final class MenuBandInputMonitor {
         // Cushion: two buffers below 128 frames (a 1.45 ms cycle can't
         // absorb the jitter between the mic unit's thread and the engine's
         // render with one), one buffer from 128 up.
-        let lead = Int(max(32, min(1024, now < 128 ? now * 2 : now)))
+        // `notepat.monitorRingLeadBuffers` overrides the count (1...4): 1 is
+        // the least delay a ring can hold, and every underflow it causes is
+        // counted in the health line, so the trade can be read off the log.
+        let lead = Self.ringLead(forBuffer: now)
         os_unfair_lock_lock(ringLock)
         leadFrames = lead
         os_unfair_lock_unlock(ringLock)
@@ -438,6 +480,33 @@ final class MenuBandInputMonitor {
     }
 
     // MARK: - Device resolution
+
+    /// Reader cushion in frames for a device IO buffer of `frames`.
+    static func ringLead(forBuffer frames: UInt32) -> Int {
+        let d = UserDefaults.standard
+        let key = "notepat.monitorRingLeadBuffers"
+        let buffers = d.object(forKey: key) == nil
+            ? (frames < 128 ? 2.0 : 1.0)
+            : max(1, min(4, d.double(forKey: key)))
+        let floor = d.object(forKey: key) == nil ? 32.0 : Double(max(1, frames))
+        return Int(max(floor, min(1024, (Double(frames) * buffers).rounded())))
+    }
+
+    /// The monitored voice's band limits, read at attach. An unset pref is
+    /// the wide default; 0 switches that filter off. The low-pass stays
+    /// under Nyquist so a 44.1 kHz engine never gets an invalid corner.
+    static func voiceTone(sampleRate: Double) -> (highPass: Double, lowPass: Double, airCut: Double) {
+        let d = UserDefaults.standard
+        func pref(_ key: String, _ fallback: Double) -> Double {
+            d.object(forKey: key) == nil ? fallback : d.double(forKey: key)
+        }
+        let highPass = max(0, min(500, pref("notepat.voiceHighPassHz", 20)))
+        let nyquistSafe = sampleRate > 0 ? sampleRate * 0.45 : 20_000
+        let wantedLow = pref("notepat.voiceLowPassHz", 20_000)
+        let lowPass = wantedLow <= 0 ? 0 : max(2_000, min(nyquistSafe, wantedLow))
+        let airCut = max(-24, min(12, pref("notepat.voiceAirCutDb", 0)))
+        return (highPass, lowPass, airCut)
+    }
 
     private static func resolveInputDevice() -> AudioDeviceID? {
         // Only ever a device in the CURRENT list: after a USB blink this
@@ -672,6 +741,9 @@ final class MenuBandInputMonitor {
                                    frames: frameCount, lead: leadFrames)
         if plan.underrun { underflows += 1 }
         if plan.dropped { drops += 1 }
+        // The next real sample does not follow the last one played when the
+        // read position moved, or when predicted samples filled a gap.
+        var seam = concealEnabled && plan.count > 0 && (plan.start != readIndex || concealing)
         readIndex = plan.start
         let take = ring.isEmpty ? 0 : plan.count
         let channel = monitorChannel
@@ -721,6 +793,24 @@ final class MenuBandInputMonitor {
                     gateGain += (target - gateGain) * (target > gateGain ? 0.0075 : 0.00022)
                     sample *= gateGain
                 }
+                if concealEnabled {
+                    if seam {
+                        seam = false
+                        concealing = false
+                        healOffset = lastDry - sample
+                        healLeft = Self.healLength
+                        heals += 1
+                    }
+                    if healLeft > 0 {
+                        // Raised-cosine ease of the carried step, 1 → 0.
+                        let t = Float(healLeft) / Float(Self.healLength)
+                        sample += healOffset * (0.5 - 0.5 * cosf(.pi * t))
+                        healLeft -= 1
+                    }
+                    concealHist[concealIndex & (Self.concealHistory - 1)] = sample
+                    concealIndex += 1
+                    lastDry = sample
+                }
                 dst[i] = sample
                 if let post = postRing {
                     post[postWriteIndex & (postFrames - 1)] = sample
@@ -730,18 +820,81 @@ final class MenuBandInputMonitor {
             readIndex += take
         }
         if take < frameCount {
+            if concealEnabled, !concealing {
+                concealing = true
+                concealGain = 1
+                healLeft = 0
+                fitPredictor()
+            }
             for i in take..<frameCount {
-                dst[i] = 0
+                // Run the predictor forward in place of the missing input;
+                // with the predictor off this is the old silence.
+                let filled: Float = concealEnabled ? predictNext() : 0
+                dst[i] = filled
                 // Keep the effects clock aligned with the dry output even
                 // while capture is recovering; never replay an old tail.
                 if let post = postRing {
-                    post[postWriteIndex & (postFrames - 1)] = 0
+                    post[postWriteIndex & (postFrames - 1)] = filled
                     postWriteIndex += 1
                 }
             }
         }
         os_unfair_lock_unlock(ringLock)
         return noErr
+    }
+
+    /// Burg's method over the last `concealHistory` samples played: the
+    /// coefficients that best predict each sample from the 16 before it.
+    /// Burg always yields a stable filter, so the extrapolation cannot run
+    /// away. Called under `ringLock` on the render thread; no allocation.
+    private func fitPredictor() {
+        let n = Self.concealHistory, order = Self.concealOrder
+        var energy: Float = 0
+        for i in 0..<n {
+            let x = concealHist[(concealIndex - n + i) & (n - 1)]
+            concealF[i] = x; concealB[i] = x
+            energy += x * x
+        }
+        for i in 0...order { concealA[i] = 0 }
+        concealA[0] = 1
+        // Near-silence has nothing to continue: leave the predictor flat.
+        guard energy.isFinite, energy > 1e-7 else { concealGain = 0; return }
+        for m in 0..<order {
+            var num: Float = 0, den: Float = 0
+            for i in (m + 1)..<n {
+                num += concealF[i] * concealB[i - 1]
+                den += concealF[i] * concealF[i] + concealB[i - 1] * concealB[i - 1]
+            }
+            guard den > 1e-12 else { break }
+            let k = -2 * num / den
+            for i in 0...(m + 1) { concealTmp[i] = concealA[i] + k * concealA[m + 1 - i] }
+            for i in 0...(m + 1) { concealA[i] = concealTmp[i] }
+            var i = n - 1
+            while i > m {
+                let f = concealF[i]
+                concealF[i] = f + k * concealB[i - 1]
+                concealB[i] = concealB[i - 1] + k * f
+                i -= 1
+            }
+        }
+    }
+
+    /// One predicted sample, fading: -60 dB after about 20 ms, because a
+    /// guess about a voice is only worth a few milliseconds.
+    @inline(__always)
+    private func predictNext() -> Float {
+        guard concealGain > 1e-4 else { lastDry = 0; return 0 }
+        let mask = Self.concealHistory - 1
+        var x: Float = 0
+        for k in 1...Self.concealOrder { x -= concealA[k] * concealHist[(concealIndex - k) & mask] }
+        if !x.isFinite { x = 0; concealGain = 0 }
+        x = max(-1, min(1, x))
+        concealHist[concealIndex & mask] = x
+        concealIndex += 1
+        concealGain *= 0.99283
+        let out = x * concealGain
+        lastDry = out
+        return out
     }
 
     /// Wet reader: the dry reader's output, a little behind, scaled by the
@@ -781,6 +934,8 @@ final class MenuBandInputMonitor {
         wetUnderflows = 0
         captures = 0
         underflows = 0
+        let healed = heals
+        heals = 0
         overflows = 0
         drops = 0
         leadAccum = 0
@@ -800,8 +955,8 @@ final class MenuBandInputMonitor {
             }
         }
         let leadMs = sampleRate > 0 ? Double(avgLead) / sampleRate * 1000 : 0
-        NSLog(String(format: "MenuBand monitor: health dev=%u captures=%d lead=%d frames (%.2f ms) pulls=%d underflows=%d drops=%d overflows=%d nan=%d wetUnderflows=%d enabled=%d gain=%.2f duck=%.2f (5 s)",
-                     inputDevice, c, avgLead, leadMs, p, u, d, o, n, wu, enabled ? 1 : 0, gain, duck))
+        NSLog(String(format: "MenuBand monitor: health dev=%u captures=%d lead=%d frames (%.2f ms) pulls=%d underflows=%d drops=%d overflows=%d nan=%d wetUnderflows=%d healed=%d enabled=%d gain=%.2f duck=%.2f (5 s)",
+                     inputDevice, c, avgLead, leadMs, p, u, d, o, n, wu, healed, enabled ? 1 : 0, gain, duck))
     }
 
     // MARK: - Ring memory
