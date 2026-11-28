@@ -180,6 +180,13 @@ function chatView() {
   return { ...sys, messages: sys.messages.filter((m) => hasMediaLink(m.text)) };
 }
 
+// Keep a browser's AC session on its own origin when switching interfaces.
+function htmlClient() {
+  const origin = globalThis.location?.origin;
+  return ["https://aesthetic.computer", "https://www.aesthetic.computer", "https://www.laklok.com"].includes(origin)
+    ? origin + "/html/" : "https://laklok.com/html/";
+}
+
 async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, net, query }) {
   client = new Chat(debug, send);
   commentCounts?.dispose();
@@ -211,7 +218,7 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   for (const token of tokens) {
     if (token === "links") { lakLinksOnly = true; colonLinks = true; }
     if (token === "alle") { lakLinksOnly = false; colonLinks = true; }
-    if (token === "vector") jump("out:https://laklok.com/html/");
+    if (token === "vector") jump(htmlClient());
     // 📺 `laer-klokken~tv` / `laklok~tv` — the broadcast face: no login or
     // message bar, no settings gear; the room is the whole picture.
     if (token === "tv") lakTV = true;
@@ -533,7 +540,7 @@ function act($) {
         const { type, value } = chip.action;
         if (type === "mode" && value === "vector") {
           laklokAction($, "mode_switch_requested");
-          jump("out:https://laklok.com/html/");
+          jump(htmlClient());
         } else if (type === "theme") {
           if (lakTheme !== value) laklokAction($, "theme_changed");
           lakTheme = value;

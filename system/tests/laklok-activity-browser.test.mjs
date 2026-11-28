@@ -52,5 +52,24 @@ test("HTML laklok records repeated control use and send requests without exporti
     await page.evaluate(() => { window.acVisitTrackingDisabled = true; });
     await page.locator("#gear").click(); await page.locator("#gear").click();
     await page.waitForTimeout(100); assert.equal(events.length, count);
+    // Exercise the email-code handoff on the AC origin too. Both records
+    // must describe the same unexpired session before posting is enabled.
+    const otp = await context.newPage();
+    await otp.addInitScript(() => {
+      localStorage.setItem("session-aesthetic", btoa(JSON.stringify({
+        accessToken: "fixture-access", account: { id: "auth0|fixture" },
+      })));
+      if (!localStorage.getItem("ac-otp-session")) localStorage.setItem("ac-otp-session", JSON.stringify({
+        access: "fixture-access", sub: "auth0|fixture", expires: Date.now() + 3600000,
+      }));
+    });
+    await otp.goto("https://aesthetic.computer/html/");
+    await otp.waitForFunction(() => window.acAccountActivity && !document.getElementById("input").disabled);
+    for (const change of [{ expires: 1 }, { expires: Date.now() + 3600000, sub: "other" }]) {
+      await otp.evaluate(change => localStorage.setItem("ac-otp-session",
+        JSON.stringify({ ...JSON.parse(localStorage.getItem("ac-otp-session")), ...change })), change);
+      await otp.reload();
+      await otp.waitForFunction(() => window.acAccountActivity && document.getElementById("input").disabled);
+    }
   } finally { await browser.close(); }
 });

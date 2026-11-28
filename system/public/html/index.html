@@ -360,7 +360,7 @@
   .gate .cancel { color: var(--bad); cursor: pointer; margin-left: 6px; }
   a { color: var(--url); }
 </style>
-<script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261105-notepat" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261128-laklok-html" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
   <header>
@@ -426,6 +426,9 @@ function laklokEvent(name) { window.acAccountActivity?.action("laklok_" + name);
 // you sign in at laklok.com — same origin, same token the raster client sends.
 
 const REST = "https://aesthetic.computer/api/chat-messages?instance=clock";
+const acHost = ["aesthetic.computer", "www.aesthetic.computer"].includes(location.hostname);
+const rasterUrl = acHost ? "/laer-klokken" : "/";
+const signInLink = acHost ? '<a href="/laer-klokken">Laer Klokken</a>' : '<a href="/">laklok.com</a>';
 const HANDLE_API = "https://aesthetic.computer/handle";
 const WS_HOST = "chat-clock.aesthetic.computer";
 
@@ -567,7 +570,7 @@ document.addEventListener("click", (e) => {
 $settings.addEventListener("click", (e) => {
   const chip = e.target.closest(".chip");
   if (!chip) return;
-  if (chip.dataset.mode === "raster") { laklokEvent("mode_switch_requested"); location.href = "https://laklok.com"; }
+  if (chip.dataset.mode === "raster") { laklokEvent("mode_switch_requested"); location.href = rasterUrl; }
   if (chip.dataset.tema) {
     if (theme !== chip.dataset.tema) laklokEvent("theme_changed");
     applyTheme(chip.dataset.tema); reportTheme();
@@ -1261,6 +1264,16 @@ function decodeJwtSub(token) {
 function findAcSession() {
   const now = Date.now() / 1000;
   let best = null, expired = false;
+  // Email-code login stores its expiry beside the session adopted by AC boot.
+  try {
+    const encoded = localStorage.getItem("session-aesthetic");
+    const otp = JSON.parse(localStorage.getItem("ac-otp-session"));
+    const handed = encoded && JSON.parse(atob(decodeURIComponent(encoded)));
+    if (otp?.sub && otp.access && otp.sub === handed?.account?.id && otp.access === handed.accessToken) {
+      if (otp.expires > Date.now() + 30000) return { sub: otp.sub, token: otp.access };
+      expired = true;
+    }
+  } catch { /* No matching email-code session. Check the browser SDK cache. */ }
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (!key || !key.startsWith("@@auth0spajs@@")) continue;
@@ -1288,8 +1301,8 @@ async function initAuth() {
     $send.disabled = true;
     setGate(
       session?.expired
-        ? 'session expired — sign in again at <a href="https://laklok.com" target="_blank" rel="noopener">laklok.com</a>, then reload.'
-        : 'reading live. posting opens when you’re signed in at <a href="https://laklok.com" target="_blank" rel="noopener">laklok.com</a>.',
+        ? `session expired — sign in again at ${signInLink}.`
+        : `reading live. posting opens when you’re signed in at ${signInLink}.`,
     );
     return;
   }
@@ -1372,7 +1385,7 @@ function connect() {
     } else if (type === "joined" || type === "left") {
       setPresence(content.chatters ?? content.handles, content.here);
     } else if (type === "unauthorized") {
-      setGate('not authorized — sign in again at <a href="https://laklok.com" target="_blank" rel="noopener">laklok.com</a>, then reload.');
+      setGate(`not authorized — sign in again at ${signInLink}.`);
     } else if (type === "too-long") {
       setGate(`too long — max ${content.maxChars ?? 128} characters.`);
     } else if (type === "muted") {

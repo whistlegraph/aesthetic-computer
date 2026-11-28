@@ -1,4 +1,4 @@
-import { ACTIVE_BUCKETS, VISIT_ACTIONS, automatedVisit, visitProperty, visitSurface, visitReferrer, visitLinkAction, visitMediaStart, aeselVisitContext, notepatVisitContext } from "./visit-model.mjs?v=20261122-room";
+import { ACTIVE_BUCKETS, VISIT_ACTIONS, automatedVisit, visitProperty, visitSurface, visitReferrer, visitLinkAction, visitMediaStart, aeselVisitContext, notepatVisitContext } from "./visit-model.mjs?v=20261128-laklok-html";
 
 const ENDPOINT = "https://aesthetic.computer/api/visit-track";
 

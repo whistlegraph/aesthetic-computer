@@ -93,6 +93,17 @@ test("property identity comes from a reviewed HTTPS origin, not submitted data",
   assert.equal(validateVisit(value, "https://shop.aesthetic.computer").property, "shop.aesthetic.computer");
 });
 
+test("only the public Laklok HTML interface gets its own landing count", () => {
+  for (const host of ["laklok.com", "www.laklok.com", "aesthetic.computer", "www.aesthetic.computer"]) {
+    for (const path of ["/html", "/html/", "/html/index.html"]) assert.equal(visitSurface(path, host), "laklok-html");
+    assert.equal(visitSurface("/html/mail/", host), null);
+    assert.equal(visitSurface("/", host), "home");
+    assert.equal(validateVisit({ ...snapshot(), surface: "laklok-html" }, "https://" + host).surface, "laklok-html");
+  }
+  assert.equal(visitSurface("/html/", "p5.aesthetic.computer"), "other");
+  assert.equal(validateVisit({ ...snapshot(), surface: "laklok-html" }, "https://jas.life"), null);
+});
+
 test("the public Whistlegraph room has a distinct surface on its own hosts", () => {
   for (const host of ["whistlegraph.org", "www.whistlegraph.org"]) {
     assert.equal(visitSurface("/chat", host), "room");
