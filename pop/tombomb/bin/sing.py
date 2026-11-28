@@ -68,7 +68,10 @@ def sing(job):
     rng = np.random.default_rng(len(job["key"]))
     last_end = min(n, A["syl"][count - 1][1] + 6)
     pos, f0 = [], []
-    pre = [f for f in range(max(0, A["syl"][0][0] - 2), on[0]) if not quiet[f]]
+    # "vowels": no words. Each syllable gives only the middle of its vowel (past the glide in, short of the
+    # dying and the close), held for the whole of its notes; no consonant is sung or laid back.
+    vow = bool(job.get("vowels"))
+    pre = [] if vow else [f for f in range(max(0, A["syl"][0][0] - 2), on[0]) if not quiet[f]]
     pos += pre; f0 += [0.0] * len(pre)
     slots = [job["starts"][i + 1] - job["starts"][i] for i in range(len(on) - 1)] + [job["end_hold"]]
     prev = job["notes"][0][0][1] - 0.4
@@ -81,13 +84,16 @@ def sing(job):
         for f in range(a, max(a + 1, b)):
             run = run + 1 if quiet[f] else 0
             if run <= 6: frames.append(f)
+        if vow:
+            vf = [f for f in range(a, max(a + 1, b)) if v[f]] or frames
+            frames = vf[int(0.3 * len(vf)):max(int(0.3 * len(vf)) + 2, int(0.8 * len(vf)))]
         # A word's close is spoken, not sung, and takes the time it took: the voice dying away after the
         # vowel, then its consonants and the next word's opening. Under a long word that was the whole
         # of its last note ("earth" ends in 0.25 s of dying and 0.4 s of breath and th; the chorale's
         # third note is 0.6 s). The close gets two fifths of that note and 0.22 s at most: the quietest
         # of it goes first, so the th and the next word's opening stay.
         fr = np.array(frames); vo = v[fr]; T = max(2, FR(L)); loud = A["loud"][fr]
-        if len(job["notes"][i]) > 1 and vo.any():
+        if not vow and len(job["notes"][i]) > 1 and vo.any():
             top = int(np.argmax(np.where(vo, loud, 0))); room = FR(min(0.22, 0.4 * (L - job["notes"][i][-1][0])))
             close = np.where((~vo) | ((np.arange(len(fr)) > top) & (loud < loud[top] * 10 ** -1.2)))[0]
             if len(close) > room >= 4:
@@ -115,7 +121,7 @@ def sing(job):
             # (the track's sixteenths), up and down by as much as `depth` semitones by the end of the word
             if quake and i == quake["on"]: mm += quake["depth"] * (tq / L) ** 1.6 * np.sin(2 * np.pi * quake["rate"] * tq)
             held = tq - notes[k][0]; mm += job.get("vib", 0.06) * min(1, max(0, (held - 0.25) / 0.25)) * np.sin(2 * np.pi * 5.2 * tq)
-            pos.append(src); f0.append(440 * 2 ** ((mm - 69) / 12) if v[min(int(round(src)), n - 1)] else 0.0)
+            pos.append(src); f0.append(440 * 2 ** ((mm - 69) / 12) if vow or v[min(int(round(src)), n - 1)] else 0.0)
         prev = notes[-1][1]
     pos = np.clip(np.array(pos, float), 0, n - 1.001); f0 = np.array(f0)
     lo = np.floor(pos).astype(int); hi = np.minimum(lo + 1, n - 1); w = (pos - lo)[:, None]
@@ -145,6 +151,11 @@ def sing(job):
         # and it is shaken in loudness with it: each shake a dip, deeper as the word goes on
         a = int((len(pre) * FP / 1000 + job["starts"][quake["on"]]) * PFS); Lq = slots[quake["on"]]; b = min(len(y), a + int(Lq * PFS)); t = np.arange(b - a) / PFS
         y[a:b] *= 1 - quake.get("dip", 0.55) * (t / Lq) ** 1.3 * (0.5 - 0.5 * np.cos(2 * np.pi * quake["rate"] * t))
+    if vow:
+        # with no consonant to start it, each vowel swells in, and the last one dies away
+        t = np.arange(len(y)) / PFS
+        for k, s0 in enumerate(job["starts"]): y *= 1 - (1.0 if k == 0 else 0.5) * np.exp(-np.maximum(0, t - s0) / 0.05) * (t >= s0 - 0.03)
+        fade = min(len(y), int(0.3 * PFS)); y[-fade:] *= np.linspace(1, 0, fade) ** 1.5
     tail = int(0.08 * PFS); y[-tail:] *= np.linspace(1, 0, tail)
     assert np.isfinite(y).all(), slug
     return len(pre) * FP / 1000, y / (np.abs(y).max() + 1e-9)

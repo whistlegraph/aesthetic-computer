@@ -67,7 +67,7 @@ smoothed with a 2.5 ms attack and a 6 ms release. The sound is three things.
 
 158 gestures, 242 strokes, placed as features and not as a layer:
 
-- **intro, breakdown:** slow drags across every seam, out and back. These are sent to the cathedral and sit 4 dB forward.
+- **breakdown:** slow drags across every seam, out and back. These are sent to the cathedral and sit 4 dB forward. (The intro had them too; birds sing there now: a two-note whistle and a warble by turns, far off, the one voice here that is not a tom.)
 - **exposition:** a fingernail at the edge after the snares of every other bar; a scratch every fourth bar.
 - **drops:** back-and-forth scratches in sixteenths and triplets, every other bar.
 - **sequence:** a quick rub at the rim before beats three and one, every other bar.
@@ -341,7 +341,7 @@ fifths         Fm · Bbm · Eb · Ab · Db · Bbm · C · C
 
 | Section | From | Bars | BPM | Gears | What happens |
 |---|---|---|---|---|---|
-| i · intro | 0:00 | 16 | 163–174 | 5 | Kick on every beat, hats, slow drags; bass and the subject 20 m off from bar 9; snare from bar 13; a far floor tom every fourth bar |
+| i · intro | 0:00 | 16 | 163–174 | 5 | Kick on every beat, hats, birds far off; bass and the subject 20 m off from bar 9; snare from bar 13; a far floor tom every fourth bar |
 | ii · exposition | 0:22 | 16 | 163–180 | 5 4 3 | Two-step with flams. Subject in the tenor, the alto answering from 14 m, then close; countersubject in the lead. The chorale, twice. Bar 8 ends on a hit left to ring |
 | iii · drop | 0:45 | 16 | 171–195 | 6 5 | The riff over a chopped two-step with a fat backbeat. Bass in eighths, then donks. Subject in tenor and, twice as fast, lead. The subject four times as slow on top, then mirrored |
 | iv · sequence | 1:06 | 16 | 154–180 | 6 5 4 3 2 1 | Half-time rock in the mud, round the fifths: the riff slow, a wobble bass, lead arpeggios. The falling sevenths, twice. Bar 8 stops for half a bar |

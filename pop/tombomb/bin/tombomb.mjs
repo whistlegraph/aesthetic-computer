@@ -287,6 +287,11 @@ function scratches(at, b, speed = 2.1) {
   if (b % 4 === 3) { scratch(at(b, 2), TRIPLET, o); scratch(at(b, 13), [1, 1, 1], o); }
   if (b % 4 === 0) { scratch(at(b), [1, 1], o); scratch(at(b, 6), [1, 1], o); }
 }
+// a bird, far off in the cathedral: a "whistle" is two held notes falling a third, a "warble" a run of quick
+// chirps; both take their notes from the chord of the bar. (2026-11-28, @jeffrey: the intro's slow drags were
+// "zippery… weird… I'd prefer lighter whistles or birdsong". They are the one thing here that is not a tom.)
+const birds = [];
+const bird = (step, kind, { pan = 0, dist = 18, vel = 1 } = {}) => birds.push({ step, kind, pan, dist, vel });
 // a fingernail at the edge, answering each snare
 const nails = (at, b) => [5.5, 13.5].forEach((p, j) => stroke(at(b, p), 1.4, .9, .97, 2.3, { pan: j ? -.45 : .45, tune: j ? 7 : 0 }));
 
@@ -372,7 +377,7 @@ function rfill(t0, count, gap = 1, vel = 1, more = {}) {
 
 // ════ i · intro: something to mix on ══════════════════════════════════
 {
-  const at = section("i · intro", GROUND, 16, "kick on every beat and hats; from bar 5 open hats; from bar 9 the bass and the subject, quietly and 20 m off, in the tenor; from bar 13 the snare; slow drags across the head; a far floor tom left to ring every fourth bar");
+  const at = section("i · intro", GROUND, 16, "kick on every beat and hats; from bar 5 open hats; from bar 9 the bass and the subject, quietly and 20 m off, in the tenor; from bar 13 the snare; birds far off, a two-note whistle and a warble by turns; a far floor tom left to ring every fourth bar");
   for (let b = 1; b <= 16; b++) {
     drums(at(b), b > 12 ? "four" : "floor", .95);
     hats(at(b), b < 5 ? 5 : b < 9 ? 7 : 9, { rot: b, vel: .9, open: b > 4 });
@@ -382,8 +387,8 @@ function rfill(t0, count, gap = 1, vel = 1, more = {}) {
   rfill(at(16), 8, 1, .8, { dist: 12 });
   fill(at(16, 8), 8, 1, .9);
   for (let b = 1; b <= 15; b += 2) {
-    stroke(at(b, 4), 10, .05, .95, .9 + .04 * b, { pan: b % 4 === 1 ? -.5 : .5, nave: .5 });
-    stroke(at(b + 1, 2), 8, .95, .1, 1, { pan: b % 4 === 1 ? .5 : -.5, tune: 7, nave: .5 });
+    bird(at(b, 4), "whistle", { pan: b % 4 === 1 ? -.5 : .5 });
+    bird(at(b + 1, 2), "warble", { pan: b % 4 === 1 ? .5 : -.5, dist: 26 });
   }
   scrapeUp(at(17), 8);
   swells.push(at(17));
@@ -656,12 +661,33 @@ function lay(out, y, i0, gain, pan, behind = 0, dist = 0) {
 const BUS = {
   kick: { level: -12.5, send: 0 }, bass: { level: -13.5, send: 0, drive: .8 }, snare: { level: -17, send: .16 }, hats: { level: -23.5, send: .05 },
   tenor: { level: -19.5, send: .2 }, alto: { level: -21, send: .25 }, lead: { level: -22, send: .3 }, choir: { level: -19.5, send: .3 }, fx: { level: -19.5, send: .3 },
-  scrape: { level: -24.5, send: .08 }, song: { level: -15, send: .1, nave: .85 },
+  scrape: { level: -24.5, send: .08 }, bird: { level: -27, send: .2, nave: .7 }, song: { level: -15, send: .1, nave: .85 },
   riff: { level: -18.5, send: .12, drive: 1.6 }, donk: { level: -17.5, send: .04 }, wob: { level: -15.5, send: 0 }, rev: { level: -20, send: .15, nave: .35 },
   bomb: { level: Number(process.env.TOMBOMB_BOMB ?? -11), send: .1, nave: .3 },
   vox: { level: Number(process.env.TOMBOMB_VOX_DB ?? -14), send: .3, nave: .65 },
 };
 const bus = Object.fromEntries(Object.keys(BUS).map((k) => [k, stereo()])), nave = Object.fromEntries(Object.keys(BUS).map((k) => [k, stereo()]));
+// the birds: each note is a sine near 3 kHz with a little breath in it, bent as a syrinx bends it
+{
+  const rand = rng(1128);
+  const note = (midi, secs, bend, { trill = 0, breath = .05 } = {}) => {            // bend: semitones from start to end
+    const n = Math.round(secs * SR), y = new Float32Array(n), f0 = 440 * 2 ** ((midi - 69) / 12);
+    for (let i = 0, ph = 0, lp = 0; i < n; i++) {
+      const x = i / n, env = Math.sin(Math.PI * Math.min(1, x / .18) / 2) ** 2 * Math.sin(Math.PI * Math.min(1, (1 - x) / .35) / 2) ** 2;
+      ph += 2 * Math.PI * f0 * 2 ** ((bend * x * x + trill * Math.sin(2 * Math.PI * 27 * i / SR)) / 12) / SR;
+      lp += .35 * ((rand() * 2 - 1) - lp);
+      y[i] = env * (Math.sin(ph) * (1 + breath * 6 * lp) + .12 * Math.sin(2 * ph) + breath * lp);
+    }
+    return y;
+  };
+  for (const b of birds) {
+    const c = chordAt(b.step), top = (k) => 89 + c.pcs[((k % 3) + 3) % 3] + 12 * Math.floor(k / 3);   // the chord, from F6 up
+    let t = timeAt(b.step); b.time = +t.toFixed(5); b.notes = [];
+    const put = (midi, secs, bend, o) => { lay(bus.bird, note(midi, secs, bend, o), Math.round(t * SR), b.vel, b.pan + .15 * (rand() - .5), 0, b.dist); b.notes.push(midi); t += secs; };
+    if (b.kind === "whistle") { const k = 3 + Math.floor(rand() * 2); put(top(k), .42, -.35); t += .07; put(top(k - 1), .5, -.5, { trill: .08 }); if (rand() < .4) { t += .05; put(top(k - 1), .34, -.4); } }
+    else { const k0 = 2 + Math.floor(rand() * 3), count = 4 + Math.floor(rand() * 4); for (let j = 0; j < count; j++) { put(top(k0 + (j % 3 === 2 ? 2 : j % 2)), .055 + .03 * rand(), j % 2 ? 1.8 : -1.4, { breath: .03 }); t += .03 + .03 * rand(); } put(top(k0 + 1), .26, -1, { trill: .25 }); }
+  }
+}
 events.sort((a, b) => a.step - b.step);
 for (const e of events) {
   e.time = +(e.t ?? timeAt(e.step)).toFixed(5);
@@ -679,6 +705,9 @@ for (const e of events) {
 // and its mirror, the falling sevenths and the voice above them, the hook, the last note) the choir sings an
 // octave under it, with two words. In each four bars "earth" is held over whatever notes the first two bars
 // have and "quake" over the next two's.
+//   · No words (2026-11-28, @jeffrey: "lose the vocals… just vowels… no consonants"). The words were "earth"
+//     and "quake"; only the middle of each one's vowel is sung now, "er" and "ay", swelling in with nothing to
+//     start it. TOMBOMB_WORDS=1 sings the words again; "earth" and "quake" below are those two vowels.
 //   · On a tune: two soft readings, one to each side. On the hook a third sings under them, on the nearest
 //     note of the chord a third or so down. Over the hook and the chorale a fourth is an octave above (the
 //     top line's own pitch), quiet and far back. A second line (the chorale's second voice, the voice above
@@ -703,7 +732,7 @@ if (process.env.TOMBOMB_VOX !== "0" && sung.length) {
       const line = (how) => words.map((g) => g.map(([t, m]) => [+(sec(t) - sec(g[0][0])).toFixed(4), how === "under" ? under(m - down, chordAt(tune.t0 + t)) : m - down + (how === "over" ? 12 : 0)]));
       const quake = words.length > 1 ? { on: 1, rate: +(16 / (sec(last[0][0] + 16) - sec(last[0][0]))).toFixed(3), depth: .7, dip: .55 } : null;
       const voice = (part, notes, more) => jobs.push({ key: `v${ti}-${w}-${part}`, tune: tune.label, part, cadence: TEMPER[jobs.length % TEMPER.length], step: p0, starts: words.map((g) => +sec(g[0][0]).toFixed(4)), notes,
-        end_hold: +(.94 * (sec(ends) - sec(last[0][0]))).toFixed(4), angel: true, glide: .11, vib: .08, nat: .05, ...(quake ? { quake } : {}), ...more });
+        end_hold: +(.94 * (sec(ends) - sec(last[0][0]))).toFixed(4), vowels: process.env.TOMBOMB_WORDS !== "1", angel: true, glide: .11, vib: .08, nat: .05, ...(quake ? { quake } : {}), ...more });
       if (second) voice("one", line(), { halo: .2, pan: ti % 2 ? .18 : -.18, gain: .6 });
       else { voice("left", line(), { halo: .3, pan: -.45, gain: .8 }); voice("right", line(), { halo: .3, pan: .45, gain: .8 }); }
       if (hook) voice("under", line("under"), { halo: .15, pan: -.15, gain: .6 });
@@ -1009,7 +1038,7 @@ for (const [k, b] of Object.entries(bus)) {
   if (BUS[k].drive) { const a = BUS[k].drive / loudPart(b.L, b.R); for (let i = 0; i < N; i++) { b.L[i] = Math.tanh(b.L[i] * a) / a; b.R[i] = Math.tanh(b.R[i] * a) / a; } }
   const loud = k === "scrape" ? loudPart(flat.L, flat.R) : loudPart(b.L, b.R), g = loud > 0 ? 10 ** (BUS[k].level / 20) / loud : 0, all = BUS[k].nave ?? 0;   // (a bus with nothing in it stays nothing)
   gains[k] = g;
-  levels[k] = { strokes: k === "scrape" ? scrapes.length : k === "song" ? songs.length : k === "donk" ? donks.length : k === "wob" ? wobs.length : k === "bomb" ? bombs.length : k === "vox" ? vox.length : events.filter((e) => e.bus === k).length, gainDb: dB(g), loudRms: BUS[k].level };
+  levels[k] = { strokes: k === "scrape" ? scrapes.length : k === "song" ? songs.length : k === "donk" ? donks.length : k === "wob" ? wobs.length : k === "bomb" ? bombs.length : k === "vox" ? vox.length : k === "bird" ? birds.length : events.filter((e) => e.bus === k).length, gainDb: dB(g), loudRms: BUS[k].level };
   for (let i = 0; i < N; i++) {
     const d = k === "bomb" ? 1 : blown[i], l = b.L[i] * g * d, r = b.R[i] * g * d;
     L[i] += l; R[i] += r; send.L[i] += l * BUS[k].send; send.R[i] += r * BUS[k].send;
@@ -1205,6 +1234,6 @@ const report = {
   levels, limiter: { drive: DRIVE, makeupDb: dB(makeup), passes, reductionDb: { mean: +(reduced.reduce((a, b) => a + b, 0) / reduced.length).toFixed(2), p95: +reduced[Math.floor(reduced.length * .95)].toFixed(2), max: +reduced.at(-1).toFixed(2) } },
   loudness: { wav: loudness(WAV), mp3: loudness(MP3) },
 };
-writeFileSync(resolve(OUT, "tombomb.json"), JSON.stringify({ ...report, events, scrapes, songs, donks, wobs }, null, 1));
+writeFileSync(resolve(OUT, "tombomb.json"), JSON.stringify({ ...report, events, scrapes, birds, songs, donks, wobs }, null, 1));
 const { ride: _, kinds, levels: __, ...short } = report;
 console.log(JSON.stringify(short, null, 1));
