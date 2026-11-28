@@ -24,6 +24,22 @@ export const BIKE = {
   top: 120, // highest it goes over the land, metres
 };
 
+// 🚪 A bike is a thing in the room, not a thing called up (2026-11-28): it stands parked, a body beside it (within BOARD metres) gets in, and getting out leaves it where it is: in the air, it falls. Its cabin flips up and back on a hinge at its tail to let the body in or out: LID_TICKS of that, at the match's sixty a second.
+export const BOARD = 2.6, LID_TICKS = 54, LID_OPEN = 1.05;
+// How far open the cabin is, `since` ticks after it was let go (0 shut, 1 right up): up quickly, held, down again.
+export const lidAt = (since) => (since < 0 || since >= LID_TICKS ? 0 : since < 10 ? since / 10 : since < 34 ? 1 : 1 - (since - 34) / (LID_TICKS - 34));
+// The free bike a body may get in to: the nearest within BOARD of it. `bikes`: [id, x, y, z, yaw, rider, since] as a snapshot has them, or the match's own records.
+export function boardable(bikes, p) {
+  let best = null, near = BOARD;
+  for (const b of bikes || []) {
+    const [x, y, z, rider] = Array.isArray(b) ? [b[1], b[2], b[3], b[5]] : [b.x, b.y, b.z, b.rider];
+    if (rider >= 0) continue;
+    const d = Math.hypot(x - p.x, z - p.z);
+    if (d < near && Math.abs(y - p.y) < 2.5) { near = d; best = b; }
+  }
+  return best;
+}
+
 // Where a bike may be ridden: not in a game's side-on arena or the inner sea,
 // and not under a low roof (the cellar's). Judged where the body stands
 // (`at`: { x, y, z }, y at the eyes), not by the room: the plaza's lobby is a

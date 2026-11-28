@@ -1,10 +1,11 @@
 import { BASEMENT, DEPTH, cellarFixtures } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
+import { startRaxAudience } from './rax-audience.mjs';
 import { flyover } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
-import { rideable } from './bike.mjs';
+import { rideable, boardable } from './bike.mjs';
 import { hungFor } from './orbits.mjs';
 import { NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
@@ -2129,6 +2130,7 @@ function connect(adopt = null) {
       sfx.ringMove(data.seat === seat ? 5 : 8);
     }
     if (data.type === 'identity') {
+      socket.audienceIdentified = true;
       owner = data.owner;
       prompt.busy = seat >= 0 && jobs.filter((j) => j.owner === owner).length >= 3;
       // 🧱 Known to the room again (a new socket): a build of ours it already spoke of joins the line, and an asking it never answered is said again under its own name.
@@ -2614,6 +2616,11 @@ function pressKey(type, code, key) {
   document.dispatchEvent(e);
 }
 const typing = () => prompt.open || chat.open;
+const sampleAudience = startRaxAudience(window, {
+  open: () => sheetOpen && sheetShown && !typing(),
+  socket: () => ws && !ws.left && ws.readyState <= WebSocket.OPEN ? ws : null,
+  send: message => ws?.audienceIdentified && send(message),
+});
 const touchMode = () => (seat < 0 || down || radial.open || menu ? null : chalkMode ? 'chalk' : typing() ? 'typing' : canBike() ? 'play' : null);
 // 👆 A tap on the play surface is an order, as in a game of units: a place on the ground, and the body walks there; a gun lying loose, and it walks on to it (which takes it up); a head, with a gun in hand, and it turns to the head and fires. A stick moved, or a second tap, replaces the order.
 let tapWalk = null, tapFireAt = 0;
@@ -2633,6 +2640,11 @@ function tapOrder(x, y, now) {
       return;
     }
   }
+  // 🛵 A free bike tapped: walked to, and got in to.
+  for (const b of snapshot?.bikes || []) if (b[5] < 0 && !player.bike && near({ x: b[1], y: b[2] - 0.9, z: b[3] }) > 0.99) {
+    tapWalk = { x: b[1], z: b[3], y: b[2] - eyeHeight(), grab: true, board: b[0], until: now + 15000, last: { x: player.x, z: player.z }, stuckAt: now };
+    inputAt = now; return;
+  }
   const gun = goalGun(), feet = player.y - eyeHeight();
   if (gun && near(gun) > 0.985) tapWalk = { x: gun.x, z: gun.z, y: gun.y - 0.6, grab: true };
   else if (ray.y < -0.03) {
@@ -2647,7 +2659,8 @@ function tapWalkStep(now, elapsed, stick) {
   if (tapFireAt && now >= tapFireAt) { tapFireAt = 0; useQueued = true; }
   if (!tapWalk) return null;
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
-  if (!player || down || stick || now > tapWalk.until || far < (tapWalk.grab ? 0.15 : 0.35) || (tapWalk.grab && !goalGun())) return (tapWalk = null);
+  if (tapWalk.board && player && far < 1.6) { bikeQueued = true; return (tapWalk = null); }
+  if (!player || down || stick || now > tapWalk.until || far < (tapWalk.grab ? 0.15 : 0.35) || (tapWalk.grab && !tapWalk.board && !goalGun())) return (tapWalk = null);
   if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > 0.25) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
   if (!touch.look && far > 1) {
@@ -3597,6 +3610,7 @@ function step(now, xr) {
     chalkMode = null;
     releaseInput();
   }
+  sampleAudience(pads, xr);
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
   if (!xr) { xrTable = null; xrBody = false; }
   inHeadset = !!xr;
@@ -4090,7 +4104,7 @@ function step(now, xr) {
         return at;
       })(),
       fire: (firing || fireQueued) && locked(),
-      bike: bikeQueued,
+      bike: bikeQueued && (!!player?.bike || !!boardable(snapshot?.bikes, player)), // 🛵 (on foot: only beside a free bike, as the room judges it)
       duck: !!player?.bike && (keys.has('ShiftLeft') || keys.has('ShiftRight') || gamepad.backHeld),
     };
     if (flat()) {
@@ -4461,7 +4475,7 @@ function step(now, xr) {
       : snapshot.left ? { text: 'blast the red heads!', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
       : { text: `wait for wave ${snapshot.wave + 1} on the bell`, count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null,
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
-    tapTo: tapWalk, beat: stageBeat(),
+    tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
     stickAim: gamepad?.lookRaw ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
     trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so

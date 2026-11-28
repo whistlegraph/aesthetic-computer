@@ -15,10 +15,12 @@ import {
   reflect,
   WORLD,
   CLOCK,
+  CFG,
  HORIZON, FALL_Y, muzzleOf, muzzleAt } from './world.mjs';
 import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
+import { BIKE, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
 
 // Input from a real network arrives late and in bursts. A batch carries the
@@ -51,6 +53,8 @@ export class Match {
     this.tick = 0;
     this.objects = [];
     this.walls = [];
+    this.bikes = []; // 🛵 the cabin bikes standing in this room (bike.mjs): { id, x, y, z, yaw, rider, vy, lidAt, home }
+    this.bikeId = 0;
     this.open = null; // The sides that lead to a neighbour (world.mjs move).
     this.half = WORLD; // The room's half-width (world.mjs halfOf); the server sets it.
     this.phase = 'waiting';
@@ -705,7 +709,39 @@ export class Match {
     // Someone arriving never moves or stops whoever is already here: the
     // match is simply on (a round that ends still resets, with its countdown).
     if (this.count === 2 && this.phase === 'waiting') this.phase = 'playing';
+    this.parkBikes();
     return seat;
+  }
+
+  // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
+  parkBikes() {
+    if (this.arena || !rideable(this.walls, false)) return;
+    while (this.bikes.length < Math.min(4, this.count)) {
+      const n = this.bikes.length, at = spawn(0, 0, this.half), home = { x: at.x + 2.6 + n * 1.7, y: at.y + BIKE.hover + BIKE.seat, z: at.z - 1.2, yaw: 0 };
+      this.bikes.push({ id: `bike-${++this.bikeId}`, ...home, rider: -1, vy: 0, lidAt: -999, home });
+    }
+  }
+  // 🛵 Each tick: a ridden bike is where its rider is (and one whose rider has gone is let go); a bike left in the air falls to what is under it; one that fell off a roof to the street is stood back where it was parked.
+  stepBikes() {
+    this.parkBikes();
+    for (const s of this.seats) {
+      const p = s?.player;
+      if (p?.bike && p.alive && !this.bikes.some((b) => b.rider === p.seat)) this.bikes.push({ id: `bike-${++this.bikeId}`, x: p.x, y: p.y, z: p.z, yaw: p.yaw, rider: p.seat, vy: 0, lidAt: -999, home: null }); // (a body that came in already riding)
+    }
+    const slab = this.walls.find((b) => b.slab);
+    for (const b of this.bikes) {
+      const p = b.rider >= 0 ? this.seats[b.rider]?.player : null;
+      if (p?.bike && p.alive) { b.x = p.x; b.y = p.y; b.z = p.z; b.yaw = p.yaw; b.vy = 0; continue; }
+      if (b.rider >= 0) { b.rider = -1; b.lidAt = this.tick; }
+      if (b.backAt) { if (this.tick >= b.backAt) { Object.assign(b, b.home || {}, { vy: 0, backAt: 0 }); } continue; }
+      const feet = b.y - CFG.eyeHeight - BIKE.seat - BIKE.hover;
+      let floor = slab && !(b.x >= slab.xMin && b.x <= slab.xMax && b.z >= slab.zMin && b.z <= slab.zMax && feet > -0.5) ? FALL_Y - CFG.eyeHeight : 0;
+      for (const w of [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)]) if (!w.ceiling && !w.slab && b.x >= w.xMin && b.x <= w.xMax && b.z >= w.zMin && b.z <= w.zMax && w.yMax <= feet + 0.3) floor = Math.max(floor, w.yMax);
+      const rest = floor + BIKE.hover + BIKE.seat + CFG.eyeHeight;
+      if (b.y > rest + 0.001) { b.vy -= CFG.gravity * DT; b.y = Math.max(rest, b.y + b.vy * DT); if (b.y === rest) b.vy = 0; }
+      else b.vy = 0;
+      if (b.y < FALL_Y + 6 && b.home) b.backAt = this.tick + HZ * 4; // (at the street: back where it was parked, in a while)
+    }
   }
 
   // A seat passes to a new connection of the same person, body and all. The
@@ -830,11 +866,17 @@ export class Match {
           s.ack = c.seq;
           s.last = c;
         }
-        const input = c || { yaw: s.last.yaw, pitch: s.last.pitch, buttons: 0 };
+        let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, buttons: 0 };
+        // 🛵 B, on foot: only beside a free bike, and it is that bike that is got in to. Riding: the bike is left where it is.
+        let board = null;
+        if (input.bike && !p.bike) { board = boardable(this.bikes, p); if (!board) input = { ...input, bike: false }; }
+        else if (input.bike && p.bike) { const b = this.bikes.find((k) => k.rider === p.seat); if (b) Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, rider: -1, vy: 0, lidAt: this.tick }); }
         s.moves = (s.moves || 0) + 1; // ⏱️ the body's own time: one for each step it has lived (snapshot `moves`)
         // Waiting is a movement warmup; the match countdown locks both spawns.
         if (this.phase === 'playing' || this.phase === 'waiting') {
+          if (board) p = { ...p, x: board.x, z: board.z }; // (in at its seat: the hop in)
           p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half);
+          if (board && p.bike) { board.rider = p.seat; board.lidAt = this.tick; }
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
           if (p.alive && p.y < FALL_Y) {
@@ -872,6 +914,7 @@ export class Match {
       this.stepItems();
       if (this.waves) this.aimHeads();
       this.stepBullets();
+      this.stepBikes();
       if (this.waves) this.stepHeads();
     }
   }
@@ -1115,6 +1158,8 @@ export class Match {
       until: this.until,
       winner: this.winner,
       players: this.seats.map((s) => s && { ...s.player }),
+      // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
+      ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1]) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are.
       ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw)]), wave: this.wave, left: this.heads.length + this.headsOwed, armed: this.wave > 0 || [...this.items.values()].some((it) => it.kind === 'shoot' && it.holder >= 0) } : {}),
       // 🩸 (All the stains, every two seconds and whenever one was just made: the events carry them as they happen, this is for whoever was not here.)

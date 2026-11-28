@@ -14,7 +14,7 @@ import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, sh
 import { describeCrossing } from './solids.mjs';
 import { phase, stepOf, skyAt, airColor, stars as fixedStars, STEPS, blend as blendInk } from './sky.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
-import { BIKE } from './bike.mjs';
+import { BIKE, lidAt, LID_OPEN } from './bike.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
 // solids that share volume are named once in the console, and the ones that
 // would flicker are drawn magenta.
@@ -1687,9 +1687,17 @@ export async function createView(canvas) {
   // (bike-decor.mjs). Its origin is the rider's feet; it faces +z. Made once
   // a rider and look, and kept.
   const bikeModels = new Map();
-  function bikeFor(key, body, sides) {
+  // (Two parts: the hull, and the cabin over it (posts, roof, windscreen rail), which is made about its hinge at the foot of the tail posts so that it can be flipped up and back to let a body in or out.)
+  const HINGE = { y: 0.02, z: -0.64 };
+  function bikeFor(key, body, sides, part = 'hull') {
+    key = `${key}:${part}`;
     if (bikeModels.has(key)) return bikeModels.get(key);
-    const made = model(({ box, quad }) => {
+    const made = part === 'lid' ? model(({ box }) => {
+      const trim = tint(body, 0.55), glass = 0x9fd8ff;
+      for (const x of [-0.34, 0.34]) for (const z of [-0.62, 0.62]) box(x, 0.92 - HINGE.y, z - HINGE.z, 0.05, 1.82, 0.05, trim, trim); // the cabin's posts
+      box(0, 1.85 - HINGE.y, -HINGE.z, 0.74, 0.06, 1.3, body, tint(body, 0.8)); // its roof
+      box(0, 1.05 - HINGE.y, 0.64 - HINGE.z, 0.66, 0.03, 0.02, glass, glass, glass); // the windscreen's rail
+    }) : model(({ box, quad }) => {
       const trim = tint(body, 0.55), glass = 0x9fd8ff, dark = 0x1d2230, keel = -BIKE.seat;
       box(0, keel + 0.22, 0, 0.62, 0.3, 1.9, body, tint(body, 0.8), tint(body, 1.1)); // the body
       box(0, keel + 0.42, 0.98, 0.5, 0.5, 0.26, body, tint(body, 0.8)); // the nose
@@ -1700,10 +1708,6 @@ export async function createView(canvas) {
         box(0, keel - 0.2, z, 0.14, 0.02, 0.4, 0x7ff6ff, 0x7ff6ff, 0x7ff6ff);
       }
       box(0, 0.02, -0.2, 0.42, 0.1, 0.5, 0x2b2f3d, 0x2b2f3d); // the seat
-      for (const x of [-0.34, 0.34]) for (const z of [-0.62, 0.62])
-        box(x, 0.92, z, 0.05, 1.82, 0.05, trim, trim); // the cabin's posts
-      box(0, 1.85, 0, 0.74, 0.06, 1.3, body, tint(body, 0.8)); // its roof
-      box(0, 1.05, 0.64, 0.66, 0.03, 0.02, glass, glass, glass); // the windscreen's rail
       // The side panels, under the windows: a painting each, or the body's own colour.
       const y0 = keel + 0.4, y1 = 0.62, z0 = -0.6, z1 = 0.6;
       for (const sx of [1, -1]) {
@@ -1726,7 +1730,8 @@ export async function createView(canvas) {
     bikeModels.set(key, made);
     return made;
   }
-  function drawBike(p, i, base, now, handle) {
+  // (`since`: ticks since its cabin was let go, as the room says of it (bike.mjs lidAt), or -1: shut.)
+  function drawBike(p, i, base, now, handle, since = -1) {
     const decor = decorFor(handle);
     const body = decor?.body ?? seatColor(i);
     const key = `${handle || 'guest'}:${body}:${decor?.version || 0}`;
@@ -1736,6 +1741,8 @@ export async function createView(canvas) {
     const bank = Math.max(-0.4, Math.min(0.4, across * 0.03));
     const bob = Math.sin(now / 420 + i) * 0.03;
     draw(bikeFor(key, body, decor?.sides || []), p.x, base + bob, p.z, yawR, lean, 1, -bank);
+    const open = lidAt(since), up = open * open * (3 - 2 * open) * LID_OPEN;
+    draw(bikeFor(key, body, [], 'lid'), p.x + ahead.x * HINGE.z, base + bob + HINGE.y, p.z + ahead.z * HINGE.z, yawR, lean - up, 1, -bank);
   }
   // 🚁 A looker-on's drone: a small body, four arms to four rotors (two
   // frames of them, turned, for the blur), a light at the nose.
@@ -1947,6 +1954,7 @@ export async function createView(canvas) {
     stats = false, // Shared frame chart and Rax diagnostics.
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
+    bikes = [], // 🛵 the bikes standing in the room: [id, x, y, z, yaw, rider, since] (match.mjs snapshot)
     beat = false, // 🥁 the tower's beat is sounding
     tapTo = null, // 👆 { x, y, z, grab }: where a tap has sent the body
     stickAim = null, // 🕹️ { x, y, dead }: the look stick as it lies and its deadzone, on a pad
@@ -2868,6 +2876,8 @@ export async function createView(canvas) {
         }
       }
     }
+    // 🛵 The bikes nobody is in: parked, or left where someone got out (and falling, if that was in the air), each with its cabin as it is.
+    bikes.forEach((b, n) => { if (b[5] < 0) drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, null, b[6]); });
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
     for (const [id, hx, hy, hz, hyaw] of heads) {
       // (Each its own: the jaw works, it rolls from side to side as it comes, the light inside it flickers through its eyes and mouth, and it leaves a trail of colour behind it.)
@@ -2937,7 +2947,7 @@ export async function createView(canvas) {
         yaw = (p.yaw * Math.PI) / 180,
         base = p.y - CFG.eyeHeight - (game ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
-      if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle); // 🛵 (in first person too: the cabin is round you)
+      if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       if (far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7)) {
         draw(f.torso, p.x, base, p.z, yaw);
         draw(f.head, p.x, base, p.z, yaw);
