@@ -87,3 +87,19 @@ test('the office under the roof: from the landing a body walks in at the door an
   for (let i = 0; i < 120; i++) r = move(r, north, [], 0, fixed);
   assert.ok(r.z > -5 && Math.abs(r.y - CFG.eyeHeight) < 0.01);
 });
+
+test('a ledge is climbed: from the fire escape, facing the roof, a jump held goes up the side and on to the roof; not held, the body stays below', () => {
+  const fixed = roofBoxes(WORLD), on = { ...spawn(0), x: 0, y: CFG.eyeHeight - ESCAPE_DROP, onGround: true, yaw: 0, z: -WORLD - 0.6 };
+  let p = on;
+  for (let i = 0; i < 70; i++) p = move(p, { yaw: 0, pitch: 0, right: 0, fwd: 1, buttons: 1 }, [], 0, fixed);
+  for (let i = 0; i < 60; i++) p = move(p, { yaw: 0, pitch: 0, right: 0, fwd: 0, buttons: 0 }, [], 0, fixed); // (let go: it comes to rest)
+  assert.ok(p.onGround && Math.abs(p.y - CFG.eyeHeight) < 0.01 && p.z > -WORLD, `on the roof: y ${p.y}, z ${p.z}`);
+  // One jump let go at once: it comes down on the landing again (or in at the office's door), never on the roof.
+  let q = move(on, { yaw: 0, pitch: 0, right: 0, fwd: 1, buttons: 1 }, [], 0, fixed);
+  for (let i = 0; i < 150; i++) q = move(q, { yaw: 0, pitch: 0, right: 0, fwd: 1, buttons: 0 }, [], 0, fixed);
+  assert.ok(q.y < 0, `still below: y ${q.y}`);
+  // Facing away from it, a held jump is only a jump.
+  let r = on;
+  for (let i = 0; i < 40; i++) r = move(r, { yaw: 180, pitch: 0, right: 0, fwd: 0, buttons: 1 }, [], 0, fixed);
+  assert.ok(r.y < 0.5, `not lifted: y ${r.y}`);
+});

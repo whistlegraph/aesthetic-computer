@@ -190,6 +190,8 @@ export const CFG = Object.freeze({
 export const FIRE_COOLDOWN = 42;
 const DIVE = 30; // extra fall, m/s², while ducking in the air
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+// 🧗 How far over the feet a ledge's top may be to be climbed, and how near its side the body must be.
+export const LEDGE_REACH = 1.5, LEDGE_NEAR = 0.85;
 
 // Stand back from the middle along the seat's yaw, so every spawn faces in.
 // Seats past the first eight take an inner ring, turned half a step.
@@ -304,6 +306,19 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     cfg,
   );
   if (player.shut > 0) next.shut = player.shut - 1;
+  // 🧗 A ledge is climbed (2026-11-28, asked for by @dreamdealer, who jumped down to the office and could not get back): in the air beside something whose top is above the feet and within an arm's reach (LEDGE_REACH), facing it with jump held or pressed again, the body goes up its side and over the top: a second hop off the wall, just enough to clear it, leaning in. So a jump (1.8 m) and a climb takes the roof from the fire escape, and nothing much higher.
+  if (cmd.buttons & 1 && !grounded && !afloat && !flat && !duck) {
+    const face = direction(cmd.yaw ?? player.yaw ?? 0), at = next.y - CFG.eyeHeight;
+    for (const b of [...(slab ? [slab] : []), ...boxes, ...solid]) {
+      const up = b.yMax - at;
+      if (b.water || b.ceiling || up < 0.05 || up > LEDGE_REACH) continue;
+      const dx = clamp(next.x, b.xMin, b.xMax) - next.x, dz = clamp(next.z, b.zMin, b.zMax) - next.z, d = Math.hypot(dx, dz);
+      if (d < 0.05 || d > LEDGE_NEAR || (dx * face.x + dz * face.z) / d < 0.3) continue; // (beside it, near, and facing it)
+      next.vy = Math.max(next.vy, Math.min(7, Math.sqrt(2 * CFG.gravity * (up + 0.3))));
+      next.vx += (dx / d) * 0.5; next.vz += (dz / d) * 0.5;
+      break;
+    }
+  }
   // Shared step-up, landing and head collision; generated boxes are solid on all sides.
   const nextFeet = next.y - CFG.eyeHeight;
   let floor = groundAt(next);
