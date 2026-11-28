@@ -117,6 +117,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var layoutToggleHotkey: GlobalHotkey?
     private var percussionToggleHotkey: GlobalHotkey?
     private var squawkHotkey: GlobalHotkey?
+    private var squawkSlashHotkeys: [GlobalHotkey] = []
+    /// Escape, claimed system-wide only while squawk listens.
+    private var squawkEscapeHotkey: GlobalHotkey?
+    /// Mirror of `squawk.isListening` for the key tap's thread.
+    private var squawkListening = false
     /// On-device voice squawk, driven by the ⌘⌃⌥` global hotkey. Off
     /// until the About-window Advanced checkbox enables it.
     private lazy var squawk = MenuBandSquawk()
@@ -665,6 +670,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Escape must remain available even when the percussion click wall or
         // KeyMap owns AppKit focus. The session tap runs ahead of either local
         // monitor, so this is the reliable way out of a latched trackpad mode.
+        // The key tap sees Escape before the squawk hotkey can: end the take
+        // here so Escape does not also fall through to the focus handling.
+        if keyCode == 53 /* kVK_Escape */, self.squawkListening {
+            if isDown && !isRepeat { DispatchQueue.main.async { self.squawk.stop() } }
+            return true
+        }
         if keyCode == 53 /* kVK_Escape */, isDown {
             // Escape ALWAYS cancels a running conducted sequence, from any app.
             if self.sungSequenceActive || KeyboardIconRenderer.scoreTitle != nil {
@@ -1070,9 +1081,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
         // Broadcast listening state so the popover MIC cell can fill/empty.
-        squawk.onStateChange = { listening in
+        squawk.onStateChange = { [weak self] listening in
             NotificationCenter.default.post(
                 name: .menuBandSquawkStateChanged, object: listening)
+            guard let self else { return }
+            self.squawkListening = listening
+            // The cue lands when the mic is really open, so it means "speak".
+            FocusCueBeep.shared.play(rising: listening)
+            if listening {
+                SquawkOSD.shared.begin()
+                self.registerSquawkEscapeHotkey()
+            } else {
+                self.squawkEscapeHotkey?.unregister()
+                self.squawkEscapeHotkey = nil
+            }
+        }
+        squawk.onPartialText = { SquawkOSD.shared.update(text: $0) }
+        squawk.onLevel = { SquawkOSD.shared.push(level: CGFloat($0)) }
+        squawk.onEmpty = { SquawkOSD.shared.hide() }
+        squawk.onFinalText = { text in
+            SquawkOSD.shared.fire(text: text) { MenuBandSquawk.typeIntoFocusedApp(text) }
         }
         Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
             debugLog("heartbeat")
@@ -2421,6 +2449,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if hotkey.register(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) {
             squawkHotkey = hotkey
         }
+        registerSquawkSlashHotkeys()
+    }
+
+    /// ⌥⌘/ (and ⌥⌘?, the same key with ⇧) starts listening; Escape (or the
+    /// same key again) ends the take and inserts it. Never hold-to-talk: both
+    /// hands stay free to play while speaking.
+    private func registerSquawkSlashHotkeys() {
+        guard squawkSlashHotkeys.isEmpty else { return }
+        let slash = MenuBandShortcut.squawkSlash
+        for (id, extra) in [(UInt32(2), UInt32(0)), (UInt32(3), UInt32(shiftKey))] {
+            let hotkey = GlobalHotkey(
+                signature: OSType(0x4D444354),  // 'MDCT'
+                id: id,
+                onTrigger: { [weak self] in self?.squawk.toggle() }
+            )
+            if hotkey.register(keyCode: slash.keyCode, modifiers: slash.modifiers | extra) {
+                squawkSlashHotkeys.append(hotkey)
+            } else {
+                NSLog("MenuBand: could not bind ⌥⌘/ (id \(id))")
+            }
+        }
+    }
+
+    /// Claim Escape while listening, so it ends the take and never reaches
+    /// the app in front (in a terminal harness it would interrupt the agent).
+    private func registerSquawkEscapeHotkey() {
+        guard squawkEscapeHotkey == nil else { return }
+        let hotkey = GlobalHotkey(
+            signature: OSType(0x4D444354),  // 'MDCT'
+            id: 4,
+            onTrigger: { [weak self] in self?.squawk.stop() }
+        )
+        if hotkey.register(keyCode: UInt32(kVK_Escape), modifiers: 0) {
+            squawkEscapeHotkey = hotkey
+        } else {
+            NSLog("MenuBand: could not claim Escape for squawk")
+        }
     }
 
     /// Tear the squawk hotkey down (stops any in-flight listening) when
@@ -2429,6 +2494,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         squawk.stop()
         squawkHotkey?.unregister()
         squawkHotkey = nil
+        squawkSlashHotkeys.forEach { $0.unregister() }
+        squawkSlashHotkeys = []
+        squawkEscapeHotkey?.unregister()
+        squawkEscapeHotkey = nil
     }
 
     /// React to the About-window checkbox: arm or disarm the ⌘⌃⌥` hotkey to

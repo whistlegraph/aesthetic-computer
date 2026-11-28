@@ -204,6 +204,15 @@ else
 say "building MenuBand arm64 slice"
 ARM_BIN="$(build_slice "${ARM_TRIPLE}" arm64 MenuBand)"
 
+if [[ "${MENUBAND_LOCAL:-}" == "1" ]]; then
+# MENUBAND_LOCAL=1: this Mac only. Skips the Intel slice, which halves the
+# compile. Never ship the result: it fails on Intel Macs with -609.
+PRODUCTS_DIR="$(swift build -c release --triple "${ARM_TRIPLE}" --show-bin-path)"
+BUILT="${ARM_BIN}"
+say "building MenuBandLauncher arm64 slice"
+BUILT_LAUNCHER="$(build_slice "${ARM_TRIPLE}" arm64 MenuBandLauncher --target MenuBandLauncher)"
+warn "local build: arm64 only, not for release"
+else
 say "building MenuBand x86_64 slice (Intel Macs)"
 X86_BIN="$(build_slice "${X86_TRIPLE}" x86_64 MenuBand)"
 
@@ -236,6 +245,7 @@ say "lipo'ing launcher slices"
 BUILT_LAUNCHER="${SCRIPT_DIR}/.build/universal/MenuBandLauncher"
 lipo -create -output "${BUILT_LAUNCHER}" "${ARM_LAUNCHER}" "${X86_LAUNCHER}"
 ok "built universal launcher: ${BUILT_LAUNCHER}"
+fi
 fi
 
 # NOTE: we deliberately do NOT unload the launch agents here. A launchctl

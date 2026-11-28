@@ -80,6 +80,13 @@ final class MenuBandSquawk {
     /// transcripts are never delivered.
     var onFinalText: ((String) -> Void)?
 
+    /// Fired on the main thread with the transcript so far, as it grows.
+    var onPartialText: ((String) -> Void)?
+    /// Fired on the main thread with the mic level of each buffer, 0…1.
+    var onLevel: ((Float) -> Void)?
+    /// Fired on the main thread when a take ends with nothing to deliver.
+    var onEmpty: (() -> Void)?
+
     private(set) var isListening = false
 
     // MARK: - Recognition state (recreated per session)
@@ -135,36 +142,75 @@ final class MenuBandSquawk {
         }
     }
 
-    /// Stop listening, deliver whatever we have, and tear the session down.
+    /// Stop listening and deliver the transcript once the recognizer has
+    /// caught up. The partial result trails the voice by a few words, so
+    /// delivering it the instant the key goes up cut the end off: the mic
+    /// stays open a moment for the last syllable, then the recognizer gets
+    /// time to hand back its final result.
     func stop() {
         wantsListening = false
         guard isListening else { return }
         isListening = false
+        DispatchQueue.main.async { self.onStateChange?(false) }
 
-        // Detach the mic first so no more audio arrives, then close the
-        // request so the recognizer flushes its final result.
+        let session = sessionID
+        finishing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.tailSeconds) { [weak self] in
+            guard let self, self.finishing, self.sessionID == session else { return }
+            self.closeMic()
+            // The final result arrives through the task callback; this is
+            // the fallback when it never does.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.finalWaitSeconds) { [weak self] in
+                guard let self, self.finishing, self.sessionID == session else { return }
+                self.finishSession()
+            }
+        }
+    }
+
+    /// Mic kept open after the key, for a word still being said.
+    private static let tailSeconds = 0.35
+    /// Longest wait for the recognizer's final result after the mic closes.
+    private static let finalWaitSeconds = 2.0
+
+    private var finishing = false
+    private var micOpen = false
+    private var sessionID = 0
+
+    private func closeMic() {
+        guard micOpen else { return }
+        micOpen = false
         menuBandNoteInputNodeAccess("squawk")
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         request?.endAudio()
+    }
 
+    /// Deliver what there is and drop the session.
+    private func finishSession() {
+        closeMic()
         deliverIfNeeded()
-
-        task?.finish()
+        if !didDeliver { onEmpty?() }
+        task?.cancel()
         task = nil
         request = nil
-
-        DispatchQueue.main.async { self.onStateChange?(false) }
+        finishing = false
     }
 
     // MARK: - Session
 
     private func beginSession() {
+        // Two starts can both clear authorization (a double tap while the
+        // first is still waiting on it). A second tap on bus 0 raises.
+        guard !isListening else { return }
         guard let recognizer, recognizer.isAvailable else {
             NSLog("MenuBand Squawk: recognizer unavailable")
             return
         }
 
+        // A new take while the last one is still finalizing: settle it now.
+        if finishing { finishSession() }
+        sessionID += 1
+        let session = sessionID
         latestTranscript = ""
         didDeliver = false
 
@@ -180,12 +226,28 @@ final class MenuBandSquawk {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.request?.append(buffer)
+            guard let self else { return }
+            self.request?.append(buffer)
+            guard self.onLevel != nil, let data = buffer.floatChannelData?[0] else { return }
+            let frames = Int(buffer.frameLength)
+            guard frames > 0 else { return }
+            var sum: Float = 0
+            for i in 0..<frames { sum += data[i] * data[i] }
+            // Speech sits near 0.05 RMS; the square root lifts it into view.
+            let level = min(1, sqrt(sqrt(sum / Float(frames))) * 1.6)
+            DispatchQueue.main.async { self.onLevel?(level) }
         }
 
         engine.prepare()
         do {
-            MenuBandAudioDevices.bindToRawOutput(engine, label: "MenuBandSquawk")
+            // Pin to the raw device only when one interface is both the mic
+            // and the output. With a separate mic (built-in mic + headphones)
+            // the output has no input: the bind fails and leaves the I/O unit
+            // unable to start (-10867).
+            if let out = MenuBandAudioDevices.preferredOutputID(),
+               out == MenuBandAudioDevices.systemDefaultInputID() {
+                MenuBandAudioDevices.bindToRawOutput(engine, label: "MenuBandSquawk")
+            }
             try engine.start()
         } catch {
             NSLog("MenuBand Squawk: engine start failed: \(error)")
@@ -194,21 +256,37 @@ final class MenuBandSquawk {
             return
         }
 
+        // Mark the take open before the task exists: a task that fails at
+        // once must find a listening take to close, and its "stopped" must
+        // queue behind this "started", or Escape stays claimed with no take.
+        micOpen = true
+        isListening = true
+        DispatchQueue.main.async { self.onStateChange?(true) }
+
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self else { return }
-            if let result {
-                self.latestTranscript = result.bestTranscription.formattedString
-                if result.isFinal { self.deliverIfNeeded() }
-            }
-            if error != nil {
-                // The recognizer errors out normally on endAudio; deliver
-                // whatever we captured rather than dropping it.
-                self.deliverIfNeeded()
+            DispatchQueue.main.async {
+                guard let self, self.sessionID == session else { return }
+                if let result {
+                    self.latestTranscript = result.bestTranscription.formattedString
+                    self.onPartialText?(self.latestTranscript)
+                }
+                // Final result, or the error the recognizer raises when it
+                // has nothing more: either way the transcript is complete.
+                if result?.isFinal == true || error != nil {
+                    if self.finishing {
+                        self.finishSession()
+                    } else if self.isListening {
+                        // Ended on its own (silence, time limit): deliver
+                        // and close as if the key had been pressed.
+                        self.isListening = false
+                        self.wantsListening = false
+                        self.onStateChange?(false)
+                        self.finishSession()
+                    }
+                }
             }
         }
 
-        isListening = true
-        DispatchQueue.main.async { self.onStateChange?(true) }
         NSLog("MenuBand Squawk: listening (onDevice=\(request.requiresOnDeviceRecognition))")
     }
 
@@ -270,6 +348,9 @@ final class MenuBandSquawk {
                 guard let event = CGEvent(keyboardEventSource: source,
                                           virtualKey: 0, keyDown: keyDown) else { continue }
                 event.keyboardSetUnicodeString(stringLength: slice.count, unicodeString: slice)
+                // The hotkey's ⌥⌘ are often still down when the text lands;
+                // without this the terminal reads the letters as shortcuts.
+                event.flags = []
                 event.post(tap: .cghidEventTap)
             }
             i += chunkSize

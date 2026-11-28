@@ -452,6 +452,13 @@ re-composed plus one new framework (`Speech`).
   in `Info.plist` and a one-time auth prompt.
 - **Separate `AVAudioEngine`.** Dictation runs its own engine + input tap
   so it never fights the sampler's `recordEngine` tap on bus 0.
+- **Right-hand trigger.** `⌥⌘/` (and `⌥⌘?`) starts listening; Escape (claimed
+  system-wide only while listening) or the same key ends the take. Never
+  hold-to-talk, so both hands can play while speaking. The mic stays open
+  0.35 s past the stop and the transcript waits up to 2 s for the
+  recognizer's final result, so the last word is not cut. `SquawkOSD` shows
+  the live words and mic trace centered, then flies them to the front window
+  before typing. `FocusCueBeep` rises on start and falls on stop.
 - **Trigger.** Default `⌘⌃⌥` + `` ` `` (`kVK_ANSI_Grave`), matching the
   ⌘⌃⌥-letter family the other shortcuts use. **Push-to-talk**: hold to
   listen, release to finalize + inject. `GlobalHotkey` gained an

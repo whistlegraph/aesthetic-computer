@@ -58,6 +58,15 @@ struct MenuBandShortcut: Equatable {
         modifiers: UInt32(cmdKey | controlKey | optionKey)
     )
 
+    /// Squawk from the right hand alone: ⌥⌘/ (right ⌥, right ⌘, and the
+    /// `/ ?` key sit together). Tap to start listening; Escape or a second
+    /// tap inserts. Not hold-to-talk. Also bound with ⇧, so ⌥⌘? is the same
+    /// key.
+    static let squawkSlash = MenuBandShortcut(
+        keyCode: UInt32(kVK_ANSI_Slash),
+        modifiers: UInt32(cmdKey | optionKey)
+    )
+
     static let layoutToggle = defaultLayoutToggle
 
     var isValidForRecording: Bool {

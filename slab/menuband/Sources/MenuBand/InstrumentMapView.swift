@@ -262,7 +262,7 @@ final class InstrumentListView: NSView {
         userData data: UnsafeMutableRawPointer?
     ) -> String {
         if isMicHit(point) {
-            return "🦜 Squawk — click to toggle, or hold ⌘⌃⌥` to talk; types into the frontmost app"
+            return "🦜 Squawk — click to toggle, tap ⌥⌘/ then Esc, or hold ⌘⌃⌥` to talk; types into the frontmost app"
         }
         if let i = radioStationIndex(at: point) {
             return "CDJ Radio · \(radioStations[i].name) — play alongside the piano"

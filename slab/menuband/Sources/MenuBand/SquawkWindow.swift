@@ -91,7 +91,8 @@ final class SquawkWindowController: NSWindowController, NSWindowDelegate {
         enableToggle.action = #selector(toggleEnabled(_:))
 
         let how = NSTextField(wrappingLabelWithString:
-            "Hold ⌘⌃⌥` and talk, then release to insert. The Talk button below "
+            "Tap ⌥⌘/ and talk, then press Esc to insert. Or hold ⌘⌃⌥` and "
+            + "release. The Talk button below "
             + "toggles it with a click too. The first time, macOS asks "
             + "for Microphone and Speech Recognition — allow both.")
         how.font = .systemFont(ofSize: 11)
