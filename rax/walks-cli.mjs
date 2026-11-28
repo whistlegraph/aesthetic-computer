@@ -9,7 +9,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stateHome } from './env.mjs';
-import { readMotion, readWalks } from './walks.mjs';
+import { readMotion, readWalks, walkAudience } from './walks.mjs';
 
 const dir = join(stateHome(), 'walks');
 const args = process.argv.slice(2);
@@ -18,19 +18,24 @@ const json = args.includes('--json');
 const want = flag('--path') || flag('--visit') || null;
 const hours = want ? 35 * 24 : Number(json ? flag('--hours') : args[0]) || 24;
 const points = Math.max(2, Math.min(5000, Number(flag('--points')) || 600));
-const since = Date.now() - hours * 3600000;
+const until = Date.now(), since = until - hours * 3600000;
+const summaryOnly = args.includes('--audience');
 const first = new Date(since).toISOString().slice(0, 10);
 const names = (await readdir(dir).catch(() => [])).filter((n) => n.slice(0, 10) >= first).sort();
 const lines = [], motion = new Map();
 for (const name of names) {
   if (name.endsWith('.jsonl')) lines.push(...(await readFile(join(dir, name), 'utf8')).split('\n'));
-  if (name.endsWith('.motion')) readMotion(await readFile(join(dir, name)), motion);
+  if (!summaryOnly && name.endsWith('.motion')) readMotion(await readFile(join(dir, name)), motion);
 }
-const visits = readWalks(lines, motion).filter((v) => v.end >= since);
+const audience = walkAudience(lines, since, until);
+const audienceNote = 'Foreground Rax observations on lith. First control per connection, attributed at input time. Guest profiles can reconnect, share a browser, clear storage or sign in. Handles and profiles can overlap. Null means no coverage in this window.';
+const visits = summaryOnly ? [] : readWalks(lines, motion).filter((v) => v.end >= since);
 const row = (v) => ({ visit: v.id, room: v.room, who: v.who, guest: v.guest, seated: v.seated,
   entered: new Date(v.start).toISOString(), seconds: Math.round((v.end - v.start) / 1000),
   distance: Math.round(v.distance * 10) / 10, ticks: v.ticks, ...(v.seam ? { seam: v.seam } : {}), stillIn: !v.left });
-if (want) {
+if (summaryOnly) {
+  console.log(JSON.stringify({ since: new Date(since), until: new Date(until), ...audience, note: audienceNote }));
+} else if (want) {
   const v = visits.find((v) => v.id === want);
   if (!v) { console.error(`No visit ${want}`); process.exit(1); }
   const path = motion.get(v.id) || [];
@@ -43,7 +48,7 @@ if (want) {
 } else if (json) {
   const people = new Map();
   for (const v of visits) if (v.who) people.set(v.who, (people.get(v.who) || 0) + 1);
-  console.log(JSON.stringify({ hours, since: new Date(since).toISOString(), visits: visits.map(row),
+  console.log(JSON.stringify({ hours, since: new Date(since).toISOString(), audience, audienceNote, visits: visits.map(row),
     people: [...people].map(([who, n]) => ({ who, visits: n })),
     note: 'A visit is one connection. Guests only watch in production, so only handles have a distance and a path. Kept 35 days; nothing before 2026-11-18.' }));
 } else if (!visits.length) console.log(`No walks in the last ${hours} hours (${dir}).`);

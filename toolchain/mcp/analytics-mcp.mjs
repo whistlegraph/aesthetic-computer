@@ -147,15 +147,17 @@ async function braincellsReport({ hours = 24, limit = 25 } = {}) {
 
 // 👣 Who came into rax (the world under the prompt) and how they moved, read on
 // lith from the server's own walk log by rax/walks-cli.mjs.
-async function raxWalks({ hours = 24, visit, points = 600 } = {}) {
+async function raxWalks({ hours = 24, visit, points = 600, audienceOnly = false } = {}) {
   hours = Number(hours); points = Number(points);
   if (!Number.isFinite(hours) || hours <= 0 || hours > 840) throw new Error("hours must be 1..840");
   if (!Number.isInteger(points) || points < 2 || points > 5000) throw new Error("points must be 2..5000");
   if (visit !== undefined && !/^[a-f0-9]{8}$/.test(visit)) throw new Error("visit must be an 8-character visit id");
-  const remote = `cd /opt/ac && node rax/walks-cli.mjs --json ${visit ? `--visit ${visit} --points ${points}` : `--hours ${hours}`}`;
+  const remote = `cd /opt/ac && node rax/walks-cli.mjs --json ${audienceOnly ? "--audience " : ""}${visit ? `--visit ${visit} --points ${points}` : `--hours ${hours}`}`;
   const { stdout } = await pexec("ssh", ["-i", sshKey(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", LITH, remote],
     { timeout: 90_000, maxBuffer: 32 * 1024 * 1024 });
-  return JSON.parse(stdout.slice(stdout.indexOf("{")));
+  const result = JSON.parse(stdout.slice(stdout.indexOf("{")));
+  if (audienceOnly && !Object.hasOwn(result, "measuredConnections")) throw new Error("Rax audience reporting has not rolled out on lith");
+  return result;
 }
 
 // 🎨 No Paint
@@ -190,7 +192,7 @@ const PART_DEADLINE_MS = 15_000;
 // The parts by name. The jasellite timer builds the first set: lith, public
 // APIs, and the social accounts whose env files are copied there. The second
 // set decrypts vault files with the GPG key, which stays on the Macs.
-const SNAPSHOT_PARTS = ["visits", "referrers", "pieces", "audience", "handles", "braincells", "nopaint", "tezos", "iosUsage", "social"];
+const SNAPSHOT_PARTS = ["visits", "referrers", "pieces", "audience", "rax", "handles", "braincells", "nopaint", "tezos", "iosUsage", "social"];
 const VAULT_PARTS = ["search", "googleAnalytics", "appStore", "review"];
 
 // Apple's numbers lag a day and arrive sparse, so the app parts read at
@@ -200,6 +202,7 @@ const reportAppDays = hours => Math.min(Math.max(Math.ceil(hours / 24), 7), 35);
 function reportPart(name, { hours, scope }) {
   const days = Math.max(1, Math.ceil(hours / 24));
   switch (name) {
+    case "rax": return scope === "clients" ? null : raxWalks({ hours, audienceOnly: true });
     case "visits": return visitsReport({ hours, scope });
     case "referrers": return journeyReport("referrers", { hours, scope, limit: 25 });
     case "pieces": return journeyReport("pieces", { hours, scope, limit: 25 });
@@ -276,7 +279,7 @@ async function runParts(names, { hours = 24, scope = "all" } = {}, { keep = fals
 
 function assembleReport({ values: v, timings, kept = {} }, { hours = 24, scope = "all" } = {}) {
   return { window: v.visits.window ?? { hours, scope }, timings, ...(Object.keys(kept).length ? { kept } : {}), visits: v.visits, referrers: v.referrers, pieces: v.pieces, audience: v.audience,
-    handles: v.handles, braincells: v.braincells, nopaint: v.nopaint, tezos: v.tezos, social: v.social, search: v.search, googleAnalytics: v.googleAnalytics,
+    ...(scope === "clients" ? {} : { rax: v.rax }), handles: v.handles, braincells: v.braincells, nopaint: v.nopaint, tezos: v.tezos, social: v.social, search: v.search, googleAnalytics: v.googleAnalytics,
     apps: { days: reportAppDays(Number(hours)), review: v.review, appStore: appStoreTotals(v.appStore), iosUsage: v.iosUsage.unavailable ? v.iosUsage : iosTotals(v.iosUsage) } };
 }
 
@@ -575,7 +578,7 @@ const TOOLS = [
   })),
   {
     name: "network_report",
-    description: "The Aesthetic network report in one call: first-party visits per site (including shop.aesthetic.computer and notepaint.art), referral sites, landing pieces (anonymous and signed-in), the audience split (humans by browser, country and language vs automated by bot family, country and piece, vs embedded walls), signed-in usage per handle (boots, pieces and account-activity events), the Braincell economy (circulation and dollar value, spend by model, handle and product, purchases, OpenRouter balance and usage), No Paint (classic game saves per UTC day, teacher notes, the notepaint/AC sticker split and notepaint funnel), Tezos revenue (objkt sales, royalties, Keeps fees, buyers), social accounts (Instagram reels with insights, Bluesky, X), Google search (clicks, impressions and top queries per domain), Google Analytics sessions by source, and the apps (App Store review queue, App Store downloads per app, AC iOS active installs). Use this whenever asked about Aesthetic network traffic. Parts that fail report themselves as unavailable.",
+    description: "The Aesthetic network report in one call: first-party visits per site (including shop.aesthetic.computer and notepaint.art), referral sites, landing pieces (anonymous and signed-in), foreground Rax connections with input and distinct guest profiles and handles, the audience split (humans by browser, country and language vs automated by bot family, country and piece, vs embedded walls), signed-in usage per handle (boots, pieces and account-activity events), the Braincell economy (circulation and dollar value, spend by model, handle and product, purchases, OpenRouter balance and usage), No Paint (classic game saves per UTC day, teacher notes, the notepaint/AC sticker split and notepaint funnel), Tezos revenue (objkt sales, royalties, Keeps fees, buyers), social accounts (Instagram reels with insights, Bluesky, X), Google search (clicks, impressions and top queries per domain), Google Analytics sessions by source, and the apps (App Store review queue, App Store downloads per app, AC iOS active installs). Use this whenever asked about Aesthetic network traffic. Parts that fail report themselves as unavailable.",
     annotations: { readOnlyHint: true, destructiveHint: false },
     inputSchema: { type: "object", additionalProperties: false, properties: {
       hours: { type: "number", exclusiveMinimum: 0, maximum: 840, description: "Lookback hours; default 24" },
@@ -631,7 +634,7 @@ const TOOLS = [
   },
   {
     name: "rax_walks",
-    description: "Who has been in rax, the 3D world under the prompt (formerly dool), from the server's own walk log on lith: one row per visit with room, public handle or guest name, when they entered, how long they stayed and how far they walked. Pass a visit id for that visit's path (t, x, y, z, yaw), thinned to `points` samples from the recorded 60 a second. A visit is one connection, not one person; guests only watch, so only handles have a path. Recording began 2026-11-18 and keeps 35 days. Read-only.",
+    description: "Who has been in rax, the 3D world under the prompt (formerly dool), from the server's own walk log on lith: one row per visit with room, public handle or guest name, when they entered, how long they stayed and how far they walked. Pass a visit id for that visit's path (t, x, y, z, yaw), thinned to `points` samples from the recorded 60 a second. The audience summary deduplicates guest profiles and handles that used controls in the foreground. A visit is one connection, not one person; guests only watch, so only handles have a path. Recording began 2026-11-18 and keeps 35 days. Read-only.",
     annotations: { readOnlyHint: true, destructiveHint: false },
     inputSchema: { type: "object", additionalProperties: false, properties: {
       hours: { type: "number", exclusiveMinimum: 0, maximum: 840, description: "Lookback hours; default 24" },

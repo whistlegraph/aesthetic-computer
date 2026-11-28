@@ -96,6 +96,27 @@ paths, not every piece or every recording implementation. These per-visit
 flags describe occurrence, not note/stroke totals or unique people. Historical
 zeros before these hooks ship mean unmeasured activity, not absence of use.
 
+## Rax audience
+
+The private network report's `rax` summary and `rax_walks.audience` read
+Rax's 35-day walk index on lith. A visible, focused world reports once when
+observed and once on its first trusted pointer, touch, key or wheel input,
+gamepad control, or deliberate XR control. This covers the open prompt sheet
+and standalone Rax. A background scene, room preload, simulated movement,
+film camera or connection alone supplies no input evidence. Text fields and
+Rax's chat and prompt editors are excluded. The client respects AC automation
+flags, DNT, GPC and tracking opt-out. The walk index records only the seen and control milestones and the existing
+identity at first input. Neither milestone contains key values or coordinates.
+
+Counts use event time. A connection with both observations counts once.
+Distinct signed-in handles and distinct guest profiles collapse repeat
+connections within each group using the server's existing identities at first
+input. A shared browser, cleared storage or a later login can change how a
+person appears. Keep the groups separate. Unidentified input stays in its own
+connection count. Historical walks carry no input evidence. A null count
+means the window contains no audience observations. The web visit milestone
+`rax_entered` counts sheet opens separately.
+
 ## Storage and privacy
 
 `network-visits` stores one document per property + random visit UUID. A

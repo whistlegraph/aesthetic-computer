@@ -286,7 +286,7 @@ function opened() {
   state = "open";
   straight = false;
   remember(true);
-  window.acVisits?.action("rax_entered"); // One per visit: the daily count of people who went in.
+  window.acVisits?.action("rax_entered"); // Once per page visit, including repeat visitors.
   write();
   post({ type: "rax:sheet", phase: "opened" }); // The paper is gone: the guest may show its HUD.
   pausePrompt();

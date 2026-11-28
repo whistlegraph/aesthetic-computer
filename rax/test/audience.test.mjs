@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once, on } from 'node:events';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { WebSocket } from 'ws';
+import { createRaxServer } from '../server.mjs';
+import { PROTOCOL } from '../world.mjs';
+import { walkAudience } from '../walks.mjs';
+import { startRaxAudience } from '../../system/public/aesthetic.computer/lib/rax-audience.mjs';
+
+test('Rax qualifies foreground controls once, including the first input during socket setup', () => {
+  const events = {}, sent = [];
+  const win = {
+    location: new URL('https://aesthetic.computer/rax/?embed=prompt'),
+    document: { visibilityState: 'visible', hasFocus: () => true },
+    navigator: { userAgent: 'Mozilla/5.0' },
+    performance: { now: () => time },
+    addEventListener: (name, cb) => { events[name] = cb; },
+  };
+  const parent = win.parent = win.top = { location: new URL('https://aesthetic.computer/') };
+  let open = false, socket = {}, ready = false, time = 0;
+  const frame = startRaxAudience(win, { open: () => open, socket: () => socket,
+    send: message => { if (ready) sent.push(message); return ready; } });
+  const click = () => events.pointerdown({ isTrusted: true });
+  click(); // parked
+  open = true;
+  events.keydown({ isTrusted: false });
+  events.keydown({ isTrusted: true, target: { closest: () => ({}) } });
+  win.document.visibilityState = 'hidden'; click();
+  win.document.visibilityState = 'visible';
+  for (const prop of ['acAutomation', 'acVisitTrackingDisabled']) {
+    parent[prop] = true; click(); parent[prop] = false;
+  }
+  win.navigator.globalPrivacyControl = true; click(); win.navigator.globalPrivacyControl = false;
+  ready = true; time += 500; frame([]);
+  assert.deepEqual(sent.map(m => m.interacted), [false]);
+  ready = false; click(); ready = true; time += 500; frame([]);
+  click(); frame([]);
+  assert.deepEqual(sent.map(m => m.interacted), [false, true]);
+  socket = {}; frame([{ buttons: [], axes: [0.2] }]);
+  frame([{ buttons: [], axes: [0.8] }]);
+  assert.deepEqual(sent.map(m => m.interacted), [false, true, false, true]);
+  socket = {}; win.top = win.parent = win; win.location = new URL('https://rax.ac/');
+  frame([], { rays: [], jump: true });
+  assert.equal(sent.length, 5);
+  assert.deepEqual(sent.at(-1), { type: 'audience', version: 1, interacted: true });
+  for (const flags of ['?film', '?ac-automation']) {
+    socket = {}; win.location.search = flags; click(); frame([]);
+  }
+  assert.equal(sent.length, 5);
+});
+
+test('the production socket and report deduplicate guest profiles and handles and exclude unqualified connections', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'rax-audience-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const app = createRaxServer({ stateDir: dir, origins: ['rax.ac'],
+    verifyIdentity: async () => ({ handle: 'Player', sub: 'test-account' }),
+    listHandles: async () => [] });
+  await app.ready;
+  app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
+  const url = new URL('http://127.0.0.1:' + app.server.address().port);
+  const cli = () => JSON.parse(execFileSync(process.execPath, ['rax/walks-cli.mjs', '--json', '--audience', '--hours', '24'],
+    { env: { ...process.env, RAX_STATE_DIR: dir }, encoding: 'utf8' }));
+  let token;
+  async function visit({ signed, input = true, headers = {}, flags = '' } = {}) {
+    const ws = new WebSocket(`ws://${url.host}/play?room=lobby&protocol=${PROTOCOL}${flags}`, { origin: 'https://rax.ac', headers });
+    const messages = on(ws, 'message', { signal: AbortSignal.timeout(4000) });
+    async function message(type, predicate = () => true) {
+      for (;;) {
+        const { value: [raw] } = await messages.next();
+        const m = JSON.parse(raw);
+        if (m.type === type && predicate(m)) return m;
+      }
+    }
+    try {
+      await message('welcome');
+      const send = data => ws.send(JSON.stringify(data));
+      send({ type: 'identity', token }); token = (await message('identity')).token;
+      if (signed) {
+        send({ type: 'account', accessToken: 'test' });
+        await message('presence', m => m.self?.handle === 'Player');
+      }
+      send({ type: 'audience', version: 1, interacted: false });
+      if (input) for (let i = 0; i < 2; i++) send({ type: 'audience', version: 1, interacted: true, handle: 'spoof' });
+      ws.close(); await once(ws, 'close');
+    } finally { await messages.return(); ws.terminate(); }
+  }
+  try {
+    for (const path of ['/rax-audience.mjs', '/visit-model.mjs']) assert.equal((await fetch(new URL(path, url))).status, 200);
+    assert.equal(cli().connectionsWithInput, null);
+    await visit(); await visit(); await visit({ signed: true }); await visit({ signed: true });
+    await visit({ input: false }); await visit({ headers: { dnt: '1' } });
+    await visit({ headers: { 'user-agent': 'HeadlessChrome' } }); await visit({ flags: '&watch=1' });
+  } finally { await app.close(); }
+  const report = cli();
+  assert.equal(report.measuredConnections, 5);
+  assert.equal(report.connectionsWithInput, 4);
+  assert.equal(report.distinctGuestProfilesWithInput, 1);
+  assert.equal(report.distinctSignedInHandlesWithInput, 1);
+  assert.equal(report.unidentifiedConnectionsWithInput, 0);
+});
+
+test('window boundaries use observation time and legacy rows carry no coverage', () => {
+  const rows = [
+    { t: 9, v: 'a', e: 'seen' }, { t: 10, v: 'a', e: 'control' },
+    { t: 12, v: 'b', e: 'enter' }, { t: 20, v: 'b', e: 'control', g: '12345678' },
+  ].map(row => JSON.stringify(row));
+  const result = walkAudience(rows, 10, 20);
+  assert.equal(result.measuredConnections, 1);
+  assert.equal(result.unidentifiedConnectionsWithInput, 1);
+  assert.equal(walkAudience(rows, 12, 20).distinctGuestProfilesWithInput, null);
+});

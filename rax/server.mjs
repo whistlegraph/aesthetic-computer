@@ -29,6 +29,7 @@ import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { stallRow } from './stalls.mjs';
+import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { MAX_PLAYERS, HZ, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, BELL_MS } from './world.mjs';
 import { gameFor } from './games.mjs';
@@ -111,6 +112,9 @@ const assets = new Map([
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
+  ...['rax-audience', 'visit-model'].map(name => [
+    `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
+  ]),
   ['/qr.mjs', ['../system/public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs', 'text/javascript']],
   ['/object-compiler.mjs', ['../xbox/live/object-lisp.mjs', 'text/javascript']],
   [
@@ -861,8 +865,11 @@ export function createRaxServer({
       socket.destroy();
       return;
     }
+    const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer', 'https://prompt.ac'].includes(origin?.origin) &&
+      req.headers.dnt !== '1' && req.headers['sec-gpc'] !== '1' &&
+      !automatedVisit({ userAgent: req.headers['user-agent'] });
     wss.handleUpgrade(req, socket, head, (ws) =>
-      wss.emit('connection', Object.assign(ws, { ip: ipOf(req) }), url, req.headers.authorization),
+      wss.emit('connection', Object.assign(ws, { ip: ipOf(req) }), url, req.headers.authorization, audienceAllowed),
     );
   };
   const detach = [];
@@ -1002,7 +1009,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
               send(ws, { type: 'dev-log', entries: [item] });
       })
     : () => {};
-  wss.on('connection', async (ws, url, authorization) => {
+  wss.on('connection', async (ws, url, authorization, audienceAllowed) => {
     try {
       await ready;
     } catch {
@@ -1425,6 +1432,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
+      if (data?.type === 'audience') {
+        if (audienceAllowed && !waiting && !watching && data.version === 1 && typeof data.interacted === 'boolean')
+          walks.observe(key, member, data.interacted);
+        return;
+      }
       if (data?.type === 'stall') {
         if (now - stallAt < 200) return;
         stallAt = now;

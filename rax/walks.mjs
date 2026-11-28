@@ -48,6 +48,15 @@ export function createWalks({ directory, now = Date.now, keepDays = 35, flushMs 
     const t = now();
     pending.push([day(t) + '.jsonl', JSON.stringify({ t, ...row }) + '\n']);
   };
+  function visitFor(key, member) {
+    let v = visits.get(member);
+    if (!v) {
+      v = { id: randomUUID().slice(0, 8), seat: null, count: 0, moved: false, bytes: [], last: null, held: null };
+      visits.set(member, v);
+      write({ e: 'enter', v: v.id, room: key });
+    }
+    return v;
+  }
   // Close a visit's open frame and queue it, unless the body stood still.
   const seal = (v) => {
     if (!v.count) return;
@@ -94,11 +103,7 @@ export function createWalks({ directory, now = Date.now, keepDays = 35, flushMs 
       if (!directory) return;
       for (const r of room.sessions.values()) {
         if (!r.ready) continue;
-        let v = visits.get(r);
-        if (!v) {
-          visits.set(r, (v = { id: randomUUID().slice(0, 8), seat: null, count: 0, moved: false, bytes: [], last: null, held: null }));
-          write({ e: 'enter', v: v.id, room: key });
-        }
+        const v = visitFor(key, r);
         if ((r.handle || r.owner) && (v.handle !== r.handle || v.owner !== r.owner || v.seat !== r.seat)) {
           Object.assign(v, { handle: r.handle, owner: r.owner, seat: r.seat });
           write(r.handle ? { e: 'who', v: v.id, handle: r.handle, seat: r.seat }
@@ -119,6 +124,17 @@ export function createWalks({ directory, now = Date.now, keepDays = 35, flushMs 
         v.last = v.held = s;
         if (++v.count >= FRAME) seal(v);
       }
+    },
+    observe(key, member, interacted) {
+      if (!directory) return;
+      const v = visitFor(key, member);
+      if (v.interacted || (v.seen && !interacted)) return;
+      v.seen = true;
+      v.interacted = interacted;
+      // Attribute at input time. A later login on this socket never relabels it.
+      write({ e: interacted ? 'control' : 'seen', v: v.id,
+        ...(interacted && member.accountId && member.handle ? { handle: member.handle.toLowerCase() }
+          : interacted && member.ready && member.owner && !member.signedIn ? { g: member.owner.slice(0, 8) } : {}) });
     },
     // Once a visit: the first count is the walk in.
     seam(r, { from, ms }) {
@@ -166,6 +182,32 @@ export function readMotion(buffer, into = new Map()) {
     }
   }
   return into;
+}
+
+// Count observations by the time of the event, including input on a
+// connection opened before the reporting window. No motion files are needed.
+export function walkAudience(lines, since, until) {
+  const measured = new Set(), controls = new Set(), guests = new Set(), handles = new Set();
+  let unidentified = 0;
+  for (const line of lines) {
+    let row;
+    try { row = JSON.parse(line); } catch { continue; }
+    if (!row?.v || !Number.isFinite(row.t) || row.t < since || row.t >= until ||
+        (row.e !== 'seen' && row.e !== 'control')) continue;
+    measured.add(row.v);
+    if (row.e !== 'control' || controls.has(row.v)) continue;
+    controls.add(row.v);
+    if (row.handle) handles.add(row.handle.toLowerCase());
+    else if (row.g) guests.add(row.g);
+    else unidentified++;
+  }
+  return {
+    measuredConnections: measured.size,
+    connectionsWithInput: measured.size ? controls.size : null,
+    distinctGuestProfilesWithInput: measured.size ? guests.size : null,
+    distinctSignedInHandlesWithInput: measured.size ? handles.size : null,
+    unidentifiedConnectionsWithInput: measured.size ? unidentified : null,
+  };
 }
 
 // Fold the index (and the motion, when given) into visits: who, where, how
