@@ -12,7 +12,7 @@
 // the view writes its overlays a whole unit nearer than anything in the
 // world (z below -0.5 in the stream; project.mjs `under`).
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
-const MASK = 'r8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere
+const MASK = 'rg8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
 // 🖼️ Textures: one array of square layers, each holding one picture (a
 // painting, a KidLisp piece's frame) at up to TEXTURE_SIZE a side, from its
 // top-left corner; `scale` says how much of the layer it fills, so a small
@@ -68,6 +68,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
     c = c * tex.rgb;
   }
   if (c.g > 3.5) { c.g -= 4.; out.screen = vec4f(1.); }
+  out.screen.g = sqrt(clamp(in.tex.z * .5, 0., 1.));
   out.color = vec4f(c, 1.);
   if (c.r > 1.5) { out.color = vec4f(c.r - 2., c.gb, .42); }
   return out;
@@ -89,7 +90,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32 }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -106,6 +107,29 @@ fn look(at: vec2f, within: bool) -> vec3f {
 }
 fn masked(at: vec2f, within: bool) -> f32 {
   return select(textureSampleLevel(farMask, nearest, at, 0.).r, textureSampleLevel(middleMask, nearest, at, 0.).r, within);
+}
+// 🌫️ What the eye has of a pixel: smeared along the way the camera turned this frame (u.blur, in the far picture's measure), and out of focus by how far its surface is from the one the eye is on (u.focus is 1 over that distance; u.dof how much of it there is). Nearness is beside the screens' mask.
+fn nearness(at: vec2f, within: bool) -> f32 {
+  let g = select(textureSampleLevel(farMask, nearest, at, 0.).g, textureSampleLevel(middleMask, nearest, at, 0.).g, within);
+  return 2. * g * g;
+}
+fn soft(at: vec2f, px: vec2f, within: bool) -> vec3f {
+  var c = look(at, within);
+  var n = 1.;
+  let turn = u.blur * select(1., 1. / max(u.fovea, .0001), within);
+  if (dot(turn, turn) > 1e-9) {
+    for (var i = 0; i < 4; i++) { c += look(at + turn * (f32(i) - 1.5) * .33, within); }
+    n += 4.;
+  }
+  let coc = min(3., abs(nearness(at, within) - u.focus) * 4. * u.dof);
+  if (coc > .4) {
+    for (var i = 0; i < 8; i++) {
+      let a = f32(i) * 2.399963, r = sqrt((f32(i) + .5) / 8.) * coc;
+      c += look(at + vec2f(cos(a), sin(a)) * r * px, within);
+    }
+    n += 8.;
+  }
+  return c / n;
 }
 fn hash(p: vec2f) -> f32 {
   var v = fract(vec3f(p.xyx) * .1031);
@@ -187,7 +211,9 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   let sharp = textureSampleLevel(middle, nearest, sharpAt, 0.);
   let within = u.fovea > 0. && max(abs(inner.x), abs(inner.y)) < .985;
   let light = select(lit(picture, farAt), lit(middle, sharpAt), within);
-  var rgb = select(far, sharp, within).rgb;
+  // (One screen pixel in the measure of whichever picture this pixel is read from.)
+  let px0 = fwidth(farAt) * select(1., 1. / max(u.fovea, .0001), within);
+  var rgb = soft(select(farAt, sharpAt, within), px0, within);
   if (u.glaze > 0.) {
     // 📺 The screens and the world, glazed apart (glazed() and graded() below).
     let at = select(farAt, sharpAt, within);
@@ -300,7 +326,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
-    this.uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     // Two pictures of the world: the whole of it, and its middle larger.
@@ -356,7 +382,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       device.queue.writeBuffer(this.uvBuffer, 0, scene.uvs, 0, scene.triangleCount * 12);
     }
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
-    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze]));
+    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0]));
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, 0, 0, 0]));
     device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, 0, 0, 0]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};

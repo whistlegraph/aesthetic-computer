@@ -1383,6 +1383,10 @@ export async function createView(canvas) {
   let boom = 4;
   let stainKey = '', stainModel = null; // 🩸 the floor's stains, made again only when one is added
   let brokeAt = 0; // 💥 when this body came apart: its crosshair comes apart with it
+  // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
+  let camAt = 0, camDt = 0, camFrom = null, bobPhase = 0, bobAmount = 0, bobUp = 0, bobSide = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
+  const limbs = new Map();
+  const limbOf = (i) => { const c = seatColor(i); if (!limbs.has(c)) limbs.set(c, wearAll(model(({ box }) => box(0, 0, 0.5, 0.3, 0.32, 1, c, INK, PAPER)), MATERIAL.cloth, 0.5)); return limbs.get(c); }; // (an arm's one bone, a unit long: drawn its own length, so it is as thick as a third of that)
   let aimMeet = 20; // (how far along the body's sightline the third-person camera looks, eased)
   let aimReach = 0; // (how far from the middle the crosshair's corners went last frame: what is written round it stands clear of them)
   let goalBand = null; // (and where the goal's own words were, for the marker's words to keep out of)
@@ -2073,6 +2077,20 @@ export async function createView(canvas) {
       const dir = direction(me.yaw, me.pitch),
         origin = { x: me.x, y: me.y, z: me.z };
       eye = origin;
+      camDt = Math.min(0.1, (now - (camAt || now)) / 1000); camAt = now;
+      // 🚶 Through the body's own eye a walk is felt: the eye rises and falls twice a stride and sways once, more the faster it goes, and not at all in the air or on a bike.
+      {
+        const speed = Math.hypot(me.vx || 0, me.vz || 0), stride = third || me.onGround === false || me.bike ? 0 : Math.min(1, speed / 6), side = direction(me.yaw - 90);
+        bobAmount += (stride - bobAmount) * Math.min(1, camDt * 8);
+        if (stride > 0.05) bobPhase += camDt * (4.5 + speed * 1.1);
+        bobUp = Math.sin(bobPhase * 2) * 0.03 * bobAmount; bobSide = Math.cos(bobPhase) * 0.022 * bobAmount;
+        if (!third) eye = { x: origin.x + side.x * bobSide, y: origin.y + bobUp, z: origin.z + side.z * bobSide };
+      }
+      // 🎥 Behind the body the camera hangs from a spot that follows it a moment late: it trails a run and catches up at a stop. (A jump of more than four metres is a new place, not a move.)
+      if (third) {
+        if (!camFrom || Math.hypot(camFrom.x - origin.x, camFrom.y - origin.y, camFrom.z - origin.z) > 4) camFrom = { ...origin };
+        else { const k = 1 - Math.exp(-camDt * 11); for (const a of ['x', 'y', 'z']) camFrom[a] += (origin[a] - camFrom[a]) * k; }
+      } else camFrom = null;
       if (third) {
         const back = { x: -dir.x, y: -dir.y + 0.22, z: -dir.z },
           len = Math.hypot(back.x, back.y, back.z);
@@ -2087,7 +2105,7 @@ export async function createView(canvas) {
         // `projector.look` below), never a reason to rush the camera in
         // (2026-11-18). Only the ground you stand on holds it up, by sliding.
         boom += (boomLength - boom) * 0.2;
-        eye = along(origin, back, boom);
+        eye = along(camFrom, back, boom);
         // 🎥 Over a shoulder, not straight behind: the camera stands to one
         // side, so the body is off the middle and what is aimed at is not
         // behind its head. It still looks where the body looks (`aim`
@@ -2106,8 +2124,11 @@ export async function createView(canvas) {
       // Picking a surface is a separate ray; its distance must not steer the camera.
       // 🎯 Behind a shoulder, the camera looks at the very spot the body's sightline meets (a surface, a head, or far off in open air), so the middle of the screen is on what a shot will strike at any distance, as it is through the body's own eye. (It looked at a spot twenty metres on: right at twenty metres and off to a side at every other.) The distance is eased, so the camera does not jump as the sightline crosses an edge.
       let meet = 20;
+      // 🌫️ (What the body's sightline meets, and how far off: the lens is in focus there, coming to it over a moment as an eye does.)
+      const sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null, game ? null : slabOf(half))?.t ?? 160;
+      focusFar += (Math.max(0.8, Math.min(60, sight + (third ? boom : 0))) - focusFar) * Math.min(1, camDt * 5);
       if (third && !boomOrbit) {
-        meet = surfaceHit(origin, dir, 160, objects, worldTime, half, null, game ? null : slabOf(half))?.t ?? 160;
+        meet = sight;
         for (const [, hx, hy, hz] of heads) {
           const t = (hx - origin.x) * dir.x + (hy - origin.y) * dir.y + (hz - origin.z) * dir.z;
           if (t > 0.5 && t < meet && Math.hypot(hx - origin.x - dir.x * t, hy - origin.y - dir.y * t, hz - origin.z - dir.z * t) < 0.7) meet = t;
@@ -2277,7 +2298,21 @@ export async function createView(canvas) {
     // Sample fine world edges at higher resolution as the lens closes. Keep
     // the HUD on its own grid and cap the existing GPU targets at 2×.
     const over = Math.min(2, Math.max(1 / projector.stretch, Math.round(zoom * 2) / 2));
-    lensNow = projector.card ? { idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    // 🌫️ How far the camera has turned since the last frame, as a smear across the far picture (a little more than half the turn: the shutter is open that long), and where it is in focus. In play only: not looking on, not over the prompt.
+    let smear = null;
+    {
+      const f = projector.forward, r = projector.right, u = projector.up;
+      if (lastForward && me && !camera && orbit <= 0 && f && r && u) {
+        const d = [f[0] - lastForward[0], f[1] - lastForward[1], f[2] - lastForward[2]];
+        let bx = ((d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) * projector.sx * 0.5 * 0.6) / projector.stretch, by = (-(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) * projector.sy * 0.5 * 0.6) / projector.stretch;
+        const m = Math.hypot(bx, by), most = 0.035;
+        if (m > most) { bx *= most / m; by *= most / m; }
+        if (m > 0.0015) smear = [bx, by]; // (a still hand smears nothing)
+      }
+      lastForward = f ? [f[0], f[1], f[2]] : null;
+    }
+    const inPlay = !!me && !camera && orbit <= 0;
+    lensNow = projector.card ? { blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
       if (canvas.style.filter !== grade) canvas.style.filter = grade;
@@ -2632,25 +2667,43 @@ export async function createView(canvas) {
         let at = it, yaw = (now / 1000) * (it.spin || 0), pitch = 0;
         const holder = it.holder >= 0 ? (it.holder === seat && me ? me : players[it.holder]) : null;
         if (holder) {
-          const f = direction(holder.yaw, holder.pitch),
-            r = direction(holder.yaw - 90);
+          // 🔫 (In your own first-person hand the thing has weight: it comes round a moment after the eye, never more than seven degrees behind, and rides the walk's bob.)
+          const own = it.holder === seat && !third && !xr && !!me;
+          let hy = holder.yaw, hp = holder.pitch;
+          if (own) {
+            if (gunYaw === null) { gunYaw = hy; gunPitch = hp; }
+            const k = 1 - Math.exp(-camDt * 16), turn = ((hy - gunYaw + 540) % 360) - 180;
+            gunYaw += turn * k; gunPitch += (hp - gunPitch) * k;
+            const behind = ((hy - gunYaw + 540) % 360) - 180;
+            if (Math.abs(behind) > 7) gunYaw = hy - Math.sign(behind) * 7;
+            gunPitch = Math.max(hp - 7, Math.min(hp + 7, gunPitch));
+            hy = gunYaw; hp = gunPitch;
+          } else if (it.holder === seat) gunYaw = null;
+          const f = direction(hy, hp), r = direction(hy - 90);
           at = {
             x: holder.x + r.x * 0.3 + f.x * 0.45,
-            y: holder.y - 0.55 + f.y * 0.45,
+            y: holder.y - 0.55 + f.y * 0.45 + (own ? bobUp * 0.6 - Math.abs(bobSide) * 0.25 : 0),
             z: holder.z + r.z * 0.3 + f.z * 0.45,
           };
-          yaw = (holder.yaw * Math.PI) / 180;
-          pitch = (-holder.pitch * Math.PI) / 180;
+          yaw = (hy * Math.PI) / 180;
+          pitch = (-hp * Math.PI) / 180;
           // First person: keep your own item out of the middle of the view.
-          if (it.holder === seat && !third) at = { x: at.x, y: at.y - 0.1, z: at.z };
+          if (it.holder === seat && !third) at = { x: at.x, y: at.y - 0.03, z: at.z };
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
-          // 🔫 In first person the thing is held too: a forearm comes up to it from under the corner of the view, and a hand is on its grip.
+          // 🔫 In first person the thing is held by the body's own right arm, where that arm is: from the shoulder (under the eye and to its right, where it is in third person) an upper arm down to an elbow and a forearm on to the grip, the hand on it. Two bones of fixed length, the elbow where they meet, low and out to the side. It is the arm seen from the eye it belongs to. (It was one bar that came in from the corner of the view, joined to nothing.)
           if (it.holder === seat && !third && !xr && me) {
-            const fl = fighters[seat % fighters.length], elbow = { x: at.x + r.x * 0.34 - f.x * 0.3, y: at.y - 0.2, z: at.z + r.z * 0.34 - f.z * 0.3 }; // (out to the right and a little back: it comes in from the corner of the view, beside the thing, not hidden under it)
-            const dx = at.x - elbow.x, dy = at.y - 0.07 - elbow.y, dz = at.z - elbow.z, length = Math.hypot(dx, dy, dz);
-            projector.draw(armOf(seat), elbow.x, elbow.y, elbow.z, Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length);
-            draw(fl.hand, at.x, at.y - 0.09, at.z - 0.0, yaw, pitch);
+            const fl = fighters[seat % fighters.length], side = direction(me.yaw - 90), fwd = direction(me.yaw, 0);
+            const S = [me.x + side.x * 0.3 - fwd.x * 0.06, me.y - 0.3, me.z + side.z * 0.3 - fwd.z * 0.06], G = [at.x, at.y - 0.07, at.z];
+            const L1 = 0.33, L2 = 0.33, v = [G[0] - S[0], G[1] - S[1], G[2] - S[2]], far = Math.min(L1 + L2 - 0.005, Math.max(0.05, Math.hypot(...v))), n = v.map((c) => c / (Math.hypot(...v) || 1));
+            const mid = (L1 * L1 - L2 * L2 + far * far) / (2 * far), out = Math.sqrt(Math.max(0, L1 * L1 - mid * mid));
+            // (The elbow out to the side more than down: the forearm is seen coming in to the grip, as one's own is.)
+            let pole = [side.x, -0.4, side.z]; const along2 = pole[0] * n[0] + pole[1] * n[1] + pole[2] * n[2];
+            pole = pole.map((c, i) => c - n[i] * along2); const pl = Math.hypot(...pole) || 1;
+            const E = S.map((c, i) => c + n[i] * mid + (pole[i] / pl) * out);
+            const bone = (a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2], length = Math.hypot(dx, dy, dz); if (length > 0.01) projector.draw(limbOf(seat), a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length); };
+            bone(S, E); bone(E, G);
+            draw(fl.hand, at.x, at.y - 0.09, at.z, yaw, pitch);
           }
         }
         if ((holder || it.spin) && object.geometry.format === OBJECT_FORMAT)

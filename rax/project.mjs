@@ -455,6 +455,10 @@ export class Projector {
       uvs[u] = A[k0 + 3] * w0; uvs[u + 1] = A[k0 + 4] * w0; uvs[u + 2] = w0; uvs[u + 3] = L;
       uvs[u + 4] = A[k1 + 3] * w1; uvs[u + 5] = A[k1 + 4] * w1; uvs[u + 6] = w1; uvs[u + 7] = L;
       uvs[u + 8] = A[k2 + 3] * w2; uvs[u + 9] = A[k2 + 4] * w2; uvs[u + 10] = w2; uvs[u + 11] = L;
+    } else if (this.scene.uvs) {
+      // 🌫️ (Every shape says how far off its corners are, textured or not: 1/z, which the card writes beside the screens' mask for the lens's depth of field. lens-host.mjs.)
+      const far = this.scene.uvs, u = tri * 12;
+      far[u + 2] = 1 / Math.max(1e-4, z0); far[u + 6] = 1 / Math.max(1e-4, z1); far[u + 10] = 1 / Math.max(1e-4, z2);
     }
   }
   draw(vertices, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) {
