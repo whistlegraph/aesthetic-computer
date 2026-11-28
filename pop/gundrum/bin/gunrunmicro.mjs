@@ -46,19 +46,22 @@ const name = (m) => NAMES[mod(m, 12)] + (Math.floor(m / 12) - 1);
 // (2026-11-28, @jeffrey: "less loud percussion, better mix overall, cuter vibe". Every drum is down 2.5 to
 // 3.5 dB; the keys, the chime, the high sine and the bubble pops are up; the booms and implosions are down;
 // the mix is driven less hard (1.3, was 1.6) and the chords dip less under the kick.)
+// (Later that day: "the samples are too loud… a smoother more vibey dance feeling". Every recording but the
+// low drum is down again, and then again ("even quieter"), 3.5 to 8 dB in all: guns, bites, cries, drinks. The chords are up 1.5 and dip further under
+// the kick (.4), the drive is 1.15 and the loudness target −11, so the limiter is left with little to do.)
 const KIT = {
-  S: { guns: ["smg-micro-burst-01"], takes: true, home: 60, hold: .11, fat: 2.5, level: -23, pan: .55, dist: 2.5, wet: .15, label: "lead drum · PPSh burst" },
-  A: { guns: ["pistol-heavy-shot-02"], takes: true, home: 57, hold: .16, fat: 3, level: -22.5, pan: -.45, dist: 2, wet: .14, label: "middle drum · Desert Eagle" },
-  snare: { guns: ["m4-shot-01"], takes: true, home: 60, hold: .12, fat: 3.5, level: -22, pan: .1, dist: 1.6, wet: .2, highpass: 220, label: "slap · M4" },
+  S: { guns: ["smg-micro-burst-01"], takes: true, home: 60, hold: .11, fat: 2.5, level: -28.5, pan: .55, dist: 2.5, wet: .15, label: "lead drum · PPSh burst" },
+  A: { guns: ["pistol-heavy-shot-02"], takes: true, home: 57, hold: .16, fat: 3, level: -28, pan: -.45, dist: 2, wet: .14, label: "middle drum · Desert Eagle" },
+  snare: { guns: ["m4-shot-01"], takes: true, home: 60, hold: .12, fat: 3.5, level: -28, pan: .1, dist: 1.6, wet: .2, highpass: 220, label: "slap · M4" },
   // the snare's other half: things bitten with the mouth open, a different one each time (chips, apple,
   // carrot, celery, popcorn, a bone)
   crunch: { guns: ["crunch-bite-02", "crunch-apple-01", "crunch-chew-01", "crunch-celery-01", "crunch-crispy-01", "crunch-carrot-01", "crunch-bite-03",
-    "crunch-bone-01", "crunch-apple-02", "crunch-popcorn-01", "crunch-tortilla-01", "crunch-snap-01", "crunch-chew-02"], home: 60, hold: .3, fat: 2.2, level: -20.5, pan: .12, dist: 1.2, wet: .1, label: "crunch · chips, apple, carrot, celery, bone" },
+    "crunch-bone-01", "crunch-apple-02", "crunch-popcorn-01", "crunch-tortilla-01", "crunch-snap-01", "crunch-chew-02"], home: 60, hold: .3, fat: 2.2, level: -28, pan: .12, dist: 1.2, wet: .1, label: "crunch · chips, apple, carrot, celery, bone" },
   // robot cries from ElevenLabs (bin/robot-cries.mjs): twelve generated ones, and four crunches said back by a voice
-  cry: { guns: [...Array.from({ length: 12 }, (_, i) => `cry-${String(i + 1).padStart(2, "0")}`), "mouth-01", "mouth-02", "mouth-03", "mouth-04"], home: 60, hold: .45, fat: 1.6, level: -17, pan: -.1, dist: 1.5, wet: .18, label: "robot cries · ElevenLabs" },
-  ghost: { guns: ["pistol-9mm-shot-02"], takes: true, home: 60, hold: .09, fat: 2.5, level: -27, pan: -.2, dist: 2.5, wet: .15, label: "touches and rolls · Glock" },
+  cry: { guns: [...Array.from({ length: 12 }, (_, i) => `cry-${String(i + 1).padStart(2, "0")}`), "mouth-01", "mouth-02", "mouth-03", "mouth-04"], home: 60, hold: .45, fat: 1.6, level: -25, pan: -.1, dist: 1.5, wet: .18, label: "robot cries · ElevenLabs" },
+  ghost: { guns: ["pistol-9mm-shot-02"], takes: true, home: 60, hold: .09, fat: 2.5, level: -32, pan: -.2, dist: 2.5, wet: .15, label: "touches and rolls · Glock" },
   kick: { guns: ["sniper-50cal-shot-01"], takes: true, home: 60, hold: .16, fat: 3, level: -19, pan: 0, dist: 0, wet: 0, lowpass: 700, label: "low drum · Barrett .50" },
-  hat: { guns: ["pistol-9mm-slide-drop-01", "pistol-heavy-slide-release-01", "pistol-9mm-mag-detach-01"], home: 60, hold: .06, fat: 1.5, level: -27, pan: .7, dist: 1.2, wet: .06, label: "shaker · slides, magazine" },
+  hat: { guns: ["pistol-9mm-slide-drop-01", "pistol-heavy-slide-release-01", "pistol-9mm-mag-detach-01"], home: 60, hold: .06, fat: 1.5, level: -30.5, pan: .7, dist: 1.2, wet: .06, label: "shaker · slides, magazine" },
   orn: { guns: [], home: 60, hold: 1, fat: 1.5, level: -28, pan: 0, dist: 6, wet: .35, label: "bolts, magazines, reloads" },
 };
 // the three shaker clicks stand in three places: right, left, half right
@@ -423,17 +426,29 @@ const drink = (step, file, { vel = 1, pan = 0, hold = 2, align = .5 } = {}) => e
   raw: resolve(SNACKS, `${file}.mp3`), form: "drink", line: file, mvt: NOW.title });
 function groove(t0, c, which, { vel = 1, low = true, slap = true, mid = true } = {}) {
   const [lowLine, slapLine, midLine, touchLine] = which, [r, third, fifth] = c.tones;
+  // (2026-11-28, @jeffrey: "cuter drum arrangement… more space in the percussion, more gaps and slides".)
+  //   · Space. The fourth bar of every four is half a bar: the slap, the middle drum and the touches stop at
+  //     its middle. The low drum's pickups play only in odd bars, the soft touches only in even ones, and a
+  //     soft slap no longer brings a bite with it.
+  //   · Slides. The last note of the middle drum in a bar falls two octaves as it sounds, and every other
+  //     soft slap rises.
+  //   · Cute. The slap is tuned a fourth higher, and each full slap has a bubble pop on the chord's third.
+  const bi = Math.round(t0 / BAR), gap = (i) => bi % 4 === 3 && i >= BAR / 2;
   if (low) [...lowLine].forEach((ch, i) => {
     if (ch === "X") put("kick", t0 + i, 48, 2, vel, "drums");
-    if (ch === "x") put("kick", t0 + i, 52, 1, vel * .55, "pickup");
+    if (ch === "x" && bi % 2 === 0) put("kick", t0 + i, 52, 1, vel * .55, "pickup");
   });
+  let nSoft = 0;
   if (slap) [...slapLine].forEach((ch, i) => {
-    if (ch === "X") { put("snare", t0 + i, 62, 2, vel, "drums"); crunch(t0 + i, vel); }
-    if (ch === "x") { put("snare", t0 + i, 67, 1, vel * .5, "drums"); crunch(t0 + i, vel * .6, 5); }
+    if (gap(i)) return;
+    if (ch === "X") { put("snare", t0 + i, 67, 2, vel, "drums"); crunch(t0 + i, vel);
+      events.push({ voice: "pop", step: t0 + i, midi: third + 12, len: 1, vel: .8 * vel, form: "pop", mvt: NOW.title, pan: bi % 2 ? .35 : -.35, line: "pop" }); }
+    if (ch === "x") put("snare", t0 + i, 72, 1, vel * .5, "drums", nSoft++ % 2 ? { weird: ["rise"] } : {});
   });
   const tone = { r, t: third, f: fifth - 12 };
-  if (mid) [...midLine].forEach((ch, i) => { const m = tone[ch.toLowerCase()]; if (m != null) put("A", t0 + i, m, 1.5, vel * (ch < "a" ? 1.1 : i % 3 === 0 ? .95 : .8), "tumbao"); });
-  [...touchLine].forEach((ch, i) => { if (ch === "x" || ch === "X") put("ghost", t0 + i, 60 + (i % 5), 1, vel * (ch === "X" ? .5 : .32), "drums"); });
+  if (mid) { const last = [...midLine].reduce((a, ch, i) => tone[ch.toLowerCase()] != null && !gap(i) ? i : a, -1);
+    [...midLine].forEach((ch, i) => { const m = tone[ch.toLowerCase()]; if (m != null && !gap(i)) put("A", t0 + i, m, 1.5, vel * (ch < "a" ? 1.1 : i % 3 === 0 ? .95 : .8), "tumbao", i === last ? { weird: ["dive"], hold: .3 } : {}); }); }
+  [...touchLine].forEach((ch, i) => { if (gap(i)) return; if (ch === "X" || (ch === "x" && bi % 2)) put("ghost", t0 + i, 60 + (i % 5), 1, vel * (ch === "X" ? .5 : .32), "drums"); });
 }
 // The bass rolls on the step before each beat, between the kicks: root, root, fifth, then the NEXT chord's
 // root, so every chord arrives early.
@@ -458,6 +473,13 @@ function keys(t0, chords, pattern, { vel = 1 } = {}) {
       notes.forEach((m, j) => events.push({ voice: "keys", step: t0 + b * BAR + i, late: late + 2.5 * j, midi: m, len: touch ? .35 : full ? until * .92 : Math.min(1.3, until * .9),
         vel: v * (j ? 1 : .85), form: "keys", line: "keys", mvt: NOW.title }));
     });
+  });
+  // and the grand comes in: in the last bar of every four, the next chord rolled upward from the middle of
+  // the bar, a note a step, soft, each left to ring into the bar it belongs to
+  chords.forEach((c, b) => {
+    if (b % 4 !== 3) return;
+    const on = chords[b + 1] ?? c, roll = [on.tones[0] + 12, on.tones[1] + 12, on.tones[2] + 12, on.color + 12, on.tones[0] + 24, on.tones[1] + 24];
+    roll.forEach((m, j) => events.push({ voice: "keys", step: t0 + b * BAR + BAR / 2 + j, late: 6 * (kr() - .5), midi: m, len: BAR / 2 - j + 5, vel: vel * (.34 + .05 * j) * (.9 + .2 * kr()), form: "keys", line: "roll", mvt: NOW.title }));
   });
   say(+(1 + (t0 - NOW.start) / BAR).toFixed(2), "keys", "keys", Array.isArray(pattern) ? "a line a bar, by hand" : pattern);
 }
@@ -1280,6 +1302,27 @@ for (const e of events.filter((e) => e.voice === "rock")) {
 // hammer leaves. Two copies a few cents apart sit left and right, and the whole instrument sways between
 // the speakers 4.6 times a second. Then a 4.5 kHz low-pass and a slow chorus (13 ms ±3 ms at 0.6 Hz).
 const keysBus = { L: new Float32Array(N), R: new Float32Array(N) };
+// (2026-11-28, @jeffrey: "more exquisite grand piano… tones coming in".) The chords are now on the AC grand:
+// the Salamander Grand Piano anchors in fedac/native/samples/piano (CC0, Alexander Holm), played as AC OS
+// and Menu Band play them: the nearest anchor of every three semitones, read at the note's rate, a damper
+// on release. A soft note is darker (a low-pass that opens with the key's weight), low notes sit a little
+// left and high ones right. GUNDRUM_KEYS=epiano plays the electric piano described above instead.
+if (process.env.GUNDRUM_KEYS !== "epiano") {
+  const PIANO = resolve(LANE, "../../fedac/native/samples/piano"), bank = new Map();
+  const anchorOf = (midi) => Math.min(96, Math.max(21, 21 + 3 * Math.round((midi - 21) / 3)));
+  const load = (a) => { if (!bank.has(a)) { const b = readFileSync(resolve(PIANO, `${a}.raw`)), x = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3))); let pk = 1e-9; for (const v of x) pk = Math.max(pk, Math.abs(v)); bank.set(a, { x, pk }); } return bank.get(a); };
+  for (const e of events.filter((e) => e.voice === "keys")) {
+    const a = anchorOf(e.midi), { x, pk } = load(a), rate = 2 ** ((e.midi - a) / 12), i0 = Math.round(e.time * SR), held = Math.round(e.len * STEP * SR);
+    const n = Math.min(Math.floor((x.length - 2) / rate), held + Math.round(1.2 * SR)), w = Math.min(1.2, e.vel), g = w ** 1.3 / pk;
+    const open = 1 - Math.exp(-2 * Math.PI * (900 + 9000 * w ** 1.5) / SR), pan = Math.max(-.5, Math.min(.5, (e.midi - 66) / 34)), gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
+    for (let i = 0, lp = 0; i < n && i0 + i < N; i++) {
+      const p = i * rate, j = Math.floor(p), f = p - j, damp = i < held ? 1 : Math.exp(-(i - held) / (.22 * SR));
+      lp += open * ((x[j] * (1 - f) + x[j + 1] * f) - lp);
+      const v = g * lp * damp * Math.min(1, (n - i) / (.03 * SR));
+      keysBus.L[i0 + i] += v * gl; keysBus.R[i0 + i] += v * gr;
+    }
+  }
+} else {
 for (const e of events.filter((e) => e.voice === "keys")) {
   const hz = 440 * 2 ** ((e.midi - 69) / 12), i0 = Math.round(e.time * SR), held = Math.round(e.len * STEP * SR), tau = 1.1 * (262 / hz) ** .35;
   const n = held + Math.round(.35 * SR), bark = .35 + 2.4 * Math.min(1.2, e.vel) ** 1.5;
@@ -1298,6 +1341,7 @@ for (const [ch, sign] of [["L", 1], ["R", -1]]) {
     const d = (.013 + sign * .003 * Math.sin(2 * Math.PI * .6 * i / SR)) * SR, p = i - d, j = Math.floor(p), f = p - j;
     out[i] = dark[i] + (j >= 0 ? .55 * (dark[j] * (1 - f) + dark[j + 1] * f) : 0);
   }
+}
 }
 
 // ── the synthesized bite ──────────────────────────────────────────────
@@ -1473,11 +1517,11 @@ for (const [v, b] of Object.entries(bus)) {
 }
 { const g = 10 ** (SUB_LEVEL / 20) / loudPart(subBus); for (let i = 0; i < N; i++) subBus[i] = soft(subBus[i] * g, .7); levels.sub = { gainDb: dB(g) }; }
 // the clean layers are set against the driven mix, and are never clipped
-const CLEAN = { brush: [brushBus, -23], whoosh: [whooshBus, -21], implode: [implodeBus, -21], bullet: [bulletBus, -29], keys: [keysBus, -17], bite: [biteBus, -18], drink: [drinkBus, -19], sheep: [sheepBus, -17], stamp: [stampBus, -15], cuckoo: [cuckooBus, -20], rock: [rockBus, -16], spring: [springBus, -22], mouse: [mouseBus, -27], donkey: [donkeyBus, -19], upright: [uprightBus, -15.5], pop: [popBus, -21], mid: [midBus, -19], hi: [hiBus, -18], pad: [padBus, -19.5], bell: [bellBus, -18.5], gong: [gongBus, -20], boom: [boomBus, -22] };
+const CLEAN = { brush: [brushBus, -23], whoosh: [whooshBus, -21], implode: [implodeBus, -21], bullet: [bulletBus, -29], keys: [keysBus, -15.5], bite: [biteBus, -24], drink: [drinkBus, -25], sheep: [sheepBus, -17], stamp: [stampBus, -15], cuckoo: [cuckooBus, -20], rock: [rockBus, -16], spring: [springBus, -22], mouse: [mouseBus, -27], donkey: [donkeyBus, -19], upright: [uprightBus, -15.5], pop: [popBus, -21], mid: [midBus, -19], hi: [hiBus, -18], pad: [padBus, -18], bell: [bellBus, -18.5], gong: [gongBus, -20], boom: [boomBus, -22] };
 const scale = (b, to) => { const lp = loudPart(b.L, b.R); if (!(lp > 0)) return null; const g = 10 ** (to / 20) / lp; for (let i = 0; i < N; i++) { b.L[i] *= g; b.R[i] *= g; } return dB(g); };
 for (const [v, [b, to]] of Object.entries(CLEAN)) levels[v] = { gainDb: scale(b, to), loudRms: to };
 // the pump: the chords, the keys and the chime dip under every kick and swell back between them
-{ const pump = kickDuck(.3, .11); for (const b of [padBus, keysBus, bellBus, hiBus]) for (let i = 0; i < N; i++) { b.L[i] *= pump[i]; b.R[i] *= pump[i]; } }
+{ const pump = kickDuck(.4, .11); for (const b of [padBus, keysBus, bellBus, hiBus]) for (let i = 0; i < N; i++) { b.L[i] *= pump[i]; b.R[i] *= pump[i]; } }
 { const g = 10 ** (-17 / 20) / loudPart(boomSendL, boomSendR); for (let i = 0; i < N; i++) { boomSendL[i] *= g; boomSendR[i] *= g; } }
 { const g = 10 ** (-19 / 20) / loudPart(drop); for (let i = 0; i < N; i++) drop[i] *= g; levels.drop = { gainDb: dB(g), loudRms: -19 }; }
 
@@ -1572,7 +1616,7 @@ for (let i = 0, j = 0; i < N; i++) {
 for (let i = 0; i < N; i++) { L[i] *= DYN[i]; R[i] *= DYN[i]; }
 
 // ── master: the guns drive into a soft knee; the clean layers join after ──
-const DRIVE = Number(process.env.GUNDRUM_DRIVE ?? 1.3), CEIL = 10 ** (-1.5 / 20), LOOK = 240;
+const DRIVE = Number(process.env.GUNDRUM_DRIVE ?? 1.15), CEIL = 10 ** (-1.5 / 20), LOOK = 240;
 let kneed = 0, sounding = 0;
 for (let i = 0; i < N; i++) {
   const l = L[i] * DRIVE, r = R[i] * DRIVE, top = Math.max(Math.abs(l), Math.abs(r));
@@ -1698,7 +1742,7 @@ const loudness = (file) => {
   const tail = log.slice(log.lastIndexOf("Summary:")), num = (re) => Number(tail.match(re)?.[1]);
   return { lufs: num(/I:\s+(-?[\d.]+) LUFS/), lra: num(/LRA:\s+(-?[\d.]+) LU/), truePeak: num(/Peak:\s+(-?[\d.]+) dBFS/) };
 };
-const TARGET = Number(process.env.GUNDRUM_LUFS ?? -9.5), passes = [];
+const TARGET = Number(process.env.GUNDRUM_LUFS ?? -11), passes = [];
 let makeup = 1;
 for (let pass = 0; pass < 5; pass++) {
   limit(makeup); writeWav();
@@ -1718,7 +1762,7 @@ const limiter = {
 // the hand, as played: how far each voice sits from the grid and how its loudness moved
 const feel = Object.fromEntries(Object.keys(FEEL).map((v) => {
   const mine = events.filter((e) => e.voice === v), late = mine.map((e) => e.late).sort((a, b) => a - b), ch = mine.map((e) => e.vel / e.score);
-  return [v, { hits: mine.length, lateMs: { min: late[0], median: late[late.length >> 1], max: late.at(-1) }, velocityChange: `${dB(Math.min(...ch))}…+${dB(Math.max(...ch))} dB` }];
+  return [v, { hits: mine.length, lateMs: { min: late[0], median: late[late.length >> 1], max: late.at(-1) }, velocityChange: mine.length ? `${dB(Math.min(...ch))}…+${dB(Math.max(...ch))} dB` : null }];
 }));
 
 // ── measure (nothing is played) ───────────────────────────────────────
@@ -1785,6 +1829,8 @@ LANES = ["stamp", "cuckoo", "whoosh", "brush", "bullet", "implode", "keys", "she
 SAY = {"stamp": "aesthetic dot\ncomputer (sung)", "cuckoo": "cuckoo clock\n(DiArchangeli, CC0)", "brush": "brushes,\nbroom", "whoosh": "whooshes,\ncloth flips", "implode": "implosions", "bullet": "ricochets,\nbullets past", "keys": "montuno\n(plucked synth)", "sheep": "sheep\n(aesthetivox)", "rock": "rock kit\n(DrumGizmo)", "spring": "springs", "mouse": "mice", "donkey": "donkey\n(aesthetivox)", "upright": "upright bass\n(pjcohen, CC0)", "pop": "bubble pops", "shot": "shotgun\nMossberg", "mid": "mid synth\n(tenor line)", "hi": "high sine", "pad": "sine chords", "bell": "bell\n(steel, FEM)", "boom": "explosions", "S": "lead drum\nPPSh burst", "A": "middle drum\nDesert Eagle", "T": "tenor\nAK-47", "sub": "bass\n(synth)", "snare": "slap\nM4",
        "ghost": "touches, rolls\nGlock", "kick": "low drum\nBarrett .50", "hat": "shaker\nslides", "orn": "bolts, reloads"}
 TALL = {"stamp": 1.4, "cuckoo": 1.4, "whoosh": .8, "brush": .8, "bullet": .8, "implode": .8, "keys": 1.4, "sheep": 1.4, "rock": .8, "mouse": .8, "spring": .8, "donkey": 1.4, "pop": 1.4, "shot": .8, "mid": 2.4, "hi": 2.4, "pad": 1.4, "bell": 1.6, "boom": .8, "S": 3, "A": 3, "T": 3, "sub": 3, "snare": .8, "ghost": 2, "kick": .8, "hat": 1.4, "orn": .7}
+for v in dict.fromkeys(e["voice"] for e in ev):
+    if v not in LANES: LANES.append(v); SAY.setdefault(v, v); TALL.setdefault(v, .8)
 LANES = [v for v in LANES if any(e["voice"] == v for e in ev)]
 base, y = {}, 0
 for v in reversed(LANES): base[v] = y; y += TALL[v] + .4

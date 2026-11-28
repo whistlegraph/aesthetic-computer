@@ -269,11 +269,23 @@ chime, call, keys and drinks are sent to it (never the low drum or the bass):
 fully in the breaks and on the last chord, most of it in the intro, a third in
 the grooves, where the tail ducks under each kick.
 
-Measured: -9.5 LUFS integrated at -1.4 dBTP (the mp3 is cut 1 dB
-lower). The drums are 2.5 to 3.5 dB down from the first mix and the knee is
-driven at 1.3 (was 1.6), so the loudness loop adds 2.6 dB to reach −9.5
-(`GUNDRUM_LUFS`) and the limiter takes off 1.1 dB on average (was 0.75). At
-`GUNDRUM_LUFS=-11` it adds nothing and takes off 0.3. Chips and drinks are CC0 from Freesound; authors are in
+Measured: -11 LUFS integrated at -1.5 dBTP (the mp3 is cut 1 dB
+lower). Every recording but the low drum is 6 to 11 dB down from the first
+mix (guns, bites, cries, drinks) and the knee is driven at 1.15 (was 1.6).
+The loudness loop adds 1.1 dB to reach −11 (`GUNDRUM_LUFS`) and the limiter
+takes off 0.27 dB on average (was 0.75), more than 3 dB for 0.5% of the track.
+
+The chords are on the AC grand (the Salamander Grand Piano anchors in
+`fedac/native/samples/piano`, CC0), 1.5 dB up, and in the last bar of every
+four the next chord rolls upward from the middle of the bar (120 rolled
+notes). `GUNDRUM_KEYS=epiano` plays the synthesized electric piano instead.
+The drums leave room: the slap, the middle drum and the touches stop halfway
+through every fourth bar, the low drum's pickups and the soft touches take
+alternate bars, and a soft slap brings no bite. The last middle-drum note of a
+bar falls in pitch and every other soft slap rises (72 slides); the slap is a
+fourth higher, with a bubble pop on the chord's third under each full one.
+
+Chips and drinks are CC0 from Freesound; authors are in
 [`assets/snacks/SOURCES.json`](assets/snacks/SOURCES.json). The script still
 carries the engine's unused layers (rock kit, animals, mid synth, shotgun),
 which stay silent.
