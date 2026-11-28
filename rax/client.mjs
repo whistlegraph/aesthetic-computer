@@ -3800,7 +3800,7 @@ function step(now, xr) {
     }
   } else clockSecond = null;
   // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
-  if (seat >= 0 && player?.alive !== false && platformSlab() && player && player.y < -2 && (player.vy ?? 0) < -3) {
+  if (seat >= 0 && player?.alive !== false && platformSlab() && player && player.y < 1.2 && (player.vy ?? 0) < -5) {
     const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     const depth = Math.min(1, -player.y / TOWER_DROP);

@@ -4155,7 +4155,7 @@ export async function createView(canvas) {
       // (It does not jump: over a fifth of a second the cyan turns red and the corners open out from the middle to the head.)
       // 😟 With no gun in hand a head is not a target, it is a thing coming for you: no bracket closes on it. The crosshair's point is a small unhappy face, and under it how near the head is.
       // 😱 Off the roof and falling, the crosshair is a face that screams, all the way down.
-      const falling = roof && !!me && me.alive !== false && me.y < -2 && (me.vy ?? 0) < -3;
+      const falling = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
       const armed = Number.isFinite(ammo), afraid = falling || (threat !== null && !armed);
       threatAt = threat !== null && armed ? threatAt || now : 0;
       const onto = threatAt ? Math.min(1, (now - threatAt) / 200) : 0, eased = onto * onto * (3 - 2 * onto);
