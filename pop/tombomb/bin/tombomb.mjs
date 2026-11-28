@@ -5,6 +5,9 @@
 // Drum and bass pushed toward hard techno, written the way a fugue is: one subject, imitated, mirrored,
 // played faster and slower, over a ground of four chords in F minor and a sequence round the fifths, with a
 // slow top line over it (a chorale with suspensions, a pop hook, and at the end both). There are no samples.
+//   · A bomb is not a tom: a charge of TNT solved as gas (pop/lib/explosion.mjs) in a place full of things
+//     that break, fly and ring (rax/smash.mjs). One goes off under every landing, a bigger one in a street
+//     at the head of each drop, and one more, further down the street, on the last chord.
 //   · A tom is a drumhead's modes that start sharp and settle, a stick, and for the rimshot a shell. Seven
 //     kinds, from an 18" floor tom to a 6" one, tuned to pitches, are the kick, bass, snare, hats, voices.
 //   · A rubbed head is a finger on that same drum: a hand that moves like one, stick-slip friction and the
@@ -16,12 +19,13 @@
 //   node pop/tombomb/bin/tombomb.mjs            → out/tombomb.{wav,mp3,json}
 //   TOMBOMB_RIDE=1 node pop/tombomb/bin/tombomb.mjs   prints the ride bar by bar and stops
 
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync, execFileSync } from "node:child_process";
 import { bjorklund } from "../../lib/necklace.mjs";
 import { isConsonant } from "../../lib/counterpoint.mjs";
+import { explosion } from "../../lib/explosion.mjs";
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), "../out");
 const SR = 48_000, BAR = 16, BARS = 120, STEPS = BARS * BAR, TAIL = 9;
@@ -291,7 +295,11 @@ const nails = (at, b) => [5.5, 13.5].forEach((p, j) => stroke(at(b, p), 1.4, .9,
 // each note started by one soft stroke on a ringing tom. Notes are [step, midi, length] from the start of
 // the tune; everything sung goes to the cathedral.
 const songs = [], tunes = [];
+const sung = [];                                       // every tune the top line plays: the choir follows them all
+const hooks = [];                                      // the step each statement of the hook begins on
 function sing(label, t0, notes, { shift = 0, vel = 1 } = {}) {
+  if (label === "hook") hooks.push(t0);
+  sung.push({ label, t0, notes: notes.map(([t, m, len]) => [t, m + shift, len]) });
   for (const [t, m, len] of notes) {
     songs.push({ step: t0 + t, midi: m + shift, len, vel });
     put("song", "ring", t0 + t, m + shift, len, .5 * vel, 0, { nave: .6 });
@@ -650,6 +658,8 @@ const BUS = {
   tenor: { level: -19.5, send: .2 }, alto: { level: -21, send: .25 }, lead: { level: -22, send: .3 }, choir: { level: -19.5, send: .3 }, fx: { level: -19.5, send: .3 },
   scrape: { level: -24.5, send: .08 }, song: { level: -15, send: .1, nave: .85 },
   riff: { level: -18.5, send: .12, drive: 1.6 }, donk: { level: -17.5, send: .04 }, wob: { level: -15.5, send: 0 }, rev: { level: -20, send: .15, nave: .35 },
+  bomb: { level: Number(process.env.TOMBOMB_BOMB ?? -11), send: .1, nave: .3 },
+  vox: { level: Number(process.env.TOMBOMB_VOX_DB ?? -14), send: .3, nave: .65 },
 };
 const bus = Object.fromEntries(Object.keys(BUS).map((k) => [k, stereo()])), nave = Object.fromEntries(Object.keys(BUS).map((k) => [k, stereo()]));
 events.sort((a, b) => a.step - b.step);
@@ -662,6 +672,85 @@ for (const e of events) {
   if (wet) lay(nave[e.bus], y, i0, e.vel * wet * (e.dist ? Math.min(1, (2 / e.dist) ** .3) : 1), pan, behind, e.dist);
 }
 
+// ── the voice ─────────────────────────────────────────────────────────
+// Not a tom either: a choir of @jeffrey's voice (ElevenLabs takes, bin/takes.mjs), sung the aesthetivox way
+// (bin/sing.py: the consonants at spoken speed, the notes on the vowels, a dark octave over them). It follows
+// the toms: every tune the top line plays (the chorale and its second voice, the subject four times as slow
+// and its mirror, the falling sevenths and the voice above them, the hook, the last note) the choir sings an
+// octave under it, with two words. In each four bars "earth" is held over whatever notes the first two bars
+// have and "quake" over the next two's.
+//   · On a tune: two soft readings, one to each side. On the hook a third sings under them, on the nearest
+//     note of the chord a third or so down. Over the hook and the chorale a fourth is an octave above (the
+//     top line's own pitch), quiet and far back. A second line (the chorale's second voice, the voice above
+//     the sevenths, the subject under the hook) is one voice, nearer the middle.
+//   · The quake. "Earth" is steady. On "quake" every voice begins to shake, in pitch and in loudness, at the
+//     track's own sixteenths (so the tremor is the engine's), a little and then by most of a semitone.
+//   · Echoes: each phrase is heard twice more in the cathedral, three and six sixteenths late, from the
+//     other side.
+const TEMPER = ["gentle", "warm", "plain", "gentle", "amazed", "warm", "proud", "gentle", "warm", "plain"], vox = [];
+if (process.env.TOMBOMB_VOX !== "0" && sung.length) {
+  const cache = resolve(OUT, "vox"), jobs = [];
+  // the note of the chord nearest under a pitch (and at least two semitones under it)
+  const under = (m, c) => { for (let x = Math.round(m) - 2; x > m - 10; x--) if (c.pcs.includes(mod(x - F, 12))) return x; return m - 5; };
+  sung.forEach((tune, ti) => {
+    // an octave under the top line, and another if that is still over G4
+    const top = Math.max(...tune.notes.map(([, m]) => m)), down = top - 12 > 67 ? 24 : 12, second = /second|above|under/.test(tune.label), hook = tune.label === "hook";
+    const windows = Math.ceil(Math.max(...tune.notes.map(([t, , len]) => t + len)) / 64);
+    for (let w = 0; w < windows; w++) {
+      const words = [0, 32].map((half) => tune.notes.filter(([t]) => t >= w * 64 + half && t < w * 64 + half + 32)).filter((g) => g.length);
+      if (!words.length) continue;
+      const first = words[0][0][0], p0 = tune.t0 + first, sec = (st) => timeAt(tune.t0 + st) - timeAt(p0), last = words.at(-1), ends = Math.max(...last.map(([t, , len]) => t + len));
+      const line = (how) => words.map((g) => g.map(([t, m]) => [+(sec(t) - sec(g[0][0])).toFixed(4), how === "under" ? under(m - down, chordAt(tune.t0 + t)) : m - down + (how === "over" ? 12 : 0)]));
+      const quake = words.length > 1 ? { on: 1, rate: +(16 / (sec(last[0][0] + 16) - sec(last[0][0]))).toFixed(3), depth: .7, dip: .55 } : null;
+      const voice = (part, notes, more) => jobs.push({ key: `v${ti}-${w}-${part}`, tune: tune.label, part, cadence: TEMPER[jobs.length % TEMPER.length], step: p0, starts: words.map((g) => +sec(g[0][0]).toFixed(4)), notes,
+        end_hold: +(.94 * (sec(ends) - sec(last[0][0]))).toFixed(4), angel: true, glide: .11, vib: .08, nat: .05, ...(quake ? { quake } : {}), ...more });
+      if (second) voice("one", line(), { halo: .2, pan: ti % 2 ? .18 : -.18, gain: .6 });
+      else { voice("left", line(), { halo: .3, pan: -.45, gain: .8 }); voice("right", line(), { halo: .3, pan: .45, gain: .8 }); }
+      if (hook) voice("under", line("under"), { halo: .15, pan: -.15, gain: .6 });
+      if ((hook || tune.label === "chorale") && top - down + 12 <= 79) voice("over", line("over"), { halo: 0, pan: .2, gain: .34, far: 1 });
+    }
+  });
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(resolve(cache, "jobs.json"), JSON.stringify({ cache, sr: SR, jobs }, null, 1));
+  const run = spawnSync(resolve(OUT, "../../.venv/bin/python"), [resolve(OUT, "../bin/sing.py"), resolve(cache, "jobs.json")], { stdio: ["ignore", "inherit", "inherit"] });
+  if (run.status !== 0) throw new Error("bin/sing.py failed");
+  for (const job of jobs) {
+    const raw = readFileSync(resolve(cache, `${job.key}.f32`)), y = new Float32Array(raw.buffer, raw.byteOffset, raw.length >> 2), heard = JSON.parse(readFileSync(resolve(cache, `${job.key}.json`), "utf8"));
+    const i0 = (late) => Math.round((timeAt(job.step + late) - heard.pre) * SR);
+    lay(job.far ? nave.vox : bus.vox, y, i0(0), job.gain, job.pan);
+    if (job.far) lay(bus.vox, y, i0(0), job.gain * .35, job.pan);
+    for (const [late, g] of [[3, .34], [6, .16]]) lay(nave.vox, y, i0(late), job.gain * g, -job.pan);   // the echoes
+    vox.push({ bar: +(job.step / BAR + 1).toFixed(2), time: +timeAt(job.step).toFixed(2), tune: job.tune, part: job.part, temper: job.cadence, notes: job.notes.flat().map(([, m]) => name(m)).join(" "), shakesAtHz: job.quake?.rate ?? null, centsOff: heard.cents == null ? null : +heard.cents.toFixed(1), voiced: heard.voiced });
+  }
+}
+
+// ── the bombs ─────────────────────────────────────────────────────────
+// Not toms. Each is a charge of TNT set off in a place full of things, its shock landing on the step (the
+// sound's journey is taken off the front). The blast is a solve of the gas (pop/lib/explosion.mjs). What it
+// does to the place is the world's own code (rax/smash.mjs): panes, fences, drums and bottles break at the
+// pressure that breaks them, the pieces fly and land and ring as what they are made of, and the place's
+// echoes are rays cast off its walls. A landing's charge grows with the flight (2 kg for a quarter-bar in
+// the air, 5 kg for a half) and stands 25 m off, to one side and then the other: beside a glasshouse or in a
+// yard, and where the track is rock, in a scrapyard. The drops open on 20 kg in a street, heard from 40 m
+// down it, and the last chord is the same from 60 m.
+// The recorder rides its gain up 40 dB after each bang, or the breaking would be a thousandth of the shock.
+// And the ear gives way: at each shock everything that is not a bomb drops by 8 or 9 dB and comes back over
+// about a second (`blown`), so the bang is alone when it lands and the track returns through the wreckage.
+const bombs = [], blown = new Float32Array(N).fill(1);
+function bomb(step, what, vel, options) {
+  const e = explosion({ sr: SR, highpass: 28, seed: bombs.length + 1, ...options }), i0 = Math.round(timeAt(step) * SR) - e.onset;
+  for (let i = Math.max(0, -i0); i < e.L.length && i0 + i < N; i++) { bus.bomb.L[i0 + i] += vel * e.L[i]; bus.bomb.R[i0 + i] += vel * e.R[i]; }
+  for (let i = 0, at = Math.round(timeAt(step) * SR), depth = .45 + .2 * vel; i < 1.6 * SR && at + i < N; i++) blown[at + i] = Math.min(blown[at + i], 1 - depth * Math.exp(-i / (.28 * SR)));
+  bombs.push({ what, bar: +(step / BAR + 1).toFixed(2), time: +timeAt(step).toFixed(2), vel, ...e.report });
+}
+if (process.env.TOMBOMB_BOMBS !== "0") {
+  RIDE.jumps.forEach((j, k) => {
+    const [, , , under] = COURSE.find(([a, z]) => j.lands - 1 >= a && j.lands - 1 < z) ?? [0, 0, 0, "dirt"], scene = under === "rocks" ? "scrapyard" : k % 2 ? "yard" : "greenhouse";
+    bomb(j.takeoff + j.steps, `under the landing on bar ${j.lands}`, .6 + .05 * j.steps, { kg: j.steps <= 4 ? 2 : j.steps <= 6 ? 3 : 5, metres: 25, azimuth: (k % 2 ? -.6 : .6), scene, seconds: 4.5 });
+  });
+  for (const sec of sections.filter((x) => /drop/.test(x.title))) bomb(sec.start, `the head of ${sec.title}`, .9, { kg: 20, metres: 40, scene: "street", seconds: 6 });
+  bomb(END, "the last chord", 1, { kg: 20, metres: 60, scene: "street", seconds: TAIL - .5 });
+}
 // ── the friction: a finger on a drumhead ─────────────────────────────
 // Menu Band's drum-skin scratch gave the layout (skin, wires, rim, hat and metal edge by distance from the
 // centre) and the way it is driven: control arriving 120 times a second and held, then smoothed with a
@@ -918,13 +1007,13 @@ function loudPart(L, R, a = 0, z = N) {
 const L = new Float32Array(N), R = new Float32Array(N), send = stereo(), far = stereo(), levels = {}, gains = {};
 for (const [k, b] of Object.entries(bus)) {
   if (BUS[k].drive) { const a = BUS[k].drive / loudPart(b.L, b.R); for (let i = 0; i < N; i++) { b.L[i] = Math.tanh(b.L[i] * a) / a; b.R[i] = Math.tanh(b.R[i] * a) / a; } }
-  const g = 10 ** (BUS[k].level / 20) / (k === "scrape" ? loudPart(flat.L, flat.R) : loudPart(b.L, b.R)), all = BUS[k].nave ?? 0;
+  const loud = k === "scrape" ? loudPart(flat.L, flat.R) : loudPart(b.L, b.R), g = loud > 0 ? 10 ** (BUS[k].level / 20) / loud : 0, all = BUS[k].nave ?? 0;   // (a bus with nothing in it stays nothing)
   gains[k] = g;
-  levels[k] = { strokes: k === "scrape" ? scrapes.length : k === "song" ? songs.length : k === "donk" ? donks.length : k === "wob" ? wobs.length : events.filter((e) => e.bus === k).length, gainDb: dB(g), loudRms: BUS[k].level };
+  levels[k] = { strokes: k === "scrape" ? scrapes.length : k === "song" ? songs.length : k === "donk" ? donks.length : k === "wob" ? wobs.length : k === "bomb" ? bombs.length : k === "vox" ? vox.length : events.filter((e) => e.bus === k).length, gainDb: dB(g), loudRms: BUS[k].level };
   for (let i = 0; i < N; i++) {
-    const l = b.L[i] * g, r = b.R[i] * g;
+    const d = k === "bomb" ? 1 : blown[i], l = b.L[i] * g * d, r = b.R[i] * g * d;
     L[i] += l; R[i] += r; send.L[i] += l * BUS[k].send; send.R[i] += r * BUS[k].send;
-    far.L[i] += l * all + nave[k].L[i] * g; far.R[i] += r * all + nave[k].R[i] * g;
+    far.L[i] += l * all + nave[k].L[i] * g * d; far.R[i] += r * all + nave[k].R[i] * g * d;
   }
 }
 // eight delay lines through a Hadamard matrix, darker as they ring (from gundrum-and-bass-2); size stretches the room
@@ -1031,7 +1120,7 @@ const added = sections.map((sec) => {
   const versus = (k) => { const v = lvl(k); return v == null ? null : { vsKick: kick == null ? null : +(v - kick).toFixed(1), vsSnare: snare == null ? null : +(v - snare).toFixed(1) }; };
   return { section: sec.title, reversedStrokes: events.filter((e) => e.rev && within(e.step - .001)).length, reversedTails: swells.filter((st) => within(st - .001)).length, donks: donks.filter((e) => within(e.step)).length,
     wobbles: wobs.filter((e) => within(e.step)).length, wobbleEverySteps: [...new Set(wobs.filter((e) => within(e.step)).map((e) => +e.every.toFixed(2)))], powerChords: events.filter((e) => e.bus === "riff" && within(e.step)).length / 3,
-    far: events.filter((e) => e.dist && within(e.step)).length, riff: versus("riff"), donk: versus("donk"), wobble: versus("wob"), reversos: versus("rev") };
+    far: events.filter((e) => e.dist && within(e.step)).length, riff: versus("riff"), donk: versus("donk"), wobble: versus("wob"), reversos: versus("rev"), bombs: bombs.filter((b) => within((b.bar - 1) * BAR)).length, bomb: versus("bomb"), voice: versus("vox") };
 });
 // peaks between samples count too
 const SINC = [.25, .5, .75].map((f) => Array.from({ length: 16 }, (_, k) => { const x = k - 7 - f; return Math.sin(Math.PI * x) / (Math.PI * x) * (.5 + .5 * Math.cos(Math.PI * x / 8)); }));
@@ -1104,7 +1193,7 @@ const report = {
   }),
   ride: { bike: BIKE, course: COURSE.map(([from, to, grade, ground, throttle]) => ({ bars: `${from + 1}–${to}`, grade, ground, throttle })), bars: perBar, shifts: RIDE.shifts, jumps: RIDE.jumps,
     overheated: perBar.filter((b, i) => b.hot && !perBar[i - 1]?.hot).map((b) => b.bar), cooled: perBar.filter((b, i) => !b.hot && perBar[i - 1]?.hot).map((b) => b.bar) },
-  spins, tunes, scrapeCheck, scrapeVsKit, noise: noiseReport, added,
+  spins, tunes, scrapeCheck, scrapeVsKit, noise: noiseReport, added, bombs, vox,
   space: { hall: { rt60: 2.2 }, nave: { ...SPACE.nave, where: "the drops and everything not listed under deep" }, deep: { ...SPACE.deep, measuredRt60: deepDecay, where: "i · intro, v · breakdown (with the coasting bars 79–80), the last chord and the brakes" },
     gaps: GAPS.map(([a, z]) => ({ bar: Math.floor(a / BAR) + 1, beats: (z - a) / 4, seconds: +(timeAt(z) - timeAt(a)).toFixed(2) })) },
   topLine: { strongBeats: strong.length, consonantWithTheBass: strong.length - clash.length, leaning: clash.map((e) => `${name(e.midi)} over ${chordAt(e.step).say}, bar ${Math.floor(e.step / BAR) + 1}`) },

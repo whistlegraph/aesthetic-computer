@@ -4,7 +4,8 @@ A dance track, 2:57, in F minor, in which every sound is a synthesized
 tom, struck or rubbed, and the tempo is a dirt bike on a motocross track.
 Drum and bass and rock, pushed toward hard techno, written the way a fugue is,
 with a riff in power chords, a slow top line, donks, a wobble bass, reversed
-swells and a cathedral. No samples.
+swells and a cathedral. Nine bombs go off in it and a voice sings the hook:
+those two are not toms. No samples but the voice.
 
 ```bash
 node pop/tombomb/bin/tombomb.mjs                  # → out/tombomb.{wav,mp3,json}
@@ -217,6 +218,82 @@ then half-bar triplets, quarters, quarter triplets, eighths, and eighth
 triplets in sixth. It is locked to the ride's steps, so it slows with the bike.
 In the mud the bike goes down through all six gears, and the wobble with it.
 
+## Bombs
+
+Each is a charge of TNT set off in a place full of things, simulated
+([`../explosion`](../explosion/README.md)). The blast is a solve of the gas.
+What it does to the place is the world's own code (`rax/smash.mjs`): panes,
+fences, drums and bottles break at the pressure that breaks them, the pieces
+fly, land and ring as what they are made of, tyres and cans vent, and the
+whole is heard through the place's echoes by a microphone the bang clips.
+The shock lands on the step. `TOMBOMB_BOMBS=0` renders without them;
+`TOMBOMB_BOMB` is their level (default −11).
+
+| Bar | Where | Charge | Off | Place | Shock | Broken by the blast | Collisions | Vented |
+|---|---|---|---|---|---|---|---|---|
+| 33 | the head of the drop | 20 kg | 40 m | street | 6,123 Pa | 54 windows, 4 car windows, 12 bottles | 56,103 | 4 tyres, 6 spray cans |
+| 41 | under the landing | 2 kg | 25 m | greenhouse | 4,404 Pa | 26 panes | 44,827 | 1 propane bottle, 4 spray cans |
+| 49 | under the landing | 5 kg | 25 m | yard | 6,173 Pa | 8 fence panels, 9 crates, 3 garden walls, 6 shed windows | 32,906 | 2 propane bottles, 5 spray cans |
+| 81 | the head of the second drop | 20 kg | 40 m | street | 6,123 Pa | 54 windows, 4 car windows, 12 bottles | 55,449 | 4 tyres, 6 spray cans |
+| 89 | under the landing | 2 kg | 25 m | greenhouse | 4,404 Pa | 26 panes | 44,939 | 1 propane bottle, 4 spray cans |
+| 97 | under the landing | 3 kg | 25 m | scrapyard | 5,112 Pa | 4 car windows, 1 windscreen, 6 bottles | 15,476 | 5 tyres, 8 spray cans, 2 gas cylinders |
+| 105 | under the landing | 5 kg | 25 m | greenhouse | 6,173 Pa | 26 panes, 1 clay pot, 3 seed trays | 48,446 | 1 propane bottle, 4 spray cans |
+| 113 | under the landing | 5 kg | 25 m | yard | 6,173 Pa | 8 fence panels, 9 crates, 3 garden walls, 6 shed windows, 1 flower pot | 33,288 | 2 propane bottles, 5 spray cans |
+| 121 | the last chord | 20 kg | 60 m | street | 3,914 Pa | 54 windows, 4 car windows, 11 bottles | 55,553 | 4 tyres, 6 spray cans |
+
+A landing's charge grows with the flight, and where the track is rock the
+place is a scrapyard. At each shock everything that is not a bomb drops 8 or
+9 dB and comes back over about a second. Against the kick the bombs sit at
++1.2 dB in the drop, +3.5 in the sequence, +0.8 in the second drop and +1.9
+in the finale.
+
+## The voice
+
+A choir of @jeffrey's voice, and it has two words. It follows the toms: every
+tune the top line plays, the choir sings an octave under it (two where that
+would still be over G4). In each four bars "earth" is held over the notes of
+the first two and "quake" over the notes of the next two.
+
+| Tune | Bars | Voices |
+|---|---|---|
+| chorale, and its second voice | 17–32 | two on the tune, one an octave over them, one on the second voice |
+| subject four times as slow, then mirrored | 33–48 | two |
+| falling sevenths, and the voice above | 49–64, 105–112 | two, and one above |
+| hook | 65–104, 113–120 | two on the tune, one under on the nearest note of the chord, one an octave over |
+| subject under the hook; chorale under the hook | 97–104; 113–120 | one each |
+| the last note | 121 | two, on "earth" alone |
+
+- **The quake.** "Earth" is steady. On "quake" every voice shakes, in pitch
+  and in loudness, at the track's own sixteenths: a little, then by most of
+  a semitone.
+- **Echoes.** Each phrase is heard twice more in the cathedral, three and six
+  sixteenths late, from the other side.
+- **How it is sung.** The takes are spoken, from ElevenLabs (`bin/takes.mjs`,
+  seven tempers, kept in the vault). `bin/sing.py` puts them on the notes the
+  aesthetivox way: consonants at spoken speed, the notes on the vowels, the
+  comma's silence taken out, a dark octave over the vowels, a whistle two
+  octaves up.
+- **The hold.** A vowel is held where the mouth is stillest and the voice
+  strongest. The close of a word (the voice dying away, its consonants, the
+  next word's opening) is spoken, and gets two fifths of the word's last note,
+  0.22 s at most.
+
+Ninety voices in all. Measured on "earth" (the steady word), nothing played:
+the median voice is 7 cents from its notes and the worst 15. Against the kick
+the choir sits between −3.2 and −1.0 dB wherever it sings.
+
+Before the hold, ten of the ninety read 38 to 348 cents off. None was out of
+tune: where a voice had a pitch it was within 20 cents of the note asked on
+all but two notes of 407 (29 and 73 cents, both in a dying vowel). A
+spoken vowel dies away by 20 dB, and stretched evenly over two bars it left
+the later notes of "earth" 12 to 24 dB under the first, too faint for the
+pitch reader; in 38 voices the word's last note was all breath and th. Of 407
+notes, 90 were sung for less than half their length. Now 4 are, each the
+last note of a word.
+
+`TOMBOMB_VOX=0` renders without it; `TOMBOMB_VOX_DB` is its level (default
+−14).
+
 ## Reversos
 
 A reversed stroke is a tom played backwards so that it swells and stops dead on
@@ -360,10 +437,10 @@ the cleanup, -20.6 before it). The new voices are the least noisy things in the 
 
 ## Measured
 
-Nothing was played. The WAV is -9.6 LUFS integrated at -1.5 dBTP (the mp3
+Nothing was played. The WAV is -9.5 LUFS integrated at -1.5 dBTP (the mp3
 is cut 1 dB lower), with no sample that is not a finite number. The drops sit
-at about −10.1 dB RMS, the mud at -11.1, the intro at -14.5 and the breakdown at -13.2 The
-sides are 6.8 dB under the middle. The limiter takes off 1.94 dB at most:
+at about −10.5 dB RMS, the mud at -11.4, the intro at -15.7 and the breakdown at -12.4. The
+sides are 5.4 dB under the middle. The limiter takes off 2.44 dB at most:
 the level comes from the soft knee before it (`TOMBOMB_DRIVE`, default 1.45;
 `TOMBOMB_LUFS`, default −9.5; `TOMBOMB_NAVE`, the cathedral's return, default 1.4).
 
