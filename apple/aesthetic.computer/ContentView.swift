@@ -987,7 +987,11 @@ enum SharedSession {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
     static func expiry(_ raw: [String: Any]) -> Double { (raw["expires_at"] as? NSNumber)?.doubleValue ?? 0 }
-    static func live(_ raw: [String: Any]) -> Bool { expiry(raw) > Date().timeIntervalSince1970 * 1000 + 60_000 }
+    /// `ahead`: how long it must still have to run. The keeper asks for more
+    /// than its own five minutes, so a token is renewed before it runs out
+    /// and not at the first tick after (2026-11-29: rax refused an expired
+    /// one for minutes, three askings a socket).
+    static func live(_ raw: [String: Any], ahead: Double = 60) -> Bool { expiry(raw) > (Date().timeIntervalSince1970 + ahead) * 1000 }
 
     /// `session-aesthetic` as boot.mjs takes it: URI-encoded base64 JSON.
     static func param(_ raw: [String: Any]) -> String? {
@@ -1013,6 +1017,8 @@ enum SharedSession {
             if ((had && !ours) || \(expires) <= Date.now() || \(expires) <= ours) return false;
             localStorage.setItem('session-aesthetic', '\(param)');
             localStorage.setItem('ac-shared-session', '\(expires)');
+            // A page already running holds the old token in hand: boot.mjs set it once, and rax under the paper asks the host for it.
+            if (window.acTOKEN) window.acTOKEN = '\(raw["access_token"] as? String ?? "")';
             return true;
           } catch { return false; }
         })();
@@ -1025,8 +1031,8 @@ enum SharedSession {
     }
 
     /// Renew an expired token and write the file back. → the new record.
-    static func renew() async -> [String: Any]? {
-        guard var raw = read(), !live(raw), let refresh = raw["refresh_token"] as? String,
+    static func renew(ahead: Double = 60) async -> [String: Any]? {
+        guard var raw = read(), !live(raw, ahead: ahead), let refresh = raw["refresh_token"] as? String,
               let url = URL(string: "https://\(domain)/oauth/token") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -1079,11 +1085,16 @@ final class ClaudeIn {
         }
     }
 
-    /// An expired shared login is renewed; the page is told, and loaded again
-    /// once if it had booted without one.
+    /// A shared login about to run out is renewed, ten minutes ahead (two of
+    /// this keeper's ticks); the page is told, and loaded again once if it
+    /// had booted without one. One renewed by another tool (ac-login, the
+    /// desktop app) is read from the file and told to the page the same way:
+    /// the page takes it only if it is newer than the one it has.
     private func keepSession() {
         Task { @MainActor in
-            guard let raw = await SharedSession.renew(), let source = SharedSession.js(raw), let webView = self.webView else { return }
+            let renewed = await SharedSession.renew(ahead: 600)
+            guard let raw = renewed ?? SharedSession.read(), SharedSession.live(raw),
+                  let source = SharedSession.js(raw), let webView = self.webView else { return }
             guard let wrote = try? await webView.evaluateJavaScript(source) as? Bool, wrote else { return }
             if let signedIn = try? await webView.evaluateJavaScript("!!window.acUSER") as? Bool, !signedIn { webView.reload() }
         }
