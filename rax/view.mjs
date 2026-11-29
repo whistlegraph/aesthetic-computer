@@ -4900,7 +4900,22 @@ export async function createView(canvas) {
         }
         // 📍 The space you are in and where you stand in it, in metres, each
         // axis in its colour.
-        // (With the debugging layer only, since 2026-11-28: the lines stood over the gun in hand. The time of day is in the top right corner: clockFace.)
+        // (In full with the debugging layer only, since 2026-11-28: the lines stood over the gun in hand. Without it, where you stand is three numbers in the smallest figures there are, three pixels wide and five tall, each in its axis's colour and no letter beside it. The time of day is in the top right corner: clockFace.)
+        if (me && !stats) {
+          const ROWS = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 7, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7], 6: [7, 4, 7, 5, 7], 7: [7, 1, 1, 1, 1], 8: [7, 5, 7, 5, 7], 9: [7, 5, 7, 1, 7], '-': [0, 0, 7, 0, 0], '.': [0, 0, 0, 0, 1] };
+          const wide = (t) => [...t].reduce((w, ch) => w + (ch === '.' ? 2 : 4), -1);
+          const parts = [[(me.x + (place?.x || 0)).toFixed(1), AXIS.x], [(me.y || 0).toFixed(1), AXIS.y], [(me.z + (place?.z || 0)).toFixed(1), AXIS.z]];
+          line('place', parts.reduce((w, [t]) => w + wide(t) + 4, -4), (left, top) => {
+            for (const [t, c] of parts) {
+              for (const ch of t) {
+                const rows = ROWS[ch] || ROWS['-'], w = ch === '.' ? 1 : 3;
+                rows.forEach((bits, r) => { for (let col = 0; col < w; col++) if (bits & (1 << (w - 1 - col))) px(left + col, top - 3 - r, 1, 1, c); });
+                left += w + 1;
+              }
+              left += 3;
+            }
+          });
+        }
         if (me && stats) {
           const parts = [...(roomName ? [[roomName, 0xd0d4e0]] : []), ['x ' + (me.x + (place?.x || 0)).toFixed(1), AXIS.x], ['y ' + (me.y || 0).toFixed(1), AXIS.y], ['z ' + (me.z + (place?.z || 0)).toFixed(1), AXIS.z]];
           line('place', parts.reduce((w, [t]) => w + smallWidth(t) + 6, -6), (left, top) => {

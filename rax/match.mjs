@@ -39,7 +39,7 @@ const clipOf = (it) => (it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 export const STAINS = 160; // 🩸 the most stains a floor keeps
 // 👹 A flying head: its size, its speed (and the fastest a late wave flies), how near it must come to bite, how far outside the room it comes from, the seconds between two of a wave and between waves, how many the first wave has less one, and how long a bitten body lies before it stands again.
-export const HEAD = { r: 0.42, speed: 3.2, fastest: 7, bite: 0.75, from: 14, gap: 0.9, rest: 4, first: 1, down: 3 };
+export const HEAD = { r: 0.42, speed: 3.2, fastest: 7, bite: 0.75, from: 14, gap: 0.9, rest: 4, first: 1, down: 3, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
 export const INPUT_BATCH = 12, INPUT_QUEUE = HORIZON, INPUT_GRACE = HORIZON, INPUT_SLACK = 3;
 // 🩸 Where on a body a round struck (gore.mjs takes it apart there): the
 // head, an arm or leg by side, or the torso. Heights from the feet, as the
@@ -1016,6 +1016,14 @@ export class Match {
       }
       return null;
     };
+    // (A knock: one off what the head can take, not twice within a third of a second; the last one bursts it, as a round would.)
+    const knock = (h, at, dir) => {
+      if (this.tick < (h.sore || 0)) return;
+      h.sore = this.tick + Math.round(HZ / 3);
+      h.hp = (h.hp ?? HEAD.hp) - 1;
+      this.emit('headbump', { at, hard: 1 });
+      if (h.hp <= 0 && !h.burst) { h.burst = true; this.emit('headpop', { at: { x: h.x, y: h.y, z: h.z }, attacker: -1, dir, yaw: h.yaw || 0, off: { x: -dir.x, y: -dir.y, z: -dir.z } }); }
+    };
     for (const h of this.heads) {
       // (The tower stands well off the roof: over the gap between they fly three times as fast, and slow to their own pace as they come over its edge.)
       const speed = cruise * (Math.max(Math.abs(h.x), Math.abs(h.z)) > this.half + 6 ? 3 : 1);
@@ -1042,7 +1050,9 @@ export class Match {
         }
         h.x += nx * pen; h.y += ny * pen; h.z += nz * pen;
         const into = h.vx * nx + h.vy * ny + h.vz * nz;
-        if (into < 0) { h.vx -= into * nx; h.vy -= into * ny; h.vz -= into * nz; }
+        // 💢 Met hard, it comes back off the thing and is the worse for it (HEAD.knock, HEAD.spring: a knock, and HEAD.hp of them end it); met softly it only loses the part of its speed that went in, and slides.
+        if (into < -HEAD.knock) { h.vx -= (1 + HEAD.spring) * into * nx; h.vy -= (1 + HEAD.spring) * into * ny; h.vz -= (1 + HEAD.spring) * into * nz; knock(h, { x: h.x - nx * R, y: h.y - ny * R, z: h.z - nz * R }, { x: nx, y: ny, z: nz }); }
+        else if (into < 0) { h.vx -= into * nx; h.vy -= into * ny; h.vz -= into * nz; }
         const against = (nx * gx + ny * gy + nz * gz) / gd;
         if (against < facing) { facing = against; block = { s, nx, ny, nz }; }
       }
@@ -1093,8 +1103,10 @@ export class Match {
           p.vx -= closing * nx; p.vy -= closing * ny; p.vz -= closing * nz;
           q.vx += closing * nx; q.vy += closing * ny; q.vz += closing * nz;
           if (closing > 0.6) this.emit('headbump', { at: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 } });
+          if (closing > HEAD.knock) { const at = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 }; knock(p, at, { x: -nx, y: -ny, z: -nz }); knock(q, at, { x: nx, y: ny, z: nz }); }
         }
       }
+    if (this.heads.some((h) => h.burst)) this.heads = this.heads.filter((h) => !h.burst); // 💢 (knocked to pieces)
     if (this.heads.some((h) => h.done)) {
       // It got someone: the wave is over and the count starts again, after a breath.
       this.heads = []; this.headsOwed = 0; this.wave = 0;

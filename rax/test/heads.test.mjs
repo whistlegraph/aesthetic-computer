@@ -117,6 +117,30 @@ test('a head that reaches a body ends it: the body comes apart, the wave is over
   assert.ok(m.seats[seat].player.alive, 'stood up again');
 });
 
+test('a head that meets a wall hard comes back off it and is the worse for it, and three such knocks burst it', () => {
+  const { m } = stage();
+  m.setWalls([{ xMin: 4, xMax: 5, yMin: 0, yMax: 6, zMin: -6, zMax: 6 }]);
+  for (let k = 0; k < HZ; k++) m.step();
+  const h = m.heads[0]; m.heads = [h]; m.headsOwed = 0;
+  let bumps = 0, popped = false;
+  for (let n = 0; n < HEAD.hp && !popped; n++) {
+    Object.assign(h, { x: 3.55, y: 3, z: 0, vx: 9, vy: 0, vz: 0, sore: 0, round: null });
+    m.step();
+    bumps = m.events.filter((e) => e.type === 'headbump' && e.hard).length;
+    popped = m.events.some((e) => e.type === 'headpop' && e.attacker === -1);
+    if (!popped) assert.ok(h.vx < -2, 'thrown back');
+  }
+  assert.equal(bumps, HEAD.hp); assert.ok(popped); assert.equal(m.heads.length, 0);
+  // (Met softly it only slides: no knock.)
+  const { m: n } = stage();
+  n.setWalls([{ xMin: 4, xMax: 5, yMin: 0, yMax: 6, zMin: -6, zMax: 6 }]);
+  for (let k = 0; k < HZ; k++) n.step();
+  const g = n.heads[0]; n.heads = [g]; n.headsOwed = 0;
+  Object.assign(g, { x: 3.5, y: 3, z: 0, vx: 1.5, vy: 0, vz: 0 });
+  n.step();
+  assert.ok(!n.events.some((e) => e.type === 'headbump')); assert.equal(g.hp, undefined);
+});
+
 // 🧱 A head is solid to the place: the roof's own boxes and the city's buildings (world.mjs cityBoxes).
 const roofStage = async (place, seconds) => {
   const { roofBoxes, cityBoxes, WORLD } = await import('../world.mjs');
