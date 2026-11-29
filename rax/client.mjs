@@ -3349,7 +3349,7 @@ document.addEventListener('mousedown', (e) => {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // 🎥 In third person the wheel (or two fingers on a trackpad) moves the camera
 // in and out along its boom: up is closer. The distance is kept for next time.
-const BOOM_MIN = 1.5, BOOM_MAX = 14;
+const BOOM_MIN = 1.5, BOOM_MAX = 14, BOOM_NEAR = 0.45; // (BOOM_NEAR: the nearest a scroll brings it, just behind the head: a pad's steps and what is kept for next time stop at BOOM_MIN)
 let boomLength = 4;
 // 🎮 L3 held, the right stick moves the third-person camera in and out (up is closer);
 // L3 clicked alone steps it out through these distances and round again.
@@ -3647,15 +3647,16 @@ addEventListener('wheel', (e) => {
     wheelZoom = clamp(wheelZoom - push * (e.ctrlKey ? 0.02 : -0.0045), 0, 1);
     // 🎥 Scrolled out past the open lens, the eye leaves the head: a little farther and it steps back behind the body, as V does, with the camera as near as it comes, and the same scroll goes on drawing it back: one scroll runs the whole way, from the closed lens to the farthest the camera hangs, and back in (2026-11-29, @jeffrey).
     if (!e.ctrlKey && !third) {
-      if (push < 0 && was === 0) { if ((wheelPast -= push) > 60) { third = true; boomLength = BOOM_MIN; keepBoom(); wheelPast = 0; } } else wheelPast = 0;
+      if (push < 0 && was === 0) { if ((wheelPast -= push) > 60) { third = true; boomLength = BOOM_NEAR; keepBoom(); wheelPast = 0; } } else wheelPast = 0;
     }
     return;
   }
   if (seat < 0 || !third) return;
   // (Behind the body a plain scroll is how far back the camera hangs: out is farther, the same way round as the lens, so one long scroll out goes from the closed lens to the open one, to behind the body, and on back. And scrolled in past the nearest it hangs, the eye is in the head again.)
   const hung = boomLength;
-  boomLength = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boomLength * Math.exp(-push * 0.004)));
-  if (push > 0 && hung <= BOOM_MIN) { if ((wheelPast += push) > 60) { third = false; wheelPast = 0; } } else wheelPast = 0;
+  // 🎥 (One scroll is one move of the camera, with no step in it, 2026-11-29, @jeffrey: "a bit quantized … fully animated … swung around shoulder or like through back of head … i enjoy the 1st person lock in / snap in but i want to be able to fully scrub through the transition": by the wheel the camera comes in all the way to BOOM_NEAR, just behind and over the head, wherever the fingers stop, and only a push on past that drops the eye into the head. It stopped a metre and a half back and jumped the rest.)
+  boomLength = Math.min(BOOM_MAX, Math.max(BOOM_NEAR, boomLength * Math.exp(-push * 0.004)));
+  if (push > 0 && hung <= BOOM_NEAR + 0.001) { if ((wheelPast += push) > 60) { third = false; wheelPast = 0; boomLength = Math.max(BOOM_MIN, boomLength); } } else wheelPast = 0;
   keepBoom();
 }, { passive: false });
 // A held thumb is a control, never a selection: iOS starts its loupe and

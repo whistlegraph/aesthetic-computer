@@ -2461,6 +2461,8 @@ export async function createView(canvas) {
           eye.x += (-dir.z / level) * side;
           eye.z += (dir.x / level) * side;
         }
+        // (Drawn in close, under a metre or so, it rises a little as it comes, so the last of the way in is over the back of the head and not through the skull.)
+        eye.y += 0.22 * (1 - Math.min(1, boom / 1.2)) * (boomOrbit ? 0 : 1);
         eye.y = Math.max(eye.y, me.y - CFG.eyeHeight + 0.3);
         through = true;
       }
