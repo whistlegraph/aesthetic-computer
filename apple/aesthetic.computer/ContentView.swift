@@ -635,6 +635,9 @@ struct WebView: ACWebViewRepresentable {
         config.userContentController.add(context.coordinator, name: "fullscreen")
         config.userContentController.addUserScript(WKUserScript(
             source: PointerLock.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        // 🎮 Every frame too: with two windows open each is given its own controllers.
+        config.userContentController.addUserScript(WKUserScript(
+            source: PadRouter.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // The native canvas always uses AC's SVG pointer, including after
         // focus/click handlers request `auto`, `pointer`, or `none` inline.
         config.userContentController.addUserScript(WKUserScript(source: """
