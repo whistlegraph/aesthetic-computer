@@ -112,6 +112,7 @@ const assets = new Map([
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
+    'sights', // 🎯 a gun held by its own sights (view.mjs)
     'voice', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
     'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),

@@ -106,3 +106,55 @@ test('the lobby stands two scarecrows and two zombies along the east wall', () =
   m.setObjects(rackFor('lobby'));
   assert.equal(m.targets.length, 4);
 });
+
+// 🎯 Brought up, each house gun is held by its own sights and never covers
+// the middle of the view: whichever way the eye looks and at every moment of
+// the gun's kick, nothing of it that is in front of the eye comes within
+// 0.6° of the line of sight, and the ears of its rear notch stand over it.
+test('aimed down its sights, no house gun cuts into the middle of the view', async () => {
+  const { sourceFrame } = await import('../object-language.mjs');
+  const { aimedGrip } = await import('../sights.mjs');
+  const { direction, STAGE } = await import('../world.mjs');
+  const { NEAR } = await import('../planet.mjs');
+  const CLEAR = Math.tan((0.6 * Math.PI) / 180);
+  const near = (ax, ay, bx, by) => { // how near the segment a-b comes to the middle
+    const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(ax + dx * t, ay + dy * t);
+  };
+  const guns = rackFor(STAGE);
+  assert.deepEqual(guns.map((g) => g.geometry.name).sort(), ['Pistol', 'SMG', 'Shotgun']);
+  for (const gun of guns) {
+    assert.equal(gun.version, 1, `${gun.geometry.name} is v1`);
+    let ears = 0;
+    for (const [yaw, pitch] of [[0, 0], [37, 20], [200, -60], [-90, 84]]) for (let time = 0; time < 3.3; time += 0.07) {
+      const v = sourceFrame(gun.geometry, time).vertices;
+      const f = direction(yaw, pitch), up = direction(yaw, pitch + 90), r = direction(yaw + 90);
+      const eye = { x: 3, y: 1.6, z: -4 };
+      const g = aimedGrip(v, eye, [f.x, f.y, f.z], [up.x, up.y, up.z]);
+      const cy = Math.cos(g.yaw), sy = Math.sin(g.yaw), cp = Math.cos(g.pitch), sp = Math.sin(g.pitch);
+      for (let i = 0; i < v.length; i += 18) {
+        let p = [0, 1, 2].map((j) => { // (as project.mjs draw turns and places a corner: across, up, ahead)
+          const lx = v[i + j * 6], ly = v[i + j * 6 + 1], lz = v[i + j * 6 + 2];
+          const py = ly * cp - lz * sp, pz = ly * sp + lz * cp;
+          const w = [lx * cy + pz * sy + g.x - eye.x, py + g.y - eye.y, -lx * sy + pz * cy + g.z - eye.z];
+          const d = (a) => w[0] * a.x + w[1] * a.y + w[2] * a.z;
+          return [d(r), d(up), d(f)];
+        });
+        // (What is behind the near plane is not drawn: the triangle is cut there.)
+        const cut = [];
+        p.forEach((a, k) => {
+          const b = p[(k + 1) % 3];
+          if (a[2] >= NEAR) cut.push(a);
+          if (a[2] >= NEAR !== b[2] >= NEAR) { const t = (NEAR - a[2]) / (b[2] - a[2]); cut.push(a.map((c, n) => c + (b[n] - c) * t)); }
+        });
+        if (cut.length < 3) continue;
+        const s = cut.map(([x, y, z]) => [x / z, y / z]);
+        if (s.some(([, y]) => y > 0)) ears++;
+        const turns = s.map((a, k) => { const b = s[(k + 1) % s.length]; return a[0] * b[1] - a[1] * b[0]; });
+        assert.ok(!(turns.every((x) => x > 0) || turns.every((x) => x < 0)), `${gun.geometry.name}: not over the middle`);
+        s.forEach((a, k) => assert.ok(near(...a, ...s[(k + 1) % s.length]) > CLEAR, `${gun.geometry.name}: clear of the middle`));
+      }
+    }
+    assert.ok(ears > 0, `${gun.geometry.name}: the ears of its notch stand over the line of sight`);
+  }
+});

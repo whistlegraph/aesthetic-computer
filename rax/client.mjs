@@ -17,7 +17,7 @@ import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorSte
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
 import { gameFor } from './games.mjs';
-import { HZ, DT, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BELL_MS, BILLBOARD, STAGE, inOffice } from './world.mjs';
+import { HZ, DT, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BELL_MS, BILLBOARD, STAGE, inOffice } from './world.mjs';
 import { reconcile, interpolate } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks } from './presentation.mjs';
@@ -349,11 +349,10 @@ function linkAgents(handle, now) {
 // LT sets the optical zoom. A click of the left stick doubles it for this screen.
 let focusZoom = 1;
 const AIM_PACE = 0.45; // 🎯 how much of its pace a body keeps with the gun fully up
-// 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It holds where it is left for a second and a half after the last of the scroll, then eases open, so the hand is free to tap and to look.
-let wheelZoom = 0, wheelAt = -Infinity;
+// 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It stays where it is left (2026-11-29, @jeffrey: no timeout on the zoom): only the scroll back, or going behind the body, opens it, so the hand is free to tap and to look.
+let wheelZoom = 0;
 let wheelLast = -Infinity, wheelPast = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
 function focusStep(elapsed) {
-  if (wheelZoom > 0 && performance.now() - wheelAt > 1500) wheelZoom = Math.max(0, wheelZoom - Math.min(0.1, elapsed) * 1.6);
   const active = !typing() && !menu && !radial.open && !chalkMode;
   if (active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
   const pressure = Math.max(gamepad.lt > 0.06 ? gamepad.lt : 0, Number(keys.has('KeyZ')), wheelZoom);
@@ -3485,6 +3484,16 @@ let clickCurve = [];
 const clickTooth = (now) => { clickCurve.push(Math.max(0, 1 - (now - lastShotAt) / 200)); if (clickCurve.length > 64) clickCurve.shift(); return clickCurve; };
 // 🎞️ The replay: `at` when this body went down and `tick` the room's tick then. REPLAY_WAIT after it, the REPLAY_BACK seconds before it are shown again, on to a little past the end, and round again while the body lies.
 const REPLAY_WAIT = 900, REPLAY_BACK = 2.6, REPLAY_ON = 0.35;
+// 🎬 It is shown more than once, as a broadcast shows a goal (2026-11-29, @jeffrey: "rly slow down the kill … repeat at different angles and speeds"): first as it went, from behind; then shorter and slower, from one side, from in front, and from further off. In every pass the last REPLAY_KILL seconds, the kill itself, go at REPLAY_SLOW of the pass's own speed. `orbit` is how far round the body the camera stands (degrees from behind it) and `boom` how far off (null: as the player keeps it).
+const REPLAY_KILL = 0.3, REPLAY_SLOW = 0.22;
+const REPLAY_PASSES = [
+  { back: REPLAY_BACK, rate: 1, orbit: 0, boom: null },
+  { back: 1.2, rate: 0.5, orbit: 115, boom: 5 },
+  { back: 0.9, rate: 0.3, orbit: -150, boom: 3.2 },
+  { back: 1.6, rate: 0.7, orbit: 55, boom: 8 },
+];
+const replayLength = (p) => (p.back - REPLAY_KILL) / p.rate + (REPLAY_KILL + REPLAY_ON) / (p.rate * REPLAY_SLOW);
+let replayPass = null, replayHeard = null; // (the pass now showing and its speed; the sounds already replayed in it)
 let replayLog = [], replay = null, stains = [];
 // (A body in the replay is shown on its own steps, as it is live: the room takes a body's moves in bursts, several in one tick and none in the next, so by the room's ticks it stands and jumps, and a fall, a metre a tick, was seen to skip. Counted back from the step it died on, one step a tick, it goes as it went.)
 function replayBody(i, again) {
@@ -3492,16 +3501,43 @@ function replayBody(i, again) {
   const log = replay.log || replayLog;
   for (let k = log.length - 1; k >= 0; k--) if (log[k].tick <= replay.tick) { end = log[k]; break; }
   const last = end?.moves?.[i];
-  return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true) : interpolate(log, again, i);
+  return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true, true) : interpolate(log, again, i, 0, false, true);
 }
 function replayTick(now) {
+  replayPass = null;
   if (!replay || seat < 0 || player?.alive !== false) { if (replay && player?.alive !== false && now - replay.at > 400) replay = null; return null; }
   const since = now - replay.at - REPLAY_WAIT;
   if (since < 0) return null;
-  const span = (REPLAY_BACK + REPLAY_ON) * HZ, first = replay.tick - REPLAY_BACK * HZ;
+  const first = replay.tick - REPLAY_BACK * HZ;
   const log = replay.log || replayLog;
   if (log.length < 2 || log[0].tick > first + 30) return null; // (not enough kept: it is not shown)
-  return first + ((since / 1000) * HZ) % span;
+  const whole = REPLAY_PASSES.reduce((sum, p) => sum + replayLength(p), 0), lap = Math.floor(since / 1000 / whole);
+  let left = since / 1000 - lap * whole, n = 0;
+  while (n < REPLAY_PASSES.length - 1 && left >= replayLength(REPLAY_PASSES[n])) left -= replayLength(REPLAY_PASSES[n++]);
+  const p = REPLAY_PASSES[n], lead = (p.back - REPLAY_KILL) / p.rate, killing = left >= lead;
+  const seconds = killing ? -REPLAY_KILL + (left - lead) * p.rate * REPLAY_SLOW : -p.back + left * p.rate;
+  // (Swung round the body, the camera goes on round a little as the pass runs, slowly.)
+  replayPass = { n, lap, rate: killing ? p.rate * REPLAY_SLOW : p.rate, orbit: p.orbit ? p.orbit + (left / replayLength(p) - 0.5) * 24 * Math.sign(p.orbit) : 0, boom: p.boom };
+  return replay.tick + Math.min(REPLAY_ON, seconds) * HZ;
+}
+// 🐌 What was heard then is heard again, as slow as the pass (2026-11-29, @jeffrey: "replay sounds in slow motion that were playing"): each shot, hit, ricochet and kill the room told of is made again as the replay comes to its tick, lower and longer by the pass's speed (sfx.mjs `rate`).
+function replaySounds(again) {
+  if (again === null || !replayPass || !replay) { replayHeard = null; return; }
+  const key = `${replay.at}:${replayPass.lap}:${replayPass.n}`;
+  if (replayHeard?.key !== key) replayHeard = { key, from: again, ids: new Set() };
+  sfx.rate = Math.max(0.12, replayPass.rate);
+  for (const s of replay.log || replayLog) for (const e of s.events || []) {
+    if (replayHeard.ids.has(e.id) || !(e.tick >= replayHeard.from && e.tick <= again)) continue;
+    replayHeard.ids.add(e.id);
+    if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, null);
+    else if (e.type === 'hit') sfx.hit(e.seat === seat);
+    else if (e.type === 'frag') sfx.frag(e.attacker === seat);
+    else if (e.type === 'headshot') sfx.headshot();
+    else if (e.type === 'ricochet') sfx.ricochet(1);
+    else if (e.type === 'launch') sfx.launch();
+    else if (e.type === 'bounce') sfx.bounce();
+  }
+  sfx.rate = 1;
 }
 // ✋ Down, a body does not stand again by itself (2026-11-28, @jeffrey: "you shouldnt auto respawn … click 3 times with three sounds … replay, top scores and ready … tap tap tap"). Its death is shown again; a tap brings the scores; a tap asks if it is ready; a tap stands it up (the room waits for that word: match.mjs ready). A tap is a click, a touch, space, enter or F, or a pad's A, trigger or its like; each has its own note, the third the highest.
 let downStep = 0, downAt = 0, downTapAt = 0;
@@ -3571,7 +3607,7 @@ addEventListener('wheel', (e) => {
   // (Through the body's own eye, or a pinch anywhere: the lens.)
   if (seat >= 0 && (!third || e.ctrlKey)) {
     const was = wheelZoom;
-    wheelZoom = clamp(wheelZoom - push * (e.ctrlKey ? 0.02 : -0.0045), 0, 1); wheelAt = at;
+    wheelZoom = clamp(wheelZoom - push * (e.ctrlKey ? 0.02 : -0.0045), 0, 1);
     // 🎥 Scrolled out past the open lens, the eye leaves the head: a little farther and it steps back behind the body, as V does, with the camera as near as it comes, and the same scroll goes on drawing it back: one scroll runs the whole way, from the closed lens to the farthest the camera hangs, and back in (2026-11-29, @jeffrey).
     if (!e.ctrlKey && !third) {
       if (push < 0 && was === 0) { if ((wheelPast -= push) > 60) { third = true; boomLength = BOOM_MIN; keepBoom(); wheelPast = 0; } } else wheelPast = 0;
@@ -4442,7 +4478,11 @@ function step(now, xr) {
     const angle = continuous && !lockOn ? Math.hypot(((yaw - prev.yaw + 540) % 360) - 180, pitch - prev.pitch) : 0;
     const travel = clamp((speed - 0.1) / 10, 0, 1);
     const turn = clamp(angle / Math.max(elapsed, 1 / 240) / 145, 0, 1);
-    sfx.motion(travel, turn, seat >= 0);
+    // ⭕ On a roof the ear knows where the feet are (2026-11-29, @jeffrey): a step is higher the further out from the middle it falls, and within EDGE_NEAR of the edge the shoes squeal, more the nearer it is (sfx.mjs edge), on the ground or in the air over it.
+    const roofUnder = seat >= 0 ? platformSlab() : null, EDGE_NEAR = 1.8;
+    sfx.motion(travel, turn, seat >= 0, roofUnder ? Math.min(1, slabOut(roofUnder, movingBody.x, movingBody.z)) : 0);
+    const brink = roofUnder && movingBody.y > 0 && !movingBody.bike ? slabEdge(roofUnder, movingBody.x, movingBody.z) : Infinity;
+    sfx.edge(brink > 0 && brink < EDGE_NEAR ? (1 - brink / EDGE_NEAR) * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))) : 0);
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
     if (continuous && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike) sfx.hop(); // 🐇 (leaving the ground upward: a jump, not a step off an edge)
@@ -4472,7 +4512,9 @@ function step(now, xr) {
     }
   }
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
-  const again = replayTick(now), then = again === null ? null : (replay?.log || replayLog).find((s) => s.tick >= again) || (replay?.log || replayLog).at(-1);
+  const again = replayTick(now);
+  replaySounds(again);
+  const then = again === null ? null : (replay?.log || replayLog).find((s) => s.tick >= again) || (replay?.log || replayLog).at(-1);
   const shownPlayers = connected ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
     if (again !== null) return replayBody(i, again); // 🎞️ (everyone as they were)
     if (i === seat) return interpolate(history, tick, i);
@@ -4675,8 +4717,10 @@ function step(now, xr) {
     game: game(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
-    boomLength,
-    boomOrbit,
+    boomLength: replayPass?.boom ?? boomLength, // 🎬 (a replay's later passes stand the camera where they like)
+    boomOrbit: replayPass ? replayPass.orbit : boomOrbit,
+    replayRate: replayPass?.rate ?? 1,
+    replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
     deaths: deathCount,
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),

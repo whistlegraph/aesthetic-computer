@@ -296,7 +296,7 @@ export class Gore {
   // A point pushed out of the floor, the room's walls and what is built; the floor holds it back (friction).
   collide(p, solids, half) {
     const floor = 0.05;
-    if (p.at.y < floor && (!this.slab || (Math.abs(p.at.x) <= half && Math.abs(p.at.z) <= half && p.at.y > -0.6))) {
+    if (p.at.y < floor && (!this.slab || ((this.slab.round ? Math.hypot(p.at.x, p.at.z) <= this.slab.round : Math.abs(p.at.x) <= half && Math.abs(p.at.z) <= half) && p.at.y > -0.6))) {
       p.at.y = floor;
       p.was.x = p.at.x - (p.at.x - p.was.x) * 0.6;
       p.was.z = p.at.z - (p.at.z - p.was.z) * 0.6;

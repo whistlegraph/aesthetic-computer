@@ -34,7 +34,7 @@ const shape = (k, role, at, more = {}) => {
 };
 // A solid the server walks people against, as a box on the map.
 const solid = (role, w) =>
-  shape('box', role, { x0: w.xMin, z0: w.zMin, x1: w.xMax, z1: w.zMax, y0: w.yMin, y1: w.yMax });
+  shape('box', role, { x0: w.xMin, z0: w.zMin, x1: w.xMax, z1: w.zMax, y0: w.yMin, y1: w.yMax, ...(w.round ? { round: w.round } : {}) }); // (⭕ `round`: a disc of that radius about the box's middle, world.mjs slabOf)
 
 // The tower over the plaza, `top` floors tall: its legs, the lobby's glass
 // and what stands in it, the courtyard's planters, the car and its shaft,

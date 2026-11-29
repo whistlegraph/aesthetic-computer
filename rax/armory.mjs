@@ -11,7 +11,8 @@ export const HOUSE = 'house';
 export const RACK_ROOM = BALL.room;
 export const RACK_RETURN_SECONDS = 15;
 
-// @jeffrey's $qrr pistol, without its beep (three side by side would chatter).
+// 🎯 Each gun is v1 now (2026-11-29, @jeffrey: "modify the guns to have ads sights in their designs"): a rear notch, two ears with the centre line open between them, and a front post with a bright tip that stands in the notch when the gun is brought up (sights.mjs holds it there).
+// @jeffrey's $qrr pistol, without its beep (three side by side would chatter). (With sights it is $m6e, a version of $qrr.)
 const PISTOL = `; Pistol
 (move 0 0 (* -.04 (abs (sin (* time 3))))
   (ink 48 44 42)
@@ -19,7 +20,6 @@ const PISTOL = `; Pistol
   (ink 72 74 80)
   (slab -.04 .28 -.09 .04 .40 .32)
   (slab -.035 .40 -.08 .035 .43 -.04)
-  (slab -.01 .40 .27 .01 .43 .30)
   (ink 90 92 98)
   (capsule 0 .345 .28 0 .345 .40 .034 6)
   (ink black)
@@ -30,7 +30,11 @@ const PISTOL = `; Pistol
   (ink 30 30 32)
   (slab -.012 .19 .07 .012 .26 .10)
   (ink 80 82 88)
-  (slab -.014 .40 -.10 .014 .47 -.06))`;
+  (slab -.03 .40 -.10 -.012 .48 -.06)
+  (slab .012 .40 -.10 .03 .48 -.06)
+  (slab -.007 .40 .27 .007 .44 .30)
+  (ink 255 72 48)
+  (slab -.007 .44 .27 .007 .455 .30))`;
 
 // 🔫 The SMG: short and square, a long magazine under it, a stock folded behind. It fires for as long as its trigger is held (match.mjs useItem, `auto`), and each round is the pistol's own crack a step further up an arpeggio and down again (sfx.mjs shot).
 const SMG = `; SMG
@@ -42,8 +46,11 @@ const SMG = `; SMG
   (slab -.03 -.02 .12 .03 .30 .20)
   (ink 70 72 80)
   (slab -.03 .44 -.12 .03 .47 .22)
-  (slab -.012 .47 -.10 .012 .51 -.07)
-  (slab -.012 .47 .17 .012 .51 .20)
+  (slab -.03 .47 -.10 -.012 .53 -.07)
+  (slab .012 .47 -.10 .03 .53 -.07)
+  (slab -.007 .47 .17 .007 .49 .20)
+  (ink 255 120 200)
+  (slab -.007 .49 .17 .007 .505 .20)
   (ink 90 92 98)
   (capsule 0 .37 .30 0 .37 .46 .03 6)
   (ink black)
@@ -73,8 +80,15 @@ const SHOTGUN = `; Shotgun
   (ink 30 30 32)
   (slab -.012 .20 -.06 .012 .28 -.02)
   (ink 230 60 50)
-  (slab -.041 .40 -.10 .041 .42 .02))`;
+  (slab -.041 .40 -.10 .041 .42 .02)
+  (ink 44 46 52)
+  (slab -.03 .42 -.08 -.012 .46 -.05)
+  (slab .012 .42 -.08 .03 .46 -.05)
+  (ink 240 200 90)
+  (slab -.006 .41 .70 .006 .445 .73))`;
 
+// (The three programs as they are written here, for whoever publishes them: each is in AC's KidLisp store under its own $code.)
+export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN };
 let geometry = null, burst = null, pump = null;
 const shotgun = () => (pump ||= sourceGeometry({ name: 'Shotgun', source: fitItemSource(SHOTGUN) }));
 const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
@@ -129,11 +143,11 @@ const RANGE_TARGETS = [-6.7, -1.3].map((z, i) => ({ id: `house-target-${i + 1}`,
 // A room's house things, shaped as the store lists a room's things.
 export function rackFor(room) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
-    version: 0, code: 'qrr', geometry: pistol(), first: '$qrr' });
+    version: 1, code: 'm6e', geometry: pistol(), first: '$m6e' });
   const auto = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', auto: true, effect: null, house: true,
-    version: 0, code: 'lxy', geometry: smg(), first: '$lxy' }); // (published as @jeffrey's $lxy, 2026-11-28)
+    version: 1, code: '754', geometry: smg(), first: '$754' }); // (published as @jeffrey's $lxy, 2026-11-28; with sights it is $754, a version of it, 2026-11-29)
   const scatter = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', scatter: true, effect: null, house: true,
-    version: 0, code: '2mk', geometry: shotgun(), first: '$2mk' }); // (published as @jeffrey's $2mk, 2026-11-28)
+    version: 1, code: 'wvj', geometry: shotgun(), first: '$wvj' }); // (published as @jeffrey's $2mk, 2026-11-28; with sights it is $wvj, a version of it, 2026-11-29)
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
     target: true, effect: null, house: true, version: 0, code: null, geometry, first });
   if (room === RACK_ROOM) return [...LOBBY.map(gun), auto(LOBBY_SMG), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),

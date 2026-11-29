@@ -172,6 +172,7 @@ function colourRow(spans) {
   return out;
 }
 import { radialSlots, ringGeometry } from './radial.mjs';
+import { aimedGrip } from './sights.mjs';
 import {
   THEME,
   codeSpans,
@@ -291,7 +292,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
+  slabOf, STAGE_HALF, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
 } from './world.mjs';
 
 // The $ history's thumbnails: TINY-square base64 RGB from the server, decoded
@@ -445,8 +446,22 @@ export async function createView(canvas) {
       const drop = TOWER_DROP;
       if (part === 'shaft') {
         const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22; // (from under the office's floor down; on a plain roof, from under the roof's own block)
-        box(0, top - (drop + top) / 2, 0, shaft, drop + top, shaft, 0x2a2f3c, 0x232733, 0x1d2029);
+        // ⭕ (Under a round roof the tower is round: thirty-two sides from the street up, each as light as it faces the light, and a pane to a side on every storey.)
+        const disc = PLAIN_ROOF && W === STAGE_HALF, N = 32, rim = (k, radius) => [Math.sin((k / N) * 2 * Math.PI) * radius, Math.cos((k / N) * 2 * Math.PI) * radius];
+        if (disc) for (let k = 0; k < N; k++) {
+          const [x0, z0] = rim(k, shaft / 2), [x1, z1] = rim(k + 1, shaft / 2);
+          quad([x0, -drop, z0], [x1, -drop, z1], [x1, top, z1], [x0, top, z0], tint(0x2a2f3c, 0.72 + 0.28 * Math.cos(((k + 0.5) / N) * 2 * Math.PI - 2.4)));
+        }
+        else box(0, top - (drop + top) / 2, 0, shaft, drop + top, shaft, 0x2a2f3c, 0x232733, 0x1d2029);
         for (let y = top - 2; y > -drop + 2; y -= 3.4) {
+          if (disc) {
+            for (let k = 0; k < N; k++) {
+              const [x0, z0] = rim(k + 0.2, shaft / 2 + 0.02), [x1, z1] = rim(k + 0.8, shaft / 2 + 0.02);
+              const c = ((Math.sin(y * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1 > 0.6 ? 0xffe9a8 : (k + Math.round(y)) % 3 ? p.sky : tint(p.sky, 1.35);
+              quad([x0, y - 0.75, z0], [x1, y - 0.75, z1], [x1, y + 0.75, z1], [x0, y + 0.75, z0], c);
+            }
+            continue;
+          }
           // (Glass: a lit room behind it, or the sky in it. An unlit pane takes the sky's own colour, paler toward its top as the sky is, so the tower's faces read as mirror, not as holes.)
           const lit = (n) => ((Math.sin(y * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1 > 0.6 ? 0xffe9a8 : (n + Math.round(y)) % 3 ? p.sky : tint(p.sky, 1.35);
           for (let n = 0; n < 4; n++) {
@@ -545,19 +560,30 @@ export async function createView(canvas) {
       // (No ground beyond the walls: it was the sky's colour anyway, and a
       // centimetre under the floor it z-fought from any distance.)
       // (A platform's floor is one piece, edge to edge; a walled room's is the cellar's ceiling, with its stair hole.)
-      if (!walled) quad([-W, 0, -W], [-W, 0, W], [W, 0, W], [W, 0, -W], p.floor);
+      // ⭕ (The plain roof is a disc, world.mjs slabOf `round`: its floor a fan of forty-eight pieces, its dots only where there is floor.)
+      const disc = !walled && PLAIN_ROOF && W === STAGE_HALF, SIDES = 48, rim = (k) => [Math.sin((k / SIDES) * 2 * Math.PI) * W, Math.cos((k / SIDES) * 2 * Math.PI) * W];
+      if (disc) for (let k = 0; k < SIDES; k++) { const [x0, z0] = rim(k), [x1, z1] = rim(k + 1); quad([0, 0, 0], [x0, 0, z0], [x1, 0, z1], [0, 0, 0], p.floor); }
+      else if (!walled) quad([-W, 0, -W], [-W, 0, W], [W, 0, W], [W, 0, -W], p.floor);
       else for (const b of ceiling)
           quad([b.xMin, 0, b.zMin], [b.xMin, 0, b.zMax], [b.xMax, 0, b.zMax], [b.xMax, 0, b.zMin], p.floor);
       for (let x = -W + 2; x < W; x += 2)
         for (let z = -W + 2; z < W; z += 2)
-          box(x, 0.014, z, 0.08, 0.008, 0.08, p.dot, p.dot, p.dot); // clear of the floor and the paint
+          if (!disc || Math.hypot(x, z) < W - 0.4) box(x, 0.014, z, 0.08, 0.008, 0.08, p.dot, p.dot, p.dot); // clear of the floor and the paint
       // Four slabs that never share volume (2026-11-03: overlapping corners
       // z-fought): north and south run the full outside width and own the
       // corners; east and west fit exactly between their inner faces.
       const h = ROOM_HEIGHT, t = 0.3, outside = 2 * W + 2 * t, inside = 2 * W;
       if (!walled) {
         // The slab under the floor (its top a hair below, so the two never fight), each side in its wall's colour.
-        box(0, -0.06 - PLATFORM_DEPTH / 2, 0, 2 * W, PLATFORM_DEPTH, 2 * W, p.floor, p.walls.east, p.walls.north);
+        if (disc) for (let k = 0; k < SIDES; k++) {
+          // (Its block: the side all round, lighter where it faces the light, a bright lip along the top so the edge is seen from on it, and the underside.)
+          const [x0, z0] = rim(k), [x1, z1] = rim(k + 1), y0 = -0.06 - PLATFORM_DEPTH, lit = 0.72 + 0.28 * Math.cos(((k + 0.5) / SIDES) * 2 * Math.PI - 2.4);
+          quad([x0, y0, z0], [x1, y0, z1], [x1, -0.06, z1], [x0, -0.06, z0], tint(k % 2 ? p.walls.east : p.walls.north, lit));
+          quad([0, y0, 0], [x1, y0, z1], [x0, y0, z0], [0, y0, 0], tint(p.floor, 0.6));
+          const [a0, c0] = [x0 * (1 - 0.18 / W), z0 * (1 - 0.18 / W)], [a1, c1] = [x1 * (1 - 0.18 / W), z1 * (1 - 0.18 / W)];
+          quad([a0, 0.012, c0], [x0, 0.012, z0], [x1, 0.012, z1], [a1, 0.012, c1], p.dot);
+        }
+        else box(0, -0.06 - PLATFORM_DEPTH / 2, 0, 2 * W, PLATFORM_DEPTH, 2 * W, p.floor, p.walls.east, p.walls.north);
         // 🪜 The fire escape (world.mjs roofBoxes): the landing as a dark grating all round, a rail of posts and one bar along its outer side, and on the east and west sides the steps back up.
         if (!PLAIN_ROOF) {
           const out = W + ESCAPE_WIDE, top = -ESCAPE_DROP, iron = 0x3a3f4d, dark = 0x262a35, rail = 0x8b90a0;
@@ -1123,7 +1149,8 @@ export async function createView(canvas) {
   // 🎯 With the lens closed a thing in hand is held with its top just under the line of sight: how high a model stands over its own middle is read from it once (and a thing with no model of this kind is held 20 cm under the eye).
   const ADS_LOW = 0.2, modelTops = new WeakMap();
   const topOfModel = (v) => { let top = modelTops.get(v); if (top === undefined) { top = 0; for (let k = 1; k < v.length; k += 6) if (v[k] > top) top = v[k]; modelTops.set(v, top); } return top; };
-  const TAPE = 0.72; // 📼 how much of the screen, each way, a replay's picture takes
+  const TAPE = 0.6; // 📺 how much of the screen, each way, a replay's picture takes once the eye has drawn back from it
+  let tapeOut = 0; // (how far back from the picture the eye has drawn, 0 to 1)
   const LEG = [0.37, 0.37], ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
   // A bar along +z from 0 to `length`, w0 by h0 at its start and w1 by h1 at its end: the faces of a box, drawn in.
   const taper = (quad, length, w0, h0, w1, h1, color) => {
@@ -2225,6 +2252,7 @@ export async function createView(canvas) {
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
+    replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
     bikes = [], // 🛵 the bikes standing in the room: [id, x, y, z, yaw, rider, since] (match.mjs snapshot)
     beat = false, // 🥁 the tower's beat is sounding
@@ -2602,8 +2630,15 @@ export async function createView(canvas) {
     projector.sx *= zoom;
     projector.sy *= zoom;
     // 📼 A death played again is a tape, watched (2026-11-29, @jeffrey: "replays … like its on a screen … the word replay and tap for scores and hud can be outside the actual tape … more like watching a skate video"): the picture is drawn smaller, in the middle, and what is said and shown about it stands round it on the dark (below, where the replay says so).
-    const tape = replaying && !xr && !bare ? TAPE : 0;
-    if (tape) { projector.sx *= tape; projector.sy *= tape; }
+    // 📺 (…and since 2026-11-29, @jeffrey: "shouldnt be scanlined … in its own 3d space … zoom out of the main buffer to start the replay … an old crt … glow": the replay begins as the whole screen and the eye draws back from it, until it is the tube of a television standing in the dark, lit by its own picture, drifting a little as a thing looked at in a room does. Standing up, the eye goes back in.)
+    const taping = replaying && !xr && !bare;
+    tapeOut += ((taping ? 1 : 0) - tapeOut) * Math.min(1, camDt * (taping ? 3.2 : 9));
+    if (tapeOut < 0.003) tapeOut = 0;
+    const tapeK = tapeOut * tapeOut * (3 - 2 * tapeOut), tape = tapeK > 0 ? 1 - (1 - TAPE) * tapeK : 0;
+    if (tape) {
+      projector.sx *= tape; projector.sy *= tape;
+      projector.shiftX += 0.03 * Math.sin(now / 2300) * tapeK; projector.shiftY += (0.07 + 0.018 * Math.cos(now / 3100)) * tapeK;
+    }
     if (xr) {
       // 🪑 (The room on a table: the eye is over it, as far off as the head is from the table, times the room's smallness. immersive.mjs tableEye.)
       eye = xr.table ? tableEye(xr.table, xr.offset) : { x: eye.x + xr.offset[0], y: eye.y + xr.offset[1], z: eye.z + xr.offset[2] };
@@ -2834,7 +2869,7 @@ export async function createView(canvas) {
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
       if (!game && !(orbit > 0.02)) {
         const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
-        const over = (eye.y > 0.05 && Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
+        const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
         if (!over) draw(city('shaft'));
         draw(city('street')); draw(city('clock'));
         if (!PLAIN_ROOF) { draw(city('board')); draw(city('annex')); }
@@ -3013,6 +3048,27 @@ export async function createView(canvas) {
         );
       } else draw(cached.model, ox + object.x, oy, oz + object.z);
     };
+    // 🐇 The strafe dial (the debugging layer; 2026-11-29, @jeffrey: "spatial … within the world showing the dynamics"): the mechanics of a strafe jump laid on the ground round the body's own feet, where they happen. A ring; the way the body is going (white, as long as it is fast); the way it looks (cyan, green when it is on the mark); and the two looks that gain most in the air with a strafe held (green: off the way it goes by asin(strafe wish / speed), less the faster it is), with the gap between the look and the nearer of them filled, so what is left to turn is seen as a wedge that closes. Looking along a green line while strafing toward it curves the flight and adds speed.
+    if (stats && me && me.alive !== false && !xr && !replaying && !bare) {
+      const speed = Math.hypot(me.vx || 0, me.vz || 0), going = Math.atan2(me.vx || 0, me.vz || 0), look = (me.yaw * Math.PI) / 180;
+      let off = look - going; off -= Math.round(off / (2 * Math.PI)) * 2 * Math.PI;
+      const wish = CFG.promode?.strafeWish ?? 0.94, best = speed > wish ? Math.asin(wish / speed) : Math.PI / 2, R = 2.4, near = Math.abs(Math.abs(off) - best) < 0.035;
+      const dial = model(({ quad }) => {
+        const both = (a, b, c, d, ink) => { quad(a, b, c, d, ink); quad(d, c, b, a, ink); };
+        const at = (angle, far, y = 0) => [Math.sin(angle) * far, y, Math.cos(angle) * far];
+        const ray = (angle, from, to, wide, ink, y = 0) => { const px = (Math.cos(angle) * wide) / 2, pz = (-Math.sin(angle) * wide) / 2, a = at(angle, from, y), b = at(angle, to, y); both([a[0] - px, y, a[2] - pz], [a[0] + px, y, a[2] + pz], [b[0] + px, y, b[2] + pz], [b[0] - px, y, b[2] - pz], ink); };
+        for (let k = 0; k < 48; k += 2) both(at((k / 48) * 2 * Math.PI, R - 0.03), at((k / 48) * 2 * Math.PI, R + 0.03), at(((k + 1) / 48) * 2 * Math.PI, R + 0.03), at(((k + 1) / 48) * 2 * Math.PI, R - 0.03), 0x39405a);
+        if (speed > 0.3) {
+          ray(going + best, 0.5, R + 1.2, 0.05, 0x3fb950); ray(going - best, 0.5, R + 1.2, 0.05, 0x3fb950);
+          ray(going, 0.5, 0.5 + Math.min(R + 1.5, (speed / 22) * (R + 1.5) + 0.3), 0.1, 0xffffff, 0.004);
+          ray(look, 0.5, R, 0.06, near ? 0x7dff7a : 0x00ffff, 0.008);
+          // (The wedge still to turn: from the look round to the nearer green line.)
+          const mark = going + Math.sign(off || 1) * best, gap = Math.atan2(Math.sin(mark - look), Math.cos(mark - look)), parts = Math.max(1, Math.ceil(Math.abs(gap) / 0.12));
+          if (Math.abs(gap) > 0.035 && Math.abs(gap) < 1.6) for (let k = 0; k < parts; k++) both(at(look + (gap * k) / parts, R * 0.55), at(look + (gap * k) / parts, R * 0.75), at(look + (gap * (k + 1)) / parts, R * 0.75), at(look + (gap * (k + 1)) / parts, R * 0.55), 0xffe066);
+        }
+      });
+      draw(dial, me.x, me.y - CFG.eyeHeight + 0.03, me.z);
+    }
     const poses = new Map(items?.map(it => [it.id, it]));
     for (const object of objects) {
       if (object.item) {
@@ -3047,6 +3103,12 @@ export async function createView(canvas) {
           pitch = (-hp * Math.PI) / 180;
           // First person: keep your own item out of the middle of the view.
           if (it.holder === seat && !third) at = { x: at.x, y: at.y - 0.03 * (1 - ads), z: at.z };
+          // 🎯 Brought all the way up, a gun is held by its own sights (sights.mjs): from the eye the picture is drawn through, wherever that is in the head, with the gun's front post just under the line of sight and nothing of it on the middle. (It was hung a fixed way under the body's own place, and a tall gun's sights crossed the middle.)
+          if (own && ads > 0 && object.item === 'shoot' && object.geometry?.format === OBJECT_FORMAT) {
+            const to = aimedGrip(sourceFrame(object.geometry, worldTime).vertices, projector.eye, projector.forward, projector.up), mix = (a, b) => a + (b - a) * ads;
+            at = { x: mix(at.x, to.x), y: mix(at.y, to.y), z: mix(at.z, to.z) };
+            yaw += Math.atan2(Math.sin(to.yaw - yaw), Math.cos(to.yaw - yaw)) * ads; pitch = mix(pitch, to.pitch);
+          }
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
           // 🔫 In first person the thing is held by the body's own right arm, where that arm is: from the shoulder (under the eye and to its right, where it is in third person) an upper arm down to an elbow and a forearm on to the grip, the hand on it. Two bones of fixed length, the elbow where they meet, low and out to the side. It is the arm seen from the eye it belongs to. (It was one bar that came in from the corner of the view, joined to nothing.)
@@ -4442,7 +4504,7 @@ export async function createView(canvas) {
       if (others.length) {
         const { unit } = hud;
         const rows = [[{ text: `${everyone.length} other${everyone.length === 1 ? '' : 's'} here`, color: THEME.dim }],
-          ...others.map((m) => [{ text: (m.handle ? `@${m.handle}` : m.name || 'guest').slice(0, 20), color: m.seat >= 0 ? seatColor(m.seat) : 0x8b90a0 }, ...(m.seat < 0 ? [{ text: ' looking on', color: 0x5a5f70 }] : [])])];
+          ...others.map((m) => [{ text: (m.handle ? `@${m.handle}` : m.name || 'guest').slice(0, 20), color: m.seat >= 0 ? seatColor(m.seat) : 0x8b90a0 }, ...(m.seat < 0 ? [{ text: eyes.some((d) => d.name === (m.handle ? `@${m.handle}` : m.name)) ? ' looking on' : ' away', color: 0x5a5f70 }] : [])])]; // (👀 "looking on" only for someone whose drone is in the air here: a page that is open on the room but is not flying, a tab behind another or one still on its paper, is "away". It was "looking on" for both, 2026-11-29.)
         if (everyone.length > others.length) rows.push([{ text: `+${everyone.length - others.length} more`, color: THEME.dim }]);
         const wide = Math.ceil(Math.max(...rows.map((r) => smallSpanWidth(r, unit)))), at = hudPack.reserve('roster', 'tr', wide, rows.length * 10 * unit);
         chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
@@ -4487,24 +4549,14 @@ export async function createView(canvas) {
         }, rows, fit);
       });
       hudOverlay('debug-chart', m, W, H);
-      // 🐇 The mechanics of a strafe jump, seen from above (the debugging layer): a dial with the way the body is going straight up it (white, as long as it is fast), the way it looks (cyan), and the two looks that gain most in the air with a strafe held (green: off the way it goes by asin(strafe wish / speed), a few degrees, less the faster it is). Looking along a green line while strafing toward it curves the flight and adds speed; the number is the speed, and under it how far the look is off the way and how far would be best.
+      // 🐇 (The strafe jump's dial is in the world now, round the feet: see `strafe dial`, where the room is drawn. Here only its two figures, under the crosshair: the speed, and how far the look is off the way against how far would be best.)
       if (me && me.alive !== false) {
-        const R = 22 * unit, cx = -W / 2 + hud.safeX + R + 4 * unit, cy = 0, speed = Math.hypot(me.vx || 0, me.vz || 0);
-        const going = Math.atan2(me.vx || 0, me.vz || 0), look = (me.yaw * Math.PI) / 180;
-        let off = look - going; off -= Math.round(off / (2 * Math.PI)) * 2 * Math.PI;
+        const speed = Math.hypot(me.vx || 0, me.vz || 0), going = Math.atan2(me.vx || 0, me.vz || 0);
+        let off = (me.yaw * Math.PI) / 180 - going; off -= Math.round(off / (2 * Math.PI)) * 2 * Math.PI;
         const wish = CFG.promode?.strafeWish ?? 0.94, best = speed > wish ? Math.asin(wish / speed) : Math.PI / 2;
-        const d = model(({ rect: worldRect, small }) => {
-          const rect = flip(worldRect);
-          const ray = (angle, length, color, wide = unit) => { for (let k = 2 * unit; k < length; k += unit) rect(cx + Math.round((Math.sin(angle) * k) / unit) * unit, cy + Math.round((Math.cos(angle) * k) / unit) * unit, 0, wide, wide, color); };
-          for (let a = 0; a < 48; a++) rect(cx + Math.round((Math.sin((a / 48) * 2 * Math.PI) * R) / unit) * unit, cy + Math.round((Math.cos((a / 48) * 2 * Math.PI) * R) / unit) * unit, 0.000001, unit, unit, 0x39405a);
-          if (speed > 0.3) {
-            ray(best, R, 0x3fb950); ray(-best, R, 0x3fb950);
-            ray(0, Math.min(R, (speed / 22) * R + 3 * unit), 0xffffff, 2 * unit);
-            ray(off, R * 0.8, Math.abs(Math.abs(off) - best) < 0.035 ? 0x7dff7a : 0x00ffff);
-          }
-          rect(cx - unit, cy - unit, 0, 2 * unit, 2 * unit, me.onGround === false ? 0xffe066 : 0x8b90a0);
+        const d = model(({ small }) => {
           const said = [`${speed.toFixed(1)} m/s${me.onGround === false ? ' air' : ''}`, speed > 0.3 ? `look ${Math.round((Math.abs(off) * 180) / Math.PI)} best ${Math.round((best * 180) / Math.PI)}` : 'still'];
-          said.forEach((t, n) => { const x = cx - R + (smallWidth(t) / 2) * unit; small(t, x + unit, cy - R - (4 + n * 9) * unit - unit, 0.000002, unit, INK); small(t, x, cy - R - (4 + n * 9) * unit, 0, unit, n ? 0x8b90a0 : 0xffffff); });
+          said.forEach((t, n) => { const y = -(26 + n * 9) * unit; small(t, unit, y - unit, 0.000002, unit, INK); small(t, 0, y, 0, unit, n ? 0x8b90a0 : 0xffffff); });
         });
         hudOverlay('debug-strafe', d, W, H);
       }
@@ -4713,23 +4765,40 @@ export async function createView(canvas) {
       });
       projector.overlay(m, W, H);
     }
-    // 🎞️ The replay says so, across the top, blinking; and there is no crosshair in it (nothing is aimed).
-    if (replaying && !bare && !xr) {
-      const { unit } = hud, big = 2 * unit, on = Math.floor(now / 400) % 2;
-      // 📼 The tape's picture is the middle of the screen; round it the screen is dark, with a thin frame, and the tape has a tube's lines across it, a band of noise that rolls down it and a tear near its foot that jumps about, as a worn tape has.
-      const hw = Math.round((W * TAPE) / 2), hh = Math.round((H * TAPE) / 2), dark = 0x07080c, back = 0.00006, lines = 0.00005;
-      const m = model(({ rect: worldRect, text }) => {
-        const rect = flip(worldRect);
-        rect(-W / 2, hh, back, W, H / 2 - hh, dark); rect(-W / 2, -H / 2, back, W, H / 2 - hh, dark); rect(-W / 2, -hh, back, W / 2 - hw, 2 * hh, dark); rect(hw, -hh, back, W / 2 - hw, 2 * hh, dark);
-        for (const [x, y, w, h] of [[-hw - unit, hh, 2 * hw + 2 * unit, unit], [-hw - unit, -hh - unit, 2 * hw + 2 * unit, unit], [-hw - unit, -hh, unit, 2 * hh], [hw, -hh, unit, 2 * hh]]) rect(x, y, lines, w, h, 0x2a2d38);
-        for (let y = -hh + (Math.floor(now / 90) % 3); y < hh; y += 3) rect(-hw, y, lines, 2 * hw, 1, 0x0b0c12);
-        const roll = hh - ((now / 2600) % 1) * 2 * hh;
-        for (let k = 0; k < 3; k++) { const y = Math.round(roll - k * 5); if (y > -hh && y < hh - 2) rect(-hw, y, lines / 2, 2 * hw, 2, k === 1 ? 0x8a8fa3 : 0x4a4f63); }
-        for (let k = 0; k < 14; k++) { const r = Math.sin(k * 91.7 + Math.floor(now / 70) * 13.1) * 43758.5, f = r - Math.floor(r), y = -hh + 4 + Math.floor(f * 10), x = -hw + Math.floor((((f * 977) % 1) * 2 * hw) / 8) * 8; rect(x, y, lines / 2, 6 + Math.floor(((f * 131) % 1) * 22), 1, 0xd8dbe6); }
-        // (The word, in the dark over the picture; and a tape's own mark and count under it at the left.)
-        drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: 'replay', color: on ? 0xff3b3b : 0xffffff }], hw - 36 * unit, -hh - 4 * unit, unit, { shadow: INK }); // (at the frame's foot on the right, as a deck says what it is doing: the top of the dark is the pat's line)
-        const secs = Math.floor(now / 1000) % 60, frames = Math.floor((now % 1000) / (1000 / 30));
-        drawSpans({ rect, text }, [{ text: on ? '> ' : '  ', color: 0x7dff7a }, { text: `play 0:${String(secs).padStart(2, '0')}:${String(frames).padStart(2, '0')}`, color: 0x9aa0b0 }], -hw + 40 * unit, -hh - 4 * unit, unit, { shadow: INK });
+    // 📺 The replay is a television in the dark (see `tapeOut`, above): round the picture a tube's rounded corners and a set's bezel, the cabinet's top and side going back from it, its light on the dark round it and on the floor under it, a few specks far behind that move less than it does; and under it what a deck says: the word, the speed and which camera.
+    if (tape && !xr) {
+      const { unit } = hud, on = Math.floor(now / 400) % 2, k = tapeK;
+      const cx = Math.round((projector.shiftX * W) / 2), cy = Math.round((projector.shiftY * H) / 2), hw = Math.round((W * tape) / 2), hh = Math.round((H * tape) / 2);
+      const dark = 0x05060a, back = 0.00006, mid = 0.00005, front = 0.00004;
+      const blend = (a, b, t) => { const m = (sh) => Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * t); return (m(16) << 16) | (m(8) << 8) | m(0); };
+      const glow = blend(0x6fa8ff, 0xfff1c8, 0.5 + 0.5 * Math.sin(now / 1700)), flick = 0.9 + 0.1 * Math.sin(now / 47) * Math.sin(now / 131);
+      const m = model(({ rect: worldRect, quad, text }) => {
+        const rect = flip(worldRect), face = (pts, z, ink) => quad(...pts.map(([x, y]) => [-x, y, z]), ink);
+        const L = cx - hw, R = cx + hw, B = cy - hh, T = cy + hh, far = 4 * Math.max(W, H);
+        // The dark, all round the picture.
+        rect(L - far, T, back, 2 * far + 2 * hw, far, dark); rect(L - far, B - far, back, 2 * far + 2 * hw, far, dark); rect(L - far, B, back, far, 2 * hh, dark); rect(R, B, back, far, 2 * hh, dark);
+        // Specks far behind: they follow the set a third as far, so it is seen to stand in front of them.
+        for (let n = 0; n < 40; n++) { const r = Math.sin(n * 91.7) * 43758.5, f = r - Math.floor(r), g = (f * 977) % 1; rect(Math.round((f - 0.5) * W + cx * 0.33), Math.round((g - 0.5) * H + cy * 0.33), mid + 0.000004, unit, unit, blend(dark, 0x8a93b8, 0.25 + 0.5 * ((f * 131) % 1))); }
+        // The set: a bezel round the tube, its top and one side going back, a foot.
+        const b = 6 * unit, bz = 0x1c1f28, hi = 0x343946, lo = 0x101218, dx = Math.round(-(8 + 60 * Math.sin(now / 2300) * 0.2) * unit * k), dy = Math.round(9 * unit * k);
+        for (const [x, y, w, h, ink] of [[L - b, T, 2 * hw + 2 * b, b, hi], [L - b, B - b, 2 * hw + 2 * b, b, lo], [L - b, B, b, 2 * hh, bz], [R, B, b, 2 * hh, bz]]) rect(x, y, front, w, h, ink);
+        face([[L - b, T + b], [R + b, T + b], [R + b + dx, T + b + dy], [L - b + dx, T + b + dy]], mid, 0x2a2e3a);
+        face(dx < 0 ? [[L - b, T + b], [L - b + dx, T + b + dy], [L - b + dx, B - b + dy], [L - b, B - b]] : [[R + b, T + b], [R + b + dx, T + b + dy], [R + b + dx, B - b + dy], [R + b, B - b]], mid, 0x14161d);
+        rect(cx - hw * 0.3, B - b - 5 * unit, front, hw * 0.6, 5 * unit, lo);
+        // A tube's corners are round: the bezel comes in over each in steps.
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const [n, len] of [[0, 5], [1, 3], [2, 2], [3, 1], [4, 1]]) rect(sx < 0 ? L : R - len * unit, sy < 0 ? B + n * unit : T - (n + 1) * unit, front, len * unit, unit, bz);
+        // Its light: on the dark round the set, fading outward, and thrown on the floor under it, widening and fading as it comes toward the eye.
+        for (let n = 0; n < 9; n++) {
+          const o = b + (n + 1) * 4 * unit, t = 4 * unit, ink = blend(dark, glow, 0.42 * flick * (1 - n / 9) ** 2 * k);
+          for (const [x, y, w, h] of [[L - o, T + o - t, 2 * hw + 2 * o, t], [L - o, B - o, 2 * hw + 2 * o, t], [L - o, B - o + t, t, 2 * hh + 2 * o - 2 * t], [R + o - t, B - o + t, t, 2 * hh + 2 * o - 2 * t]]) rect(x, y, mid + 0.000002, w, h, ink);
+        }
+        const floor = B - b - 5 * unit;
+        for (let n = 0; n < 10; n++) { const w = hw * (0.9 + n * 0.16); rect(cx - w, floor - (n + 1) * 3 * unit, mid, 2 * w, 2 * unit, blend(dark, glow, 0.5 * flick * (1 - n / 10) ** 1.6 * k)); }
+        // (What the deck says, under the set: the word at the right; at the left how fast the tape is going and which camera it is.)
+        if (replaying) {
+          drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: 'replay', color: on ? 0xff3b3b : 0xffffff }], R - 36 * unit, B - b - 16 * unit, unit, { shadow: INK });
+          drawSpans({ rect, text }, [{ text: replayRate < 0.99 ? '> ' : '>> ', color: 0x7dff7a }, { text: `x${replayRate < 0.99 ? replayRate.toFixed(2) : '1'}  cam ${replayPass + 1}`, color: 0x9aa0b0 }], L + 40 * unit, B - b - 16 * unit, unit, { shadow: INK });
+        }
       });
       projector.overlay(m, W, H);
     }

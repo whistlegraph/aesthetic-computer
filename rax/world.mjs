@@ -78,7 +78,8 @@ export const CHALK = false;
 // studio's for now; the rest of rax no longer assumes so.
 export const TOWER_HALF = WORLD;
 // (The plain roof is a little larger than a room made by name, 2026-11-28: ten metres to an edge from its middle, twenty across.)
-export const STAGE_HALF = 10;
+// ⭕ (…and round, and larger again, 2026-11-29, @jeffrey: "make the building circular and larger so we can bunny hop more": a disc fourteen metres from its middle to its edge, twenty-eight across, with no corner to stop a run that curves. A room made by name keeps its square.)
+export const STAGE_HALF = 14;
 export const halfOf = (room) => (room === HOME_ROOM && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
 // The farthest a point in any room can be from its middle.
 export const MAX_HALF = Math.max(WORLD, TOWER_HALF, SEA_HALF);
@@ -127,9 +128,18 @@ export const PLATFORM_DEPTH = 0.4, FALL_Y = -TOWER_DROP + 1.6;
 const ABYSS = -1e4;
 const slabs = new Map();
 export function slabOf(half = WORLD) {
-  if (!slabs.has(half)) slabs.set(half, { ...box(-half, half, -PLATFORM_DEPTH, 0, -half, half), slab: true });
+  if (!slabs.has(half)) slabs.set(half, { ...box(-half, half, -PLATFORM_DEPTH, 0, -half, half), slab: true, ...(PLAIN_ROOF && half === STAGE_HALF ? { round: half } : {}) });
   return slabs.get(half);
 }
+// ⭕ A platform's block is a disc when it is marked `round` (its radius, about its own middle): its box is the square the disc sits in, and these say what of that square is the roof.
+// Whether (x, z) is over the block.
+export const onSlab = (slab, x, z) => (slab.round ? x * x + z * z <= slab.round * slab.round : x >= slab.xMin && x <= slab.xMax && z >= slab.zMin && z <= slab.zMax);
+// How far out on the block (x, z) is: 0 its middle, 1 its edge, more past it.
+export const slabOut = (slab, x, z) => (slab.round ? Math.hypot(x, z) / slab.round : Math.max(Math.abs(x) / slab.xMax, Math.abs(z) / slab.zMax));
+// How many metres (x, z) is in from the block's edge (less than nothing: past it).
+export const slabEdge = (slab, x, z) => (slab.round ? slab.round - Math.hypot(x, z) : Math.min(slab.xMax - Math.abs(x), slab.zMax - Math.abs(z)));
+// The point of the block nearest (x, z), as [x, z].
+export const slabNearest = (slab, x, z) => { if (!slab.round) return [clamp(x, slab.xMin, slab.xMax), clamp(z, slab.zMin, slab.zMax)]; const d = Math.hypot(x, z); return d <= slab.round ? [x, z] : [(x / d) * slab.round, (z / d) * slab.round]; };
 // 🕰️ The clock tower (2026-11-27): north of the roof, across the street, a
 // tower with a clock on the face that looks at the roof. It ticks every
 // second and strikes a bell every BELL_MS; at the stage a wave of heads comes
@@ -310,7 +320,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🧱 A platform's block: the only ground there is, with nothing round it.
   const slab = fixed.find((b) => b.slab) || null;
   if (slab) fixed = fixed.filter((b) => !b.slab);
-  const groundAt = (p) => (poolRoom ? POOL.bottom : !slab || (p.x >= slab.xMin && p.x <= slab.xMax && p.z >= slab.zMin && p.z <= slab.zMax) ? 0 : ABYSS);
+  const groundAt = (p) => (poolRoom ? POOL.bottom : !slab || onSlab(slab, p.x, p.z) ? 0 : ABYSS);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
   const boxes = objectBoxes(objects, time),
     feet = player.y - CFG.eyeHeight;
@@ -373,7 +383,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     groundY: support?.yMax ?? dome ?? groundAt(player),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
-    obstacles: [...(slab ? (feet < slab.yMax - 0.32 ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...solid, ...boxes.filter((b) => b.yMax > feet + step),
+    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...solid, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
   const next = pmove(
@@ -388,7 +398,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     for (const b of [...(slab ? [slab] : []), ...boxes, ...solid]) {
       const up = b.yMax - at;
       if (b.water || b.ceiling || up < 0.05 || up > LEDGE_REACH) continue;
-      const dx = clamp(next.x, b.xMin, b.xMax) - next.x, dz = clamp(next.z, b.zMin, b.zMax) - next.z, d = Math.hypot(dx, dz);
+      const [nx, nz] = b.slab ? slabNearest(b, next.x, next.z) : [clamp(next.x, b.xMin, b.xMax), clamp(next.z, b.zMin, b.zMax)], dx = nx - next.x, dz = nz - next.z, d = Math.hypot(dx, dz);
       if (d < 0.05 || d > LEDGE_NEAR || (dx * face.x + dz * face.z) / d < 0.3) continue; // (beside it, near, and facing it)
       next.vy = Math.max(next.vy, Math.min(7, Math.sqrt(2 * CFG.gravity * (up + 0.3))));
       next.vx += (dx / d) * 0.5; next.vz += (dz / d) * 0.5;
@@ -522,6 +532,7 @@ export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half
       if (near > far) { miss = true; break; }
     }
     if (miss || near < 0 || near > max || !axis) continue;
+    if (b.round && !onSlab(b, origin.x + dir.x * near, origin.z + dir.z * near)) continue; // ⭕ (a round roof: the corners of its square are air)
     if (!best || near < best.t)
       best = { t: near, normal: { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 } };
   }

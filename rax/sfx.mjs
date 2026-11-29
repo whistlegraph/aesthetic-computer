@@ -46,6 +46,9 @@ export class Sfx {
   // (`pan`: -1 the left ear, 1 the right.)
   voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, pan = 0 } = {}) {
     if (!this.ready) return;
+    // 🐌 (`rate`: a replay's slow motion, client.mjs replaySounds. A sound made while it is under 1 is that much lower, longer and later, as a tape played slow.)
+    const slow = this.rate || 1;
+    if (slow !== 1) { frequency *= slow; duration /= slow; at /= slow; }
     volume *= MASTER;
     const a = this.audio,
       t = a.currentTime + at;
@@ -311,6 +314,8 @@ export class Sfx {
   }
   noise(duration, { volume = 0.03, at = 0, from = 1800, to = 300 } = {}) {
     if (!this.ready) return;
+    const slow = this.rate || 1;
+    if (slow !== 1) { duration /= slow; at /= slow; from *= slow; to *= slow; }
     volume *= MASTER;
     const a = this.audio,
       t = a.currentTime + at;
@@ -394,7 +399,27 @@ export class Sfx {
     r.out.gain.setTargetAtTime(n ? (0.006 + 0.008 * w) * n * n * MASTER : 0, t, 0.3);
     r.depth.gain.setTargetAtTime(n ? 0.0006 * n * n * MASTER : 0, t, 0.3);
   }
-  motion(travel = 0, turn = 0, onFoot = false) {
+  // 🛞 The edge, heard (2026-11-29, @jeffrey: "a bit of a squeel from the player so we know when we are dangerously close to edge sonically"): a shoe's squeal, one held voice, silent until the feet are near a roof's edge and then higher, louder and more unsteady the nearer they are. `near` is 0 to 1; asked every frame, and it lets go by itself if it is not asked.
+  edge(near = 0) {
+    if (!this.ready || (!near && !this.edgeVoice)) return;
+    const a = this.audio, t = a.currentTime;
+    if (!this.edgeVoice) {
+      const tone = a.createOscillator(), band = a.createBiquadFilter(), out = a.createGain(), shake = a.createOscillator(), depth = a.createGain();
+      tone.type = 'sawtooth'; band.type = 'bandpass'; band.Q.value = 9; out.gain.value = 0;
+      shake.frequency.value = 23; depth.gain.value = 0; shake.connect(depth).connect(tone.frequency);
+      tone.connect(band).connect(out).connect(a.destination);
+      tone.start(); shake.start();
+      this.edgeVoice = { tone, band, out, shake, depth };
+    }
+    const v = this.edgeVoice, n = Math.max(0, Math.min(1, near)), f = 1500 + 1500 * n * n;
+    v.tone.frequency.setTargetAtTime(f, t, 0.04); v.band.frequency.setTargetAtTime(f * 1.02, t, 0.04);
+    v.shake.frequency.setTargetAtTime(17 + 26 * n, t, 0.05); v.depth.gain.setTargetAtTime(40 + 160 * n, t, 0.05);
+    v.out.gain.cancelScheduledValues(t);
+    v.out.gain.setTargetAtTime(0.02 * n * n * MASTER, t, 0.03);
+    if (n) v.out.gain.setTargetAtTime(0, t + 0.15, 0.05);
+  }
+  // (`out`: where on a roof the feet are, 0 its middle and 1 its edge: a step is up to a major third higher the further out it falls, so the ear knows the ground it is on.)
+  motion(travel = 0, turn = 0, onFoot = false, out = 0) {
     if (!this.ready) return;
     const active = travel > 0 || turn > 0;
     if (!active && !this.motionActive) return;
@@ -407,7 +432,7 @@ export class Sfx {
       if (this.stride >= 1) {
         this.stride %= 1;
         this.leftFoot = !this.leftFoot;
-        const pitch = this.leftFoot ? 184 : 165;
+        const pitch = (this.leftFoot ? 184 : 165) * 2 ** ((4 * Math.max(0, Math.min(1, out))) / 12);
         this.voice(pitch, 0.105, { slide: 0.52, volume: 0.022 + 0.014 * travel });
         this.noise(0.055, { from: 1800 + 900 * travel, to: 420, volume: 0.012 + 0.008 * travel });
       }

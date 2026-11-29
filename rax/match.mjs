@@ -19,7 +19,7 @@ import {
   annexOf, PLAIN_ROOF, TOWER_TOP,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, muzzleOf, muzzleAt } from './world.mjs';
+ HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab } from './world.mjs';
 import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
@@ -418,7 +418,7 @@ export class Match {
   // 🩸 Blood come down on the floor at (x, z), thrown on a little the way `dir` went: a main stain and a few small ones round it. Only where there is floor (the roof, in a roof room).
   stain(x, z, size = 1, dir = null) {
     const lay = (sx, sz, s) => {
-      if (Math.abs(sx) > this.half - 0.2 || Math.abs(sz) > this.half - 0.2) return;
+      if (Math.abs(sx) > this.half - 0.2 || Math.abs(sz) > this.half - 0.2 || (this.slab?.round && Math.hypot(sx, sz) > this.slab.round - 0.2)) return;
       const row = [Math.round(sx * 100) / 100, Math.round(sz * 100) / 100, Math.round(s * 100) / 100, Math.floor(this.random() * 3)];
       this.stains.push(row);
       if (this.stains.length > STAINS) this.stains.shift();
@@ -463,7 +463,7 @@ export class Match {
 
   // 👣 A mark on the floor at (x, z), one square of it: where a round struck it (shade 3, dark) or where a foot came down (shade 4, pale). Kept with the stains and told as they are, but a mark gives way before blood does when the floor is full, and a new one is not a reason to tell the whole floor again.
   mark(x, z, shade = 3) {
-    if (Math.abs(x) > this.half - 0.1 || Math.abs(z) > this.half - 0.1 || !this.walls.some((b) => b.slab)) return;
+    if (Math.abs(x) > this.half - 0.1 || Math.abs(z) > this.half - 0.1 || !this.walls.some((b) => b.slab) || (this.slab?.round && Math.hypot(x, z) > this.slab.round - 0.1)) return;
     const row = [Math.round(x * 100) / 100, Math.round(z * 100) / 100, 0.1, shade];
     this.stains.push(row);
     if (this.stains.length > STAINS) { const old = this.stains.findIndex((r) => r[3] >= 3); this.stains.splice(old < 0 ? 0 : old, 1); }
@@ -586,6 +586,7 @@ export class Match {
       }
       it.x = Math.max(-this.half + 0.5, Math.min(this.half - 0.5, it.x));
       it.z = Math.max(-this.half + 0.5, Math.min(this.half - 0.5, it.z));
+      if (this.slab?.round) { const far = Math.hypot(it.x, it.z), most = this.slab.round - 0.5; if (far > most) { it.x *= most / far; it.z *= most / far; } } // ⭕ (a round roof: kept on the disc, not in a corner of its square)
       // A thrown item hits the first other player it reaches while fast.
       if (it.thrownBy >= 0) {
         const struck = Math.hypot(it.vx, it.vy, it.vz) >= 5 && this.targets.find((t) =>
@@ -821,7 +822,7 @@ export class Match {
       if (b.rider >= 0) { b.rider = -1; b.lidAt = this.tick; }
       if (b.backAt) { if (this.tick >= b.backAt) { Object.assign(b, b.home || {}, { vy: 0, backAt: 0 }); } continue; }
       const feet = b.y - CFG.eyeHeight - BIKE.seat - BIKE.hover;
-      let floor = slab && !(b.x >= slab.xMin && b.x <= slab.xMax && b.z >= slab.zMin && b.z <= slab.zMax && feet > -0.5) ? FALL_Y - CFG.eyeHeight : 0;
+      let floor = slab && !(onSlab(slab, b.x, b.z) && feet > -0.5) ? FALL_Y - CFG.eyeHeight : 0;
       for (const w of [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)]) if (!w.ceiling && !w.slab && b.x >= w.xMin && b.x <= w.xMax && b.z >= w.zMin && b.z <= w.zMax && w.yMax <= feet + 0.3) floor = Math.max(floor, w.yMax);
       const rest = floor + BIKE.hover + BIKE.seat + CFG.eyeHeight;
       if (b.y > rest + 0.001) { b.vy -= CFG.gravity * DT; b.y = Math.max(rest, b.y + b.vy * DT); if (b.y === rest) b.vy = 0; }

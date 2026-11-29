@@ -45,7 +45,8 @@ export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed
 const GUESS_SPEED = 12 / 60; // metres a tick: nobody is guessed faster than a sprint
 // `own`: `tick` counts the body's own steps (snapshot `moves`), not the
 // server's ticks: the timeline a watched body is even on (presentation.mjs SeatClocks).
-export function interpolate(history, tick, seat, ahead = 0, own = false) {
+// (`carry`: for a replay. Between a body's last living step and the one it died on it is carried on at the speed it had, as far as where it died: it was held still for that step and then set down, and at the end of a fall, a metre a tick, that was a stop and a skip.)
+export function interpolate(history, tick, seat, ahead = 0, own = false, carry = false) {
   if (!history.length) return null;
   const key = own ? (s) => s.moves?.[seat] ?? 0 : (s) => s.tick;
   if (ahead > 0 && history.length > 1 && tick >= key(history.at(-1))) {
@@ -72,7 +73,16 @@ export function interpolate(history, tick, seat, ahead = 0, own = false) {
   const p = a.players[seat],
     q = b.players[seat];
   if (!p || !q) return q || p;
-  if (p.life !== q.life || p.alive !== q.alive) return tick < key(b) ? p : q;
+  if (p.life !== q.life || p.alive !== q.alive) {
+    if (carry && p.alive && !q.alive && p.life === q.life && tick < key(b) && i > 1 && a !== b) {
+      const o = history[i - 2].players[seat], steps = key(a) - key(history[i - 2]);
+      if (o?.alive && o.life === p.life && steps > 0 && steps <= 6) {
+        const k = clamp(tick - key(a), 0, key(b) - key(a)) / steps, on = (c) => p[c] + (p[c] - o[c]) * k;
+        return { ...p, x: on('x'), y: p.y >= q.y ? Math.max(q.y, on('y')) : Math.min(q.y, on('y')), z: on('z') };
+      }
+    }
+    return tick < key(b) ? p : q;
+  }
   const t = key(a) === key(b) ? 0 : clamp((tick - key(a)) / (key(b) - key(a)), 0, 1);
   const out = { ...q };
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;

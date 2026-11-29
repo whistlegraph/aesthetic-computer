@@ -1,0 +1,38 @@
+// 🎯 Aiming down a gun's own sights. With the lens closed a gun in hand is
+// held under the eye (view.mjs), and it is put there by its own shape: the
+// highest thing on its centre line, the front post, sits just under the line
+// of sight, so the gun never covers what is aimed at, whatever it is and
+// however the eye sits in the head. What stands either side of the centre
+// line (the two ears of a rear notch) may stand higher: that is the notch
+// looked through.
+// A gun's shape is its program's triangles, 18 numbers each (three corners
+// of x y z r g b), x across, y up, z down the barrel.
+export const SIGHT = {
+  strip: 0.008, // metres either side of the centre line that count as on it
+  clear: 0.012, // metres of air kept between the front post and the line of sight
+  reach: 0.4, // metres from the eye out to the grip
+};
+
+// The highest point of a shape on its centre line.
+export function sightLine(vertices) {
+  let top = -Infinity;
+  for (let i = 0; i + 18 <= vertices.length; i += 18) {
+    const a = vertices[i], b = vertices[i + 6], c = vertices[i + 12];
+    if (Math.max(a, b, c) <= -SIGHT.strip || Math.min(a, b, c) >= SIGHT.strip) continue;
+    top = Math.max(top, vertices[i + 1], vertices[i + 7], vertices[i + 13]);
+  }
+  return Number.isFinite(top) ? top : 0;
+}
+
+// Where a gun is held when it is aimed: { x, y, z, yaw, pitch } for the eye
+// and the way the eye looks (`forward` and `up`, each [x, y, z]).
+export function aimedGrip(vertices, eye, forward, up) {
+  const drop = sightLine(vertices) + SIGHT.clear;
+  return {
+    x: eye.x + forward[0] * SIGHT.reach - up[0] * drop,
+    y: eye.y + forward[1] * SIGHT.reach - up[1] * drop,
+    z: eye.z + forward[2] * SIGHT.reach - up[2] * drop,
+    yaw: Math.atan2(forward[0], forward[2]),
+    pitch: -Math.asin(Math.max(-1, Math.min(1, forward[1]))),
+  };
+}
