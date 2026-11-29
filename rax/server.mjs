@@ -112,9 +112,13 @@ const assets = new Map([
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
+    'voice', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
     'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
+  // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
+  ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
+  ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
   ...['rax-audience', 'visit-model'].map(name => [
     `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
   ]),

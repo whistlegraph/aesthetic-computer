@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rax voice</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 16px; background: #101014; color: #e8e8ee; font: 15px/1.4 ui-monospace, Menlo, monospace; }
+  header { position: sticky; top: 0; background: #101014; padding: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid #2a2a33; }
+  button, input { font: inherit; color: inherit; background: #1d1d26; border: 1px solid #3a3a48; border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button:hover { border-color: #ffe066; } button.on { background: #ffe066; color: #101014; }
+  input[type=text] { flex: 1; min-width: 180px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+  td { padding: 4px 8px 4px 0; border-bottom: 1px solid #1d1d26; vertical-align: middle; white-space: nowrap; }
+  td.t { white-space: normal; width: 99%; } td.n { color: #8a8a99; }
+  tr.live td.t { color: #ffe066; }
+  #beat { width: 14px; height: 14px; border-radius: 50%; background: #3a3a48; } #beat.hit { background: #ff5a5f; }
+</style>
+<header>
+  <button id="wake">start sound</button>
+  <button id="click">click 120</button><span id="beat"></span>
+  <button id="all">all, in order</button>
+  <button id="count">10 … 1, bell</button>
+  <button id="stop">stop</button>
+  <input id="free" type="text" placeholder="the game's own text: wait for wave 3 on the bell" value="wait for wave 3 on the bell">
+  <button id="sayfree">say</button>
+</header>
+<table id="rows"></table>
+<script type="module">
+  import { createVoice } from '/voice.mjs';
+  const $ = (id) => document.getElementById(id);
+  let audio = null, clicking = false, lastBeat = 0;
+  const clock = () => Date.now();
+  const voice = createVoice({ audio: () => audio, clock, base: new URL('/voice/', location.href) });
+  const wake = async () => { audio ||= new AudioContext(); await audio.resume(); $('wake').classList.add('on'); await voice.warm(); };
+  $('wake').onclick = wake;
+
+  // The room's beat as rax plays it: a kick on each second and its half. Laid on the audio clock ahead of time.
+  const kick = (ms, strong) => {
+    const t = audio.currentTime + (ms - clock()) / 1000, o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.setValueAtTime(strong ? 150 : 110, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.09);
+    g.gain.setValueAtTime(strong ? 0.5 : 0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.13);
+  };
+  const bell = (ms) => { for (const [f, v] of [[196, 0.3], [392, 0.2], [588, 0.1]]) { const t = audio.currentTime + (ms - clock()) / 1000, o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.4); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 1.5); } };
+  setInterval(() => {
+    if (!audio) return;
+    const next = Math.ceil((clock() + 20) / 500) * 500;
+    if (clicking && next !== lastBeat && next - clock() < 200) { lastBeat = next; kick(next, next % 1000 === 0); }
+    $('beat').classList.toggle('hit', clock() % 500 < 90);
+  }, 25);
+  $('click').onclick = async () => { await wake(); clicking = !clicking; $('click').classList.toggle('on', clicking); };
+
+  const mark = (id) => (sched) => { const row = document.querySelector(`tr[data-id="${CSS.escape(id)}"]`); if (!row) return; setTimeout(() => row.classList.add('live'), sched[0].start - clock()); setTimeout(() => row.classList.remove('live'), sched.at(-1).end - clock()); };
+  const m = await voice.load();
+  for (const [id, c] of Object.entries(m.clips)) {
+    const tr = document.createElement('tr'); tr.dataset.id = id;
+    tr.innerHTML = `<td><button data-w="now">now</button> <button data-w="beat">on the beat</button></td><td class="t"></td><td class="n"></td>`;
+    tr.querySelector('.t').textContent = c.text;
+    tr.querySelector('.n').textContent = `${c.dur.toFixed(2)} s · stress ${Math.round(c.stress * 1000)} ms · ${c.notes.join(' ')}${c.octave ? ` +${c.octave} oct` : ''}`;
+    for (const b of tr.querySelectorAll('button')) b.onclick = async () => { await wake(); voice.say([id], { when: b.dataset.w, priority: 9, ttl: 8000, said: mark(id) }); };
+    $('rows').append(tr);
+  }
+  $('all').onclick = async () => { await wake(); for (const id of Object.keys(m.clips)) voice.say([id], { when: clicking ? 'beat' : 'now', priority: 0, ttl: 600000, said: mark(id) }); };
+  $('stop').onclick = () => voice.drop();
+  $('sayfree').onclick = async () => { await wake(); if (!voice.say($('free').value, { ttl: 8000 })) alert('no clips cover those words'); };
+  // The wait as the game would say it: each number's stress ON its second, then the bell.
+  $('count').onclick = async () => {
+    await wake(); if (!clicking) $('click').click();
+    const first = Math.ceil((clock() + 400) / 1000) * 1000;
+    for (let n = 10; n >= 1; n--) setTimeout(() => voice.say(String(n), { when: first + (10 - n) * 1000, key: 'count', ttl: 1000, said: mark(String(n)) }), first + (10 - n) * 1000 - 150 - clock());
+    setTimeout(() => bell(first + 10000), first + 10000 - 150 - clock());
+  };
+</script>

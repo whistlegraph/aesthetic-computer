@@ -1,0 +1,3 @@
+# raw ElevenLabs takes, working wavs, the spend ledger and the check report: local only
+out/
+__pycache__/

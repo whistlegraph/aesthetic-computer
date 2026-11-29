@@ -40,6 +40,7 @@ import { Radial, HOLD_SECONDS, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, bikeButtons, tapSteer } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones } from './sfx.mjs';
+import { createVoice } from './voice.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -913,6 +914,8 @@ for (const type of ['pointerdown', 'pointermove']) {
   canvas.addEventListener(type, e => { pointerSource = e.pointerType === 'mouse' ? 'mouse' : 'touch'; });
 }
 const sfx = new Sfx();
+// 🗣️ The game's calls, spoken in @jeffrey's own voice (voice.mjs): each goal is said once as it comes up, on the beat of the room's clock, and the last five seconds before a bell are counted on their seconds.
+const voice = createVoice({ audio: () => sfx.audio, clock: () => Date.now() + (clockOffset || 0), output: (at) => sfx.positionedOutput(at), volume: 0.5, warm: ['5', '4', '3', '2', '1'] });
 const notepatScreen = createNotepatScreen({
   at: kioskPlan('lobby').find(p => p.id === 'yard-notepat'), sfx,
   audible: () => room === 'lobby' && sheetOpen && !document.hidden,
@@ -3914,6 +3917,8 @@ function step(now, xr) {
       if (!first && second % (BELL_MS / 1000) === 0) sfx.bell(at, second % 60 === 0 ? 3 : 1, Math.floor(second / (BELL_MS / 1000)));
       else if (!first) sfx.clockTick(at, second % (BELL_MS / 1000));
       if (!first && stageBeat()) sfx.clockBeat(at, second % (BELL_MS / 1000)); // 🥁 (and under either, the second's bar of its beat: once the gun is up)
+      { const left = BELL_MS / 1000 - (second % (BELL_MS / 1000)); // 🗣️ the last five seconds of a wait, each number on its own second
+        if (!first && left <= 5 && seat >= 0 && snapshot?.heads && snapshot.armed && !snapshot.boss && !snapshot.left && !downed()) voice.say(String(left), { when: second * 1000, key: 'count', priority: 0, ttl: 900 }); }
       sfx.lead = 0;
     }
     // 🪧 …and the billboard runs its KidLisp (the west wall's machinery, stood on a building's side): asked for once, the handle's newest piece if the site will say, else the one named.
@@ -4577,7 +4582,7 @@ function step(now, xr) {
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
-    goal: downed() ? { text: ['tap for the scores', 'tap when ready', 'tap to stand', 'standing'][Math.min(3, downStep)], symbol: 'click', plain: true, whole: true, color: Math.floor(now / 300) % 2 ? [0xffe066, 0x8fd3ff, 0x7dff7a, 0x7dff7a][Math.min(3, downStep)] : 0xffffff }
+    goal: voice.goal(downed() ? { text: ['tap for the scores', 'tap when ready', 'tap to stand', 'standing'][Math.min(3, downStep)], symbol: 'click', plain: true, whole: true, color: Math.floor(now / 300) % 2 ? [0xffe066, 0x8fd3ff, 0x7dff7a, 0x7dff7a][Math.min(3, downStep)] : 0xffffff }
       : streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', symbol: 'skull', whole: true, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
       // (Not on a phone: a page under the prompt there is seldom the focused one, though every touch reaches it, and it said 'click to play' for good.)
       // 🪟 The window is not the one in front, so nothing a pad or a key does reaches it: it says how to come back to it. In the Mac app a controller's Home button, held, brings it forward where System Settings › Game Controllers is set so (window.acFocusButton, which the app sets then: PadRouter.focusScript).
@@ -4590,7 +4595,7 @@ function step(now, xr) {
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', symbol: 'gun', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
       : snapshot.left ? { text: 'blast the red heads!', symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
-      : { text: `wait for wave ${snapshot.wave + 1} on the bell`, symbol: 'wait', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null,
+      : { text: `wait for wave ${snapshot.wave + 1} on the bell`, symbol: 'wait', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
     stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
