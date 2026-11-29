@@ -291,7 +291,7 @@ let raxFlight = null; // { at, phase: "out" | "away" | "back", awayAt }
 // `room` drops into that room of rax rather than wherever it was.
 function openRax(send, room) {
   const now = performance.now();
-  raxFlight = { at: now, phase: "held", awayAt: now };
+  raxFlight = { at: now, phase: "held", awayAt: now, seen: now }; // (`seen`: the last frame painted while held: a long gap after it is the loop waking, the paper on its way home)
   send({ type: "rax:sheet", content: { action: "show", value: room } });
 }
 
