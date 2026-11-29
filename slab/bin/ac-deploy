@@ -325,9 +325,11 @@ async function releaseRax(sha) {
     const core = ssh("git -C /opt/ac rev-parse HEAD").stdout.toString().trim();
     if (!/^[0-9a-f]{40}$/.test(core)) fail("could not read the commit lith is running");
     try { git("cat-file", "-e", `${core}^{commit}`); } catch { fail(`lith runs ${core.slice(0, 10)}, which this checkout does not have — run a full ac-deploy`); }
-    const changed = git("diff", "--name-status", "--no-renames", core, sha).split("\n").filter(Boolean).map((line) => line.split("\t"));
-    if (!changed.length) { say("·", `lith already has ${sha.slice(0, 10)}`); return []; }
-    const { serverFiles } = await import(join(ROOT, "lith/rax-build.mjs"));
+    let changed = git("diff", "--name-status", "--no-renames", core, sha).split("\n").filter(Boolean).map((line) => line.split("\t"));
+    // (lith at the commit already: a full deploy got there first. Its pages may still be old at the edge, so the last commit's are purged and checked all the same.)
+    const there = !changed.length;
+    if (there) { say("·", `lith already has ${sha.slice(0, 10)}`); changed = git("diff", "--name-status", "--no-renames", `${sha}~1`, sha).split("\n").filter(Boolean).map((line) => line.split("\t")).filter(([status, file]) => file.startsWith("rax/") && status !== "D"); }
+    const { serverFiles } = there ? { serverFiles: () => [] } : await import(join(ROOT, "lith/rax-build.mjs"));
     const server = new Set(serverFiles().map((path) => path.slice(ROOT.length + 1)));
     // (What a full deploy acts on: the site, lith itself, what they share. Other folders are not served and are passed over.)
     const why = changed.map(([status, file]) =>
@@ -336,9 +338,9 @@ async function releaseRax(sha) {
     const files = changed.map(([, file]) => file).filter((file) => file.startsWith("rax/"));
     if (!files.length) { say("·", `no rax pages changed since ${core.slice(0, 10)}`); return []; }
     const tar = execFileSync("git", ["-C", ROOT, "archive", "--format=tar", sha, "--", ...files], { maxBuffer: 256 << 20 });
-    const put = ssh("tar -xmf - -C /opt/ac", tar);
+    const put = there ? { status: 0 } : ssh("tar -xmf - -C /opt/ac", tar);
     if (put.status !== 0) fail("could not put the pages on lith");
-    say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${lap()}`);
+    if (!there) say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${lap()}`);
     await purgeEdge(files.map((file) => file.slice(4)));
     // What a browser gets, at the address it asks (no ?t=: the edge's own copy), against the commit.
     let ok = true;

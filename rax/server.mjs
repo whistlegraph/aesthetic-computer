@@ -2,7 +2,7 @@ import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './ba
 import http from 'node:http';
 import { stateHome } from './env.mjs'; // first: it reads the old DOOL_* names
 import { tailDevLog } from './dev-log.mjs';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
@@ -48,6 +48,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const { WebSocketServer, WebSocket } = createRequire(
   new URL('../lith/package.json', import.meta.url),
 )('ws');
+// 🏷️ Each module the page can ask for, and its file's stamp: read off the disk, at most once a second.
+let stampsAt = 0, stampsKept = {};
+async function moduleStamps() {
+  if (Date.now() - stampsAt < 1000) return stampsKept;
+  const found = await Promise.all([...assets].filter(([path, [file]]) => /^\/[\w.-]+\.mjs$/.test(path) && path.slice(1) === file).map(async ([, [file]]) => {
+    try { const s = await stat(resolve(here, file)); return [file, Math.round(s.mtimeMs).toString(36) + s.size.toString(36)]; } catch { return null; }
+  }));
+  stampsAt = Date.now();
+  return (stampsKept = Object.fromEntries(found.filter(Boolean)));
+}
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
@@ -759,7 +769,14 @@ export function createRaxServer({
       return;
     }
     try {
-      const body = await readFile(resolve(here, asset[0]));
+      let body = await readFile(resolve(here, asset[0]));
+      // 🏷️ The page names each of its modules by the file's own stamp (when it was written and how long it is), in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
+      if (asset[0] === 'index.html') {
+        const stamps = await moduleStamps();
+        body = String(body)
+          .replace('{"imports":{', () => `{"imports":{${Object.entries(stamps).map(([name, v]) => `"./${name}":"./${name}?v=${v}",`).join('')}`)
+          .replace('src="./client.mjs"', () => `src="./client.mjs?v=${stamps['client.mjs'] || 0}"`);
+      }
       res
         .writeHead(200, {
           'Content-Type': asset[1],
