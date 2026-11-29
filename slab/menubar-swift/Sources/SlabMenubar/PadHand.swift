@@ -10,13 +10,14 @@ import GameController
 ///   right stick    scroll
 ///   A              the mouse button: down on press, up on release, so a
 ///                  drag is the stick moving while A is held
-///   B              the right mouse button
+///   B, held        speak: Menu Band's Squawk listens while it is held and types
+///                  what it heard on release (a tap toggles it). The red button: record
+///   RB             the right mouse button
 ///   X              Return          START   Escape
-///   RT, held       speak: Menu Band's Squawk listens while it is held and
-///                  types what it heard on release (a tap toggles it)
 ///   d-pad          walk the prompt wall (WindowNav, as ⌘⌥ + arrow)
 ///   LB + d-pad     the arrow keys
-///   RB             the zoom lens on the window under the pointer (as ⌃⌃)
+///   RT             the lens, by pressure: the screen closes in on the pointer the
+///                  harder it is squeezed, as a gun's sights do in rax
 ///   Y, held        the radial menu: aim with the left stick, let go to fire
 ///   HOME tapped, or
 ///   SELECT+START   hand the pad over: to the Mac if the app in front has
@@ -69,6 +70,7 @@ final class PadHand {
     private var lastRest: TimeInterval = 0
     private var stance: Stance = .auto
     private var chordWas = false
+    private var aimSqueeze: CGFloat = 0, glideZoom: CGFloat = 1, lensOn = true
     private var homeWas = false, homeAt: TimeInterval = 0
     private var cameFrom: NSRunningApplication? // the pad app HOME took the pad from, to go back to
     private var talkAt: TimeInterval = 0
@@ -203,7 +205,7 @@ final class PadHand {
                         abs(g.rightThumbstick.xAxis.value), abs(g.rightThumbstick.yAxis.value))
         let pressed = g.buttonA.isPressed || g.buttonB.isPressed || g.buttonX.isPressed || g.buttonY.isPressed
             || g.leftShoulder.isPressed || g.rightShoulder.isPressed || g.buttonMenu.isPressed
-            || g.rightTrigger.value > 0.5
+            || g.rightTrigger.value > 0.2
             || g.dpad.up.isPressed || g.dpad.down.isPressed || g.dpad.left.isPressed || g.dpad.right.isPressed
         guard pressed || stick > Self.wakeAt else { return }
         pad = g
@@ -247,6 +249,7 @@ final class PadHand {
         lastInput = now
         // What is held on waking belongs to whoever had the pad: only a new press counts.
         if let pad { was = read(pad) }
+        lensOn = !FileManager.default.fileExists(atPath: Paths.zoomLensDisabledFlag)
         tellGlide(pad: pad, frozen: false)
         if link == nil {
             CVDisplayLinkCreateWithActiveCGDisplays(&link)
@@ -270,6 +273,9 @@ final class PadHand {
         timer = nil
         PadDeck.shared.hide()
         PadTrail.shared.clear()
+        if ZoomLens.aiming { ZoomLens.aim(0, at: CGEvent(source: nil)?.location ?? .zero) }
+        aimSqueeze = 0
+        glideLock.lock(); glideZoom = 1; glideLock.unlock()
         if let link, CVDisplayLinkIsRunning(link) { CVDisplayLinkStop(link) }
         tellGlide(pad: nil, frozen: false)
         lastRest = ProcessInfo.processInfo.systemUptime
@@ -296,7 +302,7 @@ final class PadHand {
     /// where the thumb let go.
     private func glide() {
         glideLock.lock()
-        let pad = glidePad, held = glideHeld, frozen = glideFrozen
+        let pad = glidePad, held = glideHeld, frozen = glideFrozen, zoom = glideZoom
         glideLock.unlock()
         let now = ProcessInfo.processInfo.systemUptime
         let dt = CGFloat(min(0.05, max(0.001, now - glideLast)))
@@ -309,7 +315,7 @@ final class PadHand {
         }
 
         let left = shaped(g.leftThumbstick.xAxis.value, g.leftThumbstick.yAxis.value)
-        let pace = Self.moveSpeed * (1 - 0.78 * CGFloat(g.leftTrigger.value))
+        let pace = Self.moveSpeed * (1 - 0.78 * CGFloat(g.leftTrigger.value)) / max(1, zoom)
         let ease = 1 - exp(-dt / (left.raw > 0 ? 0.05 : 0.022))
         velocity.x += (left.dx * pace - velocity.x) * ease
         velocity.y += (-left.dy * pace - velocity.y) * ease
@@ -366,7 +372,7 @@ final class PadHand {
         b.lb = g.leftShoulder.isPressed
         b.rb = g.rightShoulder.isPressed
         b.menu = g.buttonMenu.isPressed
-        b.talk = g.rightTrigger.value > 0.5
+        b.talk = g.buttonB.isPressed // (B is the red one: record)
         if g.dpad.up.isPressed { b.dpad = .up }
         else if g.dpad.down.isPressed { b.dpad = .down }
         else if g.dpad.left.isPressed { b.dpad = .left }
@@ -390,7 +396,7 @@ final class PadHand {
         let b = read(g)
         let left = shaped(g.leftThumbstick.xAxis.value, g.leftThumbstick.yAxis.value)
         let right = shaped(g.rightThumbstick.xAxis.value, g.rightThumbstick.yAxis.value)
-        let anything = b.a || b.b || b.x || b.y || b.lb || b.rb || b.menu || b.talk || b.dpad != nil
+        let anything = b.a || b.b || b.x || b.y || b.lb || b.rb || b.menu || b.talk || b.dpad != nil || g.rightTrigger.value > 0.05
             || left.raw > 0 || right.raw > 0
         if anything { lastInput = now }
         else if now - lastInput > Self.restAfter { rest(); return }
@@ -443,19 +449,23 @@ final class PadHand {
                 leftDown = false
             }
         }
-        if b.b != was.b {
-            if b.b { button(.rightMouseDown, .right, at); rightDown = true }
+        if b.rb != was.rb {
+            if b.rb { button(.rightMouseDown, .right, at); rightDown = true }
             else if rightDown { button(.rightMouseUp, .right, at); rightDown = false }
         }
-        if b.a != was.a || b.b != was.b { tellGlide(pad: g, frozen: false) }
+        if b.a != was.a || b.rb != was.rb { tellGlide(pad: g, frozen: false) }
         if b.x, !was.x { key(36) }      // Return
         if b.talk != was.talk {
             if b.talk { talkAt = now; squawk() }
             else if now - talkAt > 0.25 { squawk() }
         }
         if b.menu, !was.menu, !(g.buttonOptions?.isPressed ?? false) { key(53) } // Escape
-        if b.rb, !was.rb, !FileManager.default.fileExists(atPath: Paths.zoomLensDisabledFlag) {
-            ZoomLens.toggle()
+        // 🎯 RT is the lens, by how hard it is squeezed: the screen closes in on the pointer as a gun's sights do in rax, eased so a twitch of the finger is not a lurch, and the pointer slows by as much as it is magnified.
+        if lensOn {
+            aimSqueeze += (CGFloat(g.rightTrigger.value) - aimSqueeze) * 0.22
+            if aimSqueeze < 0.02, g.rightTrigger.value == 0 { aimSqueeze = 0 }
+            let factor = ZoomLens.aim(aimSqueeze, at: at)
+            glideLock.lock(); glideZoom = factor; glideLock.unlock()
         }
 
         // D-pad: at once, then again while held.

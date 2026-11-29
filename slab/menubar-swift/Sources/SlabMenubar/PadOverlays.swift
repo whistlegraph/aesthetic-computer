@@ -253,8 +253,8 @@ private final class PadDeckView: NSView {
         pill(CGRect(x: 26, y: 12, width: 76, height: 7), lit: false, fill: r.rt)
         pill(CGRect(x: 26, y: 23, width: 76, height: 13), lit: r.rb)
         NSGraphicsContext.restoreGraphicsState()
-        words("speak", at: CGPoint(x: bounds.width - 124, y: 15), lit: r.rt > 0.5)
-        words("lens", at: CGPoint(x: bounds.width - 64, y: 29.5), lit: r.rb)
+        words("lens", at: CGPoint(x: bounds.width - 122, y: 15), lit: r.rt > 0.05)
+        words("right", at: CGPoint(x: bounds.width - 64, y: 29.5), lit: r.rb)
 
         // The parts lie where this pad has them: its left stick over its d-pad
         // (Xbox, 8BitDo's Ultimate), the other way round (Sony's), or a bar
@@ -269,7 +269,7 @@ private final class PadDeckView: NSView {
             words("enter", at: CGPoint(x: 246, y: 50), lit: r.x)
             words("menu", at: CGPoint(x: 280, y: 50), lit: r.y)
             words("click", at: CGPoint(x: 246, y: 120), lit: r.a)
-            words("right", at: CGPoint(x: 284, y: 120), lit: r.b)
+            words("speak", at: CGPoint(x: 284, y: 120), lit: r.b)
         } else {
             let high = CGPoint(x: 64, y: 86), low = CGPoint(x: 142, y: 112)
             let stickAt = look.kind == .level ? low : high, crossAt = look.kind == .level ? high : low
@@ -288,7 +288,7 @@ private final class PadDeckView: NSView {
             words("menu", at: CGPoint(x: faceCentre.x, y: faceCentre.y - gap - 17), lit: r.y)
             words("click", at: CGPoint(x: faceCentre.x, y: faceCentre.y + gap + 17), lit: r.a)
             words("enter", at: CGPoint(x: faceCentre.x - gap - 26, y: faceCentre.y), lit: r.x)
-            words("right", at: CGPoint(x: faceCentre.x + gap + 25, y: faceCentre.y), lit: r.b)
+            words("speak", at: CGPoint(x: faceCentre.x + gap + 26, y: faceCentre.y), lit: r.b)
         }
 
         // Select, home and start, in the middle.

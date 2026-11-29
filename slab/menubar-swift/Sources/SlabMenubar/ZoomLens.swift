@@ -173,6 +173,26 @@ enum ZoomLens {
         pan(to: centre, factor: factor)
     }
 
+    /// 🎯 Aim: an analog zoom on the pointer, as a gun's sights are in rax. `pressure` is 0 to 1 (a pad's
+    /// trigger): the screen is magnified about the pointer, from 1× at rest to `aimMax` squeezed home, on a
+    /// ratio's curve so each part of the squeeze feels like the same step closer. Called every frame while
+    /// held; at 0 the screen goes back. It is its own hold and leaves a ⌃⌃ lens that is already up alone.
+    private static let aimMax: CGFloat = 4
+    private(set) static var aiming = false
+    @discardableResult
+    static func aim(_ pressure: CGFloat, at point: CGPoint) -> CGFloat {
+        guard activeTarget == nil else { return 1 } // (the ⌃⌃ lens has the screen)
+        let p = min(1, max(0, pressure))
+        if p <= 0.02 {
+            if aiming { aiming = false; apply(origin: point, factor: 1.0) }
+            return 1
+        }
+        aiming = true
+        let factor = exp(log(aimMax) * p)
+        apply(origin: point, factor: factor)
+        return factor
+    }
+
     static func zoomOut(animated: Bool = false) {
         panTimer?.invalidate()
         panTimer = nil
