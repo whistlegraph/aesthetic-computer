@@ -49,7 +49,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { DECK_IN, tapeDots } from './wrist.mjs';
+import { tapeDots } from './wrist.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { sourceTones, beatAt } from './object-language.mjs';
@@ -3539,19 +3539,28 @@ function replayBody(i, again) {
   return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true, true) : interpolate(log, again, i, 0, false, true);
 }
 // 📟 The deck (2026-11-29, @jeffrey: "what if the replays are actually watched on a screen / phone in the left hand of the player … and the camera zooms into it … and then you can leave it … more of a pov / mode"): the last death is kept as a tape, and R takes it out. The body stays where it stands in the room, alive, seen by everyone; its own eye goes into the screen in its hand, and the tape plays as it did. R again, or any step, jump or shot, puts it away.
-// ⌚ The deck is the screen on the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out --- i want it to be like a screen on the wrist that LODs on closeup"). Taken out, the left arm comes up and the eye goes down to the wrist in the room as it is, for DECK_IN; only then does the tape begin, where the wrist's screen was. With no tape kept yet the wrist is still gone in to, and read: it shows the time (`wristOut`). RB on a pad with nothing to lock does what R does.
+// ⌚ The deck is the screen on the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out --- i want it to be like a screen on the wrist that LODs on closeup"; 2026-11-30: "the wrist watch doesnt show the world outside ... make it diagetic"). Taken out, the left arm comes up, the eye goes down to the wrist in the room as it is, and the tape plays at once on the wrist's own face (`worn`, in step): the room is never put away for it. With no tape kept yet the wrist is still gone in to, and read: it shows the time (`wristOut`). RB on a pad with nothing to lock does what R does.
 let lastTape = null, wristOut = false;
 const deckOut = () => wristOut || !!replay?.held;
 function stowDeck() { if (replay?.held) replay = null; wristOut = false; }
 function watchTape() {
   if (deckOut()) { stowDeck(); return true; }
-  if (replay || seat < 0 || player?.alive === false || dock || menu || typing()) return false;
+  if (replay || seat < 0 || player?.alive === false || player?.bike || dock || menu || typing()) return false; // (not on a bike: its arms are on the bars, and there is no wrist to look at)
   if (!lastTape) { wristOut = true; return true; }
-  replay = { ...lastTape, at: performance.now() - REPLAY_WAIT + DECK_IN, held: true };
+  replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true };
   return true;
 }
 // ⌚ What this body's wrist shows while its tape is not being watched: the tape, over and over at half its speed, as a map from above with the place it fell in the middle (wrist.mjs tapeDots). Made about fifteen times a second, as fast as the finest wrist grid steps. With no tape: nothing, and the wrist shows the time.
 let wristFaceAt = -1, wristFaceKept = null;
+// 📼 A worn tape at the moment it has come to (`again`, replayTick's), for the view to draw on the wrist: everyone as they were then and the heads, whom its camera follows (this body; in a whole game whoever is alive), where that camera stands (the pass's, as a death's own tape has them), and the same moment as the map's dots for a face too far off to be drawn as the room.
+function wornTape(again) {
+  const log = replay.log || replayLog, snap = log.find((s) => s.tick >= again) || log.at(-1);
+  if (!snap) return null;
+  const players = Array.from({ length: snap.players?.length || 0 }, (_, i) => replayBody(i, again));
+  const follow = replay.whole ? players.find((p) => p?.alive) : players[seat], first = replay.whole ? replay.from : replay.tick - REPLAY_BACK * HZ, last = replay.whole ? replay.tick : replay.tick + REPLAY_ON * HZ;
+  return { kind: 'tape', dots: tapeDots({ players, heads: snap.heads }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
+    live: { players, me: follow ? { ...follow, alive: true } : null, heads: snap.heads || [], orbit: replayPass?.orbit || 0, boom: replayPass?.boom ?? 3.2, rate: replayPass?.rate ?? 1, pass: replayPass?.n || 0, whole: !!replay.whole } };
+}
 function wristTape(now) {
   if (!lastTape?.log?.length) return null;
   const step = Math.floor(now / 66);
@@ -3579,7 +3588,7 @@ async function watchGame() {
     const log = text.split('\n').slice(1).slice(-9000).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((s) => s && Number.isFinite(s.tick) && Array.isArray(s.players));
     if (log.length < 30 || replay || seat < 0 || player?.alive === false) { if (log.length < 30) sfx.refuse(); return; }
     wristOut = false;
-    replay = { at: performance.now() - REPLAY_WAIT + DECK_IN, tick: log.at(-1).tick, log, full: true, held: true, whole: true, from: log[0].tick }; // ⌚ (the eye goes in to the wrist first: DECK_IN)
+    replay = { at: performance.now() - REPLAY_WAIT, tick: log.at(-1).tick, log, full: true, held: true, whole: true, from: log[0].tick };
   } catch (e) { console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
 let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
@@ -4662,10 +4671,12 @@ function step(now, xr) {
   }
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
   const again = replayTick(now);
-  replaySounds(again);
-  const then = again === null ? null : (replay?.log || replayLog).find((s) => s.tick >= again) || (replay?.log || replayLog).at(-1);
+  // ⌚ A tape taken out by hand is worn: it plays on the wrist's own face, in the room as it is now (wrist.mjs; 2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... make it diagetic"). The room, the bodies in it, the camera and the sounds stay the room's own; what the tape has is handed to the view beside them (`wornTape`). Only a death's own tape, with no arm to look at, still takes the whole picture (`shown`).
+  const worn = again !== null && !!replay?.held, shown = worn ? null : again;
+  replaySounds(shown);
+  const then = shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1);
   const shownPlayers = connected ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
-    if (again !== null) return replayBody(i, again); // 🎞️ (everyone as they were)
+    if (shown !== null) return replayBody(i, shown); // 🎞️ (everyone as they were)
     if (i === seat) return interpolate(history, tick, i);
     const { p, guessed } = shownBody(i, tick, now);
     return remoteEase.sample(i, p, guessed, elapsed);
@@ -4807,7 +4818,7 @@ function step(now, xr) {
     courtyard: sky,
     drones: shownDrones,
     heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
-    replaying: again !== null,
+    replaying: shown !== null,
     stains,
     downCursor: downed() ? downCursor : null, // 🖱️ where the tap's mark is, moved by the mouse
     downStep: downed() ? downStep : null, // ✋ how far through being down this body is: 0 its death again, 1 the scores, 2 ready?
@@ -4840,8 +4851,8 @@ function step(now, xr) {
     // stands in the car while it runs rides with it.
     players: lift ? shownPlayers.map((p) => (p && inCar(p) ? { ...p, y: p.y + lift } : p)) : shownPlayers,
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
-    me: again !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
-      : again !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
+    me: shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
+      : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
       : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw, pitch, duck: !!player.duck, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
@@ -4867,15 +4878,15 @@ function step(now, xr) {
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && (third || !!scheme()?.camera || (!!replay?.held && again !== null) || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    third: !xr && (third || !!scheme()?.camera || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
     scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
-    boomLength: replayPass?.boom ?? boomLength, // 🎬 (a replay's later passes stand the camera where they like)
-    boomOrbit: replayPass ? replayPass.orbit : boomOrbit,
+    boomLength: (worn ? null : replayPass?.boom) ?? boomLength, // 🎬 (a replay's later passes stand the camera where they like)
+    boomOrbit: replayPass && !worn ? replayPass.orbit : boomOrbit, // ⌚ (a worn tape's camera is the tape's own, on the wrist: the room's stays where it is)
     replayRate: replayPass?.rate ?? 1,
     replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
-    wristTape: seat >= 0 ? wristTape(now) : null, deckIn: deckOut(), // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
+    wristTape: seat >= 0 ? (worn ? wornTape(again) : wristTape(now)) : null, deckIn: deckOut(), // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
@@ -4884,7 +4895,7 @@ function step(now, xr) {
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
-    bullets: then ? (then.bullets || []).map((b) => { const t = (again - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(now, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
+    bullets: then ? (then.bullets || []).map((b) => { const t = (shown - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(now, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
       ...farShots.map((b) => { const t = Math.min(0.12, (now - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],
     since: (now - latestAt) / 1000,
     holding: seat >= 0 ? objects.find((o) => snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)) || null : null,

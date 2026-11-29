@@ -64,6 +64,7 @@ export const LEGEND = {
     [['space', 'Space'], ' jump / ', ['v', 'KeyV'], ' camera / ', ['p', 'KeyP'], ' drone'],
     [['f', 'KeyF'], ' lock or use / ', ['q', 'KeyQ'], ' drop'],
     [['x', 'KeyX'], ' paint / ', ['enter', 'Enter'], ' build'],
+    [['r', 'KeyR'], ' wrist: time, last tape'], // ⌚ (wrist.mjs: R takes it out and puts it away)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
     [['$', 'Digit4'], ' menu / ', ['t', 'KeyT'], ' chat / ', ['tab', 'Tab'], ' prompt'],
   ],
@@ -76,6 +77,7 @@ export const LEGEND = {
     '[RT] use / [X] drop',
     '[X] paint / hold [LB] build',
     '[RB] lock or go in / [B] remove',
+    '[RB] at nothing: wrist',
     '[START] prompt / [D>] $ menu / [DV] density',
     ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
   ],
@@ -193,7 +195,8 @@ import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, wristPose, wristEye, wristZoom, wristDetail, wristPixels } from './wrist.mjs';
+import { WRIST, TAPE_COLS, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles } from './wrist.mjs';
+import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
@@ -1161,7 +1164,10 @@ export async function createView(canvas) {
   let tapeHeld = false; // 📟 (this tape is on the deck in the hand: kept while it is put away, so it goes back to the hand it came from)
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const wristSlab = model(({ box }) => box(0, 0, 0.013, WRIST.w + 0.014, WRIST.h + 0.014, 0.022, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
-  let wristIn = 0, wristSeen = null, tapeWorn = false;
+  let wristIn = 0, wristSeen = null;
+  // 📼 The tape's own camera (wrist.mjs insetTriangles), and what the room is made of this frame, kept as it is drawn so the tape can draw the same room again from that camera (`roomRec` while it is being kept).
+  const tapecam = new Projector(host.scene), roomParts = [];
+  let roomRec = null;
   const wristFaces = new Map();
   const LEG = LEG_BONES, ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
   // A bar along +z from 0 to `length`, w0 by h0 at its start and w1 by h1 at its end: the faces of a box, drawn in.
@@ -2198,9 +2204,65 @@ export async function createView(canvas) {
           projector.bends = true;
           return;
         }
+    if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll);
     if (casting && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
   };
+  // 📼 The tape, on the wrist's own face (2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... can we fix that once and for all and make it diagetic"). The room the tape was taken in is drawn a second time, from the tape's own camera and with everyone where the tape has them, into the end of the frame's triangles; those are then cut to that camera's picture and laid inside the four corners the face has in this one (wrist.mjs insetTriangles, as the face cam is cut into its square below). So the tape is a thing in the room, as large as the face is, with the room that is there now all round it at any distance; nothing is painted over the world for it, and the world is not changed for the tape's. `live` is what the page hands over: { players, me, heads, orbit, boom }.
+  //   It is drawn only on a face of TAPE_COLS columns and up (the wrist raised to the eye, or gone in to): farther off the face shows the tape as its map, which costs nothing.
+  //   A body in the tape is its trunk, head and eyes, leaned as it goes, on legs and arms that swing by its stride (not the stepping gait of a body in the room: a figure this small is read by its stride).
+  const tapeBody = (fd, p, i, now) => {
+    const f = fighters[i % fighters.length], yaw = (p.yaw * Math.PI) / 180, base = p.y - CFG.eyeHeight, rig = rigOf(`tape:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
+    fd(f.torso, p.x, base, p.z, yaw, rig.lean, 1, rig.tilt);
+    fd(f.head, p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+    fd(eyeFor(p, i, now, null), p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+    const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; fd(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
+    for (const side of [-1, 1]) {
+      const turn = rig.phase + (side === 1 ? Math.PI : 0), swing = Math.sin(turn) * rig.amp * (rig.back ? -1 : 1), lift = rig.ground === false ? 0.2 : Math.max(0, Math.cos(turn)) * rig.amp * 0.17;
+      const hip = [p.x + right.x * 0.125 * side, base + 0.74, p.z + right.z * 0.125 * side], foot = [hip[0] + ahead.x * swing * 0.36, base + 0.075 + lift, hip[2] + ahead.z * swing * 0.36];
+      const [knee, ankle] = jointOf(hip, foot, LEG[0], LEG[1], [ahead.x, 0.25, ahead.z]);
+      bone(f.thigh, hip, knee); bone(f.shin, knee, ankle);
+      fd(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], yaw, Math.min(0.9, lift * 3.2));
+      const S = [p.x + right.x * 0.27 * side, base + 1.27, p.z + right.z * 0.27 * side], hang = ARM[0] + ARM[1] - 0.05, pitch = -0.3 - swing * 0.6;
+      const to = [S[0] - Math.sin(yaw) * Math.sin(pitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(pitch) * hang, S[2] - Math.cos(yaw) * Math.sin(pitch) * hang + right.z * 0.04 * side];
+      const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side]);
+      bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
+      fd(f.hand, wrist[0], wrist[1] - 0.04, wrist[2], yaw, pitch + 0.5);
+    }
+  };
+  // (A place in the world as the frame's triangles have it: x and y in the picture before the card bends it, and how far ahead of the eye. Null when it is not well in front of the eye.)
+  const sceneSpot = ([x, y, z]) => {
+    const e = projector.eye, r = projector.right, u = projector.up, f = projector.forward;
+    let wx = x - e.x, wy = y - e.y, wz = z - e.z;
+    if (projector.planet && projector.bends) [wx, wy, wz] = bend(wx, y - projector.ground, wz, projector.planet, e.y - projector.ground);
+    const depth = wx * f[0] + wy * f[1] + wz * f[2];
+    if (!(depth > EYE_NEAR + 0.03)) return null;
+    const px = (wx * r[0] + wy * r[1] + wz * r[2]) / depth, py = (wx * u[0] + wy * u[1] + wz * u[2]) / depth, k = projector.bend(px, py), wider = projector.card ? projector.stretch || 1 : 1;
+    return { x: px * k * projector.sx * wider + (projector.shiftX || 0), y: py * k * projector.sy * wider + (projector.shiftY || 0), depth };
+  };
+  function wristTapeInset(pose, live, now, worldTime) {
+    const e = projector.eye, scene = host.scene, follow = live.me;
+    if (!follow || !e || (e.x - pose.x) * pose.n[0] + (e.y - pose.y) * pose.n[1] + (e.z - pose.z) * pose.n[2] <= 0.01) return; // (seen from behind, or edge on: its back)
+    const spots = wristCorners(pose).map(sceneSpot);
+    if (spots.some((c) => !c) || scene.triangleCount + 64 > scene.maxTriangles) return;
+    // (The layer the tape lies in, in front of the face: a centimetre deep, and deeper as the eye goes in to the wrist, when nothing can come between them.)
+    const deep = 0.012 + 0.12 * wristIn, range = projector.range;
+    const quad = spots.map((c) => ({ x: c.x, y: c.y, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
+    const start = scene.triangleCount, shot = tapeCamera(follow, live);
+    tapecam.camera(shot.eye, shot.aim, WRIST.w / WRIST.h);
+    const fd = (...a) => tapecam.draw(...a);
+    (live.players || []).forEach((p, i) => { if (p?.alive && Number.isFinite(p.x)) tapeBody(fd, p, i, now); });
+    for (const [id, hx, hy, hz, hyaw, kind, stage] of live.heads || []) {
+      const own = kind ? enemyBody(kind, stage || 0) : null, n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
+      if (own) fd(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180);
+      else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4, Math.sin(t * 3.1) * 0.35);
+    }
+    for (const part of roomParts) fd(...part); // (the room last: if the tape is more than is taken, it is some of the room that is left out, not who is in it)
+    const end = scene.triangleCount;
+    scene.triangleCount = insetTriangles(scene.vertices, start, end, scene.maxTriangles, quad, { a: tapecam.range.a, b: tapecam.range.b, ground: sky ? sky.slice(0, 3) : rgb(PALETTES[paletteName].sky), lift: projector.marks ? 4 : 0 });
+    // 🌫️ (The card is told how far off each shape is, for what is in focus: the tape is as far off as the face it is on.)
+    if (scene.uvs) { const far = 1 / Math.max(1e-4, (spots[0].depth + spots[2].depth) / 2); for (let t = start; t < scene.triangleCount; t++) { const u = t * 12; scene.uvs[u + 2] = scene.uvs[u + 6] = scene.uvs[u + 10] = far; } }
+  }
   function render({
     xr = null, headset = false, headsetControls = null,
     players = [],
@@ -2602,7 +2664,7 @@ export async function createView(canvas) {
       eye = { ...eye, y: eye.y + breath };
       aim = { ...aim, y: aim.y + breath };
     }
-    // ⌚ Gone in to the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out"): the eye leaves where it was and comes down to stand a hand's length off the screen on this body's own wrist, looking straight at it, in the room as it is and with everything in it still going on. It stays there while a tape plays (the tape is drawn in the wrist's place, below), so that put away it draws back from the wrist to where it was. The screen is where it was drawn last frame: a body with its wrist up is standing still.
+    // ⌚ Gone in to the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out"): the eye leaves where it was and comes down to stand a hand's length off the screen on this body's own wrist, looking straight at it, in the room as it is and with everything in it still going on. It stays there while a tape plays on the wrist's face (wristTapeInset), with the room still drawn all round it; put away, it draws back from the wrist to where it was. The screen is where it was drawn last frame: a body with its wrist up is standing still.
     wristShown = wristTape;
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
     wristIn += ((deckIn && me && wristSeen && !xr && !bare && orbit <= 0 ? 1 : 0) - wristIn) * Math.min(1, (camDt || 0.016) * (deckIn ? 5 : 7));
@@ -2678,11 +2740,8 @@ export async function createView(canvas) {
     const taping = replaying && !xr && !bare;
     // 📟 (On the deck it goes the other way: the deck is small in the left hand, low at the left of the view, and the eye goes in to it until its screen is what is watched; put away, it goes back down to the hand. "the camera zooms into it … and then you can leave it".)
     if (taping) tapeHeld = true; // (every replay is on the deck now, a death's too: "the replays should be from the deck right?", 2026-11-29. `replayHeld` is only whether it was taken out by hand, and so can be put away.)
-    // ⌚ (A tape gone in to from the wrist has no way in or out of its own: the eye went down to the wrist in the room, the tape is there at once at its full size where the wrist's screen was, and put away it is gone at once and the eye draws back from the wrist. A death's tape, with no arm to look at, still comes up from the corner.)
-    if (taping) tapeWorn = replayHeld && wristIn > 0.5;
-    if (tapeWorn) tapeOut = taping ? 1 : 0;
-    else tapeOut += ((taping ? 1 : 0) - tapeOut) * Math.min(1, camDt * (taping ? (tapeHeld ? 2.4 : 3.2) : tapeHeld ? 5 : 9));
-    if (tapeOut < 0.003) { tapeOut = 0; tapeHeld = false; tapeWorn = false; }
+    tapeOut += ((taping ? 1 : 0) - tapeOut) * Math.min(1, camDt * (taping ? (tapeHeld ? 2.4 : 3.2) : tapeHeld ? 5 : 9));
+    if (tapeOut < 0.003) { tapeOut = 0; tapeHeld = false; }
     const tapeK = tapeOut * tapeOut * (3 - 2 * tapeOut), tapeFrom = tapeHeld ? 0.2 : 1, tape = tapeK > 0 ? tapeFrom + (TAPE - tapeFrom) * tapeK : 0;
     if (tape) {
       projector.sx *= tape; projector.sy *= tape;
@@ -2900,6 +2959,9 @@ export async function createView(canvas) {
       const plaza = skyline || { dx: 0, dy: ground, dz: 0 };
       drawPool(draw, eye, { ...plaza, dy: plaza.dy - DEPTH }, riders, now);
     }
+    // 📼 (What the room is made of is kept while a tape is to be drawn on the wrist this frame: the tape is of this room.)
+    roomParts.length = 0;
+    roomRec = wristShown?.live && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS ? roomParts : null;
     if (basement) draw(cellar);
     else if (ledges) draw(ledgesFor(ledges));
     else if (tower?.here?.number > 0) draw(tower.here.roof ? towerParts().deck : towerParts().floor); // a floor of the tower: no walls, the world outside (on the roof no ceiling either)
@@ -2933,6 +2995,7 @@ export async function createView(canvas) {
         }
       }
     }
+    roomRec = null;
     for (const m of staged) {
       const far = Math.hypot(m.x - eye.x, (m.y || 0) - eye.y, m.z - eye.z);
       for (const key of m.textures || []) textures.hint(key, far);
@@ -3540,6 +3603,7 @@ export async function createView(canvas) {
             draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
             const mine = !far && i === seat && !replaying;
             draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
+            if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
             if (mine && me) wristSeen = { ...pose, seat, from: { x: me.x, y: me.y, z: me.z } };
           }
         }
@@ -4940,6 +5004,16 @@ export async function createView(canvas) {
           drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: replayHeld ? `${replayWhole ? 'game' : 'replay'}  r: put away` : 'replay', color: on ? 0xff3b3b : 0xffffff }], R - (replayHeld ? 96 : 36) * unit, B - b - 16 * unit, unit, { shadow: INK });
           drawSpans({ rect, text }, [{ text: replayRate < 0.99 ? '> ' : '>> ', color: 0x7dff7a }, { text: `x${replayRate < 0.99 ? replayRate.toFixed(2) : '1'}  cam ${replayPass + 1}`, color: 0x9aa0b0 }], L + 40 * unit, B - b - 16 * unit, unit, { shadow: INK });
         }
+      });
+      projector.overlay(m, W, H);
+    }
+    // ⌚ (Gone in to the wrist with a tape on it: what the deck says, under the face. The word and how to put it away at the right, how fast the tape is going and which camera it is at the left, as under a death's own tape.)
+    if (wristShown?.live && wristIn > 0.6 && !replaying && !xr && !bare) {
+      const { unit } = hud, on = Math.floor(now / 400) % 2, hh = Math.round(Math.min((WRIST.fill * H) / 2, (WRIST.fill * W * WRIST.h) / (2 * WRIST.w))), hw = Math.round((hh * WRIST.w) / WRIST.h), rate = wristShown.live.rate ?? 1;
+      const m = model(({ rect: worldRect, text }) => {
+        const rect = flip(worldRect), y = -hh - 22 * unit;
+        drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: `${wristShown.live.whole ? 'game' : 'replay'}  r: put away`, color: 0xffffff }], hw - 96 * unit, y, unit, { shadow: INK });
+        drawSpans({ rect, text }, [{ text: rate < 0.99 ? '> ' : '>> ', color: 0x7dff7a }, { text: `x${rate < 0.99 ? rate.toFixed(2) : '1'}  cam ${(wristShown.live.pass || 0) + 1}`, color: 0x9aa0b0 }], -hw + 40 * unit, y, unit, { shadow: INK });
       });
       projector.overlay(m, W, H);
     }

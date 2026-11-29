@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { WRIST, DECK_IN, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots } from '../wrist.mjs';
+import { WRIST, TAPE_COLS, wristCorners, tapeCamera, insetTriangles, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots } from '../wrist.mjs';
 import { SCREEN_TIERS, screenRows } from '../screen-lod.mjs';
 
 // A model's own point, turned as project.mjs draw turns it (pitch, then yaw).
@@ -22,7 +22,7 @@ test('a wrist screen sharpens by steps as the eye comes to it', () => {
   assert.equal(wristDetail(0.7).cols, 32);
 });
 
-test('gone in to, the face takes as much of the picture as a tape does and is read on a fine grid', () => {
+test('gone in to, the face takes most of the picture and is read on a fine grid', () => {
   for (const aspect of [16 / 9, 4 / 3, 1, 9 / 16]) {
     const tan = aspect < 1 ? Math.min(Math.sqrt(3), 1 / aspect) : 1, sx = 1 / (tan * aspect), sy = 1 / tan, zoom = wristZoom(sx, sy);
     const wide = ((WRIST.w / 2) * sx * zoom) / WRIST.eye, tall = ((WRIST.h / 2) * sy * zoom) / WRIST.eye;
@@ -30,7 +30,8 @@ test('gone in to, the face takes as much of the picture as a tape does and is re
     assert.ok(Math.min(wide, tall) <= WRIST.fill + 1e-9);
     assert.ok(wristDetail(WRIST.eye, zoom).cols >= 128, `read on at least 128 columns at ${aspect}`);
   }
-  assert.ok(DECK_IN >= 400 && DECK_IN <= 2000, 'the way in is seen, and is not a wait');
+  assert.ok(WRIST.fill >= 0.7 && WRIST.fill < 0.95, 'most of the picture, and the room still round it');
+  assert.ok(wristDetail(0.5).cols >= TAPE_COLS && wristDetail(1.5).cols < TAPE_COLS, 'raised to the eye the tape is the room; across a room it is the map');
 });
 
 test('hanging, the screen looks out from the left side; raised, at its wearer', () => {
@@ -90,6 +91,74 @@ test('a tape is a map from above: who stood where, and the heads', () => {
   }
   const left = wristPixels(64, { kind: 'tape', dots: [{ x: -0.8, y: 0, ink: 0x00ff00 }] }), at = (p) => { for (let k = 0; k < p.pixels.length; k += 4) if (p.pixels[k + 1] === 255 && !p.pixels[k]) return (k / 4) % p.cols; return -1; };
   assert.ok(at(left) >= 0 && at(left) < 32, 'west is the left of the face');
+});
+
+const tri = (...corners) => corners.flatMap(([x, y, z, r = 1, g = 0.5, b = 0.25]) => [x, y, z, r, g, b]);
+const listOf = (tris, room = 64) => { const v = new Float32Array(room * 18); v.set(tris.flat()); return v; };
+const facing = { x: 2, y: 1.2, z: 3, n: [0, 0, -1], yaw: 0, pitch: 0 };
+
+test('the face has four corners, in the order they are seen from in front', () => {
+  const [TL, TR, BR, BL] = wristCorners(facing, 0);
+  // (It faces -z: whoever looks at it stands at -z looking along +z, and their right is -x.)
+  assert.ok(TL[0] > TR[0] && BL[0] > BR[0], 'left of the viewer is +x');
+  assert.ok(TL[1] > BL[1] && TR[1] > BR[1]);
+  assert.ok(Math.abs(TL[0] - TR[0] - WRIST.w) < 1e-9 && Math.abs(TL[1] - BL[1] - WRIST.h) < 1e-9);
+  for (const c of wristCorners(facing)) assert.ok(c[2] < facing.z, 'a hair proud of the glass, toward the viewer');
+  const up = wristPose({ ...arm, raise: 1 }), four = wristCorners(up, 0), mid = [0, 1, 2].map((k) => (four[0][k] + four[1][k] + four[2][k] + four[3][k]) / 4);
+  near(mid, [up.x, up.y, up.z], 'turned, they are still about the face');
+  assert.ok(Math.abs(four[0][1] - four[1][1]) < 1e-9, 'and its top edge is level');
+});
+
+test('a tape\'s camera stands behind the body it follows, and swung round looks at it', () => {
+  const me = { x: 1, y: 1.7, z: 2, yaw: 0, pitch: 0 };
+  const behind = tapeCamera(me, { boom: 4 });
+  assert.ok(behind.eye.z < me.z - 3 && Math.abs(behind.eye.x - me.x) < 1e-9 && behind.eye.y > me.y, 'behind and a little over');
+  assert.ok(behind.aim.z > me.z + 3, 'looking where it looks');
+  const side = tapeCamera(me, { boom: 4, orbit: 90 });
+  assert.ok(Math.abs(side.eye.x - me.x) > 3 && Math.abs(side.eye.z - me.z) < 0.5, 'a quarter round');
+  assert.ok(Math.hypot(side.aim.x - me.x, side.aim.z - me.z) < 1e-9, 'looking at the body');
+  assert.ok(Math.abs(Math.hypot(behind.eye.x - me.x, behind.eye.y - me.y, behind.eye.z - me.z) - 4) < 1e-9);
+});
+
+test('a tape is cut to the face and laid inside its corners, with the room left alone', () => {
+  const quad = [{ x: 0.1, y: 0.4 }, { x: 0.5, y: 0.4 }, { x: 0.5, y: 0.2 }, { x: 0.1, y: 0.2 }].map((c) => ({ ...c, near: 0.30, far: 0.31 }));
+  const room = tri([-1, -1, 0.5], [1, -1, 0.5], [0, 1, 0.5]); // the room's own, before the tape
+  const inside = tri([-0.5, -0.5, 0.9], [0.5, -0.5, 0.9], [0, 0.5, 0.9]), across = tri([0, 0, 0.99], [3, 0, 0.99], [0, 3, 0.99]), off = tri([2, 2, 0.5], [3, 2, 0.5], [2, 3, 0.5]);
+  const v = listOf([room, inside, across, off]);
+  const count = insetTriangles(v, 1, 4, 64, quad, { ground: [0.1, 0.2, 0.3], lift: 4 });
+  assert.deepEqual([...v.slice(0, 18)], room.map(Math.fround), 'what was drawn before it is as it was');
+  assert.ok(count > 1 + 2 + 2, 'the ground, the cut one and the whole one');
+  assert.ok(count <= 1 + 2 + 3 + 1, 'and nothing of the one that was off the picture');
+  for (let t = 1; t < count; t++) for (let c = 0; c < 3; c++) {
+    const at = t * 18 + c * 6;
+    assert.ok(v[at] >= 0.1 - 1e-6 && v[at] <= 0.5 + 1e-6 && v[at + 1] >= 0.2 - 1e-6 && v[at + 1] <= 0.4 + 1e-6, 'every corner is on the face');
+    assert.ok(v[at + 2] >= 0.30 - 1e-6 && v[at + 2] <= 0.31 + 1e-6, 'and in the layer before it');
+    assert.ok(v[at + 4] > 3.5, 'and marked as a screen\'s');
+  }
+  // (The ground is first and farthest; then the far triangle, then the near.)
+  assert.deepEqual([...v.slice(18 + 3, 18 + 6)].map((x) => Math.round(x * 10) / 10), [0.1, 4.2, 0.3]);
+  assert.ok(Math.abs(v[18 + 2] - 0.31) < 1e-6);
+  const depthOf = (t) => v[t * 18 + 2];
+  assert.ok(depthOf(3) > depthOf(count - 1), 'far ones are written first');
+  // The whole one's corners: the middle of its picture is the middle of the face.
+  const last = count - 1, cx = (v[last * 18] + v[last * 18 + 6] + v[last * 18 + 12]) / 3;
+  assert.ok(Math.abs(cx - 0.3) < 1e-6);
+  // Its left is the face's left: x = -0.5 of the picture is a quarter of the way across.
+  assert.ok(Math.abs(Math.min(v[last * 18], v[last * 18 + 6], v[last * 18 + 12]) - 0.2) < 1e-6);
+});
+
+test('a tape never takes more of the frame than there is', () => {
+  const quad = [{ x: -1, y: 1 }, { x: 1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: -1 }].map((c) => ({ ...c, near: 0, far: 1 }));
+  const many = Array.from({ length: 10 }, (_, k) => tri([-0.5, -0.5, 0.5 + k / 100], [0.5, -0.5, 0.5 + k / 100], [0, 0.5, 0.5 + k / 100]));
+  const v = listOf(many, 12);
+  assert.equal(insetTriangles(v, 0, 10, 6, quad, { ground: [0, 0, 0] }), 6);
+  assert.equal(insetTriangles(listOf(many, 12), 0, 10, 12, quad, { most: 3 }), 3, 'nor more of the tape than it is let');
+  assert.equal(insetTriangles(listOf(many, 12), 4, 4, 12, quad), 4, 'a tape of nothing is nothing');
+  // Depths keep their order: a nearer thing of the tape is nearer on the face.
+  const two = listOf([tri([-0.5, -0.5, 1 - 0.05 / 5], [0.5, -0.5, 1 - 0.05 / 5], [0, 0.5, 1 - 0.05 / 5]), tri([-0.5, -0.5, 1 - 0.05 / 50], [0.5, -0.5, 1 - 0.05 / 50], [0, 0.5, 1 - 0.05 / 50])], 8);
+  assert.equal(insetTriangles(two, 0, 2, 8, quad, { a: 1, b: 0.05 }), 2);
+  assert.ok(two[2] > two[18 + 2], 'the one fifty metres off is written first and lies behind the one five metres off');
+  assert.ok(two[18 + 2] > 0 && two[2] < 1);
 });
 
 test('the page is served wrist.mjs', async () => {

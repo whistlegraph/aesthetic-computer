@@ -10,8 +10,13 @@
 // What it shows: the time, and for the body that wears it the last tape it
 // kept, played over and over as a map from above (who stood where, and the
 // heads coming). Gone in to (R, or RB on a pad with nothing to lock), the arm
-// comes up, the eye goes down to the wrist in the room as it is, and once it
-// is there the tape plays as itself.
+// comes up and the eye goes down to the wrist, in the room as it is; and the
+// tape plays there, on the wrist's own face, as the room it was taken in: the
+// tape's world is drawn a second time from the tape's own camera, cut to the
+// face's four corners and laid on it (insetTriangles), with the room that is
+// there now still all round it (2026-11-30, @jeffrey: "the wrist watch doesnt
+// show the world outside ... make it diagetic"). Nothing is painted over the
+// world and the world is never changed for the tape's.
 //
 // This file is what can be worked out without a card: where the screen is on
 // the arm and which way it faces, where the eye stands to read it, how fine
@@ -21,11 +26,11 @@ import { SCREEN_SPAN, screenDetail, screenRows } from './screen-lod.mjs';
 // (Metres. `back`: how far up the forearm from the wrist its middle is.
 // `proud`: how far its face stands off the forearm's own middle line. `eye`:
 // how far off the eye stands, gone in to it. `fill`: how much of the picture,
-// each way, its face then takes: the same as a tape's, so the tape begins
-// where the wrist was.)
-export const WRIST = { w: 0.12, h: 0.0675, back: 0.09, proud: 0.066, eye: 0.3, fill: 0.6 };
-// How long the eye takes to go in to the wrist before a tape begins, in ms.
-export const DECK_IN = 900;
+// the longer way, its face then takes: most of it, with the room still seen
+// all round.)
+export const WRIST = { w: 0.12, h: 0.0675, back: 0.09, proud: 0.066, eye: 0.3, fill: 0.8 };
+// The coarsest grid on which a tape is the room itself, drawn small (below): on a coarser one, farther off, it is the map.
+export const TAPE_COLS = 64;
 
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
@@ -119,4 +124,105 @@ export function tapeDots(snap, centre, { span = 16, colorOf = () => PALE, seat =
     if (Math.abs(d.x) <= 1 && Math.abs(d.y) <= 1) dots.push({ ...d, ink: colorOf(i), big: i === seat });
   });
   return dots;
+}
+
+// 📼 The tape on the face itself. The card draws one picture a frame, from
+// one list of triangles already put where they go in that picture (project.mjs
+// writes them: x and y from -1 to 1, a depth from 0 to 1, a colour). So a
+// second world is shown inside the first as the face cam is (view.mjs): it is
+// drawn by a camera of its own into the end of the same list, and those
+// triangles are then taken back out, cut to that camera's own square, and put
+// down again inside the four corners the face has in the main picture.
+
+// The face's four corners in the world, a hair proud of its glass, in the
+// order they are seen from in front of it: top left, top right, bottom right,
+// bottom left (a model that faces -z has its +x at the left of whoever looks
+// at it; turned as project.mjs draw turns it, pitch and then yaw).
+export function wristCorners(pose, proud = 0.0015) {
+  const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch), cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);
+  return [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([sx, sv]) => {
+    const lx = (sx * WRIST.w) / 2, ly = (sv * WRIST.h) / 2, lz = -proud, py = ly * cp - lz * sp, pz = ly * sp + lz * cp;
+    return [pose.x + lx * cy + pz * sy, pose.y + py, pose.z - lx * sy + pz * cy];
+  });
+}
+// Where a tape's own camera stands and what it looks at: behind the body the
+// tape follows (`me`: x, y its eye, z, yaw and pitch in degrees), `boom`
+// metres off and a little over it, swung `orbit` degrees round it. Straight
+// behind, it looks where the body looks; swung round, at the body.
+export function tapeCamera(me, { orbit = 0, boom = 3.2 } = {}) {
+  const y = (me.yaw * Math.PI) / 180, p = ((me.pitch || 0) * Math.PI) / 180, dir = { x: Math.sin(y) * Math.cos(p), y: Math.sin(p), z: Math.cos(y) * Math.cos(p) };
+  const a = (orbit * Math.PI) / 180, back = { x: -dir.x * Math.cos(a) - dir.z * Math.sin(a), y: -dir.y + 0.22, z: dir.x * Math.sin(a) - dir.z * Math.cos(a) }, l = Math.hypot(back.x, back.y, back.z) || 1;
+  const eye = { x: me.x + (back.x / l) * boom, y: Math.max(me.y - 1.2, me.y + (back.y / l) * boom), z: me.z + (back.z / l) * boom }, on = Math.max(0, 1 - Math.abs(orbit) / 45) * 6;
+  return { eye, aim: { x: me.x + dir.x * on, y: me.y - 0.25 + dir.y * on, z: me.z + dir.z * on } };
+}
+// The triangles `start` to `end` of the list `v` (eighteen numbers each: three
+// corners of x, y, depth, red, green, blue), which a camera of its own has
+// just drawn, are taken out, cut to that camera's square and written back
+// from `start` inside `quad`: the face's corners in the main picture, in
+// wristCorners' order, each { x, y, near, far } with `near` and `far` the
+// depths of a thin layer just in front of the face there. Returns how many
+// triangles the list now holds; never more than `max`.
+//   Depth: the tape's own depths (a - b / metres, as its camera wrote them)
+//   are spread again from `from` metres to `to` and squeezed into that layer,
+//   so the tape is in order within itself, lies on the face, and is hidden by
+//   whatever is nearer than the face (a hand before it). The layer is thin
+//   and a depth has only so many steps: where two things of the tape fall on
+//   one step the later drawn wins, so they are written far ones first.
+//   `ground`: [r, g, b], laid over the whole face first, behind everything
+//   (the tape's sky). `lift`: added to each green, which tells the card these
+//   are a screen's pixels (project.mjs). `most`: how many triangles are
+//   taken; the rest are dropped.
+export function insetTriangles(v, start, end, max, quad, { a = 1, b = 0.05, from = 0.6, to = 600, ground = null, lift = 0, most = 20000 } = {}) {
+  const n = Math.max(0, Math.min(end - start, most)), src = v.slice(start * 18, (start + n) * 18);
+  const [TL, TR, BR, BL] = quad, A = to / (to - from), B = (to * from) / (to - from);
+  let count = start;
+  const corner = (x, y, depth, r, g, bl) => {
+    const s = (x + 1) / 2, t = (y + 1) / 2, w0 = (1 - s) * (1 - t), w1 = s * (1 - t), w2 = s * t, w3 = (1 - s) * t, at = count * 18 + put * 6;
+    const near = w0 * BL.near + w1 * BR.near + w2 * TR.near + w3 * TL.near, far = w0 * BL.far + w1 * BR.far + w2 * TR.far + w3 * TL.far;
+    v[at] = w0 * BL.x + w1 * BR.x + w2 * TR.x + w3 * TL.x; v[at + 1] = w0 * BL.y + w1 * BR.y + w2 * TR.y + w3 * TL.y;
+    v[at + 2] = near + (far - near) * Math.max(0, Math.min(1, depth));
+    v[at + 3] = r; v[at + 4] = g < 3.5 ? g + lift : g; v[at + 5] = bl;
+    put++;
+  };
+  let put = 0;
+  if (ground) for (const three of [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]]) {
+    if (count >= max) return count;
+    put = 0;
+    for (const [x, y] of three) corner(x, y, 1, ground[0], ground[1], ground[2]);
+    count++;
+  }
+  // Far ones first, by each triangle's farthest corner.
+  const order = new Uint32Array(n), key = new Float32Array(n);
+  for (let i = 0; i < n; i++) { order[i] = i; key[i] = Math.max(src[i * 18 + 2], src[i * 18 + 8], src[i * 18 + 14]); }
+  order.sort((p, q) => key[q] - key[p]);
+  let P = new Float64Array(6 * 12), Q = new Float64Array(6 * 12);
+  for (let o = 0; o < n; o++) {
+    const k = order[o] * 18;
+    let m = 3, out = 0, all = true;
+    // (All of it off one side of the square: nothing of it is in the picture. All of it inside: it is not cut.)
+    for (let axis = 0; axis < 2 && !out; axis++) for (const side of [-1, 1]) {
+      const c0 = src[k + axis] * side, c1 = src[k + 6 + axis] * side, c2 = src[k + 12 + axis] * side;
+      if (c0 > 1 && c1 > 1 && c2 > 1) { out = 1; break; }
+      if (c0 > 1 || c1 > 1 || c2 > 1) all = false;
+    }
+    if (out) continue;
+    for (let i = 0; i < 18; i++) P[i] = src[k + i];
+    if (!all) for (let axis = 0; axis < 2 && m >= 3; axis++) for (const side of [-1, 1]) {
+      let q = 0;
+      for (let i = 0; i < m; i++) {
+        const f = i * 6, g = ((i + 1) % m) * 6, ca = P[f + axis] * side, cb = P[g + axis] * side;
+        if (ca <= 1) { for (let c = 0; c < 6; c++) Q[q * 6 + c] = P[f + c]; q++; }
+        if (ca <= 1 !== cb <= 1) { const t = (1 - ca) / (cb - ca); for (let c = 0; c < 6; c++) Q[q * 6 + c] = P[f + c] + (P[g + c] - P[f + c]) * t; q++; }
+      }
+      [P, Q] = [Q, P]; m = q;
+      if (m < 3) break;
+    }
+    for (let i = 1; i + 1 < m; i++) {
+      if (count >= max) return count;
+      put = 0;
+      for (const c of [0, i, i + 1]) corner(P[c * 6], P[c * 6 + 1], A - (B * (a - P[c * 6 + 2])) / b, P[c * 6 + 3], P[c * 6 + 4], P[c * 6 + 5]);
+      count++;
+    }
+  }
+  return count;
 }
