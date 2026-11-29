@@ -95,9 +95,11 @@ export async function requestHostedInference(options, fetchImpl = fetch) {
       response = await requestInference(options, fetchImpl);
     }
   }
-  if (direct && options.key && [400, 402].includes(response.status)) {
+  // A key the direct account no longer accepts (401, 403) is the same case:
+  // nothing was generated, and the router can still serve the model.
+  if (direct && options.key && [400, 401, 402, 403].includes(response.status)) {
     const detail = await response.clone().json().catch(() => null);
-    if (/credit balance is too low/i.test(detail?.error?.message || "")) {
+    if ([401, 403].includes(response.status) || /credit balance is too low/i.test(detail?.error?.message || "")) {
       await response.body?.cancel();
       const routed = await requestInference({ ...options, credits: undefined }, fetchImpl);
       return { response: routed, provider: "openrouter" };
