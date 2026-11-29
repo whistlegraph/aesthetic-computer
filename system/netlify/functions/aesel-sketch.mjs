@@ -29,6 +29,10 @@ const PER_SOURCE_PER_MIN = 6;
 // same a handle gets, shared by every new word typed at the prompt. A colon
 // keeps it apart from any handle.
 const HOUSE = "house:prompt";
+// Which way of drawing made a stored drawing. A word drawn an older way is
+// drawn again the next time it is asked for, and keeps its old drawing if the
+// new one cannot be made. 2: thick strokes, ovals, polygons and brush marks.
+const DRAWN = 2;
 
 // What a drawing cost, in braincells, off the house's day.
 async function meter({ model, usage } = {}) {
@@ -102,7 +106,7 @@ async function settle(db, word, { program, skip }) {
     try {
       await sketches.createIndex({ word: 1 }, { unique: true });
     } catch {}
-    const doc = code ? { word, code, source, at: new Date() } : { word, skip: true, at: new Date() };
+    const doc = code ? { word, code, source, v: DRAWN, at: new Date() } : { word, skip: true, at: new Date() };
     await sketches.updateOne({ word }, { $set: doc }, { upsert: true });
   }
   if (code) {
@@ -120,16 +124,18 @@ const note = (db, word, result) =>
     .catch((err) => console.warn("✏️ sketch log:", err.message));
 
 // Draw, store and log a word once, shared by everyone asking for it.
-function start(db, word, silent) {
+function start(db, word, silent, old) {
   return share(word, async (onText) => {
     let result = { skip: true };
     try {
       const drawn = await drawSketch(word, onText);
       await meter(drawn).catch(() => {});
-      result = await settle(db, word, drawn);
+      result = drawn.skip && old ? old : await settle(db, word, drawn);
+      if (!result.code && old) result = old;
     } catch (err) {
       console.error("✏️ sketch failed:", err.message);
-      if (silent) try { result = await settle(db, word, { program: silent }); } catch {}
+      if (old) result = old;
+      else if (silent) try { result = await settle(db, word, { program: silent }); } catch {}
     }
     await note(db, word, result);
     return result;
@@ -160,7 +166,7 @@ export async function handler(event) {
     const sketches = db.collection(COLLECTION);
     // The source rides along so AC OS, which can't fetch $codes, needs one call.
     const cached = await sketches.findOne({ word });
-    let silent = null; // an older drawing from before every sketch sang
+    let silent = null, old = null; // an older drawing from before every sketch sang
     if (cached?.code) {
       const source =
         cached.source ||
@@ -168,8 +174,10 @@ export async function handler(event) {
       const program = source?.replace(/^;.*\n/, "");
       // Older drawings meet today's rules or get drawn again.
       if (!source || safe(program)) {
-        if (musical(program || "")) return answer({ code: cached.code, source });
-        silent = program || null;
+        if (musical(program || "")) {
+          if ((cached.v || 1) >= DRAWN) return answer({ code: cached.code, source });
+          old = { code: cached.code, source };
+        } else silent = program || null;
       }
     }
     if (cached?.skip) return answer({ skip: true });
@@ -182,10 +190,10 @@ export async function handler(event) {
       // The house's day of braincells spent stops fresh drawings until midnight UTC.
       if (throttled(from) || (await checkBudget(HOUSE)).exhausted) {
         // No budget for a fresh drawing: an old silent one still gets its tune.
-        return answer(silent ? await settle(db, word, { program: silent }) : { skip: true });
+        return answer(old || (silent ? await settle(db, word, { program: silent }) : { skip: true }));
       }
       hourCount += 1;
-      job = start(db, word, silent);
+      job = start(db, word, silent, old);
     }
 
     if (!query.stream) return respond(200, await job.promise);

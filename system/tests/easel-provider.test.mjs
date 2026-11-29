@@ -168,3 +168,19 @@ test("a direct key Anthropic refuses is retried once on the router", async () =>
   assert.equal(provider, "openrouter");
   assert.equal(served.status, 200);
 });
+
+test("a drawing that would not run is handed back once with what is wrong", async () => {
+  const asked = [], chunks = [];
+  const usage = n => ({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: n, cost: n / 1000 } });
+  const result = await drawSketch("otter", t => chunks.push(t), { env: { OPENROUTER_API_KEY: "test" },
+    fetchImpl: async (_, init) => {
+      asked.push(JSON.parse(init.body).messages);
+      return asked.length === 1 ? response([delta("(box 0 h/2+(min w h)*0.3 w h)"), usage(5)]) : response([delta("(box 0 (+ h/2 (min w h)*0.3) w h)"), usage(7)]);
+    } });
+  assert.equal(asked.length, 2);
+  assert.match(JSON.stringify(asked[1][2].content), /operator sits right against a paren/);
+  assert.equal(result.program, "(box 0 (+ h/2 (min w h)*0.3) w h)");
+  assert.equal(result.usage.output_tokens, 12);
+  assert.equal(result.usage.cost, 0.012);
+  assert.ok(chunks.join("").includes("; once more"));
+});

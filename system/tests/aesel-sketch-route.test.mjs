@@ -108,3 +108,13 @@ test("signed-in Aesel sends Sonnet to OpenRouter even with a direct key configur
   assert.equal(options.headers["x-api-key"], undefined);
   assert.equal(JSON.parse(options.body).model, model);
 });
+
+test("a word drawn the older way is drawn again once, and a word drawn this way is not", async () => {
+  cache.set("old otter", { word: "old otter", code: "oldcode", source: '; old otter\n(wipe red)\n(melody "c")' });
+  const before = generations;
+  const redrawn = JSON.parse((await handler(event("old otter", "redraw-source", ""))).body);
+  assert.notEqual(redrawn.code, "oldcode");
+  assert.equal(cache.get("old otter").v, 2);
+  await handler(event("old otter", "redraw-source", ""));
+  assert.equal(generations - before, 1);
+});

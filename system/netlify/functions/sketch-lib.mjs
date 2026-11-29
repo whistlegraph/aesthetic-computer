@@ -33,19 +33,25 @@ function safeTune(tune) {
 }
 
 // It must also parse: an operator against a paren (`h-(min w h)`, `)*(`) or a
-// CSS colour function blanks the whole frame.
-export function safe(source) {
-  if (source.length > 4000 || /https?:|:\/\/|\$[a-z0-9]/i.test(source)) return false;
-  if (/[\w.)][-+*/]\(|\b(rgba?|hsla?)\(/i.test(source)) return false;
+// CSS colour function blanks the whole frame. `fault` says what is wrong in
+// words the model that wrote it can act on, or null when nothing is.
+export function fault(source) {
+  if (source.length > 4000) return "it is over 4000 characters";
+  if (/https?:|:\/\/|\$[a-z0-9]/i.test(source)) return "it has a link or a $code in it";
+  const glued = source.match(/[\w.)][-+*/]\(/);
+  if (glued) return `an operator sits right against a paren, as in \`${source.slice(Math.max(0, glued.index - 8), glued.index + 12).replace(/\n/g, " ")}\`, which breaks the whole program; write it prefix, like (+ h/2 (min w h)*0.1)`;
+  if (/\b(rgba?|hsla?)\(/i.test(source)) return "it uses rgb() or hsl(); colours are names or bare numbers";
   let depth = 0;
   for (const ch of source) {
     if (ch === "(") depth++;
-    if (ch === ")" && --depth < 0) return false;
+    if (ch === ")" && --depth < 0) return "its parens do not balance";
   }
-  if (depth !== 0) return false;
-  if (!tunes(source).every(safeTune)) return false;
-  return !(source.match(/[a-z][a-z0-9_-]*/gi) || []).some((t) => DENY.has(t.toLowerCase()));
+  if (depth !== 0) return "its parens do not balance";
+  if (!tunes(source).every(safeTune)) return "its melody uses a voice or speech that is not allowed";
+  const word = (source.match(/[a-z][a-z0-9_-]*/gi) || []).find((t) => DENY.has(t.toLowerCase()));
+  return word ? `it uses \`${word}\`, which a drawing may not` : null;
 }
+export const safe = (source) => !fault(source);
 
 // The word as a tune: a..g are themselves, every other letter lands on the
 // scale by its place in the alphabet, a space rests. `snake` → gbafe.
