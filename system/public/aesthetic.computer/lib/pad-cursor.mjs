@@ -7,6 +7,7 @@
 //                the stick moving while A is held)
 //   R3 (11)      toggle the frame chart
 //   View (8)     toggle fullscreen on the prompt
+//   View+START   nothing here: on a Mac, Slab takes the pad for the pointer
 //   B (1)        close the keyboard or mime feed; otherwise Escape
 //   START (9)    off the prompt: back to it (Escape, as the keyboard has it).
 //                On the prompt lib/rax-sheet.mjs hears START itself.
@@ -65,6 +66,7 @@ export function padCursor({ canvas, piece }) {
   let raf = 0, last = 0;
   let mouse; // The real pointer's last place, to tell a move from a re-sent one.
   let was = []; // Each button last tick.
+  let both = false; // View and START were down together in this hold.
   let hand = false; // The pad was the last thing touched: its hints are up.
   const again = []; // When a held button next repeats.
   let words = null, loading = false; // The grammar the word ring offers from (lib/pad-ring.mjs).
@@ -248,7 +250,13 @@ html.pad-cursor #pad-cursor { display: block; }`;
       again[i] = now + (prev[i] ? 70 : 350);
       return true;
     };
-    const edge = { r3: pushed(11), a: pushed(0), b: pushed(1), start: pushed(9), up: !on[0] && prev[0] };
+    // View and START held together are not the app's: on a Mac, Slab hears
+    // them and takes the pad for the pointer. So each acts when it is let go,
+    // and only if the other was never down with it.
+    if (on[8] && on[9]) both = true;
+    const let8 = prev[8] && !on[8] && !both, let9 = prev[9] && !on[9] && !both;
+    if (!on[8] && !on[9]) both = false;
+    const edge = { r3: pushed(11), a: pushed(0), b: pushed(1), start: let9, up: !on[0] && prev[0] };
 
     // Rax has the screen and the pad while its sheet is up; a window nobody
     // is looking at moves nothing.
@@ -263,7 +271,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
       return;
     }
 
-    if (pushed(8)) {
+    if (let8) {
       const native = window.webkit?.messageHandlers?.fullscreen;
       if (native) native.postMessage({ on: true });
       else {

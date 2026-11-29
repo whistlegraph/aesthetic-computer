@@ -275,9 +275,14 @@ export class Controller {
       result.paintHeld = !!buttons[2] && !changed && this.focused; // (X held: the brush drags)
       result.camera = edge(3);
       result.cameraHeld = !!buttons[3] && !changed && this.focused; // (Y held: step back to a drone, client.mjs)
-      result.start = edge(9);
+      // START and View act when let go, and not if they were down together:
+      // that pair is Slab's, which takes the pad for the Mac's pointer.
+      if (buttons[8] && buttons[9]) this.both = true;
+      const letGo = (i) => !buttons[i] && !!this.previous[i] && !this.both && !changed && this.focused;
+      result.start = letGo(9);
       result.debug = edge(11); // the right stick, clicked: the debugging layer
-      result.swap = edge(8);
+      result.swap = letGo(8);
+      if (!buttons[8] && !buttons[9]) this.both = false;
       result.roll = Number(!!buttons[4]) - Number(!!buttons[5]);
       result.boost = !!buttons[7];
       // Analog trigger pressure, including LT focus zoom.

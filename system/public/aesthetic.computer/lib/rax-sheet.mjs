@@ -353,14 +353,24 @@ addEventListener("keydown", (e) => {
 // the prompt has the stage: under notepat the world is offstage, and START
 // used to open it unseen and pause the loop notepat runs on (a frozen piece
 // at /rax/, 2026-11-22). There START goes home (lib/pad-cursor.mjs).
-let startWas = false;
+// START acts when it is let go, and not if View was held with it: the two
+// together are Slab's, which takes the pad for the Mac's pointer.
+let startWas = false, withView = false;
 setInterval(() => {
-  let down = false;
-  try { for (const pad of navigator.getGamepads?.() || []) if (pad?.connected && pad.buttons[9]?.pressed) down = true; } catch {}
-  if (down && !startWas && document.hasFocus()) {
+  let down = false, view = false;
+  try {
+    for (const pad of navigator.getGamepads?.() || []) {
+      if (!pad?.connected) continue;
+      if (pad.buttons[9]?.pressed) down = true;
+      if (pad.buttons[8]?.pressed) view = true;
+    }
+  } catch {}
+  if (down && view) withView = true;
+  if (!down && startWas && !withView && document.hasFocus()) {
     if (state === "open") hide();
     else if (state === "parked" && !away) show();
   }
+  if (!down && !view) withView = false;
   startWas = down;
 }, 50);
 
