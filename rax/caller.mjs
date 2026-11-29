@@ -1,56 +1,74 @@
 // 📞 Caller
 // Whoever is speaking, in the corner: the game's lines are said in @jeffrey's
 // voice (voice.mjs), and while one is said his picture is up at the top left
-// with the words beside it, as a call comes in on a codec. The picture is a
-// photograph of him cut down to thirty-six squares a side in four greens
-// (portraits/jeffrey, made once by hand: the digits are the tones, dark to
-// light). While he speaks the mouth opens and shuts.
-export const CALLER = [
-  '333232333333322223233333333332323233',
-  '232323333211000000002333333233323323',
-  '323332320000000000000123333332332323',
-  '333233100000100000000001333333333232',
-  '333320000100000011100000233332323232',
-  '332100101011001121121110023333223233',
-  '322011001101112121111111012333332323',
-  '320010110111212111111111002332333233',
-  '301010101122121212111111100233323323',
-  '110110111222212121111101000133333332',
-  '111101112221221111111111110013323233',
-  '111101122222222121121211111002333323',
-  '111001123322222211112110111000332333',
-  '112011133332212112111101001000233323',
-  '111011233210000011111000000000033333',
-  '110011332110001112110000000000013333',
-  '110012322121000122220000000100012333',
-  '100012332110010012321000000000002233',
-  '010023331021100122232000000100001233',
-  '100033222222111122332100000100000123',
-  '100133322221212223222210100110001113',
-  '011133323222121222332111011110001102',
-  '111133333222212123332101001100101111',
-  '101212333322121123112200000012211120',
-  '101222323221211121120000100012112121',
-  '221233232222112222220001010023212121',
-  '233223323221222221221110101023222232',
-  '022322322222322221110000000033333332',
-  '100012332322221111111000000123233332',
-  '100013232222222222221101100233333332',
-  '100013233222222222211001100323333332',
-  '110002322222222222111000011333333333',
-  '111003232232222222221001010233333333',
-  '112003232222322221221100110023233333',
-  '112102323222222222211101013023333333',
-  '212203323222222222121000002233333333',
+// with the words beside it, as a call comes in on a codec. The picture is
+// drawn, not photographed: a pixel @jeffrey, thirty-two squares a side, from
+// how he looks (brown hair to the jaw, parted and tucked; a long face; a pale
+// button-down open over an orange tee). It blinks, its mouth moves as he
+// speaks, and it opens wide and lifts its brows for a line that is shouted.
+//
+// A letter a square: . nothing, H h l the hair (dark, brown, a light strand),
+// s S d the skin (lit, in shade, the jaw's edge), k ink (brows, pupils),
+// e the white of an eye, i its iris, m M the mouth (lips, the dark inside),
+// w W the shirt (lit, its folds and collar), o the tee.
+const BASE = [
+  '................................',
+  '...........HHHHHHHHHH...........',
+  '.........HHhhhhhhhhhhHH.........',
+  '........HhhhhhllhhhhhhhH........',
+  '.......HhhhhllhhhhhhhhhhH.......',
+  '......HhhhhlhhhhhhhhhhhhhH......',
+  '......HhhhhsssssssssshhhhH......',
+  '.....HhhhhsssssssssssshhhhH.....',
+  '.....HhhhsssssssssssssshhhH.....',
+  '.....HhhhsssssssssssssshhhH.....',
+  '.....HhhhsskkksssskkksshhhH.....',
+  '.....HhhhsseiksssseiksshhhH.....',
+  '.....HhhhsSsssssSsssssShhhH.....',
+  '.....HhhhssssssSSssssssshhH.....',
+  '.....HhhhsssssSSSSsssssshhH.....',
+  '......HhhsssssssssssssshhH......',
+  '......HhhssssmmmmmmsssshhH......',
+  '......HhhhsssSmmmmSssshhhH......',
+  '.......HhhsssssssssssshhH.......',
+  '.......HhhhdsssssssssdhhhH......',
+  '........HhhhddssssssddhhhH......',
+  '........Hhhh.ddddddd.hhhH.......',
+  '.........Hhh..SSSSSS..hhH.......',
+  '.........Hh...ssssss...hH.......',
+  '..........H..WssssssW..H........',
+  '........WWWWWWooooooWWWWWW......',
+  '......WWwwwwWWWooooWWWwwwwWW....',
+  '.....WwwwwwwwWWWooWWWwwwwwwwW...',
+  '....WwwwwwwwwwwWWWWwwwwwwwwwwW..',
+  '...WwwwwwwwwwwwwWWwwwwwwwwwwwwW.',
+  '...WwwwwwwwwwwwwWWwwwwwwwwwwwwW.',
+  '...WwwwwwwwwwwwwWWwwwwwwwwwwwwW.',
 ];
-export const CALLER_TONES = [0x06160e, 0x165434, 0x40aa68, 0xbeffd0];
-export const CALLER_SIZE = CALLER.length;
-const MOUTH = { top: 29, bottom: 30, left: 16, right: 21 }; // (where his mouth is in the picture)
-// The picture's tone at a square, the mouth open or shut.
-export function callerTone(column, row, open = false) {
-  if (open && row >= MOUTH.top && row <= MOUTH.bottom && column >= MOUTH.left && column <= MOUTH.right) return 0;
-  return Number(CALLER[row][column]);
+export const CALLER_SIZE = BASE.length;
+export const CALLER_INK = {
+  H: 0x4a2b19, h: 0x7d4c2b, l: 0xa8733f,
+  s: 0xf2cdae, S: 0xdba887, d: 0xb9825f,
+  k: 0x1c1512, e: 0xffffff, i: 0x4f9a92,
+  m: 0xb8574c, M: 0x4d1717,
+  w: 0xdfe4ec, W: 0xa9b2c2, o: 0xe98a3e,
+};
+export const CALLER_GROUND = 0x10222b; // the glass behind him
+const put = (rows, r, from, text) => { rows[r] = rows[r].slice(0, from) + text + rows[r].slice(from + text.length); };
+// The picture this moment: { open: the mouth is open, blink: the eyes are shut, loud: the line is shouted }.
+export function callerRows({ open = false, blink = false, loud = false } = {}) {
+  const rows = BASE.slice();
+  if (blink) { put(rows, 11, 11, 'SSS'); put(rows, 11, 18, 'SSS'); }
+  if (loud) { // brows up a square, and the eyes wide under them
+    put(rows, 9, 11, 'kkk'); put(rows, 9, 18, 'kkk');
+    put(rows, 10, 11, blink ? 'sss' : 'eee'); put(rows, 10, 18, blink ? 'sss' : 'eee');
+  }
+  if (open && loud) { put(rows, 15, 13, 'mmmmmm'); put(rows, 16, 13, 'MMMMMM'); put(rows, 17, 13, 'MMMMMM'); put(rows, 18, 13, 'mmmmmm'); }
+  else if (open) { put(rows, 16, 13, 'mMMMMm'); put(rows, 17, 13, 'SmmmmS'); }
+  return rows;
 }
+// A line that is shouted (a streak's, anything with a mark of it).
+export const callerLoud = (text) => /kill|blast|break|!/i.test(String(text || ''));
 // The words, broken into lines no longer than `columns` letters.
 export function callerLines(text, columns = 26) {
   const lines = [];

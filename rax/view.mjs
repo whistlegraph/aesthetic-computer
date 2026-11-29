@@ -192,7 +192,7 @@ import {
 import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
-import { CALLER_SIZE, CALLER_TONES, callerTone, callerLines } from './caller.mjs';
+import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { WRIST, wristPose, wristEye, wristZoom, wristDetail, wristPixels } from './wrist.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -4842,13 +4842,14 @@ export async function createView(canvas) {
       const lines = callerLines(callShown.text), coming = Math.min(1, (now - callShown.since) / 160); // (it opens from a line, as a set switched on)
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect), S = CALLER_SIZE, shown = Math.max(1, Math.round(S * coming)), from = Math.floor((S - shown) / 2);
-        rect(left - unit, top - (S + 1) * unit, 0.000003, (S + 2) * unit, (S + 2) * unit, 0x40aa68); // the frame
-        rect(left, top - S * unit, 0.000002, S * unit, S * unit, CALLER_TONES[0]);
+        const loud = callerLoud(callShown.text), rows = callerRows({ open, loud, blink: now % 3700 < 140 });
+        rect(left - unit, top - (S + 1) * unit, 0.000003, (S + 2) * unit, (S + 2) * unit, loud ? 0xff5a5f : 0x40aa68); // the frame (red for a line that is shouted)
+        rect(left, top - S * unit, 0.000002, S * unit, S * unit, CALLER_GROUND);
         for (let r = from; r < from + shown; r++) {
           const dim = (r + Math.floor(now / 70)) % 3 === 0; // (scan lines, going down the glass)
           for (let c = 0; c < S; c++) {
-            const tone = callerTone(c, r, open);
-            if (tone) rect(left + c * unit, top - (r + 1) * unit, 0, unit, unit, CALLER_TONES[dim ? Math.max(1, tone - 1) : tone]);
+            const ink = CALLER_INK[rows[r][c]];
+            if (ink !== undefined) rect(left + c * unit, top - (r + 1) * unit, 0, unit, unit, dim ? tint(ink, 0.8) : ink);
           }
         }
         const wordsLeft = left + (S + 4) * unit;
@@ -5401,7 +5402,7 @@ export async function createView(canvas) {
       const { unit, safeX, safeY } = hud;
       const floor = handleY;
       const listTop = floor + 4 * unit;
-      const S = 24 * unit, x0 = -W / 2 + safeX + 2, y0 = listTop + 4 * unit;
+      const S = 24 * unit, x0 = handleX + unit, y0 = listTop + 4 * unit; // (on the frame's own left edge, which is the handle's: it stood at the screen's edge plus two, so the picture and its frame came apart as the pixels grew, 2026-11-29)
       const base = me.y - CFG.eyeHeight,
         yawR = (me.yaw * Math.PI) / 180;
       const f2 = direction(me.yaw, 0);
