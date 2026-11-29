@@ -22,6 +22,8 @@ export const SYMBOLS = {
   plug: ['..#..#..', '..#..#..', '.######.', '.######.', '.######.', '..####..', '...##...', '...##...'],
   // a pointer: click
   click: ['#.......', '##......', '###.....', '####....', '#####...', '###.....', '#.##....', '...##...'],
+  // a controller, two grips and its buttons: one is plugged in
+  pad: ['........', '.######.', '########', '#k#gg#r#', '########', '###..###', '##....##', '........'],
   // a tooth with two roots: Brass Molar
   tooth: ['.##..##.', '########', '########', '########', '.######.', '.##..##.', '.##..##.', '.#....#.'],
   // a cell, as full as it is (drawn over by its level where it is used)

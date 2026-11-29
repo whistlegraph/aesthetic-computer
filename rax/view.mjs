@@ -4035,6 +4035,8 @@ export async function createView(canvas) {
           const jx = Math.round(Math.sin(now / 37) * 1.3) * unit, jy = Math.round(Math.cos(now / 29) * 1.3) * unit, ink = Math.floor(now / 130) % 4 === 0 ? 0xffffff : goal.color;
           if (goal.tag === 'head') drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit + jx, out + 8 * unit + jy, unit, ink);
           else drawSymbol(rect, goal.symbol, -4 * unit + jx, 4 * unit + jy, unit, ink);
+          // (…and a second, still, after the word: a controller, where one is plugged in.)
+          if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);
         }
         if (num) drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
       });
@@ -4217,8 +4219,10 @@ export async function createView(canvas) {
         const compass = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'][bearing];
         rows.push(`wind ${compass} ${Math.hypot(air.x, air.z).toFixed(1)}`, `lift ${air.y.toFixed(1)}`);
       }
+      // 📐 (It ends over the controls. In a short window it ran down on to the legend's top rows; the room it is given is now only as far as the legend's top where the two share a column, and it leaves out the rows, and then the graph, that will not fit there.)
+      const legendBox = hudPack.taken.find((t) => t.id === 'controls'), under = legendBox && legendBox.x + legendBox.w > W - (frameChart.width + 12) * unit ? legendBox.y - 2 * unit : H;
       // The same widget as every AC piece's (frame-chart.mjs), in hud units.
-      let fit = frameChart.layout(rows, { screenW: W / unit, screenH: H / unit, top: chartTop / unit });
+      let fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit });
       if (stallNote) {
         let line = '';
         for (const word of stallNote.split(' ')) {
@@ -4229,7 +4233,7 @@ export async function createView(canvas) {
           line += (line ? ' ' : '') + word;
         }
         rows.push(line);
-        fit = frameChart.layout(rows, { screenW: W / unit, screenH: H / unit, top: chartTop / unit });
+        fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit });
       }
       const left = fit.left * unit - W / 2, top = H / 2 - fit.top * unit;
       const m = model(({ rect: worldRect, small }) => {
@@ -4625,7 +4629,9 @@ export async function createView(canvas) {
           rect(x + t, y - t, 0.000002, w, h, INK);
           rect(x, y, 0, w, h, color);
         };
-        if (!screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
+        // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
+        const symbolPoint = !!goal?.symbol && goal.tag !== 'head' && !bare && !menu && !radial && !prompt?.open, noCross = symbolPoint && !!goal.plain;
+        if (!noCross && !screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
           for (const sy of [-1, 1]) {
             // The corner's outer pixel, then arms running inward.
             const x = box ? (sx < 0 ? box.left - t : box.right) : sx < 0 ? -half - t : half,
@@ -4657,7 +4663,8 @@ export async function createView(canvas) {
             const shadow = ink === cursorInks.shadow;
             rect(cursorX + dx * t, cursorY - dy * t, shadow ? 0.000002 : 0, t, t, shadow ? INK : 0x00ffff);
           }
-        } else if (!screenCursor && pointerSource === 'mouse') L(-t, -t, 2 * t, 2 * t);
+        } else if (symbolPoint) { /* the symbol is the point */ }
+        else if (!screenCursor && pointerSource === 'mouse') L(-t, -t, 2 * t, 2 * t);
         else if (!screenCursor && pointerSource === 'pad') {
           dot(0, 0);
         }
