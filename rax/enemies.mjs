@@ -72,7 +72,7 @@ export const ENEMIES = {
   // Record zero: what the tower has always thrown. One round, and it is drawn by the page's own head (no body).
   head: { id: 'head', tier: 'fodder', name: 'red head', hp: 1, r: 0.42, move: 'seek', body: null },
   'brass-molar': {
-    id: 'brass-molar', tier: 'boss', name: 'Brass Molar', icon: '🦷',
+    id: 'brass-molar', tier: 'boss', name: 'Brass Molar', symbol: 'tooth',
     stages: [
       { name: 'whole', hp: 12, r: 1.5, move: 'drift', speed: 2.4, body: MOLAR_WHOLE },
       { name: 'cracked', hp: 8, r: 1.2, move: 'orbit', speed: 5, body: MOLAR_CRACKED },

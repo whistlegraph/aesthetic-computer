@@ -35,6 +35,7 @@ try {
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
 import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry } from './object-language.mjs';
 import { ENEMIES } from './enemies.mjs';
+import { symbolSquares } from './symbols.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { Projector, screen } from './project.mjs';
@@ -1183,25 +1184,6 @@ export async function createView(canvas) {
   const sparkModels = SPARK.map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   // 🌫️ Smoke (a wave's, out of the clock tower): puffs, each a block of one grey, that are born over two seconds, rise and slow, turn, swell to several times their size and shrink away at the end. Nothing is half-clear, so a puff thins by getting small.
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c) => model(({ box }) => box(0, 0, 0, 1, 1, 1, c, tint(c, 0.8), tint(c, 0.9))));
-  // 😀 Emoji, in pixels: AC's own atlas of them (sixteen by sixteen, Unicode 18, the one KidLisp and Laklok draw from), asked for once when the page starts and drawn square by square once it has come. Until then, and for one it has not got, nothing is drawn. (`skip` 2 takes every other row and column: eight rows, the small letters' height.)
-  let emojiAtlas = null;
-  const emojiSprites = new Map();
-  if (typeof location !== 'undefined') import('./ac/disks/common/emoji-atlas/atlas.mjs').then((m) => { emojiAtlas = m; }).catch(() => {});
-  const emojiOf = (ch) => {
-    if (!emojiAtlas) return null;
-    if (!emojiSprites.has(ch)) { const i = emojiAtlas.atlasKeys.indexOf(ch); emojiSprites.set(ch, i < 0 ? null : emojiAtlas.atlasSprite(i)); }
-    return emojiSprites.get(ch);
-  };
-  const drawEmoji = (rect, ch, left, top, cell, skip = 1) => {
-    const s = emojiOf(ch);
-    if (!s) return false;
-    for (let y = 0; y < 16; y += skip) for (let x = 0; x < 16; x += skip) {
-      const o = (y * 16 + x) * 4;
-      if (s.pixels[o + 3] > 127) rect(left + (x / skip) * cell, top - (y / skip + 1) * cell, 0, cell, cell, (s.pixels[o] << 16) | (s.pixels[o + 1] << 8) | s.pixels[o + 2]);
-    }
-    return true;
-  };
-  const PLACE_FLAGS = { ca: '🇺🇸', nj: '🇺🇸' }; // (the country a room's state is in)
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   const enemyBody = (kind, stage) => {
@@ -1214,6 +1196,11 @@ export async function createView(canvas) {
     }
     return enemyBodies.get(key);
   };
+  // ✳️ One of rax's own symbols (symbols.mjs), eight squares a side, its top left at (left, top): each square `cell` across, with the dark of the screen's letters behind it one down and one over.
+  const drawSymbol = (rect, name, left, top, cell, color = 0xffffff) => symbolSquares(name, color, (c, r, ink) => {
+    rect(left + (c + 1) * cell, top - (r + 2) * cell, 0.000002, cell, cell, INK);
+    rect(left + c * cell, top - (r + 1) * cell, 0, cell, cell, ink);
+  });
   const streetMarks = [], splashModels = [0x8f1119, 0x7a0c14, 0xb5151f, 0x5e0810].map((c) => model(({ box }) => box(0, 0, 0, 0.42, 0.42, 0.42, c, c, c))); // 🏙️ what a fall leaves on the street, and what it throws up there
   const sparkles = [],
     partCounts = new Map();
@@ -2175,7 +2162,8 @@ export async function createView(canvas) {
     hud.safeY += bump;
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare ? 'spectator' : null;
     const hudPack = createPack(canvas.width, canvas.height, { safeX: 4 + bump, safeY: 4 + bump, gap: 2 * hud.unit });
-    // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its country's flag and its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
+    // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
+    const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
     const clockFace = (() => {
       const d = new Date(), text = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
       const byDay = d.getHours() >= 6 && d.getHours() < 18, [, hh = text, mm = '', ss = '', half = ''] = text.match(/^(\d+):(\d+):(\d+)\s*(.*)$/) || [];
@@ -2185,8 +2173,8 @@ export async function createView(canvas) {
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       const line = [
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
-        ...(served ? [...(PLACE_FLAGS[served] ? [{ emoji: PLACE_FLAGS[served], w: 8, gap: 2 }] : []), { t: served, c: 0x8b90a0, gap: 6 }] : []),
-        ...(charge ? [{ emoji: battery.level < 0.2 && !battery.charging ? '🪫' : '🔋', w: 8, gap: 1 }, { t: charge, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, gap: 6 }] : []),
+        ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served, c: 0x8b90a0, gap: 6 }] : []),
+        ...(charge ? [{ symbol: 'battery', level: battery.level, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, w: 9, gap: 2 }, { t: charge, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
       ];
       return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
@@ -4040,8 +4028,8 @@ export async function createView(canvas) {
         const rect = flip(worldRect);
         goalBand = { half: spanWidthOf(word, unit) / 2 + 4 * unit, bottom: out - 10 * unit, top: out + 8 * unit };
         drawSpans({ rect, text }, word, 0, out + 6 * unit, unit, { shadow: INK });
-        // 😀 (A goal may have an emoji: it stands before its word, whole, sixteen rows at half the letters' pixel.)
-        if (goal.emoji) drawEmoji(rect, goal.emoji, -spanWidthOf(word, unit) / 2 - (8 + 3) * unit, out + 6 * unit + 2 * unit, Math.max(1, unit / 2));
+        // ✳️ (A goal may have a symbol: it stands before its word, in the word's colour.)
+        if (goal.symbol) drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 3) * unit, out + 6 * unit - unit, unit, goal.color);
         if (num) drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
       });
       projector.overlay(m, W, H);
@@ -4117,15 +4105,15 @@ export async function createView(canvas) {
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
-      // 🦷 A boss's bar, at the top of the screen in the middle while it is out: its mark, its name, and under them a bar cut in as many segments as it has stages. The stages already broken are dark, the one it is in is as full as the rounds it has left, the ones to come are full. White and blinking while nothing can hurt it.
+      // 🦷 A boss's bar, at the top of the screen in the middle while it is out: its symbol, its name, and under them a bar cut in as many segments as it has stages. The stages already broken are dark, the one it is in is as full as the rounds it has left, the ones to come are full. White and blinking while nothing can hurt it.
       if (boss && ENEMIES[boss.kind]?.stages) {
         const { unit } = hud, record = ENEMIES[boss.kind], n = record.stages.length, seg = 46, gap = 3, wide = n * seg + (n - 1) * gap, name = [{ text: record.name.toLowerCase(), color: 0xffe9a8 }];
         const at = hudPack.reserve('boss', 'tc', (wide + 4) * unit, 26 * unit);
         const m = model(({ rect: worldRect, text }) => {
           const rect = flip(worldRect);
           const left = at.x - W / 2 + 2 * unit, top = H / 2 - at.y, nameW = spanWidthOf(name, unit), mid = left + (wide / 2) * unit;
-          if (record.icon) drawEmoji(rect, record.icon, mid - nameW / 2 - (8 + 3) * unit, top - unit, Math.max(1, unit / 2));
-          drawSpans({ rect, text }, name, mid + (record.icon ? 5 * unit : 0), top - 2 * unit, unit, { shadow: INK });
+          if (record.symbol) drawSymbol(rect, record.symbol, mid - nameW / 2 - (8 + 3) * unit, top - 3 * unit, unit, 0xffe9a8);
+          drawSpans({ rect, text }, name, mid + (record.symbol ? 5 * unit : 0), top - 2 * unit, unit, { shadow: INK });
           const blink = boss.guarded && Math.floor(now / 110) % 2;
           for (let k = 0; k < n; k++) {
             const x = left + k * (seg + gap) * unit, y = top - 24 * unit, full = k < boss.stage ? 0 : k > boss.stage ? 1 : Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.max)));
@@ -4148,8 +4136,10 @@ export async function createView(canvas) {
               const cx = pen + (smallWidth(part.t) / 2) * unit;
               small(part.t, cx + unit, top - unit, 0.000002, unit, INK); small(part.t, cx, top, 0, unit, part.c);
               pen += (smallWidth(part.t) + part.gap) * unit;
-            } else if (part.emoji) {
-              drawEmoji(rect, part.emoji, pen, top, unit, 2); // (half its sixteen rows: as tall as the letters)
+            } else if (part.symbol) {
+              drawSymbol(rect, part.symbol, pen, top, unit, part.c ?? 0xffffff);
+              // (A cell is as full as the machine's own: its six columns filled from the left.)
+              if (Number.isFinite(part.level)) rect(pen + unit, top - 6 * unit, -0.000001, Math.max(1, Math.round(6 * part.level)) * unit, 4 * unit, part.c);
               pen += (part.w + part.gap) * unit;
             } else {
               for (let i = 0; i < 4; i++) {
