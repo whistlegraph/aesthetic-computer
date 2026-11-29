@@ -653,6 +653,13 @@ export class Sfx {
 
   // Items.
   // (`arp`: an SMG's round, counted from the trigger's pull: the pistol's crack a step further up a minor seventh, two octaves and down again, shorter and with less of a blast, so a held trigger plays a run.)
+  // ✋ Down, each of the three taps that stand a body up has its note: a low one, the fourth over it, and at the last the octave with the fifth under it held.
+  downTap(n = 1) {
+    const f = [262, 349, 523][Math.min(2, Math.max(0, n - 1))];
+    this.noise(0.02, { volume: 0.03, from: 4000, to: 1500 });
+    this.voice(f, n >= 3 ? 0.4 : 0.12, { volume: 0.05, type: 'triangle' });
+    if (n >= 3) { this.voice(392, 0.4, { volume: 0.035, type: 'triangle' }); this.voice(1046, 0.25, { volume: 0.02, type: 'square', at: 0.05 }); }
+  }
   // 🔥 A run of kills: as many notes as there are kills in it, going up a major chord and over, each a little louder, and a held one at the top.
   streak(n = 2) {
     const steps = [0, 4, 7, 12, 16, 19, 24], count = Math.min(steps.length, Math.max(2, n));

@@ -280,7 +280,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, surfaceHit, annexOf, liftAt, PLAIN_ROOF, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
+  slabOf, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
 } from './world.mjs';
 
 // The $ history's thumbnails: TINY-square base64 RGB from the server, decoded
@@ -489,8 +489,16 @@ export async function createView(canvas) {
       if (part === 'clock') {
           const c = CLOCK, wide = 2 * c.r + 2.4, stone = 0x5b6172, shade = 0x444a59;
           box(c.x, (c.top - drop) / 2, c.z, wide, c.top + drop, wide, stone, shade, 0x4f5565);
-          box(c.x, c.top + 0.6, c.z, wide + 1, 1.2, wide + 1, 0x70778a, shade, shade);
-          box(c.x, c.top + 3.6, c.z, 1.2, 5, 1.2, 0x8b90a0, shade, shade);
+          // (The cap, and on it the spire, or on a plain roof a stub. And on a plain roof the mouth: a dark opening in the side that faces the roof, at the eye's height, with a pale sill and lintel and two jambs standing a hand off the wall round it.)
+          const T = TOWER_TOP, capTop = c.top + T.cap;
+          box(c.x, c.top + T.cap / 2, c.z, wide + 1, T.cap, wide + 1, 0x70778a, shade, shade);
+          box(c.x, capTop + T.chimney / 2 - 0.05, c.z, T.wide, T.chimney + 0.1, T.wide, 0x8b90a0, shade, shade);
+          if (T.mouth) {
+            const M = T.mouth, face = c.z - wide / 2, frame = 0x8b90a0, t = 0.22;
+            box(c.x, c.y, face - 0.02, M.wide, M.tall, 0.08, 0x05060a, 0x05060a, 0x05060a);
+            box(c.x, c.y + M.tall / 2 + t / 2, face - 0.12, M.wide + 2 * t, t, 0.28, frame, shade, frame); box(c.x, c.y - M.tall / 2 - t / 2, face - 0.12, M.wide + 2 * t, t, 0.28, frame, shade, frame);
+            box(c.x - M.wide / 2 - t / 2, c.y, face - 0.12, t, M.tall, 0.28, frame, shade, frame); box(c.x + M.wide / 2 + t / 2, c.y, face - 0.12, t, M.tall, 0.28, frame, shade, frame);
+          }
           const front = c.z - wide / 2 - 0.05;
           // (On a plain roof the tower is bare since 2026-11-28, @jeffrey: no face, no hours or hands, no picture behind them, no time in figures, no lamps and no board. A tower with a cap and a spire, that things come out of.)
           if (!PLAIN_ROOF) {
@@ -2131,6 +2139,7 @@ export async function createView(canvas) {
     roof = false, // 🏙️ the room is a roof over a street (a platform): the planet and its hollow are not under it
     ammo = null, // 🔫 rounds left in the gun in hand, or null
     goal = null, // 🎯 { text, count, sub, color }: what there is to do here, across the top of the screen
+    downStep = null, // ✋ down, and how far through it: 0 the death shown again, 1 the scores, 2 ready? (client.mjs downTap); null: not down
     boss = null, // 🦷 { kind, stage, hp, max, guarded } while a boss is out (match.mjs), for the bar at the top
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
@@ -3064,16 +3073,17 @@ export async function createView(canvas) {
       // window still times the landing burst above.)
     }
     // 🕰️ The clock's hands and figures, by this screen's own time: an hour hand, a minute hand, a thin red second hand that steps, and under the face the time in figures, to the second.
-    // 🗼 On a plain roof the spire is all the tower says, and it says it quietly: eight bands up it. While the beat sounds one band walks up, a quarter of a second each, struck white on the kicks; while a wave is waited for they fill from the foot as the bell comes, the last three seconds red and blinking; and a vane on its tip turns, and swells on the kick. Then it spouts (the wave's smoke).
-    if (roof && orbit <= 0.02 && PLAIN_ROOF) {
-      const c = CLOCK, foot = c.top + 1.3, tall = 4.6, N = 8, n = BELL_MS / 1000, ms = Date.now();
+    // 🗼 On a plain roof the mouth is all the tower says, and it says it quietly: five lamps over its lintel. While the beat sounds one is lit in turn, a quarter of a second each, struck white on the kicks; while a wave is waited for they fill from the left as the bell comes, the last three seconds red and blinking; and in the mouth a glow swells as the bell does. Then it spouts (the wave's smoke, and the heads).
+    if (roof && orbit <= 0.02 && PLAIN_ROOF && TOWER_TOP.mouth) {
+      const c = CLOCK, M = TOWER_TOP.mouth, face = c.z - (2 * c.r + 2.4) / 2, N = 5, n = BELL_MS / 1000, ms = Date.now();
       const part = (ms % 1000) / 250, q = Math.floor(part), kick = beat && q % 2 === 0 && part - q < 0.3;
       const waiting = goal?.tag === 'clock', along = waiting ? ((ms / 1000) % n) / n : 0, late = waiting && n - ((ms / 1000) % n) < 3;
       for (let k = 0; k < N; k++) {
         const lit = waiting && k < Math.ceil(along * N), walker = beat && Math.floor(ms / 250) % N === k;
-        draw(spireBands[lit ? (late ? (Math.floor(now / 160) % 2 ? 3 : 2) : 1) : walker ? (kick ? 3 : 1) : 0], c.x, foot + (k + 0.5) * (tall / N), c.z, 0, 0, lit || walker ? 1.12 : 1);
+        draw(clockLamps[lit ? (late ? (Math.floor(now / 160) % 2 ? 3 : 2) : 1) : walker ? (kick ? 3 : 1) : 0], c.x + (k - (N - 1) / 2) * 0.5, c.y + M.tall / 2 + 0.62, face - 0.06, 0, 0, lit || walker ? 0.34 : 0.26);
       }
-      draw(spireBands[kick ? 3 : late ? 2 : 1], c.x, c.top + 6.5 + Math.sin(now / 700) * 0.08, c.z, now / 900, 0, kick ? 0.75 : 0.55);
+      // (The glow in the mouth: dull red swelling as the bell comes, white on the kick.)
+      if (waiting || kick) draw(clockLamps[kick ? 3 : 2], c.x, c.y, face - 0.08, 0, 0, (kick ? 0.9 : 0.25 + 1.1 * along) * Math.min(M.wide, M.tall) * 0.8);
     }
     if (roof && orbit <= 0.02 && !PLAIN_ROOF) {
       const c = CLOCK, t = new Date(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = (t.getHours() % 12) + m / 60;
@@ -3184,18 +3194,21 @@ export async function createView(canvas) {
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
       { const hop = !far && p.bike ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
-      if (far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7)) {
+      // 👟 Through its own eye a body sees itself when it looks down: its legs, striding (no trunk and no head, which the eye is in, and no arms: the gun's own arm is drawn with the gun). Not in a headset, whose hands are its own.
+      const whole = !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
+      if (whole || (!xr && i === seat && !p.bike)) {
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
         const rig = rigOf(far ? `far:${far.name || i}` : i, p, now);
         const beat = Math.sin(rig.phase), still = 1 - rig.amp;
         base += rig.dip + (rig.ground ? Math.abs(Math.cos(rig.phase)) * 0.055 * rig.amp : 0) + Math.sin(now / 900 + i) * 0.012 * still;
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
-        draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
-        draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
-        draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+        if (whole) draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt); // (through its own eye the trunk is left out: right under the eye it was a red slab over half the picture)
+        if (whole) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+        if (whole) draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         // Name tags are screen text drawn after the world (see below), so
         // they stay crisp and never fight the scene for depth.
-        if (far) { if (far.name) tags.push({ label: far.name, seat: i, x: p.x, y: base + 2.15, z: p.z, at: p }); }
+        if (!whole) { /* no tag over your own eye */ }
+        else if (far) { if (far.name) tags.push({ label: far.name, seat: i, x: p.x, y: base + 2.15, z: p.z, at: p }); }
         else if (i !== seat) tags.push({ seat: i, x: p.x, y: base + 2.15, z: p.z, at: p });
         const stride = p.bike ? 0 : rig.amp,
           right = direction(p.yaw - 90), ahead = direction(p.yaw);
@@ -3219,6 +3232,7 @@ export async function createView(canvas) {
             1,
             rig.tilt * 0.4,
           );
+          if (!whole) continue; // (through its own eye: legs, no arms)
           // 🧍 A body with a headset riding in it has that headset's hands for its own: each arm runs from the shoulder to the real wrist, and the hand there is the hand as it is (drawn with everyone's hands, above).
           // 🔫 A body with something in hand holds it: the right arm runs from the shoulder to the thing, with the hand on it, where the thing is drawn (not swinging at its side while the gun floats beside it).
           const grip = !flail && !far && side === 1 && !riders.get(i) ? gripOf.get(i) : null;
@@ -4197,7 +4211,7 @@ export async function createView(canvas) {
         projector.overlay(m, W, H);
       }
       // 📋 The scores, when this body is down: on the screen, not in the room (they were a board on the tower until 2026-11-28). Everyone with a body here by handle, kills and deaths, most kills first; this page's own line in white.
-      if (me && me.alive === false && board.length) {
+      if (me && me.alive === false && board.length && (downStep === null || downStep === 1)) { // (the second of the three taps' steps, where a body waits to be stood up; anywhere else, while it is down)
         const { unit } = hud, mine = self?.handle?.toLowerCase() || null;
         const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === mine), k: board[m.seat][0], d: board[m.seat][1], seat: m.seat })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 8);
         if (rows.length) {

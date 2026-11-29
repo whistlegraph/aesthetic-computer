@@ -1831,6 +1831,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const p = room.match.seats[member.seat]?.player;
         if (p) room.match.dustChalk(p.x, p.z, 0.5);
       }
+      if (data?.type === 'ready' && member.seat >= 0) room.match.ready(member.seat); // ✋ its body may stand again (match.mjs ready)
       if (data?.type === 'clear-room' && member.seat >= 0) void builders.clearRoom(key);
       // LB: take an object out of the room (it stays in the $ history).
       if (data?.type === 'remove' && member.seat >= 0 && typeof data.objectId === 'string')

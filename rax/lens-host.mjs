@@ -113,7 +113,7 @@ fn nearness(at: vec2f, within: bool) -> f32 {
   let g = select(textureSampleLevel(farMask, nearest, at, 0.).g, textureSampleLevel(middleMask, nearest, at, 0.).g, within);
   return 2. * g * g;
 }
-fn soft(at: vec2f, px: vec2f, within: bool) -> vec3f {
+fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
   var c = look(at, within);
   var n = 1.;
   let turn = u.blur * select(1., 1. / max(u.fovea, .0001), within);
@@ -121,7 +121,9 @@ fn soft(at: vec2f, px: vec2f, within: bool) -> vec3f {
     for (var i = 0; i < 8; i++) { c += look(at + turn * (f32(i) - 3.5) / 7., within); }
     n += 8.;
   }
-  let coc = min(5., abs(nearness(at, within) - u.focus) * 7. * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
+  // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
+  let off = max(0., abs(nearness(at, within) - u.focus) - .1);
+  let coc = min(5., (off * 5. + smoothstep(.62, 1.3, rim) * 3.2) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
   if (coc > .4) {
     for (var i = 0; i < 12; i++) {
       let a = f32(i) * 2.399963; // (one name to a let: two on a line is not WGSL, and with it the whole lens was refused and the world drawn by WebGL 2, with no smear and no focus at all, from the day this was written until 2026-11-28)
@@ -214,7 +216,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   let light = select(lit(picture, farAt), lit(middle, sharpAt), within);
   // (One screen pixel in the measure of whichever picture this pixel is read from.)
   let px0 = fwidth(farAt) * select(1., 1. / max(u.fovea, .0001), within);
-  var rgb = soft(select(farAt, sharpAt, within), px0, within);
+  var rgb = soft(select(farAt, sharpAt, within), px0, within, length(in.at));
   if (u.glaze > 0.) {
     // 📺 The screens and the world, glazed apart (glazed() and graded() below).
     let at = select(farAt, sharpAt, within);

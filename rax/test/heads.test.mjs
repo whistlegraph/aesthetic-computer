@@ -114,7 +114,10 @@ test('a head that reaches a body ends it: the body comes apart, the wave is over
   assert.deepEqual(m.deaths.at(-1), { seat, attacker: -1 });
   assert.equal(m.heads.length, 0); assert.equal(m.wave, 0);
   for (let k = 0; k < HZ * (HEAD.down + 0.5); k++) m.step();
-  assert.ok(m.seats[seat].player.alive, 'stood up again');
+  assert.ok(!m.seats[seat].player.alive, 'it does not stand by itself');
+  m.ready(seat);
+  for (let k = 0; k < 3; k++) m.step();
+  assert.ok(m.seats[seat].player.alive, 'stood up again, when its page said');
 });
 
 test('a head that meets a wall hard comes back off it and is the worse for it, and three such knocks burst it', () => {

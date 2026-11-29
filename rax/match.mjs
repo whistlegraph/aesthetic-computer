@@ -16,7 +16,7 @@ import {
   WORLD,
   CLOCK,
   CFG,
-  annexOf, PLAIN_ROOF,
+  annexOf, PLAIN_ROOF, TOWER_TOP,
   stepLifts,
   cityBoxes,
  HORIZON, FALL_Y, muzzleOf, muzzleAt } from './world.mjs';
@@ -435,6 +435,9 @@ export class Match {
     if (!b?.tally || !this.seats[b.owner]) return;
     if (++b.tally.n >= 2) this.emit('streak', { seat: b.owner, n: b.tally.n });
   }
+
+  // ✋ A page says its body may stand again (see step: at the stage it waits for this).
+  ready(seat) { const s = this.seats[seat]; if (s && !s.player.alive) s.ready = true; }
 
   // 🦷 A round into a boss (enemies.mjs): one off the stage it is in. Spent, the stage breaks: it bursts, the next stands in its place (smaller, quicker, by another law) and for STAGE_GUARD seconds nothing hurts it; the last stage spent, it is ended, and that is a kill.
   hurtBoss(h, b, dir) {
@@ -929,7 +932,9 @@ export class Match {
       if (s.queue.length) s.budget = Math.min(INPUT_GRACE + 1, s.budget + 0.05);
       while (s.queue.length > INPUT_SLACK) s.ack = s.queue.shift().seq;
       let p = s.player;
-      if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt) {
+      // ✋ At the stage a body does not stand again by itself: its page says when (`ready`, after its replay and the scores: client.mjs downTap). Two minutes unanswered, it stands anyway.
+      if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt && (!this.waves || s.ready || this.tick >= p.respawnAt + HZ * 120)) {
+        s.ready = false;
         if (p.gibbed && this.roofBound && !p.roofAsked) {
           // Up to the roof (the server moves the seat after this tick); if it
           // cannot, the body comes back here a second later all the same.
@@ -1034,7 +1039,7 @@ export class Match {
     if (this.bossOwed && !this.heads.length && !this.headsOwed && this.tick >= this.headAt) {
       const record = ENEMIES[this.bossOwed], st = record.stages[0];
       this.heads.push({ id: `head-${++this.headId}`, head: true, boss: true, kind: record.id, stage: 0, hp: st.hp, max: st.hp, r: st.r, move: st.move, speed: st.speed,
-        x: CLOCK.x, y: CLOCK.top + 6.4 + st.r, z: CLOCK.z, vx: 0, vy: 2.5, vz: -1.5, yaw: 180, guard: this.tick + Math.round(HZ * STAGE_GUARD) });
+        x: CLOCK.x, y: CLOCK.top + TOWER_TOP.cap + TOWER_TOP.chimney + 0.3 + st.r, z: CLOCK.z, vx: 0, vy: 2.5, vz: -1.5, yaw: 180, guard: this.tick + Math.round(HZ * STAGE_GUARD) });
       this.emit('boss', { kind: record.id, wave: this.wave });
       this.bossOwed = null;
     }
@@ -1049,7 +1054,11 @@ export class Match {
       // (Out of the top of the clock tower, on its bell: thrown up and outward from its cap, one after another, and then they come. They flew in from a ring all round the roof until 2026-11-28.)
       const a = this.random() * Math.PI * 2, out = 3 + this.random() * 4;
       // (From on the cap, beside the spire: the tower is solid to them now, and one born inside it would be put out of its nearest face.)
-      this.heads.push({ id: `head-${++this.headId}`, head: true, x: CLOCK.x + Math.sin(a) * 1.3, y: CLOCK.top + 1.2 + HEAD.r + 0.05, z: CLOCK.z + Math.cos(a) * 1.3, vx: Math.sin(a) * out, vy: 5 + this.random() * 4, vz: Math.cos(a) * out, yaw: 0 });
+      // (On a plain roof: out of the mouth in the tower's roofward side, just clear of its face, thrown toward the roof and a little up and aside. On a full roof, up off the cap beside the spire as before.)
+      const M = TOWER_TOP.mouth, face = CLOCK.z - (2 * CLOCK.r + 2.4) / 2;
+      this.heads.push(M
+        ? { id: `head-${++this.headId}`, head: true, x: CLOCK.x + (this.random() - 0.5) * (M.wide - 2 * HEAD.r - 0.2), y: CLOCK.y + (this.random() - 0.5) * (M.tall - 2 * HEAD.r - 0.2), z: face - HEAD.r - 0.08, vx: Math.sin(a) * out * 0.5, vy: 1.5 + this.random() * 3, vz: -(3 + this.random() * 4), yaw: 180 }
+        : { id: `head-${++this.headId}`, head: true, x: CLOCK.x + Math.sin(a) * 1.3, y: CLOCK.top + 1.2 + HEAD.r + 0.05, z: CLOCK.z + Math.cos(a) * 1.3, vx: Math.sin(a) * out, vy: 5 + this.random() * 4, vz: Math.cos(a) * out, yaw: 0 });
       this.headsOwed--;
       this.headAt = this.tick + Math.round(HZ * (this.headsOwed ? HEAD.gap : HEAD.rest));
     }

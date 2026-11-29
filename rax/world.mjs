@@ -133,8 +133,13 @@ export function slabOf(half = WORLD) {
 // second and strikes a bell every BELL_MS; at the stage a wave of heads comes
 // on the bell (match.mjs), so the clock is what the room is waiting for.
 // 🪧 West of it, on the side of a building, a billboard that runs KidLisp.
+// 🏙️ A plain roof (2026-11-28, @jeffrey: "all we have now is just building, and clocktower … no fire escape no separate buildings … lets see how that works out"): the roof is the top of its tower and nothing else is on or round it but the clock tower. No fire escape, no office under it, no annex with its hall, lift and second tower, no billboard's building: off the edge is the street. Everything those were is still here behind this one word (RAX_FULL_ROOF=1 on the server; the tests run with the full roof, as they were written).
+export const PLAIN_ROOF = !(typeof process !== 'undefined' && (process.env?.RAX_FULL_ROOF === '1' || process.env?.NODE_TEST_CONTEXT));
 // (Smaller and nearer since 2026-11-28, @jeffrey: "the fov and clocktower / scale of the game is too large … more eye level". It stood 36 m off and 30 m over the roof with its face 21 m up, and was looked up at; its face is now a little over a head's height, 22 m off.)
-export const CLOCK = { x: 0, z: 22, y: 6, r: 2.6, top: 15.5 };
+// (…and on a plain roof lower still, 2026-11-28: "can the spire be shorter … more eye level … so i can see the hole the guys come out of … even ground level is okay". It is a low block now, its top a little over two heads high, and in its side that faces the roof is a dark mouth at the eye's own height: what comes out of the tower comes out of that, at you. `y` is the mouth's middle.)
+export const CLOCK = PLAIN_ROOF ? { x: 0, z: 22, y: 1.6, r: 2.6, top: 3.2 } : { x: 0, z: 22, y: 6, r: 2.6, top: 15.5 };
+// The cap on the tower and what stands on the cap (a spire, or on a plain roof a stub), how high each stands over what it is on and how wide; and on a plain roof the mouth in the tower's roofward side: how wide and how tall.
+export const TOWER_TOP = PLAIN_ROOF ? { cap: 0.4, chimney: 0.3, wide: 1.2, hole: 0, mouth: { wide: 2.2, tall: 1.6 } } : { cap: 1.2, chimney: 4.9, wide: 1.2, hole: 0, mouth: null };
 export const BELL_MS = 15000;
 export const BILLBOARD = { codes: ['bop', 'roz', 'berz'] }; // (the KidLisp it shows, one a minute in turn: jeffrey's three, 2026-11-28. It showed @fifi's newest.)
 // 🪜 The fire escape (2026-11-27): a landing all round the roof, ESCAPE_DROP
@@ -148,8 +153,6 @@ export const BILLBOARD = { codes: ['bop', 'roz', 'berz'] }; // (the KidLisp it s
 export const ESCAPE_DROP = 2.6, ESCAPE_WIDE = 2.4, ESCAPE_STEPS = 10, ESCAPE_RAIL = 1, ESCAPE_RUN = 0.64;
 export const OFFICE_DOOR = 1.1, OFFICE_WALL = 0.3;
 // Whether a point is in the office (under the roof, over its floor, inside its walls): the camera is the body's own eye there.
-// 🏙️ A plain roof (2026-11-28, @jeffrey: "all we have now is just building, and clocktower … no fire escape no separate buildings … lets see how that works out"): the roof is the top of its tower and nothing else is on or round it but the clock tower. No fire escape, no office under it, no annex with its hall, lift and second tower, no billboard's building: off the edge is the street. Everything those were is still here behind this one word (RAX_FULL_ROOF=1 on the server; the tests run with the full roof, as they were written).
-export const PLAIN_ROOF = !(typeof process !== 'undefined' && (process.env?.RAX_FULL_ROOF === '1' || process.env?.NODE_TEST_CONTEXT));
 export const inOffice = (p, half = WORLD) => !PLAIN_ROOF && !!p && p.y < 0 && p.y > -ESCAPE_DROP - 0.5 && Math.abs(p.x) < half && Math.abs(p.z) < half;
 // 🌉 The annex (2026-11-28): on from the office. On the fire escape's east side a gate in the rail opens on stairs going down, to a glass hallway a storey lower, which runs east to a second tower. In at that tower's foot is a lobby, and in the lobby a lift, with a screen, that rides up through the roof and down again by the room's clock: five seconds at the foot, three going up, five at the top, three coming down. On that roof the bikes stand.
 // Everything about where it is, for a roof of this half-width: the gate's span along z, the stairs' and the hall's along x, the hall's floor, the tower's footprint and its roof's height, the lift's pad, and where the bikes are parked.
@@ -186,8 +189,8 @@ export function cityBoxes(half = WORLD) {
     cities.set(half, [
       box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2),
       box(c.x - wide / 2, c.x + wide / 2, -drop, c.top, c.z - wide / 2, c.z + wide / 2),
-      box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + 1.2, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
-      box(c.x - 0.6, c.x + 0.6, c.top + 1.1, c.top + 6.1, c.z - 0.6, c.z + 0.6),
+      box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + TOWER_TOP.cap, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
+      box(c.x - TOWER_TOP.wide / 2, c.x + TOWER_TOP.wide / 2, c.top + TOWER_TOP.cap - 0.1, c.top + TOWER_TOP.cap + TOWER_TOP.chimney, c.z - TOWER_TOP.wide / 2, c.z + TOWER_TOP.wide / 2),
       ...(PLAIN_ROOF ? [] : [box(-SCREEN - 12.2, -SCREEN - 0.2, -drop, 22, -18, 18), box(T.x0 + 0.3, T.x1 - 0.3, -drop, hallY - 0.2, T.z0 + 0.3, T.z1 - 0.3)]),
       box(-210, 210, -drop - 1, -drop, -210, 210),
     ].map((b) => ({ ...b, city: true })));

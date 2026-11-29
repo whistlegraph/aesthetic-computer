@@ -2301,6 +2301,7 @@ function connect(adopt = null) {
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
       if (event.type === 'streak' && event.seat === seat && seat >= 0) { streakNote = { n: event.n, at: performance.now() }; sfx.streak(event.n); }
       // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
+      if (event.type === 'frag' && event.seat === seat && seat >= 0) { downStep = 0; downAt = performance.now(); }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null);
@@ -2881,6 +2882,7 @@ function trackScreenFinger(e, lift = false) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (!touchy(e)) return;
+  if (downTap()) { e.preventDefault(); return; }
   const mode = view.headsetHit(e.offsetX, e.offsetY);
   if (mode) { headsetTap = { id: e.pointerId, mode }; canvas.setPointerCapture(e.pointerId); return; }
   e.preventDefault();
@@ -2987,6 +2989,7 @@ document.addEventListener('mousemove', (e) => {
   pitch = clamp(pitch - e.movementY * 0.12, -85, 85);
 });
 document.addEventListener('keydown', (e) => {
+  if (!e.repeat && ['Space', 'Enter', 'KeyF'].includes(e.code) && downTap()) { e.preventDefault(); return; }
   if (!typing() && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'KeyV' || e.code === 'KeyM')) {
     const mode = e.code === 'KeyV' ? 'immersive-vr' : 'immersive-ar';
     if (headset.controls?.modes.includes(mode)) { e.preventDefault(); void headset.enter(mode); return; }
@@ -3457,6 +3460,20 @@ function replayTick(now) {
   if (replayLog.length < 2 || replayLog[0].tick > first + 30) return null; // (not enough kept: it is not shown)
   return first + ((since / 1000) * HZ) % span;
 }
+// ✋ Down, a body does not stand again by itself (2026-11-28, @jeffrey: "you shouldnt auto respawn … click 3 times with three sounds … replay, top scores and ready … tap tap tap"). Its death is shown again; a tap brings the scores; a tap asks if it is ready; a tap stands it up (the room waits for that word: match.mjs ready). A tap is a click, a touch, space, enter or F, or a pad's A, trigger or its like; each has its own note, the third the highest.
+let downStep = 0, downAt = 0, downTapAt = 0;
+const downed = () => seat >= 0 && player?.alive === false && !!snapshot?.heads;
+function downTap() {
+  if (!downed() || typing() || menu) return false;
+  const now = performance.now();
+  if (now - downAt < 700 || now - downTapAt < 220 || downStep >= 3) return true; // (not the shot that was already on its way, and not twice for one press)
+  downTapAt = now;
+  downStep++;
+  sfx.downTap(downStep);
+  if (downStep >= 3) send({ type: 'ready' });
+  return true;
+}
+addEventListener('mousedown', (e) => { if (e.button === 0) downTap(); }, true);
 // 🔥 More than one ended by one shot, said over the crosshair for a moment (match.mjs streak): two is a double kill, and on.
 const STREAKS = ['double kill', 'multi kill', 'mega kill', 'giga kill', 'tera kill', 'rax kill'];
 let streakNote = null;
@@ -3944,6 +3961,7 @@ function step(now, xr) {
       turnY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
     yaw = (yaw - turnX * 130 * Math.min(0.1, elapsed) + 360) % 360;
     pitch = clamp(pitch - turnY * 90 * Math.min(0.1, elapsed), -85, 85);
+    if (gamepad.jump || gamepad.use || gamepad.select) downTap();
     if (seat >= 0 && gamepad.jump && !dock && !radial.open) {
       jumpQueued = true;
       sfx.jump();
@@ -4530,10 +4548,12 @@ function step(now, xr) {
     heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || null,
     replaying: again !== null,
     stains,
+    downStep: downed() ? downStep : null, // ✋ how far through being down this body is: 0 its death again, 1 the scores, 2 ready?
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
-    goal: streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', symbol: 'skull', whole: true, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
+    goal: downed() ? { text: ['tap for the scores', 'tap when ready', 'tap to stand', 'standing'][Math.min(3, downStep)], symbol: 'click', plain: true, whole: true, color: Math.floor(now / 300) % 2 ? [0xffe066, 0x8fd3ff, 0x7dff7a, 0x7dff7a][Math.min(3, downStep)] : 0xffffff }
+      : streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', symbol: 'skull', whole: true, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
       // 🪟 The window is not the one in front, so nothing a pad or a key does reaches it: it says how to come back to it. In the Mac app a controller's Home button, held, brings it forward where System Settings › Game Controllers is set so (window.acFocusButton, which the app sets then: PadRouter.focusScript).
       // 🔌 What the page is waiting for, said whole, whenever it has no body and is not looking on by choice: the wire, the sign-in, a sign-in that is slow, one that failed. Never a silent drone.
       : ws?.readyState !== WebSocket.OPEN ? { text: /UNAVAILABLE/.test(notice) ? 'rax cannot be reached: click to retry' : /DISCONNECTED/.test(notice) ? 'rax is restarting: back in a moment' : 'connecting to rax', symbol: 'plug', whole: true, color: 0x8fd3ff }
