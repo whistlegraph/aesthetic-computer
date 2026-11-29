@@ -37,6 +37,7 @@ const STICKLESS = {
   m30: { ...BUTTONS, A: { fill: 0x3fb950, ink: 0xffffff }, B: { fill: 0xf5c518, ink: 0x181818 }, C: { fill: 0x4a90e2, ink: 0xffffff }, X: GREY, Y: GREY, Z: GREY, L: RED, R: RED, START: RED },
   dpad: { ...BUTTONS, L: GREY, R: GREY },
 };
+STICKLESS.m30bt = STICKLESS.m30;
 let layout = 'standard';
 export const setPadLayout = (name) => { layout = STICKLESS[name] ? name : 'standard'; };
 export const padLayoutShown = () => layout;

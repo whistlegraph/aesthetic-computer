@@ -8,6 +8,8 @@
 // `at`: where each of its buttons lies in the standard mapping. `roles`: which of them is the lock (RB) and the use (RT).
 export const PROFILES = {
   m30: { name: '8BitDo M30', at: { A: 0, B: 1, X: 2, Y: 3, L: 4, Z: 5, R: 6, C: 7, BACK: 8, START: 9 }, lock: 'Z', use: 'C' },
+  // (Over Bluetooth, as jeffrey's M30 was read button by button, 2026-11-28: it says "Wireless Controller", its d-pad comes as the left stick, and its buttons lie otherwise.)
+  m30bt: { name: '8BitDo M30', at: { A: 0, B: 1, X: 2, Y: 3, Z: 4, C: 5, L: 6, R: 7, BACK: 8, START: 9 }, lock: 'Z', use: 'C' },
   dpad: { name: 'd-pad', at: { A: 0, B: 1, X: 2, Y: 3, L: 4, R: 5, LT: 6, RT: 7, BACK: 8, START: 9 }, lock: 'LT', use: 'RT' },
 };
 const FOUR_FACED = /054c|057e|wireless controller|pro controller|dualshock|dualsense|joy-con/i;
@@ -17,6 +19,7 @@ const MAKES = [[/054c.*0ce6|dualsense/i, 'DualSense'], [/054c.*(05c4|09cc)|duals
 export function padName(id = '', layout = padLayout(id)) {
   const said = String(id).replace(/\s*\((STANDARD GAMEPAD)?[^)]*\)\s*$/i, '').replace(/\s+gamepad$/i, '').trim();
   if (padLayout(id) === 'm30') return PROFILES.m30.name;
+  if (layout === 'm30bt') return `${PROFILES.m30bt.name} (it says "${said}"): no sticks, the d-pad moves`;
   const make = MAKES.find(([re]) => re.test(id))?.[1];
   // (Known by what it does and not by its name: the name it gives is said, since that is all that is known of it.)
   if (layout !== 'standard') return `${said || make || 'pad'}: no sticks, the d-pad moves`;
@@ -175,8 +178,8 @@ export class Controller {
       const dpad = [12, 13, 14, 15].some((i) => down(p.buttons[i])) || p.axes.slice(0, 2).some((a) => Math.abs(a) > 0.9);
       if (dpad && !k.sticks) k.dpad = true;
       const named = padLayout(p.id);
-      // (A stickless pad that does not give its name: six face buttons as the M30 has them, unless it says it is Sony's or Nintendo's, which have four.)
-      const layout = named !== 'standard' ? named : k.dpad && !k.sticks ? (FOUR_FACED.test(p.id) ? 'dpad' : 'm30') : 'standard';
+      // (A stickless pad that does not give its name: six face buttons as the M30 has them, unless it says it is Sony's or Nintendo's, which have four. One that says only "Wireless Controller", as Sony's do, and has no sticks is the M30 over Bluetooth.)
+      const layout = named !== 'standard' ? named : k.dpad && !k.sticks ? (/^wireless controller/i.test(p.id) ? 'm30bt' : FOUR_FACED.test(p.id) ? 'dpad' : 'm30') : 'standard';
       layouts.set(p.index, layout);
       const touched = p.buttons.some(down) || p.axes.some((a, i) => Math.abs(a - (k.rest[i] || 0)) > 0.5);
       if (touched) { this.layout = layout; this.name = padName(p.id, layout); }
