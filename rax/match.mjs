@@ -16,7 +16,7 @@ import {
   WORLD,
   CLOCK,
   CFG,
-  annexOf,
+  annexOf, PLAIN_ROOF,
   stepLifts,
   cityBoxes,
  HORIZON, FALL_Y, muzzleOf, muzzleAt } from './world.mjs';
@@ -768,6 +768,7 @@ export class Match {
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
   parkBikes() {
     if (this.arena || !rideable(this.walls, false)) return;
+    if (PLAIN_ROOF && this.walls.some((b) => b.slab)) return; // (a plain roof has no bikes: @jeffrey, 2026-11-28, with their tower gone)
     while (this.bikes.length < Math.min(4, this.count)) {
       // (On a roof with the annex they stand on the second tower's roof: the way to a bike is down the stairs, along the hall and up the lift.)
       const n = this.bikes.length, at = spawn(0, 0, this.half), A = this.walls.some((b) => b.lift) ? annexOf(this.half) : null;

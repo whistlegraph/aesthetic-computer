@@ -60,7 +60,7 @@ export const LEGEND = {
     [['space', 'Space'], ' jump / ', ['v', 'KeyV'], ' camera / ', ['p', 'KeyP'], ' drone'],
     [['f', 'KeyF'], ' lock or use / ', ['q', 'KeyQ'], ' drop'],
     [['x', 'KeyX'], ' paint / ', ['enter', 'Enter'], ' build'],
-    [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'],
+    PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
     [['$', 'Digit4'], ' menu / ', ['t', 'KeyT'], ' chat / ', ['tab', 'Tab'], ' prompt'],
   ],
   pad: [
@@ -73,7 +73,7 @@ export const LEGEND = {
     '[X] paint / hold [LB] build',
     '[RB] lock or go in / [B] remove',
     '[START] prompt / [D>] $ menu / [DV] density',
-    '[D<] bike: [A] up / hold [B] down',
+    ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
   ],
   touch: [],
 };
@@ -99,7 +99,7 @@ const sticklessLegend = (p) => [
   `[${p.lock}] lock or go in / [B] remove`,
   '[X] paint or drop / [START] prompt',
   'hold [X]: [L] build / [R] zoom',
-  'hold [X]: [D>] $ menu / [D<] bike',
+  PLAIN_ROOF ? 'hold [X]: [D>] $ menu' : 'hold [X]: [D>] $ menu / [D<] bike',
   'hold [X]: [DV] density',
 ];
 const sticklessDrone = () => [
