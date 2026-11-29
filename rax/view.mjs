@@ -2518,7 +2518,7 @@ export async function createView(canvas) {
       return { wait: waiting ? sec / n : null, late: waiting && n - sec < 3, line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
     const clockBox = bare ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (clockFace.wait === null ? 8 : 11) * hud.unit);
-    const modeBox = modeIcon ? hudPack.reserve(modeIcon, 'tr', 11 * hud.unit, 9 * hud.unit) : null;
+    const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
     const triggerBox = trigger && !bare && !radial && !menu && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
@@ -2540,7 +2540,7 @@ export async function createView(canvas) {
       projector.overlay(mesh, width, height);
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
-    let chartTop = modeBox ? modeBox.y + modeBox.h + 2 * hud.unit : clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
+    let chartTop = modeBox && !idleCamera ? modeBox.y + modeBox.h + 2 * hud.unit : clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
     const promptX = grid ? 6 + bump : hud.safeX, promptY = grid ? 6 + bump : hud.safeY;
     const columns = Math.max(1, Math.floor((canvas.width - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
@@ -4000,7 +4000,7 @@ export async function createView(canvas) {
       const enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
       const escHint = typing ? hintSpans('{esc} cancel', THEME.dim) : null;
       // Stack the chart below the controls while their help is visible.
-      let hintOffset = modeBox ? modeBox.h + 2 * unit : 0;
+      let hintOffset = modeBox && !idleCamera ? modeBox.h + 2 * unit : 0;
       if (buildLines.length && !prompt.open && !saying) {
         const rightWidth = Math.max(0, ...visible.map((row) => smallSpanWidth(row, unit)));
         const wireWidth = wire && !menu ? wire.text.length * 6 * unit : 0;
@@ -4727,7 +4727,7 @@ export async function createView(canvas) {
       }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !scheme) {
-        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['now', 'play']; // (two lines up the side, read from the foot: the outer one first)
+        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play now']; // (one line up the side, read from the foot)
         // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
         const wheel = (hue) => {
           const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
@@ -4736,7 +4736,9 @@ export async function createView(canvas) {
         };
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 22 * unit, size + 10 * unit); // (the code in a border one pixel wide, two words up its left side, and its address under it)
+          // (A letter keeps the room of its capital; a space is four. The line is longer than the code is tall, so the corner is as tall as the line, and the line stands from its foot.)
+          const long = [...label[0]].reduce((sum, ch) => sum + (chunky[ch] ? Math.max(chunky[ch][4], (chunky[ch.toUpperCase()] || chunky[ch])[4]) : 4), 0);
+          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 12 * unit, Math.max(size + 10 * unit, (long + 1) * unit)); // (the code in a border one pixel wide, the words up its left side, and its address under it)
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect, text, small }) => {
             const rect = flip(worldRect);
@@ -4754,13 +4756,13 @@ export async function createView(canvas) {
             small('rax.ac', left + size / 2 + unit, top - size - 2 * unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - 2 * unit, 0, unit, 0xffffff); // (two pixels under the border: small() hangs a line from its top, and its small letters start two rows down)
             // (Up the code's left side, turned a quarter round to read from the foot. All of it in the corner's own region, nothing under.)
             // 🔠 Each letter is its own: a colour of the wheel that moves on, and a capital that goes through the words two letters at a time, standing a pixel proud.
-            const letters = label.reduce((sum, word) => sum + word.length, 0), beat = Math.floor(now / 240);
+            const letters = label.reduce((sum, word) => sum + word.replace(/ /g, '').length, 0), beat = Math.floor(now / 240);
             label.forEach((word, col) => {
               let pen = 0;
-              const x0 = left - unit - (10 + col * 10) * unit, y0 = top - size + unit;
+              const x0 = left - unit - (10 + col * 10) * unit, y0 = top + unit - at.h + unit;
               const before = label.slice(col + 1).reduce((sum, w) => sum + w.length, 0); // (the letters of the lines read before this one)
-              [...word].forEach((ch, at) => {
-                const i = before + at, big = (((beat - i) % (letters + 3)) + letters + 3) % (letters + 3) < 2;
+              [...word].forEach((ch, nth) => {
+                const i = before + nth, big = (((beat - i) % (letters + 3)) + letters + 3) % (letters + 3) < 2;
                 const lower = chunky[ch], upper = chunky[ch.toUpperCase()] || lower, g = big ? upper : lower;
                 if (!g) { pen += 4; return; }
                 const [gw, gh, gx, gy, , rows] = g, color = wheel(i / letters + now / 1700), lift = big ? unit : 0;

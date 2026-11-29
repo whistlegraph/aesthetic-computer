@@ -13,6 +13,12 @@
 //                              pushed main) onto the core lith already runs:
 //                              pack, install, restart lith, purge the edge —
 //                              under a minute, no core reset, no npm install
+//   ac-deploy rax              ship only rax's pages (the client, the view,
+//                              whatever a browser asks rax for) from the
+//                              knot's main onto lith: the changed files, an
+//                              edge purge of those addresses, a byte check —
+//                              seconds, nothing restarts, nobody leaves the
+//                              room. Refuses when anything else changed.
 //
 // Aesel is released on its own clock. A lith deploy no longer packs it, so
 // shipping a site change never re-releases Aesel, and releasing Aesel never
@@ -43,6 +49,7 @@ const waiting = process.argv.includes("--wait");
 const verifyOnly = waiting || process.argv.includes("--verify");
 const aeselOnly = process.argv[2] === "aesel";
 const productsOnly = process.argv[2] === "products";
+const raxOnly = process.argv[2] === "rax";
 
 const git = (...args) => execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const say = (mark, text) => console.log(`${mark} ${text}`);
@@ -267,7 +274,7 @@ systemctl restart lith`);
 
 // The same purge deploy.fish does, with the same credential search: the
 // process env first, then the vault env files; Global API Key before token.
-async function purgeEdge() {
+async function purgeEdge(raxPages = null) { // (given rax's pages, only their addresses are let go, in the zones rax is served from)
   const vault = join(ROOT, "aesthetic-computer-vault");
   const files = ["lith/.env", ".devcontainer/envs/devcontainer.env", "oven/deploy.env", "nanos/conductor.env", "help/deploy.env", "at/deploy.env"].map((f) => join(vault, f));
   const lookup = (name) => {
@@ -282,15 +289,67 @@ async function purgeEdge() {
   const email = lookup("CLOUDFLARE_EMAIL"), apiKey = lookup("CLOUDFLARE_API_KEY"), token = lookup("CLOUDFLARE_API_TOKEN");
   const headers = { "content-type": "application/json", ...(email && apiKey ? { "X-Auth-Email": email, "X-Auth-Key": apiKey } : token ? { Authorization: `Bearer ${token}` } : {}) };
   if (!headers["X-Auth-Key"] && !headers.Authorization) { say("·", "no Cloudflare credentials — edge not purged (its TTL still bounds staleness)"); return; }
-  for (const zoneName of ["aesthetic.computer", "prompt.ac"]) {
+  for (const zoneName of raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "prompt.ac"]) {
     try {
       const zones = await (await fetch(`https://api.cloudflare.com/client/v4/zones?name=${zoneName}`, { headers })).json();
       const zone = zones.result?.[0]?.id;
       if (!zone) { say("·", `purge ${zoneName}: zone not found`); continue; }
-      const purge = await (await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, { method: "POST", headers, body: JSON.stringify({ purge_everything: true }) })).json();
+      const purge = await (await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, { method: "POST", headers, body: JSON.stringify(raxPages ? { files: raxPages.flatMap((page) => [...new Set([RAX_HOSTS[zoneName], "/rax/"])].map((at) => `https://${zoneName}${at}${page}`)).slice(0, 30) } : { purge_everything: true }) })).json();
       say(purge.success ? "✓" : "·", `purge ${zoneName}: ${purge.success ? "ok" : JSON.stringify(purge.errors)}`);
     } catch (error) { say("·", `purge ${zoneName}: ${error.message}`); }
   }
+}
+
+// rax's pages alone. The rax process reads a page from disk each time it is
+// asked for (lith/rax-build.mjs), so a change to one is live as soon as the
+// file is on lith and the edge has let go of the old one: no reset, no
+// install, no restart. Only that kind of change goes this way. Anything
+// outside rax/, a file the rax process itself is made of, or a file taken
+// away is a full deploy's work, and this says so and stops. lith's checkout
+// is left at the commit it had, with the newer pages over it; the next full
+// deploy resets it to the knot's main, which holds the same bytes.
+const RAX_HOSTS = { "aesthetic.computer": "/rax/", "prompt.ac": "/rax/", "rax.ac": "/" };
+async function releaseRax(sha) {
+  const clock = Date.now(), lap = () => `${((Date.now() - clock) / 1000).toFixed(1)} s`;
+  const host = process.env.LITH_HOST || "lith.aesthetic.computer";
+  const { key, done } = lithKey();
+  // (One connection for both calls: the second rides the first.)
+  const socket = join(tmpdir(), `ac-rax-${process.pid}.sock`);
+  const ssh = (script, input) => spawnSync("ssh", ["-i", key, "-o", "BatchMode=yes", "-o", "ControlMaster=auto", "-o", `ControlPath=${socket}`, "-o", "ControlPersist=20", `root@${host}`, script], { input, maxBuffer: 256 << 20, stdio: ["pipe", "pipe", "inherit"] });
+  try {
+    const core = ssh("git -C /opt/ac rev-parse HEAD").stdout.toString().trim();
+    if (!/^[0-9a-f]{40}$/.test(core)) fail("could not read the commit lith is running");
+    try { git("cat-file", "-e", `${core}^{commit}`); } catch { fail(`lith runs ${core.slice(0, 10)}, which this checkout does not have — run a full ac-deploy`); }
+    const changed = git("diff", "--name-status", "--no-renames", core, sha).split("\n").filter(Boolean).map((line) => line.split("\t"));
+    if (!changed.length) { say("·", `lith already has ${sha.slice(0, 10)}`); return []; }
+    const { serverFiles } = await import(join(ROOT, "lith/rax-build.mjs"));
+    const server = new Set(serverFiles().map((path) => path.slice(ROOT.length + 1)));
+    // (What a full deploy acts on: the site, lith itself, what they share. Other folders are not served and are passed over.)
+    const why = changed.map(([status, file]) =>
+      /^(system|lith|shared|session-server)\//.test(file) ? `${file} is not rax's` : server.has(file) ? `${file} is part of the rax process` : file.startsWith("rax/") && status === "D" ? `${file} was taken away` : null).filter(Boolean);
+    if (why.length) fail(`not a pages-only change since ${core.slice(0, 10)} (${why.slice(0, 3).join("; ")}${why.length > 3 ? `; +${why.length - 3} more` : ""}) — run a full ac-deploy`);
+    const files = changed.map(([, file]) => file).filter((file) => file.startsWith("rax/"));
+    if (!files.length) { say("·", `no rax pages changed since ${core.slice(0, 10)}`); return []; }
+    const tar = execFileSync("git", ["-C", ROOT, "archive", "--format=tar", sha, "--", ...files], { maxBuffer: 256 << 20 });
+    const put = ssh("tar -xmf - -C /opt/ac", tar);
+    if (put.status !== 0) fail("could not put the pages on lith");
+    say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${lap()}`);
+    await purgeEdge(files.map((file) => file.slice(4)));
+    // What a browser gets, at the address it asks (no ?t=: the edge's own copy), against the commit.
+    let ok = true;
+    for (const file of files) {
+      const want = execFileSync("git", ["-C", ROOT, "show", `${sha}:${file}`], { maxBuffer: 64 << 20 });
+      let have = null;
+      for (let attempt = 0; attempt < 6 && !have?.equals(want); attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 700));
+        try { const res = await fetch(`${SITE}/${file}`, { signal: AbortSignal.timeout(15_000) }); if (res.status === 404) { have = want; break; } have = res.ok ? Buffer.from(await res.arrayBuffer()) : null; } catch { have = null; } // (a file rax does not serve is on lith and no browser's)
+      }
+      if (!have?.equals(want)) { ok = false; say("✕", `${SITE}/${file} is not what ${sha.slice(0, 10)} holds`); }
+    }
+    if (ok) say("✓", `served as committed (${files.length} file${files.length === 1 ? "" : "s"}) · ${lap()} in all`);
+    else process.exit(1);
+    return files;
+  } finally { spawnSync("ssh", ["-o", `ControlPath=${socket}`, "-O", "exit", `root@${host}`], { stdio: "ignore" }); done(); }
 }
 
 // Packed on lith from a `git archive` of aesel/ at the commit, never from the
@@ -375,6 +434,14 @@ if (aeselOnly) {
     releaseAesel(sha);
   }
   process.exit((await verifyAesel(sha)) ? 0 : 1);
+}
+
+if (raxOnly) {
+  const ahead = git("rev-list", "--count", "origin/main..main");
+  if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — push first; production only serves what the knot has`);
+  say("→", `shipping rax's pages at ${sha.slice(0, 10)} to lith (nothing restarts)`);
+  await releaseRax(sha);
+  process.exit(0);
 }
 
 if (productsOnly) {
