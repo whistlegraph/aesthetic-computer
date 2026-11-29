@@ -1,0 +1,64 @@
+// 📞 Caller
+// Whoever is speaking, in the corner: the game's lines are said in @jeffrey's
+// voice (voice.mjs), and while one is said his picture is up at the top left
+// with the words beside it, as a call comes in on a codec. The picture is a
+// photograph of him cut down to thirty-six squares a side in four greens
+// (portraits/jeffrey, made once by hand: the digits are the tones, dark to
+// light). While he speaks the mouth opens and shuts.
+export const CALLER = [
+  '333232333333322223233333333332323233',
+  '232323333211000000002333333233323323',
+  '323332320000000000000123333332332323',
+  '333233100000100000000001333333333232',
+  '333320000100000011100000233332323232',
+  '332100101011001121121110023333223233',
+  '322011001101112121111111012333332323',
+  '320010110111212111111111002332333233',
+  '301010101122121212111111100233323323',
+  '110110111222212121111101000133333332',
+  '111101112221221111111111110013323233',
+  '111101122222222121121211111002333323',
+  '111001123322222211112110111000332333',
+  '112011133332212112111101001000233323',
+  '111011233210000011111000000000033333',
+  '110011332110001112110000000000013333',
+  '110012322121000122220000000100012333',
+  '100012332110010012321000000000002233',
+  '010023331021100122232000000100001233',
+  '100033222222111122332100000100000123',
+  '100133322221212223222210100110001113',
+  '011133323222121222332111011110001102',
+  '111133333222212123332101001100101111',
+  '101212333322121123112200000012211120',
+  '101222323221211121120000100012112121',
+  '221233232222112222220001010023212121',
+  '233223323221222221221110101023222232',
+  '022322322222322221110000000033333332',
+  '100012332322221111111000000123233332',
+  '100013232222222222221101100233333332',
+  '100013233222222222211001100323333332',
+  '110002322222222222111000011333333333',
+  '111003232232222222221001010233333333',
+  '112003232222322221221100110023233333',
+  '112102323222222222211101013023333333',
+  '212203323222222222121000002233333333',
+];
+export const CALLER_TONES = [0x06160e, 0x165434, 0x40aa68, 0xbeffd0];
+export const CALLER_SIZE = CALLER.length;
+const MOUTH = { top: 29, bottom: 30, left: 16, right: 21 }; // (where his mouth is in the picture)
+// The picture's tone at a square, the mouth open or shut.
+export function callerTone(column, row, open = false) {
+  if (open && row >= MOUTH.top && row <= MOUTH.bottom && column >= MOUTH.left && column <= MOUTH.right) return 0;
+  return Number(CALLER[row][column]);
+}
+// The words, broken into lines no longer than `columns` letters.
+export function callerLines(text, columns = 26) {
+  const lines = [];
+  let line = '';
+  for (const word of String(text || '').split(/\s+/).filter(Boolean)) {
+    if (line && (line + ' ' + word).length > columns) { lines.push(line); line = word; }
+    else line = line ? line + ' ' + word : word;
+  }
+  if (line) lines.push(line);
+  return lines;
+}

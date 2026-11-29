@@ -192,6 +192,7 @@ import {
 import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
+import { CALLER_SIZE, CALLER_TONES, callerTone, callerLines } from './caller.mjs';
 import { WRIST, wristPose, wristEye, wristZoom, wristDetail, wristPixels } from './wrist.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -1640,6 +1641,7 @@ export async function createView(canvas) {
   const limbOf = (i) => { const c = seatColor(i); if (!limbs.has(c)) limbs.set(c, wearAll(model(({ box }) => box(0, 0, 0.5, 0.3, 0.32, 1, c, INK, PAPER)), MATERIAL.cloth, 0.5)); return limbs.get(c); }; // (an arm's one bone, a unit long: drawn its own length, so it is as thick as a third of that)
   let aimMeet = 20; // (how far along the body's sightline the third-person camera looks, eased)
   let aimReach = 0; // (how far from the middle the crosshair's corners went last frame: what is written round it stands clear of them)
+  let callShown = null; // 📞 { text, until, since }: the line the caller's picture is up for
   let goalBand = null; // (and where the goal's own words were, for the marker's words to keep out of)
   let threatK = 0, threatWas = 0, threatCore = null, threatBox = null; // 👹 how far the crosshair has gone over to a head's (0 … 1): it eases there and eases back, round the last place the head was, so nothing of it jumps when the aim comes on to a head or leaves it
   let cubeModel = null, cubeAt = 0;
@@ -2210,6 +2212,7 @@ export async function createView(canvas) {
     pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
+    call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
     padSaid = null, // 🎮 { id, layout, text }: the pad in the hand, drawn over the controls bottom right, with its name for a few seconds after it is first touched
     seat = 0,
     third = false,
@@ -4830,6 +4833,30 @@ export async function createView(canvas) {
         });
       }
       hudOverlay('network', netModel, W, H);
+    }
+    // 📞 A line is being said: the speaker's picture comes up at the top left, under the corner's own line, with the words beside it, and stays a moment after the last word (caller.mjs). Always with its words: a line heard is a line read.
+    if (call) callShown = { text: call, until: now + 450, since: callShown && now < callShown.until ? callShown.since : now };
+    if (callShown && now < callShown.until && !bare && !xr && !menu && !prompt?.open) {
+      const { unit } = hud, safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
+      const left = -W / 2 + safeX + unit, top = H / 2 - safeY - 28 * unit, open = !!call && Math.floor(now / 110) % 2 === 0;
+      const lines = callerLines(callShown.text), coming = Math.min(1, (now - callShown.since) / 160); // (it opens from a line, as a set switched on)
+      const m = model(({ rect: worldRect, small }) => {
+        const rect = flip(worldRect), S = CALLER_SIZE, shown = Math.max(1, Math.round(S * coming)), from = Math.floor((S - shown) / 2);
+        rect(left - unit, top - (S + 1) * unit, 0.000003, (S + 2) * unit, (S + 2) * unit, 0x40aa68); // the frame
+        rect(left, top - S * unit, 0.000002, S * unit, S * unit, CALLER_TONES[0]);
+        for (let r = from; r < from + shown; r++) {
+          const dim = (r + Math.floor(now / 70)) % 3 === 0; // (scan lines, going down the glass)
+          for (let c = 0; c < S; c++) {
+            const tone = callerTone(c, r, open);
+            if (tone) rect(left + c * unit, top - (r + 1) * unit, 0, unit, unit, CALLER_TONES[dim ? Math.max(1, tone - 1) : tone]);
+          }
+        }
+        const wordsLeft = left + (S + 4) * unit;
+        const say = (t, row, color) => { const cx = wordsLeft + (smallWidth(t) * unit) / 2, y = top - (2 + row * 9) * unit; small(t, cx + unit, y - unit, 0.000002, unit, INK); small(t, cx, y, 0, unit, color); };
+        say('@jeffrey', 0, 0x40aa68);
+        lines.forEach((l, i) => say(l, i + 1, 0xbeffd0));
+      });
+      hudOverlay('call', m, W, H);
     }
     // 📟 Not down, but worth a word: one line where the outage's log goes.
     if (wire && !offline && !menu && !prompt.open) {

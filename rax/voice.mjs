@@ -249,6 +249,9 @@ export function createVoice({ audio, clock, output = null, base = new URL('./voi
     return goal;
   };
 
+  // 📞 What is being said this moment, in its words (the caller's picture and its subtitles: view.mjs), or null.
+  self.saying = () => (manifest && turns.current && turns.busy(clock()) ? turns.current.ids.map((id) => manifest.clips[id]?.text || '').join(' ').trim() || null : null);
+
   // 🧹 Take a line back: what waits under `key` is forgotten, and if it is being said it is faded out. No key: everything.
   self.drop = (key) => { if (turns.drop(key)) hush(); };
   // 🔥 Fetch and decode ahead (a countdown has no time to fetch its numbers): ids, or none for every clip.
