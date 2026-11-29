@@ -81,34 +81,35 @@ function response(events) {
   } }));
 }
 
-test("sketch uses the Aesel provider with its fixed server-funded profile and streams code", async () => {
+test("sketch runs the house's curated default on the router and streams code", async () => {
   let sent, headers, url;
   const chunks = [];
-  const result = await drawSketch("otter", t => chunks.push(t), { env: { ANTHROPIC_CREDITS_KEY: "test" },
+  const result = await drawSketch("otter", t => chunks.push(t), { env: { OPENROUTER_API_KEY: "test", ANTHROPIC_CREDITS_KEY: "unused" },
     fetchImpl: async (u, init) => {
       url = u; sent = JSON.parse(init.body); headers = init.headers;
-      return response([delta("```lisp\n(wipe "), delta("blue)\n```"), end("end_turn")]);
+      return response([delta("```lisp\n(wipe "), delta("blue)\n```"), { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9, cost: 0.001 } }]);
     } });
-  assert.equal(url, "https://api.anthropic.com/v1/messages");
-  assert.equal(sent.model, "claude-opus-5-5");
+  assert.equal(url, "https://openrouter.ai/api/v1/messages");
+  assert.equal(sent.model, "anthropic/claude-sonnet-5.5");
+  assert.equal(headers.Authorization, "Bearer test");
   assert.equal(sent.max_tokens, 4000);
-  assert.deepEqual(sent.output_config, { effort: "low" });
-  assert.equal(sent.fallbacks, "default");
-  assert.equal(headers["anthropic-beta"], "server-side-fallback-2026-07-01");
+  assert.deepEqual(sent.reasoning, { effort: "low" });
   assert.deepEqual(sent.messages, [{ role: "user", content: "otter" }]);
   assert.equal(sent.tools, undefined);
-  assert.deepEqual(result, { program: "(wipe blue)" });
+  assert.deepEqual(result, { program: "(wipe blue)", model: "anthropic/claude-sonnet-5.5", usage: { output_tokens: 9, cost: 0.001 } });
   assert.equal(chunks.join(""), "```lisp\n(wipe blue)\n```");
 });
 
 test("sketch refusals, skips and provider failures do not become generated programs", async () => {
-  const env = { ANTHROPIC_API_KEY: "test" };
+  const env = { OPENROUTER_API_KEY: "test" };
   for (const events of [[delta("SKIP"), end("end_turn")], [delta("no"), end("refusal")]]) {
-    assert.deepEqual(await drawSketch("why", undefined, { env, fetchImpl: async () => response(events) }), { skip: true });
+    const drawn = await drawSketch("why", undefined, { env, fetchImpl: async () => response(events) });
+    assert.equal(drawn.skip, true);
+    assert.equal(drawn.program, undefined);
   }
-  await assert.rejects(drawSketch("otter", undefined, { env, fetchImpl: async () => new Response("busy", { status: 503 }) }), /anthropic 503/);
-  await assert.rejects(drawSketch("otter", undefined, { env, fetchImpl: async () => response([{ type: "error", error: { message: "failed" } }]) }), /anthropic stream/);
-  await assert.rejects(drawSketch("otter", undefined, { env: {} }), /no inference key/);
+  await assert.rejects(drawSketch("otter", undefined, { env, fetchImpl: async () => new Response("busy", { status: 503 }) }), /claude-sonnet-5\.5 503/);
+  await assert.rejects(drawSketch("otter", undefined, { env, fetchImpl: async () => response([{ type: "error", error: { message: "failed" } }]) }), /claude-sonnet-5\.5 stream/);
+  await assert.rejects(drawSketch("otter", undefined, { env: { ANTHROPIC_CREDITS_KEY: "test" } }), /no inference key/);
 });
 
 test("a Claude conversation is marked for the prompt cache at its end and at the user turn before it", async () => {
@@ -152,4 +153,18 @@ test("a refusal that names the cache marks is retried once as the conversation c
   assert.deepEqual(sent[1].messages, body.messages);
   assert.deepEqual(JSON.parse(inferenceProviderRequest({ model: "anthropic/claude-sonnet-5.5", maxTokens: 50, key: "router",
     body: { messages: body.messages.slice(0, 1) } }).init.body).messages, body.messages.slice(0, 1));
+});
+
+test("a direct key Anthropic refuses is retried once on the router", async () => {
+  const { requestHostedInference } = await import("../backend/easel-provider.mjs");
+  const hosts = [];
+  const { response: served, provider } = await requestHostedInference({
+    model: "anthropic/claude-opus-5.5", maxTokens: 100, credits: "dead", key: "router", body: { messages: [{ role: "user", content: "hi" }] },
+  }, async url => {
+    hosts.push(new URL(url).host);
+    return hosts.length === 1 ? Response.json({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, { status: 401 }) : new Response("ok");
+  });
+  assert.deepEqual(hosts, ["api.anthropic.com", "openrouter.ai"]);
+  assert.equal(provider, "openrouter");
+  assert.equal(served.status, 200);
 });

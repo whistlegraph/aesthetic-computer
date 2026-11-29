@@ -18,10 +18,26 @@ import { logPrompt } from "./prompt-log.mjs";
 import { freshenFeed } from "../../backend/mime-feed-engine.mjs";
 import { safe, musical, tuned, share, streamFrom } from "./sketch-lib.mjs";
 import { drawSketch } from "../../backend/aesel-sketch.mjs";
+import { checkBudget, recordUsage } from "../../backend/ai-budget.mjs";
+import { usageBraincells } from "../../backend/easel-paid-credits.mjs";
+import { recordSpend } from "../../backend/braincell-ledger.mjs";
 
 const COLLECTION = "sketches";
 const NEW_PER_HOUR = 60; // fresh generations across everyone; cache hits are free
 const PER_SOURCE_PER_MIN = 6;
+// The house's own account in the free allowance: one day's braincells, the
+// same a handle gets, shared by every new word typed at the prompt. A colon
+// keeps it apart from any handle.
+const HOUSE = "house:prompt";
+
+// What a drawing cost, in braincells, off the house's day.
+async function meter({ model, usage } = {}) {
+  if (!model || !usage) return;
+  const tokens = (usage.input_tokens || 0) + (usage.output_tokens || 0);
+  const braincells = usageBraincells({ model, tokens, cost: usage.cost });
+  await recordUsage(HOUSE, braincells, { model });
+  await recordSpend({ product: "prompt", client: "sketch", handle: HOUSE, model, braincells, paid: false, usage, provider: "openrouter" });
+}
 
 let pieces = [];
 try {
@@ -108,7 +124,9 @@ function start(db, word, silent) {
   return share(word, async (onText) => {
     let result = { skip: true };
     try {
-      result = await settle(db, word, await drawSketch(word, onText));
+      const drawn = await drawSketch(word, onText);
+      await meter(drawn).catch(() => {});
+      result = await settle(db, word, drawn);
     } catch (err) {
       console.error("✏️ sketch failed:", err.message);
       if (silent) try { result = await settle(db, word, { program: silent }); } catch {}
@@ -161,7 +179,8 @@ export async function handler(event) {
     // Someone else's drawing of this word in progress is joined, not counted.
     let job = share(word, null);
     if (!job) {
-      if (throttled(from)) {
+      // The house's day of braincells spent stops fresh drawings until midnight UTC.
+      if (throttled(from) || (await checkBudget(HOUSE)).exhausted) {
         // No budget for a fresh drawing: an old silent one still gets its tune.
         return answer(silent ? await settle(db, word, { program: silent }) : { skip: true });
       }

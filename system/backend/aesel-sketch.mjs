@@ -2,7 +2,11 @@
 // Server-funded; the sketch handler supplies caching and generation throttles.
 // This uses the same provider transport as authenticated Aesel inference,
 // without opening that endpoint's account or wallet boundary to anonymous use.
-import { requestHostedInference } from "./easel-provider.mjs";
+// It runs the house's curated default model on AC's router account, as a
+// signed-in Aesel with no menu of its own does, so every word typed at the
+// prompt is a trial of that path.
+import { requestInference } from "./easel-provider.mjs";
+import { curationMenu, HOUSE_CURATION } from "./aesel-curation.mjs";
 
 const SYSTEM = `You draw a single word as a tiny animated KidLisp program for Aesthetic Computer, with a tune. A visitor typed the word at the prompt and it named nothing, so your drawing is what they see and hear instead of an error. Make it warm, bright and childlike, like a kid's drawing that moves and hums.
 
@@ -46,26 +50,23 @@ Rules:
 - It must run smoothly on a slow single-core computer with no GPU: use at most one of spin, scroll or zoom, never blur or contrast, and keep it under about 30 shapes a frame.
 - If the word isn't something you can draw (a function word, a name, a question, gibberish), reply exactly: SKIP`;
 
-// Ask Claude for the drawing, streaming. `onText` sees each piece of the
-// program as it's written, so the prompt can show the code arriving.
+// Ask the house model for the drawing, streaming. `onText` sees each piece of
+// the program as it's written, so the prompt can show the code arriving.
+// The result carries the model and the provider's usage block for the meter.
 export async function drawSketch(word, onText = () => {}, { env = process.env, fetchImpl = fetch } = {}) {
-  // Anthropic directly when its account has credit, AC's router account when
-  // it refuses for want of it, as authenticated Aesel inference does.
-  const credits = env.ANTHROPIC_CREDITS_KEY || env.ANTHROPIC_API_KEY;
   const key = env.OPENROUTER_API_KEY;
-  if (!credits && !key) throw new Error("no inference key");
-  const { response: res } = await requestHostedInference({
-    model: "anthropic/claude-opus-5.5",
+  if (!key) throw new Error("no inference key");
+  const model = curationMenu(HOUSE_CURATION).default;
+  const res = await requestInference({
+    model,
     maxTokens: 4000,
     reasoning: { effort: "low" },
-    credits,
     key,
-    serverFallbacks: true,
     body: { system: SYSTEM, messages: [{ role: "user", content: word }] },
   }, fetchImpl);
-  if (!res.ok) throw new Error(`anthropic ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`${model} ${res.status}: ${(await res.text()).slice(0, 200)}`);
 
-  let text = "", stop = null, buffer = "";
+  let text = "", stop = null, buffer = "", usage = {};
   const decoder = new TextDecoder();
   const reader = res.body.getReader();
   for (;;) {
@@ -78,14 +79,16 @@ export async function drawSketch(word, onText = () => {}, { env = process.env, f
       buffer = buffer.slice(cut + 2);
       if (!data) continue;
       const event = JSON.parse(data.slice(6));
+      const used = event.usage || event.message?.usage;
+      if (used) usage = { ...usage, ...used };
       if (event.type === "content_block_delta" && event.delta?.type === "text_delta") {
         text += event.delta.text;
         onText(event.delta.text);
       } else if (event.type === "message_delta") stop = event.delta?.stop_reason ?? stop;
-      else if (event.type === "error") throw new Error(`anthropic stream: ${event.error?.message}`);
+      else if (event.type === "error") throw new Error(`${model} stream: ${event.error?.message}`);
     }
   }
-  if (stop === "refusal") return { skip: true };
+  if (stop === "refusal") return { skip: true, model, usage };
   const source = text.trim().replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/, "").trim();
-  return source === "SKIP" || !source ? { skip: true } : { program: source };
+  return source === "SKIP" || !source ? { skip: true, model, usage } : { program: source, model, usage };
 }
