@@ -1,0 +1,417 @@
+% !TEX program = xelatex
+\documentclass[10pt,letterpaper,twocolumn]{article}
+
+% === GEOMETRY ===
+\usepackage[top=0.75in, bottom=0.75in, left=0.75in, right=0.75in, footskip=12pt]{geometry}
+
+% === FONTS ===
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Latin Modern Roman}[
+  Extension=.otf,
+  UprightFont=lmroman10-regular,
+  BoldFont=lmroman10-bold,
+  ItalicFont=lmroman10-italic,
+  BoldItalicFont=lmroman10-bolditalic,
+]
+\setsansfont{Latin Modern Sans}[
+  Extension=.otf,
+  UprightFont=lmsans10-regular,
+  BoldFont=lmsans10-bold,
+  ItalicFont=lmsans10-oblique,
+  BoldItalicFont=lmsans10-boldoblique,
+]
+\setmonofont{Latin Modern Mono}[
+  Extension=.otf,
+  UprightFont=lmmono10-regular,
+  ItalicFont=lmmono10-italic,
+  Scale=0.85,
+]
+% YWFT Processing is used in one place: the title.
+\newfontfamily\acbold{ywft-processing-bold}[
+  Path=../../system/public/type/webfonts/,
+  Extension=.ttf
+]
+
+% === PACKAGES ===
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{graphicx}
+\graphicspath{{./}{figures/}}
+\usepackage{ragged2e}
+\usepackage{microtype}
+\usepackage[font=footnotesize]{caption}
+\usepackage{natbib}
+\usepackage{balance}
+\usepackage{tikz}
+\usetikzlibrary{calc, positioning, arrows.meta}
+
+% === COLORS (AC palette) ===
+\definecolor{acpink}{RGB}{180,72,135}
+\definecolor{acpurple}{RGB}{120,80,180}
+\definecolor{acdark}{RGB}{64,56,74}
+\definecolor{acgray}{RGB}{119,119,119}
+
+% House table and source bundle live one directory up.
+\makeatletter\def\input@path{{../}}\makeatother
+\usepackage{ac-paper-table}
+\usepackage{ac-source-bundle}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{Q}[1]{>{\raggedright\arraybackslash}p{#1}}
+% Table colour carries meaning: teal for what holds, pink for what does not,
+% gold for what holds in part.
+\definecolor{acheld}{RGB}{214,238,228}
+\definecolor{acgone}{RGB}{251,223,233}
+\definecolor{acpart}{RGB}{250,238,204}
+\newcommand{\held}{\cellcolor{acheld}}
+\newcommand{\gone}{\cellcolor{acgone}}
+\newcommand{\partly}{\cellcolor{acpart}}
+
+% === HYPERREF ===
+\hypersetup{
+  colorlinks=true,
+  linkcolor=acpurple,
+  urlcolor=acpurple,
+  citecolor=acpurple,
+  pdfauthor={@jeffrey},
+  pdftitle={What to Call It: Naming the Unit of Play in rax},
+}
+
+% === SECTION FORMATTING ===
+\titleformat{\section}
+  {\normalfont\bfseries\normalsize\raggedright\uppercase}
+  {\thesection.}
+  {0.5em}
+  {}
+\titlespacing{\section}{0pt}{1.2em}{0.3em}
+\titleformat{\subsection}
+  {\normalfont\bfseries\small}
+  {\thesubsection}
+  {0.5em}
+  {}
+\titlespacing{\subsection}{0pt}{0.8em}{0.2em}
+
+% === HEADER/FOOTER ===
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\footnotesize\thepage}
+
+% === CUSTOM COMMANDS ===
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{Aesthetic{\acdot}Computer}
+\newcommand{\rax}{\href{https://rax.ac}{\texttt{rax}}}
+\newcommand{\w}[1]{\textbf{#1}}      % a candidate word
+\newcommand{\cw}[1]{\texttt{#1}}     % a word as it stands in code or at the prompt
+
+\InputIfFileExists{version}{}{%
+  \providecommand{\paperhash}{dev}\providecommand{\paperrev}{?}}
+
+\setlist[itemize]{nosep, leftmargin=1.2em, itemsep=0.1em}
+\setlist[enumerate]{nosep, leftmargin=1.2em}
+
+\setlength{\columnsep}{1.8em}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0.3em}
+\raggedbottom
+\setlength{\bibsep}{0.25em}
+\tolerance=800
+\emergencystretch=1em
+\hyphenpenalty=50
+
+\begin{document}
+
+\twocolumn[{%
+% The paper has no title illustration, so the pals mark sits top right.
+\begin{tikzpicture}[remember picture, overlay]
+  \node[anchor=north east, opacity=0.55, inner sep=0pt] at ($(current page.north east)+(-0.75in,-0.4in)$)
+    {\includegraphics[width=0.36in]{figures/pals}};
+\end{tikzpicture}%
+\begin{center}
+{\acbold\fontsize{26pt}{30pt}\selectfont\color{acdark} What to Call It}\par
+\vspace{0.45em}
+{\itshape\fontsize{14pt}{17pt}\selectfont\color{acpink} Naming the Unit of Play in rax}\par
+\vspace{0.6em}
+{\small\color{acgray} \href{https://prompt.ac/@jeffrey}{@jeffrey} \,\textperiodcentered\, \ac{} \,\textperiodcentered\, ORCID \href{https://orcid.org/0009-0007-4460-4913}{0009-0007-4460-4913} \,\textperiodcentered\, November 29, 2026}\par
+\vspace{0.55em}
+{\color{acpink}\rule{\textwidth}{1.2pt}}
+\vspace{0.5em}
+\end{center}
+
+\begin{quote}
+\small\noindent\textbf{Abstract.}
+\rax{} is a shared 3D world. Inside it there is a structured thing to do: take up the gun, clear waves of flying heads on a bell, break the boss that closes every third wave. I have been calling it a quest. I floated \w{scheme}, then \w{plot}, then ``a smattering of plot, sport, game, quest, story''. This paper tries to settle the word. It reads how sport, theatre, tabletop role-playing, MUDs, online worlds, game studies and Lisp culture name their units of play, and it finds the same three rungs in each: a written \emph{form}, one \emph{occurrence} of it, and the \emph{divisions} inside an occurrence. Most of my candidates are not rivals. They sit on different rungs, or they are kinds of the same thing. Six candidates and three words the reading turned up are weighed on meaning, connotation, typing, collisions and grammar. Two measures are counted from the repository; the rest is judgment and is marked as such. The recommendation is \w{scheme} for the form, \w{run} for one playing of it, the existing \w{wave} and \w{goal} below that, and \w{sport}, \w{quest} and \w{story} as kinds of scheme. The runner-up is to keep \w{game}. Nothing here was tested on a player. The last section says which tests would overturn it.
+\end{quote}
+\vspace{0.5em}
+}]
+
+% ============ 1 ============
+\section{The Question}
+
+\ac{} is driven by short typed words. A program on it is a \emph{piece}, and the choice of that word over ``app'' or ``program'' did real work: it told people what size of thing to make~\citep{scudder2026pieces}. \rax{} is the network's multiplayer 3D world, and it now needs a word of the same weight for the structured thing people do in it.
+
+The word matters for three reasons. Players will say it to each other. Someone will type it. And the code will be organized under it, which means the name decides what gets built next. A unit called a quest grows a quest log. A unit called a sport grows a scoreboard.
+
+I am not sure of the name. This paper does three things about that.
+
+\begin{itemize}
+  \item \textbf{It says what the thing is}, from the code as it stood on November~29, 2026 (Section~\ref{sec:thing}).
+  \item \textbf{It reads the neighbours}: how other fields name a unit of play, and what structure those names share (Section~\ref{sec:survey}).
+  \item \textbf{It weighs the candidates} and ends with one recommendation, one runner-up, and the evidence that would change either (Sections~\ref{sec:weigh} to~\ref{sec:rec}).
+\end{itemize}
+
+% ============ 2 ============
+\section{What the Thing Is}
+\label{sec:thing}
+
+For now \rax{} is one room. Every arrival lands on an open platform the code calls the stage. One gun lies in its middle. A line of text sits over the crosshair and a voice speaks it once when it changes. The line is the \emph{goal}. It reads \cw{grab}. Take the gun and it reads \cw{blast the red heads!} Heads fly in from outside the room and make for the nearest body. One round ends a head. A head that reaches a body ends the body. Between attacks the goal reads \cw{wait for wave 3 on the bell}, because a clock strikes every fifteen seconds and a wave starts only on the strike. Every third wave closes with a boss, and the goal reads \cw{break Brass Molar}. If a head gets someone, the wave count starts again from nothing. The fallen body watches a replay, sees the scores, and is told \cw{pat to stand}~\citep{rax_source}.
+
+That is the unit I have been calling a quest. It is not the only structured play in the world. A room whose name a game claims plays by that game's rules: \cw{botbop} is a side-on arena where you land on heads. Under everything runs the original contest, in which the second arrival starts a match and a frag limit ends it. A dispenser rolls out footballs. And an enemy is already a written record: a name, a body in the object dialect of KidLisp, and a few numbers that choose among laws the room knows how to step~\citep{rax_source}.
+
+So the code has words already. Table~\ref{tab:own} lists them. Two findings in it matter later. First, \cw{round} and \cw{stage} are taken, by a bullet and by a place. Second, \cw{quest} is taken too: \cw{rax/quest/} is the build for the Meta Quest headset, and the README has a section headed ``Quest'' about the browser on that device~\citep{rax_source, verge2021quest}.
+
+\begin{table}[t]
+\centering
+\begin{actable}{Q{0.2\linewidth}|Y}
+\acth{Word} & \acth{What it means in rax today} \\ \hline
+\cw{gametype} & A room that plays by one game's rules (\cw{games.mjs}). One exists: \cw{botbop}. \\ \hline
+\cw{match} & The server's contest: phases, scores, a winner (\cw{match.mjs}). \\ \hline
+\cw{wave} & One attack of heads, started on the bell. \\ \hline
+\cw{goal} & The line over the crosshair, spoken once (\cw{voice.mjs}). \\ \hline
+\cw{round} & \gone A bullet in flight (\cw{rounds.mjs}). \\ \hline
+\cw{stage} & \gone The home platform. Also one phase of a boss. \\ \hline
+\cw{quest} & \gone The headset build (\cw{rax/quest/}).
+\end{actable}
+\caption{rax's own vocabulary, read from the source at commit \texttt{4a6712552d}. Pink cells are words a new name cannot reuse.}
+\label{tab:own}
+\end{table}
+
+One reference could not be followed. \cw{enemies.mjs} cites a paper, ``An Enemy Is a Record,'' at \cw{papers/arxiv-rax-enemies}. That directory is not in the repository at the commit read, so this paper rests on the code comment and not on that paper.
+
+% ============ 3 ============
+\section{How Other Fields Name It}
+\label{sec:survey}
+
+\subsection{Game studies}
+
+The founding definitions describe an activity, not a unit. Huizinga's play is free, outside ordinary life, bounded in time and space, and run by fixed rules. Caillois lists nearly the same properties. Salen and Zimmerman define a game as a system of artificial conflict with a quantifiable outcome. Juul set seven such definitions side by side and drew six features from them, among them rules, a variable outcome, and effort~\citep{juul2003, huizinga1950, caillois1961, salen2003}. Suits has the shortest: playing a game is ``the voluntary attempt to overcome unnecessary obstacles''~\citep{suits1978}.
+
+Two distinctions from this literature bear on the name. Frasca, borrowing from Caillois, separates \emph{paidia}, play with no set objective, from \emph{ludus}, play under rules that define a win or a loss. He adds that a ludus and a \emph{session} of it are different things: ``the first is general, the second is particular''~\citep{frasca1999}. \rax{} is mostly paidia. People walk, build and paint. The thing being named is the ludus inside it.
+
+The second distinction is the quest. Aarseth defines a quest game as one ``with a concrete and attainable goal, which supercedes performance or the accumulation of points,'' and names three basic types: reach a place, last a time, achieve an objective~\citep{aarseth2005, aarseth2004}. Tronstad observes that a solved quest stops being one: ``When meaning is found, the quest is history''~\citep{tronstad2001}. Howard notes that the word belongs mostly to role-playing and adventure games and carries their literature with it~\citep{howard2007}. By these readings the heads on the bell are not a quest. They never end, they are scored, and they are played again exactly as before.
+
+\subsection{Sport}
+
+Sport has the cleanest ladder. Tennis is the sport. One meeting is a match. A match is cut into sets, a set into games, a game into points, and the rules define each by the one below~\citep{itf2026}. Nobody plays ``a tennis.'' The sport is the form and the match is the occurrence. The word itself is older and wider than athletics. It is a shortening of \emph{disport}, to carry the mind away from serious matters, and it first meant any pleasant pastime~\citep{etymonline}.
+
+\subsection{Theatre}
+
+Theatre names the form a \emph{play} and cuts it into acts and scenes. It also gave English the word \emph{plot}, and in a more literal sense than I knew. In the Elizabethan playhouse the plot, or platt, was a sheet: two columns listing the scenes in order and who enters in each. The surviving one at Dulwich has a square hole in it, thought to be for hanging it on a peg backstage~\citep{ioppolo_platt, greg1931}. Gurr adds a caution: the seven that survive differ so much that their exact use is uncertain, and an author's plot, the story in summary, was a different document from the plotter's~\citep{gurr2007}. The Italian comedians had the same object under another name. The \emph{scenario} was an outline of entrances and action, pinned to the back of the scenery, from which the company improvised~\citep{wiki_scenario}.
+
+Aristotle's use is the one that stuck: ``by plot I here mean the arrangement of the incidents''~\citep{aristotle_poetics}. A plot is the order inside a work. It is a property of the thing, not the thing.
+
+\subsection{Tabletop role-playing}
+
+Tabletop games name four rungs. A \emph{campaign} is a linked series of adventures. An \emph{adventure} is the written unit, which TSR sold as a \emph{module} and others call a \emph{scenario}; the terms have never been cleanly separated. A \emph{session} is one meeting of the group. An \emph{encounter} is one event inside it~\citep{wiki_dndadventure, gnomestew2008}.
+
+\subsection{MUDs and online worlds}
+
+In the first MUD the player gathered points and, to reach wizard, had to solve seven of eight \emph{tasks}. LPMud later added a ``quest system'' for the same purpose~\citep{bartle_mud2, bartle1990}. The word then hardened into the standard unit of the online role-playing game: take a job from a character, do it, return. Designers have spent years escaping that shape for shared spaces. Warhammer Online added the \emph{public quest}, a camp that cycles through stages for whoever is near. Guild Wars~2 replaced the static quest with the \emph{dynamic event}, which starts in the world, pushes its objective to everyone present, and scales with the crowd~\citep{johanson2010, tomai2012}. A wave of heads announced to everyone on the platform is one of these.
+
+\subsection{Shooters and party games}
+
+Shooters have their own name for what the stage does. Since \emph{Gears of War~2} in 2008, a co-operative stand against successive, harder waves is a \emph{horde mode}~\citep{guinness_horde, gamesradar2016}. The form is a mode and its division is the wave. \emph{Fall Guys} borrows from television: a playlist is a \emph{show}, one playing is an \emph{episode}, and its parts are \emph{rounds}~\citep{fallguys2020, fallguys_wiki}. Rec Room named its co-operative fight-to-the-boss rooms \emph{Quests}, beside rooms tagged Sports and PvP~\citep{recroom_quests}. That is three of my candidates used at once, as kinds.
+
+Roblox shows what happens when a platform that is itself called a game also calls its contents games. In 2021 it replaced ``game'' with ``experience'' across the site~\citep{verge2021roblox}. The reason was partly legal, but the nesting problem is real and \rax{} has it too.
+
+One precedent is exact. In \emph{Worms Armageddon} a saved set of rules and weapon settings is a \emph{scheme}. The built-in game types are schemes, players write and trade their own, and the file extension is \cw{.wsc}~\citep{worms_schemes_steam, worms_db}. The word has already been used for a written rule-set that a match is played under.
+
+\subsection{Art and tools}
+
+The Fluxus \emph{event score} is a short text that proposes an action and accepts any realization of it~\citep{getty_brecht}. It is the nearest thing in art to what is being named, and AC already governs itself by a document called the score. But in a game with a scoreboard, score means points. In long-form improv the \emph{game} of a scene is its one repeating pattern, which the UCB teachers set against plot: plot is not what is funny~\citep{voss2012}.
+
+Tools name their units by size. Twine calls what you make a \emph{story} and admits the word is a stretch: people make essays and poems with it, ``but Twine needs a word for these things''~\citep{twine_concepts}. PICO-8 has the \emph{cartridge}~\citep{pico8_manual}. AC has the piece.
+
+\subsection{Lisp}
+
+Scheme the language is named after a plan. MIT's AI languages were Planner and then Conniver, so Sussman and Steele called theirs Schemer. The ITS operating system allowed six characters in a file name, ``and so the name was truncated to simply SCHEME and that name stuck''~\citep{sussman1998, steele2006}. KidLisp is a Lisp. A unit of play called a scheme, written in a KidLisp dialect, is a pun with a pedigree, and its players are schemers, which is what Scheme programmers call themselves.
+
+\subsection{What the names share}
+
+Table~\ref{tab:ladder} lines the traditions up. Each has a word for the \emph{form}, the written or agreed thing that can be played again. Each has a word, sometimes only an implied one, for one \emph{occurrence}. Each has words for the \emph{divisions} inside an occurrence.
+
+This explains my confusion. I was asking one word to do three jobs. Sport and game name forms. Match names an occurrence. Wave names a division. Plot names the order of the divisions. Story names what is told afterward. And quest, sport and story, as Rec Room's tags show, also work as \emph{kinds} of form. They are not five rivals for one seat.
+
+\begin{table*}[t]
+\centering
+\begin{actable}{Q{0.2\textwidth}|Y|Y|Y}
+\acth{Tradition} & \acth{Form (written, repeatable)} & \acth{Occurrence (one playing)} & \acth{Divisions} \\ \hline
+Tennis & sport & match & set, game, point \\ \hline
+Elizabethan theatre & play; the \emph{plot} is its backstage outline & performance & scene \\ \hline
+Commedia dell'arte & scenario & performance & scene \\ \hline
+Tabletop role-playing & adventure, module, scenario & session & encounter \\ \hline
+MUDs and online worlds & quest, public quest, dynamic event & (unnamed) & stage \\ \hline
+Horde shooters & mode & (unnamed) & wave \\ \hline
+Fall Guys & show & episode & round \\ \hline
+Worms Armageddon & scheme & game & (not checked) \\ \hline
+Fluxus & event score & realization & (none) \\ \hline
+Twine & story & (unnamed) & passage \\ \hline
+\held rax today & \held gametype & \held match & \held wave, goal
+\end{actable}
+\caption{The same three rungs in eleven traditions. Sources are cited in Section~\ref{sec:survey}; ``unnamed'' means the sources read here give no term, not that none exists. The last row is rax's own code.}
+\label{tab:ladder}
+\end{table*}
+
+% ============ 4 ============
+\section{How the Candidates Were Weighed}
+\label{sec:method}
+
+Each word is judged on five things.
+
+\begin{enumerate}
+  \item \textbf{Meaning.} Does the word's established sense fit what the thing is (Section~\ref{sec:thing}), and which rung does it sit on?
+  \item \textbf{Connotation.} What does it promise a stranger?
+  \item \textbf{Typing.} Length, and how the letters fall under two hands.
+  \item \textbf{Collisions.} With AC's words, rax's words, and famous products.
+  \item \textbf{Grammar.} Does it make a verb, a player-noun and a plural?
+\end{enumerate}
+
+Two of these can be counted. For typing I assigned each letter to a hand and finger by the standard touch-typing chart and counted, for each word, how many adjacent letter pairs switch hands and how many use one finger for two different keys. The largest public study of typing found that pairs typed by alternating hands were about 5 to 20\,ms faster than same-hand pairs for all but slow typists, for whom the effect reversed~\citep{dhakal2018}. So alternation is a small good, and for a hunt-and-peck typist it is none. For collisions I listed every piece on the network at the commit read: 560 names.
+
+The rest is my ear. Meaning is argued from the sources. Connotation and memorability are opinion, and Table~\ref{tab:candidates} marks them so. One piece of psychology bears on them, with care. Names that are hard to pronounce are judged less familiar and riskier, and amusement-park rides with such names were judged both more likely to make one sick and more exciting~\citep{song2009}. For a game, a slightly strange word cuts both ways.
+
+% ============ 5 ============
+\section{What Can Be Counted}
+\label{sec:counted}
+
+\textbf{AC's words are short.} Of the 560 pieces, the median name is five characters long. Half (284) are five or under and 359 are six or under. A six-letter word is at the long end of normal. A four-letter word is typical.
+
+\textbf{Four of the words are already pieces.} \cw{plot} is a glyph and icon editor from 2021. \cw{game} is a minimal game template. \cw{play} is an audio player. \cw{wave} is a hand-tracking piece. \cw{stage} is taken as well. No piece is named \cw{scheme}, \cw{sport}, \cw{quest}, \cw{story}, \cw{ploy} or \cw{run}.
+
+\textbf{Prefixes.} No piece begins with \cw{sch}, \cw{spo} or \cw{sto}. Four begin with \cw{sc} and all are \cw{screen} words or one snake. Seven begin with \cw{pl}, among them \cw{play}, \cw{plot} and \cw{ploo}. A typed \cw{sch} would be unambiguous at three letters. A typed \cw{plo} would not.
+
+\textbf{Under the hands.} Table~\ref{tab:typing} gives the count. \cw{scheme} is the longest candidate and the best alternator: four of its five pairs switch hands and none repeats a finger. \cw{plot} and \cw{ploy} are short but sit under the right hand.
+
+\begin{table}[t]
+\centering
+\begin{actable}{Y|r|l|r|r}
+\acth{Word} & \acth{Len} & \acth{Hands} & \acth{Alt} & \acth{Same} \\ \hline
+\held scheme & 6 & \texttt{LLRLRL} & \held 4 of 5 & 0 \\ \hline
+plot & 4 & \texttt{RRRL} & 1 of 3 & \gone 1 \\ \hline
+sport & 5 & \texttt{LRRLL} & 2 of 4 & \gone 1 \\ \hline
+game & 4 & \texttt{LLRL} & 2 of 3 & 0 \\ \hline
+quest & 5 & \texttt{LRLLL} & 2 of 4 & 0 \\ \hline
+story & 5 & \texttt{LLRLR} & 3 of 4 & 0 \\ \hline
+ploy & 4 & \texttt{RRRR} & \gone 0 of 3 & \gone 1 \\ \hline
+run & 3 & \texttt{LRR} & 1 of 2 & \gone 1
+\end{actable}
+\caption{Each word on a QWERTY keyboard. Hands: which hand takes each letter. Alt: adjacent pairs that switch hands. Same: pairs that use one finger for two keys. Teal is the best value in a column, pink the worst. The differences are worth milliseconds~\citep{dhakal2018}; length matters more.}
+\label{tab:typing}
+\end{table}
+
+% ============ 6 ============
+\section{The Candidates}
+\label{sec:weigh}
+
+\textbf{Scheme.} The word came into English from the Greek for form or figure. By the 1640s it meant a program of action and the outline of a book, and by 1718 a plan devised to attain some end; the devious overtone crept in after that~\citep{etymonline}. So a scheme is first a written shape and second a plan with a little mischief in it. Both fit. The thing in rax is a record of goals, enemies and rules, and what players do with it is conspire. It sits on the form rung. It has the Worms precedent and the Lisp joke. It verbs: we scheme, we are schemers. It collides with no piece. Its costs are three. It is six letters. Its spelling is hard for a child, though \emph{school} teaches the same three letters. And in American English a scheme is often a fraud, where in British English it is as often a pension plan~\citep{cambridge_scheme}. On a network that also sells tokens, ``join my scheme'' will draw the pyramid joke. I think the joke is survivable. That is opinion.
+
+\textbf{Plot.} Plot fails as the unit for three reasons, and the survey supplied the first. A plot is the arrangement of incidents inside a work. People do not play a plot. They play something that has one. Second, the oldest sense of the word is a small piece of ground, and that sense is alive in building games, where a plot is a claimed parcel~\citep{etymonline, plotsquared}. \rax{} is a world where people build on lots. Third, \cw{plot} is already a piece. But the word has a good second use. The Elizabethan plot was the list of scenes hung backstage. A scheme's ordered list of goals is exactly that sheet, and could be called its plot.
+
+\textbf{Sport.} A sport is a form with rules, bodies and spectators, played again and again without a story. That is \cw{botbop}, the football and the frag match. It is not all of rax's play, and it names a class more than a single authored thing. Its verb is weak. As a \emph{kind} of scheme it is right.
+
+\textbf{Game.} This is the true word and the worn one. Its root is lovely for a multiplayer world: Old English \emph{gamen}, joy, from a compound meaning people together~\citep{etymonline}. But rax is itself called a game, \cw{game} is a piece, and the code already says gametype. Roblox met this nesting and left the word. It stays the word everyone will use in speech whatever I choose.
+
+\textbf{Quest.} Quest is the word a stranger would understand soonest. It also has a verb and a living idiom in ``side quest.'' But Aarseth's quest ends and outranks points, Tronstad's cannot be done twice, and the heads on the bell are endless, scored and repeated. The word promises a journey rax does not have. And the collision is inside the house: \cw{rax/quest/} is the headset build. As a kind of scheme, for one that does end, it is right.
+
+\textbf{Story.} A story is what is told after. Tronstad says accomplished quests are the stuff stories are made from, and are not to be confused with them. \rax{} already makes the story: every death is replayed before the body stands. Story has no verb, and the feed products own the plural. As a kind, for a scheme that is told and cannot be lost, it works.
+
+\textbf{What the reading turned up.} \w{Run} is the occurrence word from roguelikes and it is a verb first: run a scheme, a good run. \w{Match} is the incumbent occurrence word and fits a contest between sides. \w{Ploy} is the dark horse. In Scots a ploy is an enterprise, then ``a light-hearted plan or enterprise for one's own amusement, an escapade, a piece of fun, a frolic,'' then a party~\citep{dsl_ploy}. It is scheme and play in four letters. It has no verb, and in standard English it means only a trick.
+
+\begin{table*}[t]
+\centering
+\begin{actable}{Q{0.075\textwidth}|Y|Y|Y|Q{0.2\textwidth}}
+\acth{Word} & \acth{Sense and rung} & \acth{Connotation (opinion)} & \acth{Collisions} & \acth{Verdict} \\ \hline
+scheme & A written shape, then a plan. Form. & Mischief, conspiracy; fraud to an American ear. & Scheme the Lisp (wanted). Worms (precedent). ``Color scheme.'' No piece. & \held The form. Recommended. \\ \hline
+plot & The order of incidents; a parcel of ground. A property, not a unit. & Conspiracy; story; land. & \cw{plot} is a piece. Land plots in building games. & \partly Not the unit. The goal list inside a scheme. \\ \hline
+sport & A repeatable contest of bodies. Form, as a class. & Fair, physical, watched. & None in AC. & \partly A kind of scheme. \\ \hline
+game & The general word. Form. & Plain, friendly, worn. & \cw{game} is a piece. rax is a game. \cw{gametype} in code. & \partly Runner-up: change nothing. \\ \hline
+quest & A goal that ends and outranks points. Form. & Fantasy, journey, errand. & Meta Quest. \cw{rax/quest/} is the headset build. & \partly A kind of scheme. \\ \hline
+story & What is told afterward. & Passive; told to you. & Feed ``stories.'' Twine. & \partly A kind of scheme. \\ \hline
+run & One attempt, start to end. Occurrence. & Quick, repeatable. & \cw{run\&gun} is a piece. & \held The occurrence. \\ \hline
+match & One contest between sides. Occurrence. & Fair, even. & In code already. & \held Kept, for contests. \\ \hline
+ploy & Scots: a frolic. English: a trick. Form. & Sly, small. & None. & \partly Wild card.
+\end{actable}
+\caption{The candidates. Sense is argued from the sources in Sections~\ref{sec:survey} and~\ref{sec:weigh}; collisions are counted in Section~\ref{sec:counted}; the connotation column is one English speaker's ear. Teal: recommended. Gold: has a place, but not as the unit.}
+\label{tab:candidates}
+\end{table*}
+
+% ============ 7 ============
+\section{One Word or Several}
+\label{sec:several}
+
+Every tradition in Table~\ref{tab:ladder} uses several words, one to a rung. None uses several words on the \emph{same} rung for what is structurally one thing. Tabletop gaming tried, with adventure, module and scenario, and its own glossaries now have to explain that the three mean the same.
+
+That argues for one word on the form rung and for letting the other candidates do other work. If rax had a sport type, a quest type and a story type, each would need its own loader, its own list and its own sentence of explanation, and the first scheme that was half sport and half quest would have no home. One container with a kind tag costs nothing and keeps the smattering.
+
+Figure~\ref{fig:vocab} is the proposal. A \w{scheme} is the written form. A \w{run} is one playing of it, and when two sides contest it the run is a \w{match}, as the server already says. Inside a run are \w{waves} and \w{goals}, unchanged. A scheme's kind is \w{sport}, \w{quest} or \w{story}. Its ordered goals, if a word is wanted, are its \w{plot}. \w{Game} remains what everyone calls all of it.
+
+Read this way the heads on the bell are a scheme of the sport kind: endless, scored, repeatable. I was calling a sport a quest.
+
+\begin{figure}[t]
+\centering
+\input{figures/vocabulary-tikz.tex}
+\caption{The proposed vocabulary. One word to a rung. The kinds are tags on a scheme, not separate units, and the lowest rung is what the code already has.}
+\label{fig:vocab}
+\end{figure}
+
+% ============ 8 ============
+\section{Recommendation}
+\label{sec:rec}
+
+\textbf{Use scheme.} It is the only candidate that names the written form, collides with nothing in AC, makes a verb and a player-noun, carries the Lisp lineage on purpose, and has a precedent in a game where players write and trade the things. Its length is within AC's normal range and it types better than its length suggests.
+
+\textbf{Runner-up: keep game.} The code says gametype and people will say game regardless. Keeping it costs nothing and teaches nothing. It is the right choice if the tests below go against scheme, and it is what happens by default if I do not decide.
+
+\textbf{Wild card: ploy.} If scheme is too long or too crooked, ploy is the four-letter word with nearly the same meaning and a better secret history.
+
+Here is what would change the answer.
+
+\begin{itemize}
+  \item \textbf{Spelling.} Tell ten people the word aloud and have them type it. If more than two get it wrong, the six letters cost more than I think, and ploy or game wins.
+  \item \textbf{The fraud reading.} Put ``join my scheme'' in front of people who do not know Lisp. If the first reaction is suspicion and not a grin, the word works against a network that wants strangers to walk in.
+  \item \textbf{Authorship.} The word earns its place only if schemes are written records, as enemies now are. If the units stay hand-built in JavaScript and number three or four, there is no form to name and gametype is enough.
+  \item \textbf{One kind only.} If every scheme that gets made is a contest, sport and match already cover it. If every one is a chain of goals with an end, quest has earned the collision.
+  \item \textbf{A child's ear.} KidLisp is for children. If a ten-year-old cannot say what a scheme is after one run, the name has failed whatever its pedigree.
+\end{itemize}
+
+% ============ 9 ============
+\section{Limits and Privacy}
+\label{sec:limits}
+
+No player was asked anything. Every claim about how a word sounds is mine, and I am one American English speaker who likes Lisp. That is a biased ear for this question in particular.
+
+The survey is a reading, not a census. It leans on English, on commercial games I already knew to look for, and on what a search engine returned in an afternoon. The four books of the play canon are quoted as Juul quotes them, not from the page. Several product facts rest on wikis and one forum thread; they are the only sources that record community vocabulary, and they are marked as what they are in the references. I believe the Danish and Spanish cognates of scheme are neutral words for a form or an outline, but I did not check a dictionary. The headset collision is about confusion, not law: no trademark search was done, and nothing here is legal advice.
+
+The typing count uses the textbook finger chart. Most people do not type that way, and the cited study found the alternation benefit absent in slow typists.
+
+Searches ran through AC's own search service, backed by Exa, on November~29, 2026. Queries named topics only: no person, handle, or private project went into one. The code was read from the public repository at commit \texttt{4a6712552d}. No analytics, chat or player data were used. The Platter was consulted for prior naming work; the one public precedent distinguishes the name of a practice from the name of an app, which is the same move as the rungs here.
+
+% ============ 10 ============
+\section{Conclusion}
+
+I went looking for the best of six words and found that they were not competing. Every field that names play uses a small ladder, and my candidates were scattered up and down it.
+
+The form is a scheme. One playing of it is a run. The bell still calls the wave and the crosshair still gives the goal. Sport, quest and story are what kind of scheme it is. Plot is the list on the peg backstage.
+
+A scheme is a shape before it is a plan and a plan before it is a trick. That is the right order for something people will write, then run, then get away with.
+
+\bibliographystyle{plainnat}
+{\footnotesize\bibliography{references}}
+
+\end{document}

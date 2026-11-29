@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "paper": "What to Call It: Naming the Unit of Play in rax",
+  "pdf": "naming-play.pdf",
+  "pdfSha256": "08539b4b50b9a58b2866fde570a02669144f4a3bc287229afbcaa87a0b1d722c",
+  "visualInference": true,
+  "reviewer": { "kind": "visual-inference", "name": "Claude" },
+  "reviewedAt": "2026-11-29T23:30:00Z",
+  "brand": {
+    "canonicalName": "Aesthetic.Computer",
+    "dotColor": "#B44887",
+    "design": "pass",
+    "checks": { "period": "pass", "dotColor": "pass" },
+    "notes": "Every wordmark goes through the \\ac macro, bibliography included. Pink period confirmed at 500 dpi in the byline and in the first sentence of Section 1, and at page resolution in the two self-citations on page 7. The paper has no title illustration; the pals mark sits top right of page 1. All four tables use the house actable. Pages inspected at 180 dpi: 1 to 7, final build."
+  },
+  "expectedFigures": 0,
+  "figures": [],
+  "expectedDiagrams": 1,
+  "diagrams": [
+    {
+      "id": "vocabulary",
+      "page": 5,
+      "crop": [0.5, 0.06, 0.43, 0.225],
+      "design": "pass",
+      "checks": { "tangents": "pass", "type": "pass", "balance": "pass", "spaceUse": "pass", "hierarchy": "pass", "edgeRouting": "pass" },
+      "notes": "Three rounded boxes in one vertical line: scheme, run, wave and goal. Grey rung labels sit left with clear air, notes sit right and none touches a box or an arrow. Two straight downward arrows, no crossings. Labels read at normal size; the notes are the smallest type and remain legible. The figure fills the column width."
+    }
+  ]
+}

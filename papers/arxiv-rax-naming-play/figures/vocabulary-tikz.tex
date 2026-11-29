@@ -1,0 +1,20 @@
+% The proposed vocabulary as three rungs. One column wide.
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  rung/.style={draw=acdark, rounded corners=3pt, line width=0.6pt, inner sep=5pt,
+    minimum width=2.3cm, minimum height=0.8cm, align=center},
+  lab/.style={font=\sffamily\scriptsize\bfseries, text=acgray, anchor=east},
+  note/.style={font=\sffamily\scriptsize, text=acdark, anchor=west, align=left, text width=3.3cm},
+  flow/.style={-{Stealth[length=4pt]}, line width=0.6pt, draw=acdark}]
+  \node[rung, fill=acpink!14] (s) at (0,0) {\textbf{scheme}};
+  \node[rung, fill=actablecream] (r) at (0,-1.75) {\textbf{run}};
+  \node[rung, fill=acsoftteal] (w) at (0,-3.5) {\textbf{wave}, \textbf{goal}};
+  \draw[flow] (s) -- (r);
+  \draw[flow] (r) -- (w);
+  \node[lab] at (-1.45,0) {FORM};
+  \node[lab] at (-1.45,-1.75) {OCCURRENCE};
+  \node[lab] at (-1.45,-3.5) {DIVISION};
+  \node[note] at (1.45,0) {Written once: goals, enemies, rules. Its kind is a tag: sport, quest or story.};
+  \node[note] at (1.45,-1.75) {One playing of a scheme, start to end. A \emph{match} when two sides contest it.};
+  \node[note] at (1.45,-3.5) {What the bell and the crosshair already say. No change.};
+\end{tikzpicture}
