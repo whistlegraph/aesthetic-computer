@@ -85,7 +85,7 @@ if (flag('check')) {
     const wav = join(OUT, 'check.wav');
     // (a second of quiet either side: whisper does badly with a clip that is all word)
     execFileSync(FFMPEG, ['-loglevel', 'error', '-y', '-i', join(HERE, c.file), '-af', 'adelay=600,apad=pad_dur=0.8', '-ar', '16000', '-ac', '1', wav]);
-    const heard = spawnSync('whisper-cli', ['-m', model, '-l', 'en', '-np', '-nt', '--prompt', 'rax, a game: grab, blast the red heads, wave, kill.', '-f', wav], { encoding: 'utf8' }).stdout.trim().replace(/\s+/g, ' ');
+    const heard = spawnSync('whisper-cli', ['-m', model, '-l', 'en', '-np', '-nt', '--prompt', 'rax, a game: grab, blast, pat, wave, kill.', '-f', wav], { encoding: 'utf8' }).stdout.trim().replace(/\s+/g, ' ');
     // (whisper writes digits for numbers and "rax" for "racks": either spelling of a word counts, and so do words it ran together)
     const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
     const spell = (s) => norm(s).split(' ').map((w) => DIGITS[Number(w)] && /^\d+$/.test(w) ? DIGITS[Number(w)] : w);

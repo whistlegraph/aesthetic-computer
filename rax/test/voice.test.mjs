@@ -240,9 +240,9 @@ test('the batch on disk: every line of lines.json has its clip, and the game\'s 
     assert.ok(c.stress >= 0 && c.stress < c.dur, `${l.id}: the stress is inside the clip`);
   }
   // what client.mjs puts over the crosshair (its `goal:` near the end of the file)
-  const goals = ['tap for the scores', 'tap when ready', 'tap to stand', 'standing', 'double kill!', 'multi kill!', 'mega kill!', 'giga kill!', 'tera kill!', 'rax kill!',
+  const goals = ['pat for the scores', 'pat when ready', 'pat to stand', 'standing', 'double kill!', 'multi kill!', 'mega kill!', 'giga kill!', 'tera kill!', 'rax kill!',
     'rax cannot be reached: click to retry', 'rax is restarting: back in a moment', 'connecting to rax', 'sign-in did not go through: trying again', 'sign-in failed: reload to try again',
-    'still signing in: rax just restarted', 'signing in', 'hold home to play', 'click to play', 'new rax shipping', 'rax is coming back', 'grab', 'break Brass Molar', 'break the boss', 'blast the red heads!',
+    'still signing in: rax just restarted', 'signing in', 'hold home to play', 'click to play', 'new rax shipping', 'rax is coming back', 'grab', 'break Brass Molar', 'break the boss', 'blast!',
     ...Array.from({ length: 10 }, (_, i) => `wait for wave ${i + 1} on the bell`), ...Array.from({ length: 10 }, (_, i) => `${i + 1}`)];
   for (const g of goals) assert.ok(phraseFor(g, manifest), `"${g}" can be said`);
   assert.equal(phraseFor('wait for wave 11 on the bell', manifest), null); // (past ten: silent until "eleven" is a line)

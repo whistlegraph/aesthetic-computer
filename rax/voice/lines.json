@@ -15,8 +15,8 @@
   },
   "lines": [
     { "id": "grab", "text": "grab", "mood": "excited", "inflect": 0.6, "notes": ["D3"], "priority": 1 },
-    { "id": "blast-the-red-heads", "text": "blast the red heads", "mood": "excited", "inflect": 0.6, "notes": ["D3", "D3", "E3", "G3"], "priority": 1 },
-    { "id": "wait-for-wave", "text": "wait for wave", "notes": ["B2", "B2", "D3"] },
+    { "id": "blast", "text": "blast", "mood": "excited", "inflect": 0.6, "notes": ["G3"], "priority": 1 },
+    { "id": "wait-for-wave", "text": "wait for wave", "notes": ["E3", "D3", "B2"] },
     { "id": "wave", "text": "wave", "notes": ["D3"] },
     { "id": "on-the-bell", "text": "on the bell", "notes": ["B2", "A2", "G2"], "stress": "bell" },
     { "id": "break", "text": "break", "mood": "excited", "inflect": 0.6, "notes": ["D3"], "priority": 1 },
@@ -30,9 +30,9 @@
     { "id": "tera-kill", "text": "tera kill", "say": "terra kill", "mood": "shout", "inflect": 0.6, "notes": ["G3", "G3"], "when": "now", "priority": 2 },
     { "id": "rax-kill", "text": "rax kill", "say": "racks kill", "mood": "shout", "inflect": 0.6, "notes": ["G3", "D3"], "when": "now", "priority": 2 },
 
-    { "id": "tap-for-the-scores", "text": "tap for the scores", "notes": ["B2", "B2", "B2", "D3"] },
-    { "id": "tap-when-ready", "text": "tap when ready", "notes": ["B2", "B2", "D3"] },
-    { "id": "tap-to-stand", "text": "tap to stand", "notes": ["B2", "B2", "E3"] },
+    { "id": "pat-for-the-scores", "text": "pat for the scores", "notes": ["D3", "B2", "A2", "G2"] },
+    { "id": "pat-when-ready", "text": "pat when ready", "notes": ["G2", "B2", "D3"] },
+    { "id": "pat-to-stand", "text": "pat to stand", "notes": ["B2", "D3", "G3"] },
     { "id": "standing", "text": "standing", "notes": ["D3"] },
     { "id": "click-to-play", "text": "click to play", "notes": ["D3", "B2", "D3"] },
     { "id": "hold-home-to-play", "text": "hold home to play", "notes": ["D3", "E3", "B2", "D3"] },
