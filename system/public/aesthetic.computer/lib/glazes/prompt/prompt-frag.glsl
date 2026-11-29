@@ -205,10 +205,14 @@ void main()
     float t = iTime * 0.001; // iTime is ms
     float wobble = sin(t * (2.0 * PI / SWAY_PERIOD))
                  + 0.3 * sin(t * (2.0 * PI / SWAY_PERIOD) * 2.3 + 1.7);
+    // It also nods toward and away from the glass on a slower count of its
+    // own, and breathes a little.
+    float nod = sin(t * 0.83 + 0.6) + 0.4 * sin(t * 0.31);
+    float breath = 1.0 + 0.07 * sin(t * 0.61) + 0.03 * sin(t * 1.9 + 2.0);
     vec3 swayLight = vec3(
         lightDirection.x + wobble * SWAY_AMOUNT,
         lightDirection.y,
-        lightDirection.z);
+        lightDirection.z + nod * 0.07);
     normLightDirection = normalize(swayLight);
 
     vec2 uv = v_texc * 2. - vec2(1.);
@@ -226,7 +230,9 @@ void main()
     vec3 pos = ro + rd * nearIntersectionDist;
     vec3 stepAbs, stepCol;
 
-    float offset = iTime;
+    // A new dither pattern 24 times a second: held still it is a fixed
+    // speckle on the glass, the same dots whatever is drawn under them.
+    float offset = floor(t * 24.0) * 17.0;
     if (freezeGrain != 0)
     {
         offset = 0.0;
@@ -266,7 +272,7 @@ void main()
         if (colorValue.w == 0.0) continue;
         stepAbs = exp(-colorValue.w * fogStepDistance * (i == 0 ? headStartCam : 1.0) * colorValue.xyz);
         stepCol = vec3(1.) - stepAbs;
-        volCol += stepCol * volAbs * (lightPower * lightColor * directLight(pos, ldir, headStartShadow) * phase);
+        volCol += stepCol * volAbs * (lightPower * breath * lightColor * directLight(pos, ldir, headStartShadow) * phase);
         volAbs *= stepAbs;
     }
 
@@ -317,7 +323,11 @@ void main()
     color = clamp(mix(vec3(luma), color, VHS_SATURATION), 0.0, 1.0);
     color = pow(color, vec3(VHS_GAMMA));
     color = mix(color, color * color * (3.0 - 2.0 * color), VHS_CONTRAST);
-    color *= 1.0 - VHS_SCANLINE * step(0.5, fract(gl_FragCoord.y / 3.0));
+    // Scanlines crawl up the glass, and a soft bright bar rolls down it
+    // every seven seconds, as on a tube out of step with the camera.
+    color *= 1.0 - VHS_SCANLINE * step(0.5, fract((gl_FragCoord.y + tt * 5.0) / 3.0));
+    float bar = fract((1.0 - v_texc.y) - tt / 7.0);
+    color *= 1.0 + 0.06 * smoothstep(0.0, 0.12, bar) * (1.0 - smoothstep(0.12, 0.3, bar));
     color += (random(gl_FragCoord.xy + fract(tt * 7.0) * 289.0) - 0.5) * VHS_GRAIN;
 
     color = clamp(color, 0.0, 1.0);

@@ -106,16 +106,23 @@ fn wrapped(uv: vec2f, texel: vec2f, seconds: f32) -> vec4f {
   if smear.a == 0.0 { return vec4f(0); }
   let distance = abs(2.0 * volumeRadius / ray.z) + volumeRadius;
   let grain = pos.xy - floor(pos.xy / 289.0) * 289.0;
-  let offset = select(frame.time % 289.0, 0.0, freezeGrain != 0);
-  let camJitter = noise(grain - offset);
-  let shadowJitter = noise(grain + offset);
+  // The sampling dither is small and takes a new pattern 24 times a second.
+  // At full strength and held still (as it was here) it is a fixed speckle
+  // on the glass, the same dots whatever is drawn under them.
+  let offset = select((floor(seconds * 24.0) * 17.0) % 289.0, 0.0, freezeGrain != 0);
+  let camJitter = mix(0.5, noise(grain - offset), 0.25);
+  let shadowJitter = mix(0.5, noise(grain + offset), 0.25);
   let refracted = mix(vec3f(0,0,1), ray, radialBlurAmount * mix(1.0, 0.25, day));
   let sway = sin(seconds * 1.5707963) + 0.3 * sin(seconds * 1.5707963 * 2.3 + 1.7);
-  let direction = normalize(vec3f(lightDirectionX + sway * 0.13, lightDirectionY, lightDirectionZ));
+  // The light leans side to side, nods toward and away from the glass on a
+  // slower count of its own, and breathes a little.
+  let nod = sin(seconds * 0.83 + 0.6) + 0.4 * sin(seconds * 0.31);
+  let direction = normalize(vec3f(lightDirectionX + sway * 0.2, lightDirectionY, lightDirectionZ + nod * 0.07));
+  let breath = 1.0 + 0.07 * sin(seconds * 0.61) + 0.03 * sin(seconds * 1.9 + 2.0);
   let light = normalize(direction + vec3f(shadowJitter - 0.5, noise(refracted.xy + shadowJitter) - 0.5, 0) * 0.18);
   let phase = 0.78539816 * (1.0 - anisotropy * anisotropy) /
     pow(1.0 + anisotropy * (anisotropy - 2.0 * dot(-light, refracted)), 1.5);
-  let energy = lightPower * vec3f(lightColorX, lightColorY, lightColorZ) * phase;
+  let energy = lightPower * breath * vec3f(lightColorX, lightColorY, lightColorZ) * phase;
   let stepSize = length(distance * refracted) / f32(fogIterations);
   var volume = vec3f(0);
   var transmission = vec3f(1);
@@ -138,8 +145,12 @@ fn wrapped(uv: vec2f, texel: vec2f, seconds: f32) -> vec4f {
   color = pow(saturate(mix(vec3f(dot(color, vec3f(0.299,0.587,0.114))), color, 1.3)), vec3f(1.7));
   color = mix(color, color * color * (3.0 - 2.0 * color), 0.85);
   let fragCoord = vec2f(pos.x, frame.size.y - pos.y);
-  color *= 1.0 - 0.07 * step(0.5, fract(fragCoord.y / 3.0));
-  color = saturate(color + (noise(fragCoord + fract(seconds * 7.0) * 289.0) - 0.5) * 0.05);
+  // Scanlines crawl up the glass, and a soft bright bar rolls down it every
+  // seven seconds, as on a tube out of step with the camera.
+  color *= 1.0 - 0.07 * step(0.5, fract((fragCoord.y + seconds * 5.0) / 3.0));
+  let bar = fract(uv.y - seconds / 7.0);
+  color *= 1.0 + 0.06 * smoothstep(0.0, 0.12, bar) * (1.0 - smoothstep(0.12, 0.3, bar));
+  color = saturate(color + (noise(fragCoord + fract(seconds * 7.0) * 289.0) - 0.5) * 0.012);
   if day > 0.5 { color = mix(1.0 - src, 1.0 - color, 0.35); }
   let alpha = pow(smear.a, 1.1);
   return vec4f(color * alpha, alpha);

@@ -17,7 +17,7 @@ uniforms.digitpain0 = {
 uniforms.prompt = {
   "1i:fogIterations": 48,        // Raymarch steps (more = deeper, better sampled)
   "1i:shadowIterations": 10,     // Shadow steps (more = smoother, deeper shadows)
-  "1i:freezeGrain": 1,
+  "1i:freezeGrain": 0,           // 1 holds the sampling dither still: a fixed speckle on the glass
   "1f:focalLength": 1,
   "1f:screenScale": 1,
   "1f:shadowRange": 1,
