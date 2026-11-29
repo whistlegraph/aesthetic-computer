@@ -9,6 +9,13 @@ if HookCLI.handleIfPresent(CommandLine.arguments) { exit(0) }
 // on-disk cache and exits before any menubar bootstrap.
 if LedgerCLI.handleIfPresent(CommandLine.arguments) { exit(0) }
 
+// `slab-menubar --pad-deck-shot <folder>` draws Pad Hand's deck for every
+// kind of pad into PNGs and exits: a way to look at it with no pad in the hand.
+if let flag = CommandLine.arguments.firstIndex(of: "--pad-deck-shot"), flag + 1 < CommandLine.arguments.count {
+    PadDeck.shots(to: CommandLine.arguments[flag + 1])
+    exit(0)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 // Isolated editor mode is also useful for UI verification without a second menubar daemon.

@@ -340,6 +340,7 @@ final class PadHand {
                 event.setIntegerValueField(.mouseEventDeltaY, value: Int64(dy))
                 event.post(tap: .cghidEventTap)
             }
+            if zoom > 1.01 { ZoomLens.aimTrack(p, factor: zoom) } // (the lens follows in the same frame)
         }
 
         let right = shaped(g.rightThumbstick.xAxis.value, g.rightThumbstick.yAxis.value)

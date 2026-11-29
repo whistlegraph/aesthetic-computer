@@ -189,8 +189,28 @@ enum ZoomLens {
         }
         aiming = true
         let factor = exp(log(aimMax) * p)
-        apply(origin: point, factor: factor)
+        apply(origin: aimOrigin(for: point, factor: factor), factor: factor)
         return factor
+    }
+
+    /// Where the magnified view is centred so that what is under the pointer stays under the pointer: the
+    /// screen closes in ON the mouse and the pointer does not jump to the middle (it did: the view was
+    /// centred on the pointer itself). At 1× that is the screen's own middle; the closer in, the nearer the
+    /// pointer. As the pointer then moves, the view slides with it in proportion, edge to edge.
+    private static func aimOrigin(for point: CGPoint, factor: CGFloat) -> CGPoint {
+        var display = CGMainDisplayID(), count: UInt32 = 0
+        if CGGetDisplaysWithPoint(point, 1, &display, &count) != .success || count == 0 { display = CGMainDisplayID() }
+        let bounds = CGDisplayBounds(display), centre = CGPoint(x: bounds.midX, y: bounds.midY), f = max(1, factor)
+        return CGPoint(x: point.x - (point.x - centre.x) / f, y: point.y - (point.y - centre.y) / f)
+    }
+
+    /// The same, for every frame the pointer moves while the lens is held: called from the pad's own
+    /// display-paced thread right after it moves the pointer, so the view and the pointer move as one and
+    /// a part-squeezed lens does not judder. It only sets the view; taking the lens up and letting it go
+    /// are `aim`'s.
+    static func aimTrack(_ point: CGPoint, factor: CGFloat) {
+        guard factor > zoomedThreshold else { return }
+        apply(origin: aimOrigin(for: point, factor: factor), factor: factor)
     }
 
     static func zoomOut(animated: Bool = false) {
