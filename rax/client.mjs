@@ -2288,7 +2288,7 @@ function connect(adopt = null) {
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
       // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick };
-      if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-200);
+      if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter);
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();

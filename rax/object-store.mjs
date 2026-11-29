@@ -287,6 +287,15 @@ export class ObjectStore {
       return true;
     });
   }
+  // 🧽 The floor's paint alone is taken off, and kept beside what was cleared before (`unpainted`), so it can be put back. Builds and screens stay.
+  unpaint(room, by = null) {
+    return this.transact((data) => {
+      if (data.tiles?.[room] && Object.keys(data.tiles[room]).length) ((data.unpainted ||= {})[room] = { at: Date.now(), by, tiles: data.tiles[room] });
+      if (data.tiles) delete data.tiles[room];
+      if (data.tileFades) delete data.tileFades[room];
+      return true;
+    });
+  }
   // Standing KidLisp screens, one per $code prompt: { id, owner, code, x, z, yaw, at }.
   // (standing: screens a place has of its own, { room: [screen] }, set by the
   // server and never kept here; one of the same id written down earlier gives way.)

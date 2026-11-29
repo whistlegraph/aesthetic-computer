@@ -37,7 +37,7 @@ export const CLIP = 12;
 export const SCATTER = 7, SCATTER_SPREAD = 0.075, SCATTER_CLIP = 6, SCATTER_SECONDS = 0.8;
 const clipOf = (it) => (it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
-export const STAINS = 160; // 🩸 the most stains a floor keeps
+export const STAINS = 240; // 🩸 the most stains and marks a floor keeps
 // 👹 A flying head: its size, its speed (and the fastest a late wave flies), how near it must come to bite, how far outside the room it comes from, the seconds between two of a wave and between waves, how many the first wave has less one, and how long a bitten body lies before it stands again.
 export const HEAD = { r: 0.42, speed: 3.2, fastest: 7, bite: 0.75, from: 14, gap: 0.9, rest: 4, first: 1, down: 3, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
 export const INPUT_BATCH = 12, INPUT_QUEUE = HORIZON, INPUT_GRACE = HORIZON, INPUT_SLACK = 3;
@@ -428,6 +428,15 @@ export class Match {
     for (let k = 0; k < 4; k++) lay(x + dx * (1 + this.random() * 2) + (this.random() - 0.5) * 1.6, z + dz * (1 + this.random() * 2) + (this.random() - 0.5) * 1.6, size * (0.25 + this.random() * 0.35));
   }
 
+  // 👣 A mark on the floor at (x, z), one square of it: where a round struck it (shade 3, dark) or where a foot came down (shade 4, pale). Kept with the stains and told as they are, but a mark gives way before blood does when the floor is full, and a new one is not a reason to tell the whole floor again.
+  mark(x, z, shade = 3) {
+    if (Math.abs(x) > this.half - 0.1 || Math.abs(z) > this.half - 0.1 || !this.walls.some((b) => b.slab)) return;
+    const row = [Math.round(x * 100) / 100, Math.round(z * 100) / 100, 0.1, shade];
+    this.stains.push(row);
+    if (this.stains.length > STAINS) { const old = this.stains.findIndex((r) => r[3] >= 3); this.stains.splice(old < 0 ? 0 : old, 1); }
+    this.emit('stain', { stain: row });
+  }
+
   // 🎯 A target takes a hit: nothing moves it and nothing ends it; it only
   // says how much, where it was struck (the page pops the number).
   strike(t, attacker, amount, at) {
@@ -653,6 +662,7 @@ export class Match {
           Object.assign(b, { vx: v.x, vy: v.y, vz: v.z });
           b.bounces++;
           this.emit('ricochet', { at: { x: b.x, y: b.y, z: b.z } });
+          if (surface.normal.y > 0.7 && Math.abs(b.y) < 0.2) this.mark(b.x, b.z, 3); // (off the floor: it leaves a pock there)
           continue;
         }
         Object.assign(b, along(b, dir, at));
@@ -914,6 +924,11 @@ export class Match {
           const left = input.bike && p.bike;
           if (board) p = { ...p, x: board.x, z: board.z }; // (in at its seat: the hop in)
           p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half);
+          // 👣 Walking on the floor leaves a print every pace (0.9 m), one square, where the foot came down.
+          if (p.alive && p.onGround && !p.bike && Math.abs(p.y - CFG.eyeHeight) < 0.06) {
+            if (!s.trod) s.trod = { x: p.x, z: p.z };
+            else if (Math.hypot(p.x - s.trod.x, p.z - s.trod.z) > 0.9) { s.trod = { x: p.x, z: p.z }; this.mark(p.x, p.z, 4); }
+          }
           if (board && p.bike) { board.rider = p.seat; board.lidAt = this.tick; board.from = stood; } // (where it stood: the hop in is drawn from there, bike.mjs hopAt)
           // 🤸 Getting out is a hop too: up and out over the left side.
           if (left && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }

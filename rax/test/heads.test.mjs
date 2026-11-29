@@ -177,3 +177,23 @@ test('a body in the office under the roof is reached through the door, not throu
   assert.equal(inside, 0, 'no head was ever inside a solid');
   assert.ok(bitten, 'and it found the way in');
 });
+
+test('a round off the roof leaves a pock and a walk leaves prints, a square each, and blood outlasts them', async () => {
+  const { STAINS } = await import('../match.mjs');
+  const { WORLD, roofBoxes } = await import('../world.mjs');
+  const m = new Match(), seat = m.join();
+  m.setWalls(roofBoxes(WORLD));
+  const p = m.seats[seat];
+  Object.assign(p.player, { x: 0, z: 0 });
+  for (let k = 0; k < HZ; k++) m.step();
+  m.stains = []; m.events = [];
+  for (let k = 0; k < HZ * 2; k++) { p.queue.push({ seq: 1000 + k, yaw: 0, pitch: 0, fwd: 1, right: 0, buttons: 0 }); m.step(); }
+  const prints = m.stains.filter((r) => r[3] === 4);
+  assert.ok(prints.length >= 3, 'a print each pace'); assert.ok(m.events.some((e) => e.type === 'stain' && e.stain[3] === 4));
+  m.bullets.push({ x: 3, y: 1, z: 3, vx: 0, vy: -32, vz: 4, owner: -1, born: m.tick, safeUntil: 0, bounces: 0, id: 77 });
+  for (let k = 0; k < 6; k++) m.step();
+  assert.ok(m.stains.some((r) => r[3] === 3 && Math.abs(r[0] - 3) < 0.3), 'a pock where it struck');
+  m.stain(1, 1, 1); const blood = m.stains.filter((r) => r[3] < 3).length;
+  for (let k = 0; k < STAINS * 2; k++) m.mark((k % 20) - 10, 2, 4);
+  assert.equal(m.stains.length, STAINS); assert.equal(m.stains.filter((r) => r[3] < 3).length, blood, 'the blood is all still there');
+});

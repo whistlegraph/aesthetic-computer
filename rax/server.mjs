@@ -247,6 +247,11 @@ export function createRaxServer({
       builders.broadcast(STAGE);
     });
   }).catch((e) => console.warn('[rax] the stage was not cleared', e?.message));
+  // 🧽 The roof's squares are bare again, once (2026-11-28, @jeffrey: "reset the texture / make it unpainted squares"): the paint on home's floor is taken off and kept (ObjectStore.unpaint), and the floor is painted on as before.
+  void loaded.then(() => {
+    if (store.data.stageUnpainted || process.env.NODE_TEST_CONTEXT) return;
+    return store.unpaint(STAGE, 'unpaint').then(() => store.transact((data) => { data.stageUnpainted = Date.now(); return true; })).then(() => builders.broadcast(STAGE));
+  }).catch((e) => console.warn('[rax] the roof was not unpainted', e?.message));
   // 🏢 The houses beside the tower come down (2026-11-17): a home is a floor
   // of the tower. What stood inside each goes up to its handle's floor; both
   // ledgers are kept as they stood (geography.before-houses.json,

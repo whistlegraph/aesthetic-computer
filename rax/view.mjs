@@ -2461,6 +2461,12 @@ export async function createView(canvas) {
         // (One picture, not a heap of shapes: every stain is put down on a grid of quarter-metre squares over the floor, the darkest winning where they lie on one another, and the grid is drawn as runs of squares, a row at a time, one face each. A hundred and sixty stains were thirty-two hundred triangles turned every frame; so drawn they are a few hundred, however many there are, and never more than the grid holds.)
         const CELL = 0.25, N = Math.ceil((2 * half) / CELL), grid = new Uint8Array(N * N);
         stains.forEach(([x, z, size, shade], n) => {
+          // 👣 (A mark is one square: a round's pock dark, a footprint pale. Blood lies over either.)
+          if (shade >= 3) {
+            const i = Math.floor((x + half) / CELL), j = Math.floor((z + half) / CELL);
+            if (i >= 0 && i < N && j >= 0 && j < N) grid[j * N + i] = Math.max(grid[j * N + i], shade === 3 ? 2 : 1);
+            return;
+          }
           for (let k = 0; k < 5; k++) {
             const a = n * 2.399 + k * 1.2566, off = k ? size * 0.32 : 0, r = size * (k ? 0.22 + ((n * 7 + k * 13) % 10) * 0.016 : 0.42), cx = x + Math.cos(a) * off, cz = z + Math.sin(a) * off;
             const i0 = Math.max(0, Math.floor((cx - r + half) / CELL)), i1 = Math.min(N - 1, Math.floor((cx + r + half) / CELL));
@@ -2469,12 +2475,12 @@ export async function createView(canvas) {
               const dx = (i + 0.5) * CELL - half - cx, dz = (j + 0.5) * CELL - half - cz;
               // (A ragged edge: the rim is kept or dropped square by square, by the square's own place.)
               const d = Math.hypot(dx, dz) / r, rag = ((i * 73 + j * 151 + n * 31) % 10) / 10;
-              if (d < 0.72 + rag * 0.34) grid[j * N + i] = Math.max(grid[j * N + i], 1 + (shade % 3));
+              if (d < 0.72 + rag * 0.34) grid[j * N + i] = Math.max(grid[j * N + i], 3 + (shade % 3));
             }
           }
         });
         stainModel = model(({ quad }) => {
-          const inks = [0, 0x7a0c14, 0x8f1119, 0x5e0810], y = 0.013;
+          const inks = [0, paletteName === 'day' ? 0xa9afbd : 0x4b4f5e, 0x0d0e13, 0x7a0c14, 0x8f1119, 0x5e0810], y = 0.013; // (a footprint, a pock, and blood's three)
           for (let j = 0; j < N; j++) for (let i = 0; i < N;) {
             const c = grid[j * N + i];
             if (!c) { i++; continue; }
