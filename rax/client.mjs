@@ -80,6 +80,7 @@ const query = new URLSearchParams(location.search);
 // (rax.ac/~studio, as aesthetic.computer/rax~studio). `?room=` is still read
 // (the prompt's paper loads the page that way) but never written.
 // 🧊 A cube of the lattice is asked for by its numbers (rax.ac/~1,0,-2, ~2:0,0,0: lattice.mjs) and becomes its room key.
+const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a finger, not a mouse
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
 const requestedRoom = cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
@@ -2287,6 +2288,8 @@ function connect(adopt = null) {
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
     replayLog.push(data);
     if (replayLog.length > 380) replayLog.shift();
+    // 🎞️ (The replay keeps its own: what the room said up to the death and a moment past it, and nothing after. The log goes on forgetting its oldest, and a replay read from it lost its beginning a little more each time round, then stopped being shown at all: 2026-11-28.)
+    if (replay?.log && !replay.full) { replay.log.push(data); if (data.tick >= replay.tick + REPLAY_ON * HZ + 2) replay.full = true; }
     if (Array.isArray(data.stains)) stains = data.stains;
     playback.receive(data.tick, latestAt);
     bodies.receive(data.moves, data.players, latestAt);
@@ -2302,7 +2305,7 @@ function connect(adopt = null) {
       if (event.type === 'streak' && event.seat === seat && seat >= 0) { streakNote = { n: event.n, at: performance.now() }; sfx.streak(event.n); }
       // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
       if (event.type === 'frag' && event.seat === seat && seat >= 0) { downStep = 0; downAt = performance.now(); downCursor = { x: 0, y: 0 }; }
-      if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick };
+      if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick, log: replayLog.slice(), full: false };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null);
       if (event.type === 'poke') sfx.poke();
@@ -3464,16 +3467,18 @@ let replayLog = [], replay = null, stains = [];
 // (A body in the replay is shown on its own steps, as it is live: the room takes a body's moves in bursts, several in one tick and none in the next, so by the room's ticks it stands and jumps, and a fall, a metre a tick, was seen to skip. Counted back from the step it died on, one step a tick, it goes as it went.)
 function replayBody(i, again) {
   let end = null;
-  for (let k = replayLog.length - 1; k >= 0; k--) if (replayLog[k].tick <= replay.tick) { end = replayLog[k]; break; }
+  const log = replay.log || replayLog;
+  for (let k = log.length - 1; k >= 0; k--) if (log[k].tick <= replay.tick) { end = log[k]; break; }
   const last = end?.moves?.[i];
-  return Number.isFinite(last) ? interpolate(replayLog, last + (again - replay.tick), i, 0, true) : interpolate(replayLog, again, i);
+  return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true) : interpolate(log, again, i);
 }
 function replayTick(now) {
   if (!replay || seat < 0 || player?.alive !== false) { if (replay && player?.alive !== false && now - replay.at > 400) replay = null; return null; }
   const since = now - replay.at - REPLAY_WAIT;
   if (since < 0) return null;
   const span = (REPLAY_BACK + REPLAY_ON) * HZ, first = replay.tick - REPLAY_BACK * HZ;
-  if (replayLog.length < 2 || replayLog[0].tick > first + 30) return null; // (not enough kept: it is not shown)
+  const log = replay.log || replayLog;
+  if (log.length < 2 || log[0].tick > first + 30) return null; // (not enough kept: it is not shown)
   return first + ((since / 1000) * HZ) % span;
 }
 // ✋ Down, a body does not stand again by itself (2026-11-28, @jeffrey: "you shouldnt auto respawn … click 3 times with three sounds … replay, top scores and ready … tap tap tap"). Its death is shown again; a tap brings the scores; a tap asks if it is ready; a tap stands it up (the room waits for that word: match.mjs ready). A tap is a click, a touch, space, enter or F, or a pad's A, trigger or its like; each has its own note, the third the highest.
@@ -4376,6 +4381,7 @@ function step(now, xr) {
   const displayed = presentation.sample(debt / DT, elapsed);
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayAt = replay && replayLog.length ? (() => { const t = replayTick(now); const p = t === null ? null : replayBody(seat, t); return p ? [t, p.x, p.y, p.z] : null; })() : null; // (?debug: where this body is in the replay this frame)
+  if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
@@ -4420,7 +4426,7 @@ function step(now, xr) {
     }
   }
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
-  const again = replayTick(now), then = again === null ? null : replayLog.find((s) => s.tick >= again) || replayLog.at(-1);
+  const again = replayTick(now), then = again === null ? null : (replay?.log || replayLog).find((s) => s.tick >= again) || (replay?.log || replayLog).at(-1);
   const shownPlayers = connected ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
     if (again !== null) return replayBody(i, again); // 🎞️ (everyone as they were)
     if (i === seat) return interpolate(history, tick, i);
@@ -4573,12 +4579,13 @@ function step(now, xr) {
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
     goal: downed() ? { text: ['tap for the scores', 'tap when ready', 'tap to stand', 'standing'][Math.min(3, downStep)], symbol: 'click', plain: true, whole: true, color: Math.floor(now / 300) % 2 ? [0xffe066, 0x8fd3ff, 0x7dff7a, 0x7dff7a][Math.min(3, downStep)] : 0xffffff }
       : streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', symbol: 'skull', whole: true, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
+      // (Not on a phone: a page under the prompt there is seldom the focused one, though every touch reaches it, and it said 'click to play' for good.)
       // 🪟 The window is not the one in front, so nothing a pad or a key does reaches it: it says how to come back to it. In the Mac app a controller's Home button, held, brings it forward where System Settings › Game Controllers is set so (window.acFocusButton, which the app sets then: PadRouter.focusScript).
       // 🔌 What the page is waiting for, said whole, whenever it has no body and is not looking on by choice: the wire, the sign-in, a sign-in that is slow, one that failed. Never a silent drone.
       : ws?.readyState !== WebSocket.OPEN ? { text: /UNAVAILABLE/.test(notice) ? 'rax cannot be reached: click to retry' : /DISCONNECTED/.test(notice) ? 'rax is restarting: back in a moment' : 'connecting to rax', symbol: 'plug', whole: true, color: 0x8fd3ff }
       : seat < 0 && authState === 'failed' ? { text: authTries < 2 ? 'sign-in did not go through: trying again' : 'sign-in failed: reload to try again', symbol: 'lock', whole: true, color: 0xff6b6b }
       : signingIn() ? { text: authState === 'slow' ? 'still signing in: rax just restarted' : 'signing in', symbol: 'lock', whole: true, color: 0x8fd3ff }
-      : !document.hasFocus() && !document.hidden && sheetOpen ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'click to play', symbol: 'click', plain: true, ...(Array.from(navigator.getGamepads?.() || []).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
+      : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'click to play', symbol: 'click', plain: true, ...(Array.from(navigator.getGamepads?.() || []).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', symbol: 'gun', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
