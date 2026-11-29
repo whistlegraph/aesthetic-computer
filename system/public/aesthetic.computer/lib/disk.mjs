@@ -7693,6 +7693,12 @@ function executeLispCode(source, api, isAccumulating = false) {
       }
       globalKidLispInstance.frameCount++;
 
+      // The shorthand a piece is written in (`w/2`, `(min w h)*0.3`) is
+      // expanded here, as a full-screen piece expands it when it loads.
+      // Without this an embedded program got the bare token `w/2` for a
+      // coordinate and lost every `)*k` multiplier.
+      globalKidLispInstance.ast = globalKidLispInstance.precompileAST(globalKidLispInstance.ast);
+
       // Normal KidLisp evaluation (dollar codes already resolved)
       const result = globalKidLispInstance.evaluate(globalKidLispInstance.ast, api, globalKidLispInstance.localEnv);
       // console.log(`🔍 Evaluation result:`, result);
