@@ -617,6 +617,11 @@ export class Sfx {
 
   // Items.
   // (`arp`: an SMG's round, counted from the trigger's pull: the pistol's crack a step further up a minor seventh, two octaves and down again, shorter and with less of a blast, so a held trigger plays a run.)
+  // 🔥 A run of kills: as many notes as there are kills in it, going up a major chord and over, each a little louder, and a held one at the top.
+  streak(n = 2) {
+    const steps = [0, 4, 7, 12, 16, 19, 24], count = Math.min(steps.length, Math.max(2, n));
+    for (let i = 0; i < count; i++) this.voice(330 * 2 ** (steps[i] / 12), i === count - 1 ? 0.42 : 0.1, { at: i * 0.07, volume: 0.05 + i * 0.008, type: i === count - 1 ? 'square' : 'triangle' });
+  }
   // (`scatter`: a shotgun's: a bigger charge and a lower, longer report, with the slide worked after it.)
   shot(arp = null, scatter = false) {
     if (scatter) {

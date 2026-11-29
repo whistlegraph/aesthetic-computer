@@ -197,3 +197,20 @@ test('a round off the roof leaves a pock and a walk leaves prints, a square each
   for (let k = 0; k < STAINS * 2; k++) m.mark((k % 20) - 10, 2, 4);
   assert.equal(m.stains.length, STAINS); assert.equal(m.stains.filter((r) => r[3] < 3).length, blood, 'the blood is all still there');
 });
+
+test('one shot that ends more than one is a run: a round goes on through a head to the one behind it, and separate shots are not', () => {
+  const { m, seat } = stage();
+  for (let k = 0; k < HZ; k++) m.step();
+  const h = m.heads[0], said = () => m.events.filter((e) => e.type === 'streak').map((e) => [e.seat, e.n]);
+  const row = (n) => Array.from({ length: n }, (_, i) => ({ ...h, id: `head-r${i}`, x: 3, y: 3, z: 4 + i * 1.2, vx: 0, vy: 0, vz: 0 }));
+  m.heads = row(3); m.headsOwed = 0; m.events = [];
+  m.bullets = [{ x: 3, y: 3, z: 2, vx: 0, vy: 0, vz: 32, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 501, tally: { n: 0 } }];
+  for (let k = 0; k < 12; k++) m.step();
+  assert.equal(m.events.filter((e) => e.type === 'headpop').length, 3, 'all three, by the one round');
+  assert.deepEqual(said(), [[seat, 2], [seat, 3]]);
+  // (Two heads, two shots: nothing is said.)
+  m.heads = row(2); m.events = [];
+  for (const [n, z] of [[0, 4], [1, 5.2]]) m.bullets.push({ x: 3, y: 3, z: z - 0.7, vx: 0, vy: 32, vz: 0.01, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 600 + n, tally: { n: 0 } });
+  for (let k = 0; k < 4; k++) m.step();
+  assert.deepEqual(said(), []);
+});

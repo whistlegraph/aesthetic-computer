@@ -356,6 +356,7 @@ export class Match {
       const g = this.aimFrom(p, f, h);
       // Visible, dodgeable rounds; at most 24 in the air.
       // (A shotgun throws SCATTER of them at once: the first where the aim is, the rest round it, each a little off across and up or down.)
+      const tally = { n: 0 }; // 🔥 (the kills this pull makes: streak)
       for (let n = 0; n < (it.scatter ? SCATTER : 1); n++) {
         let d = g;
         if (n) {
@@ -363,7 +364,7 @@ export class Match {
           d = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
         }
         this.bullets.push({ ...h, vx: d.x * 32, vy: d.y * 32, vz: d.z * 32, owner: p.seat, born: this.tick,
-          safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId });
+          safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally });
       }
       while (this.bullets.length > 36) this.bullets.shift();
       this.emit('shot', { seat: p.seat, at: h, ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
@@ -426,6 +427,12 @@ export class Match {
     const dx = dir?.x || 0, dz = dir?.z || 0;
     lay(x + dx * 0.6, z + dz * 0.6, size);
     for (let k = 0; k < 4; k++) lay(x + dx * (1 + this.random() * 2) + (this.random() - 0.5) * 1.6, z + dz * (1 + this.random() * 2) + (this.random() - 0.5) * 1.6, size * (0.25 + this.random() * 0.35));
+  }
+
+  // 🔥 One shot that ends more than one: a round goes on through what it ends, and a shotgun's shot are one pull, so every kill a pull makes is counted together (`tally`, shared by the rounds of the pull). From the second on it is said (a double kill, a multi kill, a mega kill and on: client.mjs STREAKS). Kills one after another by separate shots are not a run.
+  streak(b) {
+    if (!b?.tally || !this.seats[b.owner]) return;
+    if (++b.tally.n >= 2) this.emit('streak', { seat: b.owner, n: b.tally.n });
   }
 
   // 👣 A mark on the floor at (x, z), one square of it: where a round struck it (shade 3, dark) or where a foot came down (shade 4, pale). Kept with the stains and told as they are, but a mark gives way before blood does when the floor is full, and a new one is not a reason to tell the whole floor again.
@@ -676,6 +683,7 @@ export class Match {
           // 🧟 Any round ends a zombie: it comes down or comes apart like a body (seat 3's green).
           this.zombies = this.zombies.filter((z) => z !== zombie);
           this.zombieKills.push(zombie.id);
+          this.streak(b);
           // (👹 A flying head has no body to come apart as: it bursts where it is.)
           // (`off`: where on the head the round struck, from its middle, each way -1 to 1: its bits are thrown from that side.)
           if (zombie.head) this.stain(zombie.x, zombie.z, 0.9, dir);
@@ -683,7 +691,7 @@ export class Match {
             off: { x: Math.max(-1, Math.min(1, (b.x - zombie.x) / HEAD.r)), y: Math.max(-1, Math.min(1, (b.y - zombie.y) / HEAD.r)), z: Math.max(-1, Math.min(1, (b.z - zombie.z) / HEAD.r)) } });
           else this.emit('gib', { seat: 3, zombie: true, attacker: b.owner, kind: 'shot', zone: hitZone(zombie, b),
             at: { x: zombie.x, y: zombie.y - 0.8, z: zombie.z }, hit: { x: b.x, y: b.y, z: b.z }, dir: { x: dir.x, y: dir.y, z: dir.z } });
-          b.dead = true;
+          // (The round goes on through it, to whatever is behind: it was stopped here until 2026-11-28.)
         }
         if (watcher) {
           // 🚁 A drone a round meets goes up in a burst; its watcher is set down again (client.mjs 'downed').
@@ -697,6 +705,7 @@ export class Match {
           const head = b.y > body.y - 0.25;
           this.hit(body, b.owner, 100, dir, 6, null);
           if (head) this.emit('headshot', { seat: body.seat, attacker: b.owner });
+          if (!body.alive && body.seat !== b.owner) this.streak(b);
           // 🎯 A round from the room beside: the kill is its shooter's, there (server.mjs credits it).
           if (!body.alive && b.owner < 0 && b.from) this.credits.push({ from: b.from, by: b.by });
           if (!body.alive) {
