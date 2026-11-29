@@ -940,6 +940,30 @@ function clampVolume(value) {
   return Math.max(0, Math.min(1, numeric));
 }
 
+// 🔊 The volume a person sets (the prompt's `volume`, the Mac app's slider):
+// kept across loads, and over everything the page plays. It is its own number
+// beside masterVolume, which the runtime moves for itself (a mime card out of
+// view is 0, the reel 0 or 1) and must not be mistaken for a person's wish.
+// What goes through the speaker's gain node takes it there; an <audio>
+// element takes it in its own volume.
+let userVolume = (() => {
+  try {
+    const kept = localStorage.getItem("ac-volume");
+    return kept === null ? 1 : clampVolume(kept);
+  } catch { return 1; }
+})();
+let speakerGainNode = null; // Set in boot, when the audio graph is made.
+
+function applyUserVolume(nextValue) {
+  userVolume = clampVolume(nextValue);
+  try { localStorage.setItem("ac-volume", String(userVolume)); } catch {}
+  if (speakerGainNode) speakerGainNode.gain.value = userVolume;
+  applyMasterVolume(masterVolume); // (the elements' volumes are worked out again)
+  // rax under the paper has an audio graph of its own (rax/sfx.mjs): it is told.
+  try { for (const frame of document.querySelectorAll("iframe")) frame.contentWindow?.postMessage({ type: "ac:volume", value: userVolume }, location.origin); } catch {}
+  return userVolume;
+}
+
 function applyMasterVolume(nextValue) {
   masterVolume = clampVolume(nextValue);
 
@@ -948,14 +972,14 @@ function applyMasterVolume(nextValue) {
   }
 
   if (backgroundMusicEl) {
-    backgroundMusicEl.volume = backgroundMusicBaseVolume * masterVolume;
+    backgroundMusicEl.volume = backgroundMusicBaseVolume * masterVolume * userVolume;
   }
 
   for (const id in streamAudio) {
     const stream = streamAudio[id];
     if (stream?.audio) {
       const base = Number.isFinite(stream.baseVolume) ? stream.baseVolume : 1;
-      stream.audio.volume = base * masterVolume;
+      stream.audio.volume = base * masterVolume * userVolume;
     }
   }
 
@@ -977,6 +1001,10 @@ if (!window.AC._biosGuarded) {
   window.AC.getClockRate = () => masterClockRate;
   window.acSetMasterVolume = window.AC.setMasterVolume;
   window.acGetMasterVolume = window.AC.getMasterVolume;
+  window.AC.setVolume = (value) => applyUserVolume(value);
+  window.AC.getVolume = () => userVolume;
+  window.acSetVolume = window.AC.setVolume;
+  window.acGetVolume = window.AC.getVolume;
 }
 
 // 🔍 CDP Debug State - Expose piece state for browser automation
@@ -3654,7 +3682,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const ext = Safari ? "m4a" : "ogg";
       backgroundMusicEl.src = origin + backgroundTrackURLs[n] + "." + ext;
       backgroundMusicBaseVolume = clampVolume(volume);
-      backgroundMusicEl.volume = backgroundMusicBaseVolume * masterVolume;
+      backgroundMusicEl.volume = backgroundMusicBaseVolume * masterVolume * userVolume;
       if (audioContext) {
         backgroundMusicEl.play();
       }
@@ -3918,7 +3946,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     sfxStreamGain.connect(audioStreamDest);
 
     speakerGain = audioContext.createGain();
-    speakerGain.gain.value = 1;
+    speakerGain.gain.value = userVolume;
+    speakerGainNode = speakerGain;
     speakerGain.connect(audioContext.destination);
 
     if (audioContext.state === "running") {
@@ -20348,7 +20377,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         const audio = new Audio();
         if (withCors) audio.crossOrigin = "anonymous";
         audio.src = bustedUrl;
-        audio.volume = baseVolume * masterVolume;
+        audio.volume = baseVolume * masterVolume * userVolume;
         audio.loop = loop === true;
         if (Number.isFinite(startTime) && startTime > 0) {
           // Set the initial playback position before sound starts, including
@@ -20489,7 +20518,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (streamAudio[id]?.audio) {
         const baseVolume = clampVolume(volume);
         streamAudio[id].baseVolume = baseVolume;
-        streamAudio[id].audio.volume = baseVolume * masterVolume;
+        streamAudio[id].audio.volume = baseVolume * masterVolume * userVolume;
         if (streamAudio[id].sampleId) sfxPlaying[streamAudio[id].sampleId]?.update({ volume: baseVolume, duration: 0.03 });
       }
       return;
@@ -20663,6 +20692,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "fullscreen-enable") {
       curReframeDelay = 0;
       enableFullscreen();
+      return;
+    }
+
+    if (type === "volume") {
+      applyUserVolume(content);
       return;
     }
 

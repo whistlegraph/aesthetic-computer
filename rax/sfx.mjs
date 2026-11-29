@@ -24,7 +24,19 @@ export class Sfx {
   // Electron plays without a gesture; a browser waits for the first input.
   wake() {
     try {
-      if (!this.audio) { this.audio = new AudioContext(); this.heal(); }
+      if (!this.audio) {
+        this.audio = new AudioContext();
+        // 🔊 AC's volume (the prompt's `volume`, the Mac app's slider) is over everything here too. Every sound in rax is joined to `audio.destination`, so that name is given a gain of our own that leads to the true one: the host page's number where rax is under the paper (it says when it changes), else the one kept on this origin.
+        try {
+          const out = this.audio.createGain(), truly = this.audio.destination;
+          const kept = () => { try { const v = window.parent !== window && window.parent.acGetVolume ? window.parent.acGetVolume() : localStorage.getItem('ac-volume'); return v === null || v === undefined || !Number.isFinite(Number(v)) ? 1 : Math.max(0, Math.min(1, Number(v))); } catch { return 1; } };
+          out.gain.value = kept();
+          out.connect(truly);
+          Object.defineProperty(this.audio, 'destination', { value: out });
+          addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'ac:volume' && Number.isFinite(e.data.value)) out.gain.value = Math.max(0, Math.min(1, e.data.value)); });
+        } catch {}
+        this.heal();
+      }
       this.loadScream(); // (so it is there before the first fall)
       if (this.audio.state !== 'running') return this.audio.resume();
     } catch {}

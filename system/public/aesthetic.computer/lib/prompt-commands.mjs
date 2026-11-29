@@ -37,6 +37,9 @@ export const commandDescriptions = {
   notifs: "Enable notifications",
   nonotifs: "Disable notifications",
   scream: "Scream over every screen",
+
+  // 🔊 Sound
+  volume: "Set how loud everything is, 0 to 100",
   
   // 📷 Camera
   selfie: "Take a selfie",

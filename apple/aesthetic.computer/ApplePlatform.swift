@@ -283,6 +283,53 @@ final class ACNativeWebView: WKWebView {
     }
 
     override func cursorUpdate(with event: NSEvent) { restoreACCursor() }
+
+    // MARK: 🔊 The volume menu
+    //
+    // ⌃click (the Mac's own second click) opens a menu of this app's, with a
+    // slider for AC's volume: the page's `volume`, kept by the page, so the
+    // prompt's command and this slider move one number. A right click is the
+    // page's (a piece draws or aims with it, and lib/pen.mjs takes the
+    // browser's menu away), so it is left alone. Not while a page has the
+    // pointer held (rax's mouse-look): there ⌃click is a click.
+    private var volumeLabel: NSTextField?
+
+    override func mouseDown(with event: NSEvent) {
+        guard event.modifierFlags.contains(.control), !PointerLock.active else { return super.mouseDown(with: event) }
+        evaluateJavaScript("typeof window.acGetVolume === 'function' ? window.acGetVolume() : null") { [weak self] value, _ in
+            guard let self else { return }
+            guard let now = (value as? NSNumber)?.doubleValue else { return self.pageMouseDown(event) } // (a page that is not AC's: its own click)
+            NSMenu.popUpContextMenu(self.volumeMenu(at: now), with: event, for: self)
+        }
+    }
+
+    private func pageMouseDown(_ event: NSEvent) { super.mouseDown(with: event) }
+
+    private func volumeMenu(at value: Double) -> NSMenu {
+        let menu = NSMenu()
+        let row = NSView(frame: NSRect(x: 0, y: 0, width: 232, height: 30))
+        let name = NSTextField(labelWithString: "Volume")
+        name.font = .menuFont(ofSize: 0)
+        name.frame = NSRect(x: 14, y: 7, width: 52, height: 17)
+        let slider = NSSlider(value: value, minValue: 0, maxValue: 1, target: self, action: #selector(volumeMoved(_:)))
+        slider.isContinuous = true
+        slider.frame = NSRect(x: 68, y: 5, width: 118, height: 20)
+        let amount = NSTextField(labelWithString: "\(Int((value * 100).rounded()))")
+        amount.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        amount.alignment = .right
+        amount.frame = NSRect(x: 188, y: 7, width: 30, height: 17)
+        volumeLabel = amount
+        for view in [name, slider, amount] { row.addSubview(view) }
+        let item = NSMenuItem()
+        item.view = row
+        menu.addItem(item)
+        return menu
+    }
+
+    @objc private func volumeMoved(_ slider: NSSlider) {
+        volumeLabel?.stringValue = "\(Int((slider.doubleValue * 100).rounded()))"
+        evaluateJavaScript("window.acSetVolume?.(\(slider.doubleValue))", completionHandler: nil)
+    }
     override func mouseEntered(with event: NSEvent) { restoreACCursor() }
 
     override func resetCursorRects() {

@@ -4772,6 +4772,23 @@ async function route($, text) {
     makeFlash($);
     needsPaint();
     return true;
+  } else if (slug === "volume" || slug === "vol") {
+    // 🔊 `volume 40`: how loud everything is, 0 to 100, kept across loads
+    // (bios applyUserVolume). `volume mute` and `volume full` are 0 and 100.
+    const said = (params[0] || "").toLowerCase();
+    const level = said === "mute" || said === "off" ? 0
+      : said === "full" || said === "max" || said === "on" ? 100
+      : /^\d{1,3}%?$/.test(said) ? Math.min(100, parseInt(said)) : null;
+    if (level === null) {
+      flashColor = [255, 0, 0];
+      notice("VOLUME 0-100", ["yellow", "red"]);
+    } else {
+      send({ type: "volume", content: level / 100 });
+      flashColor = [0, 0, 255];
+      notice(`VOLUME ${level}`, ["white", "blue"]);
+    }
+    makeFlash($);
+    return true;
   } else if (text === "dark" || text === "light") {
     if (text === "light") {
       store.delete("dark-mode");
