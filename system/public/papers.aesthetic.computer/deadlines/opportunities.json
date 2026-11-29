@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-11",
+  "updated": "2026-11-29",
   "opportunities": [
     {
       "id": "interplay-2027",
@@ -687,9 +687,9 @@
       "remote": false,
       "dates": "Festival in spring 2027",
       "deadline": {
-        "date": "2026-11-10",
+        "date": "2026-12-01",
         "at": null,
-        "note": "Date as published; time not stated"
+        "note": "Extended from November 10. Date as published; time not stated"
       },
       "support": {
         "paid": false,
@@ -707,7 +707,7 @@
       "requirements": "Online submission form with work documentation.",
       "terms": "Selected works are presented during the festival; conditions per category.",
       "source": "https://2027.adaf.gr/open-call-newsletter/",
-      "checked": "2026-11-06",
+      "checked": "2026-11-29",
       "published": "2026-11-06"
     },
     {
@@ -2147,6 +2147,233 @@
       "source": "https://docs.google.com/forms/d/e/1FAIpQLSddhbaNuQ05XVQ7nIsJkQRJAPST9ih29cwcyIzUmVkHYrNhOg/viewform",
       "checked": "2026-11-11",
       "published": "2026-11-11"
+    },
+    {
+      "id": "currents-2027",
+      "title": "CURRENTS 2027 Art & Technology Festival (Santa Fe)",
+      "kind": "Open call",
+      "disciplines": [
+        "Digital art",
+        "Moving image",
+        "Sound",
+        "Performance"
+      ],
+      "summary": "Annual art and technology festival in Santa Fe, New Mexico. Categories include interactive and non-interactive installations, audio experiences, VR/AR/MR, robotic and kinetic work, multimedia performance, fabrication and wearables, and experimental single-channel video and animation.",
+      "location": "Santa Fe, New Mexico, USA",
+      "remote": false,
+      "dates": "Festival June 11–20, 2027",
+      "deadline": {
+        "date": "2026-12-08",
+        "at": null,
+        "note": "Date as published; time not stated"
+      },
+      "support": {
+        "paid": false,
+        "text": "Possible travel and lodging",
+        "detail": "Selected artists may be eligible for travel, lodging and shipping support; international shipping may not be covered. No artist fee is stated."
+      },
+      "fee": {
+        "status": "paid",
+        "text": "$30 per work, $25 each for multiple"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Established and emerging new-media artists from the USA and abroad."
+      },
+      "requirements": "Online submission through the festival's portal.",
+      "terms": "Selected works are shown during the festival; equipment may be supplied.",
+      "source": "https://currentsnewmedia.org/",
+      "sources": [
+        "https://arts.ca.gov/collective/parallel-studios-inc-248-4-open-call-for-currents-2027-art-tech-festival/"
+      ],
+      "checked": "2026-11-29",
+      "published": "2026-11-29"
+    },
+    {
+      "id": "forum-wallis-2027-acousmatic",
+      "title": "Ars Electronica Forum Wallis 2027 — Call for Acousmatic Works",
+      "kind": "Open call",
+      "disciplines": [
+        "Sound"
+      ],
+      "summary": "Call for fixed-media acousmatic, electronic and electroacoustic works, 2 to 16 channels, for concerts at Forum Wallis 2027 in Switzerland.",
+      "location": "MEbU, Münster (Goms), Switzerland",
+      "remote": false,
+      "dates": "Festival in June 2027",
+      "deadline": {
+        "date": "2026-12-31",
+        "at": "2026-12-31T10:00:00Z",
+        "note": "10:00 UTC"
+      },
+      "support": {
+        "paid": false,
+        "text": "Accommodation",
+        "detail": "Free accommodation in Münster/Goms to attend the concert. No artist fee is stated."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No entry fee"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "No age limit or style restriction; up to two fixed-media works per composer. Works selected in earlier editions are not eligible."
+      },
+      "requirements": "Email to the festival with subject “ARS ELECTRONICA 2027”, a listening link and one PDF per piece: biography (200 words), title and description, contact details and a link valid until August 1, 2027.",
+      "terms": "Only selected composers are notified; results are published on the festival website.",
+      "source": "https://forumwallis.ch/fw27-callforacousmaticworks.pdf",
+      "checked": "2026-11-29",
+      "published": "2026-11-29"
+    },
+    {
+      "id": "bek-studio-residency-spring-2027",
+      "title": "BEK — Studio Residencies Spring 2027 (Bergen)",
+      "kind": "Residency",
+      "disciplines": [
+        "Sound",
+        "Moving image",
+        "Digital art"
+      ],
+      "summary": "A 2–6 week studio residency at the Bergen Centre for Electronic Arts for projects with sound, moving image or electronics, with access to the sound studio, video studio and electronics lab.",
+      "location": "Bergen, Norway",
+      "remote": false,
+      "dates": "2–6 weeks between March and June 2027",
+      "deadline": {
+        "date": "2027-01-03",
+        "at": null,
+        "note": "23:59 as published; the call also prints “3 January 2026”, an evident typo for 2027. Time zone assumed Bergen time"
+      },
+      "support": {
+        "paid": false,
+        "text": "Facilities only",
+        "detail": "Studios, equipment and 24/7 access. Travel, accommodation and project costs are not covered; BEK can write a letter of intent for other funding."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Professional artists not enrolled in a full-time study programme (PhD candidates excepted). Priority to projects experimental in their use of technology or examining technology, art and society."
+      },
+      "requirements": "An online form plus one PDF with a CV (three pages at most) and a portfolio of up to ten works.",
+      "terms": "Answers by January 29, 2027. Residents work independently and may book advice sessions; a work-in-progress showing is invited, not required.",
+      "source": "https://bek.no/en/open-call-studio-residencies-at-bek-spring-2027/",
+      "checked": "2026-11-29",
+      "published": "2026-11-29"
+    },
+    {
+      "id": "elsehere-terms-and-conditions-apply",
+      "title": "ELSEHERE — “Terms and Conditions Apply” Online Group Pavilion",
+      "kind": "Open call",
+      "disciplines": [
+        "Digital art",
+        "Moving image",
+        "Sound",
+        "Creative coding"
+      ],
+      "summary": "Open call for a proposed online group pavilion on the systems that shape access and belonging: terms of service, surveillance, data collection, algorithmic judgment, immigration, bureaucracy, verification and waiting for approval.",
+      "location": "Online",
+      "remote": true,
+      "dates": "Pavilion proposal; the online exhibition develops if the pavilion is accepted",
+      "deadline": {
+        "date": "2027-01-05",
+        "at": null,
+        "note": "Date as published; time not stated"
+      },
+      "support": {
+        "paid": false,
+        "text": "Exhibition",
+        "detail": "No artist fee is stated."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Digital art, moving image, sound, interactive media, web-based work and related practices."
+      },
+      "requirements": "Application through ELSEHERE's open call.",
+      "terms": "Selected artists join the pavilion proposal; the exhibition goes ahead only if the pavilion is accepted.",
+      "source": "https://www.elsehereglobal.com/community-page/elsehere-community/discussion/8e34fa27-af5a-4df7-8572-cf8822bdb055",
+      "checked": "2026-11-29",
+      "published": "2026-11-29"
+    },
+    {
+      "id": "villa-albertine-arts-age-of-ai-2028",
+      "title": "Villa Albertine — “Arts in the Age of AI” Residencies (USA)",
+      "kind": "Residency",
+      "disciplines": [
+        "Research",
+        "Digital art",
+        "Creative coding"
+      ],
+      "summary": "Two-month research and exploration residencies in the United States for projects that use artificial intelligence as a creative tool or study it as a subject. Two laureates join Villa Albertine's 2028 cohort.",
+      "location": "United States, in a city or region of the resident's choice",
+      "remote": false,
+      "dates": "Two months between January and December 2028",
+      "deadline": {
+        "date": "2027-01-21",
+        "at": "2027-01-21T23:59:00+01:00",
+        "note": "23:59 Paris time"
+      },
+      "support": {
+        "paid": false,
+        "text": "Residency support",
+        "detail": "The call reviewed does not state a stipend amount; confirm the support on the official call. Exploration residency, not production."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Open to any creator, researcher or cultural professional supported by a French partner. One application per season across all Villa Albertine calls; three attempts at most."
+      },
+      "requirements": "Application on the call's platform, including a presentation of the applicant's career and work (under ten pages) explaining its link to AI. Information session in French on December 10, 2026.",
+      "terms": "Residents research, visit and meet people across their chosen US territory; the residency is not for producing a finished work.",
+      "source": "https://villa-albertine.org/va/fr/professionals/arts-in-the-age-of-ai-appel-a-candidatures-pour-des-residences-dartistes-aux-etats-unis-sur-la-creation-a-lere-de-lintelligence-artificielle/",
+      "checked": "2026-11-29",
+      "published": "2026-11-29"
+    },
+    {
+      "id": "xcoax-2027",
+      "title": "xCoAx 2027 — Call for Papers, Artworks and Performances (Évora)",
+      "kind": "Research",
+      "disciplines": [
+        "Research",
+        "Creative coding",
+        "Digital art",
+        "Sound",
+        "Performance"
+      ],
+      "summary": "The 15th conference on Computation, Communication, Aesthetics and X calls for papers, artworks, performances and works in progress on algorithms, generative art, AI and creativity, interaction, sound, games and the philosophy of computation.",
+      "location": "Évora, Portugal",
+      "remote": false,
+      "dates": "Conference, exhibition and performances July 7–9, 2027",
+      "deadline": {
+        "date": "2027-01-31",
+        "at": "2027-01-31T23:59:00-12:00",
+        "note": "End of day anywhere on Earth"
+      },
+      "support": {
+        "paid": false,
+        "text": "Proceedings",
+        "detail": "Open-access proceedings with ISBN and a presentation slot. No artist fee or travel support is stated."
+      },
+      "fee": {
+        "status": "paid",
+        "text": "No submission fee; accepted authors register (€400 with academic affiliation, €200 without)"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Scholars, artists, performers and students; English is the working language."
+      },
+      "requirements": "Submission through Microsoft CMT. Papers: 3,000–6,000 words, anonymised. Artworks and performances: a 200-word abstract, a 700–2,000-word text, a 1920×1080 image, documentation links and a technical rider. Every submission states whether and how generative AI was used.",
+      "terms": "Artwork acceptance is conditional until logistics are agreed. One author must register by April 26, 2027 and present in Évora. Notifications March 29.",
+      "source": "https://xcoax.org/",
+      "checked": "2026-11-29",
+      "published": "2026-11-29"
     }
   ]
 }

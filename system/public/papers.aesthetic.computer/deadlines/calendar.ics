@@ -386,19 +386,20 @@ END:VEVENT
 BEGIN:VEVENT
 UID:adaf-2027@papers.aesthetic.computer
 DTSTAMP:20261106T000000Z
-LAST-MODIFIED:20261106T000000Z
-DTSTART;VALUE=DATE:20261110
-DTEND;VALUE=DATE:20261111
+LAST-MODIFIED:20261129T000000Z
+DTSTART;VALUE=DATE:20261201
+DTEND;VALUE=DATE:20261202
 SUMMARY:Athens Digital Arts Festival — ADAF 2027 “It’s Alive” — d
  eadline (check time)
 DESCRIPTION:Open call for web art\, games\, music\, performance\, workshops
   and a kids’ strand under a techno-animism theme.\n\nNo artist fee or pr
  oduction support is stated in the call.\nNo application fee\n\nEligibility
  : International\; all digital-art formats named in the call.\n\nDeadline: 
- 2026-11-10. Date as published\; time not stated. This calendar entry is al
- l-day\; verify the cutoff with the organizer.\n\nSelected works are presen
- ted during the festival\; conditions per category.\n\nOfficial call: https
- ://2027.adaf.gr/open-call-newsletter/\nChecked 2026-11-06
+ 2026-12-01. Extended from November 10. Date as published\; time not stated
+ . This calendar entry is all-day\; verify the cutoff with the organizer.\n
+ \nSelected works are presented during the festival\; conditions per catego
+ ry.\n\nOfficial call: https://2027.adaf.gr/open-call-newsletter/\nChecked 
+ 2026-11-29
 URL:https://2027.adaf.gr/open-call-newsletter/
 LOCATION:Athens\, Greece
 TRANSP:TRANSPARENT
@@ -942,6 +943,151 @@ DESCRIPTION:A weeklong sprint on the prompt “Create Connections”: teams
 URL:https://docs.google.com/forms/d/e/1FAIpQLSddhbaNuQ05XVQ7nIsJkQRJAPST9ih
  29cwcyIzUmVkHYrNhOg/viewform
 LOCATION:Virtual\, then MoMA\, New York
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:currents-2027@papers.aesthetic.computer
+DTSTAMP:20261129T000000Z
+LAST-MODIFIED:20261129T000000Z
+DTSTART;VALUE=DATE:20261208
+DTEND;VALUE=DATE:20261209
+SUMMARY:CURRENTS 2027 Art & Technology Festival (Santa Fe) — deadline (ch
+ eck time)
+DESCRIPTION:Annual art and technology festival in Santa Fe\, New Mexico. Ca
+ tegories include interactive and non-interactive installations\, audio exp
+ eriences\, VR/AR/MR\, robotic and kinetic work\, multimedia performance\, 
+ fabrication and wearables\, and experimental single-channel video and anim
+ ation.\n\nSelected artists may be eligible for travel\, lodging and shippi
+ ng support\; international shipping may not be covered. No artist fee is s
+ tated.\n$30 per work\, $25 each for multiple\n\nEligibility: Established a
+ nd emerging new-media artists from the USA and abroad.\n\nDeadline: 2026-1
+ 2-08. Date as published\; time not stated. This calendar entry is all-day\
+ ; verify the cutoff with the organizer.\n\nSelected works are shown during
+  the festival\; equipment may be supplied.\n\nOfficial call: https://curre
+ ntsnewmedia.org/\nChecked 2026-11-29
+URL:https://currentsnewmedia.org/
+LOCATION:Santa Fe\, New Mexico\, USA
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:forum-wallis-2027-acousmatic@papers.aesthetic.computer
+DTSTAMP:20261129T000000Z
+LAST-MODIFIED:20261129T000000Z
+DTSTART:20261231T100000Z
+SUMMARY:Ars Electronica Forum Wallis 2027 — Call for Acousmatic Works —
+  deadline
+DESCRIPTION:Call for fixed-media acousmatic\, electronic and electroacousti
+ c works\, 2 to 16 channels\, for concerts at Forum Wallis 2027 in Switzerl
+ and.\n\nFree accommodation in Münster/Goms to attend the concert. No arti
+ st fee is stated.\nNo entry fee\n\nEligibility: No age limit or style rest
+ riction\; up to two fixed-media works per composer. Works selected in earl
+ ier editions are not eligible.\n\nDeadline: 2026-12-31. 10:00 UTC\n\nOnly 
+ selected composers are notified\; results are published on the festival we
+ bsite.\n\nOfficial call: https://forumwallis.ch/fw27-callforacousmaticwork
+ s.pdf\nChecked 2026-11-29
+URL:https://forumwallis.ch/fw27-callforacousmaticworks.pdf
+LOCATION:MEbU\, Münster (Goms)\, Switzerland
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:bek-studio-residency-spring-2027@papers.aesthetic.computer
+DTSTAMP:20261129T000000Z
+LAST-MODIFIED:20261129T000000Z
+DTSTART;VALUE=DATE:20270103
+DTEND;VALUE=DATE:20270104
+SUMMARY:BEK — Studio Residencies Spring 2027 (Bergen) — deadline (check
+  time)
+DESCRIPTION:A 2–6 week studio residency at the Bergen Centre for Electron
+ ic Arts for projects with sound\, moving image or electronics\, with acces
+ s to the sound studio\, video studio and electronics lab.\n\nStudios\, equ
+ ipment and 24/7 access. Travel\, accommodation and project costs are not c
+ overed\; BEK can write a letter of intent for other funding.\nApplication 
+ fee not stated\n\nEligibility: Professional artists not enrolled in a full
+ -time study programme (PhD candidates excepted). Priority to projects expe
+ rimental in their use of technology or examining technology\, art and soci
+ ety.\n\nDeadline: 2027-01-03. 23:59 as published\; the call also prints 
+ “3 January 2026”\, an evident typo for 2027. Time zone assumed Bergen 
+ time. This calendar entry is all-day\; verify the cutoff with the organize
+ r.\n\nAnswers by January 29\, 2027. Residents work independently and may b
+ ook advice sessions\; a work-in-progress showing is invited\, not required
+ .\n\nOfficial call: https://bek.no/en/open-call-studio-residencies-at-bek-
+ spring-2027/\nChecked 2026-11-29
+URL:https://bek.no/en/open-call-studio-residencies-at-bek-spring-2027/
+LOCATION:Bergen\, Norway
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:elsehere-terms-and-conditions-apply@papers.aesthetic.computer
+DTSTAMP:20261129T000000Z
+LAST-MODIFIED:20261129T000000Z
+DTSTART;VALUE=DATE:20270105
+DTEND;VALUE=DATE:20270106
+SUMMARY:ELSEHERE — “Terms and Conditions Apply” Online Group Pavilion
+  — deadline (check time)
+DESCRIPTION:Open call for a proposed online group pavilion on the systems t
+ hat shape access and belonging: terms of service\, surveillance\, data col
+ lection\, algorithmic judgment\, immigration\, bureaucracy\, verification 
+ and waiting for approval.\n\nNo artist fee is stated.\nApplication fee not
+  stated\n\nEligibility: Digital art\, moving image\, sound\, interactive m
+ edia\, web-based work and related practices.\n\nDeadline: 2027-01-05. Date
+  as published\; time not stated. This calendar entry is all-day\; verify t
+ he cutoff with the organizer.\n\nSelected artists join the pavilion propos
+ al\; the exhibition goes ahead only if the pavilion is accepted.\n\nOffici
+ al call: https://www.elsehereglobal.com/community-page/elsehere-community/
+ discussion/8e34fa27-af5a-4df7-8572-cf8822bdb055\nChecked 2026-11-29
+URL:https://www.elsehereglobal.com/community-page/elsehere-community/discus
+ sion/8e34fa27-af5a-4df7-8572-cf8822bdb055
+LOCATION:Online
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:villa-albertine-arts-age-of-ai-2028@papers.aesthetic.computer
+DTSTAMP:20261129T000000Z
+LAST-MODIFIED:20261129T000000Z
+DTSTART:20270121T225900Z
+SUMMARY:Villa Albertine — “Arts in the Age of AI” Residencies (USA) 
+ — deadline
+DESCRIPTION:Two-month research and exploration residencies in the United St
+ ates for projects that use artificial intelligence as a creative tool or s
+ tudy it as a subject. Two laureates join Villa Albertine's 2028 cohort.\n\
+ nThe call reviewed does not state a stipend amount\; confirm the support o
+ n the official call. Exploration residency\, not production.\nApplication 
+ fee not stated\n\nEligibility: Open to any creator\, researcher or cultura
+ l professional supported by a French partner. One application per season a
+ cross all Villa Albertine calls\; three attempts at most.\n\nDeadline: 202
+ 7-01-21. 23:59 Paris time\n\nResidents research\, visit and meet people ac
+ ross their chosen US territory\; the residency is not for producing a fini
+ shed work.\n\nOfficial call: https://villa-albertine.org/va/fr/professiona
+ ls/arts-in-the-age-of-ai-appel-a-candidatures-pour-des-residences-dartiste
+ s-aux-etats-unis-sur-la-creation-a-lere-de-lintelligence-artificielle/\nCh
+ ecked 2026-11-29
+URL:https://villa-albertine.org/va/fr/professionals/arts-in-the-age-of-ai-a
+ ppel-a-candidatures-pour-des-residences-dartistes-aux-etats-unis-sur-la-cr
+ eation-a-lere-de-lintelligence-artificielle/
+LOCATION:United States\, in a city or region of the resident's choice
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:xcoax-2027@papers.aesthetic.computer
+DTSTAMP:20261129T000000Z
+LAST-MODIFIED:20261129T000000Z
+DTSTART:20270201T115900Z
+SUMMARY:xCoAx 2027 — Call for Papers\, Artworks and Performances (Évora)
+  — deadline
+DESCRIPTION:The 15th conference on Computation\, Communication\, Aesthetics
+  and X calls for papers\, artworks\, performances and works in progress on
+  algorithms\, generative art\, AI and creativity\, interaction\, sound\, g
+ ames and the philosophy of computation.\n\nOpen-access proceedings with IS
+ BN and a presentation slot. No artist fee or travel support is stated.\nNo
+  submission fee\; accepted authors register (€400 with academic affiliat
+ ion\, €200 without)\n\nEligibility: Scholars\, artists\, performers and 
+ students\; English is the working language.\n\nDeadline: 2027-01-31. End o
+ f day anywhere on Earth\n\nArtwork acceptance is conditional until logisti
+ cs are agreed. One author must register by April 26\, 2027 and present in 
+ Évora. Notifications March 29.\n\nOfficial call: https://xcoax.org/\nChec
+ ked 2026-11-29
+URL:https://xcoax.org/
+LOCATION:Évora\, Portugal
 TRANSP:TRANSPARENT
 END:VEVENT
 END:VCALENDAR
