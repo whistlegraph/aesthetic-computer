@@ -232,6 +232,10 @@ enum Paths {
     /// is the handshake between the menubar and the daemon as well as the
     /// menu's own state. The auto flag is opt-in, absent by default.
     static var gameModeFlag: String { "\(slabHome)/state/game-mode" }
+    /// Pad Hand — a picked-up game controller is the pointer (PadHand.swift).
+    /// On by default; this marker exists only once it is turned off from the
+    /// menu, for someone whose pad is only ever for games.
+    static var padHandDisabledFlag: String { "\(slabHome)/state/pad-hand-off" }
     static var gameModeAutoFlag: String { "\(slabHome)/state/game-mode-auto" }
     /// AirDrop discoverability as it was before game mode turned it off,
     /// so leaving the mode restores the user's setting instead of a guess.

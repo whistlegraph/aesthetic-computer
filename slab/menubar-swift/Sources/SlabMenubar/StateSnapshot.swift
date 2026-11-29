@@ -207,6 +207,7 @@ struct StateSnapshot {
     var promptSigils: Bool = true
     var statusSounds: Bool = true
     var zoomLens: Bool = true
+    var padHand: Bool = true
     var forceBright: Bool = false
     var preferIterm: Bool = false
     var tailnetPeers: [TailnetPeer] = []
@@ -285,6 +286,7 @@ struct StateSnapshot {
         s.promptSigils = !FileManager.default.fileExists(atPath: Paths.promptSigilsDisabledFlag)
         s.statusSounds = !FileManager.default.fileExists(atPath: Paths.statusSoundsDisabledFlag)
         s.zoomLens = !FileManager.default.fileExists(atPath: Paths.zoomLensDisabledFlag)
+        s.padHand = !FileManager.default.fileExists(atPath: Paths.padHandDisabledFlag)
         s.forceBright = FileManager.default.fileExists(atPath: Paths.forceBrightFlag)
         s.preferIterm = FileManager.default.fileExists(atPath: Paths.preferItermFlag)
         s.deskflow = readDeskflow()

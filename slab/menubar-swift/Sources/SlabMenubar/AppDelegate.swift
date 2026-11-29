@@ -424,6 +424,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ZoomEscape.cancelPendingInput = { [weak lensTap] in lensTap?.cancelPendingInput() }
         if lensTap.start() { zoomLensTap = lensTap }
 
+        // A picked-up game controller is the pointer, the prompt walk and a
+        // radial menu. It listens for the first press and runs nothing else
+        // until then.
+        PadHand.shared.enabled = !FileManager.default.fileExists(atPath: Paths.padHandDisabledFlag)
+        PadHand.shared.start()
+
         // setDesktopImageURL only writes the wallpaper on the active Space of
         // each screen — macOS gives every Space its own wallpaper slot. To
         // keep all Spaces synced to the current tint we re-apply on each
@@ -473,6 +479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let tileMouseMonitor { NSEvent.removeMonitor(tileMouseMonitor) }
         tileRequestWorkItem?.cancel()
         zoomLensTap?.stop()
+        PadHand.shared.stop() // never quit holding a mouse button down
         navHoldTap?.stop()
         NavHoldHint.shared.endHold()
         // Compositor zoom outlives us — never quit leaving the screen magnified.
@@ -2219,6 +2226,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         state.zoomLens = nowOn
         if !nowOn { ZoomLens.zoomOut() }
+        refresh()
+    }
+
+    /// Toggle Pad Hand (PadHand.swift). On by default; the marker exists only
+    /// when explicitly disabled, like the lens.
+    @objc func togglePadHand() {
+        let path = Paths.padHandDisabledFlag
+        let fm = FileManager.default
+        let nowOn: Bool
+        if fm.fileExists(atPath: path) {
+            try? fm.removeItem(atPath: path)
+            nowOn = true
+        } else {
+            let dir = (path as NSString).deletingLastPathComponent
+            try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            fm.createFile(atPath: path, contents: nil)
+            nowOn = false
+        }
+        state.padHand = nowOn
+        PadHand.shared.enabled = nowOn
         refresh()
     }
 

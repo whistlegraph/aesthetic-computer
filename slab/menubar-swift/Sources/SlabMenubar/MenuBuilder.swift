@@ -794,6 +794,10 @@ enum MenuBuilder {
         let lens = item("Zoom lens (⌃⌃)", selector: #selector(AppDelegate.toggleZoomLens), target: target)
         lens.state = state.zoomLens ? .on : .off
         sub.addItem(lens)
+        let padHand = item("Controller as pointer", selector: #selector(AppDelegate.togglePadHand), target: target)
+        padHand.state = state.padHand ? .on : .off
+        padHand.toolTip = "Pick up a game controller: left stick moves the pointer, A clicks, B right-clicks, right stick scrolls, the d-pad walks the prompts, Y held opens the radial menu. SELECT+START hands the pad to or from the app in front."
+        sub.addItem(padHand)
         let preferIterm = item("Spawn in iTerm2", selector: #selector(AppDelegate.togglePreferIterm), target: target)
         preferIterm.state = state.preferIterm ? .on : .off
         sub.addItem(preferIterm)
