@@ -1120,6 +1120,7 @@ export async function createView(canvas) {
   // 🎯 With the lens closed a thing in hand is held with its top just under the line of sight: how high a model stands over its own middle is read from it once (and a thing with no model of this kind is held 20 cm under the eye).
   const ADS_LOW = 0.2, modelTops = new WeakMap();
   const topOfModel = (v) => { let top = modelTops.get(v); if (top === undefined) { top = 0; for (let k = 1; k < v.length; k += 6) if (v[k] > top) top = v[k]; modelTops.set(v, top); } return top; };
+  const TAPE = 0.72; // 📼 how much of the screen, each way, a replay's picture takes
   const LEG = [0.37, 0.37], ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
   // A bar along +z from 0 to `length`, w0 by h0 at its start and w1 by h1 at its end: the faces of a box, drawn in.
   const taper = (quad, length, w0, h0, w1, h1, color) => {
@@ -2555,6 +2556,9 @@ export async function createView(canvas) {
     const zoom = orbit <= 0 ? nearZoom : 1;
     projector.sx *= zoom;
     projector.sy *= zoom;
+    // 📼 A death played again is a tape, watched (2026-11-29, @jeffrey: "replays … like its on a screen … the word replay and tap for scores and hud can be outside the actual tape … more like watching a skate video"): the picture is drawn smaller, in the middle, and what is said and shown about it stands round it on the dark (below, where the replay says so).
+    const tape = replaying && !xr && !bare ? TAPE : 0;
+    if (tape) { projector.sx *= tape; projector.sy *= tape; }
     if (xr) {
       // 🪑 (The room on a table: the eye is over it, as far off as the head is from the table, times the room's smallness. immersive.mjs tableEye.)
       eye = xr.table ? tableEye(xr.table, xr.offset) : { x: eye.x + xr.offset[0], y: eye.y + xr.offset[1], z: eye.z + xr.offset[2] };
@@ -3643,7 +3647,7 @@ export async function createView(canvas) {
       // 🧭 The controls and the hint stand bottom-right, in room asked of the
       // pack, so the top right is the stats' alone and what else stands
       // bottom right (an aimed object's code, the headset buttons) clears them.
-      const legendAt = !prompt.open && !saying && visible.length
+      const legendAt = !prompt.open && !saying && !replaying && visible.length // (not over a tape: the keys do nothing while a death is watched)
         ? hudPack.reserve('controls', 'br', Math.ceil(Math.max(...visible.map((row) => smallSpanWidth(row, unit)))), 14 * visible.length * unit)
         : null;
       const key = JSON.stringify([visible, width, height, bump, hintOffset, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
@@ -4169,6 +4173,8 @@ export async function createView(canvas) {
         const rect = flip(worldRect);
         goalBand = { half: spanWidthOf(word, unit) / 2 + 4 * unit, bottom: out - 10 * unit, top: out + 8 * unit };
         drawSpans({ rect, text }, word, 0, out + 6 * unit, unit, { shadow: INK });
+        // 🫳 (A pat's own little picture before its word: a finger coming down on the glass where the screen is touched, a mouse's button going down where there is a mouse. Two pictures, in turn.)
+        if (goal.pat && pointerSource !== 'pad') drawSymbol(rect, `pat-${pointerSource === 'touch' ? 'hand' : 'mouse'}-${Math.floor(now / 280) % 2}`, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit, out + 8 * unit, unit, Math.floor(now / 280) % 2 ? 0xffffff : goal.color);
         // ✳️ (A goal may have a symbol: it stands before its word, in the word's colour.)
         // ✳️ A goal's symbol is in the crosshair itself, on its middle, where the eye already is: it shivers a square either way and flashes white, so it is seen without being read. While there is something to aim at (a head, a boss) the middle is the aim's, and the symbol stands before the word instead: its rows the letters' own, four clear columns between.
         if (goal.symbol) {
@@ -4276,7 +4282,8 @@ export async function createView(canvas) {
         projector.overlay(m, W, H);
       }
       // 📋 The scores, when this body is down: on the screen, not in the room (they were a board on the tower until 2026-11-28). Everyone with a body here by handle, kills and deaths, most kills first; this page's own line in white.
-      if (me && me.alive === false && board.length && (downStep === null || downStep === 1)) { // (the second of the three taps' steps, where a body waits to be stood up; anywhere else, while it is down)
+      if (board.length && (downStep === 1 || (me && me.alive === false && downStep === null))) { // (down, the death is played over and over and the body in it is alive: the scores are asked for by the step, not by the body. They were never shown: 2026-11-29.)
+        // (the second of the three taps' steps, where a body waits to be stood up; anywhere else, while it is down)
         const { unit } = hud, mine = self?.handle?.toLowerCase() || null;
         const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === mine), k: board[m.seat][0], d: board[m.seat][1], seat: m.seat })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 8);
         if (rows.length) {
@@ -4639,7 +4646,21 @@ export async function createView(canvas) {
     // 🎞️ The replay says so, across the top, blinking; and there is no crosshair in it (nothing is aimed).
     if (replaying && !bare && !xr) {
       const { unit } = hud, big = 2 * unit, on = Math.floor(now / 400) % 2;
-      const m = model(({ rect: worldRect, text }) => drawSpans({ rect: flip(worldRect), text }, [{ text: 'replay', color: on ? 0xff3b3b : 0xffffff }], 0, H / 2 - hud.safeY - 30 * unit, big, { shadow: INK }));
+      // 📼 The tape's picture is the middle of the screen; round it the screen is dark, with a thin frame, and the tape has a tube's lines across it, a band of noise that rolls down it and a tear near its foot that jumps about, as a worn tape has.
+      const hw = Math.round((W * TAPE) / 2), hh = Math.round((H * TAPE) / 2), dark = 0x07080c, back = 0.00006, lines = 0.00005;
+      const m = model(({ rect: worldRect, text }) => {
+        const rect = flip(worldRect);
+        rect(-W / 2, hh, back, W, H / 2 - hh, dark); rect(-W / 2, -H / 2, back, W, H / 2 - hh, dark); rect(-W / 2, -hh, back, W / 2 - hw, 2 * hh, dark); rect(hw, -hh, back, W / 2 - hw, 2 * hh, dark);
+        for (const [x, y, w, h] of [[-hw - unit, hh, 2 * hw + 2 * unit, unit], [-hw - unit, -hh - unit, 2 * hw + 2 * unit, unit], [-hw - unit, -hh, unit, 2 * hh], [hw, -hh, unit, 2 * hh]]) rect(x, y, lines, w, h, 0x2a2d38);
+        for (let y = -hh + (Math.floor(now / 90) % 3); y < hh; y += 3) rect(-hw, y, lines, 2 * hw, 1, 0x0b0c12);
+        const roll = hh - ((now / 2600) % 1) * 2 * hh;
+        for (let k = 0; k < 3; k++) { const y = Math.round(roll - k * 5); if (y > -hh && y < hh - 2) rect(-hw, y, lines / 2, 2 * hw, 2, k === 1 ? 0x8a8fa3 : 0x4a4f63); }
+        for (let k = 0; k < 14; k++) { const r = Math.sin(k * 91.7 + Math.floor(now / 70) * 13.1) * 43758.5, f = r - Math.floor(r), y = -hh + 4 + Math.floor(f * 10), x = -hw + Math.floor((((f * 977) % 1) * 2 * hw) / 8) * 8; rect(x, y, lines / 2, 6 + Math.floor(((f * 131) % 1) * 22), 1, 0xd8dbe6); }
+        // (The word, in the dark over the picture; and a tape's own mark and count under it at the left.)
+        drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: 'replay', color: on ? 0xff3b3b : 0xffffff }], hw - 36 * unit, -hh - 4 * unit, unit, { shadow: INK }); // (at the frame's foot on the right, as a deck says what it is doing: the top of the dark is the pat's line)
+        const secs = Math.floor(now / 1000) % 60, frames = Math.floor((now % 1000) / (1000 / 30));
+        drawSpans({ rect, text }, [{ text: on ? '> ' : '  ', color: 0x7dff7a }, { text: `play 0:${String(secs).padStart(2, '0')}:${String(frames).padStart(2, '0')}`, color: 0x9aa0b0 }], -hw + 40 * unit, -hh - 4 * unit, unit, { shadow: INK });
+      });
       projector.overlay(m, W, H);
     }
     if (!replaying && (me?.alive || reticle || (spectator && (lockCursor || screenCursor))) && !radial && !menu && (!bare || reticle) && !onPanel && game?.hud?.reticle !== false) {
@@ -4668,6 +4689,9 @@ export async function createView(canvas) {
       const eased = threatK * threatK * (3 - 2 * threatK);
       const mix = (a, b, k) => (Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * k) << 16) | (Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * k) << 8) | Math.round((a & 255) + ((b & 255) - (a & 255)) * k);
       let color = afraid ? 0xffe066 : threat !== null ? 0x00ffff : lockedOn ? 0xffe066 : focusObject ? (focusObject.owner === owner ? 0x3fb950 : THEME.verb) : paint !== null ? (paint ? TILE_COLORS[paint - 1] : 0x9aa0b0) : 0x00ffff;
+      // ⏳ (Each thing asked of the body can have a crosshair of its own. Waiting has: the wait's yellow, its corners dotted, since there is nothing to aim at yet.)
+      const waiting = goal?.symbol === 'wait' && !afraid && threat === null && !lockedOn && !focusObject && paint === null;
+      if (waiting) color = 0xffe066;
       if (!afraid && eased > 0) color = mix(color, 0xff3b3b, eased); // (toward a threat's red and back from it, from whatever it was)
       // 😱 (Falling, the face grows the whole way down: and it shakes harder as it does.)
       const fell = falling ? Math.min(1, Math.max(0, -me.y / TOWER_DROP)) : 0, faceK = 2 + Math.round(fell * 2); // (a little: two units a square at the edge, four at the street. Still a cursor. It grew to twelve, most of the screen, for an hour on 2026-11-28.)
@@ -4832,6 +4856,11 @@ export async function createView(canvas) {
           drawSpans({ rect, text }, objectHintSpans, cx, under, unit, { shadow: INK });
         }
         const L = (x, y, w, h) => {
+          if (waiting && !shotFlash && !box) { // (dotted: every other square of the arm, walking along it)
+            const along = w > h, n = Math.round((along ? w : h) / t), step = Math.floor(now / 240) % 2;
+            for (let k = 0; k < n; k++) if ((k + step) % 2 === 0) { const dx = along ? k * t : 0, dy = along ? 0 : k * t; rect(x + dx + t, y + dy - t, 0.000002, t, t, INK); rect(x + dx, y + dy, 0, t, t, color); }
+            return;
+          }
           rect(x + t, y - t, 0.000002, w, h, INK);
           rect(x, y, 0, w, h, shotFlash ? 0xffffff : color);
         };

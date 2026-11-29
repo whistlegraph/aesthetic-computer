@@ -3472,6 +3472,9 @@ addEventListener('blur', () => { mouseFiring = false; });
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 const TRIGGER_BREAK = 0.62, TRIGGER_RESET = 0.3;
 let rtArmed = true, rtFiredAt = -Infinity, rtCurve = [];
+// 🫳 A click or a key has no travel, but the gun's picture shows one all the same (2026-11-29, @jeffrey: "even when tap firing can we show the pressure curve … sawtooth"): each shot is drawn as a tooth, straight up to the full and down again over a fifth of a second, so the line is there to be seen and a pad's squeeze is known to exist.
+let clickCurve = [];
+const clickTooth = (now) => { clickCurve.push(Math.max(0, 1 - (now - lastShotAt) / 200)); if (clickCurve.length > 64) clickCurve.shift(); return clickCurve; };
 // 🎞️ The replay: `at` when this body went down and `tick` the room's tick then. REPLAY_WAIT after it, the REPLAY_BACK seconds before it are shown again, on to a little past the end, and round again while the body lies.
 const REPLAY_WAIT = 900, REPLAY_BACK = 2.6, REPLAY_ON = 0.35;
 let replayLog = [], replay = null, stains = [];
@@ -4610,15 +4613,15 @@ function step(now, xr) {
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
-    goal: voice.goal(downed() ? { text: ['tap for the scores', 'tap when ready', 'tap to stand', 'standing'][Math.min(3, downStep)], symbol: 'click', plain: true, whole: true, color: Math.floor(now / 300) % 2 ? [0xffe066, 0x8fd3ff, 0x7dff7a, 0x7dff7a][Math.min(3, downStep)] : 0xffffff }
+    goal: voice.goal(downed() ? { text: ['pat for the scores', 'pat when ready', 'pat to stand', 'standing'][Math.min(3, downStep)], symbol: 'click', pat: downStep < 3, plain: true, whole: true, color: Math.floor(now / 300) % 2 ? [0xffe066, 0x8fd3ff, 0x7dff7a, 0x7dff7a][Math.min(3, downStep)] : 0xffffff }
       : streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', symbol: 'skull', whole: true, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
       // (Not on a phone: a page under the prompt there is seldom the focused one, though every touch reaches it, and it said 'click to play' for good.)
       // 🪟 The window is not the one in front, so nothing a pad or a key does reaches it: it says how to come back to it. In the Mac app a controller's Home button, held, brings it forward where System Settings › Game Controllers is set so (window.acFocusButton, which the app sets then: PadRouter.focusScript).
       // 🔌 What the page is waiting for, said whole, whenever it has no body and is not looking on by choice: the wire, the sign-in, a sign-in that is slow, one that failed. Never a silent drone.
-      : ws?.readyState !== WebSocket.OPEN ? { text: /UNAVAILABLE/.test(notice) ? 'rax cannot be reached: click to retry' : /DISCONNECTED/.test(notice) ? 'rax is restarting: back in a moment' : 'connecting to rax', symbol: 'plug', whole: true, color: 0x8fd3ff }
+      : ws?.readyState !== WebSocket.OPEN ? { text: /UNAVAILABLE/.test(notice) ? 'rax cannot be reached: pat to retry' : /DISCONNECTED/.test(notice) ? 'rax is restarting: back in a moment' : 'connecting to rax', symbol: 'plug', whole: true, color: 0x8fd3ff }
       : seat < 0 && authState === 'failed' ? { text: authTries < 2 ? 'sign-in did not go through: trying again' : 'sign-in failed: reload to try again', symbol: 'lock', whole: true, color: 0xff6b6b }
       : signingIn() ? { text: authState === 'slow' ? 'still signing in: rax just restarted' : 'signing in', symbol: 'lock', whole: true, color: 0x8fd3ff }
-      : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'click to play', symbol: 'click', plain: true, ...(Array.from(navigator.getGamepads?.() || []).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
+      : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'pat to play', symbol: 'click', pat: !window.acFocusButton, plain: true, ...(Array.from(navigator.getGamepads?.() || []).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', symbol: 'gun', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
@@ -4627,7 +4630,7 @@ function step(now, xr) {
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
     stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
-    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,
