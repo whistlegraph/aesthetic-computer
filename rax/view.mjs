@@ -2494,7 +2494,7 @@ export async function createView(canvas) {
     const bump = flashAge >= 0 && flashAge < 1 ? Math.round(7 * (1 - flashAge) ** 2) * hud.unit : 0;
     hud.safeX += bump;
     hud.safeY += bump;
-    const modeIcon = idleCamera ? 'cinematic' : spectator && !bare ? 'spectator' : null;
+    const modeIcon = idleCamera ? 'cinematic' : spectator && !bare && scheme ? 'spectator' : null; // (🛸 a drone is drawn in the frame at the foot, where your picture would be; its mark in the corner is for a game's own screen, which has no frame)
     // 📐 One safe zone for every edge (hud.mjs SAFE_ZONE): what stands in the right corners is as far in from the edge as what stands in the left ones. The right's were four pixels in whatever the screen, and sat on the edge of a large one.
     const hudPack = createPack(canvas.width, canvas.height, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
@@ -4208,6 +4208,9 @@ export async function createView(canvas) {
         const hour = new Date().getHours(), byDay = hour >= 6 && hour < 18, [, hh = clock, mm = '', half2 = ''] = clock.match(/^(\d+):(\d+)\s*(.*)$/) || [];
         const clockParts = mm ? [[byDay ? 'day' : 'night', byDay ? 0xffe066 : 0x9db4ff, 4], [hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, half2 ? 3 : 6], ...(half2 ? [[half2, byDay ? 0xffb86b : 0xb46bff]] : [])] : [[clock, 0xd0d4e0]];
         const system = [...(charge && !clockBox ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
+        // 👥 Who else is here, small, after your handle: one by name, more by their number. (A list in the top corner until 2026-11-29: the foot of the screen is where you are, and who is with you.)
+        const mineIs = self?.handle?.toLowerCase() || null, here = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mineIs : m.owner !== self?.owner));
+        if (here.length) system.push([here.length === 1 ? `+ ${(here[0].handle ? `@${here[0].handle}` : here[0].name || 'guest').slice(0, 20)}` : `+ ${here.length} others`, THEME.dim]);
         if (ownTag && !scheme) place(me || { x: 0, y: 0, z: 0 }, ownTag.x, ownTag.y, me ? bops[seat] || 0 : 0, !!face || !me, system);
         // 🎮 In a game the score is the headline: top centre, large. A
         // chain in the air reads under it as +points (and xN from the
@@ -4777,19 +4780,6 @@ export async function createView(canvas) {
           });
           projector.overlay(m, W, H);
         }
-      }
-      if (!bare && others.length) {
-        const { unit } = hud;
-        const rows = [[{ text: `${everyone.length} other${everyone.length === 1 ? '' : 's'} here`, color: THEME.dim }],
-          ...others.map((m) => [{ text: (m.handle ? `@${m.handle}` : m.name || 'guest').slice(0, 20), color: m.seat >= 0 ? seatColor(m.seat) : 0x8b90a0 }, ...(m.seat < 0 ? [{ text: eyes.some((d) => d.name === (m.handle ? `@${m.handle}` : m.name)) ? ' looking on' : ' away', color: 0x5a5f70 }] : [])])]; // (👀 "looking on" only for someone whose drone is in the air here: a page that is open on the room but is not flying, a tab behind another or one still on its paper, is "away". It was "looking on" for both, 2026-11-29.)
-        if (everyone.length > others.length) rows.push([{ text: `+${everyone.length - others.length} more`, color: THEME.dim }]);
-        const wide = Math.ceil(Math.max(...rows.map((r) => smallSpanWidth(r, unit)))), at = hudPack.reserve('roster', 'tr', wide, rows.length * 10 * unit);
-        chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
-        const m = model(({ rect: worldRect, text, small }) => {
-          const rect = flip(worldRect);
-          rows.forEach((spans, i) => drawSpans({ rect, text, small }, spans, at.x + at.w - W / 2 - smallSpanWidth(spans, unit) / 2, H / 2 - at.y - 2 * unit - i * 10 * unit, unit, { shadow: INK, tiny: true }));
-        });
-        projector.overlay(m, W, H);
       }
     }
     if (stats) {
@@ -5604,9 +5594,23 @@ export async function createView(canvas) {
     if (pairAt) hudOverlay('pairing', pairModel(pairAt, flip), W, H);
     if (!face && !bare && !scheme && camera && !me) {
       const { unit, safeX, safeY } = hud;
-      const x0 = -W / 2 + safeX + 2 + (pairAt ? pairAt.size + 4 * unit : 0), y0 = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 8 * unit;
+      // 🛸 The frame your picture stands in, with a drone in it: you are one. The lines stand beside it, as they do beside the picture.
+      const fx = pairAt ? -W / 2 + safeX + 2 + pairAt.size + 5 * unit : handleX + unit, fy = pairAt ? Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 8 * unit : handleY + 8 * unit;
+      const x0 = fx + 29 * unit, y0 = fy + 4 * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
+        const px = (x, y, w, h, c, z = 0.000001) => rect(fx + x * unit, fy + y * unit, z, w * unit, h * unit, c);
+        px(-1, -1, 26, 1, 0x5a5f70); px(-1, 24, 26, 1, 0x5a5f70); px(-1, 0, 1, 24, 0x5a5f70); px(24, 0, 1, 24, 0x5a5f70);
+        px(0, 0, 24, 24, 0x1a1d29, 0.000003);
+        // (Seen from before it: a body with one eye, two arms, a rotor over each that turns, and feet. It rides up and down a pixel.)
+        const ride = Math.round(Math.sin(now / 420)), spin = Math.floor(now / 70) % 2;
+        const d = (x, y, w, h, c) => px(x, y + ride, w, h, c);
+        d(3, 15, 18, 1, 0x8b90a0); // the arms
+        d(4, 16, 1, 2, 0x8b90a0); d(19, 16, 1, 2, 0x8b90a0); // the masts
+        for (const at of [4, 19]) spin ? d(at - 3, 18, 7, 1, 0x7fd4ff) : d(at - 1, 18, 3, 1, 0x7fd4ff); // the rotors
+        d(8, 9, 8, 8, 0xd0d4e0); d(9, 8, 6, 1, 0xd0d4e0); d(9, 17, 6, 1, 0xd0d4e0); // the body
+        d(10, 11, 4, 4, 0x10131c); d(11, 12, 2, 2, Math.floor(now / 600) % 5 ? 0xff6b9d : 0xffffff); // its eye, which winks
+        d(8, 6, 1, 2, 0x8b90a0); d(15, 6, 1, 2, 0x8b90a0); d(7, 5, 3, 1, 0x8b90a0); d(14, 5, 3, 1, 0x8b90a0); // the feet
         const ping = (connection?.label || '').toLowerCase(), bars = connection?.bars || 0;
         const pingColor = !ping ? 0x8b90a0 : bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
         let row = 20;
@@ -5714,7 +5718,7 @@ export async function createView(canvas) {
             for (const [t, c] of parts) {
               for (const ch of t) {
                 const rows = ROWS[ch] || ROWS['-'], w = ch === '.' ? 1 : 3;
-                rows.forEach((bits, r) => { for (let col = 0; col < w; col++) if (bits & (1 << (w - 1 - col))) px(left + col, top - 3 - r, 1, 1, c); });
+                rows.forEach((bits, r) => { for (let col = 0; col < w; col++) if (bits & (1 << (w - 1 - col))) { px(left + col + 1, top - 4 - r, 1, 1, INK, 0.000002); px(left + col, top - 3 - r, 1, 1, c); } }); // (each figure over its shadow, as the letters are)
                 left += w + 1;
               }
               left += 3;

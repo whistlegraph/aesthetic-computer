@@ -966,6 +966,7 @@ struct ContentView_Previews: PreviewProvider {
 
 #if os(macOS)
 import CryptoKit
+import IOKit.ps
 
 // MARK: - 🪪 The shared AC login
 //
@@ -1073,6 +1074,7 @@ final class ClaudeIn {
     private weak var webView: WKWebView?
     private var listener: NWListener?
     private var timer: Timer?
+    private var batteryTimer: Timer?
     private let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
     private var card: String { "\(SharedSession.home)/.ac-claude-in.json" }
 
@@ -1082,6 +1084,28 @@ final class ClaudeIn {
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.keepSession() }
             keepSession()
+        }
+        if batteryTimer == nil {
+            batteryTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.tellBattery() }
+            tellBattery()
+        }
+    }
+
+    /// 🔋 The machine's battery, told to the page: a web view has no
+    /// navigator.getBattery, so rax's corner line had none in the app. Every
+    /// ten seconds (a page loaded since is told within that), as
+    /// window.acBattery = { level, charging } and an `ac:battery` event.
+    /// A Mac with no battery tells nothing.
+    private func tellBattery() {
+        guard let webView, let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return }
+        for source in list {
+            guard let about = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any],
+                  (about[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType,
+                  let now = about[kIOPSCurrentCapacityKey] as? Int, let full = about[kIOPSMaxCapacityKey] as? Int, full > 0 else { continue }
+            let charging = (about[kIOPSIsChargingKey] as? Bool) ?? false
+            webView.evaluateJavaScript("window.acBattery={level:\(Double(now) / Double(full)),charging:\(charging)};window.dispatchEvent(new Event('ac:battery'));true") { _, _ in }
+            return
         }
     }
 

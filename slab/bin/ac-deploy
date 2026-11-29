@@ -19,6 +19,11 @@
 //                              edge purge of those addresses, a byte check —
 //                              seconds, nothing restarts, nobody leaves the
 //                              room. Refuses when anything else changed.
+//   ac-deploy rax --reload blueberry,here
+//                              …and then has the Mac app on each of those
+//                              machines (`here` is this one) fetch the
+//                              changed pages afresh and load again, through
+//                              its own door (toolchain/mcp/acin-app.mjs)
 //
 // Aesel is released on its own clock. A lith deploy no longer packs it, so
 // shipping a site change never re-releases Aesel, and releasing Aesel never
@@ -440,7 +445,14 @@ if (raxOnly) {
   const ahead = git("rev-list", "--count", "origin/main..main");
   if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — push first; production only serves what the knot has`);
   say("→", `shipping rax's pages at ${sha.slice(0, 10)} to lith (nothing restarts)`);
-  await releaseRax(sha);
+  const files = await releaseRax(sha);
+  // A page asked for in the last minute is still in the web view's own cache (max-age=60, and it may be served stale for five more), so a plain reload shows the old one. Each changed page is fetched past that cache first.
+  const where = (process.argv.find((a, n) => process.argv[n - 1] === "--reload") || "").split(",").filter(Boolean);
+  const js = `await Promise.all(${JSON.stringify(files.map((f) => `/${f}`))}.map((u) => fetch(u, { cache: "reload" }).catch(() => null))); setTimeout(() => location.reload(), 50); return "loading again";`;
+  for (const machine of where) {
+    const run = spawnSync("node", [join(ROOT, "toolchain/mcp/acin-app.mjs"), ...(machine === "here" ? [] : ["--machine", machine]), "eval", js], { encoding: "utf8" });
+    say(run.status === 0 ? "✓" : "·", `${machine}: ${run.status === 0 ? "loading again" : (run.stderr || run.stdout).trim().split("\n").pop()}`);
+  }
   process.exit(0);
 }
 
