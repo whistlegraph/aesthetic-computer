@@ -93,7 +93,7 @@ void main() {
   if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
   outScreen = vec4(screen, 0., 0., 1.);
   outColor = vec4(c, 1.);
-  if (c.r > 1.5) outColor = vec4(c.r - 2., c.gb, .42);
+  if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
 }`;
 // 🌑 The shade: where the stencil's count is not zero, the picture's fourth number is put out.
 const MARK_VERTEX = `#version 300 es

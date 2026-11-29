@@ -25,6 +25,11 @@ test('it grows, faster when blown about, and thins by the cube', () => {
   assert.ok(Math.abs(density(still) - (1 / still.size) ** 3) < 1e-9);
 });
 
+test('one that mixes readily thins sooner than one that does not', () => {
+  const slow = run(puff({ x: 0, y: 10, z: 0, heat: 0, life: 99, rate: 0.6 }), 4), fast = run(puff({ x: 0, y: 10, z: 0, heat: 0, life: 99, rate: 1.6 }), 4);
+  assert.ok(density(fast) < density(slow) * 0.6);
+});
+
 test('it does not go through the floor: it rests and spreads', () => {
   const p = run(puff({ x: 0, y: 1, z: 0, vy: -6, heat: 0, floor: 0 }), 2);
   assert.ok(p.y >= p.size * 0.3 - 1e-9 && p.vy >= 0);

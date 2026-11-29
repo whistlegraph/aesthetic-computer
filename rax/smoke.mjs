@@ -35,8 +35,9 @@ export const SMOKE = {
 };
 
 // A puff: where it is, how it moves, how wide (metres across), how hot (0 to 1).
-export function puff({ x, y, z, vx = 0, vy = 0, vz = 0, size = 1, heat = 1, life = 6, born = 0, floor = 0, ...rest }) {
-  return { x, y, z, vx, vy, vz, size, size0: size, heat, life, born, floor, age: 0, ...rest };
+// (`rate`: how readily this one mixes, 1 the usual. No two puffs are alike, or a whole cloud would thin and go in the same moment.)
+export function puff({ x, y, z, vx = 0, vy = 0, vz = 0, size = 1, heat = 1, life = 6, born = 0, floor = 0, rate = 1, ...rest }) {
+  return { x, y, z, vx, vy, vz, size, size0: size, heat, life, born, floor, rate, age: 0, ...rest };
 }
 
 // One step of `dt` seconds in air moving at `air` ({ x, y, z } m/s) where it is.
@@ -50,7 +51,7 @@ export function step(p, dt, air = { x: 0, y: 0, z: 0 }) {
   const grip = Math.min(4, SMOKE.grip * (p.size / p.size0)), keep = Math.exp(-grip * dt);
   p.vx = air.x + rx * keep; p.vy = air.y + ry * keep; p.vz = air.z + rz * keep;
   p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-  p.size += (SMOKE.spread + SMOKE.mix * Math.hypot(rx, ry, rz)) * dt;
+  p.size += (SMOKE.spread + SMOKE.mix * Math.hypot(rx, ry, rz)) * p.rate * dt;
   // The floor: its foot rests there, and what it was falling with spreads it.
   const foot = p.floor + p.size * 0.3;
   if (p.y < foot) {

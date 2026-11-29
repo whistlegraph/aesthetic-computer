@@ -66,7 +66,9 @@ fn metallic(c: vec3f, grain: f32, at: vec2f, near: f32, slope: vec2f) -> vec3f {
 }
 // 🫧 A red over 1.5 marks a thing seen through (view.mjs adds 2 to it, and
 // draws it after everything else in the world): it is laid a little under
-// half over what is already there.
+// half over what is already there. 🌫️ And a red of 4 and up says how much
+// (smoke: view.mjs): 2k is added for k of 2 to 9, and it is laid (k - 1)
+// eighths over, so a thing may be anywhere from a breath to solid.
 // 📺 A green over 3.5 marks a screen's pixel (project.mjs lifts it by 4): its
 // colour goes to the picture and a 1 to the second picture, the screens' mask,
 // so the lens can glaze screens and grade the rest of the world apart.
@@ -101,7 +103,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   if (c.g > 3.5) { c.g -= 4.; out.screen = vec4f(1.); }
   out.screen.g = sqrt(clamp(in.tex.z * .5, 0., 1.));
   out.color = vec4f(c, 1.);
-  if (c.r > 1.5) { out.color = vec4f(c.r - 2., c.gb, .42); }
+  if (c.r > 1.5) { let k = floor(c.r * .5 + .25); out.color = vec4f(c.r - 2. * k, c.gb, select((k - 1.) / 8., .42, k < 1.5)); }
   return out;
 }
 // 🌑 Where a shadow falls the picture's fourth number is put out (it is 1 everywhere else); the lens darkens by it.
