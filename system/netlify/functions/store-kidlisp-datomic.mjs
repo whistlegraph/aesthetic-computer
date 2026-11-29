@@ -98,6 +98,15 @@ function toMongoShape(entity, opts = {}) {
 
 // ── main handler ──
 
+// A parent given with or without its `$` → the bare code, null when none was
+// given, false when what was given is not a code. (store-kidlisp.mjs has the
+// same function for the Mongo path; it imports this file, so it is not imported here.)
+function parentCode(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string") return false;
+  return /^\$?([A-Za-z0-9]{2,16})$/.exec(raw.trim())?.[1] ?? false;
+}
+
 export async function handler(event, context) {
   if (event.httpMethod === "OPTIONS") return respond(204, "");
 
@@ -111,10 +120,19 @@ export async function handler(event, context) {
 
   try {
     if (event.httpMethod === "POST") {
-      const { source, handled = false } = JSON.parse(event.body || "{}");
+      const { source, handled = false, parent: rawParent } = JSON.parse(event.body || "{}");
       if (!source || typeof source !== "string" || source.length > 50000) {
         await database.disconnect();
         return respond(400, { error: "Invalid source" });
+      }
+
+      // 🌱 2026-11-29: a code can name the code it was made from (`parent`,
+      // store-kidlisp.mjs parentCode). It must be a code that is in the store:
+      // the sidecar keeps it as :kidlisp/forked-from, a ref to that piece.
+      const parent = parentCode(rawParent);
+      if (parent === false || (parent && !(await sidecar.lookupByCode(parent)))) {
+        await database.disconnect();
+        return respond(400, { error: parent ? `Unknown parent $${parent}` : "Invalid parent" });
       }
 
       // Authorize (best-effort, anonymous allowed)
@@ -180,6 +198,8 @@ export async function handler(event, context) {
         hash,
         code,
         user_sub: user?.sub || null,
+        // (On a new code only: source the store has already keeps the parent it has, or none.)
+        ...(parent ? { forked_from: parent } : {}),
       });
       // sidecar returned {code, cached} — if cached (raced with another write),
       // the returned code may differ from our proposed `code`. Honor it.
@@ -302,6 +322,7 @@ export async function handler(event, context) {
         ...receipt,
         code: finalCode,
         cached: !!created.cached,
+        ...(parent && !created.cached && { parent }),
         ...(tezosResult && { tezos: tezosResult }),
       });
     }
@@ -312,6 +333,16 @@ export async function handler(event, context) {
       const requestedContract = q.contract || null;
       const requestedContractVersion = q.contractVersion || null;
       const requestedContractProfile = q.contractProfile || null;
+
+      // 🌱 The codes made from a code (?children=CODE). The sidecar's lineage
+      // lists only children that have an author, so a guest's is not among them.
+      if (q.children !== undefined) {
+        const of = parentCode(q.children);
+        const lineage = of && (await sidecar.lineage(of));
+        await database.disconnect();
+        if (!of) return respond(400, { error: "Invalid code" });
+        return respond(200, { code: of, children: (lineage?.descendants || []).map(({ code }) => ({ code })) }, NO_CACHE_HEADERS);
+      }
 
       // ── stats=functions (aggregation delegated to Node via sidecar raw docs) ──
       if (stats === "functions") {
