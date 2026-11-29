@@ -303,6 +303,7 @@ Sorted by most recently edited/added.
 | Paper | Format | PDF | Source |
 |-------|--------|-----|--------|
 | Tests It Could Fail: Study Protocols for notepat, AC Native OS and Typing Cadence | arXiv (LaTeX, pre-registration; Study 1 run and failed) | `arxiv-laptop-protocols/laptop-protocols.pdf` | `arxiv-laptop-protocols/laptop-protocols.tex` |
+| What to Call It: Naming the Unit of Play in rax | arXiv (LaTeX; the word chosen is scheme) | `arxiv-rax-naming-play/naming-play.pdf` | `arxiv-rax-naming-play/naming-play.tex` |
 | Aesthetic Spells (and other typings for use on prompt.ac): 76 spells A to Z, each with what a browser saw when it cast it; index by purpose; second edition of the AC '26 Magician's Manual | arXiv dir, half-letter booklet (LaTeX, 20pp; entries generated from `spells.json` + `tests/browser/spellbook.e2e.mjs` results) | `arxiv-magicians-manual/magicians-manual.pdf` | `arxiv-magicians-manual/magicians-manual.tex` |
 | Don't Forget the Keyboard: Laptop Performance, Typed Music, and Where notepat and AC Native OS Stand | arXiv (LaTeX, 8pp, 89-source `laptop-platter`; claim 1 corrected after the Scratch find) | `arxiv-laptop-performance/laptop-performance.pdf` | `arxiv-laptop-performance/laptop-performance.tex` |
 | Free Versus Nonfree: Stallman's Licensing Map, the 1998 Split, and Where Aesthetic.Computer Stands | arXiv (LaTeX, 6pp first-pass, illy cover) | `arxiv-free-vs-open/free-vs-open.pdf` | `arxiv-free-vs-open/free-vs-open.tex` |

@@ -287,6 +287,11 @@ const PAPER_MAP = {
     siteName: "laptop-protocols-26-arxiv",
     title: "Tests It Could Fail",
   },
+  "arxiv-rax-naming-play": {
+    base: "naming-play",
+    siteName: "naming-play-26-arxiv",
+    title: "What to Call It",
+  },
   "arxiv-gaming-education": {
     base: "gaming-education",
     siteName: "gaming-education-26-arxiv",
@@ -628,6 +633,7 @@ const CATEGORIES = [
       "arxiv-plork",
       "arxiv-laptop-performance",
       "arxiv-laptop-protocols",
+      "arxiv-rax-naming-play",
       "arxiv-sustainability",
       "arxiv-goodiepal",
       "arxiv-whistlegraph",
@@ -1171,6 +1177,7 @@ function updateIndex(entries) {
     "free-vs-open-26-arxiv": 19.1,
     "laptop-performance-26-arxiv": 19.15,
     "laptop-protocols-26-arxiv": 19.16,
+    "naming-play-26-arxiv": 19.17,
     "gaming-education-26-arxiv": 19.2,
     "aesthetic-may-26-essay": 19.5,
     "aesthetic-june-26-essay": 19.6,
@@ -1391,6 +1398,11 @@ function updateIndex(entries) {
       detail: "Pre-registered study protocols for notepat, AC Native OS and Aesel's typing cadence &middot; one already run, and failed",
       abstract:
         "Tests It Could Fail writes down, before any data, the studies that would settle the claims in Don't Forget the Keyboard: a prior-art search (run, and it falsified the letter-named-key claim), a 24-hour recall test of letter-named keys against AWSED, boot-to-first-note timing, a latency and jitter rig with a tapping task, a liveness listening test, and a test of whether a model uses keystroke timing, with a privacy audit whose decision rule is fixed in advance.",
+    },
+    "naming-play-26-arxiv": {
+      detail: "Naming the unit of play in rax: scheme, plot, sport, game, quest, story and ploy &middot; 7pp, 44 sources",
+      abstract:
+        "What to Call It asks what a thing to play in rax should be called, and weighs scheme, plot, sport, game, quest, story, run, match and ploy against how games, sports, theatre, tabletop play, virtual worlds, game studies and Lisp's own culture name theirs. Every tradition it reads has three rungs: a written form, one playing of it, and the divisions inside a playing. So it proposes a small vocabulary and not one word: a scheme is the form, a run is one playing of it (a match when sides contest it), waves and goals stay, and sport, quest and story are kinds of scheme. It ends with five tests that would overturn the choice.",
     },
     "free-vs-open-26-arxiv": {
       detail: "Stallman's licensing map and where Aesthetic.Computer stands &middot; 6pp",
