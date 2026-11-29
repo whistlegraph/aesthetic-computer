@@ -6721,7 +6721,7 @@ function paint($) {
           // ready for the next tap after a moment.
           const slept = raxFlight.seen !== undefined && now - raxFlight.seen > 150;
           raxFlight.seen = now;
-          if (slept) raxFlight = { at: now, phase: "back" };
+          if (slept) raxFlight = { at: now - 40, phase: "back" }; // (the paper and the room started a frame or two before this loop woke: measured, the crosshair flew that far behind the room)
           else if (now - raxFlight.awayAt > 1200) raxFlight = null;
         } else if (raxFlight.phase === "away") {
           at = centre(unitAway);
