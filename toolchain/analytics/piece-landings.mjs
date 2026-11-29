@@ -7,6 +7,7 @@
 // inside one tab does not boot again, so this counts landings, not every
 // piece a visitor touches. Signed-in piece opens live in account-activity.
 import { visitProperty, visitSurface, automatedVisit, visitReferrer } from "../../system/public/aesthetic.computer/lib/visit-model.mjs";
+import { disguisedBoot } from "./clock-country.mjs";
 
 // Paths no person types: a scanner pulled text out of a downloaded app binary
 // (Menu Band's string table) and visited whatever followed a URL, with the
@@ -37,10 +38,12 @@ export function bootPiece(path = "/") {
 export function foldPieceLandings(boots, { properties, limit = 50 }) {
   const rows = new Map();
   let counted = 0, skipped = 0;
-  for (const { meta = {}, status } of boots) {
+  for (const boot of boots) {
+    const { meta = {}, status } = boot;
     const property = visitProperty(meta.host);
     const piece = property && properties.includes(property) ? bootPiece(meta.path) : null;
-    if (!piece || meta.embedded || meta.packMode || meta.localDev || scrapedPath(meta.path) || automatedVisit({ userAgent: meta.userAgent, webdriver: meta.webdriver }, meta.search || "", meta.automation)) { skipped++; continue; }
+    if (!piece || meta.embedded || meta.packMode || meta.localDev || scrapedPath(meta.path) || automatedVisit({ userAgent: meta.userAgent, webdriver: meta.webdriver }, meta.search || "", meta.automation) ||
+        disguisedBoot(boot)) { skipped++; continue; }
     counted++;
     const key = `${property} ${piece}`;
     const row = rows.get(key) || { property, piece, boots: 0, anonymous: 0, signedIn: 0, completed: 0, referrers: {} };

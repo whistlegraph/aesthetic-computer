@@ -10,6 +10,10 @@
 //               signed-in or anonymous, which pieces, which referrer sites
 //   automated — the same load from a known bot UA, WebDriver fleet marker or
 //               one of our own render query flags: by family and country
+//   disguised — an anonymous load with an ordinary browser UA whose clock its
+//               IP's country never uses (clock-country.mjs): a proxy botnet
+//               renting residential IPs while every browser keeps one host's
+//               clock. Counted apart from humans, never mixed into them
 //   walls     — embedded iframes (the kidlisp.com gallery screens); counted
 //               apart because one screen in a room boots thousands of times
 //
@@ -18,6 +22,7 @@
 // The visit tracker's automated count and this one are different instruments.
 import { visitProperty, automatedVisit, visitReferrer } from "../../system/public/aesthetic.computer/lib/visit-model.mjs";
 import { bootPiece, scrapedPath } from "./piece-landings.mjs";
+import { disguisedBoot } from "./clock-country.mjs";
 
 // Our own render flags, as visit-model knows them. These are fleet traffic.
 export const OWN_MARKERS = Object.freeze(["social-preview", "offline-render", "jev-vs-jev", "ac-automation"]);
@@ -150,9 +155,11 @@ export function foldBootAudience(boots, { properties, limit = 12 } = {}) {
   const side = () => ({ boots: 0, completed: 0, byProperty: {}, byCountry: {}, byPiece: {}, byReferrer: {} });
   const humans = { ...side(), signedIn: 0, anonymous: 0, mobile: 0, byBrowser: {}, byLanguage: {} };
   const automated = { ...side(), byFamily: {}, examples: {}, explanations: {} };
+  const disguised = { ...side(), byClock: {}, byBrowser: {}, byScreen: {} };
   const walls = { boots: 0, byReferrer: {}, byProperty: {}, byTimezone: {} };
   let skipped = 0, localDev = 0, packMode = 0;
-  for (const { meta = {}, status, server = {} } of boots) {
+  for (const boot of boots) {
+    const { meta = {}, status, server = {} } = boot;
     const property = visitProperty(meta.host);
     if (!property || (properties && !properties.includes(property))) { skipped++; continue; }
     if (meta.localDev) { localDev++; continue; }
@@ -165,7 +172,8 @@ export function foldBootAudience(boots, { properties, limit = 12 } = {}) {
       continue;
     }
     const bot = scrapedPath(meta.path) || automatedVisit({ userAgent: meta.userAgent, webdriver: meta.webdriver }, meta.search || "", meta.automation);
-    const row = bot ? automated : humans;
+    const masked = !bot && disguisedBoot(boot);
+    const row = bot ? automated : masked ? disguised : humans;
     row.boots++;
     if (status === "success") row.completed++;
     bump(row.byProperty, property);
@@ -173,7 +181,11 @@ export function foldBootAudience(boots, { properties, limit = 12 } = {}) {
     const piece = bootPiece(meta.path);
     bump(row.byPiece, piece === null ? "(private)" : piece);
     bump(row.byReferrer, visitReferrer(meta.referrer) || "(direct or unknown)");
-    if (bot) {
+    if (masked) {
+      bump(disguised.byClock, meta.timezone);
+      bump(disguised.byBrowser, browserFamily(meta.browser, meta.userAgent));
+      bump(disguised.byScreen, meta.screen ? `${meta.screen.w}x${meta.screen.h}@${meta.screen.dpr}` : "(unknown)");
+    } else if (bot) {
       const family = botFamily(meta.userAgent, meta.search, meta.path);
       bump(automated.byFamily, family);
       if (!automated.examples[family]) automated.examples[family] = String(meta.userAgent || "").slice(0, 160);
@@ -186,17 +198,20 @@ export function foldBootAudience(boots, { properties, limit = 12 } = {}) {
   }
   const finish = (row, keys) => Object.fromEntries(Object.entries(row).map(([key, value]) =>
     [key, keys.includes(key) ? rank(value, limit) : value]));
-  const ranked = ["byProperty", "byCountry", "byPiece", "byReferrer", "byBrowser", "byLanguage", "byFamily", "byTimezone"];
+  const ranked = ["byProperty", "byCountry", "byPiece", "byReferrer", "byBrowser", "byLanguage", "byFamily", "byTimezone", "byClock", "byScreen"];
   const out = {
     humans: finish(humans, ranked),
     automated: finish(automated, ranked),
+    disguised: finish(disguised, ranked),
     walls: finish(walls, ranked),
     excluded: { outsideScope: skipped, localDev, packMode },
   };
   out.automated.examples = Object.fromEntries(out.automated.byFamily.map(({ key }) => [key, automated.examples[key]]));
   out.automated.explanations = Object.fromEntries(out.automated.byFamily.map(({ key }) => [key, explain(key)]));
-  const total = humans.boots + automated.boots;
-  out.automatedShare = total ? Math.round((automated.boots / total) * 1000) / 10 : null;
+  const total = humans.boots + automated.boots + disguised.boots;
+  const share = n => total ? Math.round((n / total) * 1000) / 10 : null;
+  out.automatedShare = share(automated.boots);
+  out.disguisedShare = share(disguised.boots);
   return out;
 }
 
@@ -206,10 +221,11 @@ export function foldBootAudience(boots, { properties, limit = 12 } = {}) {
 export function foldHandleUsage(boots, { properties, limit = 50, pieces = 6 } = {}) {
   const rows = new Map();
   let anonymous = 0;
-  for (const { meta = {}, status, createdAt } of boots) {
+  for (const { meta = {}, status, createdAt, server } of boots) {
     const property = visitProperty(meta.host);
     if (!property || (properties && !properties.includes(property)) || meta.localDev || meta.packMode || meta.embedded) continue;
     if (scrapedPath(meta.path) || automatedVisit({ userAgent: meta.userAgent, webdriver: meta.webdriver }, meta.search || "", meta.automation)) continue;
+    if (disguisedBoot({ meta, server, createdAt })) continue;
     const handle = meta.user?.handle;
     if (!handle) { anonymous++; continue; }
     const key = `@${String(handle).replace(/^@/, "")}`;

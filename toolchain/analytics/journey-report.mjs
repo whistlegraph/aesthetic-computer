@@ -29,13 +29,13 @@ try {
     // (which bots, which browsers, which countries, which accounts) reads here.
     const boots = await db.collection("boots").find({ createdAt: { $gte: start, $lt: end } }, {
       projection: { _id: 0, status: 1, createdAt: 1, "server.country": 1, "meta.host": 1, "meta.path": 1, "meta.search": 1, "meta.referrer": 1,
-        "meta.userAgent": 1, "meta.browser": 1, "meta.mobile": 1, "meta.language": 1, "meta.timezone": 1, "meta.embedded": 1,
+        "meta.userAgent": 1, "meta.browser": 1, "meta.mobile": 1, "meta.language": 1, "meta.timezone": 1, "meta.screen": 1, "meta.embedded": 1,
         "meta.packMode": 1, "meta.localDev": 1, "meta.webdriver": 1, "meta.automation": 1, "meta.user.handle": 1 }, maxTimeMS: 15000,
     }).sort({ createdAt: -1 }).limit(50001).toArray();
     const properties = scoped.property.$in;
     if (mode === "audience") {
       console.log(JSON.stringify({ start, end, scope,
-        unit: "page loads (boots), split into humans, automated and walls (embedded iframes such as the kidlisp.com gallery screens). A boot exists only when boot.mjs ran, so bots that never execute JavaScript (curl, python, most scrapers) are invisible here; Cloudflare sees those. The visit tracker's automated count is a different instrument and must not be summed with this one. Country is Cloudflare's; (unknown) means the header was absent. Signed-in is not proof of a human.",
+        unit: "page loads (boots), split into humans, automated, disguised (anonymous loads with an ordinary UA whose clock their IP country never uses: proxy botnets; signed-in loads are never disguised) and walls (embedded iframes such as the kidlisp.com gallery screens). A boot exists only when boot.mjs ran, so bots that never execute JavaScript (curl, python, most scrapers) are invisible here; Cloudflare sees those. The visit tracker's automated count is a different instrument and must not be summed with this one. Country is Cloudflare's; (unknown) means the header was absent. Signed-in is not proof of a human.",
         ...foldBootAudience(boots.slice(0, 50000), { properties, limit: Math.min(limit, 25) }),
         bootsTruncated: boots.length > 50000,
       }));
@@ -72,7 +72,7 @@ try {
     }
   } else if (mode === "pieces") {
     const boots = await db.collection("boots").find({ createdAt: { $gte: start, $lt: end } }, {
-      projection: { _id: 0, status: 1, "meta.host": 1, "meta.path": 1, "meta.search": 1, "meta.referrer": 1, "meta.userAgent": 1, "meta.embedded": 1,
+      projection: { _id: 0, status: 1, createdAt: 1, "server.country": 1, "meta.timezone": 1, "meta.host": 1, "meta.path": 1, "meta.search": 1, "meta.referrer": 1, "meta.userAgent": 1, "meta.embedded": 1,
         "meta.packMode": 1, "meta.localDev": 1, "meta.webdriver": 1, "meta.automation": 1, "meta.user": 1 }, maxTimeMS: 15000,
     }).sort({ createdAt: -1 }).limit(50001).toArray();
     console.log(JSON.stringify({ start, end, scope,

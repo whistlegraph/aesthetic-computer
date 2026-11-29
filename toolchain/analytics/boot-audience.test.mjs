@@ -30,7 +30,7 @@ test("browserFamily drops the version and names webviews", () => {
 test("foldBootAudience splits humans, automated and walls and ranks the breakdowns", () => {
   const boots = [
     boot({ meta: { user: { handle: "jeffrey" } } }),
-    boot({ meta: { path: "/laklok", referrer: "https://laklok.com/x", mobile: true, browser: "Safari 19" }, server: { country: "DK" } }),
+    boot({ meta: { path: "/laklok", referrer: "https://laklok.com/x", mobile: true, browser: "Safari 19", timezone: "Europe/Copenhagen" }, server: { country: "DK" } }),
     boot({ status: "started", meta: { path: "/prompt" } }),
     boot({ meta: { userAgent: GOOGLE, browser: null, path: "/notepat" }, server: { country: "US" } }),
     boot({ meta: { userAgent: HEADLESS, browser: null, search: "?offline-render=1", path: "/$abc" }, server: { country: null } }),
@@ -100,4 +100,21 @@ test("a boot on a path glued together from an app binary's strings counts as aut
   assert.equal(out.humans.boots, 3);
   assert.deepEqual(out.automated.byFamily, [{ key: "binary string scraper", n: 2 }]);
   assert.match(out.automated.explanations["binary string scraper"], /Menu Band/);
+});
+
+test("an anonymous load whose clock its country never uses is disguised, not a person", () => {
+  const masked = over => boot({ server: { country: "PK" }, ...over, meta: { timezone: "Asia/Shanghai", screen: { w: 1920, h: 1080, dpr: 1 }, ...over?.meta } });
+  const boots = [masked(), masked({ status: "started" }), masked({ meta: { user: { handle: "traveller" } } }), boot(), boot({ meta: { userAgent: GOOGLE } })];
+  const out = foldBootAudience(boots, { properties: ["aesthetic.computer"] });
+  assert.equal(out.disguised.boots, 2);
+  assert.equal(out.disguised.completed, 1);
+  assert.deepEqual(out.disguised.byClock, [{ key: "Asia/Shanghai", n: 2 }]);
+  assert.deepEqual(out.disguised.byCountry, [{ key: "PK", n: 2 }]);
+  assert.deepEqual(out.disguised.byScreen, [{ key: "1920x1080@1", n: 2 }]);
+  assert.equal(out.humans.boots, 2);
+  assert.equal(out.humans.signedIn, 1);
+  assert.equal(out.automated.boots, 1);
+  assert.equal(out.disguisedShare, 40);
+  assert.equal(out.automatedShare, 20);
+  assert.equal(foldHandleUsage(boots, { properties: ["aesthetic.computer"] }).anonymousBoots, 1);
 });
