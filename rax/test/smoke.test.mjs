@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SMOKE, puff, step, density, gone, level, cover, screenAt, through } from '../smoke.mjs';
+
+const run = (p, seconds, air, dt = 1 / 60) => { for (let t = 0; t < seconds; t += dt) step(p, dt, air); return p; };
+
+test('a hot puff rises, then stops rising as it cools', () => {
+  const p = run(puff({ x: 0, y: 10, z: 0 }), 2);
+  assert.ok(p.y > 13, `it has risen: ${p.y.toFixed(1)}`);
+  const at = p.y; run(p, 8);
+  const late = p.y; run(p, 2);
+  assert.ok(late > at, 'still rising a while');
+  assert.ok(p.y - late < 0.2, `and hangs when the heat is gone: ${(p.y - late).toFixed(2)} m in 2 s`);
+});
+
+test('it is carried off by the wind, and comes to the wind\'s speed', () => {
+  const air = { x: 3, y: 0, z: 0 }, p = run(puff({ x: 0, y: 10, z: 0, heat: 0 }), 6, air);
+  assert.ok(p.x > 10, `downwind: ${p.x.toFixed(1)} m`);
+  assert.ok(Math.abs(p.vx - 3) < 0.1, `at the wind's speed: ${p.vx.toFixed(2)}`);
+});
+
+test('it grows, faster when blown about, and thins by the cube', () => {
+  const still = run(puff({ x: 0, y: 10, z: 0, heat: 0, life: 99 }), 3), blown = run(puff({ x: 0, y: 10, z: 0, heat: 0, vx: 8, life: 99 }), 3);
+  assert.ok(still.size > 1.3 && blown.size > still.size, `${still.size.toFixed(2)} then ${blown.size.toFixed(2)}`);
+  assert.ok(Math.abs(density(still) - (1 / still.size) ** 3) < 1e-9);
+});
+
+test('it does not go through the floor: it rests and spreads', () => {
+  const p = run(puff({ x: 0, y: 1, z: 0, vy: -6, heat: 0, floor: 0 }), 2);
+  assert.ok(p.y >= p.size * 0.3 - 1e-9 && p.vy >= 0);
+});
+
+test('it is gone at the end of its life, and thinned to nothing before', () => {
+  const p = puff({ x: 0, y: 5, z: 0, life: 3 });
+  assert.equal(gone(p), false);
+  run(p, 3.1);
+  assert.equal(gone(p), true);
+  const q = run(puff({ x: 0, y: 5, z: 0, heat: 0, life: 99 }), 20);
+  assert.equal(gone(q), true, `a puff ${q.size.toFixed(1)} times as wide is too thin to draw`);
+});
+
+test('the thinner the smoke, the later the picture', () => {
+  assert.equal(level(1), 0);
+  assert.equal(level(0.001), SMOKE.levels.length - 1);
+  let was = -1;
+  for (const d of [1, 0.5, 0.25, 0.12, 0.06, 0.03]) { const l = level(d); assert.ok(l >= was); was = l; }
+});
+
+test('a line through the middle is dark and one through the edge is clear; thin smoke is clear all through', () => {
+  const lobes = [[0, 0, 0.3]];
+  assert.ok(cover(through(lobes, 0, 0), 1) > 0.9);
+  assert.ok(cover(through(lobes, 0.29, 0), 1) < 0.7);
+  assert.ok(cover(through(lobes, 0, 0), 0.05) < 0.2);
+  assert.equal(through(lobes, 0.4, 0), 0);
+});
+
+test('the screen is sixteen even steps', () => {
+  const all = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) all.push(screenAt(i, j));
+  assert.deepEqual(all.sort((a, b) => a - b).map((v) => Math.round(v * 32)), Array.from({ length: 16 }, (_, n) => 2 * n + 1));
+});

@@ -39,6 +39,7 @@ import { ENEMIES } from './enemies.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
+import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
 import { LEG as LEG_BONES, jointOf, newRig, stepRig, standOf } from './gait.mjs';
 import { Projector, screen } from './project.mjs';
 import { PLANET, FAR, landTiles, viewCurvature, bend } from './planet.mjs';
@@ -1316,11 +1317,34 @@ export async function createView(canvas) {
     }
   });
   const lump = (seed, k) => { const v = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
-  // 🌫️ Smoke (a wave's, out of the clock tower): puffs that are born over two seconds, rise and slow, sway, swell to several times their size, and at the end are eaten away and shrink. Each is a picture turned to the eye, a heap of six lumps in one grey's three shades, in four states of being eaten. (Until 2026-11-29 each was a turning block of one grey.)
+  // 🌫️ Smoke (a wave's, out of the clock tower; a boss's). Each puff is a small body of hot air (smoke.mjs): lifted by its heat, taken by the wind, growing as it mixes, and thinner as it grows. Its picture is turned to the eye, a heap of six lumps in one grey's three shades, and is see-through by how much smoke a line of sight passes: a pixel is drawn where that cover is over an ordered screen's step there, so the middle of a fresh puff is solid, its rim is a lattice, and a thin old one is a scatter the world shows through. One picture a density (SMOKE.levels). (Until 2026-11-29 a puff hid what it covered and rode a written curve.)
+  // (Two grains of picture: 16 pixels across from far off, 32 for a puff that is large on the screen, so its lattice stays fine and does not read as a chessboard.)
+  const SMOKE_GRAINS = [16, 32], SMOKE_NEAR = 0.1; // (near: a puff wider than a tenth of how far off it is)
+  const smokePicture = (seed, lobes, inks, d, SMOKE_GRID) => model(({ rect }) => {
+    const roll = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453; return v - Math.floor(v); };
+    const w = 1 / SMOKE_GRID;
+    for (let j = 0; j < SMOKE_GRID; j++) {
+      let from = 0, was = -1;
+      for (let i = 0; i <= SMOKE_GRID; i++) {
+        const x = (i + 0.5) * w - 0.5, y = (j + 0.5 - SMOKE_GRID / 2) * w;
+        let tone = -1;
+        if (i < SMOKE_GRID && smokeCover(smokeThrough(lobes, x, y), d) > screenAt(i + seed, j)) {
+          let near = lobes[0], q = 9;
+          for (const l of lobes) { const k = Math.hypot(x - l[0], y - l[1]) / l[2]; if (k < q) { q = k; near = l; } }
+          const lit = ((near[0] - x) * 0.45 + (y - near[1]) * 0.9) / near[2] - q * 0.25 + (roll(j, i) - 0.5) * 0.12;
+          tone = lit > 0.3 ? 2 : lit > -0.3 ? 1 : 0;
+        }
+        if (tone === was) continue;
+        if (was >= 0) rect(from * w - 0.5, (j - SMOKE_GRID / 2) * w, 0, (i - from) * w, w, inks[was]);
+        from = i; was = tone;
+      }
+    }
+  });
+  let smokeAt = 0; // when the smoke was last stepped
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => {
     const lobes = [[0, 0, 0.3]];
     for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + n * 1.3; lobes.push([Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.17 + 0.1 * lump(n, k)]); }
-    return [0, 0.3, 0.6, 0.9].map((gone) => puffPicture(n, 14, 14, lobes, [tint(c, 0.62), c, tint(c, 1.45)], gone));
+    return SMOKE_GRAINS.map((grain) => SMOKE.levels.map((d) => smokePicture(n, lobes, [tint(c, 0.62), c, tint(c, 1.45)], d, grain)));
   });
   // ☁️ The clouds' pictures: four shapes, each a row of lumps on a flat foot, in the sky's own colours at this hour (white by day, the dusk's colours at dusk, a little paler than the night at night) and greyer under a full cover. Made again only when the sky's clock steps on.
   let cloudsKept = null;
@@ -1894,7 +1918,8 @@ export async function createView(canvas) {
       burst(e.at.x, e.at.y, e.at.z, e.type === 'bossdown' ? 60 : 30, 2.2);
       for (let i = 0; i < n && smokes.length < 220; i++) {
         const a = Math.random() * Math.PI * 2;
-        smokes.push({ x: e.at.x, y: e.at.y, z: e.at.z, vx: Math.cos(a) * (1 + Math.random() * 2.5), vy: 1 + Math.random() * 2.5, vz: Math.sin(a) * (1 + Math.random() * 2.5), spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() * 400, life: 2000 + Math.random() * 2000, size: 0.35 + Math.random() * 0.7, model: smokeModels[i % smokeModels.length] });
+        // (Thrown out all round, hot: it balloons and lifts off the roof it was thrown across.)
+        smokes.push(smokePuff({ x: e.at.x, y: e.at.y + 0.3, z: e.at.z, vx: Math.cos(a) * (2 + Math.random() * 5), vy: 1 + Math.random() * 3, vz: Math.sin(a) * (2 + Math.random() * 5), spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() * 400, life: 3 + Math.random() * 3, size: 0.5 + Math.random() * 0.9, heat: 0.5 + Math.random() * 0.5, floor: e.at.y - 0.4, model: smokeModels[i % smokeModels.length] }));
       }
     }
     // 🌫️ A wave: the clock tower billows. Smoke out of its top for two seconds, in puffs that rise, drift on the wind's side, swell and thin away.
@@ -1902,8 +1927,9 @@ export async function createView(canvas) {
       const born = performance.now(), n = e.type === 'boss' ? 70 : Math.min(70, 34 + 6 * (e.wave || 1));
       for (let i = 0; i < n && smokes.length < 220; i++) {
         const a = Math.random() * Math.PI * 2, out = Math.random() * 1.6;
-        smokes.push({ x: CLOCK.x + Math.cos(a) * out, y: CLOCK.top + 1.4 + Math.random() * 3, z: CLOCK.z + Math.sin(a) * out, vx: Math.cos(a) * (0.5 + Math.random() * 1.6) + 0.9, vy: 2.2 + Math.random() * 3.2, vz: Math.sin(a) * (0.5 + Math.random() * 1.6) - 0.8,
-          spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() * 2000, life: 5000 + Math.random() * 5000, size: 1.6 + Math.random() * 2.6, model: smokeModels[i % smokeModels.length] });
+        // (Out of the top, hot and fast: where it goes from there is the air's doing.)
+        smokes.push(smokePuff({ x: CLOCK.x + Math.cos(a) * out, y: CLOCK.top + 1.4 + Math.random() * 2, z: CLOCK.z + Math.sin(a) * out, vx: Math.cos(a) * (0.5 + Math.random() * 1.6), vy: 2.2 + Math.random() * 3.2, vz: Math.sin(a) * (0.5 + Math.random() * 1.6),
+          spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() * 2000, life: 7 + Math.random() * 6, size: 1.4 + Math.random() * 1.8, heat: 0.7 + Math.random() * 0.3, floor: -1e9, model: smokeModels[i % smokeModels.length] }));
       }
     }
     if (e.type === 'blast') {
@@ -3658,15 +3684,20 @@ export async function createView(canvas) {
     if (roof) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
     // (A puff is flat on the picture, whichever way the eye looks: all of them lie in planes that never cross, so one hides another cleanly. 2026-11-29)
     const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
-    for (let i = smokes.length - 1; i >= 0; i--) {
-      const s = smokes[i], t = (now - s.born) / 1000;
-      if (t < 0) continue;
-      const k = t / (s.life / 1000);
-      if (k >= 1) { smokes.splice(i, 1); continue; }
-      const slow = (1 - Math.exp(-t * 0.5)) / 0.5, swell = Math.min(1, t / 1.6), thin = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1; // (it rises fast and slows: the distance a thing goes that loses half its speed every 1.4 s)
-      // (From half its life it is eaten away, a state at a time; it sways a little and does not turn right over, so its light side stays up.)
-      const eaten = k < 0.5 ? 0 : Math.min(3, 1 + Math.floor((k - 0.5) * 6));
-      draw(s.model[eaten], s.x + s.vx * slow + Math.sin(t * 0.7 + s.spin * 9) * 0.6, s.y + s.vy * slow + t * 0.5, s.z + s.vz * slow, faceYaw, facePitch, 1.4 * s.size * (0.35 + 1.5 * swell) * thin, Math.sin(t * 0.5 + s.spin * 9) * 0.3);
+    // 🌫️ The smoke is stepped here, in the air as it is where each puff is (as the drones feel it), in steps no longer than a twentieth of a second; a page that was away does not catch up.
+    {
+      const passed = Math.min(0.1, Math.max(0, (now - smokeAt) / 1000)), steps = Math.ceil(passed / 0.05) || 0, dt = steps ? passed / steps : 0;
+      smokeAt = now;
+      const clock = Date.now() / 1000, day = sun(phase());
+      for (let i = smokes.length - 1; i >= 0; i--) {
+        const s = smokes[i];
+        if (now < s.born) continue;
+        for (let n = 0; n < steps; n++) smokeStep(s, dt, airAt(weather, s.x + (place?.x || 0), s.y, s.z + (place?.z || 0), clock, { day }));
+        if (smokeGone(s)) { smokes.splice(i, 1); continue; }
+        // (It sways a little and does not turn right over, so its light side stays up; it is drawn as wide as it is.)
+        const wide = 1.7 * s.size, near = wide > SMOKE_NEAR * Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) ? 1 : 0;
+        draw(s.model[near][smokeLevel(smokeDensity(s))], s.x, s.y, s.z, faceYaw, facePitch, wide, Math.sin(s.age * 0.5 + s.spin * 9) * 0.3);
+      }
     }
     for (let i = sparkles.length - 1; i >= 0; i--) {
       const s = sparkles[i],
