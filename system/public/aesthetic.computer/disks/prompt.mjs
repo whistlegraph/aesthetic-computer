@@ -2258,7 +2258,8 @@ async function route($, text) {
     // 💸 Jump to billing dashboard
     jump(`https://bills.aesthetic.computer`);
     return true;
-  } else if (slug === "oskie") {
+  } else if (slug === "oskie" && !params[0]) {
+    // (`oskie <game>` is the piece, disks/oskie.mjs: the game at an AC address.)
     const oskieUrl = `${siteBase}/oskie/`;
     if (openExternalFromIframe(oskieUrl)) return true;
     jump(oskieUrl);

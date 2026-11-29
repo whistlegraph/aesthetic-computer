@@ -9,7 +9,8 @@
     <script>
       // Direct play links never flash the surrounding landing page.
       if (/^\/oskie\/[a-f0-9]{32}\/?$/.test(location.pathname) ||
-          new URLSearchParams(location.search).has("example"))
+          new URLSearchParams(location.search).has("example") ||
+          new URLSearchParams(location.search).has("game"))
         document.documentElement.dataset.playing = "true";
     </script>
     <style>
@@ -672,8 +673,8 @@
       import { validateGame, starterEngineGame } from "/oskie/format.mjs";
       import { sandboxDocument } from "/oskie/runtime.mjs";
       import { loadEngineSources, engineSandboxDocument } from "/oskie/engine-runtime.mjs";
-      const $ = (id) => document.getElementById(id),
-        id = /\/oskie\/([a-f0-9]{32})\/?$/.exec(location.pathname)?.[1];
+      const $ = (id) => document.getElementById(id);
+      let id = /\/oskie\/([a-f0-9]{32})\/?$/.exec(location.pathname)?.[1];
       const token = new URLSearchParams(location.hash.slice(1)).get("preview");
       // Never put the read-only preview grant into a request URL or a referrer.
       let current,
@@ -881,7 +882,12 @@
         document.title = "Games · oskie · Aesthetic.Computer";
         const collection = ["all", "jeffrey", "examples"].includes(browse) ? browse : "all";
         document.querySelector(`[data-collection="${collection}"]`).setAttribute("aria-current", "page");
-        let nextCursor, busy = false, count = 0;
+        let nextCursor, busy = false, count = 0, files = 0;
+        // How many games are listed, and how many of them are a file to keep.
+        const tally = (more = false) => {
+          const n = (value, word) => `${value}${more ? "+" : ""} ${word}${value === 1 ? "" : "s"}`;
+          return `${n(count, "game")} · ${n(files, ".oskie file")}`;
+        };
         function card(game) {
           const article = document.createElement("article"); article.className = "catalog-card";
           const title = document.createElement("h3"); title.textContent = game.title;
@@ -895,8 +901,9 @@
           if (game.download) {
             const download = document.createElement("a"); download.textContent = "Download .oskie";
             download.href = game.example ? game.download : `/api/oskie/${game.id}/download`;
-            download.setAttribute("download", ""); actions.append(download);
+            download.setAttribute("download", ""); actions.append(download); files++;
           }
+          count++;
           article.append(title, creator, description, actions); $("catalog-list").append(article);
         }
         async function load() {
@@ -911,10 +918,10 @@
             if (!response.ok) throw Error("Could not load published games.");
             const data = await response.json();
             if (!Array.isArray(data.games)) throw Error("Could not load published games.");
-            for (const game of data.games) if (/^[a-f0-9]{32}$/.test(game.id)) { card(game); count++; }
+            for (const game of data.games) if (/^[a-f0-9]{32}$/.test(game.id)) card(game);
             nextCursor = data.nextCursor;
             $("catalog-more").hidden = !nextCursor;
-            $("catalog-status").textContent = count ? "" : collection === "jeffrey" ? "@jeffrey hasn’t published a game here yet." : "No published games yet. Try the Examples collection.";
+            $("catalog-status").textContent = count ? tally(Boolean(nextCursor)) : collection === "jeffrey" ? "@jeffrey hasn’t published a game here yet." : "No published games yet. Try the Examples collection.";
           } catch (error) {
             $("catalog-status").textContent = error.message;
             $("catalog-retry").hidden = false;
@@ -924,11 +931,38 @@
         if (collection === "examples") {
           card({title: "Island Crisis", author: "Artur Matveichenkov", description: "A 3D rail shooter through a hallway, hangar and island.", example: "island-crisis", download: "/oskie/examples/island-crisis-engine-455.oskie"});
           card({title: "Monowheel garden", author: "Aesthetic.Computer", description: "Roll around the garden and collect glowing beacons.", example: "monowheel-garden"});
+          $("catalog-status").textContent = tally();
         } else await load();
       }
-      if (query.has("example")) {
+      // 🕹️ A game by its name (`?game=letter-thief`, which is what the `oskie`
+      // piece asks for): an example, or else the published game whose file is
+      // `<name>.oskie`. Two published under one name: the first the catalog lists.
+      const EXAMPLES = ["island-crisis", "monowheel-garden"];
+      async function named(name) {
+        const missing = "Game not found. Choose a game from the gallery.";
+        if (/^[a-f0-9]{32}$/.test(name)) return name;
+        if (!/^[a-z][a-z0-9-]{1,31}$/.test(name)) throw Error(missing);
+        let cursor;
+        do {
+          const params = new URLSearchParams({limit: "50"});
+          if (cursor) params.set("cursor", cursor);
+          const response = await fetch("/api/oskie/catalog?" + params, {cache: "no-store", credentials: "omit"});
+          const data = await response.json();
+          if (!response.ok || !Array.isArray(data.games)) throw Error("Could not load published games.");
+          const found = data.games.find((game) => game.file?.name === name + ".oskie" && /^[a-f0-9]{32}$/.test(game.id));
+          if (found) return found.id;
+          cursor = data.nextCursor;
+        } while (cursor);
+        throw Error(missing);
+      }
+      const game = query.get("game");
+      const example = query.get("example") ?? (EXAMPLES.includes(game) ? game : null);
+      if (game && example === null && !id) {
+        try { id = await named(game); }
+        catch (error) { delete document.documentElement.dataset.playing; fail(error); }
+      }
+      if (example !== null) {
         try {
-          const example = query.get("example");
           if (example === "island-crisis") {
             const response = await fetch("/oskie/examples/island-crisis-engine-455.oskie");
             if (!response.ok) throw Error("Could not load Island Crisis.");
