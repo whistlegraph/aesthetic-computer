@@ -93,7 +93,7 @@ test("sketch runs the house's curated default on the router and streams code", a
   assert.equal(sent.model, "anthropic/claude-sonnet-5.5");
   assert.equal(headers.Authorization, "Bearer test");
   assert.equal(sent.max_tokens, 4000);
-  assert.deepEqual(sent.reasoning, { effort: "low" });
+  assert.deepEqual(sent.reasoning, { effort: "none" });
   assert.deepEqual(sent.messages, [{ role: "user", content: "otter" }]);
   assert.equal(sent.tools, undefined);
   assert.deepEqual(result, { program: "(wipe blue)", model: "anthropic/claude-sonnet-5.5", usage: { output_tokens: 9, cost: 0.001 } });

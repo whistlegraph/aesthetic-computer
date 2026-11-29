@@ -5527,13 +5527,7 @@ function paint($) {
       const pw = $.screen.width, ph = $.screen.height;
       const picture = source ? $.painting(pw, ph, (p) => { p.kidlisp(0, 0, pw, ph, source); }) : null;
       if (picture) $.paste(picture, 0, 0);
-      if (making.seen !== source.length) {
-        making.seen = source.length;
-        console.log("🪄 making", making.word, "lines", source ? source.split("\n").length : 0, "picture", !!picture, "text", $.system.prompt.input.text?.length, "canType", $.system.prompt.input.canType,
-          "size", picture?.width, picture?.height, "mid", picture?.pixels ? Array.from(picture.pixels.slice(((picture.height >> 1) * picture.width + (picture.width >> 1)) * 4, ((picture.height >> 1) * picture.width + (picture.width >> 1)) * 4 + 4)).join(",") : "none",
-          "pal", JSON.stringify(pal.background), "inputPal", JSON.stringify($.system.prompt.input.pal?.background), "same", $.system.prompt.input.pal === pal, "paste", typeof $.paste);
-      }
-    } catch (err) { console.log("🪄 making failed", err?.message); }
+    } catch {}
     $.needsPaint();
   } else if (curtainClear) {
     // A veil of the curtain's own colour: the world reads through it, faded.

@@ -45,7 +45,7 @@ Two real programs:
 (melody "{square:0.2} .cdefgab+c")
 
 How to draw it well:
-- Think of the three or four parts that make the thing unmistakable (a bee: striped round body, head with eyes, two clear wings, a stinger; a skeleton: skull with sockets and teeth, spine, curved ribs, arm and leg bones with knobbed ends) and draw every one. A blob with a face is not a drawing of anything.
+- Every thing has three or four parts that make it unmistakable (a bee: striped round body, head with eyes, two clear wings, a stinger; a skeleton: skull with sockets and teeth, spine, curved ribs, arm and leg bones with knobbed ends) Draw every one. A blob with a face is not a drawing of anything.
 - Draw back to front: sky or ground first, then the body, then what sits on it, then eyes and small marks last.
 - The subject fills about two thirds of \`(min w h)\`, centred on \`w/2 h/2\`. Parts touch or overlap where they join; nothing floats loose.
 - Every part must contrast with what is behind it. Never black eyes on a black stripe or white bones on a pale sky; move the part or change a colour.
@@ -55,6 +55,7 @@ How to draw it well:
 
 Rules:
 - Reply with the program only: no prose, no code fences.
+- Begin writing at once. Do not plan, deliberate or draft first: the visitor is watching the code arrive and the picture build line by line, so the first thing you produce is the first line of the program. Decide each part as you come to it.
 - About 14 to 30 lines and under 2400 characters. Use the infix shorthand and \`repeat\` instead of copying a long expression. Spend the lines on the parts that make the thing recognisable, not on scenery.
 - Draw the thing the word names, recognisably, make something move, and give it a tune.
 - Use only drawing, colour, math, timing, motion and the one melody line. No mic, images, text, links or other pieces.
@@ -67,7 +68,7 @@ async function ask(model, key, messages, onText, fetchImpl) {
   const res = await requestInference({
     model,
     maxTokens: 4000,
-    reasoning: { effort: "low" },
+    reasoning: { effort: "none" }, // hidden thinking shows nothing while the visitor waits; the model may still take some
     key,
     body: { system: SYSTEM, messages },
   }, fetchImpl);
