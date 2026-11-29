@@ -634,30 +634,33 @@ async function universalSearch(query, { partial } = {}) {
   return merged();
 }
 
-// 🔔 Search rows arriving, as sound: each new row is a short soft blip on a
-// pentatonic step set by where it lands in the list (higher up, higher
-// note), staggered so a source answering reads as a little run.
+// 🔔 Search rows arriving, as sound. The list reveals its new rows one to a
+// beat (lib/autocomplete.mjs `beatMs`) and calls this on each row's beat, so
+// the note and the row begin together. The note is a pentatonic step set by
+// the row's place in the list: the top row is highest and a batch runs down.
+// Each is a soft sine of 70 ms with some 10 ms of rise. (They were 35 ms with
+// a rise of three samples, which is a click, set off on timers of their own
+// whether or not their row had drawn.) A big batch sounds no more than one
+// note in 40 ms, so the notes never pile into one loud sum.
 let promptSound = null;
+let lastRowNoteAt = 0;
 const ROW_STEPS = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
-function sonifyRows(fresh, all) {
+function sonifyRow(row, at) {
   if (!promptSound?.synth) return;
-  fresh.slice(0, 6).forEach((row, i) => {
-    const at = all.indexOf(row);
-    const step = ROW_STEPS[Math.max(0, ROW_STEPS.length - 1 - Math.min(at, ROW_STEPS.length - 1))];
-    setTimeout(() => {
-      try {
-        promptSound.synth({
-          type: "sine",
-          tone: 440 * Math.pow(2, step / 12),
-          attack: 0.002,
-          decay: 0.9,
-          duration: 0.035,
-          volume: 0.12,
-        });
-      } catch {}
-    }, i * 38);
-  });
-  promptNeedsPaint?.();
+  const now = performance.now();
+  if (now - lastRowNoteAt < 40) return;
+  lastRowNoteAt = now;
+  const step = ROW_STEPS[Math.max(0, ROW_STEPS.length - 1 - Math.min(at, ROW_STEPS.length - 1))];
+  try {
+    promptSound.synth({
+      type: "sine",
+      tone: 440 * Math.pow(2, step / 12),
+      attack: 0.15, // parts of the duration
+      decay: 0.85,
+      duration: 0.07,
+      volume: 0.07,
+    });
+  } catch {}
 }
 
 // 🔀 Who owns the arrow keys right now — command history, or the filter list?
@@ -1288,7 +1291,8 @@ async function boot({
       cache: false,
       getDiag: () => universalDiag,
     },
-    onRows: sonifyRows,
+    beatMs: 45, // new rows come in one to a beat, each with its note
+    onReveal: sonifyRow,
   });
 
   // 🧪 Read-only test hook for the browser harness (tests/browser/).
@@ -8188,7 +8192,9 @@ function sim($) {
   // a universal-search result — so typing a command + Enter still RUNS it.
   promptSound = $.sound;
   // Keep the dropdown's dots moving while results are still on their way.
-  if (handleAutocomplete?.visible && (handleAutocomplete.loading || handleAutocomplete.streaming))
+  // Rows on their way in are told their beat here and painted as they draw.
+  const acRevealing = handleAutocomplete?.tick();
+  if (handleAutocomplete?.visible && (acRevealing || handleAutocomplete.loading || handleAutocomplete.streaming))
     $.needsPaint?.();
   if ($.system.prompt.input) {
     const ac = handleAutocomplete;

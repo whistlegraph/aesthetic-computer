@@ -59,6 +59,17 @@ class Autocomplete {
   streaming = false; // rows are showing but more sources are still answering
   onRows = null; // (freshRows, allRows) => void — e.g. sonify each arrival
 
+  // The reveal. With `beatMs` set, new rows do not land all at once: each
+  // takes the next beat of one steady clock, top row first, and draws itself
+  // in from the left over `wipeMs`. `onReveal(row, index, rows)` is called
+  // from `tick` on that row's beat, so a sound made there starts with the
+  // row it belongs to. With `beatMs` 0 rows show at once, as they always did.
+  beatMs = 0;
+  wipeMs = 110;
+  onReveal = null;
+  #born = new Map(); // row key → the time (ms) its beat falls on
+  #rung = new Set(); // row keys whose beat has been told to `onReveal`
+
   // True once the user has explicitly arrowed into the list. Used by the
   // prompt so universal (no-trigger) search does NOT hijack Enter until the
   // user has navigated — typing a command + Enter still runs it.
@@ -87,6 +98,55 @@ class Autocomplete {
     this.debounceMs = options.debounceMs || 100; // Faster response
     this.universal = options.universal || null;
     this.onRows = options.onRows || null;
+    this.beatMs = options.beatMs || 0;
+    this.wipeMs = options.wipeMs || this.wipeMs;
+    this.onReveal = options.onReveal || null;
+  }
+
+  #key(it) {
+    return it.display || it.text;
+  }
+
+  // Give each new row a beat. A row already showing keeps the beat it had, so
+  // a list that is only refining stays still and silent. A big batch closes
+  // up its beats to finish inside `span` ms.
+  #schedule(fresh, rows, span = 420) {
+    const now = performance.now();
+    const live = new Set(rows.map((it) => this.#key(it)));
+    for (const k of this.#born.keys()) {
+      if (!live.has(k)) (this.#born.delete(k), this.#rung.delete(k));
+    }
+    let next = now;
+    for (const t of this.#born.values()) if (t >= now) next = max(next, t + this.beatMs);
+    const step = max(18, min(this.beatMs, span / fresh.length));
+    fresh.forEach((it, i) => this.#born.set(this.#key(it), next + i * step));
+  }
+
+  // How far a row is into its reveal: under 0 its beat has not come, 0 to 1
+  // it is drawing in, 1 it is whole.
+  #shown(it, now) {
+    const t = this.#born.get(this.#key(it));
+    if (t === undefined) return 1;
+    return min(1, (now - t) / this.wipeMs);
+  }
+
+  // Call every sim tick. Tells `onReveal` each row whose beat has come and
+  // returns true while any row is still on its way in (so: keep painting).
+  tick(now = performance.now()) {
+    if (!this.beatMs || !this.visible || this.#born.size === 0) return false;
+    let moving = false;
+    this.items.forEach((it, i) => {
+      const k = this.#key(it);
+      const t = this.#born.get(k);
+      if (t === undefined) return;
+      if (now < t + this.wipeMs) moving = true;
+      if (now >= t && !this.#rung.has(k)) {
+        this.#rung.add(k);
+        this.onReveal?.(it, i, this.items);
+      }
+    });
+    if (!moving) (this.#born.clear(), this.#rung.clear());
+    return moving;
   }
 
   // Set/replace the universal search config after construction.
@@ -258,6 +318,7 @@ class Autocomplete {
     this.selectedIndex = keep >= 0 ? keep : 0;
     if (keep < 0) this.navigated = false;
     const fresh = next.filter((it) => !before.has(key(it)));
+    if (this.beatMs) this.#schedule(fresh, next);
     if (fresh.length) (config.onRows || this.onRows)?.(fresh, next);
   }
 
@@ -273,6 +334,8 @@ class Autocomplete {
     this.streaming = false;
     this.#pendingQuery = ""; // Clear pending query
     this.#lastQuery = ""; // Allow a fresh fetch when reopened.
+    this.#born.clear(); // No row is left to reveal, and none to sound.
+    this.#rung.clear();
     if (this.#fetchTimeout) {
       clearTimeout(this.#fetchTimeout);
       this.#fetchTimeout = null;
@@ -479,13 +542,23 @@ class Autocomplete {
     }
 
     // Items
+    const now = performance.now();
     this.items.forEach((item, i) => {
       const itemY = dropY + padding + i * itemHeight;
+      // A row whose beat has not come holds its place with one dim dot.
+      const shown = this.beatMs ? this.#shown(item, now) : 1;
+      if (shown < 0) {
+        ink(255, 255, 255, 40).box(dropX + 2, itemY + 5, 1, 1);
+        return;
+      }
       const isSelected = i === this.selectedIndex;
       const isHovered = i === this.hoveredIndex && !isSelected;
       // Per-item `color` (namespace tag) wins over the trigger color so
       // universal results stay type-coded row by row.
-      const baseColor = item.color || config.color || [180, 180, 180];
+      // A row comes in white and settles to its own colour as it draws.
+      const own = item.color || config.color || [180, 180, 180];
+      const baseColor =
+        shown < 1 ? own.map((c) => floor(c + (255 - c) * (1 - shown))) : own;
       const color = isSelected
         ? [255, 255, 255]
         : isHovered
@@ -510,9 +583,10 @@ class Autocomplete {
           for (let col = 0; col < 5; col++)
             if (row[col] === "#") ink(...iconColor).box(dropX + col, itemY + 3 + r, 1, 1);
         });
-        const age = item.when ? ago(item.when) : "";
+        const age = item.when && shown >= 1 ? ago(item.when) : "";
         let cx = dropX + 9;
         let room = Math.max(0, Math.floor((maxWidth - 9 - (age ? age.length * charW + 6 : 0)) / charW));
+        if (shown < 1) room = Math.ceil(room * shown); // drawn in from the left
         const seg = (text, c) => {
           const t = String(text || "").slice(0, room);
           if (!t) return;
