@@ -2923,8 +2923,10 @@ const gyro = gyroLook(motionHost,
     if (Math.hypot(dx, dy) > 0.08) inputAt = performance.now();
   });
 window.addEventListener('pagehide', e => { if (!e.persisted) gyro.dispose(); else gyro.reset(); });
+// 📵 Motion control is off on phones for now (2026-11-28, @jeffrey, while the touch controls are worked on): turning the phone no longer turns the look, and the motion permission is not asked for. ?motion brings it back to try.
+const MOTION_LOOK = query.has('motion');
 function enablePhoneLook() {
-  if (sheetOpen && !typing() && !menu && !radial.open) void gyro.enable();
+  if (MOTION_LOOK && sheetOpen && !typing() && !menu && !radial.open) void gyro.enable();
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {

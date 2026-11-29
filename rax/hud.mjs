@@ -16,9 +16,11 @@ export function joinCode(url) {
   }
 }
 
+// 📐 The safe zone: how far in from the screen's edges anything on the HUD stands, on every side alike. A share of the picture's width and of its height, and never less than `least` pixels. Change it here and every corner moves.
+export const SAFE_ZONE = { x: 0.02, y: 0.03, least: 6 };
 export function hudLayout(width, height, cells, scale = 1, fixedUnit = 0) {
-  const safeX = Math.max(6, Math.ceil(width * 0.02));
-  const safeY = Math.max(6, Math.ceil(height * 0.03));
+  const safeX = Math.max(SAFE_ZONE.least, Math.ceil(width * SAFE_ZONE.x));
+  const safeY = Math.max(SAFE_ZONE.least, Math.ceil(height * SAFE_ZONE.y));
   // `scale` is CSS pixels per buffer pixel. A HUD unit is at least one and a
   // half CSS pixels, so the 7-pixel letters read at about 10.5 CSS pixels:
   // two units on the 0.75 buffer a HiDPI screen gets, two whole pixels on a
