@@ -1620,6 +1620,10 @@ async function sketch($, text) {
   const visit = promptVisit;
   const here = () => !promptAway && visit === promptVisit;
   making = { word, body: "" };
+  // The glaze is the page's own light: it throws a shadow from everything on
+  // the paper, and a picture under it is lost in its own shadows. Off while
+  // the picture is put together.
+  try { $.glaze?.({ on: false }); } catch {}
   $.store[MAKING_KEY] = { word, at: Date.now() };
   try { $.store.persist?.(MAKING_KEY); } catch {}
   $.notice(`making ${word}...`, ["white", "blue"]);
@@ -1665,6 +1669,7 @@ async function sketch($, text) {
   if (!here()) return { left: true };
   forgetMaking($.store);
   if (making?.word === word) making = null;
+  try { $.glaze?.({ on: promptGlazeEnabled, day: !$.dark, type: promptGlazeType }); } catch {}
   $.system.prompt.kidlispMode = false;
   if (input) input.text = typed; // the help character answers over the entry
   return answered ? { logged: true } : false;
