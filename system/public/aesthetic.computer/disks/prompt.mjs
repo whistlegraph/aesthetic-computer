@@ -5519,10 +5519,13 @@ function paint($) {
     pal.background[3] = 88;
     $.wipe(pal.background[0], pal.background[1], pal.background[2]);
     try {
-      // Asked for as a picture and laid down here, on the page's own layer,
-      // so the code is written over it and not the other way round.
+      // A piece's paint calls are queued and run later, and a program
+      // embedded among them pastes itself after everything else, over the
+      // code. So it is run now, into a picture of its own, and that picture
+      // is laid on the page's layer where the code is then written over it.
       const source = makingPreview(making.body);
-      const picture = source ? $.kidlisp(0, 0, $.screen.width, $.screen.height, source, { noPaste: true }) : null;
+      const pw = $.screen.width, ph = $.screen.height;
+      const picture = source ? $.painting(pw, ph, (p) => { p.kidlisp(0, 0, pw, ph, source); }) : null;
       if (picture) $.paste(picture, 0, 0);
       if (making.seen !== source.length) {
         making.seen = source.length;
