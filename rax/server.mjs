@@ -402,10 +402,13 @@ export function createRaxServer({
   // 🔐 A token that verified a few minutes ago is not asked about again: a
   // reload or a new room would otherwise wait on two round trips every time.
   const verified = new Map();
+  const VERIFY_MS = Number(process.env.RAX_VERIFY_MS) || 8000, VERIFY_TRIES = 3;
   const verifyOnce = async (token) => {
     const known = verified.get(token);
     if (known && known.until > Date.now()) return known.account;
-    const account = await verifyIdentity(token);
+    // (Asked with a limit: a check that never answers is a check that failed, and is asked again by whoever asked: identifyAccount.)
+    let limit;
+    const account = await Promise.race([verifyIdentity(token), new Promise((_, no) => { limit = setTimeout(() => no(new Error('verify timed out')), VERIFY_MS); limit.unref?.(); })]).finally(() => clearTimeout(limit));
     for (const [t, v] of verified) if (v.until < Date.now()) verified.delete(t);
     if (verified.size < 2048) verified.set(token, { account, until: Date.now() + 300000 });
     return account;
@@ -1113,7 +1116,17 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       gate();
     };
-    const accountHold = webAccount ? setTimeout(seatGuest, 6000) : null;
+    // 🔐 A page that says it is signed in is waited for: six seconds for its token to come and be checked. If the check is still
+    // out then (the room has just restarted and knows nobody, or the account's keeper is slow), the page is told so (`auth: slow`)
+    // and waited for a while longer, and is not told it has no account while the question is still open. It was: a signed-in
+    // page was shown the sign-in gate and left looking on, and the seat came later or never (2026-11-28).
+    let accountSettled = false;
+    let accountHold = webAccount ? setTimeout(() => {
+      if (!accountAttempted || accountSettled) return seatGuest();
+      send(ws, { type: 'auth', state: 'slow' });
+      accountHold = setTimeout(seatGuest, VERIFY_MS * VERIFY_TRIES + 4000);
+      accountHold.unref?.();
+    }, 6000) : null;
     accountHold?.unref?.();
     // What stands in the room is solid for whoever comes into it.
     const furnish = () => {
@@ -1366,10 +1379,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       accountAttempted = true;
       try {
-        signIn(await verifyOnce(token), token);
+        // (Three askings, a little further apart each time: one that fails or does not answer is not the last word.)
+        let account = null, failed = null;
+        for (let n = 0; n < VERIFY_TRIES && room.sessions.has(ws); n++) {
+          try { account = await verifyOnce(token); failed = null; break; }
+          catch (e) { failed = e; if (n < VERIFY_TRIES - 1) await new Promise((go) => setTimeout(go, 600 * (n + 1))); }
+        }
+        if (failed) throw failed;
+        signIn(account, token);
       } catch {
-        /* Unverified sessions remain guests. */
+        /* Unverified sessions remain guests: and the page is told the check did not go through, so it can say so and ask again. */
+        send(ws, { type: 'auth', state: 'failed' });
       } finally {
+        accountSettled = true;
         if (room.sessions.has(ws) && !member.ready && !waiting && !watching) {
           member.ready = true;
           room.assign(member.handle);

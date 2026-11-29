@@ -1114,7 +1114,10 @@ let lookAt = 0, lookSaid = ''; // When and what this eye last told the room of i
 // Just arrived and not seated yet (the seat waits for a signed-in handle):
 // that is joining, not watching, so none of the spectator's mode shows.
 let joiningUntil = 0;
-const joining = () => seat < 0 && performance.now() < joiningUntil;
+// 🔐 Signing in is a state of its own, not seven seconds on a clock: from the socket opening until the room gives this page its seat, shows it the gate, or says the check failed (`auth`). The room says when the check is slow (it has just restarted and knows nobody yet). Until one of those the page is neither a body nor a drone, and says which it is waiting for (the goal, below).
+let authState = null, authTries = 0, joinAt = 0;
+const signingIn = () => seat < 0 && !gate && authState !== 'failed' && accountExpected() && !droneWanted && !selfMember?.canTakeBody && !query.has('film') && ws?.readyState === WebSocket.OPEN && performance.now() - joinAt < 40000;
+const joining = () => seat < 0 && (performance.now() < joiningUntil || signingIn());
 // 🪪 What the seat waits for: 'account' (nobody is signed in) or 'handle'
 // (signed in, no handle yet). Until then the visitor flies over and looks.
 let gate = null;
@@ -1905,6 +1908,7 @@ function unseat(keepMotion = false) {
   bodies.reset();
   freecamPlaced = false;
   gate = null;
+  authState = null; joinAt = performance.now();
   joiningUntil = performance.now() + 7000;
 }
 function connect(adopt = null) {
@@ -1979,6 +1983,12 @@ function connect(adopt = null) {
         presentation.reset(null);
       }
     }
+    // 🔐 The room's word on the sign-in: slow (still asking), or failed (it asked three times). Failed, the page asks again on a new socket twice, a few seconds apart, before it says so for good.
+    if (data.type === 'auth') {
+      authState = data.state === 'failed' ? 'failed' : data.state === 'slow' ? 'slow' : null;
+      if (authState === 'failed' && seat < 0 && authTries < 2) { authTries++; setTimeout(() => { if (socket === ws && seat < 0 && authState === 'failed') { authState = 'again'; socket.close(4000, 'SIGNING IN AGAIN'); connect(); } }, 3500); }
+    }
+    if ((data.type === 'welcome' || data.type === 'role') && data.seat >= 0) { authState = null; authTries = 0; }
     if (data.type === 'pair') return void pairDesk.hear(socket, data);
     if (data.type === 'gate' && seat < 0) {
       gate = data.needs === 'handle' ? 'handle' : 'account';
@@ -4516,17 +4526,21 @@ function step(now, xr) {
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
-    goal: streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', whole: true, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
+    goal: streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', emoji: '💀', whole: true, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
       // 🪟 The window is not the one in front, so nothing a pad or a key does reaches it: it says how to come back to it. In the Mac app a controller's Home button, held, brings it forward where System Settings › Game Controllers is set so (window.acFocusButton, which the app sets then: PadRouter.focusScript).
+      // 🔌 What the page is waiting for, said whole, whenever it has no body and is not looking on by choice: the wire, the sign-in, a sign-in that is slow, one that failed. Never a silent drone.
+      : ws?.readyState !== WebSocket.OPEN ? { text: /UNAVAILABLE/.test(notice) ? 'rax cannot be reached: click to retry' : /DISCONNECTED/.test(notice) ? 'rax is restarting: back in a moment' : 'connecting to rax', emoji: '🔌', whole: true, color: 0x8fd3ff }
+      : seat < 0 && authState === 'failed' ? { text: authTries < 2 ? 'sign-in did not go through: trying again' : 'sign-in failed: reload to try again', emoji: '🔐', whole: true, color: 0xff6b6b }
+      : signingIn() ? { text: authState === 'slow' ? 'still signing in: rax just restarted' : 'signing in', emoji: '🔐', whole: true, color: 0x8fd3ff }
       : !document.hasFocus() && !document.hidden && sheetOpen ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'click to play', whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
-      : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
-      : snapshot.left ? { text: 'blast the red heads!', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
-      : { text: `wait for wave ${snapshot.wave + 1} on the bell`, count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null,
+      : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', emoji: '🔫', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
+      : snapshot.left ? { text: 'blast the red heads!', emoji: '👹', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
+      : { text: `wait for wave ${snapshot.wave + 1} on the bell`, emoji: '⏳', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null,
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
     stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
-    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,

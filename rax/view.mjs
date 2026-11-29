@@ -1182,6 +1182,25 @@ export async function createView(canvas) {
   const sparkModels = SPARK.map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   // 🌫️ Smoke (a wave's, out of the clock tower): puffs, each a block of one grey, that are born over two seconds, rise and slow, turn, swell to several times their size and shrink away at the end. Nothing is half-clear, so a puff thins by getting small.
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c) => model(({ box }) => box(0, 0, 0, 1, 1, 1, c, tint(c, 0.8), tint(c, 0.9))));
+  // 😀 Emoji, in pixels: AC's own atlas of them (sixteen by sixteen, Unicode 18, the one KidLisp and Laklok draw from), asked for once when the page starts and drawn square by square once it has come. Until then, and for one it has not got, nothing is drawn. (`skip` 2 takes every other row and column: eight rows, the small letters' height.)
+  let emojiAtlas = null;
+  const emojiSprites = new Map();
+  if (typeof location !== 'undefined') import('./ac/disks/common/emoji-atlas/atlas.mjs').then((m) => { emojiAtlas = m; }).catch(() => {});
+  const emojiOf = (ch) => {
+    if (!emojiAtlas) return null;
+    if (!emojiSprites.has(ch)) { const i = emojiAtlas.atlasKeys.indexOf(ch); emojiSprites.set(ch, i < 0 ? null : emojiAtlas.atlasSprite(i)); }
+    return emojiSprites.get(ch);
+  };
+  const drawEmoji = (rect, ch, left, top, cell, skip = 1) => {
+    const s = emojiOf(ch);
+    if (!s) return false;
+    for (let y = 0; y < 16; y += skip) for (let x = 0; x < 16; x += skip) {
+      const o = (y * 16 + x) * 4;
+      if (s.pixels[o + 3] > 127) rect(left + (x / skip) * cell, top - (y / skip + 1) * cell, 0, cell, cell, (s.pixels[o] << 16) | (s.pixels[o + 1] << 8) | s.pixels[o + 2]);
+    }
+    return true;
+  };
+  const PLACE_FLAGS = { ca: '🇺🇸', nj: '🇺🇸' }; // (the country a room's state is in)
   const streetMarks = [], splashModels = [0x8f1119, 0x7a0c14, 0xb5151f, 0x5e0810].map((c) => model(({ box }) => box(0, 0, 0, 0.42, 0.42, 0.42, c, c, c))); // 🏙️ what a fall leaves on the street, and what it throws up there
   const sparkles = [],
     partCounts = new Map();
@@ -2133,14 +2152,21 @@ export async function createView(canvas) {
     hud.safeY += bump;
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare ? 'spectator' : null;
     const hudPack = createPack(canvas.width, canvas.height, { safeX: 4 + bump, safeY: 4 + bump, gap: 2 * hud.unit });
-    // 🕰️ The time of day is the first thing in the top right corner, over everything else there: the sun or the moon where it is on its way across, and the hour.
+    // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its country's flag and its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const clockFace = (() => {
-      const d = new Date(), text = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
-      const hours = d.getHours() + d.getMinutes() / 60, byDay = hours >= 6 && hours < 18, [, hh = text, mm = '', half = ''] = text.match(/^(\d+):(\d+)\s*(.*)$/) || [];
-      const parts = mm ? [[hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, half ? 3 : 0], ...(half ? [[half, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[text, 0xd0d4e0, 0]];
-      // 📶 …and before it on the same line, the connection: its four bars, its milliseconds and the three letters of where the room is kept (they stood beside the face cam until 2026-11-28).
-      const ping = (connection?.label || '').toLowerCase(), net = ping ? 13 + smallWidth(ping) + (served ? 4 + smallWidth(served) : 0) + 8 : 0;
-      return { parts, byDay, ping, net, along: ((hours - (byDay ? 6 : 18) + 24) % 24) / 12, wide: net + 17 + parts.reduce((w, [t, , gap]) => w + smallWidth(t) + gap, 0) };
+      const d = new Date(), text = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
+      const byDay = d.getHours() >= 6 && d.getHours() < 18, [, hh = text, mm = '', ss = '', half = ''] = text.match(/^(\d+):(\d+):(\d+)\s*(.*)$/) || [];
+      const time = mm ? [[hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, 1], [':', 0x8b90a0, 1], [ss, 0x8b90a0, half ? 3 : 0], ...(half ? [[half, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[text, 0xd0d4e0, 0]];
+      const ping = (connection?.label || '').toLowerCase(), bars = connection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
+      const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
+      // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
+      const line = [
+        ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
+        ...(served ? [...(PLACE_FLAGS[served] ? [{ emoji: PLACE_FLAGS[served], w: 8, gap: 2 }] : []), { t: served, c: 0x8b90a0, gap: 6 }] : []),
+        ...(charge ? [{ emoji: battery.level < 0.2 && !battery.charging ? '🪫' : '🔋', w: 8, gap: 1 }, { t: charge, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, gap: 6 }] : []),
+        ...time.map(([t, c, gap]) => ({ t, c, gap })),
+      ];
+      return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
     const clockBox = bare ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, 'tr', 11 * hud.unit, 9 * hud.unit) : null;
@@ -3596,7 +3622,7 @@ export async function createView(canvas) {
               }
             }
           });
-          if (meter && !face && !bare && !game) {
+          if (meter && !face && !bare && !game && !clockBox) { // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
             // No face cam to sit under: shadowed text right-aligned under the QR, coloured by health.
             const ping = (connection?.label || '').toLowerCase();
             const bars = connection?.bars || 0;
@@ -3658,7 +3684,7 @@ export async function createView(canvas) {
         // (Said in parts, each its colour: the hour, the colon, the minutes, am or pm. Before it the sun by day and the moon by night, as the hour here has them.)
         const hour = new Date().getHours(), byDay = hour >= 6 && hour < 18, [, hh = clock, mm = '', half2 = ''] = clock.match(/^(\d+):(\d+)\s*(.*)$/) || [];
         const clockParts = mm ? [[byDay ? 'day' : 'night', byDay ? 0xffe066 : 0x9db4ff, 4], [hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, half2 ? 3 : 6], ...(half2 ? [[half2, byDay ? 0xffb86b : 0xb46bff]] : [])] : [[clock, 0xd0d4e0]];
-        const system = [...(charge ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
+        const system = [...(charge && !clockBox ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
         if (ownTag && !game) place(me || { x: 0, y: 0, z: 0 }, ownTag.x, ownTag.y, me ? bops[seat] || 0 : 0, !!face || !me, system);
         // 🎮 In a game the score is the headline: top centre, large. A
         // chain in the air reads under it as +points (and xN from the
@@ -3985,6 +4011,8 @@ export async function createView(canvas) {
         const rect = flip(worldRect);
         goalBand = { half: spanWidthOf(word, unit) / 2 + 4 * unit, bottom: out - 10 * unit, top: out + 8 * unit };
         drawSpans({ rect, text }, word, 0, out + 6 * unit, unit, { shadow: INK });
+        // 😀 (A goal may have an emoji: it stands before its word, whole, sixteen rows at half the letters' pixel.)
+        if (goal.emoji) drawEmoji(rect, goal.emoji, -spanWidthOf(word, unit) / 2 - (8 + 3) * unit, out + 6 * unit + 2 * unit, Math.max(1, unit / 2));
         if (num) drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
       });
       projector.overlay(m, W, H);
@@ -4060,40 +4088,29 @@ export async function createView(canvas) {
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
-      // 🕰️ The time of day, in the corner's first place (clockFace). Its mark is the sky's own: an arc from one horizon to the other, and on it the sun by day or the moon by night, as far along as the day or the night is gone (rising at six, overhead at noon or midnight, down at six).
+      // 🕰️ …drawn: the corner's first line (clockFace), each part in its turn from the left.
       if (clockBox) {
-        const { unit } = hud, { parts, byDay, along, ping, net } = clockFace;
+        const { unit } = hud;
         const m = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
-          let left = clockBox.x - W / 2;
+          let pen = clockBox.x - W / 2;
           const top = H / 2 - clockBox.y, foot = top - 7 * unit;
-          if (ping) {
-            const bars = connection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
-            for (let i = 0; i < 4; i++) {
-              const h = 2 + i * 2, lit = i < bars;
-              rect(left + (i * 3 + 1) * unit, foot - unit, 0.000002, 2 * unit, h * unit, INK);
-              rect(left + i * 3 * unit, foot, 0.000001, 2 * unit, h * unit, lit ? ink : 0x2c3040);
+          for (const part of clockFace.line) {
+            if (part.t) {
+              const cx = pen + (smallWidth(part.t) / 2) * unit;
+              small(part.t, cx + unit, top - unit, 0.000002, unit, INK); small(part.t, cx, top, 0, unit, part.c);
+              pen += (smallWidth(part.t) + part.gap) * unit;
+            } else if (part.emoji) {
+              drawEmoji(rect, part.emoji, pen, top, unit, 2); // (half its sixteen rows: as tall as the letters)
+              pen += (part.w + part.gap) * unit;
+            } else {
+              for (let i = 0; i < 4; i++) {
+                const h = 2 + i * 2, lit = i < part.bars;
+                rect(pen + (i * 3 + 1) * unit, foot - unit, 0.000002, 2 * unit, h * unit, INK);
+                rect(pen + i * 3 * unit, foot, 0.000001, 2 * unit, h * unit, lit ? part.ink : 0x2c3040);
+              }
+              pen += (part.w + part.gap) * unit;
             }
-            let pen = left + 13 * unit;
-            for (const [t, c] of [[ping, ink], ...(served ? [[served, 0x8b90a0]] : [])]) {
-              const cx = pen + (smallWidth(t) / 2) * unit;
-              small(t, cx + unit, top - unit, 0.000002, unit, INK); small(t, cx, top, 0, unit, c);
-              pen += (smallWidth(t) + 4) * unit;
-            }
-            left += net * unit;
-          }
-          const rise = (t) => Math.round(Math.sin(Math.PI * t) * 4);
-          for (let i = 0; i <= 12; i += 2) rect(left + (i + 1) * unit, foot + rise(i / 12) * unit, 0.000001, unit, unit, 0x4a5068);
-          const bx = left + Math.round(along * 12) * unit, by = foot + (rise(along) - 1) * unit, color = byDay ? 0xffe066 : 0xcfd8ff;
-          rect(bx + unit, by - unit, 0.000002, 3 * unit, 3 * unit, INK);
-          rect(bx, by, 0, 3 * unit, 3 * unit, color);
-          if (!byDay) rect(bx + 2 * unit, by + 2 * unit, -0.000001, unit, unit, 0x4a5068); // (a moon has a bite out of it)
-          let pen = left + 17 * unit;
-          for (const [t, c, gap] of parts) {
-            const cx = pen + (smallWidth(t) / 2) * unit;
-            small(t, cx + unit, top - unit, 0.000002, unit, INK);
-            small(t, cx, top, 0, unit, c);
-            pen += (smallWidth(t) + gap) * unit;
           }
         });
         projector.overlay(m, W, H);
@@ -4608,14 +4625,15 @@ export async function createView(canvas) {
       const { unit } = hud, cols = 30, rows = 6;
       // (At the bottom of the screen in the middle, room asked of the pack, and on nothing: no plate behind it. It stood over the face cam at the left on a dark plate until 2026-11-28.)
       // (Its name over it and its rounds under it, neither on the other: the gun's own $code centred above the slide, and below the grip a row of rounds, one mark for each the magazine holds, the spent ones dim and the last three red. No number: they are counted by looking. 2026-11-28.)
-      const codeSaid = trigger.code ? `$${trigger.code}` : '', rounds = Number.isFinite(ammo) ? ammo : null;
+      const codeSaid = trigger.code ? `$${trigger.code}` : '', rounds = Number.isFinite(ammo) ? ammo : null, kind = trigger.kind || 'pistol';
       if (rounds !== null) magazine = Math.max(rounds, trigger.code === magazineOf ? magazine : 0); magazineOf = trigger.code;
-      const at = hudPack.reserve('trigger', 'bc', 46 * unit, 46 * unit), gx = at.x - W / 2 + 2 * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
+      const at = hudPack.reserve('trigger', 'bc', 52 * unit, 46 * unit), gx = at.x - W / 2 + 2 * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
       const fresh = now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect);
         const px = (cx, cy, w, h, c, z = 0.000002) => rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c);
         if (codeSaid) drawSpans({ rect, text }, [{ text: '$', color: 0x5fd0d6 }, { text: codeSaid.slice(1), color: 0x7dff7a }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (in the large letters: it is the thing's name)
+        else if (kind !== 'pistol') drawSpans({ rect, text }, [{ text: kind, color: 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
         if (rounds !== null && magazine > 0) {
           // (Each round two units wide and five tall with a pointed nose, a unit between; more than sixteen and they are a unit wide.)
           const w = magazine > 16 ? 1 : 2, pitch = w + 1, from = 20 - (magazine * pitch - 1) / 2;
@@ -4626,12 +4644,35 @@ export async function createView(canvas) {
         }
         const kick = fresh ? 2 : 0, pull = Math.round(Math.max(0, Math.min(1, trigger.value ?? 0)) * 4), dark = 0x5a5f70, sx = 4 - kick;
         px(sx, 9, cols + 2, rows + 3, 0x8b90a0); px(sx + 1, 10, cols, rows + 1, 0x1b1e26, 0.000001); // the slide, and the window in it
-        px(sx + 28, 18, 2, 1, dark); // the front sight
-        px(6, 7, 22, 2, dark); // the frame
-        for (let r = 0; r < 7; r++) px(5 + Math.floor(r / 3), 6 - r, 7, 1, r % 2 ? 0x4a4f5e : dark); // the grip, raked back
-        px(14, 2, 9, 1, dark); px(22, 3, 1, 4, dark); // the guard
+        // (Each gun is its own from the side, round the same window: the pistol's slide over a raked grip; the SMG's square body with a long magazine under it, a stock folded behind, a stub of barrel and its pink stripe; the shotgun's body with a wooden stock behind, a long barrel over a tube, a wooden grip to pump on it and its red band. 2026-11-28: all three were the pistol.)
+        let muzzle = sx + cols + 2, muzzleY = 11;
+        if (kind === 'smg') {
+          const pink = 0xff78c8;
+          px(sx + cols + 2, 12, 4, 3, 0x8b90a0); px(sx + cols + 6, 13, 1, 1, 0x10131c); // the barrel's stub
+          px(sx + 6, 18, 2, 2, dark); px(sx + 26, 18, 2, 2, dark); px(sx + 6, 19, 22, 1, 0x4a4f5e); // the sights and the rail between
+          px(6, 7, 24, 2, dark); px(6, 8, 20, 1, pink, 0); // the frame, and the stripe
+          for (let r = 0; r < 6; r++) px(7, 6 - r, 5, 1, r % 2 ? 0x4a4f5e : dark); // the grip, short and square
+          for (let r = 0; r < 12; r++) px(24, 6 - r, 4, 1, r % 3 === 2 ? 0x3a3f50 : 0x4a4f5e); // the magazine, long
+          px(0, 15, 4, 1, dark); px(0, 11, 4, 1, dark); px(0, 11, 1, 5, dark); // the stock, folded
+          px(14, 2, 8, 1, dark); px(21, 3, 1, 4, dark);
+          muzzle = sx + cols + 7; muzzleY = 11;
+        } else if (kind === 'shotgun') {
+          const wood = 0x966034, grain = 0x7a4c28, red = 0xe63c32;
+          px(sx + cols + 2, 14, 9, 2, 0x8b90a0); px(sx + cols + 2, 11, 7, 2, 0x5a5f70); // the barrel, long, over its tube
+          px(sx + cols - 6, 7, 10, 3, wood); px(sx + cols - 6, 7, 10, 1, grain); // the grip that is pumped
+          px(sx + cols + 10, 16, 1, 1, dark); // the bead
+          px(6, 7, 20, 2, dark); px(sx + 4, 18, 8, 1, red, 0); // the frame, and the band
+          for (let r = 0; r < 8; r++) px(Math.max(0, 3 - Math.floor(r / 2)), 13 - r, 5 + Math.floor(r / 2), 1, r % 2 ? grain : wood); // the stock, falling away behind
+          px(14, 2, 8, 1, dark); px(21, 3, 1, 4, dark);
+          muzzle = sx + cols + 11; muzzleY = 12;
+        } else {
+          px(sx + 28, 18, 2, 1, dark); // the front sight
+          px(6, 7, 22, 2, dark); // the frame
+          for (let r = 0; r < 7; r++) px(5 + Math.floor(r / 3), 6 - r, 7, 1, r % 2 ? 0x4a4f5e : dark); // the grip, raked back
+          px(14, 2, 9, 1, dark); px(22, 3, 1, 4, dark); // the guard
+        }
         px(18 - pull, 3, 2, 4, fresh ? 0x7dff7a : pull ? 0xffe066 : 0xf2f2f2, 0); // the trigger
-        if (fresh) { px(sx + cols + 2, 11, 3, 5, 0xfff3c4, 0); px(sx + cols + 5, 12, 3, 3, 0xffb000, 0); px(sx + cols + 8, 13, 2, 1, 0xff5a5f, 0); } // the flash, out of the end
+        if (fresh) { px(muzzle, muzzleY, 3, 5, 0xfff3c4, 0); px(muzzle + 3, muzzleY + 1, 3, 3, 0xffb000, 0); px(muzzle + 6, muzzleY + 2, 2, 1, 0xff5a5f, 0); } // the flash, out of the end
         px(sx + 1, 10 + Math.round(rows * trigger.breakAt), cols, 1, 0xff5a5f, 0.0000005);
         const curve = trigger.curve.length > 1 ? trigger.curve.slice(-cols) : [trigger.value ?? 0, trigger.value ?? 0], from = cols - curve.length;
         const hOf = (v) => Math.round(rows * Math.max(0, Math.min(1, v)));
