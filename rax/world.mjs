@@ -49,8 +49,9 @@ export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'r
 export const placeFor = (room, one = ONE_ROOM) => (room === PLAZA_WORD ? PLAZA : one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room);
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
-export const HOME_CITY = 'santa clara';
-export const HOST_CITIES = { 'nj.rax.ac': 'new jersey', 'rax-nj.aesthetic.computer': 'new jersey' };
+// (Said short, as an airport is: three letters beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)
+export const HOME_CITY = 'sjc';
+export const HOST_CITIES = { 'nj.rax.ac': 'ewr', 'rax-nj.aesthetic.computer': 'ewr' };
 export const servedFrom = (url, where = globalThis.location) =>
   /^(localhost|127\.|\[::1\])/.test(url.hostname) ? 'local'
   : HOST_CITIES[url.host] || (url.host === where?.host || /(^|\.)(aesthetic\.computer|rax\.ac|prompt\.ac)$/.test(url.host) && !/^(rax-|nj\.)/.test(url.host) ? HOME_CITY : url.host);

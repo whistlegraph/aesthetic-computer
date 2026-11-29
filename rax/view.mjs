@@ -2138,7 +2138,9 @@ export async function createView(canvas) {
       const d = new Date(), text = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
       const hours = d.getHours() + d.getMinutes() / 60, byDay = hours >= 6 && hours < 18, [, hh = text, mm = '', half = ''] = text.match(/^(\d+):(\d+)\s*(.*)$/) || [];
       const parts = mm ? [[hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, half ? 3 : 0], ...(half ? [[half, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[text, 0xd0d4e0, 0]];
-      return { parts, byDay, along: ((hours - (byDay ? 6 : 18) + 24) % 24) / 12, wide: 17 + parts.reduce((w, [t, , gap]) => w + smallWidth(t) + gap, 0) };
+      // 📶 …and before it on the same line, the connection: its four bars, its milliseconds and the three letters of where the room is kept (they stood beside the face cam until 2026-11-28).
+      const ping = (connection?.label || '').toLowerCase(), net = ping ? 13 + smallWidth(ping) + (served ? 4 + smallWidth(served) : 0) + 8 : 0;
+      return { parts, byDay, ping, net, along: ((hours - (byDay ? 6 : 18) + 24) % 24) / 12, wide: net + 17 + parts.reduce((w, [t, , gap]) => w + smallWidth(t) + gap, 0) };
     })();
     const clockBox = bare ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, 'tr', 11 * hud.unit, 9 * hud.unit) : null;
@@ -4060,10 +4062,26 @@ export async function createView(canvas) {
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
       // 🕰️ The time of day, in the corner's first place (clockFace). Its mark is the sky's own: an arc from one horizon to the other, and on it the sun by day or the moon by night, as far along as the day or the night is gone (rising at six, overhead at noon or midnight, down at six).
       if (clockBox) {
-        const { unit } = hud, { parts, byDay, along } = clockFace;
+        const { unit } = hud, { parts, byDay, along, ping, net } = clockFace;
         const m = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
-          const left = clockBox.x - W / 2, top = H / 2 - clockBox.y, foot = top - 7 * unit;
+          let left = clockBox.x - W / 2;
+          const top = H / 2 - clockBox.y, foot = top - 7 * unit;
+          if (ping) {
+            const bars = connection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
+            for (let i = 0; i < 4; i++) {
+              const h = 2 + i * 2, lit = i < bars;
+              rect(left + (i * 3 + 1) * unit, foot - unit, 0.000002, 2 * unit, h * unit, INK);
+              rect(left + i * 3 * unit, foot, 0.000001, 2 * unit, h * unit, lit ? ink : 0x2c3040);
+            }
+            let pen = left + 13 * unit;
+            for (const [t, c] of [[ping, ink], ...(served ? [[served, 0x8b90a0]] : [])]) {
+              const cx = pen + (smallWidth(t) / 2) * unit;
+              small(t, cx + unit, top - unit, 0.000002, unit, INK); small(t, cx, top, 0, unit, c);
+              pen += (smallWidth(t) + 4) * unit;
+            }
+            left += net * unit;
+          }
           const rise = (t) => Math.round(Math.sin(Math.PI * t) * 4);
           for (let i = 0; i <= 12; i += 2) rect(left + (i + 1) * unit, foot + rise(i / 12) * unit, 0.000001, unit, unit, 0x4a5068);
           const bx = left + Math.round(along * 12) * unit, by = foot + (rise(along) - 1) * unit, color = byDay ? 0xffe066 : 0xcfd8ff;
@@ -4886,7 +4904,7 @@ export async function createView(canvas) {
         // small() glyphs; `left` and `top` are in the cam's own pixels.
         // (Two clear rows between lines and four clear columns between columns: three lines of eight in the cam's twenty-eight rows.)
         // (With all four to show, the tiny figures among them, the column starts seven rows over the cam's top, so the fourth stands under the third and not beside it. A line may say it is shorter than eight rows: the figures are five.)
-        const lift = me && !stats && Number.isFinite(braincells) && Number.isFinite(deaths) ? 7 : 0;
+        const lift = me && !stats && !clockBox && Number.isFinite(braincells) && Number.isFinite(deaths) ? 7 : 0;
         const side = createPack(4096, 28 + lift, { safeX: 0, safeY: 0, gap: 2, reach: 1 });
         const line = (id, width, draw, tall = 8) => {
           const r = side.reserve(id, 'tl', Math.ceil(width) + 2, tall);
@@ -4906,7 +4924,7 @@ export async function createView(canvas) {
           rows.forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && px(left + c, top - 1 - r, 1, 1, typeof color === 'function' ? color(r, c) : color)));
         };
         // The connection: four rising bars, its ping, and which server answers (its city, or its host).
-        const ping = (connection?.label || '').toLowerCase();
+        const ping = clockBox ? '' : (connection?.label || '').toLowerCase(); // (with the time in the top right corner the connection is there too, on its line: clockFace)
         if (ping) {
           const bars = connection?.bars || 0;
           const good = 0x3fb950, fair = 0xffe066, poor = 0xff6b6b;
