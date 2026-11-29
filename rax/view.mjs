@@ -2154,7 +2154,7 @@ export async function createView(canvas) {
   // 🔲 Lines in the world, for the hitboxes: each [x0, y0, z0, x1, y1, z1, ink] is two thin slats crossed along it, seen from either side, so it shows from any way round. A slat is as wide as three thousandths of how far its end is from `at` (the eye), and never thinner than that at a metre and a half: about the same on the screen near and far. A long line is cut in lengths of six metres, so its width follows the eye along it.
   const WIRE_FAR = 90, WIRE_WIDE = 0.003, WIRE_PIECE = 6;
   let wireKept = null; // { set, x, y, z, made }: what stands still, as last built, and where the eye was
-  const wire = (list, at) => model(({ quad }) => {
+  const wireMesh = (list, at) => model(({ quad }) => {
     const wide = (x, y, z) => WIRE_WIDE * Math.max(1.5, Math.hypot(x - at.x, y - at.y, z - at.z));
     for (const [x0, y0, z0, x1, y1, z1, ink] of list) {
       const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, long = Math.hypot(dx, dy, dz);
@@ -3407,12 +3407,12 @@ export async function createView(canvas) {
       const all = Array.from({ length: Math.max(players.length, seat + 1) }, (_, i) => (i === seat && me ? me : players[i]));
       const fixed = hitboxes.fixed || [], set = stillShapes({ fixed, objects: solidObjects, time: worldTime, half, open: hitboxes.open || null });
       if (!wireKept || wireKept.set !== set || Math.hypot(eye.x - wireKept.x, eye.y - wireKept.y, eye.z - wireKept.z) > 0.5)
-        wireKept = { set, x: eye.x, y: eye.y, z: eye.z, made: wire(shapeLines(set.filter((s) => s.kind !== 'planet'), { eye, far: WIRE_FAR }), eye) };
+        wireKept = { set, x: eye.x, y: eye.y, z: eye.z, made: wireMesh(shapeLines(set.filter((s) => s.kind !== 'planet'), { eye, far: WIRE_FAR }), eye) };
       projector.draw(wireKept.made);
-      projector.draw(wire(shapeLines(movingShapes({ players: all, heads, items, eyes, fixed, from: eye }), { eye, far: WIRE_FAR }), eye));
+      projector.draw(wireMesh(shapeLines(movingShapes({ players: all, heads, items, eyes, fixed, from: eye }), { eye, far: WIRE_FAR }), eye));
       // 🪐 (A planet is drawn where the land's round puts it, so its ball is drawn there too: draw() moves it as it moves the planet.)
       for (const s of set) if (s.kind === 'planet' && Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) - s.ball < WIRE_FAR * 4)
-        draw(wire(shapeLines([{ ...s, x: 0, y: 0, z: 0 }], { sides: 48 }), { x: eye.x - s.x, y: eye.y - s.y, z: eye.z - s.z }), s.x, s.y, s.z);
+        draw(wireMesh(shapeLines([{ ...s, x: 0, y: 0, z: 0 }], { sides: 48 }), { x: eye.x - s.x, y: eye.y - s.y, z: eye.z - s.z }), s.x, s.y, s.z);
     } else wireKept = null;
     const cut = projector.cut; // People are never looked through: a body stays whole.
     projector.cut = null;

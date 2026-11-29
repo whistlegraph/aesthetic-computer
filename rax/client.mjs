@@ -28,6 +28,7 @@ import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
 import { Stalls } from './stalls.mjs';
+import { frameGuard } from './frame-guard.mjs';
 import { accountToken, accountExpected, askAccount } from './account.mjs';
 import { createPairDesk } from './pair-desk.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
@@ -3799,6 +3800,46 @@ function applyPrediction() {
   diagnostics.max('pendingCommandsMax', pending.length);
 }
 let toldDrewAt = 0;
+// 🩹 Frames that throw one after another (frame-guard.mjs): first the optional
+// layers are put down, and kept down across a reload, since a setting that
+// breaks the frame would break the next page too. If the frame still fails the
+// person is told, in the page and not in the picture (the picture is what has
+// stopped), and offered a reload: a click, Enter, or A on a pad.
+let troubleBar = null, troublePoll = 0, troubleTimer = 0;
+function troubleDown() {
+  clearInterval(troublePoll); clearTimeout(troubleTimer);
+  troubleBar?.remove(); troubleBar = null;
+  removeEventListener('keydown', troubleKey, true);
+}
+function troubleKey(event) { if (event.key === 'Enter') { event.preventDefault(); location.reload(); } }
+function trouble(text, { reload = false, forMs = 0 } = {}) {
+  troubleDown();
+  troubleBar = document.createElement(reload ? 'button' : 'div');
+  troubleBar.setAttribute('role', reload ? 'alertdialog' : 'status');
+  troubleBar.textContent = reload ? `${text} — click, Enter or A to reload` : text;
+  troubleBar.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;max-width:min(56vw,560px);padding:8px 12px;'
+    + 'font:12px/1.4 ui-monospace,Menlo,monospace;text-align:center;color:#fff;border:1px solid #fff;border-radius:0;'
+    + `background:${reload ? '#b3261e' : '#1f2328'};cursor:${reload ? 'pointer' : 'default'}`;
+  document.body.append(troubleBar);
+  if (reload) {
+    troubleBar.onclick = () => location.reload();
+    addEventListener('keydown', troubleKey, true);
+    troublePoll = setInterval(() => { for (const pad of navigator.getGamepads?.() || []) if (pad?.buttons[0]?.pressed) location.reload(); }, 100);
+  }
+  if (forMs) troubleTimer = setTimeout(troubleDown, forMs);
+}
+const said = (error) => String(error?.message || error).slice(0, 140);
+const frames = frameGuard({
+  shed() {
+    const down = [];
+    if (statsShown) { toggleStats(); down.push('the debugging layer'); }
+    if (debugBoxes) { debugBoxes = false; down.push('the hitboxes'); }
+    return down.join(' and ');
+  },
+  recovered({ what, error }) { if (what) trouble(`Rax turned off ${what}: it stopped the picture (${said(error)})`, { forMs: 9000 }); },
+  alert(error) { trouble(`Rax has stopped drawing: ${said(error)}`, { reload: true }); },
+  clear: troubleDown,
+});
 function frame(now, xr) {
   bootMark('frame');
   // 🧊 A gap since the last frame, while someone is in the room looking.
@@ -3826,9 +3867,10 @@ function frame(now, xr) {
     applyPrediction();
     predicted = performance.now() - began;
     step(now, xr);
+    frames.ok();
   } catch (error) {
     if (diagnostics.enabled) diagnostics.values.frameErrors++;
-    console.error('rax frame', error);
+    if (frames.failed(error)) console.error('rax frame', error);
   }
   if (paced) lcd?.frame();
   // 🥀 Under the prompt, say about once a second that the room drew: the

@@ -96,6 +96,7 @@ const assets = new Map([
     'flyover', // 🛫 a drone's idle tour // 🔭 the lens on the card // 🌍 the small planet's sums (project.mjs, view.mjs, freecam.mjs)
     'diagnostics-client',
     'stalls',
+    'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
     'rounds', // 🔫 rounds in flight, flown on and fired at once
     'gore', // 🩸 ragdolls, gibs, spurts and splats
     'park',
