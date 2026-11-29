@@ -121,8 +121,16 @@ private final class PadDeckView: NSView {
             .font: caption, .foregroundColor: ink.withAlphaComponent(lit ? 1 : 0.6),
         ])
         let size = line.size()
+        // (On a pale pad a white word is lost: each stands on a dark tab of its own.)
+        NSColor(white: 0.05, alpha: 0.72).setFill()
+        NSBezierPath(roundedRect: CGRect(x: centre.x - size.width / 2 - 4, y: centre.y - size.height / 2 - 1, width: size.width + 8, height: size.height + 2),
+                     xRadius: 5, yRadius: 5).fill()
         line.draw(at: CGPoint(x: centre.x - size.width / 2, y: centre.y - size.height / 2))
     }
+
+    /// A part of the pad in its own colour, lit in the accent while it is used.
+    private func part(_ letter: Character, lit: Bool) -> NSColor { lit ? accent : (look.ink[letter] ?? ink.withAlphaComponent(0.4)) }
+    private var look: (kind: PadArt.Kind, ink: [Character: NSColor]) = (.offset, [:])
 
     private func pill(_ rect: CGRect, lit: Bool, fill: CGFloat? = nil) {
         let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
@@ -144,9 +152,9 @@ private final class PadDeckView: NSView {
     private func stick(_ centre: CGPoint, radius: CGFloat, lean: CGPoint) {
         let ring = NSBezierPath(ovalIn: CGRect(x: centre.x - radius, y: centre.y - radius,
                                                width: radius * 2, height: radius * 2))
-        ink.withAlphaComponent(0.1).setFill()
+        NSColor(white: 0, alpha: 0.28).setFill() // the well the stick sits in
         ring.fill()
-        ink.withAlphaComponent(0.3).setStroke()
+        NSColor(white: 0, alpha: 0.35).setStroke()
         ring.lineWidth = 1
         ring.stroke()
         // The stick's y is up; the view's is down.
@@ -162,14 +170,43 @@ private final class PadDeckView: NSView {
             accent.withAlphaComponent(0.6).setStroke()
             arm.stroke()
         }
-        (moved ? accent : ink.withAlphaComponent(0.75)).setFill()
-        NSBezierPath(ovalIn: CGRect(x: knob.x - 9, y: knob.y - 9, width: 18, height: 18)).fill()
+        part("s", lit: moved).setFill()
+        NSBezierPath(ovalIn: CGRect(x: knob.x - 11, y: knob.y - 11, width: 22, height: 22)).fill()
+        NSColor(white: 0, alpha: 0.3).setStroke()
+        NSBezierPath(ovalIn: CGRect(x: knob.x - 11, y: knob.y - 11, width: 22, height: 22)).stroke()
     }
 
-    private func dot(_ centre: CGPoint, lit: Bool, radius: CGFloat = 9) {
-        (lit ? accent : ink.withAlphaComponent(0.22)).setFill()
-        NSBezierPath(ovalIn: CGRect(x: centre.x - radius, y: centre.y - radius,
-                                    width: radius * 2, height: radius * 2)).fill()
+    private func dot(_ centre: CGPoint, _ letter: Character, lit: Bool, radius: CGFloat = 9) {
+        part(letter, lit: lit).setFill()
+        let face = NSBezierPath(ovalIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+        face.fill()
+        NSColor(white: 0, alpha: 0.3).setStroke()
+        face.stroke()
+    }
+
+    private func cross(_ centre: CGPoint, _ r: PadDeck.Reading) {
+        let arm: CGFloat = 13
+        part("+", lit: false).setFill()
+        NSBezierPath(roundedRect: CGRect(x: centre.x - 6, y: centre.y - 6, width: 12, height: 12), xRadius: 2, yRadius: 2).fill()
+        for (dx, dy, lit) in [(0, -1, r.up), (0, 1, r.down), (-1, 0, r.leftPad), (1, 0, r.rightPad)] as [(CGFloat, CGFloat, Bool)] {
+            part("+", lit: lit).setFill()
+            NSBezierPath(roundedRect: CGRect(x: centre.x + dx * arm - 6, y: centre.y + dy * arm - 6, width: 12, height: 12), xRadius: 3, yRadius: 3).fill()
+        }
+    }
+
+    /// The pad's own outline, under its parts: a bar, and two grips where it has them.
+    private func body(grips: Bool) {
+        let shape = NSBezierPath(roundedRect: CGRect(x: 10, y: 42, width: 352, height: grips ? 88 : 84), xRadius: 40, yRadius: 40)
+        if grips {
+            shape.appendOval(in: CGRect(x: 8, y: 62, width: 112, height: 100))
+            shape.appendOval(in: CGRect(x: 252, y: 62, width: 112, height: 100))
+        }
+        shape.windingRule = .nonZero
+        (look.ink["o"] ?? NSColor(white: 0.3, alpha: 1)).setFill()
+        shape.fill()
+        NSColor(white: 1, alpha: 0.18).setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -199,6 +236,9 @@ private final class PadDeckView: NSView {
         down.translateX(by: 0, yBy: PadDeck.head)
         down.concat()
 
+        look = PadArt.look(said)
+        body(grips: look.kind != .six)
+
         // Shoulders and triggers.
         pill(CGRect(x: 26, y: 12, width: 76, height: 7), lit: false, fill: r.lt)
         pill(CGRect(x: 26, y: 23, width: 76, height: 13), lit: r.lb)
@@ -216,34 +256,46 @@ private final class PadDeckView: NSView {
         words("speak", at: CGPoint(x: bounds.width - 124, y: 15), lit: r.rt > 0.5)
         words("lens", at: CGPoint(x: bounds.width - 64, y: 29.5), lit: r.rb)
 
-        // Left stick, d-pad.
-        stick(CGPoint(x: 64, y: 86), radius: 30, lean: r.left)
-        words("move", at: CGPoint(x: 64, y: 130), lit: abs(r.left.x) > 0.15 || abs(r.left.y) > 0.15)
-        let pad = CGPoint(x: 142, y: 112), arm: CGFloat = 13
-        for (dx, dy, lit) in [(0, -1, r.up), (0, 1, r.down), (-1, 0, r.leftPad), (1, 0, r.rightPad)] as [(CGFloat, CGFloat, Bool)] {
-            let box = CGRect(x: pad.x + dx * arm - 6, y: pad.y + dy * arm - 6, width: 12, height: 12)
-            (lit ? accent : ink.withAlphaComponent(0.22)).setFill()
-            NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3).fill()
+        // The parts lie where this pad has them: its left stick over its d-pad
+        // (Xbox, 8BitDo's Ultimate), the other way round (Sony's), or a bar
+        // with a d-pad and six buttons and no sticks.
+        let moving = abs(r.left.x) > 0.15 || abs(r.left.y) > 0.15, scrolling = abs(r.right.x) > 0.15 || abs(r.right.y) > 0.15
+        let dpadLit = r.up || r.down || r.leftPad || r.rightPad
+        if look.kind == .six {
+            cross(CGPoint(x: 70, y: 86), r)
+            words("prompts", at: CGPoint(x: 70, y: 118), lit: dpadLit)
+            for (i, letter) in ["X", "Y", "Z"].enumerated() { dot(CGPoint(x: 246 + CGFloat(i) * 34, y: 70), Character(letter), lit: letter == "X" ? r.x : letter == "Y" ? r.y : false) }
+            for (i, letter) in ["A", "B", "C"].enumerated() { dot(CGPoint(x: 246 + CGFloat(i) * 34, y: 100), Character(letter), lit: letter == "A" ? r.a : letter == "B" ? r.b : false) }
+            words("enter", at: CGPoint(x: 246, y: 50), lit: r.x)
+            words("menu", at: CGPoint(x: 280, y: 50), lit: r.y)
+            words("click", at: CGPoint(x: 246, y: 120), lit: r.a)
+            words("right", at: CGPoint(x: 284, y: 120), lit: r.b)
+        } else {
+            let high = CGPoint(x: 64, y: 86), low = CGPoint(x: 142, y: 112)
+            let stickAt = look.kind == .level ? low : high, crossAt = look.kind == .level ? high : low
+            stick(stickAt, radius: look.kind == .level ? 24 : 30, lean: r.left)
+            cross(crossAt, r)
+            words("move", at: CGPoint(x: stickAt.x, y: stickAt.y + (look.kind == .level ? 36 : 44)), lit: moving)
+            words("prompts", at: CGPoint(x: crossAt.x, y: crossAt.y + 36), lit: dpadLit)
+
+            stick(CGPoint(x: 230, y: 116), radius: 24, lean: r.right)
+            words("scroll", at: CGPoint(x: 230, y: 152), lit: scrolling)
+            let faceCentre = CGPoint(x: 308, y: 86), gap: CGFloat = 21
+            dot(CGPoint(x: faceCentre.x, y: faceCentre.y - gap), "Y", lit: r.y)
+            dot(CGPoint(x: faceCentre.x, y: faceCentre.y + gap), "A", lit: r.a)
+            dot(CGPoint(x: faceCentre.x - gap, y: faceCentre.y), "X", lit: r.x)
+            dot(CGPoint(x: faceCentre.x + gap, y: faceCentre.y), "B", lit: r.b)
+            words("menu", at: CGPoint(x: faceCentre.x, y: faceCentre.y - gap - 17), lit: r.y)
+            words("click", at: CGPoint(x: faceCentre.x, y: faceCentre.y + gap + 17), lit: r.a)
+            words("enter", at: CGPoint(x: faceCentre.x - gap - 26, y: faceCentre.y), lit: r.x)
+            words("right", at: CGPoint(x: faceCentre.x + gap + 25, y: faceCentre.y), lit: r.b)
         }
-        words("prompts", at: CGPoint(x: 142, y: 148), lit: r.up || r.down || r.leftPad || r.rightPad)
 
-        // Select and start.
-        pill(CGRect(x: 160, y: 62, width: 20, height: 9), lit: r.select)
-        pill(CGRect(x: 192, y: 62, width: 20, height: 9), lit: r.start)
-        words(r.select ? "+ start: hand over" : "esc · home: app", at: CGPoint(x: 186, y: 50), lit: r.start || r.select)
-
-        // Right stick, face buttons.
-        stick(CGPoint(x: 230, y: 116), radius: 24, lean: r.right)
-        words("scroll", at: CGPoint(x: 230, y: 152), lit: abs(r.right.x) > 0.15 || abs(r.right.y) > 0.15)
-        let faceCentre = CGPoint(x: 308, y: 86), gap: CGFloat = 21
-        dot(CGPoint(x: faceCentre.x, y: faceCentre.y - gap), lit: r.y)
-        dot(CGPoint(x: faceCentre.x, y: faceCentre.y + gap), lit: r.a)
-        dot(CGPoint(x: faceCentre.x - gap, y: faceCentre.y), lit: r.x)
-        dot(CGPoint(x: faceCentre.x + gap, y: faceCentre.y), lit: r.b)
-        words("menu", at: CGPoint(x: faceCentre.x, y: faceCentre.y - gap - 17), lit: r.y)
-        words("click", at: CGPoint(x: faceCentre.x, y: faceCentre.y + gap + 17), lit: r.a)
-        words("enter", at: CGPoint(x: faceCentre.x - gap - 26, y: faceCentre.y), lit: r.x)
-        words("right", at: CGPoint(x: faceCentre.x + gap + 25, y: faceCentre.y), lit: r.b)
+        // Select, home and start, in the middle.
+        pill(CGRect(x: 158, y: 62, width: 18, height: 8), lit: r.select)
+        pill(CGRect(x: 196, y: 62, width: 18, height: 8), lit: r.start)
+        dot(CGPoint(x: 186, y: 84), "h", lit: false, radius: 6)
+        words(r.select ? "+ start: hand over" : "esc · tap home: app", at: CGPoint(x: 186, y: 50), lit: r.start || r.select)
     }
 }
 
@@ -387,6 +439,17 @@ enum PadArt {
         let x = c * (1 - abs(hue.truncatingRemainder(dividingBy: 2) - 1))
         let (r, g, b) = [(c, x, 0), (x, c, 0), (0, c, x), (0, x, c), (x, 0, c), (c, 0, x)][min(5, Int(hue))]
         return Int((r + m) * 255) << 16 | Int((g + m) * 255) << 8 | Int((b + m) * 255)
+    }
+
+    /// How a pad's parts are laid out: the left stick over the d-pad, the two sticks level, or six buttons and no sticks.
+    enum Kind { case offset, level, six }
+
+    /// For the deck's full drawing: the layout, and each part's colour.
+    static func look(_ said: String) -> (kind: Kind, ink: [Character: NSColor]) {
+        let lower = said.lowercased(), art = of(said, lit: [])
+        let kind: Kind = lower.contains("m30") ? .six
+            : lower.range(of: "dualsense|dualshock|playstation|sony", options: .regularExpression) != nil ? .level : .offset
+        return (kind, art.ink)
     }
 
     static func of(_ said: String, lit: [Character]) -> (rows: [[Character]], ink: [Character: NSColor]) {

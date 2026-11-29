@@ -18,7 +18,7 @@ import GameController
 ///   LB + d-pad     the arrow keys
 ///   RB             the zoom lens on the window under the pointer (as ⌃⌃)
 ///   Y, held        the radial menu: aim with the left stick, let go to fire
-///   HOME, or
+///   HOME tapped, or
 ///   SELECT+START   hand the pad over: to the Mac if the app in front has
 ///                  it, to the app if the Mac has it
 ///
@@ -69,6 +69,7 @@ final class PadHand {
     private var lastRest: TimeInterval = 0
     private var stance: Stance = .auto
     private var chordWas = false
+    private var homeWas = false, homeAt: TimeInterval = 0
     private var cameFrom: NSRunningApplication? // the pad app HOME took the pad from, to go back to
     private var talkAt: TimeInterval = 0
 
@@ -126,6 +127,8 @@ final class PadHand {
             // (Slab coming in front is HOME's own doing: the pad stays taken.)
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier, self.stance == .taken { return }
             self.stance = .auto
+            // (Back in a pad app by any road, a long press of HOME among them: there is nothing to go back to.)
+            if self.readsPad(NSWorkspace.shared.frontmostApplication) { self.cameFrom = nil }
             if self.timer != nil, !self.mine { self.rest() }
         }
         GCController.controllers().forEach(bind)
@@ -168,7 +171,6 @@ final class PadHand {
     }
 
     private func chord(_ g: GCExtendedGamepad) -> Bool {
-        if g.buttonHome?.isPressed ?? false { return true }
         if let select = g.buttonOptions { return select.isPressed && g.buttonMenu.isPressed }
         return (g.leftThumbstickButton?.isPressed ?? false) && (g.rightThumbstickButton?.isPressed ?? false)
     }
@@ -177,6 +179,17 @@ final class PadHand {
     /// the app in front, this is all that runs.
     private func heard(_ g: GCExtendedGamepad) {
         guard enabled else { return }
+        // HOME is a tap: it acts when it is let go, and only if it was not held.
+        // A long press is macOS's own (System Settings › Game Controllers brings
+        // an app forward on it: here, Aesthetic Computer), and acting on the
+        // press as well did both at once.
+        let homeNow = g.buttonHome?.isPressed ?? false
+        if homeNow != homeWas {
+            homeWas = homeNow
+            let now = ProcessInfo.processInfo.systemUptime
+            if homeNow { homeAt = now }
+            else if now - homeAt < 0.45 { pad = g; handOver(); return }
+        }
         let chordNow = chord(g)
         if chordNow, !chordWas {
             chordWas = true
