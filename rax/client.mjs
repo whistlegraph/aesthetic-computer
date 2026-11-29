@@ -834,6 +834,7 @@ function toggleStats() {
   statsShown = !statsShown;
   try { localStorage.setItem(chartKey, statsShown ? '1' : '0'); } catch {}
 }
+let padSaid = null; // 🎮 { text, until }: the pad just touched, named for a few seconds
 const extrasSeen = new Set(); // a controller's buttons past the standard ones, as they are first pressed
 // 🔄 New code reaches a page that is up over the room (parked) too: it asks
 // the server's revision every half minute and loads again, unseen, when
@@ -2269,7 +2270,7 @@ function connect(adopt = null) {
       // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-200);
-      if (event.type === 'shot') sfx.shot();
+      if (event.type === 'shot') sfx.shot(event.arp);
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
@@ -2458,6 +2459,8 @@ function holding() {
 function heldKind() {
   return (seat >= 0 && snapshot?.items?.find((it) => it.holder === seat)?.kind) || null;
 }
+// 🔫 The held gun fires for as long as its trigger is held (an SMG: match.mjs `auto`).
+const heldAuto = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.auto;
 // 🔫 The held gun's barrel end (world.mjs muzzleOf), found once for each thing.
 let muzzleFor = null, muzzleKept = null;
 function heldMuzzle() {
@@ -3231,6 +3234,7 @@ document.addEventListener('mousedown', (e) => {
   }
   if (seat >= 0 && locked() && e.button === 0 && holding()) {
     e.preventDefault();
+    mouseFiring = true;
     useQueued = true;
     return;
   }
@@ -3398,6 +3402,8 @@ function stepXRStops(xr) {
   xr.nextView = stops[(Math.min(xrStop, stops.length - 1) + 1) % stops.length].label; // (the slate's foot says it: view.mjs)
 }
 let windAt = 0, windYaw = 0, windPitch = 0, windTurn = 0; // 🌬️ (the head's turning, lately, for the air's sound)
+addEventListener('mouseup', (e) => { if (e.button === 0) mouseFiring = false; });
+addEventListener('blur', () => { mouseFiring = false; });
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 const TRIGGER_BREAK = 0.62, TRIGGER_RESET = 0.3;
 let rtArmed = true, rtFiredAt = -Infinity, rtCurve = [];
@@ -3613,6 +3619,8 @@ function step(now, xr) {
   }
   sampleAudience(pads, xr);
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
+  // 🎮 A pad touched for the first time is named, top left, and what kind it is taken for (again if that changes: a pad with no sticks is known by its d-pad).
+  if (controller.fresh) padSaid = { text: controller.fresh.name, until: now + 5000 };
   if (!xr) { xrTable = null; xrBody = false; }
   inHeadset = !!xr;
   if (xr) {
@@ -3783,7 +3791,8 @@ function step(now, xr) {
       right = Math.hypot(gamepad.lookX, gamepad.lookY);
     if (controller.id) {
       const before = radial.selected;
-      if (left >= right) radial.point(gamepad.right, gamepad.fwd);
+      if (controller.layout !== 'standard') radial.point(gamepad.lookX || gamepad.right, gamepad.fwd || -gamepad.lookY); // (a pad with no sticks: its d-pad is half of each)
+      else if (left >= right) radial.point(gamepad.right, gamepad.fwd);
       else radial.point(gamepad.lookX, -gamepad.lookY);
       if (radial.selected !== before && radial.selected >= 0) sfx.ringMove(radial.selected);
     }
@@ -3848,6 +3857,9 @@ function step(now, xr) {
     sfx.squeeze(rt, TRIGGER_BREAK, rtArmed);
   } else { rtArmed = true; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
   if (gamepad.use && seat >= 0 && !typing() && !radial.open && !menu && !chalkMode && holding() && !(gunHeld && controller.id))
+    useQueued = true;
+  // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS).
+  if (gunHeld && heldAuto() && !typing() && !radial.open && !menu && !chalkMode && !dock && (keys.has('KeyF') || mouseFiring || rt >= TRIGGER_BREAK || gamepad.triggerHeld))
     useQueued = true;
   if (gamepad.prompt && seat >= 0 && !prompt.open && holding()) {
     dropQueued = true;
@@ -4127,7 +4139,7 @@ function step(now, xr) {
     pending.push(c);
     // 🔫 A shot leaves the hand now, not a round trip from now (rounds.mjs).
     if (c.use && player && player.alive !== false && heldKind() === 'shoot') lastShotAt = performance.now();
-    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, undefined, heldMuzzle());
+    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, undefined, heldMuzzle(), heldAuto() ? 90 : undefined);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
       presentation.step(held);
@@ -4477,7 +4489,7 @@ function step(now, xr) {
       : { text: `wait for wave ${snapshot.wave + 1} on the bell`, count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null,
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
-    stickAim: gamepad?.lookRaw ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
+    stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
     trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
@@ -4497,6 +4509,7 @@ function step(now, xr) {
     gate: seat < 0 ? gate : null,
     pair: pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
     controller: controller.id,
+    padLayout: controller.layout,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
     agents: agentLink.agents,
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
@@ -4611,7 +4624,8 @@ function step(now, xr) {
     wire: !sheetOpen || down ? null
       : ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held
         ? { text: `no word from the server ${((now - connection.lastSnapshot) / 1000).toFixed(1)} s`, color: 0xffe066 }
-        : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 } : null,
+        : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 }
+        : padSaid && now < padSaid.until ? { text: padSaid.text, color: 0x8fd3ff } : null,
     cursor: cursorAim ? mouseAt : null,
     pointerSource,
     handlePoint: pointerSource === 'mouse' && !locked() ? mouseAt : null,
@@ -4635,7 +4649,7 @@ function step(now, xr) {
     bare: !!xr || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
     held: {
       keys: [...keys],
-      pad: [
+      pad: controller.layout !== 'standard' ? controller.held : [
         ...['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3'].filter((_, i) => controller.previous[i]),
         ...(gamepad.fwd || gamepad.right ? ['LS'] : []),
         ...(gamepad.lookX || gamepad.lookY ? ['RS'] : []),

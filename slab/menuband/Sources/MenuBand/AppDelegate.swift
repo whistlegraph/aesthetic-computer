@@ -4748,8 +4748,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // filter (NLMS, 2048 taps) learns the speaker→mic path from the
         // rendered mix and subtracts it. The cleaned stem is saved next to
         // the raw one (voice-clean.wav) and is what the mp3 carries.
+        // Only when the instruments can actually reach the mic: through the
+        // Mac's own speakers. On a headset or any other output there is no
+        // bleed to learn, and the filter then converges on the voice itself
+        // and removes it (a BlackShark take lost 33 dB of voice, 2026-11-28).
         var cleanVoice: URL?
-        if !micWasInMix {
+        let speakersBleed = MenuBandAudioDevices.preferredOutputID()
+            .flatMap { MenuBandAudioDevices.uid(for: $0) } == "BuiltInSpeakerDevice"
+        if !micWasInMix && !speakersBleed {
+            NSLog("MenuBand: output is not the built-in speakers — voice stem used as recorded, no echo cancel")
+        }
+        if !micWasInMix && speakersBleed {
             let stemsDir = wav.deletingLastPathComponent()
                 .appendingPathComponent(wav.deletingPathExtension().lastPathComponent + "-stems", isDirectory: true)
             let out = (FileManager.default.fileExists(atPath: stemsDir.path) ? stemsDir : tmp)

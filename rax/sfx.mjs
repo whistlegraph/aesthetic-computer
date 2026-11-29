@@ -616,7 +616,17 @@ export class Sfx {
   }
 
   // Items.
-  shot() {
+  // (`arp`: an SMG's round, counted from the trigger's pull: the pistol's crack a step further up a minor seventh, two octaves and down again, shorter and with less of a blast, so a held trigger plays a run.)
+  shot(arp = null) {
+    if (Number.isFinite(arp)) {
+      const steps = [0, 3, 7, 10, 12, 15, 19, 22, 24, 22, 19, 15, 12, 10, 7, 3];
+      const f = 450 * 2 ** (steps[arp % steps.length] / 12);
+      this.voice(f, 0.085, { slide: 0.5, volume: 0.04, type: 'square' });
+      this.voice(f * 2, 0.05, { volume: 0.012, type: 'triangle' });
+      this.noise(0.04, { volume: 0.018, from: 6000, to: 1500 });
+      this.smash()?.shot({ grams: 0.4, metres: 1.5 });
+      return;
+    }
     this.voice(900, 0.12, { slide: 0.25, volume: 0.035, type: 'square' });
     this.noise(0.08, { volume: 0.03, from: 5000, to: 800 });
     this.smash()?.shot({ grams: 1.2, metres: 1.5 }); // 🔫 the muzzle's own blast

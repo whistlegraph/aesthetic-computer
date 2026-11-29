@@ -91,6 +91,22 @@ const DRONE_LEGEND = {
   ],
   touch: [],
 };
+// 🎮 A pad with no sticks (controller.mjs PROFILES) has rows of its own, in the buttons it has and no others: the d-pad walks and turns, L and R step aside, and X held is the other half.
+const sticklessLegend = (p) => [
+  '[D+] move / [L] [R] strafe',
+  'hold [L][R]: [D+] look',
+  `[A] jump / [Y] camera / [${p.use}] use`,
+  `[${p.lock}] lock or go in / [B] remove`,
+  '[X] paint or drop / [START] prompt',
+  'hold [X]: [L] build / [R] zoom',
+  'hold [X]: [D>] $ menu / [D<] bike',
+  'hold [X]: [DV] density',
+];
+const sticklessDrone = () => [
+  '[D+] move / [L] [R] strafe',
+  'hold [L][R]: [D+] look / [A] fast',
+  '[X] lock on / [B] warp / [Y] drone',
+];
 // Each action has its own colour, shared by its words and its key caps, so
 // the eye finds a control by colour (2026-11-08). Separators stay dim.
 const ACTION_COLORS = {
@@ -115,10 +131,13 @@ const colourWords = (s) =>
 function legendRows(input, held = {}, table = LEGEND) {
   const down = new Set(held[input === 'keys' ? 'keys' : input] || []);
   const lit = (code) => (Array.isArray(code) ? code.some((c) => down.has(c)) : down.has(code));
-  return (table[input] || table.keys).map((line) => {
+  // (A pad with no sticks has rows of its own; a table that is neither of these, as a game's, is said in its buttons by hintSpans.)
+  const profile = input === 'pad' && PROFILES[padLayoutShown()];
+  const own = profile && (table === LEGEND ? sticklessLegend(profile) : table === DRONE_LEGEND ? sticklessDrone(profile) : null);
+  return (own || table[input] || table.keys).map((line) => {
     const spans =
       typeof line === 'string'
-        ? hintSpans(line, THEME.dim).map((s) => (s.badge && down.has(s.badge) ? { ...s, lit: true } : s))
+        ? hintSpans(line, THEME.dim, !!own).map((s) => (s.badge && down.has(s.badge) ? { ...s, lit: true } : s))
         : line.map((part) =>
             typeof part === 'string'
               ? { text: part, color: THEME.dim }
@@ -145,12 +164,15 @@ import {
   codeSpans,
   animateSpans,
   hintSpans,
+  setPadLayout,
+  padLayoutShown,
   devSpans,
   phraseSpans,
   clipSpans,
   drawSpans,
   smallSpanWidth,
 } from './highlight.mjs';
+import { PROFILES } from './controller.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
@@ -1934,6 +1956,7 @@ export async function createView(canvas) {
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
     pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
+    padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     seat = 0,
     third = false,
     drones = [], // 🤖 the game's dumb robots: { id, x, y, dir }
@@ -2054,6 +2077,7 @@ export async function createView(canvas) {
     bare = false, // Behind the prompt's curtain: no panel, hint or legend.
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
+    setPadLayout(padLayout);
     if (lost) {
       location.reload();
       return;
@@ -3976,7 +4000,7 @@ export async function createView(canvas) {
         const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play!'];
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 10 * unit, size + 10 * unit); // (the code, a word up its left side, and its address under it)
+          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 10 * unit, size + 8 * unit); // (the code, a word up its left side, and its address under it)
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect, text, small }) => {
             const rect = flip(worldRect);
@@ -3984,7 +4008,7 @@ export async function createView(canvas) {
             rect(left, top - size, 0.000002, size, size, 0xffffff);
             cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
             // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
-            small('rax.ac', left + size / 2 + unit, top - size - 8 * unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - 8 * unit, 0, unit, 0xffffff);
+            small('rax.ac', left + size / 2 + unit, top - size - unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - unit, 0, unit, 0xffffff); // (two pixels under the code: small() hangs a line from its top, and its small letters start two rows down, so eight under left ten of nothing)
             // (Up the code's left side, turned a quarter round to read from the foot: the address next the code, the word outside it. All of it in the corner's own region, nothing under.)
             label.forEach((word, col) => {
               let pen = 0;

@@ -551,27 +551,12 @@ final class MenuBandSynth {
         let needsAttach = enabled && !inputMonitor.isAttached && duplexMonitorEligible()
         // Explicit OFF releases capture. Focus changes use the separate mute
         // path and must never close/reopen the device.
-        let needsDetach = !enabled && inputMonitor.isAttached
-        NSLog("MenuBand monitor: set \(enabled) — attached=\(inputMonitor.isAttached) eligible=\(duplexMonitorEligible()) started=\(started) running=\(engine.isRunning) → attach=\(needsAttach) detach=\(needsDetach)")
+        // A rolling tape is capturing through this graph: turning the
+        // monitor off then only mutes it, the mic stays open for the take.
+        let needsDetach = !enabled && inputMonitor.isAttached && !captureWanted
+        NSLog("MenuBand monitor: set \(enabled) — attached=\(inputMonitor.isAttached) eligible=\(duplexMonitorEligible()) started=\(started) running=\(engine.isRunning) capturing=\(captureWanted) → attach=\(needsAttach) detach=\(needsDetach)")
         if needsAttach || needsDetach {
-            if started {
-                interfaceFaultRecovery.suspend(at: ProcessInfo.processInfo.systemUptime)
-                let wasRunning = engine.isRunning
-                engine.stop()
-                syncInputMonitorGraph()
-                applyInputChannelMap()
-                lowerOutputBufferSizeIfNeeded()
-                engine.prepare()
-                outputGuard.health.begin()
-                if wasRunning {
-                    do {
-                        try engine.start()
-                        reapplyCurrentPrograms()
-                    } catch { NSLog("MenuBand: monitor toggle restart failed: \(error)") }
-                    midiSynthBankDirty = true
-                    scheduleMIDISynthRebuild()
-                }
-            }
+            if started { bounceMonitorGraph(why: "monitor \(enabled ? "on" : "off")") }
             // Pre-start the wish is applied by bootstrap's own
             // syncInputMonitorGraph — nothing to do here.
         }
@@ -588,6 +573,28 @@ final class MenuBandSynth {
         // duplex client on the interface) — only let it while the direct
         // duplex path is NOT carrying the monitor.
         sampleVoice.setInputMonitoringEnabled(enabled && !inputMonitor.isAttached)
+    }
+
+    /// Stop the engine, attach or detach the monitor graph to match the
+    /// current wishes (`syncInputMonitorGraph`), and start it again.
+    private func bounceMonitorGraph(why: String) {
+        NSLog("MenuBand monitor: graph bounce — \(why)")
+        interfaceFaultRecovery.suspend(at: ProcessInfo.processInfo.systemUptime)
+        let wasRunning = engine.isRunning
+        engine.stop()
+        syncInputMonitorGraph()
+        applyInputChannelMap()
+        lowerOutputBufferSizeIfNeeded()
+        engine.prepare()
+        outputGuard.health.begin()
+        if wasRunning {
+            do {
+                try engine.start()
+                reapplyCurrentPrograms()
+            } catch { NSLog("MenuBand: monitor graph restart failed: \(error)") }
+            midiSynthBankDirty = true
+            scheduleMIDISynthRebuild()
+        }
     }
 
     /// The direct duplex monitor is only wired when the engine's output
@@ -626,7 +633,8 @@ final class MenuBandSynth {
         // change. Performance focus changes only its gain, not this wish.
         if Self.shouldKeepMonitorOpen(wanted: inputMonitoringWanted,
                                       attached: inputMonitor.isAttached,
-                                      eligible: duplexMonitorEligible()) {
+                                      eligible: duplexMonitorEligible(),
+                                      capturing: captureWanted) {
             inputMonitor.preferredIOBufferFrames = Self.monitorIOBufferFrames
             if inputMonitor.isAttached {
                 // Already wired: this is a device-change recovery or a
@@ -651,8 +659,12 @@ final class MenuBandSynth {
         reconcileMicSource()
     }
 
-    static func shouldKeepMonitorOpen(wanted: Bool, attached: Bool, eligible: Bool) -> Bool {
-        eligible && wanted
+    /// The graph is open when the mic is to be HEARD (monitoring on) or
+    /// CAPTURED (a take is rolling). Hearing is then a separate matter: the
+    /// dry and wet voice stay muted unless monitoring is on.
+    static func shouldKeepMonitorOpen(wanted: Bool, attached: Bool, eligible: Bool,
+                                      capturing: Bool = false) -> Bool {
+        eligible && (wanted || capturing)
     }
 
     func ingestMonitoredInput(_ buffer: AVAudioPCMBuffer) {
@@ -675,7 +687,18 @@ final class MenuBandSynth {
 
     @discardableResult
     func pinHotMic(reason: String) -> Bool {
+        engineLock.lock(); defer { engineLock.unlock() }
         micPins.insert(reason)
+        // A take with monitoring off used to fall to SampleVoice's record
+        // engine, which needs mic and output on ONE device. A headset whose
+        // mic and earcups are two USB devices sent it round a rebuild loop
+        // ("input format still unusable") and the voice stem came out
+        // silent. Open the monitor's own direct input instead, muted: the
+        // take gets the mic, the ears get nothing.
+        if !inputMonitor.isAttached, captureWanted, started, duplexMonitorEligible() {
+            bounceMonitorGraph(why: "capture for \(reason)")
+            _ = resumeAudioEngineIfNeeded()
+        }
         if inputMonitor.isAttached {
             installDuplexMicTapIfNeeded()
             return duplexMicTapInstalled
@@ -683,10 +706,17 @@ final class MenuBandSynth {
         return sampleVoice.addHotMicPin(reason)
     }
     func unpinHotMic(reason: String) {
+        engineLock.lock(); defer { engineLock.unlock() }
         micPins.remove(reason)
         sampleVoice.removeHotMicPin(reason)
         if micPins.isEmpty { removeDuplexMicTapIfNeeded() }
+        // The take is over and nobody is listening: close the mic again.
+        if inputMonitor.isAttached, !inputMonitoringWanted, !captureWanted, started {
+            bounceMonitorGraph(why: "capture released")
+        }
     }
+    /// True while something needs the mic captured, not merely heard.
+    private var captureWanted: Bool { micPins.contains { $0 != "input-monitor" } }
 
     private func installDuplexMicTapIfNeeded() {
         guard !duplexMicTapInstalled, inputMonitor.isAttached else { return }

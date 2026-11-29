@@ -43,6 +43,39 @@ final class MenuBandInputMonitor {
     /// Wet-only pitch stage: the copy of the voice that feeds the echo and
     /// space sends rides the trackpad's pitch bend here. Time-pitch costs
     /// tens of ms, which a wet tail can afford and the dry voice cannot.
+    // MARK: Voice leveler
+    //
+    // A headset mic can arrive 25 dB under full scale. A rider brings the
+    // monitored voice up: every 20 ms it reads what the render thread
+    // measured and steers the tone EQ's global gain toward a target
+    // loudness — quickly down, slowly up, holding still through silence so
+    // room noise is never pumped, and never past the point that would put
+    // the recent peak above -6 dBFS. The EQ sits after the dry tap, so the
+    // tape's raw stem stays raw, and a gain costs no latency (Apple's
+    // dynamics unit was tried first: two of them added 10.67 ms).
+    // `notepat.voiceLeveler` = 0 switches it off; `notepat.voiceLevelTargetDb`
+    // (default -20 dBFS RMS) and `notepat.voiceLevelMaxGainDb` (default and
+    // ceiling 24, the EQ's limit) tune it.
+    private let levelerEnabled: Bool = UserDefaults.standard.object(forKey: "notepat.voiceLeveler") == nil
+        || UserDefaults.standard.bool(forKey: "notepat.voiceLeveler")
+    private let levelTargetDb: Float = {
+        let d = UserDefaults.standard
+        return d.object(forKey: "notepat.voiceLevelTargetDb") == nil
+            ? -20 : Float(max(-40, min(-6, d.double(forKey: "notepat.voiceLevelTargetDb"))))
+    }()
+    private let levelMaxGainDb: Float = {
+        let d = UserDefaults.standard
+        return d.object(forKey: "notepat.voiceLevelMaxGainDb") == nil
+            ? 24 : Float(max(0, min(24, d.double(forKey: "notepat.voiceLevelMaxGainDb"))))
+    }()
+    private var levelSumSq: Float = 0      // guarded by ringLock
+    private var levelCount = 0             // guarded by ringLock
+    private var levelPeak: Float = 0       // guarded by ringLock
+    private var levelEstimate: Float = 0   // rider thread only
+    private var levelPeakHold: Float = 0   // rider thread only
+    private var levelGainDb: Float = 0     // rider thread only
+    private var wetLevel: Float = 1        // guarded by ringLock
+    private var levelTimer: DispatchSourceTimer?
     private var wetConnected = false
     private var sourceNode: AVAudioSourceNode?
     private var dryTapInstalled = false
@@ -183,7 +216,48 @@ final class MenuBandInputMonitor {
         t.resume()
         healthTimer = t
     }
-    private func stopHealthTimer() { healthTimer?.cancel(); healthTimer = nil }
+    private func stopHealthTimer() {
+        healthTimer?.cancel(); healthTimer = nil
+        levelTimer?.cancel(); levelTimer = nil
+    }
+
+    private func startLeveler() {
+        NSLog(String(format: "MenuBand monitor: voice leveler on — target %.0f dBFS, up to +%.0f dB, no added latency",
+                     levelTargetDb, levelMaxGainDb))
+        levelTimer?.cancel()
+        let t = DispatchSource.makeTimerSource(queue: watchdogQueue)
+        t.schedule(deadline: .now() + 0.02, repeating: 0.02, leeway: .milliseconds(2))
+        t.setEventHandler { [weak self] in self?.rideLevel() }
+        t.resume()
+        levelTimer = t
+    }
+
+    /// One rider step: read what the render thread measured over the last
+    /// 20 ms and move the gain toward the target.
+    private func rideLevel() {
+        os_unfair_lock_lock(ringLock)
+        let sum = levelSumSq, count = levelCount, peak = levelPeak
+        levelSumSq = 0; levelCount = 0; levelPeak = 0
+        os_unfair_lock_unlock(ringLock)
+        guard count > 0 else { return }
+        let rms = (sum / Float(count)).squareRoot()
+        // Below about -55 dBFS there is no voice to level: hold the gain.
+        guard rms.isFinite, rms > 0.0018 else { return }
+        levelEstimate = levelEstimate == 0 ? rms : levelEstimate + (rms - levelEstimate) * 0.09
+        // The loudest sample of the last few seconds (halves in about 2 s).
+        levelPeakHold = max(peak, levelPeakHold * 0.993)
+        var want = levelTargetDb - 20 * log10f(levelEstimate)
+        // Never ask for more than would put that peak above -6 dBFS: with
+        // no limiter after the gain, headroom is the only protection.
+        if levelPeakHold > 0 { want = min(want, 20 * log10f(0.5 / levelPeakHold)) }
+        want = max(-6, min(levelMaxGainDb, want))
+        levelGainDb += (want - levelGainDb) * (want < levelGainDb ? 0.5 : 0.025)
+        voiceEQ.globalGain = levelGainDb
+        let linear = powf(10, levelGainDb / 20)
+        os_unfair_lock_lock(ringLock)
+        wetLevel = linear
+        os_unfair_lock_unlock(ringLock)
+    }
 
     var isAttached: Bool { attached }
     var boundDeviceID: AudioDeviceID { inputDevice }
@@ -247,6 +321,8 @@ final class MenuBandInputMonitor {
         lp.bypass = tone.lowPass <= 0
         engine.attach(voiceEQ)
         engine.connect(monoMixer, to: voiceEQ, format: monoFormat)
+        voiceEQ.globalGain = levelerEnabled ? levelGainDb : 0
+        if levelerEnabled { startLeveler() }
         engine.connect(voiceEQ, to: [AVAudioConnectionPoint(node: output, bus: outBus)],
                        fromBus: 0, format: monoFormat)
         NSLog("MenuBand monitor: voice tone — high-pass \(tone.highPass) Hz, low-pass \(tone.lowPass) Hz, air shelf 5 kHz \(cut) dB")
@@ -517,17 +593,13 @@ final class MenuBandInputMonitor {
            let pinned = live.first(where: { $0.uid == uid }) {
             return pinned.id
         }
-        // Automatic = prefer a Focusrite/Scarlett when one is present (the
-        // input menu's own wording), else the system default input.
-        if let focusrite = live.first(where: {
-            $0.name.localizedCaseInsensitiveContains("scarlett") || $0.name.localizedCaseInsensitiveContains("focusrite")
-        }) {
-            return focusrite.id
-        }
-        if let def = MenuBandAudioDevices.systemDefaultInputID(), live.contains(where: { $0.id == def }) {
-            return def
-        }
-        return live.first?.id
+        // Automatic = the mic of the device being listened on, then an
+        // interface, then the built-in mic (see `automaticInputID`).
+        let all = MenuBandAudioDevices.all()
+        let outputUID = MenuBandAudioDevices.preferredOutputID().flatMap { MenuBandAudioDevices.uid(for: $0) }
+        return MenuBandAudioDevices.automaticInputID(
+            devices: all, outputUID: outputUID,
+            systemDefaultID: MenuBandAudioDevices.systemDefaultInputID())
     }
 
     /// True when the unit is open on the device automatic/pinned resolution
@@ -748,6 +820,7 @@ final class MenuBandInputMonitor {
         let take = ring.isEmpty ? 0 : plan.count
         let channel = monitorChannel
         let channels = deviceChannels
+        var levelSum: Float = 0, levelMax: Float = 0
         if take > 0, !ring.isEmpty {
             let w = Float(shiftWindow)
             // Phase step per sample: tap delays slide at (1 - ratio) so the
@@ -793,6 +866,9 @@ final class MenuBandInputMonitor {
                     gateGain += (target - gateGain) * (target > gateGain ? 0.0075 : 0.00022)
                     sample *= gateGain
                 }
+                levelSum += sample * sample
+                let magnitude = abs(sample)
+                if magnitude > levelMax { levelMax = magnitude }
                 if concealEnabled {
                     if seam {
                         seam = false
@@ -818,6 +894,9 @@ final class MenuBandInputMonitor {
                 }
             }
             readIndex += take
+            levelSumSq += levelSum
+            levelCount += take
+            if levelMax > levelPeak { levelPeak = levelMax }
         }
         if take < frameCount {
             if concealEnabled, !concealing {
@@ -903,7 +982,7 @@ final class MenuBandInputMonitor {
         let out = UnsafeMutableAudioBufferListPointer(abl)
         guard let dst = out[0].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
         os_unfair_lock_lock(ringLock)
-        let scale: Float = enabled ? gain : 0
+        let scale: Float = enabled ? gain * wetLevel : 0
         var available = postWriteIndex - wetReadIndex
         if available < frameCount {
             wetUnderflows += 1
@@ -955,8 +1034,9 @@ final class MenuBandInputMonitor {
             }
         }
         let leadMs = sampleRate > 0 ? Double(avgLead) / sampleRate * 1000 : 0
-        NSLog(String(format: "MenuBand monitor: health dev=%u captures=%d lead=%d frames (%.2f ms) pulls=%d underflows=%d drops=%d overflows=%d nan=%d wetUnderflows=%d healed=%d enabled=%d gain=%.2f duck=%.2f (5 s)",
-                     inputDevice, c, avgLead, leadMs, p, u, d, o, n, wu, healed, enabled ? 1 : 0, gain, duck))
+        NSLog(String(format: "MenuBand monitor: health dev=%u captures=%d lead=%d frames (%.2f ms) pulls=%d underflows=%d drops=%d overflows=%d nan=%d wetUnderflows=%d healed=%d enabled=%d gain=%.2f duck=%.2f level=%+.1fdB (5 s)",
+                     inputDevice, c, avgLead, leadMs, p, u, d, o, n, wu, healed, enabled ? 1 : 0, gain, duck,
+                     levelerEnabled ? levelGainDb : 0))
     }
 
     // MARK: - Ring memory

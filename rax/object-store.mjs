@@ -1,4 +1,4 @@
-import { itemOfObject, targetOfObject } from './item-words.mjs';
+import { itemOfObject, targetOfObject, autoOfObject } from './item-words.mjs';
 import { rackFor } from './armory.mjs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
@@ -164,7 +164,7 @@ export class ObjectStore {
     if (this.mirror.has(room)) return this.mirror.get(room);
     return (this.data.rooms[room] || []).map((o) => {
       const v = o.versions.at(-1);
-      return { id: o.id, owner: o.owner, x: o.x, z: o.z, item: o.item || itemOfObject(o.versions[0]?.prompt, v.geometry?.name), target: !o.item && targetOfObject(o.versions[0]?.prompt, v.geometry?.name), effect: o.effect || null, version: v.version, code: v.code || null, geometry: v.geometry, first: o.versions[0]?.prompt || '' };
+      return { id: o.id, owner: o.owner, x: o.x, z: o.z, item: o.item || itemOfObject(o.versions[0]?.prompt, v.geometry?.name), target: !o.item && targetOfObject(o.versions[0]?.prompt, v.geometry?.name), auto: autoOfObject(o.versions[0]?.prompt, v.geometry?.name), effect: o.effect || null, version: v.version, code: v.code || null, geometry: v.geometry, first: o.versions[0]?.prompt || '' };
     });
   }
   // Record a version's KidLisp $code once the store has issued it, and

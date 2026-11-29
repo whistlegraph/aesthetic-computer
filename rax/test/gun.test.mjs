@@ -98,3 +98,27 @@ test('off a platform a round meets no wall and no floor: only the block', () => 
   const side = surfaceHit({ x: WORLD + 3, y: -0.2, z: 0 }, { x: -1, y: 0, z: 0 }, 100, [], 0, WORLD, null, slab);
   assert.ok(side && side.normal.x === 1, 'and its side is a wall');
 });
+
+test('an SMG fires for as long as its trigger is held, each round a step further along its arpeggio, and a breath starts it over', () => {
+  const m = new Match(), seat = m.join();
+  const smg = rackFor('lobby').find((o) => o.auto);
+  assert.ok(smg && smg.item === 'shoot', 'there is one on the rack');
+  m.setObjects([smg]);
+  Object.assign(m.seats[seat].player, { x: smg.x, z: smg.z, yaw: 0, pitch: 0 });
+  for (let k = 0; k < HZ / 4; k++) m.step();
+  const it = m.held(seat);
+  assert.ok(it?.auto, 'picked up, and known for what it is');
+  assert.ok(it.ammo > CLIP, 'a longer magazine than the pistol');
+  assert.equal(m.snapshot().items.find((i) => i.id === smg.id).auto, 1, 'the page is told');
+  // (Its own count of inputs: a match takes them from 1.)
+  let n = 0;
+  const shots = () => m.events.filter((e) => e.type === 'shot');
+  // (Short, and aimed up: alone in a room a body's own rounds come back off the walls.)
+  const hold = () => { m.input(seat, [{ seq: ++n, fwd: 0, right: 0, yaw: 0, pitch: 60, use: true }]); m.step(); };
+  for (let k = 0; k < 17; k++) hold();
+  assert.deepEqual(shots().map((e) => e.arp), [0, 1, 2, 3], 'four rounds where the pistol has one, counted from the pull');
+  for (let k = 0; k < Math.round(HZ * 0.45); k++) m.step();
+  assert.ok(m.held(seat), 'still in hand');
+  hold();
+  assert.equal(shots().at(-1).arp, 0, 'let go and pulled again, the run starts over');
+});

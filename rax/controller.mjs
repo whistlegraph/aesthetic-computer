@@ -1,4 +1,69 @@
 // Standard Gamepad mapping covers 8BitDo Pro in XInput/Switch modes.
+// 🎮 A pad with no sticks has a layout of its own, in its own buttons (2026-11-28). The world is played with two sticks and a d-pad, so what such a pad has is turned into those (sticklessToStandard):
+//   d-pad               walk (up, down) and turn (left, right)
+//   L, R                step to the left, to the right; both held, the d-pad looks (up and down too)
+//   X held              the other half: the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car), L is LB (the build ring, which the d-pad picks in), R is LT (the zoom, and the d-pad looks), and the camera's and the lock's buttons are L3 and R3
+//   X alone             X, on letting go (so a held X is never both)
+// A pad is known by its name where it has one (the 8BitDo M30, six face buttons as a Saturn pad). One that gives another pad's name (over Bluetooth an M30 says it is Sony's) is known by what it does: its d-pad is pressed and neither stick has ever stirred. The first stir of a stick makes it a stick pad again.
+// `at`: where each of its buttons lies in the standard mapping. `roles`: which of them is the lock (RB) and the use (RT).
+export const PROFILES = {
+  m30: { name: '8BitDo M30', at: { A: 0, B: 1, X: 2, Y: 3, L: 4, Z: 5, R: 6, C: 7, BACK: 8, START: 9 }, lock: 'Z', use: 'C' },
+  // (Over Bluetooth, as jeffrey's M30 was read button by button, 2026-11-28: it says "Wireless Controller", its d-pad comes as the left stick, and its buttons lie otherwise.)
+  m30bt: { name: '8BitDo M30', at: { A: 0, B: 1, X: 2, Y: 3, Z: 4, C: 5, L: 6, R: 7, BACK: 8, START: 9 }, lock: 'Z', use: 'C' },
+  dpad: { name: 'd-pad', at: { A: 0, B: 1, X: 2, Y: 3, L: 4, R: 5, LT: 6, RT: 7, BACK: 8, START: 9 }, lock: 'LT', use: 'RT' },
+};
+const FOUR_FACED = /054c|057e|wireless controller|pro controller|dualshock|dualsense|joy-con/i;
+export const padLayout = (id) => (/8bitdo m30/i.test(id || '') ? 'm30' : 'standard');
+// A pad's name as a person would say it: the browser's, without what it adds, and the maker's name for the ones that only give a number.
+const MAKES = [[/054c.*0ce6|dualsense/i, 'DualSense'], [/054c.*(05c4|09cc)|dualshock 4/i, 'DualShock 4'], [/057e.*2009|pro controller/i, 'Switch Pro'], [/045e|xbox|xinput/i, 'Xbox']];
+export function padName(id = '', layout = padLayout(id)) {
+  const said = String(id).replace(/\s*\((STANDARD GAMEPAD)?[^)]*\)\s*$/i, '').replace(/\s+gamepad$/i, '').trim();
+  if (padLayout(id) === 'm30') return PROFILES.m30.name;
+  if (layout === 'm30bt') return `${PROFILES.m30bt.name} (it says "${said}"): no sticks, the d-pad moves`;
+  const make = MAKES.find(([re]) => re.test(id))?.[1];
+  // (Known by what it does and not by its name: the name it gives is said, since that is all that is known of it.)
+  if (layout !== 'standard') return `${said || make || 'pad'}: no sticks, the d-pad moves`;
+  return /8bitdo/i.test(said) ? said : make || said || 'controller';
+}
+// A hint is written for the standard pad and said in a stickless pad's own buttons; what it has no button for is not said.
+export function padHint(line, layout = 'm30') {
+  const p = PROFILES[layout];
+  if (!p) return line;
+  const says = { LS: '[D+]', RS: '[L][R][D+]', LB: '[X][L]', LT: '[X][R]', RB: `[${p.lock}]`, RT: `[${p.use}]`, L3: '[X][Y]' };
+  return line.replace(/\[(LS|RS|LB|RB|LT|RT|L3)\]/g, (_, b) => says[b]).replace(/\[D[<>^vHV]\]/g, '[X]$&');
+}
+export const m30Hint = (line) => padHint(line, 'm30');
+const down = (b) => !!(b?.pressed || (b?.value || 0) > 0.5);
+export function sticklessToStandard(pad, state = {}, layout = 'm30') {
+  const p = PROFILES[layout], at = p.at, b = Array.from(pad.buttons, down), on = (name) => !!b[at[name]];
+  // (In some modes the d-pad comes as the left stick: both are read.)
+  const dx = Math.sign(Number(b[15] || pad.axes[0] > 0.9) - Number(b[14] || pad.axes[0] < -0.9)),
+    dy = Math.sign(Number(b[13] || pad.axes[1] > 0.9) - Number(b[12] || pad.axes[1] < -0.9));
+  const shift = on('X'), l = on('L'), r = on('R');
+  const out = Array.from({ length: 17 }, () => false);
+  out[0] = on('A'); out[1] = on('B'); out[8] = on('BACK'); out[9] = on('START');
+  let axes, zoom = 0;
+  if (shift) {
+    out[4] = l; zoom = Number(r);
+    out[10] = on('Y'); out[11] = on(p.lock);
+    if (l || r) axes = [0, 0, dx, dy]; // the ring is picked in, the zoom is looked through
+    else { axes = [0, 0, 0, 0]; out[12] = dy < 0; out[13] = dy > 0; out[14] = dx < 0; out[15] = dx > 0; }
+    if (dx || dy || l || r || out[10] || out[11]) state.used = true;
+  } else {
+    out[3] = on('Y'); out[5] = on(p.lock); out[7] = on(p.use);
+    axes = l && r ? [0, 0, dx, dy] : [Number(r) - Number(l), dy, dx, 0];
+    if (state.shift && !state.used) out[2] = true; // X, let go with nothing else pressed
+    state.used = false;
+  }
+  state.shift = shift;
+  const names = Object.keys(at);
+  return {
+    id: pad.id, index: pad.index, connected: true, mapping: 'standard', axes,
+    buttons: out.map((pressed, i) => ({ pressed, value: i === 6 ? zoom : Number(pressed) })),
+    held: [...names.filter(on), ...(dx || dy ? ['D+'] : []), ...(dx ? ['DH'] : []), ...(dy ? ['DV'] : []), ...(dx < 0 ? ['D<'] : []), ...(dx > 0 ? ['D>'] : []), ...(dy < 0 ? ['D^'] : []), ...(dy > 0 ? ['Dv'] : [])],
+  };
+}
+export const m30ToStandard = (pad, state) => sticklessToStandard(pad, state, 'm30');
 export const neutralPad = () => ({
   right: 0,
   fwd: 0,
@@ -72,6 +137,12 @@ export class Controller {
     this.id = null;
     this.index = null;
     this.focused = false;
+    this.layout = 'standard'; // 'm30' or 'dpad' while the pad last touched has no sticks
+    this.name = null; // that pad, as a person would say it
+    this.held = []; // a stickless pad's buttons by their own names
+    this.shifts = new Map(); // each stickless pad's X, by index
+    this.known = new Map(); // by pad index: { rest: its axes as first seen, sticks: one has stirred, dpad: its d-pad was pressed first, said: the layout last told of }
+    this.fresh = null; // { name, layout }: a pad just touched for the first time, or just known for what it is (the client says so once)
   }
   // One pad's four axes with each stick's learned resting point taken away.
   settle(p) {
@@ -94,7 +165,32 @@ export class Controller {
     // Every connected controller at once: buttons from any, each stick from
     // whichever is pushed furthest. A second controller plugged in (or one
     // switched on later) just works, whichever index the browser gives it.
-    const pads = Array.from(gamepads || []).filter((p) => p?.connected && p.axes.length >= 2);
+    // (Each pad in its own layout first, so the mix below is of standard pads; the layout shown is that of the pad last touched.)
+    this.held = []; this.fresh = null;
+    const present = Array.from(gamepads || []).filter((p) => p?.connected && p.axes.length >= 2);
+    for (const key of this.known.keys()) if (!present.some((p) => p.index === key)) { this.known.delete(key); this.shifts.delete(key); }
+    const layouts = new Map();
+    const pads = present.map((p) => {
+      if (!this.known.has(p.index)) this.known.set(p.index, { rest: Array.from(p.axes), sticks: false, dpad: false, said: null });
+      const k = this.known.get(p.index);
+      // A stick stirs through the middle of its travel; a d-pad that comes as an axis only ever jumps to the end of it.
+      if (p.axes.slice(0, 4).some((a, i) => { const d = Math.abs(a - (k.rest[i] || 0)); return d > 0.02 && d < 0.9 && Math.abs(a) < 0.9; })) k.sticks = true;
+      const dpad = [12, 13, 14, 15].some((i) => down(p.buttons[i])) || p.axes.slice(0, 2).some((a) => Math.abs(a) > 0.9);
+      if (dpad && !k.sticks) k.dpad = true;
+      const named = padLayout(p.id);
+      // (A stickless pad that does not give its name: six face buttons as the M30 has them, unless it says it is Sony's or Nintendo's, which have four. One that says only "Wireless Controller", as Sony's do, and has no sticks is the M30 over Bluetooth.)
+      const layout = named !== 'standard' ? named : k.dpad && !k.sticks ? (/^wireless controller/i.test(p.id) ? 'm30bt' : FOUR_FACED.test(p.id) ? 'dpad' : 'm30') : 'standard';
+      layouts.set(p.index, layout);
+      const touched = p.buttons.some(down) || p.axes.some((a, i) => Math.abs(a - (k.rest[i] || 0)) > 0.5);
+      if (touched) { this.layout = layout; this.name = padName(p.id, layout); }
+      if ((touched || k.said) && k.said !== layout) { k.said = layout; this.fresh = { name: padName(p.id, layout), layout }; }
+      if (layout === 'standard') return p;
+      if (!this.shifts.has(p.index)) this.shifts.set(p.index, {});
+      const turned = sticklessToStandard(p, this.shifts.get(p.index), layout);
+      this.held.push(...turned.held);
+      return turned;
+    });
+    if (pads.length && ![...layouts.values()].includes(this.layout)) this.layout = layouts.get(pads[0].index);
     for (const key of this.rests.keys()) if (!pads.some((p) => p.index === key)) this.rests.delete(key);
     const centred = new Map(pads.map((p) => [p, this.settle(p)]));
     const ax = (p, i) => centred.get(p)[i];
@@ -119,6 +215,8 @@ export class Controller {
       this.previous = [];
       this.index = null;
       this.focused = false;
+      this.layout = 'standard';
+      this.name = null;
       return result;
     }
     const buttons = pad.buttons.map((b) => !!(b.pressed || b.value > 0.5));

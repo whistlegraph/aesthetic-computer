@@ -431,6 +431,9 @@ final class MenuBandPopoverViewController: NSViewController {
     }()
     private var inputMonitorButton: NSButton?
     private var tapeRecButton: NSButton?
+    /// Lit beside REC while a take rolls: the mic is on the tape whether or
+    /// not the headset button is monitoring it.
+    private var tapeMicGlyph: NSImageView?
     private var tapeChangeToken: NSObjectProtocol?
     private var interfaceResetToken: NSObjectProtocol?
     private var interfaceResetting = false
@@ -1199,7 +1202,7 @@ final class MenuBandPopoverViewController: NSViewController {
         monitorButton.imagePosition = .imageOnly
         monitorButton.target = self
         monitorButton.action = #selector(toggleInputMonitoring(_:))
-        monitorButton.setAccessibilityLabel("Monitor audio input")
+        monitorButton.setAccessibilityLabel("Hear mic through Menu Band")
         inputMonitorButton = monitorButton
         // Right-click: the audio-routing menu (input device / monitored
         // channel / output device). Left-click stays the monitoring toggle,
@@ -1222,6 +1225,15 @@ final class MenuBandPopoverViewController: NSViewController {
         recButton.action = #selector(toggleTapeRec(_:))
         recButton.setAccessibilityLabel("Record tape")
         tapeRecButton = recButton
+        let micGlyph = NSImageView()
+        micGlyph.image = NSImage(systemSymbolName: "mic.fill",
+                                 accessibilityDescription: "Mic is being recorded")
+        micGlyph.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+        micGlyph.contentTintColor = .systemRed
+        micGlyph.toolTip = "The mic is on this take — recording captures it even with monitoring off"
+        micGlyph.isHidden = true
+        micGlyph.setContentHuggingPriority(.required, for: .horizontal)
+        tapeMicGlyph = micGlyph
         refreshTapeRecButton()
         if interfaceResetToken == nil {
             interfaceResetToken = NotificationCenter.default.addObserver(
@@ -1275,6 +1287,8 @@ final class MenuBandPopoverViewController: NSViewController {
 #endif
         underBoardRow.addArrangedSubview(monitorButton)
         underBoardRow.addArrangedSubview(recButton)
+        underBoardRow.addArrangedSubview(micGlyph)
+        underBoardRow.setCustomSpacing(2, after: recButton)
 
         // (Gamepad config moved to the full-screen Keymap overlay's bottom-right
         // corner — see ExpandedPianoWaveformView.installGamepadCluster. It lives
@@ -2788,8 +2802,9 @@ final class MenuBandPopoverViewController: NSViewController {
             accessibilityDescription: recording ? "Stop recording" : "Record tape")
         tapeRecButton?.contentTintColor = recording ? .systemRed : .secondaryLabelColor
         tapeRecButton?.toolTip = recording
-            ? "Recording — click to stop (then drag the cassette out or EJECT)"
-            : "Record a take: mic + tones + percussion as raw stems"
+            ? "Recording, mic included — click to stop (then drag the cassette out or EJECT)"
+            : "Record a take: mic + tones + percussion as raw stems. The mic is recorded even with monitoring off."
+        tapeMicGlyph?.isHidden = !recording
     }
 
     @objc private func toggleTapeRec(_ sender: Any?) {
@@ -2809,16 +2824,20 @@ final class MenuBandPopoverViewController: NSViewController {
         let symbol = enabled ? "headphones.circle.fill" : "headphones"
         inputMonitorButton?.image = NSImage(
             systemSymbolName: symbol,
-            accessibilityDescription: "Monitor audio input")
+            accessibilityDescription: "Hear mic through Menu Band")
         // Dimmed while the interface's streams are being rebuilt: the wait
         // is visible instead of the app looking stalled.
         inputMonitorButton?.contentTintColor = interfaceResetting
             ? .tertiaryLabelColor
             : (enabled ? .systemGreen : .secondaryLabelColor)
         inputMonitorButton?.alphaValue = interfaceResetting ? 0.45 : 1
+        // The button is only about HEARING the mic. Say so, because a take
+        // records the mic either way and a headset with its own sidetone
+        // wants this off.
         inputMonitorButton?.toolTip = (enabled
-            ? "Audio input monitoring on — click to turn off"
-            : "Monitor audio input — click to turn on")
+            ? "Hearing the mic through Menu Band — click to turn off"
+            : "Hear the mic through Menu Band — click to turn on")
+            + " · recording captures the mic either way"
             + " · right-click to pick input / channel / output"
     }
 
@@ -2898,6 +2917,19 @@ final class MenuBandPopoverViewController: NSViewController {
     ///  and leaves the system-wide setting alone.
     fileprivate func buildAudioRoutingMenu(into menu: NSMenu) {
         menu.autoenablesItems = false
+        // Mic — the same switch as a left-click on the headset, spelled out,
+        // with the one thing the icon cannot say under it.
+        menu.addItem(Self.audioMenuHeader("Mic"))
+        let hear = NSMenuItem(title: "Hear Mic Through Menu Band",
+                              action: #selector(toggleInputMonitoring(_:)), keyEquivalent: "")
+        hear.target = self
+        hear.state = menuBand?.inputMonitoringEnabled == true ? .on : .off
+        menu.addItem(hear)
+        let note = NSMenuItem(title: "Recording always captures the mic", action: nil, keyEquivalent: "")
+        note.isEnabled = false
+        note.indentationLevel = 1
+        menu.addItem(note)
+        menu.addItem(.separator())
         // Mix — one fader per stem. Each slider writes straight to the
         // controller (persisted + live), and the tape logs every move.
         menu.addItem(Self.audioMenuHeader("Mix"))
@@ -2956,7 +2988,7 @@ final class MenuBandPopoverViewController: NSViewController {
 
         menu.addItem(Self.audioMenuHeader("Input"))
         let auto = NSMenuItem(
-            title: "Automatic (prefer Scarlett)",
+            title: "Automatic (mic of the output device)",
             action: #selector(pickAudioInput(_:)), keyEquivalent: "")
         auto.target = self
         auto.state = pinnedInputUID == nil ? .on : .off

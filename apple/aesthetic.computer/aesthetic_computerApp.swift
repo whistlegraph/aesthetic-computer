@@ -34,6 +34,123 @@ struct aesthetic_computerApp: App {
 }
 
 #if os(macOS)
+/// 🎮 One controller per window. WebKit hands controllers only to the page in
+/// the key window, so with two windows open the second could never be played.
+/// While two or more windows are open the app reads the controllers itself and
+/// gives each window the pads that are its own (`window.acPads`, read back by
+/// the page as `navigator.getGamepads`: PadRouter.script). A pad belongs to the
+/// window that was in front when it was first pressed, or, if that window has
+/// one already, to the frontmost window that has none. With one window open
+/// nothing is routed and WebKit's own controllers are used as before.
+@MainActor final class PadRouter {
+    static let shared = PadRouter()
+    private var timer: Timer?
+    private var owners: [ObjectIdentifier: ObjectIdentifier] = [:]  // controller → its window's web view
+    private var indexes: [ObjectIdentifier: Int] = [:]              // controller → its number, kept while it is connected
+    private var sent: [ObjectIdentifier: String] = [:]              // web view → what it was last told
+    private var routing = false
+
+    /// The page's half. Every frame: the world (rax) runs in a frame under the prompt.
+    static let script = """
+        (() => {
+          if (window.__acPadsInstalled) return;
+          window.__acPadsInstalled = true;
+          const real = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : () => [];
+          const realFocus = document.hasFocus.bind(document);
+          const feed = () => { try { return window.top.__acPadFeed || null; } catch (e) { return null; } };
+          if (window === window.top) {
+            window.__acPadFeed = null;
+            window.acPads = (list) => {
+              if (!list) { window.__acPadFeed = null; return; }
+              const was = window.__acPadFeed || [], now = performance.now();
+              const pads = list.map((p) => ({ id: p.id, index: p.index, connected: true, mapping: 'standard', timestamp: now, axes: p.axes,
+                buttons: p.buttons.map((v) => ({ pressed: v > 0.5, touched: v > 0, value: v })) }));
+              window.__acPadFeed = pads;
+              for (const pad of pads) if (!was.some((w) => w.index === pad.index)) {
+                const e = new Event('gamepadconnected'); e.gamepad = pad; window.dispatchEvent(e);
+              }
+            };
+          }
+          try { Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => feed() || real() }); } catch (e) {}
+          // A window with a pad of its own is played though it is not in front.
+          document.hasFocus = () => realFocus() || !!(feed() && feed().length);
+        })();
+        """
+
+    func start() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 90.0, repeats: true) { _ in
+            Task { @MainActor in PadRouter.shared.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    /// The open windows' web views, front to back.
+    private func views() -> [ACNativeWebView] {
+        func find(in view: NSView?) -> ACNativeWebView? {
+            if let webView = view as? ACNativeWebView { return webView }
+            for child in view?.subviews ?? [] { if let found = find(in: child) { return found } }
+            return nil
+        }
+        return NSApp.orderedWindows.filter { $0.isVisible }.compactMap { find(in: $0.contentView) }
+    }
+
+    private func tick() {
+        let pads = GCController.controllers().filter { $0.extendedGamepad != nil }
+        let views = pads.isEmpty ? [] : views()
+        guard views.count >= 2 else {
+            if routing {
+                routing = false
+                owners.removeAll(); sent.removeAll()
+                for view in self.views() { view.evaluateJavaScript("window.acPads && window.acPads(null)", completionHandler: nil) }
+            }
+            return
+        }
+        routing = true
+        let live = Set(pads.map { ObjectIdentifier($0) })
+        indexes = indexes.filter { live.contains($0.key) }
+        owners = owners.filter { pair in live.contains(pair.key) && views.contains { ObjectIdentifier($0) == pair.value } }
+        let key = (NSApp.keyWindow ?? NSApp.mainWindow).flatMap { window in views.first { $0.window === window } }
+        var lists: [ObjectIdentifier: [String]] = [:]
+        for pad in pads {
+            guard let g = pad.extendedGamepad else { continue }
+            let id = ObjectIdentifier(pad)
+            if indexes[id] == nil { indexes[id] = (0...).first { n in !indexes.values.contains(n) } ?? 0 }
+            let buttons: [Float] = [
+                g.buttonA.value, g.buttonB.value, g.buttonX.value, g.buttonY.value,
+                g.leftShoulder.value, g.rightShoulder.value, g.leftTrigger.value, g.rightTrigger.value,
+                g.buttonOptions?.value ?? 0, g.buttonMenu.value,
+                g.leftThumbstickButton?.value ?? 0, g.rightThumbstickButton?.value ?? 0,
+                g.dpad.up.value, g.dpad.down.value, g.dpad.left.value, g.dpad.right.value,
+                g.buttonHome?.value ?? 0,
+            ]
+            let axes: [Float] = [g.leftThumbstick.xAxis.value, -g.leftThumbstick.yAxis.value,
+                                 g.rightThumbstick.xAxis.value, -g.rightThumbstick.yAxis.value]
+            if owners[id] == nil, buttons.contains(where: { $0 > 0.5 }) || axes.contains(where: { abs($0) > 0.5 }) {
+                let taken = Set(owners.values)
+                let free = views.first { !taken.contains(ObjectIdentifier($0)) }
+                let mine = key.flatMap { taken.contains(ObjectIdentifier($0)) ? nil : $0 } ?? free ?? key ?? views[0]
+                owners[id] = ObjectIdentifier(mine)
+            }
+            guard let owner = owners[id] else { continue }
+            let name = (pad.vendorName ?? "Controller").replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "\"", with: "")
+            let numbers = { (list: [Float]) in list.map { String(format: "%.3f", $0) }.joined(separator: ",") }
+            lists[owner, default: []].append("{\"id\":\"\(name) (STANDARD GAMEPAD)\",\"index\":\(indexes[id] ?? 0),\"buttons\":[\(numbers(buttons))],\"axes\":[\(numbers(axes))]}")
+        }
+        for view in views {
+            let id = ObjectIdentifier(view)
+            let json = "[" + (lists[id] ?? []).joined(separator: ",") + "]"
+            if sent[id] == json { continue }
+            sent[id] = json
+            view.evaluateJavaScript("window.acPads && window.acPads(\(json))", completionHandler: nil)
+        }
+        sent = sent.filter { pair in views.contains { ObjectIdentifier($0) == pair.key } }
+    }
+}
+#endif
+
+#if os(macOS)
 private final class RunningDockIcon: NSView {
     private let tile: NSDockTile
     private let still = DockIcon.pals(in: .main)
@@ -161,6 +278,7 @@ class AppDelegate: NSObject, ACApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(controllerConnected(_:)),
                                                name: .GCControllerDidConnect, object: nil)
         for pad in GCController.controllers() { bindFrameChart(to: pad) }
+        PadRouter.shared.start()
         dockIcon = RunningDockIcon(tile: NSApp.dockTile)
         NSApp.activate(ignoringOtherApps: true)
     }
