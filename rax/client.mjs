@@ -3878,7 +3878,7 @@ function step(now, xr) {
       sfx.lead = 0;
     }
     // 🪧 …and the billboard runs its KidLisp (the west wall's machinery, stood on a building's side): asked for once, the handle's newest piece if the site will say, else the one named.
-    if (room === STAGE && !billboardAsked) {
+    if (room === STAGE && !billboardAsked && !PLAIN_ROOF) { // (no billboard and no clock's face on a plain roof: its piece is not run)
       billboardAsked = true;
       billboardCodes = BILLBOARD.codes; billboardShown = -1; // (one a minute, in turn, by the room's clock, so everyone sees the same one)
     }

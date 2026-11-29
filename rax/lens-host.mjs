@@ -121,10 +121,11 @@ fn soft(at: vec2f, px: vec2f, within: bool) -> vec3f {
     for (var i = 0; i < 8; i++) { c += look(at + turn * (f32(i) - 3.5) / 7., within); }
     n += 8.;
   }
-  let coc = min(7., abs(nearness(at, within) - u.focus) * 10. * u.dof); // (felt, since 2026-11-28: it was at most three pixels and four times the difference, and nobody saw it)
+  let coc = min(5., abs(nearness(at, within) - u.focus) * 7. * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
   if (coc > .4) {
     for (var i = 0; i < 12; i++) {
-      let a = f32(i) * 2.399963, r = sqrt((f32(i) + .5) / 12.) * coc;
+      let a = f32(i) * 2.399963; // (one name to a let: two on a line is not WGSL, and with it the whole lens was refused and the world drawn by WebGL 2, with no smear and no focus at all, from the day this was written until 2026-11-28)
+      let r = sqrt((f32(i) + .5) / 12.) * coc;
       c += look(at + vec2f(cos(a), sin(a)) * r * px, within);
     }
     n += 12.;

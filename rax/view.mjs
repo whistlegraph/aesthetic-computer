@@ -492,12 +492,15 @@ export async function createView(canvas) {
           box(c.x, c.top + 0.6, c.z, wide + 1, 1.2, wide + 1, 0x70778a, shade, shade);
           box(c.x, c.top + 3.6, c.z, 1.2, 5, 1.2, 0x8b90a0, shade, shade);
           const front = c.z - wide / 2 - 0.05;
+          // (On a plain roof the tower is bare since 2026-11-28, @jeffrey: no face, no hours or hands, no picture behind them, no time in figures, no lamps and no board. A tower with a cap and a spire, that things come out of.)
+          if (!PLAIN_ROOF) {
           // (On a plain roof the face is a screen: the billboard's KidLisp runs on it, dimmed, and the hours and the hands are forms standing off it. The face itself is dark, for the moments the picture is not there.)
           box(c.x, c.y, front, 2 * c.r, 2 * c.r, 0.1, PLAIN_ROOF ? 0x10131c : 0xf2ecd8, PLAIN_ROOF ? 0x10131c : 0xf2ecd8, PLAIN_ROOF ? 0x10131c : 0xf2ecd8);
           for (let h = 0; h < 12; h++) {
             const a = (h / 12) * Math.PI * 2, far = c.r * 0.86, big = h % 3 === 0;
             if (PLAIN_ROOF) { const k = c.r / 4.2; box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.2 - 0.1 * k, (big ? 0.5 : 0.26) * k, (big ? 0.5 : 0.26) * k, 0.4 * k, 0xf6f1e2, 0xbdb8aa, 0xf6f1e2); }
             else box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.06, big ? 0.34 : 0.18, big ? 0.34 : 0.18, 0.06, 0x10131c, 0x10131c, 0x10131c);
+          }
           }
         }
       if (part === 'board') {
@@ -1746,7 +1749,7 @@ export async function createView(canvas) {
   const volumeFloats = new Float32Array(Math.max(VOLUME_TRIANGLES, SLAB_TRIANGLES) * 18); // one box's solid at a time
   const SOLIDS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('volumes');
   // (?lens=0.3, ?planet=0: for looking at what each bend does to the picture.)
-  const TRY = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new Map(); const n = (k) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null); return { lens: n('lens'), planet: n('planet') }; })();
+  const TRY = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new Map(); const n = (k) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null); return { lens: n('lens'), planet: n('planet'), smear: n('smear') }; })();
   const MOON_SHADE = [0.9, 0.91, 0.95]; // how dark the moon's shadows are, beside the sun's (shadow.mjs shadeFor)
   const SUN_AT = typeof location !== 'undefined' && new URLSearchParams(location.search).has('sun') ? Number(new URLSearchParams(location.search).get('sun')) : null; // (?sun=0.42: a fixed time of day to light by)
   let shadowReach = 45, reachCut = 0; // metres from the eye a box still casts now (SHADOW_SIGHT at the most), and the frame it was last drawn in
@@ -2459,15 +2462,17 @@ export async function createView(canvas) {
       const f = projector.forward, r = projector.right, u = projector.up;
       if (lastForward && me && !camera && orbit <= 0 && f && r && u) {
         const d = [f[0] - lastForward[0], f[1] - lastForward[1], f[2] - lastForward[2]];
-        let bx = ((d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) * projector.sx * 0.5 * 1.25) / projector.stretch, by = (-(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) * projector.sy * 0.5 * 1.25) / projector.stretch; // (a shutter open longer than the frame: the smear of a little over one frame's turn. It was 0.6 of one, and was not felt.)
-        const m = Math.hypot(bx, by), most = 0.1;
+        let bx = ((d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) * projector.sx * 0.5 * 0.9) / projector.stretch, by = (-(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) * projector.sy * 0.5 * 0.9) / projector.stretch; // (the smear of most of one frame's turn. It was never seen at any strength until 2026-11-28: the lens's shader did not compile, lens-host.mjs.)
+        const m = Math.hypot(bx, by), most = 0.06;
         if (m > most) { bx *= most / m; by *= most / m; }
         if (m > 0.0015) smear = [bx, by]; // (a still hand smears nothing)
       }
       lastForward = f ? [f[0], f[1], f[2]] : null;
     }
     const inPlay = !!me && !camera && orbit <= 0;
+    if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
     lensNow = projector.card ? { blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
       if (canvas.style.filter !== grade) canvas.style.filter = grade;
@@ -3015,7 +3020,7 @@ export async function createView(canvas) {
       // window still times the landing burst above.)
     }
     // 🕰️ The clock's hands and figures, by this screen's own time: an hour hand, a minute hand, a thin red second hand that steps, and under the face the time in figures, to the second.
-    if (roof && orbit <= 0.02) {
+    if (roof && orbit <= 0.02 && !PLAIN_ROOF) {
       const c = CLOCK, t = new Date(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = (t.getHours() % 12) + m / 60;
       const z = c.z - c.r - 1.2 - (PLAIN_ROOF ? 0.45 : 0.14), gap = PLAIN_ROOF ? 0.32 : 0.03;
       // (A hand is a bar a unit long from its foot, drawn its own length and turned about the face's middle. Seen from the roof, south of it, clockwise is to the right.)
@@ -5353,7 +5358,8 @@ export async function createView(canvas) {
     // pixels on the wall as a grid of cells, unmirrored from inside.
     for (const w of walls) {
       // 🕰️ On a plain roof the west wall's piece is the clock's face: one picture behind the hands, dimmed so the hours read over it (no frame, no legs, and Aesel's remix of it is not shown there).
-      if (PLAIN_ROOF && roof && w.face === 'west') {
+      if (PLAIN_ROOF && roof && w.face === 'west') continue; // (the billboard's piece is not shown on a plain roof: it was the clock's face, and the tower is bare)
+      if (false) {
         const c = CLOCK, key = keyOf(`$${w.code}:${WALL_TEXTURE}`), zq = c.z - c.r - 1.2 - 0.12;
         if (![[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].some(([u, v]) => { const at = projector.project(c.x + u * c.r, c.y + v * c.r, zq); return at && Math.abs(at.x) < 1.15 && Math.abs(at.y) < 1.15; })) continue;
         if (w.sheetKey !== key) {
