@@ -321,12 +321,13 @@ async function composeDraft({
   // text part, the stored draft, what the tool reports) reads without it.
   const plain = markupToText(styled.body);
   const sig = styled.signature;
-  const isHandle = sig.startsWith("@");
+  const handle = sig.split("\n")[0].trim(); // a stamp may follow on later lines
+  const isHandle = handle.startsWith("@");
   const html = wrapHtml(
     textToHtml(styled.bodyNoSig),
     signatureHtml(sig, {
-      colors: isHandle ? handleColors(sig, await savedHandleColors(sig)) : undefined,
-      link: isHandle ? `https://aesthetic.computer/${sig}` : undefined,
+      colors: isHandle ? handleColors(handle, await savedHandleColors(handle)) : undefined,
+      link: isHandle ? `https://aesthetic.computer/${handle}` : undefined,
     }),
   );
 

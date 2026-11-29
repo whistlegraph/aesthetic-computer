@@ -66,7 +66,11 @@ function inlineHtml(line, { links = true } = {}) {
   return line
     .split(INLINE)
     .map((part, i) => {
-      if (i % 2 === 0) return escapeHtml(part);
+      if (i % 2 === 0) {
+        return escapeHtml(part)
+          .replace(/\bAesthetic\.Computer\b/g, 'Aesthetic<span style="color:#B44887;font-weight:bold;">.</span>Computer')
+          .replace(/\bSotce\.Net\b/g, 'Sotce<span style="color:#166967;font-weight:bold;">.</span>Net');
+      }
       const link = part.match(LINK);
       if (link && part.startsWith("[")) {
         if (!links) return escapeHtml(part);
@@ -157,6 +161,16 @@ export function inkColor([r, g, b]) {
 // belongs in the message's <style>. Anything that isn't a handle stays plain.
 export function signatureHtml(signature, { colors, link } = {}) {
   if (!signature) return { html: "", darkCss: "" };
+  // A sign-off can carry a stamp: the lines after the handle are set small and
+  // monospace beneath it (e.g. how and when the message was machined).
+  const [handleLine, ...stampLines] = signature.split("\n");
+  const stamp = stampLines.join("\n").trim();
+  if (stamp) {
+    const sig = signatureHtml(handleLine.trim(), { colors, link });
+    const face = "font-family:Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:12px;color:#777;";
+    const lines = stamp.split("\n").filter((l) => l.trim()).map(escapeHtml).join("<br>");
+    return { html: `${sig.html}\n<p style="margin:0.6em 0 0 0;${face}">${lines}</p>`, darkCss: sig.darkCss };
+  }
   if (!signature.startsWith("@")) {
     return { html: `<p style="margin:1.4em 0 0 0;">${escapeHtml(signature)}</p>`, darkCss: "" };
   }
