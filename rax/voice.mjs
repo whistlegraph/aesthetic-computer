@@ -239,7 +239,7 @@ export function createVoice({ audio, clock, output = null, base = new URL('./voi
     const a = audio?.();
     if (!a || a.state !== 'running') { goalText = ''; return goal; } // (no sound yet: when it comes, the goal standing then is said)
     if (!warmed) { warmed = true; self.warm(warm); }
-    const text = norm(typeof goal === 'string' ? goal : goal?.text), now = clock();
+    const text = goal?.silent ? '' : norm(typeof goal === 'string' ? goal : goal?.text), now = clock(); // (a goal marked `silent` is shown and never said: "grab", which was said to everyone who came in without a gun)
     if (text !== goalText) {
       goalText = text; goalAt = now;
       if (turns.drop('goal')) hush();

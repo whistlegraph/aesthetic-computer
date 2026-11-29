@@ -348,6 +348,7 @@ function linkAgents(handle, now) {
 }
 // LT sets the optical zoom. A click of the left stick doubles it for this screen.
 let focusZoom = 1;
+const AIM_PACE = 0.45; // 🎯 how much of its pace a body keeps with the gun fully up
 // 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It holds where it is left for a second and a half after the last of the scroll, then eases open, so the hand is free to tap and to look.
 let wheelZoom = 0, wheelAt = -Infinity;
 let wheelLast = -Infinity, wheelPast = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
@@ -4203,6 +4204,8 @@ function step(now, xr) {
   const driven = agentSurface.drive(player, performance.now(), room);
   if (Number.isFinite(driven?.yaw)) { yaw = driven.yaw; inputAt = performance.now(); }
   const tapped = tapWalkStep(now, elapsed, !!(pad.fwd || pad.right || gamepad.fwd || gamepad.right || driven));
+  // 🎯 The gun brought up is a slower walk (2026-11-29, @jeffrey: "when aiming down 'ads' can we not have bob / force a slower walk speed"): with the lens fully closed the body goes at AIM_PACE of its pace, eased in as the lens closes. A bike flies as it did, and a screen gone in to is not aiming.
+  const aimPace = player?.bike || dock ? 1 : 1 - (1 - AIM_PACE) * clamp((focusZoom - 1) / 1.2, 0, 1);
   const walkFwd = prompt.open ? 0 : (dock ? 0 : gamepad.fwd) + pad.fwd + (driven?.fwd || 0) + (tapped?.fwd || 0);
   const walkRight = prompt.open ? 0 : (dock ? 0 : gamepad.right) + pad.right + (driven?.right || 0) + (tapped?.right || 0);
   const firstSequence = seq;
@@ -4226,14 +4229,14 @@ function step(now, xr) {
           walkFwd,
         -1,
         1,
-      ),
+      ) * aimPace,
       right: clamp(
         Number(keys.has('KeyD')) -
           Number(keys.has('KeyA')) +
           walkRight,
         -1,
         1,
-      ),
+      ) * aimPace,
       buttons: keys.has('Space') || jumpQueued || (player?.bike && gamepad.hold) ? 1 : 0,
       use: useQueued,
       drop: dropQueued,
@@ -4630,7 +4633,7 @@ function step(now, xr) {
       : signingIn() ? { text: authState === 'slow' ? 'still signing in: rax just restarted' : 'signing in', symbol: 'lock', whole: true, color: 0x8fd3ff }
       : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'pat to play', symbol: 'click', pat: !window.acFocusButton, plain: true, ...(Array.from(navigator.getGamepads?.() || []).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
-      : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', symbol: 'gun', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
+      : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: 'gun', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
       : snapshot.left ? { text: 'blast the red heads!', symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
       : { text: `wait for wave ${snapshot.wave + 1} on the bell`, symbol: 'wait', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null),

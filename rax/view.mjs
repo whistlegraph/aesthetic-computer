@@ -2391,7 +2391,7 @@ export async function createView(canvas) {
       camDt = Math.min(0.1, (now - (camAt || now)) / 1000); camAt = now;
       // 🚶 Through the body's own eye a walk is felt: the eye rises and falls twice a stride and sways once, more the faster it goes, and not at all in the air or on a bike.
       {
-        const speed = Math.hypot(me.vx || 0, me.vz || 0), stride = third || me.onGround === false || me.bike ? 0 : Math.min(1, speed / 6), side = direction(me.yaw - 90);
+        const speed = Math.hypot(me.vx || 0, me.vz || 0), raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), stride = third || me.onGround === false || me.bike ? 0 : Math.min(1, speed / 6) * (1 - raised), side = direction(me.yaw - 90); // (the gun brought up to the eye is a still eye: the bob goes as the lens closes, and is gone with it shut)
         bobAmount += (stride - bobAmount) * Math.min(1, camDt * 8);
         if (stride > 0.05) bobPhase += camDt * (4.5 + speed * 1.1);
         bobUp = Math.sin(bobPhase * 2) * 0.03 * bobAmount; bobSide = Math.cos(bobPhase) * 0.022 * bobAmount;
@@ -4799,7 +4799,7 @@ export async function createView(canvas) {
         // (A target cursor: it blinks red and white, its inner dot leaves the middle to sit on the head's own middle, and only the metres are said.)
       }
       aimReach = 0;
-      let half = (threat !== null && armed ? 4 : afraid ? 7 * faceK : lockedOn ? 4 : focusObject ? 5 : 7 + Math.round(speed * 5)) * unit,
+      let half = (threat !== null && armed ? 4 : afraid ? 7 * faceK : lockedOn ? 4 : focusObject ? 5 : 7 + Math.round(speed * 5 * (1 - Math.max(0, Math.min(1, (nearZoom - 1) / 1.2))))) * unit,
         arm = 4 * unit,
         t = unit;
       // ⚡ A shot of this body's own: for a tenth of a second the corners jump out and go white.
@@ -4882,7 +4882,7 @@ export async function createView(canvas) {
         const r = Math.max(5 * unit, Math.round(((0.6 / threatCore.depth) * projector.sx * W) / 2)), pad = 3 * unit;
         const clampTo = (v, lim) => Math.max(-lim, Math.min(lim, v)), limitX = W / 2 - 2 * unit, limitY = H / 2 - 2 * unit;
         // (From the corners as they stand at rest, which is their size with no head under them, to the head's own; and back the same way.)
-        const rest = (lockedOn ? 4 : focusObject ? 5 : 7 + Math.round(speed * 5)) * unit, go = (from, to) => from + (to - from) * eased;
+        const rest = (lockedOn ? 4 : focusObject ? 5 : 7 + Math.round(speed * 5 * (1 - Math.max(0, Math.min(1, (nearZoom - 1) / 1.2))))) * unit, go = (from, to) => from + (to - from) * eased;
         const want = { left: go(restAt.x - rest, clampTo(cx - r - pad, limitX)), right: go(restAt.x + rest, clampTo(cx + r + pad, limitX)), bottom: go(restAt.y - rest, clampTo(cy - r - pad, limitY)), top: go(restAt.y + rest, clampTo(cy + r + pad, limitY)) };
         // (The bracket follows the head a little behind it, so a head that steps to a side, or another head taking its place, draws the corners over and does not throw them.)
         const follow = threatBox ? 0.45 : 1;
@@ -4936,7 +4936,9 @@ export async function createView(canvas) {
         };
         // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
         const symbolPoint = !!goal?.symbol && !fallingNow && goal.tag !== 'head' && !bare && !menu && !radial && !prompt?.open, noCross = symbolPoint && !!goal.plain;
-        if (!noCross && !screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
+        // 🔴 Down the sights the crosshair is one hard red dot (2026-11-29, @jeffrey: "turn cursor into more of a red dot / something more sharp"): no corners, no stick square, nothing that moves with the walk. A bracket round a thing (a head, a lock) stays.
+        const sight = !third && orbit <= 0 && (nearZoom - 1) / 1.2 > 0.12 && !box && !screenCursor && !lockCursor && !afraid && !noCross;
+        if (!sight && !noCross && !screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
           for (const sy of [-1, 1]) {
             // The corner's outer pixel, then arms running inward.
             const x = box ? (sx < 0 ? box.left - t : box.right) : sx < 0 ? -half - t : half,
@@ -4953,7 +4955,7 @@ export async function createView(canvas) {
         };
         // (Over a head the bracket goes round the head, and the point stays where the aim truly is, inside it: a round strikes the very spot the point is on, so a shot is placed, not only landed. Empty-handed the point is the face, above.)
         // 🕹️ The look stick, small, in the crosshair: a square the size of its deadzone (of a travel that reaches the corners) and a mark where the stick lies; dim inside the deadzone, where it turns nothing, lit outside it.
-        if (stickAim && !afraid && threat === null && !box) {
+        if (stickAim && !sight && !afraid && threat === null && !box) {
           const reach = half - 2 * t, d = Math.max(t, Math.round((stickAim.dead * reach) / t) * t), live = Math.hypot(stickAim.x, stickAim.y) > stickAim.dead, ink = live ? 0x00ffff : 0x5a6072;
           rect(-d - t, -d - t, 0.000003, 2 * d + t, t, 0x5a6072); rect(-d - t, d, 0.000003, 2 * d + 2 * t, t, 0x5a6072); rect(-d - t, -d - t, 0.000003, t, 2 * d + t, 0x5a6072); rect(d, -d - t, 0.000003, t, 2 * d + t, 0x5a6072);
           const mx = Math.round((stickAim.x * reach) / t) * t, my = Math.round((-stickAim.y * reach) / t) * t;
@@ -4961,6 +4963,7 @@ export async function createView(canvas) {
         }
         if (afraid) { /* the face */ }
         else if (threat !== null || (threatK > 0 && threatCore)) { const px = Math.round(restAt.x * (1 - eased)), py = Math.round(restAt.y * (1 - eased)); rect0(px - 2 * t, py - 2 * t, 0.000002, 4 * t, 4 * t, INK); rect0(px - t, py - t, 0, 2 * t, 2 * t, threat !== null && eased >= 1 ? (Math.floor(now / 110) % 2 ? 0xff3b3b : 0xffffff) : color); } // (the point goes from where it rested to the true aim as the bracket opens, and blinks only once it is there)
+        else if (sight) { rect(-2 * t, -2 * t, 0.000002, 4 * t, 4 * t, INK); rect(-t, -t, 0, 2 * t, 2 * t, 0xff2020); }
         else if (Number.isFinite(cursorX)) {
           if (pointerSource === 'pad') {
             dot(cursorX, cursorY);
