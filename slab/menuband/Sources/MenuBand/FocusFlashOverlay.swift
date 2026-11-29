@@ -46,6 +46,16 @@ final class FocusFlashOverlay: NSPanel {
         pulse(color: color, peak: 0.42)
     }
 
+    /// Squawk take sent (Return): green.
+    func flashSent() {
+        pulse(color: NSColor(srgbRed: 0.10, green: 0.85, blue: 0.35, alpha: 1), peak: 0.42)
+    }
+
+    /// Squawk take left in the prompt, unsent (Escape): orange.
+    func flashLeft() {
+        pulse(color: NSColor(srgbRed: 1.0, green: 0.55, blue: 0.05, alpha: 1), peak: 0.42)
+    }
+
     /// Distinct RECORDING-mode flash — a brighter, hotter red than the plain
     /// stop pulse, at a higher peak, so dropping into record reads unmistakably.
     func flashRecord() {

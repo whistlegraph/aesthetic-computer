@@ -120,6 +120,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var squawkSlashHotkeys: [GlobalHotkey] = []
     /// Escape, claimed system-wide only while squawk listens.
     private var squawkEscapeHotkey: GlobalHotkey?
+    /// Return, claimed while squawk listens: ends the take, types it, sends it.
+    private var squawkReturnHotkey: GlobalHotkey?
+    /// Set when Return ended the take, so the typed text is followed by Return.
+    private var squawkSubmit = false
+    /// Feeds the take into the front app as it is spoken: settled words
+    /// only, appended and never taken back (see `SquawkCommitter`).
+    /// `MenuBandSquawkLiveType` = 0 types once, at the end, instead.
+    private var squawkCommitter = SquawkCommitter()
+    private var squawkLiveType: Bool {
+        UserDefaults.standard.object(forKey: "MenuBandSquawkLiveType") == nil
+            || UserDefaults.standard.bool(forKey: "MenuBandSquawkLiveType")
+    }
+    private func squawkType(_ text: String) {
+        if !text.isEmpty { MenuBandSquawk.typeIntoFocusedApp(text) }
+    }
     /// Mirror of `squawk.isListening` for the key tap's thread.
     private var squawkListening = false
     /// On-device voice squawk, driven by the ⌘⌃⌥` global hotkey. Off
@@ -676,6 +691,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if isDown && !isRepeat { DispatchQueue.main.async { self.squawk.stop() } }
             return true
         }
+        if keyCode == 36 /* kVK_Return */, self.squawkListening {
+            if isDown && !isRepeat {
+                DispatchQueue.main.async { self.squawkSubmit = true; self.squawk.stop() }
+            }
+            return true
+        }
         if keyCode == 53 /* kVK_Escape */, isDown {
             // Escape ALWAYS cancels a running conducted sequence, from any app.
             if self.sungSequenceActive || KeyboardIconRenderer.scoreTitle != nil {
@@ -1086,21 +1107,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 name: .menuBandSquawkStateChanged, object: listening)
             guard let self else { return }
             self.squawkListening = listening
-            // The cue lands when the mic is really open, so it means "speak".
-            FocusCueBeep.shared.play(rising: listening)
+            // The cue lands when the mic is really open, so it means "speak":
+            // blue and a rising chirp. The end says which way it went: green
+            // and a "yes" when Return sends the take, orange and a burp when
+            // Escape leaves it in the prompt.
             if listening {
+                FocusCueBeep.shared.play(rising: true)
+                FocusFlashOverlay.shared.flash(rising: true)
+            } else if self.squawkSubmit {
+                FocusCueBeep.shared.squawkSent()
+                FocusFlashOverlay.shared.flashSent()
+            } else {
+                FocusCueBeep.shared.squawkLeft()
+                FocusFlashOverlay.shared.flashLeft()
+            }
+            if listening {
+                self.squawkSubmit = false
+                self.squawkCommitter = SquawkCommitter()
                 SquawkOSD.shared.begin()
                 self.registerSquawkEscapeHotkey()
             } else {
                 self.squawkEscapeHotkey?.unregister()
                 self.squawkEscapeHotkey = nil
+                self.squawkReturnHotkey?.unregister()
+                self.squawkReturnHotkey = nil
             }
         }
-        squawk.onPartialText = { SquawkOSD.shared.update(text: $0) }
+        squawk.onPartialText = { [weak self] text in
+            SquawkOSD.shared.update(text: text)
+            if let self, self.squawkLiveType { self.squawkType(self.squawkCommitter.partial(text)) }
+        }
         squawk.onLevel = { SquawkOSD.shared.push(level: CGFloat($0)) }
-        squawk.onEmpty = { SquawkOSD.shared.hide() }
-        squawk.onFinalText = { text in
-            SquawkOSD.shared.fire(text: text) { MenuBandSquawk.typeIntoFocusedApp(text) }
+        squawk.onEmpty = { [weak self] in
+            self?.squawkSubmit = false
+            SquawkOSD.shared.hide()
+        }
+        squawk.onFinalText = { [weak self] text in
+            // Return ended the take: type it, then send it. The Return is
+            // held back a beat so the app in front has taken the text first.
+            let submit = self?.squawkSubmit ?? false
+            self?.squawkSubmit = false
+            let send = {
+                if submit {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { MenuBandSquawk.pressKey(36 /* kVK_Return */) }
+                }
+            }
+            if let self, self.squawkLiveType {
+                // The settled words are already in the prompt: add the rest.
+                self.squawkType(self.squawkCommitter.finish(text))
+                SquawkOSD.shared.hide()
+                send()
+            } else {
+                SquawkOSD.shared.fire(text: text) {
+                    MenuBandSquawk.typeIntoFocusedApp(text)
+                    send()
+                }
+            }
         }
         Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
             debugLog("heartbeat")
@@ -2472,19 +2534,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Claim Escape while listening, so it ends the take and never reaches
-    /// the app in front (in a terminal harness it would interrupt the agent).
+    /// Claim Escape and Return while listening, so neither reaches the app
+    /// in front (in a terminal harness Escape would interrupt the agent).
+    /// Escape (or ⌥⌘/ again) ends the take and leaves the text in the
+    /// prompt; Return ends it and sends it.
     private func registerSquawkEscapeHotkey() {
-        guard squawkEscapeHotkey == nil else { return }
-        let hotkey = GlobalHotkey(
-            signature: OSType(0x4D444354),  // 'MDCT'
-            id: 4,
-            onTrigger: { [weak self] in self?.squawk.stop() }
-        )
-        if hotkey.register(keyCode: UInt32(kVK_Escape), modifiers: 0) {
-            squawkEscapeHotkey = hotkey
-        } else {
-            NSLog("MenuBand: could not claim Escape for squawk")
+        if squawkEscapeHotkey == nil {
+            let hotkey = GlobalHotkey(
+                signature: OSType(0x4D444354),  // 'MDCT'
+                id: 4,
+                onTrigger: { [weak self] in self?.squawk.stop() }
+            )
+            if hotkey.register(keyCode: UInt32(kVK_Escape), modifiers: 0) {
+                squawkEscapeHotkey = hotkey
+            } else {
+                NSLog("MenuBand: could not claim Escape for squawk")
+            }
+        }
+        if squawkReturnHotkey == nil {
+            let hotkey = GlobalHotkey(
+                signature: OSType(0x4D444354),  // 'MDCT'
+                id: 5,
+                onTrigger: { [weak self] in
+                    self?.squawkSubmit = true
+                    self?.squawk.stop()
+                }
+            )
+            if hotkey.register(keyCode: UInt32(kVK_Return), modifiers: 0) {
+                squawkReturnHotkey = hotkey
+            } else {
+                NSLog("MenuBand: could not claim Return for squawk")
+            }
         }
     }
 
@@ -2498,6 +2578,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         squawkSlashHotkeys = []
         squawkEscapeHotkey?.unregister()
         squawkEscapeHotkey = nil
+        squawkReturnHotkey?.unregister()
+        squawkReturnHotkey = nil
     }
 
     /// React to the About-window checkbox: arm or disarm the ⌘⌃⌥` hotkey to

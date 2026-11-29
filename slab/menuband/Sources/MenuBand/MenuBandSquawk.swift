@@ -167,10 +167,27 @@ final class MenuBandSquawk {
         }
     }
 
+    /// Press a key `count` times in the frontmost app, with no modifiers:
+    /// Return to send a take, Delete to take back a revised word.
+    static func pressKey(_ keyCode: CGKeyCode, count: Int = 1) {
+        #if !MAC_APP_STORE
+        guard count > 0 else { return }
+        let source = CGEventSource(stateID: .combinedSessionState)
+        for _ in 0..<count {
+            for keyDown in [true, false] {
+                guard let event = CGEvent(keyboardEventSource: source,
+                                          virtualKey: keyCode, keyDown: keyDown) else { continue }
+                event.flags = []
+                event.post(tap: .cghidEventTap)
+            }
+        }
+        #endif
+    }
+
     /// Mic kept open after the key, for a word still being said.
     private static let tailSeconds = 0.35
     /// Longest wait for the recognizer's final result after the mic closes.
-    private static let finalWaitSeconds = 2.0
+    private static let finalWaitSeconds = 1.2
 
     private var finishing = false
     private var micOpen = false
@@ -197,6 +214,11 @@ final class MenuBandSquawk {
     }
 
     // MARK: - Session
+
+    // Tap-thread state for the mic rider (reset at each take).
+    private var tapGain: Float = 1
+    private var tapPeakHold: Float = 0
+    private var tapPeakSeen: Float = 0
 
     private func beginSession() {
         // Two starts can both clear authorization (a double tap while the
@@ -225,11 +247,43 @@ final class MenuBandSquawk {
         menuBandNoteInputNodeAccess("squawk")
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
+        // Mid device change the input reports no channels or no rate, and a
+        // tap in that format raises an Objective-C exception Swift cannot
+        // catch (it took the app down, 2026-11-28). So does a second tap on
+        // the bus, which a take that ended badly can leave behind.
+        guard format.channelCount > 0, format.sampleRate > 0 else {
+            NSLog("MenuBand Squawk: mic not ready (ch=\(format.channelCount) sr=\(format.sampleRate)) — try again")
+            self.request = nil
+            return
+        }
+        input.removeTap(onBus: 0)
+        tapGain = 1
+        tapPeakHold = 0
+        tapPeakSeen = 0
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self else { return }
+            // A headset mic can arrive 30 dB under full scale, too faint for
+            // the recognizer. Ride it up toward a -10 dBFS peak (at most
+            // +36 dB) before it is heard; the gain only ever eases, so words
+            // are not chopped.
+            let frames = Int(buffer.frameLength)
+            if frames > 0, let channels = buffer.floatChannelData {
+                var peak: Float = 0
+                for i in 0..<frames { peak = max(peak, abs(channels[0][i])) }
+                self.tapPeakSeen = max(self.tapPeakSeen, peak)
+                self.tapPeakHold = max(peak, self.tapPeakHold * 0.97)
+                if self.tapPeakHold > 0.0005 {
+                    let want = max(1, min(63, 0.3 / self.tapPeakHold))
+                    self.tapGain += (want - self.tapGain) * (want < self.tapGain ? 0.6 : 0.15)
+                }
+                if self.tapGain > 1.01 {
+                    for c in 0..<Int(buffer.format.channelCount) {
+                        for i in 0..<frames { channels[c][i] = max(-1, min(1, channels[c][i] * self.tapGain)) }
+                    }
+                }
+            }
             self.request?.append(buffer)
             guard self.onLevel != nil, let data = buffer.floatChannelData?[0] else { return }
-            let frames = Int(buffer.frameLength)
             guard frames > 0 else { return }
             var sum: Float = 0
             for i in 0..<frames { sum += data[i] * data[i] }
@@ -273,6 +327,12 @@ final class MenuBandSquawk {
                 // Final result, or the error the recognizer raises when it
                 // has nothing more: either way the transcript is complete.
                 if result?.isFinal == true || error != nil {
+                    // Say what the take amounted to, so a take that types
+                    // nothing can be told from one that never heard the mic.
+                    NSLog(String(format: "MenuBand Squawk: take ended — %d chars, mic peak %.1f dBFS, gain ×%.1f%@",
+                                 self.latestTranscript.count,
+                                 20 * log10(max(self.tapPeakSeen, 1e-6)), self.tapGain,
+                                 error.map { ", \($0.localizedDescription)" } ?? ""))
                     if self.finishing {
                         self.finishSession()
                     } else if self.isListening {

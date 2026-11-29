@@ -184,6 +184,57 @@ final class FocusCueBeep {
         return buffer
     }
 
+    /// Squawk take SENT (Return): two bright notes stepping up a fourth —
+    /// a short "yes".
+    func squawkSent() { playSquawkEnd(sent: true) }
+
+    /// Squawk take LEFT in the prompt (Escape): a low burp that sags in
+    /// pitch — a short "nope, not sent".
+    func squawkLeft() { playSquawkEnd(sent: false) }
+
+    private func playSquawkEnd(sent: Bool) {
+        guard ensureStarted() else { return }
+        let dur = sent ? 0.26 : 0.24
+        let frameCount = AVAudioFrameCount(sampleRate * dur)
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
+              let data = buffer.floatChannelData?[0] else { return }
+        buffer.frameLength = frameCount
+        let total = Int(frameCount)
+        for i in 0..<total { data[i] = 0 }
+        if sent {
+            // G5 then C6, the second overlapping the first.
+            for (freq, start) in [(783.99, 0.0), (1046.5, 0.09)] {
+                let first = Int(start * sampleRate)
+                let frames = min(total - first, Int(sampleRate * 0.16))
+                let attack = Int(sampleRate * 0.004)
+                for j in 0..<frames {
+                    let t = Double(j) / sampleRate
+                    let ramp = j < attack ? Double(j) / Double(attack) : 1
+                    let env = ramp * exp(-Double(j) / Double(frames) * 4.5)
+                    let phase = 2 * Double.pi * freq * t
+                    data[first + j] += Float((sin(phase) + 0.15 * sin(2 * phase)) * env * 0.17)
+                }
+            }
+        } else {
+            // 150 Hz sagging to 70 Hz, with odd harmonics for the "brr" and
+            // a 28 Hz flutter on the level.
+            var phase = 0.0
+            let attack = Int(sampleRate * 0.008)
+            for j in 0..<total {
+                let x = Double(j) / Double(total)
+                phase += 2 * Double.pi * (150 - 80 * x) / sampleRate
+                let ramp = j < attack ? Double(j) / Double(attack) : 1
+                let env = ramp * pow(1 - x, 1.4)
+                let flutter = 0.75 + 0.25 * sin(2 * Double.pi * 28 * Double(j) / sampleRate)
+                let s = sin(phase) + 0.45 * sin(3 * phase) + 0.22 * sin(5 * phase)
+                data[j] = Float(s * env * flutter * 0.2)
+            }
+        }
+        player.scheduleBuffer(buffer, completionHandler: nil)
+        if !player.isPlaying { player.play() }
+    }
+
     private func ensureStarted() -> Bool {
         if started { return true }
         do {
