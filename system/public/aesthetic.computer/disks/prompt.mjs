@@ -1378,9 +1378,16 @@ async function boot({
         }
       });
     } else if (!user.email_verified) {
-      profile = new ui.TextButton(currentLang().resendEmail, btnPos);
-      profile.stickyScrubbing = true; // Prevent drag-between-button behavior
-      profileAction = "resend-verification";
+      // Unverified, or not yet known: a session handed in (the Mac app's
+      // shared login) says who, not whether the address is verified, and a
+      // verified @jeffrey was shown "Awaiting email verification" at every
+      // fresh load until /user answered (2026-11-29). Only an address known
+      // to be unverified is offered the resend; /user is asked either way.
+      if (user.email_verified === false) {
+        profile = new ui.TextButton(currentLang().resendEmail, btnPos);
+        profile.stickyScrubbing = true; // Prevent drag-between-button behavior
+        profileAction = "resend-verification";
+      }
       ellipsisTicker = new gizmo.EllipsisTicker();
       fetchUserAPI = api;
       fetchUser();
@@ -10453,7 +10460,15 @@ function fetchUser() {
         fetchingUser = false;
         flashColor = "lime";
         makeFlash(api, true, true);
-      } else setTimeout(() => fetchUser(), 1000);
+      } else {
+        // /user says unverified where the session could not: offer the resend now.
+        if (u.email_verified === false && !profileAction) {
+          profile = new ui.TextButton(currentLang().resendEmail, welcomePos(screen));
+          profile.stickyScrubbing = true;
+          profileAction = "resend-verification";
+        }
+        setTimeout(() => fetchUser(), 1000);
+      }
     })
     .catch((err) => setTimeout(() => fetchUser(), 1000));
 }
