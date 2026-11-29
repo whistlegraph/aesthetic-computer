@@ -1588,9 +1588,13 @@ function makingPreview(body) {
   let text = body.split("\u0000")[0];
   const again = text.lastIndexOf("; once more\n");
   if (again !== -1) text = text.slice(again + 12);
-  const lines = text.split("\n");
+  // A timed cycle is held on its first value, and a line still on a timer or
+  // moving the whole picture is left out: either one makes the embedded run
+  // put its drawing off to a later pass, and nothing reaches this picture.
+  const lines = text.replace(/\(\d*\.?\d+s\.\.\.\s+([^\s()]+)[^()]*\)/g, "$1").split("\n");
   lines.pop(); // still being written
   return lines.filter((raw) => {
+    if (/\d+\.?\d*s(\.\.\.|!)?(?![\w])/.test(raw) || /\(\s*(scroll|zoom|flip|spin)\s/.test(raw)) return false;
     const line = raw.trim();
     if (!line || line.startsWith(";") || line.startsWith("`") || /^\(?(melody|clock)\b/.test(line)) return false;
     if (/[\w.)][-+*/]\(/.test(line)) return false; // would blank the frame
