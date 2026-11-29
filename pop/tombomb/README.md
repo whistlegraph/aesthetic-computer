@@ -479,3 +479,16 @@ Borrowed: the hall, the ear, the limiter and the loudness loop from
 [`../gundrum/bin/gundrum-and-bass-2.mjs`](../gundrum/bin/gundrum-and-bass-2.mjs);
 `bjorklund` from [`../lib/necklace.mjs`](../lib/necklace.mjs) places the hats;
 `isConsonant` from [`../lib/counterpoint.mjs`](../lib/counterpoint.mjs) checks the top line.
+
+## The spatial master (tombomb)
+
+```bash
+TOMBOMB_STEMS=1 node pop/tombomb/bin/tombomb.mjs    # also writes out/stems-tombomb/
+node pop/bin/spatial-master.mjs --stems=pop/tombomb/out/stems-tombomb --out=pop/tombomb/out/tombomb-spatial --place=pop/tombomb/spatial.json --bar=1.5
+```
+
+Each stem is played on a pair of virtual speakers through the measured KEMAR
+head and blended with the dry stem, then mastered to −10 LUFS, −2 dBTP
+(`pop/bin/spatial-master.mjs`). The places are in `spatial.json`:
+the kit and the low end stay dry and centred. The stems leave out the stereo
+mix's last soft knee and limiter.

@@ -1190,6 +1190,10 @@ function loudPart(L, R, a = 0, z = N) {
   return Math.sqrt(on.reduce((x, y) => x + y, 0) / on.length);
 }
 const L = new Float32Array(N), R = new Float32Array(N), send = stereo(), far = stereo(), levels = {}, gains = {};
+// TOMBOMB_STEMS=1 also writes the mix in seven groups (out/stems-tombomb) for the spatial master: each bus
+// as it goes into the mix, and the two rooms as one. (The mix's soft knee is not in them.)
+const STEMS = process.env.TOMBOMB_STEMS === "1" ? Object.fromEntries(["kit", "low", "toms", "vox", "bird", "bomb", "space"].map((k) => [k, stereo()])) : null;
+const GROUP = { kick: "kit", snare: "kit", hats: "kit", chip: "kit", fx: "kit", rev: "kit", bass: "low", wob: "low", vox: "vox", chop: "vox", bird: "bird", bomb: "bomb" };
 for (const [k, b] of Object.entries(bus)) {
   if (BUS[k].drive) { const a = BUS[k].drive / loudPart(b.L, b.R); for (let i = 0; i < N; i++) { b.L[i] = Math.tanh(b.L[i] * a) / a; b.R[i] = Math.tanh(b.R[i] * a) / a; } }
   const loud = k === "scrape" ? loudPart(flat.L, flat.R) : loudPart(b.L, b.R), g = loud > 0 ? 10 ** (BUS[k].level / 20) / loud : 0, all = BUS[k].nave ?? 0;   // (a bus with nothing in it stays nothing)
@@ -1198,6 +1202,7 @@ for (const [k, b] of Object.entries(bus)) {
   for (let i = 0; i < N; i++) {
     const d = k === "bomb" ? 1 : blown[i], l = b.L[i] * g * d, r = b.R[i] * g * d;
     L[i] += l; R[i] += r; send.L[i] += l * BUS[k].send; send.R[i] += r * BUS[k].send;
+    if (STEMS) { const st = STEMS[GROUP[k] ?? "toms"]; st.L[i] += l; st.R[i] += r; }
     far.L[i] += l * all + nave[k].L[i] * g * d; far.R[i] += r * all + nave[k].R[i] * g * d;
   }
 }
@@ -1253,6 +1258,26 @@ const soft = (v, knee = .5) => { const a = Math.abs(v); return a < knee ? v : Ma
 const DRIVE = Number(process.env.TOMBOMB_DRIVE ?? 1.45), TARGET = Number(process.env.TOMBOMB_LUFS ?? -9.5), NAVE = Number(process.env.TOMBOMB_NAVE ?? 1.4), CEIL = 10 ** (-1.5 / 20), LOOK = 240;
 const preL = new Float32Array(N), preR = new Float32Array(N);
 for (let i = 0; i < N; i++) { preL[i] = soft(L[i] * DRIVE) + space.L[i] + NAVE * cathedral.L[i]; preR[i] = soft(R[i] * DRIVE) + space.R[i] + NAVE * cathedral.R[i]; }
+if (STEMS) {
+  for (const [k, st] of Object.entries(STEMS)) if (k !== "space") for (let i = 0; i < N; i++) { st.L[i] *= DRIVE; st.R[i] *= DRIVE; }
+  for (let i = 0; i < N; i++) { STEMS.space.L[i] = space.L[i] + NAVE * cathedral.L[i]; STEMS.space.R[i] = space.R[i] + NAVE * cathedral.R[i]; }
+  writeStems(resolve(OUT, "stems-tombomb"), STEMS);
+  for (const k of Object.keys(STEMS)) delete STEMS[k];
+}
+// stems for pop/bin/spatial-master.mjs: 32-bit float stereo, one file a group
+function writeStems(dir, stems) {
+  mkdirSync(dir, { recursive: true });
+  for (const [name, s] of Object.entries(stems)) {
+    const n = s.L.length, wav = Buffer.alloc(44 + n * 8);
+    wav.write("RIFF", 0); wav.writeUInt32LE(36 + n * 8, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(3, 20); wav.writeUInt16LE(2, 22); wav.writeUInt32LE(SR, 24); wav.writeUInt32LE(SR * 8, 28);
+    wav.writeUInt16LE(8, 32); wav.writeUInt16LE(32, 34); wav.write("data", 36); wav.writeUInt32LE(n * 8, 40);
+    for (let i = 0; i < n; i++) { wav.writeFloatLE(s.L[i], 44 + i * 8); wav.writeFloatLE(s.R[i], 48 + i * 8); }
+    writeFileSync(resolve(dir, `${name}.wav`), wav);
+  }
+  console.log(`  stems → ${dir}: ${Object.keys(stems).join(" ")}`);
+}
+
 // ── where the noise is (measured, since nothing is heard) ────────────
 // Each source alone, as it sits in the mix, over the drops and over the quiet sections: its level, how much
 // of its energy is above 4 kHz and in 2–6 kHz, how much it adds to the mix up there in absolute terms, and

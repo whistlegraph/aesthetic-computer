@@ -1,0 +1,8 @@
+{
+ "kit": { "mix": 0 },
+ "keys": { "az": 35, "el": 0, "mix": 0.45 },
+ "tones": { "az": 70, "el": 30, "mix": 0.75, "orbit": { "bars": 16 } },
+ "voices": { "az": 55, "el": 0, "mix": 0.6, "orbit": { "bars": 8, "dir": -1 } },
+ "fx": { "az": 90, "el": 10, "mix": 0.6 },
+ "space": { "az": 120, "el": 10, "mix": 0.75 }
+}

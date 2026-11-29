@@ -313,3 +313,16 @@ All CC0 1.0, from `pop/wattajetta/assets/guns/`; authors and sources are in
 [`SOURCES.json`](../wattajetta/assets/guns/SOURCES.json) there. `rpg-launch-02`
 and `ricochet-02` are not used. The suite adds `sniper-shot-01`,
 `pistol-9mm-dry-fire-02` and `grenade-explosion-01`.
+
+## The spatial master (gunrunmicro)
+
+```bash
+GUNDRUM_STEMS=1 node pop/gundrum/bin/gunrunmicro.mjs    # also writes out/stems-gunrunmicro/
+node pop/bin/spatial-master.mjs --stems=pop/gundrum/out/stems-gunrunmicro --out=pop/gundrum/out/gunrunmicro-spatial --place=pop/gundrum/gunrunmicro-spatial.json --bar=1.9355
+```
+
+Each stem is played on a pair of virtual speakers through the measured KEMAR
+head and blended with the dry stem, then mastered to −10 LUFS, −2 dBTP
+(`pop/bin/spatial-master.mjs`). The places are in `gunrunmicro-spatial.json`:
+the kit and the low end stay dry and centred. The stems leave out the stereo
+mix's last soft knee and limiter.

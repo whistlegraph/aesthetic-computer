@@ -1,0 +1,9 @@
+{
+ "kit": { "mix": 0 },
+ "low": { "mix": 0 },
+ "toms": { "az": 40, "el": 0, "mix": 0.5 },
+ "vox": { "az": 70, "el": 10, "mix": 0.65, "orbit": { "bars": 8 } },
+ "bird": { "az": 110, "el": 40, "mix": 0.85, "orbit": { "bars": 16, "dir": -1 } },
+ "bomb": { "az": 30, "el": 0, "mix": 0.3 },
+ "space": { "az": 120, "el": 10, "mix": 0.75 }
+}

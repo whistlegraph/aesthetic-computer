@@ -1769,6 +1769,21 @@ const space = hall(hallL, hallR, { rt60: 3.6, damp: 4800, size: 1.15 });
 const boomHall = hall(boomSendL, boomSendR, { rt60: 5.5, damp: 3200, size: 1.35 });
 placed.boom = events.filter((e) => e.voice === "boom").map((e) => ({ at: +e.time.toFixed(2), ...e.boom }));
 const boomDuck = kickDuck(.72, .08);
+// GUNDRUM_STEMS=1 also writes the mix in six groups (out/stems-gunrunmicro) for the spatial master: the kit
+// (guns, sub and their room, after the knee), the grand, the tones, the voices and snacks, the effects and
+// booms, and the halls. They take the leveller's gain below and not the limiter's.
+const STEMS = process.env.GUNDRUM_STEMS === "1" ? Object.fromEntries(["kit", "keys", "tones", "voices", "fx", "space"].map((k) => [k, { L: new Float32Array(N), R: new Float32Array(N) }])) : null;
+if (STEMS) { STEMS.kit.L.set(L); STEMS.kit.R.set(R); }
+if (STEMS) for (let i = 0; i < N; i++) {
+  const d = boomDuck[i], dm = drop[i] * d * Math.SQRT1_2, g = DYN[i];
+  for (const ch of ["L", "R"]) {
+    STEMS.keys[ch][i] = keysBus[ch][i] * g;
+    STEMS.tones[ch][i] = (popBus[ch][i] + midBus[ch][i] + hiBus[ch][i] + padBus[ch][i] + bellBus[ch][i] + gongBus[ch][i]) * g;
+    STEMS.voices[ch][i] = (stampBus[ch][i] + cuckooBus[ch][i] + biteBus[ch][i] + drinkBus[ch][i] + sheepBus[ch][i] + springBus[ch][i] + mouseBus[ch][i] + donkeyBus[ch][i]) * g;
+    STEMS.fx[ch][i] = (brushBus[ch][i] + whooshBus[ch][i] + implodeBus[ch][i] + bulletBus[ch][i] + rockBus[ch][i] + uprightBus[ch][i]) * g + boomBus[ch][i] * d + dm;
+    STEMS.space[ch][i] = (space[ch][i] + cathedral[ch][i]) * g + .5 * boomHall[ch][i] * d;
+  }
+}
 for (let i = 0; i < N; i++) {
   const d = boomDuck[i], dm = drop[i] * d * Math.SQRT1_2;
   const g = DYN[i];
@@ -1790,8 +1805,24 @@ for (let i = 0; i < N; i++) {
   let g = 1;
   const gains = lev.map((v) => { const want = Math.min(2, Math.max(.5, (loud / v) ** .5)); g += (want - g) * (want < g ? .25 : .05); return g; });
   for (let i = 0; i < N; i++) { const k = i / hop, j = Math.min(gains.length - 1, Math.floor(k)), f = Math.min(1, k - j);
-    const gg = gains[j] * (1 - f) + (gains[j + 1] ?? gains[j]) * f; L[i] *= gg; R[i] *= gg; }
+    const gg = gains[j] * (1 - f) + (gains[j + 1] ?? gains[j]) * f; L[i] *= gg; R[i] *= gg;
+    if (STEMS) for (const st of Object.values(STEMS)) { st.L[i] *= gg; st.R[i] *= gg; } }
 }
+if (STEMS) { writeStems(resolve(OUT, "stems-gunrunmicro"), STEMS); for (const k of Object.keys(STEMS)) delete STEMS[k]; }
+// stems for pop/bin/spatial-master.mjs: 32-bit float stereo, one file a group
+function writeStems(dir, stems) {
+  mkdirSync(dir, { recursive: true });
+  for (const [name, s] of Object.entries(stems)) {
+    const n = s.L.length, wav = Buffer.alloc(44 + n * 8);
+    wav.write("RIFF", 0); wav.writeUInt32LE(36 + n * 8, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(3, 20); wav.writeUInt16LE(2, 22); wav.writeUInt32LE(SR, 24); wav.writeUInt32LE(SR * 8, 28);
+    wav.writeUInt16LE(8, 32); wav.writeUInt16LE(32, 34); wav.write("data", 36); wav.writeUInt32LE(n * 8, 40);
+    for (let i = 0; i < n; i++) { wav.writeFloatLE(s.L[i], 44 + i * 8); wav.writeFloatLE(s.R[i], 48 + i * 8); }
+    writeFileSync(resolve(dir, `${name}.wav`), wav);
+  }
+  console.log(`  stems → ${dir}: ${Object.keys(stems).join(" ")}`);
+}
+
 const preL = L.slice(), preR = R.slice();
 
 // a look-ahead limiter that also watches the peaks between samples
