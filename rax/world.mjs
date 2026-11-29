@@ -257,6 +257,8 @@ export const CFG = Object.freeze({
   groundFriction: 8,
   playerRadius: 0.4,
   obstacles: WALLS,
+  // 🐇 Promode air (2026-11-28, @jeffrey: "quake3 promode style bunny hop"; lib/pmove.mjs): in the air, strafe alone accelerates hard toward a small speed (0.94 m/s is promode's 30 units of its 320), so strafing while the look turns the same way curves the flight and gains speed; forward alone steers a jump without changing its speed; pressing against the way it goes stops it; a second jump within 0.4 s goes 3 m/s higher. Jump held, it hops again the moment it lands and keeps what it had. (Until this, any direction in the air accelerated at 35 toward 1.5 m/s.)
+  promode: { airAccel: 1, airStop: 2.5, strafeAccel: 70, strafeWish: 0.94, airControl: 150, doubleJump: 3, doubleWindow: 0.4 },
 });
 export const FIRE_COOLDOWN = 42;
 const DIVE = 30; // extra fall, m/s², while ducking in the air

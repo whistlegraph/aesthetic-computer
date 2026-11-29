@@ -122,8 +122,12 @@ export function pmove(state, cmd, cfg = DEFAULT_CFG) {
   // --- Jump: edge-trigger BEFORE friction so a bunny-hop landing keeps
   // its horizontal speed (Q3 PMF_TIME_LAND trick). The flag is checked
   // off-frame so holding jump auto-rebounds the next time we touch ground.
+  if (cfg.promode) s.jumpAgo = Math.min(9, (s.jumpAgo ?? 9) + dt); // (how long since it last left the ground by a jump)
   if (!s.frozen && jumping && s.onGround) {
     s.vy = cfg.jumpVelocity;
+    // 🐇 Promode's double jump: a jump within `doubleWindow` seconds of the one before goes higher by `doubleJump` (up a step, on to a ledge).
+    if (cfg.promode && s.jumpAgo < (cfg.promode.doubleWindow ?? 0.4)) s.vy += cfg.promode.doubleJump ?? 0;
+    if (cfg.promode) s.jumpAgo = 0;
     s.onGround = false;
   }
 
@@ -142,6 +146,36 @@ export function pmove(state, cmd, cfg = DEFAULT_CFG) {
       if (s.onGround) {
         const accel = cfg.groundAccel ?? 80;
         qAccel(s, wdx, wdz, wishSpeed, accel, dt);
+      } else if (cfg.promode) {
+        // 🐇 Promode air (Challenge ProMode Arena's, as CPMA and its ports
+        // have it; `cfg.promode`, speeds in this config's own units):
+        //   - pressing against the way it is going stops it quickly
+        //     (`airStop`), where pressing along it adds almost nothing
+        //     (`airAccel`): speed in the air is not had by holding forward;
+        //   - strafe alone (no forward or back) accelerates hard
+        //     (`strafeAccel`) toward a small wish speed (`strafeWish`), so a
+        //     strafe turned with the look curves the flight and gains speed;
+        //   - forward or back alone turns the velocity toward the look
+        //     without changing its length (`airControl`): a jump is steered.
+        const P = cfg.promode, strafeOnly = Math.abs(ix) > 0.01 && Math.abs(iz) < 0.2 * Math.abs(ix), forwardOnly = Math.abs(iz) > 0.01 && Math.abs(ix) < 0.2 * Math.abs(iz);
+        let accel = s.vx * wdx + s.vz * wdz < 0 ? (P.airStop ?? 2.5) : (P.airAccel ?? 1), wish = wishSpeed;
+        if (strafeOnly) { wish = Math.min(wish, P.strafeWish ?? 0.94); accel = P.strafeAccel ?? 70; }
+        qAccel(s, wdx, wdz, wish, accel, dt);
+        // (…and what this config's air always gave, kept under it for anything but a bare strafe: a quick push toward a small speed (`airCapSpeed`). From a stand a jump still goes somewhere at once, over a kerb or a sill; at speed it adds nothing along the way already gone.)
+        if (!strafeOnly && typeof cfg.airAccel === "number") qAccel(s, wdx, wdz, Math.min(wishSpeed, cfg.airCapSpeed ?? 1.5), cfg.airAccel, dt);
+        if (forwardOnly && (P.airControl ?? 0) > 0) {
+          const speed = Math.hypot(s.vx, s.vz);
+          if (speed > 1e-6) {
+            let dx = s.vx / speed, dz = s.vz / speed;
+            const dot = dx * wdx + dz * wdz;
+            if (dot > 0) { // (it cannot be turned while it is being slowed)
+              const k = P.airControl * dot * dot * dt;
+              dx = dx * speed + wdx * k; dz = dz * speed + wdz * k;
+              const n = Math.hypot(dx, dz) || 1;
+              s.vx = (dx / n) * speed; s.vz = (dz / n) * speed;
+            }
+          }
+        }
       } else {
         // Air: cap wishspeed but keep accel — perpendicular input adds
         // velocity without subtracting from forward speed (strafe-jump).
