@@ -578,9 +578,10 @@ export function createRaxServer({
     }
     if ((path === '/map' || path === '/people') && req.method === 'GET') {
       await ready;
-      const seated = [], watching = [];
+      const seated = [], watching = [], match = rooms.get(STAGE)?.match || null, names = new Map(); // (🏙️ the stage's match and its seats' handles: map.mjs stageNow)
       for (const [room, r] of rooms)
         for (const m of r.sessions.values()) {
+          if (room === STAGE && m.handle && m.seat >= 0) names.set(m.seat, m.handle);
           const p = m.handle && r.match.seats[m.seat]?.player;
           if (p) seated.push({ handle: m.handle, room, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
           // Someone looking on, if their eye was heard from in the last ten seconds.
@@ -590,7 +591,7 @@ export function createRaxServer({
       if (path === '/people') {
         res
           .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' })
-          .end(JSON.stringify(peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball })));
+          .end(JSON.stringify(peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names })));
         return;
       }
       res
@@ -601,6 +602,8 @@ export function createRaxServer({
           seated,
           watching,
           ball: ball.ball,
+          match,
+          names,
           contents: (id) => ({ tiles: store.tiles(id), objects: store.objects(id), screens: store.screens(id) }),
         })));
       return;

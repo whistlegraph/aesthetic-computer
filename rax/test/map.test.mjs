@@ -7,8 +7,11 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Geography, BLOCK } from '../geography.mjs';
 import { Tower, floorRoom, carWalls, lobbyWalls, altitude, ATRIUM, STOREY, SLAB, LEG, SHORT, listFloors, storeyOf, roofOf } from '../tower.mjs';
-import { WORLD } from '../world.mjs';
-import { worldMap, peopleNow, towerShapes, place, MAP_VERSION } from '../map.mjs';
+import { execFileSync } from 'node:child_process';
+import { WORLD, STAGE, CLOCK, TOWER_DROP, roofBoxes, cityBoxes, slabOf, CFG, seatColor } from '../world.mjs';
+import { Match } from '../match.mjs';
+import { ENEMIES } from '../enemies.mjs';
+import { worldMap, peopleNow, towerShapes, place, stageMap, stageNow, MAP_VERSION } from '../map.mjs';
 import { PLANET } from '../planet.mjs';
 import { DISPENSER_WALL } from '../ball.mjs';
 import { REACH, LAP } from '../park.mjs';
@@ -105,6 +108,8 @@ test('the yard is on the map, and who is where can be asked for alone', () => {
   assert.deepEqual(map.structure.find((s) => s.role === 'yard'), { k: 'flat', role: 'yard', x0: -reach, z0: -reach, x1: reach, z1: reach });
   assert.ok(map.extent.x0 <= -reach && map.extent.x1 >= reach && map.extent.z0 <= -reach && map.extent.z1 >= reach, 'someone far out in the yard is still on the map');
   const now = peopleNow({ geography, tower, now: 5, seated: [{ handle: 'Jeffrey', room: 'w3s3', x: 1, y: 1.7, z: -2, yaw: 91.4 }] });
+  assert.deepEqual(now.stage, { wave: 0, left: 0, bodies: [], heads: [] });
+  delete now.stage;
   assert.deepEqual(now, { at: 5, ball: null, people: [{ handle: 'jeffrey', x: -3 * BLOCK + 1, y: 1.7, z: -3 * BLOCK - 2, floor: 0, yaw: 91 }], watchers: [] });
   const over = peopleNow({ geography, tower, now: 6, seated: [], watching: [
     { name: 'Opal-Otter', room: 'lobby', x: 2, y: 14, z: -3, yaw: 10, at: 1 }, { name: '@x', room: 'studio', x: 0, y: 3, z: 0 }] });
@@ -149,4 +154,56 @@ test('with the houses retired the map has no lots, homes or houses: only the pla
   assert.deepEqual([count('home'), count('lot'), count('house')], [0, 0, 0]);
   assert.equal(count('block'), geography.census().opened);
   assert.equal(geography.retire().length, 0);
+});
+
+test('the stage is on the map: every box a body or a head is stopped by there, under a role, and the clock\'s face', () => {
+  const stage = stageMap();
+  assert.equal(stage.room, STAGE);
+  assert.equal(stage.drop, TOWER_DROP);
+  for (const w of [...roofBoxes(), ...cityBoxes()])
+    assert.ok(stage.shapes.some((s) => holds(s, w)), `missing ${JSON.stringify(w)}`);
+  const one = (role) => { const all = stage.shapes.filter((s) => s.role === role); assert.equal(all.length, 1, role); return all[0]; };
+  const roof = one('roof'), slab = slabOf();
+  assert.deepEqual([roof.x0, roof.x1, roof.y0, roof.y1], [-WORLD, WORLD, slab.yMin, 0]);
+  const shaft = one('tower'), clock = one('clock'), cap = one('cap'), spire = one('spire'), street = one('street'), face = one('face');
+  assert.deepEqual([shaft.y0, street.y1], [-TOWER_DROP, -TOWER_DROP]);
+  assert.ok(shaft.y1 < 0 && shaft.x1 < WORLD);
+  assert.deepEqual([clock.y0, clock.y1, cap.y0], [-TOWER_DROP, CLOCK.top, CLOCK.top]);
+  assert.ok(spire.y1 > cap.y1 && spire.x1 - spire.x0 < cap.x1 - cap.x0);
+  // The face is on the side of the clock tower that looks at the roof, its middle at the clock's height.
+  assert.deepEqual([face.k, face.x, face.z, face.w, face.y + face.h / 2], ['panel', CLOCK.x, clock.z0, 2 * CLOCK.r, CLOCK.y]);
+  assert.ok(Math.abs(face.z) < Math.abs(CLOCK.z));
+  // Framed by what stands, not by the street.
+  assert.deepEqual([stage.extent.y0, stage.extent.z1], [-TOWER_DROP, cap.z1]);
+  assert.ok(stage.extent.y1 >= spire.y1);
+  assert.ok(street.x1 > stage.extent.x1 * 2);
+  const { geography, tower } = world();
+  assert.deepEqual(worldMap({ geography, tower }).stage, { ...stage, wave: 0, left: 0, bodies: [], heads: [] });
+});
+
+test('a plain roof (as the server runs) is the block, its shaft, the clock tower and the street, and nothing else', () => {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT; delete env.RAX_FULL_ROOF;
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e',
+    `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`], { env, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(out), ['roof', 'tower', 'clock', 'cap', 'spire', 'street']);
+});
+
+test('who is on the stage and what is over it: bodies by their feet, heads and a boss where they fly, the wave', () => {
+  const m = new Match(), seat = m.join(), other = m.join();
+  const p = m.seats[seat].player;
+  Object.assign(p, { x: 1.234, y: CFG.eyeHeight, z: -2, yaw: 90.4 });
+  m.seats[other].player.alive = false; // (bitten: lying, not standing)
+  m.wave = 3; m.headsOwed = 2; m.bossOwed = 'brass-molar';
+  m.heads = [{ id: 'head-1', head: true, x: 0.5, y: 17.006, z: 21, yaw: 12 },
+    { id: 'head-2', head: true, boss: true, kind: 'brass-molar', stage: 1, hp: 5, max: 8, r: 1.2, x: 0, y: 30, z: 22, yaw: 0 },
+    { id: 'head-3', head: true, x: NaN, y: 0, z: 0 }];
+  const now = stageNow(m, new Map([[seat, 'Jeffrey']]));
+  assert.deepEqual(now.bodies, [{ seat, handle: 'jeffrey', x: 1.23, y: 0, z: -2, tall: CFG.eyeHeight + 0.2, yaw: 90, color: seatColor(seat) }]);
+  assert.deepEqual(now.heads, [{ id: 'head-1', x: 0.5, y: 17.01, z: 21, r: ENEMIES.head.r, yaw: 12 },
+    { id: 'head-2', x: 0, y: 30, z: 22, r: 1.2, yaw: 0, boss: 'brass-molar', stage: 1, hp: 5, max: 8 }]);
+  assert.deepEqual([now.wave, now.left], [3, 5]);
+  assert.deepEqual(stageNow(m).bodies[0].handle, undefined); // a guest has no name on the map
+  const { geography, tower } = world();
+  assert.deepEqual(peopleNow({ geography, tower, match: m, names: new Map([[seat, 'jeffrey']]), now: 1 }).stage, now);
 });
