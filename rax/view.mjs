@@ -1204,6 +1204,46 @@ export async function createView(canvas) {
     rect(left + (c + 1) * cell, top - (r + 2) * cell, 0.000002, cell, cell, INK);
     rect(left + c * cell, top - (r + 1) * cell, 0, cell, cell, ink);
   });
+  // 🕺 A body's rig (2026-11-28, @jeffrey: "more physical ragdoll sway … actual foot stepping in dynamic direction / hip turning … like a gta character rig"). What a body is doing is read from where it is drawn each frame, and kept from frame to frame:
+  //   stride  its legs go round by the ground it has covered, not by the clock: a step is as long as the body is fast, so feet do not skate, and a body standing still stands
+  //   hips    the legs turn to the way it is going, not the way it looks: sideways under a strafe, and backwards they step back
+  //   lean    the trunk leans into speeding up and into a run, back when it stops, and rolls into a turn or a strafe; each on a spring that overshoots a little and settles, so it sways
+  //   bob     it rises and falls twice a stride, dips on landing and comes back up, and breathes when it stands
+  //   twist   shoulders against hips, and the arms against the legs
+  const rigs = new Map();
+  const rigOf = (key, p, now) => {
+    let r = rigs.get(key);
+    const yaw = (p.yaw * Math.PI) / 180;
+    if (!r || now - r.at > 400) { r = { at: now - 16, x: p.x, z: p.z, yaw, phase: 0, hip: 0, vf: 0, vs: 0, lean: 0, leanV: 0, tilt: 0, tiltV: 0, dip: 0, dipV: 0, air: false, vy: 0, amp: 0 }; rigs.set(key, r); if (rigs.size > 64) rigs.delete(rigs.keys().next().value); }
+    const dt = Math.min(0.05, Math.max(0.001, (now - r.at) / 1000));
+    if (now === r.at) return r; // (asked twice in one frame)
+    r.at = now;
+    const fwd = direction(p.yaw), right = direction(p.yaw - 90);
+    let vx = (p.x - r.x) / dt, vz = (p.z - r.z) / dt;
+    if (Math.hypot(vx, vz) > 30) vx = vz = 0; // (set down somewhere else: not a stride)
+    r.x = p.x; r.z = p.z;
+    const vf = vx * fwd.x + vz * fwd.z, vs = vx * right.x + vz * right.z, k = Math.min(1, dt * 12);
+    const wasF = r.vf, wasS = r.vs;
+    r.vf += (vf - r.vf) * k; r.vs += (vs - r.vs) * k;
+    const speed = Math.hypot(r.vf, r.vs), ground = p.onGround !== false && !p.bike;
+    let turned = yaw - r.yaw; turned -= Math.round(turned / (2 * Math.PI)) * 2 * Math.PI; r.yaw = yaw;
+    r.amp += ((ground ? Math.min(1, speed / 5.5) : 0.35) - r.amp) * Math.min(1, dt * 10);
+    if (ground) r.phase += ((speed * dt) / (0.55 + 0.085 * speed)) * Math.PI;
+    else r.phase += dt * 5; // (in the air the legs go on a little, slowly)
+    // The hips: toward the way it goes (backwards, the way it comes from), at most 50 degrees off the way it faces.
+    const want = speed > 0.4 ? Math.max(-0.87, Math.min(0.87, r.vf >= 0 ? Math.atan2(r.vs, r.vf) : Math.atan2(-r.vs, -r.vf))) * Math.min(1, speed / 2) : 0;
+    r.hip += (want - r.hip) * Math.min(1, dt * 9);
+    r.back = r.vf < -0.4;
+    // Springs: how far a thing is from where it is wanted pulls it there, and its own speed holds it back, a little less than would stop it dead.
+    const spring = (at, v, to, pull, hold) => { const nv = v + ((to - at) * pull - v * hold) * dt; return [at + nv * dt, nv]; };
+    const accF = (r.vf - wasF) / dt, accS = (r.vs - wasS) / dt;
+    [r.lean, r.leanV] = spring(r.lean, r.leanV, Math.max(-0.3, Math.min(0.42, r.vf * 0.024 + accF * 0.011)), 70, 9);
+    [r.tilt, r.tiltV] = spring(r.tilt, r.tiltV, Math.max(-0.2, Math.min(0.2, r.vs * 0.016 + accS * 0.005 + (turned / dt) * 0.03 * Math.min(1, speed / 4))), 70, 9);
+    if (r.air && ground) r.dipV -= Math.min(2.4, Math.abs(r.vy) * 0.13); // (landed: it gives at the knees)
+    [r.dip, r.dipV] = spring(r.dip, r.dipV, 0, 110, 12);
+    r.air = !ground; r.vy = p.vy || 0; r.ground = ground;
+    return r;
+  };
   const streetMarks = [], splashModels = [0x8f1119, 0x7a0c14, 0xb5151f, 0x5e0810].map((c) => model(({ box }) => box(0, 0, 0, 0.42, 0.42, 0.42, c, c, c))); // 🏙️ what a fall leaves on the street, and what it throws up there
   const sparkles = [],
     partCounts = new Map();
@@ -3145,34 +3185,45 @@ export async function createView(canvas) {
       // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
       { const hop = !far && p.bike ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
       if (far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7)) {
-        draw(f.torso, p.x, base, p.z, yaw);
-        draw(f.head, p.x, base, p.z, yaw);
-        draw(eyeFor(p, i, now, face), p.x, base, p.z, yaw);
+        // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
+        const rig = rigOf(far ? `far:${far.name || i}` : i, p, now);
+        const beat = Math.sin(rig.phase), still = 1 - rig.amp;
+        base += rig.dip + (rig.ground ? Math.abs(Math.cos(rig.phase)) * 0.055 * rig.amp : 0) + Math.sin(now / 900 + i) * 0.012 * still;
+        const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
+        draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
+        draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+        draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         // Name tags are screen text drawn after the world (see below), so
         // they stay crisp and never fight the scene for depth.
         if (far) { if (far.name) tags.push({ label: far.name, seat: i, x: p.x, y: base + 2.15, z: p.z, at: p }); }
         else if (i !== seat) tags.push({ seat: i, x: p.x, y: base + 2.15, z: p.z, at: p });
-        const stride = p.bike ? 0 : Math.min(1, Math.hypot(p.vx, p.vz) / 10),
-          right = direction(p.yaw - 90);
+        const stride = p.bike ? 0 : rig.amp,
+          right = direction(p.yaw - 90), ahead = direction(p.yaw);
+        // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
+        const hipDeg = p.yaw - (rig.hip * 180) / Math.PI, hipRight = direction(hipDeg - 90), legYaw = yaw - rig.hip;
+        const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
         for (const side of [-1, 1]) {
           // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
           const flail = roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
-          const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 :
-            Math.sin(now / 85 + (side === 1 ? Math.PI : 0)) * stride * 0.65;
-          const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.55 - step * 0.2 - (p.pitch * Math.PI) / 180;
+          // (A leg swings by the stride's own count, the two a half-turn apart; going backwards it swings the other way round. In the air both are drawn up a little. An arm goes against its own side's leg.)
+          const swing = Math.sin(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
+          const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 : swing * stride * 0.85 - (rig.ground ? 0 : 0.35);
+          const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
           draw(
             f.limb,
-            p.x + right.x * 0.15 * side,
+            p.x + hipRight.x * 0.15 * side,
             base + 0.68,
-            p.z + right.z * 0.15 * side,
-            yaw,
+            p.z + hipRight.z * 0.15 * side,
+            legYaw,
             step,
+            1,
+            rig.tilt * 0.4,
           );
           // 🧍 A body with a headset riding in it has that headset's hands for its own: each arm runs from the shoulder to the real wrist, and the hand there is the hand as it is (drawn with everyone's hands, above).
           // 🔫 A body with something in hand holds it: the right arm runs from the shoulder to the thing, with the hand on it, where the thing is drawn (not swinging at its side while the gun floats beside it).
           const grip = !flail && !far && side === 1 && !riders.get(i) ? gripOf.get(i) : null;
           if (grip) {
-            const sx = p.x + right.x * 0.3, sy = base + 1.4, sz = p.z + right.z * 0.3;
+            const { x: sx, y: sy, z: sz } = onTrunk(0.3, 1.4);
             const dx = grip.x - sx, dy = grip.y - sy, dz = grip.z - sz, length = Math.hypot(dx, dy, dz);
             if (length > 0.01) projector.draw(armOf(i), sx, sy, sz, Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length);
             draw(f.hand, grip.x, grip.y - 0.05, grip.z, yaw, -(p.pitch * Math.PI) / 180);
@@ -3185,24 +3236,14 @@ export async function createView(canvas) {
             if (length > 0.01) projector.draw(armBar, sx, sy, sz, Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length);
             continue;
           }
-          draw(
-            f.limb,
-            p.x + right.x * 0.3 * side,
-            base + 1.27,
-            p.z + right.z * 0.3 * side,
-            yaw,
-            armPitch,
-          );
+          const shoulder = onTrunk(0.3 * side, 1.27);
+          draw(f.limb, shoulder.x, shoulder.y, shoulder.z, trunkYaw, armPitch, 1, rig.tilt);
           draw(
             f.hand,
-            p.x +
-              right.x * 0.3 * side -
-              Math.sin(yaw) * Math.sin(armPitch) * 0.46,
-            base + 1.27 - Math.cos(armPitch) * 0.46,
-            p.z +
-              right.z * 0.3 * side -
-              Math.cos(yaw) * Math.sin(armPitch) * 0.46,
-            yaw,
+            shoulder.x - Math.sin(trunkYaw) * Math.sin(armPitch) * 0.46,
+            shoulder.y - Math.cos(armPitch) * 0.46,
+            shoulder.z - Math.cos(trunkYaw) * Math.sin(armPitch) * 0.46,
+            trunkYaw,
             armPitch + 0.5,
           );
         }
