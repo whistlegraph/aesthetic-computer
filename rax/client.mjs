@@ -2301,7 +2301,7 @@ function connect(adopt = null) {
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
       if (event.type === 'streak' && event.seat === seat && seat >= 0) { streakNote = { n: event.n, at: performance.now() }; sfx.streak(event.n); }
       // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
-      if (event.type === 'frag' && event.seat === seat && seat >= 0) { downStep = 0; downAt = performance.now(); }
+      if (event.type === 'frag' && event.seat === seat && seat >= 0) { downStep = 0; downAt = performance.now(); downCursor = { x: 0, y: 0 }; }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null);
@@ -2983,9 +2983,16 @@ document.addEventListener('mousemove', (e) => {
     // A free mouse: remember where it is; the aim ray goes through it.
     const r = canvas.getBoundingClientRect();
     mouseAt = { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() };
+    if (downed()) downCursor = { x: mouseAt.x - r.width / 2, y: r.height / 2 - mouseAt.y };
     return;
   }
   if (prompt.open) return;
+  // 🖱️ Down, the mouse is a pointer again: it moves the tap's own mark about the screen, and the eye is left where it was.
+  if (downed()) {
+    const w = canvas.clientWidth / 2 - 10, h = canvas.clientHeight / 2 - 10;
+    if (Math.abs(e.movementX) < 400 && Math.abs(e.movementY) < 400) downCursor = { x: clamp(downCursor.x + e.movementX, -w, w), y: clamp(downCursor.y - e.movementY, -h, h) };
+    return;
+  }
   if (performance.now() - mouseTakenAt < 120 || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
   yaw = (yaw - e.movementX * 0.12 + 360) % 360;
   pitch = clamp(pitch - e.movementY * 0.12, -85, 85);
@@ -3464,6 +3471,7 @@ function replayTick(now) {
 }
 // ✋ Down, a body does not stand again by itself (2026-11-28, @jeffrey: "you shouldnt auto respawn … click 3 times with three sounds … replay, top scores and ready … tap tap tap"). Its death is shown again; a tap brings the scores; a tap asks if it is ready; a tap stands it up (the room waits for that word: match.mjs ready). A tap is a click, a touch, space, enter or F, or a pad's A, trigger or its like; each has its own note, the third the highest.
 let downStep = 0, downAt = 0, downTapAt = 0;
+let downCursor = { x: 0, y: 0 }; // 🖱️ down, the mouse moves the pointer over the screen (from its middle, y up, in the page's own pixels) and not the eye
 const downed = () => seat >= 0 && player?.alive === false && !!snapshot?.heads;
 function downTap() {
   if (!downed() || typing() || menu) return false;
@@ -4550,6 +4558,7 @@ function step(now, xr) {
     heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || null,
     replaying: again !== null,
     stains,
+    downCursor: downed() ? downCursor : null, // 🖱️ where the tap's mark is, moved by the mouse
     downStep: downed() ? downStep : null, // ✋ how far through being down this body is: 0 its death again, 1 the scores, 2 ready?
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).

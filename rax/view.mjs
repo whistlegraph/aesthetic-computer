@@ -2149,6 +2149,7 @@ export async function createView(canvas) {
     roof = false, // 🏙️ the room is a roof over a street (a platform): the planet and its hollow are not under it
     ammo = null, // 🔫 rounds left in the gun in hand, or null
     goal = null, // 🎯 { text, count, sub, color }: what there is to do here, across the top of the screen
+    downCursor = null, // 🖱️ { x, y } from the middle in page pixels, y up: where a downed body's tap mark is
     downStep = null, // ✋ down, and how far through it: 0 the death shown again, 1 the scores, 2 ready? (client.mjs downTap); null: not down
     boss = null, // 🦷 { kind, stage, hp, max, guarded } while a boss is out (match.mjs), for the bar at the top
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
@@ -4122,6 +4123,8 @@ export async function createView(canvas) {
         if (goal.symbol) {
           const jx = Math.round(Math.sin(now / 37) * 1.3) * unit, jy = Math.round(Math.cos(now / 29) * 1.3) * unit, ink = Math.floor(now / 130) % 4 === 0 ? 0xffffff : goal.color;
           if (goal.tag === 'head') drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit + jx, out + 8 * unit + jy, unit, ink);
+          // (Down, the mark is the mouse's own pointer: it is where the mouse has moved it, its tip on the spot, and does not shiver.)
+          else if (downCursor) { const k = W / Math.max(1, canvas.clientWidth); drawSymbol(rect, goal.symbol, Math.round((downCursor.x * k) / unit) * unit, Math.round((downCursor.y * k) / unit) * unit, unit, ink); }
           else drawSymbol(rect, goal.symbol, -4 * unit + jx, 4 * unit + jy, unit, ink);
           // (…and a second, still, after the word: a controller, where one is plugged in.)
           if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);
