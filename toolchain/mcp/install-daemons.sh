@@ -127,6 +127,15 @@ extra_env() {
   esac
 }
 
+# launchd throttles the CPU and disk of a default agent and of everything it
+# spawns. For the paper daemon that made one XeLaTeX pass take 48 s instead of
+# 14 s, so a two-pass build outlasted the client's wait and reported a timeout.
+process_type() {
+  case "$1" in
+    paper) printf '    <key>ProcessType</key>\n    <string>Interactive</string>\n' ;;
+  esac
+}
+
 write_plist() {
   local name="$1" label="$2" script="$3" port="$4"
   cat > "$AGENTS/$label.plist" <<EOF
@@ -156,7 +165,7 @@ $(extra_env "$name")    </dict>
     <true/>
     <key>ThrottleInterval</key>
     <integer>5</integer>
-    <key>StandardOutPath</key>
+$(process_type "$name")    <key>StandardOutPath</key>
     <string>/tmp/$label.out</string>
     <key>StandardErrorPath</key>
     <string>/tmp/$label.err</string>

@@ -69,6 +69,16 @@ async function wallets() {
   const offers = await settle(objkt(`{ offer_active(where:{token:{fa_contract:{_eq:"${KEEPS}"}}}, order_by:{price:desc}, limit:10){ price token{token_id name} buyer_address } }`));
   const listings = await settle(objkt(`{ listing_active(where:{token:{fa_contract:{_eq:"${KEEPS}"}}}, order_by:{price:asc}, limit:20){ price amount_left token{token_id name} seller_address } }`));
 
+  // An offer on Keeps is usually a bid on a collector's token: AC only sees
+  // the royalty. Tag each with its holder so ours read apart from theirs.
+  const ours = new Set(Object.values(TEZOS));
+  const holders = {};
+  if (!offers.error) {
+    const ids = [...new Set(offers.offer_active.map((o) => o.token.token_id))];
+    const rows = await settle(get(`${TZKT}/tokens/balances?token.contract=${KEEPS}&token.tokenId.in=${ids.join(",")}&balance.gt=0&select=token.tokenId,account&limit=100`));
+    if (!rows.error) for (const r of rows) (holders[r["token.tokenId"]] ||= []).push(r.account.address);
+  }
+
   const evm = {};
   for (const [name, address] of Object.entries(EVM)) {
     const row = {};
@@ -95,7 +105,15 @@ async function wallets() {
     prices: usd,
     tezos, keepsContract: { address: KEEPS, withdrawableXtz: keepsXtz },
     keepsMarket: {
-      offers: offers.error ? offers : offers.offer_active.map((o) => ({ token: `#${o.token.token_id} ${o.token.name}`, xtz: tez(o.price), buyer: o.buyer_address })),
+      offers: offers.error ? offers : offers.offer_active.map((o) => {
+        const held = holders[o.token.token_id] || [];
+        const acHolds = held.some((a) => ours.has(a));
+        return {
+          token: `#${o.token.token_id} ${o.token.name}`, xtz: tez(o.price), buyer: o.buyer_address,
+          holder: acHolds ? "AC" : held.join(", ") || "unknown",
+          acGets: acHolds ? "sale" : "royalty only (~10%)",
+        };
+      }),
       listings: listings.error ? listings : listings.listing_active.map((l) => ({ token: `#${l.token.token_id} ${l.token.name}`, xtz: tez(l.price), left: l.amount_left, seller: l.seller_address })),
     },
     evm, solana,
