@@ -17,11 +17,18 @@ The second player starts the match where both stand: an arrival or a departure
 never moves or stops anyone. Death respawns after one second; a finished match
 resets after five, with a three-second countdown. Additional connections spectate with a free camera.
 
-WASD moves, mouse aims, left mouse opens the object prompt, space jumps, V switches first/third
-person, Escape releases the mouse. Click again to resume. No mouse is needed: a control key
-engages the keyboard without capturing the pointer, and the arrow keys turn and tilt. A
-controls legend for the hand in use (keys, pad or touch) shows for the first eight seconds of
-play; H pins or hides it.
+Every binding and every number that defines the feel is laid down in
+[INPUT.md](INPUT.md), The Rax Input Decree; the notes here are a summary of it.
+
+WASD moves at the full pace and Shift held is a careful walk. The mouse aims, the left button
+uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
+zooms and stays). Space jumps, once a press. F or E locks on to what is aimed at, goes in to a
+screen, or uses the thing in hand when nothing is aimed at. Q drops, X paints the floor, G opens
+the build prompt, T or Enter opens chat, Tab or $ opens the menu of what you made, V switches
+first/third person. Escape releases the mouse, and a second Escape goes back to the prompt.
+Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
+the pointer, and the arrow keys turn and tilt. The controls legend for the hand in use (keys,
+pad or touch) stays up while you are in the room.
 Handles float above players. A compact room list and connection meter are
 rendered in the engine, with no DOM overlays. The aim point sits at the ray's
 impact in the world. The canvas retains an accessible control description.
@@ -38,15 +45,20 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 **Touch.** Drag on the left to move. Drag on the right or turn your phone to look. If the browser asks for motion access after your first touch, allow it to use gyro look. Touch or drag directly on a screen. Each finger controls its own contact, so you can hold one note on a kiosk while sliding another. Tap the colored block at the upper left to return to the prompt.
 
-The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press Z to play from your keyboard. Press Z again to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
+The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
 **Controller:** A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. Aim at a screen and press RB once to go in (X as a drone).
 On other objects the same button locks on. The right stick moves the reticle within
 the selected target. Releasing the stick leaves it in place. While focused on a screen, tilt the left stick to look around and release it to recenter the view. Click the stick to toggle an extra 2× zoom. It combines with LT for up to 5× and resets when you leave the screen. RT presses or holds
-at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets. B or the entry button leaves a screen. With an object locked on foot, B removes it.
-RT uses the item in hand, including a poke. X paints floor squares or drops an
-item. Start returns to the prompt. D-pad right opens the $ menu when there is no
-lock. In the elevator, d-pad up/down selects a floor. Hold LB on foot to open the build wheel. Aim with the right stick and press A to add a choice, or B to undo. Release LB in the center to build. Release elsewhere to discard the draft. Aimed at your own object, the ring offers changes ("make it spin");
+at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets. B or the entry button leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
+RT uses the item in hand, including a poke; a gun's trigger breaks at 0.62 of its travel and
+resets at 0.30. X paints floor squares; with an item in hand, X held (0.45 s) drops it and a tap
+does nothing. Standing alone, Start tapped opens the $ menu and Start held (0.7 s) returns to the
+prompt; under the prompt Start is the prompt's own and turns the paper. D-pad right opens the $
+menu when there is no lock. In the elevator, d-pad up/down selects a floor; anywhere else it does
+nothing bare, and with View held it changes the picture's density. View tapped fills the screen.
+Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
+camera's distance. L3 and R3 together toggle the debug layer; R3 alone does nothing. Hold LB on foot to open the build wheel. Aim with the right stick and press A to add a choice, or B to undo. Release LB in the center to build. Release elsewhere to discard the draft. Aimed at your own object, the ring offers changes ("make it spin");
 otherwise you pick a thing and then traits ("a red spinning tower"). Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.
 
@@ -339,8 +351,8 @@ can replay a private store locally; never commit that store or its output.
 
 ## Aesel objects
 
-Click while moving or press Enter to open a GPU-rendered text prompt. Type a request such as `add a staircase`
-and press Enter again. Escape closes it. Aim at your object and press Enter to
+Press G to open a GPU-rendered text prompt (on a pad, hold LB for the build ring). Type a request such as `add a staircase`
+and press Enter. Escape closes it. Aim at your object and press G to
 revise it. The first build is v0; revisions append v1, v2, etc. Players and spectators see
 completed objects and collide with the same geometry. A pending build does not
 pause the match. The small label under the aim identifies the object and owner.
@@ -454,10 +466,11 @@ active player. Handles use AC's canonical pixel font, exact casing, and saved
 per-character colors from the handle-colors API.
 
 8BitDo/standard gamepad: left stick moves, right stick looks, bottom face button
-jumps, left face button opens the prompt, top face button switches first/third
-person, right face button closes/cancels the prompt. Typing still uses the keyboard.
-In freecam, LB rolls left, RB rolls right and A moves faster. Select switches the focused
-rig pane; Start toggles fullscreen. Only the focused pane consumes controller
+jumps, left face button paints the floor (held, it drops the item in hand), top face button
+switches first/third person, right face button cancels (held on a locked object, it removes it);
+LB held opens the build ring. Typing still uses the keyboard.
+In freecam, LB rolls left, RB rolls right and A moves faster. View toggles fullscreen; Start
+opens the $ menu, and held it returns to the prompt ([INPUT.md](INPUT.md) has the whole table). Only the focused pane consumes controller
 input. Deadzones suppress stick drift, actions trigger on press edges, and
 unplugging clears movement. Chromium may require a button press before exposing
 a newly connected controller.

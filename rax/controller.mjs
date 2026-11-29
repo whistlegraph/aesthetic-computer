@@ -4,6 +4,29 @@
 //   L, R                step to the left, to the right; both held, the d-pad looks (up and down too)
 //   X held              the other half: the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car), L is LB (the build ring, which the d-pad picks in), R is LT (the zoom, and the d-pad looks), and the camera's and the lock's buttons are L3 and R3
 //   X alone             X, on letting go (so a held X is never both)
+// 📜 What each button does is laid down in INPUT.md (The Rax Input Decree), and test/input-decree.test.mjs holds this file to it: BUTTON below is the standard mapping's indexes by name, and a change of binding changes that table, the decree, the legends (view.mjs) and the tests together (2026-11-29).
+// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), X paints (held with a thing in hand: drops it), Y is the camera (held: a drone), LB held is the build ring, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, L3 and R3 together are the debugging layer (R3 alone is nothing), START tapped is the $ menu and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. START and View act when let go and never together: that pair is Slab's.
+export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, START: 9, L3: 10, R3: 11, DUP: 12, DDOWN: 13, DLEFT: 14, DRIGHT: 15, HOME: 16 };
+// ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
+export const HOLD_MS = { drop: 450, remove: 600, leave: 700, drone: 700 };
+// 🔫 A gun's trigger: the shot goes as the pressure passes TRIGGER_BREAK, and none goes again until it has come back under TRIGGER_RESET. One pair for the single shot and for an SMG's repeat (2026-11-29: the repeat went on from 0.5, the browser's own "pressed", below where a shot could begin).
+export const TRIGGER_BREAK = 0.62, TRIGGER_RESET = 0.3;
+// `state.down` is whether the trigger is past its break and not yet back under its reset; `fired` is the frame it broke.
+export function trigger(state, value) {
+  const was = !!state.down;
+  if (!was && value >= TRIGGER_BREAK) state.down = true;
+  else if (was && value < TRIGGER_RESET) state.down = false;
+  return { fired: !was && !!state.down, down: !!state.down };
+}
+// ⏱️ A button that means one thing tapped and another held (X, B, START): `fired` on the frame the hold is reached, `tap` on the frame it is let go having not reached it, `since` while it is down (for the meter). A hold that fired is not a tap as well.
+export function holdTap(state, held, now, ms) {
+  let fired = false, tap = false;
+  if (held) {
+    if (state.since == null) { state.since = now; state.done = false; }
+    else if (!state.done && now - state.since >= ms) fired = state.done = true;
+  } else if (state.since != null) { tap = !state.done; state.since = null; state.done = false; }
+  return { fired, tap, since: held && !state.done ? state.since : null };
+}
 // A pad is known by its name where it has one (the 8BitDo M30, six face buttons as a Saturn pad). One that gives another pad's name (over Bluetooth an M30 says it is Sony's) is known by what it does: its d-pad is pressed and neither stick has ever stirred. The first stir of a stick makes it a stick pad again.
 // `at`: where each of its buttons lies in the standard mapping. `roles`: which of them is the lock (RB) and the use (RT).
 export const PROFILES = {
@@ -70,7 +93,6 @@ export const neutralPad = () => ({
   lookX: 0,
   lookY: 0,
   roll: 0,
-  boost: false,
   jump: false,
   prompt: false,
   hold: false,
@@ -90,7 +112,10 @@ export const neutralPad = () => ({
   cancel: false,
   backHeld: false,
   start: false,
+  startHeld: false,
   swap: false,
+  density: 0,
+  sprinting: false,
 });
 // 🎯 The sticks, as console shooters that are played to win have them
 // (2026-11-27, from what is published of them: Kevin Ng's first-person
@@ -105,6 +130,7 @@ export const neutralPad = () => ({
 //     diagonal is not bent toward an axis);
 //   - no smoothing of any of it. What is added for turning far (the boost at
 //     full tilt) is the client's, and only at the rim (TURN_*).
+// The rates themselves (degrees a second, a mouse's degrees a count) are the client's: INPUT.md lists every one with where it lives.
 export const OUTER = 0.97, LOOK_CURVE = 1.6;
 export const TURN_RIM = 0.92, TURN_BOOST = 1, TURN_RAMP = 0.25; // past TURN_RIM across, the turn grows by TURN_BOOST over TURN_RAMP seconds
 // 🚶 The walking stick has three reaches, and each is a pace of its own: a walk near the middle, a run through the
@@ -156,6 +182,10 @@ export class Controller {
     this.shifts = new Map(); // each stickless pad's X, by index
     this.known = new Map(); // by pad index: { rest: its axes as first seen, sticks: one has stirred, dpad: its d-pad was pressed first, said: the layout last told of }
     this.fresh = null; // { name, layout }: a pad just touched for the first time, or just known for what it is (the client says so once)
+    this.latchable = false; // 🏃 whether an L3 click holds the sprint: the client says so each frame (a body on foot, through its own eyes)
+    this.sprint = false; // 🏃 the sprint held by a click of L3, until the stick comes back to rest
+    this.chord = false; // L3 and R3 were down together: neither is itself until both are up
+    this.viewUsed = false; // View was held and the d-pad pressed with it: letting View go does not fill the screen
   }
   // One pad's four axes with each stick's learned resting point taken away.
   settle(p) {
@@ -228,6 +258,7 @@ export class Controller {
       this.previous = [];
       this.index = null;
       this.focused = false;
+      this.sprint = this.chord = this.viewUsed = false;
       this.layout = 'standard';
       this.name = null;
       return result;
@@ -244,8 +275,21 @@ export class Controller {
           const r = this.rests.get(p.index)?.[s];
           return r?.known ? Math.min(fixed, Math.max(DEADZONE_MIN, r.noise * 2 + 0.03)) : fixed;
         })));
-      const left = gait(stick(pad.axes[0], pad.axes[1], this.deadzones[0], OUTER)),
+      const reach = stick(pad.axes[0], pad.axes[1], this.deadzones[0], OUTER), far = Math.hypot(reach[0], reach[1]),
         right = stick(pad.axes[2], pad.axes[3], this.deadzones[1], OUTER);
+      // 🏃 L3 and R3 together are the debugging layer (2026-11-29: it was R3 alone, which is melee or crouch in every shooter and is clicked by a hard turn). The pair is known on the frame the second goes down, and then neither click is its own until both are up.
+      const both = !!buttons[10] && !!buttons[11];
+      result.debug = both && !this.chord && !changed && this.focused;
+      if (both) this.chord = true;
+      result.zoomClick = edge(10) && !both;
+      result.zoomHeld = !!buttons[10] && !this.chord && !changed && this.focused;
+      result.zoomRelease = !buttons[10] && this.previous[10] && !this.chord && !changed && this.focused;
+      if (!buttons[10] && !buttons[11]) this.chord = false;
+      // 🏃 L3 clicked (let go, as the camera's step is) through the body's own eyes holds the sprint (2026-11-29: L3 is sprint in every pad shooter read for INPUT.md, and here it did nothing in first person): wherever the stick points the pace is the full one, until the stick is back at rest. The rim is still the sprint without it.
+      if (!this.latchable || far === 0) this.sprint = false;
+      else if (result.zoomRelease) this.sprint = true;
+      result.sprinting = this.sprint;
+      const left = this.sprint ? [reach[0] / far, reach[1] / far] : gait(reach);
       result.right = left[0];
       result.fwd = -left[1];
       [result.lookX, result.lookY] = lookCurve(right);
@@ -254,18 +298,19 @@ export class Controller {
       // A jumps and chooses (on a screen it presses, and does not jump); the left trigger is the focus zoom (`lt`, below).
       result.jump = edge(0);
       result.select = edge(0);
-      result.zoomClick = edge(10);
-      result.zoomHeld = !!buttons[10] && !changed && this.focused;
-      result.zoomRelease = !buttons[10] && this.previous[10] && !changed && this.focused;
       result.buildPress = edge(4);
       result.buildHeld = !!buttons[4] && !changed && this.focused;
       result.buildRelease = !buttons[4] && this.previous[4] && !changed && this.focused;
       result.focus = edge(5);
       result.use = edge(7);
       result.triggerHeld = !!buttons[7] && !changed && this.focused;
-      result.dup = edge(12);
-      result.ddown = edge(13);
-      result.floorDirection = Number(!!buttons[12]) - Number(!!buttons[13]);
+      // 🔬 View held, the d-pad's up and down are the picture's density (2026-11-29: they were that bare, where a shooter has its ping and its inventory, and a stray press coarsened the picture). Bare, they ride a floor in the car and move in the $ menu, and are otherwise nothing. A View that was used so does not fill the screen when let go.
+      const viewHeld = !!buttons[8] && !buttons[9] && !changed && this.focused;
+      result.density = viewHeld ? Number(edge(12)) - Number(edge(13)) : 0;
+      if (viewHeld && (buttons[12] || buttons[13])) this.viewUsed = true;
+      result.dup = !viewHeld && edge(12);
+      result.ddown = !viewHeld && edge(13);
+      result.floorDirection = viewHeld ? 0 : Number(!!buttons[12]) - Number(!!buttons[13]);
       result.dleft = edge(14);
       result.dright = edge(15);
       result.hold = !!buttons[0] && !changed && this.focused;
@@ -279,17 +324,15 @@ export class Controller {
       // that pair is Slab's, which takes the pad for the Mac's pointer.
       if (buttons[8] && buttons[9]) this.both = true;
       const letGo = (i) => !buttons[i] && !!this.previous[i] && !this.both && !changed && this.focused;
-      result.start = letGo(9);
-      result.debug = edge(11); // the right stick, clicked: the debugging layer
-      result.swap = letGo(8);
+      result.start = letGo(9); // (let go: the client makes a tap of it, or a hold: holdTap)
+      result.startHeld = !!buttons[9] && !buttons[8] && !this.both && !changed && this.focused;
+      result.swap = letGo(8) && !this.viewUsed;
+      if (!buttons[8]) this.viewUsed = false;
       if (!buttons[8] && !buttons[9]) this.both = false;
       result.roll = Number(!!buttons[4]) - Number(!!buttons[5]);
-      result.boost = !!buttons[7];
       // Analog trigger pressure, including LT focus zoom.
       result.lt = pad.buttons[6]?.value ?? Number(buttons[6]);
       result.rt = pad.buttons[7]?.value ?? Number(buttons[7]);
-      // Past the standard seventeen: a pad's own extras (back paddles, L4 and R4), just pressed.
-      result.extras = buttons.map((_, i) => i).filter((i) => i > 16 && edge(i));
     }
     this.previous = buttons;
     this.focused = focused;

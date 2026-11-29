@@ -55,7 +55,7 @@ try {
   const a = pages[0],
     b = pages[1];
   await a.locator('canvas').focus();
-  await a.keyboard.press('Enter');
+  await a.keyboard.press('KeyG');
   await a.keyboard.type('add a small eight-step staircase');
   await a.waitForFunction(
     () =>
@@ -86,7 +86,7 @@ try {
   p.life++;
   await a.waitForTimeout(250);
   await a.screenshot({ path: 'tmp/rax/prompt-v0.png' });
-  await a.keyboard.press('Enter');
+  await a.keyboard.press('KeyG');
   await a.keyboard.type('make the staircase wider');
   await a.keyboard.press('Enter');
   await a.waitForFunction(
@@ -99,7 +99,7 @@ try {
   );
   assert.equal(app.store.data.rooms['prompt-test'][0].versions.length, 2);
   await b.locator('canvas').focus();
-  await b.keyboard.press('Enter');
+  await b.keyboard.press('KeyG');
   await b.keyboard.type('a small staircase');
   await b.keyboard.press('Enter');
   await b.waitForFunction(
@@ -110,7 +110,7 @@ try {
   assert.equal(new Set(app.store.objects('prompt-test').map((o) => o.owner)).size, 2);
   await a.screenshot({ path: 'tmp/rax/prompt-v1.png' });
   await a.setViewportSize({ width: 233, height: 390 });
-  await a.keyboard.press('Enter');
+  await a.keyboard.press('KeyG');
   await a.keyboard.type('add a handrail');
   await a.screenshot({ path: 'tmp/rax/prompt-tile.png' });
   await a.keyboard.press('Escape');

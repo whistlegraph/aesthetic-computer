@@ -35,7 +35,7 @@ try {
   const [a, b] = pages;
   await a.waitForFunction(() => document.querySelector('canvas').raxStats.members.length === 2);
   await a.locator('#game').focus();
-  await a.keyboard.press('Enter');
+  await a.keyboard.press('KeyG');
   await a.keyboard.type('a box');
   await a.keyboard.press('Enter');
   await b.waitForFunction(() => document.querySelector('canvas').raxStats.jobs.length === 1);

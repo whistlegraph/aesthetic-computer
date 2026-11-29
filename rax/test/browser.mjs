@@ -56,7 +56,7 @@ try {
   await a.page.waitForFunction(() => !!document.pointerLockElement);
   assert.equal(await a.page.evaluate(() => !!document.pointerLockElement), true, 'pointer lock');
   await a.page.screenshot({ path: new URL('entry.png', shots).pathname });
-  await a.page.keyboard.press('Enter');
+  await a.page.keyboard.press('KeyG');
   await a.page.waitForFunction(() => document.querySelector('canvas').raxStats.promptOpen);
   assert.equal(a.snap.rockets.length, 0);
   await a.page.keyboard.press('Escape');

@@ -1,0 +1,400 @@
+---
+ste: true
+---
+
+# The Rax Input Decree '26
+
+Status: Draft  
+Audience: Rax maintainers, scheme authors, players who compete  
+Canonical file: `rax/INPUT.md`  
+Sibling: `kidlisp/docs/core/kidlisp-decree-26.md`
+
+## 1. Purpose
+
+`The Rax Input Decree '26` defines how a hand controls a body in rax in 2026.
+
+This decree is normative for:
+- the bindings of the pad, the keys, the mouse and the glass
+- the numbers that define the feel
+- the rules that a binding must obey
+- the places that are reserved for actions that rax does not have
+
+The code obeys this file. If the code and this file disagree, one of them has a defect.
+
+## 2. Versioning Model
+
+- A decree has a year: `'26`, `'27`, `'28`.
+- This decree is a draft until the owner ratifies it. After that, it is frozen.
+- A later decree MUST publish the bindings that it adds, moves and removes.
+
+Terms:
+- MUST: the code obeys the sentence, and a test can fail on it.
+- CAN: the sentence gives a permission.
+- NOTE: the sentence gives a reason or a fact. It is not a rule.
+
+## 3. Conformance Levels
+
+A build of rax CAN claim one or more levels:
+
+1. `Pad`: sections 5 and 9 are true for a standard pad.
+2. `Keys`: sections 6 and 9 are true for a keyboard and a mouse.
+3. `Glass`: sections 7 and 9 are true for a touch screen.
+4. `Feel`: each number in section 8 is in the file that the row names.
+
+Claim format: `Rax Input Decree '26: Pad + Keys + Glass + Feel`.
+
+## 4. Words
+
+- A body is a player on foot.
+- A drone is the eye of a person who has no body in the room.
+- A lock holds the eye on one object.
+- The lens is the zoom. A closed lens is the largest zoom.
+- A tap is a press that ends before the hold time.
+- A hold is a press that continues for the hold time. A meter shows its progress.
+- A latch stays on after the button is released.
+- Standalone: rax is the top page. Hosted: rax is in a frame below the AC prompt.
+
+## 5. Pad
+
+### 5.1 Button table
+
+The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` reads each index.
+`BUTTON` in that file has the same names and the same indexes as this table.
+`Field` is the field of the sample that the button sets. `Edge` is the moment when the field is set.
+
+| Button | Index | Field | Edge | Body on foot |
+| --- | --- | --- | --- | --- |
+| A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
+| B | 1 | cancel | press | Cancel a build. With a lock: tap releases the lock, hold removes the object. |
+| X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
+| Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
+| LB | 4 | buildHeld | hold | Open the build ring. |
+| RB | 5 | focus | press | Lock on, or go into a screen, or release. With no object: the wrist. |
+| LT | 6 | lt | analog | Close the lens. |
+| RT | 7 | rt | analog | Use the item in hand. Fire a gun. |
+| VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
+| START | 9 | start | release | Standalone: tap opens the `$` menu, hold goes to the prompt. |
+| L3 | 10 | zoomRelease | release | First person: latch the sprint. Third person: step the camera distance. |
+| R3 | 11 | none | none | Nothing. Reserved (section 11). |
+| DUP | 12 | dup | press | Nothing. Reserved (section 11). |
+| DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
+| DLEFT | 14 | dleft | press | Get on or off the bike. With a lock: previous object. |
+| DRIGHT | 15 | dright | press | Open the `$` menu. With a lock: next object. |
+| HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
+
+Sticks:
+- The left stick moves the body. Its reach selects the pace (section 8.3).
+- The right stick turns the eye.
+
+Chords:
+- L3 + R3 together MUST toggle the debug layer. Then neither button does its own action until the two are released.
+- VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
+- VIEW + START together MUST do nothing in rax (rule R9).
+- L3 held + right stick, in third person, moves the camera in and out and around the body.
+
+### 5.2 Hold, tap, latch
+
+| Button | Tap | Hold | Hold time |
+| --- | --- | --- | --- |
+| X, item in hand | nothing | drop the item | `HOLD_MS.drop` |
+| B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
+| START, standalone | toggle the `$` menu | go to the prompt | `HOLD_MS.leave` |
+| Y | change the camera | become a drone | `HOLD_MS.drone` |
+| LB | nothing | open the build ring | `HOLD_SECONDS` |
+
+- The sprint latch starts when L3 is released in first person while the left stick is away from rest.
+- The sprint latch ends when the left stick returns to rest.
+- The trigger of a gun has travel (section 8.5). It is not a tap and not a hold.
+
+### 5.3 Other contexts
+
+| Context | Difference from the body on foot |
+| --- | --- |
+| Drone | LB and RB roll. A is fast. X locks on. B releases a lock, or goes home. Y shows the drone from behind. L3 takes a body. VIEW fills the screen. |
+| Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
+| Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
+| Down | A or RT is one tap of the three that stand the body up. A stick moves the pointer. |
+| `$` menu | D-pad or left stick moves. A chooses. B closes. START closes. |
+| Screen (gone into) | Left stick looks around. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT go to the next screen. |
+| Build ring | Right stick points. A adds a choice. B undoes. LB released at the centre builds. |
+| Chalk mode | RT held draws. X builds. B cancels. |
+| Flat scheme (`bop`) | Left stick left and right walks. A or stick up jumps. Stick down ducks. |
+
+- NOTE: Hosted, the prompt page (`system/public/aesthetic.computer/lib/rax-sheet.mjs`) leaves START to rax while the paper is down. START has the same meaning hosted and standalone. A START held for 2 s lifts the paper if rax does not answer.
+- NOTE: A pad that has no sticks has its own layout (`PROFILES` in `rax/controller.mjs`). It has no X to hold, so a tap of X drops the item on that pad.
+
+## 6. Keys and Mouse
+
+| Input | Edge | Body on foot |
+| --- | --- | --- |
+| W A S D | hold | Move at the full pace. |
+| Shift | hold | Walk. On a bike: go down. |
+| Mouse | analog | Turn the eye. The pointer must be locked. |
+| Arrow keys | hold | Turn the eye. |
+| Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
+| Left mouse button | press, hold | Use the item in hand. Fire a gun. An SMG repeats. |
+| Right mouse button | hold | Close the lens. |
+| Z | hold | Close the lens. |
+| Wheel, first person | latch | Close and open the lens. It stays where you leave it. |
+| Wheel, third person | analog | Move the camera in and out. |
+| F, E | press | Lock on, or go into a screen, or release. With no object: use the item in hand. |
+| Q | press | Drop the item in hand. |
+| X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
+| G | press | Open the build prompt. |
+| C | hold | Draw chalk. |
+| R | press | The wrist. Shift + R plays the last game. |
+| V | press | Change between first person and third person. |
+| P | press | Become a drone. As a drone: take a body. |
+| B | press | Get on or off the bike. |
+| T, Enter | press | Open chat. In the lift: ask for a floor (Enter). On a panel: press it (Enter). |
+| Tab, `$` | press | Toggle the `$` menu. |
+| Delete, Backspace | press | Remove the object that the lock or the aim is on. |
+| `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
+| Backquote | press | Toggle the debug layer. |
+| Escape | press | First press releases the mouse. Second press goes to the prompt. It also closes a menu, a ring and a screen. |
+
+- A press of F or E that locks MUST NOT fire. Only a press that was a use repeats an SMG.
+- As a drone: Q and R roll, E is fast, F locks on or fills the screen, B goes home, V shows the drone from behind.
+- When the body is down: Space, Enter, F, E or a click is one tap of the three.
+- NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
+
+## 7. Glass
+
+| Input | Edge | Body on foot |
+| --- | --- | --- |
+| First finger, drag | analog | Move. The first finger is the stick. |
+| Second finger, drag | analog | Turn the eye. |
+| Third finger | press, hold | Use the item in hand. Fire a gun, and hold to repeat. |
+| Finger on the gun card | press, hold | Fire. |
+| Tap on the ground | tap | Walk to that place. |
+| Tap on a loose gun | tap | Walk to it and take it. |
+| Tap on a head, gun in hand | tap | Turn to it and fire. |
+| Finger on a screen | hold | Touch that screen. |
+| Device motion | analog | Turn the eye (gyro). |
+| Bike buttons | press, hold | Shown only on a bike: off, up, down. |
+| Top left block | tap | Go to the prompt. |
+
+## 8. Numbers
+
+Each row gives the file and the text that holds the number. `rax/test/input-decree.test.mjs` fails if the text is not in the file.
+
+### 8.1 Sticks
+
+| Number | Value | File | Text |
+| --- | --- | --- | --- |
+| First dead zone, left and right | 0.10, 0.08 | controller.mjs | `FIRST = [0.1, 0.08]` |
+| Smallest dead zone | 0.03 | controller.mjs | `DEADZONE_MIN = 0.03` |
+| Frames at rest before the stick is learned | 90 | controller.mjs | `REST_FRAMES = 90` |
+| Outer limit | 0.97 | controller.mjs | `OUTER = 0.97` |
+| Look curve exponent | 1.6 | controller.mjs | `LOOK_CURVE = 1.6` |
+| Rim for the turn boost | 0.92 | controller.mjs | `TURN_RIM = 0.92` |
+| Turn boost and its ramp | +1x in 0.25 s | controller.mjs | `TURN_BOOST = 1, TURN_RAMP = 0.25` |
+
+- A dead zone is a circle. The travel outside it is scaled to the full range.
+- A stick that stays at rest for 90 frames gives its rest point. Then its dead zone is two times its noise plus 0.03, and not less than 0.03.
+- The look curve applies to the length of the stick vector, not to each axis.
+- No filter smooths a stick.
+
+### 8.2 Look
+
+| Number | Value | File | Text |
+| --- | --- | --- | --- |
+| Stick yaw | 150 degrees per second | client.mjs | `gamepad.lookX * 150` |
+| Stick pitch | 100 degrees per second | client.mjs | `gamepad.lookY * 100` |
+| Mouse | 0.12 degrees per count | client.mjs | `return 0.12;` |
+| Trackpad | 0.14 to 0.27 degrees per count | client.mjs | `0.14 * (1 + 0.9 * smooth(speed / 2.5))` |
+| Arrow keys, yaw and pitch | 130 and 90 degrees per second | client.mjs | `turnX * 130 * arrowDt` |
+| Finger | 0.25 degrees per pixel | client.mjs | `pad.dx * 0.25` |
+| Pitch limit | 85 degrees up and down | client.mjs | `gamepad.lookY * 100 * dt, -85, 85` |
+
+- The yaw doubles after 0.25 s with the stick past the rim. It returns immediately when the stick comes in.
+- The pitch has no boost.
+- Rax has no invert-Y and no sensitivity setting (section 11).
+- Rax has no `aim assist` (section 11). A lock is a different thing: it holds the eye on an object.
+
+### 8.3 Pace
+
+| Number | Value | File | Text |
+| --- | --- | --- | --- |
+| Full speed (sprint) | 10 m/s | world.mjs | `runSpeed: 10` |
+| Stick walk, to 0.42 of reach | 0.32 of full, 3.2 m/s | controller.mjs | `walk: [0.42, 0.32]` |
+| Stick jog, to 0.84 of reach | 0.65 of full, 6.5 m/s | controller.mjs | `run: [0.84, 0.65]` |
+| Stick sprint, to the rim | 1.0 of full, 10 m/s | controller.mjs | `sprint: [1, 1]` |
+| Blend between two paces | 0.1 of reach | controller.mjs | `GAIT_JOIN = 0.1` |
+| Shift walk on the keys | 0.32 of full | client.mjs | `? GAIT.walk[1] : 1` |
+| Pace with a gun and a closed lens | 0.45 of pace | client.mjs | `AIM_PACE = 0.45` |
+| Zoom at which that pace is reached | 2.2x | client.mjs | `AIM_FULL = 2.2` |
+| Ground acceleration | 14 | world.mjs | `groundAccel: 14` |
+| Ground friction | 8 | world.mjs | `groundFriction: 8` |
+| Air acceleration | 35 | world.mjs | `airAccel: 35` |
+| Sprint from rest | 10 m/s in 7 ticks | test/gait.test.mjs | `a sprint is 10 m/s in seven ticks` |
+| Stop from a sprint | 0.81 m | test/gait.test.mjs | `stops in 0.81 m` |
+
+- The keys move at the full speed. Shift is the slower pace. NOTE: this keeps the speed that the keys had before this decree.
+- The latch of L3 gives the full speed in each direction of the stick.
+- The pace with a gun applies only when the item in hand is a gun.
+
+### 8.4 Jump
+
+| Number | Value | File | Text |
+| --- | --- | --- | --- |
+| Jump velocity | 10 m/s | world.mjs | `jumpVelocity: 10` |
+| Gravity | 28 m/s² | world.mjs | `gravity: 28` |
+| Second jump | +3 m/s in 0.4 s | world.mjs | `doubleJump: 3, doubleWindow: 0.4` |
+| Ledge reach | 1.5 m | world.mjs | `LEDGE_REACH = 1.5` |
+| Reach of a jump from a sprint | 7 m | test/gait.test.mjs | `a running jump carries 7 m` |
+
+- A jump is a press. A held button MUST NOT jump again when the body lands.
+- A held jump counts in the air, where it climbs a ledge, and on a bike.
+- NOTE: the height of one jump is 10² / (2 x 28) = 1.79 m. This value is calculated, not measured.
+
+### 8.5 Lens and trigger
+
+| Number | Value | File | Text |
+| --- | --- | --- | --- |
+| Largest zoom | 2.5x | screen-lod.mjs | `MAX_FOCUS_ZOOM = 2.5` |
+| LT pressure at which the lens starts | 0.06 | client.mjs | `gamepad.lt > 0.06` |
+| Trigger break | 0.62 | controller.mjs | `TRIGGER_BREAK = 0.62` |
+| Trigger reset | 0.30 | controller.mjs | `TRIGGER_RESET = 0.3` |
+| Time between SMG rounds | 0.09 s | match.mjs | `AUTO_SECONDS = 0.09` |
+| Camera distances, third person | 2, 4, 7, 11 m | client.mjs | `BOOM_STEPS = [2, 4, 7, 11]` |
+
+- The lens divides the turn rate of the stick, the mouse, the arrow keys, the finger and the gyro by the zoom.
+- LT is analog. The zoom follows the pressure. Z and the right mouse button give the full pressure.
+- A gun fires when RT passes the break. It does not fire again until RT is below the reset.
+- An SMG repeats while RT stays above the reset after a break.
+
+### 8.6 Hold and tap
+
+| Number | Value | File | Text |
+| --- | --- | --- | --- |
+| Hold X to drop | 450 ms | controller.mjs | `drop: 450` |
+| Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
+| Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
+| Hold Y for a drone | 700 ms | controller.mjs | `drone: 700` |
+| Hold LB for the ring | 0.45 s | radial.mjs | `HOLD_SECONDS = 0.45` |
+| Shortest hold that shows the meter | 110 ms | client.mjs | `now - since < 110` |
+| Tap on glass, longest time | 280 ms | touch.mjs | `TAP_MS = 280` |
+| Tap on glass, longest travel | 12 px | touch.mjs | `TAP_PX = 12` |
+
+### 8.7 Clock and network
+
+| Number | Value | File | Text |
+| --- | --- | --- | --- |
+| Tick rate | 60 Hz | world.mjs | `HZ = 60` |
+| Commands that the client can run ahead | 240 | world.mjs | `HORIZON = 240` |
+| Commands in one message | 12 | match.mjs | `INPUT_BATCH = 12` |
+
+- The client samples the pad one time for each picture frame.
+- The client makes one command for each tick. A command has a number, the yaw, the pitch, the move and the buttons.
+- The client moves its own body with each command immediately. It does not wait for the server.
+- The server runs each command one time, in order.
+- When the server answers, the client takes the server state and runs again the commands that the server did not see (`reconcile` in `rax/net.mjs`).
+
+## 9. Rules
+
+- R1. The core MUST agree with the genre. The core is this list:
+  - Pad: the left stick moves, the right stick looks, LT aims, RT fires, A jumps.
+  - Keys: W A S D moves, Space jumps, Shift changes the pace, Escape goes back.
+  - Mouse: the mouse looks, the left button fires, the right button aims.
+- R2. A bare press of X, B or START MUST NOT destroy, drop or leave. These buttons are reflexes in other games. The destructive action needs a hold with a meter.
+- R3. Each binding that a legend shows MUST be read by code. Each binding that code reads MUST be in this file.
+- R4. An analog control MUST stay analog. LT gives a zoom in proportion. The left stick gives a pace in proportion.
+- R5. A tap and a hold of one button MUST NOT have opposite results. The hold is the stronger form of the tap, or the tap does nothing.
+- R6. The pad, the keys and the glass MUST each reach each action that a body needs to play: move, look, jump, use, lock, build and leave.
+- R7. One trigger has one break and one reset for all guns.
+- R8. A control that changes with context MUST be named in section 5.3.
+- R9. VIEW + START together, and a tap of HOME, belong to the Slab app on the host Mac. Rax MUST NOT bind them. START and VIEW act on release. Thus rax sees the pair before it sees one button.
+- R10. The debug layer MUST NOT be on one button of the pad.
+- R11. The speed of a player who uses the default controls MUST NOT become slower because of a new binding.
+
+## 10. Comparison
+
+Sources, read 2026-11-29:
+- Call of Duty: Black Ops 6 and Warzone: https://www.thegamer.com/call-of-duty-black-ops-6-keybinds-controller-buttons-guide/
+- Fortnite, Builder Pro: https://dotesports.com/fortnite/news/the-best-fortnite-controller-settings-and-sensitivity-configuration and https://keymap.io/controls/fortnite/
+- Apex Legends: https://help.ea.com/en/articles/apex-legends/pc-and-controller-settings/
+- Halo Infinite: https://www.halopedia.org/HINF:Control_schemes
+- Destiny 2: https://www.mejoress.com/destiny-2-controls-pc-playstation-xbox/
+- Counter-Strike 2: https://www.bisecthosting.com/blog/counter-strike-2-cs2-controls-mouse-keyboard-pc
+
+Pad:
+
+| Action | CoD | Fortnite | Apex | Halo | Destiny 2 | Rax | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Move, look | LS, RS | LS, RS | LS, RS | LS, RS | LS, RS | LS, RS | Same |
+| Aim | LT | LT | LT | LT | LT | LT, analog | Same |
+| Fire | RT | RT | RT | RT | RT | RT | Same |
+| Jump | A | A | A | A | A | A | Same |
+| Sprint | L3 | L3 | L3 | L3 | L3 | L3 latch, or the rim | Same. The rim is more. |
+| Crouch | B | R3 | B | B | B | none | Reserved |
+| Reload | X | X | X | X | X | none. X tap in hand is empty. | Reserved |
+| Melee | R3 | Y | R3 | R3 | RB | none. R3 is empty. | Reserved |
+| Weapon change | Y | LB, RB | Y | Y | Y | none. Y is the camera. | Different. Rax has one item in hand and two views. |
+| Build | none | B | none | none | none | LB hold | Different. Rax builds from a ring of words. |
+| Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
+| Menu | Menu | Menu | Menu | Menu | Menu | START tap: `$` menu | Same place |
+| Map, scores | View | View | View | View | View | VIEW tap: full screen | Different. Rax has no map. |
+
+Keys and mouse:
+
+| Action | CoD | Fortnite | Apex | Halo | Destiny 2 | CS2 | Rax | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Move | WASD | WASD | WASD | WASD | WASD | WASD | WASD | Same |
+| Fire | LMB | LMB | LMB | LMB | LMB | LMB | LMB | Same |
+| Aim | RMB | RMB | RMB | RMB | RMB | RMB | RMB, Z | Same |
+| Jump | Space | Space | Space | Space | Space | Space | Space | Same |
+| Shift | sprint | sprint | sprint | sprint | sprint | walk | walk | Same as CS2. The default pace is the top speed. |
+| Crouch | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | none | Reserved |
+| Reload | R | R | R | R | R | R | none. R is the wrist. | Different |
+| Interact | F | E | E | E | E | E | F, E | Same |
+| Melee | V | F | V | F | C | none | none | Reserved |
+| Weapon change | wheel, 1 2 | wheel, 1 to 5 | wheel | wheel, V | wheel, 1 2 3 | wheel, 1 to 5 | none. The wheel is the lens. | Different |
+| Drop | none | none | none | none | none | G | Q | Different |
+| Chat | Enter | Enter | Enter | Y | Enter | Y | Enter, T | Same |
+| Scores | Tab | Tab | Tab | Tab | Tab | Tab | Tab: `$` menu | Same place |
+| Menu | Esc | Esc | Esc | Esc | Esc | Esc | Esc: mouse, then prompt | Different. Rax has no pause. |
+
+- NOTE: some rows of the sources came from memory and not from the page: the hold of LT and RMB in CoD, and VIEW and Menu in CoD. The Fortnite sources disagree on the build keys.
+
+## 11. Reserved Places
+
+Rax does not have these actions. If a later change adds one, it MUST use the place in this table.
+
+| Action | Pad | Keys and mouse | Note |
+| --- | --- | --- | --- |
+| Crouch, slide | B tap, when there is no lock and no build | Left Ctrl | `pmove.mjs` has `BTN.CROUCH`. Rax does not set it. |
+| Reload | X tap, with a gun in hand | R, and the wrist moves to another key | X tap in hand is empty for this. |
+| Melee | R3 | Mouse button 4 | R3 alone is empty for this. |
+| Weapon change | DUP next, hold Y is not available | 1 to 5 | The wheel stays the lens. |
+| Ping | DDOWN | Middle mouse button | |
+| Scores | START tap and Tab, in a scheme that has scores | Tab | The `$` menu stays on DRIGHT and `$`. |
+| Invert-Y | a setting, no binding | a setting, no binding | Apply it where section 8.2 has the rates. |
+| Sensitivity | a setting, no binding | a setting, no binding | A multiplier on the rates of section 8.2. |
+| Aim assist | pad only, off by default | none | Apply it in `client.mjs` where the stick turns the eye. |
+
+## 12. Conformance Test Suite
+
+`rax/test/input-decree.test.mjs` holds the code to this file:
+- It reads the table of 5.1 and compares each index with `BUTTON` in `rax/controller.mjs`.
+- It presses each button on a `Controller` and checks the field and the edge of the row.
+- It reads each table of section 8 and checks that the text is in the file.
+- It checks the chords, the latch, the hold times and the trigger.
+
+The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, `sticklessDrone`) and in each scheme (`rax/bop.mjs`).
+
+## 13. How to Change This Decree
+
+1. Change the binding in the code.
+2. Change the row in this file in the same commit.
+3. Change each legend that shows the binding in the same commit.
+4. Change or add the test in the same commit.
+5. If the action comes from section 11, move its row to section 5, 6 or 7.
+6. Run `node --test rax/test/input-decree.test.mjs`.
+7. Run `npm run ste -- rax/INPUT.md`.
+
+## 14. Open Draft Items
+
+- A pad that has no sticks drops on a tap of X.
+- Keys have no full screen for a body. The pad has no chat.
+- No person played this layout before the decree was written. The numbers of section 8 come from the code, not from play.

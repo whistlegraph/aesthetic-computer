@@ -355,7 +355,7 @@ addEventListener("keydown", (e) => {
 // at /rax/, 2026-11-22). There START goes home (lib/pad-cursor.mjs).
 // START acts when it is let go, and not if View was held with it: the two
 // together are Slab's, which takes the pad for the Mac's pointer.
-let startWas = false, withView = false;
+let startWas = false, withView = false, startAt = 0;
 setInterval(() => {
   let down = false, view = false;
   try {
@@ -366,9 +366,14 @@ setInterval(() => {
     }
   } catch {}
   if (down && view) withView = true;
+  // While the paper is down START is rax's own (2026-11-29, the Rax Input
+  // Decree): tapped it is rax's $ menu, held it leaves, and rax says so
+  // (`rax:sheet:leave`). Here it only lifts the paper from the prompt's side.
+  // A guest that does not answer is still left: START held two seconds.
+  if (down && !startWas) startAt = performance.now();
+  if (down && state === "open" && !withView && startAt && performance.now() - startAt > 2000) { startAt = 0; hide(); }
   if (!down && startWas && !withView && document.hasFocus()) {
-    if (state === "open") hide();
-    else if (state === "parked" && !away) show();
+    if (state === "parked" && !away) show();
   }
   if (!down && !view) withView = false;
   startWas = down;

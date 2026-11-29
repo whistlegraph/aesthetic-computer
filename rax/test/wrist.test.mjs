@@ -233,7 +233,7 @@ test('the page spends Escape and B on the wrist before anything else hears them'
   assert.match(client.slice(key, key + 400), /step !== 'pass'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\);[^\n]*return; \}/, 'and returns: one press does one thing');
   const b = client.indexOf('if (deckOut() && gamepad.cancel) { stowDeck(true);');
   assert.ok(b > 0 && /gamepad\.cancel = false; \}/.test(client.slice(b, b + 120)), 'B is taken and let go of');
-  for (const later of ['if (lockOn && seat >= 0 && gamepad.cancel']) assert.ok(client.indexOf(later) > b, 'before B\'s other meanings');
+  for (const later of ['const lockedOn = !!lockOn && seat >= 0']) assert.ok(client.indexOf(later) > b, 'before B\'s other meanings');
   assert.ok(!/LEAVES_TAPE = new Set\(\[[^\]]*'Escape'/.test(client), 'Escape is not also a step');
 });
 

@@ -123,7 +123,8 @@ export const SCHEME = Object.freeze({
       ['land on a head'],
       [['t', 'KeyT'], ' chat / ', ['$', 'Digit4'], ' menu / ', ['`', 'Backquote'], ' boxes'],
     ],
-    pad: ['[LS] move / [LT] jump', '[LS] down to duck', 'land on a head', '[START] $ menu'],
+    // (2026-11-29: the pad's row said [LT] jumps, which nothing read; A and the stick pushed up do. [START] is the $ menu, which it is now when standing alone; under the prompt it is the prompt's.)
+    pad: ['[LS] move / [A] or up: jump', '[LS] down to duck', 'land on a head', '[D>] $ menu'],
     touch: [],
   }),
 });

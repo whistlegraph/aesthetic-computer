@@ -1,0 +1,138 @@
+// 📜 The Rax Input Decree (INPUT.md) held to the code (2026-11-29): its table of the pad's buttons is read and set against controller.mjs, button by button, and every number it gives is looked for in the file it names. A binding changed in one and not the other fails here.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT, neutralPad } from '../controller.mjs';
+
+const here = (name) => new URL(`../${name}`, import.meta.url);
+const decree = readFileSync(here('INPUT.md'), 'utf8');
+// The rows of the table under a heading, as arrays of cells.
+function table(heading) {
+  const from = decree.indexOf(heading);
+  assert.ok(from >= 0, `the decree has "${heading}"`);
+  const lines = decree.slice(from).split('\n').slice(1);
+  const start = lines.findIndex((l) => l.startsWith('|'));
+  const rows = [];
+  for (const l of lines.slice(start)) { if (!l.startsWith('|')) break; rows.push(l.split('|').slice(1, -1).map((c) => c.trim())); }
+  return rows.slice(2);
+}
+const blank = () => ({ id: 'Xbox test pad', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) });
+// A controller that has been sampled once with focus, so an edge can be an edge.
+// (A stick is stirred first: a pad whose d-pad is pressed before either stick has moved is taken for one with no sticks, controller.mjs.)
+function fresh() { const c = new Controller(), p = blank(); c.sample([p]); p.axes = [0.3, 0, 0, 0]; c.sample([p]); p.axes = [0, 0, 0, 0]; c.sample([p]); return { c, p, set: (i, v = 1) => { p.buttons[i] = { pressed: v > 0.5, value: v }; }, sample: () => c.sample([p]) }; }
+
+test('the decree\'s pad table is the controller\'s: every index, and what each button sets and when', () => {
+  const rows = table('### 5.1 Button table');
+  assert.equal(rows.length, 17, 'the standard mapping has seventeen buttons and the decree a row for each');
+  assert.deepEqual(Object.fromEntries(rows.map(([name, index]) => [name, Number(index)])), BUTTON);
+  for (const [name, index, field, edge] of rows) {
+    const i = Number(index), { set, sample } = fresh();
+    if (edge === 'press') { set(i); assert.ok(sample()[field], `${name} sets ${field} as it goes down`); assert.ok(!sample()[field], `${name}: ${field} is an edge, not a hold`); }
+    else if (edge === 'hold') { set(i); sample(); assert.ok(sample()[field], `${name} holds ${field}`); set(i, 0); assert.ok(!sample()[field]); }
+    else if (edge === 'release') { set(i); assert.ok(!sample()[field], `${name} does nothing going down`); set(i, 0); assert.ok(sample()[field], `${name} sets ${field} as it is let go`); }
+    else if (edge === 'analog') { set(i, 0.4); assert.equal(sample()[field], 0.4, `${name} is its pressure`); }
+    else if (edge === 'none') {
+      set(i); const got = sample(), idle = neutralPad();
+      for (const k of Object.keys(idle)) assert.equal(JSON.stringify(got[k]), JSON.stringify(idle[k]), `${name} alone sets nothing (${k})`);
+    } else assert.fail(`${name}: the decree's edge "${edge}" is not one this test knows`);
+  }
+});
+
+test('every number the decree gives is in the file it names', () => {
+  let seen = 0;
+  for (const heading of ['### 8.1 Sticks', '### 8.2 Look', '### 8.3 Pace', '### 8.4 Jump', '### 8.5 Lens and trigger', '### 8.6 Hold and tap', '### 8.7 Clock and network']) {
+    for (const [what, , file, text] of table(heading)) {
+      const snippet = /^`(.*)`$/.exec(text)?.[1];
+      assert.ok(snippet, `${what}: the text is given in code marks`);
+      assert.ok(readFileSync(here(file), 'utf8').includes(snippet), `${what}: "${snippet}" is in ${file}`);
+      seen++;
+    }
+  }
+  assert.ok(seen > 40, `${seen} numbers were looked for`);
+  // (And the ones this file can hold in its hand.)
+  assert.deepEqual(HOLD_MS, { drop: 450, remove: 600, leave: 700, drone: 700 });
+  assert.deepEqual([TRIGGER_BREAK, TRIGGER_RESET], [0.62, 0.3]);
+  assert.deepEqual([GAIT.walk[1], GAIT.run[1], GAIT.sprint[1]], [0.32, 0.65, 1]);
+});
+
+test('L3 and R3 together are the debugging layer, once, and neither is itself until both are up; R3 alone is nothing', () => {
+  const { set, sample } = fresh();
+  set(BUTTON.R3); assert.equal(sample().debug, false, 'R3 alone');
+  set(BUTTON.L3); let s = sample(); assert.equal(s.debug, true, 'the second of the pair'); assert.equal(s.zoomClick, false);
+  assert.equal(sample().debug, false, 'once');
+  set(BUTTON.R3, 0); s = sample(); assert.ok(!s.debug && !s.zoomHeld, 'L3 still down after the pair is not a held L3');
+  set(BUTTON.L3, 0); assert.equal(sample().zoomRelease, false, 'and letting it go is not a click');
+  set(BUTTON.L3); sample(); set(BUTTON.L3, 0); assert.equal(sample().zoomRelease, true, 'a click of its own again');
+});
+
+test('an L3 click holds the sprint where the client says it may, until the stick rests', () => {
+  const { c, p, set, sample } = fresh();
+  const click = () => { set(BUTTON.L3); sample(); set(BUTTON.L3, 0); return sample(); };
+  p.axes = [0, -0.7, 0, 0];
+  const jog = sample(); assert.ok(Math.abs(jog.fwd - 0.65) < 0.02 && !jog.sprinting, `part way out is the run pace (${jog.fwd})`);
+  assert.equal(click().sprinting, false, 'not behind the body, where L3 is the camera');
+  c.latchable = true;
+  let s = click(); assert.ok(s.sprinting && Math.abs(s.fwd - 1) < 1e-9, `latched: the full pace from part of a stick (${s.fwd})`);
+  p.axes = [0.3, -0.3, 0, 0]; s = sample(); assert.ok(s.sprinting && Math.abs(Math.hypot(s.fwd, s.right) - 1) < 1e-9, 'whichever way it points');
+  p.axes = [0, 0, 0, 0]; assert.equal(sample().sprinting, false, 'at rest it is let go');
+  p.axes = [0, -0.7, 0, 0]; s = sample(); assert.ok(!s.sprinting && s.fwd < 0.7, 'and does not come back by itself');
+  click(); c.latchable = false; assert.equal(sample().sprinting, false, 'nor outlast its place');
+  p.axes = [0, 0, 0, 0]; c.latchable = true; assert.equal(click().sprinting, false, 'a click at rest holds nothing');
+  p.axes = [0, -1, 0, 0]; assert.ok(Math.abs(sample().fwd - 1) < 1e-9, 'the rim is the sprint without it');
+});
+
+test('View held makes the d-pad the density and is then not a full screen; bare, the d-pad is a d-pad', () => {
+  const { set, sample } = fresh();
+  set(BUTTON.DUP); let s = sample(); assert.ok(s.dup && s.density === 0 && s.floorDirection === 1, 'bare: up, and a floor in the car');
+  set(BUTTON.DUP, 0); sample();
+  set(BUTTON.VIEW); sample();
+  set(BUTTON.DUP); s = sample(); assert.deepEqual([s.density, s.dup, s.floorDirection], [1, false, 0], 'with View: sharper, and no floor');
+  assert.equal(sample().density, 0, 'a step a press');
+  set(BUTTON.DUP, 0); set(BUTTON.DDOWN); assert.equal(sample().density, -1);
+  set(BUTTON.DDOWN, 0); set(BUTTON.VIEW, 0); assert.equal(sample().swap, false, 'that View does not fill the screen');
+  set(BUTTON.VIEW); sample(); set(BUTTON.VIEW, 0); assert.equal(sample().swap, true, 'a View of its own does');
+});
+
+test('START and View act when let go and are silent together; START says while it is held', () => {
+  const { set, sample } = fresh();
+  set(BUTTON.START); let s = sample(); assert.ok(s.startHeld && !s.start);
+  set(BUTTON.START, 0); s = sample(); assert.ok(s.start && !s.startHeld);
+  set(BUTTON.START); sample(); set(BUTTON.VIEW); s = sample(); assert.ok(!s.startHeld && s.density === 0, 'the pair is Slab\'s');
+  set(BUTTON.START, 0); assert.equal(sample().start, false);
+  set(BUTTON.VIEW, 0); assert.equal(sample().swap, false);
+});
+
+test('a button that is one thing tapped and another held: holdTap', () => {
+  const st = {};
+  assert.deepEqual(holdTap(st, false, 0, 600), { fired: false, tap: false, since: null });
+  assert.deepEqual(holdTap(st, true, 1000, 600), { fired: false, tap: false, since: 1000 });
+  assert.deepEqual(holdTap(st, true, 1300, 600), { fired: false, tap: false, since: 1000 });
+  assert.deepEqual(holdTap(st, false, 1400, 600), { fired: false, tap: true, since: null }, 'let go early: a tap');
+  holdTap(st, true, 2000, 600);
+  assert.deepEqual(holdTap(st, true, 2600, 600), { fired: true, tap: false, since: null }, 'held the whole time: it fires, once');
+  assert.equal(holdTap(st, true, 3000, 600).fired, false);
+  assert.deepEqual(holdTap(st, false, 3100, 600), { fired: false, tap: false, since: null }, 'and letting go after is not a tap as well');
+  assert.equal(holdTap(st, true, 4000, 600).since, 4000, 'and it starts over');
+});
+
+test('a gun\'s trigger has one break and one reset, for the shot and for the repeat', () => {
+  const st = {}, pull = (v) => trigger(st, v);
+  assert.deepEqual(pull(0.5), { fired: false, down: false }, 'the browser\'s "pressed" is not a shot');
+  assert.deepEqual(pull(0.61), { fired: false, down: false });
+  assert.deepEqual(pull(0.62), { fired: true, down: true }, 'it breaks at the break');
+  assert.deepEqual(pull(1), { fired: false, down: true }, 'held, no second shot');
+  assert.deepEqual(pull(0.5), { fired: false, down: true }, 'eased to a half it is still down: the repeat goes on');
+  assert.deepEqual(pull(0.3), { fired: false, down: true });
+  assert.deepEqual(pull(0.29), { fired: false, down: false }, 'under the reset it is up');
+  assert.deepEqual(pull(0.5), { fired: false, down: false }, 'and a half does not start it again');
+  assert.equal(pull(0.7).fired, true);
+});
+
+test('the legends say what the decree says: no button named that it does not bind, and the old bare presses are gone', async () => {
+  const view = readFileSync(here('view.mjs'), 'utf8'), bop = readFileSync(here('bop.mjs'), 'utf8');
+  const legend = view.slice(view.indexOf('export const LEGEND'), view.indexOf('// Each action has its own colour'));
+  for (const gone of ["'[RT] use / [X] drop'", "[RB] lock or go in / [B] remove", "' prompt'],", "'[START] prompt / [D>] $ menu / [DV] density'"]) assert.ok(!legend.includes(gone), `the legend no longer says ${gone}`);
+  for (const said of ['hold [X] drop', 'hold [B] remove', '[L3] sprint', 'hold [BACK]: [DV] density', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' walk'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
+  assert.ok(!bop.includes("'[LS] move / [LT] jump'") && bop.includes('[A] or up: jump'), 'bop says A jumps, not LT');
+  assert.ok(!/\[R3\]/.test(legend), 'R3 alone is not in a legend');
+});

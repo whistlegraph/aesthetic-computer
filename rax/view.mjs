@@ -56,29 +56,39 @@ const reticleStrokes = cursorCells().filter(([, , ink]) => ink !== cursorInks.gl
 // What each kind of input does, one line per hand, as Oskiewar lists its
 // controls: the same world plays from a keyboard alone, a pad or a touchscreen.
 // A key is [label, code]; it lights while held. Plain strings are the verbs.
+// (START under the prompt is the prompt's own page's: it turns the paper, one press, and this page does nothing with it. Standing alone it is the $ menu, and held it is the way out. The row says which.)
+const HOSTED = typeof window !== 'undefined' && window.parent !== window && new URLSearchParams(window.location?.search || '').get('embed') === 'prompt'; // (as client.mjs `hosted`)
+const START_ROWS = ['[START] [D>] $ menu', 'hold [START] prompt']; // (the same under the prompt as standing alone, since lib/rax-sheet.mjs leaves START to rax while the paper is down)
 export const LEGEND = {
   // Lines stay under thirty columns so a phone or a narrow window shows them whole.
   // Keys and pad list the same actions, row for row (2026-11-08).
+  // 📜 Every row here is read by the code and laid down in INPUT.md (The Rax Input Decree, 2026-11-29: X and B destroy only when held, START and Tab are the $ menu, the right button and Z are the lens, Shift walks, L3 sprints, G builds and Enter chats). A binding changed is changed there, here and in the tests together.
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
-    [['space', 'Space'], ' jump / ', ['v', 'KeyV'], ' camera / ', ['p', 'KeyP'], ' drone'],
-    [['f', 'KeyF'], ' lock or use / ', ['q', 'KeyQ'], ' drop'],
-    [['x', 'KeyX'], ' paint / ', ['enter', 'Enter'], ' build'],
+    [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' walk'],
+    [['v', 'KeyV'], ' camera / ', ['p', 'KeyP'], ' drone'],
+    [['z', 'KeyZ'], ' or right button: zoom'],
+    [['f', 'KeyF'], ['e', 'KeyE'], ' lock or use / ', ['q', 'KeyQ'], ' drop'],
+    [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
     [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
-    [['$', 'Digit4'], ' menu / ', ['t', 'KeyT'], ' chat / ', ['tab', 'Tab'], ' prompt'],
+    [['tab', 'Tab'], ['$', 'Digit4'], ' menu / ', ['t', 'KeyT'], ['enter', 'Enter'], ' chat'],
+    [['esc', 'Escape'], ' twice: prompt'],
   ],
   pad: [
     '[LS] move / [RS] look',
     '[A] jump / [LT] zoom',
-    '[Y] camera / [L3] distance',
+    '[L3] sprint / [Y] camera',
+    'behind: [L3] distance',
     'hold [L3]: [RS] zoom, swing',
     'hold [Y] drone',
-    '[RT] use / [X] drop',
+    '[RT] use / hold [X] drop',
     '[X] paint / hold [LB] build',
-    '[RB] lock or go in / [B] remove',
+    '[RB] lock or go in',
+    '[B] let go / hold [B] remove',
     '[RB] wrist / [B] back',
-    '[START] prompt / [D>] $ menu / [DV] density',
+    ...START_ROWS,
+    'hold [BACK]: [DV] density',
     ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
   ],
   touch: [],
@@ -102,11 +112,13 @@ const sticklessLegend = (p) => [
   '[D+] move / [L] [R] strafe',
   'hold [L][R]: [D+] look',
   `[A] jump / [Y] camera / [${p.use}] use`,
-  `[${p.lock}] lock or go in / [B] remove`,
-  '[X] paint or drop / [START] prompt',
+  `[${p.lock}] lock or go in`,
+  '[B] let go / hold [B] remove',
+  '[X] paint or drop',
+  ...START_ROWS.map((row) => row.replace(' / [D>] $ menu', '').replace('[D>] ', '')),
   'hold [X]: [L] build / [R] zoom',
   PLAIN_ROOF ? 'hold [X]: [D>] $ menu' : 'hold [X]: [D>] $ menu / [D<] bike',
-  'hold [X]: [DV] density',
+  'hold [X][BACK]: [DV] density',
 ];
 const sticklessDrone = () => [
   '[D+] move / [L] [R] strafe',
@@ -3748,7 +3760,7 @@ export async function createView(canvas) {
       const verb = holding ? { shoot: 'shoot', poke: 'poke', throw: 'throw' }[holding.item] : null;
       const carry = holding
         ? pad
-          ? `[RT] ${verb} / [X] drop`
+          ? `[RT] ${verb} / hold [X] drop`
           : input === 'touch'
             ? null
             : `f or click ${verb} / q drop`
@@ -3756,7 +3768,7 @@ export async function createView(canvas) {
       const drawing = chalkMode
         ? pad
           ? `chalk ${chalkMode.text}: hold [RT] draw / [X] build / [B] cancel`
-          : `chalk ${chalkMode.text}: hold c or right click / enter build / esc cancel`
+          : `chalk ${chalkMode.text}: hold c / enter build / esc cancel`
         : null;
       const whose = (o) =>
         o.panel || o.screen
@@ -3764,7 +3776,7 @@ export async function createView(canvas) {
         : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
           ? pad ? `${spectator ? '[X]' : '[RB]'} ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
           : spectator ? pad ? '[X] lock on' : '{f} lock on' : o.owner === owner
-            ? pad ? '[RB] lock on' : '{enter} change / {f} lock on'
+            ? pad ? '[RB] lock on' : '{g} change / {f} lock on'
             : pad ? '[RB] lock on' : '{f} lock on';
       const paintHint = !stage && !focusObject && floorAim && !holding && input !== 'touch' ? (pad ? '[X] paint the floor' : '{x} paints the floor') : null;
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
@@ -3785,10 +3797,10 @@ export async function createView(canvas) {
             ...(pad
               ? spectator ? ['[RS] cursor / [DH] next', '[X] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
-                : ['[B] remove', '[RS] cursor / [DH] next', '[RB] unlock']
+                : ['hold [B] remove', '[RS] cursor / [DH] next', '[B] [RB] unlock']
               : focusObject.wall
                 ? ['{f} unlock']
-                : [`${mine ? '{enter} change / ' : ''}{del} remove`, '{[} {]} next / {f} unlock']),
+                : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / {f} unlock']),
           ].join('\n')
         : null;
       // What the highlighted object offers ([B] remove, [RB] unlock, its
@@ -3811,7 +3823,7 @@ export async function createView(canvas) {
         : car
           ? pad ? '[DV] tap a floor / hold for roof or B1' : '{enter} pick a floor'
         : paintHint ? paintHint
-        : pad || stage ? null : '{enter} to build');
+        : pad || stage ? null : '{g} to build');
       const building = jobs.find((j) => j.owner === owner) || jobs[0];
       const elapsed = building
         ? Math.max(0, Math.floor((Date.now() - building.startedAt) / 1000))
@@ -4756,7 +4768,7 @@ export async function createView(canvas) {
         bottom = H / 2 - safeY - h;
       // Beside it, what Escape does next: with the mouse held it frees the mouse, and with the mouse free it goes to the prompt.
       // (With a goal in the room, the goal stands here instead: what there is to do, and how much of it is left.)
-      let label = input === 'touch' ? [] : hintSpans(input === 'pad' ? '[START] to prompt' : locked ? '{esc} to use mouse' : '{esc} to prompt', THEME.dim); // (a pad's way back is START)
+      let label = input === 'touch' ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : locked ? '{esc} to use mouse' : '{esc} to prompt', THEME.dim); // (a pad's way back is START)
       // 📐 (Fitted: the wave, then the count, go when the line is wider than the screen less the top right's share.)
       while (goal && label.length > 1 && smallSpanWidth(label, unit) > W * 0.6) label = label.slice(0, -1);
       const labelW = smallSpanWidth(label, unit);

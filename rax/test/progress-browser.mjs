@@ -126,7 +126,7 @@ try {
     await a.locator('canvas').click();
     await a.waitForFunction(() => !!document.pointerLockElement);
   }
-  await a.keyboard.press('Enter');
+  await a.keyboard.press('KeyG');
   await a.keyboard.type(
     butterfly
       ? 'a colorful butterfly, flying gently with flapping wings'
@@ -237,7 +237,7 @@ try {
     await a.keyboard.press('KeyV');
     await a.screenshot({ path: 'tmp/rax/hands-third.png' });
     await a.keyboard.press('KeyV');
-    await a.keyboard.press('Enter');
+    await a.keyboard.press('KeyG');
     await a.waitForFunction(() => document.querySelector('canvas').raxStats.promptOpen);
     assert.equal(await a.evaluate(() => !!document.pointerLockElement), false);
     assert.equal(app.rooms.get('progress').match.rockets.length, 0, 'hands open prompt without firing');
@@ -245,7 +245,7 @@ try {
   }
   // Only the local controlled builder is used for the cancellation check.
   if (!live) {
-    await a.keyboard.press('Enter');
+    await a.keyboard.press('KeyG');
     await a.keyboard.type('add a hat');
     await a.keyboard.press('Enter');
     await a.waitForFunction(
