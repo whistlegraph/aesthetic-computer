@@ -1177,6 +1177,16 @@ async function boot({
   if (MacOS) resolution(undefined, undefined, 0);
   promptSend = send;
   promptNeedsPaint = needsPaint;
+  promptVisit += 1;
+  promptAway = false;
+  making = null;
+  // A word still being drawn when the prompt was left, or the page was
+  // refreshed, is rejoined: the server replays the drawing so far.
+  Promise.resolve(store[MAKING_KEY] ?? store.retrieve?.(MAKING_KEY)).then((pending) => {
+    if (!pending?.word) return;
+    if (Date.now() - pending.at > MAKING_FRESH_MS) return forgetMaking(store);
+    if (!promptAway && !making) sketch(api, pending.word);
+  }).catch(() => {});
   cachedGizmo = gizmo; // Cache gizmo for use in act() function
   ellipsisTicker = new gizmo.EllipsisTicker();
   if (store["prompt:theme"]) theme = store["prompt:theme"];
@@ -1557,6 +1567,42 @@ async function halt($, text) {
   return result;
 }
 
+// 🪄 A word being drawn: its name and the code as it arrives. The server owns
+// the drawing (one job per word, replayed from its first letter to whoever
+// asks), so the word alone is enough to rejoin it: it is kept in the store
+// until the drawing is on screen, and a prompt that comes back to it, from
+// another piece or after a refresh, picks the same drawing up where it is.
+let making = null; // { word, body }
+let makingVeil = null; // the palette whose background was thinned, and its alpha before
+let promptVisit = 0, promptAway = false;
+const MAKING_KEY = "prompt:making", MAKING_FRESH_MS = 180000;
+
+function forgetMaking(store) {
+  try { store[MAKING_KEY] = undefined; } catch {}
+  try { store.delete?.(MAKING_KEY)?.catch?.(() => {}); } catch {}
+}
+
+// The lines of a drawing that have arrived whole, without its tune: what can
+// be painted behind the code while the rest is written.
+function makingPreview(body) {
+  let text = body.split("\u0000")[0];
+  const again = text.lastIndexOf("; once more\n");
+  if (again !== -1) text = text.slice(again + 12);
+  const lines = text.split("\n");
+  lines.pop(); // still being written
+  return lines.filter((raw) => {
+    const line = raw.trim();
+    if (!line || line.startsWith(";") || line.startsWith("`") || /^\(?(melody|clock)\b/.test(line)) return false;
+    if (/[\w.)][-+*/]\(/.test(line)) return false; // would blank the frame
+    let depth = 0;
+    for (const ch of line) {
+      if (ch === "(") depth++;
+      if (ch === ")" && --depth < 0) return false;
+    }
+    return depth === 0;
+  }).join("\n");
+}
+
 // One generated KidLisp drawing per word, with a tune on the synced UTC clock,
 // cached server-side by Aesel (`/api/aesel-sketch`). Returns `{ left: true }` once the drawing
 // runs, `{ logged: true }` when the server answered without one (it wrote the
@@ -1566,6 +1612,13 @@ async function sketch($, text) {
   if (!/^[a-z][a-z' -]{1,30}$/.test(word) || word.split(" ").length > 3) return false;
   const input = $.system.prompt.input;
   const typed = input?.text;
+  // This visit to the prompt: a drawing that finishes after the prompt was
+  // left must not pull the visitor out of wherever they went.
+  const visit = promptVisit;
+  const here = () => !promptAway && visit === promptVisit;
+  making = { word, body: "" };
+  $.store[MAKING_KEY] = { word, at: Date.now() };
+  try { $.store.persist?.(MAKING_KEY); } catch {}
   $.notice(`making ${word}...`, ["white", "blue"]);
   // The code arriving is KidLisp, so colour it. The prompt only re-reads this
   // flag while the input can type, and it is locked for the whole wait.
@@ -1586,6 +1639,8 @@ async function sketch($, text) {
         const { done, value } = await reader.read();
         if (done) break;
         body += decoder.decode(value, { stream: true });
+        if (!here()) continue; // read on, so the stream ends cleanly, and touch nothing
+        if (making?.word === word) making.body = body;
         if (input) {
           input.text = `; ${word}\n${body.split("\u0000")[0]}`; // the stored source's own first line
           input.snap();
@@ -1594,11 +1649,19 @@ async function sketch($, text) {
       }
       result = JSON.parse(body.split("\u0000")[1] || "{}");
     }
+    if (!here()) return { left: true }; // the word waits in the store; coming back rejoins it
+    forgetMaking($.store);
     if (result.code) {
       const saved = result.source ? await savePromptKidlisp($, result.source, { code: result.code }) : { code: result.code };
-      if (await $.load(parse(`$${saved.code}?nosource`))) return { left: true };
+      if (await $.load(parse(`$${saved.code}?nosource`))) {
+        if (making?.word === word) making = null;
+        return { left: true };
+      }
     }
   } catch {} // offline or the server said no
+  if (!here()) return { left: true };
+  forgetMaking($.store);
+  if (making?.word === word) making = null;
   $.system.prompt.kidlispMode = false;
   if (input) input.text = typed; // the help character answers over the entry
   return answered ? { logged: true } : false;
@@ -5417,7 +5480,7 @@ function paint($) {
     raxDarkSent = !!$.dark;
     $.send({ type: "rax:sheet", content: { action: "theme", value: raxDarkSent } });
   }
-  const curtainClear = theme === "default" && !$.system.prompt.input.canType &&
+  const curtainClear = !making && theme === "default" && !$.system.prompt.input.canType &&
     !$.system.prompt.input.text &&
     ((!login?.btn.disabled && !profile) || (!login && !profile?.btn.disabled));
 
@@ -5431,7 +5494,24 @@ function paint($) {
   }
 
   // 🅰️ Paint below the prompt || scheme.
-  if (curtainClear) {
+  if (!making && makingVeil) {
+    if (makingVeil.alpha === undefined) makingVeil.pal.background.length = 3;
+    else makingVeil.pal.background[3] = makingVeil.alpha;
+    makingVeil = null;
+  }
+  if (making) {
+    // 🪄 A word being drawn: the lines that have arrived are run full screen
+    // under a thin veil of the page, so the picture puts itself together
+    // shape by shape beneath the code that draws it.
+    if (!makingVeil) makingVeil = { pal, alpha: pal.background[3] };
+    pal.background[3] = 88;
+    $.wipe(pal.background[0], pal.background[1], pal.background[2]);
+    try {
+      const source = makingPreview(making.body);
+      if (source) $.kidlisp(0, 0, $.screen.width, $.screen.height, source);
+    } catch {}
+    $.needsPaint();
+  } else if (curtainClear) {
     // A veil of the curtain's own colour: the world reads through it, faded.
     scheme.dark.background[3] = scheme.light.background[3] = 0;
     $.wipe(pal.background[0], pal.background[1], pal.background[2], 44);
@@ -9425,6 +9505,8 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
+  promptAway = true; // a word being drawn stays in the store for the way back
+  making = null;
   motdController?.abort(); // Abort any motd update.
   agentAnchor = { key: null, paints: 0 };
   linkAgents(null);
