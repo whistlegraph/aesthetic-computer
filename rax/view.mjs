@@ -5045,7 +5045,7 @@ export async function createView(canvas) {
         const side = createPack(4096, 28 + lift, { safeX: 0, safeY: 0, gap: 2, reach: 1 });
         const line = (id, width, draw, tall = 8) => {
           const r = side.reserve(id, 'tl', Math.ceil(width) + 2, tall);
-          draw(29 + r.x, 26 + lift - r.y - (8 - tall));
+          draw(29 + r.x, 26 + lift - r.y + (tall < 8 ? 2 : 0)); // (a short line's figures are drawn three rows under what it is handed, as the letters' are one: handed two higher, they stand in their own five rows. They were handed three lower, and lay on the line under them: 2026-11-28.)
           // (Kept for the debugging layer, in the screen's own pixels: each line's room, and the region they share.)
           // (Drawn round the letters whole: a column clear of the first one, and down to the row under their feet. The small font's letters stand in rows 1 to 8 under the box's top, one lower than the eight rows asked for, so the outline used to cut their last row and lie on their first column.)
           sideRegions.push({ id: `side:${id}`, x: W / 2 + x0 + (28 + r.x) * unit, y: H / 2 - y0 - (26 - r.y) * unit, w: (r.w + 1) * unit, h: (r.h + 2) * unit });
@@ -5092,7 +5092,7 @@ export async function createView(canvas) {
               }
               left += 3;
             }
-          }, 5);
+          }, 7); // (its five rows and two clear under them: the letters of the line below rise a row over their own box)
         }
         // Braincells: a pixel brain and the count, in purple; exact, with thousands separators.
         if (Number.isFinite(braincells)) {
