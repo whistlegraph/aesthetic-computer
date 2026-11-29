@@ -55,7 +55,8 @@ const DARK = 0x26272e, LIGHT = 0xe9e9ee;
 // [what its name or numbers match, shape, colours]
 const MODELS = [
   [/8bitdo m30|m30/i, 'six', { o: DARK, '+': 0x8d8f99, h: 0xe0483e, A: 0x9a9ca6, B: 0x9a9ca6, C: 0x9a9ca6, X: 0x9a9ca6, Y: 0x9a9ca6, Z: 0x9a9ca6 }],
-  [/2dc8.*6012|ultimate 2/i, 'grips', { o: LIGHT, '+': 0x3a3b44, s: 0x9b6bff, h: 0x9b6bff, A: 0x4a4b55, B: 0x4a4b55, X: 0x4a4b55, Y: 0x4a4b55 }],
+  // (The Ultimate 2 in clear blue, @jeffrey's own, as Slab's deck draws it: a pad says nothing of its colour, so its kind wears this one. 2026-11-29.)
+  [/2dc8.*6012|ultimate 2/i, 'grips', { o: 0x2bb4cc, '+': 0xe6eef0, s: 0xd5d8de, h: 0x5fd0e2, A: 0x1faa55, B: 0xf33321, X: 0x366cf8, Y: 0xfbc522 }],
   [/ultimate/i, 'grips', { o: LIGHT, '+': 0x3a3b44, s: 0x3a3b44, h: 0xff9a3c, A: 0x4a4b55, B: 0x4a4b55, X: 0x4a4b55, Y: 0x4a4b55 }],
   // (The Super Famicom's four: A red, B yellow, X blue, Y green.)
   [/pro ?2|sn30|sf30|snes|super famicom/i, 'grips', { o: 0xbfc0c8, '+': 0x4a4b55, s: 0x4a4b55, h: 0x7a7c88, A: 0xe0483e, B: 0xf2c230, X: 0x3f8fe0, Y: 0x4fb06a }],
