@@ -39,8 +39,17 @@
 // written into the focused text field as a key would write it). Neither pen
 // nor keyboard asks whether an event is trusted.
 //
-// Every piece gets the cursor (A clicks, START goes back to the prompt),
-// except one that reads the pad itself: a cursor sliding about under a game's
+// Every piece gets the cursor (A clicks, START goes back to the prompt), and
+// with it what a mouse and keys give a piece, so a piece that scrolls and
+// takes arrow keys is played from a pad with nothing written for it:
+//
+//   right stick  the wheel: a `scroll` in the piece's `act`, faster the
+//                further it is pushed (up and down, and side to side)
+//   d-pad        the arrow keys, repeating while held
+//   a text field the piece opens (A on it): the letter wheel and the keys
+//                above, with no word ring (the words are the prompt's commands)
+//
+// The exception is a piece that reads the pad itself: a cursor sliding about under a game's
 // stick would be worse than none. Such a piece says so with
 // `export const pad = true` (lib/disk.mjs passes it on as
 // `window.acPieceReadsPad`); PAD_PIECES names the ones from before that.
@@ -52,6 +61,7 @@ const { hypot, min, max, floor, abs, sign } = Math;
 
 const DEAD = 0.15; // The same dead zone lib/gamepad.mjs uses.
 const SWIPE = 2.2; // Screens a second the right stick pushes the mime feed, pressed all the way.
+const WHEEL = 1.6; // Screens a second the right stick scrolls a piece, pressed all the way.
 const BADGES = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, START: 9 }; // The buttons the deck lights while held.
 const SIZE = 3;
 
@@ -302,17 +312,22 @@ html.pad-cursor #pad-cursor { display: block; }`;
       hand = true;
       document.documentElement.classList.add("prompt-pointer-hidden");
     }
-    // Any other piece: the stick moves the cursor, A clicks, START comes home.
-    if (!onPrompt) {
+    // Any other piece: the stick moves the cursor, A clicks, the right stick
+    // is the wheel, the d-pad the arrows, and START comes home. A field the
+    // piece has opened is typed in below, as the prompt's is.
+    if (!onPrompt && !field()) {
       steer(left, dt);
+      wheel(right, dt);
+      for (const [i, arrow] of [[12, "ArrowUp"], [13, "ArrowDown"], [14, "ArrowLeft"], [15, "ArrowRight"]]) if (held(i)) key(arrow);
       if (edge.a) shown ? press() : show();
       if (edge.up) release();
       if (edge.start) escape();
       return deck.hide(); // (No hints over a piece's own buttons.)
     }
 
-    const feed = window.acMimeSheet;
+    const feed = onPrompt ? window.acMimeSheet : null;
     if (!field()) ringed = false;
+    else if (!onPrompt) ringed = true; // A piece's field is open: the pad types in it.
     const mode = feed?.up ? "mimes" : ringed ? "type" : "curtain";
     // Input in the focused mime iframe doesn't bubble to the parent.
     const guest = feed?.up ? document.activeElement?.contentDocument : null;
@@ -351,10 +366,10 @@ html.pad-cursor #pad-cursor { display: block; }`;
     // Typing: the sticks point into the rings and the cursor rests.
     if (mode === "type") {
       hide();
-      learn();
+      if (onPrompt) learn();
       const el = field();
       const line = el.value.slice(0, el.selectionStart ?? el.value.length);
-      const { partial, words: all } = offer(words, line);
+      const { partial, words: all } = offer(onPrompt ? words : null, line); // (The words are the prompt's commands: a piece's field has the wheel alone.)
       if (line !== paged) { paged = line; page = 0; }
       const pages = Math.max(1, Math.ceil(all.length / SLICES));
       if (pushed(4)) page = (page + 1) % pages;
@@ -376,7 +391,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
       if (pushed(7)) type("Enter");
       if (pushed(5)) type("Tab");
       for (const [i, arrow] of [[12, "ArrowUp"], [13, "ArrowDown"], [14, "ArrowLeft"], [15, "ArrowRight"]]) if (held(i)) type(arrow);
-      rings = { words: up, word, partial, page, pages, loading: !words, petals, petal };
+      rings = { words: up, word, partial, page, pages, loading: onPrompt && !words, petals, petal };
       return draw();
     }
 
@@ -394,6 +409,16 @@ html.pad-cursor #pad-cursor { display: block; }`;
     if (edge.up) release();
     if (edge.b) escape();
     draw();
+  }
+
+  // The right stick is the wheel: gently near the middle, a screen and more a
+  // second pressed all the way. The event is a mouse's own, at the cursor, so
+  // bios sends the piece the `scroll` it would for a wheel.
+  function wheel(right, dt) {
+    if (!right) return;
+    const far = max(innerWidth, innerHeight) * WHEEL * right.t * dt;
+    const el = document.elementFromPoint(point.clientX, point.clientY) || window;
+    el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, composed: true, view: window, ...point, deltaX: right.x * far, deltaY: right.y * far, deltaMode: 0 }));
   }
 
   // The left stick moves the cursor, faster the further it is pushed.
