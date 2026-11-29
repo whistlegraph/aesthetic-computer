@@ -242,7 +242,7 @@ private final class PadDeckView: NSView {
         // Shoulders and triggers.
         pill(CGRect(x: 26, y: 12, width: 76, height: 7), lit: false, fill: r.lt)
         pill(CGRect(x: 26, y: 23, width: 76, height: 13), lit: r.lb)
-        words("slow", at: CGPoint(x: 122, y: 15), lit: r.lt > 0.05)
+        words("lens", at: CGPoint(x: 122, y: 15), lit: r.lt > 0.05)
         words("arrows", at: CGPoint(x: 64, y: 29.5), lit: r.lb)
         // The right trigger fills from the right, so it is drawn mirrored.
         NSGraphicsContext.saveGraphicsState()
@@ -253,7 +253,7 @@ private final class PadDeckView: NSView {
         pill(CGRect(x: 26, y: 12, width: 76, height: 7), lit: false, fill: r.rt)
         pill(CGRect(x: 26, y: 23, width: 76, height: 13), lit: r.rb)
         NSGraphicsContext.restoreGraphicsState()
-        words("lens", at: CGPoint(x: bounds.width - 122, y: 15), lit: r.rt > 0.05)
+        words("click", at: CGPoint(x: bounds.width - 122, y: 15), lit: r.rt > 0.5)
         words("right", at: CGPoint(x: bounds.width - 64, y: 29.5), lit: r.rb)
 
         // The parts lie where this pad has them: its left stick over its d-pad

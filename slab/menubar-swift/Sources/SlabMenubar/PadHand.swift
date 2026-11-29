@@ -6,9 +6,9 @@ import GameController
 
 /// Pad Hand — pick up a game controller and it is the Mac's pointer.
 ///
-///   left stick     move the pointer (LT slows it)
+///   left stick     move the pointer
 ///   right stick    scroll
-///   A              the mouse button: down on press, up on release, so a
+///   RT, or A       the mouse button: down on press, up on release, so a
 ///                  drag is the stick moving while A is held
 ///   B, held        speak: Menu Band's Squawk listens while it is held and types
 ///                  what it heard on release (a tap toggles it). The red button: record
@@ -16,7 +16,7 @@ import GameController
 ///   X              Return          START   Escape
 ///   d-pad          walk the prompt wall (WindowNav, as ⌘⌥ + arrow)
 ///   LB + d-pad     the arrow keys
-///   RT             the lens, by pressure: the screen closes in on the pointer the
+///   LT             the lens, by pressure: the screen closes in on the pointer the
 ///                  harder it is squeezed, as a gun's sights do in rax
 ///   Y, held        the radial menu: aim with the left stick, let go to fire
 ///   HOME tapped, or
@@ -70,6 +70,7 @@ final class PadHand {
     private var lastRest: TimeInterval = 0
     private var stance: Stance = .auto
     private var chordWas = false
+    private var triggerDown = false
     private var aimSqueeze: CGFloat = 0, glideZoom: CGFloat = 1, lensOn = true
     private var homeWas = false, homeAt: TimeInterval = 0
     private var cameFrom: NSRunningApplication? // the pad app HOME took the pad from, to go back to
@@ -205,7 +206,7 @@ final class PadHand {
                         abs(g.rightThumbstick.xAxis.value), abs(g.rightThumbstick.yAxis.value))
         let pressed = g.buttonA.isPressed || g.buttonB.isPressed || g.buttonX.isPressed || g.buttonY.isPressed
             || g.leftShoulder.isPressed || g.rightShoulder.isPressed || g.buttonMenu.isPressed
-            || g.rightTrigger.value > 0.2
+            || g.rightTrigger.value > 0.2 || g.leftTrigger.value > 0.2
             || g.dpad.up.isPressed || g.dpad.down.isPressed || g.dpad.left.isPressed || g.dpad.right.isPressed
         guard pressed || stick > Self.wakeAt else { return }
         pad = g
@@ -315,7 +316,7 @@ final class PadHand {
         }
 
         let left = shaped(g.leftThumbstick.xAxis.value, g.leftThumbstick.yAxis.value)
-        let pace = Self.moveSpeed * (1 - 0.78 * CGFloat(g.leftTrigger.value)) / max(1, zoom)
+        let pace = Self.moveSpeed / max(1, zoom)
         let ease = 1 - exp(-dt / (left.raw > 0 ? 0.05 : 0.022))
         velocity.x += (left.dx * pace - velocity.x) * ease
         velocity.y += (-left.dy * pace - velocity.y) * ease
@@ -365,7 +366,9 @@ final class PadHand {
 
     private func read(_ g: GCExtendedGamepad) -> Buttons {
         var b = Buttons()
-        b.a = g.buttonA.isPressed
+        // (RT is the mouse button too, as a trigger is: down past half its travel, up again under a third, so a resting finger does not chatter.)
+        if g.rightTrigger.value > 0.55 { triggerDown = true } else if g.rightTrigger.value < 0.3 { triggerDown = false }
+        b.a = g.buttonA.isPressed || triggerDown
         b.b = g.buttonB.isPressed
         b.x = g.buttonX.isPressed
         b.y = g.buttonY.isPressed
@@ -396,7 +399,7 @@ final class PadHand {
         let b = read(g)
         let left = shaped(g.leftThumbstick.xAxis.value, g.leftThumbstick.yAxis.value)
         let right = shaped(g.rightThumbstick.xAxis.value, g.rightThumbstick.yAxis.value)
-        let anything = b.a || b.b || b.x || b.y || b.lb || b.rb || b.menu || b.talk || b.dpad != nil || g.rightTrigger.value > 0.05
+        let anything = b.a || b.b || b.x || b.y || b.lb || b.rb || b.menu || b.talk || b.dpad != nil || g.leftTrigger.value > 0.05
             || left.raw > 0 || right.raw > 0
         if anything { lastInput = now }
         else if now - lastInput > Self.restAfter { rest(); return }
@@ -460,10 +463,10 @@ final class PadHand {
             else if now - talkAt > 0.25 { squawk() }
         }
         if b.menu, !was.menu, !(g.buttonOptions?.isPressed ?? false) { key(53) } // Escape
-        // 🎯 RT is the lens, by how hard it is squeezed: the screen closes in on the pointer as a gun's sights do in rax, eased so a twitch of the finger is not a lurch, and the pointer slows by as much as it is magnified.
+        // 🎯 LT is the lens, by how hard it is squeezed: the screen closes in on the pointer as a gun's sights do in rax, eased so a twitch of the finger is not a lurch, and the pointer slows by as much as it is magnified.
         if lensOn {
-            aimSqueeze += (CGFloat(g.rightTrigger.value) - aimSqueeze) * 0.22
-            if aimSqueeze < 0.02, g.rightTrigger.value == 0 { aimSqueeze = 0 }
+            aimSqueeze += (CGFloat(g.leftTrigger.value) - aimSqueeze) * 0.22
+            if aimSqueeze < 0.02, g.leftTrigger.value == 0 { aimSqueeze = 0 }
             let factor = ZoomLens.aim(aimSqueeze, at: at)
             glideLock.lock(); glideZoom = factor; glideLock.unlock()
         }
