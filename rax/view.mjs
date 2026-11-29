@@ -278,7 +278,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, surfaceHit, annexOf, liftAt, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
+  slabOf, surfaceHit, annexOf, liftAt, PLAIN_ROOF, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
 } from './world.mjs';
 
 // The $ history's thumbnails: TINY-square base64 RGB from the server, decoded
@@ -428,7 +428,7 @@ export async function createView(canvas) {
     model(({ box }) => {
       const drop = TOWER_DROP;
       if (part === 'shaft') {
-        const shaft = 2 * W - 1.2, top = -ESCAPE_DROP - 0.22; // (from under the office's floor down)
+        const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22; // (from under the office's floor down; on a plain roof, from under the roof's own block)
         box(0, top - (drop + top) / 2, 0, shaft, drop + top, shaft, 0x2a2f3c, 0x232733, 0x1d2029);
         for (let y = top - 2; y > -drop + 2; y -= 3.4) {
           // (Glass: a lit room behind it, or the sky in it. An unlit pane takes the sky's own colour, paler toward its top as the sky is, so the tower's faces read as mirror, not as holes.)
@@ -485,10 +485,12 @@ export async function createView(canvas) {
           box(c.x, c.top + 0.6, c.z, wide + 1, 1.2, wide + 1, 0x70778a, shade, shade);
           box(c.x, c.top + 3.6, c.z, 1.2, 5, 1.2, 0x8b90a0, shade, shade);
           const front = c.z - wide / 2 - 0.05;
-          box(c.x, c.y, front, 2 * c.r, 2 * c.r, 0.1, 0xf2ecd8, 0xf2ecd8, 0xf2ecd8);
+          // (On a plain roof the face is a screen: the billboard's KidLisp runs on it, dimmed, and the hours and the hands are forms standing off it. The face itself is dark, for the moments the picture is not there.)
+          box(c.x, c.y, front, 2 * c.r, 2 * c.r, 0.1, PLAIN_ROOF ? 0x10131c : 0xf2ecd8, PLAIN_ROOF ? 0x10131c : 0xf2ecd8, PLAIN_ROOF ? 0x10131c : 0xf2ecd8);
           for (let h = 0; h < 12; h++) {
             const a = (h / 12) * Math.PI * 2, far = c.r * 0.86, big = h % 3 === 0;
-            box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.06, big ? 0.34 : 0.18, big ? 0.34 : 0.18, 0.06, 0x10131c, 0x10131c, 0x10131c);
+            if (PLAIN_ROOF) box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.3, big ? 0.5 : 0.26, big ? 0.5 : 0.26, 0.4, 0xf6f1e2, 0xbdb8aa, 0xf6f1e2);
+            else box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.06, big ? 0.34 : 0.18, big ? 0.34 : 0.18, 0.06, 0x10131c, 0x10131c, 0x10131c);
           }
         }
       if (part === 'board') {
@@ -515,7 +517,7 @@ export async function createView(canvas) {
         // The slab under the floor (its top a hair below, so the two never fight), each side in its wall's colour.
         box(0, -0.06 - PLATFORM_DEPTH / 2, 0, 2 * W, PLATFORM_DEPTH, 2 * W, p.floor, p.walls.east, p.walls.north);
         // 🪜 The fire escape (world.mjs roofBoxes): the landing as a dark grating all round, a rail of posts and one bar along its outer side, and on the east and west sides the steps back up.
-        {
+        if (!PLAIN_ROOF) {
           const out = W + ESCAPE_WIDE, top = -ESCAPE_DROP, iron = 0x3a3f4d, dark = 0x262a35, rail = 0x8b90a0;
           for (const [x, z, w, d] of [[(W + out) / 2, 0, ESCAPE_WIDE, 2 * out], [-(W + out) / 2, 0, ESCAPE_WIDE, 2 * out], [0, (W + out) / 2, 2 * W, ESCAPE_WIDE], [0, -(W + out) / 2, 2 * W, ESCAPE_WIDE]])
             box(x, top - 0.1, z, w, 0.2, d, iron, dark, dark);
@@ -529,7 +531,7 @@ export async function createView(canvas) {
           for (const side of [1, -1]) for (let k = 0; k < ESCAPE_STEPS; k++)
             box(side * (W + 0.65), top + ((k + 1) * rise) / 2, side * (-2 + (k + 0.5) * ESCAPE_RUN), 1.3, (k + 1) * rise, ESCAPE_RUN, k % 2 ? 0x4a5061 : iron, dark, dark);
         }
-        if (!tower) return;
+        if (!tower || PLAIN_ROOF) return;
         // 🏢 The office under the roof (world.mjs roofBoxes): a carpet, four pale walls with a band of window in each and a door in the south one, strip lights on the ceiling, a few desks. Its north wall carries the AC prompt (ac-window.mjs).
         {
           const floor = -ESCAPE_DROP, roofUnder = -PLATFORM_DEPTH, tall = roofUnder - floor, mid = floor + tall / 2, t = OFFICE_WALL, wallInk = 0xd9d4c7, shade = 0xb9b4a8;
@@ -1173,6 +1175,8 @@ export async function createView(canvas) {
   const GIB = [0xc0202a, 0x8a1018, 0xe84a4a, 0xf0e6d8].map((c) => model(({ box }) => box(0, 0, 0, 0.16, 0.16, 0.16, c, c, c)));
   const BRAIN_SPARK = [0xb46bff, 0xd7a6ff, 0x8e44ff, 0xf0d8ff].map((c) => model(({ box }) => box(0, 0, 0, 0.08, 0.08, 0.08, c, c, c)));
   const sparkModels = SPARK.map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
+  // 🌫️ Smoke (a wave's, out of the clock tower): puffs, each a block of one grey, that are born over two seconds, rise and slow, turn, swell to several times their size and shrink away at the end. Nothing is half-clear, so a puff thins by getting small.
+  const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c) => model(({ box }) => box(0, 0, 0, 1, 1, 1, c, tint(c, 0.8), tint(c, 0.9))));
   const sparkles = [],
     partCounts = new Map();
   // 🚁 A drone that is no longer there went in a puff of its own grey (it took its body, or left).
@@ -1326,7 +1330,7 @@ export async function createView(canvas) {
     return outlines.get(key);
   }
   const clockLamps = [0x39405a, 0xffe066, 0xff3b3b, 0xffffff].map((c) => model(({ box }) => box(0, 0, 0, 1, 1, 0.1, c, c, c)));
-  const clockHands = [[0.5, 0x10131c], [0.3, 0x10131c], [0.12, 0xd9363e]].map(([w, c]) => model(({ box }) => box(0, 0.5, 0, w / 4, 1, 0.04, c, c, c)));
+  const clockHands = (PLAIN_ROOF ? [[0.62, 0xf6f1e2, 0xbdb8aa, 0.3], [0.4, 0xf6f1e2, 0xbdb8aa, 0.3], [0.16, 0xff4b55, 0xb5252e, 0.2]] : [[0.5, 0x10131c, 0x10131c, 0.04], [0.3, 0x10131c, 0x10131c, 0.04], [0.12, 0xd9363e, 0xd9363e, 0.04]]).map(([w, c, side, deep]) => model(({ box }) => box(0, 0.5, 0, w / 4, 1, deep, c, side, c))); // (on a plain roof: pale bars a hand deep, standing off the picture behind them)
   // 👻 A ghost's head is seen through: nothing here is drawn half-clear, so it is made of its edges alone (twelve thin pale bars), the room showing between them, with a thin visor band across the front and two small lights for eyes.
   const xrReticle = model(({ box }) => {
     const c = 0x00ffff, half = 0.045, arm = 0.022, t = 0.005;
@@ -1671,6 +1675,15 @@ export async function createView(canvas) {
     if (e.at && e.type === 'bop') burst(e.at.x, e.at.y, e.at.z, 14, 0.8);
     if (e.at && e.type === 'removed') burst(e.at.x, e.at.y, e.at.z, 24, 1.3);
     if (e.at && e.type === 'dust') burst(e.at.x, e.at.y, e.at.z, 3, 0.25);
+    // 🌫️ A wave: the clock tower billows. Smoke out of its top for two seconds, in puffs that rise, drift on the wind's side, swell and thin away.
+    if (e.type === 'wave') {
+      const born = performance.now(), n = Math.min(70, 34 + 6 * (e.wave || 1));
+      for (let i = 0; i < n && smokes.length < 220; i++) {
+        const a = Math.random() * Math.PI * 2, out = Math.random() * 1.6;
+        smokes.push({ x: CLOCK.x + Math.cos(a) * out, y: CLOCK.top + 1.4 + Math.random() * 3, z: CLOCK.z + Math.sin(a) * out, vx: Math.cos(a) * (0.5 + Math.random() * 1.6) + 0.9, vy: 2.2 + Math.random() * 3.2, vz: Math.sin(a) * (0.5 + Math.random() * 1.6) - 0.8,
+          spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() * 2000, life: 5000 + Math.random() * 5000, size: 1.6 + Math.random() * 2.6, model: smokeModels[i % smokeModels.length] });
+      }
+    }
     if (e.type === 'blast') {
       if (effects.length >= 24) effects.shift();
       effects.push({ at: e.at, born: performance.now() });
@@ -2580,9 +2593,10 @@ export async function createView(canvas) {
         const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
         const over = (eye.y > 0.05 && Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
         if (!over) draw(city('shaft'));
-        draw(city('street')); draw(city('clock')); draw(city('board')); draw(city('annex'));
+        draw(city('street')); draw(city('clock'));
+        if (!PLAIN_ROOF) { draw(city('board')); draw(city('annex')); }
         // 🛗 The lift, where the clock has it: its pad, four posts and a lid, and on its far side a screen that says which way it goes next and in how many seconds.
-        {
+        if (!PLAIN_ROOF) {
           const A = annexOf(half), L = A.lift, at = liftAt(Date.now(), half), cx = (L.x0 + L.x1) / 2, cz = (L.z0 + L.z1) / 2;
           draw(liftCar(L.x1 - L.x0, L.z1 - L.z0), cx, at.y, cz);
           const said = at.part === 'low' ? `up in ${Math.ceil(at.left)}` : at.part === 'high' ? `down in ${Math.ceil(at.left)}` : at.part === 'up' ? 'going up' : 'going down';
@@ -2945,11 +2959,11 @@ export async function createView(canvas) {
     // 🕰️ The clock's hands and figures, by this screen's own time: an hour hand, a minute hand, a thin red second hand that steps, and under the face the time in figures, to the second.
     if (roof && orbit <= 0.02) {
       const c = CLOCK, t = new Date(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = (t.getHours() % 12) + m / 60;
-      const z = c.z - c.r - 1.2 - 0.14;
+      const z = c.z - c.r - 1.2 - (PLAIN_ROOF ? 0.45 : 0.14), gap = PLAIN_ROOF ? 0.32 : 0.03;
       // (A hand is a bar a unit long from its foot, drawn its own length and turned about the face's middle. Seen from the roof, south of it, clockwise is to the right.)
       draw(clockHands[0], c.x, c.y, z, 0, 0, c.r * 0.5, (h / 12) * Math.PI * 2);
-      draw(clockHands[1], c.x, c.y, z - 0.03, 0, 0, c.r * 0.78, (m / 60) * Math.PI * 2);
-      draw(clockHands[2], c.x, c.y, z - 0.06, 0, 0, c.r * 0.84, (s / 60) * Math.PI * 2);
+      draw(clockHands[1], c.x, c.y, z - gap, 0, 0, c.r * 0.78, (m / 60) * Math.PI * 2);
+      draw(clockHands[2], c.x, c.y, z - 2 * gap, 0, 0, c.r * 0.84, (s / 60) * Math.PI * 2);
       const said = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase();
       draw(labelModel(said), c.x, c.y - c.r - 2.6, z, 0, 0, 7);
       // 🥁 The beat it keeps (sfx.mjs clockBeat), seen: four lamps under the time, one for each quarter of the second, the one now sounding lit: white on the kicks (the second and its half), yellow on the hats between. And the whole row of them flashes with each kick.
@@ -3138,6 +3152,14 @@ export async function createView(canvas) {
         color: p.crit ? 0xff4422 : p.attacker === seat ? 0xffe066 : 0xffffff });
     }
     projector.cut = cut;
+    for (let i = smokes.length - 1; i >= 0; i--) {
+      const s = smokes[i], t = (now - s.born) / 1000;
+      if (t < 0) continue;
+      const k = t / (s.life / 1000);
+      if (k >= 1) { smokes.splice(i, 1); continue; }
+      const slow = (1 - Math.exp(-t * 0.5)) / 0.5, swell = Math.min(1, t / 1.6), thin = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1; // (it rises fast and slows: the distance a thing goes that loses half its speed every 1.4 s)
+      draw(s.model, s.x + s.vx * slow + Math.sin(t * 0.7 + s.spin * 9) * 0.6, s.y + s.vy * slow + t * 0.5, s.z + s.vz * slow, s.spin * t, s.spin * t * 0.6, s.size * (0.35 + 1.5 * swell) * thin);
+    }
     for (let i = sparkles.length - 1; i >= 0; i--) {
       const s = sparkles[i],
         t = (now - s.born) / 1000,
@@ -5189,6 +5211,28 @@ export async function createView(canvas) {
     // KidLisp walls: step each program about 20 times a second and lay its
     // pixels on the wall as a grid of cells, unmirrored from inside.
     for (const w of walls) {
+      // 🕰️ On a plain roof the west wall's piece is the clock's face: one picture behind the hands, dimmed so the hours read over it (no frame, no legs, and Aesel's remix of it is not shown there).
+      if (PLAIN_ROOF && roof && w.face === 'west') {
+        const c = CLOCK, key = keyOf(`$${w.code}:${WALL_TEXTURE}`), zq = c.z - c.r - 1.2 - 0.12;
+        if (![[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].some(([u, v]) => { const at = projector.project(c.x + u * c.r, c.y + v * c.r, zq); return at && Math.abs(at.x) < 1.15 && Math.abs(at.y) < 1.15; })) continue;
+        if (w.sheetKey !== key) {
+          w.sheetKey = key;
+          const made = model(({ quad }) => quad([c.x + c.r, c.y - c.r, zq], [c.x - c.r, c.y - c.r, zq], [c.x - c.r, c.y + c.r, zq], [c.x + c.r, c.y + c.r, zq], 0x8f8f8f));
+          const tris = made.length / 18, skin = new Float32Array(tris * SKIN_FLOATS);
+          for (let t = 0; t < tris; t++) {
+            skin[t * SKIN_FLOATS] = key;
+            for (let k = 0; k < 3; k++) {
+              const o = t * 18 + k * 6;
+              skin[t * SKIN_FLOATS + 1 + k * 2] = (c.x + c.r - made[o]) / (2 * c.r);
+              skin[t * SKIN_FLOATS + 2 + k * 2] = 1 - (made[o + 1] - (c.y - c.r)) / (2 * c.r);
+            }
+          }
+          setSkin(made, skin);
+          w.sheet = screen(made);
+        }
+        if (textures.resolve(key) >= 0) draw(w.sheet, 0, 0, 0);
+        continue;
+      }
       const remixJob = jobs.find((j) => j.kind === 'kidlisp' && j.face === w.face);
       const remix = !!remixJob;
       // ⚡ A wall nobody is looking at costs nothing: its program is not stepped and it is not drawn while all of it is out of the picture (behind the eye, or off to a side). Seen, its picture is made again ten times a second, not twenty: a billboard a hundred and sixty squares across is thousands of faces each time.

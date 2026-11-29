@@ -214,3 +214,13 @@ test('one shot that ends more than one is a run: a round goes on through a head 
   for (let k = 0; k < 4; k++) m.step();
   assert.deepEqual(said(), []);
 });
+
+test('a plain roof is its block and nothing round it, and the city is its tower, the clock and the street', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const code = `const w = await import('./rax/world.mjs'); const r = w.roofBoxes(w.WORLD), c = w.cityBoxes(w.WORLD);
+    console.log(JSON.stringify({ plain: w.PLAIN_ROOF, roof: r.length, slab: !!r[0].slab, city: c.length, office: w.inOffice({ x: 0, y: -1, z: 0 }) }));`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, NODE_TEST_CONTEXT: '' }, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(run.stdout), { plain: true, roof: 1, slab: true, city: 5, office: false });
+  const { PLAIN_ROOF, roofBoxes, WORLD } = await import('../world.mjs');
+  assert.equal(PLAIN_ROOF, false, 'the tests keep the full roof'); assert.ok(roofBoxes(WORLD).length > 20);
+});

@@ -22,7 +22,7 @@ import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks } from './presentation.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
-import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLifts } from './world.mjs';
+import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF } from './world.mjs';
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
@@ -4247,6 +4247,7 @@ function step(now, xr) {
     // (A loose item, a gun on the floor, is not aimed at: it is picked up, not focused or edited from the floor.)
     // The KidLisp walls are objects too: aim at one to see its code.
     for (const w of walls) {
+      if (PLAIN_ROOF && platformSlab() && w.face === 'west') continue; // (on a plain roof that piece is the clock's face, forty metres off: nothing to aim at where the billboard stood)
       const along = w.face === 'north' ? dir.z : -dir.x;
       if (along <= 0.01) continue;
       const t = w.face === 'north' ? (SCREEN - 0.03 - origin.z) / dir.z : (-SCREEN + 0.03 - origin.x) / dir.x;

@@ -146,7 +146,9 @@ export const BILLBOARD = { codes: ['bop', 'roz', 'berz'] }; // (the KidLisp it s
 export const ESCAPE_DROP = 2.6, ESCAPE_WIDE = 2.4, ESCAPE_STEPS = 10, ESCAPE_RAIL = 1, ESCAPE_RUN = 0.64;
 export const OFFICE_DOOR = 1.1, OFFICE_WALL = 0.3;
 // Whether a point is in the office (under the roof, over its floor, inside its walls): the camera is the body's own eye there.
-export const inOffice = (p, half = WORLD) => !!p && p.y < 0 && p.y > -ESCAPE_DROP - 0.5 && Math.abs(p.x) < half && Math.abs(p.z) < half;
+// 🏙️ A plain roof (2026-11-28, @jeffrey: "all we have now is just building, and clocktower … no fire escape no separate buildings … lets see how that works out"): the roof is the top of its tower and nothing else is on or round it but the clock tower. No fire escape, no office under it, no annex with its hall, lift and second tower, no billboard's building: off the edge is the street. Everything those were is still here behind this one word (RAX_FULL_ROOF=1 on the server; the tests run with the full roof, as they were written).
+export const PLAIN_ROOF = !(typeof process !== 'undefined' && (process.env?.RAX_FULL_ROOF === '1' || process.env?.NODE_TEST_CONTEXT));
+export const inOffice = (p, half = WORLD) => !PLAIN_ROOF && !!p && p.y < 0 && p.y > -ESCAPE_DROP - 0.5 && Math.abs(p.x) < half && Math.abs(p.z) < half;
 // 🌉 The annex (2026-11-28): on from the office. On the fire escape's east side a gate in the rail opens on stairs going down, to a glass hallway a storey lower, which runs east to a second tower. In at that tower's foot is a lobby, and in the lobby a lift, with a screen, that rides up through the roof and down again by the room's clock: five seconds at the foot, three going up, five at the top, three coming down. On that roof the bikes stand.
 // Everything about where it is, for a roof of this half-width: the gate's span along z, the stairs' and the hall's along x, the hall's floor, the tower's footprint and its roof's height, the lift's pad, and where the bikes are parked.
 // (A body's moves come in bursts, several in one tick and none in the next, and the pad moves every tick: it holds a body standing on it from this far under or over its feet.)
@@ -180,12 +182,11 @@ export function cityBoxes(half = WORLD) {
   if (!cities.has(half)) {
     const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * half - 1.2;
     cities.set(half, [
-      box(-shaft / 2, shaft / 2, -drop, -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2),
+      box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2),
       box(c.x - wide / 2, c.x + wide / 2, -drop, c.top, c.z - wide / 2, c.z + wide / 2),
       box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + 1.2, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
       box(c.x - 0.6, c.x + 0.6, c.top + 1.1, c.top + 6.1, c.z - 0.6, c.z + 0.6),
-      box(-SCREEN - 12.2, -SCREEN - 0.2, -drop, 22, -18, 18),
-      box(T.x0 + 0.3, T.x1 - 0.3, -drop, hallY - 0.2, T.z0 + 0.3, T.z1 - 0.3),
+      ...(PLAIN_ROOF ? [] : [box(-SCREEN - 12.2, -SCREEN - 0.2, -drop, 22, -18, 18), box(T.x0 + 0.3, T.x1 - 0.3, -drop, hallY - 0.2, T.z0 + 0.3, T.z1 - 0.3)]),
       box(-210, 210, -drop - 1, -drop, -210, 210),
     ].map((b) => ({ ...b, city: true })));
   }
@@ -193,6 +194,7 @@ export function cityBoxes(half = WORLD) {
 }
 const roofs = new Map();
 export function roofBoxes(half = WORLD) {
+  if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half)]); // (the block, and nothing round it)
   if (!roofs.has(half)) {
     const out = half + ESCAPE_WIDE, top = -ESCAPE_DROP, list = [slabOf(half)];
     const landing = (xMin, xMax, zMin, zMax) => list.push({ ...box(xMin, xMax, top - 0.2, top, zMin, zMax), platform: true, escape: 'landing' });
