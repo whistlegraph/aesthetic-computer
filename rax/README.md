@@ -116,10 +116,10 @@ land on. The left and right arrows walk as A and D do. `` ` `` shows the hitboxe
 bodies in green, the band a stomper's feet must fall through in pink, drones in
 cyan, your feet in yellow, and a line of numbers.
 
-A room like this is a **gametype** (`games.mjs`): one object naming its ledges,
+A room like this is a **scheme** (`schemes.mjs`; the word for a thing to play in rax, the written form of it: one playing of a scheme is a run, or a match): one object naming its ledges,
 its camera (botbop's frames whoever is near enough to bop), its own legend, and
 the parts of rax's interface it does without (the reticle, the face cam, the
-floor aim, the build hint). Add a game there and the client and view follow.
+floor aim, the build hint). Add a scheme there and the client and view follow.
 
 ## Game
 

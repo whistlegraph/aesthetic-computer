@@ -2194,7 +2194,7 @@ export async function createView(canvas) {
     seat = 0,
     third = false,
     drones = [], // 🤖 the game's dumb robots: { id, x, y, dir }
-    game = null, // 🎮 the room's gametype (games.mjs): its ledges, legend and what it hides
+    scheme = null, // 🎮 the room's scheme (schemes.mjs): its ledges, legend and what it hides
     bops = [], // bops landed, by seat
     combos = [], // 🔗 a chain in the air, by seat: [how many, worth] or 0
     debug = false, // 🔲 a game's hitboxes and numbers
@@ -2324,7 +2324,7 @@ export async function createView(canvas) {
     }
     projector.immersive = !!xr;
     projector.marks = !xr;
-    const ledges = game?.ledges || null;
+    const ledges = scheme?.ledges || null;
     const start = performance.now(),
       now = start;
     const parked = !!grid && bare && orbit === 1 && !reticle;
@@ -2471,7 +2471,7 @@ export async function createView(canvas) {
       // 🎯 Behind a shoulder, the camera looks at the very spot the body's sightline meets (a surface, a head, or far off in open air), so the middle of the screen is on what a shot will strike at any distance, as it is through the body's own eye. (It looked at a spot twenty metres on: right at twenty metres and off to a side at every other.) The distance is eased, so the camera does not jump as the sightline crosses an edge.
       let meet = 20;
       // 🌫️ (What the body's sightline meets, and how far off: the lens is in focus there, coming to it over a moment as an eye does.)
-      const sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null, game ? null : slabOf(half))?.t ?? 160;
+      const sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null, scheme ? null : slabOf(half))?.t ?? 160;
       focusFar += (Math.max(0.8, Math.min(60, sight + (third ? boom : 0))) - focusFar) * Math.min(1, camDt * 5);
       if (third && !boomOrbit) {
         meet = sight;
@@ -2604,7 +2604,7 @@ export async function createView(canvas) {
     // 🪐 How much each hung planet is the place the eye is at: 1 on it and close by, 0 from 30 m off.
     const hungNear = hung.map((b) => { const t = Math.min(1, Math.max(0, (Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z) - b.r - 6) / 24)); return 1 - t * t * (3 - 2 * t); });
     const onHung = Math.max(0, ...hungNear);
-    projector.lens = game?.camera || !projector.card || orbit > 0 ? 0 : TRY.lens ?? LENS * curvature * (1 - onHung); // (on a planet the lens is a walker's)
+    projector.lens = scheme?.camera || !projector.card || orbit > 0 ? 0 : TRY.lens ?? LENS * curvature * (1 - onHung); // (on a planet the lens is a walker's)
     if (camera?.flat) projector.lens *= 1 - camera.flat;
     if (projector.lens) {
       projector.sx *= 1 + (LENS_ZOOM - 1) * projector.lens;
@@ -2675,7 +2675,7 @@ export async function createView(canvas) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
       if (canvas.style.filter !== grade) canvas.style.filter = grade;
     }
-    projector.planet = game?.camera && orbit <= 0 ? 0 :
+    projector.planet = scheme?.camera && orbit <= 0 ? 0 :
       TRY.planet ?? (curvature > 0 ? PLANET / curvature : 0);
     // 🖥️ Gone in to a screen (`camera.flat`, 0 to 1) the ball is let out to nothing as the lens closes: a face filling the picture is flat and square, not sagging round the planet.
     if (camera?.flat && projector.planet) projector.planet /= Math.max(1e-4, (1 - camera.flat) ** 2);
@@ -2862,15 +2862,15 @@ export async function createView(canvas) {
       // Both rooms draw the fence on their common boundary.
       if (orbit < 1 && seam?.shown) drawSeams(park.neighbours, 0, 0, 0, seam?.crossing ? SEAM.crossing : SEAM.rest, now);
     }
-    else if (half === WORLD && game) draw(arena);
+    else if (half === WORLD && scheme) draw(arena);
     else {
       // A room made by name stands in the open, on a platform; a game's arena has its walls.
       // (Behind the prompt's curtain the room is a small thing in a corner: only the roof is drawn there. The tower under it and the street, four hundred metres of them, ran out over the whole prompt.)
-      const kind = `${half}:${game ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
-      if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!game, !(orbit > 0.02)));
+      const kind = `${half}:${scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
+      if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02)));
       draw(arenas.get(kind));
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
-      if (!game && !(orbit > 0.02)) {
+      if (!scheme && !(orbit > 0.02)) {
         const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
         if (!over) draw(city('shaft'));
@@ -3334,7 +3334,7 @@ export async function createView(canvas) {
     // 🔲 Hitboxes (`): every body in green, the band a stomper's feet must
     // fall through to bop it in pink, drones in cyan, ledge tops in white,
     // your own feet as a yellow mark. Drawn in front of the plane.
-    if (debug && game) {
+    if (debug && scheme) {
       const all = Array.from({ length: Math.max(players.length, seat + 1) }, (_, i) => (i === seat && me ? me : players[i]));
       draw(model(({ box }) => {
         const z = 0.75, t = 0.035;
@@ -3360,7 +3360,7 @@ export async function createView(canvas) {
     {
       const t = performance.now(), dt = goreAt ? (t - goreAt) / 1000 : 0;
       goreAt = t;
-      gore.step(dt, goreSolids(solidObjects), half, game ? null : slabOf(half));
+      gore.step(dt, goreSolids(solidObjects), half, scheme ? null : slabOf(half));
       for (const g of gore.draws()) {
         const fig = g.seat === undefined ? null : g.part.startsWith('gib-') ? gibFighters[g.seat % gibFighters.length] : fighters[g.seat % fighters.length];
         const m = fig?.[g.part] || goreModels[g.part];
@@ -3385,7 +3385,7 @@ export async function createView(canvas) {
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)
       const f = fighters[i % fighters.length],
         yaw = (p.yaw * Math.PI) / 180;
-      let base = p.y - CFG.eyeHeight - (game ? ducked(p) : 0); // 🦆 a ducking body sits lower
+      let base = p.y - CFG.eyeHeight - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
@@ -3739,7 +3739,7 @@ export async function createView(canvas) {
         : [
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
-              ...(showLegend ? legendRows(input, held, game?.legend || LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(showLegend ? legendRows(input, held, scheme?.legend || LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
               ...(spectator
                 ? [
                     // Looking on. (No way in is offered here: signing up
@@ -3751,7 +3751,7 @@ export async function createView(canvas) {
                     ...(objectHint && (focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint.split('\n').map((l) => colourRow(hintSpans(l, THEME.text))) : []),
                   ]
                 : !me ? [] // Still arriving: no seat yet, so no controls to offer.
-                : game && !moded ? [] // a game's legend is its whole hint
+                : scheme && !moded ? [] // a game's legend is its whole hint
                 : !hint ? [] : hint.split('\n').map((l, i) =>
                     i === 0 && moded && hint.includes('\n')
                       ? [{ text: l, color: THEME.verb }]
@@ -3917,7 +3917,7 @@ export async function createView(canvas) {
               }
             }
           });
-          if (meter && !face && !bare && !game && !clockBox) { // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
+          if (meter && !face && !bare && !scheme && !clockBox) { // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
             // No face cam to sit under: shadowed text right-aligned under the QR, coloured by health.
             const ping = (connection?.label || '').toLowerCase();
             const bars = connection?.bars || 0;
@@ -3980,12 +3980,12 @@ export async function createView(canvas) {
         const hour = new Date().getHours(), byDay = hour >= 6 && hour < 18, [, hh = clock, mm = '', half2 = ''] = clock.match(/^(\d+):(\d+)\s*(.*)$/) || [];
         const clockParts = mm ? [[byDay ? 'day' : 'night', byDay ? 0xffe066 : 0x9db4ff, 4], [hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, half2 ? 3 : 6], ...(half2 ? [[half2, byDay ? 0xffb86b : 0xb46bff]] : [])] : [[clock, 0xd0d4e0]];
         const system = [...(charge && !clockBox ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
-        if (ownTag && !game) place(me || { x: 0, y: 0, z: 0 }, ownTag.x, ownTag.y, me ? bops[seat] || 0 : 0, !!face || !me, system);
+        if (ownTag && !scheme) place(me || { x: 0, y: 0, z: 0 }, ownTag.x, ownTag.y, me ? bops[seat] || 0 : 0, !!face || !me, system);
         // 🎮 In a game the score is the headline: top centre, large. A
         // chain in the air reads under it as +points (and xN from the
         // second bop); on landing that flies up into the score, which
         // counts it in and jumps.
-        if (game && seat >= 0) {
+        if (scheme && seat >= 0) {
           const n = bops[seat] || 0, chain = combos[seat] || null;
           if (chain) {
             if (chain[0] !== chainShown[0]) chainAt = now;
@@ -4471,7 +4471,7 @@ export async function createView(canvas) {
         projector.overlay(m, W, H);
       }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
-      if (!others.length && self && !game) {
+      if (!others.length && self && !scheme) {
         const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play!'];
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
@@ -4812,7 +4812,7 @@ export async function createView(canvas) {
       });
       projector.overlay(m, W, H);
     }
-    if (!replaying && (me?.alive || reticle || (spectator && (lockCursor || screenCursor))) && !radial && !menu && (!bare || reticle) && !onPanel && game?.hud?.reticle !== false) {
+    if (!replaying && (me?.alive || reticle || (spectator && (lockCursor || screenCursor))) && !radial && !menu && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).
@@ -5335,9 +5335,9 @@ export async function createView(canvas) {
     // 👁️ Looking on there is no face: the connection and where the eye is, in
     // the world's metres, stand where the face's column would, bottom left.
     // 📱 Signed out, the sign-in code stands in the face's place and that column beside it.
-    pairAt = pair && !face && !bare && !menu && !game ? pairLayout(pair, hud, W, H, panelTop, pixelScale) : null;
+    pairAt = pair && !face && !bare && !menu && !scheme ? pairLayout(pair, hud, W, H, panelTop, pixelScale) : null;
     if (pairAt) hudOverlay('pairing', pairModel(pairAt, flip), W, H);
-    if (!face && !bare && !game && camera && !me) {
+    if (!face && !bare && !scheme && camera && !me) {
       const { unit, safeX, safeY } = hud;
       const x0 = -W / 2 + safeX + 2 + (pairAt ? pairAt.size + 4 * unit : 0), y0 = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 8 * unit;
       const m = model(({ rect: worldRect, small }) => {

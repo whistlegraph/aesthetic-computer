@@ -16,7 +16,7 @@ import { createPanels, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
-import { gameFor } from './games.mjs';
+import { schemeFor } from './schemes.mjs';
 import { HZ, DT, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BELL_MS, BILLBOARD, STAGE, inOffice } from './world.mjs';
 import { reconcile, interpolate } from './net.mjs';
 import { Rounds } from './rounds.mjs';
@@ -472,7 +472,7 @@ function idlePlayerCamera(now, body) {
     return null;
   }
   const idle = now - inputAt >= IDLE_MS && !document.hidden && document.hasFocus() &&
-    !joining() && !dock && !lockOn && !menu && !typing() && !chalkMode && !rideMoving(now) && !game();
+    !joining() && !dock && !lockOn && !menu && !typing() && !chalkMode && !rideMoving(now) && !scheme();
   if (!idle) {
     if (!idleEntry?.shot) return null;
     idleEntry.exitAt ??= now;
@@ -571,23 +571,23 @@ try {
 let carBoxes = null, carBoxesFor = null;
 // 🍄 In botbop's arena the view is side-on: left and right walk, the body
 // faces the way it last went, and the ledges are the room's fixed boxes.
-// 🎮 The room's gametype (games.mjs), or null in rax's own rooms.
-let gameOf = null, gameRoom = null;
-function game() {
-  if (gameRoom !== room) { gameRoom = room; gameOf = gameFor(room); gameCam = null; }
-  return gameOf;
+// 🎮 The room's scheme (schemes.mjs), or null in rax's own rooms.
+let schemeOf = null, schemeRoom = null;
+function scheme() {
+  if (schemeRoom !== room) { schemeRoom = room; schemeOf = schemeFor(room); schemeCam = null; }
+  return schemeOf;
 }
-const flat = () => !!game()?.flat;
+const flat = () => !!scheme()?.flat;
 let flatYaw = 90, flatJumpHeld = false;
 let debugBoxes = false; // 🔲 ` in a game: hitboxes and numbers
 // Its camera, eased toward where the game wants it so framing never snaps.
-let gameCam = null;
-function gameCamera(me, players, elapsed) {
-  const want = game().camera(me, players, canvas.width / Math.max(1, canvas.height));
-  if (!gameCam) return (gameCam = want);
+let schemeCam = null;
+function schemeCamera(me, players, elapsed) {
+  const want = scheme().camera(me, players, canvas.width / Math.max(1, canvas.height));
+  if (!schemeCam) return (schemeCam = want);
   const k = 1 - Math.exp(-Math.min(0.1, elapsed) * 5);
-  for (const key of ['x', 'y', 'zoom']) gameCam[key] += (want[key] - gameCam[key]) * k;
-  return (gameCam = { ...want, x: gameCam.x, y: gameCam.y, zoom: gameCam.zoom });
+  for (const key of ['x', 'y', 'zoom']) schemeCam[key] += (want[key] - schemeCam[key]) * k;
+  return (schemeCam = { ...want, x: schemeCam.x, y: schemeCam.y, zoom: schemeCam.zoom });
 }
 // The sides of this place that lead to a neighbour: no wall stands there.
 let openFor = null, openSides = null;
@@ -607,9 +607,9 @@ function hungHere() {
   return hungKept;
 }
 let slabFor = null, slabKept = NO_BOXES;
-const platformSlab = () => (!worldPlace(room) && !game() ? slabOf(half()) : null);
+const platformSlab = () => (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
 function fixedBoxes() {
-  if (game()?.ledges) return game().ledges;
+  if (scheme()?.ledges) return scheme().ledges;
   // 🧱 A platform's block (world.mjs slabOf), as the server has it: the room's one solid.
   if (platformSlab()) { if (slabFor !== room) { slabFor = room; slabKept = [...hungHere(), ...roofBoxes(half())]; } return slabKept; }
   if (!hasCar()) return hungHere();
@@ -1109,7 +1109,7 @@ let freecam = { ...DRONE_HOME };
 const WARP_MS = 700;
 let warp = null; // { at, moved } while one is under way
 function startWarp() {
-  if (seat >= 0 || warp || game()) return;
+  if (seat >= 0 || warp || scheme()) return;
   warp = { at: performance.now(), moved: false };
   sfx.warp();
 }
@@ -1280,7 +1280,7 @@ const airBefore = (face, most) => {
 function goIn(id, face) {
   const zoomFrom = dock?.eye.zoom || 1;
   const scale = view.scale(), at = view.aimOrigin(), f = view.aimForward();
-  if (!scale || !at || !f || game()?.camera || held) return false;
+  if (!scale || !at || !f || scheme()?.camera || held) return false;
   const to = dockPose(face, scale, { clear: airBefore(face, 14) });
   if (!to) return false;
   const from = { x: at.x, y: at.y, z: at.z, yaw: ((Math.atan2(f.x, f.z) * 180) / Math.PI + 360) % 360, pitch: (Math.asin(clamp(f.y, -1, 1)) * 180) / Math.PI, zoom: zoomFrom };
@@ -1718,7 +1718,7 @@ const agentSurface = createAgentSurface({
   },
 });
 function placePath() {
-  const g = game();
+  const g = scheme();
   if (g?.at(room)) return room.startsWith(`${g.name}-`) ? `/${g.name}~${room.slice(g.name.length + 1)}` : `/${g.name}`;
   // The world has one address: the plaza, a block and a floor of the tower
   // are all rax. Only a room outside the world has a word of its own.
@@ -2943,7 +2943,7 @@ canvas.addEventListener('pointermove', (e) => {
 const motionHost = hosted && document.referrer && new URL(document.referrer).origin === location.origin ? window.parent : window;
 const gyro = gyroLook(motionHost,
   () => touch.active && sheetOpen && !document.hidden && !down &&
-    !typing() && !menu && !radial.open && !dock && !lockOn && !screenFingers.size && !game()?.camera && !away && !resting,
+    !typing() && !menu && !radial.open && !dock && !lockOn && !screenFingers.size && !scheme()?.camera && !away && !resting,
   (dx, dy) => {
     yaw = (yaw + dx / focusZoom + 360) % 360;
     pitch = clamp(pitch + dy / focusZoom, -85, 85);
@@ -3213,7 +3213,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   // 🔲 ` in a game shows its hitboxes, whether or not the keys are engaged.
-  if (game() && e.code === 'Backquote' && !e.repeat) {
+  if (scheme() && e.code === 'Backquote' && !e.repeat) {
     debugBoxes = !debugBoxes;
     e.preventDefault();
     return;
@@ -4167,7 +4167,7 @@ function step(now, xr) {
     if (followSaid?.ws !== ws || followSaid.on !== following) { followSaid = { ws, on: following }; send({ type: 'follow', on: following }); }
     const followed = following ? shownBody(ownBodySeat(), playback.tick ?? snapshot.tick, now).p : null;
     if (!followed?.alive) followFlight = null;
-    const idle = sheetOpen && room === 'lobby' && !dock && !lockOn && !query.has('film') && !held && !game() && !prompt.open && !chat.open && !following && now - inputAt > IDLE_MS;
+    const idle = sheetOpen && room === 'lobby' && !dock && !lockOn && !query.has('film') && !held && !scheme() && !prompt.open && !chat.open && !following && now - inputAt > IDLE_MS;
     if (followed?.alive) {
       touring = null;
       // 🚁 It flies after the body as a drone does, never set down beside it: behind it and a little over it while it walks, looking where it looks; and when it has stood a moment, round it in a slow circle, looking at it.
@@ -4259,7 +4259,7 @@ function step(now, xr) {
         // 🌬️ The air where the eye is, in the world's metres at this moment.
         weather && freecam.y >= 0 ? airAt(weather, freecam.x + (placeOf(room)?.x || 0), freecam.y, freecam.z + (placeOf(room)?.z || 0), Date.now() / 1000, { day: sun(skyPhase()) }) : null, // (no wind inside the planet)
         // 🕳️ Under the land the planet is hollow (freecam.mjs); a floor of the tower, and a game's arena, are only floors.
-        !aloft(room) && !game(),
+        !aloft(room) && !scheme(),
       );
     }
   }
@@ -4598,7 +4598,7 @@ function step(now, xr) {
   linkAgents(identity?.handle || (identity?.name && seat < 0 ? 'rax-drone-' + identity.name : null), now);
   const lift = liftAt(now), sky = plazaFrom();
   // 🖼️ The car's pad rides with the car; every panel's piece steps and paints.
-  carPad.hidden = !hasCar() || !!game()?.ledges;
+  carPad.hidden = !hasCar() || !!scheme()?.ledges;
   // 🧩 The yard's pieces stand on the plaza only, and are asked for when it is first seen: by a body standing there or by a drone over it.
   const yardDistance = sky ? Math.hypot(sky.dx - (displayed || freecam).x, sky.dy - (displayed || freecam).y, sky.dz - (displayed || freecam).z) / focusZoom : Infinity;
   if (sky) void mountYard();
@@ -4739,10 +4739,10 @@ function step(now, xr) {
     me: again !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
       : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw, pitch, duck: !!player.duck, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
-    debug: !!game() && debugBoxes,
+    debug: !!scheme() && debugBoxes,
     idleCamera: xr ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (game()?.camera ? gameCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: {w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh}, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(droneView && !filmShot ? droneBack() : { roll: droneRoll }), yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
+    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (scheme()?.camera ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: {w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh}, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(droneView && !filmShot ? droneBack() : { roll: droneRoll }), yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
     spectator: seat < 0 && !joining(),
     gate: seat < 0 ? gate : null,
     pair: pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
@@ -4759,8 +4759,8 @@ function step(now, xr) {
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && (third || !!game()?.camera || !!replay?.held || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
-    game: game(),
+    third: !xr && (third || !!scheme()?.camera || !!replay?.held || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
     boomLength: replayPass?.boom ?? boomLength, // 🎬 (a replay's later passes stand the camera where they like)
@@ -4844,13 +4844,13 @@ function step(now, xr) {
     around: blocks,
     field: groundsOf(room),
     home: home && home.room === room ? home.lot : null,
-    floorAim: focusObject || !sheetOpen || game()?.hud?.aim === false ? null : floorAim,
+    floorAim: focusObject || !sheetOpen || scheme()?.hud?.aim === false ? null : floorAim,
     chalk: CHALK ? chalkStrokes : [],
     chalkVersion,
     chalkLocal,
     chalkMode,
     // (Between two rooms the body is `held`: the face stays up over the hop, where it used to blink out when the car's pad was pressed.)
-    face: seat >= 0 && (player || held) && game()?.hud?.face !== false ? { ...face, health: (player || held).health, alive: (player || held).alive, seat, pitch, turn: gamepad.lookX + (keys.has('KeyA') || keys.has('ArrowLeft') ? -0.5 : 0) + (keys.has('KeyD') || keys.has('ArrowRight') ? 0.5 : 0) } : null,
+    face: seat >= 0 && (player || held) && scheme()?.hud?.face !== false ? { ...face, health: (player || held).health, alive: (player || held).alive, seat, pitch, turn: gamepad.lookX + (keys.has('KeyA') || keys.has('ArrowLeft') ? -0.5 : 0) + (keys.has('KeyD') || keys.has('ArrowRight') ? 0.5 : 0) } : null,
     devLog: sheetOpen ? devLog.filter((d) => now - d.at < 120000).map((d) => ({ ...d, age: (now - d.at) / 1000 })) : [],
     owner,
     focusObject,

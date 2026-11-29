@@ -106,10 +106,10 @@ export function arenaCamera(me, players = [], aspect = 16 / 9) {
   };
 }
 
-// 🎮 The gametype, as the client and the view read it (games.mjs): what the
+// 🎮 The scheme, as the client and the view read it (schemes.mjs): what the
 // room is made of, where the camera stands, which controls the legend names
 // and which parts of rax's own interface stay out of the way.
-export const GAME = Object.freeze({
+export const SCHEME = Object.freeze({
   name: NAME,
   at: isArena,
   flat: true,

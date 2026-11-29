@@ -33,7 +33,7 @@ import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-mo
 import { createWalks } from './walks.mjs';
 import { createTapes } from './tapes.mjs';
 import { MAX_PLAYERS, HZ, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, BELL_MS } from './world.mjs';
-import { gameFor } from './games.mjs';
+import { schemeFor } from './schemes.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
@@ -96,7 +96,7 @@ const assets = new Map([
     'gore', // 🩸 ragdolls, gibs, spurts and splats
     'park',
     'bop',
-    'games',
+    'schemes',
     'elevator', 'basement',
     'notepat-screen',
     'kiosks-plan', // 🧩 which kiosks stand where
@@ -339,7 +339,7 @@ export function createRaxServer({
   const wallsFor = (key) => [...(key === BASEMENT ? cellarFixtures : []), ...(hasCar(key) ? carWalls() : []), ...(key === GROUND ? [...lobbyWalls(), DISPENSER_WALL, atriumRoof()] : key === ROOF ? roofWalls() : isFloorRoom(key) ? storeyWindows() : [])];
   // 🪐 …and the planets hung over the plaza and the blocks (orbits.mjs): what a body there meets, besides the room's own boxes.
   // (🧱 A room that is no place in the world and no game stands on a platform: its block is its one solid, and its only ground.)
-  const solidsFor = (key) => [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i: 0, j: 0 } : parseBlock(key)) : []), ...(!worldPlace(key) && !gameFor(key) ? roofBoxes(halfOf(key)) : [])];
+  const solidsFor = (key) => [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i: 0, j: 0 } : parseBlock(key)) : []), ...(!worldPlace(key) && !schemeFor(key) ? roofBoxes(halfOf(key)) : [])];
   const sendTower = (ws, key, member) => {
     const t = tower.tower, here = t.forRoom(key);
     // Every room hears how tall the tower is: it stands on the skyline.
