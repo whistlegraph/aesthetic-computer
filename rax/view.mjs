@@ -1468,6 +1468,7 @@ export async function createView(canvas) {
   let motes = null, motesAt = 0; // the air's own motes
   let rain = null, rainAt = 0; // The rain that falls when it rains in Los Angeles.
   let qrRect = null, qrURL = null; // The aimed object's code tag, a button.
+  let triggerAt = null; // 🔫 where the gun's card was last drawn, in the picture's pixels
   let pairAt = null; // 📱 The sign-in code bottom left (pair-view.mjs), a button too.
   let qrModel = null; // Retain the tag until its code or pixel dimensions change.
   // One frame fits every four-metre standing screen, including those whose
@@ -2453,6 +2454,7 @@ export async function createView(canvas) {
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, 'tr', 11 * hud.unit, 9 * hud.unit) : null;
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
     const triggerBox = trigger && !bare && !radial && !menu && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
+    triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
     let sideRegions = []; // 📦 the packing inside the lines beside the face cam (drawn with the debugging layer)
     function hudOverlay(id, mesh, width, height) {
       if ((camera?.face || stats) && mesh.length) {
@@ -4289,6 +4291,17 @@ export async function createView(canvas) {
         });
       }
       projector.overlay(ringModel, W, H);
+    }
+    // ☝️ What a hand on the glass is missing, in words: 'drag to move' while no finger walks, '2nd finger looks' while one walks and none looks. Gone with both down, which is how it is played.
+    if (touch && input === 'touch' && me && !bare && !menu && !radial && !prompt?.open && !(touch.stick && touch.look)) {
+      const { unit } = hud, say = touch.stick ? '2nd finger looks' : 'drag to move';
+      const m = model(({ rect: worldRect, text }) => {
+        const rect = flip(worldRect), spans = [{ text: say, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }];
+        // (Each where its finger would rest, low on the glass, and for either hand: the words for the finger that is missing stand on the other side from the one that is down, and in the middle while none is. They dance about the spot, a square at a time, to be seen.)
+        const down = touch.stick ? touch.stick.ox : touch.look ? touch.look.x : null, side = down === null ? 0 : down < canvas.clientWidth / 2 ? 1 : -1, hop = (ms, reach) => Math.round(Math.sin(now / ms) * reach) * unit;
+        drawSpans({ rect, text }, spans, side * Math.round((W * 0.25) / unit) * unit + hop(260, 5), -H / 2 + Math.round((H * 0.24) / unit) * unit + hop(170, 4), unit, { shadow: INK });
+      });
+      hudOverlay('touch-hint', m, W, H);
     }
     if (touch?.stick || touchButtons.length) {
       // Pixel squares, like everything else: a ring for the anchor, a knob for the thumb.
@@ -6497,6 +6510,12 @@ export async function createView(canvas) {
       let x = f[0] + r[0] * kx + u[0] * ky, y = f[1] + r[1] * kx + u[1] * ky, z = f[2] + r[2] * kx + u[2] * ky;
       const l = Math.hypot(x, y, z) || 1;
       return { x: x / l, y: y / l, z: z / l };
+    },
+    // 🔫 The gun's card, bottom middle: a finger on it fires (client.mjs).
+    triggerHit(cssX, cssY) {
+      if (!triggerAt) return false;
+      const px = canvas.width / Math.max(1, canvas.clientWidth), x = cssX * px, y = cssY * px, r = triggerAt;
+      return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     },
     pairHit(cssX, cssY) {
       if (!pairAt) return false;

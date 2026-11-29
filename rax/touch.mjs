@@ -1,4 +1,4 @@
-// During play, each half of the screen is a gesture surface. Only an open
+// During play, the whole screen is a gesture surface: the first finger down walks, the second looks. Only an open
 // editor needs buttons, positioned above the keyboard or the home indicator.
 const B = (name, code, key, color) => ({ name, code, key, color });
 const buttons = {
@@ -48,7 +48,8 @@ export class TouchPad {
       return hit;
     }
     if (menu) return void this.menu.set(id, { x, y });
-    if (x < width / 2 && !this.stick) this.stick = { id, ox: x, oy: y, x, y, sx: x, sy: y, at: now, far: 0 };
+    // ☝️ The first finger down walks and the second looks, wherever on the glass each lands (2026-11-29: it went by halves, the left to walk and the right to look, and a thumb on the wrong side did the other thing). A finger that comes down while one is walking looks; while one is only looking, walks.
+    if (!this.stick) this.stick = { id, ox: x, oy: y, x, y, sx: x, sy: y, at: now, far: 0 };
     else if (!this.look)
       this.look = { id, x, y, sx: x, sy: y, at: now, far: 0 };
   }

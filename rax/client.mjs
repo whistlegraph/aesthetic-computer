@@ -2795,6 +2795,12 @@ softKeys.addEventListener('input', (e) => {
   else for (const ch of e.data || '') pressKey('keydown', '', ch);
   syncSoftKeys();
 });
+// ☝️ A finger takes the walk or the look, or lets it go: a small click each way, the walk's lower than the look's, a taking brighter than a letting go.
+let gunFinger = null;
+function fingerSound([stick, look]) {
+  if (!!touch.stick !== stick) sfx.voice(touch.stick ? 660 : 440, 0.045, { volume: 0.03, type: 'square' });
+  if (!!touch.look !== look) sfx.voice(touch.look ? 990 : 660, 0.045, { volume: 0.03, type: 'square' });
+}
 function touchButton(button, isDown) {
   if (!button) return;
   if (button.act) return void (isDown || button.act());
@@ -2937,7 +2943,15 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   canvas.setPointerCapture?.(e.pointerId);
   const first = !touch.active;
+  // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
+  if (seat >= 0 && holding() && !typing() && !radial.open && !menu && ((touch.stick && touch.look) || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
+    touch.active = true; gunFinger = e.pointerId; mouseFiring = heldKind() === 'shoot'; useQueued = true;
+    if (first) void capture();
+    return;
+  }
+  const had = [!!touch.stick, !!touch.look];
   touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, shownButtons()), true);
+  fingerSound(had);
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -2970,13 +2984,19 @@ canvas.addEventListener('pointerup', (e) => {
   if (!touchy(e)) return;
   if (e.pointerType === 'touch') enablePhoneLook();
   if (trackScreenFinger(e, true)) return;
+  if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; return; }
+  const had = [!!touch.stick, !!touch.look];
   touchButton(touch.up(e, performance.now()), false);
+  fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
   if (headsetTap?.id === e.pointerId) headsetTap = null;
   if (!touchy(e)) return;
   endScreenFinger(e.pointerId, null);
+  if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; }
+  const had = [!!touch.stick, !!touch.look];
   const held = touch.cancel(e);
+  fingerSound(had);
   if (held && !held.act) pressKey('keyup', held.code, held.key);
 });
 canvas.addEventListener('lostpointercapture', e => endScreenFinger(e.pointerId, null));
@@ -3643,6 +3663,7 @@ function replaySounds(again) {
 }
 // ✋ Down, a body does not stand again by itself (2026-11-28, @jeffrey: "you shouldnt auto respawn … click 3 times with three sounds … replay, top scores and ready … tap tap tap"). Its death is shown again; a tap brings the scores; a tap asks if it is ready; a tap stands it up (the room waits for that word: match.mjs ready). A tap is a click, a touch, space, enter or F, or a pad's A, trigger or its like; each has its own note, the third the highest.
 let downStep = 0, downAt = 0, downTapAt = 0;
+let padCursorAt = 0; // (when a pad's sticks last moved the pointer below)
 let downCursor = { x: 0, y: 0 }; // 🖱️ down, the mouse moves the pointer over the screen (from its middle, y up, in the page's own pixels) and not the eye
 const downed = () => seat >= 0 && player?.alive === false && !!snapshot?.heads;
 function downTap() {
@@ -3925,6 +3946,15 @@ function step(now, xr) {
   }
   sampleAudience(pads, xr);
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
+  // 🖱️ Down, the pointer on the screen is a pad's too: either stick moves it, as the mouse does (it stood still for a pad, and the tap that stands the body up could not be aimed).
+  if (downed() && controller.id) {
+    const sx = Math.abs(gamepad.lookX) > Math.abs(gamepad.right) ? gamepad.lookX : gamepad.right, sy = Math.abs(gamepad.lookY) > Math.abs(gamepad.fwd) ? -gamepad.lookY : gamepad.fwd;
+    if (sx || sy) {
+      const w = canvas.clientWidth / 2, h = canvas.clientHeight / 2, pace = Math.min(w, h) * 1.6 * Math.min(0.05, Math.max(0.001, (now - (padCursorAt || now)) / 1000));
+      downCursor = { x: Math.max(-w, Math.min(w, downCursor.x + sx * pace)), y: Math.max(-h, Math.min(h, downCursor.y + sy * pace)) };
+    }
+  }
+  padCursorAt = now;
   // 🎮 A pad touched for the first time is named, bottom right over the controls, and what kind it is taken for (again if that changes: a pad with no sticks is known by its d-pad). The server is told once what it says of itself, so a kind not met before can be given its drawing (pad-art.mjs).
   if (controller.fresh) {
     padSaid = { text: controller.fresh.name, until: now + 5000 };
