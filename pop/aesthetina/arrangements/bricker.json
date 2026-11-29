@@ -1,0 +1,23 @@
+{ "bars": 68, "bpm": 136, "swing": 0.62, "room": "bedroom", "kick": "hard", "sub": 0.3,
+  "lyricGain": 9, "lyricSend": 0.1, "duck": 7,
+  "lyricEq": [{ "type": "peak", "f": 320, "q": 0.9, "g": -3.5 }, { "type": "highshelf", "f": 3000, "q": 0.7, "g": 4 }],
+  "tune": {
+    "slow": { "pill": [[0, 57], [6, 61], [8, 61], [12, 64], [16, 62]], "bricker": [[0, 61], [4, 61], [8, 64], [12, 61]], "butter": [[0, 57], [4, 59], [8, 61], [12, 57]], "quicker": [[8, 62], [12, 66]] },
+    "bar": { "pill": [[0, 57], [3, 61], [4, 61], [6, 64], [8, 62]], "bricker": [[0, 61], [2, 61], [4, 64], [6, 61]], "butter": [[0, 57], [2, 59], [4, 61], [6, 57]], "quicker": [[4, 62], [8, 66]] },
+    "Q": { "pill": [[0, 57], [3, 60], [4, 60], [6, 64], [8, 62]], "bricker": [[12, 60], [14, 60], [16, 62], [18, 57]], "butter": [[22, 55], [24, 57], [26, 60], [28, 57]] },
+    "A": { "pill": [[0, 59], [3, 62], [4, 62], [6, 67], [8, 62]], "bricker": [[12, 62], [14, 62], [16, 64], [18, 61]], "butter": [[20, 57], [22, 59], [24, 61], [25, 57]], "quicker": [[28, 64], [30, 69]] },
+    "fastQ": { "pill": [[0, 57], [1, 60], [2, 60], [3, 64], [4, 62]], "bricker": [[6, 60], [7, 60], [8, 62], [9, 57]], "butter": [[11, 55], [12, 57], [13, 60], [14, 57]] },
+    "fastA": { "pill": [[0, 59], [1, 62], [2, 62], [3, 67], [4, 62]], "bricker": [[6, 62], [7, 62], [8, 64], [9, 62]], "butter": [[11, 59], [12, 59], [13, 62], [14, 59]] }
+  },
+  "shots": [
+    [24, 4, "frothyscreama/out/chaos/scream-11.wav", 0.5, -0.2, 0.5],
+    [25, 8, "not-a-bricker/out/screams/quicker-a.mp3", 0.75, 0.0, 0.25],
+    [41, 8, "frothyscreama/out/chaos/stab-03.wav", 0.4, 0.5, 0.4],
+    [50, 12, "frothyscreama/out/chaos/scream-12.wav", 0.55, 0.2, 0.5],
+    [53, 6, "not-a-bricker/out/screams/quicker-b.mp3", 0.55, -0.45, 0.3],
+    [55, 6, "not-a-bricker/out/screams/quicker-a.mp3", 0.55, 0.45, 0.3],
+    [57, 4, "not-a-bricker/out/screams/quicker-c.mp3", 0.55, -0.45, 0.3],
+    [59, 6, "not-a-bricker/out/screams/quicker-b.mp3", 0.55, 0.45, 0.3],
+    [61, 4, "not-a-bricker/out/screams/quicker-c.mp3", 0.6, 0.0, 0.3],
+    [63, 0, "not-a-bricker/out/screams/bricker-a.mp3", 0.8, 0.0, 0.35]
+  ] }

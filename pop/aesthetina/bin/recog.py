@@ -25,8 +25,8 @@ LYRICS = {k: v for f in sorted(HERE.parent.glob("lyrics*.json")) for k, v in jso
 TEXT = {k: re.sub(r"[-?.!]", "", v) for k, v in LYRICS.items()}
 NSYL = {k: len(re.split(r"[ -]", v)) for k, v in LYRICS.items()}
 # "a-mail" is AC's mail; whisper writes it "email" or "a mail"
-# and "a male" for the same sound; "superstar" is the lyric's "super star"
-norm = lambda s: re.sub(r"[^a-z ]", "", re.sub(r"\b(e-?mail|a[- ]mail|a male)\b", "amail", s.lower()).replace("superstar", "super star")).split()
+# and "a male" for the same sound; "superstar" is the lyric's "super star"; "liquor" is "licker"
+norm = lambda s: re.sub(r"[^a-z ]", "", re.sub(r"\b(e-?mail|a[- ]mail|a male)\b", "amail", s.lower()).replace("superstar", "super star").replace("liquor", "licker")).split()
 TMP = Path(tempfile.mkdtemp(prefix="recog-"))
 
 

@@ -52,8 +52,18 @@ const SR = 48_000, BPM = 124, BEAT = 60 / BPM, BAR = 4 * BEAT;
 // stages, verse 2 drops back, the choir is lead-only, and the record ends
 // on a short xylophone cadence at bar 98. Every difference is gated on LEAN;
 // without the flag this file bakes imab-hitbaker-demo1 exactly as before.
-const LEAN = process.argv.includes("--lean");
-const NAME = LEAN ? "imab-hitbaker-angel1" : "imab-hitbaker-demo1";
+// --plain: the lean orchestration with the poem sung straight (2026-11-21).
+// One smooth half-time voice says the whole lyric from bar 0 and again at
+// 16 / 32 / 48 / 76; no word score, no group, no shimmer.
+const PLAIN = process.argv.includes("--plain");
+// --oldvox: the lean band under the September vocal arrangement (2026-11-23) —
+// vocal-score.json word events, harmonies, other-take call-and-response,
+// lead + group at every chorus door, the old choir and holyvox. Every vocal
+// gate below reads VLEAN, so only the band is lean.
+const OLDVOX = process.argv.includes("--oldvox");
+const LEAN = PLAIN || OLDVOX || process.argv.includes("--lean");
+const VLEAN = LEAN && !OLDVOX;
+const NAME = OLDVOX ? "imab-hitbaker-oldvox1" : PLAIN ? "imab-hitbaker-plain1" : LEAN ? "imab-hitbaker-angel1" : "imab-hitbaker-demo1";
 const BARS = LEAN ? 98 : 100, TAIL = LEAN ? 2.4 : 2.5;
 const NT = Math.ceil((BARS * BAR + TAIL) * SR);
 const T = (b) => b * BAR;
@@ -551,23 +561,34 @@ if (haveVox) {
   // gentle 2:1 so the phrase sits level on the wall
   const leadF = `${WORK}/hb-lead.wav`;
   sh("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", VOXF,
-    "-af", LEAN
+    "-af", VLEAN
       // floated: un-boxed low mids, gentler presence, air on top, lighter squeeze
       ? "highpass=f=110,equalizer=f=320:t=q:w=1.2:g=-2.5,equalizer=f=3000:t=q:w=1.4:g=1.5," +
         "treble=g=3:f=9000,acompressor=threshold=0.22:ratio=1.6:attack=14:release=190:makeup=1.15"
       : "highpass=f=90,equalizer=f=3000:t=q:w=1.4:g=2.5," +
         "acompressor=threshold=0.25:ratio=2:attack=12:release=160:makeup=1.2",
     "-ar", String(SR), "-ac", "1", leadF]);
-  const vox = readF32(leadF);
-  // LEAN: no voice in the way in — the lead's first full phrase is chorus 1
-  const LEAD_DOORS = LEAN ? [24, 56, 76] : CHORUS_DOORS;
+  // PLAIN: the eased note-lock at half-time (one uniform ×2, formants kept),
+  // de-harshed and barely squeezed — slow, smooth, in front
+  const plainF = `${WORK}/hb-lead-plain.wav`;
+  if (PLAIN) {
+    const src = existsSync(`${OUT}/imab-aesthetivox-eased-retimed.wav`) ? `${OUT}/imab-aesthetivox-eased-retimed.wav` : VOXF;
+    sh("rubberband", ["-t", "2.0", "-F", "-c", "6", "-q", src, `${WORK}/hb-plain-str.wav`]);
+    sh("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", `${WORK}/hb-plain-str.wav`,
+      "-af", "highpass=f=100,equalizer=f=300:t=q:w=1.2:g=-2,equalizer=f=6500:t=q:w=2:g=-2.5," +
+        "treble=g=1.5:f=10000,acompressor=threshold=0.2:ratio=2:attack=25:release=250:makeup=1.2",
+      "-ar", String(SR), "-ac", "1", plainF]);
+  }
+  const vox = readF32(PLAIN ? plainF : leadF);
+  // VLEAN: no voice in the way in — the lead's first full phrase is chorus 1
+  const LEAD_DOORS = PLAIN ? [0, 16, 32, 48, 76] : VLEAN ? [24, 56, 76] : CHORUS_DOORS;
   for (const door of LEAD_DOORS) put(voxStem, vox, T(door), 1);
-  // LEAN: the first vocal (verse 1 + pre 1 word events) is cut from an EASED
+  // VLEAN: the first vocal (verse 1 + pre 1 word events) is cut from an EASED
   // note-lock of the same take (lyrictrack IMAB_LOCK_TAG=eased), high-passed
   // and aired, no presence push — quiet, airy, legible
   const EASED = `${OUT}/imab-aesthetivox-eased-retimed.wav`;
   const airyF = `${WORK}/hb-lead-airy.wav`;
-  const haveAiry = LEAN && existsSync(EASED);
+  const haveAiry = VLEAN && existsSync(EASED);
   if (haveAiry)
     sh("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", EASED,
       "-af", "highpass=f=130,equalizer=f=300:t=q:w=1.2:g=-2,treble=g=3.5:f=8500," +
@@ -577,13 +598,13 @@ if (haveVox) {
   // the GROUP: every regulated set take doubles the lead at the doors,
   // slightly eager/late — a room of people saying it together
   const allSets = readdirSync(OUT).filter((f) => /^imab-set-.*\.wav$/.test(f));
-  // LEAN: lead plus at most ONE set (choir is off until the sets are checked),
+  // VLEAN: lead plus at most ONE set (choir is off until the sets are checked),
   // and only from the second chorus on
-  const sets = LEAN ? allSets.slice(0, 1) : allSets;
+  const sets = PLAIN ? [] : VLEAN ? allSets.slice(0, 1) : allSets;
   const LEAN_SET = sets[0] ? /^imab-set-(.+)\.wav$/.exec(sets[0])[1] : null;
   for (const [si, f] of sets.entries())
-    for (const door of (LEAN ? [56, 76] : CHORUS_DOORS))
-      put(voxStem, readF32(`${OUT}/${f}`), T(door) + (si % 2 ? 0.014 : -0.011), LEAN ? 0.3 : 0.45);
+    for (const door of (VLEAN ? [56, 76] : CHORUS_DOORS))
+      put(voxStem, readF32(`${OUT}/${f}`), T(door) + (si % 2 ? 0.014 : -0.011), VLEAN ? 0.3 : 0.45);
 
   // ── THE WORD SCORE: pop/imab/vocal-score.json places single words
   // and phrases anywhere on the grid — placement, duration (stretch),
@@ -665,17 +686,17 @@ if (haveVox) {
     const gate = { ok: 0, corrected: 0, missed: 0 };
     const score = JSON.parse(readFileSync(SCOREF, "utf8"));
     let placed = 0;
-    // LEAN: the ANGEL PAD — held chords built from his own hook syllables
+    // VLEAN: the ANGEL PAD — held chords built from his own hook syllables
     // (long formant-kept stretches, snapped to chord tones by the pitch gate)
-    const ANGEL = !LEAN ? [] : [
+    const ANGEL = !VLEAN ? [] : [
       ...[0, 2, 4, 6].map((b, i) => ({ src: i % 2 ? "word:fly" : "word:room", bar: b, beat: 1, stretch: 6, pitch: 12, harm: [4, 7], gain: 0.5 })),
       ...[72, 74].map((b) => ({ src: "word:room", bar: b, beat: 1, stretch: 6, pitch: 12, harm: [4, 7], gain: 0.6 })),
       ...[76, 80, 84, 88, 92].map((b, i) => ({ src: i % 2 ? "word:fly" : "word:room", bar: b, beat: 1, stretch: 7, pitch: 12, harm: [4, 7], gain: 0.45 })),
       { src: "word:room", bar: 96, beat: 3, stretch: 5, pitch: 12, harm: [4, 7], gain: 0.5, angel: true },
     ].map((e) => ({ ...e, angel: true }));
-    for (const ev0 of [...(score.events ?? []), ...ANGEL]) {
+    for (const ev0 of [...(PLAIN ? [] : score.events ?? []), ...ANGEL]) {
       let ev = ev0;
-      if (LEAN) {
+      if (VLEAN) {
         if (ev.bar >= BARS) continue;
         if (ev.src.startsWith("take:") && !ev.src.startsWith(`take:${LEAN_SET}:`)) continue;
         ev = { ...ev };
@@ -745,14 +766,14 @@ if (haveVox) {
   }
 
   // halo: the lead through the church send, wide and behind
-  sh(PY, [`${REPO}/spinging/lib/vocal_bus.py`, "reverb", leadF,
-    `${WORK}/hb-halo.wav`, LEAN ? "-11" : "-14", LEAN ? "2.6" : "1.6"]);
+  sh(PY, [`${REPO}/spinging/lib/vocal_bus.py`, "reverb", PLAIN ? plainF : leadF,
+    `${WORK}/hb-halo.wav`, PLAIN ? "-17" : VLEAN ? "-11" : "-14", PLAIN ? "1.8" : VLEAN ? "2.6" : "1.6"]);
   if (existsSync(`${WORK}/hb-halo.wav`)) {
     const halo = readF32(`${WORK}/hb-halo.wav`);
-    // LEAN: 60 ms pre-delay so the words stay in front of their own church
-    for (const door of LEAD_DOORS) put(haloStem, halo, T(door) + (LEAN ? 0.06 : 0), LEAN ? 1.4 : 1);
+    // VLEAN: 60 ms pre-delay so the words stay in front of their own church
+    for (const door of LEAD_DOORS) put(haloStem, halo, T(door) + (VLEAN ? 0.06 : 0), PLAIN ? 0.8 : VLEAN ? 1.4 : 1);
   }
-  if (LEAN) {   // shimmer: his own take an octave up, formants kept, only as reverb
+  if (VLEAN && !PLAIN) {   // shimmer: his own take an octave up, formants kept, only as reverb
     const up = `${WORK}/hb-shim-up.wav`, upf = `${WORK}/hb-shim-f.wav`, shim = `${WORK}/hb-shim.wav`;
     sh("rubberband", ["-p", "12", "-F", "-q", leadF, up]);
     sh("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", up, "-af", "highpass=f=700,volume=0.6", "-ar", String(SR), "-ac", "1", upf]);
@@ -764,10 +785,10 @@ if (haveVox) {
   // at unison / +4 / +7 — ×2, ×3 and ×4 stretches so the syllables
   // dissolve into sustained tone. Runs from the second chorus onward:
   // tissue first, bloom at the break, bed under the finale
-  const choirSrc = LEAN ? [VOXF] : [VOXF, ...sets.map((f) => `${OUT}/${f}`)].slice(0, 3);
+  const choirSrc = VLEAN ? [VOXF] : [VOXF, ...sets.map((f) => `${OUT}/${f}`)].slice(0, 3);
   const variants = [];
   choirSrc.forEach((src, i) => {
-    const recipe = LEAN ? [[2.0, 0], [3.0, 0]] : i === 0
+    const recipe = VLEAN ? [[2.0, 0], [3.0, 0]] : i === 0
       ? [[2.0, 0], [2.0, 4], [2.0, 7], [3.0, 0], [3.0, 7], [4.0, 0]]
       : [[2.0, 0], [3.0, 0]];
     for (const [stretch, pitch] of recipe) {
@@ -778,12 +799,13 @@ if (haveVox) {
       if (existsSync(out)) variants.push({ out, stretch });
     }
   });
-  const CHOIR_AT = LEAN ? [[72, 0.8], [76, 0.4]]
+  const CHOIR_AT = VLEAN ? [[72, 0.8], [76, 0.4]]
     : [[56, 0.3], [64, 0.4], [72, 0.9], [76, 0.7], [84, 0.55]];
   for (const [vi, v] of variants.entries()) {
     const y = readF32(v.out);
     for (const [at, w] of CHOIR_AT) {
       if (v.stretch >= 3 && at < 72) continue;  // deepest drones save for the bloom
+      if (PLAIN && v.stretch < 3 && at === 72) continue;  // no worded strand in the break
       const t0 = Math.floor(T(at) * SR);
       const fadeN = Math.floor(2.5 * SR);
       for (let j = 0; j < y.length && t0 + j < NT; j++) {
@@ -799,9 +821,9 @@ if (haveVox) {
   const HOLY = `${OUT}/imab-holyvox.wav`;
   if (existsSync(HOLY)) {
     const holy = readF32(HOLY);
-    // LEAN: holyvox is the colour — the way in (first 8 bars only, then it
+    // VLEAN: holyvox is the colour — the way in (first 8 bars only, then it
     // hands over to the first vocal), verse 2, the break, and the finale
-    for (const [at, w, bars] of (LEAN ? [[0, 0.8, 8], [40, 0.55], [72, 1.0], [76, 0.6], [88, 0.6, 9]]
+    for (const [at, w, bars] of (PLAIN ? [[32, 0.4], [76, 0.6]] : VLEAN ? [[0, 0.8, 8], [40, 0.55], [72, 1.0], [76, 0.6], [88, 0.6, 9]]
       : [[40, 0.5], [72, 1.0], [76, 0.7], [88, 0.7]])) {
       const t0 = Math.floor(T(at) * SR);
       const fadeN = Math.floor(2 * SR);
@@ -880,7 +902,7 @@ const addOrbit = (src, rateHz, depthDeg, gain = 1, perSample = null, sideAmt = 0
     if (sideAmt) sideB[i] += 0.5 * v * -Math.sin(pan * 1.2) * 0.35 * sideAmt;
   }
 };
-// ── LEAN STAGING: per-layer gain by bar, ramped over one beat at each
+// ── VLEAN STAGING: per-layer gain by bar, ramped over one beat at each
 // change. Sections: way-in 0–8 · verse1 8–20 · pre1 20–24 · chorus1 24–40
 // (first full band) · verse2 40–52 (drop-back, kickless 40–44) · pre2 52–56 ·
 // chorus2 56–72 · break 72–76 · finale 76–96 · close 96–98
@@ -904,7 +926,7 @@ const LEAN_G = {
   air: (b) => b < 8 ? 1 : 0.5,
 };
 const leanEnv = {};
-if (LEAN) {
+if (VLEAN) {
   const ramp = Math.floor(BEAT * SR);
   for (const [k, f] of Object.entries(LEAN_G)) {
     const e = new Float32Array(NT);
@@ -919,7 +941,7 @@ if (LEAN) {
   // no ghost pump where the kick is out
   for (let i = 0; i < NT; i++) duck[i] = 1 - (1 - duck[i]) * Math.min(1, leanEnv.kick[i] * 1.3);
 }
-const stg = (k, f = null) => !LEAN ? f : f ? (i) => leanEnv[k][i] * f(i) : (i) => leanEnv[k][i];
+const stg = (k, f = null) => !VLEAN ? f : f ? (i) => leanEnv[k][i] * f(i) : (i) => leanEnv[k][i];
 const pump = (i) => duck[i];
 const pumpHalf = (i) => 1 - (1 - duck[i]) * 0.5;
 const pumpVox = (i) => duck[i] * (1 - 0.35 * fo[i]);      // lean away from him
@@ -954,12 +976,12 @@ if (haveVox) {
   const inst = new Float32Array(NT);
   for (let i = 0; i < NT; i++) inst[i] = (L[i] + R[i]) / 2;
   const ri = rms(inst);
-  const vg = Math.min(10, (ri * 3.2) / Math.max(1e-9, rms(voxStem)));
+  const vg = Math.min(PLAIN ? 20 : 10, (ri * (PLAIN ? 4.4 : 3.2)) / Math.max(1e-9, rms(voxStem)));   // PLAIN: the voice in front
   addPlaced(voxStem, 0, 0, vg);
-  addPlaced(haloStem, 24, LEAN ? 0.1 : 0.25, vg * 0.3);
-  addPlaced(haloStem, -24, LEAN ? 0.1 : 0.25, vg * 0.24);
-  const cg = Math.min(8, (ri * (LEAN ? 1.7 : 1.3)) / Math.max(1e-9, rms(choirStem) || 1));
-  if (LEAN) {   // the angels forward and wide, breathing with the kick
+  addPlaced(haloStem, 24, VLEAN ? 0.1 : 0.25, vg * 0.3);
+  addPlaced(haloStem, -24, VLEAN ? 0.1 : 0.25, vg * 0.24);
+  const cg = Math.min(8, (ri * (PLAIN ? 1.2 : VLEAN ? 1.7 : 1.3)) / Math.max(1e-9, rms(choirStem) || 1));
+  if (VLEAN) {   // the angels forward and wide, breathing with the kick
     addPlaced(choirStem, 22, 0.15, cg * 0.72, pumpVox, 0.5);
     addPlaced(choirStem, -22, 0.15, cg * 0.72, pumpVox, 0.5);
   } else addPlaced(choirStem, 0, 0.3, cg, pumpVox);   // the angels pump too
@@ -984,7 +1006,7 @@ if (haveVox) {
 // not a wall (dB by bar, ramped over a beat): quiet angelic way in, verses
 // under the choruses, the finale the loudest plateau
 if (LEAN) {
-  const TRIM = (b) => b < 4 ? -8 : b < 8 ? -6 : b < 20 ? -3.5 : b < 24 ? -2 : b < 40 ? 0
+  const TRIM = (b) => b < 4 ? (PLAIN || OLDVOX ? -4 : -8) : b < 8 ? (PLAIN || OLDVOX ? -3.5 : -6) : b < 20 ? -3.5 : b < 24 ? -2 : b < 40 ? 0
     : b < 52 ? -3 : b < 56 ? -1.5 : b < 72 ? 0 : b < 76 ? -3.5 : b < 96 ? 0.8 : -2.5;
   const ramp = Math.floor(BEAT * SR);
   for (let i = 0; i < NT; i++) {

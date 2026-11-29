@@ -154,6 +154,11 @@ def sing(job, cadence):
         # aesthetina's singer as written — it slides into every note (85 ms and up) — with half of his own pitch
         # movement left on the note, more vibrato, and a quiet copy an octave up for the halo
         pre, y = V.sing_phrase("jeffrey", slug, job["starts"], job["midis"], job["end_hold"], halo=0.08, vib=0.08, nat=0.5)
+    elif job.get("mode") == "cute":
+        # @jeffrey 2026-11-23: the opening "more syllable matched to the beat", "a little more voxed / more cute".
+        # The tight singer (each vowel on its note at once, little of his own pitch movement), a brighter
+        # octave-up halo, a light vibrato; cute() lifts the formants afterwards.
+        pre, y = V.sing_phrase_tight("jeffrey", slug, job["starts"], job["midis"], job["end_hold"], halo=J.get("halo", 0.16), vib=J.get("vib", 0.03), nat=J.get("nat", 0.08))
     else:
         pre, y = V.sing_phrase_tight("jeffrey", slug, job["starts"], job["midis"], job["end_hold"], halo=0.0, vib=J.get("vib", 0.03), nat=J.get("nat", 0.15))
     return pre, even(resample_poly(y, SR, V.PFS), pre, job)
@@ -180,6 +185,20 @@ def angel(y):
         breath = sosfilt(butter(2, [900, 3200], "bandpass", fs=SR, output="sos"), noise) * 0.25
         x = x + 10 ** (-22 / 20) * np.sqrt(2) * env * amp * (np.sin(ph) + breath)
     return (x / (np.abs(x).max() + 1e-9)).astype(np.float32)
+
+
+def cute(y, lift=1.14):
+    """mode "cute", after the singing: the same notes from a smaller mouth. The spectral envelope is read
+    and stretched `lift` times up the frequency axis (the formants rise, the pitch stays), then angel()'s
+    air and whistle go on top. lift 1 leaves the formants alone (no second resynthesis)."""
+    if lift == 1: return angel(y)
+    x = y.astype(np.float64); fs = SR
+    f0, t = pw.harvest(x, fs, f0_floor=60, f0_ceil=800, frame_period=5.0)
+    sp = pw.cheaptrick(x, f0, t, fs); ap = pw.d4c(x, f0, t, fs)
+    bins = np.arange(sp.shape[1]); src = np.clip(bins / lift, 0, sp.shape[1] - 1)
+    sp2 = np.ascontiguousarray(np.exp(np.array([np.interp(src, bins, np.log(row + 1e-16)) for row in sp])))
+    z = pw.synthesize(f0, sp2, ap, fs, 5.0)[:len(x)]
+    return angel(z / (np.abs(z).max() + 1e-9))
 
 
 def bedroom(y):
@@ -350,9 +369,10 @@ for job in J["jobs"]:
     b, c, pre, y = best
     if job.get("mode") in ("close", "clear"): y = close_mic(y, job["mode"] == "clear")
     if job.get("mode") == "angel": y = angel(y)
+    if job.get("mode") == "cute": y = cute(y, J.get("lift", 1.14))
     if job.get("mode") == "bedroom": y = bedroom(y)
     if job.get("mode") == "whisper" and J.get("flute"): y = flute(y, pre, job, J["flute"])
-    if J.get("whistle") is not None and job.get("mode") not in ("whisper", "angel"): y = whistle(y, J["whistle"])
+    if J.get("whistle") is not None and job.get("mode") not in ("whisper", "angel", "cute"): y = whistle(y, J["whistle"])
     y.tofile(f); json.dump({"pre": pre, "take": c, "misfit": round(b, 2)}, open(side, "w")); made += 1
     picked[c] = picked.get(c, 0) + 1
 print(f"lines: {len(J['jobs'])} phrases, {made} sung now · takes used: " + ", ".join(f"{k} ×{v}" for k, v in sorted(picked.items(), key=lambda kv: -kv[1])))

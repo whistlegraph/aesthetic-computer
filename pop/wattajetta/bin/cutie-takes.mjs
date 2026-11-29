@@ -10,12 +10,13 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { elevenLabsKey } from "../../bin/elevenlabs-key.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const VAULT = process.env.AC_VAULT || join(ROOT, "aesthetic-computer-vault");
 const FORCE = process.argv.includes("--force");
 const env = readFileSync(join(VAULT, "lith", ".env"), "utf8");
-const KEY = process.env.ELEVENLABS_API_KEY || env.match(/^ELEVENLABS_API_KEY=(.*)$/m)?.[1].replace(/^"|"$/g, "");
+const KEY = elevenLabsKey();
 
 // syllables are marked with spaces and hyphens; lyrics/cutie.json is the one copy
 export const LINES = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "lyrics", "cutie.json"), "utf8"));

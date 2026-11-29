@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { elevenLabsKey } from "../../bin/elevenlabs-key.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TAKES = resolve(HERE, "../out/takes");
@@ -93,11 +94,7 @@ export function takePath(line, o = {}) {
   return { body, path: resolve(TAKES, `${line.id}-${hash}.mp3`), hash, picked: Object.keys(pick).length > 0 };
 }
 export function key() {
-  if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY;
-  const env = resolve(process.env.AC_VAULT ?? resolve(HERE, "../../../aesthetic-computer-vault"), "lith/.env");
-  const line = existsSync(env) && readFileSync(env, "utf8").split(/\r?\n/).find((l) => l.startsWith("ELEVENLABS_API_KEY="));
-  if (!line) throw new Error("no ELEVENLABS_API_KEY in the environment or the vault's lith/.env");
-  return line.slice("ELEVENLABS_API_KEY=".length).replace(/^["']|["']$/g, "");
+  return elevenLabsKey();
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

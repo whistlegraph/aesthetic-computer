@@ -1,0 +1,14 @@
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {resolve, dirname} from 'node:path';
+import {masterGraph} from '../../../bin/cutie-master.mjs';
+const dir=dirname(fileURLToPath(import.meta.url));
+const name=process.argv[2], whisper=name==='whisper';
+if (!whisper && name!=='orchestra') throw Error('Expected whisper or orchestra');
+const {fade,width}=whisper?{fade:null,width:null}:JSON.parse(readFileSync(resolve(dir,'master-curve.json')));
+const src=resolve(dir,name+'-input.wav'), dst=resolve(dir,name+'-master.wav');
+const args=['-filter_complex',masterGraph(48000,fade,undefined,width),'-map','[out]','-ar','48000','-c:a','pcm_s24le'];
+let job=spawnSync('ffmpeg',['-v','error','-n','-i',src,...args,dst],{stdio:'inherit'});
+if(job.status===75) job=spawnSync('ac-render',['--input','src='+src,'--output',dst,'--duration',whisper?'13':String(fade[0]+3),'--','-i','@input:src',...args,'@output'],{stdio:'inherit'});
+process.exitCode=job.status??1;

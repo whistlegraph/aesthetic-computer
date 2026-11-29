@@ -102,4 +102,77 @@ static int ac_material_apply(float *buf, long n, double sr, const char *name, do
     return 0;
 }
 
+// ── open: a material that changes over time ─────────────────────────────────
+// A track (or one bus of it) that starts closed — squeezed, narrow and band-limited
+// like a radio — and opens along keyframes. Each key says how closed the sound is at
+// time t (0 open … 1 shut); between keys it eases (smootherstep), before the first and
+// after the last it holds. Closed means: a compressor whose ratio climbs to 8:1 against
+// the signal's own running level, a low cut rising toward 500 Hz, a high cut falling
+// toward 2.5 kHz, and the sides folded toward mono. Fully open (0) is the input untouched.
+//
+//   AcOpenKey keys[] = { { 0, 1 }, { 18.2, .8 }, { 35.65, 0 } };
+//   ac_material_open(buf, frames, 2, 48000, keys, 3, 0);   // interleaved, in place
+//
+// `t0` is the time of buf[0] on the keys' clock, so a slice of a longer track can be
+// opened with the track's own keys.
+
+typedef struct { double t, closed; } AcOpenKey;
+
+static double ac_open_at(const AcOpenKey *k, int nk, double t) {
+    int prev = -1, next = -1;
+    for (int i = 0; i < nk; i++) {
+        if (k[i].t <= t && (prev < 0 || k[i].t >= k[prev].t)) prev = i;
+        if (k[i].t > t && (next < 0 || k[i].t < k[next].t)) next = i;
+    }
+    if (prev < 0) return next < 0 ? 0 : k[next].closed;
+    if (next < 0) return k[prev].closed;
+    double u = (t - k[prev].t) / (k[next].t - k[prev].t);
+    u = u * u * u * (u * (6 * u - 15) + 10);
+    return k[prev].closed + (k[next].closed - k[prev].closed) * u;
+}
+
+typedef struct { double b0, b1, b2, a1, a2, x1, x2, y1, y2; } AcBiquad;
+static void ac_biquad_pass(AcBiquad *q, int high, double fc, double sr) {
+    const double w = 2.0 * M_PI * fmin(fc, sr * 0.45) / sr, c = cos(w), al = sin(w) / (2 * M_SQRT1_2), a0 = 1 + al;
+    q->b1 = (high ? -(1 + c) : (1 - c)) / a0; q->b0 = q->b2 = (high ? (1 + c) : (1 - c)) / 2 / a0;
+    q->a1 = -2 * c / a0; q->a2 = (1 - al) / a0;
+}
+static double ac_biquad_run(AcBiquad *q, double x) {
+    const double y = q->b0 * x + q->b1 * q->x1 + q->b2 * q->x2 - q->a1 * q->y1 - q->a2 * q->y2;
+    q->x2 = q->x1; q->x1 = x; q->y2 = q->y1; q->y1 = y;
+    return y;
+}
+
+static void ac_material_open(float *buf, long n, int chs, double sr, const AcOpenKey *k, int nk, double t0) {
+    if (nk <= 0) return;
+    AcBiquad hp[2][2], lp[2][2];
+    memset(hp, 0, sizeof hp); memset(lp, 0, sizeof lp);
+    const double atk = exp(-1 / (0.005 * sr)), rls = exp(-1 / (0.15 * sr)), lt = exp(-1 / (2.0 * sr));
+    double env = 0, level = 1e-4, c = 0;
+    for (long i = 0; i < n; i++) {
+        if (i % 64 == 0) {
+            c = ac_open_at(k, nk, t0 + i / sr);
+            for (int ch = 0; ch < chs; ch++) for (int s = 0; s < 2; s++) {
+                ac_biquad_pass(&hp[ch][s], 1, 20 * pow(500.0 / 20, c), sr);
+                ac_biquad_pass(&lp[ch][s], 0, 20000 * pow(2500.0 / 20000, c), sr);
+            }
+        }
+        double x[2];
+        for (int ch = 0; ch < chs; ch++) {
+            double y = buf[i * chs + ch];
+            for (int s = 0; s < 2; s++) y = ac_biquad_run(&lp[ch][s], ac_biquad_run(&hp[ch][s], y));
+            x[ch] = c > 0 ? y : buf[i * chs + ch];
+        }
+        const double peak = chs == 2 ? fmax(fabs(x[0]), fabs(x[1])) : fabs(x[0]);
+        env = peak > env ? atk * env + (1 - atk) * peak : rls * env + (1 - rls) * peak;
+        level = lt * level + (1 - lt) * peak;
+        const double ratio = 1 + 7 * c, thr = level * 1.4;
+        const double g = (env > thr ? pow(thr / env, 1 - 1 / ratio) : 1) * (1 + 1.2 * c);
+        if (chs == 2) {
+            const double m = (x[0] + x[1]) / 2, sd = (x[0] - x[1]) / 2 * (1 - 0.8 * c);
+            buf[i * 2] = (float)((m + sd) * g); buf[i * 2 + 1] = (float)((m - sd) * g);
+        } else buf[i] = (float)(x[0] * g);
+    }
+}
+
 #endif

@@ -634,6 +634,22 @@ for (const [bar, s16, id, gain, pan] of META.background ?? []) {
     B.hall.L[i0 + i] += v[i] * gain * l * 1.2; B.hall.R[i0 + i] += v[i] * gain * r * 1.2;
   }
 }
+// meta "shots": [[bar, sixteenth, file, gain, pan, send], …] — whole screamed takes laid in as they are (file is
+// relative to pop/): the start trimmed to the first sound, the peak set to `gain`, on the vox bus, up front
+for (const [bar, s16, file, gain, pan, send] of META.shots ?? []) {
+  const f = join(HERE, "..", "..", file);
+  if (bar < START) continue;
+  if (!existsSync(f)) { console.log(`(no ${f})`); continue; }
+  const raw = execFileSync("ffmpeg", ["-loglevel", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", String(SR), "-"], { maxBuffer: 1 << 26 });
+  const v = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+  let peak = 1e-9; for (const x of v) peak = Math.max(peak, Math.abs(x));
+  let a = 0; while (a < v.length && Math.abs(v[a]) < peak * 0.03) a++;
+  const i0 = Math.round(at(bar, s16) * SR), g = gain / peak, l = Math.cos((pan + 1) * Math.PI / 4), r = Math.sin((pan + 1) * Math.PI / 4);
+  for (let i = a; i < v.length && i0 + i - a < LEN; i++) {
+    const x = v[i] * g * Math.min(1, (i - a) / 64), k = i0 + i - a;
+    B.vox.L[k] += x * l; B.vox.R[k] += x * r; B.verb.L[k] += x * l * (send ?? 0.3); B.verb.R[k] += x * r * (send ?? 0.3);
+  }
+}
 // the lyric stem (sung phrases + stitched lyric lines): its own group, almost dry
 B.lyric = bus();
 const LYRIC_SEND = META.lyricSend ?? 0.2; // how much of the words reaches the room (reveal: half that, the voice dry and on top)

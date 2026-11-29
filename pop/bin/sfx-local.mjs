@@ -19,6 +19,7 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { elevenLabsKey } from "./elevenlabs-key.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -27,23 +28,7 @@ const PORT = Number(process.env.SFX_LOCAL_PORT || 8898);
 const SFX_MODEL = "eleven_text_to_sound_v2"; // same as sfx.js
 const DEFAULT_OUTPUT_FORMAT = "mp3_44100_128";
 
-function loadKey() {
-  if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY;
-  const candidates = [
-    `${REPO}/aesthetic-computer-vault/lith/.env`,
-    `${REPO}/aesthetic-computer-vault/.devcontainer/envs/devcontainer.env`,
-  ];
-  for (const path of candidates) {
-    if (!existsSync(path)) continue;
-    for (const line of readFileSync(path, "utf8").split("\n")) {
-      if (line.startsWith("ELEVENLABS_API_KEY=")) {
-        return line.slice("ELEVENLABS_API_KEY=".length).trim().replace(/^['"]|['"]$/g, "");
-      }
-    }
-  }
-  throw new Error("ELEVENLABS_API_KEY not in env or vault");
-}
-const KEY = loadKey();
+const KEY = elevenLabsKey();
 
 function readBody(req) {
   return new Promise((res, rej) => {

@@ -134,14 +134,17 @@ _phr = {}
 PFS = 44100  # phrases are analysed and sung at full rate: the consonants and the air stay
 
 
-def phrase_analysis(voice, slug):
+def phrase_analysis(voice, slug, *, pcm=None):
+    """Analyze one take. Fleet callers may supply decoded mono samples at PFS."""
     key = (voice, slug)
     if key in _phr: return _phr[key]
     d = LIB.parents[1] / f"{voice}-phonemes" / "phrases"
     meta = json.load(open(d / f"{slug}.json"))
-    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(d / f"{slug}.mp3"), "-f", "f32le", "-ac", "1", "-ar", str(PFS), "-"],
-                         capture_output=True, check=True).stdout
-    x = np.frombuffer(raw, dtype=np.float32).astype(np.float64)
+    if pcm is None:
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(d / f"{slug}.mp3"), "-f", "f32le", "-ac", "1", "-ar", str(PFS), "-"],
+                             capture_output=True, check=True).stdout
+        pcm = np.frombuffer(raw, dtype=np.float32)
+    x = np.ascontiguousarray(pcm, dtype=np.float64)
     # pitch is found on a 16 k copy (harvest at full rate is ten times slower) and refined on the original
     f0, _ = pw.harvest(resample_poly(x, 160, 441), 16000, f0_floor=60, f0_ceil=320, frame_period=FP)
     nfr = int(len(x) / PFS * 1000 / FP) + 1

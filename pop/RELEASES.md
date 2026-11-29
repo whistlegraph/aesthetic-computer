@@ -22,20 +22,26 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
   "no profile yet". Submitted from the normal Chrome profile via the Claude extension (the FLAC went in as
   four sub-10 MB pieces joined in the page, hash-checked).
   HyperFollow: https://distrokid.com/hyperfollow/aestheticdotcomputer/gundrumbasic
+- **Spotify Canvas:** `canvas.mp4` in the release packet. Cool-to-warm silver portrait with grain and two tracking slips, 5.58 s, 594 × 1056, H.264. Ready to upload.
 - **Open:** add the CC BY 4.0 credits (brushes, DrumGizmo kits — `CREDITS.txt`) as DistroKid credits/liner
   notes; add to the /pop catalog once live; Spotify ≥ 5 business days.
 
 ---
 
-## wada jetter QD UR — MASTERING (2026-11-20)
+## wada jetter QD UR — SUBMITTED TO DISTROKID (2026-11-25)
 
-- **Current listening cut:** `pop/wattajetta/out/pocket-single/wada-jetter-weirdest-liner.wav`, 2:55.
-  The earlier handbell pickup leads into “put the weirdest lip liner on”; the choir holds “weird.”
+- DistroKid is processing the audio and artwork for 24 stores and streaming platforms. The approved original master was submitted with $0 in extras. DistroKid also confirmed delivery of the sample credits for processing. [HyperFollow](https://distrokid.com/hyperfollow/aestheticdotcomputer/wada-jetter-qd-ur)
 
+- **Approved mix:** `pop/wattajetta/out/listening-candidates/final10-whisper-on/final10-whisper-on.flac`, 2:12.78.
+  The whispered “on” at the end of the second line drifts under the first sung line.
+- **Upload packet:** `~/Documents/Shelf/wada-jetter-qd-ur-DISTROKID/`. Stereo FLAC
+  (24-bit/44.1 kHz, SHA-256 `de62332dd42bd4e1cce0cd06151e64b5a71108ec6c6d7fcabfe9b09fff6a1ed9`),
+  cleared v6 cover, full-length 320 kbps MP3, sample credits in `CREDITS.txt`, and validated `release.json`. The November 23 master and preview are in `superseded-2026-11-25/`.
 - **Spotify Canvas (2026-11-28):** `wada-jetter-qd-ur-canvas.mp4` in the upload packet — 1080 × 1920, 7.73 s
   (4 bars at 124 BPM), silent, seamless. The v6 cover drifting across the circuit-board wall, its own
   sparkles twinkling as star flares. Uploaded in Spotify for Artists 2026-11-28. Rebuild:
   `node pop/bin/photo-canvas.mjs --photo <cover> --bpm 124 --bars 4 --pan 150 --sparkle 1.6 --sparkle-avoid 0.36,0.02,0.66,0.36 --anchor-y 0 --out <mp4>`.
+
 - **Title / artist:** `wada jetter QD UR`, lowercase with QD UR in capitals (@jeffrey 2026-11-20, renamed from `wattajetta qd` the same day; tick preserve-caps) ·
   Aesthetic Dot Computer. The lane and its files keep the working name `wattajetta-cutie`.
 - **Lane:** `pop/wattajetta/` · the wattajetta composition as a slow, bloopy, airy dance
@@ -60,30 +66,29 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
   Apple preview copies, unversioned in `tmp/mastering-references/`): −8.2 LUFS, LRA 4.9,
   side 21 dB under mid below 120 Hz, and 6 dB more 2–6 k / 10 dB more 6–16 k than the first
   cutie master. The new master closes the low-end and treble gaps; it stays 3 dB quieter.
-- **Cover:** the unsharpened portrait and cover studies are in the track's private recovery archive.
-  Attribution and clearance for the circuit-board artwork remain open.
-- **Newest candidate (2026-11-22 evening, not yet in the packet):** `pop/wattajetta/out/pocket-single/wada-jetter-final-crisp.wav`
+- **Cover:** the unsharpened portrait and cover studies are in the track's private recovery archive. The circuit-board artwork was cleared on 2026-11-22.
+- **Crisp alternate (2026-11-22):** `pop/wattajetta/out/pocket-single/wada-jetter-final-crisp.wav`
   — after the "aesthetic dot computer" stamp every line is sung like the line after the whisper (0:25: the loud
   ElevenLabs readings, plain singing, its room), held long, moved by octaves to sit around E4; the opening angel
   take's third re-sung to G#; the Bach critique's seam fixes (bar 39 turn to major, the tripled leading tone at
   1:27); and the crispness EQ (−2.5 dB at 350 Hz, +1.5 dB at 60 Hz). A/B alternates beside it: `-crisp-acid-slide`
   (a slidier, more resonant acid) and `-crisp-acid-piano` (the acid line on a staccato grand). Copies on neo's
-  Desktop in `wada-and-gundrum-2026-11-22/`. Swap into the packet once chosen.
-- **Release master (2026-11-22, neo, swapped in):** `pop/wattajetta/out/pocket-single/wada-jetter-chart.wav`, 2:17,
+  Desktop in `wada-and-gundrum-2026-11-22/`.
+- **Previous master (2026-11-22):** `pop/wattajetta/out/pocket-single/wada-jetter-chart.wav`, 2:17,
   opening on the second verse; angel voice throughout; yellowest then orangest; "put the nicest money on";
   the acid line as counterpoint aligned to the lyrics; the critique's fixes (no clashing thirds, piano over the
-  bass, guns on four, Euclidean clicks), fractal piano, risers and blasts at 1:08 thinned. In the packet as
+  bass, guns on four, Euclidean clicks), fractal piano, risers and blasts at 1:08 thinned. Previously packaged as
   `wada-jetter-qd-ur-MASTER.flac` (24-bit/44.1 k, −2.1 dBTP, LRA 5.4, SHA-256 `58cf128b…1bf8aa`); the earlier
   all-"weirdest" master and preview are kept in the packet's `superseded-2026-11-22/`. A screamed-hook
   alternate is `wada-jetter-chart-scream.wav`. Built by the score-edit chain in `pop/wattajetta/bin`
   (color-liner → calm-nothing → smooth → resing → last-minute → blasts → chart → bach-acid → soft-open).
-- **Packet (2026-11-22, neo):** `~/Documents/Shelf/wada-jetter-qd-ur-DISTROKID/` — release.json
+- **Earlier packet (2026-11-22):** `~/Documents/Shelf/wada-jetter-qd-ur-DISTROKID/` — release.json
   (Electronic / Dance; songwriter Jeffrey Scudder; vocal, not explicit; release asap),
   `wada-jetter-qd-ur-MASTER.flac` (the 2:55 weirdest-liner cut at 24-bit/44.1 k, 37 MB,
   −10.8 LUFS · −2.0 dBTP · LRA 4.3, SHA-256 `0fbd94d6…0bc7680`), cover v6 at 3000², 320 k
   preview mp3. `distrokid-submit.mjs --dry-run` passes. 37 MB is over the ~10 MB browser
   upload cap, so the audio is a manual drag.
-- **Settled (@jeffrey 2026-11-22):** the 2:55 cut and cover v6 are the release; the
+- **Earlier selection (@jeffrey 2026-11-22):** the 2:55 cut and cover v6; the
   circuit-board artwork is cleared; no AI disclosure.
 - **Open:** submit.
 
@@ -281,7 +286,7 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
   AI-generated: No · performer (synthesizer) + producer credits · no paid extras.
   HyperFollow: https://distrokid.com/hyperfollow/aestheticdotcomputer/eight-gigabytes
 - **Next:** stores go live over ~a week (Spotify ≥ 5 business days); add lyrics + credits/liner notes on DistroKid;
-  Apple may capitalize the title ("Eight Gigabytes"); upload the Canvas in S4A.
+  Apple may capitalize the title ("Eight Gigabytes"). Canvas uploaded in S4A 2026-11-24 (the only copy was on blueberry; now also ~/Documents/Shelf/eightgigabytes-canvas/ on neo).
 
 ---
 

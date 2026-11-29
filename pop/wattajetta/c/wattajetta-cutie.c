@@ -55,6 +55,10 @@ static double cfg(const char *name) {
     ac_die("the score has no cfg", name);
     return 0;
 }
+static int cfg_has(const char *name) {
+    for (int i = 0; i < ncfg; i++) if (!strcmp(cfgs[i].name, name)) return 1;
+    return 0;
+}
 static struct { double start, end, attack, decay, sweep, gain; } K;
 static struct { double bloop, air, arp, fly, riser, vox; } G;
 static void cfg_freeze(void) {
@@ -82,6 +86,7 @@ static inline double blep_saw(double p, double dt) {
 typedef struct { double t, g; } Hit;
 static Hit *kicks;
 static long nkicks, capkicks;
+static float *outside;                  // the room the radio plays in: after `open mix`, before the tape
 static Hit *snares;                    // every clap: ducks the voice/bell bus
 static long nsnares, capsnares;
 
@@ -319,6 +324,44 @@ static void pluck(double t, double midi, double g, double pan, double decay) {
         ac_add(music, j, v * gl); ac_add(music, j + 1, v * gr);
         ac_add(rev, j, v * gl * 0.3); ac_add(rev, j + 1, v * gr * 0.3);
         ac_add(dly, i0 + k, v * a * 0.5);
+    }
+}
+
+// Square: a sharp digital note — a band-limited square (odd harmonics to 12 kHz), 2 ms in,
+// a fast fall. `square <t> <dur> <midi> <g> <pan>`.
+static void square(double t, double dur, double midi, double g, double pan) {
+    const double f = ac_mtof(midi), gl = g * panL(pan), gr = g * panR(pan);
+    const long i0 = ac_round(t * SR), n = (long)floor((dur + 0.08) * SR);
+    int top = 1; while (f * (top + 2) < fmin(12000, SR * 0.45)) top += 2;
+    double ph = 0;
+    for (long k = 0; k < n && i0 + k < N; k++) {
+        const double x = k / SR;
+        ph += f / SR; if (ph > 1) ph -= 1;
+        double v = 0;
+        for (int h = 1; h <= top; h += 2) v += sin(AC_TAU * ph * h) / h;
+        v *= 0.8 * fmin(1, x / 0.002) * exp(-x / (dur * 0.6)) * rel_env(x, dur, 0.04);
+        const long j = (i0 + k) * 2;
+        ac_add(music, j, v * gl); ac_add(music, j + 1, v * gr);
+        ac_add(rev, j, v * gl * 0.15); ac_add(rev, j + 1, v * gr * 0.15);
+    }
+}
+
+// Tri: a soft synth note — a band-limited triangle (odd harmonics falling as 1/n², alternating),
+// 3 ms in, a short fall. `tri <t> <dur> <midi> <g> <pan>`.
+static void tri(double t, double dur, double midi, double g, double pan) {
+    const double f = ac_mtof(midi), gl = g * panL(pan), gr = g * panR(pan);
+    const long i0 = ac_round(t * SR), n = (long)floor((dur + 0.08) * SR);
+    int top = 1; while (f * (top + 2) < fmin(12000, SR * 0.45)) top += 2;
+    double ph = 0;
+    for (long k = 0; k < n && i0 + k < N; k++) {
+        const double x = k / SR;
+        ph += f / SR; if (ph > 1) ph -= 1;
+        double v = 0;
+        for (int h = 1, s = 1; h <= top; h += 2, s = -s) v += s * sin(AC_TAU * ph * h) / (h * h);
+        v *= 0.9 * fmin(1, x / 0.003) * exp(-x / (dur * 0.8)) * rel_env(x, dur, 0.05);
+        const long j = (i0 + k) * 2;
+        ac_add(music, j, v * gl); ac_add(music, j + 1, v * gr);
+        ac_add(rev, j, v * gl * 0.2); ac_add(rev, j + 1, v * gr * 0.2);
     }
 }
 
@@ -572,6 +615,19 @@ static void reverb(void) {
     }
 }
 
+// Open (see ac_material_open): `open <bus> <t> <closed>` keyframes per bus.
+typedef struct { int bus; double t, closed; } OpenKey;
+enum { OPEN_MUSIC, OPEN_DRUMS, OPEN_BELLS, OPEN_BASS, OPEN_KICK, OPEN_REV, OPEN_MIX, OPEN_BUSES };
+// "mix" is the whole summed record, before the tape: the radio the song is heard through.
+static const char *openNames[OPEN_BUSES] = { "music", "drums", "bells", "bass", "kick", "rev", "mix" };
+
+static void open_bus(float *bus, int stereo, const OpenKey *k, int nk, int which) {
+    AcOpenKey mine[64];
+    int n = 0;
+    for (int i = 0; i < nk; i++) if (k[i].bus == which) mine[n++] = (AcOpenKey){ k[i].t, k[i].closed };
+    ac_material_open(bus, N, stereo ? 2 : 1, SR, mine, n, 0);
+}
+
 int main(int argc, char **argv) {
     ac_engine = "wattajetta-cutie";
     const char *scorePath = NULL, *rawPath = NULL;
@@ -588,6 +644,8 @@ int main(int argc, char **argv) {
     int under[32], nunder = 0, frozen = 0, nbombs = 0, ntempers = 0;
     Bomb bombs[8];
     double tempers[8][3];
+    OpenKey opens[64];
+    int nopens = 0;
     long events = 0;
     while (fgets(line, sizeof line, f)) {
         const int n = ac_split(line, tok, 32);
@@ -609,10 +667,22 @@ int main(int argc, char **argv) {
             acidBus = ac_alloc((size_t)N, sizeof(float)); dly = ac_alloc((size_t)N, sizeof(float));
             drums = ac_alloc((size_t)N * 2, sizeof(float)); music = ac_alloc((size_t)N * 2, sizeof(float));
             bells = ac_alloc((size_t)N * 2, sizeof(float)); rev = ac_alloc((size_t)N * 2, sizeof(float));
+            outside = ac_alloc((size_t)N * 2, sizeof(float));
         }
         else if (!strcmp(v, "smp")) { ARGS(2); ac_smp_load(atoi(tok[1]), tok[2]); }
         else if (!strcmp(v, "under")) { ARGS(1); if (nunder < 32) under[nunder++] = atoi(tok[1]); }
         else if (!strcmp(v, "temper")) { ARGS(3); if (ntempers < 8) { tempers[ntempers][0] = A(1); tempers[ntempers][1] = A(2); tempers[ntempers][2] = A(3); ntempers++; } }
+        else if (!strcmp(v, "open")) {
+            ARGS(3);
+            int b = -1;
+            for (int q = 0; q < OPEN_BUSES; q++) if (!strcmp(tok[1], openNames[q])) b = q;
+            const int all = !strcmp(tok[1], "all");
+            if (b < 0 && !all) ac_die("open: unknown bus", tok[1]);
+            for (int q = all ? 0 : b; q <= (all ? OPEN_BUSES - 1 : b); q++) {
+                if (nopens == 64) ac_die("too many open keyframes", NULL);
+                opens[nopens++] = (OpenKey){ q, A(2), fmin(1, fmax(0, A(3))) };
+            }
+        }
         else if (!strcmp(v, "elastic")) { ARGS(9); if (nbombs < 8) bombs[nbombs++] = (Bomb){ A(1), A(2), A(3), A(4), A(5), A(6), A(7), A(8), A(9) }; }
         else {
             if (!N) ac_die("an event came before `frames`:", v);
@@ -631,6 +701,8 @@ int main(int argc, char **argv) {
             else if (!strcmp(v, "bass")) { ARGS(5); bass_note(A(1), A(2), A(3), A(4), atoi(tok[5])); }
             else if (!strcmp(v, "pad")) { ARGS(6); pad_note(A(1), A(2), A(3), A(4), A(5), A(6)); }
             else if (!strcmp(v, "air")) { ARGS(5); air_note(A(1), A(2), A(3), A(4), A(5)); }
+            else if (!strcmp(v, "tri")) { ARGS(5); tri(A(1), A(2), A(3), A(4), A(5)); }
+            else if (!strcmp(v, "square")) { ARGS(5); square(A(1), A(2), A(3), A(4), A(5)); }
             else if (!strcmp(v, "pluck")) { ARGS(5); pluck(A(1), A(2), A(3), A(4), A(5)); }
             else if (!strcmp(v, "lead")) { ARGS(6); lead(A(1), A(2), A(3), A(4), A(5), A(6)); }
             else if (!strcmp(v, "flyby")) { ARGS(2); flyby(A(1), A(2)); }
@@ -661,6 +733,18 @@ int main(int argc, char **argv) {
                 double bm[8];
                 for (int i = 0; i < 8; i++) bm[i] = A(4 + i);
                 wub_row(A(1), A(2), atoi(tok[3]), bm);
+            }
+            else if (!strcmp(v, "outside")) {                       // outside <smp> <t> <dur> <gain> <pan> [mono]
+                ARGS(5);
+                const AcSmp *s = ac_smp_get(tok[1]);
+                const int mono = n > 6 && atoi(tok[6]) == 1;           // a mono sample (the kit): both ears from one channel
+                const long h = mono ? s->n : s->n >> 1, i0 = ac_round(A(2) * SR), want = (long)floor(A(3) * SR), n = h < want ? h : want;
+                const double gl = A(4) * fmin(1, 1 - A(5)), gr = A(4) * fmin(1, 1 + A(5));
+                const double fade = floor(0.1 * SR);
+                for (long k = 0; k < n && i0 + k < N; k++) {
+                    const double e = fmin(1, (n - k) / fade);
+                    ac_add(outside, (i0 + k) * 2, s->d[k] * gl * e); ac_add(outside, (i0 + k) * 2 + 1, s->d[mono ? k : h + k] * gr * e);
+                }
             }
             else if (!strcmp(v, "bell")) { ARGS(6); bell(ac_smp_get(tok[1]), A(2), A(3), A(4), A(5), A(6)); }
             else if (!strcmp(v, "vox")) { ARGS(9); vox(ac_smp_get(tok[1]), A(2), A(3), A(4), A(5), A(6), A(7), A(8), A(9)); }
@@ -699,6 +783,10 @@ int main(int argc, char **argv) {
         }
     }
 
+    open_bus(music, 1, opens, nopens, OPEN_MUSIC); open_bus(drums, 1, opens, nopens, OPEN_DRUMS);
+    open_bus(bells, 1, opens, nopens, OPEN_BELLS); open_bus(rev, 1, opens, nopens, OPEN_REV);
+    open_bus(bassBus, 0, opens, nopens, OPEN_BASS); open_bus(kickBus, 0, opens, nopens, OPEN_KICK);
+
     // Sum, in place on the music bus. The kick opens a hole in everything that isn't the kick.
     float *mix = music;
     const double Dmusic = cfg("duck.music"), Dbass = cfg("duck.bass"), Dbells = cfg("duck.bells"), Dwet = cfg("duck.wet"), Drel = cfg("duck.release");
@@ -731,18 +819,34 @@ int main(int argc, char **argv) {
             if (fabs(v) > peak) peak = fabs(v);
         }
     }
+    open_bus(mix, 1, opens, nopens, OPEN_MIX);
+    for (long j = 0; j < N * 2; j++) mix[j] += outside[j];
+    peak = 0; for (long j = 0; j < N * 2; j++) if (fabs(mix[j]) > peak) peak = fabs(mix[j]);
+    // A stem rendered to sit beside a full render: that render's overall scale, no tape, no re-normalising.
+    if (cfg_has("premaster.scale")) {
+        const double s = cfg("premaster.scale");
+        for (long j = 0; j < N * 2; j++) mix[j] = (float)(mix[j] * s);
+        ac_write_f32(rawPath, mix, N * 2);
+        fprintf(stderr, "wattajetta-cutie: %ld events · %.1f s · stem at premaster scale %.6g\n", events, N / SR, s);
+        return 0;
+    }
+    double pre = 1;
     // The record's material: the summed mix is printed to plastic tape before the limiter.
     if (strcmp(material, "none")) {
-        const double pre = 0.5 / fmax(peak, 1e-9);           // a known level into the oxide
+        pre = cfg_has("premaster.pre") ? cfg("premaster.pre") : 0.5 / fmax(peak, 1e-9);   // a known level into the oxide (or another render's)
         for (long j = 0; j < N * 2; j++) mix[j] = (float)(mix[j] * pre);
         if (ac_material_apply(mix, N, SR, material, amount)) ac_die("unknown material", material);
         peak = 0;
         for (long j = 0; j < N * 2; j++) if (fabs(mix[j]) > peak) peak = fabs(mix[j]);
     }
-    const double g = 0.89 / fmax(peak, 1e-9);
+    const double g = cfg_has("premaster.g") ? cfg("premaster.g") : 0.89 / fmax(peak, 1e-9);
     for (long j = 0; j < N * 2; j++) mix[j] = (float)(mix[j] * g);
 
     ac_write_f32(rawPath, mix, N * 2);
+    {   // the overall scale this render applied, for a stem rendered later to sit beside it
+        char side[1024]; snprintf(side, sizeof side, "%s.scale", rawPath);
+        FILE *sf = fopen(side, "w"); if (sf) { fprintf(sf, "%.9g %.9g %.9g\n", pre * g, pre, g); fclose(sf); }   // scale, pre, g
+    }
     fprintf(stderr, "wattajetta-cutie: %ld events · %.1f s · premaster peak %.3f · material %s\n", events, N / SR, peak, material);
     return 0;
 }

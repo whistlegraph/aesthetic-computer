@@ -31,6 +31,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
+import { elevenLabsKey } from "./elevenlabs-key.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROFILE = resolve(HERE, "profile-vocal.mjs");
@@ -47,7 +48,7 @@ for (let i = 0; i < argv.length; i++) {
   }
 }
 
-const API_KEY = flags["api-key"] || process.env.ELEVENLABS_API_KEY;
+const API_KEY = flags["api-key"] || (() => { try { return elevenLabsKey(flags.account); } catch { return undefined; } })();
 const VOICE_ID = flags["voice-id"] || "ZXoQQp5X0PKHGwyZpVIT";
 const OUT_DIR = flags.out
   ? resolve(process.cwd(), flags.out.replace(/^~\//, `${homedir()}/`))

@@ -18,6 +18,7 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { elevenLabsKey } from "../../bin/elevenlabs-key.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../..");
@@ -25,20 +26,7 @@ const PORT = Number(process.env.SAY_LOCAL_PORT || 8899);
 
 const JEFFREY_VOICE_ID = "ZXoQQp5X0PKHGwyZpVIT"; // same as say.js
 
-function loadKey() {
-  if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY;
-  const vault = `${REPO}/aesthetic-computer-vault/.devcontainer/envs/devcontainer.env`;
-  if (existsSync(vault)) {
-    for (const line of readFileSync(vault, "utf8").split("\n")) {
-      if (line.startsWith("ELEVENLABS_API_KEY=")) {
-        return line.slice("ELEVENLABS_API_KEY=".length).trim()
-          .replace(/^['"]|['"]$/g, "");
-      }
-    }
-  }
-  throw new Error("ELEVENLABS_API_KEY not in env or vault devcontainer.env");
-}
-const KEY = loadKey();
+const KEY = elevenLabsKey();
 
 function readBody(req) {
   return new Promise((res, rej) => {

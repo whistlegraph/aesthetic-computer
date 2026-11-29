@@ -11,6 +11,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { elevenLabsKey } from "../../bin/elevenlabs-key.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const VAULT = process.env.AC_VAULT || join(ROOT, "aesthetic-computer-vault");
@@ -69,7 +70,7 @@ async function take(voice, line, cadence) {
   let res;
   for (let a = 0; a < 5; a++) {
     res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${id}/with-timestamps?output_format=mp3_44100_128`, {
-      method: "POST", headers: { "xi-api-key": envv("ELEVENLABS_API_KEY"), "content-type": "application/json" },
+      method: "POST", headers: { "xi-api-key": elevenLabsKey(), "content-type": "application/json" },
       body: JSON.stringify({ text, model_id: "eleven_v4", voice_settings: settings }),
     });
     if (res.ok) break;

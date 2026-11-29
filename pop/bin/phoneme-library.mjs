@@ -19,6 +19,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { elevenLabsKey } from "./elevenlabs-key.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const VAULT = process.env.AC_VAULT || join(ROOT, "aesthetic-computer-vault");
@@ -85,11 +86,7 @@ const settings = lib.voice_settings;
 mkdirSync(RAW, { recursive: true });
 mkdirSync(SYL, { recursive: true });
 
-function apiKey() {
-  if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY;
-  const env = readFileSync(join(VAULT, "lith", ".env"), "utf8");
-  return env.match(/^ELEVENLABS_API_KEY=(.*)$/m)?.[1].replace(/^"|"$/g, "");
-}
+const apiKey = () => elevenLabsKey();
 
 async function render(text, out) {
   const key = apiKey();

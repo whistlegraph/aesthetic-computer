@@ -87,10 +87,15 @@ VOICE_NAME = "Camille Klein · loner IVC (consented)"
 
 
 def key():
+    # ELEVENLABS_ACCOUNT=fuser reads the Fuser client key (vault fuser/elevenlabs.env);
+    # anything else is AC's own (see pop/bin/elevenlabs-key.mjs).
     k = os.environ.get("ELEVENLABS_API_KEY")
     if k:
         return k
-    with open(VAULT) as f:
+    path = VAULT
+    if os.environ.get("ELEVENLABS_ACCOUNT", "ac").lower() == "fuser":
+        path = os.path.join(REPO, "aesthetic-computer-vault", "fuser", "elevenlabs.env")
+    with open(path) as f:
         for line in f:
             if line.startswith("ELEVENLABS_API_KEY="):
                 return line.split("=", 1)[1].strip().strip("'\"")

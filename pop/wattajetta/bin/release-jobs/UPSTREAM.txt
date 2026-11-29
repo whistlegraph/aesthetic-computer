@@ -1,0 +1,36 @@
+Upstream of the release chain (not replayed by rebuild-release.sh; its outputs are restored
+from the private pop workspace). Run from pop/wattajetta. Taken from Claude session 5ea71048
+(2026-11-22/23 UTC) and 45df43f2 (2026-11-23 UTC).
+
+weirdest-liner (11-20, see README "Weirdest lip liner"):
+  weirdest-liner.py out/weirdest-liner/source/local.score.txt out/weirdest/source/jobs.json \
+    out/weirdest/takes/weirdest.score.txt out/weirdest-liner/takes
+  run-cutie.mjs out/weirdest-liner/takes/liner.score.txt --accel 124
+  punch-weirdest.py ... → out/pocket-single/wada-jetter-weirdest-liner.wav (audio splice of earlier masters)
+
+color-liner → fixed7 (11-22 16:46 … 11-23 01:35 UTC):
+  ../.venv/bin/python bin/color-liner.py out/weirdest-liner/source/local.score.txt out/weirdest/source/jobs.json out/color-liner/takes
+  ../.venv/bin/python bin/calm-nothing.py out/color-liner/takes/liner.score.txt out/weirdest/source/jobs.json out/color-liner/calm
+  ../.venv/bin/python bin/smooth.py out/color-liner/calm/liner.score.txt out/color-liner/smooth2 --vox .78
+  D=out/color-liner; A=$(pwd)/out/.angel-gs/line-32afa8e8b266.f32; J="out/weirdest/source/jobs.json $D/takes/color-jobs.json"
+  ../.venv/bin/python bin/resing.py $D/smooth2/liner.score.txt $D/resung7 --jobs $J --money 89 --money-take shout \
+    --leave 57 58 59 60 61 62 --words 50=lip-orange --pin 48=warm2 79=loud2 80=loud2 81=loud 82=loud 83=shout 84=shout 90=loud2 \
+    --plain 79 80 81 82 83 84 89 90 --fx-like 57 --grid 48 49 50 51 52 53 54 --long 79 80 81 82 83 84 89 90 \
+    --shift 79=24 80=24 81=12 82=12 83=12 84=12 89=12 90=12 --glide .14 --nat .5 --mode angel --wet .18 --echo .04
+  ../.venv/bin/python bin/last-minute.py $D/resung7/liner.score.txt $D/last7 --simple --tail 5 --space .3 --riser .15 --piano .3 --fractal 2 --critique
+  ../.venv/bin/python bin/blasts.py $D/last7/liner.score.txt out/weirdest/source/jobs.json $D/blasts7 --air 29 37 --top 53 --single .4 --no-screams 50 54 --angel 48 --angel-take "$A"
+  ../.venv/bin/python bin/chart.py $D/blasts7/liner.score.txt out/weirdest/source/jobs.json $D/chart7 --hook 48 --at
+  ../.venv/bin/python bin/bach-acid.py $D/chart7/liner.score.txt $D/bach7 --jobs $J $D/resung7/smooth-jobs.json --enter 33 --open .3 --align
+  ../.venv/bin/python bin/soft-open.py $D/bach7/liner.score.txt $D/strong7 --jobs out/weirdest/source/jobs.json --from-bar 21 --hush .75 --vox .72 --acid 1.8
+  ../.venv/bin/python bin/bach-fixes.py $D/strong7/liner.score.txt $D/fixed7
+  node c/run-cutie.mjs $D/fixed7/liner.score.txt --accel 124 --out $D/fixed7/render.mp3   (= "final crisp", 11-22 evening)
+
+fixed7 → rock15 (45df43f2, 2026-11-23 22:29–23:07 UTC): inline Python heredocs, several editing
+liner.score.txt in place, plus sing-lines jobs (cute9/cute-jobs-late.json, angel12/jobs*.json,
+end13/jobs82*.json, guns14/jobs82long.json). Order: fixed7 → cute9 → low10 → hybrid11 (fixed7 +
+low10 + strong) → angel12 → end13 → guns14 → rock15 (guns14 + gundrum rock-kit samples for bars
+56–64, money line 82 re-fit). Not reduced to a replayable script; rock15/liner.score.txt and every
+take it references are restored as inputs.
+
+Then the release chain in rebuild-release.sh (Codex session 01a20aab, 2026-11-23 23:33 – 11-24 00:11 UTC,
+and Claude f85960bd 2026-11-25 00:19 UTC for the smooth ending).

@@ -43,6 +43,11 @@ node pop/imab/bin/hitbaker.mjs         # the CHART arrangement (single-study cal
                                        #   104-bar verse/pre/chorus form, G-pedal break,
                                        #   terminal-lift finale → out/imab-hitbaker-demo1
                                        #   vocal doors: choruses at bars 24 / 56 / 76 (A = 24)
+node pop/imab/bin/hitbaker.mjs --lean  # the staged variant → out/imab-hitbaker-angel1
+node pop/imab/bin/hitbaker.mjs --plain # the lean band with the poem sung straight: one
+                                       #   smooth half-time voice from bar 0, again at
+                                       #   16 / 32 / 48 / 76; no word score, group or
+                                       #   shimmer → out/imab-hitbaker-plain1
 node pop/imab/bin/fetch-real-kit.mjs   # CC0 Freesound drum one-shots → samples/real/
                                        #   (hitbaker prefers these; provenance in
                                        #   kit-real.json + the pop menu sample registry)
