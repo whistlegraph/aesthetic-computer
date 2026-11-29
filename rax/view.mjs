@@ -425,7 +425,7 @@ export async function createView(canvas) {
   //   shaft: the skyscraper the roof is the top of, and its windows   street: the street and the lower buildings
   //   clock: the clock tower                                          board: the building the billboard hangs on
   const buildCity = (p, W, part) =>
-    model(({ box }) => {
+    model(({ box, quad }) => {
       const drop = TOWER_DROP;
       if (part === 'shaft') {
         const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22; // (from under the office's floor down; on a plain roof, from under the roof's own block)
@@ -437,7 +437,12 @@ export async function createView(canvas) {
             const across = n % 2 === 0, sign = n < 2 ? 1 : -1, face = sign * (shaft / 2 + 0.02);
             for (let k = -2; k <= 2; k++) {
               const at = (k * shaft) / 5.4, c = lit(n * 7 + k);
-              if (across) box(at, y, face, shaft / 7, 1.5, 0.04, c, c, c); else box(face, y, at, 0.04, 1.5, shaft / 7, c, c, c);
+              // (A pane is its outward face and nothing more: two triangles. Each was a whole thin box, twelve, and falling past the tower was seven hundred of them turned every frame: it stuttered.)
+              const w = shaft / 14, y0 = y - 0.75, y1 = y + 0.75;
+              if (across && sign > 0) quad([at - w, y0, face], [at + w, y0, face], [at + w, y1, face], [at - w, y1, face], c);
+              else if (across) quad([at + w, y0, face], [at - w, y0, face], [at - w, y1, face], [at + w, y1, face], c);
+              else if (sign > 0) quad([face, y0, at + w], [face, y0, at - w], [face, y1, at - w], [face, y1, at + w], c);
+              else quad([face, y0, at - w], [face, y0, at + w], [face, y1, at + w], [face, y1, at - w], c);
             }
           }
         }

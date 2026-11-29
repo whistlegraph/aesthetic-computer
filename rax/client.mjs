@@ -1586,6 +1586,7 @@ if (hosted) void peekRoom();
 
 // A read-only window into the aim, for end-to-end checks (?debug only).
 // (…and a way to set an effect off by hand, as the wire would bring it: raxEffect({ type: 'headpop', at, dir, off }). ?debug only.)
+const raxDebug = query.has('debug');
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (query.has('debug'))
   window.raxDebug = () => ({
@@ -4321,6 +4322,7 @@ function step(now, xr) {
     }
   }
   const displayed = presentation.sample(debt / DT, elapsed);
+  if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
