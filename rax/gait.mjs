@@ -1,0 +1,160 @@
+// 🦶 How a body walks (2026-11-29, @jeffrey: "steps on ground actually produce the momentum … so we dont ever get weird 'slidey' issues"). The sums of a body's rig and of its legs, with no drawing in them, so the page (view.mjs) and a test (test/gait.test.mjs) run the same ones.
+//
+// A foot that is down is a place on the ground, kept until it is lifted: the body goes over it, the leg is run from the hip to it (two bones and a knee), and so it cannot slide. Which foot is down is counted by the ground covered, not the clock: a step is so many metres long at a speed (stepOf), a foot stands for so many of them (stanceOf), and the two feet are half a stride apart. Under about 2 m/s each foot stands for more than half the stride and there are always one or two down (a walk); over it less than half, and between two footfalls there is neither (a run). A foot in the air is carried from where it left the ground to where it next comes down, ahead of its hip along the way the body is truly going: so a strafe steps sideways and a walk backwards steps back, with no cycle of their own. A body that stops keeps its feet where they are, then brings them under it one at a time; one that turns where it stands steps round.
+import { direction } from './world.mjs';
+
+export const LEG = [0.37, 0.37], HIP_HIGH = 0.74, HIP_WIDE = 0.125, ANKLE = 0.075; // (thigh and shin; how high on the trunk a hip is and how far to a side; an ankle over the sole)
+const REACH = LEG[0] + LEG[1] - 0.012, FAR = 0.5, TAU = Math.PI * 2; // (a leg is never quite straight; a foot this far from its hip across the ground is lifted whatever the count says)
+// 👣 Metres from one footfall to the next at a speed (m/s), and metres the body goes over one planted foot. (At 1.4 m/s: 0.67 m steps, two a second. At 10: 2.2 m steps, four and a half a second, each foot down for a sixth of the stride: a sprint's numbers for a leg this long.)
+export const stepOf = (speed) => 0.42 + 0.18 * speed;
+export const stanceOf = (speed) => Math.min(0.74, 1.15 * stepOf(speed));
+export const dutyOf = (speed) => stanceOf(speed) / (2 * stepOf(speed));
+
+// Two bones from s to g, of lengths l1 and l2: where their joint is, bent toward `pole`, and where the far end comes (g itself, or as near it as the limb reaches).
+export const jointOf = (s, g, l1, l2, pole) => {
+  const v = [g[0] - s[0], g[1] - s[1], g[2] - s[2]], d = Math.hypot(v[0], v[1], v[2]) || 1e-6, far = Math.min(l1 + l2 - 0.004, Math.max(0.05, d)), n = [v[0] / d, v[1] / d, v[2] / d];
+  const mid = (l1 * l1 - l2 * l2 + far * far) / (2 * far), out = Math.sqrt(Math.max(0, l1 * l1 - mid * mid)), on = pole[0] * n[0] + pole[1] * n[1] + pole[2] * n[2];
+  const q = [pole[0] - n[0] * on, pole[1] - n[1] * on, pole[2] - n[2] * on], ql = Math.hypot(q[0], q[1], q[2]) || 1;
+  return [[s[0] + n[0] * mid + (q[0] / ql) * out, s[1] + n[1] * mid + (q[1] / ql) * out, s[2] + n[2] * mid + (q[2] / ql) * out], [s[0] + n[0] * far, s[1] + n[1] * far, s[2] + n[2] * far]];
+};
+
+// 🕺 A body's rig: what it is doing, read from where it is drawn each frame and kept from frame to frame (view.mjs keeps one a body).
+//   hips    the legs turn to the way it is going, not the way it looks: sideways under a strafe, and backwards they step back
+//   lean    the trunk leans into speeding up and into a run, back when it stops, and rolls into a turn or a strafe; each on a spring that overshoots a little and settles, so it sways
+//   bob     it rises over each planted foot at a walk and off the ground between them at a run, dips on landing and comes back up, and breathes when it stands
+//   twist   shoulders against hips, and the arms against the legs
+//   gait    its feet (stepGait, below)
+export const newRig = (p, now) => ({ at: now - 16, dt: 0, x: p.x, z: p.z, yaw: (p.yaw * Math.PI) / 180, phase: 0, hip: 0, vf: 0, vs: 0, lean: 0, leanV: 0, tilt: 0, tiltV: 0, dip: 0, dipV: 0, air: false, vy: 0, amp: 0, gait: newGait() });
+export function stepRig(r, p, now) {
+  if (now === r.at) return r; // (asked twice in one frame)
+  const yaw = (p.yaw * Math.PI) / 180, dt = Math.min(0.05, Math.max(0.001, (now - r.at) / 1000));
+  r.at = now; r.dt = dt;
+  const fwd = direction(p.yaw), right = direction(p.yaw - 90);
+  let vx = (p.x - r.x) / dt, vz = (p.z - r.z) / dt;
+  if (Math.hypot(vx, vz) > 30) vx = vz = 0; // (set down somewhere else: not a stride)
+  r.x = p.x; r.z = p.z;
+  const vf = vx * fwd.x + vz * fwd.z, vs = vx * right.x + vz * right.z, k = Math.min(1, dt * 12);
+  const wasF = r.vf, wasS = r.vs;
+  r.vf += (vf - r.vf) * k; r.vs += (vs - r.vs) * k;
+  const speed = Math.hypot(r.vf, r.vs), ground = p.onGround !== false && !p.bike;
+  let turned = yaw - r.yaw; turned -= Math.round(turned / TAU) * TAU; r.yaw = yaw;
+  r.amp += ((ground ? Math.min(1, speed / 5.5) : 0.35) - r.amp) * Math.min(1, dt * 10);
+  // The hips: toward the way it goes (backwards, the way it comes from), at most 50 degrees off the way it faces.
+  const want = speed > 0.4 ? Math.max(-0.87, Math.min(0.87, r.vf >= 0 ? Math.atan2(r.vs, r.vf) : Math.atan2(-r.vs, -r.vf))) * Math.min(1, speed / 2) : 0;
+  r.hip += (want - r.hip) * Math.min(1, dt * 9);
+  r.back = r.vf < -0.4;
+  // Springs: how far a thing is from where it is wanted pulls it there, and its own speed holds it back, a little less than would stop it dead.
+  const spring = (at, v, to, pull, hold) => { const nv = v + ((to - at) * pull - v * hold) * dt; return [at + nv * dt, nv]; };
+  const accF = (r.vf - wasF) / dt, accS = (r.vs - wasS) / dt;
+  [r.lean, r.leanV] = spring(r.lean, r.leanV, Math.max(-0.3, Math.min(0.42, r.vf * 0.024 + accF * 0.011)), 70, 9);
+  [r.tilt, r.tiltV] = spring(r.tilt, r.tiltV, Math.max(-0.2, Math.min(0.2, r.vs * 0.016 + accS * 0.005 + (turned / dt) * 0.03 * Math.min(1, speed / 4))), 70, 9);
+  if (r.air && ground) r.dipV -= Math.min(2.4, Math.abs(r.vy) * 0.13); // (landed: it gives at the knees)
+  [r.dip, r.dipV] = spring(r.dip, r.dipV, 0, 110, 12);
+  r.air = !ground; r.vy = p.vy || 0; r.ground = ground;
+  return r;
+}
+
+const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+const turn = (a, b, k) => { let d = b - a; d -= Math.round(d / TAU) * TAU; return a + d * k; };
+// (How far the hips must come down from `high` over the ankles for a leg to reach a foot `d` away across the ground.)
+const sinkFor = (d, high) => Math.max(0, high - Math.sqrt(Math.max(0.02, REACH * REACH - d * d)));
+
+// 👣 The feet. `phase` counts strides (a whole number is the left foot's footfall, the right's is half a stride on); a foot that is `down` is at a fixed x, z and yaw; one that is not is `u` of the way (0 to 1) from where it left the ground (`ox`, `oz` from its hip) to where it comes down, and comes down when the count reaches `to`. `stand` is the stride a planted foot stands for: it is lifted `duty` of a stride after that one began.
+const newFoot = () => ({ x: 0, z: 0, yaw: 0, down: true, air: false, lift: 0, u: 0, ox: 0, oz: 0, tx: 0, tz: 0, yaw0: 0, lift0: 0, from: 0, to: 0, stand: 0, timed: false });
+export const newGait = () => ({ set: false, x: 0, z: 0, vx: 0, vz: 0, speed: 0, phase: 0, moving: false, still: 0, sink: 0, duty: dutyOf(0), feet: [newFoot(), newFoot()] });
+const swing = (f, ox, oz, from, to, timed = false) => Object.assign(f, { down: false, u: 0, ox, oz, from, to, timed, yaw0: f.yaw, lift0: f.lift, tx: null, tz: null });
+
+// One frame of them. `b`: where the body is (x, z: the count goes by the ground it covers, not by its hips, which sway over it), where the two hips are over the ground ([[x, z], [x, z]], left then right), the legs' own yaw (radians) and the way they face ({ x, z }), whether the body is on the ground, and how high its hips are over its ankles before it gives at the knees (`high`).
+export function stepGait(g, b, dt) {
+  const { x, z } = b, feet = g.feet;
+  let far = Math.hypot(x - g.x, z - g.z);
+  if (!g.set || far > 30 * dt) { // (a body new to the picture, or set down somewhere else: it stands there, feet under it)
+    feet.forEach((f, i) => Object.assign(f, { x: b.hips[i][0], z: b.hips[i][1], yaw: b.yaw, down: b.ground, air: !b.ground, lift: 0, stand: Math.floor(g.phase + i * 0.5) }));
+    Object.assign(g, { set: true, x, z, vx: 0, vz: 0, moving: false, still: 0 }); far = 0;
+  }
+  const k = ease(14, dt);
+  g.vx += ((x - g.x) / dt - g.vx) * k; g.vz += ((z - g.z) / dt - g.vz) * k; g.x = x; g.z = z;
+  const speed = (g.speed = Math.hypot(g.vx, g.vz)), was = g.moving, moving = (g.moving = speed > (was ? 0.2 : 0.4));
+  const ux = moving ? g.vx / speed : 0, uz = moving ? g.vz / speed : 0;
+  const stride = 2 * stepOf(speed), stance = stanceOf(speed), duty = (g.duty = stance / stride);
+  g.still = moving ? 0 : g.still + dt;
+  if (moving || !b.ground) g.phase += far / stride; // (the count goes by the ground covered; in the air too, so a run that hops comes down in step)
+  const off = (i) => [feet[i].x - b.hips[i][0], feet[i].z - b.hips[i][1]];
+  // Setting off from a stand: the foot that is ahead, the way it now goes, is the one stood on, as far through its stand as it is already behind where a footfall would have put it; the other is half a stride on from that, which lifts it at once for a first step shorter than the rest.
+  if (moving && !was && b.ground) {
+    const along = [off(0), off(1)].map((o) => o[0] * ux + o[1] * uz), front = along[0] >= along[1] ? 0 : 1;
+    g.phase = Math.floor(g.phase) + 1 + duty * Math.max(0, Math.min(0.98, 0.5 - along[front] / stance)) - front * 0.5;
+    feet.forEach((f, i) => { if (f.down) f.stand = Math.floor(g.phase + i * 0.5 + 1e-9); });
+  }
+  feet.forEach((f, i) => {
+    const hip = b.hips[i], at = g.phase + i * 0.5, cycle = Math.floor(at + 1e-9), c = at - cycle, [ox, oz] = off(i);
+    if (!b.ground) {
+      // 🪂 In the air neither is down: both are drawn up under the body, and go on a little by the count.
+      f.air = true; f.down = false;
+      const a = Math.sin(TAU * at) * 0.18 * Math.min(1, speed / 5), e = ease(14, dt);
+      f.x = hip[0] + ox + (-b.fore.x * 0.08 + ux * a - ox) * e; f.z = hip[1] + oz + (-b.fore.z * 0.08 + uz * a - oz) * e;
+      f.lift += (0.2 + 0.05 * Math.cos(TAU * at) - f.lift) * e; f.yaw = turn(f.yaw, b.yaw, e);
+      return;
+    }
+    if (f.air) { // (landed: the foot whose turn it is comes down where it is, the other goes on to its own footfall)
+      f.air = false;
+      if (!moving || c < duty) { f.down = true; f.stand = cycle; } else swing(f, ox, oz, at, cycle + 1);
+    }
+    if (f.down) {
+      f.lift *= Math.exp(-40 * dt); // (the sole comes flat on to the ground in a frame or two; across the ground it is already still)
+      if (moving && at >= f.stand + duty - 1e-9) { if (cycle > f.stand && c < duty) f.stand = cycle; else swing(f, ox, oz, at, cycle + 1); }
+      // (The leg has run out before the count says so: a start, a stop, a turn. A body that is going would have to drop its hips more than 4 cm in a frame to keep the foot, and no leg reaches one half a metre off. It is lifted now: to come down at once if it should be standing, or at its next footfall, or under the hip of a body that stands.)
+      const d = Math.hypot(ox, oz);
+      if (f.down && (d > FAR || (moving && sinkFor(d, b.high) > g.sink + 0.04))) { if (!moving) swing(f, ox, oz, 0, 0, true); else if (c < duty) { swing(f, ox, oz, at, at); f.stand = cycle; } else swing(f, ox, oz, at, cycle + 1); }
+      return;
+    }
+    // 🦵 A foot in the air: by the count when the body is going (never quicker than 90 ms, never slower than 0.7 s), by the clock when it stands (0.17 s a step).
+    const span = f.to - f.from, counted = moving && !f.timed;
+    const u = (f.u = Math.min(1, counted ? Math.min(f.u + dt / 0.09, Math.max(span > 1e-6 ? (at - f.from) / span : 1, f.u + dt / 0.7)) : f.u + dt / 0.17));
+    // Where it comes down: half a stand ahead of its hip the way the body goes (less if it is late), or under the hip of a body that is standing.
+    const lead = counted ? Math.max(-stance / 2, stance / 2 - Math.max(0, at - f.to) * stride) : 0, tx = counted ? ux * lead : g.vx * 0.12, tz = counted ? uz * lead : g.vz * 0.12, e = f.tx === null ? 1 : ease(25, dt);
+    f.tx = (f.tx ?? 0) + (tx - (f.tx ?? 0)) * e; f.tz = (f.tz ?? 0) + (tz - (f.tz ?? 0)) * e;
+    // (It leaves the ground going back under the body, as it stood, and comes down going back again, so it meets the ground nearly still: a curve between the two, not a line.)
+    const m = counted ? -Math.min(span * stride, 0.75 * stance) * (2 * u * u * u - 3 * u * u + u) : 0, s = u * u * (3 - 2 * u);
+    f.x = hip[0] + f.ox + (f.tx - f.ox) * s + ux * m; f.z = hip[1] + f.oz + (f.tz - f.oz) * s + uz * m;
+    f.lift = f.lift0 * (1 - u) + Math.sin(Math.PI * u) * (moving ? Math.min(0.3, 0.06 + 0.024 * speed) : 0.05);
+    f.yaw = turn(f.yaw0, b.yaw, s);
+    if (u >= 1) { f.down = true; f.yaw = turn(f.yaw0, b.yaw, 1); f.stand = counted ? Math.floor(f.to + 1e-9) : cycle; }
+  });
+  // 🧍 Standing: a foot left out from under its hip, or turned from the way the legs now face, is stepped back under it, the worse one first, one at a time. (Turned round quickly, it does not wait for the other: a foot more than 70 degrees off is lifted at once, and the body hops round.)
+  if (b.ground && !moving && g.still > 0.12) {
+    const bad = feet.map((f, i) => { const [ox, oz] = off(i), d = Math.hypot(ox, oz), t = Math.abs(turn(f.yaw, b.yaw, 1) - f.yaw); return { ox, oz, d, t, sum: d + t * 0.2 }; }), i = bad[0].sum >= bad[1].sum ? 0 : 1;
+    if (feet[0].down && feet[1].down) { if (bad[i].d > 0.09 || bad[i].t > 0.4) swing(feet[i], bad[i].ox, bad[i].oz, 0, 0, true); }
+    else feet.forEach((f, k) => { if (f.down && bad[k].t > 1.2) swing(f, bad[k].ox, bad[k].oz, 0, 0, true); });
+  }
+  // 🦿 The hips come down as far as a full stand needs at this speed, and further if a planted foot is further off than that, so a leg always reaches the foot it stands on.
+  g.sink += ((moving && b.ground ? sinkFor(stance / 2 + 0.02, b.high) : 0) - g.sink) * ease(10, dt);
+  feet.forEach((f, i) => { if (f.down) { const [ox, oz] = off(i); g.sink = Math.max(g.sink, Math.min(0.24, sinkFor(Math.hypot(ox, oz), b.high))); } });
+  return g;
+}
+
+// 🧍 Where a body stands this frame: its `base` (the trunk's foot, once it has bobbed, dipped and sunk) and its two legs, left then right, each a hip, a knee and an ankle ([x, y, z]), the shoe's yaw, whether the foot is down, and how far over the ground the ankle is. `base` in is the ground under it; `seed` puts one body's breathing out of step with the next. A body on a bike, or flailing, has no gait: `legs` is null and the page draws them its own way.
+export function standOf(r, p, base, now, seed = 0, loose = false) {
+  const floor = base, g = r.gait, run = Math.max(0, Math.min(1, (0.5 - g.duty) / 0.15));
+  // (A walk is highest over the planted foot; a run is highest between two footfalls.)
+  base += r.dip + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(now / 900 + seed) * 0.012 * (1 - r.amp);
+  if (loose) { g.set = false; g.sink = 0; return { base, legs: null }; }
+  const ahead = direction(p.yaw), right = direction(p.yaw - 90), go = direction(p.yaw - (r.hip * 180) / Math.PI);
+  const lx = ahead.x * Math.sin(r.lean) + right.x * Math.sin(r.tilt), lz = ahead.z * Math.sin(r.lean) + right.z * Math.sin(r.tilt), top = HIP_HIGH * Math.cos(r.lean) * Math.cos(r.tilt);
+  const hips = [-1, 1].map((side) => [p.x + right.x * HIP_WIDE * side + lx * HIP_HIGH, p.z + right.z * HIP_WIDE * side + lz * HIP_HIGH]);
+  if (r.dt > 0) { stepGait(g, { x: p.x, z: p.z, hips, yaw: (p.yaw * Math.PI) / 180 - r.hip, fore: go, ground: r.ground, high: base + top - floor - ANKLE }, r.dt); r.dt = 0; }
+  r.phase = TAU * g.phase + Math.PI * (1 - g.duty); // (the arms, the twist and the bob go by the same count: π is the left foot under the body)
+  base -= g.sink;
+  const y = base + top;
+  const legs = hips.map((h, i) => {
+    const f = g.feet[i], hip = [h[0], y, h[1]], want = [f.x, Math.min(y - 0.12, floor + ANKLE + f.lift), f.z];
+    if (!f.down) { // (a foot in the air is never further off than the leg is long: it is drawn up toward the hip, as a heel is behind a runner)
+      let d = Math.hypot(f.x - h[0], f.z - h[1]);
+      if (d > REACH * 0.97) { const s = (REACH * 0.97) / d; want[0] = h[0] + (f.x - h[0]) * s; want[2] = h[1] + (f.z - h[1]) * s; d = REACH * 0.97; }
+      want[1] = Math.min(y - 0.12, Math.max(want[1], y - Math.sqrt(REACH * REACH - d * d)));
+    }
+    const [knee, ankle] = jointOf(hip, want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
+    return { hip, knee, ankle, yaw: f.yaw, down: f.down, lift: ankle[1] - floor - ANKLE };
+  });
+  return { base, legs };
+}

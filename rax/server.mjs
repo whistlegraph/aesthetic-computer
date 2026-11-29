@@ -99,6 +99,7 @@ const assets = new Map([
     'gore', // 🩸 ragdolls, gibs, spurts and splats
     'park',
     'bop',
+    'gait', // 🦶 a body's rig and its feet, each kept where it is put down (view.mjs)
     'schemes',
     'elevator', 'basement',
     'notepat-screen',

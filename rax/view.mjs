@@ -39,6 +39,7 @@ import { ENEMIES } from './enemies.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
+import { LEG as LEG_BONES, jointOf, newRig, stepRig, standOf } from './gait.mjs';
 import { Projector, screen } from './project.mjs';
 import { PLANET, FAR, landTiles, viewCurvature, bend } from './planet.mjs';
 import { joinCode, hudLayout, createPack, fitHudScreen } from './hud.mjs';
@@ -1161,7 +1162,7 @@ export async function createView(canvas) {
   const wristSlab = model(({ box }) => box(0, 0, 0.013, WRIST.w + 0.014, WRIST.h + 0.014, 0.022, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
   let wristIn = 0, wristSeen = null, tapeWorn = false;
   const wristFaces = new Map();
-  const LEG = [0.37, 0.37], ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
+  const LEG = LEG_BONES, ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
   // A bar along +z from 0 to `length`, w0 by h0 at its start and w1 by h1 at its end: the faces of a box, drawn in.
   const taper = (quad, length, w0, h0, w1, h1, color) => {
     const a = -w0 / 2, b = w0 / 2, c = -h0 / 2, e = h0 / 2, A = -w1 / 2, B = w1 / 2, C = -h1 / 2, E = h1 / 2, g = length, side = tint(color, 0.72);
@@ -1172,13 +1173,7 @@ export async function createView(canvas) {
     quad([a, e, 0], [b, e, 0], [B, E, g], [A, E, g], color);
     quad([A, C, g], [B, C, g], [b, c, 0], [a, c, 0], side);
   };
-  // Two bones from s to g, of lengths l1 and l2: where their joint is, bent toward `pole`, and where the far end comes (g itself, or as near it as the limb reaches).
-  const jointOf = (s, g, l1, l2, pole) => {
-    const v = [g[0] - s[0], g[1] - s[1], g[2] - s[2]], d = Math.hypot(v[0], v[1], v[2]) || 1e-6, far = Math.min(l1 + l2 - 0.004, Math.max(0.05, d)), n = [v[0] / d, v[1] / d, v[2] / d];
-    const mid = (l1 * l1 - l2 * l2 + far * far) / (2 * far), out = Math.sqrt(Math.max(0, l1 * l1 - mid * mid)), on = pole[0] * n[0] + pole[1] * n[1] + pole[2] * n[2];
-    const q = [pole[0] - n[0] * on, pole[1] - n[1] * on, pole[2] - n[2] * on], ql = Math.hypot(q[0], q[1], q[2]) || 1;
-    return [[s[0] + n[0] * mid + (q[0] / ql) * out, s[1] + n[1] * mid + (q[1] / ql) * out, s[2] + n[2] * mid + (q[2] / ql) * out], [s[0] + n[0] * far, s[1] + n[1] * far, s[2] + n[2] * far]];
-  };
+  // (Two bones and their joint, from a hip to a foot or a shoulder to a hand: gait.mjs jointOf.)
   const fighters = COLORS.map((color) => ({
     torso: model(({ box }) =>
       box(0, 1.02, 0, 0.42, 0.62, 0.26, color, INK, PAPER),
@@ -1356,45 +1351,12 @@ export async function createView(canvas) {
     rect(left + (c + 1) * cell, top - (r + 2) * cell, 0.000002, cell, cell, INK);
     rect(left + c * cell, top - (r + 1) * cell, 0, cell, cell, ink);
   });
-  // 🕺 A body's rig (2026-11-28, @jeffrey: "more physical ragdoll sway … actual foot stepping in dynamic direction / hip turning … like a gta character rig"). What a body is doing is read from where it is drawn each frame, and kept from frame to frame:
-  //   stride  its legs go round by the ground it has covered, not by the clock: a step is as long as the body is fast, so feet do not skate, and a body standing still stands
-  //   hips    the legs turn to the way it is going, not the way it looks: sideways under a strafe, and backwards they step back
-  //   lean    the trunk leans into speeding up and into a run, back when it stops, and rolls into a turn or a strafe; each on a spring that overshoots a little and settles, so it sways
-  //   bob     it rises and falls twice a stride, dips on landing and comes back up, and breathes when it stands
-  //   twist   shoulders against hips, and the arms against the legs
+  // 🕺 A body's rig (2026-11-28, @jeffrey: "more physical ragdoll sway … actual foot stepping in dynamic direction / hip turning … like a gta character rig"). What a body is doing is read from where it is drawn each frame, and kept from frame to frame: its hips, its lean, its bob, its twist, and its feet, each of which stays where it is put down until it is lifted (2026-11-29: "so we dont ever get weird 'slidey' issues"). The sums are gait.mjs's (stepRig, standOf), where a test runs them too.
   const rigs = new Map();
   const rigOf = (key, p, now) => {
     let r = rigs.get(key);
-    const yaw = (p.yaw * Math.PI) / 180;
-    if (!r || now - r.at > 400) { r = { at: now - 16, x: p.x, z: p.z, yaw, phase: 0, hip: 0, vf: 0, vs: 0, lean: 0, leanV: 0, tilt: 0, tiltV: 0, dip: 0, dipV: 0, air: false, vy: 0, amp: 0 }; rigs.set(key, r); if (rigs.size > 64) rigs.delete(rigs.keys().next().value); }
-    const dt = Math.min(0.05, Math.max(0.001, (now - r.at) / 1000));
-    if (now === r.at) return r; // (asked twice in one frame)
-    r.at = now; r.dt = dt;
-    const fwd = direction(p.yaw), right = direction(p.yaw - 90);
-    let vx = (p.x - r.x) / dt, vz = (p.z - r.z) / dt;
-    if (Math.hypot(vx, vz) > 30) vx = vz = 0; // (set down somewhere else: not a stride)
-    r.x = p.x; r.z = p.z;
-    const vf = vx * fwd.x + vz * fwd.z, vs = vx * right.x + vz * right.z, k = Math.min(1, dt * 12);
-    const wasF = r.vf, wasS = r.vs;
-    r.vf += (vf - r.vf) * k; r.vs += (vs - r.vs) * k;
-    const speed = Math.hypot(r.vf, r.vs), ground = p.onGround !== false && !p.bike;
-    let turned = yaw - r.yaw; turned -= Math.round(turned / (2 * Math.PI)) * 2 * Math.PI; r.yaw = yaw;
-    r.amp += ((ground ? Math.min(1, speed / 5.5) : 0.35) - r.amp) * Math.min(1, dt * 10);
-    if (ground) r.phase += ((speed * dt) / (0.55 + 0.085 * speed)) * Math.PI;
-    else r.phase += dt * 5; // (in the air the legs go on a little, slowly)
-    // The hips: toward the way it goes (backwards, the way it comes from), at most 50 degrees off the way it faces.
-    const want = speed > 0.4 ? Math.max(-0.87, Math.min(0.87, r.vf >= 0 ? Math.atan2(r.vs, r.vf) : Math.atan2(-r.vs, -r.vf))) * Math.min(1, speed / 2) : 0;
-    r.hip += (want - r.hip) * Math.min(1, dt * 9);
-    r.back = r.vf < -0.4;
-    // Springs: how far a thing is from where it is wanted pulls it there, and its own speed holds it back, a little less than would stop it dead.
-    const spring = (at, v, to, pull, hold) => { const nv = v + ((to - at) * pull - v * hold) * dt; return [at + nv * dt, nv]; };
-    const accF = (r.vf - wasF) / dt, accS = (r.vs - wasS) / dt;
-    [r.lean, r.leanV] = spring(r.lean, r.leanV, Math.max(-0.3, Math.min(0.42, r.vf * 0.024 + accF * 0.011)), 70, 9);
-    [r.tilt, r.tiltV] = spring(r.tilt, r.tiltV, Math.max(-0.2, Math.min(0.2, r.vs * 0.016 + accS * 0.005 + (turned / dt) * 0.03 * Math.min(1, speed / 4))), 70, 9);
-    if (r.air && ground) r.dipV -= Math.min(2.4, Math.abs(r.vy) * 0.13); // (landed: it gives at the knees)
-    [r.dip, r.dipV] = spring(r.dip, r.dipV, 0, 110, 12);
-    r.air = !ground; r.vy = p.vy || 0; r.ground = ground;
-    return r;
+    if (!r || now - r.at > 400) { r = newRig(p, now); rigs.set(key, r); if (rigs.size > 64) rigs.delete(rigs.keys().next().value); }
+    return stepRig(r, p, now);
   };
   const streetMarks = [], splashModels = [0x8f1119, 0x7a0c14, 0xb5151f, 0x5e0810].map((c) => model(({ box }) => box(0, 0, 0, 0.42, 0.42, 0.42, c, c, c))); // 🏙️ what a fall leaves on the street, and what it throws up there
   const sparkles = [],
@@ -2482,7 +2444,10 @@ export async function createView(canvas) {
       {
         const speed = Math.hypot(me.vx || 0, me.vz || 0), raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), stride = third || me.onGround === false || me.bike ? 0 : Math.min(1, speed / 6) * (1 - raised), side = direction(me.yaw - 90); // (the gun brought up to the eye is a still eye: the bob goes as the lens closes, and is gone with it shut)
         bobAmount += (stride - bobAmount) * Math.min(1, camDt * 8);
-        if (stride > 0.05) bobPhase += camDt * (4.5 + speed * 1.1);
+        // (The eye goes up and down by the body's own steps, the same count its feet are on (gait.mjs): up over each planted foot. Where the body is not drawn, in a headset, by the clock as it did.)
+        const own = rigs.get(seat);
+        if (own && !xr && now - own.at < 100) bobPhase = own.phase + Math.PI / 4;
+        else if (stride > 0.05) bobPhase += camDt * (4.5 + speed * 1.1);
         bobUp = Math.sin(bobPhase * 2) * 0.03 * bobAmount; bobSide = Math.cos(bobPhase) * 0.022 * bobAmount;
         // 🫳 With a gun in hand the walk is in the aim too (2026-11-29, @jeffrey): the point the gun bears on wanders with the stride, most of a degree to a side at a run and a little up and down, the crosshair shows where it is, and a round goes there (client.mjs adds the same angles to the shot). A squeeze of the trigger steadies it, and so does the gun brought up to the eye: fully squeezed or fully raised it is still.
         bobCalm = Math.max(0, Math.min(1, Math.max(steady, (nearZoom - 1) / 1.2)));
@@ -3487,11 +3452,16 @@ export async function createView(canvas) {
       if (whole || (!xr && i === seat && !p.bike)) {
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
         const rig = rigOf(far ? `far:${far.name || i}` : i, p, now);
-        const beat = Math.sin(rig.phase), still = 1 - rig.amp, floorY = base; // (the ground under it: the feet stand there whatever the body's bob)
+        const still = 1 - rig.amp, floorY = base; // (the ground under it: the feet stand there whatever the body's bob)
         // 👁️ Through its own eye the body is drawn where its head's eyes are the eye (2026-11-29): its eyes are 20 cm ahead of its neck, and its head goes forward and to a side as it leans, so the body is set back and aside by that much. Looking down, the chest is under the chin and the legs stride out in front. (The body stood with its middle on the eye: looking down was looking into the top of its own chest.)
         const eyeAt = [p.x, p.y, p.z]; // ⌚ (where this body's own eye is: its wrist's screen is turned to it)
         if (!whole) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = EYE_AHEAD + Math.sin(rig.lean * 0.55) * CFG.eyeHeight, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
-        base += rig.dip + (rig.ground ? Math.abs(Math.cos(rig.phase)) * 0.055 * rig.amp : 0) + Math.sin(now / 900 + i) * 0.012 * still;
+        // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
+        const flail = roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
+        // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
+        const stand = standOf(rig, p, base, now, i, !!p.bike || flail);
+        base = stand.base;
+        const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
         draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt); // (through its own eye too: looking down, its chest and belly are under it)
         if (whole) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
@@ -3507,19 +3477,20 @@ export async function createView(canvas) {
         const hipDeg = p.yaw - (rig.hip * 180) / Math.PI, hipRight = direction(hipDeg - 90), legYaw = yaw - rig.hip;
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
         for (const side of [-1, 1]) {
-          // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
-          const flail = roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
-          // (A leg swings by the stride's own count, the two a half-turn apart; going backwards it swings the other way round. In the air both are drawn up a little. An arm goes against its own side's leg.)
+          // (An arm swings by the stride's own count, against its own side's leg; going backwards it swings the other way round.)
           const swing = Math.sin(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
           const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 : swing * stride * 0.85 - (rig.ground ? 0 : 0.35);
           const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
-          // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is on the ground under it or swung through the air to its next step; the knee bends the way the hips face. The shoe is flat while it stands and toes down as it comes off the ground.
+          // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is where it was put down on the ground, or in the air on its way to its next step (gait.mjs); the knee bends the way the hips face. The shoe is flat while it stands, turned as it was set down, and toes down as it comes off the ground.
           const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
-          {
-            const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), swung = Math.cos(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
-            const reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : !rig.ground && !p.bike ? -0.08 : swing * stride * 0.36;
-            const lift = flail ? 0.2 : !rig.ground && !p.bike ? 0.2 + 0.05 * swing : Math.max(0, swung) * stride * 0.17;
-            const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + lift), p.z + hipRight.z * 0.125 * side + go.z * reach];
+          if (stand.legs) {
+            const leg = stand.legs[side === 1 ? 1 : 0];
+            bone(f.thigh, leg.hip, leg.knee); bone(f.shin, leg.knee, leg.ankle);
+            draw(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, Math.min(0.9, Math.max(0, leg.lift) * 3.2));
+          } else {
+            // (Flailing, they run on the air; on a bike they hang under the hips.)
+            const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
+            const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + (flail ? 0.2 : 0)), p.z + hipRight.z * 0.125 * side + go.z * reach];
             const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
             bone(f.thigh, [hip.x, hip.y, hip.z], knee); bone(f.shin, knee, ankle);
             draw(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));

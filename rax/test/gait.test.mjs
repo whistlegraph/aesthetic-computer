@@ -1,0 +1,172 @@
+// 🦶 A body's feet: a foot that is on the ground stays where it was put down, whatever the body does over it. The real step function (world.mjs move) is driven through walks, runs, strafes, stops and turns, the body is drawn at 30, 60 and 144 frames a second by the sums the page draws it with (gait.mjs), and each planted ankle is followed across the ground.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { move, spawn, CFG, HZ, STEP_GRIP, GRIP, gripped, strode } from '../world.mjs';
+import { pmove, newState } from '../../system/public/aesthetic.computer/lib/pmove.mjs';
+import { newRig, stepRig, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
+
+const N = (n, c) => Array.from({ length: n }, (_, i) => (typeof c === 'function' ? c(i) : c));
+const SCENES = {
+  run: N(180, { fwd: 1 }),
+  walk: N(420, { fwd: 0.26 }), // (a stick barely pushed: 0.6 m/s)
+  trot: N(240, { fwd: 0.3 }),
+  jog: N(240, { fwd: 0.5 }),
+  crouched: N(240, { fwd: 1, buttons: 2 }),
+  strafe: N(180, { right: 1 }),
+  back: N(180, { fwd: -1 }),
+  diagonal: N(180, { fwd: 1, right: 1 }),
+  'run then stop': [...N(90, { fwd: 1 }), ...N(120, {})],
+  'turn on the spot': [...N(30, {}), ...N(240, (i) => ({ yaw: i * 1.5 })), ...N(60, { yaw: 360 })],
+  'spin quickly': [...N(20, {}), ...N(90, (i) => ({ yaw: i * 12 })), ...N(60, { yaw: 1080 })], // (two turns a second)
+  'run in a circle': N(360, (i) => ({ fwd: 1, yaw: i * 1.5 })),
+  'start, stop, start': [...N(40, { fwd: 1 }), ...N(40, {}), ...N(40, { fwd: -1 }), ...N(40, {}), ...N(40, { right: 1 }), ...N(60, {})],
+  'run and hop': [...N(60, { fwd: 1 }), ...N(200, { fwd: 1, buttons: 1 })],
+  'look about while running': N(240, (i) => ({ fwd: 1, yaw: Math.sin(i / 9) * 70 })),
+};
+// The server's own steps, in a room wide enough to run in.
+const ticks = (cmds) => { let p = { ...spawn(0, 1, 300), x: 0, z: 0, yaw: 0 }; const out = [p]; for (const c of cmds) { p = move(p, { fwd: 0, right: 0, yaw: 0, pitch: 0, buttons: 0, ...c }, [], 0, [], false, null, 300); out.push(p); } return out; };
+// What is drawn at `fps`: the tick's own state at 60, between two ticks otherwise.
+const frames = (states, fps) => {
+  const out = [], end = (states.length - 1) / HZ;
+  for (let n = 0; n / fps <= end; n++) {
+    const t = (n / fps) * HZ, i = Math.min(states.length - 2, Math.floor(t)), k = t - i, a = states[i], b = states[i + 1]; let turn = b.yaw - a.yaw; turn -= Math.round(turn / 360) * 360;
+    out.push({ ...(k < 0.5 ? a : b), x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, yaw: a.yaw + turn * k, now: 1000 + (n / fps) * 1000 });
+  }
+  return out;
+};
+// The body drawn frame by frame, as view.mjs draws it: its rig, then where it stands.
+const drawn = (fr) => { let r = null; return fr.map((p) => { r ||= newRig(p, p.now); stepRig(r, p, p.now); const floor = p.y - CFG.eyeHeight, s = standOf(r, p, floor, p.now); return { p, floor, base: s.base, legs: s.legs, gait: r.gait, phase: r.gait.phase }; }); };
+// Over each run of frames in which a foot is down: how far its ankle is from where that run began (the worst of them), how far its shoe has turned, how many such stands there were, and how far the body went over each (`lengths`).
+const slip = (rows) => {
+  const out = { worst: 0, turned: 0, stands: 0, lengths: [] };
+  for (const i of [0, 1]) { let from = null, at = null, gone = 0;
+    for (const row of rows) { const l = row.legs[i]; if (!l.down) { if (from) out.lengths.push(gone); from = null; continue; }
+      if (!from) { from = l; at = row.p; out.stands++; } else { out.worst = Math.max(out.worst, Math.hypot(l.ankle[0] - from.ankle[0], l.ankle[2] - from.ankle[2])); out.turned = Math.max(out.turned, Math.abs(l.yaw - from.yaw)); }
+      gone = Math.hypot(row.p.x - at.x, row.p.z - at.z); } }
+  return out;
+};
+
+test('a planted foot does not move: walking, running, strafing, backing, stopping, turning, at 30, 60 and 144 frames a second', (t) => {
+  let worst = 0;
+  for (const fps of [30, 60, 144]) for (const [name, cmds] of Object.entries(SCENES)) {
+    const rows = drawn(frames(ticks(cmds), fps)), s = slip(rows);
+    worst = Math.max(worst, s.worst);
+    assert.ok(s.stands >= 2, `${name} at ${fps}: it stood on its feet (${s.stands} stands)`);
+    assert.ok(s.worst < 1e-9, `${name} at ${fps}: a planted ankle moved ${s.worst} m across the ground`);
+    assert.ok(s.turned < 1e-9, `${name} at ${fps}: a planted shoe turned ${s.turned} rad`);
+    rows.forEach((row, n) => row.legs.forEach((l) => {
+      // (The leg reaches: the ankle that is drawn is the foot that was put down, on the ground, not the nearest the leg could come to it.)
+      const reach = Math.hypot(l.ankle[0] - l.hip[0], l.ankle[1] - l.hip[1], l.ankle[2] - l.hip[2]);
+      assert.ok(reach < LEG[0] + LEG[1] - 0.004 - 1e-9, `${name} at ${fps}, frame ${n}: the leg is at its full length (${reach})`);
+      if (l.down && row.p.onGround !== false) assert.ok(l.lift < 0.21 && l.lift > -1e-9, `${name} at ${fps}, frame ${n}: a planted ankle is ${l.lift} m over the ground`);
+      for (const v of [...l.hip, ...l.knee, ...l.ankle]) assert.ok(Number.isFinite(v));
+    }));
+  }
+  t.diagnostic(`worst slip of a planted ankle over every scene and frame rate: ${worst} m`);
+});
+
+test('a run is two feet in turn, a step as long as the speed makes it, with a flight between; a walk always has a foot down', () => {
+  const run = drawn(frames(ticks(SCENES.run), 60)).slice(60), s = slip(run);
+  // (10 m/s for two seconds: 2.22 m a step is nine footfalls, each foot stood on for 0.74 m of them.)
+  assert.equal(stepOf(10).toFixed(2), '2.22');
+  assert.ok(Math.abs(s.stands - 20 / stepOf(10)) <= 2, `${s.stands} footfalls in 20 m`);
+  // (Seen at 144 frames a second, where a frame is 7 cm of the run.)
+  for (const d of slip(drawn(frames(ticks(SCENES.run), 144)).slice(144)).lengths.slice(2, -2)) assert.ok(d > stanceOf(10) - 0.15 && d < stanceOf(10) + 0.02, `a foot stood for ${d} m of the run`);
+  const flight = run.filter((r) => !r.legs[0].down && !r.legs[1].down).length / run.length;
+  assert.ok(Math.abs(flight - (1 - 2 * dutyOf(10))) < 0.08, `in the air ${flight} of the time`);
+  assert.ok(!run.some((r) => r.legs[0].down && r.legs[1].down), 'never both feet down at a sprint');
+  // The two feet take turns: the one put down is never the one put down before.
+  const falls = []; run.forEach((r, n) => r.legs.forEach((l, i) => { if (n && l.down && !run[n - 1].legs[i].down) falls.push(i); }));
+  for (let k = 1; k < falls.length; k++) assert.notEqual(falls[k], falls[k - 1], 'left, right, left');
+  const walk = drawn(frames(ticks(SCENES.walk), 60));
+  assert.ok(walk.every((r) => r.legs[0].down || r.legs[1].down), 'a walk has a foot on the ground at every frame');
+  assert.ok(dutyOf(0.6) > 0.5 && dutyOf(10) < 0.25);
+});
+
+test('a foot is put down ahead the way the body truly goes: sideways under a strafe, behind it going backwards', () => {
+  for (const [name, way] of [['run', [0, 1]], ['back', [0, -1]], ['strafe', null], ['diagonal', null]]) {
+    const st = ticks(SCENES[name]), rows = drawn(frames(st, 60)).slice(60), last = st[st.length - 1], go = way || [last.vx / Math.hypot(last.vx, last.vz), last.vz / Math.hypot(last.vx, last.vz)];
+    let falls = 0;
+    rows.forEach((r, n) => r.legs.forEach((l, i) => {
+      if (!n || !l.down || rows[n - 1].legs[i].down) return;
+      const ox = l.ankle[0] - l.hip[0], oz = l.ankle[2] - l.hip[2], ahead = ox * go[0] + oz * go[1], aside = Math.abs(ox * go[1] - oz * go[0]);
+      falls++;
+      assert.ok(ahead > 0.2 && aside < 0.15, `${name}: a foot came down ${ahead} m ahead of its hip and ${aside} m to a side of the way`);
+    }));
+    assert.ok(falls >= 6, `${name}: ${falls} footfalls`);
+  }
+});
+
+test('a body that stops brings its feet under it and then stands; one that only stands never steps', () => {
+  const rows = drawn(frames(ticks(SCENES['run then stop']), 60)), end = rows.slice(-45);
+  for (const r of end) for (const l of r.legs) { assert.ok(l.down, 'both feet are down within 1.25 s of letting go'); assert.ok(Math.hypot(l.ankle[0] - l.hip[0], l.ankle[2] - l.hip[2]) < 0.12, 'each under its hip'); }
+  const first = end[0].legs.map((l) => [l.ankle[0], l.ankle[2]]);
+  for (const r of end) r.legs.forEach((l, i) => assert.ok(Math.hypot(l.ankle[0] - first[i][0], l.ankle[2] - first[i][1]) < 1e-9, 'and it does not shuffle'));
+  const still = drawn(frames(ticks(N(300, {})), 60));
+  assert.ok(still.every((r) => r.legs[0].down && r.legs[1].down), 'standing, breathing: no step');
+});
+
+test('turning where it stands, it steps round: the shoes are never far off the way the legs face', () => {
+  const rows = drawn(frames(ticks(SCENES['turn on the spot']), 60));
+  let lifts = 0;
+  rows.forEach((r, n) => r.legs.forEach((l, i) => {
+    if (n && !l.down && rows[n - 1].legs[i].down) lifts++;
+    let off = (r.p.yaw * Math.PI) / 180 - l.yaw; off -= Math.round(off / (2 * Math.PI)) * 2 * Math.PI;
+    assert.ok(Math.abs(off) < 0.75, `a shoe is ${off} rad off the body`); // (it is lifted at 0.4, once the other is down)
+    assert.ok(Math.hypot(l.ankle[0] - l.hip[0], l.ankle[2] - l.hip[2]) < 0.3, 'and under it');
+  }));
+  assert.ok(lifts >= 8, `a whole turn took ${lifts} steps`);
+  assert.ok(!rows.some((r) => !r.legs[0].down && !r.legs[1].down), 'one foot at a time');
+});
+
+test('nothing pops: a foot in the air and the trunk go smoothly from frame to frame', () => {
+  for (const [name, cmds] of Object.entries(SCENES)) {
+    const rows = drawn(frames(ticks(cmds), 60));
+    rows.forEach((r, n) => { if (!n) return; const was = rows[n - 1];
+      // (The trunk against the body's own height: its bob and how far it has sunk to its stride. A landing gives at the knees, which is quicker.)
+      const landed = r.p.onGround !== was.p.onGround || rows.slice(Math.max(0, n - 12), n).some((q) => q.p.onGround === false);
+      if (!landed) assert.ok(Math.abs((r.base - r.floor) - (was.base - was.floor)) < 0.035, `${name}, frame ${n}: the trunk went ${(r.base - r.floor) - (was.base - was.floor)} m in a frame`);
+      r.legs.forEach((l, i) => { const b = was.legs[i], d = Math.hypot((l.ankle[0] - l.hip[0]) - (b.ankle[0] - b.hip[0]), (l.ankle[2] - l.hip[2]) - (b.ankle[2] - b.hip[2])) * 60; assert.ok(d < 20, `${name}, frame ${n}: a foot went ${d} m/s against its hip`); });
+    });
+  }
+});
+
+test('the page is given the module, and the legs it draws are these', () => {
+  const view = readFileSync(new URL('../view.mjs', import.meta.url), 'utf8'), server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(view, /from '\.\/gait\.mjs'/);
+  assert.match(view, /standOf\(rig, p, base, now, i,/);
+  assert.match(server, /'gait',/);
+});
+
+test('step grip is off, and off the step is as it was; on, a sprint is as fast and stops about as short', (t) => {
+  assert.equal(STEP_GRIP, false);
+  assert.ok(!('stride' in ticks(N(30, { fwd: 1 })).at(-1)), 'off, a body has no count of strides');
+  assert.deepEqual([GRIP.step, GRIP.perSpeed, GRIP.stance, GRIP.ratio].map((n) => +n.toFixed(6)), [stepOf(0), stepOf(1) - stepOf(0), stanceOf(100), stanceOf(0) / stepOf(0)].map((n) => +n.toFixed(6)), "world.mjs's numbers for it are gait.mjs's");
+  // On, as move would run it: the config for where the body is in its stride, the step, the count.
+  const dt = 1 / HZ, sp = (s) => Math.hypot(s.vx, s.vz), flat = { ...CFG, obstacles: null }, cmd = (c) => ({ fwd: 0, right: 0, yaw: 0, pitch: 0, buttons: 0, dt, ...c });
+  const run = (on, cmds, s = newState({ cfg: flat })) => cmds.map((c) => { const next = pmove(s, cmd(c), on && s.onGround ? gripped(s, flat) : flat); if (on) next.stride = strode(s, next); return (s = next); });
+  const cmds = [...N(90, { fwd: 1 }), ...N(30, { right: 1, buttons: 1 }), ...N(60, {})];
+  assert.deepEqual(run(true, cmds), run(true, cmds), 'the same from the same, tick for tick: prediction replays it');
+  const sprint = run(true, N(240, { fwd: 1 })), steady = sprint.slice(120), mean = steady.reduce((a, s) => a + sp(s), 0) / steady.length;
+  assert.ok(sprint.at(-1).stride > 0);
+  assert.ok(Math.abs(mean - 10) < 0.1, `mean ${mean} m/s`);
+  assert.ok(Math.max(...steady.map(sp)) < 10.2 && Math.min(...steady.map(sp)) > 9.3, 'it pulses a little with the step');
+  assert.ok(Math.abs(sprint.at(-1).z - run(false, N(240, { fwd: 1 })).at(-1).z) < 0.4, 'as far in four seconds');
+  const stops = []; for (let k = 100; k < 160; k++) { const a = run(true, N(k, { fwd: 1 })); stops.push(run(true, N(120, {}), a.at(-1)).at(-1).z - a.at(-1).z); }
+  const plain = run(false, N(100, { fwd: 1 })), stop = run(false, N(120, {}), plain.at(-1)).at(-1).z - plain.at(-1).z;
+  const hop = run(true, [...N(90, { fwd: 1 }), ...N(60, { fwd: 1, buttons: 1 })]).slice(89), land = hop.findIndex((s, i) => i > 2 && s.onGround);
+  t.diagnostic(`with step grip: a sprint ${Math.min(...steady.map(sp)).toFixed(2)} to ${Math.max(...steady.map(sp)).toFixed(2)} m/s (mean ${mean.toFixed(3)}); a stop from it ${Math.min(...stops).toFixed(2)} to ${Math.max(...stops).toFixed(2)} m (mean ${(stops.reduce((a, b) => a + b) / stops.length).toFixed(2)}; ${stop.toFixed(2)} m as it is); a running jump ${(hop[land].z - hop[0].z).toFixed(2)} m`);
+  assert.ok(Math.abs(stop - 0.813) < 0.01 && Math.max(...stops) < 2 && Math.min(...stops) > 0.2);
+  assert.ok(Math.abs(hop[land].z - hop[0].z - 7) < 0.4);
+});
+
+test('the ground as it is: a sprint is 10 m/s in seven ticks, stops in 0.81 m, and a running jump carries 7 m', () => {
+  const st = ticks([...N(60, { fwd: 1 }), ...N(60, {})]), sp = (p) => Math.hypot(p.vx, p.vz);
+  assert.ok(Math.abs(sp(st[60]) - 10) < 1e-9);
+  assert.equal(st.findIndex((p) => sp(p) > 9.99), 7);
+  assert.ok(Math.abs(st[120].z - st[60].z - 0.813) < 0.01);
+  assert.equal(st.slice(60).findIndex((p) => sp(p) === 0), 13);
+  const hop = ticks([...N(60, { fwd: 1 }), { fwd: 1, buttons: 1 }, ...N(80, { fwd: 1 })]).slice(60), land = hop.findIndex((p, i) => i > 2 && p.onGround);
+  assert.ok(Math.abs(hop[land].z - hop[0].z - 7) < 0.2, `a running jump carried ${hop[land].z - hop[0].z} m`);
+});

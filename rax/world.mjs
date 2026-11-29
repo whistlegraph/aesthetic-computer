@@ -255,6 +255,19 @@ const A = annexOf(half);
   }
   return roofs.get(half);
 }
+// 🦶 Whether the ground is gripped only while a foot is on it (2026-11-29, @jeffrey: "steps on ground actually produce the momentum"). OFF: the ground is as it was, to the last digit, and nothing below is run. On, the body's state counts its strides by the ground it covers (`stride`: a step is `step + perSpeed * speed` metres, a foot stands for `stance` metres of it, or `ratio` steps if that is less; gait.mjs has the same sums for the legs that are drawn, and test/gait.test.mjs holds the two together). Once a step is longer than a foot stands there is a flight between two footfalls (two thirds of a sprint's stride) in which the body neither brakes nor turns nor speeds up, and it does all three that much harder while a foot is down; and the speed asked for falls at each footfall and rises through the stand (`pulse`). Measured: a sprint is 9.5 to 10.1 m/s through each step (9.95 in the mean, where it is 10 now), and a stop from one is anything from 0.3 to 1.8 m (0.9 in the mean, where it is always 0.81 now) by where in the stride the key is let go. The count is in the state the server sends whole, so prediction replays it; but it has not been played, and what a pad's stick or a bot does with a ground that comes and goes is not known. The legs that are drawn do not need it (gait.mjs): they are put down where the body truly goes either way. (It is done here, in the config each step is given, and not in lib/pmove.mjs, which is one of the sources of AC's worker bundle.)
+export const STEP_GRIP = false;
+export const GRIP = Object.freeze({ step: 0.42, perSpeed: 0.18, stance: 0.74, ratio: 1.15, pulse: 0.03 });
+// (What a config's ground is for a body at this point of its stride, and the body's count after a step.)
+export function gripped(player, cfg, G = GRIP) {
+  const step = G.step + G.perSpeed * Math.hypot(player.vx || 0, player.vz || 0), at = 2 * (player.stride || 0), h = at - Math.floor(at);
+  const stood = Math.min(1, Math.min(G.stance, G.ratio * step) / step), grip = h < stood ? 1 / stood : 0, push = (1 + G.pulse * (h < stood ? (2 * h) / stood - 1 : 1)) / (1 + G.pulse * (1 - stood));
+  return { ...cfg, groundFriction: cfg.groundFriction * grip, groundAccel: cfg.groundAccel * grip, runSpeed: cfg.runSpeed * push, walkSpeed: cfg.walkSpeed * push };
+}
+export function strode(player, next, G = GRIP) {
+  const v = Math.hypot(next.vx || 0, next.vz || 0);
+  return ((player.stride || 0) + (v * DT) / (2 * (G.step + G.perSpeed * v))) % 4096;
+}
 export const CFG = Object.freeze({
   ...DEFAULT_CFG,
   simHz: HZ,
@@ -389,8 +402,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const next = pmove(
     { ...player, onGround: grounded },
     { ...cmd, right: -(cmd.right || 0), dt: DT },
-    cfg,
+    STEP_GRIP && grounded && !afloat ? gripped(player, cfg) : cfg,
   );
+  if (STEP_GRIP && !afloat) next.stride = strode(player, next);
   if (player.shut > 0) next.shut = player.shut - 1;
   // 🧗 A ledge is climbed (2026-11-28, asked for by @dreamdealer, who jumped down to the office and could not get back): in the air beside something whose top is above the feet and within an arm's reach (LEDGE_REACH), facing it with jump held or pressed again, the body goes up its side and over the top: a second hop off the wall, just enough to clear it, leaning in. So a jump (1.8 m) and a climb takes the roof from the fire escape, and nothing much higher.
   if (cmd.buttons & 1 && !grounded && !afloat && !flat && !duck) {
