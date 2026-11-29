@@ -4333,7 +4333,8 @@ export async function createView(canvas) {
     if (goal && !fallingNow && !bare && !xr && !menu && !radial && !prompt?.open) {
       const { unit } = hud, clear = Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
       // (One word, upright: the first of what there is to do (grab, kill, wave), and beside the crosshair the number that goes with it. Whole sentences and words turned on their sides round the aim were too much to read there.)
-      const word = [{ text: goal.whole ? goal.text : goal.text.split(' ')[0].replace(/[^a-z]/gi, ''), color: goal.color }], num = (goal.count || '').match(/\d+/)?.[0];
+      // ✳️ (A goal that has a symbol is its symbol alone, with no word beside it, 2026-11-29. One without a symbol is still said in its word.)
+      const word = goal.symbol ? [] : [{ text: goal.whole ? goal.text : goal.text.split(' ')[0].replace(/[^a-z]/gi, ''), color: goal.color }], num = (goal.count || '').match(/\d+/)?.[0];
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
         goalBand = { half: spanWidthOf(word, unit) / 2 + 4 * unit, bottom: out - 10 * unit, top: out + 8 * unit };
