@@ -1012,6 +1012,25 @@ const face = { hurtAt: -1e9, hurtSide: 0, grinAt: -1e9 };
 // The server's wall clock, learned from snapshots (the fastest arrival is the
 // best estimate), so every player hears the beat land together.
 let clockOffset = null;
+// 🕰️ The clock everyone keeps is aesthetic.computer's own (/api/clock: the one a piece reads as clock.time), asked five
+// times over and believed where the answer came back soonest, as the middle of that asking. Every page is then within a
+// few milliseconds of every other, wherever it is and however far its room is from it. Asked again every five minutes;
+// until it answers (or where it cannot be reached) the room's own word of the time stands in.
+let netClock = false;
+const CLOCK_URL = /(^|\.)aesthetic\.computer$/.test(location.hostname) ? '/api/clock' : 'https://aesthetic.computer/api/clock';
+async function syncClock() {
+  let best = null;
+  for (let n = 0; n < 5; n++) {
+    try {
+      const t0 = performance.now(), d0 = Date.now();
+      const res = await fetch(CLOCK_URL, { cache: 'no-store' }), at = new Date(await res.text()).getTime(), took = performance.now() - t0;
+      if (res.ok && Number.isFinite(at) && (!best || took < best.took)) best = { took, offset: at - (d0 + took / 2) };
+    } catch { break; }
+  }
+  if (best) { clockOffset = best.offset; netClock = true; }
+}
+syncClock();
+setInterval(syncClock, 5 * 60 * 1000);
 const tones = new SpatialTones(sfx);
 const toneCache = new Map();
 // Items are carried and run over, so only the rest collide.
@@ -2242,7 +2261,7 @@ function connect(adopt = null) {
       resetPrediction ||= !!snapshot && data.phase !== snapshot.phase;
       prediction = data;
     }
-    if (Number.isFinite(data.epoch)) {
+    if (!netClock && Number.isFinite(data.epoch)) { // (until aesthetic.computer's own clock has answered: syncClock)
       const offset = data.epoch - Date.now();
       clockOffset = clockOffset === null ? offset : Math.max(offset, clockOffset - 2);
     }
@@ -3419,6 +3438,7 @@ function replayTick(now) {
   return first + ((since / 1000) * HZ) % span;
 }
 let restartAt = 0; // 📣 when the room goes for a new rax (0: no such word)
+const CLOCK_LEAD = 150; // ms
 let turnHeld = 0; // 🎯 seconds the look stick has been hard across (the turn boost)
 const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares across its thirty-two metres, a third of a metre each. A hundred and sixty read finer but every square is two triangles turned in JavaScript each frame it is in view: 28,800 of them took the frame rate to fifteen. The finer picture wants the billboard as one texture: not yet.)
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
@@ -3822,14 +3842,17 @@ function step(now, xr) {
   // 🔫 With a gun in hand the right trigger is a trigger: it has a travel, a point where it breaks (TRIGGER_BREAK) and the shot goes, and it must be let back past TRIGGER_RESET before it will break again. No shot from a trigger rested on, none from one held. Its pressure over the last second is kept for the view to draw.
   // 🕰️ The clock tower is heard from where it stands: a tick each second, and each BELL_MS a bell (three strokes on the minute). By the room's own clock, so everyone hears the same stroke, and the heads come on it.
   if (platformSlab() && sheetOpen) {
-    const second = Math.floor((Date.now() + (clockOffset || 0)) / 1000);
+    // (Each second is laid on the sound's own clock a little before it comes (CLOCK_LEAD), to start on the second itself: not when a frame happens to notice it.)
+    const clockNow = Date.now() + (clockOffset || 0), second = Math.floor((clockNow + CLOCK_LEAD) / 1000);
     if (second !== clockSecond) {
       const first = clockSecond === null;
       clockSecond = second;
+      sfx.lead = Math.max(0, second * 1000 - clockNow) / 1000;
       const at = { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z };
       if (!first && second % (BELL_MS / 1000) === 0) sfx.bell(at, second % 60 === 0 ? 3 : 1, Math.floor(second / (BELL_MS / 1000)));
       else if (!first) sfx.clockTick(at, second % (BELL_MS / 1000));
       if (!first && stageBeat()) sfx.clockBeat(at, second % (BELL_MS / 1000)); // 🥁 (and under either, the second's bar of its beat: once the gun is up)
+      sfx.lead = 0;
     }
     // 🪧 …and the billboard runs its KidLisp (the west wall's machinery, stood on a building's side): asked for once, the handle's newest piece if the site will say, else the one named.
     if (room === STAGE && !billboardAsked) {
@@ -3887,7 +3910,7 @@ function step(now, xr) {
     }
     if (!dock && !lockOn && !booming) {
       const dt = Math.min(0.1, elapsed) / focusZoom;
-      // 🎯 Turning far: with the stick held hard across (past TURN_RIM) the turn grows over a third of a second to 1.7 times, and falls back the moment the stick comes in. Inside the rim nothing is added or smoothed: the stick's place is the turn's speed, at once. Up and down are slower than across, and never boosted.
+      // 🎯 Turning far: with the stick held hard across (past TURN_RIM) the turn grows over a quarter of a second to twice, and falls back the moment the stick comes in. Inside the rim nothing is added or smoothed: the stick's place is the turn's speed, at once. Up and down are slower than across, and never boosted.
       turnHeld = (gamepad.lookRim || 0) > TURN_RIM ? Math.min(TURN_RAMP, turnHeld + Math.min(0.1, elapsed)) : 0;
       const ramp = turnHeld / TURN_RAMP, boost = 1 + TURN_BOOST * ramp * ramp * (3 - 2 * ramp);
       yaw = (yaw - gamepad.lookX * 150 * boost * dt + 360) % 360;

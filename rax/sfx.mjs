@@ -100,7 +100,7 @@ export class Sfx {
   // 🥁 The tower is a machine that keeps time by striking things: on every second, a bar of a dance beat at 120 to the minute, heard from where it stands. A kick on the second and on its half (four on the floor), a clap with the second kick, a closed hat on the quarters between and an open one on the last; in the three seconds before the bell the hats double and a snare rolls up to it. All of it scheduled a second ahead on the audio clock, so it is even.
   clockBeat(at, second = 0) {
     if (!this.ready) return;
-    const a = this.audio, t0 = a.currentTime + 0.01, step = ((second % 15) + 15) % 15, near = step >= 12, out = a.createGain();
+    const a = this.audio, t0 = (a.currentTime + (this.lead || 0)) + 0.01, step = ((second % 15) + 15) % 15, near = step >= 12, out = a.createGain();
     out.gain.value = 3.2 * MASTER; // (it stands forty metres off: struck hard, to be heard on the roof)
     out.connect(this.positionedOutput(at));
     if (!this.beatNoise) { const b = a.createBuffer(1, a.sampleRate, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.beatNoise = b; }
@@ -131,7 +131,7 @@ export class Sfx {
   clockTick(at, second = 0) {
     if (!this.ready) return;
     const TUNE = [0, 7, 4, 9, 7, 12, 9, 4, 7, 2, 9, 12, 14, 16, 19], step = ((second % 15) + 15) % 15, near = step >= 12;
-    const a = this.audio, t = a.currentTime, f = 392 * 2 ** (TUNE[step] / 12), out = this.positionedOutput(at);
+    const a = this.audio, t = (a.currentTime + (this.lead || 0)), f = 392 * 2 ** (TUNE[step] / 12), out = this.positionedOutput(at);
     for (const [ratio, level, ring] of [[1, 1, near ? 0.5 : 0.32], [2, 0.35, 0.18], [3.01, 0.12, 0.09]]) {
       const o = a.createOscillator(), g = a.createGain();
       o.type = 'sine'; o.frequency.value = f * ratio;
@@ -155,8 +155,8 @@ export class Sfx {
     };
     // The four notes (a fifth, a third, a second, the low fifth over the bell's own note) in one of four orders.
     const NOTES = [7, 4, 2, -5], TURNS = [[1, 2, 0, 3], [0, 2, 1, 3], [1, 0, 2, 3], [3, 2, 1, 0]], order = TURNS[((turn % 4) + 4) % 4];
-    order.forEach((n, i) => strike(a.currentTime + i * 0.34, base * 2 * 2 ** (NOTES[n] / 12), 0.55, 0.45));
-    for (let n = 0; n < strokes; n++) strike(a.currentTime + 1.5 + n * 1.15, base, 1.4, 1);
+    order.forEach((n, i) => strike((a.currentTime + (this.lead || 0)) + i * 0.34, base * 2 * 2 ** (NOTES[n] / 12), 0.55, 0.45));
+    for (let n = 0; n < strokes; n++) strike((a.currentTime + (this.lead || 0)) + 1.5 + n * 1.15, base, 1.4, 1);
   }
   // 😱 A fall's scream: a real one (scream.mp3, four seconds of it, made for this), held for as long as the body falls and bent in pitch as it goes: a little high at the edge, sliding down as the street comes up (`depth` 0 at the roof, 1 at the street), a shake on it; cut short when the fall ends. `depth` null: not falling. True while the real scream is sounding: until it has been fetched the notes below stand in.
   loadScream() {

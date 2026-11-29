@@ -137,7 +137,7 @@ test('a drifting stick is learned: its resting point becomes its middle and its 
  const rest=c.sample([p]);assert.ok(rest.right===0&&rest.fwd===0,'at rest it gives nothing');
  p.axes=[.22,-.05,0,0];const push=c.sample([p]);assert.ok(push.right>0,'a light push past the drift now moves');
  p.axes=[.9,0,0,0];for(let i=0;i<200;i++)c.sample([p]);
- assert.ok(c.sample([p]).right>.7,'a stick held hard over is never taken for rest');
+ assert.ok(c.sample([p]).right>.6,'a stick held hard over is never taken for rest');
 });
 test('the look stick as shooters have it: a small round deadzone rescaled, full speed short of the rim, and a curve on its reach that keeps its direction', ()=>{
  assert.deepEqual(stick(.02,.02,.04,OUTER),[0,0]);
@@ -147,4 +147,15 @@ test('the look stick as shooters have it: a small round deadzone rescaled, full 
  const d=lookCurve([.3,.4]);assert.ok(Math.abs(d[1]/d[0]-4/3)<1e-9,'a diagonal keeps its direction');
  assert.deepEqual(lookCurve([0,0]),[0,0]);assert.ok(Math.abs(lookCurve([1,0])[0]-1)<1e-9);
  const c=new Controller();assert.ok(c.deadzones[0]<=.1&&c.deadzones[1]<=.08,'small from the start');
+});
+
+test('the walking stick has three reaches: a walk, a run and a sprint, each held across its reach', async () => {
+  const { gait, GAIT } = await import('../controller.mjs');
+  const pace = (s) => Math.hypot(...gait([s * 0.6, -s * 0.8]));
+  assert.deepEqual(gait([0, 0]), [0, 0]);
+  for (const s of [0.15, 0.3, 0.41]) assert.ok(Math.abs(pace(s) - GAIT.walk[1]) < 1e-9, 'a walk');
+  for (const s of [0.55, 0.7, 0.83]) assert.ok(Math.abs(pace(s) - GAIT.run[1]) < 1e-9, 'a run');
+  for (const s of [0.95, 1]) assert.ok(Math.abs(pace(s) - 1) < 1e-9, 'a sprint');
+  assert.ok(pace(0.47) > GAIT.walk[1] && pace(0.47) < GAIT.run[1], 'between two it passes from one to the other');
+  const [x, y] = gait([0.3, -0.4]); assert.ok(Math.abs(x / y - 0.3 / -0.4) < 1e-9, 'and the way it points is kept');
 });

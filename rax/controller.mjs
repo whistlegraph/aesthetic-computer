@@ -106,7 +106,20 @@ export const neutralPad = () => ({
 //   - no smoothing of any of it. What is added for turning far (the boost at
 //     full tilt) is the client's, and only at the rim (TURN_*).
 export const OUTER = 0.97, LOOK_CURVE = 1.6;
-export const TURN_RIM = 0.92, TURN_BOOST = 0.7, TURN_RAMP = 0.3; // past TURN_RIM across, the turn grows by TURN_BOOST over TURN_RAMP seconds
+export const TURN_RIM = 0.92, TURN_BOOST = 1, TURN_RAMP = 0.25; // past TURN_RIM across, the turn grows by TURN_BOOST over TURN_RAMP seconds
+// 🚶 The walking stick has three reaches, and each is a pace of its own: a walk near the middle, a run through the
+// middle of its travel, a sprint at the rim (GAIT: how far out a reach ends, and how much of the full speed it is).
+// Within a reach the pace holds, so a thumb need not be exact; between two it passes from one to the other over
+// a tenth of the travel, and from rest it comes up to the walk at once.
+export const GAIT = { walk: [0.42, 0.32], run: [0.84, 0.65], sprint: [1, 1] }, GAIT_JOIN = 0.1;
+export function gait([x, y]) {
+  const length = Math.hypot(x, y);
+  if (length < 1e-6) return [0, 0];
+  const ease = (from, to, t) => from + (to - from) * (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  const [[w, walk], [r, run], [, sprint]] = [GAIT.walk, GAIT.run, GAIT.sprint];
+  const pace = length < w ? ease(0, walk, length / GAIT_JOIN) : length < r ? ease(walk, run, (length - w) / GAIT_JOIN) : ease(run, sprint, (length - r) / GAIT_JOIN);
+  return [(x / length) * pace, (y / length) * pace];
+}
 export function stick(x = 0, y = 0, deadzone = 0.16, outer = 1) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return [0, 0];
   const length = Math.hypot(x, y);
@@ -231,7 +244,7 @@ export class Controller {
           const r = this.rests.get(p.index)?.[s];
           return r?.known ? Math.min(fixed, Math.max(DEADZONE_MIN, r.noise * 2 + 0.03)) : fixed;
         })));
-      const left = stick(pad.axes[0], pad.axes[1], this.deadzones[0], OUTER),
+      const left = gait(stick(pad.axes[0], pad.axes[1], this.deadzones[0], OUTER)),
         right = stick(pad.axes[2], pad.axes[3], this.deadzones[1], OUTER);
       result.right = left[0];
       result.fwd = -left[1];
