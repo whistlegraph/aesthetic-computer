@@ -24,11 +24,29 @@ export class Sfx {
   // Electron plays without a gesture; a browser waits for the first input.
   wake() {
     try {
-      this.audio ||= new AudioContext();
+      if (!this.audio) { this.audio = new AudioContext(); this.heal(); }
       this.loadScream(); // (so it is there before the first fall)
       if (this.audio.state !== 'running') return this.audio.resume();
     } catch {}
     return Promise.resolve();
+  }
+  // 🔊 Sound that stops comes back by itself (2026-11-28, @jeffrey in the Mac app: "my sound loses focus sometimes"). The sound's own clock is stopped from outside now and then: the window is put behind another, another app takes the output, a headset is plugged in or taken out. It was only ever started again by a key or a button. Now it is asked to run again whenever it says it has stopped, whenever the window comes back, and every two seconds while the page is seen; and one that says it is running while its clock stands still is stopped and started. Where a browser will not start sound without a hand on it, the asking is refused and nothing changes.
+  heal() {
+    const a = this.audio;
+    const again = () => { if (a.state !== 'running' && a.state !== 'closed' && !document.hidden) a.resume().catch(() => {}); };
+    const restart = () => { if (a.state === 'running') a.suspend().then(() => a.resume()).catch(() => {}); };
+    a.addEventListener('statechange', () => setTimeout(again, 120));
+    for (const type of ['focus', 'pageshow']) addEventListener(type, again);
+    document.addEventListener('visibilitychange', again);
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => setTimeout(restart, 300)); // (the output is another thing now: a clock left running into the old one is silent)
+    let was = -1, still = 0;
+    setInterval(() => {
+      if (document.hidden) return;
+      again();
+      if (a.state !== 'running') return;
+      still = a.currentTime === was ? still + 1 : 0; was = a.currentTime;
+      if (still >= 2) { still = 0; restart(); }
+    }, 2000);
   }
   get ready() {
     return this.audio?.state === 'running';

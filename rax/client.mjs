@@ -1591,6 +1591,7 @@ if (hosted) void peekRoom();
 // A read-only window into the aim, for end-to-end checks (?debug only).
 // (…and a way to set an effect off by hand, as the wire would bring it: raxEffect({ type: 'headpop', at, dir, off }). ?debug only.)
 const raxDebug = query.has('debug');
+if (raxDebug) window.raxSfx = sfx; // (?debug: the sounds, for a test to stop their clock and see it start again)
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (query.has('debug'))
   window.raxDebug = () => ({
