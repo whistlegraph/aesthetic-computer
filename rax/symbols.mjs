@@ -25,7 +25,7 @@ export const SYMBOLS = {
   // a tooth with two roots: Brass Molar
   tooth: ['.##..##.', '########', '########', '########', '.######.', '.##..##.', '.##..##.', '.#....#.'],
   // a cell, as full as it is (drawn over by its level where it is used)
-  battery: ['........', '.######.', '#......#', '#......##', '#......##', '#......#', '.######.', '........'],
+  battery: ['........', '########.', '#......#.', '#......##', '#......##', '#......#.', '########.', '........'],
   // the flag of the country the room is kept in
   us: ['bbbbrrrr', 'bobboooo', 'bbbbrrrr', 'oooooooo', 'rrrrrrrr', 'oooooooo', 'rrrrrrrr', '........'],
 };

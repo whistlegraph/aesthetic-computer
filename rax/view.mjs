@@ -4029,7 +4029,8 @@ export async function createView(canvas) {
         goalBand = { half: spanWidthOf(word, unit) / 2 + 4 * unit, bottom: out - 10 * unit, top: out + 8 * unit };
         drawSpans({ rect, text }, word, 0, out + 6 * unit, unit, { shadow: INK });
         // ✳️ (A goal may have a symbol: it stands before its word, in the word's colour.)
-        if (goal.symbol) drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 3) * unit, out + 6 * unit - unit, unit, goal.color);
+        // (Its eight rows are the letters' own eight, top to top and foot on the line they stand on, with four clear columns between it and the word. The word stays in the middle, over the crosshair: the symbol hangs off its left.)
+        if (goal.symbol) drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit, out + 6 * unit + 2 * unit, unit, goal.color);
         if (num) drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
       });
       projector.overlay(m, W, H);
@@ -4112,8 +4113,9 @@ export async function createView(canvas) {
         const m = model(({ rect: worldRect, text }) => {
           const rect = flip(worldRect);
           const left = at.x - W / 2 + 2 * unit, top = H / 2 - at.y, nameW = spanWidthOf(name, unit), mid = left + (wide / 2) * unit;
-          if (record.symbol) drawSymbol(rect, record.symbol, mid - nameW / 2 - (8 + 3) * unit, top - 3 * unit, unit, 0xffe9a8);
-          drawSpans({ rect, text }, name, mid + (record.symbol ? 5 * unit : 0), top - 2 * unit, unit, { shadow: INK });
+          // (The symbol and the name are one thing, in the middle together: the symbol's rows are the letters' own, and four clear columns stand between them.)
+          if (record.symbol) drawSymbol(rect, record.symbol, mid - nameW / 2 - 6 * unit, top, unit, 0xffe9a8);
+          drawSpans({ rect, text }, name, mid + (record.symbol ? 6 * unit : 0), top - 2 * unit, unit, { shadow: INK });
           const blink = boss.guarded && Math.floor(now / 110) % 2;
           for (let k = 0; k < n; k++) {
             const x = left + k * (seg + gap) * unit, y = top - 24 * unit, full = k < boss.stage ? 0 : k > boss.stage ? 1 : Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.max)));
@@ -4139,7 +4141,7 @@ export async function createView(canvas) {
             } else if (part.symbol) {
               drawSymbol(rect, part.symbol, pen, top, unit, part.c ?? 0xffffff);
               // (A cell is as full as the machine's own: its six columns filled from the left.)
-              if (Number.isFinite(part.level)) rect(pen + unit, top - 6 * unit, -0.000001, Math.max(1, Math.round(6 * part.level)) * unit, 4 * unit, part.c);
+              if (Number.isFinite(part.level)) rect(pen + unit, top - 6 * unit, 0, Math.max(1, Math.round(6 * part.level)) * unit, 4 * unit, part.c);
               pen += (part.w + part.gap) * unit;
             } else {
               for (let i = 0; i < 4; i++) {
