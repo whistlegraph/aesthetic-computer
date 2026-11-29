@@ -6,7 +6,7 @@ export const ITEM_KINDS = ['shoot', 'poke', 'throw'];
 // carried, "a house with a cannon on top" is a house. Only the words before
 // the first "with", "on", "that"… are read. The ring's own kind wins.
 const ITEM_WORDS = {
-  shoot: /\b(gun|pistol|blaster|ray ?gun|water ?gun|rifle|shotgun|revolver|uzi|musket|bazooka|launcher|slingshot|crossbow|bow(?! ?tie)|cannon|laser)s?\b/i,
+  shoot: /\b(smg|minigun|gun|pistol|blaster|ray ?gun|water ?gun|rifle|shotgun|revolver|uzi|musket|bazooka|launcher|slingshot|crossbow|bow(?! ?tie)|cannon|laser)s?\b/i,
   poke: /\b(sword|spear|hammer|axe|wand|lance|dagger|knife|katana|mace|trident|scythe|pickaxe|bat|club|staff|saber|sabre)s?\b/i,
   throw: /\b(ball|baseball|football|frisbee|bomb|grenade|dynamite|snowball|boomerang|dart|shuriken|pie|javelin)s?\b/i,
 };
@@ -14,6 +14,14 @@ export function itemOf(prompt = '') {
   const head = String(prompt).split(/\b(?:with|on|that|which|holding|made of|in|under|over|next to|beside|and)\b/i)[0];
   return ITEM_KINDS.find((kind) => ITEM_WORDS[kind].test(head)) || null;
 }
+
+// 🔫 A gun that goes on firing while its trigger is held: the SMG and its kind (match.mjs useItem).
+const AUTO_WORDS = /\b(smg|uzi|sub ?machine ?gun|machine ?gun|tommy ?gun|minigun|gatling ?gun)s?\b/i;
+export function autoOf(prompt = '') {
+  const head = String(prompt).split(/\b(?:with|on|that|which|holding|made of|in|under|over|next to|beside|and)\b/i)[0];
+  return AUTO_WORDS.test(head);
+}
+export const autoOfObject = (first = '', name = '') => autoOf(first) || autoOf(name);
 
 // A placed thing with no kind: its first prompt, or else its own name
 // (a $code called in has only the code as its prompt; "; Pistol" names it).

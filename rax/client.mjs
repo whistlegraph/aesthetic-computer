@@ -2270,7 +2270,7 @@ function connect(adopt = null) {
       // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-200);
-      if (event.type === 'shot') sfx.shot();
+      if (event.type === 'shot') sfx.shot(event.arp);
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
@@ -2459,6 +2459,8 @@ function holding() {
 function heldKind() {
   return (seat >= 0 && snapshot?.items?.find((it) => it.holder === seat)?.kind) || null;
 }
+// 🔫 The held gun fires for as long as its trigger is held (an SMG: match.mjs `auto`).
+const heldAuto = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.auto;
 // 🔫 The held gun's barrel end (world.mjs muzzleOf), found once for each thing.
 let muzzleFor = null, muzzleKept = null;
 function heldMuzzle() {
@@ -3232,6 +3234,7 @@ document.addEventListener('mousedown', (e) => {
   }
   if (seat >= 0 && locked() && e.button === 0 && holding()) {
     e.preventDefault();
+    mouseFiring = true;
     useQueued = true;
     return;
   }
@@ -3399,6 +3402,8 @@ function stepXRStops(xr) {
   xr.nextView = stops[(Math.min(xrStop, stops.length - 1) + 1) % stops.length].label; // (the slate's foot says it: view.mjs)
 }
 let windAt = 0, windYaw = 0, windPitch = 0, windTurn = 0; // 🌬️ (the head's turning, lately, for the air's sound)
+addEventListener('mouseup', (e) => { if (e.button === 0) mouseFiring = false; });
+addEventListener('blur', () => { mouseFiring = false; });
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 const TRIGGER_BREAK = 0.62, TRIGGER_RESET = 0.3;
 let rtArmed = true, rtFiredAt = -Infinity, rtCurve = [];
@@ -3853,6 +3858,9 @@ function step(now, xr) {
   } else { rtArmed = true; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
   if (gamepad.use && seat >= 0 && !typing() && !radial.open && !menu && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
+  // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS).
+  if (gunHeld && heldAuto() && !typing() && !radial.open && !menu && !chalkMode && !dock && (keys.has('KeyF') || mouseFiring || rt >= TRIGGER_BREAK || gamepad.triggerHeld))
+    useQueued = true;
   if (gamepad.prompt && seat >= 0 && !prompt.open && holding()) {
     dropQueued = true;
     gamepad.prompt = false;
@@ -4131,7 +4139,7 @@ function step(now, xr) {
     pending.push(c);
     // 🔫 A shot leaves the hand now, not a round trip from now (rounds.mjs).
     if (c.use && player && player.alive !== false && heldKind() === 'shoot') lastShotAt = performance.now();
-    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, undefined, heldMuzzle());
+    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, undefined, heldMuzzle(), heldAuto() ? 90 : undefined);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
       presentation.step(held);

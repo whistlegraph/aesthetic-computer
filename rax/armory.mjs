@@ -32,7 +32,30 @@ const PISTOL = `; Pistol
   (ink 80 82 88)
   (slab -.014 .40 -.10 .014 .47 -.06))`;
 
-let geometry = null;
+// 🔫 The SMG: short and square, a long magazine under it, a stock folded behind. It fires for as long as its trigger is held (match.mjs useItem, `auto`), and each round is the pistol's own crack a step further up an arpeggio and down again (sfx.mjs shot).
+const SMG = `; SMG
+(move 0 0 (* -.02 (abs (sin (* time 14))))
+  (ink 40 42 48)
+  (slab -.045 .30 -.16 .045 .44 .30)
+  (ink 28 28 32)
+  (slab -.035 0 -.02 .035 .30 .06)
+  (slab -.03 -.02 .12 .03 .30 .20)
+  (ink 70 72 80)
+  (slab -.03 .44 -.12 .03 .47 .22)
+  (slab -.012 .47 -.10 .012 .51 -.07)
+  (slab -.012 .47 .17 .012 .51 .20)
+  (ink 90 92 98)
+  (capsule 0 .37 .30 0 .37 .46 .03 6)
+  (ink black)
+  (orb 0 .37 .465 .016 6)
+  (ink 56 58 64)
+  (slab -.02 .36 -.40 .02 .40 -.16)
+  (slab -.03 .26 -.44 .03 .42 -.40)
+  (ink 255 120 200)
+  (slab -.046 .36 .02 .046 .38 .22))`;
+
+let geometry = null, burst = null;
+const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
 const pistol = () => (geometry ||= sourceGeometry({ name: 'Pistol', source: fitItemSource(PISTOL) }));
 
 // 🎯 A straw man on a post, to shoot at (match.mjs strike).
@@ -72,6 +95,8 @@ const zombie = () => (undead ||= sourceGeometry({ name: 'Zombie', source: ZOMBIE
 // Three slots in a row on the dispenser's east side (its chute opens west).
 const LOBBY = [-0.5, 0, 0.5].map((dz, i) => ({ id: `house-gun-${i + 1}`, x: DISPENSER.x + DISPENSER.width / 2 + 0.9, z: DISPENSER.z + dz }));
 // 🛰️ The east room (world.mjs ROOM_HOSTS): a rack in the middle and two straw men down the far end.
+const LOBBY_SMG = { id: 'house-smg-1', x: DISPENSER.x + DISPENSER.width / 2 + 0.9, z: DISPENSER.z + 1.1 };
+const EAST_SMG = { id: 'house-smg-e1', x: 1.3, z: -2 };
 const EAST = [-0.6, 0, 0.6].map((dx, i) => ({ id: `house-gun-e${i + 1}`, x: dx, z: -2 }));
 const EAST_TARGETS = [-3, 3].map((x, i) => ({ id: `house-target-e${i + 1}`, x, z: 7 }));
 const EAST_ZOMBIES = [-1, 1].map((x, i) => ({ id: `house-zombie-e${i + 1}`, x, z: 5 }));
@@ -83,11 +108,13 @@ const RANGE_TARGETS = [-6.7, -1.3].map((z, i) => ({ id: `house-target-${i + 1}`,
 export function rackFor(room) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 0, code: 'qrr', geometry: pistol(), first: '$qrr' });
+  const auto = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', auto: true, effect: null, house: true,
+    version: 0, code: null, geometry: smg(), first: 'an smg' });
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
     target: true, effect: null, house: true, version: 0, code: null, geometry, first });
-  if (room === RACK_ROOM) return [...LOBBY.map(gun), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
+  if (room === RACK_ROOM) return [...LOBBY.map(gun), auto(LOBBY_SMG), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...RANGE_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
-  if (room === 'east') return [...EAST.map(gun), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
+  if (room === 'east') return [...EAST.map(gun), auto(EAST_SMG), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
   if (room === STAGE) return [gun({ id: 'house-gun-stage', x: 0, z: 0 })]; // 👹 one gun, in the middle of the stage
   return [];
