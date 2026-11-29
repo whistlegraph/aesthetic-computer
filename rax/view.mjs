@@ -4000,7 +4000,7 @@ export async function createView(canvas) {
         const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play!'];
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 10 * unit, size + 10 * unit); // (the code, a word up its left side, and its address under it)
+          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 10 * unit, size + 8 * unit); // (the code, a word up its left side, and its address under it)
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect, text, small }) => {
             const rect = flip(worldRect);
@@ -4008,7 +4008,7 @@ export async function createView(canvas) {
             rect(left, top - size, 0.000002, size, size, 0xffffff);
             cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
             // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
-            small('rax.ac', left + size / 2 + unit, top - size - 8 * unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - 8 * unit, 0, unit, 0xffffff);
+            small('rax.ac', left + size / 2 + unit, top - size - unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - unit, 0, unit, 0xffffff); // (two pixels under the code: small() hangs a line from its top, and its small letters start two rows down, so eight under left ten of nothing)
             // (Up the code's left side, turned a quarter round to read from the foot: the address next the code, the word outside it. All of it in the corner's own region, nothing under.)
             label.forEach((word, col) => {
               let pen = 0;
