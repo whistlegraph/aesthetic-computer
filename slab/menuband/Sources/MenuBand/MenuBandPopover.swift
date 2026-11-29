@@ -2988,7 +2988,7 @@ final class MenuBandPopoverViewController: NSViewController {
 
         menu.addItem(Self.audioMenuHeader("Input"))
         let auto = NSMenuItem(
-            title: "Automatic (prefer Scarlett)",
+            title: "Automatic (mic of the output device)",
             action: #selector(pickAudioInput(_:)), keyEquivalent: "")
         auto.target = self
         auto.state = pinnedInputUID == nil ? .on : .off

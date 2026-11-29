@@ -155,6 +155,46 @@ enum MenuBandAudioDevices {
         return outputs.first { $0.id == systemDefaultID }?.id
     }
 
+    /// The part of a device UID that names the hardware. A USB device that
+    /// shows up as several audio devices (a headset's "Game" output and
+    /// "Chat" mic) shares everything before the last colon; the Mac's own
+    /// speakers and mic share nothing in their UIDs, so they get one name.
+    static func hardwareStem(ofUID uid: String) -> String {
+        if uid.hasPrefix("BuiltIn") { return "BuiltIn" }
+        guard let cut = uid.lastIndex(of: ":") else { return uid }
+        return String(uid[..<cut])
+    }
+
+    /// Automatic input, when nothing is pinned: the mic that belongs to what
+    /// you are listening on (a headset's own mic, an interface's own
+    /// input), else a Focusrite/Scarlett, else the Mac's built-in mic, else
+    /// whatever the system calls default.
+    static func automaticInputID(devices: [MBAudioDevice], outputUID: String?,
+                                 systemDefaultID: AudioDeviceID?) -> AudioDeviceID? {
+        let inputs = devices.filter { $0.inputChannels > 0 }
+        if let outputUID {
+            let stem = hardwareStem(ofUID: outputUID)
+            if let paired = inputs.first(where: { hardwareStem(ofUID: $0.uid) == stem }) { return paired.id }
+        }
+        if let interface = inputs.first(where: {
+            $0.name.localizedCaseInsensitiveContains("scarlett") || $0.name.localizedCaseInsensitiveContains("focusrite")
+        }) { return interface.id }
+        if let builtIn = inputs.first(where: { $0.uid == "BuiltInMicrophoneDevice" }) { return builtIn.id }
+        if let systemDefaultID, inputs.contains(where: { $0.id == systemDefaultID }) { return systemDefaultID }
+        return inputs.first?.id
+    }
+
+    /// UID of the mic in use right now: the pin when that device is
+    /// attached, otherwise the automatic choice.
+    static func resolvedInputUID() -> String? {
+        let devices = all()
+        if let uid = pinnedInputUID,
+           devices.contains(where: { $0.uid == uid && $0.inputChannels > 0 }) { return uid }
+        let outputUID = preferredOutputID().flatMap { uid(for: $0) }
+        return automaticInputID(devices: devices, outputUID: outputUID,
+                                systemDefaultID: systemDefaultInputID()).flatMap { uid(for: $0) }
+    }
+
     static func preferredOutputID() -> AudioDeviceID? {
         outputTargetID(devices: all(), pinnedUID: pinnedOutputUID,
                        systemDefaultID: systemDefaultOutputID())

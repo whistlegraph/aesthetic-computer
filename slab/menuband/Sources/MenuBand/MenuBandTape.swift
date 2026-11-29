@@ -219,6 +219,7 @@ final class MenuBandTape {
         mixEvents = source.mixEvents
         recordStartDate = source.recordStartDate
         takeID = source.takeID
+        micShiftFrames = source.micShiftFrames
         source.midiLock.lock()
         midiEvents = source.midiEvents
         source.midiLock.unlock()
@@ -307,6 +308,7 @@ final class MenuBandTape {
         self.micAlreadyInMix = micAlreadyInMix
         recordStartDate = Date()
         takeID = UUID()
+        micShiftFrames = Int((Self.voiceTimingMs() / 1000 * Self.sampleRate).rounded())
         cachedEject = nil
         bufferLock.unlock()
         midiLock.lock()
@@ -487,6 +489,61 @@ final class MenuBandTape {
         return (start, end)
     }
 
+    /// How far the voice is moved EARLIER wherever it joins a mix. A singer
+    /// hears the instruments after the trip out to the headphones and is
+    /// heard after the trip back through the mic, while the instruments go
+    /// to tape with no delay — so the voice lands late by the round trip
+    /// (tens of ms on a wireless headset). The amount is a property of the
+    /// input device: `notepat.voiceTimingMs.<input device UID>`, else
+    /// `notepat.voiceTimingMs`, else none. Fixed for the take when REC
+    /// starts; `voice.wav` stays unshifted and mix.json records the shift.
+    private var micShiftFrames = 0
+    static func voiceTimingMs() -> Double {
+        let d = UserDefaults.standard
+        let uid = MenuBandAudioDevices.resolvedInputUID()
+        if let uid, d.object(forKey: "notepat.voiceTimingMs.\(uid)") != nil {
+            return max(0, min(200, d.double(forKey: "notepat.voiceTimingMs.\(uid)")))
+        }
+        return max(0, min(200, d.double(forKey: "notepat.voiceTimingMs")))
+    }
+    var voiceTimingShiftMs: Double { Double(micShiftFrames) / Self.sampleRate * 1000 }
+    /// The mic sample that belongs at mix frame `i` (call under bufferLock).
+    @inline(__always)
+    private func shiftedMic(_ mc: UnsafePointer<Float>, _ i: Int) -> Float {
+        let j = i + micShiftFrames
+        return j < micWriteFrame ? mc[j] : 0
+    }
+
+    /// Gain that sets the take's voice beside its instruments. A headset mic
+    /// can land 25 dB under full scale, and summed raw it vanishes behind
+    /// the tones. Measured over the frames where the mic is above its noise
+    /// floor: up to an RMS of -20 dBFS, never past a -3 dBFS peak, never
+    /// more than +30 dB, never down. `voice.wav` in the stems folder stays
+    /// raw; this is applied where the voice joins a mix (playback, the
+    /// waveform, and ch3-4 of the take's WAV) and written to mix.json.
+    private var voiceGainCache: (take: UUID, frames: Int, gain: Float)?
+    func voiceMixGain() -> Float {
+        bufferLock.lock(); defer { bufferLock.unlock() }
+        let frames = micWriteFrame
+        if let c = voiceGainCache, c.take == takeID, c.frames == frames { return c.gain }
+        guard frames > 0, let mc = micBuffer.floatChannelData?[0] else { return 1 }
+        var sum: Double = 0
+        var voiced = 0
+        var peak: Float = 0
+        for i in 0..<frames {
+            let a = abs(mc[i])
+            if a > peak { peak = a }
+            if a > 0.002 { sum += Double(a * a); voiced += 1 }
+        }
+        var gain: Float = 1
+        if voiced > Int(Self.sampleRate * 0.05), peak > 0 {
+            let rms = Float((sum / Double(voiced)).squareRoot())
+            gain = max(1, min(0.1 / rms, 0.7 / peak, 31.6))
+        }
+        voiceGainCache = (takeID, frames, gain)
+        return gain
+    }
+
     /// Peak-normalization gain to master the take up to ~-1 dBFS. The signal is
     /// already through the compressor + limiter (mastered tone); this just lifts
     /// the ceiling so quiet takes aren't quiet files. Same gain on both stems so
@@ -495,6 +552,7 @@ final class MenuBandTape {
     private func normalizationGain(from offset: Int, count: Int) -> Float {
         guard count > 0 else { return 1 }
         var peak: Float = 0
+        let voiceGain = voiceMixGain()
         bufferLock.lock()
         if let sl = synthBuffer.floatChannelData?[0],
            let sr = synthBuffer.floatChannelData?[1] {
@@ -506,7 +564,7 @@ final class MenuBandTape {
         if let mc = micBuffer.floatChannelData?[0] {
             var pm: Float = 0
             vDSP_maxmgv(mc.advanced(by: offset), 1, &pm, vDSP_Length(count))
-            peak = max(peak, pm)
+            peak = max(peak, pm * voiceGain)
         }
         bufferLock.unlock()
         guard peak > 1e-5 else { return 1 }
@@ -600,6 +658,7 @@ final class MenuBandTape {
         else { NSLog("MenuBandTape: eject nil — converter"); return nil }
         let chunkFrames = 8192
         var cursor = 0
+        let voiceGain = voiceMixGain()
         while cursor < frames {
             let take = min(chunkFrames, frames - cursor)
             guard let src = AVAudioPCMBuffer(pcmFormat: quadFloat,
@@ -619,8 +678,21 @@ final class MenuBandTape {
                 memcpy(d1, sr.advanced(by: read), take * MemoryLayout<Float>.size)
                 // Mic is mono — duplicate into ch3 + ch4 so DAWs
                 // that auto-pair-stereo see a vocal stereo track.
-                memcpy(d2, mc.advanced(by: read), take * MemoryLayout<Float>.size)
-                memcpy(d3, mc.advanced(by: read), take * MemoryLayout<Float>.size)
+                let from = read + micShiftFrames
+                let have = max(0, min(take, micWriteFrame - from))
+                if have > 0 {
+                    memcpy(d2, mc.advanced(by: from), have * MemoryLayout<Float>.size)
+                    memcpy(d3, mc.advanced(by: from), have * MemoryLayout<Float>.size)
+                }
+                if have < take {
+                    memset(d2.advanced(by: have), 0, (take - have) * MemoryLayout<Float>.size)
+                    memset(d3.advanced(by: have), 0, (take - have) * MemoryLayout<Float>.size)
+                }
+                if voiceGain != 1 {
+                    var vg = voiceGain
+                    vDSP_vsmul(d2, 1, &vg, d2, 1, vDSP_Length(take))
+                    vDSP_vsmul(d3, 1, &vg, d3, 1, vDSP_Length(take))
+                }
                 // Master gain — normalize the whole take to ~-1 dBFS.
                 if normGain != 1 {
                     var g = normGain
@@ -903,11 +975,13 @@ final class MenuBandTape {
             "start": mixSnapshot,
             "events": events,
             "mixWavNormalizationGain": normGain,
+            "voiceMixGain": voiceMixGain(),
+            "voiceTimingShiftMs": voiceTimingShiftMs,
             "routing": [
                 "tones": "tones.wav × tones → fx (echo/reverb/compressor/duck) → × master → limiter",
                 "percussion": "percussion.wav × percussion → × master → limiter (dry, no fx)",
                 "voice": "voice.wav × mic → fx bus with the tones (only while monitoring = 1)",
-                "note": "stems are raw and pre-fader; \(baseName).wav ch1-2 is the mastered mix as heard, ch3-4 the dry voice",
+                "note": "stems are raw and pre-fader; \(baseName).wav ch1-2 is the mastered mix as heard, ch3-4 the dry voice × voiceMixGain, moved earlier by voiceTimingShiftMs",
             ],
         ]
         if let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
@@ -1039,6 +1113,7 @@ final class MenuBandTape {
                                             frameCapacity: AVAudioFrameCount(frames))
         else { return nil }
         slice.frameLength = AVAudioFrameCount(frames)
+        let voiceGain = voiceMixGain()
         bufferLock.lock()
         if let sl = synthBuffer.floatChannelData?[0],
            let sr = synthBuffer.floatChannelData?[1],
@@ -1049,7 +1124,7 @@ final class MenuBandTape {
             // channels. Same mix the eject path bakes into mix.m4a so
             // the user hears exactly what gets exported.
             for i in 0..<frames {
-                let s = micAlreadyInMix ? 0 : mc[startFrame + i]
+                let s = micAlreadyInMix ? 0 : shiftedMic(mc, startFrame + i) * voiceGain
                 ol[i] = sl[startFrame + i] + s
                 or[i] = sr[startFrame + i] + s
             }
@@ -1088,6 +1163,7 @@ final class MenuBandTape {
     /// label-card cover art.
     private func mixDownsampleRMS(frames: Int, buckets: Int) -> [Float] {
         guard buckets > 0, frames > 0 else { return [] }
+        let voiceGain = voiceMixGain()
         let bucketLen = max(1, frames / buckets)
         var out = [Float](repeating: 0, count: buckets)
         bufferLock.lock()
@@ -1103,7 +1179,7 @@ final class MenuBandTape {
             var sumSq: Float = 0
             for i in start..<end {
                 let mix = (sl[i] + sr[i]) * 0.5
-                    + (micAlreadyInMix ? 0 : mc[i])
+                    + (micAlreadyInMix ? 0 : shiftedMic(mc, i) * voiceGain)
                 sumSq += mix * mix
             }
             out[b] = sqrt(sumSq / Float(end - start))
