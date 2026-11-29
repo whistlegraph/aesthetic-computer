@@ -81,6 +81,7 @@ const assets = new Map([
     'immersive',
     'sfx',
     'highlight',
+    'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'chunky-font',
     'kidlisp-wall',
     'screen-lod',
