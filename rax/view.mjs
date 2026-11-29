@@ -4646,13 +4646,13 @@ export async function createView(canvas) {
       }
     }
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
-    if (!bare && !xr && !menu && !radial) {
+    if ((!bare || idleCamera) && !xr && !menu && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
       // 🦷 A boss's bar, at the top of the screen in the middle while it is out: its symbol, its name, and under them a bar cut in as many segments as it has stages. The stages already broken are dark, the one it is in is as full as the rounds it has left, the ones to come are full. White and blinking while nothing can hurt it.
-      if (boss && ENEMIES[boss.kind]) {
+      if (!bare && boss && ENEMIES[boss.kind]) {
         const { unit } = hud, record = ENEMIES[boss.kind], n = record.stages?.length || 1, seg = 46, gap = 3, wide = n * seg + (n - 1) * gap, name = [{ text: record.name.toLowerCase(), color: 0xffe9a8 }];
         const at = hudPack.reserve('boss', 'tc', (wide + 4) * unit, 26 * unit);
         const m = model(({ rect: worldRect, text }) => {
@@ -4727,39 +4727,56 @@ export async function createView(canvas) {
       }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !scheme) {
-        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play!'];
+        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['now', 'play']; // (two lines up the side, read from the foot: the outer one first)
+        // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
+        const wheel = (hue) => {
+          const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
+          const [r, g, b] = [[1, f, 0], [q, 1, 0], [0, 1, f], [0, q, 1], [f, 0, 1], [1, 0, q]][Math.floor(a) % 6];
+          return (Math.round(70 + 185 * r) << 16) | (Math.round(70 + 185 * g) << 8) | Math.round(70 + 185 * b);
+        };
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 10 * unit, size + 8 * unit); // (the code, a word up its left side, and its address under it)
+          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 22 * unit, size + 10 * unit); // (the code in a border one pixel wide, two words up its left side, and its address under it)
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect, text, small }) => {
             const rect = flip(worldRect);
-            const left = at.x + at.w - size - W / 2, top = H / 2 - at.y; // (the code's own left edge and top, from the middle of the screen, y up)
+            const left = at.x + at.w - unit - size - W / 2, top = H / 2 - at.y - unit; // (the code's own left edge and top, from the middle of the screen, y up)
             rect(left, top - size, 0.000002, size, size, 0xffffff);
             cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
+            // 🌈 Round the code, a border of every colour, going round.
+            const side = n + 4, round = (side - 1) * 4;
+            for (let k = 0; k < round; k++) {
+              const e = Math.floor(k / (side - 1)), i = k % (side - 1);
+              const [c, r] = [[i, 0], [side - 1, i], [side - 1 - i, side - 1], [0, side - 1 - i]][e];
+              rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, wheel(k / round - now / 3000));
+            }
             // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
-            small('rax.ac', left + size / 2 + unit, top - size - unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - unit, 0, unit, 0xffffff); // (two pixels under the code: small() hangs a line from its top, and its small letters start two rows down, so eight under left ten of nothing)
-            // (Up the code's left side, turned a quarter round to read from the foot: the address next the code, the word outside it. All of it in the corner's own region, nothing under.)
+            small('rax.ac', left + size / 2 + unit, top - size - 2 * unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - 2 * unit, 0, unit, 0xffffff); // (two pixels under the border: small() hangs a line from its top, and its small letters start two rows down)
+            // (Up the code's left side, turned a quarter round to read from the foot. All of it in the corner's own region, nothing under.)
+            // 🔠 Each letter is its own: a colour of the wheel that moves on, and a capital that goes through the words two letters at a time, standing a pixel proud.
+            const letters = label.reduce((sum, word) => sum + word.length, 0), beat = Math.floor(now / 240);
             label.forEach((word, col) => {
               let pen = 0;
-              const x0 = left - (10 + col * 10) * unit, y0 = top - size + unit, color = 0xffe066;
-              for (const ch of word) {
-                const g = chunky[ch];
-                if (!g) { pen += 4; continue; }
-                const [gw, gh, gx, gy, advance, rows] = g;
+              const x0 = left - unit - (10 + col * 10) * unit, y0 = top - size + unit;
+              const before = label.slice(col + 1).reduce((sum, w) => sum + w.length, 0); // (the letters of the lines read before this one)
+              [...word].forEach((ch, at) => {
+                const i = before + at, big = (((beat - i) % (letters + 3)) + letters + 3) % (letters + 3) < 2;
+                const lower = chunky[ch], upper = chunky[ch.toUpperCase()] || lower, g = big ? upper : lower;
+                if (!g) { pen += 4; return; }
+                const [gw, gh, gx, gy, , rows] = g, color = wheel(i / letters + now / 1700), lift = big ? unit : 0;
                 for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
-                  const px = x0 + (8 - gy - gh + r) * unit, py = y0 + (pen + gx + c) * unit; // (a letter's own rows hang from the font's ascent, as paint.mjs sets them: i and j stood a row off their neighbours)
+                  const px = x0 - lift + (8 - gy - gh + r) * unit, py = y0 + (pen + gx + c) * unit; // (a letter's own rows hang from the font's ascent, as paint.mjs sets them: i and j stood a row off their neighbours)
                   rect(px + unit, py - unit, 0.000002, unit, unit, INK);
                   rect(px, py, 0, unit, unit, color);
                 }
-                pen += advance;
-              }
+                pen += Math.max(lower[4], upper[4]); // (a letter keeps the room of its capital, so the word does not shift as the capitals pass)
+              });
             });
           });
           projector.overlay(m, W, H);
         }
       }
-      if (others.length) {
+      if (!bare && others.length) {
         const { unit } = hud;
         const rows = [[{ text: `${everyone.length} other${everyone.length === 1 ? '' : 's'} here`, color: THEME.dim }],
           ...others.map((m) => [{ text: (m.handle ? `@${m.handle}` : m.name || 'guest').slice(0, 20), color: m.seat >= 0 ? seatColor(m.seat) : 0x8b90a0 }, ...(m.seat < 0 ? [{ text: eyes.some((d) => d.name === (m.handle ? `@${m.handle}` : m.name)) ? ' looking on' : ' away', color: 0x5a5f70 }] : [])])]; // (👀 "looking on" only for someone whose drone is in the air here: a page that is open on the room but is not flying, a tab behind another or one still on its paper, is "away". It was "looking on" for both, 2026-11-29.)
