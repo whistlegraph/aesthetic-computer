@@ -50,6 +50,16 @@ struct aesthetic_computerApp: App {
     private var sent: [ObjectIdentifier: String] = [:]              // web view → what it was last told
     private var routing = false
 
+    /// 🏠 System Settings › Game Controllers can bring an app forward on a long press of a controller's Home
+    /// button (`homeButtonLongPressAction` in com.apple.GameController: an app's bundle identifier). Where that
+    /// app is this one, every page is told (`window.acFocusButton`), so a page that is not in front can say
+    /// which button brings it back (rax: "hold home to play"). Read through the shared-preference exception
+    /// in Mac.entitlements; where it cannot be read nothing is said, and the page asks for a click.
+    static var focusScript: String {
+        let action = CFPreferencesCopyAppValue("homeButtonLongPressAction" as CFString, "com.apple.GameController" as CFString) as? String
+        return action != nil && action == Bundle.main.bundleIdentifier ? "window.acFocusButton = 'home';" : ""
+    }
+
     /// The page's half. Every frame: the world (rax) runs in a frame under the prompt.
     static let script = """
         (() => {

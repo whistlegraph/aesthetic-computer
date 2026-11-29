@@ -118,16 +118,16 @@ fn soft(at: vec2f, px: vec2f, within: bool) -> vec3f {
   var n = 1.;
   let turn = u.blur * select(1., 1. / max(u.fovea, .0001), within);
   if (dot(turn, turn) > 1e-9) {
-    for (var i = 0; i < 4; i++) { c += look(at + turn * (f32(i) - 1.5) * .33, within); }
-    n += 4.;
+    for (var i = 0; i < 8; i++) { c += look(at + turn * (f32(i) - 3.5) / 7., within); }
+    n += 8.;
   }
-  let coc = min(3., abs(nearness(at, within) - u.focus) * 4. * u.dof);
+  let coc = min(7., abs(nearness(at, within) - u.focus) * 10. * u.dof); // (felt, since 2026-11-28: it was at most three pixels and four times the difference, and nobody saw it)
   if (coc > .4) {
-    for (var i = 0; i < 8; i++) {
-      let a = f32(i) * 2.399963, r = sqrt((f32(i) + .5) / 8.) * coc;
+    for (var i = 0; i < 12; i++) {
+      let a = f32(i) * 2.399963, r = sqrt((f32(i) + .5) / 12.) * coc;
       c += look(at + vec2f(cos(a), sin(a)) * r * px, within);
     }
-    n += 8.;
+    n += 12.;
   }
   return c / n;
 }

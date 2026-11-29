@@ -2401,8 +2401,8 @@ export async function createView(canvas) {
       const f = projector.forward, r = projector.right, u = projector.up;
       if (lastForward && me && !camera && orbit <= 0 && f && r && u) {
         const d = [f[0] - lastForward[0], f[1] - lastForward[1], f[2] - lastForward[2]];
-        let bx = ((d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) * projector.sx * 0.5 * 0.6) / projector.stretch, by = (-(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) * projector.sy * 0.5 * 0.6) / projector.stretch;
-        const m = Math.hypot(bx, by), most = 0.035;
+        let bx = ((d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) * projector.sx * 0.5 * 1.25) / projector.stretch, by = (-(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) * projector.sy * 0.5 * 1.25) / projector.stretch; // (a shutter open longer than the frame: the smear of a little over one frame's turn. It was 0.6 of one, and was not felt.)
+        const m = Math.hypot(bx, by), most = 0.1;
         if (m > most) { bx *= most / m; by *= most / m; }
         if (m > 0.0015) smear = [bx, by]; // (a still hand smears nothing)
       }
@@ -4858,10 +4858,12 @@ export async function createView(canvas) {
         // else whatever is shown (2026-11-27). A line is one 8-row box of
         // small() glyphs; `left` and `top` are in the cam's own pixels.
         // (Two clear rows between lines and four clear columns between columns: three lines of eight in the cam's twenty-eight rows.)
-        const side = createPack(4096, 28, { safeX: 0, safeY: 0, gap: 2, reach: 1 });
-        const line = (id, width, draw) => {
-          const r = side.reserve(id, 'tl', Math.ceil(width) + 2, 8);
-          draw(29 + r.x, 26 - r.y);
+        // (With all four to show, the tiny figures among them, the column starts seven rows over the cam's top, so the fourth stands under the third and not beside it. A line may say it is shorter than eight rows: the figures are five.)
+        const lift = me && !stats && Number.isFinite(braincells) && Number.isFinite(deaths) ? 7 : 0;
+        const side = createPack(4096, 28 + lift, { safeX: 0, safeY: 0, gap: 2, reach: 1 });
+        const line = (id, width, draw, tall = 8) => {
+          const r = side.reserve(id, 'tl', Math.ceil(width) + 2, tall);
+          draw(29 + r.x, 26 + lift - r.y - (8 - tall));
           // (Kept for the debugging layer, in the screen's own pixels: each line's room, and the region they share.)
           // (Drawn round the letters whole: a column clear of the first one, and down to the row under their feet. The small font's letters stand in rows 1 to 8 under the box's top, one lower than the eight rows asked for, so the outline used to cut their last row and lie on their first column.)
           sideRegions.push({ id: `side:${id}`, x: W / 2 + x0 + (28 + r.x) * unit, y: H / 2 - y0 - (26 - r.y) * unit, w: (r.w + 1) * unit, h: (r.h + 2) * unit });
@@ -4893,6 +4895,22 @@ export async function createView(canvas) {
             word(ping, left + 13, top, pingColor);
             if (served) word(served, left + 13 + smallWidth(ping) + 5, top, 0x8b90a0);
           });
+        }
+        // 📍 (Under the connection's line, where the room's own place on the earth is said: where in the room you stand.)
+        if (me && !stats) {
+          const ROWS = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 7, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7], 6: [7, 4, 7, 5, 7], 7: [7, 1, 1, 1, 1], 8: [7, 5, 7, 5, 7], 9: [7, 5, 7, 1, 7], '-': [0, 0, 7, 0, 0], '.': [0, 0, 0, 0, 1] };
+          const wide = (t) => [...t].reduce((w, ch) => w + (ch === '.' ? 2 : 4), -1);
+          const parts = [[(me.x + (place?.x || 0)).toFixed(1), AXIS.x], [(me.y || 0).toFixed(1), AXIS.y], [(me.z + (place?.z || 0)).toFixed(1), AXIS.z]];
+          line('place', parts.reduce((w, [t]) => w + wide(t) + 4, -4), (left, top) => {
+            for (const [t, c] of parts) {
+              for (const ch of t) {
+                const rows = ROWS[ch] || ROWS['-'], w = ch === '.' ? 1 : 3;
+                rows.forEach((bits, r) => { for (let col = 0; col < w; col++) if (bits & (1 << (w - 1 - col))) px(left + col, top - 3 - r, 1, 1, c); });
+                left += w + 1;
+              }
+              left += 3;
+            }
+          }, 5);
         }
         // Braincells: a pixel brain and the count, in purple; exact, with thousands separators.
         if (Number.isFinite(braincells)) {
@@ -4929,21 +4947,6 @@ export async function createView(canvas) {
         // 📍 The space you are in and where you stand in it, in metres, each
         // axis in its colour.
         // (In full with the debugging layer only, since 2026-11-28: the lines stood over the gun in hand. Without it, where you stand is three numbers in the smallest figures there are, three pixels wide and five tall, each in its axis's colour and no letter beside it. The time of day is in the top right corner: clockFace.)
-        if (me && !stats) {
-          const ROWS = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 7, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7], 6: [7, 4, 7, 5, 7], 7: [7, 1, 1, 1, 1], 8: [7, 5, 7, 5, 7], 9: [7, 5, 7, 1, 7], '-': [0, 0, 7, 0, 0], '.': [0, 0, 0, 0, 1] };
-          const wide = (t) => [...t].reduce((w, ch) => w + (ch === '.' ? 2 : 4), -1);
-          const parts = [[(me.x + (place?.x || 0)).toFixed(1), AXIS.x], [(me.y || 0).toFixed(1), AXIS.y], [(me.z + (place?.z || 0)).toFixed(1), AXIS.z]];
-          line('place', parts.reduce((w, [t]) => w + wide(t) + 4, -4), (left, top) => {
-            for (const [t, c] of parts) {
-              for (const ch of t) {
-                const rows = ROWS[ch] || ROWS['-'], w = ch === '.' ? 1 : 3;
-                rows.forEach((bits, r) => { for (let col = 0; col < w; col++) if (bits & (1 << (w - 1 - col))) px(left + col, top - 3 - r, 1, 1, c); });
-                left += w + 1;
-              }
-              left += 3;
-            }
-          });
-        }
         if (me && stats) {
           const parts = [...(roomName ? [[roomName, 0xd0d4e0]] : []), ['x ' + (me.x + (place?.x || 0)).toFixed(1), AXIS.x], ['y ' + (me.y || 0).toFixed(1), AXIS.y], ['z ' + (me.z + (place?.z || 0)).toFixed(1), AXIS.z]];
           line('place', parts.reduce((w, [t]) => w + smallWidth(t) + 6, -6), (left, top) => {

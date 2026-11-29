@@ -638,6 +638,9 @@ struct WebView: ACWebViewRepresentable {
         // 🎮 Every frame too: with two windows open each is given its own controllers.
         config.userContentController.addUserScript(WKUserScript(
             source: PadRouter.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        // 🏠 …and which controller button brings this app forward, where the system is set so.
+        config.userContentController.addUserScript(WKUserScript(
+            source: PadRouter.focusScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // The native canvas always uses AC's SVG pointer, including after
         // focus/click handlers request `auto`, `pointer`, or `none` inline.
         config.userContentController.addUserScript(WKUserScript(source: """

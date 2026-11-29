@@ -27,6 +27,12 @@
 	<array>
 		<string>/.local/share/slab/wallpaper/desktop/current-color.json</string>
 	</array>
+	<!-- 🏠 Which app the system brings forward on a controller's Home button
+	     (System Settings › Game Controllers), read to tell a page so. -->
+	<key>com.apple.security.temporary-exception.shared-preference.read-only</key>
+	<array>
+		<string>com.apple.GameController</string>
+	</array>
 	<key>com.apple.security.temporary-exception.sbpl</key>
 	<array>
 		<string>(allow process-info-rusage)</string>
