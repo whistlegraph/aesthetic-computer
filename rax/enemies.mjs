@@ -58,7 +58,7 @@ const MOLAR_CRACKED = `; Brass Molar cracked
 const MOLAR_CORE = `; Brass Molar core
 (move 0 (* .06 (sin (* time 11))) 0
   (ink 255 96 40)
-  (orb 0 0 0 .62 10)
+  (orb 0 0 0 .62 8)
   (ink 255 214 120)
   (orb 0 0 0 .34 8)
   (ink 196 150 58)

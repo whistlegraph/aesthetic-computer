@@ -31,6 +31,7 @@ import { createDiagnostics } from './diagnostics.mjs';
 import { stallRow } from './stalls.mjs';
 import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
+import { createTapes } from './tapes.mjs';
 import { MAX_PLAYERS, HZ, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, BELL_MS } from './world.mjs';
 import { gameFor } from './games.mjs';
 import { handsValid, headValid } from './immersive.mjs';
@@ -113,6 +114,7 @@ const assets = new Map([
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
     'sights', // 🎯 a gun held by its own sights (view.mjs)
+    'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
     'voice', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
     'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
@@ -241,6 +243,9 @@ export function createRaxServer({
   let stallRevision = 'local';
   // 👣 Who came in and how they moved, kept beside the stores (walks.mjs).
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
+  // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
+  const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
+  void tapes.ready();
   const store = new ObjectStore(stateDir),
     geography = new GeographyStore(stateDir), // 🗺️ who lives where (GEOGRAPHY.md)
     tower = new TowerStore(stateDir), // 🏢 who holds which floor (tower.mjs)
@@ -2158,6 +2163,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             for (const ws of room.clients.keys()) send(ws, msg);
         // Every tick (60 Hz): smaller gaps to interpolate across.
         const snap = JSON.stringify(room.match.snapshot());
+        tapes.frame(key, room.match, snap, room.members);
         for (const ws of room.clients.keys()) sendText(ws, snap);
       }
       // 🏙️ Gibbed bodies queued for the roof go up now, outside the loop over rooms (relocate changes it).
@@ -2251,6 +2257,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       await geography.queue;
       await tower.queue;
       await walks.close();
+      await tapes.close();
       await keepBall();
       await notepat.close();
       await kiosks.keep();

@@ -173,6 +173,7 @@ function colourRow(spans) {
 }
 import { radialSlots, ringGeometry } from './radial.mjs';
 import { aimedGrip } from './sights.mjs';
+import { profile } from './profile.mjs';
 import {
   THEME,
   codeSpans,
@@ -2252,7 +2253,7 @@ export async function createView(canvas) {
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
-    replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
+    replayHeld = false, replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
     bikes = [], // 🛵 the bikes standing in the room: [id, x, y, z, yaw, rider, since] (match.mjs snapshot)
     beat = false, // 🥁 the tower's beat is sounding
@@ -4784,7 +4785,14 @@ export async function createView(canvas) {
         for (const [x, y, w, h, ink] of [[L - b, T, 2 * hw + 2 * b, b, hi], [L - b, B - b, 2 * hw + 2 * b, b, lo], [L - b, B, b, 2 * hh, bz], [R, B, b, 2 * hh, bz]]) rect(x, y, front, w, h, ink);
         face([[L - b, T + b], [R + b, T + b], [R + b + dx, T + b + dy], [L - b + dx, T + b + dy]], mid, 0x2a2e3a);
         face(dx < 0 ? [[L - b, T + b], [L - b + dx, T + b + dy], [L - b + dx, B - b + dy], [L - b, B - b]] : [[R + b, T + b], [R + b + dx, T + b + dy], [R + b + dx, B - b + dy], [R + b, B - b]], mid, 0x14161d);
-        rect(cx - hw * 0.3, B - b - 5 * unit, front, hw * 0.6, 5 * unit, lo);
+        // 📟 (Taken out by hand, it is a deck held in the left hand, not a set on a foot: a palm behind its left side and a thumb over the bezel, in the body's own colour.)
+        if (replayHeld) {
+          const skin = seatColor(Math.max(0, seat)), shade = blend(skin, 0x000000, 0.35);
+          rect(L - b - 10 * unit, B - b - 6 * unit, mid - 0.000002, 14 * unit, Math.round(hh * 1.1), shade);
+          rect(L - b - 2 * unit, B + Math.round(hh * 0.25), front - 0.000002, b + 5 * unit, 9 * unit, skin);
+          rect(L - b - 2 * unit, B + Math.round(hh * 0.25) + 9 * unit, front - 0.000002, b + 3 * unit, 2 * unit, shade);
+        }
+        else rect(cx - hw * 0.3, B - b - 5 * unit, front, hw * 0.6, 5 * unit, lo);
         // A tube's corners are round: the bezel comes in over each in steps.
         for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const [n, len] of [[0, 5], [1, 3], [2, 2], [3, 1], [4, 1]]) rect(sx < 0 ? L : R - len * unit, sy < 0 ? B + n * unit : T - (n + 1) * unit, front, len * unit, unit, bz);
         // Its light: on the dark round the set, fading outward, and thrown on the floor under it, widening and fading as it comes toward the eye.
@@ -4796,7 +4804,7 @@ export async function createView(canvas) {
         for (let n = 0; n < 10; n++) { const w = hw * (0.9 + n * 0.16); rect(cx - w, floor - (n + 1) * 3 * unit, mid, 2 * w, 2 * unit, blend(dark, glow, 0.5 * flick * (1 - n / 10) ** 1.6 * k)); }
         // (What the deck says, under the set: the word at the right; at the left how fast the tape is going and which camera it is.)
         if (replaying) {
-          drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: 'replay', color: on ? 0xff3b3b : 0xffffff }], R - 36 * unit, B - b - 16 * unit, unit, { shadow: INK });
+          drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: replayHeld ? 'replay  r: put away' : 'replay', color: on ? 0xff3b3b : 0xffffff }], R - (replayHeld ? 96 : 36) * unit, B - b - 16 * unit, unit, { shadow: INK });
           drawSpans({ rect, text }, [{ text: replayRate < 0.99 ? '> ' : '>> ', color: 0x7dff7a }, { text: `x${replayRate < 0.99 ? replayRate.toFixed(2) : '1'}  cam ${replayPass + 1}`, color: 0x9aa0b0 }], L + 40 * unit, B - b - 16 * unit, unit, { shadow: INK });
         }
       });
@@ -4809,12 +4817,13 @@ export async function createView(canvas) {
       // 🎨 Aimed at a floor square that can be painted, it is the colour X would lay there (grey when X would clean it): the cursor says paintable, and what with.
       const paint = !focusObject && !lockedOn && floorAim ? ((tiles[`${floorAim.i},${floorAim.j}`] || 0) + 1) % 7 : null;
       // 👹 Over a head that is coming for you, the crosshair is a threat's: red, drawn in tight, with how far off it is under it.
-      let threat = null, core = null;
-      for (const [, hx, hy, hz] of heads) {
+      let threat = null, core = null, threatHead = null;
+      for (const head of heads) {
+        const [, hx, hy, hz] = head;
         const at = projector.project(hx, hy, hz);
         if (!at) continue;
         const reach = (0.55 / at.depth) * projector.sx; // (a head's half-width, as wide as it looks from here)
-        if (Math.hypot(at.x, (at.y * H) / W) < Math.max(reach, 0.02) && (!threat || at.depth < threat)) { threat = at.depth; core = at; }
+        if (Math.hypot(at.x, (at.y * H) / W) < Math.max(reach, 0.02) && (!threat || at.depth < threat)) { threat = at.depth; core = at; threatHead = head; }
       }
       // (It does not jump: over a fifth of a second the cyan turns red and the corners open out from the middle to the head.)
       // 😟 With no gun in hand a head is not a target, it is a thing coming for you: no bracket closes on it. The crosshair's point is a small unhappy face, and under it how near the head is.
@@ -4959,6 +4968,24 @@ export async function createView(canvas) {
         box = { left: Math.round(threatBox.left), right: Math.round(threatBox.right), bottom: Math.round(threatBox.bottom), top: Math.round(threatBox.top) };
         arm = Math.max(4 * unit, Math.min(12 * unit, Math.floor(Math.min(box.right - box.left, box.top - box.bottom) / 4 / unit) * unit));
         // (The metres under the bracket, wherever the head has taken it.)
+        // 😠 And over the bracket the thing itself, flat and angry: its own body's picture, taken from its model as it is this moment (profile.mjs), so each kind has its own face and its own way of moving there. It shakes, harder the nearer it is, and flashes red.
+        const kindBody = threat !== null && threatHead?.[5] ? enemyBody(threatHead[5], threatHead[6] || 0) : null;
+        if (kindBody) {
+          const G = 18, face = profile(sourceFrame(kindBody, Math.floor(worldTime * 12) / 12).vertices, { cols: G, rows: G });
+          const rage = Math.max(0.25, Math.min(1, 6 / Math.max(1, threat))), beat = Math.floor(now / 55);
+          const jx = Math.round(Math.sin(beat * 12.9898) * 1.5 * rage) * unit, jy = Math.round(Math.sin(beat * 78.233) * 1.5 * rage) * unit, hot = Math.floor(now / 140) % 2 === 0;
+          const fx = Math.round((box.left + box.right) / 2 / unit) * unit - (G / 2) * unit + jx, fy = box.top + (G + 4) * unit + jy;
+          projector.overlay(model(({ rect: worldRect }) => {
+            const rect = flip(worldRect);
+            for (let row = 0; row < G; row++) for (let col = 0; col < G; col++) {
+              const c = face.pixels[row * G + col];
+              if (c < 0) continue;
+              const ink = hot ? (Math.min(255, ((c >> 16) & 255) + Math.round(110 * rage)) << 16) | ((((c >> 8) & 255) * (1 - 0.45 * rage)) << 8) | Math.round((c & 255) * (1 - 0.45 * rage)) : c;
+              rect(fx + col * unit + unit, fy - (row + 1) * unit - unit, 0.000002, unit, unit, INK);
+              rect(fx + col * unit, fy - (row + 1) * unit, 0, unit, unit, ink);
+            }
+          }), W, H);
+        }
         if (threat !== null) {
           const said = `${threat.toFixed(0)}m`, lx = (box.left + box.right) / 2, ly = box.bottom - 3 * unit;
           projector.overlay(model(({ small }) => { small(said, lx + unit, ly - unit, 0.000002, unit, INK); small(said, lx, ly, 0, unit, 0xff3b3b); }), W, H);

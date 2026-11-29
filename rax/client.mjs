@@ -2292,6 +2292,8 @@ function connect(adopt = null) {
     }
     snapshot = data;
     latestAt = performance.now();
+    // 📣 (The room is heard again after the moment it was to go: it is back, and the word that it is coming back is taken down. It stood for twenty seconds whatever happened, and said "coming back" to someone already standing in the new room.)
+    if (restartAt && latestAt > restartAt + 1500) restartAt = 0;
     rounds.heard(data.bullets, seat, latestAt);
     connection.snapshot(data.tick, latestAt, HZ);
     history.push(data);
@@ -3015,9 +3017,29 @@ document.addEventListener('mousemove', (e) => {
     return;
   }
   if (performance.now() - mouseTakenAt < 120 || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
-  yaw = (yaw - e.movementX * 0.12 + 360) % 360;
-  pitch = clamp(pitch - e.movementY * 0.12, -85, 85);
+  const turn = lookGain(e);
+  yaw = (yaw - e.movementX * turn + 360) % 360;
+  pitch = clamp(pitch - e.movementY * turn, -85, 85);
 });
+// 🖐️ A trackpad is not a mouse (2026-11-29, @jeffrey: "for macos trackpad … up the sensitivity a bit on the mouse look or … a nicer acceleration curve … different default accel curves per input device"). A mouse turns the eye the same for every count it moves, as it did (0.12° a count). A trackpad has a few centimetres to turn a whole room with, so it starts a little quicker (0.14°) and gains with the speed of the finger, to nearly twice that for a fast swipe, eased in so a slow finger is as fine as before.
+// Which it is: a page is not told. It is read from the scroll, where the two differ (a trackpad's is in fractions of a pixel, small, often with some sideways in it, and a pinch is a trackpad's alone; a wheel's comes in whole notches), and kept until the other is seen. An app that knows (AC's Mac app is told by the system which device moved) says so by setting window.raxPointerKind to 'trackpad' or 'mouse', and is believed over the guess.
+let pointerKind = 'mouse', lookWas = 0;
+const notePointerKind = (e) => {
+  if (e.type !== 'wheel') { pointerKind = 'trackpad'; return; } // (a gesture: Safari and the Mac app)
+  if (e.deltaMode !== 0) { pointerKind = 'mouse'; return; }
+  const fine = !Number.isInteger(e.deltaY) || !Number.isInteger(e.deltaX) || (e.deltaX !== 0 && !e.shiftKey) || (e.deltaY !== 0 && Math.abs(e.deltaY) < 20);
+  if (fine) pointerKind = 'trackpad'; else if (Math.abs(e.deltaY) >= 50 && e.deltaX === 0) pointerKind = 'mouse';
+};
+addEventListener('wheel', notePointerKind, { passive: true, capture: true });
+addEventListener('gesturestart', notePointerKind, { passive: true, capture: true });
+function lookGain(e) {
+  const kind = window.raxPointerKind === 'trackpad' || window.raxPointerKind === 'mouse' ? window.raxPointerKind : pointerKind;
+  const dt = clamp(e.timeStamp - lookWas, 4, 40); lookWas = e.timeStamp;
+  if (kind !== 'trackpad') return 0.12;
+  const speed = Math.hypot(e.movementX, e.movementY) / dt; // counts a millisecond
+  return 0.14 * (1 + 0.9 * smooth(speed / 2.5));
+}
+if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
   if (!e.repeat && ['Space', 'Enter', 'KeyF'].includes(e.code) && downTap()) { e.preventDefault(); return; }
   if (!typing() && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'KeyV' || e.code === 'KeyM')) {
@@ -3085,6 +3107,8 @@ document.addEventListener('keydown', (e) => {
     inside.key('down', e);
     return;
   }
+  if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing() && watchTape()) { e.preventDefault(); return; }
+  if (replay?.held && LEAVES_TAPE.has(e.code)) replay = null; // (a step puts the deck away, and is a step)
   if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
     !prompt.open && !menu && !radial.open && !chalkMode) {
     e.preventDefault();
@@ -3298,6 +3322,7 @@ document.addEventListener('keyup', (e) => {
   if (keyHolds && (e.code === 'Enter' || e.code === 'NumpadEnter')) { keyHolds = false; panels.release(); }
 });
 document.addEventListener('mousedown', (e) => {
+  if (replay?.held) { replay = null; e.preventDefault(); return; } // 📟 (a click puts the deck away, and is not a shot)
   // 🖼️ A click on a world panel is that panel's (panel.mjs): down now, up on the mouse's release.
   if (locked() && e.button === 0 && panels.hot && !menu && !radial.open && !prompt.open) {
     e.preventDefault();
@@ -3503,9 +3528,21 @@ function replayBody(i, again) {
   const last = end?.moves?.[i];
   return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true, true) : interpolate(log, again, i, 0, false, true);
 }
+// 📟 The deck (2026-11-29, @jeffrey: "what if the replays are actually watched on a screen / phone in the left hand of the player … and the camera zooms into it … and then you can leave it … more of a pov / mode"): the last death is kept as a tape, and R takes it out. The body stays where it stands in the room, alive, seen by everyone; its own eye goes into the screen in its hand, and the tape plays as it did. R again, or any step, jump or shot, puts it away.
+let lastTape = null;
+function watchTape() {
+  if (replay?.held) { replay = null; return true; }
+  if (!lastTape || replay || seat < 0 || player?.alive === false || dock || menu || typing()) return false;
+  replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true };
+  return true;
+}
+const LEAVES_TAPE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 function replayTick(now) {
   replayPass = null;
-  if (!replay || seat < 0 || player?.alive !== false) { if (replay && player?.alive !== false && now - replay.at > 400) replay = null; return null; }
+  // 📟 (A tape taken out by hand, `held`, is watched by a body that is alive and standing: see watchTape. One that is not is let go once the body stands, and kept as the last tape.)
+  if (replay && !replay.held && seat >= 0 && player?.alive !== false && now - replay.at > 400) { lastTape = replay; replay = null; }
+  if (replay && (seat < 0 || (replay.held && player?.alive === false))) replay = null;
+  if (!replay || seat < 0 || (player?.alive !== false && !replay.held)) return null;
   const since = now - replay.at - REPLAY_WAIT;
   if (since < 0) return null;
   const first = replay.tick - REPLAY_BACK * HZ;
@@ -4713,13 +4750,14 @@ function step(now, xr) {
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && (third || !!game()?.camera || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    third: !xr && (third || !!game()?.camera || !!replay?.held || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
     game: game(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
     boomLength: replayPass?.boom ?? boomLength, // 🎬 (a replay's later passes stand the camera where they like)
     boomOrbit: replayPass ? replayPass.orbit : boomOrbit,
     replayRate: replayPass?.rate ?? 1,
+    replayHeld: !!replay?.held, // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
     deaths: deathCount,
