@@ -44,7 +44,7 @@ enum AXTiler {
         let terminal: [Window]
         let acPanes: [Window]
         let chrome: [Window]
-        /// Messenger windows (Signal Desktop): ordinary grid cells, found
+        /// Messenger windows (Signal Desktop and Slack): ordinary grid cells, found
         /// by bundle id like Chrome.
         let messengers: [Window]
         /// Remote-screen windows (Screen Sharing sessions): ordinary grid
@@ -74,7 +74,7 @@ enum AXTiler {
     static let authoringBundleIDs = ["com.anthropic.claudefordesktop"]
 
     /// Messenger apps that tile as equal grid cells beside the terminals.
-    static let messengerBundleIDs = ["org.whispersystems.signal-desktop"]
+    static let messengerBundleIDs = ["org.whispersystems.signal-desktop", "com.tinyspeck.slackmacgap"]
 
     /// Remote-desktop apps that tile as equal grid cells. Screen Sharing's
     /// connection browser, settings and password prompt are ordinary windows
