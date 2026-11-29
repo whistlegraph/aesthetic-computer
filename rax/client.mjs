@@ -6,6 +6,7 @@ import { flyover } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable } from './bike.mjs';
+import { ENEMIES } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
@@ -2330,6 +2331,11 @@ function connect(adopt = null) {
       if (event.type === 'gib' && event.at && event.at.y < -TOWER_DROP / 2) sfx.streetHit(event.at);
       if (event.type === 'headpop') { sfx.bounce(); sfx.ricochet?.(0.8); }
       if (event.type === 'headbump' && event.at) sfx.headBump(event.at);
+      // 🦷 A boss: a round into it is brass struck (the ricochet's own knock, lower); a stage breaking is a blast; out of the tower it is the bell's low note; ended, the long chord.
+      if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
+      if (event.type === 'bossstage') { sfx.blast(); sfx.streak(3); }
+      if (event.type === 'boss') sfx.bell({ x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, 2, 3);
+      if (event.type === 'bossdown') { sfx.blast(); sfx.streak(7); }
       if (event.type === 'downed' && event.eye === myEye && seat < 0) {
         freecam = { ...freecam, x: DRONE_HOME.x, y: DRONE_HOME.y, z: DRONE_HOME.z, vx: 0, vy: 0, vz: 0 };
         notice = 'SHOT DOWN';
@@ -4520,7 +4526,7 @@ function step(now, xr) {
     }),
     courtyard: sky,
     drones: shownDrones,
-    heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0,
+    heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || null,
     replaying: again !== null,
     stains,
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
@@ -4535,6 +4541,7 @@ function step(now, xr) {
       : !document.hasFocus() && !document.hidden && sheetOpen ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'click to play', whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', emoji: '🔫', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
+      : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, emoji: ENEMIES[snapshot.boss.kind]?.icon || '👹', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
       : snapshot.left ? { text: 'blast the red heads!', emoji: '👹', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
       : { text: `wait for wave ${snapshot.wave + 1} on the bell`, emoji: '⏳', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null,
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)

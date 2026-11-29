@@ -242,3 +242,35 @@ test('the board: a seat\'s kills and deaths are told with its body, and a fall t
   assert.ok(m.events.some((e) => e.type === 'gib' && e.fell));
   assert.deepEqual([m.snapshot().players[seat].kills, m.snapshot().players[seat].deaths], [1, 1]);
 });
+
+test('every third wave ends with a boss: it comes when the heads are down, takes its rounds stage by stage, and is ended with the last', async () => {
+  const { ENEMIES, BOSS_EVERY, STAGE_GUARD, bossFor } = await import('../enemies.mjs');
+  assert.deepEqual([1, 2, 3, 4, 6].map(bossFor), [null, null, 'brass-molar', null, 'brass-molar']);
+  const { m, seat } = stage();
+  for (let k = 0; k < HZ; k++) m.step();
+  // (To the wave before the boss's, with nothing in the air.)
+  const clear = () => { m.heads = m.heads.filter((h) => h.boss); m.headsOwed = 0; m.headAt = 0; };
+  m.wave = BOSS_EVERY - 1; clear(); m.events = [];
+  const far = () => Object.assign(m.seats[seat].player, { x: -9, z: -9, alive: true, health: 100 }); // (out of its way: this is about the rounds)
+  for (let k = 0; k < HZ * 2 && m.wave < BOSS_EVERY; k++) { far(); m.step(); }
+  assert.equal(m.wave, BOSS_EVERY); assert.ok(m.events.some((e) => e.type === 'wave' && e.boss === 'brass-molar'));
+  assert.ok(m.snapshot().bossNext, 'said to be coming'); assert.ok(!m.heads.some((h) => h.boss), 'not while a head is up');
+  clear();
+  for (let k = 0; k < HZ && !m.heads.some((h) => h.boss); k++) { far(); m.step(); }
+  const boss = m.heads.find((h) => h.boss), record = ENEMIES['brass-molar'];
+  assert.ok(boss && m.events.some((e) => e.type === 'boss')); assert.equal(m.heads.length, 1);
+  assert.deepEqual([m.snapshot().boss.kind, m.snapshot().boss.stage, m.snapshot().boss.max], ['brass-molar', 0, record.stages[0].hp]);
+  assert.equal(m.snapshot().heads[0].length, 7, 'its row says what it is and which stage');
+  const hit = () => { m.bullets.push({ x: boss.x, y: boss.y, z: boss.z - boss.r - 0.3, vx: 0, vy: 0, vz: 32, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 8000 + m.tick, tally: { n: 0 } }); far(); m.step(); };
+  hit(); assert.equal(boss.hp, record.stages[0].hp, 'nothing hurts it as it comes out');
+  for (let k = 0; k < HZ * STAGE_GUARD; k++) { far(); m.step(); }
+  let stages = 0;
+  for (let n = 0; n < 400 && m.heads.includes(boss); n++) {
+    const was = boss.stage;
+    hit();
+    if (boss.stage !== was) { stages++; assert.equal(boss.hp, record.stages[boss.stage].hp); for (let k = 0; k < HZ * STAGE_GUARD; k++) { far(); m.step(); } }
+  }
+  assert.equal(stages, record.stages.length - 1); assert.ok(!m.heads.includes(boss));
+  assert.ok(m.events.some((e) => e.type === 'bossdown' && e.attacker === seat)); assert.equal(m.snapshot().players[seat].kills, 1);
+  assert.equal(m.snapshot().boss, undefined);
+});

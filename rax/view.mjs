@@ -33,7 +33,8 @@ try {
   }
 } catch {}
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
-import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair } from './object-language.mjs';
+import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry } from './object-language.mjs';
+import { ENEMIES } from './enemies.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { Projector, screen } from './project.mjs';
@@ -1201,6 +1202,18 @@ export async function createView(canvas) {
     return true;
   };
   const PLACE_FLAGS = { ca: '🇺🇸', nj: '🇺🇸' }; // (the country a room's state is in)
+  // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
+  const enemyBodies = new Map();
+  const enemyBody = (kind, stage) => {
+    const key = `${kind}:${stage}`;
+    if (!enemyBodies.has(key)) {
+      const record = ENEMIES[kind], source = record?.stages ? record.stages[stage]?.body : record?.body;
+      let made = null;
+      try { made = source ? sourceGeometry({ name: record.name, source }) : null; } catch { made = null; }
+      enemyBodies.set(key, made);
+    }
+    return enemyBodies.get(key);
+  };
   const streetMarks = [], splashModels = [0x8f1119, 0x7a0c14, 0xb5151f, 0x5e0810].map((c) => model(({ box }) => box(0, 0, 0, 0.42, 0.42, 0.42, c, c, c))); // 🏙️ what a fall leaves on the street, and what it throws up there
   const sparkles = [],
     partCounts = new Map();
@@ -1712,9 +1725,18 @@ export async function createView(canvas) {
     if (e.at && e.type === 'bop') burst(e.at.x, e.at.y, e.at.z, 14, 0.8);
     if (e.at && e.type === 'removed') burst(e.at.x, e.at.y, e.at.z, 24, 1.3);
     if (e.at && e.type === 'dust') burst(e.at.x, e.at.y, e.at.z, 3, 0.25);
+    // 🦷 A boss comes out of the tower, a stage of it breaks, it is ended: smoke where it is each time, and a burst.
+    if ((e.type === 'bossstage' || e.type === 'bossdown') && e.at) {
+      const born = performance.now(), n = e.type === 'bossdown' ? 46 : 22;
+      burst(e.at.x, e.at.y, e.at.z, e.type === 'bossdown' ? 60 : 30, 2.2);
+      for (let i = 0; i < n && smokes.length < 220; i++) {
+        const a = Math.random() * Math.PI * 2;
+        smokes.push({ x: e.at.x, y: e.at.y, z: e.at.z, vx: Math.cos(a) * (1 + Math.random() * 2.5), vy: 1 + Math.random() * 2.5, vz: Math.sin(a) * (1 + Math.random() * 2.5), spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() * 400, life: 2000 + Math.random() * 2000, size: 0.35 + Math.random() * 0.7, model: smokeModels[i % smokeModels.length] });
+      }
+    }
     // 🌫️ A wave: the clock tower billows. Smoke out of its top for two seconds, in puffs that rise, drift on the wind's side, swell and thin away.
-    if (e.type === 'wave') {
-      const born = performance.now(), n = Math.min(70, 34 + 6 * (e.wave || 1));
+    if (e.type === 'wave' || e.type === 'boss') {
+      const born = performance.now(), n = e.type === 'boss' ? 70 : Math.min(70, 34 + 6 * (e.wave || 1));
       for (let i = 0; i < n && smokes.length < 220; i++) {
         const a = Math.random() * Math.PI * 2, out = Math.random() * 1.6;
         smokes.push({ x: CLOCK.x + Math.cos(a) * out, y: CLOCK.top + 1.4 + Math.random() * 3, z: CLOCK.z + Math.sin(a) * out, vx: Math.cos(a) * (0.5 + Math.random() * 1.6) + 0.9, vy: 2.2 + Math.random() * 3.2, vz: Math.sin(a) * (0.5 + Math.random() * 1.6) - 0.8,
@@ -2078,6 +2100,7 @@ export async function createView(canvas) {
     roof = false, // 🏙️ the room is a roof over a street (a platform): the planet and its hollow are not under it
     ammo = null, // 🔫 rounds left in the gun in hand, or null
     goal = null, // 🎯 { text, count, sub, color }: what there is to do here, across the top of the screen
+    boss = null, // 🦷 { kind, stage, hp, max, guarded } while a boss is out (match.mjs), for the bar at the top
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0,
@@ -3035,7 +3058,13 @@ export async function createView(canvas) {
     // 🛵 The bikes nobody is in: parked, or left where someone got out (and falling, if that was in the air), each with its cabin as it is.
     bikes.forEach((b, n) => { if (b[5] < 0) drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, null, b[6]); });
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
-    for (const [id, hx, hy, hz, hyaw] of heads) {
+    for (const [id, hx, hy, hz, hyaw, kind, stage] of heads) {
+      // 🦷 One with a body of its own is that body, turned the way it goes; while nothing can hurt it (a stage of it has just broken) it shows every other tenth of a second.
+      const own = kind ? enemyBody(kind, stage || 0) : null;
+      if (own) {
+        if (!(boss?.guarded && Math.floor(now / 100) % 2)) draw(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180);
+        continue;
+      }
       // (Each its own: the jaw works, it rolls from side to side as it comes, the light inside it flickers through its eyes and mouth, and it leaves a trail of colour behind it.)
       const n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
       const jaw = Math.sin(t * 9) > 0 ? 1 : 0, hot = Math.sin(t * 23) > 0.2 ? 1 : 0;
@@ -4088,6 +4117,25 @@ export async function createView(canvas) {
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
+      // 🦷 A boss's bar, at the top of the screen in the middle while it is out: its mark, its name, and under them a bar cut in as many segments as it has stages. The stages already broken are dark, the one it is in is as full as the rounds it has left, the ones to come are full. White and blinking while nothing can hurt it.
+      if (boss && ENEMIES[boss.kind]?.stages) {
+        const { unit } = hud, record = ENEMIES[boss.kind], n = record.stages.length, seg = 46, gap = 3, wide = n * seg + (n - 1) * gap, name = [{ text: record.name.toLowerCase(), color: 0xffe9a8 }];
+        const at = hudPack.reserve('boss', 'tc', (wide + 4) * unit, 26 * unit);
+        const m = model(({ rect: worldRect, text }) => {
+          const rect = flip(worldRect);
+          const left = at.x - W / 2 + 2 * unit, top = H / 2 - at.y, nameW = spanWidthOf(name, unit), mid = left + (wide / 2) * unit;
+          if (record.icon) drawEmoji(rect, record.icon, mid - nameW / 2 - (8 + 3) * unit, top - unit, Math.max(1, unit / 2));
+          drawSpans({ rect, text }, name, mid + (record.icon ? 5 * unit : 0), top - 2 * unit, unit, { shadow: INK });
+          const blink = boss.guarded && Math.floor(now / 110) % 2;
+          for (let k = 0; k < n; k++) {
+            const x = left + k * (seg + gap) * unit, y = top - 24 * unit, full = k < boss.stage ? 0 : k > boss.stage ? 1 : Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.max)));
+            rect(x + unit, y - unit, 0.000003, seg * unit, 6 * unit, INK);
+            rect(x, y, 0.000002, seg * unit, 6 * unit, 0x2c3040);
+            if (full > 0) rect(x + unit, y + unit, 0.000001, Math.max(unit, Math.round((seg - 2) * full) * unit), 4 * unit, blink ? 0xffffff : k === boss.stage ? 0xff5a5f : 0xb5252e);
+          }
+        });
+        projector.overlay(m, W, H);
+      }
       // 🕰️ …drawn: the corner's first line (clockFace), each part in its turn from the left.
       if (clockBox) {
         const { unit } = hud;
