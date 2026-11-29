@@ -7821,7 +7821,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     if (type === "handle") {
       HANDLE = content; // Set the global HANDLE const to the user handle.
-      // Join the handle's presence room so a linked agent lights the mark,
+      // Join the handle's presence room so a linked agent marks the tab's title,
       // once the first piece shows (its socket is not the piece's business).
       const room = HANDLE;
       whenPieceShows(() =>
@@ -7829,14 +7829,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           .then((mod) => mod.startAgentPresence({ room }))
           .catch(() => {}),
       );
-      return;
-    }
-
-    if (type === "agent-mark:anchor") {
-      // 🤖 The prompt says where its handle label ends (in the piece's pixels): the linked-agent mark stands there as a postfix.
-      import("./lib/agent-presence.mjs")
-        .then((mod) => mod.anchorAgentMark(content, () => (typeof canvas === "undefined" ? null : canvas)))
-        .catch(() => {});
       return;
     }
 

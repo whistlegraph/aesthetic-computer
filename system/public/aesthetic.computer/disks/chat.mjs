@@ -48,6 +48,7 @@ import {
 import { emojiDraftLayout, emojiMetrics, hasEmoji } from "./common/laklok-emoji.mjs";
 import { cssColors } from "../lib/num.mjs";
 import { iOS } from "../lib/platform.mjs";
+import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
 
 // 🎨 A chatter may dye their own words with `\red\…\reset\` — that's a feature
 // (see chat-clock, 2026-08-14). Only codes the renderer actually understands
@@ -2583,7 +2584,10 @@ function paint(
   const selectedTypeface = selectedFontConfig.typeface || typefaceName;
   const btnGap = 4;
   const btnTextWidth = text.width(handleBtn.text, selectedTypeface);
-  const btnW = btnTextWidth + btnGap * 2;
+  // 🤖 An agent linked to this handle stands after it, inside the button (lib/agent-mark.mjs): the button is that much wider, and the row after it moves along.
+  const agentsLinked = linkAgents(currentHandle || null);
+  const markW = agentsLinked ? AGENT_MARK.w + 3 : 0;
+  const btnW = btnTextWidth + btnGap * 2 + markW;
   const btnH = selectedRowHeight + btnGap * 2;
   
   // Position handle button at bottom
@@ -2647,6 +2651,7 @@ function paint(
     x: handleBtnX + btnGap,
     y: handleBtnY + btnGap
   }, btnScheme[3], undefined, false, selectedTypeface);
+  if (agentsLinked) drawAgentMark({ ink }, handleBtnX + btnGap + btnTextWidth + 3, handleBtnY + Math.floor((btnH - AGENT_MARK.h) / 2));
 
   // 📎 Attach (+) button — opens a little menu to post a photo or video.
   // Pieces can place it at the far-right edge after the message field;
