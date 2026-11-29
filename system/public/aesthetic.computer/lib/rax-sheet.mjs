@@ -78,10 +78,11 @@ let loader = null, loaderRaf = 0;
 function placeLoader() {
   const g = grid();
   if (!loader || !g) return;
-  const px = g.pixel, side = 16;
+  // (A pixel wider than the crosshair on every side: the crosshair's shadow falls one pixel right of it and one below, and under a loader of its exact square that shadow stood out beside the loader's own corners as a second, darker cursor while they chased. 2026-11-28.)
+  const px = g.pixel, side = 18;
   Object.assign(loader.style, {
-    left: `${g.left + (g.width - 14 - side) * px}px`,
-    top: `${g.top + (g.height - 14 - side) * px}px`,
+    left: `${g.left + (g.width - 14 - side + 1) * px}px`,
+    top: `${g.top + (g.height - 14 - side + 1) * px}px`,
     width: `${side * px}px`,
     height: `${side * px}px`,
     background: paper(),
@@ -90,7 +91,7 @@ function placeLoader() {
 function loading(on) {
   if (on && !loader) {
     loader = document.createElement("canvas");
-    loader.width = loader.height = 16;
+    loader.width = loader.height = 18;
     loader.title = "rax is loading";
     loader.setAttribute("aria-label", "rax is loading");
     Object.assign(loader.style, {
@@ -108,10 +109,10 @@ function loading(on) {
     placeLoader();
     const ctx = loader.getContext("2d");
     // The reticle's four L corners (arm 4, one pixel thick) about a dot.
-    const corners = [[0, 0, 1, 1], [15, 0, -1, 1], [15, 15, -1, -1], [0, 15, 1, -1]];
+    const corners = [[1, 1, 1, 1], [16, 1, -1, 1], [16, 16, -1, -1], [1, 16, 1, -1]];
     const tick = (now) => {
       if (!loader) return;
-      ctx.clearRect(0, 0, 16, 16);
+      ctx.clearRect(0, 0, 18, 18);
       const lit = Math.floor(now / 140) % 4;
       corners.forEach(([x, y, dx, dy], k) => {
         ctx.fillStyle = k === lit ? "#00ffff" : k === (lit + 3) % 4 ? "rgba(0,255,255,0.45)" : "rgba(0,255,255,0.18)";
@@ -121,7 +122,7 @@ function loading(on) {
         }
       });
       ctx.fillStyle = `rgba(0,255,255,${0.25 + 0.2 * Math.sin(now / 200)})`;
-      ctx.fillRect(7, 7, 2, 2);
+      ctx.fillRect(8, 8, 2, 2);
       loaderRaf = requestAnimationFrame(tick);
     };
     loaderRaf = requestAnimationFrame(tick);
