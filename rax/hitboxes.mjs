@@ -1,0 +1,134 @@
+// 🔲 Hitboxes: the volumes the room's sums are done on, as boxes and rings
+// for the debugging layer to draw (view.mjs, with the frame meter: ` or a
+// pad's right stick, clicked).
+//
+// Nothing here is measured off a drawing. A body's box is world.mjs bodyBox
+// (what a round, a rocket and a thrown thing are tested against); the room's
+// walls, its fixed boxes and its built things are the lists move() is handed;
+// and the numbers that were written out in match.mjs (how big a head is, how
+// near one bites, how near a thing is picked up, how big someone looking on
+// is to a round) live here, and match.mjs reads them from here, so the
+// picture and the room cannot come apart.
+import { CFG, SIDES, bodyBox, wallsOf, cityBoxes } from './world.mjs';
+import { objectBoxes } from './objects.mjs';
+import { ENEMIES } from './enemies.mjs';
+
+// 🤏 Run over a thing to take it up: the body's middle within `reach` of it on the ground, the thing lower than `under` and slower than `slow` (m/s).
+export const PICKUP = { reach: 1.1, under: 1.2, slow: 6 };
+// 🚁 Someone looking on, to a round: this far to each side of their eye, and this far over and under it.
+export const WATCHER = { half: 0.4, tall: 0.25 };
+// 🦷 How near its middle a head must come to a body's eye to end it: a boss by its size, anything else by its size or `bite` (the plain head's), whichever is more.
+export const BITE = { boss: 0.45, own: 0.33, least: 0.75 };
+export const biteReach = (h) => (h.boss ? h.r + BITE.boss : Math.max(BITE.least, (h.r || 0) + BITE.own));
+
+// A box `r` to every side of a point: what a head is to a round (match.mjs stepHeads, aimFrom).
+export const cube = (p, r) => ({ xMin: p.x - r, xMax: p.x + r, yMin: p.y - r, yMax: p.y + r, zMin: p.z - r, zMax: p.z + r });
+export const watcherBox = (w) => ({ xMin: w.x - WATCHER.half, xMax: w.x + WATCHER.half, yMin: w.y - WATCHER.tall, yMax: w.y + WATCHER.tall, zMin: w.z - WATCHER.half, zMax: w.z + WATCHER.half });
+// How big a head is, from what a snapshot says of it (its kind and stage; a plain red head says neither): the record's own size, a boss's by its stage (enemies.mjs). The room keeps the same number on the head itself (`r`).
+export const headRadius = (kind, stage = 0) => { const rec = ENEMIES[kind || 'head'] || ENEMIES.head; return rec.stages?.[stage]?.r ?? rec.r ?? ENEMIES.head.r; };
+// One box round all of a target's parts: what a round, a poke or a throw meets (match.mjs setObjects). null for a thing with no parts.
+export function targetBox(o) {
+  const boxes = objectBoxes([o], 0);
+  if (!boxes.length) return null;
+  const box = { xMin: Infinity, yMin: Infinity, zMin: Infinity, xMax: -Infinity, yMax: -Infinity, zMax: -Infinity };
+  for (const b of boxes) for (const k of ['x', 'y', 'z']) {
+    box[k + 'Min'] = Math.min(box[k + 'Min'], b[k + 'Min']);
+    box[k + 'Max'] = Math.max(box[k + 'Max'], b[k + 'Max']);
+  }
+  return box;
+}
+
+// 🎨 One colour a kind (view.mjs draws each in its own).
+export const KINDS = {
+  body: 0x3fb950, // a body, to a round: bodyBox
+  hull: 0xffe066, // the top of the column walls stop (the eye): feet to eye, playerRadius to each side
+  head: 0xff5a5f, // an enemy, to a round
+  bite: 0xff9f40, // how near a body's eye an enemy ends it
+  wall: 0xffffff, // the room's own walls
+  solid: 0xd0d0d0, // a fixed box: solid from every side
+  ledge: 0x69bfff, // a platform or a stair: stood on from above, never a wall
+  ceiling: 0xc77dff, // stops a rising head
+  slab: 0x8fd3ff, // a platform's block: the only ground
+  city: 0xb0483f, // round a roof, the city's buildings: solid to enemies only (match.mjs stepHeads), where no body goes
+  planet: 0xffb86b, // a hung planet: a ball
+  object: 0x3fe0d0, // a built thing's part
+  target: 0xff4fd8, // a target: one box round its parts
+  pickup: 0xffe066, // a ring round a thing lying loose: stand inside to take it
+  watcher: 0x9a9a9a, // someone looking on
+};
+
+const boxed = (b) => Number.isFinite(b?.xMin) && Number.isFinite(b.xMax) && Number.isFinite(b.yMin) && Number.isFinite(b.yMax) && Number.isFinite(b.zMin) && Number.isFinite(b.zMax);
+const as = (kind, b) => ({ kind, xMin: b.xMin, xMax: b.xMax, yMin: b.yMin, yMax: b.yMax, zMin: b.zMin, zMax: b.zMax });
+const kindOf = (b) => (b.slab ? 'slab' : b.ceiling ? 'ceiling' : b.platform || b.stair ? 'ledge' : 'solid');
+
+// 🧱 What stands still: the walls (not on a side that leads on, and none round a platform: move() and surfaceHit), the fixed boxes by what they are to a body, the planets, round a roof the city's buildings (which only enemies meet), every built thing's parts and each target's one box.
+// A shape is a box ({ kind, xMin … zMax }), a ring flat on the ground ({ kind, ring, x, y, z }) or a ball ({ kind, ball, x, y, z }).
+// The same list is given back for as long as what it was made from is the same (the lists themselves, not their like), so whoever draws it can keep what they drew. A lift is left out: it moves (moving(), below).
+let kept = null;
+export function still({ fixed = [], objects = [], time = 0, half, open = null } = {}) {
+  const parts = objectBoxes(objects, time);
+  if (kept && kept.fixed === fixed && kept.parts === parts && kept.objects === objects && kept.half === half && kept.open === open) return kept.shapes;
+  const shapes = [], slab = fixed.find((b) => b.slab) || null;
+  if (!slab) wallsOf(half).forEach((w, k) => { if (!open?.includes(SIDES[k])) shapes.push(as('wall', w)); });
+  for (const b of fixed) {
+    if (b.ball) shapes.push({ kind: 'planet', ball: b.r, x: b.x, y: b.y, z: b.z });
+    else if (b.slab && b.round) for (const y of [b.yMin, b.yMax]) shapes.push({ kind: 'slab', ring: b.round, x: (b.xMin + b.xMax) / 2, y, z: (b.zMin + b.zMax) / 2 }); // ⭕ (a disc: its box is only the square it sits in)
+    else if (boxed(b) && !b.lift) shapes.push(as(kindOf(b), b));
+  }
+  if (slab) for (const b of cityBoxes(half)) shapes.push(as('city', b));
+  for (const b of parts) shapes.push(as('object', b));
+  for (const o of objects) if (o.target && !o.item) { const box = targetBox(o); if (box) shapes.push(as('target', box)); }
+  kept = { fixed, parts, objects, half, open, shapes };
+  return shapes;
+}
+
+// 🏃 What moves, made again each time it is asked for: bodies, enemies, things lying loose, whoever looks on, a lift.
+// `players`: bodies as a snapshot has them (the eye at x, y, z); `heads`: [id, x, y, z, yaw, kind, stage] as a snapshot has them; `items`: a snapshot's; `eyes`: { x, y, z } of those looking on.
+// `from`: where it is all seen from. A body or an onlooker whose box that is inside of is left out: your own, which from inside is only lines across the picture.
+export function moving({ players = [], heads = [], items = [], eyes = [], fixed = [], from = null } = {}) {
+  const shapes = [], inside = (b) => !!from && from.x > b.xMin && from.x < b.xMax && from.y > b.yMin && from.y < b.yMax && from.z > b.zMin && from.z < b.zMax;
+  players.forEach((p) => {
+    if (!p || p.alive === false || inside(bodyBox(p))) return;
+    shapes.push(as('body', bodyBox(p)));
+    shapes.push({ kind: 'hull', xMin: p.x - CFG.playerRadius, xMax: p.x + CFG.playerRadius, yMin: p.y, yMax: p.y, zMin: p.z - CFG.playerRadius, zMax: p.z + CFG.playerRadius });
+  });
+  for (const [, x, y, z, , kind, stage] of heads) {
+    const r = headRadius(kind, stage || 0), boss = ENEMIES[kind]?.tier === 'boss';
+    shapes.push(as('head', cube({ x, y, z }, r)));
+    shapes.push({ kind: 'bite', ball: biteReach({ r: kind ? r : 0, boss }), x, y, z }); // (a plain head carries no size of its own in the room, and bites at the least)
+  }
+  for (const it of items || []) if (!(it.holder >= 0) && it.y < PICKUP.under) shapes.push({ kind: 'pickup', ring: PICKUP.reach, x: it.x, y: it.y, z: it.z });
+  for (const w of eyes) if (Number.isFinite(w?.x) && !inside(watcherBox(w))) shapes.push(as('watcher', watcherBox(w)));
+  for (const b of fixed) if (b.lift && boxed(b)) shapes.push(as('ledge', b));
+  return shapes;
+}
+
+// ✏️ Every line of a list of shapes: [x0, y0, z0, x1, y1, z1, colour], a box's twelve edges, a ring's `sides` chords, a ball's three rings. `far`: shapes further than this from `eye` are left out.
+export function lines(shapes, { eye = null, far = Infinity, sides = 24 } = {}) {
+  const out = [];
+  const round = (c, r, ink, a, b) => {
+    for (let k = 0; k < sides; k++) {
+      const p = [c.x, c.y, c.z, c.x, c.y, c.z], t0 = (k / sides) * Math.PI * 2, t1 = ((k + 1) / sides) * Math.PI * 2;
+      p[a] += Math.cos(t0) * r; p[b] += Math.sin(t0) * r; p[a + 3] += Math.cos(t1) * r; p[b + 3] += Math.sin(t1) * r;
+      out.push([...p, ink]);
+    }
+  };
+  for (const s of shapes) {
+    const ink = KINDS[s.kind] ?? 0xffffff;
+    if (s.ring || s.ball) {
+      const r = s.ring || s.ball;
+      if (eye && Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) - r > far) continue;
+      round(s, r, ink, 0, 2);
+      if (s.ball) { round(s, r, ink, 0, 1); round(s, r, ink, 1, 2); }
+      continue;
+    }
+    if (eye && Math.hypot(Math.max(s.xMin - eye.x, 0, eye.x - s.xMax), Math.max(s.yMin - eye.y, 0, eye.y - s.yMax), Math.max(s.zMin - eye.z, 0, eye.z - s.zMax)) > far) continue;
+    const X = [s.xMin, s.xMax], Y = [s.yMin, s.yMax], Z = [s.zMin, s.zMax];
+    for (const i of [0, 1]) for (const j of [0, 1]) {
+      out.push([X[0], Y[i], Z[j], X[1], Y[i], Z[j], ink]);
+      if (Y[0] !== Y[1]) out.push([X[i], Y[0], Z[j], X[i], Y[1], Z[j], ink]); // (a flat one, the hull's top, has no uprights)
+      out.push([X[i], Y[j], Z[0], X[i], Y[j], Z[1], ink]);
+    }
+  }
+  return out;
+}

@@ -82,6 +82,7 @@ const assets = new Map([
     'sfx',
     'highlight',
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
+    'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'chunky-font',
     'kidlisp-wall',
     'screen-lod',
@@ -118,6 +119,7 @@ const assets = new Map([
     'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
     'voice', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
     'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
+    'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.

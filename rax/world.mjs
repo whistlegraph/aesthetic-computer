@@ -101,7 +101,7 @@ const box = (xMin, xMax, yMin, yMax, zMin, zMax) => ({
 // at most, while the next block takes it over (the ground is drawn across
 // the join, so nothing stops at the line).
 export const OVERRUN = 16;
-const SIDES = ['west', 'east', 'south', 'north']; // in WALLS' order
+export const SIDES = ['west', 'east', 'south', 'north']; // in WALLS' order
 // A room's four walls, drawn by the view (buildArena) at the same edges:
 // one list for each size, the same list every time it is asked for.
 const walled = new Map();

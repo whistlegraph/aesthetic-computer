@@ -26,6 +26,7 @@ import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bossFor, waveOf } from './enemies.mjs';
 import { BIKE, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
+import { PICKUP, BITE, biteReach, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
 // Input from a real network arrives late and in bursts. A batch carries the
 // newest commands again so a dropped message costs nothing; the queue holds
@@ -40,7 +41,7 @@ const clipOf = (it) => (it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 export const STAINS = 240; // 🩸 the most stains and marks a floor keeps
 // 👹 A flying head: its size, its speed (and the fastest a late wave flies), how near it must come to bite, how far outside the room it comes from, the seconds between two of a wave and between waves, how many the first wave has less one, and how long a bitten body lies before it stands again.
-export const HEAD = { r: 0.42, speed: 3.2, fastest: 7, bite: 0.75, from: 14, gap: 0.9, rest: 4, first: 1, down: 3, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
+export const HEAD = { r: ENEMIES.head.r, speed: 3.2, fastest: 7, bite: BITE.least, from: 14, gap: 0.9, rest: 4, first: 1, down: 3, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
 export const INPUT_BATCH = 12, INPUT_QUEUE = HORIZON, INPUT_GRACE = HORIZON, INPUT_SLACK = 3;
 // 🩸 Where on a body a round struck (gore.mjs takes it apart there): the
 // head, an arm or leg by side, or the torso. Heights from the feet, as the
@@ -268,13 +269,8 @@ export class Match {
     this.objects = list.filter((o) => !o.item);
     // One box around each target's parts: what a round, a poke or a throw meets.
     this.targets = list.filter((o) => o.target && !o.item).map((o) => {
-      const boxes = objectBoxes([o], 0);
-      if (!boxes.length) return null;
-      const box = { xMin: Infinity, yMin: Infinity, zMin: Infinity, xMax: -Infinity, yMax: -Infinity, zMax: -Infinity };
-      for (const b of boxes) for (const k of ['x', 'y', 'z']) {
-        box[k + 'Min'] = Math.min(box[k + 'Min'], b[k + 'Min']);
-        box[k + 'Max'] = Math.max(box[k + 'Max'], b[k + 'Max']);
-      }
+      const box = targetBox(o);
+      if (!box) return null;
       const was = this.targets?.find((t) => t.id === o.id);
       return { id: o.id, box, total: was?.total || 0 };
     }).filter(Boolean);
@@ -406,7 +402,7 @@ export class Match {
   aimFrom(p, f, h) {
     let reach = Infinity;
     for (const z of this.heads) {
-      const d = rayBox(p, f, { xMin: z.x - HEAD.r, xMax: z.x + HEAD.r, yMin: z.y - HEAD.r, yMax: z.y + HEAD.r, zMin: z.z - HEAD.r, zMax: z.z + HEAD.r }, 80);
+      const d = rayBox(p, f, cube(z, HEAD.r), 80);
       if (d < reach) reach = d;
     }
     if (!(reach < 80)) return f;
@@ -620,11 +616,11 @@ export class Match {
           }
       }
       // Run over it to pick it up, one item per hand (not while its fuse burns).
-      if (!it.fuseAt && !it.spent && it.y < 1.2 && Math.hypot(it.vx, it.vy, it.vz) < 6)
+      if (!it.fuseAt && !it.spent && it.y < PICKUP.under && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player;
           if (!q.alive || this.held(q.seat) || this.tick < (it.cool[q.seat] || 0)) continue;
-          if (Math.hypot(q.x - it.x, q.z - it.z) < 1.1) {
+          if (Math.hypot(q.x - it.x, q.z - it.z) < PICKUP.reach) {
             it.holder = q.seat;
             it.thrownBy = -1;
             this.emit('pickup', { seat: q.seat, item: it.id });
@@ -669,7 +665,7 @@ export class Match {
         }
         let watcher = null;
         for (const w of this.watchers) {
-          const d = rayBox(b, dir, { xMin: w.x - 0.4, xMax: w.x + 0.4, yMin: w.y - 0.25, yMax: w.y + 0.25, zMin: w.z - 0.4, zMax: w.z + 0.4 }, travel);
+          const d = rayBox(b, dir, watcherBox(w), travel);
           if (d < at) {
             at = d;
             body = null;
@@ -1021,7 +1017,7 @@ export class Match {
 
   // 👹 Before the rounds fly: the heads stand among what a round can meet (as the horde's walkers do).
   aimHeads() {
-    for (const h of this.heads) { const r = h.r || HEAD.r; h.box = { xMin: h.x - r, xMax: h.x + r, yMin: h.y - r, yMax: h.y + r, zMin: h.z - r, zMax: h.z + r }; } // (a boss is as big as its stage: enemies.mjs)
+    for (const h of this.heads) h.box = cube(h, h.r || HEAD.r); // (a boss is as big as its stage: enemies.mjs)
     this.zombies = [...this.zombies.filter((z) => !z.head), ...this.heads];
   }
   // …and after: the ones a round met are gone; the rest fly on, each at the nearest living body.
@@ -1159,7 +1155,7 @@ export class Match {
         if (best) { h.round = { x: best.x, y: best.y, z: best.z, then: best.then, until: this.tick + Math.round(HZ * 6) }; h.rounded.push({ s, until: this.tick + HZ * 12 }); }
       }
       h.yaw = (Math.atan2(h.vx, h.vz) * 180) / Math.PI;
-      if (near < (h.boss ? h.r + 0.45 : Math.max(HEAD.bite, (h.r || 0) + 0.33)) && to.alive) {
+      if (near < biteReach(h) && to.alive) {
         const dir = { x: dx / d, y: dy / d, z: dz / d };
         this.hit(to, -1, 100, dir, 6, null);
         if (!to.alive) {
