@@ -72,6 +72,10 @@ bootMark('module');
 const tellApp = (type) => { try { if (window.parent === window) window.webkit?.messageHandlers?.iOSApp?.postMessage(JSON.stringify({ type })); } catch {} };
 let appTold = false;
 tellApp('boot:heartbeat');
+// A pulse from here on says this thread still answers, and nothing else: the
+// app loads the page again only when it stops. A room slow to let us in, or
+// a picture gone quiet, is not a hung page.
+setInterval(() => tellApp('boot:heartbeat'), 8000);
 const view = await createView(document.getElementById('game'));
 bootMark('view');
 const canvas = view.canvas,
@@ -3743,6 +3747,7 @@ function applyPrediction() {
   diagnostics.max('reconcileMaxMs', performance.now() - began);
   diagnostics.max('pendingCommandsMax', pending.length);
 }
+let toldDrewAt = 0;
 function frame(now, xr) {
   bootMark('frame');
   // 🧊 A gap since the last frame, while someone is in the room looking.
@@ -3775,6 +3780,9 @@ function frame(now, xr) {
     console.error('rax frame', error);
   }
   if (paced) lcd?.frame();
+  // 🥀 Under the prompt, say about once a second that the room drew: the
+  // host's page wears away when nothing on it draws (lib/decay.mjs).
+  if (hosted && now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
   stalls.end({ work: performance.now() - began, render: canvas.raxStats?.cpuMs || 0, predict: predicted });
   const gpu = canvas.raxStats?.gpu;
   if (gpu?.max) {

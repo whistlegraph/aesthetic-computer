@@ -577,8 +577,8 @@ window.acBOOT_LOG = bootLog;
 // 📱 iOS native heartbeat — lets the WKWebView host detect a stalled boot
 // (e.g. a half-loaded module that never throws because the underlying
 // fetch silently hangs on a flaky cell connection). The Swift host runs a
-// watchdog that surfaces a "Reload" overlay if no heartbeat arrives for
-// ~25 seconds; we ping every second during boot, then once on `ready`.
+// watchdog that loads the page afresh if no heartbeat arrives for ~25
+// seconds; we ping every second during boot, then once on `ready`.
 (() => {
   const ios = window.webkit?.messageHandlers?.iOSApp;
   if (!ios) return;
@@ -595,12 +595,12 @@ window.acBOOT_LOG = bootLog;
     readySent = true;
     send("boot:ready");
     clearInterval(beat);
-    // After ready, fall back to a slow pulse so a deadlocked piece is
-    // still recoverable from the host (every 8s; cheap). It is held while the
-    // page is stuck (bios `acStuck`: in view and nothing drawing), so the
-    // host's live watch brings it back. Only the top page says it: a frame
-    // inside it (the parked mime reel sleeps on purpose) would speak for it.
-    if (window === window.top) setInterval(() => { if (!window.acStuck?.()) send("boot:heartbeat"); }, 8000);
+    // After ready, a slow pulse (every 8s; cheap) that says one thing: this
+    // page's thread still answers. The host's live watch loads the page again
+    // only when it stops. A picture gone quiet on a live thread is not the
+    // host's to judge: the page wears away instead (lib/decay.mjs). Only the
+    // top page says it: a frame inside it would speak for it.
+    if (window === window.top) setInterval(() => send("boot:heartbeat"), 8000);
   };
   window.acNativeBootReady = ready; // hideBootLog calls it the moment boot ends.
   const beat = setInterval(() => {

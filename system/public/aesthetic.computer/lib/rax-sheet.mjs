@@ -392,6 +392,9 @@ addEventListener("message", (e) => {
     }
   }
   else if (d.type === "rax:sheet:leave") hide();
+  // 🥀 The guest drew (about once a second, in its own words): the page is
+  // not quiet, whatever became of the meter's chain in the guest's window.
+  else if (d.type === "rax:sheet:drew") window.acDrew?.();
   else if (d.type === "rax:sheet:place" && /^\/[a-z0-9~/-]{1,48}$/.test(d.path || "")) {
     here = d.path;
     if (historyEntry && location.pathname !== here) history.replaceState(history.state, "", here);

@@ -40,7 +40,8 @@ final class AppNetworkMonitor: ObservableObject {
 // periodically afterwards via webkit.messageHandlers.iOSApp. If we don't
 // hear from it for STALL_TIMEOUT seconds while a navigation is in flight,
 // the page is brought back in a fresh instance. Why it is being brought back
-// is kept in `trouble`, which the recovery line (below ContentView) reads out.
+// is kept in `trouble`: the log says it in words, and the picture wears until
+// the page is back (the recovery wear, below ContentView).
 //
 // Bumping `reloadTrigger` causes WebView.updateUIView to issue a fresh load
 // (with a per-launch _iosbust query param). `forceLiveTrigger` asks the
@@ -63,13 +64,15 @@ final class BootStatus: ObservableObject {
     private let pollInterval: TimeInterval = 5
 
     // 🫀 The live watch: after boot, a page that keeps pulsing (AC's runtime
-    // says `boot:heartbeat` every 8 s, and holds it while nothing in view is
-    // drawing: bios `acStuck`) is brought back when the pulse stops for
-    // `liveTimeout`. It starts at the first pulse after `boot:ready`, so a
-    // page that never pulses after boot (rax standing alone) is not watched,
-    // and it only judges while the app is in front and the window can be
-    // seen, since a page behind other windows may be throttled to silence.
-    // A notepat frozen under a hidden rax (2026-11-22) stayed frozen.
+    // and rax say `boot:heartbeat` every 8 s, from a timer: the pulse means
+    // the page's thread answers, and nothing more) is brought back when the
+    // pulse stops for `liveTimeout`. It starts at the first pulse after
+    // `boot:ready`, so a page that never pulses is not watched, and it only
+    // judges while the app is in front and the window can be seen, since a
+    // page behind other windows may be throttled to silence. A picture gone
+    // quiet on a live thread is the page's own to show (lib/decay.mjs): until
+    // 2026-11-29 the pulse was held for it, and a rax that was drawing was
+    // loaded again.
     private let liveTimeout: TimeInterval = 30
     private var liveWatch: Timer? = nil
     /// The app is in front (ContentView's scene phase). Back in front, the
@@ -110,7 +113,7 @@ final class BootStatus: ObservableObject {
         #endif
     }
 
-    /// Why the page is being brought back, for the recovery line. Nil on a
+    /// Why the page is being brought back, for the log and the wear. Nil on a
     /// normal launch and on a reload somebody asked for.
     struct Trouble: Equatable {
         var reason: String
@@ -149,6 +152,7 @@ final class BootStatus: ObservableObject {
         retry = nil
         lastRecoveryAt = Date()
         trouble = Trouble(reason: reason, failed: failed, since: trouble?.since ?? Date())
+        NSLog("AC recovery: %@", trouble!.line(at: Date()))
     }
 
     /// Too soon to try again: say why and when, then try.
@@ -157,6 +161,7 @@ final class BootStatus: ObservableObject {
         stopWatchdog() // The retry is the way back now, not a second stall.
         trouble = Trouble(reason: reason, failed: failed, since: trouble?.since ?? Date(),
                           retryAt: Date().addingTimeInterval(seconds))
+        NSLog("AC recovery: %@", trouble!.line(at: Date()))
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.trouble != nil else { return }
             self.retry = nil
@@ -815,9 +820,9 @@ struct ContentView: View {
                         .allowsHitTesting(false)
                 }
 
-                // The offline page says its own piece; the line is for the rest.
+                // The offline page says its own piece; the wear is for the rest.
                 if let trouble = bootStatus.trouble, monitor.isOnline != false {
-                    RecoveryLine(trouble: trouble)
+                    RecoveryWear(trouble: trouble)
                 }
             }
             .padding(.bottom, geometry.safeAreaInsets.bottom > 0 ? 24 : 0)
@@ -858,9 +863,9 @@ struct ContentView: View {
                 }
             }
             // A stalled boot or a failed load recovers on its own, quietly, in
-            // a fresh instance — no overlay (retired 2026-11-11), only the
-            // recovery line saying why; at most every 20 s so a server that's
-            // down isn't hammered.
+            // a fresh instance — no overlay (retired 2026-11-11) and no words
+            // (the line, retired 2026-11-29): the picture wears until it is
+            // back; at most every 20 s so a server that's down isn't hammered.
             .onChange(of: bootStatus.stalled) { stalled in
                 if stalled { recover("the page stopped answering") }
             }
@@ -919,33 +924,37 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Recovery line
+// MARK: - Recovery wear
 //
-// One quiet line, low in the corner, while the page is being brought back or
-// could not be: why, and when the next try is. It is not the overlay retired
-// on 2026-11-11: it covers nothing, takes no clicks or keys, and is gone the
-// moment the page says `boot:ready`. A recovery over in 1.5 s shows nothing.
-struct RecoveryLine: View {
+// While the page is being brought back, or could not be, what is left of its
+// picture wears: bands of it turn to their negatives, more of them the longer
+// it takes, and they are gone the moment the page says `boot:ready`. No words
+// on screen (the log has them: "AC recovery: …"), and it takes no clicks or
+// keys. The page does the same to itself when its picture goes quiet
+// (lib/decay.mjs). A recovery over in 1.5 s shows nothing.
+struct RecoveryWear: View {
     let trouble: BootStatus.Trouble
-    @State private var now = Date()
-    private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+    private static let inks: [Color] = [.white, .white, .red, .green, .blue, .cyan, .yellow]
 
     var body: some View {
-        Group {
-            if trouble.shows(at: now) {
-                Text(trouble.line(at: now))
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.9))
-                    .lineLimit(1)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.black.opacity(0.55)))
+        TimelineView(.periodic(from: .now, by: 0.09)) { timeline in
+            Canvas { context, size in
+                let now = timeline.date
+                guard trouble.shows(at: now), size.width > 1, size.height > 1 else { return }
+                // Worn through in a quarter of a minute.
+                let worn = min(1, max(0.2, now.timeIntervalSince(trouble.since) / 15))
+                for _ in 0..<Int.random(in: 1...max(1, Int(10 * worn))) {
+                    let h = size.height * CGFloat(0.004 + Double.random(in: 0...0.05) * worn)
+                    let w = size.width * CGFloat.random(in: 0.15...1)
+                    let band = CGRect(x: CGFloat.random(in: 0...(size.width - w)),
+                                      y: CGFloat.random(in: 0...(size.height - h)), width: w, height: h)
+                    context.fill(Path(band), with: .color(Self.inks.randomElement()!))
+                }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .padding(10)
+        // Difference: a band is the negative of what it lies on, in its ink's channels.
+        .blendMode(.difference)
         .allowsHitTesting(false)
-        .onReceive(tick) { now = $0 }
     }
 }
 

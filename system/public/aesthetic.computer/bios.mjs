@@ -3,6 +3,7 @@ import { watchConnection } from "./lib/connection-status.mjs";
 import { NOPAINT_SESSION_SEED_KEY, noPaintHistoryTarget } from "./lib/nopaint-navigation.mjs";
 import { visitMediaAction } from "./lib/visit-model.mjs";
 import { startAccountActivity } from "./lib/account-activity.mjs";
+import * as Decay from "./lib/decay.mjs";
 
 // 💻 BIOS
 
@@ -1594,17 +1595,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   // The mime sheet counts its own frames here while the loop sleeps under it.
   window.acMeterPaint = () => {
-    drewAt = performance.now();
+    Decay.drew();
     if (frameMeter.on) frameMeter.paints += 1;
   };
 
-  // 🫀 Stuck: a page in view, with focus, where nothing has drawn for 15 s —
-  // no frame back from the worker and none from a sheet over it. The Mac
-  // app's heartbeat after boot (boot.mjs) is held while this is true, and the
-  // app brings the page back (ContentView.swift, the live watch). Seen when
-  // a hidden rax opened over notepat and paused its loop (2026-11-22).
-  let drewAt = performance.now();
-  window.acStuck = () => !document.hidden && document.hasFocus() && performance.now() - drewAt > 15000;
+  // 🥀 A page where nothing draws (no frame back from the worker, none from a
+  // sheet over it) wears away until something does: lib/decay.mjs. A guest
+  // whose frames this page cannot count says so here (lib/rax-sheet.mjs).
+  window.acDrew = Decay.drew;
 
   // 📊 FPS HUD (2026-11-08): one on/off shared by every AC surface, each of
   // which draws its own readout in its own pixels — the worker in the piece's
@@ -1683,7 +1681,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   try { if (localStorage.getItem("ac:fps-hud") === "1") setFpsHud(true); } catch {}
 
   function meterFrameReturned(painted) {
-    drewAt = performance.now();
+    Decay.drew();
     if (!frameMeter.on || !frameMeter.sentAt) return;
     const ms = performance.now() - frameMeter.sentAt;
     frameMeter.sentAt = 0;
