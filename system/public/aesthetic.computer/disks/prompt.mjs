@@ -6710,10 +6710,19 @@ function paint($) {
           at = home;
           scale = 1;
           lit = false;
-          // The loop sleeps from the tap until the paper is home again, so
-          // any frame painted after the tap means the paper is back: ready
-          // for the next tap at once (a 1.5 s wait swallowed quick re-entries).
-          if (now - raxFlight.awayAt > 200) raxFlight = null;
+          // The loop sleeps from the tap until the paper starts home again.
+          // A frame painted long after the one before it is that waking: the
+          // crosshair flies home from the middle on the paper's own beat,
+          // over the room that flies the same path under it (rax/client.mjs),
+          // so the two are one cursor. It used to be put down at home at
+          // once, and for the 640 ms the room took to arrive there were two:
+          // an empty crosshair in the corner and the room coming to it
+          // (2026-11-28). If the loop never slept, the drop never came:
+          // ready for the next tap after a moment.
+          const slept = raxFlight.seen !== undefined && now - raxFlight.seen > 150;
+          raxFlight.seen = now;
+          if (slept) raxFlight = { at: now, phase: "back" };
+          else if (now - raxFlight.awayAt > 1200) raxFlight = null;
         } else if (raxFlight.phase === "away") {
           at = centre(unitAway);
           scale = unitAway;
