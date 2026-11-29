@@ -144,7 +144,7 @@ const merge = (spans) =>
   }, []);
 
 export const spanWidth = (spans, unit) =>
-  spans.reduce((w, s) => w + (s.badge ? badgeWidth(s.badge) + 1 : s.cap ? capWidth(s.cap) + 1 : s.block ? (s.wire !== undefined || s.bubble !== undefined ? 11 : 7) : s.text.length * 6) * unit, 0);
+  spans.reduce((w, s) => w + (s.badge ? badgeWidth(s.badge) + 1 : s.cap ? capWidth(s.cap) + 1 : s.block ? (s.wire !== undefined || s.bubble !== undefined ? 11 : 7) : s.art ? s.art.rows[0].length + 2 : s.text.length * 6) * unit, 0);
 
 // Compact (MatrixChunky8) widths: caps and badges are the name plus a
 // two-pixel frame each side.
@@ -176,24 +176,24 @@ function inkRows(name) {
 export const smallSpanWidth = (spans, unit) =>
   spans.reduce(
     (w, s) =>
-      w + (s.badge ? smallBoxWidth(s.badge) + 1 : s.cap ? smallBoxWidth(s.cap) + 1 : s.text ? smallWidth(s.text) + 1 : 0) * unit,
+      w + (s.badge ? smallBoxWidth(s.badge) + 1 : s.cap ? smallBoxWidth(s.cap) + 1 : s.art ? s.art.rows[0].length + 2 : s.text ? smallWidth(s.text) + 1 : 0) * unit,
     0,
   );
 
 export const plain = (spans) =>
-  spans.map((s) => (s.badge ? `[${s.badge}]` : s.cap ? s.cap : s.block ? '' : s.text)).join('');
+  spans.map((s) => (s.badge ? `[${s.badge}]` : s.cap ? s.cap : s.block || s.art ? '' : s.text)).join('');
 
 // Clip runs to a column budget; a badge counts as two columns.
 export function clipSpans(spans, columns) {
   const out = [];
   let left = columns;
   for (const s of spans) {
-    const cost = s.badge ? s.badge.length + 1 : s.cap ? s.cap.length + 1 : s.block ? 1 : s.text.length;
+    const cost = s.badge ? s.badge.length + 1 : s.cap ? s.cap.length + 1 : s.block ? 1 : s.art ? 3 : s.text.length;
     if (cost <= left) {
       out.push(s);
       left -= cost;
     } else {
-      if (!s.badge && !s.cap && !s.block && left > 0) out.push({ ...s, text: s.text.slice(0, left) });
+      if (!s.badge && !s.cap && !s.block && !s.art && left > 0) out.push({ ...s, text: s.text.slice(0, left) });
       break;
     }
   }
@@ -207,6 +207,17 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
   if (tiny && small) {
     let left = cx - smallSpanWidth(spans, unit) / 2;
     for (const s of spans) {
+      // A drawing in letters (pad-art.mjs): each letter a pixel in its own ink, on the text's eight rows.
+      if (s.art) {
+        s.art.rows.forEach((row, r) => [...row].forEach((ch, c) => {
+          const color = s.art.ink[ch];
+          if (color === undefined) return;
+          if (shadow !== null) rect(left + (c + 1) * unit, y - (r + 1) * unit, z + 2 * step, unit, unit, shadow);
+          rect(left + c * unit, y - r * unit, z + step, unit, unit, color);
+        }));
+        left += (s.art.rows[0].length + 2) * unit;
+        continue;
+      }
       if (s.badge && DPAD.test(s.badge)) { drawDpad(rect, s.badge, left, y, unit, z, step, shadow, s.lit); left += 8 * unit; continue; }
       if (s.badge || s.cap) {
         const name = s.badge || s.cap;
@@ -257,6 +268,7 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
   }
   let left = cx - spanWidth(spans, unit) / 2;
   for (const s of spans) {
+    if (s.art) { left += (s.art.rows[0].length + 2) * unit; continue; } // (drawn only in the small rows)
     if (s.badge && DPAD.test(s.badge)) { drawDpad(rect, s.badge, left, y + unit, unit, z, step, shadow, s.lit); left += 8 * unit; continue; }
     if (s.badge) {
       const { fill, ink } = s.lit ? LIT : inks(s.badge);

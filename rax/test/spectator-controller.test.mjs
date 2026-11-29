@@ -56,7 +56,7 @@ test('an 8BitDo M30 is known by name and plays without sticks', () => {
   press(); assert.equal(c.fresh, null, 'untouched, nothing is said');
   let s = press(12, 15); // up and right: walk, turning
   assert.equal(c.layout, 'm30');
-  assert.deepEqual(c.fresh, { name: '8BitDo M30', layout: 'm30' }, 'first touched, it is named');
+  assert.deepEqual(c.fresh, { name: '8BitDo M30', layout: 'm30', id: '8BitDo M30 gamepad (STANDARD GAMEPAD)', buttons: 17, axes: 4, mapping: 'standard' }, 'first touched, it is named, with what it says of itself');
   assert.ok(s.fwd > 0 && s.lookX > 0 && !s.right && !s.lookY);
   assert.ok(!s.dup && !s.dright, 'the d-pad alone opens nothing');
   assert.ok(c.held.includes('D+'));

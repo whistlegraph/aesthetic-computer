@@ -188,6 +188,7 @@ import {
   smallSpanWidth,
 } from './highlight.mjs';
 import { PROFILES } from './controller.mjs';
+import { padArt } from './pad-art.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
@@ -2205,6 +2206,7 @@ export async function createView(canvas) {
     pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
+    padSaid = null, // 🎮 { id, layout, text }: the pad in the hand, drawn over the controls bottom right, with its name for a few seconds after it is first touched
     seat = 0,
     third = false,
     drones = [], // 🤖 the game's dumb robots: { id, x, y, dir }
@@ -2315,7 +2317,7 @@ export async function createView(canvas) {
     decay = 0, // 📉 0 to 1: the server is gone and the picture is coming apart into blocks and bits
     chunk = 0, // 🧱 0 to 1: the room not yet spoken (a drop, a rejoin): coarse blocks, pieces still missing
     fuzz = 0, // 📶 0 to 1: the line is shoddy: bands of the picture tear sideways
-    wire = null, // 📟 { text, color }: one line of the connection's story, top left, while the room is still up (the server quiet, or just back on new code)
+    wire = null, // 📟 { text, color }: one line of the connection's story, top left, while the room is still up (the server quiet, or just back on new code; a pad's name is not said here but bottom right, padSaid)
     offline = false, // The sheet is open and the connection is down: the log panel, nothing else.
     jobs = [],
     builds = [], // 🧱 this page's own builds, each with its state (client.mjs buildRows): { state, text, note, phase, parts, seconds, tries, name, where, version }
@@ -3761,6 +3763,10 @@ export async function createView(canvas) {
         : input === 'touch'
         ? (focusObject ? [[{ text: named(focusObject), color: THEME.verb }]] : [])
         : [
+              // 🎮 The pad in the hand, over its controls: a drawing of it (pad-art.mjs, its held buttons lit) and, just after it is first touched, its name.
+              ...(padSaid && input === 'pad'
+                ? [[{ art: padArt(padSaid.id, padSaid.layout, held.pad || []) }, ...(padSaid.text ? [{ text: padSaid.text, color: 0x8fd3ff }] : [])]]
+                : []),
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
               ...(showLegend ? legendRows(input, held, scheme?.legend || LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),

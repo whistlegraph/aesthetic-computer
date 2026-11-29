@@ -1485,6 +1485,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
+      // 🎮 A pad touched, as it names itself: kept with the visit (walks.mjs).
+      if (data?.type === 'pad') {
+        const id = String(data.id || '').replace(/[^\x20-\x7e]/g, '').slice(0, 120);
+        const count = (n) => (Number.isInteger(n) && n >= 0 && n < 256 ? n : 0);
+        if (id && !waiting && !watching)
+          walks.pad(key, member, { id, layout: String(data.layout || '').replace(/[^a-z0-9]/g, '').slice(0, 12), buttons: count(data.buttons), axes: count(data.axes), mapping: data.mapping === 'standard' ? 'standard' : '' });
+        return;
+      }
       if (data?.type === 'audience') {
         if (audienceAllowed && !waiting && !watching && data.version === 1 && typeof data.interacted === 'boolean')
           walks.observe(key, member, data.interacted);

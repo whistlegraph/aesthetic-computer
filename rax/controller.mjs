@@ -196,7 +196,7 @@ export class Controller {
       layouts.set(p.index, layout);
       const touched = p.buttons.some(down) || p.axes.some((a, i) => Math.abs(a - (k.rest[i] || 0)) > 0.5);
       if (touched) { this.layout = layout; this.name = padName(p.id, layout); }
-      if ((touched || k.said) && k.said !== layout) { k.said = layout; this.fresh = { name: padName(p.id, layout), layout }; }
+      if ((touched || k.said) && k.said !== layout) { k.said = layout; this.fresh = { name: padName(p.id, layout), layout, id: p.id, buttons: p.buttons.length, axes: p.axes.length, mapping: p.mapping || '' }; }
       if (layout === 'standard') return p;
       if (!this.shifts.has(p.index)) this.shifts.set(p.index, {});
       const turned = sticklessToStandard(p, this.shifts.get(p.index), layout);

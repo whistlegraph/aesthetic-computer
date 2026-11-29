@@ -7,6 +7,7 @@
 //   {t, e:"enter", v, room}                    a connection arrived
 //   {t, e:"who",   v, handle|name, g, seat}    it became someone, or changed seat
 //   {t, e:"leave", v}                          it closed
+//   {t, e:"pad",   v, id, layout, buttons, axes, mapping}  a game pad it touched, as the pad names itself (once a kind a visit)
 //   {t, e:"seam",  v, from, ms}                it walked in over a seam: the room it left, and how long
 //                                             the page had no place in either (its own count)
 //
@@ -135,6 +136,16 @@ export function createWalks({ directory, now = Date.now, keepDays = 35, flushMs 
       write({ e: interacted ? 'control' : 'seen', v: v.id,
         ...(interacted && member.accountId && member.handle ? { handle: member.handle.toLowerCase() }
           : interacted && member.ready && member.owner && !member.signedIn ? { g: member.owner.slice(0, 8) } : {}) });
+    },
+    // 🎮 A pad in a visitor's hand, as it names itself: the list of kinds rax has met (pad-art.mjs draws the ones it knows).
+    pad(key, member, said) {
+      if (!directory) return;
+      const v = visitFor(key, member);
+      v.pads ||= new Set();
+      const k = `${said.id}|${said.layout}`;
+      if (v.pads.has(k) || v.pads.size >= 8) return;
+      v.pads.add(k);
+      write({ e: 'pad', v: v.id, ...said });
     },
     // Once a visit: the first count is the walk in.
     seam(r, { from, ms }) {

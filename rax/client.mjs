@@ -850,6 +850,7 @@ function toggleStats() {
   try { localStorage.setItem(chartKey, statsShown ? '1' : '0'); } catch {}
 }
 let padSaid = null; // 🎮 { text, until }: the pad just touched, named for a few seconds
+const padsTold = new Set(); // 🎮 the pads the server has been told of, each once a page
 const extrasSeen = new Set(); // a controller's buttons past the standard ones, as they are first pressed
 // 🔄 New code reaches a page that is up over the room (parked) too: it asks
 // the server's revision every half minute and loads again, unseen, when
@@ -3853,8 +3854,15 @@ function step(now, xr) {
   }
   sampleAudience(pads, xr);
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
-  // 🎮 A pad touched for the first time is named, top left, and what kind it is taken for (again if that changes: a pad with no sticks is known by its d-pad).
-  if (controller.fresh) padSaid = { text: controller.fresh.name, until: now + 5000 };
+  // 🎮 A pad touched for the first time is named, bottom right over the controls, and what kind it is taken for (again if that changes: a pad with no sticks is known by its d-pad). The server is told once what it says of itself, so a kind not met before can be given its drawing (pad-art.mjs).
+  if (controller.fresh) {
+    padSaid = { text: controller.fresh.name, until: now + 5000 };
+    const { id, layout, buttons, axes, mapping } = controller.fresh;
+    if (!padsTold.has(`${id}|${layout}`)) {
+      padsTold.add(`${id}|${layout}`);
+      send({ type: 'pad', id, layout, buttons, axes, mapping });
+    }
+  }
   if (!xr) { xrTable = null; xrBody = false; }
   inHeadset = !!xr;
   if (xr) {
@@ -4779,6 +4787,7 @@ function step(now, xr) {
     pair: pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
     controller: controller.id,
     padLayout: controller.layout,
+    padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
     agents: agentLink.agents,
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
@@ -4899,8 +4908,7 @@ function step(now, xr) {
     wire: !sheetOpen || down ? null
       : ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held
         ? { text: `no word from the server ${((now - connection.lastSnapshot) / 1000).toFixed(1)} s`, color: 0xffe066 }
-        : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 }
-        : padSaid && now < padSaid.until ? { text: padSaid.text, color: 0x8fd3ff } : null,
+        : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 } : null,
     cursor: cursorAim ? mouseAt : null,
     pointerSource,
     handlePoint: pointerSource === 'mouse' && !locked() ? mouseAt : null,
