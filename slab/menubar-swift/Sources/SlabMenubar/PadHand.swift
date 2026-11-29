@@ -18,6 +18,7 @@ import GameController
 ///   LB + d-pad     the arrow keys
 ///   RB             the zoom lens on the window under the pointer (as ⌃⌃)
 ///   Y, held        the radial menu: aim with the left stick, let go to fire
+///   HOME, or
 ///   SELECT+START   hand the pad over: to the Mac if the app in front has
 ///                  it, to the app if the Mac has it
 ///
@@ -68,6 +69,7 @@ final class PadHand {
     private var lastRest: TimeInterval = 0
     private var stance: Stance = .auto
     private var chordWas = false
+    private var cameFrom: NSRunningApplication? // the pad app HOME took the pad from, to go back to
     private var talkAt: TimeInterval = 0
 
     private var was = Buttons()
@@ -121,6 +123,8 @@ final class PadHand {
         ) { [weak self] _ in
             // A new app in front is asked afresh whose the pad is.
             guard let self else { return }
+            // (Slab coming in front is HOME's own doing: the pad stays taken.)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier, self.stance == .taken { return }
             self.stance = .auto
             if self.timer != nil, !self.mine { self.rest() }
         }
@@ -164,6 +168,7 @@ final class PadHand {
     }
 
     private func chord(_ g: GCExtendedGamepad) -> Bool {
+        if g.buttonHome?.isPressed ?? false { return true }
         if let select = g.buttonOptions { return select.isPressed && g.buttonMenu.isPressed }
         return (g.leftThumbstickButton?.isPressed ?? false) && (g.rightThumbstickButton?.isPressed ?? false)
     }
@@ -192,12 +197,24 @@ final class PadHand {
         wake()
     }
 
+    /// HOME, or SELECT+START. From an app that reads the pad: that app is put
+    /// behind (Slab comes in front of it, so it lets go of the pointer and
+    /// stops hearing the pad) and the pad is the Mac's. Again: back in front
+    /// of that app, and the pad is its own.
     private func handOver() {
-        if mine {
+        if let app = cameFrom, !app.isTerminated, mine {
+            cameFrom = nil
+            rest()
+            stance = .auto
+            app.activate(options: [.activateIgnoringOtherApps])
+            PadBadge.shared.say("pad → \(app.localizedName ?? "the app")")
+        } else if mine {
             stance = .dropped
             rest()
             PadBadge.shared.say("pad → \(frontApp?.localizedName ?? "the app")")
         } else {
+            cameFrom = readsPad(frontApp) ? frontApp : nil
+            if cameFrom != nil { NSApp.activate(ignoringOtherApps: true) }
             stance = .taken
             wake(quiet: true)
             PadBadge.shared.say("pad → Mac")

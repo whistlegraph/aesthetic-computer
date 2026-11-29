@@ -230,7 +230,7 @@ private final class PadDeckView: NSView {
         // Select and start.
         pill(CGRect(x: 160, y: 62, width: 20, height: 9), lit: r.select)
         pill(CGRect(x: 192, y: 62, width: 20, height: 9), lit: r.start)
-        words(r.select ? "+ start: hand over" : "esc", at: CGPoint(x: r.select ? 186 : 202, y: 50), lit: r.start || r.select)
+        words(r.select ? "+ start: hand over" : "esc · home: app", at: CGPoint(x: 186, y: 50), lit: r.start || r.select)
 
         // Right stick, face buttons.
         stick(CGPoint(x: 230, y: 116), radius: 24, lean: r.right)
