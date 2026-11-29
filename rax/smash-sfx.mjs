@@ -51,6 +51,34 @@ export function pulse(kg, metres, sr = 48000, mic = 128) {
   return { samples: out, peakPa: peak, seconds: positive, clipped: peak > top };
 }
 
+// A gun's report, as samples: more than its shock. `pulse` alone is a crack a millisecond long, which a
+// speaker gives as a tick. What makes a shot a shot is what follows it:
+//   the jet    the gas still leaving the muzzle behind the shock, a roar of low noise that is gone in a
+//              few hundredths of a second, longer and lower for a bigger charge;
+//   the hollow the blast in the space it is fired in: it comes back off the ground and the walls close
+//              by a few milliseconds apart, each return duller and weaker, which is a tube's or a room's
+//              own note under the crack (a comb: its period is the way there and back);
+//   the slaps  the far walls, tens of milliseconds on, and the last of it dying away.
+// `grams` of TNT's worth at the muzzle, heard `metres` off. Pure: runs under node.
+export function report(grams = 1.5, metres = 1.5, sr = 48000) {
+  const p = pulse(grams / 1000, metres, sr), size = Math.cbrt(grams), seconds = .5 + .16 * size, n = Math.ceil(seconds * sr), d = new Float32Array(n), r = rng(11 + Math.round(grams * 10));
+  d.set(p.samples.subarray(0, Math.min(n, p.samples.length)));
+  // the jet: noise through two poles, lower for a bigger charge, let go fast
+  const k = 1 - Math.exp((-2 * Math.PI * 1100) / size / sr), tau = .028 + .022 * size;
+  let a = 0, b = 0;
+  for (let i = 0; i < n; i++) { const t = i / sr; a += k * (r() * 2 - 1 - a); b += k * (a - b); d[i] += b * 5 * Math.min(1, .5 * size) * Math.exp(-t / tau) * Math.min(1, t / .0004); }
+  // the hollow: three ways there and back, each its own length, each return duller than what it returns
+  for (const [ms, back, dull] of [[5.3 + 1.4 * size, .62, .22], [8.9 + 1.1 * size, .5, .16], [13.7, .38, .12]]) {
+    const D = Math.round((ms / 1000) * sr); let low = 0;
+    for (let i = D; i < n; i++) { low += dull * (d[i - D] - low); d[i] += back * low; }
+  }
+  // the slaps: far walls, once each, and the tail let down to nothing
+  const dry = d.slice();
+  for (const [ms, level] of [[41, .34], [73, .22], [127, .15], [211, .09]]) { const D = Math.round((ms / 1000) * sr); for (let i = D; i < n; i++) d[i] += level * dry[i - D]; }
+  for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i] * .9) * Math.min(1, (n - i) / (.25 * n));
+  return d;
+}
+
 export class SmashSfx {
   // audio: the page's AudioContext. output(at): the node a sound at { x, y, z } goes to.
   constructor(audio, { output = () => audio.destination, most = 48, master = .5, perBlow = 6 } = {}) {
@@ -98,6 +126,16 @@ export class SmashSfx {
     return p;
   }
   // A gun: its muzzle blast is a small charge, a gram or two of TNT's worth for a rifle.
-  shot({ grams = 1.5, metres = 2 } = {}, at = null) { return this.blast({ kg: grams / 1000, metres }, at); }
+  // (Its whole report, made once for each charge and kept: the shock, the jet behind it, the hollow of the space and its slaps.)
+  shot({ grams = 1.5, metres = 2, level = .6 } = {}, at = null) { // (`level`: a gun fired many times a second is turned down, its reports lying over one another)
+    const a = this.audio, key = `${grams}:${metres}`, kept = (this.reports ||= new Map());
+    let buf = kept.get(key);
+    if (!buf) { const d = report(grams, metres, a.sampleRate); buf = a.createBuffer(1, d.length, a.sampleRate); buf.getChannelData(0).set(d); kept.set(key, buf); }
+    const src = a.createBufferSource(), hp = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = buf; src.playbackRate.value = .97 + Math.random() * .06; // (no two shots quite the same)
+    hp.type = 'highpass'; hp.frequency.value = 45; g.gain.value = this.master * level;
+    src.connect(hp).connect(g).connect(this.output(at)); src.start();
+    return buf;
+  }
 }
 export { MATERIALS, AIR, reflected };
