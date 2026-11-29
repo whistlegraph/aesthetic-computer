@@ -1,6 +1,6 @@
 import { glyphs as chunky } from './chunky-font.mjs';
 import { smallWidth } from './paint.mjs';
-import { m30Hint } from './controller.mjs';
+import { padHint } from './controller.mjs';
 // Coloured runs of pixel text: syntax colours for Aesel's code, controller
 // face buttons as coloured badges, and verbs in the dev strip.
 
@@ -30,16 +30,17 @@ export const BUTTONS = {
   START: { fill: 0x5a5f70, ink: 0xffffff },
   BACK: { fill: 0x5a5f70, ink: 0xffffff },
 };
-// 🎮 The 8BitDo M30 has its own names (C and Z on the face, L and R on the edge) and its own colours: green A, yellow B, blue C, grey X Y Z, a red START.
+// 🎮 A pad with no sticks is spoken of in its own buttons (controller.mjs). The 8BitDo M30 has its own names (C and Z on the face, L and R on the edge) and its own colours: green A, yellow B, blue C, grey X Y Z, a red START.
 const GREY = { fill: 0x5a5f70, ink: 0xffffff };
-const M30_BUTTONS = {
-  ...BUTTONS, A: { fill: 0x3fb950, ink: 0xffffff }, B: { fill: 0xf5c518, ink: 0x181818 }, C: { fill: 0x4a90e2, ink: 0xffffff },
-  X: GREY, Y: GREY, Z: GREY, L: { fill: 0xe5534b, ink: 0xffffff }, R: { fill: 0xe5534b, ink: 0xffffff }, START: { fill: 0xe5534b, ink: 0xffffff },
+const RED = { fill: 0xe5534b, ink: 0xffffff };
+const STICKLESS = {
+  m30: { ...BUTTONS, A: { fill: 0x3fb950, ink: 0xffffff }, B: { fill: 0xf5c518, ink: 0x181818 }, C: { fill: 0x4a90e2, ink: 0xffffff }, X: GREY, Y: GREY, Z: GREY, L: RED, R: RED, START: RED },
+  dpad: { ...BUTTONS, L: GREY, R: GREY },
 };
 let layout = 'standard';
-export const setPadLayout = (name) => { layout = name === 'm30' ? 'm30' : 'standard'; };
+export const setPadLayout = (name) => { layout = STICKLESS[name] ? name : 'standard'; };
 export const padLayoutShown = () => layout;
-const inks = (badge) => (layout === 'm30' ? M30_BUTTONS : BUTTONS)[badge] || GREY;
+const inks = (badge) => (STICKLESS[layout] || BUTTONS)[badge] || GREY;
 // A badge lights white while its button is held.
 const LIT = { fill: 0xffffff, ink: 0x181818 };
 // 🎮 The d-pad is drawn, not spelled: a small cross with the arm that is meant lit ([D>] right, [D<] left, [D^] up, [Dv] down, [DH] left and right, [DV] up and down, [D+] any). Seven units square.
@@ -106,7 +107,7 @@ export function animateSpans(spans, now) {
 export function hintSpans(line, color = THEME.text, own = false) {
   const spans = [];
   let at = 0;
-  if (layout === 'm30' && !own) line = m30Hint(line);
+  if (layout !== 'standard' && !own) line = padHint(line, layout);
   for (const m of line.matchAll(/\[(LB|LT|RB|RT|L3|LS|RS|START|BACK|D[<>^v+HV]|[ABCXYZLR])\]|\{([^}]+)\}/g)) {
     if (m.index > at) spans.push({ text: line.slice(at, m.index), color });
     if (m[1]) spans.push({ badge: m[1] });

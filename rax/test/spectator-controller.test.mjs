@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Room} from '../room.mjs';
-import {Controller,stick,lookCurve,OUTER,LOOK_CURVE,padLayout,m30Hint} from '../controller.mjs';
+import {Controller,stick,lookCurve,OUTER,LOOK_CURVE,padLayout,padName,padHint} from '../controller.mjs';
 import {moveFreecam} from '../freecam.mjs';
 import {parseSource,sourceFrame} from '../object-language.mjs';
 
@@ -47,23 +47,28 @@ test('controller deadzone, edge actions, disconnect and pane focus',()=>{
 test('an 8BitDo M30 is known by name and plays without sticks', () => {
   assert.equal(padLayout('8BitDo M30 gamepad (STANDARD GAMEPAD)'), 'm30');
   assert.equal(padLayout('8BitDo Pro test'), 'standard');
+  assert.equal(padName('8BitDo M30 gamepad (STANDARD GAMEPAD)'), '8BitDo M30');
+  assert.equal(padName('Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)'), 'DualSense');
   const c = new Controller();
   const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
   const pads = [{ id: '8BitDo M30 gamepad (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', buttons, axes: [0, 0, 0, 0] }];
   const press = (...on) => { buttons.forEach((b, i) => (b.pressed = on.includes(i))); return c.sample(pads); };
-  press();
+  press(); assert.equal(c.fresh, null, 'untouched, nothing is said');
   let s = press(12, 15); // up and right: walk, turning
   assert.equal(c.layout, 'm30');
+  assert.deepEqual(c.fresh, { name: '8BitDo M30', layout: 'm30' }, 'first touched, it is named');
   assert.ok(s.fwd > 0 && s.lookX > 0 && !s.right && !s.lookY);
   assert.ok(!s.dup && !s.dright, 'the d-pad alone opens nothing');
   assert.ok(c.held.includes('D+'));
-  s = press(6, 12); // R held: the zoom, and up looks up
-  assert.equal(s.lt, 1); assert.ok(!s.fwd && s.lookY < 0);
-  s = press(4, 14); // L held: the build ring, pointed at with the d-pad
-  assert.ok(s.buildHeld && s.lookX < 0 && !s.fwd);
+  s = press(12); assert.equal(c.fresh, null, 'and named once');
+  s = press(4, 12); assert.ok(s.right < 0 && s.fwd > 0 && !s.buildHeld, 'L steps left, still walking');
+  s = press(6); assert.ok(s.right > 0 && !s.lt, 'R steps right');
+  s = press(4, 6, 12); assert.ok(!s.right && !s.fwd && s.lookY < 0, 'L and R: the d-pad looks');
   press();
   s = press(2); assert.equal(s.prompt, false, 'X waits');
   s = press(2, 15); assert.ok(s.dright && !s.lookX, 'X held, the d-pad is a d-pad');
+  s = press(2, 4, 14); assert.ok(s.buildHeld && s.lookX < 0, 'X and L: the build ring, picked in with the d-pad');
+  s = press(2, 6); assert.equal(s.lt, 1, 'X and R: the zoom');
   s = press(); assert.equal(s.prompt, false, 'and that X was a shift');
   press(2); s = press(); assert.equal(s.prompt, true, 'X alone, let go, is X');
   assert.equal(press().prompt, false);
@@ -72,9 +77,28 @@ test('an 8BitDo M30 is known by name and plays without sticks', () => {
   s = press(7); assert.ok(s.use, 'C is RT');
   press(); s = press(5); assert.ok(s.focus, 'Z is RB');
   press();
-  assert.equal(m30Hint('[RB] lock on / [DH] next'), '[Z] lock on / [X][DH] next');
-  assert.equal(m30Hint('[RS] cursor / [RT] press'), '[R][D+] cursor / [C] press');
+  assert.equal(padHint('[RB] lock on / [DH] next', 'm30'), '[Z] lock on / [X][DH] next');
+  assert.equal(padHint('[RS] cursor / [RT] press', 'm30'), '[L][R][D+] cursor / [C] press');
   assert.ok(!c.sample([]).fwd); assert.equal(c.layout, 'standard');
+});
+test('a pad that gives another pad\'s name is known as stickless by its d-pad, until a stick stirs', () => {
+  const c = new Controller();
+  const buttons = Array.from({ length: 18 }, () => ({ pressed: false, value: 0 }));
+  const pad = { id: 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 05c4)', index: 0, connected: true, mapping: 'standard', buttons, axes: [0.004, 0.004, 0.004, 0.004] };
+  const press = (...on) => { buttons.forEach((b, i) => (b.pressed = on.includes(i))); return c.sample([pad]); };
+  press();
+  let s = press(0); assert.equal(c.layout, 'standard'); assert.equal(c.fresh.name, 'DualShock 4'); assert.ok(s.jump);
+  s = press(12); assert.equal(c.layout, 'dpad'); assert.ok(s.fwd > 0 && !s.dup, 'its d-pad walks');
+  assert.match(c.fresh.name, /no sticks/);
+  s = press(4); assert.ok(s.right < 0, 'L steps aside');
+  pad.axes = [0.4, 0.004, 0.004, 0.004];
+  s = press(12); assert.equal(c.layout, 'standard', 'a stick stirred: a stick pad after all'); assert.ok(s.dup && s.right > 0);
+  assert.equal(c.fresh.name, 'DualShock 4');
+  // One that says it is an Xbox pad (the M30 by wire) is taken for six-faced.
+  const d = new Controller(), b2 = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+  const x = { id: 'GamePad-1 (STANDARD GAMEPAD Vendor: 045e Product: 028e)', index: 0, connected: true, mapping: 'standard', buttons: b2, axes: [0, 0, 0, 0] };
+  d.sample([x]); b2[15].pressed = true; s = d.sample([x]);
+  assert.equal(d.layout, 'm30'); assert.ok(s.lookX > 0 && !s.dright); assert.equal(d.fresh.name, 'GamePad-1: no sticks, the d-pad moves');
 });
 test('drone roll follows the held bumpers and cancels when both are held', () => {
   const controller = new Controller();

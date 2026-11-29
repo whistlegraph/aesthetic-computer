@@ -834,6 +834,7 @@ function toggleStats() {
   statsShown = !statsShown;
   try { localStorage.setItem(chartKey, statsShown ? '1' : '0'); } catch {}
 }
+let padSaid = null; // 🎮 { text, until }: the pad just touched, named for a few seconds
 const extrasSeen = new Set(); // a controller's buttons past the standard ones, as they are first pressed
 // 🔄 New code reaches a page that is up over the room (parked) too: it asks
 // the server's revision every half minute and loads again, unseen, when
@@ -3613,6 +3614,8 @@ function step(now, xr) {
   }
   sampleAudience(pads, xr);
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
+  // 🎮 A pad touched for the first time is named, top left, and what kind it is taken for (again if that changes: a pad with no sticks is known by its d-pad).
+  if (controller.fresh) padSaid = { text: controller.fresh.name, until: now + 5000 };
   if (!xr) { xrTable = null; xrBody = false; }
   inHeadset = !!xr;
   if (xr) {
@@ -3783,7 +3786,7 @@ function step(now, xr) {
       right = Math.hypot(gamepad.lookX, gamepad.lookY);
     if (controller.id) {
       const before = radial.selected;
-      if (controller.layout === 'm30') radial.point(gamepad.right || gamepad.lookX, gamepad.fwd || -gamepad.lookY); // (its d-pad is half of each stick)
+      if (controller.layout !== 'standard') radial.point(gamepad.lookX || gamepad.right, gamepad.fwd || -gamepad.lookY); // (a pad with no sticks: its d-pad is half of each)
       else if (left >= right) radial.point(gamepad.right, gamepad.fwd);
       else radial.point(gamepad.lookX, -gamepad.lookY);
       if (radial.selected !== before && radial.selected >= 0) sfx.ringMove(radial.selected);
@@ -4478,7 +4481,7 @@ function step(now, xr) {
       : { text: `wait for wave ${snapshot.wave + 1} on the bell`, count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null,
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
-    stickAim: gamepad?.lookRaw ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
+    stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
     trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve, value: rtCurve.at(-1) ?? (keys.has('KeyF') || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
@@ -4613,7 +4616,8 @@ function step(now, xr) {
     wire: !sheetOpen || down ? null
       : ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held
         ? { text: `no word from the server ${((now - connection.lastSnapshot) / 1000).toFixed(1)} s`, color: 0xffe066 }
-        : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 } : null,
+        : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 }
+        : padSaid && now < padSaid.until ? { text: padSaid.text, color: 0x8fd3ff } : null,
     cursor: cursorAim ? mouseAt : null,
     pointerSource,
     handlePoint: pointerSource === 'mouse' && !locked() ? mouseAt : null,
@@ -4637,7 +4641,7 @@ function step(now, xr) {
     bare: !!xr || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
     held: {
       keys: [...keys],
-      pad: controller.layout === 'm30' ? controller.held : [
+      pad: controller.layout !== 'standard' ? controller.held : [
         ...['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3'].filter((_, i) => controller.previous[i]),
         ...(gamepad.fwd || gamepad.right ? ['LS'] : []),
         ...(gamepad.lookX || gamepad.lookY ? ['RS'] : []),

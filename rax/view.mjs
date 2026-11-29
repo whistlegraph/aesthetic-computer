@@ -75,16 +75,6 @@ export const LEGEND = {
     '[START] prompt / [D>] $ menu / [DV] density',
     '[D<] bike: [A] up / hold [B] down',
   ],
-  // 🎮 The 8BitDo M30, which has no sticks, in its own buttons (controller.mjs): row for row as the pad's.
-  m30: [
-    '[D+] move / hold [R] [D+] look',
-    '[A] jump / [R] zoom / [Y] camera',
-    '[C] use / [X] drop',
-    '[X] paint / hold [L] build',
-    '[Z] lock or go in / [B] remove',
-    '[START] prompt / [X][D>] $ menu',
-    '[X][DV] density / [X][D<] bike',
-  ],
   touch: [],
 };
 // 🚁 A drone's controls (looking on), in the same shape.
@@ -99,13 +89,24 @@ const DRONE_LEGEND = {
     '[LT] zoom / [A] fast / [Y] drone',
     '[X] lock on / [B] warp / [BACK] full screen',
   ],
-  m30: [
-    '[D+] move / hold [R] [D+] look',
-    '[L][Z] roll / [A] fast / [Y] drone',
-    '[X] lock on / [B] warp / [BACK] full screen',
-  ],
   touch: [],
 };
+// 🎮 A pad with no sticks (controller.mjs PROFILES) has rows of its own, in the buttons it has and no others: the d-pad walks and turns, L and R step aside, and X held is the other half.
+const sticklessLegend = (p) => [
+  '[D+] move / [L] [R] strafe',
+  'hold [L][R]: [D+] look',
+  `[A] jump / [Y] camera / [${p.use}] use`,
+  `[${p.lock}] lock or go in / [B] remove`,
+  '[X] paint or drop / [START] prompt',
+  'hold [X]: [L] build / [R] zoom',
+  'hold [X]: [D>] $ menu / [D<] bike',
+  'hold [X]: [DV] density',
+];
+const sticklessDrone = () => [
+  '[D+] move / [L] [R] strafe',
+  'hold [L][R]: [D+] look / [A] fast',
+  '[X] lock on / [B] warp / [Y] drone',
+];
 // Each action has its own colour, shared by its words and its key caps, so
 // the eye finds a control by colour (2026-11-08). Separators stay dim.
 const ACTION_COLORS = {
@@ -130,8 +131,9 @@ const colourWords = (s) =>
 function legendRows(input, held = {}, table = LEGEND) {
   const down = new Set(held[input === 'keys' ? 'keys' : input] || []);
   const lit = (code) => (Array.isArray(code) ? code.some((c) => down.has(c)) : down.has(code));
-  // (An M30 has rows of its own; a table without them, as a game's, is said in its buttons by hintSpans.)
-  const own = input === 'pad' && padLayoutShown() === 'm30' && table.m30;
+  // (A pad with no sticks has rows of its own; a table that is neither of these, as a game's, is said in its buttons by hintSpans.)
+  const profile = input === 'pad' && PROFILES[padLayoutShown()];
+  const own = profile && (table === LEGEND ? sticklessLegend(profile) : table === DRONE_LEGEND ? sticklessDrone(profile) : null);
   return (own || table[input] || table.keys).map((line) => {
     const spans =
       typeof line === 'string'
@@ -170,6 +172,7 @@ import {
   drawSpans,
   smallSpanWidth,
 } from './highlight.mjs';
+import { PROFILES } from './controller.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
@@ -1953,7 +1956,7 @@ export async function createView(canvas) {
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
     pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
-    padLayout = 'standard', // 🎮 'm30': the hints are said in that pad's buttons
+    padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     seat = 0,
     third = false,
     drones = [], // 🤖 the game's dumb robots: { id, x, y, dir }
