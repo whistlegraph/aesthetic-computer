@@ -496,7 +496,7 @@ export async function createView(canvas) {
           box(c.x, c.y, front, 2 * c.r, 2 * c.r, 0.1, PLAIN_ROOF ? 0x10131c : 0xf2ecd8, PLAIN_ROOF ? 0x10131c : 0xf2ecd8, PLAIN_ROOF ? 0x10131c : 0xf2ecd8);
           for (let h = 0; h < 12; h++) {
             const a = (h / 12) * Math.PI * 2, far = c.r * 0.86, big = h % 3 === 0;
-            if (PLAIN_ROOF) box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.3, big ? 0.5 : 0.26, big ? 0.5 : 0.26, 0.4, 0xf6f1e2, 0xbdb8aa, 0xf6f1e2);
+            if (PLAIN_ROOF) { const k = c.r / 4.2; box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.2 - 0.1 * k, (big ? 0.5 : 0.26) * k, (big ? 0.5 : 0.26) * k, 0.4 * k, 0xf6f1e2, 0xbdb8aa, 0xf6f1e2); }
             else box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.06, big ? 0.34 : 0.18, big ? 0.34 : 0.18, 0.06, 0x10131c, 0x10131c, 0x10131c);
           }
         }
@@ -1272,7 +1272,7 @@ export async function createView(canvas) {
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
   let netSince = null; // When the connection went down, for the log's typing.
   // 🔭 The lens: how much of it (1: straight lines near the edge bow a good deal), and how much larger the middle is drawn under all of it. It is done to the finished picture on the card (lens-host.mjs): corner by corner it could not keep two things that lie on one another in order, and holes opened in them.
-  const LENS = 0.65, LENS_ZOOM = 1.3;
+  const LENS = 0.65, LENS_ZOOM = 1.55; // (1.3 until 2026-11-28: the eye took in too much, and everything in it was small and far)
   let lensNow = null; // what the card is told of the lens this frame
   // 🪶 Anti-aliasing: the world drawn twice as fine each way as it is shown, and averaged (lens-host.mjs). ?aa=1 turns it off, ?aa=3 is finer still.
   const AA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('aa') ? Math.max(1, Math.min(3, Number(q.get('aa')) || 1)) : 1; })();
@@ -3023,23 +3023,24 @@ export async function createView(canvas) {
       draw(clockHands[1], c.x, c.y, z - gap, 0, 0, c.r * 0.78, (m / 60) * Math.PI * 2);
       draw(clockHands[2], c.x, c.y, z - 2 * gap, 0, 0, c.r * 0.84, (s / 60) * Math.PI * 2);
       const said = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase();
-      draw(labelModel(said), c.x, c.y - c.r - 2.6, z, 0, 0, 7);
+      const k = c.r / 4.2; // (everything on the tower is as large as its face is)
+      draw(labelModel(said), c.x, c.y - c.r - 2.6 * k, z, 0, 0, 7 * k);
       // 🥁 The beat it keeps (sfx.mjs clockBeat), seen: four lamps under the time, one for each quarter of the second, the one now sounding lit: white on the kicks (the second and its half), yellow on the hats between. And the whole row of them flashes with each kick.
       if (beat) {
-        const part = (Date.now() % 1000) / 250, q = Math.floor(part), fresh = part - q < 0.45, kickNow = q % 2 === 0 && part - q < 0.3, gap = 2.1;
-        for (let k = 0; k < 4; k++) draw(clockLamps[k === q && fresh ? (k % 2 ? 1 : 3) : kickNow ? 2 : 0], c.x + (k - 1.5) * gap, c.y - c.r - 4.8, z, 0, 0, k === q && fresh ? 1.5 : 1);
+        const part = (Date.now() % 1000) / 250, q = Math.floor(part), fresh = part - q < 0.45, kickNow = q % 2 === 0 && part - q < 0.3, gap = 2.1 * k;
+        for (let n = 0; n < 4; n++) draw(clockLamps[n === q && fresh ? (n % 2 ? 1 : 3) : kickNow ? 2 : 0], c.x + (n - 1.5) * gap, c.y - c.r - 4.8 * k, z, 0, 0, (n === q && fresh ? 1.5 : 1) * k);
       }
-      // 📋 The board, under the time and the lamps: everyone with a body here, by handle, with their kills and their deaths, most kills first, six at the most. Large enough to be read from the roof through the zoom.
+      // 📋 The board, over the face and the wait's lamps, from under the tower's cap down (it stood under the time until the tower came down to eye level, 2026-11-28: under the time is now under the roof's edge): everyone with a body here, by handle, with their kills and their deaths, most kills first, six at the most. Large enough to be read from the roof through the zoom.
       {
         const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', k: board[m.seat][0], d: board[m.seat][1] })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6);
-        rows.forEach((row, n) => draw(labelModel(`${row.name.slice(0, 14)}  ${row.k} k  ${row.d} d`), c.x, c.y - c.r - 6.6 - n * 1.5, z, 0, 0, 5.5));
+        rows.slice(0, 5).forEach((row, n) => draw(labelModel(`${row.name.slice(0, 14)}  ${row.k} k  ${row.d} d`), c.x, c.top - 1.4 - n * 1.5 * k, z, 0, 0, 5.5 * k));
       }
       // ⏳ While a wave is waited for, the wait is on the tower: a row of lamps over the face, one for each second between two bells, lit one by one from the left; the last three red and blinking. Full, the bell.
       if (goal?.tag === 'clock') {
         const n = BELL_MS / 1000, done = Math.floor(Date.now() / 1000) % n, step = (2 * c.r + 2) / n;
         for (let k = 0; k < n; k++) {
           const late = k >= n - 3, on = k <= done, blink = late && on && done >= n - 3 && Math.floor(now / 160) % 2;
-          draw(clockLamps[!on ? 0 : late ? (blink ? 3 : 2) : 1], c.x + (k - (n - 1) / 2) * step, c.y + c.r + 1.5, z, 0, 0, step * (on ? 0.8 : 0.5));
+          draw(clockLamps[!on ? 0 : late ? (blink ? 3 : 2) : 1], c.x + (k - (n - 1) / 2) * step, c.y + c.r + 1.5 * k, z, 0, 0, step * (on ? 0.8 : 0.5));
         }
       }
     }
@@ -4029,8 +4030,12 @@ export async function createView(canvas) {
         goalBand = { half: spanWidthOf(word, unit) / 2 + 4 * unit, bottom: out - 10 * unit, top: out + 8 * unit };
         drawSpans({ rect, text }, word, 0, out + 6 * unit, unit, { shadow: INK });
         // ✳️ (A goal may have a symbol: it stands before its word, in the word's colour.)
-        // (Its eight rows are the letters' own eight, top to top and foot on the line they stand on, with four clear columns between it and the word. The word stays in the middle, over the crosshair: the symbol hangs off its left.)
-        if (goal.symbol) drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit, out + 6 * unit + 2 * unit, unit, goal.color);
+        // ✳️ A goal's symbol is in the crosshair itself, on its middle, where the eye already is: it shivers a square either way and flashes white, so it is seen without being read. While there is something to aim at (a head, a boss) the middle is the aim's, and the symbol stands before the word instead: its rows the letters' own, four clear columns between.
+        if (goal.symbol) {
+          const jx = Math.round(Math.sin(now / 37) * 1.3) * unit, jy = Math.round(Math.cos(now / 29) * 1.3) * unit, ink = Math.floor(now / 130) % 4 === 0 ? 0xffffff : goal.color;
+          if (goal.tag === 'head') drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit + jx, out + 8 * unit + jy, unit, ink);
+          else drawSymbol(rect, goal.symbol, -4 * unit + jx, 4 * unit + jy, unit, ink);
+        }
         if (num) drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
       });
       projector.overlay(m, W, H);

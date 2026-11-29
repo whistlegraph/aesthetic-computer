@@ -133,7 +133,8 @@ export function slabOf(half = WORLD) {
 // second and strikes a bell every BELL_MS; at the stage a wave of heads comes
 // on the bell (match.mjs), so the clock is what the room is waiting for.
 // 🪧 West of it, on the side of a building, a billboard that runs KidLisp.
-export const CLOCK = { x: 0, z: 36, y: 21, r: 4.2, top: 30 };
+// (Smaller and nearer since 2026-11-28, @jeffrey: "the fov and clocktower / scale of the game is too large … more eye level". It stood 36 m off and 30 m over the roof with its face 21 m up, and was looked up at; its face is now a little over a head's height, 22 m off.)
+export const CLOCK = { x: 0, z: 22, y: 6, r: 2.6, top: 15.5 };
 export const BELL_MS = 15000;
 export const BILLBOARD = { codes: ['bop', 'roz', 'berz'] }; // (the KidLisp it shows, one a minute in turn: jeffrey's three, 2026-11-28. It showed @fifi's newest.)
 // 🪜 The fire escape (2026-11-27): a landing all round the roof, ESCAPE_DROP
