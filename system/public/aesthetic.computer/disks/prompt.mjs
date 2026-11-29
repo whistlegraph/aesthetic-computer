@@ -1614,6 +1614,9 @@ async function sketch($, text) {
   const typed = input?.text;
   // This visit to the prompt: a drawing that finishes after the prompt was
   // left must not pull the visitor out of wherever they went.
+  // (`leave` also runs when the word was first tried as a piece and that load
+  // missed, a moment before this: the prompt is still here, so say so.)
+  promptAway = false;
   const visit = promptVisit;
   const here = () => !promptAway && visit === promptVisit;
   making = { word, body: "" };
