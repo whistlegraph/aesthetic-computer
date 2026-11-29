@@ -5515,9 +5515,16 @@ function paint($) {
     pal.background[3] = 88;
     $.wipe(pal.background[0], pal.background[1], pal.background[2]);
     try {
+      // Asked for as a picture and laid down here, on the page's own layer,
+      // so the code is written over it and not the other way round.
       const source = makingPreview(making.body);
-      if (source) $.kidlisp(0, 0, $.screen.width, $.screen.height, source);
-    } catch {}
+      const picture = source ? $.kidlisp(0, 0, $.screen.width, $.screen.height, source, { noPaste: true }) : null;
+      if (picture) $.paste(picture, 0, 0);
+      if (making.seen !== source.length) {
+        making.seen = source.length;
+        console.log("🪄 making", making.word, "lines", source ? source.split("\n").length : 0, "picture", !!picture, "text", $.system.prompt.input.text?.length, "canType", $.system.prompt.input.canType);
+      }
+    } catch (err) { console.log("🪄 making failed", err?.message); }
     $.needsPaint();
   } else if (curtainClear) {
     // A veil of the curtain's own colour: the world reads through it, faded.
