@@ -314,6 +314,7 @@ function clearSketchGlobals() {
 export function looksLikeP5Sketch(source) {
   if (typeof source !== "string") return false;
   if (source.trimStart().startsWith("--")) return false;
+  if (/^\s*\/\/\s*(lp|libprocessing)\b/i.test(source)) return false; // A libprocessing sketch (lib/lp.mjs).
   if (/(?:^|\n)\s*export\s/.test(source)) return false;
   return /(?:^|\n)\s*function\s+(setup|draw)\s*\(/.test(source);
 }

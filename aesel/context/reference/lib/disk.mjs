@@ -86,6 +86,7 @@ import * as lisp from "./kidlisp.mjs";
 import { isKidlispSource, fetchCachedCode, fetchKidlispMetadata, getCachedCode, initPersistentCache, getCachedCodeMultiLevel, saveCodeToAllCaches, enableKidlispConsole, enableKidlispTrace, disableKidlispTrace, clearExecutionTrace, postExecutionTrace } from "./kidlisp.mjs"; // Add lisp evaluator.
 import { makeP5WorkerModule, looksLikeP5Sketch } from "./p5-worker.mjs"; // .js pieces → real p5 in this worker (Option B).
 import * as l5 from "./l5.mjs";
+import * as lp from "./lp.mjs"; // .lp pieces → libprocessing, played on the main thread by lp-host.mjs.
 
 import { qrcode as qr, ErrorCorrectLevel } from "../dep/@akamfoad/qr/qr.mjs";
 import { microtype, MatrixChunky8 } from "../disks/common/fonts.mjs";
@@ -839,6 +840,7 @@ let PERF_MODE = false; // Whether to show KidLisp performance/FPS HUD
 let AUTO_SCALE_MODE = false; // Whether to enable auto-density scaling to maintain target FPS
 let SPOOF_AUDIO_MODE = false; // Whether to generate synthetic audio data (for headless captures)
 let NOGAP_MODE = false; // Whether gap is disabled (nogap URL param)
+let HEAT_MODE = false; // ?heat: send only what changed, and show it (bios tints it)
 // View flags remembered for the worker's life (lib/params.mjs); `jump` carries
 // the ledger's `carry: jump` names from here, and `$.queryParams` reads it.
 const paramStore = createParamStore();
@@ -1337,6 +1339,7 @@ const defaults = {
 };
 
 let loadAfterPreamble = null;
+let firstBootStore = null; // Store reads asked for at init, taken by the first boot.
 let hotSwap = null;
 
 // 🔎 NoPaint
@@ -2695,8 +2698,10 @@ const store = {
     // TODO: Turn the existing key into a retrieval function / promise?
   },
   retrieve: function (key, method = "local") {
+    // Every caller waiting on a key is answered: two retrievals of one key in
+    // flight (a boot prefetch and a piece, say) must not orphan the first.
     const promise = new Promise((resolve) => {
-      storeRetrievalResolutions[key] = resolve;
+      (storeRetrievalResolutions[key] ||= []).push(resolve);
     });
 
     send({ type: "store:retrieve", content: { key, method } });
@@ -2749,7 +2754,178 @@ let videoSwitching = false;
 let preloadPromises = {};
 let inFocus;
 const frameChart = createFrameChart();
-const fpsHud = { on: false, gc: 0, lastGcAt: 0, sentinel: null, rows: [] };
+const fpsHud = { on: false, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
+
+// ⏱️ Where the worker's time goes, for the fps HUD: each second, how much of
+// it the worker was busy (every message, timed where it arrives) and how long
+// a paint took (piece paint to send). The HUD's `cpu` bar is the whole web
+// process; what the worker doesn't account for is the main thread and WebKit.
+const workTime = {
+  at: 0, busy: 0, sim: 0, steps: 0, paint: 0, frames: 0, paintStart: 0,
+  last: null, // { busy: 0–1, paintMs: per frame } for the last whole second
+};
+function workTimeRoll() {
+  const now = performance.now();
+  if (!workTime.at) workTime.at = now;
+  const span = now - workTime.at;
+  if (span < 1000) return;
+  workTime.last = {
+    busy: workTime.busy / span,
+    paintMs: workTime.frames ? workTime.paint / workTime.frames : 0,
+  };
+  workTime.at = now;
+  workTime.busy = workTime.sim = workTime.steps = workTime.paint = workTime.frames = 0;
+}
+
+// 🌡️ Heat (?heat). The worker keeps the last frame it sent and compares each
+// new one to it as 32-bit words. Rows are read in bands of 16; in each band
+// the 16px tiles that changed are marked, runs of them become rectangles, and
+// rectangles stacked band over band merge. Only those rectangles go out —
+// the caret, a sparkle, the fps graph each send their own patch instead of one
+// box spanning them all. Nothing changed sends nothing (and lets a background
+// window rest); too many patches or most of the screen sends the whole frame.
+// bios writes each patch in place and tints it, so the screen shows a live
+// map of what repaints. The fps HUD carries the numbers.
+const heat = {
+  prev: null, width: 0, height: 0,
+  paintStart: 0, paintMs: 0, diffMs: 0, area: 0, boxes: 0,
+  sent: { none: 0, part: 0, full: 0 }, last: { none: 0, part: 0, full: 0 }, lastAt: 0,
+};
+const HEAT_TILE = 16;
+const HEAT_FULL_AREA = 0.6; // past this share of the screen, send it all
+const HEAT_MAX_BOXES = 32;
+
+// The rectangles that differ from the last frame sent, [] when none do, or
+// undefined for "send the whole frame". Keeps `heat.prev` current.
+function heatChangedBoxes(screen) {
+  const { width: w, height: h, pixels } = screen;
+  const cur = new Uint32Array(pixels.buffer, pixels.byteOffset, w * h);
+  if (!heat.prev || heat.width !== w || heat.height !== h) {
+    heat.prev = new Uint32Array(cur);
+    heat.width = w;
+    heat.height = h;
+    return undefined;
+  }
+  const prev = heat.prev;
+  const tilesX = Math.ceil(w / HEAT_TILE);
+  const marks = new Uint8Array(tilesX);
+  const boxes = [];
+  let open = new Map(); // "x,w" → box still growing downward
+  let area = 0;
+  for (let y0 = 0; y0 < h; y0 += HEAT_TILE) {
+    const y1 = Math.min(h, y0 + HEAT_TILE);
+    marks.fill(0);
+    let any = false;
+    for (let y = y0; y < y1; y += 1) {
+      const row = y * w;
+      let x = 0;
+      while (x < w) {
+        if (cur[row + x] !== prev[row + x]) {
+          const t = (x / HEAT_TILE) | 0;
+          marks[t] = 1;
+          any = true;
+          x = (t + 1) * HEAT_TILE; // the rest of this tile is already marked
+        } else x += 1;
+      }
+    }
+    const next = new Map();
+    if (any) {
+      for (let t = 0; t < tilesX; t += 1) {
+        if (!marks[t]) continue;
+        let u = t;
+        while (u + 1 < tilesX && marks[u + 1]) u += 1;
+        const x = t * HEAT_TILE, bw = Math.min(w, (u + 1) * HEAT_TILE) - x;
+        const key = x + "," + bw;
+        const above = open.get(key);
+        if (above) {
+          above.h = y1 - above.y; // grow the patch from the band above
+          next.set(key, above);
+        } else {
+          const box = { x, y: y0, w: bw, h: y1 - y0 };
+          boxes.push(box);
+          next.set(key, box);
+        }
+        t = u;
+      }
+    }
+    open = next;
+    if (boxes.length > HEAT_MAX_BOXES) break;
+  }
+  for (const b of boxes) area += b.w * b.h;
+  if (boxes.length > HEAT_MAX_BOXES || area > HEAT_FULL_AREA * w * h) {
+    prev.set(cur);
+    return undefined;
+  }
+  for (const b of boxes) {
+    for (let y = b.y; y < b.y + b.h; y += 1) {
+      const at = y * w + b.x;
+      prev.set(cur.subarray(at, at + b.w), at);
+    }
+  }
+  return boxes;
+}
+
+// The dirty-box shape the send path takes: the patches' union as its box,
+// and every patch's pixels packed one after another.
+function heatDirtyBox(boxes) {
+  let x0 = Infinity, y0 = Infinity, x1 = 0, y1 = 0;
+  for (const b of boxes) {
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+  }
+  const union = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  return {
+    croppedBox: () => union,
+    crop: (image) => {
+      let size = 0;
+      for (const b of boxes) size += b.w * b.h * 4;
+      const out = new Uint8ClampedArray(size);
+      let o = 0;
+      for (const b of boxes) {
+        for (let row = 0; row < b.h; row += 1) {
+          const at = (b.x + (b.y + row) * image.width) * 4;
+          out.set(image.pixels.subarray(at, at + b.w * 4), o);
+          o += b.w * 4;
+        }
+      }
+      return out;
+    },
+  };
+}
+
+function heatRows() {
+  const now = performance.now();
+  if (now - heat.lastAt > 1000) {
+    heat.last = heat.sent;
+    heat.sent = { none: 0, part: 0, full: 0 };
+    heat.lastAt = now;
+  }
+  const { none, part, full } = heat.last;
+  return [
+    `heat ${(heat.area * 100).toFixed(1)}% ${heat.boxes.toFixed(0)}b ${heat.diffMs.toFixed(2)}ms`,
+    `paint ${heat.paintMs.toFixed(1)}ms`,
+    `sent ${part}p ${full}f ${none}-`,
+  ];
+}
+// The HUD's bars under the graph: the worker's busy share, paint per frame
+// against a 60 Hz frame, and — when the host can see its processes (the Mac
+// app) — the page's and the GPU's CPU, and memory.
+function fpsHudMeters() {
+  const rows = [], w = workTime.last, native = fpsHud.native;
+  const mb = (n) => n >= 1024 ? `${(n / 1024).toFixed(1)}G` : `${Math.round(n)}M`;
+  if (w) {
+    rows.push({ label: "wk", value: w.busy, text: `${Math.round(w.busy * 100)}%` });
+    rows.push({ label: "pnt", value: w.paintMs / 16.7, text: `${w.paintMs.toFixed(1)}` });
+  }
+  for (const [label, name] of [["cpu", "web"], ["gpu", "gpu"]]) {
+    const proc = native?.[name];
+    if (proc) rows.push({ label, value: proc.cpu / 100, text: `${Math.round(proc.cpu)}%` });
+  }
+  const memory = ["web", "gpu", "app"].reduce((sum, name) => sum + (native?.[name]?.mb || 0), 0) || native?.heapMB;
+  if (memory) rows.push({ label: "mem", value: memory / 4096, text: mb(memory) });
+  return rows;
+}
+
 // This worker's own collections, counted the way bios counts the page's: a
 // sentinel dropped every 100 ms that only a GC can finalize.
 const fpsHudRegistry = typeof FinalizationRegistry === "function"
@@ -6587,6 +6763,65 @@ async function prefetchPicture(code) {
   }
 }
 
+// The background a KidLisp source opens with, as wipe() arguments, or null:
+// its first line when that line is a fade, a CSS colour word, rainbow/zebra or
+// "r g b". Mirrors KidLisp's first-line colour without touching the shared
+// instance's persistent colour, which belongs to the piece on screen.
+const kidlispBackgrounds = new Map();
+function kidlispFirstLineBackground(source) {
+  if (typeof source !== "string") return null;
+  if (kidlispBackgrounds.has(source)) return kidlispBackgrounds.get(source);
+  const first = source.split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith(";"));
+  let background = null;
+  if (first) {
+    const word = first.toLowerCase();
+    if (/^fade:\S+$/.test(first)) background = [first];
+    else if (word === "rainbow" || word === "zebra") background = [word];
+    else if (num.cssColors && Object.hasOwn(num.cssColors, word)) background = [word];
+    else if (/^\d{1,3}(\s+\d{1,3}){2,3}$/.test(first)) background = first.split(/\s+/).map(Number);
+  }
+  if (kidlispBackgrounds.size > 256) kidlispBackgrounds.clear();
+  kidlispBackgrounds.set(source, background);
+  return background;
+}
+
+// Two buffers per embedded kidlisp() region, reused frame after frame: each
+// frame clears the one not holding the previous frame, draws into it, and
+// the two trade places. A region repaints every frame, so a fresh buffer per
+// frame (megabytes for a half-screen region) kept the garbage collector
+// sweeping up gigabytes; with two, a running region allocates nothing.
+// Least recently used regions give their buffers back past the cap.
+const kidlispRegionBuffers = new Map(); // regionKey → { a, b, width, height }
+const KIDLISP_REGION_MAX = 24;
+function regionPainting(regionKey, width, height, fill) {
+  let slot = kidlispRegionBuffers.get(regionKey);
+  if (slot) kidlispRegionBuffers.delete(regionKey); // re-inserted: most recent last
+  if (!slot || slot.width !== width || slot.height !== height) slot = { a: null, b: null, width, height };
+  kidlispRegionBuffers.set(regionKey, slot);
+  while (kidlispRegionBuffers.size > KIDLISP_REGION_MAX) {
+    kidlispRegionBuffers.delete(kidlispRegionBuffers.keys().next().value);
+  }
+
+  const previous = globalKidLispInstance?.persistentPaintings?.get(regionKey);
+  const useB = previous && previous === slot.a;
+  let target = useB ? slot.b : slot.a;
+  if (!target) {
+    target = $activePaintApi.painting(width, height); // allocated once per slot
+    if (!target) return target;
+    if (useB) slot.b = target; else slot.a = target;
+  } else {
+    target.pixels.fill(0); // the same blank page a new buffer starts as
+  }
+
+  const outer = $activePaintApi;
+  const painting = new Painting();
+  $activePaintApi = painting.api;
+  $activePaintApi.screen = { width, height };
+  graph.fillBuffer(target, fill, painting, $activePaintApi);
+  $activePaintApi = outer;
+  return target;
+}
+
 const $paintApiUnwrapped = {
   // Turtle graphics: 🐢 crawl, left, right, up, down, goto, face
   // Move the turtle forward based on angle, wrapping at screen edges.
@@ -7114,12 +7349,20 @@ const $paintApiUnwrapped = {
         // Clean up the old dimension key if we found a resized previous
         if (resizedPreviousKey && resizedPreviousPainting) {
           globalKidLispInstance.persistentPaintings.delete(resizedPreviousKey);
+          kidlispRegionBuffers.delete(resizedPreviousKey); // its buffers go with it
         }
 
-        painting = $activePaintApi.painting(width, height, (api) => {
+        painting = regionPainting(regionKey, width, height, (api) => {
           // Paste previous frame to maintain animation continuity (including across resizes)
           if (previousPainting && needsFreshExecution && !shouldReset) {
             api.paste(previousPainting);
+          } else if (!previousPainting) {
+            // A region's first frame: lay the piece's first-line background
+            // (`fade:pink-gray-pink`, `red`, `rainbow`, `0 0 64`…) once, as a
+            // full-screen piece does at boot. Without it the buffer starts
+            // transparent and everything after builds on nothing.
+            const background = kidlispFirstLineBackground(resolvedSource);
+            if (background) api.wipe(...background);
           }
 
           globalKidLispInstance.setAPI(api);
@@ -7243,7 +7486,7 @@ const $paintApiUnwrapped = {
         const existingPainting = globalKidLispInstance.persistentPaintings.get(regionKey);
         // console.log(`🎨 Accumulating on existing painting for key: ${regionKey.slice(0, 50)}...`);
 
-        painting = $activePaintApi.painting(width, height, (api) => {
+        painting = regionPainting(regionKey, width, height, (api) => {
           // Paste previous state first
           api.paste(existingPainting);
           // Then add new effects on top
@@ -7661,13 +7904,13 @@ let glazeAfterReframe;
 //        resolution(display); // "display" is a global object whose width
 //                                 and height matches the hardware display
 //                                 hosting aesthetic.computer.
-let lastGap = 8;
-$commonApi.resolution = function (width, height = width, gap = 8) {
+let lastGap = 0;
+$commonApi.resolution = function (width, height = width, gap = 0) {
   if (typeof width === "object") {
     const props = width;
     height = props.height;
     width = props.width || props.height;
-    gap = props.gap === 0 ? 0 : props.gap || 8;
+    gap = props.gap ?? 0;
   }
 
   if (typeof width === "number" && typeof height === "number") {
@@ -7925,6 +8168,71 @@ async function resolveUserCode(slug) {
   }
 }
 
+// 🎨 The worker's first piece painting (piece-paint-ready), for the work
+// that waits on it. Later loads find it already true and go straight on.
+let socketTickets = 0;
+let firstPieceHasPainted = false;
+const firstPaintWaiters = [];
+function firstPiecePainted() {
+  if (firstPieceHasPainted) return;
+  firstPieceHasPainted = true;
+  for (const fn of firstPaintWaiters.splice(0)) fn();
+}
+function afterFirstPiecePaint(fn, ms = 3000) {
+  if (firstPieceHasPainted) return fn();
+  let done = false;
+  const once = () => {
+    if (done) return;
+    done = true;
+    fn();
+  };
+  firstPaintWaiters.push(once);
+  setTimeout(once, ms); // A piece that never paints its own frame.
+}
+
+// 🏎️ The first piece's source, asked for at init-from-bios so the fetch runs
+// while the display is set up and the preamble frames paint, instead of
+// after them. Only for a built-in .mjs piece (an `@handle` profile included)
+// whose URL is plain to work out here; load() takes it only if it builds the
+// very same URL, and fetches as usual otherwise or if this one failed.
+let firstPieceFetch = null; // { url, source: Promise<string|null> }
+
+function startFirstPieceFetch(parsed) {
+  if (!parsed || parsed.source || getPackMode()) return;
+  if (typeof window !== "undefined" && window.acSPIDER) return;
+  const slug = parsed.text || "";
+  let path = parsed.path || "";
+  if (!slug || slug.startsWith("$") || slug.startsWith("*")) return;
+  if (!path.startsWith("aesthetic.computer/disks/")) return;
+  if (/\.(lisp|lua|l5|lp|p5|js|mjs)$/.test(path)) return;
+  if (slug.startsWith("@") && slug.indexOf("/") === -1) {
+    path = [...path.split("/").slice(0, -1), "profile"].join("/"); // As load() does.
+  }
+  const baseUrl = getBuiltInPieceBaseUrl();
+  const resolvedPath =
+    baseUrl === "https://aesthetic.computer"
+      ? path.substring("aesthetic.computer/".length)
+      : path;
+  const url = baseUrl + "/" + resolvedPath + ".mjs";
+  firstPieceFetch = {
+    url,
+    source: fetch(url + "?v=" + Date.now(), { cache: "no-store" })
+      .then((response) => (response.ok ? response.text() : null))
+      .catch(() => null),
+  };
+}
+
+// Hands the first load() the early fetch (a promise of the source, or of
+// null if it failed) when its URL, minus the `?v=` bust, is the one
+// fetched; null otherwise. Either way it is gone after the first load.
+function takeFirstPieceSource(fullUrl) {
+  const early = firstPieceFetch;
+  if (!early) return null;
+  firstPieceFetch = null;
+  if (early.url !== String(fullUrl).split("?")[0]) return null;
+  return early.source;
+}
+
 // 2. ✔ Loading the disk.
 let originalHost;
 let firstLoad = true;
@@ -8113,7 +8421,7 @@ async function load(
 
     // if (debug) console.log("🔍 Debug path resolution:", { originalPath: path, resolvedPath, hostname, baseUrl });
 
-    if (path.endsWith('.lisp') || path.endsWith('.lua') || path.endsWith('.l5') || path.endsWith('.p5')) {
+    if (path.endsWith('.lisp') || path.endsWith('.lua') || path.endsWith('.l5') || path.endsWith('.lp') || path.endsWith('.p5')) {
       if (getPackMode()) {
         // In OBJKT mode, use absolute path from iframe origin
         fullUrl = "/" + resolvedPath + "?v=" + Date.now();
@@ -8158,7 +8466,9 @@ async function load(
     search = parsed.search;
     colon = parsed.colon || [];
     hash = parsed.hash; // tood: these probably don't work? 24.07.09.23.46
-    host = parsed.host;
+    // A dropped file or pasted source carries no host; keep the page's own,
+    // or every rewritten import points at https://undefined/...
+    host = parsed.host || originalHost;
     slug = parsed.name; // not 'text' for this.
 
     // ⏰ Normalize *clock shortcodes for source-based loads too.
@@ -8262,11 +8572,17 @@ async function load(
         // 🎄 Check if piece code is cached (for merry preloading)
         const pieceSlug = slug?.split("~")[0];
         const cachedPiece = pieceSlug ? pieceCodeCache.get(pieceSlug) : null;
+        // The first piece's source, if init-from-bios already asked for it.
+        const earlyFetch = takeFirstPieceSource(fullUrl);
+        const earlySource = cachedPiece || !earlyFetch ? null : await earlyFetch;
 
         if (cachedPiece) {
           console.log(`🎄 Using cached code for: ${pieceSlug}`);
           sourceToRun = cachedPiece.code;
           // Skip fetch, use cached code directly
+        } else if (typeof earlySource === "string") {
+          sourceToRun = earlySource;
+          diskTimings.fetchComplete = Math.round(performance.now() - diskTimingStart);
         } else {
           // In OBJKT mode, try direct import first for .mjs files to avoid CSP issues
           // Extract the filename from URL, handling ./ prefix and hash fragments
@@ -8314,6 +8630,8 @@ async function load(
                 ? '.lua'
                 : path.endsWith('.l5')
                   ? '.l5'
+                  : path.endsWith('.lp')
+                  ? '.lp'
                   : path.endsWith('.p5')
                     ? '.p5'
                     : '.mjs';
@@ -8446,6 +8764,27 @@ async function load(
             source: sourceToRun,
             ext: "lisp",
           };
+          if (logs.loading)
+            console.log("💌 Publishable:", store["publishable-piece"]);
+        }
+      } else if (
+        parsed?.ext === "lp" ||
+        (path && path.endsWith(".lp")) ||
+        (fullUrl && fullUrl.includes(".lp?")) ||
+        lp.looksLikeLpSketch(sourceToRun)
+      ) {
+        // 🦀 libprocessing sketch. Checked before p5: both are global-mode
+        // `setup` and `draw`, and only the `// lp` first line tells a pushed
+        // one apart.
+        sourceCode = sourceToRun;
+        originalCode = sourceCode;
+        pieceMetadata = { code: slug || "lp", trustLevel: "lp", anonymous: true };
+        loadedModule = lp.module(sourceToRun, { send });
+        diskTimings.compileComplete = Math.round(performance.now() - diskTimingStart);
+        send({ type: "boot-log", content: "libprocessing sketch ready" });
+        send({ type: "boot-file", content: { filename: path, source: sourceCode.slice(0, 8000) } });
+        if (devReload) {
+          store["publishable-piece"] = { slug, source: sourceToRun, ext: "lp" };
           if (logs.loading)
             console.log("💌 Publishable:", store["publishable-piece"]);
         }
@@ -8662,9 +9001,9 @@ async function load(
                                 err.toString().includes("Cannot use import");
 
     // If the .mjs file was fetched but failed to import (JS error), don't try fallbacks.
-    if (fullUrl && !fullUrl.includes('.lisp') && !fullUrl.includes('.lua') && !fullUrl.includes('.l5?') && !fullUrl.includes('.p5?') && !fullUrl.includes('.js?') && isFetchError && !isModuleImportError) {
+    if (fullUrl && !fullUrl.includes('.lisp') && !fullUrl.includes('.lua') && !fullUrl.includes('.l5?') && !fullUrl.includes('.lp?') && !fullUrl.includes('.p5?') && !fullUrl.includes('.js?') && isFetchError && !isModuleImportError) {
       try {
-        const fallbackExts = [".js", ".lua", ".lisp", ".p5", ".l5"];
+        const fallbackExts = [".js", ".lua", ".lisp", ".p5", ".l5", ".lp"];
         let loadedFromFallback = false;
         let fallbackError = null;
 
@@ -8704,7 +9043,13 @@ async function load(
           sourceCode = await response.text();
           originalCode = sourceCode;
 
-          if (fallbackExt === ".js" || fallbackExt === ".p5") {
+          if (fallbackExt === ".lp") {
+            pieceMetadata = { code: slug || "lp", trustLevel: "lp", anonymous: true };
+            loadedModule = lp.module(sourceCode, { send });
+            if (devReload) {
+              store["publishable-piece"] = { slug, source: sourceCode, ext: "lp" };
+            }
+          } else if (fallbackExt === ".js" || fallbackExt === ".p5") {
             // Plain JavaScript / p5-style sketch — run real p5 in this worker
             // against an OffscreenCanvas blitted into screen.pixels (Option B).
             pieceMetadata = {
@@ -9224,13 +9569,22 @@ async function load(
   socket?.kill(); // Kill any already open socket from a previous disk.
   udp?.kill();
   socket = undefined;
-  socketStartDelay = setTimeout(() => startSocket(), 250);
+  // The worker's first piece starts its session once it has painted (or
+  // after a few seconds): the session lookup, websocket and UDP otherwise
+  // share the link with that piece's first media. A piece that asks for
+  // the socket in its `boot` still gets it at once (`net.socket` below).
+  const socketTicket = ++socketTickets;
+  afterFirstPiecePaint(() => {
+    if (socketTicket !== socketTickets) return; // Another load, or net.socket, took over.
+    socketStartDelay = setTimeout(() => startSocket(), 250);
+  });
 
   $commonApi.net.socket = function (receive) {
     receiver = receive || (() => {});
     if (!socket) {
       // Just in case we init. in a `boot` before the timeout fires above.
       clearTimeout(socketStartDelay);
+      socketTickets += 1; // Drop a start still waiting on the first paint.
       startSocket();
     } else {
       // Return the server then send an already connected message.
@@ -9567,10 +9921,16 @@ async function load(
     }
   };
 
-  // 🎬 Load animated WebP and decode all frames
-  $commonApi.net.preloadAnimatedWebp = async function (url) {
+  // 🎬 Load animated WebP and decode all frames.
+  // `{ size, frames }` (optional): fit each frame inside size×size pixels and
+  // keep at most `frames` of them, spread evenly. A grid of small tiles wants
+  // this: a 512² poster of 90 frames is ~94 MB of pixels decoded whole.
+  $commonApi.net.preloadAnimatedWebp = async function (url, { size, frames } = {}) {
     return new Promise((resolve, reject) => {
-      send({ type: "load-animated-webp", content: url });
+      send({
+        type: "load-animated-webp",
+        content: size || frames ? { url, size, frames } : url,
+      });
       preloadPromises[url] = { resolve, reject };
     });
   };
@@ -10677,7 +11037,11 @@ if (isWorker) {
     if (e.data?.type?.startsWith?.("daw:") && logs.daw) {
       console.log("🎹 WORKER:", e.data?.type, e.data);
     }
+    if (!fpsHud.on) return void makeFrame(e);
+    const started = performance.now();
     makeFrame(e);
+    const ms = performance.now() - started; // up to its first await
+    workTime.busy += ms;
   };
 } else {
   noWorker.onMessage = (d) => makeFrame({ data: d });
@@ -10871,7 +11235,7 @@ async function makeFrame({ data: { type, content } }) {
     globalThis.MIME_MODE = content.mime === true && content.noauth === true;
     // 🎞️ The mime feed as one runtime: cards are pieces, swiped between here.
     if (globalThis.MIME_MODE && content.reel === true && !reel) {
-      import("./mime-reel.mjs?v=live-5").then((module) => {
+      import("./mime-reel.mjs?v=live-6").then((module) => {
         reel = module;
         const reelJump = (to, jumped) => {
           // The feed can arrive before the initial slot has booted. Starting
@@ -10951,6 +11315,7 @@ async function makeFrame({ data: { type, content } }) {
     AUTO_SCALE_MODE = content.resolution?.autoScale === true;
     SPOOF_AUDIO_MODE = content.resolution?.spoofaudio === true;
     NOGAP_MODE = content.resolution?.gap === 0;
+    HEAT_MODE = content.resolution?.heat === true;
 
     // Remember the view flags for the worker's life; `jump` re-appends the
     // ledger's `carry: jump` names from here.
@@ -10961,6 +11326,7 @@ async function makeFrame({ data: { type, content } }) {
     paramStore.remember("perf", PERF_MODE);
     paramStore.remember("auto-scale", AUTO_SCALE_MODE);
     paramStore.remember("nogap", NOGAP_MODE);
+    paramStore.remember("heat", HEAT_MODE);
     paramStore.remember("spoofaudio", SPOOF_AUDIO_MODE);
 
     microphone.permission = content.microphonePermission;
@@ -10977,6 +11343,18 @@ async function makeFrame({ data: { type, content } }) {
     // picked up on the next ask because the provider resolves the token at call
     // time rather than caching one here.
     setAskTokenProvider(() => $commonApi.authorize());
+
+    // Ask now, all at once, for what the first boot reads (see `paint`'s
+    // first frame), so it finds them answered instead of waiting on six
+    // round trips to the main thread one after another.
+    firstBootStore = {
+      "dark-mode": store.retrieve("dark-mode"),
+      painting: store.retrieve("painting", "local:db"),
+      "painting:resolution-lock": store.retrieve("painting:resolution-lock", "local:db"),
+      "painting:transform": store.retrieve("painting:transform", "local:db"),
+      "painting:piece": store.retrieve("painting:piece", "local:db"),
+      "painting:record": store.retrieve("painting:record", "local:db"),
+    };
 
     codeChannelAutoLoader = null;
     codeChannel = await store.retrieve("code-channel");
@@ -11011,6 +11389,7 @@ async function makeFrame({ data: { type, content } }) {
     // console.log("🟢 Loading after preamble:", content.parsed);
 
     originalHost = content.parsed.host;
+    if (!content.pieceSource && !content.pieceSourcePending) startFirstPieceFetch(content.parsed);
     loadAfterPreamble = () => {
       const loadCallStartTime = performance.now();
       // console.log("⏰ loadAfterPreamble called at", loadCallStartTime);
@@ -11341,6 +11720,12 @@ async function makeFrame({ data: { type, content } }) {
     return;
   }
 
+  // 🎮 A pad's right stick, by way of the sheet, pushes the reel.
+  if (type === "mime:reel:stick") {
+    reel?.stick(content);
+    return;
+  }
+
   // A display-only identity for MIME cards. Never sets USER, HANDLE, auth or storage.
   if (type === "mime:viewer") {
     if (globalThis.MIME_MODE) {
@@ -11638,15 +12023,7 @@ async function makeFrame({ data: { type, content } }) {
   // 📊 Twice a second while the readout is up: the page's collections and
   // long frames, and memory / CPU when the host can see its processes.
   if (type === "fps:stats") {
-    const { native, long, worstMs, gc } = content;
-    const rows = [`long ${long}  ${worstMs}ms`, `gc ${gc.toFixed(1)}  wk ${(fpsHud.gc * 2).toFixed(1)}`];
-    for (const name of ["web", "gpu", "app"]) {
-      const proc = native?.[name];
-      if (proc) rows.push(`${name} ${Math.round(proc.mb)}M ${Math.round(proc.cpu)}%`);
-    }
-    if (native?.heapMB != null) rows.push(`heap ${native.heapMB}M`);
-    if (native?.reloadMs != null) rows.push(`load ${native.reloadMs}ms`);
-    fpsHud.rows = rows;
+    fpsHud.native = content.native || null; // The graph shows long frames itself.
     fpsHud.gc = 0;
     return;
   }
@@ -12120,8 +12497,11 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   if (type === "store:retrieved") {
-    storeRetrievalResolutions[content.key]?.(content.data);
-    delete storeRetrievalResolutions[content.key];
+    // Answers arrive in the order they were asked, so the oldest waiter on
+    // this key takes this one.
+    const waiting = storeRetrievalResolutions[content.key];
+    waiting?.shift()?.(content.data);
+    if (!waiting?.length) delete storeRetrievalResolutions[content.key];
     return;
   }
 
@@ -13927,6 +14307,8 @@ async function makeFrame({ data: { type, content } }) {
       // } else
 
       if (content.updateCount > 0 && paintCount > 0n) {
+        const simStarted = fpsHud.on ? performance.now() : 0;
+        if (simStarted) workTime.steps += content.updateCount;
         // Run `sim` the number of times as requested from `bios`.
         for (let i = content.updateCount; i--; ) {
           simCount += 1n;
@@ -13945,6 +14327,7 @@ async function makeFrame({ data: { type, content } }) {
             console.warn("🧮 Sim failure...", e);
           }
         }
+        if (simStarted) workTime.sim += performance.now() - simStarted;
       }
 
       // 🌟 Act
@@ -14540,7 +14923,11 @@ async function makeFrame({ data: { type, content } }) {
       if ((content.fpsHud === true) !== fpsHud.on) {
         fpsHud.on = content.fpsHud === true;
         frameChart.reset();
-        fpsHud.rows = [];
+        fpsHud.native = null;
+        if (!fpsHud.on && fpsHud.box) {
+          fpsHud.box = null;
+          send({ type: "fps:hud:box", content: null });
+        }
         fpsHudSentinel(fpsHud.on);
         $commonApi.needsPaint(); // Show or clear it now.
       }
@@ -14682,7 +15069,12 @@ async function makeFrame({ data: { type, content } }) {
 
       // Run boot only once before painting for the first time.
       if (paintCount === 0n && loading === false) {
-        const dark = await store.retrieve("dark-mode"); // Read dark mode.
+        // The worker's first boot takes the reads init-from-bios asked for
+        // all at once (firstBootStore); later boots ask afresh.
+        const prefetched = firstBootStore;
+        firstBootStore = null;
+        const retrieve = (key, method) => prefetched?.[key] || store.retrieve(key, method);
+        const dark = await retrieve("dark-mode"); // Read dark mode.
         if (dark === true || dark === false) $commonApi.dark = dark;
 
         // System specific preloaders.
@@ -14691,17 +15083,17 @@ async function makeFrame({ data: { type, content } }) {
         // Create a new painting if one doesn't already exist.
         if (!store["painting"]) {
           store["painting"] =
-            (await store.retrieve("painting", "local:db")) ||
+            (await retrieve("painting", "local:db")) ||
             painting.api.painting(screen.width, screen.height, ($) => {
               $.wipe(64);
             });
 
-          store["painting:resolution-lock"] = await store.retrieve(
+          store["painting:resolution-lock"] = await retrieve(
             "painting:resolution-lock",
             "local:db",
           );
 
-          store["painting:transform"] = await store.retrieve(
+          store["painting:transform"] = await retrieve(
             "painting:transform",
             "local:db",
           );
@@ -14712,14 +15104,14 @@ async function makeFrame({ data: { type, content } }) {
         const sys = $commonApi.system;
         sys.painting = store["painting"];
         if (!Object.hasOwn(store, "painting:piece")) {
-          store["painting:piece"] = await store.retrieve("painting:piece", "local:db");
+          store["painting:piece"] = await retrieve("painting:piece", "local:db");
         }
         sys.nopaint.piece = store["painting:piece"] || null;
 
         // Set the painting record if one is in storage.
         if (!sys.nopaint.recording) {
           sys.nopaint.record =
-            (await store.retrieve("painting:record", "local:db")) || [];
+            (await retrieve("painting:record", "local:db")) || [];
 
           if (sys.nopaint.record.length === 0) {
             $commonApi.system.nopaint.startRecord("new");
@@ -14938,6 +15330,8 @@ async function makeFrame({ data: { type, content } }) {
             nativeWindowWipe = null;
 
             // Always call paint() - piece paints underneath, GOL overlays on top
+            heat.paintStart = performance.now();
+            if (fpsHud.on) workTime.paintStart = heat.paintStart;
             paintOut = paint($api); // Returns `undefined`, `false`, or `DirtyBox`.
             if (paint !== defaults.paint) previewEvidence.paint();
             graph.gpuLogTick(); // 📊 GPU effect logging every 8 frames
@@ -15011,6 +15405,7 @@ async function makeFrame({ data: { type, content } }) {
             // Use acPieceReady itself as the "already fired" guard instead of pieceFrameCount.
             if (paint !== defaults.paint && !(typeof window !== "undefined" && window.acPieceReady)) {
               send({ type: "piece-paint-ready" });
+              firstPiecePainted(); // The first session socket may start now.
               // 🔥 Global signal for Puppeteer/Oven to detect piece is ready for screenshot
               if (typeof window !== "undefined") {
                 window.acPieceReady = true;
@@ -15076,12 +15471,21 @@ async function makeFrame({ data: { type, content } }) {
 
         if (fpsHud.on) {
           frameChart.sample(performance.now());
-          const left = Math.max(0, screen.width - frameChart.width - 5), top = 21;
-          const color = value => ink(value >> 16, (value >> 8) & 255, value & 255);
+          workTimeRoll();
+          const rows = [...fpsHudMeters(), ...(HEAT_MODE ? heatRows() : [])];
+          const fit = frameChart.layout(rows, { screenW: screen.width, screenH: screen.height, top: 21 });
+          const { left, top } = fit;
+          // The glaze leaves this box out of its screen simulation.
+          const box = [left / screen.width, top / screen.height, fit.width / screen.width, fit.height / screen.height];
+          if (box.join() !== fpsHud.box) {
+            fpsHud.box = box.join();
+            send({ type: "fps:hud:box", content: box });
+          }
+          const color = (value, alpha = 1) => ink(value >> 16, (value >> 8) & 255, value & 255, Math.round(alpha * 255));
           frameChart.draw({
-            box: (x, y, w, h, c) => color(c).box(left + x, top + y, w, h),
+            box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(left + x, top + y, w, h),
             text: (value, x, y, c) => color(c).write(value, { x: left + x, y: top + y }, undefined, undefined, false, "MatrixChunky8"),
-          }, fpsHud.rows);
+          }, rows, fit);
         }
 
         // const piece = $api.slug?.split("~")[0];
@@ -17471,6 +17875,41 @@ async function makeFrame({ data: { type, content } }) {
         painting.paint(true);
         painted = true;
         dirtyBox = undefined;
+      }
+
+      // 🌡️ Heat: send only what changed since the last frame sent.
+      if (HEAT_MODE && painted === true && !dirtyBox && !sendData.reelFrame &&
+          screen?.pixels && !screen.pixels.buffer?.detached) {
+        const started = performance.now();
+        if (heat.paintStart) heat.paintMs += (started - heat.paintStart - heat.paintMs) * 0.1;
+        heat.paintStart = 0;
+        const boxes = heatChangedBoxes(screen);
+        heat.diffMs += (performance.now() - started - heat.diffMs) * 0.1;
+        let area = 1;
+        if (boxes) {
+          area = 0;
+          for (const b of boxes) area += b.w * b.h;
+          area /= screen.width * screen.height;
+          heat.boxes += (boxes.length - heat.boxes) * 0.1;
+        }
+        heat.area += (area - heat.area) * 0.1;
+        if (boxes && boxes.length === 0) {
+          painted = false; // Nothing moved: nothing to send, and the window may rest.
+          heat.sent.none += 1;
+        } else if (boxes) {
+          dirtyBox = heatDirtyBox(boxes);
+          sendData.heatBoxes = boxes;
+          heat.sent.part += 1;
+        } else {
+          sendData.heatFull = true;
+          heat.sent.full += 1;
+        }
+      }
+
+      if (workTime.paintStart) {
+        workTime.paint += performance.now() - workTime.paintStart;
+        workTime.frames += 1;
+        workTime.paintStart = 0;
       }
 
       let transferredPixels;

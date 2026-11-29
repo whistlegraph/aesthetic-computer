@@ -9,7 +9,7 @@ import { MEDIA } from './harness-contract.mjs';
 export { MEDIA };
 // What each medium is called, the file it exports and the MIME type of that file.
 export const MEDIA_TYPES = {
-  piece: { label: 'Piece', file: 'NAME.mjs · .lisp · .p5 · .l5', mime: 'application/javascript · text/x-lisp', makes: 'a live, published Aesthetic Computer piece' },
+  piece: { label: 'Piece', file: 'NAME.mjs · .lisp · .p5 · .l5 · .lp', mime: 'application/javascript · text/x-lisp', makes: 'a live, published Aesthetic Computer piece' },
   picture: { label: 'Picture', file: 'composite.png', mime: 'image/png', makes: 'a layered 512 × 512 picture' },
   sound: { label: 'Sound', file: 'sound.wav', mime: 'audio/wav', makes: 'a score on a beat grid, synthesized' },
   paper: { label: 'Paper', file: 'manuscript.pdf', mime: 'application/pdf', makes: 'an archival LaTeX paper' },

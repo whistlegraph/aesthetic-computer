@@ -1907,6 +1907,40 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // pixel canvas but below glaze (z2), corner labels (z2), and ui (z6).
   // Created lazily on the first bitmap so pieces that never use it pay nothing.
   let hdCan = null;
+  // 🦀 libprocessing (.lp pieces, lib/lp-host.mjs): its WebGPU canvas, laid
+  // over the main canvas as the HD layer is. Made on the first frame.
+  const LP_URL = "https://assets.aesthetic.computer/libprocessing/e74f600/processing_wasm.js";
+  let lpCan = null, lpHost = null, lpPending = null;
+  function lpFrame(content) {
+    if (!lpCan) {
+      lpCan = document.createElement("canvas");
+      lpCan.id = "lp-canvas"; // libprocessing finds its canvas by id.
+      lpCan.dataset.type = "lp";
+      lpCan.style.position = "absolute";
+      lpCan.style.top = "0";
+      lpCan.style.left = "0";
+      lpCan.style.zIndex = "1";
+      lpCan.style.pointerEvents = "none";
+      lpCan.style.display = "none";
+      wrapper.append(lpCan);
+      import("./lib/lp-host.mjs").then(({ createHost }) => {
+        lpHost = createHost({ canvas: lpCan, url: LP_URL });
+        if (lpPending) lpFrame(lpPending);
+      }).catch((err) => console.error("🦀 libprocessing host failed to load:", err));
+    }
+    lpPending = content;
+    if (!lpHost) return;
+    lpHost.frame(content);
+    if (!lpHost.ready || lpHost.error) return; // Still fetching, or no WebGPU: the piece's own notice shows.
+    if (lpCan.style.width !== canvas.style.width) lpCan.style.width = canvas.style.width;
+    if (lpCan.style.height !== canvas.style.height) lpCan.style.height = canvas.style.height;
+    if (lpCan.style.display === "none") lpCan.style.display = "block";
+  }
+  function lpLeave() {
+    lpPending = null;
+    lpHost?.leave();
+    if (lpCan) lpCan.style.display = "none";
+  }
   let hdCtx = null;
 
   // 🖼️📼 HD tape — while a tape records over an hd piece, every incoming
@@ -16229,6 +16263,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
     if (type === "gpu-frame") { if (content.meshes) for (const m of content.meshes) gpuFrameMeshes.set(m.id, m); pendingGpuFrame = content; return; }
 
+    if (type === "lp-frame") { lpFrame(content); return; }
+    if (type === "lp-leave") { lpLeave(); return; }
+
     if (type === "webgpu-command") {
       if (!webGPUStarted) startWebGPU(); // A piece draws with it before the first one showed.
       // Use new backend system if available, fallback to old WebGPU
@@ -25003,13 +25040,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     
     // 🗒️ Source code file. (.mjs / .lisp native AC pieces, .p5 / .js p5
     //    sketches, .l5 L5 pieces — recognised as Lua by their `--` opener)
-    if (ext === "mjs" || ext === "lisp" || ext === "p5" || ext === "js" || ext === "l5") {
+    if (ext === "mjs" || ext === "lisp" || ext === "p5" || ext === "js" || ext === "l5" || ext === "lp") {
         const reader = new FileReader();
         reader.onload = function (e) {
           send({
             type: "dropped:piece",
             content: {
-              name: file.name.replace(/\.(mjs|lisp|p5|js|l5)$/, ""),
+              name: file.name.replace(/\.(mjs|lisp|p5|js|l5|lp)$/, ""),
               source: e.target.result,
               isP5: ext === "p5" || ext === "js", // Route sketches through the p5 worker.
             },

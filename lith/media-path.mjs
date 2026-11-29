@@ -6,7 +6,7 @@ const USER_SPACES_ORIGIN =
 // each one — so they are read from the storage origin, never the CDN, whose
 // hour-long cache would keep serving the version before last. Media (pictures,
 // sounds, papers) is written once and stays on the CDN.
-export const PIECE_SOURCE_EXTENSIONS = new Set(["mjs", "lisp", "p5", "l5", "lua"]);
+export const PIECE_SOURCE_EXTENSIONS = new Set(["mjs", "lisp", "p5", "l5", "lp", "lua"]);
 export const userMediaOrigin = (extension) =>
   PIECE_SOURCE_EXTENSIONS.has(String(extension || "").toLowerCase()) ? USER_SPACES_ORIGIN : USER_MEDIA_ORIGIN;
 

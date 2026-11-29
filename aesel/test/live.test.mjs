@@ -119,7 +119,7 @@ test("the rendered code matches the encoder module for module", async () => {
 // already shows it on screen, so a blank that also wrote it drew it twice — and
 // the agent's first edit tended to keep the centered placeholder around.
 test("every runtime carries a blank that names itself in a comment, not on screen", () => {
-  assert.deepEqual(runtimeIds(), ["mjs", "lisp", "l5", "p5"]);
+  assert.deepEqual(runtimeIds(), ["mjs", "lisp", "l5", "p5", "lp"]);
   for (const id of runtimeIds()) {
     const runtime = runtimeFor(id);
     const blank = runtime.blank("movika");
@@ -144,6 +144,21 @@ test("every runtime carries a blank that names itself in a comment, not on scree
   assert.equal(runtimeFor("p5.js").id, "p5");
   assert.equal(runtimeFor("p5js").id, "p5");
   assert.match(runtimeMenu(), /p5 \(processing\)/);
+  assert.equal(runtimeFor("libprocessing").id, "lp");
+  assert.match(runtimeMenu(), /lp \(libprocessing\)/);
+});
+
+// A libprocessing sketch has p5's `setup` and `draw`, so its first line is
+// what the client reads. Checked against the client's own two detectors.
+test("the libprocessing blank is read as libprocessing, and never as p5", async () => {
+  const { looksLikeLpSketch } = await import("../../system/public/aesthetic.computer/lib/lp.mjs");
+  const { looksLikeP5Sketch } = await import("../../system/public/aesthetic.computer/lib/p5-worker.mjs");
+  const source = runtimeFor("lp").blank("movika");
+  assert.equal(looksLikeLpSketch(source), true);
+  assert.equal(looksLikeP5Sketch(source), false);
+  for (const id of ["mjs", "lisp", "l5", "p5"]) {
+    assert.equal(looksLikeLpSketch(runtimeFor(id).blank("movika")), false, `${id} blank read as libprocessing`);
+  }
 });
 
 test("startup offers only an AC blank or a nopaint.art brush", () => {

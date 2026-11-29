@@ -86,6 +86,7 @@ import * as lisp from "./kidlisp.mjs";
 import { isKidlispSource, fetchCachedCode, fetchKidlispMetadata, getCachedCode, initPersistentCache, getCachedCodeMultiLevel, saveCodeToAllCaches, enableKidlispConsole, enableKidlispTrace, disableKidlispTrace, clearExecutionTrace, postExecutionTrace } from "./kidlisp.mjs"; // Add lisp evaluator.
 import { makeP5WorkerModule, looksLikeP5Sketch } from "./p5-worker.mjs"; // .js pieces → real p5 in this worker (Option B).
 import * as l5 from "./l5.mjs";
+import * as lp from "./lp.mjs"; // .lp pieces → libprocessing, played on the main thread by lp-host.mjs.
 
 import { qrcode as qr, ErrorCorrectLevel } from "../dep/@akamfoad/qr/qr.mjs";
 import { microtype, MatrixChunky8 } from "../disks/common/fonts.mjs";
@@ -8203,7 +8204,7 @@ function startFirstPieceFetch(parsed) {
   let path = parsed.path || "";
   if (!slug || slug.startsWith("$") || slug.startsWith("*")) return;
   if (!path.startsWith("aesthetic.computer/disks/")) return;
-  if (/\.(lisp|lua|l5|p5|js|mjs)$/.test(path)) return;
+  if (/\.(lisp|lua|l5|lp|p5|js|mjs)$/.test(path)) return;
   if (slug.startsWith("@") && slug.indexOf("/") === -1) {
     path = [...path.split("/").slice(0, -1), "profile"].join("/"); // As load() does.
   }
@@ -8420,7 +8421,7 @@ async function load(
 
     // if (debug) console.log("🔍 Debug path resolution:", { originalPath: path, resolvedPath, hostname, baseUrl });
 
-    if (path.endsWith('.lisp') || path.endsWith('.lua') || path.endsWith('.l5') || path.endsWith('.p5')) {
+    if (path.endsWith('.lisp') || path.endsWith('.lua') || path.endsWith('.l5') || path.endsWith('.lp') || path.endsWith('.p5')) {
       if (getPackMode()) {
         // In OBJKT mode, use absolute path from iframe origin
         fullUrl = "/" + resolvedPath + "?v=" + Date.now();
@@ -8629,6 +8630,8 @@ async function load(
                 ? '.lua'
                 : path.endsWith('.l5')
                   ? '.l5'
+                  : path.endsWith('.lp')
+                  ? '.lp'
                   : path.endsWith('.p5')
                     ? '.p5'
                     : '.mjs';
@@ -8761,6 +8764,27 @@ async function load(
             source: sourceToRun,
             ext: "lisp",
           };
+          if (logs.loading)
+            console.log("💌 Publishable:", store["publishable-piece"]);
+        }
+      } else if (
+        parsed?.ext === "lp" ||
+        (path && path.endsWith(".lp")) ||
+        (fullUrl && fullUrl.includes(".lp?")) ||
+        lp.looksLikeLpSketch(sourceToRun)
+      ) {
+        // 🦀 libprocessing sketch. Checked before p5: both are global-mode
+        // `setup` and `draw`, and only the `// lp` first line tells a pushed
+        // one apart.
+        sourceCode = sourceToRun;
+        originalCode = sourceCode;
+        pieceMetadata = { code: slug || "lp", trustLevel: "lp", anonymous: true };
+        loadedModule = lp.module(sourceToRun, { send });
+        diskTimings.compileComplete = Math.round(performance.now() - diskTimingStart);
+        send({ type: "boot-log", content: "libprocessing sketch ready" });
+        send({ type: "boot-file", content: { filename: path, source: sourceCode.slice(0, 8000) } });
+        if (devReload) {
+          store["publishable-piece"] = { slug, source: sourceToRun, ext: "lp" };
           if (logs.loading)
             console.log("💌 Publishable:", store["publishable-piece"]);
         }
@@ -8977,9 +9001,9 @@ async function load(
                                 err.toString().includes("Cannot use import");
 
     // If the .mjs file was fetched but failed to import (JS error), don't try fallbacks.
-    if (fullUrl && !fullUrl.includes('.lisp') && !fullUrl.includes('.lua') && !fullUrl.includes('.l5?') && !fullUrl.includes('.p5?') && !fullUrl.includes('.js?') && isFetchError && !isModuleImportError) {
+    if (fullUrl && !fullUrl.includes('.lisp') && !fullUrl.includes('.lua') && !fullUrl.includes('.l5?') && !fullUrl.includes('.lp?') && !fullUrl.includes('.p5?') && !fullUrl.includes('.js?') && isFetchError && !isModuleImportError) {
       try {
-        const fallbackExts = [".js", ".lua", ".lisp", ".p5", ".l5"];
+        const fallbackExts = [".js", ".lua", ".lisp", ".p5", ".l5", ".lp"];
         let loadedFromFallback = false;
         let fallbackError = null;
 
@@ -9019,7 +9043,13 @@ async function load(
           sourceCode = await response.text();
           originalCode = sourceCode;
 
-          if (fallbackExt === ".js" || fallbackExt === ".p5") {
+          if (fallbackExt === ".lp") {
+            pieceMetadata = { code: slug || "lp", trustLevel: "lp", anonymous: true };
+            loadedModule = lp.module(sourceCode, { send });
+            if (devReload) {
+              store["publishable-piece"] = { slug, source: sourceCode, ext: "lp" };
+            }
+          } else if (fallbackExt === ".js" || fallbackExt === ".p5") {
             // Plain JavaScript / p5-style sketch — run real p5 in this worker
             // against an OffscreenCanvas blitted into screen.pixels (Option B).
             pieceMetadata = {

@@ -5,7 +5,7 @@ import { userMediaTarget } from "./media-path.mjs";
 const userId = "auth0|abc";
 
 test("piece sources come from the storage origin, so a republish shows at once", () => {
-  for (const extension of ["mjs", "lisp", "p5", "l5", "lua"]) {
+  for (const extension of ["mjs", "lisp", "p5", "l5", "lp", "lua"]) {
     const url = userMediaTarget({ userId, subPath: `piece/stars.${extension}`, extension });
     assert.match(url, /^https:\/\/user-aesthetic-computer\.sfo3\.digitaloceanspaces\.com\/auth0%7Cabc\/piece\/stars\./, extension);
   }

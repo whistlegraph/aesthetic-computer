@@ -1,7 +1,7 @@
 // runtimes.mjs — the piece languages Aesthetic Computer can run.
 //
-// A piece is JavaScript, KidLisp, Lua, or a p5.js sketch, chosen by file
-// extension. The blank
+// A piece is JavaScript, KidLisp, Lua, a p5.js sketch, or a libprocessing
+// sketch, chosen by file extension. The blank
 // templates are the starting point for a session's piece: each one paints a
 // flat color on its own so a phone pointed at the QR code has an image
 // immediately, before the agent has written anything. The blank does not write
@@ -102,12 +102,38 @@ function windowResized() {
 }
 `,
   },
+  lp: {
+    id: "lp",
+    label: "libprocessing",
+    extension: ".lp",
+    mime: "text/javascript; charset=utf-8",
+    // A `.lp` piece is a Processing sketch in JavaScript, drawn by
+    // libprocessing — the Processing Foundation's Rust core — through WebGPU.
+    // The sketch runs in the piece worker (`lib/lp.mjs`); its calls are played
+    // on the main thread (`lib/lp-host.mjs`) into a canvas of libprocessing's.
+    //
+    // The first line is load-bearing. A push carries no extension, and a
+    // libprocessing sketch has the same `setup` and `draw` as a p5 one, so
+    // the client tells them apart by a first line that begins `// lp`.
+    routable: true,
+    blank: (name) => `// lp · ${name}, ${stamp()}
+// A blank libprocessing sketch.
+
+function setup() {
+  noStroke();
+}
+
+function draw() {
+  background(${randomBackdrop().join(", ")});
+}
+`,
+  },
 };
 
 // Some runtimes answer to more than one name. `processing` means p5 — real
 // p5.js, the Processing most people already write. L5 is Aesthetic
 // Computer's own Processing in Lua, and answers to its own name.
-export const RUNTIME_ALIASES = { processing: "p5", p5js: "p5", "p5.js": "p5", lua: "l5", js: "mjs", kidlisp: "lisp" };
+export const RUNTIME_ALIASES = { libprocessing: "lp", processing: "p5", p5js: "p5", "p5.js": "p5", lua: "l5", js: "mjs", kidlisp: "lisp" };
 
 export const DEFAULT_RUNTIME = "mjs";
 

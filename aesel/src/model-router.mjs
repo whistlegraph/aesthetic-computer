@@ -53,7 +53,7 @@ const lines = (source) => (source ? source.split("\n").length : 0);
 // blank is no piece at all: the first ask is a new piece, not an edit. The
 // KidLisp blank carries no marker, only a name line and a wipe.
 export function blankPiece(source = "") {
-  if (/A blank (Aesthetic Computer piece|L5 piece|p5\.js sketch)[.:]/.test(source)) return true;
+  if (/A blank (Aesthetic Computer piece|L5 piece|p5\.js sketch|libprocessing sketch)[.:]/.test(source)) return true;
   return source.split("\n").filter((line) => line.trim()).length <= 3;
 }
 

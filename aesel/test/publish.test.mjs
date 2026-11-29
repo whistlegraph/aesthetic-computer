@@ -63,6 +63,12 @@ test("plans the handle route from the file name", () => {
   assert.equal(l5.mediaUrl, "https://aesthetic.computer/media/@t/piece/moss.l5");
   assert.equal(looksLikePiece("-- moss\nfunction draw()\nend", ".l5"), true);
   assert.equal(looksLikePiece("function draw() {}", ".l5"), false);
+  // A libprocessing sketch publishes under .lp and is known by its first line.
+  const lp = planPublish({ file: "/work/orbit.lp", handle: "t" });
+  assert.equal(lp.grantUrl, "https://aesthetic.computer/presigned-upload-url/lp/piece-orbit.lp/user");
+  assert.equal(lp.mediaUrl, "https://aesthetic.computer/media/@t/piece/orbit.lp");
+  assert.equal(looksLikePiece("// lp · orbit\nfunction draw() {}", ".lp"), true);
+  assert.equal(looksLikePiece("function draw() {}", ".lp"), false);
 });
 
 test("publishes through the presigned user-bucket flow and verifies", async (context) => {

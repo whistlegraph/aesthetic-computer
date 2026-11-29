@@ -589,7 +589,7 @@ function styleInstructions() {
   // that skips the read still has to know it. Lua and p5 pieces draw through
   // Processing's vocabulary and never see the hud/ui API, so it would only
   // mislead them.
-  if (live.runtime.id !== "l5" && live.runtime.id !== "p5") {
+  if (live.runtime.id !== "l5" && live.runtime.id !== "p5" && live.runtime.id !== "lp") {
     lines.push(harnessText("corner-label"));
   }
   return lines;
@@ -668,7 +668,12 @@ function developerInstructions() {
             harnessText("p5-dialect"),
             harnessText("p5-recognition"),
           ]
-        : [];
+        : live.runtime.id === "lp"
+          ? [
+              harnessText("lp-dialect"),
+              harnessText("lp-recognition"),
+            ]
+          : [];
   const nopaint = [
     harnessText("nopaint-piece", { file: live.file }),
     harnessText("nopaint-brush"),

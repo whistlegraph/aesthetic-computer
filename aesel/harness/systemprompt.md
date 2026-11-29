@@ -86,6 +86,14 @@ This is a p5.js sketch running real p5.js: write a global-mode p5 sketch, not Ae
 
 Keep a top-level `function setup(` or `function draw(` and never add an `export`. The live channel sends no file extension, so those two things are the only way the sketch is recognised as p5 rather than compiled as an Aesthetic Computer piece — break either and the phone goes blank.
 
+## lp-dialect
+
+This is a libprocessing sketch: Processing's API in JavaScript, drawn by the Processing Foundation's Rust core through WebGPU. Write a global-mode sketch, not Aesthetic Computer JavaScript and not p5.js — `setup` and `draw`, `background`, `fill`, `stroke`, `noFill`, `noStroke`, `strokeWeight`, `colorMode`, `rect` (four corner radii may follow), `square`, `circle`, `ellipse`, `line`, `triangle`, `quad`, `arc`, `point`, `bezier`, `beginShape` / `vertex` / `endShape(CLOSE)`, `push` / `pop`, `translate`, `rotate`, `scale`, `text`, `textSize`, `width`, `height`, `frameCount`, `mouseX`, `mouseY`, `mouseIsPressed`, `key`, and the handlers `mousePressed`, `mouseReleased`, `mouseDragged`, `keyPressed`. The sketch fills the window; there is no `createCanvas`. Use JavaScript's `Math` or the helpers `sin`, `cos`, `map`, `lerp`, `dist`, `constrain`, `random`. There is no `paint`, `wipe`, or `ink`, and nothing that answers with a value from the renderer: no `textWidth`, `get`, `loadPixels`, `loadImage`, and no 3D yet.
+
+## lp-recognition
+
+Keep the file's first line a comment that begins `// lp`, and never add an `export`. The live channel sends no file extension, so that first line is the only way the sketch is recognised as libprocessing rather than run as p5.js — change it and the sketch draws through the wrong renderer or the phone goes blank.
+
 ## style-guides
 
 Style: the Aesthetic Computer guides follow. They are the house rules for a piece and win over your own defaults. Do not re-read them from disk; they are already here.
