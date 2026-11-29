@@ -2218,14 +2218,14 @@ function connect(adopt = null) {
       prompt.busy = false;
       prompt.message = data.cancelled
         ? 'CANCELLED'
-        : data.error || (data.kidlisp ? `$${data.kidlisp} IS ON THE WALL` : `V${data.version} READY`);
+        : data.error || (data.kidlisp ? (data.parent ? `$${data.kidlisp} STANDS HERE, MADE FROM $${data.parent}` : `$${data.kidlisp} IS ON THE WALL`) : `V${data.version} READY`);
       // Several builds can run: a result is a notice, never a takeover.
       notices = [
         ...notices,
         {
           at: performance.now(),
           ok: !data.error && !data.cancelled,
-          text: data.cancelled ? 'cancelled' : data.error ? data.error : data.kidlisp ? `$${data.kidlisp} is on the wall` : `v${data.version} ready`,
+          text: data.cancelled ? 'cancelled' : data.error ? data.error : data.kidlisp ? (data.parent ? `$${data.kidlisp} stands here, made from $${data.parent}` : `$${data.kidlisp} is on the wall`) : `v${data.version} ready`,
         },
       ].slice(-3);
       if (!data.error) prompt.text = '';
@@ -2590,8 +2590,15 @@ function submitPrompt(gesture = true) {
   releaseInput();
   // Pointer capture must start inside the gesture, not the later server reply.
   if (gesture) void capture();
+  // 🌱 2026-11-29: a sentence that names a $code ("make $6q8 more detailed")
+  // asks for a variation of that piece, not for an object. It was built as an
+  // object with that sentence for a name, and the piece was never read. The
+  // new piece gets its own $code (its parent is the named one) and stands
+  // where a bare $code would.
+  const named = !prompt.target && !item && !chalk && seat >= 0 && player && /(?:^|[^\w$])\$((?=[a-z0-9]*[a-z])[a-z0-9]{2,16})(?![a-z0-9])/i.exec(prompt.text); // (a code has a letter in it: "$20" in a sentence is a price)
+  const ahead = named && direction(yaw, 0);
   // 🧱 Asked through the build line: it names the asking, says it again if no answer comes, and shows where it stands until it ends.
-  builds.ask({
+  builds.ask(named ? { type: 'kidlisp-mod', code: named[1], prompt: prompt.text, x: player.x + ahead.x * 3.5, z: player.z + ahead.z * 3.5, yaw } : {
     type: 'prompt',
     prompt: prompt.text,
     objectId: prompt.target?.id,

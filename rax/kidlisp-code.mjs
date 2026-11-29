@@ -3,11 +3,13 @@
 const STORE = 'https://aesthetic.computer/api/store-kidlisp';
 
 export function kidlispPublisher({ url = STORE, fetch = globalThis.fetch } = {}) {
-  return async (source, token = null) => {
+  // (`parent`, 2026-11-29: the $code this source was made from, kept by the
+  // store on a new code so a variation is a version of its piece.)
+  return async (source, token = null, parent = null) => {
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ source }),
+      body: JSON.stringify({ source, ...(parent ? { parent } : {}) }),
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) throw Error(`KidLisp store returned ${response.status}`);

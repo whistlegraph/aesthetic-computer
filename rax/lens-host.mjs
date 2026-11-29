@@ -21,20 +21,48 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
-struct Layer { zoom: f32 }
+// ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
 struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(3) var<uniform> scales: Scales;
-struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f }
+struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f }
 @vertex fn vertex(@location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
   var out: Vertex;
   out.position = vec4f(position.xy * layer.zoom, position.z * .5 + .5, 1.);
   if (position.z < -.5) { out.position = vec4f(2., 2., 2., 1.); } // the HUD's: not in the world's picture
   out.color = color;
   out.tex = tex;
+  out.at = position.xy; // (the place in the whole picture, whichever of the two is being drawn)
   return out;
+}
+// ✨ Metal (a gun: view.mjs MATERIAL.metal). 2026-11-29: it wore a brushed picture and nothing more, so it was grey card; now it shines.
+// No normal comes with a triangle, and none is needed: across a flat face 1/z runs straight over the picture, so its slope there and its value here give the face's plane, and the plane's normal, exact, from numbers already at hand (slope is taken by the caller, outside any branch, as WGSL asks).
+// What the face mirrors is not a picture of the world but three bands of it: dark ground, a bright line at the horizon, the sky's own colour above; the lamp is three hard rings, and one thin streak lies across the face where the mirrored ray and the place agree, so it slides as the gun bobs or turns. All of it is stepped, not smooth: this is painted metal, not chrome. The brushed picture's light and dark tilt the face a little, so the steps' edges are ragged along the brushing.
+fn metallic(c: vec3f, grain: f32, at: vec2f, near: f32, slope: vec2f) -> vec3f {
+  let p = (at - vec2f(layer.shiftX, layer.shiftY)) / layer.scale;
+  let g = slope * layer.scale;
+  let face = -normalize(vec3f(g, near - dot(p, g)) + vec3f(0., 0., 1e-9));
+  let n = normalize(face + vec3f(.1, .22, 0.) * (grain - .8));
+  let v = normalize(vec3f(p, 1.));
+  let r = reflect(v, n);
+  let band = floor(dot(r, layer.up) * 4. + .5) / 4.;
+  let above = band > -.01;
+  let sky = layer.sky.rgb;
+  let power = layer.sky.a;
+  // (What is mirrored is added, not only multiplied in: a gun is dark, and a dark thing times anything is still dark.)
+  let e = select(mix(.55, .85, smoothstep(-1., 0., band)), mix(1.3, 1., smoothstep(0., .75, band)), above);
+  let mirrored = select(sky * mix(.08, .3, smoothstep(-1., 0., band)), mix(sky * .5 + .5 * power, sky, smoothstep(0., .5, band)), above);
+  var m = c * e + mirrored * .26;
+  let s = max(dot(r, layer.lamp), 0.);
+  m += vec3f(1., .97, .9) * power * (step(.9, s) * .16 + step(.97, s) * .24 + step(.995, s) * .4);
+  // (The streak and the rim are the flat face's, so they are clean lines; only the bands and the rings are ragged.)
+  let run = fract(dot(reflect(v, face), vec3f(1.3, .9, .4)) * 1.5 + (p.x + p.y) * 1.25);
+  m += (step(run, .02) * .35 + step(run, .06) * .12) * (.4 + .6 * power);
+  m += sky * .3 * step(.72, 1. - max(dot(-v, face), 0.)); // (a face seen nearly edge on takes the sky)
+  return clamp(m, vec3f(0.), vec3f(1.));
 }
 // 🫧 A red over 1.5 marks a thing seen through (view.mjs adds 2 to it, and
 // draws it after everything else in the world): it is laid a little under
@@ -52,6 +80,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   var c = in.color;
   var out: Painted;
   out.screen = vec4f(0.);
+  let slope = vec2f(dpdx(in.tex.z), dpdy(in.tex.z)) / vec2f(dpdx(in.at.x), dpdy(in.at.y)); // ✨ (how 1/z runs across the picture: metallic's, taken here because a slope may not be asked for inside a branch)
   var tex = vec4f(1.);
   var textured = c.b > 7.5;
   if (textured) { c.b -= 8.; }
@@ -66,6 +95,8 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   if (textured) {
     if (tex.a < .5) { discard; }
     c = c * tex.rgb;
+    // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
+    if (at == i32(layer.metal) && c.r < 1.5 && c.g < 3.5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
   }
   if (c.g > 3.5) { c.g -= 4.; out.screen = vec4f(1.); }
   out.screen.g = sqrt(clamp(in.tex.z * .5, 0., 1.));
@@ -333,7 +364,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     // Two pictures of the world: the whole of it, and its middle larger.
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, solidPipe, markPipe]) => {
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
       for (const layer of this.layers) {
@@ -371,7 +402,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // out, that is drawn at that sharpness; the rest is drawn at half of it.
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
-  present({ clear = [0, 0, 0, 1], shadow = null, lens = null } = {}) {
+  // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
+  present({ clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -386,8 +418,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0]));
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, 0, 0, 0]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, 0, 0, 0]));
+    const m = lens && metal?.layer >= 0 ? metal : null;
+    const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const encoder = device.createCommandEncoder();
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;

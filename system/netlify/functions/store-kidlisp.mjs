@@ -122,11 +122,28 @@ async function ensureIndexes(collection) {
       name: "kidlisp_kept_contract_profile",
     });
     
+    // Children of a code are looked up by their parent (?children=CODE).
+    await collection.createIndex({ parent: 1 }, {
+      background: true,
+      sparse: true, // most codes have no parent
+      name: 'kidlisp_parent'
+    });
+
     console.log('📦 Kidlisp indexes ensured');
   } catch (error) {
     // Ignore index creation errors (they're likely already created)
     console.warn('Index creation warning (likely already exist):', error.message);
   }
+}
+
+// 🌱 2026-11-29: a code can name the code it was made from (`parent`), so a
+// variation is a new version of a piece and not a stranger to it. The parent
+// is given with or without its `$`. → the bare code, null when none was
+// given, false when what was given is not a code.
+export function parentCode(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return false;
+  return /^\$?([A-Za-z0-9]{2,16})$/.exec(raw.trim())?.[1] ?? false;
 }
 
 function normalizeTokenId(value) {
@@ -325,10 +342,17 @@ export async function handler(event, context) {
     await ensureIndexes(collection);
 
     if (event.httpMethod === 'POST') {
-      const { source, handled = false } = JSON.parse(event.body || '{}');
+      const { source, handled = false, parent: rawParent } = JSON.parse(event.body || '{}');
       
       if (!source || typeof source !== 'string' || source.length > 50000) {
         return respond(400, { error: 'Invalid source' });
+      }
+
+      // A parent must be a code that is in the store.
+      const parent = parentCode(rawParent);
+      if (parent === false || (parent && !(await collection.findOne({ code: parent }, { projection: { _id: 1 } })))) {
+        await database.disconnect();
+        return respond(400, { error: parent ? `Unknown parent $${parent}` : 'Invalid parent' });
       }
 
       // Extract user from authorization (optional, with timeout)
@@ -403,6 +427,8 @@ export async function handler(event, context) {
         source: source.trim(),
         hash,
         ...(handled ? { contentHash } : {}),
+        // (Written here only: source that is in the store already keeps the parent it has, or none.)
+        ...(parent ? { parent } : {}),
         when: new Date(),
         lastAccessed: new Date(),
         hits: 1
@@ -553,6 +579,7 @@ export async function handler(event, context) {
           ...receipt,
           code, 
           cached: false,
+          ...(parent && { parent }),
           ...(tezosResult && { tezos: tezosResult })
         };
         
@@ -589,6 +616,20 @@ export async function handler(event, context) {
       const codes = event.queryStringParameters?.codes;
       const recent = event.queryStringParameters?.recent;
       const stats = event.queryStringParameters?.stats;
+
+      // 🌱 The codes made from a code, newest first.
+      if (event.queryStringParameters?.children !== undefined) {
+        const of = parentCode(event.queryStringParameters.children);
+        if (!of) {
+          await database.disconnect();
+          return respond(400, { error: 'Invalid code' });
+        }
+        const children = await collection
+          .find({ parent: of }, { projection: { _id: 0, code: 1, when: 1 } })
+          .sort({ when: -1 }).limit(200).toArray();
+        await database.disconnect();
+        return respond(200, { code: of, children }, NO_CACHE_HEADERS);
+      }
 
       // Handle function usage statistics across all pieces
       if (stats === 'functions') {
@@ -991,6 +1032,7 @@ export async function handler(event, context) {
         hits: doc.hits + 1,
         user: doc.user || null,
         handle: doc.handle || null,
+        ...(doc.parent ? { parent: doc.parent } : {}),
       };
       
       // Include cached IPFS media if present (from bundle generation)

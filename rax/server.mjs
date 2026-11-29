@@ -1794,13 +1794,17 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const conjuring = oneRoom && key === HOME_ROOM && member.handle?.toLowerCase() !== keeper;
       const fades = conjuring ? conjureMs : 0;
       // (🧭 Home is `origin`, which is no block of the old park: the same word is said here. A visitor conjures; only the keeper takes things out, clears the room or changes its walls.)
-      if (conjuring && !parseBlock(key) && ['clear-room', 'remove', 'wall-res', 'kidlisp-mod'].includes(data?.type)) {
+      // 🌱 2026-11-29: a `kidlisp-mod` that names a $code changes no wall. It
+      // makes a new piece and stands it up as a screen, so here and below it
+      // is let through where a `screen` is, and it fades as a conjuring does.
+      const variation = data?.type === 'kidlisp-mod' && data.code !== undefined;
+      if (conjuring && !variation && !parseBlock(key) && ['clear-room', 'remove', 'wall-res', 'kidlisp-mod'].includes(data?.type)) {
         send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'Only the keeper takes things out of the room: what you make fades by itself' });
         return;
       }
       const block = !openBuild && !pod && parseBlock(key);
       if (block && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore'].includes(data?.type)
-        && !(conjuring && ['prompt', 'screen', 'paint', 'restore'].includes(data.type))) {
+        && !(conjuring && (variation || ['prompt', 'screen', 'paint', 'restore'].includes(data.type)))) {
         const handle = member.handle?.toLowerCase();
         const lives = key !== GROUND && handle && geography.geography.home(handle)?.block === blockIndex(block);
         if (handle !== keeper && !lives) {
@@ -1861,10 +1865,18 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 👀 Where someone looking on has their eye, kept for the map alone.
       if (data?.type === 'look' && member.seat < 0 && [data.x, data.y, data.z, data.yaw].every(Number.isFinite))
         member.look = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, 0, 50000), z: clamp(data.z, -4000, 4000), yaw: data.yaw, at: Date.now() };
+      // Where a screen asked for at (x, z) stands: in the room, and never on the car, in its shaft or across its door.
+      const screenAt = (d) => ({
+        ...((x, z) => (hasCar(key) ? clearOfCar(x, z) : { x, z }))(clamp(Number(d.x) || 0, -halfOf(key) + 1, halfOf(key) - 1), clamp(Number(d.z) || 0, -halfOf(key) + 1, halfOf(key) - 1)),
+        yaw: Number(d.yaw) || 0,
+      });
       // Sharper or chunkier: change a screen's pixel grid; no Aesel needed.
       if (data?.type === 'wall-res' && member.seat >= 0 && ['north', 'west'].includes(data.face) && [-1, 1].includes(data.dir))
         void store.stepWallRes(key, data.face, data.dir).then(() => builders.broadcast(key));
-      else if (data?.type === 'kidlisp-mod' && member.seat >= 0) void builders.requestKidlisp(ws, key, owner, data);
+      else if (data?.type === 'kidlisp-mod' && member.seat >= 0) {
+        void builders.requestKidlisp(ws, key, owner, data, variation ? { guest: !member.token, fades, screen: screenAt(data) } : {});
+        if (variation) void refreshBraincells(ws, member);
+      }
       // A $code prompt stands that KidLisp piece on the field: no Aesel needed.
       if (data?.type === 'screen' && member.seat >= 0 && typeof data.code === 'string' && /^[A-Za-z0-9]{2,16}$/.test(data.code))
         void store
@@ -1872,9 +1884,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             id: randomUUID(),
             owner,
             code: data.code,
-            // Never on the car, in its shaft or across its door.
-            ...((x, z) => (hasCar(key) ? clearOfCar(x, z) : { x, z }))(clamp(Number(data.x) || 0, -halfOf(key) + 1, halfOf(key) - 1), clamp(Number(data.z) || 0, -halfOf(key) + 1, halfOf(key) - 1)),
-            yaw: Number(data.yaw) || 0,
+            ...screenAt(data),
             at: Date.now(),
             ...(fades ? { fades: Date.now() + fades } : {}),
           })

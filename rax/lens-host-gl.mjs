@@ -26,11 +26,13 @@ layout(location = 2) in vec4 tex;
 uniform float zoom;
 out vec3 vColor;
 out vec4 vTex;
+out vec2 vAt;
 void main() {
   gl_Position = vec4(position.xy * zoom, position.z, 1.);
   if (position.z < -.5) gl_Position = vec4(2., 2., 2., 1.); // the HUD's: not in the world's picture
   vColor = color;
   vTex = tex;
+  vAt = position.xy; // (the place in the whole picture, whichever of the two is being drawn)
 }`;
 // (The marks in a colour are lens-host.mjs's: red over 1.5 is seen through,
 // green over 3.5 is a screen's pixel, blue over 7.5 wears a texture.)
@@ -39,13 +41,40 @@ precision highp float;
 precision highp sampler2DArray;
 in vec3 vColor;
 in vec4 vTex;
+in vec2 vAt;
 uniform sampler2DArray pictures;
 uniform vec2 scales[${TEXTURE_LAYERS}];
+uniform float metal; // ✨ the texture layer that is metal this frame (-1: none), and what it shines by (lens-host.mjs Layer)
+uniform vec2 scale, shift;
+uniform vec3 up, lamp;
+uniform vec4 sky;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outScreen;
+// ✨ Metal (lens-host.mjs metallic, line for line: the why is there). 2026-11-29.
+vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
+  vec2 p = (at - shift) / scale;
+  vec2 g = slope * scale;
+  vec3 face = -normalize(vec3(g, near - dot(p, g)) + vec3(0., 0., 1e-9));
+  vec3 n = normalize(face + vec3(.1, .22, 0.) * (grain - .8));
+  vec3 v = normalize(vec3(p, 1.));
+  vec3 r = reflect(v, n);
+  float band = floor(dot(r, up) * 4. + .5) / 4.;
+  bool above = band > -.01;
+  float power = sky.a;
+  float e = above ? mix(1.3, 1., smoothstep(0., .75, band)) : mix(.55, .85, smoothstep(-1., 0., band));
+  vec3 mirrored = above ? mix(sky.rgb * .5 + .5 * power, sky.rgb, smoothstep(0., .5, band)) : sky.rgb * mix(.08, .3, smoothstep(-1., 0., band));
+  vec3 m = c * e + mirrored * .26;
+  float s = max(dot(r, lamp), 0.);
+  m += vec3(1., .97, .9) * power * (step(.9, s) * .16 + step(.97, s) * .24 + step(.995, s) * .4);
+  float run = fract(dot(reflect(v, face), vec3(1.3, .9, .4)) * 1.5 + (p.x + p.y) * 1.25);
+  m += (step(run, .02) * .35 + step(run, .06) * .12) * (.4 + .6 * power);
+  m += sky.rgb * .3 * step(.72, 1. - max(dot(-v, face), 0.)); // (a face seen nearly edge on takes the sky)
+  return clamp(m, vec3(0.), vec3(1.));
+}
 void main() {
   vec3 c = vColor;
   float screen = 0.;
+  vec2 slope = vec2(dFdx(vTex.z), dFdy(vTex.z)) / vec2(dFdx(vAt.x), dFdy(vAt.y)); // ✨ (taken outside the branches, as the lens's are)
   bool textured = c.b > 7.5;
   if (textured) {
     c.b -= 8.;
@@ -58,6 +87,8 @@ void main() {
     vec4 texel = textureLod(pictures, vec3(t * scales[at], float(at)), 0.);
     if (texel.a < .5) discard;
     c *= texel.rgb;
+    // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
+    if (at == int(metal) && c.r < 1.5 && c.g < 3.5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
   if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
   outScreen = vec4(screen, 0., 0., 1.);
@@ -239,7 +270,7 @@ export class LensScene3DGL {
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'pictures', 'scales']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'pictures', 'scales', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'idle', 'dither', 'time', 'glaze', 'height', 'shade',
@@ -357,7 +388,7 @@ export class LensScene3DGL {
     });
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ clear = [0, 0, 0, 1], shadow = null, lens = null } = {}) {
+  present({ clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -379,6 +410,10 @@ export class LensScene3DGL {
     gl.useProgram(this.worldProgram.made);
     gl.uniform1i(this.worldProgram.at.pictures, 0);
     if (this.scalesDirty) { gl.uniform2fv(this.worldProgram.at.scales, this.scaleData); this.scalesDirty = false; }
+    // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
+    const m = lens && metal?.layer >= 0 ? metal : null, w = this.worldProgram.at;
+    gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);
+    gl.uniform3fv(w.up, m?.up || [0, 1, 0]); gl.uniform3fv(w.lamp, m?.lamp || [0, 1, 0]); gl.uniform4f(w.sky, clear[0], clear[1], clear[2], m?.power || 0);
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     const zooms = [1, fovea ? 1 / fovea : 1];
     (fovea ? this.layers : [this.layers[0]]).forEach((layer, n) => {

@@ -425,6 +425,9 @@ export async function createView(canvas) {
   }
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
   projector.textures = (key) => textures.resolve(key);
+  // ✨ What the card makes metal shine by (lens-host.mjs `metallic`), taken where a weapon is drawn, so a frame with no weapon in it pays nothing: metal's layer, the world's up and the way to the lamp as the eye has them (right, up, ahead), and how strong the lamp is. (2026-11-29: a gun wore the brushed picture and was flat grey.)
+  let metalNow = null;
+  const shineOf = (lamp, power) => { const axes = [projector.right, projector.up, projector.forward], l = lamp || { x: 0.4, y: 0.8, z: 0.45 }; return { layer: textures.resolve(MATERIAL.metal), up: axes.map((a) => a[1]), lamp: axes.map((a) => a[0] * l.x + a[1] * l.y + a[2] * l.z), power, shift: [projector.shiftX || 0, projector.shiftY || 0] }; };
   let staged = []; // 🎭 (stage)
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const facecam = new Projector(host.scene);
@@ -1243,8 +1246,50 @@ export async function createView(canvas) {
   const GIB = [0xc0202a, 0x8a1018, 0xe84a4a, 0xf0e6d8].map((c) => model(({ box }) => box(0, 0, 0, 0.16, 0.16, 0.16, c, c, c)));
   const BRAIN_SPARK = [0xb46bff, 0xd7a6ff, 0x8e44ff, 0xf0d8ff].map((c) => model(({ box }) => box(0, 0, 0, 0.08, 0.08, 0.08, c, c, c)));
   const sparkModels = SPARK.map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
-  // 🌫️ Smoke (a wave's, out of the clock tower): puffs, each a block of one grey, that are born over two seconds, rise and slow, turn, swell to several times their size and shrink away at the end. Nothing is half-clear, so a puff thins by getting small.
-  const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c) => model(({ box }) => box(0, 0, 0, 1, 1, 1, c, tint(c, 0.8), tint(c, 0.9))));
+  // 🌫️ A puff's picture (2026-11-29): a flat sprite one unit wide, of square pixels, that is always turned to the eye (as the smoke of old games was). `lobes` are the balls it is a heap of ([x, y, radius]); each is lit from over its left shoulder in three inks (dark, middle, light), so the heap reads as lumps, one in front of another. Nothing is half-clear, so the edge is soft by its steps and its notches, and `gone` (0 to 1) eats each lump in from its edge, until the heap is a few wisps. Nothing below `floor` is drawn (a cloud's flat foot).
+  const puffPicture = (seed, cols, rows, lobes, inks, gone = 0, floor = -1) => model(({ rect }) => {
+    const roll = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453; return v - Math.floor(v); };
+    const w = 1 / cols;
+    for (let j = 0; j < rows; j++) {
+      // (A row is laid as runs of one ink: a rectangle a run, not a pixel.)
+      let from = 0, was = -1;
+      for (let i = 0; i <= cols; i++) {
+        const x = (i + 0.5) * w - 0.5, y = (j + 0.5 - rows / 2) * w;
+        let tone = -1, near = null, d = 1;
+        if (i < cols && y >= floor) for (const l of lobes) { const q = Math.hypot(x - l[0], y - l[1]) / l[2]; if (q < d) { d = q; near = l; } }
+        if (near && d < 1 - 0.8 * gone - 0.3 * (0.4 + gone) * roll(i, j)) {
+          const lit = ((near[0] - x) * 0.45 + (y - near[1]) * 0.9) / near[2] - d * 0.25 + (roll(j, i) - 0.5) * 0.12;
+          tone = lit > 0.3 ? 2 : lit > -0.3 ? 1 : 0;
+        }
+        if (tone === was) continue;
+        if (was >= 0) rect(from * w - 0.5, (j - rows / 2) * w, 0, (i - from) * w, w, inks[was]);
+        from = i; was = tone;
+      }
+    }
+  });
+  const lump = (seed, k) => { const v = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+  // 🌫️ Smoke (a wave's, out of the clock tower): puffs that are born over two seconds, rise and slow, sway, swell to several times their size, and at the end are eaten away and shrink. Each is a picture turned to the eye, a heap of six lumps in one grey's three shades, in four states of being eaten. (Until 2026-11-29 each was a turning block of one grey.)
+  const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => {
+    const lobes = [[0, 0, 0.3]];
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + n * 1.3; lobes.push([Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.17 + 0.1 * lump(n, k)]); }
+    return [0, 0.3, 0.6, 0.9].map((gone) => puffPicture(n, 14, 14, lobes, [tint(c, 0.62), c, tint(c, 1.45)], gone));
+  });
+  // ☁️ The clouds' pictures: four shapes, each a row of lumps on a flat foot, in the sky's own colours at this hour (white by day, the dusk's colours at dusk, a little paler than the night at night) and greyer under a full cover. Made again only when the sky's clock steps on.
+  let cloudsKept = null;
+  function cloudPictures(step, s, cover) {
+    const grey = Math.round(Math.max(0, cover - 0.5) * 10);
+    if (cloudsKept?.step === step && cloudsKept.grey === grey) return cloudsKept.models;
+    const white = 0.12 + 0.68 * Math.min(1, Math.max(0, (s.sun.y + 0.15) / 0.25));
+    const inks = [blendInk(s.zenith, 0xffffff, white * 0.45), blendInk(s.mid, 0xffffff, white * 0.75), blendInk(s.horizon, 0xffffff, white)]
+      .map((c) => blendInk(c, blendInk(s.zenith, 0x8a909c, 0.6), grey * 0.09));
+    const models = [0, 1, 2, 3].map((n) => {
+      const lobes = [];
+      for (let k = 0; k < 6; k++) { const mid = 1 - Math.abs(k - 2.5) / 3; lobes.push([(k - 2.5) * 0.14 + (lump(n + 9, k) - 0.5) * 0.05, -0.07 + 0.06 * mid * lump(n + 5, k), 0.08 + 0.08 * mid * (0.5 + lump(n, k))]); }
+      return puffPicture(n + 20, 24, 10, lobes, inks, 0, -0.1);
+    });
+    cloudsKept = { step, grey, models };
+    return models;
+  }
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   const enemyBody = (kind, stage) => {
@@ -2635,6 +2680,26 @@ export async function createView(canvas) {
         const depth = xr ? -(i + 1) : 1 - (i + 1) / 0x400000;
         for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = depth;
       }
+      // ☁️ The clouds (2026-11-29): as much of the sky as the weather says is covered (weather.mjs `cloud`), in flat pictures turned to the eye. They lie on a grid of 900 m squares that goes with the wind, the same for everyone; a square has a cloud or has none by its own number, so more cover is more clouds. Only the 49 squares round the eye are asked, and a cloud at the edge of them is small: it grows in, it does not appear. Drawn in front of the sky and behind all else, the far ones first.
+      if (weather?.cloud > 0.05 && orbit <= 0 && !under && !basement && !xr) {
+        const pictures = cloudPictures(skyStep, today, weather.cloud), wind = heading(weather), gone = (Date.now() / 1000) * (2 + (weather.wind || 0) * 2.5);
+        const CELL = 900, px = eye.x + (place?.x || 0) - wind.x * gone, pz = eye.z + (place?.z || 0) - wind.z * gone, ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL);
+        const dice = (a, b, n) => { const v = Math.sin(a * 127.1 + b * 311.7 + n * 74.7) * 43758.5453; return v - Math.floor(v); };
+        const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
+        const seen = [];
+        for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) {
+          if (dice(i, j, 0) >= weather.cloud * 0.75) continue;
+          const x = (i + 0.2 + 0.6 * dice(i, j, 1)) * CELL - px, z = (j + 0.2 + 0.6 * dice(i, j, 2)) * CELL - pz;
+          const size = (380 + 420 * dice(i, j, 3)) * Math.min(1, Math.max(0, (3.5 * CELL - Math.hypot(x, z)) / CELL));
+          if (size > 1) seen.push({ x, y: Math.max(300, 700 + 300 * dice(i, j, 4) - eye.y), z, size, picture: pictures[Math.floor(dice(i, j, 5) * pictures.length)] });
+        }
+        seen.sort((a, b) => Math.hypot(b.x, b.y, b.z) - Math.hypot(a.x, a.y, a.z));
+        seen.forEach((c, n) => {
+          const first = host.scene.triangleCount;
+          draw(c.picture, eye.x + c.x, eye.y + c.y, eye.z + c.z, faceYaw, facePitch, c.size);
+          for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = 1 - (layers.length + 1 + n) / 0x400000;
+        });
+      }
       projector.bends = true;
     }
     // 🪐 The planets hung over home, whole.
@@ -3003,6 +3068,7 @@ export async function createView(canvas) {
         {
           const made = sourceFrame(object.geometry, worldTime).vertices;
           if (!skinOf(made)) wearAll(made, MATERIAL.metal, 0.3); // 🧵 (a weapon is metal: laid on once for each of its shapes)
+          metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           draw(made, at.x, at.y, at.z, yaw, pitch);
         }
         else stand(object, at.x - object.x, at.z - object.z, at.y);
@@ -3365,13 +3431,17 @@ export async function createView(canvas) {
     }
     projector.cut = cut;
     if (roof) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
+    // (A puff is flat on the picture, whichever way the eye looks: all of them lie in planes that never cross, so one hides another cleanly. 2026-11-29)
+    const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
     for (let i = smokes.length - 1; i >= 0; i--) {
       const s = smokes[i], t = (now - s.born) / 1000;
       if (t < 0) continue;
       const k = t / (s.life / 1000);
       if (k >= 1) { smokes.splice(i, 1); continue; }
-      const slow = (1 - Math.exp(-t * 0.5)) / 0.5, swell = Math.min(1, t / 1.6), thin = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1; // (it rises fast and slows: the distance a thing goes that loses half its speed every 1.4 s)
-      draw(s.model, s.x + s.vx * slow + Math.sin(t * 0.7 + s.spin * 9) * 0.6, s.y + s.vy * slow + t * 0.5, s.z + s.vz * slow, s.spin * t, s.spin * t * 0.6, s.size * (0.35 + 1.5 * swell) * thin);
+      const slow = (1 - Math.exp(-t * 0.5)) / 0.5, swell = Math.min(1, t / 1.6), thin = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1; // (it rises fast and slows: the distance a thing goes that loses half its speed every 1.4 s)
+      // (From half its life it is eaten away, a state at a time; it sways a little and does not turn right over, so its light side stays up.)
+      const eaten = k < 0.5 ? 0 : Math.min(3, 1 + Math.floor((k - 0.5) * 6));
+      draw(s.model[eaten], s.x + s.vx * slow + Math.sin(t * 0.7 + s.spin * 9) * 0.6, s.y + s.vy * slow + t * 0.5, s.z + s.vz * slow, faceYaw, facePitch, 1.4 * s.size * (0.35 + 1.5 * swell) * thin, Math.sin(t * 0.5 + s.spin * 9) * 0.3);
     }
     for (let i = sparkles.length - 1; i >= 0; i--) {
       const s = sparkles[i],
@@ -5983,7 +6053,8 @@ export async function createView(canvas) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else host.present({ clear: sky, shadow, lens: lensNow });
+    else host.present({ clear: sky, shadow, lens: lensNow, metal: metalNow });
+    metalNow = null;
     if (!xr && gpu.queued < 64) {
       const handed = performance.now();
       gpu.queued++;

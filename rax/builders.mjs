@@ -343,11 +343,16 @@ export class Builders {
         try {
           if (data.type !== 'built' || typeof data.source !== 'string') throw Error(typeof data.error === 'string' ? data.error.slice(0, 220) : 'Aesel could not change that KidLisp');
           if (!this.publish) throw Error('No KidLisp store');
-          const code = await this.publish(data.source, this.tokenOf(job));
-          await this.store.setWall(job.room, job.face, code);
+          const code = await this.publish(data.source, this.tokenOf(job), job.parent || null);
+          // 🌱 A variation of a $code (2026-11-29) is a new piece with that
+          // code as its parent, stood up as a screen where it was asked for.
+          // Source the store has already is no variation: it gives back an old code.
+          if (job.parent && code === job.parent) throw Error(`Aesel left $${job.parent} as it was. Ask for the change another way.`);
+          if (job.parent) await this.store.addScreen(job.room, { id: randomUUID(), owner: job.owner, code, x: job.x, z: job.z, yaw: job.yaw || 0, at: Date.now(), ...(job.fades ? { fades: Date.now() + job.fades } : {}) });
+          else await this.store.setWall(job.room, job.face, code);
           job.outcome = 'committed';
           this.record('build.publication', job, { outcome: 'published', code });
-          this.deliver(job, { type: 'build-result', id: job.id, kidlisp: code, face: job.face });
+          this.deliver(job, { type: 'build-result', id: job.id, kidlisp: code, ...(job.parent ? { parent: job.parent } : { face: job.face }) });
         } catch (e) {
           job.reason = buildReason(e);
           this.deliver(job, { type: 'build-result', id: job.id, error: e.message });
@@ -617,24 +622,41 @@ export class Builders {
     }
   }
   static meta(job) {
-    const { id, objectId, owner, asker, room, prompt, item, effect, baseVersion, x, z, sketch, startedAt, kind, face, code, rid } = job;
-    return { id, objectId, owner, asker, room, prompt, item, effect, baseVersion, x, z, sketch, startedAt, kind, face, code, rid };
+    const { id, objectId, owner, asker, room, prompt, item, effect, baseVersion, x, z, yaw, sketch, startedAt, kind, face, code, parent, rid } = job;
+    return { id, objectId, owner, asker, room, prompt, item, effect, baseVersion, x, z, yaw, sketch, startedAt, kind, face, code, parent, rid };
+  }
+  // A stored $code's source (nothing when the store has no such code).
+  async source(code) {
+    const r = await fetch(`https://aesthetic.computer/api/store-kidlisp?code=${code}`, { signal: AbortSignal.timeout(6000) });
+    return (await r.json()).source;
   }
   // Change a wall's KidLisp: a job of its own kind, handed to a builder.
-  async requestKidlisp(client, room, owner, input) {
+  // 🌱 2026-11-29: or change any stored $code (`input.code` in place of a
+  // `face`): a sentence at the prompt that names one ("make $6q8 more
+  // detailed"). The wall is left alone; the result is a new code whose parent
+  // is the named one, stood up as a screen at `screen` ({ x, z, yaw }).
+  // (`guest`, `fades`: as in `request`. Anyone may ask for a variation, so
+  // a guest's is counted; a wall is changed by its keeper alone.)
+  async requestKidlisp(client, room, owner, input, { guest = false, fades = 0, screen = null } = {}) {
     const requestId = randomUUID(), startedAt = Date.now(), rid = Builders.rid(input) || undefined;
     try {
-      const face = ['north', 'west'].includes(input.face) ? input.face : null;
+      const named = input.code !== undefined;
+      const parent = named && typeof input.code === 'string' ? /^\$?([A-Za-z0-9]{2,16})$/.exec(input.code)?.[1] : null;
+      const face = !named && ['north', 'west'].includes(input.face) ? input.face : null;
       const prompt = typeof input.prompt === 'string' ? input.prompt.trim().slice(0, 280) : '';
-      if (!owner || !face || !prompt) throw Error('Choose a change for the wall');
+      if (named && (!owner || !parent || !prompt || !screen)) throw Error('Name a $code and say how to change it');
+      if (!owner || (!face && !parent) || !prompt) throw Error('Choose a change for the wall');
+      if (parent && guest && this.guestRemaining(owner) <= 0)
+        throw Error(`Guest braincells spent (${GUEST_BUILDS} a day). Sign in to keep building.`);
       if ([...this.jobs.values()].filter((j) => (j.asker || j.owner) === owner).length >= PER_PLAYER)
         throw Error(`Aesel is already making ${PER_PLAYER} things for you`);
       const worker = [...this.workers].filter(([, w]) => w.size < PER_WORKER).sort((a, b) => a[1].size - b[1].size)[0]?.[0];
       if (!worker) throw Error(this.workers.size ? 'Aesel is busy. Try again shortly.' : 'Aesel is offline');
-      const code = this.store.walls(room)[face];
-      const r = await fetch(`https://aesthetic.computer/api/store-kidlisp?code=${code}`, { signal: AbortSignal.timeout(6000) });
-      const { source } = await r.json();
-      const job = { id: requestId, kind: 'kidlisp', face, code, owner, room, prompt, objectId: null, baseVersion: 0, x: 0, z: 0, client, worker, startedAt, rid };
+      const code = parent || this.store.walls(room)[face];
+      const source = await this.source(code);
+      if (parent && typeof source !== 'string') throw Error(`Unknown $${parent}`);
+      const job = { id: requestId, kind: 'kidlisp', face, code, owner, room, prompt, objectId: null, baseVersion: 0, x: 0, z: 0, client, worker, startedAt, rid,
+        ...(parent ? { parent, fades, x: screen.x, z: screen.z, yaw: screen.yaw } : {}) };
       job.timer = setTimeout(() => {
         if (job.finishing) return;
         job.outcome = 'timeout';
@@ -642,6 +664,7 @@ export class Builders {
         this.deliver(job, { type: 'build-result', id: job.id, error: 'Aesel timed out. Try again.' });
         this.finish(job);
       }, 180000);
+      if (parent && guest) this.spendGuest(owner);
       this.jobs.set(job.id, job);
       this.record('build.accepted', job);
       this.workers.get(worker).add(job.id);
