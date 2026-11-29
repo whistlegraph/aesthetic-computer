@@ -5,7 +5,7 @@
   <link rel="alternate" type="text/html" href="https://papers.aesthetic.computer/"/>
   <link rel="self" type="application/atom+xml" href="https://papers.aesthetic.computer/feed.xml"/>
   <id>https://papers.aesthetic.computer/</id>
-  <updated>2026-11-29T19:53:45.185Z</updated>
+  <updated>2026-11-29T20:01:03.213Z</updated>
   <author>
     <name>@jeffrey</name>
     <uri>https://prompt.ac/@jeffrey</uri>
@@ -16,17 +16,27 @@
     <title>Whistlegraph</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf</id>
-    <updated>2026-11-29T19:53:45.185Z</updated>
+    <updated>2026-11-29T20:01:03.213Z</updated>
     <published>2026-03-21T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
     <summary type="text">Drawing, Singing, and the Graphic Score as Viral Form · arXiv 4pp — Whistlegraph explores drawing, singing, and score-making as forms that can spread like software. The paper links graphic notation to performance, remix, and browser-native sharing.</summary>
   </entry>
   <entry>
+    <title>What to Call It</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/naming-play-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/naming-play-26-arxiv.pdf</id>
+    <updated>2026-11-29T20:01:03.213Z</updated>
+    <published>2026-11-29T00:00:00.000Z</published>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+    <summary type="text">Naming the unit of play in rax: scheme, plot, sport, game, quest, story and ploy · 7pp, 44 sources — What to Call It asks what a thing to play in rax should be called, and weighs scheme, plot, sport, game, quest, story, run, match and ploy against how games, sports, theatre, tabletop play, virtual worlds, game studies and Lisp&apos;s own culture name theirs. Every tradition it reads has three rungs: a written form, one playing of it, and the divisions inside a playing. So it proposes a small vocabulary and not one word: a scheme is the form, a run is one playing of it (a match when sides contest it), waves and goals stay, and sport, quest and story are kinds of scheme. It ends with five tests that would overturn the choice.</summary>
+  </entry>
+  <entry>
     <title>Taking Turf</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
-    <updated>2026-11-29T19:53:45.090Z</updated>
+    <updated>2026-11-29T20:01:03.108Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -34,7 +44,7 @@
     <title>Aesthetic Network Traffic Report</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf</id>
-    <updated>2026-11-29T19:53:45.089Z</updated>
+    <updated>2026-11-29T20:01:03.107Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -42,7 +52,7 @@
     <title>iOS So Far</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf</id>
-    <updated>2026-11-29T19:53:45.087Z</updated>
+    <updated>2026-11-29T20:01:03.102Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -50,7 +60,7 @@
     <title>No Paint 3.0: The Full Shape</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf"/>
     <id>https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf</id>
-    <updated>2026-11-29T19:53:45.054Z</updated>
+    <updated>2026-11-29T20:01:03.047Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -58,23 +68,7 @@
     <title>Close of August &apos;26</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/close-of-august-26-essay.pdf"/>
     <id>https://papers.aesthetic.computer/close-of-august-26-essay.pdf</id>
-    <updated>2026-11-29T19:53:45.049Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Paying for Strangers</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
-    <updated>2026-11-29T19:53:44.701Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Edit the Harness, Not the Model</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/edit-the-harness-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/edit-the-harness-26-arxiv.pdf</id>
-    <updated>2026-11-29T19:53:44.700Z</updated>
+    <updated>2026-11-29T20:01:03.041Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -82,7 +76,23 @@
     <title>Shipping the Easel</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/shipping-the-easel-26-report.pdf"/>
     <id>https://papers.aesthetic.computer/shipping-the-easel-26-report.pdf</id>
-    <updated>2026-11-29T19:53:44.700Z</updated>
+    <updated>2026-11-29T20:01:02.592Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Paying for Strangers</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
+    <updated>2026-11-29T20:01:02.592Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Edit the Harness, Not the Model</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/edit-the-harness-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/edit-the-harness-26-arxiv.pdf</id>
+    <updated>2026-11-29T20:01:02.591Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
