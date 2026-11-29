@@ -131,9 +131,9 @@ export function rackFor(room) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 0, code: 'qrr', geometry: pistol(), first: '$qrr' });
   const auto = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', auto: true, effect: null, house: true,
-    version: 0, code: null, geometry: smg(), first: 'an smg' });
+    version: 0, code: 'lxy', geometry: smg(), first: '$lxy' }); // (published as @jeffrey's $lxy, 2026-11-28)
   const scatter = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', scatter: true, effect: null, house: true,
-    version: 0, code: null, geometry: shotgun(), first: 'a shotgun' });
+    version: 0, code: '2mk', geometry: shotgun(), first: '$2mk' }); // (published as @jeffrey's $2mk, 2026-11-28)
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
     target: true, effect: null, house: true, version: 0, code: null, geometry, first });
   if (room === RACK_ROOM) return [...LOBBY.map(gun), auto(LOBBY_SMG), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
