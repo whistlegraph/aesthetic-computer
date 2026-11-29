@@ -226,3 +226,49 @@ export function insetTriangles(v, start, end, max, quad, { a = 1, b = 0.05, from
   }
   return count;
 }
+
+// ⎋ What is never done for a tape (2026-11-30, @jeffrey: "the wrist screen
+// doesnt work ... its all black around it ... i thought it would be like
+// zooming into the player"). Until then a death's own tape still took the
+// whole picture: the room was put away for the tape's, drawn small, and the
+// dark painted round it, with a hand on a deck drawn in that dark; so the
+// first tape anyone saw, and the only one seen without a key, was black all
+// round. Every tape is worn now. What the page hands the view for a tape that
+// has come to the moment `again` (null: none is playing), taken out by hand
+// (`held`) or a death's own while its body is down:
+//   replaying  always false: the room is never put away for a tape
+//   worn       a tape is playing, on a wrist screen in the room
+//   deckIn     the eye is to go in to that screen
+export const tapePlan = (again, held = false, out = false) => ({ replaying: false, worn: again !== null, deckIn: !!(held || out || again !== null) });
+// Where the wrist screen is when its wearer is down and there is no arm to
+// wear it: it hangs in the air where the body fell, at the height of a chest,
+// turned back and a little up, the way the eye is already looking at the
+// place from. `me`: x, y (where its eye was), z and yaw in degrees;
+// `eyeHeight` the body's. A pose as wristPose gives one.
+export function fallenPose(me, eyeHeight = 1.7, now = 0) {
+  const y = ((me.yaw || 0) * Math.PI) / 180, n = unit([-Math.sin(y), 0.3, -Math.cos(y)]), level = Math.hypot(n[0], n[2]);
+  const at = [me.x, me.y - eyeHeight + 1.15 + Math.sin(now / 900) * 0.015, me.z];
+  return { x: at[0], y: at[1], z: at[2], on: at, n, yaw: Math.atan2(-n[0], -n[2]), pitch: Math.atan2(n[1], level) };
+}
+// The way the eye goes in to the wrist: where it is `k` of the way (0 where
+// it was, `from`; 1 standing off the face, wristEye). From behind the body
+// (`third`) it goes straight in. Out of the body's own eye it does not: it
+// first draws back out of the head, up and to the left behind the shoulder
+// (`over`), so the body and its raised arm are seen, and then comes down over
+// the shoulder to the wrist: one curve, with no cut in it. `me` is the body
+// (x, y its eye, z, yaw in degrees).
+export function wristPath(from, pose, k, { me = null, third = false } = {}) {
+  const to = wristEye(pose), t = Math.max(0, Math.min(1, k));
+  if (third || !me) return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, z: from.z + (to.z - from.z) * t };
+  const y = ((me.yaw || 0) * Math.PI) / 180, ahead = [Math.sin(y), Math.cos(y)], left = [Math.cos(y), -Math.sin(y)];
+  const over = { x: me.x - ahead[0] * 1.5 + left[0] * 0.75, y: me.y + 0.65, z: me.z - ahead[1] * 1.5 + left[1] * 0.75 };
+  const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t;
+  return { x: a * from.x + b * over.x + c * to.x, y: a * from.y + b * over.y + c * to.y, z: a * from.z + b * over.z + c * to.z };
+}
+// ⎋ Escape, in layers (2026-11-30, @jeffrey: "we hit escape once to go back
+// to playing and esc again to prompt ... it sort of doubles the escape
+// mechanism"). What one press of Escape (or B on a pad) is to do: with the
+// deck out it only puts the deck away ('wrist'); a press that comes within
+// `quiet` ms of that is the same press heard a second way, and does nothing
+// ('spent'); any other is Escape as it was ('pass').
+export const escapeStep = ({ deckOut = false, now = 0, stowedAt = -Infinity, quiet = 450 } = {}) => (deckOut ? 'wrist' : now - stowedAt < quiet ? 'spent' : 'pass');

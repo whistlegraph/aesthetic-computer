@@ -49,7 +49,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots } from './wrist.mjs';
+import { tapeDots, tapePlan, escapeStep } from './wrist.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { sourceTones, beatAt } from './object-language.mjs';
@@ -3022,6 +3022,13 @@ let mouseTakenAt = -1e9;
 document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
   if (locked()) mouseTakenAt = performance.now();
+  // ⎋ (Gone in to the wrist with the mouse held, Escape is the wrist's: wrist.mjs escapeStep. A browser ends the lock on Escape by itself and nothing can stop it, and some never hand the key over: so a lock that ends with the deck out puts the deck away, and that is all the press did. The lock is asked for again at once; where the browser will not give it back without a click, the next click takes it as any click does.)
+  if (!locked() && deckOut() && document.hasFocus()) {
+    stowDeck(true); sfx.ringBack();
+    if (!prompt.open && !chat.open && !menu) Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {});
+    return;
+  }
+  if (!locked() && performance.now() - deckStowedAt < 450 && !prompt.open && !chat.open && !menu && document.hasFocus()) { Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {}); return; }
   if (!locked()) {
     unlockedAt = performance.now();
     // ⎋ Escape's first step, the mouse let go: a yellow border and a ding. (Not over the second step's, when leaving let it go.)
@@ -3137,6 +3144,11 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyR' && e.shiftKey && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing()) { e.preventDefault(); void watchGame(); return; }
   if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing() && watchTape()) { e.preventDefault(); return; }
+  // ⎋ Escape in layers (wrist.mjs escapeStep; 2026-11-30, @jeffrey: "we hit escape once to go back to playing and esc again to prompt"): gone in to the wrist, Escape only comes back out of it. That press is spent: it does not let the mouse go and does not leave for the prompt, and the same press heard again a moment later (a browser ends the mouse's lock on Escape by itself, and may hand the key over after) does nothing either. (It put the deck away and then went on to be Escape as well.)
+  if (e.code === 'Escape' && !prompt.open && !chat.open) {
+    const step = escapeStep({ deckOut: deckOut(), now: performance.now(), stowedAt: deckStowedAt });
+    if (step !== 'pass') { e.preventDefault(); e.stopPropagation(); if (step === 'wrist' && !e.repeat) { stowDeck(true); sfx.ringBack(); } return; }
+  }
   if (deckOut() && LEAVES_TAPE.has(e.code)) stowDeck(); // (a step puts the deck away, and is a step)
   if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
     !prompt.open && !menu && !radial.open && !chalkMode) {
@@ -3562,10 +3574,13 @@ function replayBody(i, again) {
 // ⌚ The deck is the screen on the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out --- i want it to be like a screen on the wrist that LODs on closeup"; 2026-11-30: "the wrist watch doesnt show the world outside ... make it diagetic"). Taken out, the left arm comes up, the eye goes down to the wrist in the room as it is, and the tape plays at once on the wrist's own face (`worn`, in step): the room is never put away for it. With no tape kept yet the wrist is still gone in to, and read: it shows the time (`wristOut`). RB on a pad with nothing to lock does what R does.
 let lastTape = null, wristOut = false;
 const deckOut = () => wristOut || !!replay?.held;
-function stowDeck() { if (replay?.held) replay = null; wristOut = false; }
+let wristXr = false; // (this frame is a headset's: step says)
+let deckStowedAt = -Infinity; // ⎋ (when Escape last put the deck away: that press is not Escape again)
+function stowDeck(byEscape = false) { if (replay?.held) replay = null; wristOut = false; if (byEscape) deckStowedAt = performance.now(); }
 function watchTape() {
   if (deckOut()) { stowDeck(); return true; }
-  if (replay || seat < 0 || player?.alive === false || player?.bike || dock || menu || typing()) return false; // (not on a bike: its arms are on the bars, and there is no wrist to look at)
+  if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
+  if (replay || seat < 0 || player?.alive === false || dock || menu || typing()) return false;
   if (!lastTape) { wristOut = true; return true; }
   replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true };
   return true;
@@ -3579,7 +3594,7 @@ function wornTape(again) {
   const players = Array.from({ length: snap.players?.length || 0 }, (_, i) => replayBody(i, again));
   const follow = replay.whole ? players.find((p) => p?.alive) : players[seat], first = replay.whole ? replay.from : replay.tick - REPLAY_BACK * HZ, last = replay.whole ? replay.tick : replay.tick + REPLAY_ON * HZ;
   return { kind: 'tape', dots: tapeDots({ players, heads: snap.heads }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
-    live: { players, me: follow ? { ...follow, alive: true } : null, heads: snap.heads || [], orbit: replayPass?.orbit || 0, boom: replayPass?.boom ?? 3.2, rate: replayPass?.rate ?? 1, pass: replayPass?.n || 0, whole: !!replay.whole } };
+    live: { players, as: follow ? players.indexOf(follow) : -1, me: follow ? { ...follow, alive: true } : null, heads: snap.heads || [], orbit: replayPass?.orbit || 0, boom: replayPass?.boom ?? 3.2, rate: replayPass?.rate ?? 1, pass: replayPass?.n || 0, whole: !!replay.whole } };
 }
 function wristTape(now) {
   if (!lastTape?.log?.length) return null;
@@ -3612,7 +3627,7 @@ async function watchGame() {
   } catch (e) { console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
 let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
-const LEAVES_TAPE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const LEAVES_TAPE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']); // (Escape too, by its own line: it is spent on it)
 function replayTick(now) {
   replayPass = null;
   // 📟 (A tape taken out by hand, `held`, is watched by a body that is alive and standing: see watchTape. One that is not is let go once the body stands, and kept as the last tape.)
@@ -4122,8 +4137,10 @@ function step(now, xr) {
     else { startWarp(); gamepad.cancel = false; } // 🌀 with nothing to let go, B warps it home
   }
   // ⌚ (RB with nothing to lock or come out of is the wrist: it is gone in to as any screen is, and RB again puts it away.)
-  if (seat >= 0 && gamepad.focus && !typing() && !radial.open && !menu && !dock && !lockOn && (deckOut() || !focusObject) && watchTape()) { /* the wrist took it */ }
+  // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
+  if (deckOut() && gamepad.cancel) { stowDeck(true); sfx.ringBack(); gamepad.cancel = false; }
   if (deckOut() && (Math.abs(gamepad.fwd) > 0.5 || Math.abs(gamepad.right) > 0.5 || gamepad.jump)) stowDeck(); // (a step on the stick puts it away, as a step on the keys does)
+  if (seat >= 0 && gamepad.focus && !typing() && !radial.open && !menu && !dock && !lockOn && (deckOut() || !focusObject) && watchTape()) { /* the wrist took it */ }
   else if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open && !menu) pressLock();
   if ((lockOn || dock) && !menu && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
   if (lockOn && seat >= 0 && gamepad.cancel && !prompt.open && !radial.open && !lockOn.wall) {
@@ -4700,10 +4717,12 @@ function step(now, xr) {
     }
   }
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
+  wristXr = !!xr;
   const again = replayTick(now);
   // ⌚ A tape taken out by hand is worn: it plays on the wrist's own face, in the room as it is now (wrist.mjs; 2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... make it diagetic"). The room, the bodies in it, the camera and the sounds stay the room's own; what the tape has is handed to the view beside them (`wornTape`). Only a death's own tape, with no arm to look at, still takes the whole picture (`shown`).
-  const worn = again !== null && !!replay?.held, shown = worn ? null : again;
-  replaySounds(shown);
+  // (2026-11-30: a death's own tape too, wrist.mjs tapePlan. It was the one that still put the room away and stood in the dark, and the first anyone saw. `shown`, the moment of a tape that takes the picture, is never anything now.)
+  const plan = tapePlan(again, !!replay?.held, wristOut), worn = plan.worn, shown = null;
+  replaySounds(replay?.held ? null : again); // (a death's own is heard, slowed, as it was; one taken out by hand is silent, so the room is heard as it is)
   const then = shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1);
   const shownPlayers = connected ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
     if (shown !== null) return replayBody(i, shown); // 🎞️ (everyone as they were)
@@ -4848,7 +4867,7 @@ function step(now, xr) {
     courtyard: sky,
     drones: shownDrones,
     heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
-    replaying: shown !== null,
+    replaying: plan.replaying,
     stains,
     downCursor: downed() ? downCursor : null, // 🖱️ where the tap's mark is, moved by the mouse
     downStep: downed() ? downStep : null, // ✋ how far through being down this body is: 0 its death again, 1 the scores, 2 ready?
@@ -4916,7 +4935,7 @@ function step(now, xr) {
     boomOrbit: replayPass && !worn ? replayPass.orbit : boomOrbit, // ⌚ (a worn tape's camera is the tape's own, on the wrist: the room's stays where it is)
     replayRate: replayPass?.rate ?? 1,
     replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
-    wristTape: seat >= 0 ? (worn ? wornTape(again) : wristTape(now)) : null, deckIn: deckOut(), // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
+    wristTape: seat >= 0 ? (worn ? wornTape(again) : wristTape(now)) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,

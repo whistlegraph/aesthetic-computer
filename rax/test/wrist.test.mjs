@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { WRIST, TAPE_COLS, wristCorners, tapeCamera, insetTriangles, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots } from '../wrist.mjs';
+import { WRIST, TAPE_COLS, wristCorners, tapeCamera, insetTriangles, tapePlan, fallenPose, wristPath, escapeStep, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots } from '../wrist.mjs';
 import { SCREEN_TIERS, screenRows } from '../screen-lod.mjs';
 
 // A model's own point, turned as project.mjs draw turns it (pitch, then yaw).
@@ -159,6 +159,82 @@ test('a tape never takes more of the frame than there is', () => {
   assert.equal(insetTriangles(two, 0, 2, 8, quad, { a: 1, b: 0.05 }), 2);
   assert.ok(two[2] > two[18 + 2], 'the one fifty metres off is written first and lies behind the one five metres off');
   assert.ok(two[18 + 2] > 0 && two[2] < 1);
+});
+
+// The left arm brought up to be read, as view.mjs raises it: 0.42 m ahead of the neck, 0.38 m under the eye, a little left of the middle.
+const wearer = (yawDeg) => {
+  const y = (yawDeg * Math.PI) / 180, ahead = [Math.sin(y), Math.cos(y)], left = [Math.cos(y), -Math.sin(y)], me = { x: 3, y: 1.7, z: -2, yaw: yawDeg, alive: true };
+  const wrist = [me.x + ahead[0] * 0.42 + left[0] * 0.05, me.y - 0.38, me.z + ahead[1] * 0.42 + left[1] * 0.05], elbow = [wrist[0] + left[0] * 0.26, wrist[1] - 0.1, wrist[2] + left[1] * 0.26];
+  return { me, pose: wristPose({ elbow, wrist, head: [me.x, me.y, me.z], left: [left[0], 0, left[1]], raise: 1 }) };
+};
+
+test('no tape puts the room away: by hand or a death\'s own, the page hands the view the room', async () => {
+  for (const held of [true, false]) for (const again of [null, 0, 1234.5]) {
+    const plan = tapePlan(again, held, false);
+    assert.equal(plan.replaying, false, 'the room is never changed for a tape\'s');
+    assert.equal(plan.worn, again !== null, 'a tape that plays is worn');
+    assert.equal(plan.deckIn, held || again !== null, 'and the eye goes in to it');
+  }
+  assert.equal(tapePlan(null, false, true).deckIn, true, 'a wrist with no tape is gone in to as well');
+  assert.deepEqual(tapePlan(null), { replaying: false, worn: false, deckIn: false });
+  // The page uses that plan and nothing else for these, and no code is left that could draw the dark set.
+  const client = await readFile(new URL('../client.mjs', import.meta.url), 'utf8'), view = await readFile(new URL('../view.mjs', import.meta.url), 'utf8');
+  assert.match(client, /replaying: plan\.replaying,/);
+  assert.match(client, /shown = null;/, 'no moment of a tape is ever shown as the room');
+  assert.match(client, /deckIn: plan\.deckIn/);
+  assert.doesNotMatch(client, /replaying: (again|shown) !== null/);
+  for (const gone of ['tapeOut', 'tapeHeld', 'tapeK', 'television in the dark', 'dark = 0x05060a']) assert.ok(!view.includes(gone), `view.mjs has no ${gone}`);
+});
+
+test('in first person and in third there is a wrist to go in to, and the way in is one move with the room in it', () => {
+  for (const yaw of [0, 73, 200]) for (const third of [false, true]) {
+    const { me, pose } = wearer(yaw), y = (yaw * Math.PI) / 180;
+    assert.ok([pose.x, pose.y, pose.z, pose.yaw, pose.pitch].every(Number.isFinite), 'a pose');
+    const to = wristEye(pose);
+    assert.ok(Math.hypot(to.x - pose.x, to.y - pose.y, to.z - pose.z) > 0.25, 'the eye ends off the face, not in it');
+    const from = third ? { x: me.x - Math.sin(y) * 3.2, y: me.y + 0.7, z: me.z - Math.cos(y) * 3.2 } : { x: me.x, y: me.y, z: me.z };
+    const at = (k) => wristPath(from, pose, k, { me, third });
+    near([at(0).x, at(0).y, at(0).z], [from.x, from.y, from.z], 'it begins where the eye was');
+    near([at(1).x, at(1).y, at(1).z], [to.x, to.y, to.z], 'and ends standing off the face');
+    let far = 0, step = 0;
+    for (let n = 1; n <= 100; n++) { const a = at((n - 1) / 100), b = at(n / 100); step = Math.max(step, Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)); far = Math.max(far, Math.hypot(b.x - me.x, b.y - me.y, b.z - me.z)); }
+    assert.ok(step < 0.08, `no cut in it (${step})`);
+    if (!third) {
+      assert.ok(far > 0.8, `out of its own eye the body is seen on the way: the eye stands ${far.toFixed(2)} m off it`);
+      const mid = at(0.5), back = (mid.x - me.x) * Math.sin(y) + (mid.z - me.z) * Math.cos(y), side = (mid.x - me.x) * Math.cos(y) - (mid.z - me.z) * Math.sin(y);
+      assert.ok(back < -0.4 && side > 0.2 && mid.y > me.y, 'from behind its left shoulder, over it');
+    }
+  }
+});
+
+test('down, the screen hangs where the body fell and is gone in to there', () => {
+  const me = { x: 4, y: 1.7, z: 9, yaw: 30, alive: false }, pose = fallenPose(me, 1.7, 0), y = (30 * Math.PI) / 180;
+  assert.ok(Math.abs(pose.x - 4) < 1e-9 && Math.abs(pose.z - 9) < 1e-9 && pose.y > 0.9 && pose.y < 1.4, 'at a chest\'s height over the place');
+  assert.ok(pose.n[0] * Math.sin(y) + pose.n[2] * Math.cos(y) < -0.8 && pose.n[1] > 0, 'turned back the way the eye comes from, and a little up');
+  near(turned([0, 0, -1], pose.yaw, pose.pitch), pose.n, 'its face looks along n');
+  assert.ok(Math.abs(fallenPose(me, 1.7, 500).y - pose.y) < 0.02, 'it hardly moves');
+  const eye = wristEye(pose), behind = { x: me.x - Math.sin(y) * 3.2, y: 2.4, z: me.z - Math.cos(y) * 3.2 }, half = wristPath(behind, pose, 0.5, { me, third: true });
+  near([half.x, half.y, half.z], [(behind.x + eye.x) / 2, (behind.y + eye.y) / 2, (behind.z + eye.z) / 2], 'straight in from behind');
+  assert.equal(wristCorners(pose).length, 4);
+});
+
+test('Escape is in layers: the first only comes out of the wrist', () => {
+  assert.equal(escapeStep({ deckOut: true, now: 1000 }), 'wrist');
+  assert.equal(escapeStep({ deckOut: false, now: 1100, stowedAt: 1000 }), 'spent', 'the same press, heard again, is not Escape');
+  assert.equal(escapeStep({ deckOut: false, now: 1600, stowedAt: 1000 }), 'pass', 'the next press is');
+  assert.equal(escapeStep({ deckOut: false, now: 5 }), 'pass');
+  assert.equal(escapeStep(), 'pass');
+});
+
+test('the page spends Escape and B on the wrist before anything else hears them', async () => {
+  const client = await readFile(new URL('../client.mjs', import.meta.url), 'utf8');
+  const key = client.indexOf('escapeStep({ deckOut: deckOut()'), leave = client.indexOf('> 250) leave();'), unlock = client.lastIndexOf("if (locked()) document.exitPointerLock();", leave);
+  assert.ok(key > 0 && unlock > key && leave > key, 'the wrist\'s line stands before the lines that let the mouse go and leave');
+  assert.match(client.slice(key, key + 400), /step !== 'pass'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\);[^\n]*return; \}/, 'and returns: one press does one thing');
+  const b = client.indexOf('if (deckOut() && gamepad.cancel) { stowDeck(true);');
+  assert.ok(b > 0 && /gamepad\.cancel = false; \}/.test(client.slice(b, b + 120)), 'B is taken and let go of');
+  for (const later of ['if (lockOn && seat >= 0 && gamepad.cancel']) assert.ok(client.indexOf(later) > b, 'before B\'s other meanings');
+  assert.ok(!/LEAVES_TAPE = new Set\(\[[^\]]*'Escape'/.test(client), 'Escape is not also a step');
 });
 
 test('the page is served wrist.mjs', async () => {

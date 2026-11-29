@@ -90,9 +90,15 @@ test('the play surface takes gestures all the way to the bottom corners; editor 
   for (const [w, h] of [[390, 844], [844, 390], [1024, 768]]) {
     const t = new TouchPad(), buttons = touchButtons('play', w, h);
     assert.deepEqual(buttons, []);
-    t.down({ pointerId: 1, clientX: w - 25, clientY: h - 25 }, w, h, 0, false, buttons);
-    t.move({ pointerId: 1, clientX: w - 45, clientY: h - 25 }, w, h);
-    assert.equal(t.sample(w, h, 10).dx, -20);
+    // (The first finger down walks and the second looks, wherever each lands, 2026-11-29: both corners are still play surface.)
+    t.down({ pointerId: 1, clientX: 25, clientY: h - 25 }, w, h, 0, false, buttons);
+    assert.equal(t.stick?.id, 1, 'the first finger walks, from the bottom left corner');
+    t.down({ pointerId: 3, clientX: w - 25, clientY: h - 25 }, w, h, 0, false, buttons);
+    t.move({ pointerId: 3, clientX: w - 45, clientY: h - 25 }, w, h);
+    assert.equal(t.sample(w, h, 10).dx, -20, 'the second looks, from the bottom right');
+    const other = new TouchPad();
+    other.down({ pointerId: 1, clientX: w - 25, clientY: h - 25 }, w, h, 0, false, buttons);
+    assert.equal(other.stick?.id, 1, 'and from the right, for the other hand: it is by order, not by side');
     const typing = touchButtons('typing', w, h * 0.55, { context: [{ name: 'ring' }] });
     assert.deepEqual(typing.map(b => b.name), ['send', 'cancel', 'ring']);
     assert.ok(typing.every(b => b.x >= 0 && b.y + b.h <= h * 0.55));
