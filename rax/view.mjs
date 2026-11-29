@@ -5108,11 +5108,12 @@ export async function createView(canvas) {
         const jx = Math.round(Math.sin(beat * 12.9898) * 1.5 * rage) * unit, jy = Math.round(Math.sin(beat * 78.233) * 1.5 * rage) * unit, said = `${threat.toFixed(0)}m`;
         projector.overlay(model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect), h = (G / 2) * unit;
-          rect(-h - unit + jx, -h - unit + jy, 0.000004, 2 * h + 2 * unit, 2 * h + 2 * unit, 0x10131c);
+          // (No dark plate behind it: each square of the sprite stands over its own shadow, one down and one across, as the screen's letters do. That is the rule for anything drawn on the picture, 2026-11-29: a hard shadow, never a board.)
           for (let row = 0; row < G; row++) for (let col = 0; col < G; col++) {
             const c = pic.pixels[row * G + col];
             if (c < 0) continue;
             const ink = hot ? (Math.min(255, ((c >> 16) & 255) + Math.round(110 * rage)) << 16) | (Math.round(((c >> 8) & 255) * (1 - 0.45 * rage)) << 8) | Math.round((c & 255) * (1 - 0.45 * rage)) : c;
+            rect(-h + (col + 1) * unit + jx, h - (row + 2) * unit + jy, 0.000002, unit, unit, INK);
             rect(-h + col * unit + jx, h - (row + 1) * unit + jy, 0, unit, unit, ink);
           }
           small(said, unit, -h - 10 * unit - unit, 0.000002, unit, INK); small(said, 0, -h - 10 * unit, 0, unit, hot ? 0xff3b3b : 0xffe066);
@@ -5139,8 +5140,7 @@ export async function createView(canvas) {
         const m = model(({ rect: worldRect, small }) => {
           const rect0f = flip(worldRect), rect = (x, y, z, w, h, c) => rect0f(x + shake, y, z, w, h, c);
           const k = faceK * unit, square = (c, r, color) => { rect((c - 5.5) * k + unit, (4.5 - r) * k - unit, 0.000002, k, k, INK); rect((c - 5.5) * k, (4.5 - r) * k, 0, k, k, color); };
-          // (A dark plate behind it, so the face is read against anything: the sky, a head, the street coming up.)
-          rect(-6 * k, -6 * k, 0.000004, 12 * k, 12 * k, 0x10131c);
+          // (No dark plate behind it: each square has its shadow, which reads against anything.)
           // 💧 A tear under an eye, falling three squares and gone; the other eye's next.
           if (!close && !falling) square(tear < 3 ? 2 : 8, 6 + (tear % 3), 0x69bfff);
           face.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') square(c, r, ink); }));
@@ -5601,10 +5601,9 @@ export async function createView(canvas) {
         const rect = flip(worldRect);
         const px = (x, y, w, h, c, z = 0.000001) => rect(fx + x * unit, fy + y * unit, z, w * unit, h * unit, c);
         px(-1, -1, 26, 1, 0x5a5f70); px(-1, 24, 26, 1, 0x5a5f70); px(-1, 0, 1, 24, 0x5a5f70); px(24, 0, 1, 24, 0x5a5f70);
-        px(0, 0, 24, 24, 0x1a1d29, 0.000003);
         // (Seen from before it: a body with one eye, two arms, a rotor over each that turns, and feet. It rides up and down a pixel.)
         const ride = Math.round(Math.sin(now / 420)), spin = Math.floor(now / 70) % 2;
-        const d = (x, y, w, h, c) => px(x, y + ride, w, h, c);
+        const d = (x, y, w, h, c) => { px(x + 1, y + ride - 1, w, h, INK, 0.000003); px(x, y + ride, w, h, c); };
         d(3, 15, 18, 1, 0x8b90a0); // the arms
         d(4, 16, 1, 2, 0x8b90a0); d(19, 16, 1, 2, 0x8b90a0); // the masts
         for (const at of [4, 19]) spin ? d(at - 3, 18, 7, 1, 0x7fd4ff) : d(at - 1, 18, 3, 1, 0x7fd4ff); // the rotors
@@ -6305,8 +6304,8 @@ export async function createView(canvas) {
       const u = hud.unit;
       const { x, y } = modeBox;
       const icon = model(({ rect }) => {
-        const pixel = (dx, dy, w, h, color, z = 0) => rect(W / 2 - x - (dx + w) * u, H / 2 - y - (dy + h) * u, z, w * u, h * u, color);
-        pixel(0, 0, 11, 9, INK, 0.000003);
+        const plain = (dx, dy, w, h, color, z = 0) => rect(W / 2 - x - (dx + w) * u, H / 2 - y - (dy + h) * u, z, w * u, h * u, color);
+        const pixel = (dx, dy, w, h, color, z = 0) => { plain(dx + 1, dy + 1, w, h, INK, 0.000003); plain(dx, dy, w, h, color, z); }; // (its shadow under each part, no plate)
         if (modeIcon === 'cinematic') {
           pixel(1, 3, 6, 5, PAPER);
           pixel(2, 1, 2, 2, PAPER);
