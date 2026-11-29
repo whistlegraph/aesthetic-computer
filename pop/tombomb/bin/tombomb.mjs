@@ -97,8 +97,24 @@ const stone = rng(0x570e), KNOCKS = RIDE.rocks.map((on, j) => (on && j % 4 ? (st
 // Seconds at a step: the engine's tempo integrated, then leaned by the crank. A stroke is not even: the
 // middle of each beat is the power phase and the beat itself the dead spot, so the second sixteenth comes a
 // little early and the fourth a little late, 2 ms on the flat and up to 7 under load.
+//   · Swing (@jeffrey 2026-11-28: "a more hip hoppy swing"). Each pair of sixteenths is split 59 to 41 and
+//     not in half, so every off sixteenth is late, the way an MPC swings. Everything is timed here, so the
+//     whole track leans together. TOMBOMB_SWING sets the share (.5 is straight).
+//   · The blasts shake it (@jeffrey: "the physics of the explosions could affect the rhythm a bit"). A shock
+//     knocks the clock: after each bomb the beat arrives late, then early, then settles, a damped swing at
+//     2.6 Hz that is over in about a second. How far is the charge's scaled distance (metres over the cube
+//     root of its kilograms, the Hopkinson rule that sets a blast's pressure): 4 to 6 ms for these bombs.
+//     TOMBOMB_SHAKE scales it (0 for none).
+const SWING = Number(process.env.TOMBOMB_SWING ?? .59), SHAKE = Number(process.env.TOMBOMB_SHAKE ?? .085), SHAKES = [];
 function timeAt(step) {
-  const s = Math.max(0, Math.min(step, RIDE.bpm.length - 1.001)), j = Math.floor(s), t = RIDE.T[j] + (RIDE.T[j + 1] - RIDE.T[j]) * (s - j);
+  const pair = 2 * Math.floor(step / 2), half = step - pair, swung = pair + (half < 1 ? 2 * SWING * half : 2 * SWING + (2 - 2 * SWING) * (half - 1));
+  const s = Math.max(0, Math.min(swung, RIDE.bpm.length - 1.001)), j = Math.floor(s), t = RIDE.T[j] + (RIDE.T[j + 1] - RIDE.T[j]) * (s - j);
+  const steady = steadyAt(s, j, t);
+  let shake = 0;
+  for (const k of SHAKES) { const d = steady - k.t; if (d > 0 && d < 3) shake += k.amp * Math.exp(-d / .5) * Math.sin(2 * Math.PI * 2.6 * d); }
+  return steady + shake;
+}
+function steadyAt(s, j, t) {
   return t + KNOCKS[j] * (1 - (s - j)) + (KNOCKS[j + 1] ?? 0) * (s - j) - (RIDE.air[j] ? 0 : .03 + .09 * RIDE.load[j]) * 60 / RIDE.bpm[j] * Math.sin(2 * Math.PI * (s % 4) / 4) / (2 * Math.PI);
 }
 const perBar = Array.from({ length: BARS }, (_, b) => {
@@ -617,6 +633,19 @@ for (const j of RIDE.jumps) {
 }
 // the rock garden's rattle: loose strokes on rack toms and rims, about five a bar, wherever a stone is
 { const loose = rng(0x0c7); for (let st = 0; st < STEPS; st++) if (RIDE.rocks[st] && loose() < .3) put("fx", loose() < .6 ? "rack" : "rim", st + .5 * Math.floor(loose() * 2), 43 + Math.floor(loose() * 14), .5, .25 + .3 * loose(), loose() * 1.6 - .8); }
+// where the bombs go off (they are set off further down, at `the bombs`): known here so that their shocks
+// can shake the clock before anything is timed
+const BOMBS = [], inDrop = (st) => sections.some((x) => /drop/.test(x.title) && st >= x.start && st < x.start + x.bars * BAR);
+if (process.env.TOMBOMB_BOMBS !== "0") {
+  RIDE.jumps.forEach((j, k) => {
+    const [, , , under] = COURSE.find(([a, z]) => j.lands - 1 >= a && j.lands - 1 < z) ?? [0, 0, 0, "dirt"], scene = under === "rocks" ? "scrapyard" : k % 2 ? "yard" : "greenhouse";
+    BOMBS.push([j.takeoff + j.steps, `under the landing on bar ${j.lands}`, .6 + .05 * j.steps, { kg: j.steps <= 4 ? 2 : j.steps <= 6 ? 3 : 5, metres: 25, azimuth: (k % 2 ? -.6 : .6), scene, seconds: 4.5 }]);
+  });
+  for (const sec of sections.filter((x) => /drop/.test(x.title))) BOMBS.push([sec.start, `the head of ${sec.title}`, .9, { kg: 20, metres: 40, scene: "street", seconds: 6 }]);
+  BOMBS.push([END, "the last chord", 1, { kg: 20, metres: 60, scene: "street", seconds: TAIL - .5 }]);
+  BOMBS.sort((a, b) => a[0] - b[0]);
+  for (const [step, , vel, o] of BOMBS) SHAKES.push({ t: timeAt(step), amp: SHAKE * vel / (o.metres / Math.cbrt(o.kg)) });
+}
 const N = Math.ceil((timeAt(END) + TAIL) * SR);
 
 // ── the ear (from gundrum-and-bass-2) ─────────────────────────────────
@@ -665,6 +694,8 @@ const BUS = {
   riff: { level: -18.5, send: .12, drive: 1.6 }, donk: { level: -17.5, send: .04 }, wob: { level: -15.5, send: 0 }, rev: { level: -20, send: .15, nave: .35 },
   bomb: { level: Number(process.env.TOMBOMB_BOMB ?? -11), send: .1, nave: .3 },
   vox: { level: Number(process.env.TOMBOMB_VOX_DB ?? -14), send: .3, nave: .65 },
+  chip: { level: Number(process.env.TOMBOMB_CHIP ?? -19.5), send: .05 },
+  chop: { level: Number(process.env.TOMBOMB_CHOP ?? -16.5), send: .25, nave: .3 },
 };
 const bus = Object.fromEntries(Object.keys(BUS).map((k) => [k, stereo()])), nave = Object.fromEntries(Object.keys(BUS).map((k) => [k, stereo()]));
 // the birds: each note is a sine near 3 kHz with a little breath in it, bent as a syrinx bends it
@@ -684,7 +715,9 @@ const bus = Object.fromEntries(Object.keys(BUS).map((k) => [k, stereo()])), nave
     const c = chordAt(b.step), top = (k) => 89 + c.pcs[((k % 3) + 3) % 3] + 12 * Math.floor(k / 3);   // the chord, from F6 up
     let t = timeAt(b.step); b.time = +t.toFixed(5); b.notes = [];
     const put = (midi, secs, bend, o) => { lay(bus.bird, note(midi, secs, bend, o), Math.round(t * SR), b.vel, b.pan + .15 * (rand() - .5), 0, b.dist); b.notes.push(midi); t += secs; };
-    if (b.kind === "whistle") { const k = 3 + Math.floor(rand() * 2); put(top(k), .42, -.35); t += .07; put(top(k - 1), .5, -.5, { trill: .08 }); if (rand() < .4) { t += .05; put(top(k - 1), .34, -.4); } }
+    // (2026-11-28, @jeffrey: "pitched around a bit": a whistle starts anywhere in two octaves of the chord,
+    // bends up or down by as much as a tone, and may leap before it falls)
+    if (b.kind === "whistle") { const k = 2 + Math.floor(rand() * 5); put(top(k), .42, rand() < .5 ? -.5 - rand() : .4 + .8 * rand()); t += .07; put(top(k - 1 - Math.floor(rand() * 2)), .5, -.6 - rand(), { trill: .12 }); if (rand() < .5) { t += .05; put(top(k + (rand() < .5 ? 1 : -2)), .34, rand() < .5 ? 1.4 : -.8); } }
     else { const k0 = 2 + Math.floor(rand() * 3), count = 4 + Math.floor(rand() * 4); for (let j = 0; j < count; j++) { put(top(k0 + (j % 3 === 2 ? 2 : j % 2)), .055 + .03 * rand(), j % 2 ? 1.8 : -1.4, { breath: .03 }); t += .03 + .03 * rand(); } put(top(k0 + 1), .26, -1, { trill: .25 }); }
   }
 }
@@ -696,6 +729,28 @@ for (const e of events) {
   const [pan, behind] = e.ang == null ? [e.pan, 0] : round(e.ang), wet = e.nave ?? (e.dist ? .9 : 0);
   lay(bus[e.bus], y, i0, e.vel, pan, behind, e.dist);
   if (wet) lay(nave[e.bus], y, i0, e.vel * wet * (e.dist ? Math.min(1, (2 / e.dist) ** .3) : 1), pan, behind, e.dist);
+}
+
+// ── chip drums ────────────────────────────────────────────────────────
+// (@jeffrey 2026-11-28: "crunchier bit crunchy chiptune style drums would be nice".) From the first drop
+// on, every kick, snare and hat has a console's drum under it, made as a 2A03 makes one and so still not a
+// sample: the kick a 16-step triangle falling from 190 to 42 Hz, the snare the 15-bit shift register's
+// noise clocked down as it dies with a square blip to start it, the hat the same register in its short
+// (93-step) mode. Loudness moves in sixteen steps. They are full in the drops and at half elsewhere.
+if (process.env.TOMBOMB_CHIPS !== "0") {
+  const first = sections.find((x) => /drop/.test(x.title))?.start ?? 0, q4 = (v) => Math.round(v * 15) / 15;
+  let reg = 1;
+  const shift = (short) => { const bit = (reg ^ (reg >> (short ? 6 : 1))) & 1; reg = (reg >> 1) | (bit << 14); return reg & 1 ? 1 : -1; };
+  const drum = (e) => {
+    if (e.bus === "kick") { const n = Math.round(.12 * SR), y = new Float32Array(n); for (let i = 0, ph = 0; i < n; i++) { const x = i / n; ph += (42 + 148 * (1 - x) ** 3) / SR; const tri = 2 * Math.abs(2 * (ph % 1) - 1) - 1; y[i] = Math.round(tri * 7.5) / 7.5 * q4(1 - x * x); } return y; }
+    if (e.bus === "snare" && e.vel >= .5) { const n = Math.round(.14 * SR), y = new Float32Array(n); for (let i = 0, hold = 1, next = 0; i < n; i++) { const x = i / n; if (i >= next) { hold = shift(false); next = i + SR / (9000 - 6500 * x); } y[i] = .8 * hold * q4(Math.exp(-4.5 * x)) + (i < .02 * SR ? .5 * Math.sign(Math.sin(2 * Math.PI * 233 * i / SR)) : 0); } return y; }
+    if (e.bus === "hats") { const n = Math.round((e.len > 1 ? .09 : .028) * SR), y = new Float32Array(n); for (let i = 0, hold = 1, next = 0; i < n; i++) { if (i >= next) { hold = shift(true); next = i + SR / 15000; } y[i] = .6 * hold * q4(1 - i / n); } return y; }
+    return null;
+  };
+  for (const e of events) {
+    if (e.step < first || e.rev || e.dist || e.t != null) continue;
+    const y = drum(e); if (y) lay(bus.chip, y, Math.round(e.time * SR), e.vel * (inDrop(e.step) ? 1 : .5), e.ang == null ? e.pan ?? 0 : Math.sin(e.ang));
+  }
 }
 
 // ── the voice ─────────────────────────────────────────────────────────
@@ -716,7 +771,11 @@ for (const e of events) {
 //     track's own sixteenths (so the tremor is the engine's), a little and then by most of a semitone.
 //   · Echoes: each phrase is heard twice more in the cathedral, three and six sixteenths late, from the
 //     other side.
-const TEMPER = ["gentle", "warm", "plain", "gentle", "amazed", "warm", "proud", "gentle", "warm", "plain"], vox = [];
+//   · Four lyrics (2026-11-28): earth quake, rom com, home lone, head ache. The choir takes them in turn, a
+//     lyric to each four bars; with no words that is their vowels (er ay, o o, o o, e ay).
+//   · The birds have his voice too ("aesthetivoxed"): each whistle is doubled by the same two vowels sung
+//     an octave under it, up where a boy would sing, from the bird's own place in the cathedral.
+const TEMPER = ["gentle", "warm", "plain", "gentle", "amazed", "warm", "proud", "gentle", "warm", "plain"], vox = [], LYRICS = ["quake", "romcom", "homelone", "headache"];
 if (process.env.TOMBOMB_VOX !== "0" && sung.length) {
   const cache = resolve(OUT, "vox"), jobs = [];
   // the note of the chord nearest under a pitch (and at least two semitones under it)
@@ -731,13 +790,19 @@ if (process.env.TOMBOMB_VOX !== "0" && sung.length) {
       const first = words[0][0][0], p0 = tune.t0 + first, sec = (st) => timeAt(tune.t0 + st) - timeAt(p0), last = words.at(-1), ends = Math.max(...last.map(([t, , len]) => t + len));
       const line = (how) => words.map((g) => g.map(([t, m]) => [+(sec(t) - sec(g[0][0])).toFixed(4), how === "under" ? under(m - down, chordAt(tune.t0 + t)) : m - down + (how === "over" ? 12 : 0)]));
       const quake = words.length > 1 ? { on: 1, rate: +(16 / (sec(last[0][0] + 16) - sec(last[0][0]))).toFixed(3), depth: .7, dip: .55 } : null;
-      const voice = (part, notes, more) => jobs.push({ key: `v${ti}-${w}-${part}`, tune: tune.label, part, cadence: TEMPER[jobs.length % TEMPER.length], step: p0, starts: words.map((g) => +sec(g[0][0]).toFixed(4)), notes,
+      const voice = (part, notes, more) => jobs.push({ key: `v${ti}-${w}-${part}`, tune: tune.label, part, lyric: LYRICS[(ti + w) % 4], cadence: TEMPER[jobs.length % TEMPER.length], step: p0, starts: words.map((g) => +sec(g[0][0]).toFixed(4)), notes,
         end_hold: +(.94 * (sec(ends) - sec(last[0][0]))).toFixed(4), vowels: process.env.TOMBOMB_WORDS !== "1", angel: true, glide: .11, vib: .08, nat: .05, ...(quake ? { quake } : {}), ...more });
       if (second) voice("one", line(), { halo: .2, pan: ti % 2 ? .18 : -.18, gain: .6 });
       else { voice("left", line(), { halo: .3, pan: -.45, gain: .8 }); voice("right", line(), { halo: .3, pan: .45, gain: .8 }); }
       if (hook) voice("under", line("under"), { halo: .15, pan: -.15, gain: .6 });
       if ((hook || tune.label === "chorale") && top - down + 12 <= 79) voice("over", line("over"), { halo: 0, pan: .2, gain: .34, far: 1 });
     }
+  });
+  birds.forEach((b, i) => {
+    if (b.kind !== "whistle" || b.notes.length < 2) return;
+    const low = (m) => { m -= 12; while (m > 91) m -= 12; return m; };
+    jobs.push({ key: `bird-${i}`, bird: true, tune: "bird", part: "bird", lyric: LYRICS[i % 4], cadence: "gentle", step: b.step, starts: [0, .49], notes: [[[0, low(b.notes[0])]], [[0, low(b.notes[1])]]], end_hold: .5,
+      vowels: true, halo: 0, glide: .09, vib: .12, nat: .3, pan: -b.pan, dist: b.dist, gain: .8 });
   });
   mkdirSync(cache, { recursive: true });
   writeFileSync(resolve(cache, "jobs.json"), JSON.stringify({ cache, sr: SR, jobs }, null, 1));
@@ -746,11 +811,84 @@ if (process.env.TOMBOMB_VOX !== "0" && sung.length) {
   for (const job of jobs) {
     const raw = readFileSync(resolve(cache, `${job.key}.f32`)), y = new Float32Array(raw.buffer, raw.byteOffset, raw.length >> 2), heard = JSON.parse(readFileSync(resolve(cache, `${job.key}.json`), "utf8"));
     const i0 = (late) => Math.round((timeAt(job.step + late) - heard.pre) * SR);
+    if (job.bird) { lay(bus.bird, y, i0(0), job.gain, job.pan, 0, job.dist); continue; }
     lay(job.far ? nave.vox : bus.vox, y, i0(0), job.gain, job.pan);
     if (job.far) lay(bus.vox, y, i0(0), job.gain * .35, job.pan);
     for (const [late, g] of [[3, .34], [6, .16]]) lay(nave.vox, y, i0(late), job.gain * g, -job.pan);   // the echoes
     vox.push({ bar: +(job.step / BAR + 1).toFixed(2), time: +timeAt(job.step).toFixed(2), tune: job.tune, part: job.part, temper: job.cadence, notes: job.notes.flat().map(([, m]) => name(m)).join(" "), shakesAtHz: job.quake?.rate ?? null, centsOff: heard.cents == null ? null : +heard.cents.toFixed(1), voiced: heard.voiced });
   }
+}
+
+// ── the words, chopped ────────────────────────────────────────────────
+// (@jeffrey 2026-11-28: rom com, home lone and head ache beside earth quake, "scream versions too… so we
+// can mix it all up… mixed into the rhythm and chopped and screwed".) The takes themselves, not sung: a
+// syllable cut out of a spoken, shouted or screamed reading and played like a drum, on the off sixteenths.
+// A lyric holds for two bars and the four go round. In each four bars: the two words answer each other
+// across the first; the second has the first word twice at nearly double speed and then the other; the
+// third stutters in (the first 70 ms of the word, three to five times in thirty-seconds, side to side) ;
+// the fourth stutters and then the second word is screwed, played at a little over half speed, an octave
+// or so down, and sent to the cathedral. In a drop all four bars are spoken and the fourth is screamed;
+// elsewhere only the second and fourth, shouted. Every chop is pitch aware: its own pitch is found and
+// the tape speed chosen so that it lands on the nearest note of the bar's chord.
+//   · The stamp: "aesthetic dot computer" (pop/marimba/assets/ac-stamp.mp3, his voice), quick, here and
+//     there: it runs into the head of each drop and ends on it, and is heard once, faster and a fourth up,
+//     far off, in the last bar of each section between. It is pitched the same way.
+const chops = [];
+if (process.env.TOMBOMB_CHOPS !== "0") {
+  const PHRASES = resolve(process.env.AC_VAULT || resolve(OUT, "../../../aesthetic-computer-vault"), "voice/jeffrey-phonemes/phrases"), cr = rng(0xc40b), takes = new Map(), cut = new Map();
+  const decode = (file) => { const raw = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-f", "f32le", "-ac", "1", "-ar", String(SR), "-"], { maxBuffer: 1 << 28 }); return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + (raw.length & ~3))); };
+  // the pitch of a sound: the lag at which its loudest 85 ms best matches itself (70 to 500 Hz), or none
+  const pitchOf = (y) => {
+    const W = 4096; if (y.length < 2 * W) return null;
+    let at = 0, top = 0; for (let a = 0; a + 2 * W <= y.length; a += 512) { let e = 0; for (let i = a; i < a + W; i++) e += y[i] * y[i]; if (e > top) { top = e; at = a; } }
+    let best = 0, lag = 0;
+    for (let l = Math.floor(SR / 500); l <= SR / 70 && at + W + l < y.length; l++) { let xy = 0, xx = 0, yy = 0; for (let i = at; i < at + W; i++) { xy += y[i] * y[i + l]; xx += y[i] * y[i]; yy += y[i + l] * y[i + l]; } const c = xy / Math.sqrt(xx * yy + 1e-12); if (c > best + .02) { best = c; lag = l; } }
+    return best > .55 ? SR / lag : null;
+  };
+  const trim = (y) => { let pk = 1e-9; for (const v of y) pk = Math.max(pk, Math.abs(v)); const f = Math.min(240, y.length >> 1); return y.map((v, i) => v / pk * Math.min(1, i / f, (y.length - 1 - i) / f)); };
+  const syllable = (lyric, cadence, k) => {
+    const id = `${lyric}-${cadence}`, key = `${id}-${k}`;
+    if (!cut.has(key)) {
+      if (!takes.has(id)) takes.set(id, { x: decode(resolve(PHRASES, `tombomb-${id}.mp3`)), meta: JSON.parse(readFileSync(resolve(PHRASES, `tombomb-${id}.json`), "utf8")) });
+      const { x, meta } = takes.get(id), [a, b] = meta.syllables[k], y = trim(x.slice(Math.max(0, Math.round((a - .02) * SR)), Math.min(x.length, Math.round((Math.max(b, a + .18) + .07) * SR))));
+      cut.set(key, { y, hz: pitchOf(y) });
+    }
+    return cut.get(key);
+  };
+  // tape: read at a rate, for at most so long
+  const tape = (y, rate, secs = Infinity) => { const n = Math.min(Math.floor((y.length - 2) / rate), Math.round(secs * SR)), out = new Float32Array(Math.max(0, n)), f = Math.min(240, n >> 1); for (let i = 0; i < n; i++) { const p = i * rate, j = Math.floor(p); out[i] = (y[j] + (y[j + 1] - y[j]) * (p - j)) * Math.min(1, (n - 1 - i) / f); } return out; };
+  // the speed that puts a sound of pitch hz, played near `about` times its speed, on the bar's chord
+  const onChord = (hz, about, step) => {
+    if (!hz) return about;
+    const c = chordAt(Math.min(step, END - 1)), m = 69 + 12 * Math.log2(hz * about / 440); let best = null;
+    for (let x = Math.round(m) - 6; x <= Math.round(m) + 6; x++) if (c.pcs.includes(mod(x - F, 12)) && (best == null || Math.abs(x - m) < Math.abs(best - m))) best = x;
+    return 440 * 2 ** ((best - 69) / 12) / hz;
+  };
+  const say = (step, lyric, k, cadence, how, { pan = 0, vel = 1, dist = 0 } = {}) => {
+    const s = syllable(lyric, cadence, k), rate = onChord(s.hz, how === "screw" ? .56 : how === "up" ? 1.8 : 1, step), at = (st) => Math.round(timeAt(st) * SR);
+    if (how === "stutter") { const n = 3 + Math.floor(cr() * 3); for (let j = 0; j < n; j++) lay(bus.chop, tape(s.y, rate, .07), at(step - .5 * (n - j)), vel * (.45 + .5 * j / n), j % 2 ? pan : -pan, 0, dist); }
+    const y = tape(s.y, rate, how === "up" ? .13 : Infinity);
+    lay(bus.chop, y, at(step), vel, pan, 0, dist);
+    if (how === "screw") lay(nave.chop, y, at(step), vel * .9, -pan);
+    chops.push({ bar: +(step / BAR + 1).toFixed(2), time: +timeAt(step).toFixed(2), word: JSON.parse(readFileSync(resolve(PHRASES, `tombomb-${lyric}-${cadence}.json`), "utf8")).lyric.split(" ")[k], reading: cadence, how, speed: +rate.toFixed(3), pitched: !!s.hz });
+  };
+  for (let bar = sections[1].start / BAR; bar < END / BAR; bar++) {
+    const st = bar * BAR, lyric = LYRICS[Math.floor(bar / 2) % 4], drop = inDrop(st), four = bar % 4, pan = bar % 2 ? .55 : -.55;
+    if (!drop && four % 2 === 0) continue;
+    const cad = drop ? (four === 3 ? "scream" : ["shout", "loud", "amazed", "proud"][Math.floor(cr() * 4)]) : four === 3 ? "shout" : ["plain", "proud", "loud"][Math.floor(cr() * 3)];
+    if (four === 0) { say(st + 3, lyric, 0, cad, "hit", { pan, vel: .9 }); say(st + 11, lyric, 1, cad, "hit", { pan: -pan, vel: .9 }); }
+    else if (four === 1) { say(st + 6, lyric, 0, cad, "up", { pan, vel: .8 }); say(st + 7, lyric, 0, cad, "up", { pan: -pan, vel: .6 }); say(st + 14, lyric, 1, cad, "hit", { pan: -pan }); }
+    else if (four === 2) { say(st + 3, lyric, 1, cad, "stutter", { pan }); say(st + 10, lyric, 0, cad, "hit", { pan: -pan, vel: .8 }); }
+    else { say(st + 4, lyric, 0, cad, "stutter", { pan, vel: 1 }); say(st + 8, lyric, 1, cad, "screw", { pan: pan * .3, vel: 1.1 }); }
+  }
+  const stamp = trim(decode(resolve(OUT, "../../marimba/assets/ac-stamp.mp3"))), stampHz = pitchOf(stamp);
+  const stampAt = (step, about, vel, more = {}) => {
+    const y = tape(stamp, onChord(stampHz, about, Math.max(0, step - 1)));
+    lay(bus.chop, y, Math.round(timeAt(step) * SR) - y.length, vel, more.pan ?? 0, 0, more.dist ?? 0);
+    if (more.dist) lay(nave.chop, y, Math.round(timeAt(step) * SR) - y.length, vel * .8, -(more.pan ?? 0));
+    chops.push({ bar: +(step / BAR + 1).toFixed(2), time: +timeAt(step).toFixed(2), word: "aesthetic dot computer", reading: "stamp", how: more.dist ? "far" : "near", speed: +(y.length ? stamp.length / y.length : 0).toFixed(3), pitched: !!stampHz });
+  };
+  sections.forEach((sec, k) => { if (!k) return; if (/drop/.test(sec.title)) stampAt(sec.start, 1.12, 1.15); else stampAt(sec.start + sec.bars * BAR, 1.5, .8, { pan: k % 2 ? .6 : -.6, dist: 9 }); });
 }
 
 // ── the bombs ─────────────────────────────────────────────────────────
@@ -765,21 +903,33 @@ if (process.env.TOMBOMB_VOX !== "0" && sung.length) {
 // The recorder rides its gain up 40 dB after each bang, or the breaking would be a thousandth of the shock.
 // And the ear gives way: at each shock everything that is not a bomb drops by 8 or 9 dB and comes back over
 // about a second (`blown`), so the bang is alone when it lands and the track returns through the wreckage.
+//   · In tune (@jeffrey 2026-11-28: "pitch aware"). The blast is rung through the root of the chord it lands
+//     on: four resonances, the root an octave over the bass, its fifth, its octave and the octave over that,
+//     driven by the bang itself and laid under it at seven tenths of its level. The boom now has a note.
+//   · Under the kick ("side chained by the kick… nicely smoothed out"): after its first four tenths of a
+//     second a bomb's tail gives way to every kick by half and comes back over a tenth of a second; the
+//     curve is smoothed over 8 ms, so it pumps and does not click. (See `the bombs under the kick` below.)
 const bombs = [], blown = new Float32Array(N).fill(1);
+function inTune(e, hz) {
+  for (const ch of [e.L, e.R]) {
+    const n = ch.length, ring = new Float64Array(n); let dry = 0, wet = 0;
+    for (const [mult, g] of [[1, 1], [1.5, .5], [2, .6], [4, .3]]) {
+      const w = 2 * Math.PI * hz * mult / SR, al = Math.sin(w) / (2 * 30), a0 = 1 + al, b0 = al / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - al) / a0;
+      for (let i = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0; i < n; i++) { const y = b0 * (ch[i] - x2) - a1 * y1 - a2 * y2; x2 = x1; x1 = ch[i]; y2 = y1; y1 = y; ring[i] += g * y; }
+    }
+    for (let i = 0; i < n; i++) { dry += ch[i] * ch[i]; wet += ring[i] * ring[i]; }
+    const g = wet > 0 ? .7 * Math.sqrt(dry / wet) : 0;
+    for (let i = 0; i < n; i++) ch[i] += g * ring[i];
+  }
+}
 function bomb(step, what, vel, options) {
   const e = explosion({ sr: SR, highpass: 28, seed: bombs.length + 1, ...options }), i0 = Math.round(timeAt(step) * SR) - e.onset;
+  inTune(e, 440 * 2 ** ((BASS + 12 + chordAt(Math.min(step, END - 1)).root - 69) / 12));
   for (let i = Math.max(0, -i0); i < e.L.length && i0 + i < N; i++) { bus.bomb.L[i0 + i] += vel * e.L[i]; bus.bomb.R[i0 + i] += vel * e.R[i]; }
   for (let i = 0, at = Math.round(timeAt(step) * SR), depth = .45 + .2 * vel; i < 1.6 * SR && at + i < N; i++) blown[at + i] = Math.min(blown[at + i], 1 - depth * Math.exp(-i / (.28 * SR)));
   bombs.push({ what, bar: +(step / BAR + 1).toFixed(2), time: +timeAt(step).toFixed(2), vel, ...e.report });
 }
-if (process.env.TOMBOMB_BOMBS !== "0") {
-  RIDE.jumps.forEach((j, k) => {
-    const [, , , under] = COURSE.find(([a, z]) => j.lands - 1 >= a && j.lands - 1 < z) ?? [0, 0, 0, "dirt"], scene = under === "rocks" ? "scrapyard" : k % 2 ? "yard" : "greenhouse";
-    bomb(j.takeoff + j.steps, `under the landing on bar ${j.lands}`, .6 + .05 * j.steps, { kg: j.steps <= 4 ? 2 : j.steps <= 6 ? 3 : 5, metres: 25, azimuth: (k % 2 ? -.6 : .6), scene, seconds: 4.5 });
-  });
-  for (const sec of sections.filter((x) => /drop/.test(x.title))) bomb(sec.start, `the head of ${sec.title}`, .9, { kg: 20, metres: 40, scene: "street", seconds: 6 });
-  bomb(END, "the last chord", 1, { kg: 20, metres: 60, scene: "street", seconds: TAIL - .5 });
-}
+for (const b of BOMBS) bomb(...b);
 // ── the friction: a finger on a drumhead ─────────────────────────────
 // Menu Band's drum-skin scratch gave the layout (skin, wires, rim, hat and metal edge by distance from the
 // centre) and the way it is driven: control arriving 120 times a second and held, then smoothed with a
@@ -1026,6 +1176,12 @@ const ducked = (depth, tau, backbeat = false) => {
   return d;
 };
 { const duck = ducked(.55, .045); for (const b of [bus.bass, bus.wob]) for (let i = 0; i < N; i++) { b.L[i] *= duck[i]; b.R[i] *= duck[i]; } }
+// the bombs under the kick: the tail pumps, the bang itself does not
+{
+  const duck = ducked(.5, .12), fresh = new Float32Array(N), a = 1 - Math.exp(-1 / (.008 * SR));
+  for (const b of bombs) for (let i = 0, i0 = Math.round(b.time * SR), n = Math.round(.4 * SR); i < n && i0 + i < N; i++) fresh[i0 + i] = Math.max(fresh[i0 + i], 1 - i / n);
+  for (let i = 0, g = 1; i < N; i++) { g += a * (1 - (1 - duck[i]) * (1 - fresh[i]) - g); for (const b of [bus.bomb, nave.bomb]) { b.L[i] *= g; b.R[i] *= g; } }
+}
 const dB = (v) => +(20 * Math.log10(v + 1e-12)).toFixed(1);
 function loudPart(L, R, a = 0, z = N) {
   const B = 2400, blocks = [];
@@ -1234,6 +1390,6 @@ const report = {
   levels, limiter: { drive: DRIVE, makeupDb: dB(makeup), passes, reductionDb: { mean: +(reduced.reduce((a, b) => a + b, 0) / reduced.length).toFixed(2), p95: +reduced[Math.floor(reduced.length * .95)].toFixed(2), max: +reduced.at(-1).toFixed(2) } },
   loudness: { wav: loudness(WAV), mp3: loudness(MP3) },
 };
-writeFileSync(resolve(OUT, "tombomb.json"), JSON.stringify({ ...report, events, scrapes, birds, songs, donks, wobs }, null, 1));
+writeFileSync(resolve(OUT, "tombomb.json"), JSON.stringify({ ...report, events, scrapes, birds, songs, donks, wobs, chops }, null, 1));
 const { ride: _, kinds, levels: __, ...short } = report;
 console.log(JSON.stringify(short, null, 1));

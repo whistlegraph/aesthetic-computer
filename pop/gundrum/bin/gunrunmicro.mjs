@@ -461,14 +461,16 @@ function bass(t0, c, nx, vel = 1, line = "..r..r..f..n") {
 // the top three notes; x a touch, barely sounded; . a rest. A stroke on the last step plays the NEXT bar's
 // chord, so the harmony arrives early with the bass. The hand is a few ms loose and no two strokes weigh
 // the same.
-const kr = rng(53);
-function keys(t0, chords, pattern, { vel = 1 } = {}) {
+const kr = rng(53), INVENT = process.env.GUNDRUM_INVENT !== "0";
+function keys(t0, chords, pattern, { vel = 1, thin = INVENT } = {}) {
+  if (thin) vel *= .62;
   chords.forEach((c, b) => {
     const strokes = [...(Array.isArray(pattern) ? pattern[b] : pattern)].map((ch, i) => [ch, i]).filter(([ch]) => ch !== ".");
     strokes.forEach(([ch, i], k) => {
       const on = i === BAR - 1 ? chords[b + 1] ?? c : c, voicing = [...on.tones, on.color].sort((x, y) => x - y);
       const until = (strokes[k + 1]?.[1] ?? BAR) - i, full = ch === "D" || ch === "d", touch = ch === "x";
-      const notes = full ? [on.root + 12, ...voicing] : voicing.slice(1), late = 5 * (kr() + kr() - 1) + (i % 3 ? 4 : 0);
+      // under the two lines a chord is a shell (root, third, top) and a stab is its top two notes
+      const notes = thin ? (full ? [on.root + 12, voicing[1], voicing[3]] : voicing.slice(2)) : full ? [on.root + 12, ...voicing] : voicing.slice(1), late = 5 * (kr() + kr() - 1) + (i % 3 ? 4 : 0);
       const v = vel * (ch === "D" ? 1 : ch === "U" ? .9 : ch === "d" ? .75 : ch === "u" ? .7 : .35) * (.88 + .24 * kr());
       notes.forEach((m, j) => events.push({ voice: "keys", step: t0 + b * BAR + i, late: late + 2.5 * j, midi: m, len: touch ? .35 : full ? until * .92 : Math.min(1.3, until * .9),
         vel: v * (j ? 1 : .85), form: "keys", line: "keys", mvt: NOW.title }));
@@ -477,11 +479,92 @@ function keys(t0, chords, pattern, { vel = 1 } = {}) {
   // and the grand comes in: in the last bar of every four, the next chord rolled upward from the middle of
   // the bar, a note a step, soft, each left to ring into the bar it belongs to
   chords.forEach((c, b) => {
-    if (b % 4 !== 3) return;
+    if (b % 4 !== 3 || thin) return;   // the two lines run into the cadence instead
     const on = chords[b + 1] ?? c, roll = [on.tones[0] + 12, on.tones[1] + 12, on.tones[2] + 12, on.color + 12, on.tones[0] + 24, on.tones[1] + 24];
     roll.forEach((m, j) => events.push({ voice: "keys", step: t0 + b * BAR + BAR / 2 + j, late: 6 * (kr() - .5), midi: m, len: BAR / 2 - j + 5, vel: vel * (.34 + .05 * j) * (.9 + .2 * kr()), form: "keys", line: "roll", mvt: NOW.title }));
   });
   say(+(1 + (t0 - NOW.start) / BAR).toFixed(2), "keys", "keys", Array.isArray(pattern) ? "a line a bar, by hand" : pattern);
+}
+// ── the invention (@jeffrey 2026-11-28: "more bachian counterpoint in its piano playing, its a little
+// chorded rn") ───────────────────────────────────────────────────────────────────────────────────────
+// The grand plays two lines, a right hand and a left, after the two-part inventions. A bar of a line is a
+// word of two letters. The first is how it moves: r runs, a note a step, a chord tone on each of the four
+// beats and two notes between that lead to the next (a passing tone, a neighbour, a turn about a note that
+// stays, a step back after a leap); h is the same in twos, six notes a bar over the beat's threes; w walks,
+// a chord tone a beat; . rests. The second is the shape the beats draw on the chord: S the subject (up the
+// chord and a step back), I the subject upside down, Z a zigzag that climbs, N one that falls. A plan is
+// four bars of [right, left]: a hand states the subject alone and the other answers a bar later while the
+// first goes on in twos against it; then the hands run in contrary motion into the cadence. Each line ends
+// on a tone of the chord that follows, and where the two would move in parallel fifths or octaves from one
+// beat to the next the left hand takes the chord tone below. GUNDRUM_INVENT=0 gives the chords alone.
+const WHITE = [0, 2, 4, 5, 7, 9, 11];
+const toDeg = (m) => 7 * Math.floor(m / 12) + WHITE.indexOf(mod(m, 12)), fromDeg = (d) => 12 * Math.floor(d / 7) + WHITE[mod(d, 7)];
+const CONTOUR = { S: [0, 1, 2, 1], I: [0, -1, -2, -1], Z: [0, 2, 1, 3], N: [0, -2, -1, -3] };
+// (@jeffrey, on hearing it: "nice but… more dynamics… use some lower octaves too… very heavy flickering of
+// the bass notes".) The left hand is an octave lower than it was (C2 to D4) and with `low` doubles its beat
+// notes an octave under that. The lines are played, not typed: each four bars swell from soft to full, the
+// hand that has the running line is forward and the one that walks is back, a line is louder as it climbs,
+// the bar's first note is leaned on and the notes between beats are light. `flicker` is the heavy part: the
+// chord's root low on the grand (D1 to C2) and its octave, the two notes struck by turns twice to the step
+// (twelve a second), swelling through the bar.
+const HANDS = { rh: { lo: 65, hi: 91, home: 77 }, lh: { lo: 36, hi: 62, home: 50 } };
+const PLAN = {
+  open: [["rS", ".."], ["hI", "rS"], ["rZ", "wI"], ["rN", "rZ"]],     // the right hand alone, the left answers
+  answer: [["hS", "rS"], ["rS", "wI"], ["hN", "rN"], ["rI", "rS"]],   // the left hand first
+  close: [["rS", "rI"], ["rZ", "wS"], ["rN", "rS"], ["rI", "rZ"]],    // both hands, in contrary motion
+  still: [["hS", "wI"], ["wI", "hS"], ["hZ", "wN"], ["wS", "hI"]],    // the breaks: twos over a walk, the hands taking turns
+};
+// the two notes between a beat's note and the next beat's, in white-note steps
+function passing(a, b, turn) {
+  const d = b - a, s = Math.sign(d) || 1, far = Math.abs(d);
+  return far === 0 ? (turn ? [a + 1, a - 1] : [a - 1, a + 1]) : far === 1 ? [a - s, a] : far === 2 ? (turn ? [a + s, a + 3 * s] : [a - s, a + s])
+    : far === 3 ? [a + s, a + 2 * s] : far === 4 ? [a + 2 * s, a + 3 * s] : [b - 2 * s, b - s];
+}
+const ir = rng(1685);
+function flicker(t0, c, { vel = 1, from = 0, to = BAR } = {}) {
+  if (!INVENT) return;
+  for (let i = 2 * from; i < 2 * to; i++) {
+    const x = (i - 2 * from) / (2 * (to - from)), m = c.root - (i % 2 ? 0 : 12);   // D1 to C2, and the octave over it
+    events.push({ voice: "keys", step: t0 + i / 2, late: 3 * (ir() + ir() - 1), midi: m, len: 1.6, vel: vel * (.55 + .6 * x) * (i % 2 ? .82 : 1) * (.92 + .16 * ir()), form: "keys", line: "flicker", mvt: NOW.title });
+  }
+}
+function invent(t0, chords, plan, { vel = 1, after, low = false } = {}) {
+  if (!INVENT) return;
+  const pts = { rh: [], lh: [] }, pcsOf = (c) => c.tones.map((m) => mod(m, 12));
+  const nearest = (c, H, want) => { let best = null; for (let m = H.lo; m <= H.hi; m++) if (pcsOf(c).includes(mod(m, 12)) && (best == null || Math.abs(m - want) < Math.abs(best - want))) best = m; return best; };
+  for (const hand of ["rh", "lh"]) {
+    const H = HANDS[hand]; let last = H.home;
+    chords.forEach((c, b) => {
+      const word = plan[b % plan.length][hand === "rh" ? 0 : 1];
+      if (word[0] === ".") { last = H.home; return; }
+      const ladder = []; for (let m = H.lo; m <= H.hi; m++) if (pcsOf(c).includes(mod(m, 12))) ladder.push(m);
+      const con = CONTOUR[word[1]], k0 = ladder.indexOf(nearest(c, H, last + (H.home - last) * .5 - (con[2] > 0 ? 3 : -3)));
+      for (const q of word[0] === "h" ? [0, 2] : [0, 1, 2, 3]) {
+        last = ladder[Math.max(0, Math.min(ladder.length - 1, k0 + con[q]))];
+        pts[hand].push({ step: b * BAR + q * 3, midi: last, kind: word[0], turn: word[1] === "S" || word[1] === "Z", c });
+      }
+    });
+  }
+  // no fifths or octaves in parallel from beat to beat: the left hand takes the chord tone below
+  const right = new Map(pts.rh.map((p) => [p.step, p.midi]));
+  pts.lh.forEach((q, i) => {
+    const p = pts.lh[i - 1]; if (!p || !right.has(p.step) || !right.has(q.step)) return;
+    const a = mod(right.get(p.step) - p.midi, 12), b = mod(right.get(q.step) - q.midi, 12);
+    if (a === b && (a === 0 || a === 7) && (q.midi - p.midi) * (right.get(q.step) - right.get(p.step)) > 0) q.midi = nearest(q.c, { lo: HANDS.lh.lo, hi: q.midi - 1 }, q.midi - 1) ?? q.midi;
+  });
+  for (const hand of ["rh", "lh"]) pts[hand].forEach((p, i, P) => {
+    const nx = P[i + 1], reach = p.kind === "h" ? 6 : 3, gap = p.kind === "r" ? 1 : p.kind === "h" ? 2 : 0;
+    const to = nx && nx.step - p.step === reach ? nx.midi : !nx && after && p.step + reach === chords.length * BAR ? nearest(after, HANDS[hand], p.midi) : null;
+    const bar = Math.floor(p.step / BAR), swell = .72 + .17 * (bar % 4), forward = p.kind === "w" ? .68 : p.kind === "h" ? .88 : 1.1, climb = 1 + .016 * (p.midi - HANDS[hand].home);
+    const w = vel * swell * forward * climb * (hand === "rh" ? 1 : .92) * (p.step % BAR === 0 ? 1.28 : p.step % 6 === 0 ? 1.05 : .9);
+    if (low && hand === "lh" && p.midi - 12 >= 24) events.push({ voice: "keys", step: t0 + p.step, late: 3 + 3 * ir(), midi: p.midi - 12, len: gap ? 2 : reach * .8, vel: w * .85, form: "keys", line: hand, mvt: NOW.title });
+    const note = (st, m, len, v) => events.push({ voice: "keys", step: t0 + st, late: 4 * (ir() + ir() - 1) + (hand === "lh" ? 3 : 0), midi: m, len, vel: v * (.9 + .2 * ir()), form: "keys", line: hand, mvt: NOW.title });
+    if (!gap || to == null) { note(p.step, p.midi, gap ? reach + 2 : reach * .8, w); return; }   // a line that stops holds its last note
+    const [x, y] = passing(toDeg(p.midi), toDeg(to), p.turn);
+    const up = to > p.midi ? 1 : -1;   // the notes between lean toward where they are going: a rise grows, a fall eases
+    note(p.step, p.midi, gap, w); note(p.step + gap, fromDeg(x), gap * .95, w * (.56 + .06 * up)); note(p.step + 2 * gap, fromDeg(y), gap * .9, w * (.68 + .12 * up));
+  });
+  say(+(1 + (t0 - NOW.start) / BAR).toFixed(2), "keys", "keys", "two lines: " + plan.map(([r, l]) => `${r}/${l}`).join(" "));
 }
 const span = (prog, from, count) => Array.from({ length: count }, (_, i) => prog[mod(from - 1 + i, prog.length)]);
 // sustained sine chord tones, one line per chord member
@@ -545,13 +628,14 @@ function band(t0, c, nx, which, { vel = 1, low = true, slap = true, mid = true, 
 }
 // A break: no drums and no bass line. Bell, shaker, chords and chime over held roots, quiet keys, a line
 // in the sine a bar a note; in the last bar the slap rolls, sixteen strokes that get faster and louder.
-function breakdown(at, count, c, line) {
+function breakdown(at, count, c, line, after) {
   for (let b = 1; b <= count; b++) {
     bell(at(b), .55); shaker(at(b), .45);
     put("sub", at(b), c(b).root, 11, .7, "bass");
     pad(at(b), ninth(c(b)), BAR, .85 + .02 * b); chime(at(b), c(b), .8); bowl(at(b), c(b), .8);
   }
   keys(at(1), span(PROG.fall, 1, count), "d.....d..u..", { vel: .6 });
+  invent(at(1), span(PROG.fall, 1, count), PLAN.still, { vel: .36, after });
   sing(at(1), line, .85);
   put("kick", at(1), 48, 2, .9, "drums");
   for (let i = 0; i < 6; i++) put("A", at(count - 1, 2 * i), PROG.fall[2].tones[i % 3] - (i < 3 ? 12 : 0), 2, .3 + .08 * i, "drums");
@@ -576,6 +660,7 @@ function breakdown(at, count, c, line) {
   const c = of(PROG.home);
   for (let b = 1; b <= 8; b++) band(at(b), c(b), c(b + 1), verse("intro", b), { tone: tones("intro", b), padV: .35 + .04 * b, chimeV: .6, vel: .95 });
   keys(at(1), span(PROG.home, 1, 8), tonesOf("intro", 0), { vel: .7 });
+  invent(at(5), span(PROG.home, 5, 4), PLAN.open, { vel: .4, after: CH.C });
   tell("intro");
   for (let b = 1; b <= 4; b++) { crunch(at(b, 3), .8); crunch(at(b, 9), .9); if (b % 2 === 0) crunch(at(b, 11), .6, 4); }
   drink(at(1), "crunch-bag-01", { hold: 1.7, align: .08, vel: .7, pan: .4 });
@@ -601,6 +686,8 @@ function breakdown(at, count, c, line) {
     if (time >= 2 && inTime < 2) lead(at(b), c(b), .8);
   }
   keys(at(1), span(PROG.home, 1, 16), tonesOf("groove", 0), { vel: .85 });
+  for (const [k, plan] of [PLAN.open, PLAN.answer, PLAN.open, PLAN.close].entries()) invent(at(1 + 4 * k), span(PROG.home, 1, 4), plan, { vel: [.5, .66, .58, .86][k], low: k === 3, after: k === 3 ? CH.F : CH.C });
+  flicker(at(12, 6), CH.F, { vel: .7, to: 6 }); flicker(at(16), CH.F, { vel: .95 });
   tell("groove");
   for (let b = 4; b <= 16; b += 4) { drink(at(b, 9), `gulp-0${b / 4}`, { vel: .8, pan: b % 8 ? .4 : -.4, hold: .7 }); crunch(at(b, 10), .7, 3); crunch(at(b, 11), .8, 5); }
   drink(at(9), "can-open-02", { vel: .9, hold: 1, pan: -.3 });
@@ -615,7 +702,7 @@ function breakdown(at, count, c, line) {
 // The floor drops out over a progression that steps down: F · Em · Dm · C, twice.
 {
   const at = movement("iii · break", 8, { device: "drums and bass line out: F Em Dm C twice in sines, chime and quiet keys over held roots; a line in the sine, a bar a note, the second time a third higher; the slap rolls back in", cross: "the roll doubling from one stroke a step to two" });
-  breakdown(at, 8, of(PROG.fall), [[0, 81, 12], [12, 79, 12], [24, 77, 12], [36, 76, 12], [48, 84, 12], [60, 83, 12], [72, 81, 12], [84, 79, 6], [90, 83, 6]]);
+  breakdown(at, 8, of(PROG.fall), [[0, 81, 12], [12, 79, 12], [24, 77, 12], [36, 76, 12], [48, 84, 12], [60, 83, 12], [72, 81, 12], [84, 79, 6], [90, 83, 6]], CH.F);
   say(1, "hi", "call", "A5 G5 F5 E5 · C6 B5 A5 G5 B5");
   orn("smg-micro-reload-01", at(1, 3), 1.2, .7, .5);
   orn("sniper-bolt-rack-01", at(4, 6), .5, .9, -.4);
@@ -633,6 +720,8 @@ function breakdown(at, count, c, line) {
     if (b > 8 && (b % 8 === 3 || b % 8 === 4)) lead(at(b), c(b), .85);
   }
   keys(at(1), span(PROG.lift, 1, 16), tonesOf("lift", 0), { vel: .9 });
+  for (const [k, plan] of [PLAN.answer, PLAN.open, PLAN.answer, PLAN.close].entries()) invent(at(1 + 4 * k), span(PROG.lift, 1 + 4 * k, 4), plan, { vel: [.8, .6, .88, 1][k], low: k !== 1, after: k === 3 ? CH.Am : PROG.lift[(4 * k + 4) % 8] });
+  for (const b of [4, 8, 12, 15, 16]) flicker(at(b), c(b), { vel: b > 12 ? 1.1 : .95, from: b === 15 ? 6 : 0 });
   tell("lift");
   sing(at(1), LINE, .9); sing(at(9), LINE, 1); sing(at(9), LINE.filter((_, i) => i % 2 === 0), .45, 12);
   say(1, "hi", "call", "A5 B5 C6 B5 G5 G5 · A5 B5 C6 E6 D6"); say(9, "hi", "call", "again, an octave over it on the long notes");
@@ -658,6 +747,8 @@ function breakdown(at, count, c, line) {
     if (b % 2 === 0) lead(at(b), c(b), .85);
   }
   keys(at(1), span(PROG.turn, 1, 16), tonesOf("turn", 0), { vel: .9 });
+  for (const [k, plan] of [PLAN.open, PLAN.close, PLAN.answer, PLAN.close].entries()) invent(at(1 + 4 * k), span(PROG.turn, 1 + 4 * k, 4), plan, { vel: [.82, .5, .82, .98][k], low: k % 2 === 0, after: k === 3 ? CH.F : PROG.turn[(4 * k + 4) % 8] });   // terraced: full, then the echo
+  for (const b of [4, 8, 12, 16]) flicker(at(b, 6), c(b), { vel: b === 16 ? 1.1 : .9, to: 6 });
   tell("turn");
   sing(at(1), LINE, .9); sing(at(9), LINE, 1); sing(at(9), LINE, .4, 12);
   say(1, "hi", "call", "E5 F5 G5 D5 E5 · A5 F5 A5 G5 B5");
@@ -675,7 +766,7 @@ function breakdown(at, count, c, line) {
 // Once more down F · Em · Dm · C with the floor out, and the roll back in.
 {
   const at = movement("vi · hush", 4, { device: "drums and bass line out once down F Em Dm C; the slap rolls into the last section", cross: "the roll doubling from one stroke a step to two" });
-  breakdown(at, 4, of(PROG.fall), [[0, 84, 12], [12, 83, 12], [24, 81, 12], [36, 79, 6], [42, 83, 6]]);
+  breakdown(at, 4, of(PROG.fall), [[0, 84, 12], [12, 83, 12], [24, 81, 12], [36, 79, 6], [42, 83, 6]], CH.C);
   orn("smg-micro-reload-01", at(1, 3), 1.2, .7, -.5);
 }
 
@@ -693,9 +784,12 @@ function breakdown(at, count, c, line) {
     if (inTime === 2) answer(at(b), { bars: b === 15 ? 1 : 2, vel: 1.05, sine: .6 });
   }
   keys(at(1), span(PROG.home, 1, 15), tonesOf("gunrun", 0), { vel: 1 });
+  for (const [k, plan] of [PLAN.close, PLAN.answer, PLAN.close, PLAN.close].entries()) invent(at(1 + 4 * k), span(PROG.home, 1, k === 3 ? 3 : 4), plan, { vel: [1, .68, .94, 1.1][k], low: true, after: k === 3 ? CH.G : CH.C });
+  for (const b of [1, 4, 8, 9, 12, 13, 14, 15]) flicker(at(b), c(b), { vel: b >= 12 ? 1.15 : 1 });
+  flicker(at(16), CH.G, { vel: 1.2 });
   tell("gunrun");
-  keys(at(16), [CH.G], "D.D.DD.D.D.D", { vel: 1.05 });
-  keys(at(17), [CH.C], "D...........", { vel: 1 });
+  keys(at(16), [CH.G], "D.D.DD.D.D.D", { vel: 1.05, thin: false });
+  keys(at(17), [CH.C], "D...........", { vel: 1, thin: false });
   events.filter((e) => e.voice === "keys" && e.step >= at(17)).forEach((e) => { e.len = 30; });   // the last chord rings
   say(1, "hi", "call", "over everything"); say(3, "S", "answer", "with a sine an octave over it");
   gunrun("S", at(2, 6), 4, 12, { dir: -1 });
@@ -1305,7 +1399,9 @@ const keysBus = { L: new Float32Array(N), R: new Float32Array(N) };
 // (2026-11-28, @jeffrey: "more exquisite grand piano… tones coming in".) The chords are now on the AC grand:
 // the Salamander Grand Piano anchors in fedac/native/samples/piano (CC0, Alexander Holm), played as AC OS
 // and Menu Band play them: the nearest anchor of every three semitones, read at the note's rate, a damper
-// on release. A soft note is darker (a low-pass that opens with the key's weight), low notes sit a little
+// on release. A soft note is darker (a low-pass that opens with the key's weight; from 2.4 kHz, so the
+// softest note is still plainly the grand, where 900 Hz made it a dull tone) and much quieter (loudness
+// goes as the key's weight to the 1.75, was 1.3: the lines' swells are heard). Low notes sit a little
 // left and high ones right. GUNDRUM_KEYS=epiano plays the electric piano described above instead.
 if (process.env.GUNDRUM_KEYS !== "epiano") {
   const PIANO = resolve(LANE, "../../fedac/native/samples/piano"), bank = new Map();
@@ -1313,8 +1409,8 @@ if (process.env.GUNDRUM_KEYS !== "epiano") {
   const load = (a) => { if (!bank.has(a)) { const b = readFileSync(resolve(PIANO, `${a}.raw`)), x = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3))); let pk = 1e-9; for (const v of x) pk = Math.max(pk, Math.abs(v)); bank.set(a, { x, pk }); } return bank.get(a); };
   for (const e of events.filter((e) => e.voice === "keys")) {
     const a = anchorOf(e.midi), { x, pk } = load(a), rate = 2 ** ((e.midi - a) / 12), i0 = Math.round(e.time * SR), held = Math.round(e.len * STEP * SR);
-    const n = Math.min(Math.floor((x.length - 2) / rate), held + Math.round(1.2 * SR)), w = Math.min(1.2, e.vel), g = w ** 1.3 / pk;
-    const open = 1 - Math.exp(-2 * Math.PI * (900 + 9000 * w ** 1.5) / SR), pan = Math.max(-.5, Math.min(.5, (e.midi - 66) / 34)), gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
+    const n = Math.min(Math.floor((x.length - 2) / rate), held + Math.round(1.2 * SR)), w = Math.min(1.3, e.vel), g = w ** 1.75 / pk;
+    const open = 1 - Math.exp(-2 * Math.PI * Math.min(20000, 2400 + 15000 * w ** 1.3) / SR), pan = Math.max(-.5, Math.min(.5, (e.midi - 66) / 34)), gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
     for (let i = 0, lp = 0; i < n && i0 + i < N; i++) {
       const p = i * rate, j = Math.floor(p), f = p - j, damp = i < held ? 1 : Math.exp(-(i - held) / (.22 * SR));
       lp += open * ((x[j] * (1 - f) + x[j + 1] * f) - lp);

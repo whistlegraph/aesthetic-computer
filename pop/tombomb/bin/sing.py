@@ -62,7 +62,7 @@ def prepare(slug):
 
 
 def sing(job):
-    slug = f"tombomb-quake-{job['cadence']}"; A = prepare(slug)
+    slug = f"tombomb-{job.get('lyric', 'quake')}-{job['cadence']}"; A = prepare(slug)
     count = len(job["starts"])                      # the take may say more than is sung: only the first words are used
     v, n, on, quiet = A["v"], A["n"], A["on"][:count], A["quiet"]
     rng = np.random.default_rng(len(job["key"]))

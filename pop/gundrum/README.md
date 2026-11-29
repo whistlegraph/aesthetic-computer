@@ -275,6 +275,23 @@ mix (guns, bites, cries, drinks) and the knee is driven at 1.15 (was 1.6).
 The loudness loop adds 1.1 dB to reach −11 (`GUNDRUM_LUFS`) and the limiter
 takes off 0.27 dB on average (was 0.75), more than 3 dB for 0.5% of the track.
 
+The grand also plays two lines, after the two-part inventions (`invent` in
+the script; @jeffrey 2026-11-28: "more bachian counterpoint in its piano
+playing, its a little chorded rn"). A bar of a line runs (a chord tone on each
+beat and two notes between that lead to the next), goes in twos against the
+beat's threes, walks a note a beat, or rests; its beats draw the subject (up
+the chord and a step back), the subject upside down, or a zigzag. One hand
+states the subject alone, the other answers a bar later while the first goes
+on in twos, and both run in contrary motion into the cadence; where the hands
+would move in parallel fifths or octaves the left takes the chord tone below.
+Under the lines a chord is a shell (root, third, top). The lines are played
+with dynamics: each four bars swell, the running hand is forward, a line is
+louder as it climbs, and the sections are terraced. The left hand lies from
+C2 to D4 and doubles its beats an octave lower in the fuller stanzas, and at
+stanza ends and through the last section the chord's root (D1 to C2) and its
+octave are struck by turns twelve times a second, swelling through the bar.
+`GUNDRUM_INVENT=0` renders the chords alone.
+
 The chords are on the AC grand (the Salamander Grand Piano anchors in
 `fedac/native/samples/piano`, CC0), 1.5 dB up, and in the last bar of every
 four the next chord rolls upward from the middle of the bar (120 rolled

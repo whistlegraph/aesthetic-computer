@@ -294,6 +294,37 @@ last note of a word.
 `TOMBOMB_VOX=0` renders without it; `TOMBOMB_VOX_DB` is its level (default
 −14).
 
+## Words, chips and swing (2026-11-28)
+
+- **Four lyrics.** `bin/takes.mjs` fetches earth quake, rom com, home lone and
+  head ache in seven spoken inflections and one screamed (ElevenLabs,
+  jeffrey-pvc). The choir takes the lyrics in turn, still as vowels only.
+- **Chops.** From the second section on, syllables cut from the takes are
+  played like drums on the off sixteenths: a lyric holds two bars and the four
+  go round; a word is hit, played twice at nearly double speed, stuttered in
+  thirty-seconds, or screwed (a little over half speed, into the cathedral).
+  The drops use the screamed takes on every fourth bar. Each chop's own pitch
+  is found and its tape speed chosen so it lands on the bar's chord; a take
+  with no clear pitch plays at a fixed speed. `TOMBOMB_CHOPS=0` renders
+  without them; `TOMBOMB_CHOP` is their level (default −16.5).
+- **The stamp.** "aesthetic dot computer" (`pop/marimba/assets/ac-stamp.mp3`)
+  runs into the head of each drop, and is heard once, faster and far off, at
+  the end of each section between.
+- **Birds.** A whistle starts anywhere in two octaves of the chord and bends
+  by up to a tone; each is doubled by two sung vowels an octave under it.
+- **Bombs in tune and under the kick.** Each blast is rung through the root of
+  its chord (root, fifth, octave, two octaves). After its first 0.4 s the tail
+  drops by half under every kick, the curve smoothed over 8 ms.
+- **The blasts shake the clock.** After each bomb the beat comes late, then
+  early, a damped 2.6 Hz swing of 4 to 6 ms set by the charge's scaled
+  distance. `TOMBOMB_SHAKE` scales it (0 for none).
+- **Swing.** Each pair of sixteenths is split 59 to 41. `TOMBOMB_SWING` sets
+  the share (.5 is straight).
+- **Chip drums.** From the first drop every kick, snare and hat has a console
+  drum under it, synthesized as a 2A03 makes one (a stepped triangle, shift
+  register noise), full in the drops and at half elsewhere. `TOMBOMB_CHIPS=0`
+  renders without them; `TOMBOMB_CHIP` is their level (default −19.5).
+
 ## Reversos
 
 A reversed stroke is a tom played backwards so that it swells and stops dead on
