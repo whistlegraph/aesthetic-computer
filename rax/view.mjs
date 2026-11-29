@@ -488,11 +488,21 @@ export async function createView(canvas) {
       }
       if (part === 'clock') {
           const c = CLOCK, wide = 2 * c.r + 2.4, stone = 0x5b6172, shade = 0x444a59;
-          box(c.x, (c.top - drop) / 2, c.z, wide, c.top + drop, wide, stone, shade, 0x4f5565);
+          // (On a plain roof the tower is round, 2026-11-28: sixteen sides from the street to its top, each as light as it faces the way the light comes, with a round cap. What stops a body or a head at it is still the square it stands in.)
+          const round = (y0, y1, radius, ink, lid = null) => {
+            const N = 16, at = (k) => [c.x + Math.sin((k / N) * 2 * Math.PI) * radius, c.z + Math.cos((k / N) * 2 * Math.PI) * radius];
+            for (let k = 0; k < N; k++) {
+              const [x0, z0] = at(k), [x1, z1] = at(k + 1), lit = 0.72 + 0.28 * Math.cos(((k + 0.5) / N) * 2 * Math.PI - 2.4);
+              quad([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], tint(ink, lit));
+              if (lid !== null) quad([c.x, y1, c.z], [x0, y1, z0], [x1, y1, z1], [c.x, y1, c.z], lid);
+            }
+          };
+          if (PLAIN_ROOF) round(-drop, c.top, wide / 2, stone);
+          else box(c.x, (c.top - drop) / 2, c.z, wide, c.top + drop, wide, stone, shade, 0x4f5565);
           // (The cap, and on it the spire, or on a plain roof a stub. And on a plain roof the mouth: a dark opening in the side that faces the roof, at the eye's height, with a pale sill and lintel and two jambs standing a hand off the wall round it.)
           const T = TOWER_TOP, capTop = c.top + T.cap;
-          box(c.x, c.top + T.cap / 2, c.z, wide + 1, T.cap, wide + 1, 0x70778a, shade, shade);
-          box(c.x, capTop + T.chimney / 2 - 0.05, c.z, T.wide, T.chimney + 0.1, T.wide, 0x8b90a0, shade, shade);
+          if (PLAIN_ROOF) { round(c.top, capTop, wide / 2 + 0.5, 0x70778a, 0x7b8296); round(capTop, capTop + T.chimney, T.wide / 2, 0x8b90a0, 0x969bab); }
+          else { box(c.x, c.top + T.cap / 2, c.z, wide + 1, T.cap, wide + 1, 0x70778a, shade, shade); box(c.x, capTop + T.chimney / 2 - 0.05, c.z, T.wide, T.chimney + 0.1, T.wide, 0x8b90a0, shade, shade); }
           if (T.mouth) {
             const M = T.mouth, face = c.z - wide / 2, frame = 0x8b90a0, t = 0.22;
             box(c.x, c.y, face - 0.02, M.wide, M.tall, 0.08, 0x05060a, 0x05060a, 0x05060a);
@@ -3195,7 +3205,7 @@ export async function createView(canvas) {
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
       { const hop = !far && p.bike ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
-      // 👟 Through its own eye a body sees itself when it looks down: its legs, striding (no trunk and no head, which the eye is in, and no arms: the gun's own arm is drawn with the gun). Not in a headset, whose hands are its own.
+      // 👟 Through its own eye a body sees itself when it looks down: its trunk, its arms and its legs, striding (no head, which the eye is in; the arm on a gun is drawn with the gun). Not in a headset, whose hands are its own.
       const whole = !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
       if (whole || (!xr && i === seat && !p.bike)) {
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
@@ -3203,7 +3213,7 @@ export async function createView(canvas) {
         const beat = Math.sin(rig.phase), still = 1 - rig.amp;
         base += rig.dip + (rig.ground ? Math.abs(Math.cos(rig.phase)) * 0.055 * rig.amp : 0) + Math.sin(now / 900 + i) * 0.012 * still;
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
-        if (whole) draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt); // (through its own eye the trunk is left out: right under the eye it was a red slab over half the picture)
+        draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt); // (through its own eye too: looking down, its chest and belly are under it)
         if (whole) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         if (whole) draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         // Name tags are screen text drawn after the world (see below), so
@@ -3233,7 +3243,7 @@ export async function createView(canvas) {
             1,
             rig.tilt * 0.4,
           );
-          if (!whole) continue; // (through its own eye: legs, no arms)
+          if (!whole && side === 1 && gripOf.get(i)) continue; // (through its own eye: both arms, but not the one on the gun, which is drawn with the gun)
           // 🧍 A body with a headset riding in it has that headset's hands for its own: each arm runs from the shoulder to the real wrist, and the hand there is the hand as it is (drawn with everyone's hands, above).
           // 🔫 A body with something in hand holds it: the right arm runs from the shoulder to the thing, with the hand on it, where the thing is drawn (not swinging at its side while the gun floats beside it).
           const grip = !flail && !far && side === 1 && !riders.get(i) ? gripOf.get(i) : null;
@@ -4346,6 +4356,27 @@ export async function createView(canvas) {
         }, rows, fit);
       });
       hudOverlay('debug-chart', m, W, H);
+      // 🐇 The mechanics of a strafe jump, seen from above (the debugging layer): a dial with the way the body is going straight up it (white, as long as it is fast), the way it looks (cyan), and the two looks that gain most in the air with a strafe held (green: off the way it goes by asin(strafe wish / speed), a few degrees, less the faster it is). Looking along a green line while strafing toward it curves the flight and adds speed; the number is the speed, and under it how far the look is off the way and how far would be best.
+      if (me && me.alive !== false) {
+        const R = 22 * unit, cx = -W / 2 + hud.safeX + R + 4 * unit, cy = 0, speed = Math.hypot(me.vx || 0, me.vz || 0);
+        const going = Math.atan2(me.vx || 0, me.vz || 0), look = (me.yaw * Math.PI) / 180;
+        let off = look - going; off -= Math.round(off / (2 * Math.PI)) * 2 * Math.PI;
+        const wish = CFG.promode?.strafeWish ?? 0.94, best = speed > wish ? Math.asin(wish / speed) : Math.PI / 2;
+        const d = model(({ rect: worldRect, small }) => {
+          const rect = flip(worldRect);
+          const ray = (angle, length, color, wide = unit) => { for (let k = 2 * unit; k < length; k += unit) rect(cx + Math.round((Math.sin(angle) * k) / unit) * unit, cy + Math.round((Math.cos(angle) * k) / unit) * unit, 0, wide, wide, color); };
+          for (let a = 0; a < 48; a++) rect(cx + Math.round((Math.sin((a / 48) * 2 * Math.PI) * R) / unit) * unit, cy + Math.round((Math.cos((a / 48) * 2 * Math.PI) * R) / unit) * unit, 0.000001, unit, unit, 0x39405a);
+          if (speed > 0.3) {
+            ray(best, R, 0x3fb950); ray(-best, R, 0x3fb950);
+            ray(0, Math.min(R, (speed / 22) * R + 3 * unit), 0xffffff, 2 * unit);
+            ray(off, R * 0.8, Math.abs(Math.abs(off) - best) < 0.035 ? 0x7dff7a : 0x00ffff);
+          }
+          rect(cx - unit, cy - unit, 0, 2 * unit, 2 * unit, me.onGround === false ? 0xffe066 : 0x8b90a0);
+          const said = [`${speed.toFixed(1)} m/s${me.onGround === false ? ' air' : ''}`, speed > 0.3 ? `look ${Math.round((Math.abs(off) * 180) / Math.PI)} best ${Math.round((best * 180) / Math.PI)}` : 'still'];
+          said.forEach((t, n) => { const x = cx - R + (smallWidth(t) / 2) * unit; small(t, x + unit, cy - R - (4 + n * 9) * unit - unit, 0.000002, unit, INK); small(t, x, cy - R - (4 + n * 9) * unit, 0, unit, n ? 0x8b90a0 : 0xffffff); });
+        });
+        hudOverlay('debug-strafe', d, W, H);
+      }
     }
     // The corner block: the prompt's own pink cursor block at the top left,
     // where the system label sits on every AC piece (SCREEN.md). A tap on it
@@ -4619,6 +4650,9 @@ export async function createView(canvas) {
       let half = (threat !== null && armed ? 4 : afraid ? 7 * faceK : lockedOn ? 4 : focusObject ? 5 : 7 + Math.round(speed * 5)) * unit,
         arm = 4 * unit,
         t = unit;
+      // ⚡ A shot of this body's own: for a tenth of a second the corners jump out and go white.
+      const shotFlash = !!trigger && now - trigger.firedAt < 100;
+      if (shotFlash && !lockedOn && threat === null) half += 3 * unit;
       // Locked on: the corners surround the object on screen instead of
       // closing in on the centre. Its world box projects to a screen box,
       // padded a little and kept at least as big as the resting reticle.
@@ -4729,7 +4763,7 @@ export async function createView(canvas) {
         }
         const L = (x, y, w, h) => {
           rect(x + t, y - t, 0.000002, w, h, INK);
-          rect(x, y, 0, w, h, color);
+          rect(x, y, 0, w, h, shotFlash ? 0xffffff : color);
         };
         // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
         const symbolPoint = !!goal?.symbol && !fallingNow && goal.tag !== 'head' && !bare && !menu && !radial && !prompt?.open, noCross = symbolPoint && !!goal.plain;

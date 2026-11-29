@@ -17,7 +17,7 @@
 // A shape may carry a `color` (0xrrggbb) and a `label`.
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
-import { TILE_COLORS, WORLD, STAGE, CLOCK, TOWER_DROP, PLAIN_ROOF, roofBoxes, cityBoxes, bodyBox, seatColor } from './world.mjs';
+import { TILE_COLORS, WORLD, STAGE, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor } from './world.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { BASEMENT, DEPTH } from './basement.mjs';
 import { PLANET } from './planet.mjs';
@@ -101,7 +101,7 @@ export function contentShapes(block, room = {}) {
 // `annex`: none on a plain roof), the `tower` under it, the `clock` tower
 // with its `cap` and `spire`, any other `building`, and the `street`. The
 // clock's `face` is a panel on the side that looks at the roof.
-export function stageShapes(half = WORLD) {
+export function stageShapes(half = halfOf(STAGE)) {
   const c = CLOCK, over = (b, x, z) => b.xMin <= x && b.xMax >= x && b.zMin <= z && b.zMax >= z;
   const out = roofBoxes(half).map((b) => solid(b.slab ? 'roof' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture', b));
   for (const b of cityBoxes(half)) {
@@ -116,7 +116,7 @@ export function stageShapes(half = WORLD) {
 // The stage as it stands: its shapes, how far down the street is, and
 // `extent`, the space everything but the street stands in (the street runs
 // far past it; a reader frames by this).
-export function stageMap(half = WORLD) {
+export function stageMap(half = halfOf(STAGE)) {
   const shapes = stageShapes(half), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
   const least = (k) => Math.min(...stands.map((s) => s[k])), most = (k) => Math.max(...stands.map((s) => s[k]));
   return { room: STAGE, half, drop: TOWER_DROP, extent: { x0: least('x0'), z0: least('z0'), y0: least('y0'), x1: most('x1'), z1: most('z1'), y1: most('y1') }, shapes };
