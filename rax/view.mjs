@@ -4041,7 +4041,9 @@ export async function createView(canvas) {
       ...(g.count ? [{ text: '  ' + g.count, color: 0xffffff }] : []), ...(g.sub ? [{ text: '  ' + g.sub, color: THEME.dim }] : [])];
     // (Round the crosshair, where the eye is, and small: what to do over it; how many are left up its right side and what else there is to say up its left, turned a quarter round; thin rules from each toward the middle. The corner at the top left keeps saying what its button does. It was beside the corner block, 2026-11-28.)
     goalBand = null;
-    if (goal && !bare && !xr && !menu && !radial && !prompt?.open) {
+    // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
+    const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
+    if (goal && !fallingNow && !bare && !xr && !menu && !radial && !prompt?.open) {
       const { unit } = hud, clear = Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
       // (One word, upright: the first of what there is to do (grab, kill, wave), and beside the crosshair the number that goes with it. Whole sentences and words turned on their sides round the aim were too much to read there.)
       const word = [{ text: goal.whole ? goal.text : goal.text.split(' ')[0].replace(/[^a-z]/gi, ''), color: goal.color }], num = (goal.count || '').match(/\d+/)?.[0];
@@ -4080,7 +4082,7 @@ export async function createView(canvas) {
       }
     }
     // 📍 The goal's own place in the room: a marker over it when it is in view (a chevron that bobs, the word and the metres), and when it is not, the same at the screen's edge on the side to turn to. A nudge toward it.
-    if (goal?.at && !bare && !xr && !menu && !radial && !prompt?.open) {
+    if (goal?.at && !fallingNow && !bare && !xr && !menu && !radial && !prompt?.open) {
       const { unit } = hud, to = goal.at, s = projector.project(to.x, to.y, to.z);
       const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z), said = `${goal.tag || ''} ${far.toFixed(0)}m`.trim();
       // (Not a mark floating over the thing, nor one at the screen's edge: a chevron at the crosshair, a short way out from it, pointing through space at the goal: the way to look, or to walk. It is the goal word's own colour and goes round the crosshair as the body turns; with the aim nearly on the goal it is gone, and the crosshair itself has it. 2026-11-28.)
@@ -4674,7 +4676,7 @@ export async function createView(canvas) {
           rect(x, y, 0, w, h, color);
         };
         // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
-        const symbolPoint = !!goal?.symbol && goal.tag !== 'head' && !bare && !menu && !radial && !prompt?.open, noCross = symbolPoint && !!goal.plain;
+        const symbolPoint = !!goal?.symbol && !fallingNow && goal.tag !== 'head' && !bare && !menu && !radial && !prompt?.open, noCross = symbolPoint && !!goal.plain;
         if (!noCross && !screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
           for (const sy of [-1, 1]) {
             // The corner's outer pixel, then arms running inward.
