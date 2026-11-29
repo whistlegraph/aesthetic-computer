@@ -4831,6 +4831,20 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     } catch {}
 
     window.acMimeSheet?.resize(); // The feed under the curtain keeps the prompt's pixels.
+    // 🧊 Hold the picture that is up until the new size has drawn, as a
+    // window's resize does: resizing the canvas clears it, and a step of the
+    // density (a pad's d-pad, ⌘+ ⌘−) used to show that as a black frame.
+    // frame() takes the picture; the render loop lets it go once new pixels
+    // are in.
+    if (!underlayFrame && imageData?.data?.buffer?.byteLength > 0) {
+      if (freezeFrameRemovalTimeout !== null) {
+        clearTimeout(freezeFrameRemovalTimeout);
+        freezeFrameRemovalTimeout = null;
+      }
+      freezeFrame = true;
+      freezeFrameGlaze = glaze.on;
+      freezeFrameFrozen = false;
+    }
     // Trigger reframe to apply new density
     frame();
     densityShutter(newDensity > current ? 1 : -1); // 📷 heard, as a camera's is
