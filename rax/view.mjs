@@ -1357,6 +1357,7 @@ export async function createView(canvas) {
     }
     return outlines.get(key);
   }
+  const spireBands = [0x39405a, 0xffe066, 0xff3b3b, 0xffffff].map((c) => model(({ box }) => box(0, 0, 0, 1.5, 0.3, 1.5, c, tint(c, 0.8), tint(c, 0.9)))); // 🗼 a band round the spire: dark, lit, late, struck
   const clockLamps = [0x39405a, 0xffe066, 0xff3b3b, 0xffffff].map((c) => model(({ box }) => box(0, 0, 0, 1, 1, 0.1, c, c, c)));
   const clockHands = (PLAIN_ROOF ? [[0.62, 0xf6f1e2, 0xbdb8aa, 0.3], [0.4, 0xf6f1e2, 0xbdb8aa, 0.3], [0.16, 0xff4b55, 0xb5252e, 0.2]] : [[0.5, 0x10131c, 0x10131c, 0.04], [0.3, 0x10131c, 0x10131c, 0.04], [0.12, 0xd9363e, 0xd9363e, 0.04]]).map(([w, c, side, deep]) => model(({ box }) => box(0, 0.5, 0, w / 4, 1, deep, c, side, c))); // (on a plain roof: pale bars a hand deep, standing off the picture behind them)
   // 👻 A ghost's head is seen through: nothing here is drawn half-clear, so it is made of its edges alone (twelve thin pale bars), the room showing between them, with a thin visor band across the front and two small lights for eyes.
@@ -2180,9 +2181,12 @@ export async function createView(canvas) {
         ...(charge ? [{ symbol: 'battery', level: battery.level, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, w: 9, gap: 2 }, { t: charge, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
       ];
-      return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
+      // ⏳ (In tandem with the spire: while a wave is waited for, how near the bell is, and whether it is the last three seconds; the seconds flash as each one turns.)
+      const n = BELL_MS / 1000, sec = (Date.now() / 1000) % n, waiting = goal?.tag === 'clock';
+      if (d.getMilliseconds() < 150) for (const part of line) if (part.t === ss) part.c = 0xffffff;
+      return { wait: waiting ? sec / n : null, late: waiting && n - sec < 3, line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
-    const clockBox = bare ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
+    const clockBox = bare ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (clockFace.wait === null ? 8 : 11) * hud.unit);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, 'tr', 11 * hud.unit, 9 * hud.unit) : null;
     let sideRegions = []; // 📦 the packing inside the lines beside the face cam (drawn with the debugging layer)
     function hudOverlay(id, mesh, width, height) {
@@ -3020,6 +3024,17 @@ export async function createView(canvas) {
       // window still times the landing burst above.)
     }
     // 🕰️ The clock's hands and figures, by this screen's own time: an hour hand, a minute hand, a thin red second hand that steps, and under the face the time in figures, to the second.
+    // 🗼 On a plain roof the spire is all the tower says, and it says it quietly: eight bands up it. While the beat sounds one band walks up, a quarter of a second each, struck white on the kicks; while a wave is waited for they fill from the foot as the bell comes, the last three seconds red and blinking; and a vane on its tip turns, and swells on the kick. Then it spouts (the wave's smoke).
+    if (roof && orbit <= 0.02 && PLAIN_ROOF) {
+      const c = CLOCK, foot = c.top + 1.3, tall = 4.6, N = 8, n = BELL_MS / 1000, ms = Date.now();
+      const part = (ms % 1000) / 250, q = Math.floor(part), kick = beat && q % 2 === 0 && part - q < 0.3;
+      const waiting = goal?.tag === 'clock', along = waiting ? ((ms / 1000) % n) / n : 0, late = waiting && n - ((ms / 1000) % n) < 3;
+      for (let k = 0; k < N; k++) {
+        const lit = waiting && k < Math.ceil(along * N), walker = beat && Math.floor(ms / 250) % N === k;
+        draw(spireBands[lit ? (late ? (Math.floor(now / 160) % 2 ? 3 : 2) : 1) : walker ? (kick ? 3 : 1) : 0], c.x, foot + (k + 0.5) * (tall / N), c.z, 0, 0, lit || walker ? 1.12 : 1);
+      }
+      draw(spireBands[kick ? 3 : late ? 2 : 1], c.x, c.top + 6.5 + Math.sin(now / 700) * 0.08, c.z, now / 900, 0, kick ? 0.75 : 0.55);
+    }
     if (roof && orbit <= 0.02 && !PLAIN_ROOF) {
       const c = CLOCK, t = new Date(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = (t.getHours() % 12) + m / 60;
       const z = c.z - c.r - 1.2 - (PLAIN_ROOF ? 0.45 : 0.14), gap = PLAIN_ROOF ? 0.32 : 0.03;
@@ -4138,13 +4153,37 @@ export async function createView(canvas) {
         });
         projector.overlay(m, W, H);
       }
+      // 📋 The scores, when this body is down: on the screen, not in the room (they were a board on the tower until 2026-11-28). Everyone with a body here by handle, kills and deaths, most kills first; this page's own line in white.
+      if (me && me.alive === false && board.length) {
+        const { unit } = hud, mine = self?.handle?.toLowerCase() || null;
+        const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === mine), k: board[m.seat][0], d: board[m.seat][1], seat: m.seat })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 8);
+        if (rows.length) {
+          const m = model(({ rect: worldRect, text }) => {
+            const rect = flip(worldRect);
+            let y = H / 2 - Math.round(H * 0.16);
+            drawSpans({ rect, text }, [{ text: 'scores', color: 0xffe066 }], 0, y, unit, { shadow: INK });
+            for (const row of rows) {
+              y -= 13 * unit;
+              drawSpans({ rect, text }, [{ text: row.name.slice(0, 16), color: row.own ? 0xffffff : seatColor(row.seat) }, { text: `  ${row.k}`, color: 0x7dff7a }, { text: ' k', color: 0x8b90a0 }, { text: `  ${row.d}`, color: 0xff6b6b }, { text: ' d', color: 0x8b90a0 }], 0, y, unit, { shadow: INK });
+            }
+          });
+          projector.overlay(m, W, H);
+        }
+      }
       // 🕰️ …drawn: the corner's first line (clockFace), each part in its turn from the left.
       if (clockBox) {
         const { unit } = hud;
         const m = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
-          let pen = clockBox.x - W / 2;
-          const top = H / 2 - clockBox.y, foot = top - 7 * unit;
+          // (The last three seconds before a bell the whole line shivers a square either way; and under it a thin bar fills as the bell comes, red and blinking at the last.)
+          const shiver = clockFace.late ? Math.round(Math.sin(now / 31) * 1.2) * unit : 0;
+          let pen = clockBox.x - W / 2 + shiver;
+          const top = H / 2 - clockBox.y + (clockFace.late ? Math.round(Math.cos(now / 23) * 1.2) * unit : 0), foot = top - 7 * unit;
+          if (clockFace.wait !== null) {
+            const wide = clockFace.wide * unit, left = clockBox.x - W / 2;
+            rect(left, H / 2 - clockBox.y - 10 * unit, 0.000002, wide, unit, 0x2c3040);
+            rect(left, H / 2 - clockBox.y - 10 * unit, 0, Math.max(unit, Math.round((wide * clockFace.wait) / unit) * unit), unit, clockFace.late ? (Math.floor(now / 160) % 2 ? 0xffffff : 0xff3b3b) : 0xffe066);
+          }
           for (const part of clockFace.line) {
             if (part.t) {
               const cx = pen + (smallWidth(part.t) / 2) * unit;
