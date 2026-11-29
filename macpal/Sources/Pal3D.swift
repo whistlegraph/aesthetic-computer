@@ -31,8 +31,29 @@ struct Pal3DScene {
     let clipPlayers: [String: SCNAnimationPlayer]
 }
 
+// SceneKit reports completed frames on its render thread. The badge's main
+// thread uses this timestamp to check a visible view after requesting a draw.
+private final class PalFrameClock: NSObject, SCNSceneRendererDelegate {
+    private let lock = NSLock()
+    private var lastFrame = CACurrentMediaTime()
+
+    func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        lock.lock()
+        lastFrame = CACurrentMediaTime()
+        lock.unlock()
+    }
+
+    var frameTime: TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastFrame
+    }
+}
+
 final class Pal3DView: NSView {
     private let scnView = SCNView()
+    private let frameClock = PalFrameClock()
+    private var redrawRequestedAt: TimeInterval?
     private let spinNode: SCNNode         // gentle idle float rides here
     private let modelHolder: SCNNode      // centered, scaled-to-fit mesh
     private let ambientNode: SCNNode      // recolored from the desktop behind the pal
@@ -63,6 +84,7 @@ final class Pal3DView: NSView {
         scnView.preferredFramesPerSecond = 30       // a corner pal never needs 60
         scnView.scene = built.scene
         scnView.pointOfView = built.camera
+        scnView.delegate = frameClock
         addSubview(scnView)
 
         startIdle()
@@ -79,6 +101,24 @@ final class Pal3DView: NSView {
     deinit { ambientTimer?.invalidate() }
 
     required init?(coder: NSCoder) { nil }
+
+    // A covered or sleeping window can legitimately stop rendering. Once it
+    // is visible, give SceneKit a chance to draw before replacing the view.
+    func needsRendererRecovery() -> Bool {
+        let now = CACurrentMediaTime()
+        let lastFrame = frameClock.frameTime
+        guard window?.occlusionState.contains(.visible) == true,
+              !isHiddenOrHasHiddenAncestor, now - lastFrame > 5 else {
+            redrawRequestedAt = nil
+            return false
+        }
+        if let requested = redrawRequestedAt, lastFrame < requested {
+            return now - requested >= 2
+        }
+        scnView.needsDisplay = true
+        redrawRequestedAt = now
+        return false
+    }
 
     // A light tint pulled toward the system accent — blends white→accent by k so
     // it nudges the berry's hue to match the machine's indigo without flattening
@@ -410,9 +450,11 @@ final class Pal3DView: NSView {
     /// A quick excited squash, called on each Menu Band note. Runs on spinNode
     /// so it reads whether the idle or a one-shot clip is currently showing.
     func sing() {
+        // A new note can interrupt either half of the pop. Use fixed endpoints
+        // so a burst always settles back to the model's fitted size.
         let pop = SCNAction.sequence([
-            SCNAction.scale(by: 1.12, duration: 0.12),
-            SCNAction.scale(by: 1 / 1.12, duration: 0.14),
+            SCNAction.scale(to: 1.12, duration: 0.12),
+            SCNAction.scale(to: 1, duration: 0.14),
         ])
         pop.timingMode = .easeInEaseOut
         spinNode.runAction(pop, forKey: "singPop")

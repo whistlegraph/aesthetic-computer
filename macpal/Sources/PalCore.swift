@@ -506,8 +506,13 @@ final class PalController: NSObject {
         }
         // Plugins poll on their own cadence off a 1s tick (cheap; each gates itself).
         Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.plugins.forEach { $0.tick() }
-            self?.tickAgentContact()
+            guard let self else { return }
+            self.plugins.forEach { $0.tick() }
+            self.tickAgentContact()
+            if !self.draggingBadge, let pal = self.glyphView as? Pal3DView,
+               pal.needsRendererRecovery() {
+                self.redraw3D()
+            }
         }
         plugins.forEach { $0.tick() }   // first fill immediately
         refreshAgentContact()
@@ -521,7 +526,6 @@ final class PalController: NSObject {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(redraw3D),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.redraw3D() }
         NotificationCenter.default.addObserver(self, selector: #selector(accentChanged),
             name: NSColor.systemColorsDidChangeNotification, object: nil)
         // Menu Band note-ping. The sandboxed (App Store) Menu Band can't write
