@@ -2101,6 +2101,14 @@ export async function createView(canvas) {
     hud.safeY += bump;
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare ? 'spectator' : null;
     const hudPack = createPack(canvas.width, canvas.height, { safeX: 4 + bump, safeY: 4 + bump, gap: 2 * hud.unit });
+    // 🕰️ The time of day is the first thing in the top right corner, over everything else there: the sun or the moon where it is on its way across, and the hour.
+    const clockFace = (() => {
+      const d = new Date(), text = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
+      const hours = d.getHours() + d.getMinutes() / 60, byDay = hours >= 6 && hours < 18, [, hh = text, mm = '', half = ''] = text.match(/^(\d+):(\d+)\s*(.*)$/) || [];
+      const parts = mm ? [[hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, half ? 3 : 0], ...(half ? [[half, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[text, 0xd0d4e0, 0]];
+      return { parts, byDay, along: ((hours - (byDay ? 6 : 18) + 24) % 24) / 12, wide: 17 + parts.reduce((w, [t, , gap]) => w + smallWidth(t) + gap, 0) };
+    })();
+    const clockBox = bare ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, 'tr', 11 * hud.unit, 9 * hud.unit) : null;
     let sideRegions = []; // 📦 the packing inside the lines beside the face cam (drawn with the debugging layer)
     function hudOverlay(id, mesh, width, height) {
@@ -2120,7 +2128,7 @@ export async function createView(canvas) {
       projector.overlay(mesh, width, height);
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
-    let chartTop = modeBox ? modeBox.y + modeBox.h + 2 * hud.unit : 4 + bump;
+    let chartTop = modeBox ? modeBox.y + modeBox.h + 2 * hud.unit : clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : 4 + bump;
     const promptX = grid ? 6 + bump : hud.safeX, promptY = grid ? 6 + bump : hud.safeY;
     const columns = Math.max(1, Math.floor((canvas.width - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
@@ -3995,6 +4003,28 @@ export async function createView(canvas) {
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
+      // 🕰️ The time of day, in the corner's first place (clockFace). Its mark is the sky's own: an arc from one horizon to the other, and on it the sun by day or the moon by night, as far along as the day or the night is gone (rising at six, overhead at noon or midnight, down at six).
+      if (clockBox) {
+        const { unit } = hud, { parts, byDay, along } = clockFace;
+        const m = model(({ rect: worldRect, small }) => {
+          const rect = flip(worldRect);
+          const left = clockBox.x - W / 2, top = H / 2 - clockBox.y, foot = top - 7 * unit;
+          const rise = (t) => Math.round(Math.sin(Math.PI * t) * 4);
+          for (let i = 0; i <= 12; i += 2) rect(left + (i + 1) * unit, foot + rise(i / 12) * unit, 0.000001, unit, unit, 0x4a5068);
+          const bx = left + Math.round(along * 12) * unit, by = foot + (rise(along) - 1) * unit, color = byDay ? 0xffe066 : 0xcfd8ff;
+          rect(bx + unit, by - unit, 0.000002, 3 * unit, 3 * unit, INK);
+          rect(bx, by, 0, 3 * unit, 3 * unit, color);
+          if (!byDay) rect(bx + 2 * unit, by + 2 * unit, -0.000001, unit, unit, 0x4a5068); // (a moon has a bite out of it)
+          let pen = left + 17 * unit;
+          for (const [t, c, gap] of parts) {
+            const cx = pen + (smallWidth(t) / 2) * unit;
+            small(t, cx + unit, top - unit, 0.000002, unit, INK);
+            small(t, cx, top, 0, unit, c);
+            pen += (smallWidth(t) + gap) * unit;
+          }
+        });
+        projector.overlay(m, W, H);
+      }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !game) {
         const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play!'];
@@ -4869,20 +4899,12 @@ export async function createView(canvas) {
           });
         }
         // 📍 The space you are in and where you stand in it, in metres, each
-        // axis in its colour. Always shown (it was the debugging layer's until 2026-11-27).
-        if (me) {
+        // axis in its colour.
+        // (With the debugging layer only, since 2026-11-28: the lines stood over the gun in hand. The time of day is in the top right corner: clockFace.)
+        if (me && stats) {
           const parts = [...(roomName ? [[roomName, 0xd0d4e0]] : []), ['x ' + (me.x + (place?.x || 0)).toFixed(1), AXIS.x], ['y ' + (me.y || 0).toFixed(1), AXIS.y], ['z ' + (me.z + (place?.z || 0)).toFixed(1), AXIS.z]];
           line('place', parts.reduce((w, [t]) => w + smallWidth(t) + 6, -6), (left, top) => {
             for (const [t, c] of parts) { word(t, left, top, c); left += smallWidth(t) + 6; }
-          });
-        }
-        // 🕰️ …and under where, when: the time of day here, in parts, each its colour (day or night, the hour, the colon, the minutes, am or pm).
-        {
-          const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
-          const hour = new Date().getHours(), byDay = hour >= 6 && hour < 18, [, hh = clock, mm = '', half2 = ''] = clock.match(/^(\d+):(\d+)\s*(.*)$/) || [];
-          const parts = mm ? [[byDay ? 'day' : 'night', byDay ? 0xffe066 : 0x9db4ff, 4], [hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, 3], ...(half2 ? [[half2, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[clock, 0xd0d4e0, 0]];
-          line('time', parts.reduce((w, [t, , gap]) => w + smallWidth(t) + gap, 0), (left, top) => {
-            for (const [t, c, gap] of parts) { word(t, left, top, c); left += smallWidth(t) + gap; }
           });
         }
         // The health bar under it, in health colours.
