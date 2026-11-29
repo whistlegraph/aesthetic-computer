@@ -278,16 +278,29 @@ export class Match {
     for (const o of list.filter((o) => o.item)) {
       ids.add(o.id);
       const it = this.items.get(o.id);
-      if (it) Object.assign(it, { kind: o.item, auto: !!o.auto, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
+      if (it) Object.assign(it, { kind: o.item, auto: !!o.auto, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
       else
         this.items.set(o.id, {
           muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? (o.auto ? AUTO_CLIP : CLIP) : 0, spent: false, auto: !!o.auto,
-          id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, fuseAt: 0, awayUntil: 0,
+          id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
           x: o.x, y: 0, z: o.z,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
         });
     }
     for (const id of this.items.keys()) if (!ids.has(id)) this.items.delete(id);
+    for (const it of this.items.values()) if (it.twin && !it.dealt) this.deal(it);
+  }
+
+  // 🎲 Two guns share one slot (armory.mjs `twin`: the stage's pistol and its SMG) and one of them lies there at a time.
+  // Each time the one that was out comes back, it is the pistol or the SMG again, evenly; the other waits out of sight.
+  deal(it, wait = 0) {
+    const other = this.items.get(it.twin);
+    if (!other) return;
+    const [plain, quick] = it.auto ? [other, it] : [it, other];
+    const [out, bench] = this.random() < 0.5 ? [plain, quick] : [quick, plain];
+    const rest = { vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, lyingSince: 0, spent: false, dealt: true };
+    Object.assign(bench, rest, { x: bench.home.x, y: -50, z: bench.home.z, awayUntil: Infinity });
+    Object.assign(out, rest, { x: out.home.x, y: wait ? -50 : 0, z: out.home.z, awayUntil: wait ? this.tick + wait : 0, ammo: out.auto ? AUTO_CLIP : CLIP });
   }
 
   held(seat) {
@@ -460,6 +473,7 @@ export class Match {
           this.emit('dust', { at: { x: it.x, y: it.y, z: it.z } });
           Object.assign(it, { x: it.home.x, y: 0, z: it.home.z, vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0 });
           this.emit('dust', { at: { x: it.x, y: 0.2, z: it.z } });
+          if (it.twin) this.deal(it);
           continue;
         }
       }
@@ -503,6 +517,7 @@ export class Match {
         Object.assign(it, { spent: false, ammo: it.auto ? AUTO_CLIP : CLIP, vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0, x: it.home.x, y: -50, z: it.home.z });
         if (it.house) it.awayUntil = this.tick + 3 * HZ;
         else { it.awayUntil = this.tick + 600 * HZ; this.broken.push(it.id); } // (out of sight until the server has taken it out)
+        if (it.twin) this.deal(it, 3 * HZ);
         continue;
       }
       if (it.y <= 0) {

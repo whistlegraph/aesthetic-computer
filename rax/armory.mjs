@@ -116,7 +116,8 @@ export function rackFor(room) {
     ...RANGE_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
   if (room === 'east') return [...EAST.map(gun), auto(EAST_SMG), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
-  if (room === STAGE) return [gun({ id: 'house-gun-stage', x: 0, z: 0 })]; // 👹 one gun, in the middle of the stage
+  // 👹 One gun in the middle of the stage: the pistol or the SMG, one of the two each time it comes back (match.mjs deal).
+  if (room === STAGE) return [{ ...gun({ id: 'house-gun-stage', x: 0, z: 0 }), twin: 'house-smg-stage' }, { ...auto({ id: 'house-smg-stage', x: 0, z: 0 }), twin: 'house-gun-stage' }];
   return [];
 }
 export const isHouse = (id) => typeof id === 'string' && id.startsWith('house-');

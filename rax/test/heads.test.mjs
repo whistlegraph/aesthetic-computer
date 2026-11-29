@@ -12,9 +12,28 @@ const stage = () => {
   return { m, seat };
 };
 
-test('the stage has one gun in its middle, and no head comes until someone takes it up', () => {
+test('the gun in the middle of the stage is the pistol or the SMG, one at a time, dealt again each time it comes back', () => {
   const guns = rackFor('origin');
-  assert.equal(guns.length, 1); assert.deepEqual([guns[0].x, guns[0].z, guns[0].item], [0, 0, 'shoot']);
+  assert.deepEqual(guns.map((g) => [g.x, g.z, g.item, !!g.auto]), [[0, 0, 'shoot', false], [0, 0, 'shoot', true]]);
+  const out = (m) => [...m.items.values()].filter((it) => !it.awayUntil);
+  for (const [roll, auto] of [[0.25, false], [0.75, true]]) {
+    const m = new Match(), seat = m.join();
+    m.random = () => roll; m.setObjects(guns);
+    assert.deepEqual(out(m).map((it) => it.auto), [auto], 'one lies there');
+    Object.assign(m.seats[seat].player, { x: 0, z: 0 });
+    for (let k = 0; k < HZ; k++) m.step();
+    assert.equal(m.held(seat).auto, auto, 'and it is the one taken up');
+    // Emptied and dropped, it breaks, and the other may come back in its place.
+    const it = [...m.items.values()].find((i) => i.holder === seat);
+    m.random = () => 1 - roll;
+    Object.assign(it, { holder: -1, spent: true, x: 6, y: 0, z: 6 });
+    Object.assign(m.seats[seat].player, { x: 8, z: 8 });
+    for (let k = 0; k < HZ * 5; k++) m.step();
+    assert.deepEqual(out(m).map((i) => [i.auto, i.x, i.y, i.z]), [[!auto, 0, 0, 0]], 'the other, back on the slot');
+  }
+});
+
+test('no head comes until someone takes the gun up', () => {
   const { m, seat } = stage();
   Object.assign(m.seats[seat].player, { x: 5, z: 5 });
   for (let k = 0; k < HZ * 3; k++) m.step();
