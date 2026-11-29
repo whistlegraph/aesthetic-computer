@@ -190,6 +190,7 @@ import {
 } from './highlight.mjs';
 import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
+import { shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { WRIST, wristPose, wristEye, wristZoom, wristDetail, wristPixels } from './wrist.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -4424,6 +4425,21 @@ export async function createView(canvas) {
         const rect = flip(worldRect);
         goalBand = { half: spanWidthOf(word, unit) / 2 + 4 * unit, bottom: out - 10 * unit, top: out + 8 * unit };
         drawSpans({ rect, text }, word, 0, out + 6 * unit, unit, { shadow: INK });
+        // 📣 A streak is shouted: its words in capitals over the crosshair, in the shout's own letters (shout.mjs), each dropping in after the last and bouncing. (`goal.shout`: ms since it began.) The symbol alone was not enough for these: 2026-11-29, @jeffrey.
+        if (goal.shout !== undefined) {
+          const squares = shoutWidth(goal.text), k = Math.max(unit, Math.min(3 * unit, Math.floor((W * 0.82) / squares / unit) * unit)); // (as large as three units a square, and never wider than the screen)
+          const left = -(squares * k) / 2, base = out + 14 * unit;
+          for (const l of shoutLetters(goal.text, goal.shout)) {
+            if (!l.on || !l.rows) continue;
+            const ink = (Math.floor(goal.shout / 90) + l.i) % 3 === 0 ? 0xffffff : goal.color, top = base + (SHOUT_H + l.lift) * k;
+            l.rows.forEach((row, r) => [...row].forEach((ch, c) => {
+              if (ch !== '#') return;
+              const x = left + (l.x + c) * k, y = top - (r + 1) * k;
+              rect(x + k, y - k, 0.000003, k, k, INK); // its shadow, a square down and across
+              rect(x, y, 0, k, k, r >= SHOUT_H - 2 ? 0xb3122a : ink); // (the points that hang under the line are blood red)
+            }));
+          }
+        }
         // 🫳 (A pat's own little picture before its word: a finger coming down on the glass where the screen is touched, a mouse's button going down where there is a mouse. Two pictures, in turn.)
         if (goal.pat && pointerSource !== 'pad') drawSymbol(rect, `pat-${pointerSource === 'touch' ? 'hand' : 'mouse'}-${Math.floor(now / 280) % 2}`, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit, out + 8 * unit, unit, Math.floor(now / 280) % 2 ? 0xffffff : goal.color);
         // ✳️ (A goal may have a symbol: it stands before its word, in the word's colour.)

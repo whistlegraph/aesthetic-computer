@@ -81,6 +81,7 @@ const assets = new Map([
     'immersive',
     'sfx',
     'highlight',
+    'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'chunky-font',
