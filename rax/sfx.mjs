@@ -185,6 +185,24 @@ export class Sfx {
     this.screaming.src.playbackRate.setTargetAtTime(1.18 - 0.5 * Math.min(1, Math.max(0, depth)), t, 0.08);
     return true;
   }
+  // 🐇 A jump's own sound, the other way up from a fall's: a short voiced "hup" that goes up as the body does. The same throat as the scream (a saw through formants), but a closed, round vowel, a third of an octave upward in a tenth of a second, and no shake on it.
+  hop() {
+    if (!this.ready) return;
+    const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = 250 * (0.97 + Math.random() * 0.06);
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * 1.55, t + 0.085);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045 * MASTER, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    for (const [hz, q, level] of [[520, 5, 1], [980, 7, 0.55], [2400, 9, 0.18]]) {
+      const band = a.createBiquadFilter(), lift = a.createGain();
+      band.type = 'bandpass'; band.frequency.setValueAtTime(hz, t); band.frequency.linearRampToValueAtTime(hz * 1.25, t + 0.09); band.Q.value = q; lift.gain.value = level;
+      o.connect(band).connect(lift).connect(g);
+    }
+    g.connect(a.destination);
+    o.start(t); o.stop(t + 0.13);
+  }
   // 😱 One note of a falling body's scream. A saw through two formants (an open "ah": 800 and 1250 Hz) with a quick shake on its pitch, so it is a voice and not a tone. `step` picks the note from a falling arpeggio (a minor seventh, two octaves of it), and `depth` (0 at the roof, 1 at the street) brings the whole thing down an octave and makes it louder.
   scream(step, depth = 0) {
     if (!this.ready) return;
@@ -623,11 +641,12 @@ export class Sfx {
     for (let i = 0; i < count; i++) this.voice(330 * 2 ** (steps[i] / 12), i === count - 1 ? 0.42 : 0.1, { at: i * 0.07, volume: 0.05 + i * 0.008, type: i === count - 1 ? 'square' : 'triangle' });
   }
   // (`scatter`: a shotgun's: a bigger charge and a lower, longer report, with the slide worked after it.)
-  shot(arp = null, scatter = false) {
+  // (`at`: the muzzle, for a shot that is not this page's own: its blast is heard from there.)
+  shot(arp = null, scatter = false, at = null) {
     if (scatter) {
       this.voice(240, 0.22, { slide: 0.2, volume: 0.05, type: 'square' });
       this.noise(0.22, { volume: 0.05, from: 3500, to: 300 });
-      this.smash()?.shot({ grams: 3.2, metres: 1.5 });
+      this.smash()?.shot({ grams: 3.2, metres: 1.5 }, at);
       this.noise(0.05, { volume: 0.02, from: 1800, to: 900, at: 0.34 }); this.noise(0.05, { volume: 0.024, from: 900, to: 2200, at: 0.46 }); // (back, and forward)
       return;
     }
@@ -637,12 +656,12 @@ export class Sfx {
       this.voice(f, 0.085, { slide: 0.5, volume: 0.04, type: 'square' });
       this.voice(f * 2, 0.05, { volume: 0.012, type: 'triangle' });
       this.noise(0.04, { volume: 0.018, from: 6000, to: 1500 });
-      this.smash()?.shot({ grams: 0.4, metres: 1.5 });
+      this.smash()?.shot({ grams: 0.4, metres: 1.5 }, at);
       return;
     }
     this.voice(900, 0.12, { slide: 0.25, volume: 0.035, type: 'square' });
     this.noise(0.08, { volume: 0.03, from: 5000, to: 800 });
-    this.smash()?.shot({ grams: 1.2, metres: 1.5 }); // 🔫 the muzzle's own blast
+    this.smash()?.shot({ grams: 1.2, metres: 1.5 }, at); // 🔫 the muzzle's own blast
   }
   poke() {
     this.noise(0.14, { volume: 0.035, from: 800, to: 4000 });
@@ -670,10 +689,13 @@ export class Sfx {
     this.voice(note(4), 0.07, { volume: 0.03 });
     this.voice(note(7), 0.1, { volume: 0.03, at: 0.05 });
   }
-  ricochet(up = 1) {
+  // (`at`: where the round struck. There it is also the thing itself, by smash-sfx.mjs: a steel slug of nine millimetres meeting a concrete slab at the round's own speed, the slab knocking at its own modes and the click of so short a touch, heard from where it happened. The ping is the round singing off.)
+  ricochet(up = 1, at = null) {
     // oskiewar's ricochet: a hat tick and a high sine ping.
-    this.noise(0.03, { volume: 0.03, from: 9000, to: 5000 });
-    this.voice(1550 * up + Math.random() * 400, 0.05, { volume: 0.02, type: 'sine' });
+    this.noise(0.03, { volume: at ? 0.018 : 0.03, from: 9000, to: 5000 });
+    this.voice(1550 * up + Math.random() * 400, 0.05, { volume: at ? 0.012 : 0.02, type: 'sine' });
+    if (at && Smash) this.smash()?.hit({ body: (this.slug ||= Smash.bodyOf({ material: 'steel', shape: 'block', size: [0.009, 0.009, 0.016], seed: 3 })),
+      struck: (this.paving ||= Smash.bodyOf({ material: 'concrete', shape: 'plate', size: [0.6, 0.6, 0.05], thick: 0.05, seed: 5 })), on: 'concrete', speed: 32 }, at);
   }
   headshot() {
     this.voice(1200, 0.06, { volume: 0.04, type: 'square' });

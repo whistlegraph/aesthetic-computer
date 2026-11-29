@@ -2290,7 +2290,7 @@ function connect(adopt = null) {
       // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
-      if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter);
+      if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null);
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
@@ -2310,7 +2310,7 @@ function connect(adopt = null) {
       if (event.type === 'drop') sfx.ringBack();
       if (event.type === 'bounce') sfx.bounce();
       if (event.type === 'removed') sfx.ringBack();
-      if (event.type === 'ricochet') sfx.ricochet();
+      if (event.type === 'ricochet') sfx.ricochet(1, event.at);
       if (event.type === 'cancel') sfx.ricochet(1.5);
       if (event.type === 'headshot') sfx.headshot();
       // 🏙️ Instagib: a body comes apart (view.mjs 'gib'); 🚁 a drone shot down is set back at its perch.
@@ -3870,7 +3870,7 @@ function step(now, xr) {
     }
   } else clockSecond = null;
   // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
-  if (seat >= 0 && player?.alive !== false && platformSlab() && player && player.y < 1.2 && (player.vy ?? 0) < -5) {
+  if (seat >= 0 && player?.alive !== false && platformSlab() && player && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
     const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     const depth = Math.min(1, -player.y / TOWER_DROP);
@@ -4337,6 +4337,7 @@ function step(now, xr) {
     sfx.motion(travel, turn, seat >= 0);
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
+    if (continuous && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike) sfx.hop(); // 🐇 (leaving the ground upward: a jump, not a step off an edge)
     if (continuous && prev.aloftAt != null && !aloft && movingBody.onGround && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     lastMotionLook = { room, seat, life: movingBody.life, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
   } else if (lastMotionLook) {
