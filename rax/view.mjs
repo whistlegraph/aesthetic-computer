@@ -75,6 +75,16 @@ export const LEGEND = {
     '[START] prompt / [D>] $ menu / [DV] density',
     '[D<] bike: [A] up / hold [B] down',
   ],
+  // 🎮 The 8BitDo M30, which has no sticks, in its own buttons (controller.mjs): row for row as the pad's.
+  m30: [
+    '[D+] move / hold [R] [D+] look',
+    '[A] jump / [R] zoom / [Y] camera',
+    '[C] use / [X] drop',
+    '[X] paint / hold [L] build',
+    '[Z] lock or go in / [B] remove',
+    '[START] prompt / [X][D>] $ menu',
+    '[X][DV] density / [X][D<] bike',
+  ],
   touch: [],
 };
 // 🚁 A drone's controls (looking on), in the same shape.
@@ -87,6 +97,11 @@ const DRONE_LEGEND = {
   pad: [
     '[LS] move / [RS] look / [LB][RB] roll',
     '[LT] zoom / [A] fast / [Y] drone',
+    '[X] lock on / [B] warp / [BACK] full screen',
+  ],
+  m30: [
+    '[D+] move / hold [R] [D+] look',
+    '[L][Z] roll / [A] fast / [Y] drone',
     '[X] lock on / [B] warp / [BACK] full screen',
   ],
   touch: [],
@@ -115,10 +130,12 @@ const colourWords = (s) =>
 function legendRows(input, held = {}, table = LEGEND) {
   const down = new Set(held[input === 'keys' ? 'keys' : input] || []);
   const lit = (code) => (Array.isArray(code) ? code.some((c) => down.has(c)) : down.has(code));
-  return (table[input] || table.keys).map((line) => {
+  // (An M30 has rows of its own; a table without them, as a game's, is said in its buttons by hintSpans.)
+  const own = input === 'pad' && padLayoutShown() === 'm30' && table.m30;
+  return (own || table[input] || table.keys).map((line) => {
     const spans =
       typeof line === 'string'
-        ? hintSpans(line, THEME.dim).map((s) => (s.badge && down.has(s.badge) ? { ...s, lit: true } : s))
+        ? hintSpans(line, THEME.dim, !!own).map((s) => (s.badge && down.has(s.badge) ? { ...s, lit: true } : s))
         : line.map((part) =>
             typeof part === 'string'
               ? { text: part, color: THEME.dim }
@@ -145,6 +162,8 @@ import {
   codeSpans,
   animateSpans,
   hintSpans,
+  setPadLayout,
+  padLayoutShown,
   devSpans,
   phraseSpans,
   clipSpans,
@@ -1934,6 +1953,7 @@ export async function createView(canvas) {
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
     pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
+    padLayout = 'standard', // 🎮 'm30': the hints are said in that pad's buttons
     seat = 0,
     third = false,
     drones = [], // 🤖 the game's dumb robots: { id, x, y, dir }
@@ -2054,6 +2074,7 @@ export async function createView(canvas) {
     bare = false, // Behind the prompt's curtain: no panel, hint or legend.
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
+    setPadLayout(padLayout);
     if (lost) {
       location.reload();
       return;

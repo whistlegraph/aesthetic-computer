@@ -3783,7 +3783,8 @@ function step(now, xr) {
       right = Math.hypot(gamepad.lookX, gamepad.lookY);
     if (controller.id) {
       const before = radial.selected;
-      if (left >= right) radial.point(gamepad.right, gamepad.fwd);
+      if (controller.layout === 'm30') radial.point(gamepad.right || gamepad.lookX, gamepad.fwd || -gamepad.lookY); // (its d-pad is half of each stick)
+      else if (left >= right) radial.point(gamepad.right, gamepad.fwd);
       else radial.point(gamepad.lookX, -gamepad.lookY);
       if (radial.selected !== before && radial.selected >= 0) sfx.ringMove(radial.selected);
     }
@@ -4497,6 +4498,7 @@ function step(now, xr) {
     gate: seat < 0 ? gate : null,
     pair: pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
     controller: controller.id,
+    padLayout: controller.layout,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
     agents: agentLink.agents,
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
@@ -4635,7 +4637,7 @@ function step(now, xr) {
     bare: !!xr || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
     held: {
       keys: [...keys],
-      pad: [
+      pad: controller.layout === 'm30' ? controller.held : [
         ...['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3'].filter((_, i) => controller.previous[i]),
         ...(gamepad.fwd || gamepad.right ? ['LS'] : []),
         ...(gamepad.lookX || gamepad.lookY ? ['RS'] : []),

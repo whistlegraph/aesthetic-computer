@@ -1,4 +1,39 @@
 // Standard Gamepad mapping covers 8BitDo Pro in XInput/Switch modes.
+// 🎮 A pad with no sticks has a layout of its own. The 8BitDo M30 (six face buttons and a d-pad, as a Saturn pad) says it is a standard pad, so it is known by its name, and what it has is turned into the two sticks and the d-pad the world is played with:
+//   d-pad            walk (up, down) and turn (left, right)
+//   R held           the zoom, as LT is, and the d-pad looks (up and down too)
+//   L held           the build ring, as LB is, and the d-pad picks in it
+//   X held           the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car); with Y it is L3, with Z it is R3
+//   X alone          X, on letting go (so a held X is never both)
+//   A B Y Start      themselves; C is RT (use) and Z is RB (lock, go in)
+export const padLayout = (id) => (/8bitdo m30/i.test(id || '') ? 'm30' : 'standard');
+// What an M30 holds, by the names on the pad itself (the legend lights them).
+export const M30_NAMES = ['A', 'B', 'X', 'Y', 'L', 'Z', 'R', 'C', 'BACK', 'START'];
+// A hint is written for the standard pad and said in the M30's own buttons: its sticks are the d-pad (with R held, to look), and its d-pad is the d-pad with X held.
+const M30_SAYS = { LS: '[D+]', RS: '[R][D+]', LB: '[L]', RB: '[Z]', LT: '[R]', RT: '[C]', L3: '[X][Y]' };
+export const m30Hint = (line) => line.replace(/\[(LS|RS|LB|RB|LT|RT|L3)\]/g, (_, b) => M30_SAYS[b]).replace(/\[D[<>^vHV]\]/g, '[X]$&');
+const down = (b) => !!(b?.pressed || (b?.value || 0) > 0.5);
+export function m30ToStandard(pad, state = {}) {
+  const b = Array.from(pad.buttons, down);
+  // (In some modes the d-pad comes as the left stick: both are read.)
+  const dx = Math.sign(Number(b[15] || pad.axes[0] > 0.5) - Number(b[14] || pad.axes[0] < -0.5)),
+    dy = Math.sign(Number(b[13] || pad.axes[1] > 0.5) - Number(b[12] || pad.axes[1] < -0.5));
+  const shift = !!b[2], look = !shift && (b[6] || b[4]);
+  const out = Array.from({ length: 17 }, (_, i) => !!b[i] && ![2, 6, 10, 11, 12, 13, 14, 15].includes(i));
+  if (shift) {
+    out[12] = dy < 0; out[13] = dy > 0; out[14] = dx < 0; out[15] = dx > 0;
+    out[10] = b[3]; out[11] = b[5]; out[3] = out[5] = false;
+    if (dx || dy || b[3] || b[5]) state.used = true;
+  } else if (state.shift && !state.used) out[2] = true; // X, let go with nothing else pressed
+  if (!shift) state.used = false;
+  state.shift = shift;
+  return {
+    id: pad.id, index: pad.index, connected: true, mapping: 'standard',
+    axes: shift ? [0, 0, 0, 0] : look ? [0, 0, dx, dy] : [0, dy, dx, 0],
+    buttons: out.map((pressed, i) => ({ pressed, value: i === 6 ? Number(b[6]) : Number(pressed) })),
+    held: [...M30_NAMES.filter((_, i) => b[i]), ...(dx || dy ? ['D+'] : []), ...(dx ? ['DH'] : []), ...(dy ? ['DV'] : []), ...(dx < 0 ? ['D<'] : []), ...(dx > 0 ? ['D>'] : []), ...(dy < 0 ? ['D^'] : []), ...(dy > 0 ? ['Dv'] : [])],
+  };
+}
 export const neutralPad = () => ({
   right: 0,
   fwd: 0,
@@ -72,6 +107,9 @@ export class Controller {
     this.id = null;
     this.index = null;
     this.focused = false;
+    this.layout = 'standard'; // 'm30' while the pad last touched is one
+    this.held = []; // an M30's buttons by their own names
+    this.shifts = new Map(); // each M30's X, by index
   }
   // One pad's four axes with each stick's learned resting point taken away.
   settle(p) {
@@ -94,7 +132,18 @@ export class Controller {
     // Every connected controller at once: buttons from any, each stick from
     // whichever is pushed furthest. A second controller plugged in (or one
     // switched on later) just works, whichever index the browser gives it.
-    const pads = Array.from(gamepads || []).filter((p) => p?.connected && p.axes.length >= 2);
+    // (Each pad in its own layout first, so the mix below is of standard pads; the layout shown is that of the pad last touched.)
+    this.held = [];
+    const pads = Array.from(gamepads || []).filter((p) => p?.connected && p.axes.length >= 2).map((p) => {
+      const layout = padLayout(p.id);
+      if (p.buttons.some(down) || p.axes.some((a) => Math.abs(a) > 0.5)) this.layout = layout;
+      if (layout !== 'm30') return p;
+      if (!this.shifts.has(p.index)) this.shifts.set(p.index, {});
+      const turned = m30ToStandard(p, this.shifts.get(p.index));
+      this.held.push(...turned.held);
+      return turned;
+    });
+    if (pads.length && !pads.some((p) => padLayout(p.id) === this.layout)) this.layout = padLayout(pads[0].id);
     for (const key of this.rests.keys()) if (!pads.some((p) => p.index === key)) this.rests.delete(key);
     const centred = new Map(pads.map((p) => [p, this.settle(p)]));
     const ax = (p, i) => centred.get(p)[i];
@@ -119,6 +168,8 @@ export class Controller {
       this.previous = [];
       this.index = null;
       this.focused = false;
+      this.layout = 'standard';
+      this.shifts.clear();
       return result;
     }
     const buttons = pad.buttons.map((b) => !!(b.pressed || b.value > 0.5));

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Room} from '../room.mjs';
-import {Controller,stick,lookCurve,OUTER,LOOK_CURVE} from '../controller.mjs';
+import {Controller,stick,lookCurve,OUTER,LOOK_CURVE,padLayout,m30Hint} from '../controller.mjs';
 import {moveFreecam} from '../freecam.mjs';
 import {parseSource,sourceFrame} from '../object-language.mjs';
 
@@ -43,6 +43,38 @@ test('controller deadzone, edge actions, disconnect and pane focus',()=>{
  assert.equal(c.sample([p]).jump,false);assert.equal(c.sample([p],false).right,0);
  assert.equal(c.sample([p],true).jump,false,'held button cannot fire when pane gains focus');
  assert.equal(c.sample([]).right,0);assert.equal(c.id,null);
+});
+test('an 8BitDo M30 is known by name and plays without sticks', () => {
+  assert.equal(padLayout('8BitDo M30 gamepad (STANDARD GAMEPAD)'), 'm30');
+  assert.equal(padLayout('8BitDo Pro test'), 'standard');
+  const c = new Controller();
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+  const pads = [{ id: '8BitDo M30 gamepad (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', buttons, axes: [0, 0, 0, 0] }];
+  const press = (...on) => { buttons.forEach((b, i) => (b.pressed = on.includes(i))); return c.sample(pads); };
+  press();
+  let s = press(12, 15); // up and right: walk, turning
+  assert.equal(c.layout, 'm30');
+  assert.ok(s.fwd > 0 && s.lookX > 0 && !s.right && !s.lookY);
+  assert.ok(!s.dup && !s.dright, 'the d-pad alone opens nothing');
+  assert.ok(c.held.includes('D+'));
+  s = press(6, 12); // R held: the zoom, and up looks up
+  assert.equal(s.lt, 1); assert.ok(!s.fwd && s.lookY < 0);
+  s = press(4, 14); // L held: the build ring, pointed at with the d-pad
+  assert.ok(s.buildHeld && s.lookX < 0 && !s.fwd);
+  press();
+  s = press(2); assert.equal(s.prompt, false, 'X waits');
+  s = press(2, 15); assert.ok(s.dright && !s.lookX, 'X held, the d-pad is a d-pad');
+  s = press(); assert.equal(s.prompt, false, 'and that X was a shift');
+  press(2); s = press(); assert.equal(s.prompt, true, 'X alone, let go, is X');
+  assert.equal(press().prompt, false);
+  s = press(2, 3); assert.ok(s.zoomClick && !s.camera, 'X and Y: L3');
+  press();
+  s = press(7); assert.ok(s.use, 'C is RT');
+  press(); s = press(5); assert.ok(s.focus, 'Z is RB');
+  press();
+  assert.equal(m30Hint('[RB] lock on / [DH] next'), '[Z] lock on / [X][DH] next');
+  assert.equal(m30Hint('[RS] cursor / [RT] press'), '[R][D+] cursor / [C] press');
+  assert.ok(!c.sample([]).fwd); assert.equal(c.layout, 'standard');
 });
 test('drone roll follows the held bumpers and cancels when both are held', () => {
   const controller = new Controller();

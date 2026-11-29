@@ -1,5 +1,6 @@
 import { glyphs as chunky } from './chunky-font.mjs';
 import { smallWidth } from './paint.mjs';
+import { m30Hint } from './controller.mjs';
 // Coloured runs of pixel text: syntax colours for Aesel's code, controller
 // face buttons as coloured badges, and verbs in the dev strip.
 
@@ -29,6 +30,16 @@ export const BUTTONS = {
   START: { fill: 0x5a5f70, ink: 0xffffff },
   BACK: { fill: 0x5a5f70, ink: 0xffffff },
 };
+// 🎮 The 8BitDo M30 has its own names (C and Z on the face, L and R on the edge) and its own colours: green A, yellow B, blue C, grey X Y Z, a red START.
+const GREY = { fill: 0x5a5f70, ink: 0xffffff };
+const M30_BUTTONS = {
+  ...BUTTONS, A: { fill: 0x3fb950, ink: 0xffffff }, B: { fill: 0xf5c518, ink: 0x181818 }, C: { fill: 0x4a90e2, ink: 0xffffff },
+  X: GREY, Y: GREY, Z: GREY, L: { fill: 0xe5534b, ink: 0xffffff }, R: { fill: 0xe5534b, ink: 0xffffff }, START: { fill: 0xe5534b, ink: 0xffffff },
+};
+let layout = 'standard';
+export const setPadLayout = (name) => { layout = name === 'm30' ? 'm30' : 'standard'; };
+export const padLayoutShown = () => layout;
+const inks = (badge) => (layout === 'm30' ? M30_BUTTONS : BUTTONS)[badge] || GREY;
 // A badge lights white while its button is held.
 const LIT = { fill: 0xffffff, ink: 0x181818 };
 // 🎮 The d-pad is drawn, not spelled: a small cross with the arm that is meant lit ([D>] right, [D<] left, [D^] up, [Dv] down, [DH] left and right, [DV] up and down, [D+] any). Seven units square.
@@ -91,10 +102,12 @@ export function animateSpans(spans, now) {
 
 // "[A] CHOOSE / [X] BUILD" → text runs and button badges; "{enter} build"
 // → an outlined key cap (2026-11-03), so every control reads as a key.
-export function hintSpans(line, color = THEME.text) {
+// (`own`: the line is already in the pad's own buttons, as the M30's legend is.)
+export function hintSpans(line, color = THEME.text, own = false) {
   const spans = [];
   let at = 0;
-  for (const m of line.matchAll(/\[(LB|LT|RB|RT|L3|LS|RS|START|BACK|D[<>^v+HV]|[ABXY])\]|\{([^}]+)\}/g)) {
+  if (layout === 'm30' && !own) line = m30Hint(line);
+  for (const m of line.matchAll(/\[(LB|LT|RB|RT|L3|LS|RS|START|BACK|D[<>^v+HV]|[ABCXYZLR])\]|\{([^}]+)\}/g)) {
     if (m.index > at) spans.push({ text: line.slice(at, m.index), color });
     if (m[1]) spans.push({ badge: m[1] });
     else spans.push({ cap: m[2] });
@@ -202,7 +215,7 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
         const bottom = y - (low + 2) * unit, bh = (low - top + 5) * unit;
         const textX = left + 2 * unit + (smallWidth(name) * unit) / 2; // ink starts two in.
         if (s.badge) {
-          const { fill, ink } = s.lit ? LIT : BUTTONS[s.badge];
+          const { fill, ink } = s.lit ? LIT : inks(s.badge);
           if (shadow !== null) rect(left + unit, bottom - unit, z + 2 * step, bw, bh, shadow);
           rect(left, bottom, z + step, bw, bh, fill);
           small(name, textX, y, z, unit, ink);
@@ -244,7 +257,7 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
   for (const s of spans) {
     if (s.badge && DPAD.test(s.badge)) { drawDpad(rect, s.badge, left, y + unit, unit, z, step, shadow, s.lit); left += 8 * unit; continue; }
     if (s.badge) {
-      const { fill, ink } = s.lit ? LIT : BUTTONS[s.badge];
+      const { fill, ink } = s.lit ? LIT : inks(s.badge);
       const bw = badgeWidth(s.badge) * unit;
       if (shadow !== null) rect(left + unit, y - 8 * unit, z + 2 * step, bw, 9 * unit, shadow);
       rect(left, y - 7 * unit, z + step, bw, 9 * unit, fill);
