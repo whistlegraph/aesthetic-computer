@@ -12,25 +12,45 @@ const stage = () => {
   return { m, seat };
 };
 
-test('the gun in the middle of the stage is the pistol or the SMG, one at a time, dealt again each time it comes back', () => {
-  const guns = rackFor('origin');
-  assert.deepEqual(guns.map((g) => [g.x, g.z, g.item, !!g.auto]), [[0, 0, 'shoot', false], [0, 0, 'shoot', true]]);
+test('the gun in the middle of the stage is the pistol, the SMG or the shotgun, one at a time, dealt again each time it comes back', () => {
+  const guns = rackFor('origin'), kind = (it) => (it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol');
+  assert.deepEqual(guns.map((g) => [g.x, g.z, g.item, kind(g)]), [[0, 0, 'shoot', 'pistol'], [0, 0, 'shoot', 'smg'], [0, 0, 'shoot', 'shotgun']]);
   const out = (m) => [...m.items.values()].filter((it) => !it.awayUntil);
-  for (const [roll, auto] of [[0.25, false], [0.75, true]]) {
+  for (const [roll, first, next, then] of [[0.1, 'pistol', 0.5, 'smg'], [0.5, 'smg', 0.9, 'shotgun'], [0.9, 'shotgun', 0.1, 'pistol']]) {
     const m = new Match(), seat = m.join();
     m.random = () => roll; m.setObjects(guns);
-    assert.deepEqual(out(m).map((it) => it.auto), [auto], 'one lies there');
+    assert.deepEqual(out(m).map(kind), [first], 'one lies there');
     Object.assign(m.seats[seat].player, { x: 0, z: 0 });
     for (let k = 0; k < HZ; k++) m.step();
-    assert.equal(m.held(seat).auto, auto, 'and it is the one taken up');
-    // Emptied and dropped, it breaks, and the other may come back in its place.
-    const it = [...m.items.values()].find((i) => i.holder === seat);
-    m.random = () => 1 - roll;
+    assert.equal(kind(m.held(seat)), first, 'and it is the one taken up');
+    // Emptied and dropped, it breaks, and another may come back in its place.
+    const it = m.held(seat);
+    m.random = () => next;
     Object.assign(it, { holder: -1, spent: true, x: 6, y: 0, z: 6 });
     Object.assign(m.seats[seat].player, { x: 8, z: 8 });
     for (let k = 0; k < HZ * 5; k++) m.step();
-    assert.deepEqual(out(m).map((i) => [i.auto, i.x, i.y, i.z]), [[!auto, 0, 0, 0]], 'the other, back on the slot');
+    assert.deepEqual(out(m).map((i) => [kind(i), i.x, i.y, i.z]), [[then, 0, 0, 0]], 'another, back on the slot');
   }
+});
+
+test('a shotgun throws a spread of shot at one pull, has six shells and is slow to be ready again', async () => {
+  const { SCATTER, SCATTER_CLIP, SCATTER_SECONDS } = await import('../match.mjs');
+  const m = new Match(), seat = m.join();
+  m.random = () => 0.9; m.setObjects(rackFor('origin'));
+  Object.assign(m.seats[seat].player, { x: 0, z: 0 });
+  for (let k = 0; k < HZ; k++) m.step();
+  const it = m.held(seat);
+  assert.ok(it.scatter); assert.equal(it.ammo, SCATTER_CLIP);
+  let n = 0; m.random = () => ((n++ * 0.37) % 1);
+  const s = m.seats[seat], pull = () => m.useItem(s, { use: true });
+  pull();
+  assert.equal(m.bullets.length, SCATTER); assert.equal(it.ammo, SCATTER_CLIP - 1);
+  const ways = m.bullets.map((b) => Math.atan2(b.vx, b.vz));
+  assert.ok(Math.max(...ways) - Math.min(...ways) > 0.02 && Math.max(...ways) - Math.min(...ways) < 0.16, 'spread, and not wide');
+  for (const b of m.bullets) assert.ok(Math.abs(Math.hypot(b.vx, b.vy, b.vz) - 32) < 1e-6);
+  pull(); assert.equal(m.bullets.length, SCATTER, 'not ready at once');
+  m.tick += Math.round(HZ * SCATTER_SECONDS); pull();
+  assert.equal(m.bullets.length, SCATTER * 2);
 });
 
 test('no head comes until someone takes the gun up', () => {

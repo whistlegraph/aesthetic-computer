@@ -22,6 +22,13 @@ export function autoOf(prompt = '') {
   return AUTO_WORDS.test(head);
 }
 export const autoOfObject = (first = '', name = '') => autoOf(first) || autoOf(name);
+// 🔫 A gun that throws a spread of shot at one pull: the shotgun and its kind (match.mjs useItem, `scatter`).
+const SCATTER_WORDS = /\b(shot ?gun|scatter ?gun|blunderbuss|boom ?stick|sawn[- ]off)s?\b/i;
+export function scatterOf(prompt = '') {
+  const head = String(prompt).split(/\b(?:with|on|that|which|holding|made of|in|under|over|next to|beside|and)\b/i)[0];
+  return SCATTER_WORDS.test(head);
+}
+export const scatterOfObject = (first = '', name = '') => scatterOf(first) || scatterOf(name);
 
 // A placed thing with no kind: its first prompt, or else its own name
 // (a $code called in has only the code as its prompt; "; Pistol" names it).

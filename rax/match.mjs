@@ -33,6 +33,9 @@ import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from '
 // (INPUT_SLACK: how many may wait once the budget is spent.)
 // 🔫 Rounds in a gun. The last one fired, it is dropped and breaks.
 export const CLIP = 12;
+// 🔫 A shotgun: the shot in one pull, how wide it is thrown (radians, either side of the aim), its shells, and the time before the next.
+export const SCATTER = 7, SCATTER_SPREAD = 0.075, SCATTER_CLIP = 6, SCATTER_SECONDS = 0.8;
+const clipOf = (it) => (it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 export const STAINS = 160; // 🩸 the most stains a floor keeps
 // 👹 A flying head: its size, its speed (and the fastest a late wave flies), how near it must come to bite, how far outside the room it comes from, the seconds between two of a wave and between waves, how many the first wave has less one, and how long a bitten body lies before it stands again.
@@ -278,10 +281,10 @@ export class Match {
     for (const o of list.filter((o) => o.item)) {
       ids.add(o.id);
       const it = this.items.get(o.id);
-      if (it) Object.assign(it, { kind: o.item, auto: !!o.auto, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
+      if (it) Object.assign(it, { kind: o.item, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
       else
         this.items.set(o.id, {
-          muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? (o.auto ? AUTO_CLIP : CLIP) : 0, spent: false, auto: !!o.auto,
+          muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, auto: !!o.auto, scatter: !!o.scatter,
           id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
           x: o.x, y: 0, z: o.z,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
@@ -291,16 +294,16 @@ export class Match {
     for (const it of this.items.values()) if (it.twin && !it.dealt) this.deal(it);
   }
 
-  // 🎲 Two guns share one slot (armory.mjs `twin`: the stage's pistol and its SMG) and one of them lies there at a time.
-  // Each time the one that was out comes back, it is the pistol or the SMG again, evenly; the other waits out of sight.
+  // 🎲 Guns may share one slot (armory.mjs `twin`: the stage's pistol, SMG and shotgun) and one of them lies there at a time.
+  // Each time the one that was out comes back, it is any of them again, evenly; the others wait out of sight.
   deal(it, wait = 0) {
-    const other = this.items.get(it.twin);
-    if (!other) return;
-    const [plain, quick] = it.auto ? [other, it] : [it, other];
-    const [out, bench] = this.random() < 0.5 ? [plain, quick] : [quick, plain];
+    const all = [it, ...[].concat(it.twin).map((id) => this.items.get(id)).filter(Boolean)];
+    if (all.length < 2) return;
+    all.sort((a, b) => (a.scatter ? 2 : a.auto ? 1 : 0) - (b.scatter ? 2 : b.auto ? 1 : 0)); // (the pistol, the SMG, the shotgun)
+    const out = all[Math.min(all.length - 1, Math.floor(this.random() * all.length))];
     const rest = { vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, lyingSince: 0, spent: false, dealt: true };
-    Object.assign(bench, rest, { x: bench.home.x, y: -50, z: bench.home.z, awayUntil: Infinity });
-    Object.assign(out, rest, { x: out.home.x, y: wait ? -50 : 0, z: out.home.z, awayUntil: wait ? this.tick + wait : 0, ammo: out.auto ? AUTO_CLIP : CLIP });
+    for (const bench of all) if (bench !== out) Object.assign(bench, rest, { x: bench.home.x, y: -50, z: bench.home.z, awayUntil: Infinity });
+    Object.assign(out, rest, { x: out.home.x, y: wait ? -50 : 0, z: out.home.z, awayUntil: wait ? this.tick + wait : 0, ammo: clipOf(out) });
   }
 
   held(seat) {
@@ -345,17 +348,25 @@ export class Match {
     if (!c.use || this.tick < it.ready) return;
     const f = direction(p.yaw, p.pitch);
     if (it.kind === 'shoot') {
-      it.ready = this.tick + Math.round(HZ * (it.auto ? AUTO_SECONDS : 0.3));
+      it.ready = this.tick + Math.round(HZ * (it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
       // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
       if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
       const h = muzzleAt(p, it.muzzle); // (out of the barrel's end, where the model shows its hole)
       // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
       const g = this.aimFrom(p, f, h);
       // Visible, dodgeable rounds; at most 24 in the air.
-      this.bullets.push({ ...h, vx: g.x * 32, vy: g.y * 32, vz: g.z * 32, owner: p.seat, born: this.tick,
-        safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId });
-      while (this.bullets.length > 24) this.bullets.shift();
-      this.emit('shot', { seat: p.seat, at: h, ...(it.auto ? { arp: it.run } : {}) });
+      // (A shotgun throws SCATTER of them at once: the first where the aim is, the rest round it, each a little off across and up or down.)
+      for (let n = 0; n < (it.scatter ? SCATTER : 1); n++) {
+        let d = g;
+        if (n) {
+          const yaw = Math.atan2(g.x, g.z) + (this.random() * 2 - 1) * SCATTER_SPREAD, pitch = Math.asin(Math.max(-1, Math.min(1, g.y))) + (this.random() * 2 - 1) * SCATTER_SPREAD * 0.7;
+          d = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
+        }
+        this.bullets.push({ ...h, vx: d.x * 32, vy: d.y * 32, vz: d.z * 32, owner: p.seat, born: this.tick,
+          safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId });
+      }
+      while (this.bullets.length > 36) this.bullets.shift();
+      this.emit('shot', { seat: p.seat, at: h, ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
       // 🔫 The last round: the gun leaves the hand, and breaks where it lands (stepItems).
       if (--it.ammo <= 0) {
         it.spent = true;
@@ -514,7 +525,7 @@ export class Match {
         // 🔫 Empty, it breaks on the ground. A house gun is back on its rack, loaded, in a moment; anything else is gone from the room, to be made or put back again.
         this.emit('removed', { at: { x: it.x, y: 0.3, z: it.z } });
         this.emit('dust', { at: { x: it.x, y: 0.1, z: it.z } });
-        Object.assign(it, { spent: false, ammo: it.auto ? AUTO_CLIP : CLIP, vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0, x: it.home.x, y: -50, z: it.home.z });
+        Object.assign(it, { spent: false, ammo: clipOf(it), vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0, x: it.home.x, y: -50, z: it.home.z });
         if (it.house) it.awayUntil = this.tick + 3 * HZ;
         else { it.awayUntil = this.tick + 600 * HZ; this.broken.push(it.id); } // (out of sight until the server has taken it out)
         if (it.twin) this.deal(it, 3 * HZ);
@@ -1265,7 +1276,7 @@ export class Match {
       drones: this.drones.filter((d) => d.alive).map((d) => ({ id: d.id, x: Math.round(d.x * 1000) / 1000, y: d.y, dir: d.dir })),
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
-        id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.auto ? { auto: 1 } : {}),
+        id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
       })),
       bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz })),
       events: this.events.map((e) => ({ ...e })),

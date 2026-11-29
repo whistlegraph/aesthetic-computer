@@ -54,7 +54,29 @@ const SMG = `; SMG
   (ink 255 120 200)
   (slab -.046 .36 .02 .046 .38 .22))`;
 
-let geometry = null, burst = null;
+// 🔫 The shotgun: a long barrel over a tube, a wooden stock and a wooden grip to pump. One pull throws a spread of shot (match.mjs useItem, `scatter`), and it is slow to be ready again.
+const SHOTGUN = `; Shotgun
+(move 0 0 (* -.05 (abs (sin (* time 2))))
+  (ink 120 78 44)
+  (slab -.035 .20 -.52 .035 .36 -.16)
+  (slab -.03 .10 -.22 .03 .26 -.12)
+  (ink 44 46 52)
+  (slab -.04 .28 -.18 .04 .42 .12)
+  (ink 78 80 88)
+  (capsule 0 .385 .12 0 .385 .74 .028 6)
+  (ink 52 54 60)
+  (capsule 0 .32 .12 0 .32 .62 .024 6)
+  (ink 150 96 52)
+  (slab -.038 .28 .30 .038 .36 .50)
+  (ink black)
+  (orb 0 .385 .745 .017 6)
+  (ink 30 30 32)
+  (slab -.012 .20 -.06 .012 .28 -.02)
+  (ink 230 60 50)
+  (slab -.041 .40 -.10 .041 .42 .02))`;
+
+let geometry = null, burst = null, pump = null;
+const shotgun = () => (pump ||= sourceGeometry({ name: 'Shotgun', source: fitItemSource(SHOTGUN) }));
 const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
 const pistol = () => (geometry ||= sourceGeometry({ name: 'Pistol', source: fitItemSource(PISTOL) }));
 
@@ -110,14 +132,19 @@ export function rackFor(room) {
     version: 0, code: 'qrr', geometry: pistol(), first: '$qrr' });
   const auto = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', auto: true, effect: null, house: true,
     version: 0, code: null, geometry: smg(), first: 'an smg' });
+  const scatter = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', scatter: true, effect: null, house: true,
+    version: 0, code: null, geometry: shotgun(), first: 'a shotgun' });
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
     target: true, effect: null, house: true, version: 0, code: null, geometry, first });
   if (room === RACK_ROOM) return [...LOBBY.map(gun), auto(LOBBY_SMG), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...RANGE_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
   if (room === 'east') return [...EAST.map(gun), auto(EAST_SMG), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
-  // 👹 One gun in the middle of the stage: the pistol or the SMG, one of the two each time it comes back (match.mjs deal).
-  if (room === STAGE) return [{ ...gun({ id: 'house-gun-stage', x: 0, z: 0 }), twin: 'house-smg-stage' }, { ...auto({ id: 'house-smg-stage', x: 0, z: 0 }), twin: 'house-gun-stage' }];
+  // 👹 One gun in the middle of the stage: the pistol, the SMG or the shotgun, one of the three each time it comes back (match.mjs deal).
+  if (room === STAGE) {
+    const three = [gun({ id: 'house-gun-stage', x: 0, z: 0 }), auto({ id: 'house-smg-stage', x: 0, z: 0 }), scatter({ id: 'house-shotgun-stage', x: 0, z: 0 })];
+    return three.map((o) => ({ ...o, twin: three.filter((t) => t !== o).map((t) => t.id) }));
+  }
   return [];
 }
 export const isHouse = (id) => typeof id === 'string' && id.startsWith('house-');

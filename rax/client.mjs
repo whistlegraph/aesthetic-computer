@@ -2289,7 +2289,7 @@ function connect(adopt = null) {
       // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-200);
-      if (event.type === 'shot') sfx.shot(event.arp);
+      if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter);
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
@@ -2480,6 +2480,7 @@ function heldKind() {
 }
 // 🔫 The held gun fires for as long as its trigger is held (an SMG: match.mjs `auto`).
 const heldAuto = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.auto;
+const heldScatter = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.scatter; // 🔫 (a shotgun: slow to be ready again, match.mjs SCATTER_SECONDS)
 // 🔫 The held gun's barrel end (world.mjs muzzleOf), found once for each thing.
 let muzzleFor = null, muzzleKept = null;
 function heldMuzzle() {
@@ -4162,7 +4163,7 @@ function step(now, xr) {
     pending.push(c);
     // 🔫 A shot leaves the hand now, not a round trip from now (rounds.mjs).
     if (c.use && player && player.alive !== false && heldKind() === 'shoot') lastShotAt = performance.now();
-    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, undefined, heldMuzzle(), heldAuto() ? 90 : undefined);
+    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, undefined, heldMuzzle(), heldAuto() ? 90 : heldScatter() ? 800 : undefined);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
       presentation.step(held);

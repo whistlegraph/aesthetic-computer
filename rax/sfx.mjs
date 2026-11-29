@@ -617,7 +617,15 @@ export class Sfx {
 
   // Items.
   // (`arp`: an SMG's round, counted from the trigger's pull: the pistol's crack a step further up a minor seventh, two octaves and down again, shorter and with less of a blast, so a held trigger plays a run.)
-  shot(arp = null) {
+  // (`scatter`: a shotgun's: a bigger charge and a lower, longer report, with the slide worked after it.)
+  shot(arp = null, scatter = false) {
+    if (scatter) {
+      this.voice(240, 0.22, { slide: 0.2, volume: 0.05, type: 'square' });
+      this.noise(0.22, { volume: 0.05, from: 3500, to: 300 });
+      this.smash()?.shot({ grams: 3.2, metres: 1.5 });
+      this.noise(0.05, { volume: 0.02, from: 1800, to: 900, at: 0.34 }); this.noise(0.05, { volume: 0.024, from: 900, to: 2200, at: 0.46 }); // (back, and forward)
+      return;
+    }
     if (Number.isFinite(arp)) {
       const steps = [0, 3, 7, 10, 12, 15, 19, 22, 24, 22, 19, 15, 12, 10, 7, 3];
       const f = 450 * 2 ** (steps[arp % steps.length] / 12);
