@@ -32,6 +32,10 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
 - **Current listening cut:** `pop/wattajetta/out/pocket-single/wada-jetter-weirdest-liner.wav`, 2:55.
   The earlier handbell pickup leads into “put the weirdest lip liner on”; the choir holds “weird.”
 
+- **Spotify Canvas (2026-11-28):** `wada-jetter-qd-ur-canvas.mp4` in the upload packet — 1080 × 1920, 7.73 s
+  (4 bars at 124 BPM), silent, seamless. The v6 cover drifting across the circuit-board wall, its own
+  sparkles twinkling as star flares. Uploaded in Spotify for Artists 2026-11-28. Rebuild:
+  `node pop/bin/photo-canvas.mjs --photo <cover> --bpm 124 --bars 4 --pan 150 --sparkle 1.6 --sparkle-avoid 0.36,0.02,0.66,0.36 --anchor-y 0 --out <mp4>`.
 - **Title / artist:** `wada jetter QD UR`, lowercase with QD UR in capitals (@jeffrey 2026-11-20, renamed from `wattajetta qd` the same day; tick preserve-caps) ·
   Aesthetic Dot Computer. The lane and its files keep the working name `wattajetta-cutie`.
 - **Lane:** `pop/wattajetta/` · the wattajetta composition as a slow, bloopy, airy dance
