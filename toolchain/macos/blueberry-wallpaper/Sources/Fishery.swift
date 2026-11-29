@@ -2042,11 +2042,13 @@ final class FisheryLayer: CALayer {
                     peopleLive = live
                     // Slide over the time since the last reading, within reason.
                     worldFly.move(live, over: min(0.6, max(0.12, clock - peopleRead)))
+                    // 🏙️ …and the stage this instant: its bodies and heads slide the same way.
+                    if let stage = now["stage"] as? [String: Any] { worldFly.move(WorldFlyLayer.Live(stage), over: min(0.6, max(0.12, clock - peopleRead))) }
                     peopleRead = clock
                 }
             }
         }
-        let title = worldCensus
+        let title = worldFly.line.isEmpty ? worldCensus : worldFly.line
         if worldHead.name != title + (dark ? "d" : "l") {
             worldHead.name = title + (dark ? "d" : "l")
             worldHead.string = attributed(title, size: max(11, 10 * tu), weight: .heavy, alpha: 0.55)

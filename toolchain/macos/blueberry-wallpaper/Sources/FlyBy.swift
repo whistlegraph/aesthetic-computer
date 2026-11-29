@@ -2,8 +2,11 @@ import AppKit
 import QuartzCore
 import simd
 
-/// The Rax atlas. Longitude follows the east-west lap and latitude shows
-/// its north-south range. The wallpaper turns the model with Core Animation.
+/// rax from outside, turned by Core Animation. A map with a `stage` is drawn
+/// as that alone: the roof on its tower and the clock tower, a wire model
+/// seen from a corner and above (the last part of this file). A map without
+/// one is the older atlas: longitude follows the east-west lap and latitude
+/// shows its north-south range.
 final class WorldFlyLayer: CALayer {
     /// `watching` is someone looking on from the air: x, y, z is their eye,
     /// and `handle` is the name to show ("@jeffrey", or a guest's two words).
@@ -44,6 +47,60 @@ final class WorldFlyLayer: CALayer {
             }
         }
     }
+    /// 🏙️ The stage this instant (rax/map.mjs stageNow): bodies by their feet,
+    /// heads where they fly, the wave. It comes with the map and, several
+    /// times a second, alone (people.json's `stage`).
+    struct Live {
+        struct Body { var id = "", handle = ""; var x: CGFloat = 0, y: CGFloat = 0, z: CGFloat = 0, tall: CGFloat = 0; var color: NSColor? }
+        struct Head { var id = "", boss = ""; var x: CGFloat = 0, y: CGFloat = 0, z: CGFloat = 0, r: CGFloat = 0; var hp = 0, max = 0 }
+        var wave = 0, left = 0
+        var bodies: [Body] = [], heads: [Head] = []
+
+        init(_ row: [String: Any]) {
+            let num = { (v: Any?) -> CGFloat in CGFloat((v as? NSNumber)?.doubleValue ?? 0) }
+            wave = Int(num(row["wave"])); left = Int(num(row["left"]))
+            bodies = (row["bodies"] as? [[String: Any]] ?? []).map { b in
+                let handle = b["handle"] as? String ?? "", c = (b["color"] as? NSNumber)?.intValue
+                return Body(id: handle.isEmpty ? "seat \(Int(num(b["seat"])))" : handle, handle: handle,
+                            x: num(b["x"]), y: num(b["y"]), z: num(b["z"]), tall: num(b["tall"]),
+                            color: c.map { NSColor(srgbRed: CGFloat(($0 >> 16) & 0xff) / 255, green: CGFloat(($0 >> 8) & 0xff) / 255,
+                                                   blue: CGFloat($0 & 0xff) / 255, alpha: 1) })
+            }
+            heads = (row["heads"] as? [[String: Any]] ?? []).map { h in
+                Head(id: h["id"] as? String ?? "", boss: h["boss"] as? String ?? "", x: num(h["x"]), y: num(h["y"]), z: num(h["z"]),
+                     r: num(h["r"]), hp: Int(num(h["hp"])), max: Int(num(h["max"])))
+            }
+        }
+        /// The line under the model.
+        var line: String {
+            var parts = ["rax"]
+            parts.append(bodies.isEmpty ? "nobody on the roof" : "\(bodies.count) on the roof")
+            if wave > 0 { parts.append("wave \(wave)") }
+            if left > 0 { parts.append("\(left) head\(left == 1 ? "" : "s")") }
+            if let boss = heads.first(where: { !$0.boss.isEmpty }) { parts.append("\(boss.boss.replacingOccurrences(of: "-", with: " ")) \(boss.hp)/\(boss.max)") }
+            return parts.joined(separator: " · ")
+        }
+    }
+    /// 🏙️ The stage as it stands (rax/map.mjs stageMap): its shapes, and the
+    /// space everything but the street stands in.
+    struct Stage {
+        var shapes: [Shape] = []
+        var x0: CGFloat = 0, z0: CGFloat = 0, y0: CGFloat = 0, x1: CGFloat = 0, z1: CGFloat = 0, y1: CGFloat = 0
+        var live: Live
+        init?(_ row: [String: Any]) {
+            let num = { (v: Any?) -> CGFloat in CGFloat((v as? NSNumber)?.doubleValue ?? 0) }
+            shapes = (row["shapes"] as? [[String: Any]] ?? []).map(Shape.init)
+            let e = row["extent"] as? [String: Any] ?? [:]
+            x0 = num(e["x0"]); z0 = num(e["z0"]); y0 = num(e["y0"]); x1 = num(e["x1"]); z1 = num(e["z1"]); y1 = num(e["y1"])
+            live = Live(row)
+            guard !shapes.isEmpty, x1 > x0, z1 > z0, y1 > y0 else { return nil }
+        }
+        /// What a new drawing depends on.
+        var key: String {
+            shapes.map { "\($0.role)\($0.x0),\($0.z0),\($0.x1),\($0.z1),\($0.y0),\($0.y1),\($0.x),\($0.z),\($0.w),\($0.h)" }.joined(separator: ";")
+                + "/\(x0),\(z0),\(y0),\(x1),\(z1),\(y1)"
+        }
+    }
     /// rax as GET /rax/map draws it. Nothing of rax's geometry is kept
     /// here: what stands in the world is whatever shapes the map carries.
     struct World {
@@ -57,6 +114,8 @@ final class WorldFlyLayer: CALayer {
         /// Everyone in rax now; `floor` is 0 on the ground.
         var people: [Person] = []
         var floors = 0, top = 0, settled = 0, across = 0
+        /// Where everyone is now. A map that has it is drawn as it alone.
+        var stage: Stage?
 
         init(_ map: [String: Any]) {
             let num = { (v: Any?) -> CGFloat in CGFloat((v as? NSNumber)?.doubleValue ?? 0) }
@@ -73,11 +132,13 @@ final class WorldFlyLayer: CALayer {
             let tower = map["tower"] as? [String: Any] ?? [:], census = map["census"] as? [String: Any] ?? [:]
             floors = Int(num(tower["floors"])); top = Int(num(tower["top"]))
             settled = Int(num(census["settled"])); across = Int(num(census["across"]))
+            stage = (map["stage"] as? [String: Any]).flatMap(Stage.init)
         }
 
         var isEmpty: Bool { structure.isEmpty }
         /// The line under the model.
         var census: String {
+            if let stage { return stage.live.line }
             var parts = ["rax"]
             if floors > 0 { parts.append("\(floors) floor\(floors == 1 ? "" : "s")") }
             parts.append("\(settled) home\(settled == 1 ? "" : "s")")
@@ -291,7 +352,7 @@ final class WorldFlyLayer: CALayer {
     /// so motion read a few times a second looks continuous. Someone new
     /// appears in place; someone gone is taken away with their line.
     func move(_ people: [Person], over seconds: CFTimeInterval = 0) {
-        guard let style = styled else { return }
+        guard let style = styled, stageKey.isEmpty else { return }
         let now = CACurrentMediaTime()
         CATransaction.begin()
         CATransaction.setDisableActions(seconds <= 0)
@@ -379,11 +440,17 @@ final class WorldFlyLayer: CALayer {
         case "lot": return (ink.withAlphaComponent(0.16), 0.035, nil)
         case "home": return (Self.homePurple.withAlphaComponent(0.95), 0.06, Self.homePurple.withAlphaComponent(0.07))
         case "house": return (Self.homePurple.withAlphaComponent(0.85), 0.06, Self.homePurple.withAlphaComponent(0.05))
+        case "roof": return (Self.lobbyPink.withAlphaComponent(0.95), 0.09, Self.lobbyPink.withAlphaComponent(0.10))
+        case "clock", "cap", "spire": return (ink.withAlphaComponent(0.78), 0.06, nil)
+        case "face": return (Self.buildGold, 0.06, Self.buildGold.withAlphaComponent(0.12))
+        case "street": return (ink.withAlphaComponent(0.20), 0.05, nil)
+        case "building", "escape", "office", "annex": return (ink.withAlphaComponent(0.30), 0.04, nil)
         case "floor": return (ink.withAlphaComponent(0.62), 0.07, ink.withAlphaComponent(0.05))
         case "leg": return (ink.withAlphaComponent(0.7), 0.06, ink.withAlphaComponent(0.7))
         case "glass": return (Self.screenCyan.withAlphaComponent(0.55), 0.05, Self.screenCyan.withAlphaComponent(0.05))
         case "car": return (Self.lobbyPink.withAlphaComponent(0.9), 0.06, Self.lobbyPink.withAlphaComponent(0.10))
         case "shaft": return (Self.lobbyPink.withAlphaComponent(0.38), 0.04, nil)
+        case "tower": return (ink.withAlphaComponent(0.7), 0.05, nil)
         case "fixture": return (ink.withAlphaComponent(0.4), 0.04, nil)
         case "build": return (Self.buildGold, 0.05, nil)
         case "screen": return (Self.screenCyan, 0.06, Self.screenCyan.withAlphaComponent(0.08))
@@ -422,6 +489,14 @@ final class WorldFlyLayer: CALayer {
         bounds = CGRect(origin: .zero, size: size)
         let ink = style.ink
         guard size.width > 0, size.height > 0 else { return }
+        if let stage = world.stage { return show(stage, size: size, style: style) }
+        if !stageKey.isEmpty { // (back from the stage to a map without one)
+            stageKey = ""; flightKey = ""; line = ""
+            outline.isHidden = false
+            mask = nil
+            fliers.values.forEach { $0.frame.removeFromSuperlayer() }
+            fliers.removeAll()
+        }
         lap = world.lap
         heightScale = world.planetRadius > 0 ? radius / world.planetRadius : 1
         let perMetre = min(size.width / (3.8*radius), size.height / (2.55*radius))
@@ -519,5 +594,234 @@ final class WorldFlyLayer: CALayer {
         spin.repeatCount = .infinity
         rig.transform = frames[0].caTransform3DValue
         rig.add(spin, forKey: "fly")
+    }
+
+    // ── 🏙️ the stage: one roof on its tower, the clock tower beside it ────
+
+    /// The line under the model while the stage is drawn, as of the last reading.
+    private(set) var line = ""
+    private var stageKey = ""
+    private var liveRead: CFTimeInterval = 0
+    /// When the turn began, so everything that turns against it keeps step.
+    private var flightEpoch: CFTimeInterval = 0
+    private var counterTurn: [NSValue] = []
+    private static let flightSeconds: CFTimeInterval = 144
+    private struct Flier { var frame: CATransformLayer, r: CGFloat, label: String }
+    private var fliers: [String: Flier] = [:]
+    private static let headRed = NSColor(srgbRed: 0.93, green: 0.22, blue: 0.17, alpha: 1)
+
+    /// Turns against the model's turn, so what is in it faces the eye.
+    private func facing(into group: CALayer) -> CATransformLayer {
+        let l = CATransformLayer()
+        l.actions = Self.still
+        group.addSublayer(l)
+        guard !counterTurn.isEmpty else { return l }
+        let a = CAKeyframeAnimation(keyPath: "transform")
+        a.values = counterTurn
+        a.duration = Self.flightSeconds
+        a.repeatCount = .infinity
+        a.beginTime = flightEpoch
+        l.add(a, forKey: "face")
+        return l
+    }
+
+    /// The stage, a wire model seen from a corner and above (the isometric
+    /// angle), turning about the upright while the eye goes out to take in
+    /// the tower down to the street and back in to the roof and the clock.
+    private func show(_ stage: Stage, size: CGSize, style: Style) {
+        let ink = style.ink
+        let key = "\(stage.key)|\(Int(size.width))x\(Int(size.height))|\(ink)|\(style.scale)|\(style.font.pointSize)"
+        if key == stageKey {
+            // The same drawing. The map's word on who is where stands only
+            // when nothing newer has been read alone.
+            if CACurrentMediaTime() - liveRead > 6 { place(stage.live, over: 0) }
+            return
+        }
+        stageKey = key
+        styled = style
+        outline.isHidden = true
+        let tilt = atan(1 / 2.0.squareRoot()) // the isometric angle over the ground
+        let span = hypot(stage.x1 - stage.x0, stage.z1 - stage.z0)
+        // A view of everything between two heights, whichever way it is
+        // turned: its scale in a space, its middle, and how tall it shows.
+        func view(from low: CGFloat, to high: CGFloat, in room: CGSize) -> (scale: CGFloat, at: SIMD3<Double>, lift: CGFloat) {
+            let tall = (high - low) * cos(tilt) + span * sin(tilt)
+            let scale = min(room.width / span, room.height / tall)
+            return (scale, SIMD3(Double((stage.x0 + stage.x1) / 2), Double((stage.z0 + stage.z1) / 2), Double((low + high) / 2)),
+                    max(0, (tall * scale - size.height) / 2))
+        }
+        // Near: the roof, the clock tower's top and a little of what is under them.
+        // Far: all of it, standing up out of the panel from the panel's foot.
+        // The model has more room than the atlas had: half as wide again as
+        // the panel, and up over it. Near, the towers go down out of sight:
+        // they fade at the panel's foot.
+        let room = CGSize(width: size.width * 1.5, height: size.height * 2.2)
+        let near = view(from: max(stage.y0, -span * 0.2), to: stage.y1, in: CGSize(width: room.width, height: room.height * 0.8))
+        let far = view(from: stage.y0, to: stage.y1, in: room)
+        let fade = CAGradientLayer()
+        fade.actions = Self.still
+        fade.frame = CGRect(x: -size.width * 0.25, y: 0, width: room.width + size.width * 0.5, height: room.height * 1.15)
+        fade.colors = [NSColor.clear.cgColor, NSColor.black.cgColor]
+        fade.locations = [0, 0.09]
+        fade.startPoint = CGPoint(x: 0.5, y: 0)
+        fade.endPoint = CGPoint(x: 0.5, y: 1)
+        mask = fade
+        let perMetre = near.scale
+        self.perMetre = perMetre
+        hair = 1.25 / perMetre
+        mark = max(0.5, 3 / perMetre)
+
+        land.sublayers?.forEach { $0.removeFromSuperlayer() }
+        for s in stage.shapes {
+            let l = look(s, ink: ink)
+            let r = CGRect(x: s.x0, y: s.z0, width: s.x1 - s.x0, height: s.z1 - s.z0)
+            switch (s.kind, s.role) {
+            case ("box", "street"):
+                // The street runs far past what stands on it: a grid of it, round the towers' feet.
+                let around = CGRect(x: stage.x0, y: stage.z0, width: stage.x1 - stage.x0, height: stage.z1 - stage.z0)
+                    .insetBy(dx: -span * 0.45, dy: -span * 0.45).intersection(r)
+                let grid = CAShapeLayer(), path = CGMutablePath(), step = span / 4
+                var x = around.minX
+                while x <= around.maxX + 0.001 { path.move(to: CGPoint(x: x, y: around.minY)); path.addLine(to: CGPoint(x: x, y: around.maxY)); x += step }
+                var z = around.minY
+                while z <= around.maxY + 0.001 { path.move(to: CGPoint(x: around.minX, y: z)); path.addLine(to: CGPoint(x: around.maxX, y: z)); z += step }
+                grid.actions = Self.still
+                grid.path = path
+                grid.strokeColor = l.line.cgColor
+                grid.fillColor = nil
+                grid.lineWidth = hair
+                grid.zPosition = s.y1
+                land.addSublayer(grid)
+            case ("box", _):
+                box(r, from: s.y0, to: s.y1, l, into: land)
+                if r.width >= 0.9, r.height >= 0.9 {
+                    flat(r, l.line, width: l.width, fill: l.fill, lift: s.y1, into: land)
+                    flat(r, l.line, width: l.width, lift: s.y0, into: land)
+                }
+            case ("panel", "face"):
+                // The clock's face: a ring on the wall.
+                let ring = CAShapeLayer()
+                ring.actions = Self.still
+                ring.bounds = CGRect(x: 0, y: 0, width: s.w, height: s.h)
+                ring.path = CGPath(ellipseIn: ring.bounds.insetBy(dx: hair / 2, dy: hair / 2), transform: nil)
+                ring.strokeColor = l.line.cgColor
+                ring.fillColor = l.fill?.cgColor
+                ring.lineWidth = hair
+                ring.anchorPoint = CGPoint(x: 0.5, y: 0)
+                ring.position = CGPoint(x: s.x, y: s.z)
+                ring.zPosition = s.y0
+                ring.transform = CATransform3DConcat(CATransform3DMakeRotation(.pi / 2, 1, 0, 0), CATransform3DMakeRotation(s.yaw, 0, 0, 1))
+                land.addSublayer(ring)
+            case ("panel", _):
+                upright(CGSize(width: s.w, height: s.h), x: s.x, z: s.z, yaw: s.yaw, lift: s.y0, border: l.line, width: l.width, fill: l.fill, into: land)
+            case ("flat", _):
+                flat(r, l.line, width: l.width, fill: l.fill, lift: s.y0, into: land)
+            default: continue
+            }
+        }
+
+        // Two turns and three goings out and in, then the same again. Core
+        // Animation carries it between these: no render loop of the wallpaper's.
+        let steps = 360
+        var frames: [NSValue] = []
+        counterTurn = []
+        for n in 0...steps {
+            let t = CGFloat(n) / CGFloat(steps), turn = 4 * .pi * t + 0.6
+            let wave = 0.5 - 0.5 * cos(6 * .pi * t), out = wave * wave * (3 - 2 * wave)
+            let scale = near.scale * pow(far.scale / near.scale, out)
+            let at = near.at + (far.at - near.at) * Double(out)
+            var m = CATransform3DMakeTranslation(-CGFloat(at.x), -CGFloat(at.y), -CGFloat(at.z))
+            m = CATransform3DConcat(m, CATransform3DMakeRotation(turn, 0, 0, 1))
+            m = CATransform3DConcat(m, CATransform3DMakeRotation(tilt - .pi / 2, 1, 0, 0))
+            m = CATransform3DConcat(m, CATransform3DMakeScale(scale, scale, scale))
+            m = CATransform3DConcat(m, CATransform3DMakeTranslation(0, near.lift + (far.lift - near.lift) * out, 0))
+            frames.append(NSValue(caTransform3D: m))
+            counterTurn.append(NSValue(caTransform3D: CATransform3DMakeRotation(-turn, 0, 0, 1)))
+        }
+        if flightEpoch == 0 { flightEpoch = CACurrentMediaTime() }
+        sublayerTransform = CATransform3DIdentity
+        rig.position = CGPoint(x: room.width / 2, y: size.height / 2)
+        let fly = CAKeyframeAnimation(keyPath: "transform")
+        fly.values = frames
+        fly.duration = Self.flightSeconds
+        fly.repeatCount = .infinity
+        fly.beginTime = flightEpoch
+        rig.transform = frames[0].caTransform3DValue
+        rig.add(fly, forKey: "fly")
+        flightKey = ""
+
+        // Everyone is stood again at the new scale, in place.
+        crowd.sublayers?.forEach { $0.removeFromSuperlayer() }
+        walkers.removeAll()
+        fliers.removeAll()
+        trails.removeAll()
+        place(stage.live, over: 0)
+    }
+
+    /// The stage as just read alone: bodies and heads slide to where they
+    /// now are over `seconds` (the time between two readings).
+    func move(_ live: Live, over seconds: CFTimeInterval) {
+        guard !stageKey.isEmpty else { return }
+        liveRead = CACurrentMediaTime()
+        place(live, over: seconds)
+    }
+
+    private func place(_ live: Live, over seconds: CFTimeInterval) {
+        guard let style = styled else { return }
+        line = live.line
+        CATransaction.begin()
+        CATransaction.setDisableActions(seconds <= 0)
+        CATransaction.setAnimationDuration(seconds)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
+        var here = Set<String>()
+        for b in live.bodies {
+            here.insert(b.id)
+            let at = CATransform3DMakeTranslation(b.x, b.z, b.y), tint = b.color ?? Self.awakeGreen, name = b.handle.isEmpty ? "" : "@" + b.handle
+            if let w = walkers[b.id] { w.frame.transform = at; continue }
+            let frame = CATransformLayer()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            frame.transform = at
+            crowd.addSublayer(frame)
+            // A body: a post as tall as it stands, a square for its head, its name over it, all facing the eye.
+            let turned = facing(into: frame), tall = max(b.tall, mark)
+            let pole = upright(CGSize(width: hair * 1.6, height: tall), x: 0, z: 0, fill: tint, into: turned)
+            let head = upright(CGSize(width: mark, height: mark), x: 0, z: 0, lift: tall, border: tint, width: hair, fill: tint.withAlphaComponent(0.35), into: turned)
+            let words = name.isEmpty ? CALayer()
+                : sign(name, tint, x: 0, z: 0, lift: tall + mark * 1.4, style: style, perMetre: perMetre, into: turned)
+            CATransaction.commit()
+            walkers[b.id] = Walker(frame: frame, pole: pole, head: head, sign: words, trail: CATransformLayer(), label: name)
+        }
+        for (id, w) in walkers where !here.contains(id) {
+            w.frame.removeFromSuperlayer()
+            walkers[id] = nil
+        }
+        var flying = Set<String>()
+        for h in live.heads {
+            flying.insert(h.id)
+            let at = CATransform3DMakeTranslation(h.x, h.z, h.y), label = h.boss.isEmpty ? "" : "\(h.boss.replacingOccurrences(of: "-", with: " ")) \(h.hp)/\(h.max)"
+            if let f = fliers[h.id], f.r == h.r, f.label == label { f.frame.transform = at; continue }
+            fliers[h.id]?.frame.removeFromSuperlayer()
+            let frame = CATransformLayer()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            frame.transform = at
+            crowd.addSublayer(frame)
+            // A head: a red wire cube as big as it is; a boss has its name and what it has left over it.
+            let r = max(h.r, mark / 2), side = CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r)
+            let red = (line: Self.headRed, width: hair, fill: Optional(Self.headRed.withAlphaComponent(h.boss.isEmpty ? 0.3 : 0.12)))
+            box(side, from: -r, to: r, red, into: frame)
+            flat(side, red.line, width: hair, lift: r, into: frame)
+            flat(side, red.line, width: hair, lift: -r, into: frame)
+            if !label.isEmpty { sign(label, Self.headRed, x: 0, z: 0, lift: r + mark, style: style, perMetre: perMetre, into: facing(into: frame)) }
+            CATransaction.commit()
+            fliers[h.id] = Flier(frame: frame, r: h.r, label: label)
+        }
+        for (id, f) in fliers where !flying.contains(id) {
+            f.frame.removeFromSuperlayer()
+            fliers[id] = nil
+        }
+        stepAside()
+        CATransaction.commit()
     }
 }

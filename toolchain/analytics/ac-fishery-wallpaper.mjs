@@ -261,12 +261,13 @@ async function tick(state) {
 
 // ⚡ The fast lane, in two files beside the snapshot, each written only when
 // it changes. world.json is the map again, asked for every five seconds.
-// people.json is only who is where (GET /rax/people), asked for five times a
-// second while anyone is in rax and once a second when nobody is: the
-// wallpaper moves its walkers between these and draws where they have been.
+// people.json is only who is where (GET /rax/people: people, eyes in the air,
+// and `stage`, the bodies and flying heads on the roof this instant), asked
+// for four times a second while anyone is in rax and once a second when
+// nobody is: the wallpaper slides everyone between two readings.
 const LIVE = join(dirname(OUT), "world.json");
 const PEOPLE = join(dirname(OUT), "people.json");
-const PEOPLE_MS = 200;
+const PEOPLE_MS = 250;
 function writeIfNew(file, text, last) {
   if (text === last) return last;
   const tmp = `${file}.${process.pid}.tmp`;
@@ -290,9 +291,9 @@ async function watch(state) {
       const r = await fetch(`${RAX}/people`, { signal: AbortSignal.timeout(2000) });
       if (r.ok) {
         const now = await r.json();
-        busy = now.people?.length > 0 || now.watchers?.length > 0;
+        busy = now.people?.length > 0 || now.watchers?.length > 0 || now.stage?.bodies?.length > 0;
         // Without `at`, so an empty world writes nothing tick after tick.
-        lastPeople = writeIfNew(PEOPLE, JSON.stringify({ people: now.people || [], watchers: now.watchers || [] }), lastPeople);
+        lastPeople = writeIfNew(PEOPLE, JSON.stringify({ people: now.people || [], watchers: now.watchers || [], ...(now.stage ? { stage: now.stage } : {}) }), lastPeople);
       }
     } catch {}
     await new Promise(r => setTimeout(r, busy ? PEOPLE_MS : 1000));
