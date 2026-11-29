@@ -189,7 +189,7 @@ function main() {
     ".txt",
   );
 
-  // Pop / Music surface.
+  // Composition surface (the section keeps data-section="pop").
   const popDir = join(REPO_ROOT, "pop");
   const popLanes = countPopLanes(popDir);
   const popReleases = countReleases(join(popDir, "RELEASES.md"));
@@ -299,7 +299,7 @@ function main() {
   );
   html = replaceOrThrow(
     html,
-    /(<h2>Pop \/ Music<\/h2>\s*<span class="count">)\d+ lanes · \d+ released · \d+ motion drivers(<\/span>)/,
+    /(<h2>Composition<\/h2>\s*<span class="count">)\d+ lanes · \d+ released · \d+ motion drivers(<\/span>)/,
     `$1${popLanes} lanes · ${popReleases} released · ${popMotionDrivers} motion drivers$2`,
     "pop count",
   );
