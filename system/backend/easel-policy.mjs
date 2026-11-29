@@ -20,6 +20,9 @@ export const EASEL_MODELS = {
   "anthropic/claude-haiku-5.5": { label: "Claude Haiku 5.5 (trial)" },
   "openai/gpt-6.1-terra": { label: "GPT 6.1 Terra (trial)" },
   "qwen/qwen4-max": { label: "Qwen4 Max (trial)" },
+  // On trial, 2026-11-29: Google's open weights, a tenth of Flash's price.
+  "google/gemma-4-31b-it": { label: "Gemma 4 31B (trial)" },
+  "google/gemma-4-26b-a4b-it": { label: "Gemma 4 26B (trial)" },
   "z-ai/glm-4.6": { label: "glm" },
   "qwen/qwen3-coder": { label: "qwen" },
   "deepseek/deepseek-chat-v3.1": { label: "deepseek" },

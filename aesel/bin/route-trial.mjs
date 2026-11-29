@@ -39,8 +39,12 @@ const PRICES = {
 // here answers "is there something under Sonnet's price that delivers what
 // Sonnet does?" before one earns a place in open-models.mjs. OpenRouter's
 // list on 2026-11-27.
-export const TRIAL_MODELS = { haiku: "anthropic/claude-haiku-5.5", terra: "openai/gpt-6.1-terra", qwen4: "qwen/qwen4-max" };
+export const TRIAL_MODELS = { haiku: "anthropic/claude-haiku-5.5", terra: "openai/gpt-6.1-terra", qwen4: "qwen/qwen4-max",
+  // Gemma 4, OpenRouter's list on 2026-11-29; cache read assumed a tenth of input.
+  gemma31: "google/gemma-4-31b-it", gemma26: "google/gemma-4-26b-a4b-it" };
 Object.assign(PRICES, {
+  [TRIAL_MODELS.gemma31]: [0.02, 0.20, 0.40],
+  [TRIAL_MODELS.gemma26]: [0.007, 0.07, 0.22],
   [TRIAL_MODELS.haiku]: [0.01, 0.10, 0.50],
   [TRIAL_MODELS.terra]: [0.05, 1.00, 5.00],
   [TRIAL_MODELS.qwen4]: [0.071, 1.42, 4.27],
