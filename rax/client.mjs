@@ -344,10 +344,13 @@ function linkAgents(handle, now) {
 }
 // LT sets the optical zoom. A click of the left stick doubles it for this screen.
 let focusZoom = 1;
+// 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It holds where it is left for a second and a half after the last of the scroll, then eases open, so the hand is free to tap and to look.
+let wheelZoom = 0, wheelAt = -Infinity;
 function focusStep(elapsed) {
+  if (wheelZoom > 0 && performance.now() - wheelAt > 1500) wheelZoom = Math.max(0, wheelZoom - Math.min(0.1, elapsed) * 1.6);
   const active = !typing() && !menu && !radial.open && !chalkMode;
   if (active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
-  const pressure = Math.max(gamepad.lt > 0.06 ? gamepad.lt : 0, Number(keys.has('KeyZ')));
+  const pressure = Math.max(gamepad.lt > 0.06 ? gamepad.lt : 0, Number(keys.has('KeyZ')), wheelZoom);
   const want = active ? (1 + (MAX_FOCUS_ZOOM - 1) * pressure) * (dock?.way > 0 && dock.extended ? 2 : 1) : 1;
   const was = focusZoom;
   focusZoom += (want - focusZoom) * (1 - Math.exp(-Math.min(0.1, elapsed) * 9));
@@ -3543,8 +3546,11 @@ let boomSaveTimer = 0;
 addEventListener('wheel', (e) => {
   if (!sheetOpen) return;
   e.preventDefault(); // The page never scrolls or zooms under the world.
-  if (seat < 0 || !third || typing() || menu) return;
+  if (typing() || menu) return;
   const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  // (Through the body's own eye, or a pinch anywhere: the lens. Behind the body, a plain scroll is still how far back the camera hangs.)
+  if (seat >= 0 && (!third || e.ctrlKey)) { wheelZoom = clamp(wheelZoom - Math.max(-120, Math.min(120, lines)) * (e.ctrlKey ? 0.02 : 0.0045), 0, 1); wheelAt = performance.now(); return; }
+  if (seat < 0 || !third) return;
   boomLength = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boomLength * Math.exp(Math.max(-120, Math.min(120, lines)) * 0.004)));
   keepBoom();
 }, { passive: false });
