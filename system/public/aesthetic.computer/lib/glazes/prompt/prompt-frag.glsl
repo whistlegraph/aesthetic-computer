@@ -51,6 +51,11 @@ const vec3 PLANE_NORMAL = vec3(0., 0., -1.);
 const float SHADOW_SOFTNESS = 0.06; // 🌫️ shadow penumbra jitter (fuzzy shadows)
 const float SWAY_PERIOD = 4.0;      // 🚶 seconds per back-and-forth (walking cadence)
 const float SWAY_AMOUNT = 0.13;     // 🚶 horizontal wobble magnitude (added to lightDirection.x)
+// 🫁 One breath drives the light's power, its depth and the fog's spread.
+const float BREATH_PERIOD = 5.6;    // seconds: in for two, out for three, a short rest
+const float BREATH_LIGHT = 0.2;     // how much brighter the light is at the top of a breath
+const float BREATH_DEPTH = 0.08;    // how far the light tips toward the glass (longer shadows)
+const float BREATH_SPREAD = 0.5;    // how much wider the fog's radial smear is, full
 // 📼 VHS finish, applied over the volume.
 const float VHS_SOURCE = 0.55;      // how much of the canvas's own colour comes back (screen blend)
 const float VHS_BLEED = 0.7;        // red/blue sideways offset, in canvas pixels
@@ -117,6 +122,13 @@ mat4 rotationMatrix(vec3 axis, float angle)
             0.0,
             0.0,
             1.0);
+}
+
+// 🫁 0 at rest, 1 with the lungs full: a quick rise, a slower fall, a pause.
+float breathe(float t)
+{
+    float p = fract(t / BREATH_PERIOD);
+    return smoothstep(0.0, 0.38, p) * (1.0 - smoothstep(0.42, 0.92, p));
 }
 
 // Guts
@@ -205,14 +217,16 @@ void main()
     float t = iTime * 0.001; // iTime is ms
     float wobble = sin(t * (2.0 * PI / SWAY_PERIOD))
                  + 0.3 * sin(t * (2.0 * PI / SWAY_PERIOD) * 2.3 + 1.7);
-    // It also nods toward and away from the glass on a slower count of its
-    // own, and breathes a little.
-    float nod = sin(t * 0.83 + 0.6) + 0.4 * sin(t * 0.31);
-    float breath = 1.0 + 0.07 * sin(t * 0.61) + 0.03 * sin(t * 1.9 + 2.0);
+    // 🫁 It breathes. Breathing in, the light brightens and tips toward the
+    // glass, so every shadow grows longer and the page stands deeper; breathing
+    // out, it settles back. The tip never reaches the glass: at zero the
+    // shadows would run the whole range and flip sides.
+    float air = breathe(t);
+    float breath = 1.0 - 0.3 * BREATH_LIGHT + BREATH_LIGHT * air;
     vec3 swayLight = vec3(
         lightDirection.x + wobble * SWAY_AMOUNT,
         lightDirection.y,
-        lightDirection.z + nod * 0.07);
+        lightDirection.z + (air - 0.75) * BREATH_DEPTH + 0.015 * sin(t * 0.31));
     normLightDirection = normalize(swayLight);
 
     vec2 uv = v_texc * 2. - vec2(1.);
@@ -249,7 +263,8 @@ void main()
     float headStartShadow = mix(0.5, random(grainCoord + mod(offset, 289.0)), 0.25);
 
     float day = step(0.5, iDay);
-    vec3 refractionDir = mix(vec3(0, 0, 1), rd, radialBlurAmount * mix(1.0, DAY_RADIAL, day));
+    vec3 refractionDir = mix(vec3(0, 0, 1), rd, radialBlurAmount * mix(1.0, DAY_RADIAL, day)
+        * (1.0 - 0.4 * BREATH_SPREAD + BREATH_SPREAD * air));
 
     // 🌫️ Fuzzy shadows: jitter the shadow ray direction a touch per pixel so the
     // penumbra softens instead of casting a hard edge.

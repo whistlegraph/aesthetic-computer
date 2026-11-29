@@ -69,6 +69,13 @@ fn srgb(v: vec3f) -> vec3f {
   return select(1.055 * pow(v, vec3f(1.0 / 2.4)) - 0.055, 12.92 * v, v <= vec3f(0.00031308));
 }
 
+// 🫁 0 at rest, 1 with the lungs full: in for two seconds, out for three, a
+// short rest. One breath drives the light's power, its depth and the fog's spread.
+fn breathe(seconds: f32) -> f32 {
+  let p = fract(seconds / 5.6);
+  return smoothstep(0.0, 0.38, p) * (1.0 - smoothstep(0.42, 0.92, p));
+}
+
 // 🧴 The fps HUD is not part of the lit screen: it is a label under plastic
 // wrap. Its pixels come through crisp, with no fog, smear or scanlines, under
 // a slow crinkled sheen, a gloss toward the top and a bright edge.
@@ -112,13 +119,16 @@ fn wrapped(uv: vec2f, texel: vec2f, seconds: f32) -> vec4f {
   let offset = select((floor(seconds * 24.0) * 17.0) % 289.0, 0.0, freezeGrain != 0);
   let camJitter = mix(0.5, noise(grain - offset), 0.25);
   let shadowJitter = mix(0.5, noise(grain + offset), 0.25);
-  let refracted = mix(vec3f(0,0,1), ray, radialBlurAmount * mix(1.0, 0.25, day));
+  let air = breathe(seconds);
+  let refracted = mix(vec3f(0,0,1), ray, radialBlurAmount * mix(1.0, 0.25, day) * (0.8 + 0.5 * air));
   let sway = sin(seconds * 1.5707963) + 0.3 * sin(seconds * 1.5707963 * 2.3 + 1.7);
-  // The light leans side to side, nods toward and away from the glass on a
-  // slower count of its own, and breathes a little.
-  let nod = sin(seconds * 0.83 + 0.6) + 0.4 * sin(seconds * 0.31);
-  let direction = normalize(vec3f(lightDirectionX + sway * 0.2, lightDirectionY, lightDirectionZ + nod * 0.07));
-  let breath = 1.0 + 0.07 * sin(seconds * 0.61) + 0.03 * sin(seconds * 1.9 + 2.0);
+  // The light leans side to side, and it breathes. Breathing in, it brightens
+  // and tips toward the glass, so every shadow grows longer and the page
+  // stands deeper; breathing out, it settles back. The tip never reaches the
+  // glass: at zero the shadows would run the whole range and flip sides.
+  let direction = normalize(vec3f(lightDirectionX + sway * 0.2, lightDirectionY,
+    lightDirectionZ + (air - 0.75) * 0.08 + 0.015 * sin(seconds * 0.31)));
+  let breath = 0.94 + 0.2 * air;
   let light = normalize(direction + vec3f(shadowJitter - 0.5, noise(refracted.xy + shadowJitter) - 0.5, 0) * 0.18);
   let phase = 0.78539816 * (1.0 - anisotropy * anisotropy) /
     pow(1.0 + anisotropy * (anisotropy - 2.0 * dot(-light, refracted)), 1.5);

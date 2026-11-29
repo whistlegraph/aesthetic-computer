@@ -30,7 +30,7 @@ uniforms.prompt = {
   "1f:lightPower": 16,           // Doubled for more glow
   "1f:radialBlurAmount": 0.9, // from 0-1 (or more or less if insane)
   "3f:lightColor": [1, 1, 1], // r, g, b
-  "3f:lightDirection": [-0.2, -1, -0.05], // x, y, z — near-overhead with a slight lean (~11° off vertical), never a flat 90°
+  "3f:lightDirection": [0, -1, -0.05], // x, y, z — overhead; the shader sways it evenly to either side and tips it with the breath
   "4f:hud": [0, 0, 0, 0], // the fps HUD's box in the image, as uv (x, y, w, h); set live
   "3f:bgColor": [0.035, 0.05, 0.11], // r, g, b — a blue night
   //"3f:bgColor": [0.084, 0.0533, 0.078], // r, g, b — the old plum
