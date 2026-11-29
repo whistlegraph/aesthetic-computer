@@ -41,3 +41,24 @@ test('a game is taped from its first wave to its end, and listed', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('kept games are listed newest first, and only a tape by its own name is opened', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'rax-tapes-'));
+  try {
+    const tapes = createTapes({ directory: dir });
+    await tapes.ready();
+    const play = async (room) => { const match = { waves: true, wave: 1, tick: 0 }; for (let k = 0; k < 6; k++) { match.tick++; tapes.frame(room, match, '{"tick":' + match.tick + ',"players":[]}', []); } match.wave = 0; match.tick++; tapes.frame(room, match, '{}', []); await tapes.close(); };
+    await play('origin'); await new Promise((ok) => setTimeout(ok, 5)); await play('origin');
+    const list = await tapes.list();
+    assert.equal(list.length, 2);
+    assert.ok(list[0].started >= list[1].started, 'newest first');
+    assert.equal(tapes.open('../../etc/passwd'), null);
+    assert.equal(tapes.open('index.jsonl'), null);
+    const stream = tapes.open(list[0].file);
+    assert.ok(stream);
+    const chunks = []; for await (const c of stream) chunks.push(c);
+    assert.ok(gunzipSync(Buffer.concat(chunks)).toString().startsWith('{"tape":1'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

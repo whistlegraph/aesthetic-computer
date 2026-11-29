@@ -16,8 +16,8 @@
 // and ends when it has none again; one that runs past LONGEST is cut there and
 // goes on in a new tape. Tapes older than `keepDays` are deleted, and the
 // oldest go first when the folder is over `mostBytes`.
-import { createWriteStream } from 'node:fs';
-import { appendFile, mkdir, readdir, stat, unlink } from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { appendFile, mkdir, readFile, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createGzip } from 'node:zlib';
 import { HZ } from './world.mjs';
@@ -84,6 +84,20 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
       if ((tape.frames * EVERY) / HZ >= LONGEST) void end(room);
     },
     running: () => [...running.keys()],
+    // The newest finished tapes, newest first: the index's own lines (those whose file is still kept).
+    async list(most = 20) {
+      if (!directory) return [];
+      try {
+        const kept = new Set(await readdir(directory));
+        return (await readFile(join(directory, 'index.jsonl'), 'utf8')).trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })
+          .filter((t) => t && kept.has(t.file)).slice(-most).reverse();
+      } catch { return []; }
+    },
+    // A finished tape's file, as it lies on the disk (gzip), or null: only a name of the shape tapes are given is opened.
+    open(file) {
+      if (!directory || !/^[\w-]+\.jsonl\.gz$/.test(file || '') || [...running.values()].some((t) => t.file === file)) return null;
+      return createReadStream(join(directory, file));
+    },
     ready,
     end,
     async close() { for (const room of [...running.keys()]) void end(room); await Promise.all([...ending]); },

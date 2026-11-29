@@ -69,6 +69,25 @@ const MOLAR_CORE = `; Brass Molar core
   (orb .22 .16 .56 .09 6))`;
 
 // 🪜 The ladder's hand-made rungs (step 2 of the paper, 2026-11-28). Nothing here is generated.
+// 😠 A sprite of its own (2026-11-29, @jeffrey: "custom enemy sprites in cursor too"): an enemy's record, or a stage of a boss, may carry `face`, a KidLisp body that is only ever seen flat, in the crosshair that is on it (view.mjs, by profile.mjs). One with no `face` is shown by its own body. The red head has no body of its own (the page's head is drawn for it), so its face is written here.
+const HEAD_FACE = `; Red Head
+(move 0 (* .03 (sin (* time 9))) 0
+  (ink 200 40 40)
+  (orb 0 0 0 .42 8)
+  (ink 120 16 20)
+  (slab -.3 -.26 .3 .3 -.14 .44)
+  (ink 255 236 200)
+  (slab -.24 -.24 .4 -.14 -.16 .46)
+  (slab -.05 -.24 .4 .05 -.16 .46)
+  (slab .14 -.24 .4 .24 -.16 .46)
+  (ink 255 230 90)
+  (orb -.16 .1 .36 .09 6)
+  (orb .16 .1 .36 .09 6)
+  (ink black)
+  (orb -.15 .08 .43 .04 6)
+  (orb .15 .08 .43 .04 6)
+  (slab -.3 .2 .36 -.06 .26 .44)
+  (slab .06 .2 .36 .3 .26 .44))`;
 const GNAT = `; Gnat
 (move 0 (* .05 (sin (* time 18))) 0
   (ink 214 220 90)
@@ -112,7 +131,7 @@ const BISHOP = `; Glass Bishop
 
 export const ENEMIES = {
   // Record zero: what the tower has always thrown. One round, and it is drawn by the page's own head (no body).
-  head: { id: 'head', tier: 'fodder', name: 'red head', hp: 1, r: 0.42, move: 'seek', body: null },
+  head: { id: 'head', tier: 'fodder', name: 'red head', hp: 1, r: 0.42, move: 'seek', body: null, face: HEAD_FACE },
   // Fodder, the second kind: small and quick, and it does not come straight (it weaves across its way).
   gnat: { id: 'gnat', tier: 'fodder', name: 'gnat', hp: 1, r: 0.3, pace: 1.35, move: 'weave', body: GNAT },
   // Tough: slow and heavy; three rounds, each of which stops in it.

@@ -586,6 +586,16 @@ export function createRaxServer({
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(weather));
       return;
     }
+    // 📼 The games kept (tapes.mjs): the list, newest first, and a tape itself, gzipped as it lies.
+    if (path === '/tapes' && req.method === 'GET')
+      return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify({ tapes: await tapes.list(20) }));
+    if (path.startsWith('/tapes/') && req.method === 'GET') {
+      const file = tapes.open(decodeURIComponent(path.slice(7)));
+      if (!file) return void res.writeHead(404).end();
+      res.writeHead(200, { 'Content-Type': 'application/gzip', 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' });
+      file.on('error', () => res.destroy());
+      return void file.pipe(res);
+    }
     if ((path === '/map' || path === '/people') && req.method === 'GET') {
       await ready;
       const seated = [], watching = [], match = rooms.get(STAGE)?.match || null, names = new Map(); // (🏙️ the stage's match and its seats' handles: map.mjs stageNow)
@@ -1616,6 +1626,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 👥 A press on a world panel (a kiosk: panel.mjs) is told to everyone else in the room, with whose it is, so the piece on it is worked by all of them together.
       // ✋ Hands in a headset, told to everyone else in the room as they are (immersive.mjs handsPacked): as often as the headset draws, a hundred and twenty times a second at the most from one screen.
+      // 📟 A body with its deck out says so about once a second, and the room passes it on: the others draw the deck in its hand (the word is not kept: it stops, and the deck is gone).
+      if (data?.type === 'deck' && member.seat >= 0) {
+        const at = Date.now();
+        if (at - (member.deckAt || 0) < 400) return;
+        member.deckAt = at;
+        const word = JSON.stringify({ type: 'deck', seat: member.seat });
+        for (const other of room.clients.keys()) if (other !== ws) sendText(other, word);
+        return;
+      }
       if (data?.type === 'hands') {
         const at = Date.now();
         if (at - (member.handsAt || 0) < 8 || !handsValid(data.hands) || !headValid(data.head)) return;

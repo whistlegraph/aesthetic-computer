@@ -1152,6 +1152,8 @@ export async function createView(canvas) {
   const topOfModel = (v) => { let top = modelTops.get(v); if (top === undefined) { top = 0; for (let k = 1; k < v.length; k += 6) if (v[k] > top) top = v[k]; modelTops.set(v, top); } return top; };
   const TAPE = 0.6; // 📺 how much of the screen, each way, a replay's picture takes once the eye has drawn back from it
   let tapeOut = 0; // (how far back from the picture the eye has drawn, 0 to 1)
+  let tapeHeld = false; // 📟 (this tape is on the deck in the hand: kept while it is put away, so it goes back to the hand it came from)
+  const deckOf = model(({ box }) => { box(0, 0, 0, 0.17, 0.25, 0.025, 0x1c1f28, 0x101218, 0x343946); box(0, 0.005, -0.015, 0.14, 0.2, 0.006, 0x9fd0ff, 0x9fd0ff, 0x9fd0ff); }); // 📟 a deck in someone's hand: a dark slab with a lit screen toward its holder
   const LEG = [0.37, 0.37], ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
   // A bar along +z from 0 to `length`, w0 by h0 at its start and w1 by h1 at its end: the faces of a box, drawn in.
   const taper = (quad, length, w0, h0, w1, h1, color) => {
@@ -1320,6 +1322,18 @@ export async function createView(canvas) {
   }
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
+  // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
+  const enemyFaces = new Map();
+  const enemyFace = (kind, stage) => {
+    const key = `${kind}:${stage}`;
+    if (!enemyFaces.has(key)) {
+      const record = ENEMIES[kind], at = record?.stages ? record.stages[stage] : record, source = at?.face || record?.face || at?.body;
+      let made = null;
+      try { made = source ? sourceGeometry({ name: `${record.name} face`, source }) : null; } catch { made = null; }
+      enemyFaces.set(key, made);
+    }
+    return enemyFaces.get(key);
+  };
   const enemyBody = (kind, stage) => {
     const key = `${kind}:${stage}`;
     if (!enemyBodies.has(key)) {
@@ -2253,7 +2267,7 @@ export async function createView(canvas) {
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
-    replayHeld = false, replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
+    replayHeld = false, replayWhole = false, decks = [], replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
     bikes = [], // 🛵 the bikes standing in the room: [id, x, y, z, yaw, rider, since] (match.mjs snapshot)
     beat = false, // 🥁 the tower's beat is sounding
@@ -2635,12 +2649,15 @@ export async function createView(canvas) {
     // 📼 A death played again is a tape, watched (2026-11-29, @jeffrey: "replays … like its on a screen … the word replay and tap for scores and hud can be outside the actual tape … more like watching a skate video"): the picture is drawn smaller, in the middle, and what is said and shown about it stands round it on the dark (below, where the replay says so).
     // 📺 (…and since 2026-11-29, @jeffrey: "shouldnt be scanlined … in its own 3d space … zoom out of the main buffer to start the replay … an old crt … glow": the replay begins as the whole screen and the eye draws back from it, until it is the tube of a television standing in the dark, lit by its own picture, drifting a little as a thing looked at in a room does. Standing up, the eye goes back in.)
     const taping = replaying && !xr && !bare;
-    tapeOut += ((taping ? 1 : 0) - tapeOut) * Math.min(1, camDt * (taping ? 3.2 : 9));
-    if (tapeOut < 0.003) tapeOut = 0;
-    const tapeK = tapeOut * tapeOut * (3 - 2 * tapeOut), tape = tapeK > 0 ? 1 - (1 - TAPE) * tapeK : 0;
+    // 📟 (On the deck it goes the other way: the deck is small in the left hand, low at the left of the view, and the eye goes in to it until its screen is what is watched; put away, it goes back down to the hand. "the camera zooms into it … and then you can leave it".)
+    if (taping) tapeHeld = replayHeld;
+    tapeOut += ((taping ? 1 : 0) - tapeOut) * Math.min(1, camDt * (taping ? (tapeHeld ? 2.4 : 3.2) : tapeHeld ? 5 : 9));
+    if (tapeOut < 0.003) { tapeOut = 0; tapeHeld = false; }
+    const tapeK = tapeOut * tapeOut * (3 - 2 * tapeOut), tapeFrom = tapeHeld ? 0.2 : 1, tape = tapeK > 0 ? tapeFrom + (TAPE - tapeFrom) * tapeK : 0;
     if (tape) {
       projector.sx *= tape; projector.sy *= tape;
-      projector.shiftX += 0.03 * Math.sin(now / 2300) * tapeK; projector.shiftY += (0.07 + 0.018 * Math.cos(now / 3100)) * tapeK;
+      projector.shiftX += tapeHeld ? -0.56 * (1 - tapeK) + 0.03 * Math.sin(now / 2300) * tapeK : 0.03 * Math.sin(now / 2300) * tapeK;
+      projector.shiftY += tapeHeld ? -0.5 * (1 - tapeK) + (0.07 + 0.018 * Math.cos(now / 3100)) * tapeK : (0.07 + 0.018 * Math.cos(now / 3100)) * tapeK;
     }
     if (xr) {
       // 🪑 (The room on a table: the eye is over it, as far off as the head is from the table, times the room's smallness. immersive.mjs tableEye.)
@@ -3071,6 +3088,13 @@ export async function createView(canvas) {
         }
       });
       draw(dial, me.x, me.y - CFG.eyeHeight + 0.03, me.z);
+    }
+    // 📟 A deck in the left hand of whoever has theirs out (the room says who): held up before the chest, its screen toward its holder.
+    for (const s of decks) {
+      const p = s === seat && me ? (third ? me : null) : players[s];
+      if (!p || p.alive === false) continue;
+      const f = direction(p.yaw), l = direction(p.yaw + 90);
+      draw(deckOf, p.x + l.x * 0.26 + f.x * 0.36, p.y - 0.4, p.z + l.z * 0.26 + f.z * 0.36, (p.yaw * Math.PI) / 180, -0.5);
     }
     const poses = new Map(items?.map(it => [it.id, it]));
     for (const object of objects) {
@@ -4788,7 +4812,7 @@ export async function createView(canvas) {
         face([[L - b, T + b], [R + b, T + b], [R + b + dx, T + b + dy], [L - b + dx, T + b + dy]], mid, 0x2a2e3a);
         face(dx < 0 ? [[L - b, T + b], [L - b + dx, T + b + dy], [L - b + dx, B - b + dy], [L - b, B - b]] : [[R + b, T + b], [R + b + dx, T + b + dy], [R + b + dx, B - b + dy], [R + b, B - b]], mid, 0x14161d);
         // 📟 (Taken out by hand, it is a deck held in the left hand, not a set on a foot: a palm behind its left side and a thumb over the bezel, in the body's own colour.)
-        if (replayHeld) {
+        if (tapeHeld) {
           const skin = seatColor(Math.max(0, seat)), shade = blend(skin, 0x000000, 0.35);
           rect(L - b - 10 * unit, B - b - 6 * unit, mid - 0.000002, 14 * unit, Math.round(hh * 1.1), shade);
           rect(L - b - 2 * unit, B + Math.round(hh * 0.25), front - 0.000002, b + 5 * unit, 9 * unit, skin);
@@ -4806,7 +4830,7 @@ export async function createView(canvas) {
         for (let n = 0; n < 10; n++) { const w = hw * (0.9 + n * 0.16); rect(cx - w, floor - (n + 1) * 3 * unit, mid, 2 * w, 2 * unit, blend(dark, glow, 0.5 * flick * (1 - n / 10) ** 1.6 * k)); }
         // (What the deck says, under the set: the word at the right; at the left how fast the tape is going and which camera it is.)
         if (replaying) {
-          drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: replayHeld ? 'replay  r: put away' : 'replay', color: on ? 0xff3b3b : 0xffffff }], R - (replayHeld ? 96 : 36) * unit, B - b - 16 * unit, unit, { shadow: INK });
+          drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: tapeHeld ? `${replayWhole ? 'game' : 'replay'}  r: put away` : 'replay', color: on ? 0xff3b3b : 0xffffff }], R - (tapeHeld ? 96 : 36) * unit, B - b - 16 * unit, unit, { shadow: INK });
           drawSpans({ rect, text }, [{ text: replayRate < 0.99 ? '> ' : '>> ', color: 0x7dff7a }, { text: `x${replayRate < 0.99 ? replayRate.toFixed(2) : '1'}  cam ${replayPass + 1}`, color: 0x9aa0b0 }], L + 40 * unit, B - b - 16 * unit, unit, { shadow: INK });
         }
       });
@@ -4971,12 +4995,14 @@ export async function createView(canvas) {
         arm = Math.max(4 * unit, Math.min(12 * unit, Math.floor(Math.min(box.right - box.left, box.top - box.bottom) / 4 / unit) * unit));
         // (The metres under the bracket, wherever the head has taken it.)
         // 😠 And over the bracket the thing itself, flat and angry: its own body's picture, taken from its model as it is this moment (profile.mjs), so each kind has its own face and its own way of moving there. It shakes, harder the nearer it is, and flashes red.
-        const kindBody = threat !== null && threatHead?.[5] ? enemyBody(threatHead[5], threatHead[6] || 0) : null;
+        const kindBody = threat !== null && threatHead ? enemyFace(threatHead[5] || 'head', threatHead[6] || 0) : null;
         if (kindBody) {
           const G = 18, face = profile(sourceFrame(kindBody, Math.floor(worldTime * 12) / 12).vertices, { cols: G, rows: G });
           const rage = Math.max(0.25, Math.min(1, 6 / Math.max(1, threat))), beat = Math.floor(now / 55);
           const jx = Math.round(Math.sin(beat * 12.9898) * 1.5 * rage) * unit, jy = Math.round(Math.sin(beat * 78.233) * 1.5 * rage) * unit, hot = Math.floor(now / 140) % 2 === 0;
-          const fx = Math.round((box.left + box.right) / 2 / unit) * unit - (G / 2) * unit + jx, fy = box.top + (G + 4) * unit + jy;
+          // (In the cursor itself: far off, where the thing is a few squares and the bracket is small, its sprite is the cursor's middle and says what it is; near, where the thing fills the bracket, the sprite sits in the bracket's upper right corner, out of the aim.)
+          const roomy = box.right - box.left > (2 * G + 8) * unit;
+          const fx = (roomy ? box.right - (G + 2) * unit : Math.round((box.left + box.right) / 2 / unit) * unit - (G / 2) * unit) + jx, fy = (roomy ? box.top - 2 * unit : Math.round((box.bottom + box.top) / 2 / unit) * unit + (G / 2) * unit) + jy;
           projector.overlay(model(({ rect: worldRect }) => {
             const rect = flip(worldRect);
             for (let row = 0; row < G; row++) for (let col = 0; col < G; col++) {

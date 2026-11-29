@@ -21,6 +21,13 @@ test('every enemy with a body has a picture from its own model, and it moves', (
   assert.ok(seen >= 6);
 });
 
+test('the red head, which has no body, has a face of its own for the crosshair', () => {
+  const made = sourceGeometry({ name: 'red head face', source: ENEMIES.head.face });
+  const p = profile(sourceFrame(made, 0).vertices, { cols: 18, rows: 18 });
+  assert.ok([...p.pixels].filter((c) => c >= 0).length > 80);
+  assert.ok(new Set([...p.pixels].filter((c) => c >= 0)).size >= 3, 'eyes and teeth on the red');
+});
+
 test('a gun seen from its side is longer than it is tall', () => {
   for (const gun of rackFor(STAGE)) {
     const p = profile(sourceFrame(gun.geometry, 0).vertices, { cols: 32, rows: 16, view: 'side' });

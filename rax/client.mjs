@@ -2139,6 +2139,7 @@ function connect(adopt = null) {
     }
     if (data.type === 'hands' && typeof data.id === 'string' && handsValid(data.hands) && headValid(data.head)) farHands.set(data.id, { seat: data.seat, hands: handsUnpacked(data.hands), head: data.head || null, ride: Number.isInteger(data.ride) ? data.ride : null, at: performance.now() });
     // 📣 A new rax is shipping: this room goes in `seconds`, and the page comes back to the new one by itself. Said on the top line until it does.
+    if (data.type === 'deck' && Number.isInteger(data.seat)) deckSeats.set(data.seat, performance.now());
     if (data.type === 'restart' && Number.isFinite(data.seconds)) { restartAt = performance.now() + data.seconds * 1000; sfx.ringOpen(); }
     if (data.type === 'deaths' && Number.isFinite(data.deaths)) deathCount = data.deaths; // ☠️ this handle's deaths in rax, from the database (deaths.mjs)
     if (data.type === 'braincells' && Number.isFinite(data.remaining)) {
@@ -3111,6 +3112,7 @@ document.addEventListener('keydown', (e) => {
     inside.key('down', e);
     return;
   }
+  if (e.code === 'KeyR' && e.shiftKey && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing()) { e.preventDefault(); void watchGame(); return; }
   if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing() && watchTape()) { e.preventDefault(); return; }
   if (replay?.held && LEAVES_TAPE.has(e.code)) replay = null; // (a step puts the deck away, and is a step)
   if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
@@ -3530,6 +3532,7 @@ function replayBody(i, again) {
   const log = replay.log || replayLog;
   for (let k = log.length - 1; k >= 0; k--) if (log[k].tick <= replay.tick) { end = log[k]; break; }
   const last = end?.moves?.[i];
+  if (replay.whole) return interpolate(log, again, i);
   return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true, true) : interpolate(log, again, i, 0, false, true);
 }
 // 📟 The deck (2026-11-29, @jeffrey: "what if the replays are actually watched on a screen / phone in the left hand of the player … and the camera zooms into it … and then you can leave it … more of a pov / mode"): the last death is kept as a tape, and R takes it out. The body stays where it stands in the room, alive, seen by everyone; its own eye goes into the screen in its hand, and the tape plays as it did. R again, or any step, jump or shot, puts it away.
@@ -3540,6 +3543,25 @@ function watchTape() {
   replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true };
   return true;
 }
+// 📼 The deck plays a whole game too (shift R): the last one this room kept (tapes.mjs, asked of the room over HTTP), from its first wave to its end and round again, seen from over whoever is alive in it. The newest five minutes of a long one.
+let gameAsked = false;
+async function watchGame() {
+  if (replay?.held) { replay = null; return; }
+  if (gameAsked || replay || seat < 0 || player?.alive === false || dock || menu || typing() || typeof DecompressionStream === 'undefined') return;
+  gameAsked = true;
+  try {
+    const { tapes } = await (await fetch(new URL('tapes', import.meta.url), { signal: AbortSignal.timeout(8000) })).json();
+    const tape = (tapes || []).find((t) => t.room === room) || (tapes || [])[0];
+    if (!tape) { sfx.refuse(); return; }
+    const got = await fetch(new URL(`tapes/${encodeURIComponent(tape.file)}`, import.meta.url), { signal: AbortSignal.timeout(20000) });
+    if (!got.ok) throw Error(`tape ${got.status}`);
+    const text = await new Response(got.body.pipeThrough(new DecompressionStream('gzip'))).text();
+    const log = text.split('\n').slice(1).slice(-9000).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((s) => s && Number.isFinite(s.tick) && Array.isArray(s.players));
+    if (log.length < 30 || replay || seat < 0 || player?.alive === false) { if (log.length < 30) sfx.refuse(); return; }
+    replay = { at: performance.now() - REPLAY_WAIT, tick: log.at(-1).tick, log, full: true, held: true, whole: true, from: log[0].tick };
+  } catch (e) { console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
+}
+let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
 const LEAVES_TAPE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 function replayTick(now) {
   replayPass = null;
@@ -3549,6 +3571,14 @@ function replayTick(now) {
   if (!replay || seat < 0 || (player?.alive !== false && !replay.held)) return null;
   const since = now - replay.at - REPLAY_WAIT;
   if (since < 0) return null;
+  // 📟 (Its deck is out: the room is told about once a second, so the others see it in the hand.)
+  if (replay.held && now - deckSaid > 900) { deckSaid = now; send({ type: 'deck' }); }
+  // 📼 (A whole game goes straight through at its own speed, and round again, the camera going slowly round whoever it follows.)
+  if (replay.whole) {
+    const length = Math.max(1, replay.tick - replay.from), ticks = (since / 1000) * HZ;
+    replayPass = { n: 0, lap: Math.floor(ticks / length), rate: 1, orbit: 35 * Math.sin(since / 9000), boom: 7 };
+    return replay.from + (ticks % length);
+  }
   const first = replay.tick - REPLAY_BACK * HZ;
   const log = replay.log || replayLog;
   if (log.length < 2 || log[0].tick > first + 30) return null; // (not enough kept: it is not shown)
@@ -4736,7 +4766,8 @@ function step(now, xr) {
     // stands in the car while it runs rides with it.
     players: lift ? shownPlayers.map((p) => (p && inCar(p) ? { ...p, y: p.y + lift } : p)) : shownPlayers,
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
-    me: again !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
+    me: again !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
+      : again !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
       : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw, pitch, duck: !!player.duck, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
@@ -4766,7 +4797,8 @@ function step(now, xr) {
     boomLength: replayPass?.boom ?? boomLength, // 🎬 (a replay's later passes stand the camera where they like)
     boomOrbit: replayPass ? replayPass.orbit : boomOrbit,
     replayRate: replayPass?.rate ?? 1,
-    replayHeld: !!replay?.held, // 📟 (watched on the deck in hand, by a body that is alive)
+    replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
+    decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
     deaths: deathCount,
