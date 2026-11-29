@@ -30,23 +30,15 @@ export class Sfx {
     } catch {}
     return Promise.resolve();
   }
-  // 🔊 Sound that stops comes back by itself (2026-11-28, @jeffrey in the Mac app: "my sound loses focus sometimes"). The sound's own clock is stopped from outside now and then: the window is put behind another, another app takes the output, a headset is plugged in or taken out. It was only ever started again by a key or a button. Now it is asked to run again whenever it says it has stopped, whenever the window comes back, and every two seconds while the page is seen; and one that says it is running while its clock stands still is stopped and started. Where a browser will not start sound without a hand on it, the asking is refused and nothing changes.
+  // 🔊 Sound that stops comes back by itself (2026-11-28, @jeffrey in the Mac app: "my sound loses focus sometimes"). The sound's own clock is stopped from outside now and then: the window is put behind another, another app takes the output, a headset is plugged in or taken out. It was only ever started again by a key or a button. Now it is asked to run again whenever it says it has stopped, whenever the window comes back, and every two seconds while the page is seen. It is only ever ASKED TO RUN: nothing here stops it. (The first of this also stopped and started the clock itself, on a change of output device and when its time seemed to stand still. A page that is played by a controller has had no hand on it that the browser counts, so a clock this stopped could not be started again, and the sound was lost for good: that is out.)
   heal() {
     const a = this.audio;
     const again = () => { if (a.state !== 'running' && a.state !== 'closed' && !document.hidden) a.resume().catch(() => {}); };
-    const restart = () => { if (a.state === 'running') a.suspend().then(() => a.resume()).catch(() => {}); };
     a.addEventListener('statechange', () => setTimeout(again, 120));
-    for (const type of ['focus', 'pageshow']) addEventListener(type, again);
+    for (const type of ['focus', 'pageshow', 'pointerdown', 'keydown']) addEventListener(type, again, true);
     document.addEventListener('visibilitychange', again);
-    navigator.mediaDevices?.addEventListener?.('devicechange', () => setTimeout(restart, 300)); // (the output is another thing now: a clock left running into the old one is silent)
-    let was = -1, still = 0;
-    setInterval(() => {
-      if (document.hidden) return;
-      again();
-      if (a.state !== 'running') return;
-      still = a.currentTime === was ? still + 1 : 0; was = a.currentTime;
-      if (still >= 2) { still = 0; restart(); }
-    }, 2000);
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => setTimeout(again, 300));
+    setInterval(() => { if (!document.hidden) again(); }, 2000);
   }
   get ready() {
     return this.audio?.state === 'running';
