@@ -3748,6 +3748,8 @@ function takeBody() {
 }
 // 🔋 The machine's battery, where the browser tells it (Chrome does; Safari and the Mac app's web view do not): shown on your line of the HUD.
 let battery = null;
+// (The Mac app tells it itself, the web view having no word for it: window.acBattery = { level, charging }, and an `ac:battery` event when it changes. ContentView.swift.)
+{ const told = () => { const b = window.acBattery; if (b && Number.isFinite(b.level)) battery = { level: b.level, charging: !!b.charging }; }; told(); window.addEventListener('ac:battery', told); }
 try { navigator.getBattery?.().then((b) => { const read = () => (battery = { level: b.level, charging: b.charging }); read(); b.addEventListener('levelchange', read); b.addEventListener('chargingchange', read); }).catch(() => {}); } catch {}
 try {
   const kept = parseFloat(localStorage.getItem('rax-boom'));

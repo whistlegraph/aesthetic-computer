@@ -2517,7 +2517,7 @@ export async function createView(canvas) {
       if (d.getMilliseconds() < 150) for (const part of line) if (part.t === ss) part.c = 0xffffff;
       return { wait: waiting ? sec / n : null, late: waiting && n - sec < 3, line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
-    const clockBox = bare ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (clockFace.wait === null ? 8 : 11) * hud.unit);
+    const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (clockFace.wait === null ? 8 : 11) * hud.unit);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
     const triggerBox = trigger && !bare && !radial && !menu && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
