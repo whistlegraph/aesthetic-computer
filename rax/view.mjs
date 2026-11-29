@@ -1116,6 +1116,28 @@ export async function createView(canvas) {
     document.body.style.background = '#' + p.sky.toString(16).padStart(6, '0');
   }
   dress(paletteFor());
+  // 🦴 A limb's two bones (metres): thigh and shin, upper arm and forearm.
+  // 🎯 With the lens closed a thing in hand is held with its top just under the line of sight: how high a model stands over its own middle is read from it once (and a thing with no model of this kind is held 20 cm under the eye).
+  const ADS_LOW = 0.2, modelTops = new WeakMap();
+  const topOfModel = (v) => { let top = modelTops.get(v); if (top === undefined) { top = 0; for (let k = 1; k < v.length; k += 6) if (v[k] > top) top = v[k]; modelTops.set(v, top); } return top; };
+  const LEG = [0.37, 0.37], ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
+  // A bar along +z from 0 to `length`, w0 by h0 at its start and w1 by h1 at its end: the faces of a box, drawn in.
+  const taper = (quad, length, w0, h0, w1, h1, color) => {
+    const a = -w0 / 2, b = w0 / 2, c = -h0 / 2, e = h0 / 2, A = -w1 / 2, B = w1 / 2, C = -h1 / 2, E = h1 / 2, g = length, side = tint(color, 0.72);
+    quad([a, c, 0], [b, c, 0], [b, e, 0], [a, e, 0], color);
+    quad([B, C, g], [A, C, g], [A, E, g], [B, E, g], tint(color, 0.94));
+    quad([A, C, g], [a, c, 0], [a, e, 0], [A, E, g], side);
+    quad([b, c, 0], [B, C, g], [B, E, g], [b, e, 0], side);
+    quad([a, e, 0], [b, e, 0], [B, E, g], [A, E, g], color);
+    quad([A, C, g], [B, C, g], [b, c, 0], [a, c, 0], side);
+  };
+  // Two bones from s to g, of lengths l1 and l2: where their joint is, bent toward `pole`, and where the far end comes (g itself, or as near it as the limb reaches).
+  const jointOf = (s, g, l1, l2, pole) => {
+    const v = [g[0] - s[0], g[1] - s[1], g[2] - s[2]], d = Math.hypot(v[0], v[1], v[2]) || 1e-6, far = Math.min(l1 + l2 - 0.004, Math.max(0.05, d)), n = [v[0] / d, v[1] / d, v[2] / d];
+    const mid = (l1 * l1 - l2 * l2 + far * far) / (2 * far), out = Math.sqrt(Math.max(0, l1 * l1 - mid * mid)), on = pole[0] * n[0] + pole[1] * n[1] + pole[2] * n[2];
+    const q = [pole[0] - n[0] * on, pole[1] - n[1] * on, pole[2] - n[2] * on], ql = Math.hypot(q[0], q[1], q[2]) || 1;
+    return [[s[0] + n[0] * mid + (q[0] / ql) * out, s[1] + n[1] * mid + (q[1] / ql) * out, s[2] + n[2] * mid + (q[2] / ql) * out], [s[0] + n[0] * far, s[1] + n[1] * far, s[2] + n[2] * far]];
+  };
   const fighters = COLORS.map((color) => ({
     torso: model(({ box }) =>
       box(0, 1.02, 0, 0.42, 0.62, 0.26, color, INK, PAPER),
@@ -1131,6 +1153,12 @@ export async function createView(canvas) {
     limb: model(({ box }) =>
       box(0, -0.23, 0, 0.13, 0.46, 0.16, color, INK, PAPER),
     ),
+    // 🦴 The limbs, jointed (2026-11-29): a thigh and a shin that meet at a knee, an upper arm and a forearm that meet at an elbow, each a bar that narrows along its length (+z, from its joint), the lower one with its joint's block at its start. They are placed each frame from hip to foot and from shoulder to hand, so a limb is always joined to the body and to itself. (One stiff block a limb, hung by its top, was the look before: a toy's.)
+    thigh: model(({ quad, box }) => { taper(quad, LEG[0], 0.17, 0.19, 0.14, 0.15, color); box(0, 0, 0, 0.165, 0.185, 0.14, color, INK, PAPER); }),
+    shin: model(({ quad, box }) => { taper(quad, LEG[1], 0.14, 0.15, 0.11, 0.12, color); box(0, 0, 0, 0.15, 0.16, 0.15, color, INK, PAPER); }),
+    upperArm: model(({ quad, box }) => { taper(quad, ARM[0], 0.14, 0.15, 0.115, 0.12, color); box(0, 0, 0, 0.14, 0.15, 0.14, color, INK, PAPER); }),
+    forearm: model(({ quad, box }) => { taper(quad, ARM[1], 0.115, 0.12, 0.095, 0.1, color); box(0, 0, 0, 0.125, 0.13, 0.125, color, INK, PAPER); }),
+    shoe: model(({ box }) => box(0, 0.045, 0.045, 0.13, 0.09, 0.27, 0x23262f, 0x16181f, 0x2e323d)),
     hand: model(({ box }) => {
       box(0, 0, 0, 0.16, 0.17, 0.2, PAPER, 0xc0c0c0, PAPER);
       box(0, -0.12, -0.06, 0.17, 0.12, 0.18, color, INK, color);
@@ -1139,7 +1167,7 @@ export async function createView(canvas) {
       box(0.1, 0.03, 0.05, 0.04, 0.07, 0.04, PAPER, 0xc0c0c0, PAPER);
     }),
   }));
-  for (const f of fighters) { wearAll(f.torso, MATERIAL.cloth, 0.5); wearAll(f.limb, MATERIAL.cloth, 0.5); wearAll(f.head, MATERIAL.bone, 0.5); wearAll(f.hand, MATERIAL.bone, 0.3); }
+  for (const f of fighters) { wearAll(f.torso, MATERIAL.cloth, 0.5); wearAll(f.limb, MATERIAL.cloth, 0.5); for (const k of ['thigh', 'shin', 'upperArm', 'forearm']) wearAll(f[k], MATERIAL.cloth, 0.5); wearAll(f.head, MATERIAL.bone, 0.5); wearAll(f.hand, MATERIAL.bone, 0.3); }
   // 🩸 Gore (gore.mjs): the same parts, centred so a flying one spins about
   // itself, with a red cut where it came away; drops; three splats.
   const RED = 0xa8101c, DARK = 0x5c0610;
@@ -1550,13 +1578,13 @@ export async function createView(canvas) {
   let stainKey = '', stainModel = null; // 🩸 the floor's stains, made again only when one is added
   let brokeAt = 0; // 💥 when this body came apart: its crosshair comes apart with it
   // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
-  let camAt = 0, camDt = 0, camFrom = null, bobPhase = 0, bobAmount = 0, bobUp = 0, bobSide = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
+  let camAt = 0, camDt = 0, camFrom = null, bobPhase = 0, bobAmount = 0, bobUp = 0, bobSide = 0, swayYaw = 0, swayPitch = 0, bobCalm = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
   const limbs = new Map();
   const limbOf = (i) => { const c = seatColor(i); if (!limbs.has(c)) limbs.set(c, wearAll(model(({ box }) => box(0, 0, 0.5, 0.3, 0.32, 1, c, INK, PAPER)), MATERIAL.cloth, 0.5)); return limbs.get(c); }; // (an arm's one bone, a unit long: drawn its own length, so it is as thick as a third of that)
   let aimMeet = 20; // (how far along the body's sightline the third-person camera looks, eased)
   let aimReach = 0; // (how far from the middle the crosshair's corners went last frame: what is written round it stands clear of them)
   let goalBand = null; // (and where the goal's own words were, for the marker's words to keep out of)
-  let threatAt = 0; // 👹 when the crosshair came on to a head: it takes a moment to turn red and open round it
+  let threatK = 0, threatWas = 0, threatCore = null, threatBox = null; // 👹 how far the crosshair has gone over to a head's (0 … 1): it eases there and eases back, round the last place the head was, so nothing of it jumps when the aim comes on to a head or leaves it
   let cubeModel = null, cubeAt = 0;
   const cellBits = [];
   let tileCacheKey = '', tileModel = null;
@@ -2132,6 +2160,7 @@ export async function createView(canvas) {
     lockCursor = null,
     screenCursor = null,
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
+    steady = 0, // 🫳 how far the trigger is squeezed toward its break (0 … 1): a squeeze steadies the hand
     docked = false,
     notices = [],
     braincells = null,
@@ -2320,6 +2349,10 @@ export async function createView(canvas) {
         bobAmount += (stride - bobAmount) * Math.min(1, camDt * 8);
         if (stride > 0.05) bobPhase += camDt * (4.5 + speed * 1.1);
         bobUp = Math.sin(bobPhase * 2) * 0.03 * bobAmount; bobSide = Math.cos(bobPhase) * 0.022 * bobAmount;
+        // 🫳 With a gun in hand the walk is in the aim too (2026-11-29, @jeffrey): the point the gun bears on wanders with the stride, most of a degree to a side at a run and a little up and down, the crosshair shows where it is, and a round goes there (client.mjs adds the same angles to the shot). A squeeze of the trigger steadies it, and so does the gun brought up to the eye: fully squeezed or fully raised it is still.
+        bobCalm = Math.max(0, Math.min(1, Math.max(steady, (nearZoom - 1) / 1.2)));
+        const wander = !third && trigger && !xr ? bobAmount * (1 - bobCalm) : 0;
+        swayYaw = Math.cos(bobPhase) * 0.9 * wander; swayPitch = Math.sin(bobPhase * 2) * 0.55 * wander;
         if (!third) eye = { x: origin.x + side.x * bobSide, y: origin.y + bobUp, z: origin.z + side.z * bobSide };
       }
       // 🎥 Behind the body the camera hangs from a spot that follows it a moment late: it trails a run and catches up at a stop. (A jump of more than four metres is a new place, not a move.)
@@ -2932,22 +2965,25 @@ export async function createView(canvas) {
             gunPitch = Math.max(hp - 7, Math.min(hp + 7, gunPitch));
             hy = gunYaw; hp = gunPitch;
           } else if (it.holder === seat) gunYaw = null;
-          const f = direction(hy, hp), r = direction(hy - 90);
+          // 🎯 The zoom is the gun brought up to the eye (2026-11-29, @jeffrey: "can our zoom also be the ADS, where the gun moves up"): as the lens closes the thing in hand comes from the hip, low and to the right, up and across to under the line of sight, stops trailing the look and stops riding the walk. It goes by the zoom's own amount, so a slow scroll is a slow raise, and it fires the same wherever it is on the way.
+          const sights = own ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = sights * sights * (3 - 2 * sights);
+          if (ads > 0) { hy += (((holder.yaw - hy + 540) % 360) - 180) * ads; hp += (holder.pitch - hp) * ads; }
+          const f = direction(hy, hp), r = direction(hy - 90), aside = 0.3 * (1 - ads), sightLow = ads > 0 && object.geometry?.format === OBJECT_FORMAT ? Math.min(0.5, topOfModel(sourceFrame(object.geometry, worldTime).vertices) + 0.045) : ADS_LOW, low = 0.55 - (0.55 - sightLow) * ads, bob = own ? (bobUp * 0.6 - Math.abs(bobSide) * 0.25) * (1 - Math.max(ads, bobCalm)) : 0;
           at = {
-            x: holder.x + r.x * 0.3 + f.x * 0.45,
-            y: holder.y - 0.55 + f.y * 0.45 + (own ? bobUp * 0.6 - Math.abs(bobSide) * 0.25 : 0),
-            z: holder.z + r.z * 0.3 + f.z * 0.45,
+            x: holder.x + r.x * aside + f.x * 0.45,
+            y: holder.y - low + f.y * 0.45 + bob,
+            z: holder.z + r.z * aside + f.z * 0.45,
           };
           yaw = (hy * Math.PI) / 180;
           pitch = (-hp * Math.PI) / 180;
           // First person: keep your own item out of the middle of the view.
-          if (it.holder === seat && !third) at = { x: at.x, y: at.y - 0.03, z: at.z };
+          if (it.holder === seat && !third) at = { x: at.x, y: at.y - 0.03 * (1 - ads), z: at.z };
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
           // 🔫 In first person the thing is held by the body's own right arm, where that arm is: from the shoulder (under the eye and to its right, where it is in third person) an upper arm down to an elbow and a forearm on to the grip, the hand on it. Two bones of fixed length, the elbow where they meet, low and out to the side. It is the arm seen from the eye it belongs to. (It was one bar that came in from the corner of the view, joined to nothing.)
           if (it.holder === seat && !third && !xr && me) {
             const fl = fighters[seat % fighters.length], side = direction(me.yaw - 90), fwd = direction(me.yaw, 0);
-            const S = [me.x + side.x * 0.3 - fwd.x * 0.06, me.y - 0.3, me.z + side.z * 0.3 - fwd.z * 0.06], G = [at.x, at.y - 0.07, at.z];
+            const S = [me.x + side.x * 0.27 - fwd.x * EYE_AHEAD, me.y - CFG.eyeHeight + 1.27, me.z + side.z * 0.27 - fwd.z * EYE_AHEAD], G = [at.x, at.y - 0.07, at.z];
             const L1 = 0.33, L2 = 0.33, v = [G[0] - S[0], G[1] - S[1], G[2] - S[2]], far = Math.min(L1 + L2 - 0.005, Math.max(0.05, Math.hypot(...v))), n = v.map((c) => c / (Math.hypot(...v) || 1));
             const mid = (L1 * L1 - L2 * L2 + far * far) / (2 * far), out = Math.sqrt(Math.max(0, L1 * L1 - mid * mid));
             // (The elbow out to the side more than down: the forearm is seen coming in to the grip, as one's own is.)
@@ -3224,7 +3260,9 @@ export async function createView(canvas) {
       if (whole || (!xr && i === seat && !p.bike)) {
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
         const rig = rigOf(far ? `far:${far.name || i}` : i, p, now);
-        const beat = Math.sin(rig.phase), still = 1 - rig.amp;
+        const beat = Math.sin(rig.phase), still = 1 - rig.amp, floorY = base; // (the ground under it: the feet stand there whatever the body's bob)
+        // 👁️ Through its own eye the body is drawn where its head's eyes are the eye (2026-11-29): its eyes are 20 cm ahead of its neck, and its head goes forward and to a side as it leans, so the body is set back and aside by that much. Looking down, the chest is under the chin and the legs stride out in front. (The body stood with its middle on the eye: looking down was looking into the top of its own chest.)
+        if (!whole) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = EYE_AHEAD + Math.sin(rig.lean * 0.55) * CFG.eyeHeight, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         base += rig.dip + (rig.ground ? Math.abs(Math.cos(rig.phase)) * 0.055 * rig.amp : 0) + Math.sin(now / 900 + i) * 0.012 * still;
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
         draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt); // (through its own eye too: looking down, its chest and belly are under it)
@@ -3247,24 +3285,26 @@ export async function createView(canvas) {
           const swing = Math.sin(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
           const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 : swing * stride * 0.85 - (rig.ground ? 0 : 0.35);
           const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
-          draw(
-            f.limb,
-            p.x + hipRight.x * 0.15 * side,
-            base + 0.68,
-            p.z + hipRight.z * 0.15 * side,
-            legYaw,
-            step,
-            1,
-            rig.tilt * 0.4,
-          );
+          // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is on the ground under it or swung through the air to its next step; the knee bends the way the hips face. The shoe is flat while it stands and toes down as it comes off the ground.
+          const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
+          {
+            const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), swung = Math.cos(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
+            const reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : !rig.ground && !p.bike ? -0.08 : swing * stride * 0.36;
+            const lift = flail ? 0.2 : !rig.ground && !p.bike ? 0.2 + 0.05 * swing : Math.max(0, swung) * stride * 0.17;
+            const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + lift), p.z + hipRight.z * 0.125 * side + go.z * reach];
+            const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
+            bone(f.thigh, [hip.x, hip.y, hip.z], knee); bone(f.shin, knee, ankle);
+            draw(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
+          }
           if (!whole && side === 1 && gripOf.get(i)) continue; // (through its own eye: both arms, but not the one on the gun, which is drawn with the gun)
           // 🧍 A body with a headset riding in it has that headset's hands for its own: each arm runs from the shoulder to the real wrist, and the hand there is the hand as it is (drawn with everyone's hands, above).
           // 🔫 A body with something in hand holds it: the right arm runs from the shoulder to the thing, with the hand on it, where the thing is drawn (not swinging at its side while the gun floats beside it).
           const grip = !flail && !far && side === 1 && !riders.get(i) ? gripOf.get(i) : null;
           if (grip) {
-            const { x: sx, y: sy, z: sz } = onTrunk(0.3, 1.4);
-            const dx = grip.x - sx, dy = grip.y - sy, dz = grip.z - sz, length = Math.hypot(dx, dy, dz);
-            if (length > 0.01) projector.draw(armOf(i), sx, sy, sz, Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length);
+            // (Shoulder, elbow, the hand on the thing: the elbow low and out to the side.)
+            const sh = onTrunk(0.27, 1.27), S = [sh.x, sh.y, sh.z];
+            const [elbow, wrist] = jointOf(S, [grip.x, grip.y - 0.03, grip.z], ARM[0], ARM[1], [right.x, -0.6, right.z]);
+            bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
             draw(f.hand, grip.x, grip.y - 0.05, grip.z, yaw, -(p.pitch * Math.PI) / 180);
             continue;
           }
@@ -3275,16 +3315,12 @@ export async function createView(canvas) {
             if (length > 0.01) projector.draw(armBar, sx, sy, sz, Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length);
             continue;
           }
-          const shoulder = onTrunk(0.3 * side, 1.27);
-          draw(f.limb, shoulder.x, shoulder.y, shoulder.z, trunkYaw, armPitch, 1, rig.tilt);
-          draw(
-            f.hand,
-            shoulder.x - Math.sin(trunkYaw) * Math.sin(armPitch) * 0.46,
-            shoulder.y - Math.cos(armPitch) * 0.46,
-            shoulder.z - Math.cos(trunkYaw) * Math.sin(armPitch) * 0.46,
-            trunkYaw,
-            armPitch + 0.5,
-          );
+          // 💪 An arm: from the shoulder to the hand, which swings as it did; the elbow gives a little, behind it and out from the body, so the arm hangs bent as an arm does.
+          const shoulder = onTrunk(0.27 * side, 1.27), S = [shoulder.x, shoulder.y, shoulder.z], hang = ARM[0] + ARM[1] - 0.05;
+          const to = [S[0] - Math.sin(trunkYaw) * Math.sin(armPitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(armPitch) * hang, S[2] - Math.cos(trunkYaw) * Math.sin(armPitch) * hang + right.z * 0.04 * side];
+          const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], flail ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side]);
+          bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
+          draw(f.hand, wrist[0], wrist[1] - 0.04, wrist[2], trunkYaw, armPitch + 0.5);
         }
       }
     }
@@ -4625,10 +4661,14 @@ export async function createView(canvas) {
       // 😱 Off the roof and falling, the crosshair is a face that screams, all the way down.
       const falling = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
       const armed = Number.isFinite(ammo), afraid = falling || (threat !== null && !armed);
-      threatAt = threat !== null && armed ? threatAt || now : 0;
-      const onto = threatAt ? Math.min(1, (now - threatAt) / 200) : 0, eased = onto * onto * (3 - 2 * onto);
+      // (On to a head in a fifth of a second and off it in a sixth: red, the corners out round it, the point on its way. Leaving it went back at once, which read as the view jumping; 2026-11-29.)
+      { const dt = Math.min(100, Math.max(0, now - threatWas)); threatWas = now; threatK = threat !== null && armed ? Math.min(1, threatK + dt / 200) : Math.max(0, threatK - dt / 160); }
+      if (threat !== null && armed && core) threatCore = { x: core.x, y: core.y, depth: core.depth };
+      else if (threatK <= 0) threatCore = threatBox = null;
+      const eased = threatK * threatK * (3 - 2 * threatK);
       const mix = (a, b, k) => (Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * k) << 16) | (Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * k) << 8) | Math.round((a & 255) + ((b & 255) - (a & 255)) * k);
-      let color = afraid ? 0xffe066 : threat !== null ? mix(0x00ffff, 0xff3b3b, eased) : lockedOn ? 0xffe066 : focusObject ? (focusObject.owner === owner ? 0x3fb950 : THEME.verb) : paint !== null ? (paint ? TILE_COLORS[paint - 1] : 0x9aa0b0) : 0x00ffff;
+      let color = afraid ? 0xffe066 : threat !== null ? 0x00ffff : lockedOn ? 0xffe066 : focusObject ? (focusObject.owner === owner ? 0x3fb950 : THEME.verb) : paint !== null ? (paint ? TILE_COLORS[paint - 1] : 0x9aa0b0) : 0x00ffff;
+      if (!afraid && eased > 0) color = mix(color, 0xff3b3b, eased); // (toward a threat's red and back from it, from whatever it was)
       // 😱 (Falling, the face grows the whole way down: and it shakes harder as it does.)
       const fell = falling ? Math.min(1, Math.max(0, -me.y / TOWER_DROP)) : 0, faceK = 2 + Math.round(fell * 2); // (a little: two units a square at the edge, four at the street. Still a cursor. It grew to twelve, most of the screen, for an hour on 2026-11-28.)
       if (afraid) {
@@ -4741,24 +4781,36 @@ export async function createView(canvas) {
         }
       }
       // 👹 Over a head the corners go out to surround it, as they do a thing locked on to: its own size on the screen, a little clear of it, following it as it comes.
-      if (threat !== null && armed && core && !box) {
-        const cx = Math.round((core.x * W) / 2), cy = Math.round((core.y * H) / 2);
-        const r = Math.max(5 * unit, Math.round(((0.6 / core.depth) * projector.sx * W) / 2)), pad = 3 * unit;
+      // (Where the crosshair rests when the mouse is free: on the cursor. A head's bracket leaves from there and goes back to there.)
+      const freeK = canvas.width / Math.max(1, canvas.clientWidth), restAt = !(projector.shiftX || projector.shiftY) && !reticleShift && cursor ? { x: Math.round(cursor.x * freeK - W / 2), y: Math.round(H / 2 - cursor.y * freeK) } : { x: 0, y: 0 };
+      if (threatK > 0 && threatCore && !afraid && !box) {
+        const cx = Math.round((threatCore.x * W) / 2), cy = Math.round((threatCore.y * H) / 2);
+        const r = Math.max(5 * unit, Math.round(((0.6 / threatCore.depth) * projector.sx * W) / 2)), pad = 3 * unit;
         const clampTo = (v, lim) => Math.max(-lim, Math.min(lim, v)), limitX = W / 2 - 2 * unit, limitY = H / 2 - 2 * unit;
-        const rest = 7 * unit, go = (from, to) => Math.round(from + (to - from) * eased);
-        box = { left: go(-rest, clampTo(cx - r - pad, limitX)), right: go(rest, clampTo(cx + r + pad, limitX)), bottom: go(-rest, clampTo(cy - r - pad, limitY)), top: go(rest, clampTo(cy + r + pad, limitY)) };
+        // (From the corners as they stand at rest, which is their size with no head under them, to the head's own; and back the same way.)
+        const rest = (lockedOn ? 4 : focusObject ? 5 : 7 + Math.round(speed * 5)) * unit, go = (from, to) => from + (to - from) * eased;
+        const want = { left: go(restAt.x - rest, clampTo(cx - r - pad, limitX)), right: go(restAt.x + rest, clampTo(cx + r + pad, limitX)), bottom: go(restAt.y - rest, clampTo(cy - r - pad, limitY)), top: go(restAt.y + rest, clampTo(cy + r + pad, limitY)) };
+        // (The bracket follows the head a little behind it, so a head that steps to a side, or another head taking its place, draws the corners over and does not throw them.)
+        const follow = threatBox ? 0.45 : 1;
+        threatBox = { left: (threatBox?.left ?? want.left) + (want.left - (threatBox?.left ?? want.left)) * follow, right: (threatBox?.right ?? want.right) + (want.right - (threatBox?.right ?? want.right)) * follow, bottom: (threatBox?.bottom ?? want.bottom) + (want.bottom - (threatBox?.bottom ?? want.bottom)) * follow, top: (threatBox?.top ?? want.top) + (want.top - (threatBox?.top ?? want.top)) * follow };
+        box = { left: Math.round(threatBox.left), right: Math.round(threatBox.right), bottom: Math.round(threatBox.bottom), top: Math.round(threatBox.top) };
         arm = Math.max(4 * unit, Math.min(12 * unit, Math.floor(Math.min(box.right - box.left, box.top - box.bottom) / 4 / unit) * unit));
         // (The metres under the bracket, wherever the head has taken it.)
-        const said = `${threat.toFixed(0)}m`, lx = (box.left + box.right) / 2, ly = box.bottom - 3 * unit;
-        projector.overlay(model(({ small }) => { small(said, lx + unit, ly - unit, 0.000002, unit, INK); small(said, lx, ly, 0, unit, 0xff3b3b); }), W, H);
+        if (threat !== null) {
+          const said = `${threat.toFixed(0)}m`, lx = (box.left + box.right) / 2, ly = box.bottom - 3 * unit;
+          projector.overlay(model(({ small }) => { small(said, lx + unit, ly - unit, 0.000002, unit, INK); small(said, lx, ly, 0, unit, 0xff3b3b); }), W, H);
+        }
       }
       // With a free mouse the reticle sits on the cursor (2026-11-03).
       const pxc = canvas.width / Math.max(1, canvas.clientWidth);
       // In flight the reticle rides the lens shift: it sits on the room's
       // centre as the camera carries that from the corner to the middle.
       const shifted = projector.shiftX || projector.shiftY;
-      const cx0 = shifted ? Math.round((projector.shiftX * W) / 2) : reticleShift ? reticleShift.x : cursor && !box ? Math.round(cursor.x * pxc - W / 2) : 0,
-        cy0 = shifted ? Math.round((projector.shiftY * H) / 2) : reticleShift ? reticleShift.y : cursor && !box ? Math.round(H / 2 - cursor.y * pxc) : 0;
+      // 🫳 (And the walk's wander: the crosshair stands where the gun bears, off the middle by the same angles the shot is.)
+      let wanderX = 0, wanderY = 0;
+      if ((swayYaw || swayPitch) && me && !third) { const d = direction(me.yaw + swayYaw, (me.pitch || 0) + swayPitch), at = projector.project(eye.x + d.x * 60, eye.y + d.y * 60, eye.z + d.z * 60), d0 = direction(me.yaw, me.pitch || 0), at0 = projector.project(eye.x + d0.x * 60, eye.y + d0.y * 60, eye.z + d0.z * 60); if (at && at0) { wanderX = Math.round(((at.x - at0.x) * W) / 2); wanderY = Math.round(((at.y - at0.y) * H) / 2); } }
+      const cx0 = wanderX + (shifted ? Math.round((projector.shiftX * W) / 2) : reticleShift ? reticleShift.x : cursor && !box ? Math.round(cursor.x * pxc - W / 2) : 0),
+        cy0 = wanderY + (shifted ? Math.round((projector.shiftY * H) / 2) : reticleShift ? reticleShift.y : cursor && !box ? Math.round(H / 2 - cursor.y * pxc) : 0);
       let cursorX, cursorY;
       if (screenCursor) {
         const { face, cursor } = screenCursor;
@@ -4809,7 +4861,7 @@ export async function createView(canvas) {
           rect(mx - t, my - t, 0.0000005, 2 * t, 2 * t, ink);
         }
         if (afraid) { /* the face */ }
-        else if (threat !== null) { rect0(-2 * t, -2 * t, 0.000002, 4 * t, 4 * t, INK); rect0(-t, -t, 0, 2 * t, 2 * t, Math.floor(now / 110) % 2 ? 0xff3b3b : 0xffffff); }
+        else if (threat !== null || (threatK > 0 && threatCore)) { const px = Math.round(restAt.x * (1 - eased)), py = Math.round(restAt.y * (1 - eased)); rect0(px - 2 * t, py - 2 * t, 0.000002, 4 * t, 4 * t, INK); rect0(px - t, py - t, 0, 2 * t, 2 * t, threat !== null && eased >= 1 ? (Math.floor(now / 110) % 2 ? 0xff3b3b : 0xffffff) : color); } // (the point goes from where it rested to the true aim as the bracket opens, and blinks only once it is there)
         else if (Number.isFinite(cursorX)) {
           if (pointerSource === 'pad') {
             dot(cursorX, cursorY);
@@ -5985,6 +6037,8 @@ export async function createView(canvas) {
     // pixel, and where the prompt's canvas starts); null to stand alone.
     density: setDensity,
     // The host's theme: true for dark, false for light, null to follow the system.
+    // 🫳 How far off the look the gun bears this frame, in degrees: what a shot is turned by.
+    sway() { return { yaw: swayYaw, pitch: swayPitch }; },
     theme(dark) {
       hostDark = typeof dark === 'boolean' ? dark : null;
     },

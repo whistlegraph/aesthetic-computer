@@ -350,6 +350,7 @@ function linkAgents(handle, now) {
 let focusZoom = 1;
 // 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It holds where it is left for a second and a half after the last of the scroll, then eases open, so the hand is free to tap and to look.
 let wheelZoom = 0, wheelAt = -Infinity;
+let wheelLast = -Infinity, wheelPast = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
 function focusStep(elapsed) {
   if (wheelZoom > 0 && performance.now() - wheelAt > 1500) wheelZoom = Math.max(0, wheelZoom - Math.min(0.1, elapsed) * 1.6);
   const active = !typing() && !menu && !radial.open && !chalkMode;
@@ -3552,10 +3553,25 @@ addEventListener('wheel', (e) => {
   e.preventDefault(); // The page never scrolls or zooms under the world.
   if (typing() || menu) return;
   const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-  // (Through the body's own eye, or a pinch anywhere: the lens. Behind the body, a plain scroll is still how far back the camera hangs.)
-  if (seat >= 0 && (!third || e.ctrlKey)) { wheelZoom = clamp(wheelZoom - Math.max(-120, Math.min(120, lines)) * (e.ctrlKey ? 0.02 : -0.0045), 0, 1); wheelAt = performance.now(); return; }
+  // (One push of the fingers is one gesture: its events come less than 150 ms apart, a trackpad's coasting among them.)
+  const at = performance.now(), push = Math.max(-120, Math.min(120, lines));
+  if (at - wheelLast > 150) wheelPast = 0;
+  wheelLast = at;
+  // (Through the body's own eye, or a pinch anywhere: the lens.)
+  if (seat >= 0 && (!third || e.ctrlKey)) {
+    const was = wheelZoom;
+    wheelZoom = clamp(wheelZoom - push * (e.ctrlKey ? 0.02 : -0.0045), 0, 1); wheelAt = at;
+    // 🎥 Scrolled out past the open lens, the eye leaves the head: a little farther and it steps back behind the body, as V does, with the camera as near as it comes, and the same scroll goes on drawing it back: one scroll runs the whole way, from the closed lens to the farthest the camera hangs, and back in (2026-11-29, @jeffrey).
+    if (!e.ctrlKey && !third) {
+      if (push < 0 && was === 0) { if ((wheelPast -= push) > 60) { third = true; boomLength = BOOM_MIN; keepBoom(); wheelPast = 0; } } else wheelPast = 0;
+    }
+    return;
+  }
   if (seat < 0 || !third) return;
-  boomLength = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boomLength * Math.exp(Math.max(-120, Math.min(120, lines)) * 0.004)));
+  // (Behind the body a plain scroll is how far back the camera hangs: out is farther, the same way round as the lens, so one long scroll out goes from the closed lens to the open one, to behind the body, and on back. And scrolled in past the nearest it hangs, the eye is in the head again.)
+  const hung = boomLength;
+  boomLength = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boomLength * Math.exp(-push * 0.004)));
+  if (push > 0 && hung <= BOOM_MIN) { if ((wheelPast += push) > 60) { third = false; wheelPast = 0; } } else wheelPast = 0;
   keepBoom();
 }, { passive: false });
 // A held thumb is a control, never a selection: iOS starts its loupe and
@@ -4237,6 +4253,8 @@ function step(now, xr) {
       Object.assign(c, { yaw, pitch, fwd: Math.abs(along), right: 0, fire: false, buttons: c.buttons || jump ? 1 : 0, duck: down || lift < -0.6 });
     }
     jumpQueued = fireQueued = useQueued = dropQueued = bikeQueued = false;
+    // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
+    if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
     pending.push(c);
     // 🔫 A shot leaves the hand now, not a round trip from now (rounds.mjs).
     if (c.use && player && player.alive !== false && heldKind() === 'shoot') lastShotAt = performance.now();
@@ -4704,6 +4722,7 @@ function step(now, xr) {
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
     docked: !!dock,
     nearZoom: focusZoom,
+    steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)
     removeArmed:
       removeArmed && focusObject?.id === removeArmed.id && performance.now() - removeArmed.at < 2000 ? removeArmed.id : null,
     notices: [], // The "ready v0" build notices are retired (2026-11-03); the prompt block tells the story.
