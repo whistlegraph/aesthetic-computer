@@ -34,6 +34,48 @@ struct aesthetic_computerApp: App {
 }
 
 #if os(macOS)
+/// ⚡ Full screen at once. macOS's own full screen moves the window to a Space of its own and takes most of
+/// a second animating there and back. This is the other kind, as games have it: the window loses its title
+/// bar and is put over the whole of the screen it is on, with the menu bar and the Dock hidden while this
+/// app is in front, in the same frame it was asked for. Leaving puts back the frame and the title bar it
+/// had. (Not borderless outright: a window with no title bar and no resize bar cannot be the key window,
+/// and the page would hear no keys. With the resize bar alone it can, and has no chrome and square corners.)
+@MainActor enum FastFullscreen {
+    private struct Was { let frame: NSRect; let mask: NSWindow.StyleMask; let movable: Bool; let closing: NSObjectProtocol }
+    private static var was: [ObjectIdentifier: Was] = [:]
+    private static var options: NSApplication.PresentationOptions = []
+
+    static func isOn(_ window: NSWindow) -> Bool { was[ObjectIdentifier(window)] != nil }
+
+    static func toggle(_ window: NSWindow, focus: NSResponder? = nil) {
+        let id = ObjectIdentifier(window)
+        if let w = was.removeValue(forKey: id) {
+            NotificationCenter.default.removeObserver(w.closing)
+            if was.isEmpty { NSApp.presentationOptions = options }
+            window.styleMask = w.mask
+            window.isMovable = w.movable
+            window.setFrame(w.frame, display: true, animate: false)
+        } else {
+            guard let screen = window.screen ?? NSScreen.main else { return }
+            if was.isEmpty { options = NSApp.presentationOptions }
+            // (A window closed while it is full gives the menu bar and the Dock back.)
+            let closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+                Task { @MainActor in
+                    if let gone = was.removeValue(forKey: id) { NotificationCenter.default.removeObserver(gone.closing) }
+                    if was.isEmpty { NSApp.presentationOptions = options }
+                }
+            }
+            was[id] = Was(frame: window.frame, mask: window.styleMask, movable: window.isMovable, closing: closing)
+            NSApp.presentationOptions = [.hideMenuBar, .hideDock]
+            window.styleMask = [.resizable]
+            window.isMovable = false
+            window.setFrame(screen.frame, display: true, animate: false)
+        }
+        window.makeKeyAndOrderFront(nil)
+        if let focus { window.makeFirstResponder(focus) } // (the title bar going or coming takes the keys from the page)
+    }
+}
+
 /// 🎮 One controller per window. WebKit hands controllers only to the page in
 /// the key window, so with two windows open the second could never be played.
 /// While two or more windows are open the app reads the controllers itself and

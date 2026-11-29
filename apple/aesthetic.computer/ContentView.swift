@@ -448,7 +448,10 @@ final class BootStatus: ObservableObject {
                   message.frameInfo.securityOrigin.host == "aesthetic.computer",
                   let window = message.webView?.window else { return }
             let on = ((message.body as? [String: Any])?["on"] as? Bool) ?? true
-            if on || window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+            // ⚡ At once, not by macOS's animated Space (FastFullscreen). A window that is in the system's
+            // own full screen (the green button) is taken out of it the system's way.
+            if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+            else if on || FastFullscreen.isOn(window) { FastFullscreen.toggle(window, focus: message.webView) }
             return
         }
         #endif
