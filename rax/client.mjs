@@ -97,6 +97,10 @@ try {
 // on the corner block. Behind the curtain the world keeps drawing, bare of
 // its HUD, makes no sound and holds no seat.
 const hosted = query.get('embed') === 'prompt' && window.parent !== window;
+// 🫥 Under the prompt's paper the world is not shown until the prompt has said where its pixels are. Before that it does not know it lies under a paper, and its first frame was the open world from orbit, brighter than the parked one: a flash over the whole prompt as it loaded (2026-11-29). The canvas comes up two frames after the grid, or after three seconds if no grid comes.
+let gridAwaited = hosted;
+const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
+if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 3000); }
 let sheetOpen = !hosted,
   unlockedAt = -1e9;
 // (A prompt page loaded before the rename to rax listens for the old names
@@ -3549,7 +3553,7 @@ addEventListener('wheel', (e) => {
   if (typing() || menu) return;
   const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   // (Through the body's own eye, or a pinch anywhere: the lens. Behind the body, a plain scroll is still how far back the camera hangs.)
-  if (seat >= 0 && (!third || e.ctrlKey)) { wheelZoom = clamp(wheelZoom - Math.max(-120, Math.min(120, lines)) * (e.ctrlKey ? 0.02 : 0.0045), 0, 1); wheelAt = performance.now(); return; }
+  if (seat >= 0 && (!third || e.ctrlKey)) { wheelZoom = clamp(wheelZoom - Math.max(-120, Math.min(120, lines)) * (e.ctrlKey ? 0.02 : -0.0045), 0, 1); wheelAt = performance.now(); return; }
   if (seat < 0 || !third) return;
   boomLength = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boomLength * Math.exp(Math.max(-120, Math.min(120, lines)) * 0.004)));
   keepBoom();
@@ -4781,7 +4785,7 @@ if (hosted) {
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || e.origin !== location.origin || !['rax:sheet', 'dool:sheet'].includes(e.data?.type)) return;
     // The prompt's pixel grid rides along: our pixels become its pixels.
-    if ('grid' in e.data) view.grid(e.data.grid);
+    if ('grid' in e.data) { view.grid(e.data.grid); showWorld(); }
     // And its theme: a light prompt sits over the day room, a dark one over the night.
     if ('dark' in e.data) view.theme(e.data.dark);
     // A room asked for by address (aesthetic.computer/botbop, rax~room).
