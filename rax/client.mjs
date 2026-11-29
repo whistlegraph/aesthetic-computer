@@ -3461,6 +3461,13 @@ let rtArmed = true, rtFiredAt = -Infinity, rtCurve = [];
 // 🎞️ The replay: `at` when this body went down and `tick` the room's tick then. REPLAY_WAIT after it, the REPLAY_BACK seconds before it are shown again, on to a little past the end, and round again while the body lies.
 const REPLAY_WAIT = 900, REPLAY_BACK = 2.6, REPLAY_ON = 0.35;
 let replayLog = [], replay = null, stains = [];
+// (A body in the replay is shown on its own steps, as it is live: the room takes a body's moves in bursts, several in one tick and none in the next, so by the room's ticks it stands and jumps, and a fall, a metre a tick, was seen to skip. Counted back from the step it died on, one step a tick, it goes as it went.)
+function replayBody(i, again) {
+  let end = null;
+  for (let k = replayLog.length - 1; k >= 0; k--) if (replayLog[k].tick <= replay.tick) { end = replayLog[k]; break; }
+  const last = end?.moves?.[i];
+  return Number.isFinite(last) ? interpolate(replayLog, last + (again - replay.tick), i, 0, true) : interpolate(replayLog, again, i);
+}
 function replayTick(now) {
   if (!replay || seat < 0 || player?.alive !== false) { if (replay && player?.alive !== false && now - replay.at > 400) replay = null; return null; }
   const since = now - replay.at - REPLAY_WAIT;
@@ -4368,6 +4375,7 @@ function step(now, xr) {
   }
   const displayed = presentation.sample(debt / DT, elapsed);
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
+  if (raxDebug) window.raxReplayAt = replay && replayLog.length ? (() => { const t = replayTick(now); const p = t === null ? null : replayBody(seat, t); return p ? [t, p.x, p.y, p.z] : null; })() : null; // (?debug: where this body is in the replay this frame)
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
@@ -4414,7 +4422,7 @@ function step(now, xr) {
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
   const again = replayTick(now), then = again === null ? null : replayLog.find((s) => s.tick >= again) || replayLog.at(-1);
   const shownPlayers = connected ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
-    if (again !== null) return interpolate(replayLog, again, i); // 🎞️ (everyone as they were)
+    if (again !== null) return replayBody(i, again); // 🎞️ (everyone as they were)
     if (i === seat) return interpolate(history, tick, i);
     const { p, guessed } = shownBody(i, tick, now);
     return remoteEase.sample(i, p, guessed, elapsed);
