@@ -4580,7 +4580,7 @@ function step(now, xr) {
     }),
     courtyard: sky,
     drones: shownDrones,
-    heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || null,
+    heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: again !== null,
     stains,
     downCursor: downed() ? downCursor : null, // 🖱️ where the tap's mark is, moved by the mouse

@@ -145,8 +145,19 @@ function legendRows(input, held = {}, table = LEGEND) {
               ? { text: part, color: THEME.dim }
               : { cap: part[0], lit: lit(part[1]) },
           );
-    return colourRow(spans);
+    return Object.assign(colourRow(spans), { legend: true }); // (marked, so a small screen can say it in its keys alone: briefRow)
   });
+}
+// 🔘 A row of the controls said short, for a small screen (2026-11-28, @jeffrey: "just list available buttons … only show action name when button is pressed"): its keys stand alone, and a key's action is named only while that key is down.
+function briefRow(row) {
+  const out = []; let lit = false;
+  for (const s of row) {
+    if (s.cap || s.badge) { lit = lit || !!s.lit; out.push(s); }
+    else if (s.text && !/[a-z0-9]/i.test(s.text)) { lit = false; if (out.length && out[out.length - 1].text !== ' ') out.push({ text: ' ', color: s.color }); }
+    else if (lit) out.push(s);
+  }
+  while (out.length && out[out.length - 1].text === ' ') out.pop();
+  return out;
 }
 // Verbs take their colours and each key cap the colour of the action it
 // leads to (the next verb); separators stay dim.
@@ -2249,6 +2260,8 @@ export async function createView(canvas) {
     })();
     const clockBox = bare ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (clockFace.wait === null ? 8 : 11) * hud.unit);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, 'tr', 11 * hud.unit, 9 * hud.unit) : null;
+    // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
+    const triggerBox = trigger && !bare && !radial && !menu && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
     let sideRegions = []; // 📦 the packing inside the lines beside the face cam (drawn with the debugging layer)
     function hudOverlay(id, mesh, width, height) {
       if ((camera?.face || stats) && mesh.length) {
@@ -3570,9 +3583,11 @@ export async function createView(canvas) {
                       : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)),
                   )),
             ];
+      // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
+      const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * 0.26;
       let visible = rows.slice(
         -Math.max(3, Math.floor((height - 2 * safeY) / (11 * unit)) - 3),
-      ).map((r) => clipSpans(r, columns));
+      ).map((r) => clipSpans(brief && r.legend ? briefRow(r) : r, columns)).filter((r) => r.length);
       // 📐 The controls give way to a small screen (a narrow window, a page zoomed in): while they are wider than two fifths of it, or taller than a third, the top rows go, down to the last (the hint for what is aimed at). They come back as the screen grows.
       if (!prompt.open && !saying)
         while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * 0.4 || visible.length * 14 * unit > height / 3)) visible = visible.slice(1);
@@ -4205,8 +4220,8 @@ export async function createView(canvas) {
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
       // 🦷 A boss's bar, at the top of the screen in the middle while it is out: its symbol, its name, and under them a bar cut in as many segments as it has stages. The stages already broken are dark, the one it is in is as full as the rounds it has left, the ones to come are full. White and blinking while nothing can hurt it.
-      if (boss && ENEMIES[boss.kind]?.stages) {
-        const { unit } = hud, record = ENEMIES[boss.kind], n = record.stages.length, seg = 46, gap = 3, wide = n * seg + (n - 1) * gap, name = [{ text: record.name.toLowerCase(), color: 0xffe9a8 }];
+      if (boss && ENEMIES[boss.kind]) {
+        const { unit } = hud, record = ENEMIES[boss.kind], n = record.stages?.length || 1, seg = 46, gap = 3, wide = n * seg + (n - 1) * gap, name = [{ text: record.name.toLowerCase(), color: 0xffe9a8 }];
         const at = hudPack.reserve('boss', 'tc', (wide + 4) * unit, 26 * unit);
         const m = model(({ rect: worldRect, text }) => {
           const rect = flip(worldRect);
@@ -4811,14 +4826,14 @@ export async function createView(canvas) {
       projector.overlay(m, W, H);
     }
     // 🔫 The trigger's travel, bottom centre, with a gun in hand on a pad: its pressure over the last second as a line, the break point across it (the shot goes as the line crosses it) and under that the point it must come back to. The line is white, green for the moment after it breaks, and dim while the trigger has yet to be let back.
-    if (trigger && !bare && !radial && !menu && !xr) {
+    if (triggerBox) {
       // 🔫 One small picture, at the left: the gun from its side, and the finger's pressure drawn inside its slide (the line of the last moments, the break a red row across it), the trigger going back as it is squeezed, and the flash out of the muzzle at a shot. (It was a gun and a chart beside it, in the middle, until 2026-11-28.)
       const { unit } = hud, cols = 30, rows = 6;
       // (At the bottom of the screen in the middle, room asked of the pack, and on nothing: no plate behind it. It stood over the face cam at the left on a dark plate until 2026-11-28.)
       // (Its name over it and its rounds under it, neither on the other: the gun's own $code centred above the slide, and below the grip a row of rounds, one mark for each the magazine holds, the spent ones dim and the last three red. No number: they are counted by looking. 2026-11-28.)
       const codeSaid = trigger.code ? `$${trigger.code}` : '', rounds = Number.isFinite(ammo) ? ammo : null, kind = trigger.kind || 'pistol';
       if (rounds !== null) magazine = Math.max(rounds, trigger.code === magazineOf ? magazine : 0); magazineOf = trigger.code;
-      const at = hudPack.reserve('trigger', 'bc', 52 * unit, 46 * unit), gx = at.x - W / 2 + 2 * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
+      const at = triggerBox, gx = at.x - W / 2 + 2 * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
       const fresh = now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect);

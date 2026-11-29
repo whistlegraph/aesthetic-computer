@@ -68,9 +68,57 @@ const MOLAR_CORE = `; Brass Molar core
   (orb -.22 .16 .56 .09 6)
   (orb .22 .16 .56 .09 6))`;
 
+// 🪜 The ladder's hand-made rungs (step 2 of the paper, 2026-11-28). Nothing here is generated.
+const GNAT = `; Gnat
+(move 0 (* .05 (sin (* time 18))) 0
+  (ink 214 220 90)
+  (orb 0 0 0 .2 8)
+  (ink 240 250 255)
+  (slab -.44 .04 -.1 -.12 .08 .12)
+  (slab .12 .04 -.1 .44 .08 .12)
+  (ink 40 44 30)
+  (orb -.08 .05 .17 .05 6)
+  (orb .08 .05 .17 .05 6)
+  (ink 200 60 40)
+  (slab -.02 -.1 .16 .02 -.04 .3))`;
+const ANVIL = `; Anvil Jaw
+(move 0 (* .05 (sin (* time 3))) 0
+  (ink 70 76 92)
+  (slab -.55 -.1 -.45 .55 .5 .45)
+  (ink 96 104 124)
+  (slab -.6 .5 -.5 .6 .62 .5)
+  (ink 50 54 66)
+  (slab -.5 -.55 -.35 .5 -.2 .5)
+  (ink 255 96 40)
+  (orb -.25 .22 .46 .1 6)
+  (orb .25 .22 .46 .1 6)
+  (ink 230 230 220)
+  (slab -.4 -.2 .44 -.25 -.08 .5)
+  (slab -.1 -.2 .44 .1 -.08 .5)
+  (slab .25 -.2 .44 .4 -.08 .5))`;
+const BISHOP = `; Glass Bishop
+(move 0 (* .1 (sin (* time 2))) 0
+  (ink 120 200 230)
+  (slab -.35 -.8 -.35 .35 .2 .35)
+  (ink 170 230 250)
+  (slab -.25 .2 -.25 .25 .6 .25)
+  (ink 220 245 255)
+  (orb 0 .78 0 .2 8)
+  (ink 255 80 160)
+  (slab -.36 -.1 .3 .36 0 .37)
+  (ink 20 30 50)
+  (orb -.12 .36 .26 .06 6)
+  (orb .12 .36 .26 .06 6))`;
+
 export const ENEMIES = {
   // Record zero: what the tower has always thrown. One round, and it is drawn by the page's own head (no body).
   head: { id: 'head', tier: 'fodder', name: 'red head', hp: 1, r: 0.42, move: 'seek', body: null },
+  // Fodder, the second kind: small and quick, and it does not come straight (it weaves across its way).
+  gnat: { id: 'gnat', tier: 'fodder', name: 'gnat', hp: 1, r: 0.3, pace: 1.35, move: 'weave', body: GNAT },
+  // Tough: slow and heavy; three rounds, each of which stops in it.
+  anvil: { id: 'anvil', tier: 'tough', name: 'Anvil Jaw', hp: 3, r: 0.6, pace: 0.75, move: 'drift', body: ANVIL },
+  // Elite: named, with a bar of its own at the top while it is out; eight rounds; it goes round and comes in.
+  bishop: { id: 'bishop', tier: 'elite', name: 'Glass Bishop', symbol: 'skull', hp: 8, r: 0.8, pace: 1.1, move: 'orbit', body: BISHOP },
   'brass-molar': {
     id: 'brass-molar', tier: 'boss', name: 'Brass Molar', symbol: 'tooth',
     stages: [
@@ -83,3 +131,14 @@ export const ENEMIES = {
 export const BOSSES = ['brass-molar'];
 // Which boss closes a wave, or null: every BOSS_EVERY-th wave has one, in turn.
 export const bossFor = (wave) => (wave > 0 && wave % BOSS_EVERY === 0 ? BOSSES[(wave / BOSS_EVERY - 1) % BOSSES.length] : null);
+// 🪜 What a wave is made of (the paper's ladder, by hand): wave n holds n + 1; the first two are fodder only; from the third, one in four is tough (four at the most); from the fifth one elite, from the ninth two; and fodder is never under half. From the second wave half the fodder are gnats. The order is the tower's: fodder first and mixed, the tough among them, an elite last. (`random`: the room's own, so a room's waves can be told again.)
+export function waveOf(wave, count = wave + 1, random = Math.random) {
+  let elite = wave >= 9 ? 2 : wave >= 5 ? 1 : 0, tough = wave >= 3 ? Math.min(4, Math.max(1, Math.floor(count / 4))) : 0;
+  while (elite + tough > count / 2 && tough > 0) tough--;
+  while (elite > count / 2 && elite > 0) elite--;
+  const fodder = count - elite - tough, list = [];
+  for (let n = 0; n < fodder; n++) list.push(wave >= 2 && n % 2 === 1 ? 'gnat' : 'head');
+  for (let n = 0; n < tough; n++) list.splice(Math.min(list.length, 1 + Math.floor(random() * list.length)), 0, 'anvil');
+  for (let n = 0; n < elite; n++) list.push('bishop');
+  return list;
+}

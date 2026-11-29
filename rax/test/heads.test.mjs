@@ -277,3 +277,33 @@ test('every third wave ends with a boss: it comes when the heads are down, takes
   assert.ok(m.events.some((e) => e.type === 'bossdown' && e.attacker === seat)); assert.equal(m.snapshot().players[seat].kills, 1);
   assert.equal(m.snapshot().boss, undefined);
 });
+
+test('the ladder: a wave is made of tiers, a tough one takes its rounds and stops them, an elite has its own count, and fodder falls to one', async () => {
+  const { ENEMIES, waveOf } = await import('../enemies.mjs');
+  let k = 0; const dice = () => ((k++ * 0.37) % 1);
+  for (const wave of [1, 2, 3, 4, 5, 6, 9, 12]) {
+    const list = waveOf(wave, wave + 1, dice), tier = (t) => list.filter((id) => ENEMIES[id].tier === t).length;
+    assert.equal(list.length, wave + 1);
+    assert.ok(tier('fodder') >= list.length / 2, `fodder is never under half (wave ${wave})`);
+    assert.equal(tier('tough') > 0, wave >= 3); assert.equal(tier('elite'), wave >= 9 ? 2 : wave >= 5 ? 1 : 0);
+    assert.ok(!list.includes('gnat') || wave >= 2);
+  }
+  // A tough one in the air: three rounds, the first two stop in it.
+  const { m, seat } = stage();
+  for (let n = 0; n < HZ; n++) m.step();
+  const h = m.heads[0], rec = ENEMIES.anvil;
+  const far = () => Object.assign(m.seats[seat].player, { x: -7, z: -7, alive: true, health: 100 });
+  const anvil = { ...h, id: 'head-a', kind: 'anvil', tier: 'tough', r: rec.r, pace: rec.pace, move: rec.move, shots: rec.hp, max: rec.hp, x: 3, y: 3, z: 5, vx: 0, vy: 0, vz: 0 };
+  const behind = { ...h, id: 'head-b', x: 3, y: 3, z: 6.6, vx: 0, vy: 0, vz: 0 };
+  m.heads = [anvil, behind]; m.headsOwed = 0; m.headQueue = []; m.events = [];
+  const shoot = () => { m.bullets.push({ x: 3, y: 3, z: anvil.z - 1.2, vx: 0, vy: 0, vz: 32, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 9100 + m.tick, tally: { n: 0 } }); Object.assign(anvil, { x: 3, y: 3, vx: 0, vy: 0, vz: 0 }); Object.assign(behind, { x: 3, y: 3, z: anvil.z + 1.6, vx: 0, vy: 0, vz: 0 }); far(); m.step(); far(); m.step(); };
+  shoot(); assert.equal(anvil.shots, 2); assert.ok(m.heads.includes(anvil) && m.heads.includes(behind), 'the round stopped in it');
+  shoot(); assert.equal(anvil.shots, 1); assert.equal(m.events.filter((e) => e.type === 'bosshit').length, 2);
+  shoot(); assert.ok(!m.heads.includes(anvil), 'the third ends it');
+  assert.equal(m.snapshot().players[seat].kills >= 1, true);
+  // An elite out: the snapshot says its count, for the bar.
+  const bishop = { ...h, id: 'head-e', kind: 'bishop', tier: 'elite', r: 0.8, pace: 1.1, move: 'orbit', shots: 8, max: 8, x: 4, y: 4, z: 6 };
+  m.heads = [bishop];
+  assert.deepEqual(m.snapshot().elite, { kind: 'bishop', stage: 0, hp: 8, max: 8 });
+  assert.deepEqual(m.snapshot().heads[0].slice(5), ['bishop', 0]);
+});
