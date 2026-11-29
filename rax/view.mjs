@@ -2652,7 +2652,7 @@ export async function createView(canvas) {
     // 📺 (…and since 2026-11-29, @jeffrey: "shouldnt be scanlined … in its own 3d space … zoom out of the main buffer to start the replay … an old crt … glow": the replay begins as the whole screen and the eye draws back from it, until it is the tube of a television standing in the dark, lit by its own picture, drifting a little as a thing looked at in a room does. Standing up, the eye goes back in.)
     const taping = replaying && !xr && !bare;
     // 📟 (On the deck it goes the other way: the deck is small in the left hand, low at the left of the view, and the eye goes in to it until its screen is what is watched; put away, it goes back down to the hand. "the camera zooms into it … and then you can leave it".)
-    if (taping) tapeHeld = replayHeld;
+    if (taping) tapeHeld = true; // (every replay is on the deck now, a death's too: "the replays should be from the deck right?", 2026-11-29. `replayHeld` is only whether it was taken out by hand, and so can be put away.)
     tapeOut += ((taping ? 1 : 0) - tapeOut) * Math.min(1, camDt * (taping ? (tapeHeld ? 2.4 : 3.2) : tapeHeld ? 5 : 9));
     if (tapeOut < 0.003) { tapeOut = 0; tapeHeld = false; }
     const tapeK = tapeOut * tapeOut * (3 - 2 * tapeOut), tapeFrom = tapeHeld ? 0.2 : 1, tape = tapeK > 0 ? tapeFrom + (TAPE - tapeFrom) * tapeK : 0;
@@ -4836,7 +4836,7 @@ export async function createView(canvas) {
         for (let n = 0; n < 10; n++) { const w = hw * (0.9 + n * 0.16); rect(cx - w, floor - (n + 1) * 3 * unit, mid, 2 * w, 2 * unit, blend(dark, glow, 0.5 * flick * (1 - n / 10) ** 1.6 * k)); }
         // (What the deck says, under the set: the word at the right; at the left how fast the tape is going and which camera it is.)
         if (replaying) {
-          drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: tapeHeld ? `${replayWhole ? 'game' : 'replay'}  r: put away` : 'replay', color: on ? 0xff3b3b : 0xffffff }], R - (tapeHeld ? 96 : 36) * unit, B - b - 16 * unit, unit, { shadow: INK });
+          drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: replayHeld ? `${replayWhole ? 'game' : 'replay'}  r: put away` : 'replay', color: on ? 0xff3b3b : 0xffffff }], R - (replayHeld ? 96 : 36) * unit, B - b - 16 * unit, unit, { shadow: INK });
           drawSpans({ rect, text }, [{ text: replayRate < 0.99 ? '> ' : '>> ', color: 0x7dff7a }, { text: `x${replayRate < 0.99 ? replayRate.toFixed(2) : '1'}  cam ${replayPass + 1}`, color: 0x9aa0b0 }], L + 40 * unit, B - b - 16 * unit, unit, { shadow: INK });
         }
       });
@@ -4875,7 +4875,24 @@ export async function createView(canvas) {
       if (!afraid && eased > 0) color = mix(color, 0xff3b3b, eased); // (toward a threat's red and back from it, from whatever it was)
       // 😱 (Falling, the face grows the whole way down: and it shakes harder as it does.)
       const fell = falling ? Math.min(1, Math.max(0, -me.y / TOWER_DROP)) : 0, faceK = 2 + Math.round(fell * 2); // (a little: two units a square at the edge, four at the street. Still a cursor. It grew to twelve, most of the screen, for an hour on 2026-11-28.)
-      if (afraid) {
+      // 😠 With no weapon, the thing that is coming is all there is to look at (2026-11-29, @jeffrey: "enemy sprites only showing up when we are weaponless … they should replace that center weaponless cursor cuz they are about to kill u so u are only interfacing with them"): the cursor is the enemy itself, flat, its own sprite (enemies.mjs `face`, or its body, by profile.mjs) as it is this moment, on the cursor's dark plate, shaking harder the nearer it is and flashing red, the metres under it. Armed, there is no sprite: the bracket is the cursor. (Falling is still the frightened face, and so is a thing with no sprite.)
+      const foe = afraid && !falling && threatHead ? enemyFace(threatHead[5] || 'head', threatHead[6] || 0) : null;
+      if (foe) {
+        const G = 22, pic = profile(sourceFrame(foe, Math.floor(worldTime * 12) / 12).vertices, { cols: G, rows: G });
+        const rage = Math.max(0.25, Math.min(1, 6 / Math.max(1, threat))), beat = Math.floor(now / 55), hot = Math.floor(now / 140) % 2 === 0;
+        const jx = Math.round(Math.sin(beat * 12.9898) * 1.5 * rage) * unit, jy = Math.round(Math.sin(beat * 78.233) * 1.5 * rage) * unit, said = `${threat.toFixed(0)}m`;
+        projector.overlay(model(({ rect: worldRect, small }) => {
+          const rect = flip(worldRect), h = (G / 2) * unit;
+          rect(-h - unit + jx, -h - unit + jy, 0.000004, 2 * h + 2 * unit, 2 * h + 2 * unit, 0x10131c);
+          for (let row = 0; row < G; row++) for (let col = 0; col < G; col++) {
+            const c = pic.pixels[row * G + col];
+            if (c < 0) continue;
+            const ink = hot ? (Math.min(255, ((c >> 16) & 255) + Math.round(110 * rage)) << 16) | (Math.round(((c >> 8) & 255) * (1 - 0.45 * rage)) << 8) | Math.round((c & 255) * (1 - 0.45 * rage)) : c;
+            rect(-h + col * unit + jx, h - (row + 1) * unit + jy, 0, unit, unit, ink);
+          }
+          small(said, unit, -h - 10 * unit - unit, 0.000002, unit, INK); small(said, 0, -h - 10 * unit, 0, unit, hot ? 0xff3b3b : 0xffe066);
+        }), W, H);
+      } else if (afraid) {
         const far = falling ? Math.max(0, me.y + TOWER_DROP - 1.6) : threat;
         const said = `${far.toFixed(0)}m`, close = !falling && threat < 6, quick = (falling || threat < 8) && Math.floor(now / 140) % 2, ink = falling ? [0xff3b3b, 0xffe066, 0x7dff7a, 0x00ffff, 0xb46bff, 0xff7ac8, 0xffffff][Math.floor(now / 90) % 7] : quick ? 0xff3b3b : 0xffe066; // (falling: every colour in turn)
         // (It lives: it blinks now and then; it cries, a tear running down from each eye in turn; and with the head right on it, it winces: eyes screwed shut, teeth set, shaking. Afraid, not angry.)
@@ -5000,26 +5017,6 @@ export async function createView(canvas) {
         box = { left: Math.round(threatBox.left), right: Math.round(threatBox.right), bottom: Math.round(threatBox.bottom), top: Math.round(threatBox.top) };
         arm = Math.max(4 * unit, Math.min(12 * unit, Math.floor(Math.min(box.right - box.left, box.top - box.bottom) / 4 / unit) * unit));
         // (The metres under the bracket, wherever the head has taken it.)
-        // 😠 And over the bracket the thing itself, flat and angry: its own body's picture, taken from its model as it is this moment (profile.mjs), so each kind has its own face and its own way of moving there. It shakes, harder the nearer it is, and flashes red.
-        const kindBody = threat !== null && threatHead ? enemyFace(threatHead[5] || 'head', threatHead[6] || 0) : null;
-        if (kindBody) {
-          const G = 18, face = profile(sourceFrame(kindBody, Math.floor(worldTime * 12) / 12).vertices, { cols: G, rows: G });
-          const rage = Math.max(0.25, Math.min(1, 6 / Math.max(1, threat))), beat = Math.floor(now / 55);
-          const jx = Math.round(Math.sin(beat * 12.9898) * 1.5 * rage) * unit, jy = Math.round(Math.sin(beat * 78.233) * 1.5 * rage) * unit, hot = Math.floor(now / 140) % 2 === 0;
-          // (In the cursor itself: far off, where the thing is a few squares and the bracket is small, its sprite is the cursor's middle and says what it is; near, where the thing fills the bracket, the sprite sits in the bracket's upper right corner, out of the aim.)
-          const roomy = box.right - box.left > (2 * G + 8) * unit;
-          const fx = (roomy ? box.right - (G + 2) * unit : Math.round((box.left + box.right) / 2 / unit) * unit - (G / 2) * unit) + jx, fy = (roomy ? box.top - 2 * unit : Math.round((box.bottom + box.top) / 2 / unit) * unit + (G / 2) * unit) + jy;
-          projector.overlay(model(({ rect: worldRect }) => {
-            const rect = flip(worldRect);
-            for (let row = 0; row < G; row++) for (let col = 0; col < G; col++) {
-              const c = face.pixels[row * G + col];
-              if (c < 0) continue;
-              const ink = hot ? (Math.min(255, ((c >> 16) & 255) + Math.round(110 * rage)) << 16) | ((((c >> 8) & 255) * (1 - 0.45 * rage)) << 8) | Math.round((c & 255) * (1 - 0.45 * rage)) : c;
-              rect(fx + col * unit + unit, fy - (row + 1) * unit - unit, 0.000002, unit, unit, INK);
-              rect(fx + col * unit, fy - (row + 1) * unit, 0, unit, unit, ink);
-            }
-          }), W, H);
-        }
         if (threat !== null) {
           const said = `${threat.toFixed(0)}m`, lx = (box.left + box.right) / 2, ly = box.bottom - 3 * unit;
           projector.overlay(model(({ small }) => { small(said, lx + unit, ly - unit, 0.000002, unit, INK); small(said, lx, ly, 0, unit, 0xff3b3b); }), W, H);

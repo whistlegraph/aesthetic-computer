@@ -243,6 +243,23 @@ export function createRaxServer({
   const stallLog = []; // 🧊 The newest stalls clients reported (GET /stalls).
   let stallRevision = 'local';
   // 👣 Who came in and how they moved, kept beside the stores (walks.mjs).
+  // 🧍 An idle body is only in the room while somebody is at one of its person's screens (2026-11-29, @jeffrey: "they are just idle so are they actually present or not … shouldnt they be kicked by now?"). A body stood for a page that looks on, or left standing by a screen that stepped back to a drone, stayed for as long as any tab of that person was open, behind another window or on its paper for hours. Now it goes AWAY_MS after the last sign that someone is there: a screen of theirs seated anywhere, or a drone's eye heard of (a page says where its eye is about once a second, and only while it is drawing the room). It is stood again the moment an eye of theirs is heard.
+  const AWAY_MS = 120000, awaySince = new Map();
+  let awaySwept = 0;
+  function sweepAway() {
+    const now = (awaySwept = Date.now());
+    for (const [roomKey, room] of rooms) for (const key of [...room.parked.keys()]) {
+      if (typeof key !== 'string') continue;
+      const at = `${roomKey}\n${key}`;
+      const here = [...connections].some((c) => c.ready && (c.handle?.toLowerCase() || c.owner) === key && (c.seat >= 0 || (c.look && now - c.look.at < 15000)));
+      if (here) { awaySince.delete(at); continue; }
+      if (!awaySince.has(at)) { awaySince.set(at, now); continue; }
+      if (now - awaySince.get(at) < AWAY_MS) continue;
+      awaySince.delete(at);
+      if (room.unpark(key)) room.assign();
+    }
+    for (const at of [...awaySince.keys()]) { const [roomKey, key] = at.split('\n'); if (!rooms.get(roomKey)?.parked.has(key)) awaySince.delete(at); }
+  }
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
   const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
@@ -1897,8 +1914,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         }
       }
       // 👀 Where someone looking on has their eye, kept for the map alone.
-      if (data?.type === 'look' && member.seat < 0 && [data.x, data.y, data.z, data.yaw].every(Number.isFinite))
+      if (data?.type === 'look' && member.seat < 0 && [data.x, data.y, data.z, data.yaw].every(Number.isFinite)) {
         member.look = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, 0, 50000), z: clamp(data.z, -4000, 4000), yaw: data.yaw, at: Date.now() };
+        // 🧍 (Back at the page: a drone whose person's idle body went while they were away has it stood again.)
+        const who = member.handle?.toLowerCase();
+        if (who && member.ready && member.drone && !room.counterpart(who, member, true) && ![...rooms.values()].some((r) => r.parked.has(who)) && room.stand(member)) room.assign(member.handle);
+      }
       // Where a screen asked for at (x, z) stands: in the room, and never on the car, in its shaft or across its door.
       const screenAt = (d) => ({
         ...((x, z) => (hasCar(key) ? clearOfCar(x, z) : { x, z }))(clamp(Number(d.x) || 0, -halfOf(key) + 1, halfOf(key) - 1), clamp(Number(d.z) || 0, -halfOf(key) + 1, halfOf(key) - 1)),
@@ -2172,6 +2193,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       horde?.step();
       tellBeyond();
+      if (Date.now() - awaySwept > 5000) sweepAway();
       if (Date.now() - flightAt > 2000) keepFlights();
       for (const [key, room] of rooms) {
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
