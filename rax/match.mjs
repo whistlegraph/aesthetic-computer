@@ -684,6 +684,7 @@ export class Match {
           this.zombies = this.zombies.filter((z) => z !== zombie);
           this.zombieKills.push(zombie.id);
           this.streak(b);
+          if (this.seats[b.owner]) this.seats[b.owner].kills = (this.seats[b.owner].kills || 0) + 1;
           // (👹 A flying head has no body to come apart as: it bursts where it is.)
           // (`off`: where on the head the round struck, from its middle, each way -1 to 1: its bits are thrown from that side.)
           if (zombie.head) this.stain(zombie.x, zombie.z, 0.9, dir);
@@ -946,8 +947,9 @@ export class Match {
           if (p.alive && p.y < FALL_Y) {
             p = { ...p, y: FALL_Y, health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + Math.round(HZ * (this.waves ? HEAD.down : 2.5)) };
             this.deaths.push({ seat: p.seat, attacker: -1, fell: true });
+            s.deaths = (s.deaths || 0) + 1;
             this.emit('frag', { seat: p.seat, attacker: -1 });
-            this.emit('gib', { seat: p.seat, attacker: -1, kind: 'blast', zone: 'legs', at: { x: p.x, y: p.y - 0.8, z: p.z }, hit: { x: p.x, y: p.y - 1.6, z: p.z }, dir: { x: 0, y: -1, z: 0 } });
+            this.emit('gib', { seat: p.seat, attacker: -1, kind: 'blast', zone: 'legs', fell: 1, at: { x: p.x, y: p.y - 0.8, z: p.z }, hit: { x: p.x, y: p.y - 1.6, z: p.z }, dir: { x: 0, y: -1, z: 0 } }); // (`fell`: on the street, from the roof: the page makes it a big one and marks the street)
             s.last = {};
           }
         } else if (c) {
@@ -1185,6 +1187,9 @@ export class Match {
     if (killer) killer.score += attacker === seat ? -1 : 1;
     this.deaths.push({ seat, attacker });
     this.emit('frag', { seat, attacker });
+    // 📋 The board on the clock tower: each seat's kills and deaths while it sits (snapshot players).
+    if (this.seats[seat]) this.seats[seat].deaths = (this.seats[seat].deaths || 0) + 1;
+    if (killer && attacker !== seat) this.seats[attacker].kills = (this.seats[attacker].kills || 0) + 1;
     if (this.phase === 'playing' && killer?.score >= FRAG_LIMIT) {
       this.phase = 'finished';
       this.winner = attacker;
@@ -1296,7 +1301,7 @@ export class Match {
       phase: this.phase,
       until: this.until,
       winner: this.winner,
-      players: this.seats.map((s) => s && { ...s.player }),
+      players: this.seats.map((s) => s && { ...s.player, kills: s.kills || 0, deaths: s.deaths || 0 }),
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
       ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1, ...(b.rider >= 0 && b.from && this.tick - b.lidAt < 60 ? b.from.map((v) => Math.round(v * 100) / 100) : [])]) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are.

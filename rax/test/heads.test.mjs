@@ -224,3 +224,21 @@ test('a plain roof is its block and nothing round it, and the city is its tower,
   const { PLAIN_ROOF, roofBoxes, WORLD } = await import('../world.mjs');
   assert.equal(PLAIN_ROOF, false, 'the tests keep the full roof'); assert.ok(roofBoxes(WORLD).length > 20);
 });
+
+test('the board: a seat\'s kills and deaths are told with its body, and a fall to the street says it fell', async () => {
+  const { FALL_Y, WORLD, roofBoxes } = await import('../world.mjs');
+  const { m, seat } = stage();
+  m.setWalls(roofBoxes(WORLD));
+  for (let k = 0; k < HZ; k++) m.step();
+  const h = m.heads[0];
+  m.heads = [{ ...h, x: 3, y: 3, z: 4, vx: 0, vy: 0, vz: 0 }]; m.headsOwed = 0;
+  m.bullets = [{ x: 3, y: 3, z: 2, vx: 0, vy: 0, vz: 32, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 701, tally: { n: 0 } }];
+  for (let k = 0; k < 6; k++) m.step();
+  assert.deepEqual([m.snapshot().players[seat].kills, m.snapshot().players[seat].deaths], [1, 0]);
+  m.heads = []; m.events = [];
+  Object.assign(m.seats[seat].player, { x: 0, y: FALL_Y - 1, z: -70, alive: true, onGround: false });
+  m.seats[seat].queue.push({ seq: 9000, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: 0 });
+  m.step();
+  assert.ok(m.events.some((e) => e.type === 'gib' && e.fell));
+  assert.deepEqual([m.snapshot().players[seat].kills, m.snapshot().players[seat].deaths], [1, 1]);
+});

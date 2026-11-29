@@ -1182,6 +1182,7 @@ export async function createView(canvas) {
   const sparkModels = SPARK.map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   // 🌫️ Smoke (a wave's, out of the clock tower): puffs, each a block of one grey, that are born over two seconds, rise and slow, turn, swell to several times their size and shrink away at the end. Nothing is half-clear, so a puff thins by getting small.
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c) => model(({ box }) => box(0, 0, 0, 1, 1, 1, c, tint(c, 0.8), tint(c, 0.9))));
+  const streetMarks = [], splashModels = [0x8f1119, 0x7a0c14, 0xb5151f, 0x5e0810].map((c) => model(({ box }) => box(0, 0, 0, 0.42, 0.42, 0.42, c, c, c))); // 🏙️ what a fall leaves on the street, and what it throws up there
   const sparkles = [],
     partCounts = new Map();
   // 🚁 A drone that is no longer there went in a puff of its own grey (it took its body, or left).
@@ -1657,6 +1658,18 @@ export async function createView(canvas) {
     if (e.at && e.type === 'cancel') burst(e.at.x, e.at.y, e.at.z, 16, 0.9);
     if (e.at && e.type === 'hit') burst(e.at.x, e.at.y + 0.6, e.at.z, 10, 0.7);
     if (e.at && e.type === 'gib') {
+      // 🏙️ Off the roof and on to the street: a big one. Blood thrown out wide round where it struck, and a mark left on the street that stays (the last sixteen), to be looked down at from the roof.
+      if (e.fell) {
+        burstColor(e.at.x, e.at.y + 0.4, e.at.z, 70, splashModels);
+        const r = (n) => { const v = Math.sin((e.at.x * 12.9898 + e.at.z * 78.233 + n * 37.719) * 43758.5453); return v - Math.floor(v); };
+        streetMarks.push({ x: e.at.x, z: e.at.z, model: model(({ box }) => {
+          for (let n = 0; n < 22; n++) {
+            const a = r(n) * Math.PI * 2, far = n < 4 ? r(n + 50) * 0.8 : 0.8 + r(n + 50) ** 0.7 * 4.2, size = n < 4 ? 2.2 + r(n + 90) * 1.6 : 0.3 + r(n + 90) * 1.3, c = [0x7a0c14, 0x8f1119, 0x5e0810][n % 3];
+            box(Math.cos(a) * far, n * 0.002, Math.sin(a) * far, size, 0.02, size * (0.6 + r(n + 130) * 0.8), c, c, c);
+          }
+        }) });
+        if (streetMarks.length > 16) streetMarks.shift();
+      }
       // 🩸 The body comes down as a ragdoll or comes apart (gore.mjs), from how it last stood.
       const was = e.zombie ? null : lastPose.get(e.seat), fresh = was && performance.now() - was.at < 1500; // (a zombie shares a seat's colour, not its pose)
       gore.gib(e, fresh ? was : { x: e.at.x, base: e.at.y - 0.9, z: e.at.z, yaw: 0, pitch: 0 });
@@ -2046,6 +2059,7 @@ export async function createView(canvas) {
     roof = false, // 🏙️ the room is a roof over a street (a platform): the planet and its hollow are not under it
     ammo = null, // 🔫 rounds left in the gun in hand, or null
     goal = null, // 🎯 { text, count, sub, color }: what there is to do here, across the top of the screen
+    board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
@@ -2976,6 +2990,11 @@ export async function createView(canvas) {
         const part = (Date.now() % 1000) / 250, q = Math.floor(part), fresh = part - q < 0.45, kickNow = q % 2 === 0 && part - q < 0.3, gap = 2.1;
         for (let k = 0; k < 4; k++) draw(clockLamps[k === q && fresh ? (k % 2 ? 1 : 3) : kickNow ? 2 : 0], c.x + (k - 1.5) * gap, c.y - c.r - 4.8, z, 0, 0, k === q && fresh ? 1.5 : 1);
       }
+      // 📋 The board, under the time and the lamps: everyone with a body here, by handle, with their kills and their deaths, most kills first, six at the most. Large enough to be read from the roof through the zoom.
+      {
+        const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', k: board[m.seat][0], d: board[m.seat][1] })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6);
+        rows.forEach((row, n) => draw(labelModel(`${row.name.slice(0, 14)}  ${row.k} k  ${row.d} d`), c.x, c.y - c.r - 6.6 - n * 1.5, z, 0, 0, 5.5));
+      }
       // ⏳ While a wave is waited for, the wait is on the tower: a row of lamps over the face, one for each second between two bells, lit one by one from the left; the last three red and blinking. Full, the bell.
       if (goal?.tag === 'clock') {
         const n = BELL_MS / 1000, done = Math.floor(Date.now() / 1000) % n, step = (2 * c.r + 2) / n;
@@ -3070,9 +3089,11 @@ export async function createView(canvas) {
         const stride = p.bike ? 0 : Math.min(1, Math.hypot(p.vx, p.vz) / 10),
           right = direction(p.yaw - 90);
         for (const side of [-1, 1]) {
-          const step =
+          // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
+          const flail = roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
+          const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 :
             Math.sin(now / 85 + (side === 1 ? Math.PI : 0)) * stride * 0.65;
-          const armPitch = -0.55 - step * 0.2 - (p.pitch * Math.PI) / 180;
+          const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.55 - step * 0.2 - (p.pitch * Math.PI) / 180;
           draw(
             f.limb,
             p.x + right.x * 0.15 * side,
@@ -3083,7 +3104,7 @@ export async function createView(canvas) {
           );
           // 🧍 A body with a headset riding in it has that headset's hands for its own: each arm runs from the shoulder to the real wrist, and the hand there is the hand as it is (drawn with everyone's hands, above).
           // 🔫 A body with something in hand holds it: the right arm runs from the shoulder to the thing, with the hand on it, where the thing is drawn (not swinging at its side while the gun floats beside it).
-          const grip = !far && side === 1 && !riders.get(i) ? gripOf.get(i) : null;
+          const grip = !flail && !far && side === 1 && !riders.get(i) ? gripOf.get(i) : null;
           if (grip) {
             const sx = p.x + right.x * 0.3, sy = base + 1.4, sz = p.z + right.z * 0.3;
             const dx = grip.x - sx, dy = grip.y - sy, dz = grip.z - sz, length = Math.hypot(dx, dy, dz);
@@ -3157,6 +3178,7 @@ export async function createView(canvas) {
         color: p.crit ? 0xff4422 : p.attacker === seat ? 0xffe066 : 0xffffff });
     }
     projector.cut = cut;
+    if (roof) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
     for (let i = smokes.length - 1; i >= 0; i--) {
       const s = smokes[i], t = (now - s.born) / 1000;
       if (t < 0) continue;
