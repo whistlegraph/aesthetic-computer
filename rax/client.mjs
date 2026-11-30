@@ -4684,7 +4684,7 @@ function step(now, xr) {
       if (flown) inputAt = now; // (not left to the idle tour)
       if (Number.isFinite(flown?.yaw)) yaw = flown.yaw;
       if (!typing() && !radial.open && !panels.hot && !screenHasControls && !xr && !down) {
-        const pressure = clamp((gamepad.rt - 0.025) / 0.975, 0, 1);
+        const pressure = clamp(((gamepad.rt || 0) - 0.025) / 0.975, 0, 1); // (no pad, no trigger: 0, not NaN — a NaN here put every padless drone nowhere, 2026-11-30)
         droneThrust = pressure ** 1.35;
       }
       if (droneThrust > 0 && !boostWasDown) sfx.boostPulse();
