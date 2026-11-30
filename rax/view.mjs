@@ -4018,7 +4018,7 @@ export async function createView(canvas) {
                     // Looking on. (No way in is offered here: signing up
                     // and taking a handle belong to the paper, 2026-11-18.)
                     // (Three short rows, as a walker's are: each key lights while it is down, each action in its colour.)
-                    ...legendRows(input === 'touch' ? 'touch' : controller ? 'pad' : 'keys', held, DRONE_LEGEND),
+                    ...legendRows(input === 'touch' ? 'touch' : input === 'pad' ? 'pad' : 'keys', held, DRONE_LEGEND),
                     ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? '[L3] take body' : '{p} take body', THEME.text))] : []),
                     // Target controls for the drone.
                     ...(objectHint && (focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint.split('\n').map((l) => colourRow(hintSpans(l, THEME.text))) : []),

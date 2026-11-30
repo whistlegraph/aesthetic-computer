@@ -930,9 +930,13 @@ let bumperStart = null;
 const touch = new TouchPad();
 // Use the touch HUD before the first gesture on a phone.
 touch.active = !!window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia?.('(any-pointer: fine)').matches;
-let pointerSource = touch.active ? 'touch' : 'mouse';
+// 🎮 Which hands were last on it, kept across a reload (2026-11-29, @jeffrey: "when rax restarts it doesn't remember I'm a controller user … when we do the live update"). A browser hides a pad from a page until a button is pressed on it after the page loads, so a reload showed the keys' controls and the mouse's pointer until then. 'pad' or 'keys'.
+const keptHands = () => { try { return localStorage.getItem('rax-hands'); } catch { return null; } };
+let padRemembered = keptHands() === 'pad';
+const keepHands = (hands) => { padRemembered = hands === 'pad'; try { if (keptHands() !== hands) localStorage.setItem('rax-hands', hands); } catch {} };
+let pointerSource = touch.active ? 'touch' : padRemembered ? 'pad' : 'mouse';
 for (const type of ['pointerdown', 'pointermove']) {
-  canvas.addEventListener(type, e => { pointerSource = e.pointerType === 'mouse' ? 'mouse' : 'touch'; });
+  canvas.addEventListener(type, e => { pointerSource = e.pointerType === 'mouse' ? 'mouse' : 'touch'; if (e.pointerType === 'mouse' && type === 'pointerdown') keepHands('keys'); });
 }
 const sfx = new Sfx();
 // 🗣️ The game's calls, spoken in @jeffrey's own voice (voice.mjs): each goal is said once as it comes up, on the beat of the room's clock, and the last five seconds before a bell are counted on their seconds.
@@ -4062,7 +4066,8 @@ function step(now, xr) {
       Array.from(pads || []).some(p => p?.connected && p.buttons.some(b => b.pressed || b.value > 0.08))) {
     pointerSource = 'pad';
     inputAt = now;
-  } else if (keys.size) inputAt = now;
+    keepHands('pad');
+  } else if (keys.size) { inputAt = now; keepHands('keys'); }
   if (seat < 0 && selfMember?.canTakeBody && gamepad.zoomClick && !dock && !menu && !typing()) takeBody();
   const canBuild = sheetOpen && seat >= 0 && !down && !joining() && !menu && !chat.open && !chalkMode;
   if (gamepad.buildPress && canBuild && !typing() && !radial.open) bumperStart = now;
@@ -5072,7 +5077,7 @@ function step(now, xr) {
       : null,
     touch: touch.state(),
     touchButtons: shownButtons().map((b) => ({ ...b, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
-    input: touch.active ? 'touch' : controller.id ? 'pad' : 'keys',
+    input: touch.active ? 'touch' : controller.id || padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,
