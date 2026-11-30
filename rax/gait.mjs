@@ -134,8 +134,8 @@ export function stepGait(g, b, dt) {
 }
 
 // 🧍 Where a body stands this frame: its `base` (the trunk's foot, once it has bobbed, dipped and sunk) and its two legs, left then right, each a hip, a knee and an ankle ([x, y, z]), the shoe's yaw, whether the foot is down, and how far over the ground the ankle is. `base` in is the ground under it; `seed` puts one body's breathing out of step with the next. A body on a bike, or flailing, has no gait: `legs` is null and the page draws them its own way.
-export function standOf(r, p, base, now, seed = 0, loose = false) {
-  const floor = base, g = r.gait, run = Math.max(0, Math.min(1, (0.5 - g.duty) / 0.15));
+export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) {
+  const g = r.gait, run = Math.max(0, Math.min(1, (0.5 - g.duty) / 0.15));
   // (A walk is highest over the planted foot; a run is highest between two footfalls.)
   base += r.dip + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(now / 900 + seed) * 0.012 * (1 - r.amp);
   if (loose) { g.set = false; g.sink = 0; return { base, legs: null }; }

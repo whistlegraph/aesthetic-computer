@@ -105,24 +105,30 @@ export const WRIST_MENU_COLS = 128;
 export const WRIST_EVENTS = { width: 256, height: 144 };
 const rgbOf = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 const ARROW = ['#.......', '##......', '#o#.....', '#oo#....', '#ooo#...', '#oooo#..', '#ooooo#.', '#oo####.', '#o#.....', '##......', '#.......'];
+export function wristArrow(pressure, pixel) {
+  const filled = Math.round(Math.max(0, Math.min(1, pressure)) * 8);
+  ARROW.forEach((row, y) => [...row].forEach((cell, x) => {
+    if (cell !== '.') pixel(x, y, cell === '#' ? 0x10131c : y >= 9 - filled ? 0x22dcbc : 0xffffff);
+  }));
+}
 export function wristPiece({ press = () => {} } = {}) {
   // `items`: [{ id, label }]; `tab`: the open one's id; `scores`: [{ name, k, d, color, own }] or null; `face`: the wrist's own picture (paintWrist's, for the replay tab's map); `time`: { h, m }.
   let data = { items: [], tab: null, scores: null, face: null, time: null }, buttons = [], at = null, down = null;
   const share = (e, screen) => (e.x < 0 || e.y < 0 ? null : { x: (e.x / screen.width) * 2 - 1, y: 1 - (e.y / screen.height) * 2 });
   return {
-    set(next) { data = { ...data, ...next }; if (next.items) buttons = wristMenu(next.items); return this; },
+    set(next) { data = { ...data, ...next }; if (next.items || next.rows) buttons = [...wristMenu(data.items), ...(data.rows || [])]; return this; },
     // The buttons as they are laid now, with the open one (`on`) and the one under the pointer (`over`).
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: () => `${data.tab}|${buttons.map((b) => b.id).join(',')}|${at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label).join(',')}|${at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, lh = text.height() + 2;
       const foot = Math.floor(py(-0.46)); // (the body of the tab is above the row of tabs)
       wipe(...rgbOf(GROUND));
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
-      if (data.time) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; ink(...rgbOf(0x8b90a0)).write(t, { x: W - text.width(t) - 4, y: 3 }); }
+      if (data.time && data.tab !== 'history' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; ink(...rgbOf(0x8b90a0)).write(t, { x: W - text.width(t) - 4, y: 3 }); }
       const title = (words, color = 0xffe066) => ink(...rgbOf(color)).write(words, { x: 4, y: 3 });
       if (data.tab === 'scores') {
         // 📑 The room's kills and deaths, most kills first, this body's own line in white.
@@ -145,21 +151,25 @@ export function wristPiece({ press = () => {} } = {}) {
         const dots = data.face?.kind === 'tape' ? data.face.dots || [] : [], top = 3 + 2 * lh, side = Math.max(4, foot - top - 3), cx = W - side / 2 - 6, cy = top + side / 2, r = Math.max(1, Math.round(W / 96));
         ink(...rgbOf(TRACK)).box(Math.floor(cx - side / 2), Math.floor(cy - side / 2), Math.floor(side), Math.floor(side), 'outline');
         for (const d of dots) ink(...rgbOf(d.ink ?? PALE)).box(Math.round(cx + (d.x * side) / 2 - (d.big ? 2 * r : r)), Math.round(cy - (d.y * side) / 2 - (d.big ? 2 * r : r)), (d.big ? 4 : 2) * r, (d.big ? 4 : 2) * r);
+      } else if (data.tab === 'ready') { title('ready to respawn');
       } else if (data.tab === 'game') {
-        title('game');
-        ink(...rgbOf(0x9aa0b0)).write('the last whole game', { x: 4, y: 3 + lh });
-        ink(...rgbOf(0x9aa0b0)).write('press to watch', { x: 4, y: 3 + 2 * lh });
+        title('last match');
+        ink(...rgbOf(0x9aa0b0)).write(data.matchStatus || 'room recording', { x: 4, y: 3 + lh });
+
       }
+      if (data.playback) ink(...rgbOf(0xffe066)).write(data.playback, { x: 3, y: Math.floor(H * 0.55) });
       // 📋 The tabs along the face's foot: the open one a brighter blue, the one under the pointer yellow, its word in the middle.
       for (const b of buttons) {
         const x0 = Math.round(px(b.x0)), x1 = Math.round(px(b.x1)), y0 = Math.round(py(b.y1)), y1 = Math.round(py(b.y0)), over = wristHit([b], at), on = b.id === data.tab;
         ink(...rgbOf(over ? (down === b.id ? 0xffb020 : 0xffe066) : on ? 0x3f6fd8 : TRACK)).box(x0, y0, x1 - x0, y1 - y0);
-        ink(...rgbOf(over ? 0x10131c : PALE)).write(b.label, { x: Math.round((x0 + x1 - text.width(b.label)) / 2), y: Math.round((y0 + y1 - text.height()) / 2) });
+        let label = b.label;
+        while (label.length > 1 && text.width(label) > x1 - x0 - 2) label = label.slice(0, -1);
+        ink(...rgbOf(over ? 0x10131c : PALE)).write(label, { x: Math.round((x0 + x1 - text.width(label)) / 2), y: Math.round((y0 + y1 - text.height()) / 2) });
       }
       // 🖱️ The pointer: AC's own arrow, a pixel of the face to each of its squares (more on a finer face, so it reads the same).
-      if (at) {
+      if (at && !data.overlayCursor) {
         const u = Math.max(1, Math.round(W / 160)), x = Math.round(px(at.x)), y = Math.round(py(at.y));
-        ARROW.forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== '.') ink(...rgbOf(ch === '#' ? 0x10131c : 0xffffff)).box(x + c * u, y + r * u, u, u); }));
+        wristArrow(0, (c, r, color) => ink(...rgbOf(color)).box(x + c * u, y + r * u, u, u));
       }
     },
     act({ event: e, screen = WRIST_EVENTS }) {

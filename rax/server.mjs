@@ -2113,6 +2113,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         visible.push({ id, x: r(b.x + bi * SPAN), y: r(b.y + g), z: r(b.z + bj * SPAN),
           vx: r(b.vx), vy: r(b.vy), vz: r(b.vz), ...(g ? { g: r(g) } : {}), ...(b.ride ? { lift: r(lift) } : {}) });
       }
+      room.tapeBalls = visible;
       if (!visible.length) {
         if (seeingBalls.delete(room)) for (const ws of room.clients.keys()) send(ws, { type: 'balls-away' });
         continue;
@@ -2245,7 +2246,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             for (const ws of room.clients.keys()) send(ws, msg);
         // Every tick (60 Hz): smaller gaps to interpolate across.
         const snap = JSON.stringify(room.match.snapshot());
-        tapes.frame(key, room.match, snap, room.members);
+        tapes.frame(key, room.match, snap, room.members, room.tapeBalls);
         for (const ws of room.clients.keys()) sendText(ws, snap);
       }
       // 🏙️ Gibbed bodies queued for the roof go up now, outside the loop over rooms (relocate changes it).

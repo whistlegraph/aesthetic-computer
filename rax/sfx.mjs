@@ -388,7 +388,7 @@ export class Sfx {
     const pan = side === 'left' ? -0.9 : 0.9, base = side === 'left' ? 196 : 294;
     this.voice(closed ? base : base * 1.5, closed ? 0.09 : 0.06, { volume: closed ? 0.045 : 0.02, type: closed ? 'triangle' : 'sine', slide: closed ? 0.7 : 1.2, pan });
   }
-  positionedOutput(at) {
+  positionedOutput(at, refDistance = 2) {
     const a = this.audio;
     if (!at || !a.createPanner) return a.destination;
     // 🛡️ (A place that is not three numbers, or is the ear's own, has no direction to be heard from: it is heard plainly. A panner asked for the way to a point it stands on answers with a NaN in WebKit.)
@@ -396,7 +396,7 @@ export class Sfx {
     if (!(at.x - at.x === 0 && at.y - at.y === 0 && at.z - at.z === 0) || (lx - lx === 0 && Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05)) return a.destination;
     const p = a.createPanner();
     // (HRTF, as the room's held tones are (SpatialTones): a sound is heard before, behind, over or under, not only to a side.)
-    Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 2, maxDistance: 60, rolloffFactor: 1.4 });
+    Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance, maxDistance: 60, rolloffFactor: 1.4 });
     if (p.positionX) { p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; }
     else p.setPosition?.(at.x, at.y, at.z);
     p.connect(a.destination);
@@ -790,7 +790,7 @@ export class Sfx {
   // (null until smash-sfx.mjs has come and the page has made a sound)
   smash() {
     if (!Smash || this.audio?.state !== 'running') return null;
-    return (this.smashed ||= new Smash.SmashSfx(this.audio, { output: (at) => this.positionedOutput(at), most: 20, perBlow: 4, master: 0.1 * MASTER }));
+    return (this.smashed ||= new Smash.SmashSfx(this.audio, { output: (at, refDistance) => this.positionedOutput(at, refDistance), most: 20, perBlow: 4, master: 0.1 * MASTER }));
   }
   blast() {
     this.noise(0.35, { volume: 0.05, from: 2400, to: 120 });

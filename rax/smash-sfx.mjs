@@ -75,7 +75,16 @@ export function report(grams = 1.5, metres = 1.5, sr = 48000) {
   // the slaps: far walls, once each, and the tail let down to nothing
   const dry = d.slice();
   for (const [ms, level] of [[41, .34], [73, .22], [127, .15], [211, .09]]) { const D = Math.round((ms / 1000) * sr); for (let i = D; i < n; i++) d[i] += level * dry[i - D]; }
-  for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i] * .9) * Math.min(1, (n - i) / (.25 * n));
+  // The direct crack has upper mids even on a small speaker. Add it after
+  // the reflections so their build-up cannot swallow the leading edge.
+  let low = 0;
+  const cutoff = 1 - Math.exp(-2 * Math.PI * 1900 / sr);
+  for (let i = 0; i < n; i++) {
+    const white = r() * 2 - 1;
+    low += cutoff * (white - low);
+    const crack = (white - low) * Math.exp(-i / (sr * .008));
+    d[i] = Math.tanh(d[i] * .9 + crack * .95) * Math.min(1, (n - i) / (.25 * n));
+  }
   return d;
 }
 
@@ -127,27 +136,24 @@ export class SmashSfx {
   }
   // A gun: its muzzle blast is a small charge, a gram or two of TNT's worth for a rifle.
   // (Its whole report, made once for each charge and kept: the shock, the jet behind it, the hollow of the space and its slaps.)
-  // 🎚️ `dyn`: how the trigger was pulled, where a trigger has a travel ({ speed, press }, each 0 to 1), and it is the shot's own envelope:
-  //   attack   a trigger snatched breaks the shot at once and bright; one squeezed slowly lets it come on over a few hundredths of a second, duller (a lowpass, lower for a slower pull);
-  //   level    the harder it is pressed past its break, the louder;
-  //   sustain and release   the report's tail is held up for as long as the trigger is (`hold`, each frame after), and let down as it is let back.
-  // With no `dyn` (a click, a key, another body's shot) the report is as it is made.
+  // A squeeze shapes the tone and the tail. The crack starts at full gain.
   shot({ grams = 1.5, metres = 2, level = .6, dyn = null } = {}, at = null) { // (`level`: a gun fired many times a second is turned down, its reports lying over one another)
-    const a = this.audio, key = `${grams}:${metres}`, kept = (this.reports ||= new Map()), t = a.currentTime;
+    const a = this.audio, key = `${grams}:${metres}`, kept = (this.reports ||= new Map());
     let buf = kept.get(key);
     if (!buf) { const d = report(grams, metres, a.sampleRate); buf = a.createBuffer(1, d.length, a.sampleRate); buf.getChannelData(0).set(d); kept.set(key, buf); }
     const src = a.createBufferSource(), hp = a.createBiquadFilter(), g = a.createGain();
     src.buffer = buf; src.playbackRate.value = .97 + Math.random() * .06; // (no two shots quite the same)
     hp.type = 'highpass'; hp.frequency.value = 45;
+    const t = a.currentTime, levelAtEar = this.master * level * 1.8;
     let last = hp;
     if (dyn) {
-      const speed = Math.max(0, Math.min(1, dyn.speed ?? 1)), press = Math.max(0, Math.min(1, dyn.press ?? 1)), peak = this.master * level * (.55 + .3 * speed + .35 * press), attack = .001 + (1 - speed) * .022;
-      const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800 + 15000 * speed * speed; lp.Q.value = .5;
+      const speed = Math.max(0, Math.min(1, dyn.speed ?? 1)), press = Math.max(0, Math.min(1, dyn.press ?? 1)), peak = levelAtEar * (.85 + .1 * speed + .15 * press);
+      const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(a.sampleRate * .45, 6200 + 9000 * speed); lp.Q.value = .5;
       hp.connect(lp); last = lp;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + attack);
-      this.lastShot = { g, peak, t: t + attack };
-    } else g.gain.value = this.master * level;
-    src.connect(hp); last.connect(g).connect(this.output(at)); src.start();
+      g.gain.setValueAtTime(peak, t);
+      this.lastShot = { g, peak, t: t + .035 };
+    } else g.gain.value = levelAtEar;
+    src.connect(hp); last.connect(g).connect(this.output(at, 4)); src.start(t);
     return buf;
   }
   // The trigger's pressure now (0 to 1), a frame after a shot with `dyn`: the tail follows it. Held, it rings on; let back, it is let down.

@@ -90,7 +90,8 @@ test('a walk from the plaza into a block kept on another host, and back', async 
 test('a passage from another host seats only the account it was given to', async (t) => {
   const { home, sat, connect, bodyOf } = await twoHosts(t);
   const a = await connect('home.test', 'lobby', 'walker-token', { stay: '1' });
-  await wait(() => bodyOf(home, 'lobby', 'walker'));
+  await wait(() => bodyOf(home, 'lobby', 'walker') &&
+    [...home.rooms.get('lobby').sessions.values()].some(m => m.handle === 'walker' && m.owner), 'the seated walker and its owner');
   Object.assign(bodyOf(home, 'lobby', 'walker'), { x: 8.3, z: 0, y: 1.7, yaw: 90 });
   a.say({ type: 'walk', edge: 'east', in: 'lobby' });
   await wait(() => a.messages.some((m) => m.type === 'travel'));

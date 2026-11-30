@@ -90,6 +90,28 @@ export function createPack(width, height, { safeX = 4, safeY = 4, gap = 2, reach
   return pack;
 }
 
+// Nearest free top-left position for the entire marker, including its label.
+export function placeMarker(width, height, rect, regions, gap = 2) {
+  const maxX = width - rect.w - gap, maxY = height - rect.h - gap;
+  if (maxX < gap || maxY < gap) return null;
+  const x0 = Math.max(gap, Math.min(maxX, rect.x)), y0 = Math.max(gap, Math.min(maxY, rect.y));
+  const fits = (x, y) => !regions.some(r => x < r.x + r.w + gap && r.x < x + rect.w + gap &&
+    y < r.y + r.h + gap && r.y < y + rect.h + gap);
+  if (fits(x0, y0)) return { ...rect, x: x0, y: y0 };
+  const xs = new Set([gap, x0, maxX]), ys = new Set([gap, y0, maxY]);
+  for (const r of regions) {
+    xs.add(Math.floor(r.x - gap - rect.w)); xs.add(Math.ceil(r.x + r.w + gap));
+    ys.add(Math.floor(r.y - gap - rect.h)); ys.add(Math.ceil(r.y + r.h + gap));
+  }
+  let best = null, distance = Infinity;
+  for (const x of xs) for (const y of ys) {
+    if (x < gap || y < gap || x > maxX || y > maxY) continue;
+    const d = (x - x0) ** 2 + (y - y0) ** 2;
+    if (d < distance && fits(x, y)) { distance = d; best = { ...rect, x, y }; }
+  }
+  return best;
+}
+
 export function drawJoinCode(rect, text, cells, width, height, layout) {
   if (!cells) return;
   const { safeX, safeY, module, qrSize, unit } = layout;

@@ -122,3 +122,17 @@ test('the annex: through the gate in the east rail, down the stairs, along the g
   assert.ok(p.x < A.lift.x0 && p.onGround && Math.abs(p.y - CFG.eyeHeight - A.tower.top) < 0.01, `standing on the second roof: x ${p.x} y ${p.y}`);
   stepLifts(0);
 });
+
+test('a whole marker moves around a responsive stack, or hides when the viewport is full', async () => {
+  const { placeMarker } = await import('../hud.mjs');
+  for (const [w, h] of [[400, 210], [160, 300]]) {
+    const regions = [{ x: w - 75, y: 0, w: 75, h: h * 0.7 }, { x: 0, y: h - 42, w, h: 42 }];
+    for (let deg = 0; deg < 360; deg += 5) {
+      const angle = deg * Math.PI / 180;
+      const r = placeMarker(w, h, { x: w / 2 + w * Math.cos(angle), y: h / 2 + h * Math.sin(angle), w: 26, h: 17 }, regions);
+      assert.ok(r && r.x >= 2 && r.y >= 2 && r.x + r.w <= w - 2 && r.y + r.h <= h - 2);
+      for (const b of regions) assert.ok(r.x + r.w + 2 <= b.x || b.x + b.w + 2 <= r.x || r.y + r.h + 2 <= b.y || b.y + b.h + 2 <= r.y);
+    }
+    assert.equal(placeMarker(w, h, { x: 30, y: 30, w: 26, h: 17 }, [{ x: 0, y: 0, w, h }]), null);
+  }
+});

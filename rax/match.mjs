@@ -266,6 +266,7 @@ export class Match {
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
   }
   setObjects(list = []) {
+    this.tapeObjects = list;
     this.objects = list.filter((o) => !o.item);
     // One box around each target's parts: what a round, a poke or a throw meets.
     this.targets = list.filter((o) => o.target && !o.item).map((o) => {
@@ -1038,7 +1039,7 @@ export class Match {
     if (this.bossOwed && !this.heads.length && !this.headsOwed && this.tick >= this.headAt) {
       const record = ENEMIES[this.bossOwed], st = record.stages[0];
       this.heads.push({ id: `head-${++this.headId}`, head: true, boss: true, kind: record.id, stage: 0, hp: st.hp, max: st.hp, r: st.r, move: st.move, speed: st.speed,
-        x: CLOCK.x, y: CLOCK.top + TOWER_TOP.cap + TOWER_TOP.chimney + 0.3 + st.r, z: CLOCK.z, vx: 0, vy: 2.5, vz: -1.5, yaw: 180, guard: this.tick + Math.round(HZ * STAGE_GUARD) });
+        x: CLOCK.x, y: CLOCK.top + TOWER_TOP.cap + (TOWER_TOP.bore ? 0 : TOWER_TOP.chimney + 0.3 + st.r), z: CLOCK.z, rising: !!TOWER_TOP.bore, vx: 0, vy: TOWER_TOP.bore ? 6 : 2.5, vz: TOWER_TOP.bore ? 0 : -1.5, yaw: 180, guard: this.tick + Math.round(HZ * STAGE_GUARD) });
       this.emit('boss', { kind: record.id, wave: this.wave });
       this.bossOwed = null;
     }
@@ -1053,14 +1054,11 @@ export class Match {
     if (this.headsOwed && this.tick >= this.headAt) {
       // (Out of the top of the clock tower, on its bell: thrown up and outward from its cap, one after another, and then they come. They flew in from a ring all round the roof until 2026-11-28.)
       const a = this.random() * Math.PI * 2, out = 3 + this.random() * 4;
-      // (From on the cap, beside the spire: the tower is solid to them now, and one born inside it would be put out of its nearest face.)
-      // (On a plain roof: out of the mouth in the tower's roofward side, just clear of its face, thrown toward the roof and a little up and aside. On a full roof, up off the cap beside the spire as before.)
-      const M = TOWER_TOP.mouth, face = CLOCK.z - (2 * CLOCK.r + 2.4) / 2;
       // 🪜 What this one is (enemies.mjs): a record's size, pace, law and how many rounds end it. A plain red head carries none of it, and is told as it always was.
       const kind = this.headQueue?.shift() || 'head', rec = kind !== 'head' ? ENEMIES[kind] : null;
       const own = rec ? { kind: rec.id, tier: rec.tier, r: rec.r, pace: rec.pace || 1, move: rec.move, shots: rec.hp, max: rec.hp } : {};
-      this.heads.push(M
-        ? { id: `head-${++this.headId}`, head: true, x: CLOCK.x + (this.random() - 0.5) * (M.wide - 2 * HEAD.r - 0.2), y: CLOCK.y + (this.random() - 0.5) * (M.tall - 2 * HEAD.r - 0.2), z: face - HEAD.r - 0.08, vx: Math.sin(a) * out * 0.5, vy: 1.5 + this.random() * 3, vz: -(3 + this.random() * 4), yaw: 180, ...own }
+      this.heads.push(TOWER_TOP.bore
+        ? { id: `head-${++this.headId}`, head: true, rising: true, x: CLOCK.x, y: CLOCK.top + TOWER_TOP.cap, z: CLOCK.z, vx: 0, vy: 6 + this.random() * 2, vz: 0, yaw: 180, ...own }
         : { id: `head-${++this.headId}`, head: true, x: CLOCK.x + Math.sin(a) * 1.3, y: CLOCK.top + 1.2 + HEAD.r + 0.05, z: CLOCK.z + Math.cos(a) * 1.3, vx: Math.sin(a) * out, vy: 5 + this.random() * 4, vz: Math.cos(a) * out, yaw: 0, ...own });
       this.headsOwed--;
       this.headAt = this.tick + Math.round(HZ * (this.headsOwed ? HEAD.gap : HEAD.rest));
@@ -1101,6 +1099,11 @@ export class Match {
     for (const h of this.heads) {
       // (The tower stands well off the roof: over the gap between they fly three times as fast, and slow to their own pace as they come over its edge.)
       R = h.r || HEAD.r;
+      if (h.rising) {
+        h.y += h.vy * DT;
+        if (h.y - R < CLOCK.top + TOWER_TOP.cap + TOWER_TOP.chimney + 0.15) continue;
+        delete h.rising;
+      }
       const speed = (h.boss ? h.speed : cruise * (h.pace || 1)) * (Math.max(Math.abs(h.x), Math.abs(h.z)) > this.half + 6 ? 3 : 1);
       let to = null, near = Infinity;
       for (const p of bodies) { const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z); if (d < near) { near = d; to = p; } }

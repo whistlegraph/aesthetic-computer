@@ -105,7 +105,7 @@ export function stageShapes(half = halfOf(STAGE)) {
   const c = CLOCK, over = (b, x, z) => b.xMin <= x && b.xMax >= x && b.zMin <= z && b.zMax >= z;
   const out = roofBoxes(half).map((b) => solid(b.slab ? 'roof' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture', b));
   for (const b of cityBoxes(half)) {
-    const role = b.yMax <= -TOWER_DROP ? 'street'
+    const role = b.rim ? 'spire' : b.yMax <= -TOWER_DROP ? 'street'
       : over(b, c.x, c.z) ? (b.yMin < c.top ? 'clock' : b.xMax - b.xMin > 2 * c.r ? 'cap' : 'spire')
       : over(b, 0, 0) && b.yMax <= 0 ? 'tower' : 'building';
     out.push(solid(role, b));

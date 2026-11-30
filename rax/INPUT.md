@@ -65,7 +65,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | Cancel a build. With a lock: tap releases the lock, hold removes the object. |
+| B | 1 | cancel | press | On foot, tap to crouch or stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. |
 | X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
 | Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
 | LB | 4 | buildHeld | hold | Open the build ring. |
@@ -115,6 +115,7 @@ Chords:
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
 | Down | A or RT is one tap of the three that stand the body up. A stick moves the pointer. |
 | `$` menu | D-pad or left stick moves. A chooses. B closes. START closes. |
+| Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. The $ tab restores builds. |
 | Screen (gone into) | Left stick looks around. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT go to the next screen. |
 | Build ring | Right stick points. A adds a choice. B undoes. LB released at the centre builds. |
 | Chalk mode | RT held draws. X builds. B cancels. |
@@ -140,7 +141,8 @@ Chords:
 | F, E | press | Lock on, or go into a screen, or release. With no object: use the item in hand. |
 | Q | press | Drop the item in hand. |
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
-| G | press | Open the build prompt. |
+| Left Ctrl | hold | Crouch on foot. Release to stand. |
+| G | press | Open the build prompt while standing. |
 | C | hold | Draw chalk. |
 | R | press | The wrist. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
@@ -328,7 +330,7 @@ Pad:
 | Fire | RT | RT | RT | RT | RT | RT | Same |
 | Jump | A | A | A | A | A | A | Same |
 | Sprint | L3 | L3 | L3 | L3 | L3 | L3 latch, or the rim | Same. The rim is more. |
-| Crouch | B | R3 | B | B | B | none | Reserved |
+| Crouch | B | R3 | B | B | B | B tap | Same as CoD |
 | Reload | X | X | X | X | X | none. X tap in hand is empty. | Reserved |
 | Melee | R3 | Y | R3 | R3 | RB | none. R3 is empty. | Reserved |
 | Weapon change | Y | LB, RB | Y | Y | Y | none. Y is the camera. | Different. Rax has one item in hand and two views. |
@@ -346,7 +348,7 @@ Keys and mouse:
 | Aim | RMB | RMB | RMB | RMB | RMB | RMB | RMB, Z | Same |
 | Jump | Space | Space | Space | Space | Space | Space | Space | Same |
 | Shift | sprint | sprint | sprint | sprint | sprint | walk | walk | Same as CS2. The default pace is the top speed. |
-| Crouch | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | none | Reserved |
+| Crouch | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | Left Ctrl | Same as Fortnite |
 | Reload | R | R | R | R | R | R | none. R is the wrist. | Different |
 | Interact | F | E | E | E | E | E | F, E | Same |
 | Melee | V | F | V | F | C | none | none | Reserved |
@@ -364,7 +366,7 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 
 | Action | Pad | Keys and mouse | Note |
 | --- | --- | --- | --- |
-| Crouch, slide | B tap, when there is no lock and no build | Left Ctrl | `pmove.mjs` has `BTN.CROUCH`. Rax does not set it. |
+| Slide | B | Left Ctrl | These controls already crouch on foot. |
 | Reload | X tap, with a gun in hand | R, and the wrist moves to another key | X tap in hand is empty for this. |
 | Melee | R3 | Mouse button 4 | R3 alone is empty for this. |
 | Weapon change | DUP next, hold Y is not available | 1 to 5 | The wheel stays the lens. |

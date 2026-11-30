@@ -148,10 +148,8 @@ export const slabNearest = (slab, x, z) => { if (!slab.round) return [clamp(x, s
 // 🏙️ A plain roof (2026-11-28, @jeffrey: "all we have now is just building, and clocktower … no fire escape no separate buildings … lets see how that works out"): the roof is the top of its tower and nothing else is on or round it but the clock tower. No fire escape, no office under it, no annex with its hall, lift and second tower, no billboard's building: off the edge is the street. Everything those were is still here behind this one word (RAX_FULL_ROOF=1 on the server; the tests run with the full roof, as they were written).
 export const PLAIN_ROOF = !(typeof process !== 'undefined' && (process.env?.RAX_FULL_ROOF === '1' || process.env?.NODE_TEST_CONTEXT));
 // (Smaller and nearer since 2026-11-28, @jeffrey: "the fov and clocktower / scale of the game is too large … more eye level". It stood 36 m off and 30 m over the roof with its face 21 m up, and was looked up at; its face is now a little over a head's height, 22 m off.)
-// (…and on a plain roof lower still, 2026-11-28: "can the spire be shorter … more eye level … so i can see the hole the guys come out of … even ground level is okay". It is a low block now, its top a little over two heads high, and in its side that faces the roof is a dark mouth at the eye's own height: what comes out of the tower comes out of that, at you. `y` is the mouth's middle.)
 export const CLOCK = PLAIN_ROOF ? { x: 0, z: 22, y: 1.6, r: 2.6, top: 3.2 } : { x: 0, z: 22, y: 6, r: 2.6, top: 15.5 };
-// The cap on the tower and what stands on the cap (a spire, or on a plain roof a stub), how high each stands over what it is on and how wide; and on a plain roof the mouth in the tower's roofward side: how wide and how tall.
-export const TOWER_TOP = PLAIN_ROOF ? { cap: 0.4, chimney: 0.3, wide: 1.2, hole: 0, mouth: { wide: 2.2, tall: 1.6 } } : { cap: 1.2, chimney: 4.9, wide: 1.2, hole: 0, mouth: null };
+export const TOWER_TOP = PLAIN_ROOF ? { cap: 0.4, chimney: 1.35, wide: 4.4, bore: 3.7 } : { cap: 1.2, chimney: 4.9, wide: 1.2, bore: 0 };
 export const BELL_MS = 15000;
 export const BILLBOARD = { codes: ['bop', 'roz', 'berz'] }; // (the KidLisp it shows, one a minute in turn: jeffrey's three, 2026-11-28. It showed @fifi's newest.)
 // 🪜 The fire escape (2026-11-27): a landing all round the roof, ESCAPE_DROP
@@ -198,11 +196,15 @@ const cities = new Map();
 export function cityBoxes(half = WORLD) {
   if (!cities.has(half)) {
     const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * half - 1.2;
+    const rim = TOWER_TOP.wide / 2, bore = TOWER_TOP.bore / 2, base = c.top + TOWER_TOP.cap;
+    const rimBox = (x0, x1, z0, z1) => ({ ...box(c.x + x0, c.x + x1, base - 0.1, base + TOWER_TOP.chimney, c.z + z0, c.z + z1), rim: true });
+    const chimney = bore ? [rimBox(-rim, -bore, -rim, rim), rimBox(bore, rim, -rim, rim),
+      rimBox(-bore, bore, -rim, -bore), rimBox(-bore, bore, bore, rim)] : [rimBox(-rim, rim, -rim, rim)];
     cities.set(half, [
       box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2),
       box(c.x - wide / 2, c.x + wide / 2, -drop, c.top, c.z - wide / 2, c.z + wide / 2),
       box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + TOWER_TOP.cap, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
-      box(c.x - TOWER_TOP.wide / 2, c.x + TOWER_TOP.wide / 2, c.top + TOWER_TOP.cap - 0.1, c.top + TOWER_TOP.cap + TOWER_TOP.chimney, c.z - TOWER_TOP.wide / 2, c.z + TOWER_TOP.wide / 2),
+      ...chimney,
       ...(PLAIN_ROOF ? [] : [box(-SCREEN - 12.2, -SCREEN - 0.2, -drop, 22, -18, 18), box(T.x0 + 0.3, T.x1 - 0.3, -drop, hallY - 0.2, T.z0 + 0.3, T.z1 - 0.3)]),
       box(-210, 210, -drop - 1, -drop, -210, 210),
     ].map((b) => ({ ...b, city: true })));
@@ -283,8 +285,9 @@ export const CFG = Object.freeze({
   playerRadius: 0.4,
   obstacles: WALLS,
   // 🐇 Promode air (2026-11-28, @jeffrey: "quake3 promode style bunny hop"; lib/pmove.mjs): in the air, strafe alone accelerates hard toward a small speed (0.94 m/s is promode's 30 units of its 320), so strafing while the look turns the same way curves the flight and gains speed; forward alone steers a jump without changing its speed; pressing against the way it goes stops it; a second jump within 0.4 s goes 3 m/s higher. Jump held, it hops again the moment it lands and keeps what it had. (Until this, any direction in the air accelerated at 35 toward 1.5 m/s.)
-  promode: { airAccel: 1, airStop: 2.5, strafeAccel: 70, strafeWish: 0.94, airControl: 150, doubleJump: 3, doubleWindow: 0.4 },
+  promode: { airAccel: 1, airStop: 2.5, strafeAccel: 70, strafeWish: 0.94, airControl: 180, doubleJump: 3, doubleWindow: 0.4 },
 });
+export const eyeHeightOf = p => CFG.eyeHeight + (CFG.crouchEyeHeight - CFG.eyeHeight) * (p?.crouchT || 0);
 export const FIRE_COOLDOWN = 42;
 const DIVE = 30; // extra fall, m/s², while ducking in the air
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -336,7 +339,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const groundAt = (p) => (poolRoom ? POOL.bottom : !slab || onSlab(slab, p.x, p.z) ? 0 : ABYSS);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
   const boxes = objectBoxes(objects, time),
-    feet = player.y - CFG.eyeHeight;
+    feet = player.y - eyeHeightOf(player);
   const under = (b, p) => p.x >= b.xMin && p.x <= b.xMax && p.z >= b.zMin && p.z <= b.zMax;
   // 🦆 Ducking (flat rooms): ledges let the body through, a fall is faster,
   // and on the ground the head is lower (bop.mjs).
@@ -408,7 +411,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (player.shut > 0) next.shut = player.shut - 1;
   // 🧗 A ledge is climbed (2026-11-28, asked for by @dreamdealer, who jumped down to the office and could not get back): in the air beside something whose top is above the feet and within an arm's reach (LEDGE_REACH), facing it with jump held or pressed again, the body goes up its side and over the top: a second hop off the wall, just enough to clear it, leaning in. So a jump (1.8 m) and a climb takes the roof from the fire escape, and nothing much higher.
   if (cmd.buttons & 1 && !grounded && !afloat && !flat && !duck) {
-    const face = direction(cmd.yaw ?? player.yaw ?? 0), at = next.y - CFG.eyeHeight;
+    const face = direction(cmd.yaw ?? player.yaw ?? 0), at = next.y - eyeHeightOf(next);
     for (const b of [...(slab ? [slab] : []), ...boxes, ...solid]) {
       const up = b.yMax - at;
       if (b.water || b.ceiling || up < 0.05 || up > LEDGE_REACH) continue;
@@ -420,7 +423,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     }
   }
   // Shared step-up, landing and head collision; generated boxes are solid on all sides.
-  const nextFeet = next.y - CFG.eyeHeight;
+  const nextFeet = next.y - eyeHeightOf(next);
   let floor = groundAt(next);
   // (Off a platform's edge the top is ground only to a body that was above it: one fallen past is not lifted back.)
   if (slab && floor === 0 && feet < -0.32) floor = ABYSS;
@@ -436,18 +439,18 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // A ledge catches only what was above it.
   for (const b of ledges)
     if (under(b, next) && feet + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.02) >= b.yMax && nextFeet <= b.yMax + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, b.yMax);
-  if (next.vy <= 0 && next.y - CFG.eyeHeight <= floor + (grounded ? (support?.lift ? LIFT_HOLD : step) : 0.001)) {
-    next.y = floor + CFG.eyeHeight;
+  if (next.vy <= 0 && next.y - eyeHeightOf(next) <= floor + (grounded ? (support?.lift ? LIFT_HOLD : step) : 0.001)) {
+    next.y = floor + eyeHeightOf(next);
     next.vy = 0;
     next.onGround = true;
-  } else if (next.y - CFG.eyeHeight > floor + 0.001) next.onGround = false;
+  } else if (next.y - eyeHeightOf(next) > floor + 0.001) next.onGround = false;
   // 🪐 A planet's top is ground that rises and falls underfoot: a body on it
   // keeps to it, a body come down on it lands. Past where it can be stood on
   // its side is solid: the body is put out of it, and falls.
   for (const b of hung) {
-    const top = topOf(b, next.x, next.z), f = next.y - CFG.eyeHeight;
+    const top = topOf(b, next.x, next.z), f = next.y - eyeHeightOf(next);
     if (top !== null && next.vy <= 0 && (dome !== null ? f <= top + 0.6 : f <= top && feet >= top - 0.6)) {
-      next.y = top + CFG.eyeHeight; next.vy = 0; next.onGround = true;
+      next.y = top + eyeHeightOf(next); next.vy = 0; next.onGround = true;
       continue;
     }
     const dx = next.x - b.x, dz = next.z - b.z, dy = next.y - 0.8 - b.y, need = b.r + 0.4;

@@ -68,7 +68,7 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
   }
   return {
     // Each tick of a room: its match, the snapshot as it was sent (text), and who is in its seats.
-    frame(room, match, snap, members = []) {
+    frame(room, match, snap, members = [], balls = []) {
       if (!directory || !match?.waves) return;
       let tape = running.get(room);
       if (!tape) {
@@ -80,7 +80,16 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
       if (!(match.wave > 0)) { void end(room); return; }
       tape.wave = Math.max(tape.wave, match.wave);
       for (const n of names(members)) tape.players.add(n);
-      if (match.tick % EVERY === 0) { tape.gzip.write(snap + '\n'); tape.frames++; }
+      if (match.tick % EVERY === 0) {
+        const extra = {};
+        if (match.tapeObjects && match.tapeObjects !== tape.objects) {
+          tape.objects = match.tapeObjects;
+          extra.objects = tape.objects.map(({ id, x, y, z, geometry, item }) => ({ id, x, y, z, geometry, item }));
+        }
+        if (balls.length) extra.balls = balls;
+        const line = Object.keys(extra).length ? snap.slice(0, -1) + ',' + JSON.stringify(extra).slice(1) : snap;
+        tape.gzip.write(line + '\n'); tape.frames++;
+      }
       if ((tape.frames * EVERY) / HZ >= LONGEST) void end(room);
     },
     running: () => [...running.keys()],

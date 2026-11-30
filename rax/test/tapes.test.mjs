@@ -12,8 +12,8 @@ test('a game is taped from its first wave to its end, and listed', async () => {
   try {
     const tapes = createTapes({ directory: dir });
     await tapes.ready();
-    const match = { waves: true, wave: 0, tick: 0 }, members = [{ handle: 'jeffrey' }, null, { name: 'quartz-crab' }];
-    const tick = () => { match.tick++; tapes.frame('origin', match, JSON.stringify({ tick: match.tick, wave: match.wave }), members); };
+    const match = { waves: true, wave: 0, tick: 0, tapeObjects: [{ id: 'test-item', x: 0, z: 1, item: 'shoot', geometry: { boxes: [] } }] }, members = [{ handle: 'jeffrey' }, null, { name: 'quartz-crab' }];
+    const tick = () => { match.tick++; tapes.frame('origin', match, JSON.stringify({ tick: match.tick, wave: match.wave }), members, [{ id: 2, x: match.tick, y: 2, z: 3 }]); };
     for (let k = 0; k < 10; k++) tick();
     assert.deepEqual(tapes.running(), [], 'nothing before a wave flies');
     match.wave = 1; for (let k = 0; k < 40; k++) tick();
@@ -28,6 +28,9 @@ test('a game is taped from its first wave to its end, and listed', async () => {
     assert.equal(lines[0].room, 'origin');
     assert.equal(lines.length - 1, 60 / EVERY, 'every other tick of the sixty');
     assert.equal(lines[1].wave, 1);
+    assert.equal(lines[1].objects[0].id, 'test-item');
+    assert.equal(lines.filter(line => line.objects).length, 1);
+    assert.equal(lines.at(-1).balls[0].x, lines.at(-1).tick);
     const [listed] = (await readFile(join(dir, 'index.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
     assert.equal(listed.file, files[0]);
     assert.equal(listed.wave, 2);

@@ -136,3 +136,16 @@ test('the legends say what the decree says: no button named that it does not bin
   assert.ok(!bop.includes("'[LS] move / [LT] jump'") && bop.includes('[A] or up: jump'), 'bop says A jumps, not LT');
   assert.ok(!/\[R3\]/.test(legend), 'R3 alone is not in a legend');
 });
+
+test('crouch travels through the wire and the shared movement simulation, including on a ledge', async () => {
+  const { command } = await import('../net.mjs');
+  const { move, spawn, CFG, eyeHeightOf } = await import('../world.mjs');
+  const fixed = [{ platform: true, xMin: -18, xMax: 18, yMin: 1.9, yMax: 2, zMin: -18, zMax: 18 }];
+  let body = { ...spawn(0), x: 0, z: 0, y: 2 + CFG.eyeHeight, onGround: true };
+  const step = buttons => move(body, command({ seq: 1, buttons, fwd: 0, right: 0, yaw: 0, pitch: 0 }), [], 0, fixed);
+  for (let n = 0; n < 35; n++) { body = step(2); assert.ok(body.onGround); assert.ok(Math.abs(body.y - eyeHeightOf(body) - 2) < 0.001); }
+  assert.ok(Math.abs(body.y - (2 + CFG.crouchEyeHeight)) < 0.001);
+  for (let n = 0; n < 35; n++) body = step(0);
+  assert.equal(body.y, 2 + CFG.eyeHeight);
+  assert.ok(step(3).vy > 0);
+});

@@ -15,7 +15,7 @@ export function command(raw) {
     right: clamp(raw.right, -1, 1),
     yaw: ((raw.yaw % 360) + 360) % 360,
     pitch: clamp(raw.pitch, -85, 85),
-    buttons: raw.buttons === 1 ? 1 : 0,
+    buttons: Number.isInteger(raw.buttons) && raw.buttons >= 0 && raw.buttons <= 3 ? raw.buttons : 0,
     fire: raw.fire === true,
     use: raw.use === true,
     drop: raw.drop === true,

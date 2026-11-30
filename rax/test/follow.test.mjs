@@ -58,6 +58,7 @@ test('a following drone is brought to the room its own body walks into, and a fr
   await wait(() => roomOf(droneMember) === roomOf(walkerMember));
   assert.equal(droneMember.seat, -1, 'it looks on still');
   assert.ok(walkerMember.seat >= 0, 'the body keeps its seat');
+  await wait(() => drone.messages.some((m) => m.type === 'travel'));
   const travel = drone.messages.find((m) => m.type === 'travel');
   assert.equal(travel.room, roomOf(walkerMember));
   assert.equal(travel.here, true);
