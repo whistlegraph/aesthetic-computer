@@ -4015,6 +4015,8 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = seat >= 0 && !third && !dock && !player?.bike && !flat() && !menu && !typing();
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
+  // 🔀 With the wrist up (RB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
+  if (deckOut() && !xr) { const { fwd, right, lookX, lookY } = gamepad; Object.assign(gamepad, { fwd: -(lookY || 0), right: lookX || 0, lookX: right || 0, lookY: -(fwd || 0) }); }
   holdMeter = null; holdBusy = false;
   // 🖱️ Down, the pointer on the screen is a pad's too: either stick moves it, as the mouse does (it stood still for a pad, and the tap that stands the body up could not be aimed).
   if (downed() && controller.id) {
@@ -4198,7 +4200,7 @@ function step(now, xr) {
   // ⌚ (RB with nothing to lock or come out of is the wrist: it is gone in to as any screen is, and RB again puts it away.)
   // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
   if (deckOut() && gamepad.cancel) { stowDeck(true); sfx.ringBack(); gamepad.cancel = false; }
-  // 🚶 (The left stick walks with the wrist up, as the keys do; the right stick is the wrist's pointer.)
+  // 🚶 (With the wrist up the sticks are swapped where they are read: the right walks, the left is the wrist's pointer.)
   if (seat >= 0 && gamepad.focus && !typing() && !radial.open && !menu && !dock && !lockOn && (deckOut() || !focusObject) && watchTape()) { /* the wrist took it */ }
   else if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open && !menu) pressLock();
   if ((lockOn || dock) && !menu && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)

@@ -1,6 +1,8 @@
 // 🏠 One room (world.mjs ONE_ROOM): everyone lands in the plaza, no way leads
 // out of it, everyone builds there, and what a visitor builds is a conjuring
 // that fades (2026-11-27).
+// (These are the origin's building rules, which hold when building is on there: it is off for now, server.mjs RAX_ORIGIN_BUILD.)
+process.env.RAX_ORIGIN_BUILD = '1';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

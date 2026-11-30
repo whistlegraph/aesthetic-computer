@@ -1828,6 +1828,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           .catch((e) => send(ws, { type: 'elevator-result', error: e.message.toLowerCase() }));
         return;
       }
+      // 🚧 Nothing is built in the origin for now (2026-11-29, @jeffrey: "we should also disable building in origin right now"): a build, a removal, a wall's KidLisp, a screen, paint or chalk asked for there is refused, for everyone, the keeper too, with a line that says so. Turn it on again with RAX_ORIGIN_BUILD=1.
+      if (key === HOME_ROOM && process.env.RAX_ORIGIN_BUILD !== '1' && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
+        send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'building is off in the origin for now' });
+        if (data.type === 'paint') builders.broadcast(key);
+        return;
+      }
       // A pod or a floor is public to visit, but only its verified owner arranges it.
       const floor = tower.tower.forRoom(key);
       const pod = geography.geography.pod(key) || floor;
