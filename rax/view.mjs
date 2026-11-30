@@ -4681,7 +4681,7 @@ export async function createView(canvas) {
       const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
       projector.overlay(model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
-        if (fading) { small(dist, x + unit, y - unit, 0.000002, unit, INK); small(dist, x, y, 0, unit, mix(goal.color, 0x8b90a0, 0.55)); return; } // (going: its distance alone, dimmed)
+        if (fading) { small(dist, x + unit, y - unit, 0.000002, unit, INK); small(dist, x, y, 0, unit, 0x9aa0b0); return; } // (going: its distance alone, in grey. It called a `mix` that is not in reach here, which threw each frame a goal faded: 2026-11-29)
         if (goal.symbol) drawSymbol(rect, goal.symbol, x - 4 * unit, y + 4 * unit, unit, hot ? 0xffffff : goal.color);
         else { rect(x - unit, y - 2 * unit, 0.000002, 3 * unit, 3 * unit, INK); rect(x - 2 * unit, y - unit, 0, 3 * unit, 3 * unit, goal.color); }
         small(dist, x + unit, y - 7 * unit, 0.000002, unit, INK); small(dist, x, y - 6 * unit, 0, unit, goal.color);
