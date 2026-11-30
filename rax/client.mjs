@@ -127,7 +127,12 @@ function leave() {
     releaseInput();
     if (locked()) document.exitPointerLock();
     toHost({ type: 'rax:sheet:leave' });
-  } else location.href = /(^|\.)rax\.ac$/.test(location.hostname) ? 'https://aesthetic.computer/' : '/'; // (rax.ac is rax at its root: the prompt is aesthetic.computer's)
+  } else {
+    const to = /(^|\.)rax\.ac$/.test(location.hostname) ? 'https://aesthetic.computer/' : '/'; // (rax.ac is rax at its root: the prompt is aesthetic.computer's)
+    // 📺 On a console the prompt comes up at rax's own density (screen pixels to a picture's pixel), so the step across is not a change of grain. (Only there: AC keeps a density it is given, and a browser's own is its owner's. 2026-11-30, @jeffrey.)
+    const density = consoleMode && canvas.width ? Math.round((canvas.clientWidth * devicePixelRatio) / canvas.width * 100) / 100 : 0;
+    location.href = density > 0 ? `${to}?density=${density}` : to;
+  }
 }
 // 🌍 rax is one persistent world: you come back where you last stood. This
 // browser remembers the place so the right room is up before the socket is;
@@ -4083,7 +4088,8 @@ function trouble(text, { reload = false, forMs = 0 } = {}) {
   }
   const hint = reload ? (automatic ? 'reloading in 3s' : 'A / Enter to reload') : '';
   const pixel = view.hudPixel();
-  const panel = errorPanel(text, hint, Math.floor(innerWidth * 0.86 / pixel));
+  // (Half the screen wide, wrapped, in the middle of it: a thin bar along the top of a television was missed. 2026-11-30, @jeffrey.)
+  const panel = errorPanel(text, hint, Math.floor(innerWidth * 0.5 / pixel));
   const picture = document.createElement('canvas');
   picture.width = panel.width; picture.height = panel.height;
   picture.getContext('2d').putImageData(new ImageData(panel.pixels, panel.width, panel.height), 0, 0);
@@ -4094,7 +4100,7 @@ function trouble(text, { reload = false, forMs = 0 } = {}) {
   troubleBar.setAttribute('aria-label', accessible.textContent);
   troubleBar.append(picture, accessible);
   const left = Math.round((innerWidth / pixel - panel.width) / 2) * pixel;
-  troubleBar.style.cssText = `position:fixed;left:${left}px;top:${Math.ceil(innerHeight * 0.07 / pixel) * pixel}px;z-index:99;width:${panel.width * pixel}px;height:${panel.height * pixel}px;border:0;padding:0;background:#15171f;box-shadow:${pixel}px ${pixel}px #080a10`;
+  troubleBar.style.cssText = `position:fixed;left:${left}px;top:${Math.max(0, Math.round((innerHeight / pixel - panel.height) / 2)) * pixel}px;z-index:99;width:${panel.width * pixel}px;height:${panel.height * pixel}px;border:0;padding:0;background:#15171f;box-shadow:${pixel}px ${pixel}px #080a10`;
   if (automatic) troubleTimer = setTimeout(() => {
     try { sessionStorage.setItem(retryKey, String(Date.now())); } catch {}
     location.reload();
