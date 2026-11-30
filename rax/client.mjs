@@ -34,7 +34,7 @@ import { createPairDesk } from './pair-desk.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, GAIT, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { createBuilds } from './build-line.mjs';
-import { moveFreecam } from './freecam.mjs';
+import { moveFreecam, FLOOR } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull } from './lattice.mjs';
 import { Radial, HOLD_SECONDS, ringGeometry } from './radial.mjs';
@@ -1180,6 +1180,34 @@ function stepWarp(now) {
   }
   if (t >= 1) return (warp = null), 0;
   return 0.9 * Math.sin(Math.PI * t);
+}
+// 💥 A drone that flies into something goes up (2026-11-30, @jeffrey: "if the drone contacts objects it explodes … and counts as a death"): the land, a building's or a room's solid, a thing lying about, a body or another drone. The room is told (server.mjs 'crash'): it bursts for everyone, is counted under the drone's name, and the eye waits where it hit for two seconds before it is warped home.
+const CRASH_MS = 2000, DRONE_R = 0.35; // (the drone's own reach: its rotors)
+let crashed = null; // { at, x, y, z } while a drone lies wrecked
+function droneHit(from, to) {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, len = Math.hypot(dx, dy, dz);
+  if (len < 1e-4) return null;
+  // (The land, or a floor of the tower: the eye coming down on to it.)
+  if (from.y > FLOOR + 0.01 && to.y <= FLOOR + 0.01) return to;
+  const dir = { x: dx / len, y: dy / len, z: dz / len }, reach = len + DRONE_R, time = (snapshot?.tick || 0) / HZ;
+  const slab = platformSlab();
+  let t = wallDistance(from, dir, reach, objects, time, half());
+  if (slab || !worldPlace(room)) t = Math.min(reach, ...[slab, ...fixedBoxes()].filter(Boolean).map((b) => rayBox(from, dir, b, reach))); // (on a platform no walls stand round it: only its block and what is fixed on it)
+  else t = Math.min(t, ...fixedBoxes().map((b) => rayBox(from, dir, b, reach)));
+  if (t > 1e-3 && t < reach) return along(from, dir, Math.max(0, t - DRONE_R)); // (0: it began inside, and is let fly out)
+  // (A body or a drone counts only flown into: a drone that begins at its own body, as a handle's does, is not wrecked on it.)
+  const inBody = (q, p) => Math.hypot(q.x - p.x, q.z - p.z) < 0.45 + DRONE_R && q.y > p.y - 1.7 - DRONE_R && q.y < p.y + 0.25 + DRONE_R;
+  for (const p of snapshot?.players || []) {
+    if (!p || p.alive === false || ![p.x, p.y, p.z].every(Number.isFinite)) continue;
+    if (inBody(to, p) && !inBody(from, p)) return to;
+  }
+  const now = performance.now();
+  for (const d of drones.values()) {
+    if (now - d.at > 1500) continue;
+    const o = droneAt(d, now);
+    if (o && Math.hypot(to.x - o.x, to.y - o.y, to.z - o.z) < 2 * DRONE_R && Math.hypot(from.x - o.x, from.y - o.y, from.z - o.z) >= 2 * DRONE_R) return to;
+  }
+  return null;
 }
 let freecamPlaced = false;
 let lookAt = 0, lookSaid = ''; // When and what this eye last told the room of itself.
@@ -2437,7 +2465,8 @@ function connect(adopt = null) {
       if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
-      if (event.type === 'downed' && event.eye === myEye && seat < 0) {
+      if (event.type === 'downed' && event.eye === myEye && seat < 0 && event.crash) sfx.blast(); // (💥 a crash of its own: the eye waits where it hit, above, then warps home)
+      else if (event.type === 'downed' && event.eye === myEye && seat < 0) {
         freecam = { ...freecam, x: DRONE_HOME.x, y: DRONE_HOME.y, z: DRONE_HOME.z, vx: 0, vy: 0, vz: 0 };
         notice = 'SHOT DOWN';
         setTimeout(() => { if (notice === 'SHOT DOWN') notice = ''; }, 2000);
@@ -4692,7 +4721,8 @@ function step(now, xr) {
       boostPressure += (demand - boostPressure) * (1 - Math.exp(-Math.min(0.1, elapsed) * (demand > boostPressure ? 9 : 5)));
       const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + gamepad.fwd + pad.fwd + (flown?.fwd || 0);
       const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + gamepad.right + pad.right + (flown?.right || 0);
-      freecam = moveFreecam(
+      const was = freecam;
+      if (!crashed) freecam = moveFreecam(
         { ...freecam, yaw, pitch },
         {
           fwd: clamp(forward || right || flown ? forward : droneThrust, -1, 1),
@@ -4706,6 +4736,19 @@ function step(now, xr) {
         // 🕳️ Under the land the planet is hollow (freecam.mjs); a floor of the tower, and a game's arena, are only floors.
         !aloft(room) && !scheme(),
       );
+      // 💥 (Only a drone flown: not on its way home, docked, warping, in a headset or a game's own screen.)
+      const hit = !crashed && !warp && !dock && !xr && !scheme() && connected && droneHit(was, freecam);
+      if (hit) {
+        crashed = { at: now, ...hit };
+        freecam = { ...freecam, x: hit.x, y: hit.y, z: hit.z, vx: 0, vy: 0, vz: 0 };
+        send({ type: 'crash', x: hit.x, y: hit.y, z: hit.z });
+        notice = 'CRASHED';
+      }
+      if (crashed && now - crashed.at > CRASH_MS) {
+        crashed = null;
+        if (notice === 'CRASHED') notice = '';
+        startWarp();
+      }
     }
   }
   if (!manualRoll) { rollVelocity = 0; boostPressure = 0; }

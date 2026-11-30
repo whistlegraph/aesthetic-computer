@@ -1971,6 +1971,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const who = member.handle?.toLowerCase();
         if (who && member.ready && member.drone && !room.counterpart(who, member, true) && ![...rooms.values()].some((r) => r.parked.has(who)) && room.stand(member)) room.assign(member.handle);
       }
+      // 💥 A drone that flew into something goes up as one shot down does (match.mjs 'downed'): a burst everyone sees, and its own eye set back at the perch. The death is counted under its drone's name (deaths.mjs countDrone), a handle's drone and a guest's alike. (Once in a second and a half at most: a client says it, and is not believed faster.) 2026-11-30, @jeffrey.
+      if (data?.type === 'crash' && member.seat < 0 && [data.x, data.y, data.z].every(Number.isFinite) && Date.now() - (member.crashedAt || 0) > 1500) {
+        member.crashedAt = Date.now();
+        const at = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, -50000, 50000), z: clamp(data.z, -4000, 4000) };
+        room.match.emit('blast', { at, seat: -1 });
+        room.match.emit('downed', { eye: (member.eye ||= randomUUID().slice(0, 8)), attacker: -1, at, crash: true });
+        if (member.owner) void deaths?.countDrone?.(guestName(member.owner), 'crash');
+      }
       // Where a screen asked for at (x, z) stands: in the room, and never on the car, in its shaft or across its door.
       const screenAt = (d) => ({
         ...((x, z) => (hasCar(key) ? clearOfCar(x, z) : { x, z }))(clamp(Number(d.x) || 0, -halfOf(key) + 1, halfOf(key) - 1), clamp(Number(d.z) || 0, -halfOf(key) + 1, halfOf(key) - 1)),

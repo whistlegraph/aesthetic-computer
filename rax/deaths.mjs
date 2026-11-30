@@ -22,5 +22,11 @@ export function deathLedger({ url = API, token = process.env.RAX_BUILDER_TOKEN, 
       body: JSON.stringify({ handle, kind }),
     })),
     read: (handle) => (!handle ? Promise.resolve(null) : ask({}, `?handle=${encodeURIComponent(handle)}`)),
+    // 🚁 One more death for a drone, under its drone's name (kept apart from every handle's count).
+    countDrone: (drone, kind = 'crash') => (!token || !drone ? Promise.resolve(null) : ask({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ drone, kind }),
+    })),
   };
 }
