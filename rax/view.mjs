@@ -2508,7 +2508,7 @@ export async function createView(canvas) {
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       const line = [
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
-        ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served, c: 0x8b90a0, gap: 6 }] : []),
+        ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...(charge ? [{ symbol: 'battery', level: battery.level, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, w: 9, gap: 2 }, { t: charge, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
       ];
@@ -4734,7 +4734,7 @@ export async function createView(canvas) {
       }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !scheme) {
-        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play it']; // (one line down the side, read from the top, and on into the address under the code: play it @ rax.ac)
+        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play it on']; // (one line down the side, read from the top, and on into the address under the code: play it on RAX.ac)
         // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
         const wheel = (hue) => {
           const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
@@ -4745,7 +4745,7 @@ export async function createView(canvas) {
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
           // (A letter keeps the room of its capital; a space is four. The line is longer than the code is tall, so the corner is as tall as the line, and the line stands from its foot.)
           const long = [...label[0]].reduce((sum, ch) => sum + (chunky[ch] ? Math.max(chunky[ch][4], (chunky[ch.toUpperCase()] || chunky[ch])[4]) : 4), 0);
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 12 * unit, Math.max(size + 10 * unit, (long + 1) * unit)); // (the code in a border one pixel wide, the words up its left side, and its address under it)
+          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 12 * unit, Math.max(size + 14 * unit, (long + 1) * unit)); // (the code in a border one pixel wide, the words down its left side, and its address under it)
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect, text, small }) => {
             const rect = flip(worldRect);
@@ -4760,7 +4760,20 @@ export async function createView(canvas) {
               rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, wheel(k / round - now / 3000));
             }
             // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
-            small('@ rax.ac', left + size / 2 + unit, top - size - 2 * unit - unit, 0.000002, unit, INK); small('@ rax.ac', left + size / 2, top - size - 2 * unit, 0, unit, 0xffffff); // (two pixels under the border: small() hangs a line from its top, and its small letters start two rows down)
+            // 🔠 RAX.ac, as wide as the code: its letters set apart to reach from edge to edge, each a colour of the wheel over its shadow, riding a wave a pixel high.
+            { const word = 'RAX.ac', wideOf = [...word].reduce((w, ch) => w + (chunky[ch] ? chunky[ch][4] : 4), -1), slack = Math.max(0, size / unit - wideOf), y0 = top - size - 3 * unit;
+              let pen = 0;
+              [...word].forEach((ch, i) => {
+                const g = chunky[ch]; if (!g) { pen += 4; return; }
+                const [gw, gh, gx, gy, advance, rows] = g, bob = Math.round(Math.sin(now / 260 - i * 0.9)) * unit, color = wheel(i / word.length - now / 1700);
+                const x = left + (pen + Math.round((slack * i) / (word.length - 1))) * unit;
+                for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
+                  const px = x + (gx + c) * unit, py = y0 + bob - (8 - gy - gh + r + 1) * unit;
+                  rect(px + unit, py - unit, 0.000002, unit, unit, INK);
+                  rect(px, py, 0, unit, unit, color);
+                }
+                pen += advance;
+              }); }
             // (Up the code's left side, turned a quarter round to read from the foot. All of it in the corner's own region, nothing under.)
             // 🔠 Each letter is its own: a colour of the wheel that moves on, and a capital that goes through the words two letters at a time, standing a pixel proud.
             const letters = label.reduce((sum, word) => sum + word.replace(/ /g, '').length, 0), beat = Math.floor(now / 240);
