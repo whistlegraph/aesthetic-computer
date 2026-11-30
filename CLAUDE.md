@@ -115,6 +115,12 @@ Local-only commands (rarely needed): `ac-os build` (binary → initramfs → ker
   packs the vault's pushed main onto the core lith already runs, restarts
   lith and purges the edge in under a minute, with no core reset or npm
   installs. Use the full `ac-deploy` when core changed too.
+  **A change to rax's pages alone ships with `ac-deploy rax`** (add
+  `--reload blueberry,here` to reload the Mac app there): it puts the changed
+  `rax/` files on lith, purges their addresses and checks the served bytes in
+  seconds, restarting nothing. It refuses when `system/`, `lith/`, `shared/`
+  or a file of the rax process itself (`rax/server.mjs` and what it imports)
+  changed; use the full `ac-deploy` then.
   **Aesel releases separately: `ac-deploy aesel`.** A lith deploy no longer
   packs Aesel. Bump `aesel/package.json`, push, then `ac-deploy aesel` packs
   `aesel/` from the knot's `main` in a scratch directory on lith, swaps in
