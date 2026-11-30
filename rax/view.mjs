@@ -1174,7 +1174,10 @@ export async function createView(canvas) {
   const topOfModel = (v) => { let top = modelTops.get(v); if (top === undefined) { top = 0; for (let k = 1; k < v.length; k += 6) if (v[k] > top) top = v[k]; modelTops.set(v, top); } return top; };
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
-  let wristIn = 0, wristSeen = null;
+  let wristIn = 0, wristSeen = null, wristSteady = null, wristDrawn = null; // (wristSteady: the wrist the eye goes by, the body's bob let out of it; wristDrawn: where the face was drawn this frame)
+  // 📐 A pose (wrist.mjs's shape) turned to face along `n`, its middle at `at`.
+  const poseAt = (at, n) => { const l = Math.hypot(n[0], n[1], n[2]) || 1, u = [n[0] / l, n[1] / l, n[2] / l]; return { x: at[0], y: at[1], z: at[2], on: [at[0] - u[0] * WRIST.proud, at[1] - u[1] * WRIST.proud, at[2] - u[2] * WRIST.proud], n: u, yaw: Math.atan2(-u[0], -u[2]), pitch: Math.atan2(u[1], Math.hypot(u[0], u[2])) }; };
+  const mixPose = (a, b, k) => poseAt([0, 1, 2].map((i) => [a.x, a.y, a.z][i] + ([b.x, b.y, b.z][i] - [a.x, a.y, a.z][i]) * k), [0, 1, 2].map((i) => a.n[i] + (b.n[i] - a.n[i]) * k));
   // 📼 The tape's own camera (wrist.mjs insetTriangles), and what the room is made of this frame, kept as it is drawn so the tape can draw the same room again from that camera (`roomRec` while it is being kept).
   const tapecam = new Projector(host.scene), roomParts = [];
   let roomRec = null;
@@ -2389,6 +2392,7 @@ export async function createView(canvas) {
     lockedOn = false,
     lockCursor = null,
     screenCursor = null,
+    wristButtons = null, // 📋 the wrist's menu: [{ id, label, x0, x1, y0, y1, over }] in shares of its face (wrist.mjs wristMenu)
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
     steady = 0, // 🫳 how far the trigger is squeezed toward its break (0 … 1): a squeeze steadies the hand
@@ -2745,7 +2749,11 @@ export async function createView(canvas) {
     if (wristK) {
       // (2026-11-30, @jeffrey: "i thought it would be like zooming into the players wrist": out of the body's own eye the way in goes round, wrist.mjs wristPath: back out of the head and up behind the left shoulder, where the body and its raised arm are seen, and down over the shoulder to the wrist. The eye turns to the wrist sooner than it gets there, so the wrist is in the middle of the picture for most of the way.)
       const turned = Math.min(1, wristK * 1.8);
-      const seen = me?.alive === false ? wristSeen : carried(wristSeen, wristSeen.from, me); // 🏃 (the wrist as it is now, the body having gone on since it was drawn: wrist.mjs)
+      const carriedNow = me?.alive === false ? wristSeen : carried(wristSeen, wristSeen.from, me);
+      // 🫧 (The eye goes by the wrist with the body's step let out of it: each step lifts and rolls the arm, and the eye that followed it bounced with it, 2026-11-29: "the wrist bounce / headbobble is so extreme". Eased toward the arm's wrist at about a tenth of a second; where the body has gone, it is carried as it goes.)
+      wristSteady = wristSteady && wristIn > 0.003 ? mixPose(carried(wristSteady, wristSteady.from, me) || wristSteady, carriedNow, Math.min(1, (camDt || 0.016) * 9)) : carriedNow;
+      wristSteady.from = me ? { x: me.x, y: me.y, z: me.z, yaw: me.yaw } : null;
+      const seen = wristSteady; // 🏃 (the wrist as it is now, the body having gone on since it was drawn: wrist.mjs)
       eye = wristPath(eye, seen, wristK, { me, third: third || me?.alive === false });
       aim = { x: aim.x + (seen.x - aim.x) * turned, y: aim.y + (seen.y - aim.y) * turned, z: aim.z + (seen.z - aim.z) * turned };
     }
@@ -3683,13 +3691,16 @@ export async function createView(canvas) {
           draw(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
           if (side === -1) {
-            const pose = worn;
-            bone(wristBand, pose.on, elbow);
+            // ⌚ Gone in to, the face is where the eye reads it: straight ahead of the eye, square to it, as far off as the eye stands from a wrist (2026-11-29, @jeffrey: "track the screen to the viewport … perfect in sync regardless of the body movement"). On the way in and out it goes from the arm to there and back, so it comes up with the arm and is held still in front of the eye once there.
+            const lockK = !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0, f0 = projector.forward;
+            const pose = lockK > 0 ? mixPose(worn, poseAt([eye.x + f0[0] * WRIST.eye, eye.y + f0[1] * WRIST.eye, eye.z + f0[2] * WRIST.eye], [-f0[0], -f0[1], -f0[2]]), lockK) : worn;
+            if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
+            bone(wristBand, worn.on, elbow);
             draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
             const mine = !far && i === seat && !replaying;
             draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
             if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
-            if (mine && me) wristSeen = { ...pose, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } };
+            if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
           }
         }
       }
@@ -5104,12 +5115,26 @@ export async function createView(canvas) {
     }
     // ⌚ (Gone in to the wrist with a tape on it: what the deck says, under the face. The word and how to put it away at the right, how fast the tape is going and which camera it is at the left, as under a death's own tape.)
     // 🖱️ The wrist's pointer: AC's own arrow, drawn over the face where the mouse or the stick has put it, while the eye is in at the wrist. Its place is a share of the face as it lies on the screen (its four corners, projected), so it is on the face however the arm is turned.
-    if (wristCursor && wristSeen && wristIn > 0.6 && !xr) {
-      const pts = wristCorners(wristSeen).map(([x, y, z]) => projector.project(x, y, z)).filter((p) => p && p.depth > 0);
+    if (wristCursor && (wristDrawn || wristSeen) && wristIn > 0.6 && !xr) {
+      const pts = wristCorners(wristDrawn || wristSeen).map(([x, y, z]) => projector.project(x, y, z)).filter((p) => p && p.depth > 0);
       if (pts.length === 4) {
         const xs = pts.map((p) => (p.x * W) / 2), ys = pts.map((p) => (p.y * H) / 2), u = Math.max(2, 2 * hud.unit); // (twice the HUD's unit: it is read against a face that fills the picture)
         const cx = (Math.min(...xs) + Math.max(...xs)) / 2 + (wristCursor.x * (Math.max(...xs) - Math.min(...xs))) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2 + (wristCursor.y * (Math.max(...ys) - Math.min(...ys))) / 2;
         const x0 = Math.round(cx / u) * u, y0 = Math.round(cy / u) * u;
+        // 📋 Its buttons, over the face's foot: a plate each, lit where the pointer is, its word in the middle.
+        if (wristButtons?.length) {
+          const L = Math.min(...xs), R = Math.max(...xs), B = Math.min(...ys), T = Math.max(...ys), at = (fx, fy) => [(L + R) / 2 + (fx * (R - L)) / 2, (B + T) / 2 + (fy * (T - B)) / 2], hu = hud.unit;
+          projector.overlay(model(({ rect: worldRect, small }) => {
+            const rect = flip(worldRect);
+            for (const b of wristButtons) {
+              const [bx0, by0] = at(b.x0, b.y0), [bx1, by1] = at(b.x1, b.y1);
+              rect(bx0 + hu, by0 - hu, 0.000004, bx1 - bx0, by1 - by0, INK);
+              rect(bx0, by0, 0.000003, bx1 - bx0, by1 - by0, b.over ? 0xffe066 : 0x24365a);
+              const s2 = Math.max(1, Math.floor(((by1 - by0) * 0.5) / 8));
+              small(b.label, (bx0 + bx1) / 2 + s2, (by0 + by1) / 2 + 4 * s2 - s2, 0.000002, s2, INK); small(b.label, (bx0 + bx1) / 2, (by0 + by1) / 2 + 4 * s2, 0.000001, s2, b.over ? 0x10131c : 0xdff3ff);
+            }
+          }), W, H);
+        }
         const ARROW = ['#.......', '##......', '#o#.....', '#oo#....', '#ooo#...', '#oooo#..', '#ooooo#.', '#oo####.', '#o#.....', '##......', '#.......'];
         projector.overlay(model(({ rect: worldRect }) => {
           const rect = flip(worldRect);

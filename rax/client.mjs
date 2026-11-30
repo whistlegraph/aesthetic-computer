@@ -49,7 +49,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots, tapePlan, escapeStep } from './wrist.mjs';
+import { tapeDots, tapePlan, escapeStep, wristMenu, wristHit } from './wrist.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { sourceTones, beatAt } from './object-language.mjs';
@@ -3381,7 +3381,7 @@ document.addEventListener('keyup', (e) => {
   if (keyHolds && (e.code === 'Enter' || e.code === 'NumpadEnter')) { keyHolds = false; panels.release(); }
 });
 document.addEventListener('mousedown', (e) => {
-  if (deckOut()) { stowDeck(); e.preventDefault(); return; } // 📟 (a click puts the deck away, and is not a shot)
+  if (deckOut()) { if (!pressWrist()) stowDeck(); e.preventDefault(); return; } // 📋 (on a wrist button it is that button) // 📟 (a click puts the deck away, and is not a shot)
   // 🖼️ A click on a world panel is that panel's (panel.mjs): down now, up on the mouse's release.
   if (locked() && e.button === 0 && panels.hot && !menu && !radial.open && !prompt.open) {
     e.preventDefault();
@@ -3599,8 +3599,25 @@ function replayBody(i, again) {
 let lastTape = null, wristOut = false;
 // 🖱️ With the wrist up the mouse and the right stick are its pointer, not the eye (2026-11-29, @jeffrey: "when using r to check screen shouldnt there be a mouse cursor … the stick / mouse becomes software cursor"). Where it is on the face, -1 to 1 each way across the face as it is seen (x right, y up); it comes back to the middle each time the wrist comes up.
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
+// 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
+function wristButtons() {
+  if (!deckOut()) return [];
+  if (replay?.held) return wristMenu([{ id: 'back', label: 'back' }]);
+  return wristMenu([...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'game', label: 'game' }]);
+}
+// A button pressed (a click, or the use button on a pad): it does its thing and says it did. → true when the pointer was on one.
+function pressWrist() {
+  const hit = wristHit(wristButtons(), wristCursor);
+  if (!hit) return false;
+  sfx.ringBack?.();
+  if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
+  else if (hit.id === 'game') { wristOut = false; watchGame(); }
+  else if (hit.id === 'back') { replay = null; wristOut = true; }
+  return true;
+}
 const deckOut = () => wristOut || !!replay?.held;
 let wristXr = false; // (this frame is a headset's: step says)
+let wristUsed = false; // (the pad's use button, held: one press is one press)
 let deckStowedAt = -Infinity; // ⎋ (when Escape last put the deck away: that press is not Escape again)
 function stowDeck(byEscape = false) { if (replay?.held) replay = null; wristOut = false; if (byEscape) deckStowedAt = performance.now(); }
 function watchTape() {
@@ -4273,7 +4290,10 @@ function step(now, xr) {
     // 🔊 The squeeze is heard: a thin tone that climbs with the pressure, tight as the break comes, and gone as the trigger is let back.
     sfx.squeeze(rt, TRIGGER_BREAK, rtArmed);
   } else { rtArmed = true; rtState.down = false; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
-  if (gamepad.use && seat >= 0 && !typing() && !radial.open && !menu && !chalkMode && holding() && !(gunHeld && controller.id))
+  // 📋 (With the wrist up, the use button presses what its pointer is on, and does nothing else.)
+  if (deckOut() && gamepad.use && !wristUsed) { wristUsed = true; pressWrist(); }
+  if (!gamepad.use) wristUsed = false;
+  if (gamepad.use && !deckOut() && seat >= 0 && !typing() && !radial.open && !menu && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
   // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS). The trigger is down from its break until it is back under its reset, the same two points as a single shot's (2026-11-29: it also went on from 0.5, the browser's "pressed"); the key only if its press was a use and not a lock.
   if (gunHeld && heldAuto() && !typing() && !radial.open && !menu && !chalkMode && !dock && (keyFiring || mouseFiring || (controller.id && rtState.down)))
@@ -5051,6 +5071,7 @@ function step(now, xr) {
     lockedOn: !!lockOn,
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
+    wristButtons: deckOut() ? wristButtons().map((b) => ({ ...b, over: !!wristHit([b], wristCursor) })) : null,
     wristCursor: (deckOut() !== wristCursorFor && (wristCursorFor = deckOut()) && (wristCursor = { x: 0, y: 0 }), deckOut() ? wristCursor : null),
     docked: !!dock,
     nearZoom: focusZoom,

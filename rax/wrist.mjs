@@ -98,6 +98,13 @@ export function carried(pose, from, me) {
   const [x, y, z] = at(pose.x, pose.y, pose.z), n = spin(pose.n);
   return { ...pose, x, y, z, on: at(pose.on[0], pose.on[1], pose.on[2]), n, yaw: Math.atan2(-n[0], -n[2]), pitch: Math.atan2(n[1], Math.hypot(n[0], n[2])) };
 }
+// 📋 The wrist's menu (2026-11-29, @jeffrey: "the replay cam when dying … needs to be on wrist too … after respawn"): a row of buttons along the foot of the face, pressed with its pointer. Each is placed by its share of the face (x and y from -1 to 1, y up), so the page that hit-tests the pointer and the view that draws them agree. `items`: [{ id, label }].
+export function wristMenu(items) {
+  const n = items.length, gap = 0.08, w = n ? (1.84 - gap * (n - 1)) / n : 0;
+  return items.map((it, k) => ({ ...it, x0: -0.92 + k * (w + gap), x1: -0.92 + k * (w + gap) + w, y0: -0.92, y1: -0.5 }));
+}
+// Which of them the pointer is on, or null.
+export const wristHit = (buttons, at) => (at && buttons.find((b) => at.x >= b.x0 && at.x <= b.x1 && at.y >= b.y0 && at.y <= b.y1)) || null;
 // Where the eye stands to read it: straight out from the face.
 export const wristEye = (pose, far = WRIST.eye) => ({ x: pose.x + pose.n[0] * far, y: pose.y + pose.n[1] * far, z: pose.z + pose.n[2] * far });
 // How many times the lens must close, from WRIST.eye off, for the face to
