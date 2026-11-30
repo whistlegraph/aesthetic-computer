@@ -208,7 +208,7 @@ import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, TAPE_COLS, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, fallenPose, wristPath } from './wrist.mjs';
+import { WRIST, TAPE_COLS, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, fallenPose, wristPath, wristHand, readingArm, carried } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -2742,8 +2742,9 @@ export async function createView(canvas) {
     if (wristK) {
       // (2026-11-30, @jeffrey: "i thought it would be like zooming into the players wrist": out of the body's own eye the way in goes round, wrist.mjs wristPath: back out of the head and up behind the left shoulder, where the body and its raised arm are seen, and down over the shoulder to the wrist. The eye turns to the wrist sooner than it gets there, so the wrist is in the middle of the picture for most of the way.)
       const turned = Math.min(1, wristK * 1.8);
-      eye = wristPath(eye, wristSeen, wristK, { me, third: third || me?.alive === false });
-      aim = { x: aim.x + (wristSeen.x - aim.x) * turned, y: aim.y + (wristSeen.y - aim.y) * turned, z: aim.z + (wristSeen.z - aim.z) * turned };
+      const seen = me?.alive === false ? wristSeen : carried(wristSeen, wristSeen.from, me); // 🏃 (the wrist as it is now, the body having gone on since it was drawn: wrist.mjs)
+      eye = wristPath(eye, seen, wristK, { me, third: third || me?.alive === false });
+      aim = { x: aim.x + (seen.x - aim.x) * turned, y: aim.y + (seen.y - aim.y) * turned, z: aim.z + (seen.z - aim.z) * turned };
     }
     projector.camera(eye, aim, aspect, roll);
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
@@ -3563,7 +3564,7 @@ export async function createView(canvas) {
       draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
       draw(wristFace(true, false, Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
       if (wristShown.live && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
-      wristSeen = { ...pose, seat, from: { x: me.x, y: me.y, z: me.z } };
+      wristSeen = { ...pose, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } };
     }
     const inRoom = Math.max(players.length, seat + 1);
     for (let n = 0; n < inRoom + beyond.length; n++) {
@@ -3658,21 +3659,24 @@ export async function createView(canvas) {
             const mine = !far && i === seat, out = !far && (decks.includes(i) || (mine && deckIn && !replaying));
             rig.raise = (rig.raise || 0) + ((out ? 1 : 0) - (rig.raise || 0)) * Math.min(1, (rig.dt || 0.016) * 9);
             up = Math.max(rig.raise, mine && !replaying ? wristIn : 0); up = up * up * (3 - 2 * up);
-            const read = [p.x + ahead.x * 0.42 - right.x * 0.05, base + CFG.eyeHeight - 0.38, p.z + ahead.z * 0.42 - right.z * 0.05], low = [-right.x, -0.5, -right.z];
+            const { to: read, pole: low } = readingArm({ x: p.x, z: p.z, base, eyeHeight: CFG.eyeHeight, ahead, right });
             for (let k = 0; k < 3; k++) { to[k] += (read[k] - to[k]) * up; pole[k] += (low[k] - pole[k]) * up; }
           }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
           bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
-          draw(f.hand, wrist[0], wrist[1] - 0.04, wrist[2], trunkYaw, armPitch + 0.5);
+          // 🤚 (The hand hangs on the wrist; raised to be read it goes out along the forearm and lies along it, clear of the face: wrist.mjs wristHand.)
+          const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
+          const hand = wristHand({ elbow, wrist, raise: up, n: worn?.n, hang: { x: wrist[0], y: wrist[1] - 0.04, z: wrist[2], yaw: trunkYaw, pitch: armPitch + 0.5 } });
+          draw(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
           if (side === -1) {
-            const pose = wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up });
+            const pose = worn;
             bone(wristBand, pose.on, elbow);
             draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
             const mine = !far && i === seat && !replaying;
             draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
             if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
-            if (mine && me) wristSeen = { ...pose, seat, from: { x: me.x, y: me.y, z: me.z } };
+            if (mine && me) wristSeen = { ...pose, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } };
           }
         }
       }

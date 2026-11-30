@@ -47,9 +47,55 @@ export function wristPose({ elbow, wrist, head, left, raise = 0 }) {
   const out = unit(left), up = unit([head[0] - on[0], head[1] - on[1], head[2] - on[2]]), k = Math.max(0, Math.min(1, raise));
   let n = unit([out[0] + (up[0] - out[0]) * k, out[1] + (up[1] - out[1]) * k, out[2] + (up[2] - out[2]) * k]);
   // (Never straight up or down: a face that looks along the sky has no level edge to stand on.)
+  // 📐 The face lies on the forearm: it looks square off the bone, as near to the wearer's eye as that allows. (It looked straight at the eye until 2026-11-29, whatever the bone's slope: the forearm comes up to the chest at a slope of a half, so the bone ran up through the face's own plane toward the wrist, and the sleeve and the band stood over half the face.)
+  const dot = n[0] * along[0] + n[1] * along[1] + n[2] * along[2];
+  if (Math.abs(dot) < 0.95) n = unit([n[0] - along[0] * dot, n[1] - along[1] * dot, n[2] - along[2] * dot]);
   if (Math.hypot(n[0], n[2]) < 0.2) n = unit([n[0] + out[0] * 0.25, n[1], n[2] + out[2] * 0.25]);
   const level = Math.hypot(n[0], n[2]);
   return { x: on[0] + n[0] * WRIST.proud, y: on[1] + n[1] * WRIST.proud, z: on[2] + n[2] * WRIST.proud, on, n, yaw: Math.atan2(-n[0], -n[2]), pitch: Math.atan2(n[1], level) };
+}
+// 🤚 The hand of the arm that wears it. Its model (view.mjs: the palm, the
+// cuff behind it, four fingers over it and a thumb) is a block a fifth of a
+// metre long, which hanging is drawn on the wrist itself. Raised, that put it
+// over the face: the face begins three centimetres up the forearm, and the
+// block stood seventeen high in front of it (2026-11-29, @jeffrey: "when going
+// to my wrist with 'r' my hand is in the way"). So as the arm comes up the
+// hand goes out along the forearm, past the wrist, and lies along it: all of
+// it is then beyond the face's end, at every height, and the eye, which
+// stands over the face's middle, sees none of it across the face.
+// `HAND`: the block's reach each way in its own metres (x across, y up,
+// z along it). `hang`: where and how it is drawn with the arm down
+// ({ x, y, z, yaw, pitch }). `n`: the way the face looks (a pose's). → the same, for the arm `raise` of the way up.
+export const HAND = { x: [-0.12, 0.12], y: [-0.18, 0.16], z: [-0.15, 0.1], out: 0.21 };
+export function wristHand({ elbow, wrist, raise = 0, hang, n = null }) {
+  const k = Math.max(0, Math.min(1, raise * 1.7)), along = unit([wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]]); // (out early: it is there by the time the arm is six tenths up, long before the eye is near)
+  // (Bent at the wrist to lie in the face's own plane, `n` being the way the face looks: the forearm comes up to the chest at a slope, and a hand straight on from it climbed toward the eye.)
+  const lean = n ? along[0] * n[0] + along[1] * n[1] + along[2] * n[2] : 0, d = n ? unit([along[0] - n[0] * lean, along[1] - n[1] * lean, along[2] - n[2] * lean]) : along;
+  const yaw = Math.atan2(d[0], d[2]), pitch = -Math.atan2(d[1], Math.hypot(d[0], d[2]));
+  const turn = Math.atan2(Math.sin(yaw - hang.yaw), Math.cos(yaw - hang.yaw)); // (the short way round)
+  return { x: hang.x + (wrist[0] + d[0] * HAND.out - hang.x) * k, y: hang.y + (wrist[1] + d[1] * HAND.out - hang.y) * k, z: hang.z + (wrist[2] + d[2] * HAND.out - hang.z) * k,
+    yaw: hang.yaw + turn * k, pitch: hang.pitch + (pitch - hang.pitch) * k };
+}
+// 💪 Where the left hand is brought to be read, and which way its elbow is
+// held: across in front of the chest, the elbow out and low. `body`: x and z,
+// `base` its feet, `eyeHeight`, `ahead` and `right` its level ways ({ x, z }).
+export function readingArm({ x, z, base, eyeHeight, ahead, right }) {
+  return { to: [x + ahead.x * 0.42 - right.x * 0.05, base + eyeHeight - 0.38, z + ahead.z * 0.42 - right.z * 0.05], pole: [-right.x, -0.5, -right.z] };
+}
+// 🏃 The pose is found as the arm is drawn, which is after the eye is placed:
+// the eye of one frame reads the wrist of the frame before. Standing, they
+// are the same. Running, the body has gone on by then (eight centimetres a
+// frame, on a face twelve wide) and turned, and the face slid off the middle
+// and stood at an angle. So the pose is kept with where its body was and how
+// it was turned (`from`: x, y, z, yaw in degrees), and is carried to where
+// the body is now (`me`) before the eye goes by it.
+export function carried(pose, from, me) {
+  if (!from || !me) return pose;
+  const d = (((me.yaw || 0) - (from.yaw || 0)) * Math.PI) / 180, c = Math.cos(d), s = Math.sin(d);
+  const spin = ([vx, vy, vz]) => [vx * c + vz * s, vy, -vx * s + vz * c];
+  const at = (px, py, pz) => { const [rx, ry, rz] = spin([px - from.x, py - from.y, pz - from.z]); return [me.x + rx, me.y + ry, me.z + rz]; };
+  const [x, y, z] = at(pose.x, pose.y, pose.z), n = spin(pose.n);
+  return { ...pose, x, y, z, on: at(pose.on[0], pose.on[1], pose.on[2]), n, yaw: Math.atan2(-n[0], -n[2]), pitch: Math.atan2(n[1], Math.hypot(n[0], n[2])) };
 }
 // Where the eye stands to read it: straight out from the face.
 export const wristEye = (pose, far = WRIST.eye) => ({ x: pose.x + pose.n[0] * far, y: pose.y + pose.n[1] * far, z: pose.z + pose.n[2] * far });

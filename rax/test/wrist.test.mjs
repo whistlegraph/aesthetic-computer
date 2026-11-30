@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { WRIST, TAPE_COLS, wristCorners, tapeCamera, insetTriangles, tapePlan, fallenPose, wristPath, escapeStep, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots } from '../wrist.mjs';
+import { WRIST, TAPE_COLS, wristCorners, tapeCamera, insetTriangles, tapePlan, fallenPose, wristPath, escapeStep, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots, HAND, wristHand, readingArm, carried } from '../wrist.mjs';
+import { jointOf } from '../gait.mjs';
 import { SCREEN_TIERS, screenRows } from '../screen-lod.mjs';
 
 // A model's own point, turned as project.mjs draw turns it (pitch, then yaw).
@@ -39,7 +40,11 @@ test('hanging, the screen looks out from the left side; raised, at its wearer', 
   near(down.n, [-1, 0, 0], 'out to the left');
   const up = wristPose({ ...arm, raise: 1 });
   const to = [arm.head[0] - up.on[0], arm.head[1] - up.on[1], arm.head[2] - up.on[2]], far = Math.hypot(...to);
-  near(up.n, to.map((v) => v / far), 'at the head');
+  // (Square off the forearm, and of all such ways the one nearest the head: wrist.mjs wristPose.)
+  const bone = [arm.elbow[0] - arm.wrist[0], arm.elbow[1] - arm.wrist[1], arm.elbow[2] - arm.wrist[2]], long = Math.hypot(...bone), lean = (to[0] * bone[0] + to[1] * bone[1] + to[2] * bone[2]) / long / long;
+  const square = to.map((v, k) => v - bone[k] * lean), sl = Math.hypot(...square);
+  near(up.n.map((v) => +v.toFixed(9)), square.map((v) => +(v / sl).toFixed(9)), 'toward the head, square off the bone');
+  assert.ok(up.n[0] * to[0] + up.n[1] * to[1] + up.n[2] * to[2] > 0 && far > 0, 'on the head\'s side of the arm');
   for (const pose of [down, up, wristPose({ ...arm, raise: 0.5 })]) {
     near(turned([0, 0, -1], pose.yaw, pose.pitch), pose.n, 'a face that looks along -z is turned to look along n');
     assert.ok(Math.abs(turned([1, 0, 0], pose.yaw, pose.pitch)[1]) < 1e-9, 'its top edge is level');
@@ -241,4 +246,75 @@ test('the page is served wrist.mjs', async () => {
   const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(server, /'wrist',/);
   for (const file of ['view.mjs', 'client.mjs']) assert.match(await readFile(new URL(`../${file}`, import.meta.url), 'utf8'), /from '\.\/wrist\.mjs'/);
+});
+
+// 💪 A body as view.mjs draws its left arm brought up to be read: the shoulder on the trunk, the hand's place and the elbow's way from readingArm, the joint by gait.mjs. `sway`: how far the trunk is off its rest (running), metres each way.
+const ARM = [0.3, 0.28];
+const raisedArm = (yawDeg, at = { x: 3, y: 1.7, z: -2 }, sway = [0, 0, 0]) => {
+  const y = (yawDeg * Math.PI) / 180, ahead = { x: Math.sin(y), z: Math.cos(y) }, right = { x: Math.cos(y), z: -Math.sin(y) }, base = at.y - 1.7;
+  const S = [at.x - right.x * 0.27 + sway[0], base + 1.27 + sway[1], at.z - right.z * 0.27 + sway[2]];
+  const { to, pole } = readingArm({ x: at.x, z: at.z, base, eyeHeight: 1.7, ahead, right });
+  const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
+  const pose = wristPose({ elbow, wrist, head: [at.x + ahead.x * 0.2, at.y, at.z + ahead.z * 0.2], left: [-right.x, 0, -right.z], raise: 1 });
+  return { me: { ...at, yaw: yawDeg, alive: true }, elbow, wrist, pose, ahead, right };
+};
+const SWAYS = [[0, 0, 0], [0.04, 0.03, 0], [-0.04, -0.03, 0.03], [0, 0.05, -0.04], [0.03, -0.04, 0.04]];
+
+test('raised, the hand is never between the eye and the face, however the body stands or sways', () => {
+  let least = Infinity;
+  for (const yaw of [0, 37, 90, 151, 180, 233, 270, 322]) for (const sway of SWAYS) for (const raise of [0.6, 0.8, 1]) {
+    const { elbow, wrist, pose } = raisedArm(yaw, undefined, sway), eye = wristEye(pose);
+    const hand = wristHand({ elbow, wrist, raise, hang: { x: wrist[0], y: wrist[1] - 0.04, z: wrist[2], yaw: (yaw * Math.PI) / 180, pitch: 0.2 }, n: pose.n });
+    const across = turned([1, 0, 0], pose.yaw, pose.pitch), up = turned([0, 1, 0], pose.yaw, pose.pitch), n = pose.n;
+    near(turned([0, 0, -1], pose.yaw, pose.pitch), n, 'the face looks the way its pose says');
+    // 💪 The forearm under it: the face lies along the bone, and stands off it by more than the sleeve is thick, so no part of the arm comes up through the face.
+    const bone = [wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]], long = Math.hypot(...bone);
+    assert.ok(Math.abs((bone[0] * n[0] + bone[1] * n[1] + bone[2] * n[2]) / long) < 0.06, `yaw ${yaw}: the face lies along the forearm`);
+    assert.ok(WRIST.proud > 0.0625, 'and stands clear of the sleeve (a forearm is 0.125 through at its thickest)');
+    // Every point of the hand's block, on a grid through it: seen from the eye, where on the face's own plane it falls.
+    const N = 6, E = Math.hypot(eye.x - pose.x, eye.y - pose.y, eye.z - pose.z);
+    for (let a = 0; a <= N; a++) for (let b = 0; b <= N; b++) for (let c = 0; c <= N; c++) {
+      const local = [HAND.x[0] + (HAND.x[1] - HAND.x[0]) * a / N, HAND.y[0] + (HAND.y[1] - HAND.y[0]) * b / N, HAND.z[0] + (HAND.z[1] - HAND.z[0]) * c / N];
+      const w = turned(local, hand.yaw, hand.pitch), d = [hand.x + w[0] - pose.x, hand.y + w[1] - pose.y, hand.z + w[2] - pose.z];
+      const high = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+      if (high <= 0) continue; // (behind the face's plane: it cannot be in front of the face)
+      assert.ok(high < E - 0.02, `yaw ${yaw}: the hand is not up at the eye (${high.toFixed(3)} of ${E})`);
+      const k = E / (E - high), u = (d[0] * across[0] + d[1] * across[1] + d[2] * across[2]) * k, v = (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) * k;
+      const clear = Math.max(Math.abs(u) - WRIST.w / 2, Math.abs(v) - WRIST.h / 2);
+      least = Math.min(least, clear);
+      assert.ok(clear > 0, `yaw ${yaw}, sway ${sway}, raise ${raise}: a point of the hand lies ${(-clear * 1000).toFixed(0)} mm inside the face as the eye sees it`);
+    }
+  }
+  assert.ok(least > 0.004, `and by a clear margin (${(least * 1000).toFixed(1)} mm on the face's plane)`);
+});
+
+test('the face stands level and square before the eye, and all of it is in the picture', () => {
+  for (const yaw of [0, 73, 200, 301]) for (const sway of SWAYS) {
+    const { pose } = raisedArm(yaw, undefined, sway), eye = wristEye(pose);
+    const fwd = [pose.x - eye.x, pose.y - eye.y, pose.z - eye.z], far = Math.hypot(...fwd), f = fwd.map((v) => v / far);
+    near(f, pose.n.map((v) => -v), 'the eye looks straight down the face\'s own line');
+    // The eye's own right and up, with the sky up (no roll): the face's edges lie along them.
+    const r0 = [f[2], 0, -f[0]], rl = Math.hypot(...r0), right = r0.map((v) => v / rl), up = [f[1] * right[2] - f[2] * right[1], f[2] * right[0] - f[0] * right[2], f[0] * right[1] - f[1] * right[0]].map((v) => -v);
+    const seen = wristCorners(pose).map((c) => { const d = [c[0] - eye.x, c[1] - eye.y, c[2] - eye.z]; const z = d[0] * f[0] + d[1] * f[1] + d[2] * f[2]; return [(d[0] * right[0] + d[1] * right[1] + d[2] * right[2]) / z, (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) / z]; });
+    assert.ok(Math.abs(Math.abs(seen[0][1]) - Math.abs(seen[1][1])) < 1e-9 && Math.abs(seen[0][1] - seen[1][1]) < 1e-9, `yaw ${yaw}: its top edge is level in the picture`);
+    assert.ok(Math.abs(seen[1][0] - seen[2][0]) < 1e-9, 'and its side edge upright');
+    for (const [wide, tall] of [[16, 9], [16, 10], [4, 3], [9, 16]]) {
+      const tan = Math.tan((70 * Math.PI) / 360), sx = 1 / (tan * (wide / tall)), sy = 1 / tan, zoom = wristZoom(sx, sy);
+      for (const [x, y] of seen) assert.ok(Math.abs(x * sx * zoom) <= WRIST.fill + 0.01 && Math.abs(y * sy * zoom) <= WRIST.fill + 0.01, `${wide}:${tall}: a corner at ${(x * sx * zoom).toFixed(2)}, ${(y * sy * zoom).toFixed(2)} is in the picture`);
+    }
+  }
+});
+
+test('the wrist is carried with its body: a frame on, running and turning, the eye is still over the face', () => {
+  for (const yaw of [0, 80, 190]) for (const [dx, dy, dz, turn] of [[0.09, 0, 0.02, 0], [0, 0.06, 0, 0], [0.05, 0.02, -0.08, 6], [-0.4, 0, 0.3, -25]]) {
+    const then = raisedArm(yaw), now = raisedArm(yaw + turn, { x: 3 + dx, y: 1.7 + dy, z: -2 + dz });
+    const kept = carried(then.pose, then.me, now.me);
+    near([kept.x, kept.y, kept.z].map((v) => +v.toFixed(9)), [now.pose.x, now.pose.y, now.pose.z].map((v) => +v.toFixed(9)), 'it is where the wrist is now');
+    assert.ok(Math.abs(kept.yaw - now.pose.yaw) < 1e-9 || Math.abs(Math.abs(kept.yaw - now.pose.yaw) - 2 * Math.PI) < 1e-9, 'turned as it is now');
+    assert.ok(Math.abs(kept.pitch - now.pose.pitch) < 1e-9, 'and tipped as it is now');
+    const stale = Math.hypot(then.pose.x - now.pose.x, then.pose.y - now.pose.y, then.pose.z - now.pose.z);
+    if (stale > 0.05) assert.ok(stale > WRIST.h / 2, 'which, uncarried, was off the face by more than half its height');
+  }
+  const alone = raisedArm(0).pose;
+  assert.equal(carried(alone, null, null), alone, 'with nothing to carry it by it is itself');
 });

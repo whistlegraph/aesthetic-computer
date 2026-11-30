@@ -20,7 +20,7 @@ const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async ()
 await app.ready;
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
-const browser = await chromium.launch({ ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}), headless: true, args: ['--enable-unsafe-webgpu'] });
+const browser = await chromium.launch({ ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}), headless: true, args: ['--enable-unsafe-webgpu', '--mute-audio'] });
 try {
   const errors = [];
   const page = await (await browser.newContext({ viewport: { width: Number((process.env.LOOK_SIZE || '960x600').split('x')[0]), height: Number((process.env.LOOK_SIZE || '960x600').split('x')[1]) }, deviceScaleFactor: Number(process.env.LOOK_DPR || 1) })).newPage();

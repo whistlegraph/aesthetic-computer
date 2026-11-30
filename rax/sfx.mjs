@@ -34,6 +34,13 @@ export class Sfx {
           out.connect(truly);
           Object.defineProperty(this.audio, 'destination', { value: out });
           addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'ac:volume' && Number.isFinite(e.data.value)) out.gain.value = Math.max(0, Math.min(1, e.data.value)); });
+          // 🛡️ Nothing that is not a number goes to the speaker (2026-11-29, @jeffrey on the Mac: "rax killed system audio again"). The Mac's own log said why: `issue_type=NonFinites … nan_frames=6` at the output, and a Mac's speaker that is handed a NaN goes quiet for every app. So the last thing before the true destination is a small worklet that lets finite samples by (held to ±1.5) and puts silence where one is not, and says so here, once a second at most, with the name of the last sound asked for.
+          const guard = `registerProcessor('rax-finite', class extends AudioWorkletProcessor { process(ins, outs) { const i = ins[0], o = outs[0]; let bad = 0; for (let c = 0; c < o.length; c++) { const a = i[c] || i[0], b = o[c]; if (!a) continue; for (let k = 0; k < b.length; k++) { const v = a[k]; if (v - v === 0) b[k] = v > 1.5 ? 1.5 : v < -1.5 ? -1.5 : v; else { b[k] = 0; bad++; } } } if (bad && currentTime - (this.told ?? -9) > 1) { this.told = currentTime; this.port.postMessage(bad); } return true; } });`;
+          this.audio.audioWorklet?.addModule(URL.createObjectURL(new Blob([guard], { type: 'text/javascript' }))).then(() => {
+            const node = new AudioWorkletNode(this.audio, 'rax-finite', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+            node.port.onmessage = (e) => { this.stopped = (this.stopped || 0) + e.data; console.warn(`rax sound: ${e.data} samples that were not numbers were kept from the speaker`); };
+            out.disconnect(); out.connect(node); node.connect(truly);
+          }).catch(() => {});
         } catch {}
         this.heal();
       }
@@ -279,6 +286,9 @@ export class Sfx {
   positionedOutput(at) {
     const a = this.audio;
     if (!at || !a.createPanner) return a.destination;
+    // 🛡️ (A place that is not three numbers, or is the ear's own, has no direction to be heard from: it is heard plainly. A panner asked for the way to a point it stands on answers with a NaN in WebKit.)
+    const L = a.listener, lx = L.positionX ? L.positionX.value : NaN, ly = L.positionY ? L.positionY.value : NaN, lz = L.positionZ ? L.positionZ.value : NaN;
+    if (!(at.x - at.x === 0 && at.y - at.y === 0 && at.z - at.z === 0) || (lx - lx === 0 && Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05)) return a.destination;
     const p = a.createPanner();
     // (HRTF, as the room's held tones are (SpatialTones): a sound is heard before, behind, over or under, not only to a side.)
     Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 2, maxDistance: 60, rolloffFactor: 1.4 });
@@ -949,19 +959,24 @@ export class SpatialTones {
       param.setTargetAtTime(value, t, k);
     };
     const set = (param, value) => glide(param, value, 0.05, 0.01);
+    // 🛡️ The ear's facing, made fit to be one: three numbers, of length one, and never within a few degrees of straight up or down (its level part is then the last heading it had).
+    let fx = listener.fx, fy = listener.fy, fz = listener.fz;
+    if (!(fx - fx === 0 && fy - fy === 0 && fz - fz === 0 && listener.x - listener.x === 0 && listener.y - listener.y === 0 && listener.z - listener.z === 0)) return;
+    const level = Math.hypot(fx, fz), heading = level > 1e-3 ? [fx / level, fz / level] : this.heading || [0, -1];
+    this.heading = heading;
+    const tip = Math.max(-0.96, Math.min(0.96, fy / (Math.hypot(fx, fy, fz) || 1))), flat = Math.sqrt(1 - tip * tip);
+    fx = heading[0] * flat; fy = tip; fz = heading[1] * flat;
     if (L.positionX) {
       set(L.positionX, listener.x);
       set(L.positionY, listener.y);
       set(L.positionZ, listener.z);
-      set(L.forwardX, listener.fx);
-      set(L.forwardY, listener.fy);
-      set(L.forwardZ, listener.fz);
-      set(L.upX, 0);
-      set(L.upY, 1);
-      set(L.upZ, 0);
+      // 🛡️ (The way the ear faces is set whole and at once, never slid to: each of its three numbers slid on its own, so in a quick turn the three passed through nothing at all, and looking straight down, as at a wrist, they lay along `up`. Either leaves the ear with no left and right, and WebKit's panner then puts out NaN, which silences the Mac's speaker for every app.)
+      const put = (param, value) => { if (param && Math.abs(param.value - value) > 0.002) { param.cancelScheduledValues(t); param.setValueAtTime(value, t); } };
+      put(L.forwardX, fx); put(L.forwardY, fy); put(L.forwardZ, fz);
+      put(L.upX, 0); put(L.upY, 1); put(L.upZ, 0);
     } else {
       L.setPosition?.(listener.x, listener.y, listener.z);
-      L.setOrientation?.(listener.fx, listener.fy, listener.fz, 0, 1, 0);
+      L.setOrientation?.(fx, fy, fz, 0, 1, 0);
     }
     const nearest = sources
       .map((s) => ({ ...s, d: Math.hypot(s.x - listener.x, s.y - listener.y, s.z - listener.z) }))
