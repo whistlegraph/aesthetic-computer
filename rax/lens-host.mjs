@@ -11,6 +11,8 @@
 // place of its one; that file is not touched. What is HUD is told by depth:
 // the view writes its overlays a whole unit nearer than anything in the
 // world (z below -0.5 in the stream; project.mjs `under`).
+import { unlens } from './planet.mjs';
+export { unlens };
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 const MASK = 'rg8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
 // 🖼️ Textures: one array of square layers, each holding one picture (a
@@ -299,18 +301,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   return vec4f(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * u.dither), 1.);
 }`;
 
-// How far out (as a tangent) the flat picture must reach for a place r out on
-// the lensed one: the inverse of r = t (1 + (2 / (1 + sqrt(1 + t t)) - 1) lens).
-export function unlens(r, lens) {
-  if (!(lens > 0) || !(r > 0)) return r;
-  let t = r;
-  for (let i = 0; i < 8; i++) {
-    const s = Math.sqrt(1 + t * t), k = 1 + (2 / (1 + s) - 1) * lens;
-    const dk = (-2 * t) / (s * (1 + s) * (1 + s)) * lens;
-    t -= (t * k - r) / (k + t * dk);
-  }
-  return t;
-}
 // The flat picture's scale beside the screen's: under 1 (wider) so the
 // screen's corners find their places in it. sx, sy are the screen's.
 export function lensWide(sx, sy, lens) {

@@ -1,7 +1,7 @@
 import { poolFloor, poolView } from './pool-view.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
-import { LensScene3D, lensWide, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
+import { LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
 import { wearAll, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
@@ -226,7 +226,7 @@ import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, wristPiecePixels, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, fallenPose, wristPath, wristHand, readingArm, carried } from './wrist.mjs';
+import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, wristPiecePixels, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristPath, wristHand, readingArm, carried } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -1601,8 +1601,6 @@ export async function createView(canvas) {
     return enemyBodies.get(key);
   };
   // ✳️ One of rax's own symbols (symbols.mjs), eight squares a side, its top left at (left, top): each square `cell` across, with the dark of the screen's letters behind it one down and one over.
-  // 🔬 Micro letters: three squares wide and five tall, for where a unit is one of the picture's own pixels and that pixel is large on the screen (a coarse picture on a big window), so the usual eight-row letters are a fifth of an inch each. Only the letters the code's corner needs. Kept in the shape of the chunky font's glyphs: [wide, tall, x, y, advance, rows], a row's left square its high bit.
-  const MICRO = Object.fromEntries(Object.entries({ p: [6, 5, 6, 4, 4], l: [4, 4, 4, 4, 7], a: [2, 5, 7, 5, 5], y: [5, 5, 2, 2, 2], i: [7, 2, 2, 2, 7], t: [7, 2, 2, 2, 2], o: [7, 5, 5, 5, 7], n: [6, 5, 5, 5, 5], r: [6, 5, 6, 5, 5], x: [5, 5, 2, 5, 5], c: [7, 4, 4, 4, 7], '.': [0, 0, 0, 0, 2] }).map(([ch, rows]) => [ch, [3, 5, 0, 0, ch === '.' ? 2 : 4, rows.map((v) => v << 5)]]));
   const drawSymbol = (rect, name, left, top, cell, color = 0xffffff) => symbolSquares(name, color, (c, r, ink) => {
     rect(left + (c + 1) * cell, top - (r + 2) * cell, 0.000002, cell, cell, INK);
     rect(left + c * cell, top - (r + 1) * cell, 0, cell, cell, ink);
@@ -1685,7 +1683,7 @@ export async function createView(canvas) {
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
   let netSince = null; // When the connection went down, for the log's typing.
   // 🔭 The lens: how much of it (1: straight lines near the edge bow a good deal), and how much larger the middle is drawn under all of it. It is done to the finished picture on the card (lens-host.mjs): corner by corner it could not keep two things that lie on one another in order, and holes opened in them.
-  const LENS = 0.65, LENS_ZOOM = 1.55; // (1.3 until 2026-11-28: the eye took in too much, and everything in it was small and far)
+  const LOOK_FOV = 85, LOOK_LENS = 0.55;
   let lensNow = null; // what the card is told of the lens this frame
   // 🪶 Anti-aliasing: the world drawn twice as fine each way as it is shown, and averaged (lens-host.mjs). ?aa=1 turns it off, ?aa=3 is finer still.
   const AA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('aa') ? Math.max(1, Math.min(3, Number(q.get('aa')) || 1)) : 1; })();
@@ -1716,7 +1714,7 @@ export async function createView(canvas) {
   let orbitZoom = 1; // The curtain view's picture scale (below 1 shrinks it).
   let motes = null, motesAt = 0; // the air's own motes
   let rain = null, rainAt = 0; // The rain that falls when it rains in Los Angeles.
-  let qrRect = null, qrURL = null; // The aimed object's code tag, a button.
+  let inviteRect = null, qrRect = null, qrURL = null; // The aimed object's code tag, a button.
   let triggerAt = null; // 🔫 where the gun's card was last drawn, in the picture's pixels
   let pairAt = null; // 📱 The sign-in code bottom left (pair-view.mjs), a button too.
   let qrModel = null; // Retain the tag until its code or pixel dimensions change.
@@ -2675,8 +2673,7 @@ export async function createView(canvas) {
     roof = false, // 🏙️ the room is a roof over a street (a platform): the planet and its hollow are not under it
     ammo = null, // 🔫 rounds left in the gun in hand, or null
     goal = null, // 🎯 { text, count, sub, color }: what there is to do here, across the top of the screen
-    downCursor = null, // 🖱️ { x, y } from the middle in page pixels, y up: where a downed body's tap mark is
-    downStep = null, // ✋ down, and how far through it: 0 the death shown again, 1 the scores, 2 ready? (client.mjs downTap); null: not down
+
     boss = null, // 🦷 { kind, stage, hp, max, guarded } while a boss is out (match.mjs), for the bar at the top
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
@@ -2778,6 +2775,10 @@ export async function createView(canvas) {
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
     const triggerBox = trigger && !bare && !radial && !menu && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
+    const zoomWidth = 60 * hud.unit;
+    const zoomBox = nearZoom > 1.01 && !bare && !radial && !menu && !xr
+      ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('9.9x')) * hud.unit, 10 * hud.unit) : null;
+    inviteRect = null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
     let sideRegions = []; // 📦 the packing inside the lines beside the face cam (drawn with the debugging layer)
     const markers = [], markerObstacles = [];
@@ -3019,7 +3020,8 @@ export async function createView(canvas) {
       eye = wristPath(eye, seen, wristK, { me, third: third || me?.alive === false });
       aim = { x: aim.x + (seen.x - aim.x) * turned, y: aim.y + (seen.y - aim.y) * turned, z: aim.z + (seen.z - aim.z) * turned };
     }
-    projector.camera(eye, aim, aspect, roll);
+    const freeLook = !xr && !scheme?.camera && orbit <= 0;
+    projector.camera(eye, aim, aspect, roll, freeLook ? LOOK_FOV : undefined);
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
     if (((through && !camera) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
       const r = projector.right, feet = me.y - CFG.eyeHeight;
@@ -3039,7 +3041,7 @@ export async function createView(canvas) {
     }
     orbitZoom = 1;
     // At walking height the source coordinates are already a local map in metres.
-    // Ease in both the planet and the wide-angle lens as the camera leaves it.
+    // Ease in the planet as the camera leaves the ground.
     const curvature = eye.y < ground || basement ? 1 : viewCurvature(eye.y - ground, orbit);
     projector.decay = decay;
     projector.chunk = chunk;
@@ -3049,14 +3051,9 @@ export async function createView(canvas) {
     projector.under = xr ? 0 : 1;
     // 🪐 How much each hung planet is the place the eye is at: 1 on it and close by, 0 from 30 m off.
     const hungNear = hung.map((b) => { const t = Math.min(1, Math.max(0, (Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z) - b.r - 6) / 24)); return 1 - t * t * (3 - 2 * t); });
-    const onHung = Math.max(0, ...hungNear);
-    projector.lens = scheme?.camera || !projector.card || orbit > 0 ? 0 : TRY.lens ?? LENS * curvature * (1 - onHung); // (on a planet the lens is a walker's)
+    projector.lens = freeLook ? TRY.lens ?? LOOK_LENS : 0;
     if (camera?.flat) projector.lens *= 1 - camera.flat;
     if (wristK) projector.lens *= 1 - wristK; // ⌚ (a screen read close is flat: the wide lens opens again as the eye draws back)
-    if (projector.lens) {
-      projector.sx *= 1 + (LENS_ZOOM - 1) * projector.lens;
-      projector.sy *= 1 + (LENS_ZOOM - 1) * projector.lens;
-    }
     natural = { sx: projector.sx / (camera?.zoom || 1), sy: projector.sy / (camera?.zoom || 1) };
     if (camera?.face && orbit <= 0) {
       // (A standing screen has a casing round its picture: the casing is what is fitted, so no edge of it runs under the HUD.)
@@ -3832,14 +3829,6 @@ export async function createView(canvas) {
       gripOf.set(it.holder, { x: holder.x + hr.x * 0.3 + hf.x * 0.45, y: holder.y - 0.55 + hf.y * 0.45, z: holder.z + hr.z * 0.3 + hf.z * 0.45 });
     }
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
-    // ⌚ Down, there is no arm to wear it (2026-11-30): the wrist's screen hangs where the body fell (wrist.mjs fallenPose), its death playing on it, and the eye goes in to it there as it does to a wrist, with the room as it is now all round. (A death's tape was the one tape that still took the whole picture and stood in the dark.)
-    if (me && me.alive === false && deckIn && (wristShown || wristMenuShown) && seat >= 0 && !xr) {
-      const pose = fallenPose(me, CFG.eyeHeight, now);
-      draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
-      draw(wristFace(true, false, Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
-      if (wristShown?.live && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
-      wristSeen = { ...pose, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } };
-    }
     const inRoom = Math.max(players.length, seat + 1);
     for (let n = 0; n < inRoom + beyond.length; n++) {
       // (After the room's own: the people beyond it, each drawn as the seat they hold there.)
@@ -4771,19 +4760,21 @@ export async function createView(canvas) {
     }
     // 🚁 A drone's dials along the bottom's middle: speed, the rotors, height.
     if (gauge && !bare && !menu) {
-      const { unit, safeY } = hud;
-      const m = model(({ small }) => {
-        const parts = [[`${Math.round(gauge.mph)}`, PAPER], [' mph   ', THEME.dim], [`${(Math.round(gauge.rpm / 10) * 10).toLocaleString('en-US')}`, 0x00ffff], [' rpm   ', THEME.dim],
+      const { unit } = hud;
+      const parts = [[`${Math.round(gauge.mph)}`, PAPER], [' mph   ', THEME.dim], [`${(Math.round(gauge.rpm / 10) * 10).toLocaleString('en-US')}`, 0x00ffff], [' rpm   ', THEME.dim],
           [`${Math.round(gauge.feet).toLocaleString('en-US')}`, AXIS.y], [' ft', THEME.dim]];
-        let left = -(parts.reduce((w, [t]) => w + smallWidth(t) + 1, 0) * unit) / 2;
-        const y = -H / 2 + safeY + 12 * unit;
+      const width = parts.reduce((w, [t]) => w + smallWidth(t) + 1, 0) * unit;
+      const at = hudPack.reserve('drone-gauges', 'bc', width, 10 * unit);
+      const m = model(({ small }) => {
+        let left = at.x - W / 2;
+        const y = H / 2 - at.y - unit;
         for (const [t, ink] of parts) {
           const x = left + (smallWidth(t) / 2) * unit;
           if (t.trim()) { small(t, x + unit, y - unit, 0.000002, unit, INK); small(t, x, y, 0, unit, ink); }
           left += (smallWidth(t) + 1) * unit;
         }
       });
-      hudOverlay('drone-gauges', m, W, H);
+      projector.overlay(m, W, H);
     }
     lensFull = (projector.scene?.triangleCount || 0) / (projector.scene?.maxTriangles || 1);
     if (stats && !chartVisible) frameChart.reset();
@@ -4870,13 +4861,11 @@ export async function createView(canvas) {
         // Enemy goals use the marker at the enemy's location.
         if (goal.symbol && goal.tag !== 'head') {
           const jx = Math.round(Math.sin(now / 37) * 1.3) * unit, jy = Math.round(Math.cos(now / 29) * 1.3) * unit, ink = Math.floor(now / 130) % 4 === 0 ? 0xffffff : goal.color;
-          // (Down, the mark is the mouse's own pointer: it is where the mouse has moved it, its tip on the spot, and does not shiver.)
-          if (downCursor) { const k = W / Math.max(1, canvas.clientWidth); drawSymbol(rect, goal.symbol, Math.round((downCursor.x * k) / unit) * unit, Math.round((downCursor.y * k) / unit) * unit, unit, ink); }
-          else if (!goal.at) drawSymbol(rect, goal.symbol, -4 * unit + jx, (faceHalf ? out + 8 * unit : 4 * unit) + jy, unit, ink); // (📍 a goal with a place has its mark there, not in the crosshair: below)
+          if (!goal.at) drawSymbol(rect, goal.symbol, -4 * unit + jx, (faceHalf ? out + 8 * unit : 4 * unit) + jy, unit, ink); // (📍 a goal with a place has its mark there, not in the crosshair: below)
           // (…and a second, still, after the word: a controller, where one is plugged in.)
           if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);
         }
-        if (num) drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
+        if (num && goal.tag !== 'clock') drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
       });
       hudOverlay('goal', m, W, H);
     }
@@ -4964,24 +4953,6 @@ export async function createView(canvas) {
         });
         projector.overlay(m, W, H);
       }
-      // 📋 The scores, when this body is down: on the screen, not in the room (they were a board on the tower until 2026-11-28). Everyone with a body here by handle, kills and deaths, most kills first; this page's own line in white.
-      if (!wristMenuShown && board.length && (downStep === 1 || (me && me.alive === false && downStep === null))) { // (down, the death is played over and over and the body in it is alive: the scores are asked for by the step, not by the body. They were never shown: 2026-11-29.)
-        // (the second of the three taps' steps, where a body waits to be stood up; anywhere else, while it is down)
-        const { unit } = hud, mine = self?.handle?.toLowerCase() || null;
-        const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === mine), k: board[m.seat][0], d: board[m.seat][1], seat: m.seat })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 8);
-        if (rows.length) {
-          const m = model(({ rect: worldRect, text }) => {
-            const rect = flip(worldRect);
-            let y = H / 2 - Math.round(H * 0.16);
-            drawSpans({ rect, text }, [{ text: 'scores', color: 0xffe066 }], 0, y, unit, { shadow: INK });
-            for (const row of rows) {
-              y -= 13 * unit;
-              drawSpans({ rect, text }, [{ text: row.name.slice(0, 16), color: row.own ? 0xffffff : seatColor(row.seat) }, { text: `  ${row.k}`, color: 0x7dff7a }, { text: ' k', color: 0x8b90a0 }, { text: `  ${row.d}`, color: 0xff6b6b }, { text: ' d', color: 0x8b90a0 }], 0, y, unit, { shadow: INK });
-            }
-          });
-          projector.overlay(m, W, H);
-        }
-      }
       // 🕰️ …drawn: the corner's first line (clockFace), each part in its turn from the left.
       if (clockBox) {
         const { unit } = hud;
@@ -5028,7 +4999,7 @@ export async function createView(canvas) {
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !scheme) {
         // 🔬 Micro: where a unit is two of the picture's pixels or more (a large window, a high scale), the code and its words are drawn on a smaller one, six tenths of it, so the corner is a small thing in the corner and not a fifth of the screen. A code's squares are still three of the screen's pixels and up, which a phone reads.
-        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, tiny = hud.unit === 1, glyph = (ch) => (tiny ? MICRO[ch.toLowerCase()] : chunky[ch]), gapW = tiny ? 2 : 4, colW = tiny ? 6 : 10, label = [tiny ? 'play at' : 'play it on']; // (micro: the shorter line, as long as the code is tall) // (one line down the side, read from the top, and on into the address under the code: play it on RAX.ac)
+        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = joinCode('https://rax.ac/'), n = cells?.length || 0;
         // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
         const wheel = (hue) => {
           const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
@@ -5036,14 +5007,13 @@ export async function createView(canvas) {
           return (Math.round(70 + 185 * r) << 16) | (Math.round(70 + 185 * g) << 8) | Math.round(70 + 185 * b);
         };
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
-        if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
-          // (A letter keeps the room of its capital; a space is four. The line is longer than the code is tall, so the corner is as tall as the line, and the line stands from its foot.)
-          const long = [...label[0]].reduce((sum, ch) => sum + (glyph(ch) ? Math.max(glyph(ch)[4], (glyph(ch.toUpperCase()) || glyph(ch))[4]) : gapW), 0);
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + (colW + 3) * unit, Math.max(size + (tiny ? 10 : 14) * unit, (long + 1) * unit)); // (the code in a border one pixel wide, the words down its left side, and its address under it)
+        const size = (n + 2) * unit, width = size + 2 * unit, height = size + 21 * unit;
+        if (n && width < W * 0.2 && height < H * 0.33) {
+          const at = hudPack.reserve('invite', 'tr', width, height);
+          inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
-          const m = model(({ rect: worldRect, text, small }) => {
-            const rect = flip(worldRect);
-            const left = at.x + at.w - unit - size - W / 2, top = H / 2 - at.y - unit; // (the code's own left edge and top, from the middle of the screen, y up)
+          const m = model(({ rect: worldRect }) => {
+            const rect = flip(worldRect), left = at.x + unit - W / 2, top = H / 2 - at.y - unit;
             rect(left, top - size - 2 * unit, 0.000004, size + 2 * unit, size + 2 * unit, INK); // (the code's own shadow, a square down and across, as every letter has)
             rect(left, top - size, 0.000002, size, size, 0xffffff);
             cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
@@ -5056,41 +5026,20 @@ export async function createView(canvas) {
               const lamp = (k + Math.floor(now / 110)) % 3 === 0, swap = Math.floor(now / 900) % 2;
               rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, lamp ? 0xfff3c4 : (k + swap) % 2 ? 0xff2e88 : 0xffb300);
             }
-            // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
-            // 🔠 RAX.ac, as wide as the code: its letters set apart to reach from edge to edge, each a colour of the wheel over its shadow, riding a wave a pixel high.
-            { const word = 'RAX.ac', wideOf = [...word].reduce((w, ch) => w + (glyph(ch) ? glyph(ch)[4] : gapW), -1), slack = Math.max(0, size / unit - wideOf), y0 = top - size - 3 * unit + (tiny ? 3 * unit : 0);
+            // Two pixel-aligned lines share the full width of the QR border.
+            const foot = top - size - 2 * unit;
+            rect(left - unit, H / 2 - at.y - at.h, 0.000003, width, 18 * unit, 0x2b1640);
+            ['play at', 'RAX.ac'].forEach((word, line) => {
+              const slack = Math.max(0, size / unit - smallWidth(word));
               let pen = 0;
-              rect(left - unit, y0 - (tiny ? 9 : 9) * unit, 0.000003, size + 2 * unit, (tiny ? 7 : 10) * unit, 0x2b1640); // (its ground: a deep purple band as wide as the code and its border)
               [...word].forEach((ch, i) => {
-                const g = glyph(ch); if (!g) { pen += gapW; return; }
-                const [gw, gh, gx, gy, advance, rows] = g, name = i < 3, bob = name && !tiny ? Math.round(Math.sin(now / 260 - i * 0.9)) * unit : 0, color = name ? wheel(i / 3 - now / 1700) : ch === '.' ? 0xb46bff : 0xff7ac8; // (RAX is the lively part: a colour of the wheel each, on a wave. The .ac is still: a purple point and pink letters.)
-                const x = left + (pen + Math.round((slack * i) / (word.length - 1))) * unit;
-                for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
-                  const px = x + (gx + c) * unit, py = y0 + bob - (8 - gy - gh + r + 1) * unit;
-                  rect(px + unit, py - unit, 0.000002, unit, unit, INK);
-                  rect(px, py, 0, unit, unit, color);
-                }
+                const [gw, gh, gx, gy, advance, rows] = chunky[ch];
+                const x = left + (pen + Math.round(slack * i / (word.length - 1))) * unit;
+                const y = foot - (line * 9 + 8 - gy - gh) * unit;
+                const color = !line ? 0xffe066 : i < 3 ? wheel(i / 3 - now / 1700) : 0xff9bd8;
+                for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c))
+                  rect(x + (gx + c) * unit, y - (r + 1) * unit, 0, unit, unit, color);
                 pen += advance;
-              }); }
-            // (Up the code's left side, turned a quarter round to read from the foot. All of it in the corner's own region, nothing under.)
-            // 🔠 Each letter is its own: a colour of the wheel that moves on, and a capital that goes through the words two letters at a time, standing a pixel proud.
-            const letters = label.reduce((sum, word) => sum + word.replace(/ /g, '').length, 0), beat = Math.floor(now / 240);
-            label.forEach((word, col) => {
-              let pen = 0;
-              const x0 = left - 2 * unit - (colW + col * colW) * unit, y0 = top; // (the line hangs from the border's top, so its first letter is level with the code's)
-              rect(x0, y0 - (long + 1) * unit, 0.000003, (colW - 1) * unit, (long + 2) * unit, 0x14233f); // (its ground: a deep blue band the line's own length)
-              const before = label.slice(col + 1).reduce((sum, w) => sum + w.length, 0); // (the letters of the lines read before this one)
-              [...word].forEach((ch, nth) => {
-                const i = before + nth, big = (((beat - i) % (letters + 3)) + letters + 3) % (letters + 3) < 2;
-                const lower = glyph(ch), upper = glyph(ch.toUpperCase()) || lower, g = big ? upper : lower;
-                if (!g) { pen += gapW; return; }
-                const [gw, gh, gx, gy, , rows] = g, color = [0xffe066, 0xffffff, 0x9aa0b0][Math.min(2, word.slice(0, nth).split(' ').length - 1)], lift = big && !tiny ? unit : 0; // (said as a line of code is coloured: the verb yellow, its object white, the joining word grey. It was a colour of the wheel a letter, 2026-11-29: too much rainbow.)
-                for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
-                  const px = x0 + lift + (8 - (8 - gy - gh + r)) * unit, py = y0 - (pen + gx + c) * unit; // (turned a quarter the other way: a letter's top is toward the code, and the line runs down) // (a letter's own rows hang from the font's ascent, as paint.mjs sets them: i and j stood a row off their neighbours)
-                  rect(px + unit, py - unit, 0.000002, unit, unit, INK);
-                  rect(px, py, 0, unit, unit, color);
-                }
-                pen += Math.max(lower[4], upper[4]); // (a letter keeps the room of its capital, so the word does not shift as the capitals pass)
               });
             });
           });
@@ -5544,6 +5493,9 @@ export async function createView(canvas) {
       let half = (threat !== null && armed ? 4 : afraid ? 7 * faceK : lockedOn ? 4 : focusObject ? 5 : 7 + Math.round(speed * 5 * (1 - Math.max(0, Math.min(1, (nearZoom - 1) / 1.2))))) * unit,
         arm = 4 * unit,
         t = unit;
+      const countdown = goal?.tag === 'clock' && !deckIn && !screenCursor && !lockCursor && !prompt?.open && !afraid;
+      const digitUnit = countdown && Number(goal.count) <= 3 ? 2 * unit : unit;
+      if (countdown) half = Math.max(half, Math.ceil(shoutWidth(goal.count) * digitUnit / 2) + 2 * unit, SHOUT_H * digitUnit / 2 + 2 * unit);
       // ⚡ A shot of this body's own: for a tenth of a second the corners jump out and go white.
       const shotFlash = !!trigger && now - trigger.firedAt < 100;
       if (shotFlash && !lockedOn && threat === null) half += 3 * unit;
@@ -5699,6 +5651,20 @@ export async function createView(canvas) {
           rect(x - t, y - t, 0, 2 * t, 2 * t, 0xffffff);
         };
         // (Over a head the bracket goes round the head, and the point stays where the aim truly is, inside it: a round strikes the very spot the point is on, so a shot is placed, not only landed. Empty-handed the point is the face, above.)
+        if (countdown) {
+          const digits = goal.count, k = digitUnit;
+          const left = -shoutWidth(digits) * k / 2, top = SHOUT_H * k / 2;
+          for (const letter of shoutLetters(digits, 1000)) {
+            letter.rows?.forEach((row, r) => {
+              for (let c = 0; c < row.length; c++) if (row[c] === '#') {
+                const x = left + (letter.x + c) * k, y = top - (r + 1) * k;
+                rect(x + k, y - k, 0.000003, k, k, INK);
+                rect(x, y, 0, k, k, r >= SHOUT_H - 2 ? 0xc93624 : goal.color);
+              }
+            });
+          }
+          return;
+        }
         // 🕹️ The look stick, small, in the crosshair: a square the size of its deadzone (of a travel that reaches the corners) and a mark where the stick lies; dim inside the deadzone, where it turns nothing, lit outside it.
         if (stickAim && !sight && !noCross && !afraid && threat === null && !box) {
           const reach = half - 2 * t, d = Math.max(t, Math.round((stickAim.dead * reach) / t) * t), live = Math.hypot(stickAim.x, stickAim.y) > stickAim.dead, ink = live ? 0x00ffff : 0x5a6072;
@@ -5809,12 +5775,12 @@ export async function createView(canvas) {
     // 🔎 How far the lens is closed, at the bottom of the screen in the middle while it is (it stood under the reticle, in the way of the aim, until 2026-11-27): a bar that
     // fills as the trigger (or Z) is pressed home, and the power beside it. An
     // analog control shows how much of it is in use (2026-11-27).
-    if (nearZoom > 1.01 && !bare && !radial && !menu && !xr) {
+    if (zoomBox) {
       const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
       const part = Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
       const said = `${nearZoom.toFixed(1)}x`;
       // (Room asked of the pack: bottom centre, clear of whatever else stands there.)
-      const wide = 60 * unit, tall = 3 * unit, at = hudPack.reserve('zoom', 'bc', wide + (6 + smallWidth('9.9x')) * unit, 9 * unit);
+      const wide = zoomWidth, tall = 3 * unit, at = zoomBox;
       const x = at.x - W / 2, y = H / 2 - at.y - at.h + 3 * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
@@ -6976,10 +6942,6 @@ export async function createView(canvas) {
       if (!grid) canvas.style.cssText = '';
       resize();
     },
-    // Is this point (CSS pixels on the canvas) on the corner block?
-    get qrURL() {
-      return qrURL;
-    },
     // The camera's eye and the unit ray through a CSS point on the canvas,
     // so a free mouse aims where it points instead of at the view's centre.
     aimOrigin() {
@@ -7009,12 +6971,16 @@ export async function createView(canvas) {
     },
     aimRay(cssX, cssY) {
       if (!projector.forward || !lastEye) return null;
-      const pxr = canvas.width / Math.max(1, canvas.clientWidth);
-      const nx = (cssX * pxr - canvas.width / 2) / (canvas.width / 2), ny = (canvas.height / 2 - cssY * pxr) / (canvas.height / 2);
+      const nx = 2 * cssX / Math.max(1, canvas.clientWidth) - 1, ny = 1 - 2 * cssY / Math.max(1, canvas.clientHeight);
       const [f, r, u] = [projector.forward, projector.right, projector.up];
       // (Under the lens a place on the screen is 2 tan(a/2) from the middle: back to tan(a).)
       let kx = (nx - projector.shiftX) / projector.sx, ky = (ny - projector.shiftY) / projector.sy;
-      if (projector.lens) { const r = Math.hypot(kx, ky), back = r > 1e-6 ? Math.tan(2 * Math.atan(Math.min(1.9, r) / 2)) / r : 1; kx *= back; ky *= back; }
+      const radius = Math.hypot(kx, ky);
+      if (projector.lens && radius > 0) {
+        const scale = unlens(radius, projector.lens) / radius;
+        kx *= scale;
+        ky *= scale;
+      }
       let x = f[0] + r[0] * kx + u[0] * ky, y = f[1] + r[1] * kx + u[1] * ky, z = f[2] + r[2] * kx + u[2] * ky;
       const l = Math.hypot(x, y, z) || 1;
       return { x: x / l, y: y / l, z: z / l };
@@ -7030,11 +6996,10 @@ export async function createView(canvas) {
       const px = canvas.width / Math.max(1, canvas.clientWidth), x = cssX * px, y = cssY * px, r = pairAt.rect;
       return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     },
-    qrHit(cssX, cssY) {
-      if (!qrRect) return false;
-      const px = canvas.width / Math.max(1, canvas.clientWidth);
-      const x = cssX * px, y = cssY * px;
-      return x >= qrRect.x && x <= qrRect.x + qrRect.w && y >= qrRect.y && y <= qrRect.y + qrRect.h;
+    linkAt(cssX, cssY) {
+      const x = cssX * canvas.width / canvas.clientWidth, y = cssY * canvas.height / canvas.clientHeight;
+      const inside = r => r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+      return inside(qrRect) ? qrURL : inside(inviteRect) ? 'https://rax.ac/' : null;
     },
     // A tap on the open menu: the row under it, a tab (-10 and down), -1 on
     // the panel but neither, or null outside the panel.

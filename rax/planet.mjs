@@ -61,6 +61,18 @@ export function depthRange(clear = 0) {
 }
 export const depthAt = (range, z) => (z <= range.split ? range.a - range.b / z : z >= range.open ? range.c - range.d / z : SHARE);
 
+// How far out (as a tangent) the flat picture must reach for a place r out on
+// the lensed one: the inverse of r = t (1 + (2 / (1 + sqrt(1 + t t)) - 1) lens).
+export function unlens(r, lens) {
+  if (!(lens > 0) || !(r > 0)) return r;
+  let t = r;
+  for (let i = 0; i < 8; i++) {
+    const s = Math.sqrt(1 + t * t), k = 1 + (2 / (1 + s) - 1) * lens;
+    const dk = (-2 * t) / (s * (1 + s) * (1 + s)) * lens;
+    t -= (t * k - r) / (k + t * dk);
+  }
+  return t;
+}
 // The widest angle from straight ahead that is still in the picture, under
 // the lens: `reach` is how far out the picture's corner lies (in the flat
 // picture's own units), `lens` how much of the lens is on.

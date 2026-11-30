@@ -113,11 +113,12 @@ test('a head that reaches a body ends it: the body comes apart, the wave is over
   assert.ok(gibbed);
   assert.deepEqual(m.deaths.at(-1), { seat, attacker: -1 });
   assert.equal(m.heads.length, 0); assert.equal(m.wave, 0);
-  for (let k = 0; k < HZ * (HEAD.down + 0.5); k++) m.step();
-  assert.ok(!m.seats[seat].player.alive, 'it does not stand by itself');
-  m.ready(seat);
-  for (let k = 0; k < 3; k++) m.step();
-  assert.ok(m.seats[seat].player.alive, 'stood up again, when its page said');
+  const { life, respawnAt } = m.seats[seat].player;
+  while (m.tick < respawnAt - 1) m.step();
+  assert.equal(m.seats[seat].player.alive, false);
+  m.step();
+  assert.equal(m.seats[seat].player.alive, true);
+  assert.equal(m.seats[seat].player.life, life + 1);
 });
 
 test('a head that meets a wall hard comes back off it and is the worse for it, and three such knocks burst it', () => {
@@ -221,9 +222,9 @@ test('one shot that ends more than one is a run: a round goes on through a head 
 test('a plain roof is its block and nothing round it, and the city is its tower, the clock and the street', async () => {
   const { spawnSync } = await import('node:child_process');
   const code = `const w = await import('./rax/world.mjs'); const r = w.roofBoxes(w.WORLD), c = w.cityBoxes(w.WORLD);
-    console.log(JSON.stringify({ plain: w.PLAIN_ROOF, roof: r.length, slab: !!r[0].slab, city: c.length, office: w.inOffice({ x: 0, y: -1, z: 0 }) }));`;
+    console.log(JSON.stringify({ plain: w.PLAIN_ROOF, roof: r.length, slab: !!r[0].slab, city: c.filter(b => !b.rim).length, rim: c.filter(b => b.rim).length, office: w.inOffice({ x: 0, y: -1, z: 0 }) }));`;
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, NODE_TEST_CONTEXT: '' }, encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(run.stdout), { plain: true, roof: 1, slab: true, city: 5, office: false });
+  assert.deepEqual(JSON.parse(run.stdout), { plain: true, roof: 1, slab: true, city: 4, rim: 4, office: false });
   const { PLAIN_ROOF, roofBoxes, WORLD } = await import('../world.mjs');
   assert.equal(PLAIN_ROOF, false, 'the tests keep the full roof'); assert.ok(roofBoxes(WORLD).length > 20);
 });

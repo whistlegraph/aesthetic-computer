@@ -48,7 +48,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
+import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristMap } from './wrist.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { sourceTones, beatAt } from './object-language.mjs';
@@ -356,12 +356,22 @@ let focusZoom = 1;
 const AIM_PACE = 0.45; // 🎯 how much of its pace a body keeps with the gun fully up
 const AIM_FULL = 2.2; // 🎯 the zoom at which the gun is fully up (the pace eases from 1 at no zoom to AIM_PACE here)
 // 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It stays where it is left (2026-11-29, @jeffrey: no timeout on the zoom): only the scroll back, or going behind the body, opens it, so the hand is free to tap and to look.
-let wheelZoom = 0;
+let wheelZoom = 0, ltCancelled = false;
+function releaseAim() {
+  wheelZoom = wheelPast = 0;
+  aimMouse = false;
+  keys.delete('KeyZ');
+  ltCancelled = gamepad.lt > 0.06;
+}
 let wheelLast = -Infinity, wheelPast = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
 function focusStep(elapsed) {
   const active = !typing() && !menu && !radial.open && !chalkMode;
   if (active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
-  const pressure = Math.max(gamepad.lt > 0.06 ? gamepad.lt : 0, Number(keys.has('KeyZ') || aimMouse), wheelZoom); // (🖱️ the right button held is Z: aimMouse)
+  const lt = gamepad.lt > 0.06 ? gamepad.lt : 0;
+  if (!lt) ltCancelled = false;
+  // LT takes ownership of a zoom left by the wheel. Its release returns to 1x.
+  if (lt && !ltCancelled) wheelZoom = 0;
+  const pressure = Math.max(ltCancelled ? 0 : lt, Number(keys.has('KeyZ') || aimMouse), wheelZoom); // (🖱️ the right button held is Z: aimMouse)
   const want = active ? (1 + (MAX_FOCUS_ZOOM - 1) * pressure) * (dock?.way > 0 && dock.extended ? 2 : 1) : 1;
   const was = focusZoom;
   focusZoom += (want - focusZoom) * (1 - Math.exp(-Math.min(0.1, elapsed) * 9));
@@ -1940,7 +1950,7 @@ function tendWarm() {
 // What was known of a room's match goes when the body leaves it: its
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false) {
-  replayLog = []; replay = null; lastTape = null;
+  replayLog = []; replay = null; lastTape = null; wristOut = false; wristTab = 'map';
   history = [];
   pending = [];
   player = null;
@@ -2357,9 +2367,10 @@ function connect(adopt = null) {
       if (event.type === 'blast') sfx.blast();
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
       if (event.type === 'streak' && event.seat === seat && seat >= 0) { streakNote = { n: event.n, at: performance.now() }; sfx.streak(event.n); }
-      // 🎞️ Down: after a moment to see it, the last seconds before it are played again from behind, until the body stands.
-      if (event.type === 'frag' && event.seat === seat && seat >= 0) { downStep = 0; downAt = performance.now(); downCursor = { x: 0, y: 0 }; }
-      if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick, log: replayLog.slice(), full: false };
+      if (event.type === 'frag' && event.seat === seat && seat >= 0) {
+        wristOut = false;
+        replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, log: replayLog.slice(), full: false };
+      }
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot' && event.seat === seat) ownShotAt = performance.now(); // 🔥 (when this body's gun last went off, by the room: its cooling starts there)
       if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
@@ -2453,7 +2464,7 @@ function connect(adopt = null) {
     prediction = null;
     resetPrediction = false;
     pending = [];
-    replayLog = []; replay = null; lastTape = null;
+    replayLog = []; replay = null; lastTape = null; wristOut = false; wristTab = 'map';
     history = [];
     presentation.reset(null);
     playback.reset();
@@ -2473,8 +2484,9 @@ canvas.addEventListener('click', (e) => {
   if (mode) return void headset.enter(mode);
   if (!locked() && view.cornerHit(e.offsetX, e.offsetY)) return leave();
   if (e.pointerType !== 'touch' && !locked() && selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
-  // The code tag in the bottom-right is a button: it opens the $code's page.
-  if (!locked() && view.qrURL && view.qrHit(e.offsetX, e.offsetY)) return void window.open(view.qrURL, '_blank', 'noopener');
+  // The invite and object code each open their own destination.
+  const link = !locked() && view.linkAt(e.offsetX, e.offsetY);
+  if (link) return void window.open(link, '_blank', 'noopener');
   // 📱 The sign-in code is a button as well: sign in here, the ordinary way.
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return askAccount('account');
   void capture();
@@ -2965,11 +2977,12 @@ function trackScreenFinger(e, lift = false) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (!touchy(e)) return;
-  if (downTap()) { e.preventDefault(); return; }
+  if (downed() && !menu && !typing()) { e.preventDefault(); return; }
   const mode = view.headsetHit(e.offsetX, e.offsetY);
   if (mode) { headsetTap = { id: e.pointerId, mode }; canvas.setPointerCapture(e.pointerId); return; }
   e.preventDefault();
   if (view.cornerHit(e.offsetX, e.offsetY)) return leave();
+  if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (view.pairHit(e.offsetX, e.offsetY)) return askAccount('account');
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   if (!typing() && !chalkMode && !menu && !radial.open && beginScreenFinger(e)) {
@@ -3090,16 +3103,10 @@ document.addEventListener('mousemove', (e) => {
     const r = canvas.getBoundingClientRect();
     if (deckOut() && mouseAt) wristCursor = { x: clamp(wristCursor.x + (e.clientX - r.left - mouseAt.x) / (r.width * 0.32), -1, 1), y: clamp(wristCursor.y - (e.clientY - r.top - mouseAt.y) / (r.height * 0.22), -1, 1) }; // 🖱️ (a free mouse moves the wrist's pointer by as much as it moves)
     mouseAt = { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() };
-    if (downed()) downCursor = { x: mouseAt.x - r.width / 2, y: r.height / 2 - mouseAt.y };
     return;
   }
   if (prompt.open) return;
-  // 🖱️ Down, the mouse is a pointer again: it moves the tap's own mark about the screen, and the eye is left where it was.
-  if (downed()) {
-    const w = canvas.clientWidth / 2 - 10, h = canvas.clientHeight / 2 - 10;
-    if (Math.abs(e.movementX) < 400 && Math.abs(e.movementY) < 400) downCursor = { x: clamp(downCursor.x + e.movementX, -w, w), y: clamp(downCursor.y - e.movementY, -h, h) };
-    return;
-  }
+  if (downed()) return;
   if (performance.now() - mouseTakenAt < 120 || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
   if (deckOut()) { wristCursor = { x: clamp(wristCursor.x + e.movementX / (canvas.clientWidth * 0.32), -1, 1), y: clamp(wristCursor.y - e.movementY / (canvas.clientHeight * 0.22), -1, 1) }; return; } // 🖱️ (the wrist's pointer, and the eye stays on the wrist)
   // 🎯 The lens closed, the mouse turns the eye as much less as the stick does (2026-11-29: it did not, so at 2.5x a mouse was two and a half times as quick as the picture). Not at a screen gone in to, where the mouse is that screen's pointer.
@@ -3127,7 +3134,7 @@ function lookGain(e) {
 }
 if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
-  if (!e.repeat && ['Space', 'Enter', 'KeyF', 'KeyE'].includes(e.code) && downTap()) { e.preventDefault(); return; }
+  if (!typing() && !menu && !e.repeat && ['Space', 'Enter', 'KeyF', 'KeyE'].includes(e.code) && downed()) { e.preventDefault(); return; }
   if (!typing() && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'KeyV' || e.code === 'KeyM')) {
     const mode = e.code === 'KeyV' ? 'immersive-vr' : 'immersive-ar';
     if (headset.controls?.modes.includes(mode)) { e.preventDefault(); void headset.enter(mode); return; }
@@ -3642,11 +3649,11 @@ let lastTape = null, wristOut = false;
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
-let wristTab = 'scores', wristPage = 0, matchStatus = '';
+let wristTab = 'map', wristPage = 0, matchStatus = '';
 function wristButtons() {
   if (!deckOut()) return [];
   if (replay?.held) return [{ id: 'back', label: 'wrist menu' }];
-  return [...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, { id: 'history', label: '$' }];
+  return [{ id: 'map', label: 'map' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, { id: 'history', label: '$' }];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0;
@@ -3654,7 +3661,7 @@ const wristMenuPiece = wristPiece({ press: (id) => { wristPresses++; wristAction
 wristMenuPiece.boot();
 // What it shows now, and where the pointer is on it. → the piece, for the view
 function wristMenuNow() {
-  const down = downed(), tab = down ? (downStep === 1 ? 'scores' : downStep >= 2 ? 'ready' : null) : replay?.held ? null : wristTab;
+  const tab = replay?.held ? null : wristTab;
   const rows = [], history = tab === 'history' ? menuItems() : [];
   if (history.length) {
     const last = Math.floor((history.length - 1) / 3);
@@ -3665,8 +3672,9 @@ function wristMenuNow() {
     if (wristPage < last) rows.push({ id: 'next', label: 'next', x0: 0.05, x1: 0.92, y1: -0.09, y0: -0.43 });
   }
   if (tab === 'game' && !gameAsked) rows.push({ id: 'play-match', label: 'play last match', x0: -0.88, x1: 0.88, y0: -0.42, y1: 0 });
-  const items = down ? [{ id: 'down', label: ['show scores', 'ready?', 'respawn', 'respawning'][downStep] }] : wristButtons();
-  wristMenuPiece.set({ items, rows, tab, matchStatus });
+  const roof = platformSlab();
+  const map = tab === 'map' && player ? wristMap(player, roof, half()) : null;
+  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus, map });
   wristPointer(wristMenuPiece, 'move', wristCursor);
   return wristMenuPiece;
 }
@@ -3684,7 +3692,7 @@ function wristAction(id) {
   sfx.ringBack?.();
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
   else if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
-  else if (hit.id === 'scores') wristTab = 'scores';
+  else if (id === 'scores' || id === 'map') wristTab = id;
   else if (id === 'game') { wristTab = 'game'; matchStatus = ''; }
   else if (id === 'play-match') void watchGame(true);
   else if (id === 'history') { wristPage = 0; wristTab = 'history'; historyPending = !handleHistory.length; send({ type: 'handle-history' }); }
@@ -3706,8 +3714,7 @@ function watchTape() {
   if (deckOut()) { stowDeck(); return true; }
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
   if (replay || seat < 0 || player?.alive === false || dock || menu || typing()) return false;
-  if (!lastTape) { wristOut = true; return true; }
-  replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true };
+  wristOut = true;
   return true;
 }
 // ⌚ What this body's wrist shows while its tape is not being watched: the tape, over and over at half its speed, as a map from above with the place it fell in the middle (wrist.mjs tapeDots). Made about fifteen times a second, as fast as the finest wrist grid steps. With no tape: nothing, and the wrist shows the time.
@@ -3783,13 +3790,19 @@ let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said
 const LEAVES_TAPE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']); // (🚶 not the walking keys, since 2026-11-29, @jeffrey: "we should still be able to walk / move laterally with wasd / left stick … that way we could grab pickups": the wrist stays up while the body walks, as a watch is read on the move) // (Escape too, by its own line: it is spent on it)
 function replayTick(now) {
   replayPass = null;
-  // 📟 (A tape taken out by hand, `held`, is watched by a body that is alive and standing: see watchTape. One that is not is let go once the body stands, and kept as the last tape.)
-  if (replay && !replay.held && seat >= 0 && player?.alive !== false && now - replay.at > 400) { lastTape = replay; replay = null; wristOut = true; wristTab = 'replay'; } // 📑 (stood again: the wrist comes up on the death's replay)
+  const own = snapshot?.players?.[seat];
+  if (replay && !replay.held && own?.alive && own.life !== replay.life && player?.life === own.life && player.alive) {
+    const playable = replay.log.length >= 2 && replay.log[0].tick <= replay.tick - REPLAY_BACK * HZ + 30;
+    lastTape = playable ? replay : null;
+    wristTab = playable ? 'replay' : 'map';
+    replay = playable ? { ...lastTape, at: now - REPLAY_WAIT, held: true, automatic: true } : null;
+    wristOut = !playable;
+  }
   if (replay && (seat < 0 || (replay.held && player?.alive === false))) replay = null;
   if (wristOut && (seat < 0 || player?.alive === false || dock || menu)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
   // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
   if (deckOut() && seat >= 0 && now - deckSaid > 900) { deckSaid = now; send({ type: 'deck' }); }
-  if (!replay || seat < 0 || (player?.alive !== false && !replay.held)) return null;
+  if (!replay?.held || seat < 0) return null;
   const since = now - replay.at - REPLAY_WAIT;
   if (since < 0) return null;
   // 📼 (A whole game goes straight through at its own speed, and round again, the camera going slowly round whoever it follows.)
@@ -3829,22 +3842,7 @@ function replaySounds(again) {
   }
   sfx.rate = 1;
 }
-// ✋ Down, a body does not stand again by itself (2026-11-28, @jeffrey: "you shouldnt auto respawn … click 3 times with three sounds … replay, top scores and ready … tap tap tap"). Its death is shown again; a tap brings the scores; a tap asks if it is ready; a tap stands it up (the room waits for that word: match.mjs ready). A tap is a click, a touch, space, enter or F, or a pad's A, trigger or its like; each has its own note, the third the highest.
-let downStep = 0, downAt = 0, downTapAt = 0;
-let padCursorAt = 0; // (when a pad's sticks last moved the pointer below)
-let downCursor = { x: 0, y: 0 }; // 🖱️ down, the mouse moves the pointer over the screen (from its middle, y up, in the page's own pixels) and not the eye
 const downed = () => seat >= 0 && player?.alive === false && !!snapshot?.heads;
-function downTap() {
-  if (!downed() || typing() || menu) return false;
-  const now = performance.now();
-  if (now - downAt < 700 || now - downTapAt < 220 || downStep >= 3) return true; // (not the shot that was already on its way, and not twice for one press)
-  downTapAt = now;
-  downStep++;
-  sfx.downTap(downStep);
-  if (downStep >= 3) send({ type: 'ready' });
-  return true;
-}
-addEventListener('mousedown', (e) => { if (e.button === 0) downTap(); }, true);
 // 🔥 More than one ended by one shot, said over the crosshair for a moment (match.mjs streak): two is a double kill, and on.
 const STREAKS = ['double kill', 'multi kill', 'mega kill', 'giga kill', 'tera kill', 'rax kill'];
 let streakNote = null;
@@ -4141,15 +4139,6 @@ function step(now, xr) {
   // 🔀 With the wrist up (RB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
   if (deckOut() && !xr) { const { fwd, right, lookX, lookY } = gamepad; Object.assign(gamepad, { fwd: -(lookY || 0), right: lookX || 0, lookX: right || 0, lookY: -(fwd || 0) }); }
   holdMeter = null; holdBusy = false;
-  // 🖱️ Down, the pointer on the screen is a pad's too: either stick moves it, as the mouse does (it stood still for a pad, and the tap that stands the body up could not be aimed).
-  if (downed() && controller.id) {
-    const sx = Math.abs(gamepad.lookX) > Math.abs(gamepad.right) ? gamepad.lookX : gamepad.right, sy = Math.abs(gamepad.lookY) > Math.abs(gamepad.fwd) ? -gamepad.lookY : gamepad.fwd;
-    if (sx || sy) {
-      const w = canvas.clientWidth / 2, h = canvas.clientHeight / 2, pace = Math.min(w, h) * 1.6 * Math.min(0.05, Math.max(0.001, (now - (padCursorAt || now)) / 1000));
-      downCursor = { x: Math.max(-w, Math.min(w, downCursor.x + sx * pace)), y: Math.max(-h, Math.min(h, downCursor.y + sy * pace)) };
-    }
-  }
-  padCursorAt = now;
   // 🎮 A pad touched for the first time is named, bottom right over the controls, and what kind it is taken for (again if that changes: a pad with no sticks is known by its d-pad). The server is told once what it says of itself, so a kind not met before can be given its drawing (pad-art.mjs).
   if (controller.fresh) {
     padSaid = { text: controller.fresh.name, until: now + 5000 };
@@ -4323,7 +4312,13 @@ function step(now, xr) {
   // RB toggles a lock on the aimed object; while locked, B removes it (the
   // lock is the confirmation).
   // (Looking on, the bumpers roll, so the lock is on X; B lets go.)
+  if (gamepad.cancel && !menu && !radial.open && !typing() && !chalkMode && !dock && !deckOut() && !lockOn &&
+      (wheelZoom || aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled))) {
+    releaseAim();
+    gamepad.cancel = false;
+  }
   if (dock && gamepad.cancel && !radial.open && !prompt.open && !chalkMode) {
+    releaseAim();
     comeOut();
     gamepad.cancel = false;
     sfx.ringBack();
@@ -4334,7 +4329,7 @@ function step(now, xr) {
   }
   // ⌚ (RB with nothing to lock or come out of is the wrist: it is gone in to as any screen is, and RB again puts it away.)
   // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
-  if (deckOut() && gamepad.cancel) { stowDeck(true); sfx.ringBack(); gamepad.cancel = false; }
+  if (deckOut() && gamepad.cancel) { stowDeck(true); releaseAim(); sfx.ringBack(); gamepad.cancel = false; }
   // 🚶 (With the wrist up the sticks are swapped where they are read: the right walks, the left is the wrist's pointer.)
   if (seat >= 0 && gamepad.focus && !typing() && !radial.open && !menu && !dock && !lockOn && (deckOut() || !focusObject) && watchTape()) { /* the wrist took it */ }
   else if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open && !menu) pressLock();
@@ -4475,7 +4470,6 @@ function step(now, xr) {
     const arrowDt = Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
     yaw = (yaw - turnX * 130 * arrowDt + 360) % 360;
     pitch = clamp(pitch - turnY * 90 * arrowDt, -85, 85);
-    if (gamepad.jump || gamepad.use || gamepad.select) downTap();
     if (seat >= 0 && gamepad.jump && !dock && !radial.open) {
       jumpQueued = true;
       sfx.jump();
@@ -4951,8 +4945,8 @@ function step(now, xr) {
   const again = replayTick(now);
   // ⌚ A tape taken out by hand is worn: it plays on the wrist's own face, in the room as it is now (wrist.mjs; 2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... make it diagetic"). The room, the bodies in it, the camera and the sounds stay the room's own; what the tape has is handed to the view beside them (`wornTape`). Only a death's own tape, with no arm to look at, still takes the whole picture (`shown`).
   // (2026-11-30: a death's own tape too, wrist.mjs tapePlan. It was the one that still put the room away and stood in the dark, and the first anyone saw. `shown`, the moment of a tape that takes the picture, is never anything now.)
-  const plan = tapePlan(again, !!replay?.held, wristOut || (downed() && downStep > 0)), worn = plan.worn, shown = null;
-  replaySounds(replay?.held ? null : again); // (a death's own is heard, slowed, as it was; one taken out by hand is silent, so the room is heard as it is)
+  const plan = tapePlan(again, !!replay?.held, wristOut), worn = plan.worn, shown = null;
+  replaySounds(replay?.automatic ? again : null); // (a death's own is heard, slowed, as it was; one taken out by hand is silent, so the room is heard as it is)
   const then = shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1);
   const shownPlayers = connected ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
     if (shown !== null) return replayBody(i, shown); // 🎞️ (everyone as they were)
@@ -5099,14 +5093,12 @@ function step(now, xr) {
     heads: (then || snapshot)?.heads || [], wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
-    downCursor: downed() ? downCursor : null, // 🖱️ where the tap's mark is, moved by the mouse
-    downStep: downed() ? downStep : null, // ✋ how far through being down this body is: 0 its death again, 1 the scores, 2 ready?
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).
     // (Shown and not said, since 2026-11-29, @jeffrey: the wait for a wave, which has lost "on the bell", and "blast". Their symbols and counts are on the screen; the last five seconds are still counted aloud.)
-    // (No goal says "pat", in letters or aloud, since 2026-11-29, @jeffrey: "nothing.. just symbols". What is to be pressed is shown by its picture: the pointer, and a finger or a mouse going down. Down, the three steps are silent; only "standing" is said.)
+    // (No goal says "pat", in letters or aloud, since 2026-11-29, @jeffrey: "nothing.. just symbols". What is to be pressed is shown by its picture: the pointer, and a finger or a mouse going down.)
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
-    goal: voice.goal(downed() ? { text: ['the scores', 'ready', 'stand', 'standing'][Math.min(3, downStep)], silent: downStep < 3, symbol: 'click', pat: downStep < 3, plain: true, whole: true, color: Math.floor(now / 300) % 2 ? [0xffe066, 0x8fd3ff, 0x7dff7a, 0x7dff7a][Math.min(3, downStep)] : 0xffffff }
+    goal: voice.goal(downed() ? null
       : streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', symbol: 'skull', whole: true, shout: now - streakNote.at, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
       // (Not on a phone: a page under the prompt there is seldom the focused one, though every touch reaches it, and it said 'click to play' for good.)
       // 🪟 The window is not the one in front, so nothing a pad or a key does reaches it: it says how to come back to it. In the Mac app a controller's Home button, held, brings it forward where System Settings › Game Controllers is set so (window.acFocusButton, which the app sets then: PadRouter.focusScript).
@@ -5120,7 +5112,7 @@ function step(now, xr) {
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
-      : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null),
+      : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: String(BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))), color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
     stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
@@ -5168,7 +5160,7 @@ function step(now, xr) {
     boomOrbit: replayPass && !worn ? replayPass.orbit : boomOrbit, // ⌚ (a worn tape's camera is the tape's own, on the wrist: the room's stays where it is)
     replayRate: replayPass?.rate ?? 1,
     replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
-    wristTape: downed() && downStep > 0 ? { kind: 'menu' } : seat >= 0 ? (worn ? wornTape(again) : wristTape(now)) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
+    wristTape: seat >= 0 && !downed() ? (worn ? wornTape(again) : wristTape(now)) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
@@ -5232,7 +5224,7 @@ function step(now, xr) {
     wristPressure: wristInput ? rt : 0,
     wristPushHint: wristInput && now < wristHintUntil && Math.floor((wristHintUntil - now) / 200) % 2 === 0
       ? (controller.layout.startsWith('m30') ? 'C push' : 'RT push') : '',
-    wristPiece: (deckOut() || downed() || worn) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
+    wristPiece: (deckOut() || worn) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
     nearZoom: spectatorShot ? 1 : focusZoom,
     scanner: seat < 0 && sheetOpen && !droneView && !spectatorShot && !touring && !dock && !nearing && !held && !film && !typing() && focusZoom > 1.05,

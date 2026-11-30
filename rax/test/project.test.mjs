@@ -66,3 +66,20 @@ test('a face between the eye and the body it follows is looked through; faces be
   p.look([{ x: 0, y: 0, z: 0.2 }]);
   assert.equal(p.cut, null, 'a body closer than the margin asks for nothing');
 });
+
+test('85-degree free look keeps central angular scale on rotation and extends the periphery', async () => {
+  const { unlens } = await import('../planet.mjs');
+  const { p } = setup(), focal = 1 / Math.tan(85 * Math.PI / 360);
+  for (const [w, h] of [[400, 900], [900, 400], [600, 600], [2100, 900]]) {
+    p.camera({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, w / h, 0, 85);
+    assert.ok(Math.abs(p.sx * w - focal * Math.min(w, h)) < 1e-9);
+    assert.ok(Math.abs(p.sy * h - p.sx * w) < 1e-9);
+    p.lens = 0.55;
+    assert.ok(Math.abs(p.squeeze(0.001, 0) - 1) < 1e-6);
+    for (const [x, y] of [[1 / p.sx, 0], [0, 1 / p.sy], [1 / p.sx, 1 / p.sy]]) {
+      const r = Math.hypot(x, y), t = unlens(r, p.lens);
+      assert.ok(t > r);
+      assert.ok(Math.abs(t * p.squeeze(t, 0) - r) < 1e-8);
+    }
+  }
+});

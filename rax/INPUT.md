@@ -70,7 +70,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
 | LB | 4 | buildHeld | hold | Open the build ring. |
 | RB | 5 | focus | press | Lock on, or go into a screen, or release. With no object: the wrist. |
-| LT | 6 | lt | analog | Close the lens. |
+| LT | 6 | lt | analog | Hold to aim. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Use the item in hand. Fire a gun. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
 | START | 9 | start | release | Standalone: tap opens the `$` menu, hold goes to the prompt. |
@@ -113,9 +113,9 @@ Chords:
 | Drone | LB and RB roll. A is fast. X locks on. B releases a lock, or goes home. Y shows the drone from behind. L3 takes a body. VIEW fills the screen. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
-| Down | A or RT is one tap of the three that stand the body up. A stick moves the pointer. |
+| Down | Respawn is automatic. The wrist opens afterward. B closes it. |
 | `$` menu | D-pad or left stick moves. A chooses. B closes. START closes. |
-| Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. The $ tab restores builds. |
+| Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. Map shows your heading and distance to the roof edge. The $ tab restores builds. |
 | Screen (gone into) | Left stick looks around. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT go to the next screen. |
 | Build ring | Right stick points. A adds a choice. B undoes. LB released at the centre builds. |
 | Chalk mode | RT held draws. X builds. B cancels. |
@@ -158,7 +158,7 @@ Chords:
 - A press of F or E that locks MUST NOT fire. Only a press that was a use repeats an SMG.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.
 - As a drone: Q and R roll, E is fast, F locks on or fills the screen, B goes home, V shows the drone from behind.
-- When the body is down: Space, Enter, F, E or a click is one tap of the three.
+- After a death the body respawns automatically. The wrist then opens on the last replay.
 - NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
 
 ## 7. Glass

@@ -433,9 +433,6 @@ export class Match {
     if (++b.tally.n >= 2) this.emit('streak', { seat: b.owner, n: b.tally.n });
   }
 
-  // ✋ A page says its body may stand again (see step: at the stage it waits for this).
-  ready(seat) { const s = this.seats[seat]; if (s && !s.player.alive) s.ready = true; }
-
   // 🦷 A round into a boss (enemies.mjs): one off the stage it is in. Spent, the stage breaks: it bursts, the next stands in its place (smaller, quicker, by another law) and for STAGE_GUARD seconds nothing hurts it; the last stage spent, it is ended, and that is a kill.
   hurtBoss(h, b, dir) {
     const at = { x: b.x, y: b.y, z: b.z };
@@ -932,9 +929,7 @@ export class Match {
       if (s.queue.length) s.budget = Math.min(INPUT_GRACE + 1, s.budget + 0.05);
       while (s.queue.length > INPUT_SLACK) s.ack = s.queue.shift().seq;
       let p = s.player;
-      // ✋ At the stage a body does not stand again by itself: its page says when (`ready`, after its replay and the scores: client.mjs downTap). Two minutes unanswered, it stands anyway.
-      if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt && (!this.waves || s.ready || this.tick >= p.respawnAt + HZ * 120)) {
-        s.ready = false;
+      if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt) {
         if (p.gibbed && this.roofBound && !p.roofAsked) {
           // Up to the roof (the server moves the seat after this tick); if it
           // cannot, the body comes back here a second later all the same.

@@ -104,3 +104,20 @@ test('analog fill preserves the cursor outline and a history row dispatches its 
   piece.set({ tab: 'history', rows: [row] }); click(piece, middle(row));
   assert.deepEqual(pressed, ['restore:abc']);
 });
+
+test('the wrist map draws the collision boundary and warns when velocity carries the wearer across it', async () => {
+  const { wristMap } = await import('../wrist.mjs');
+  const { piece } = made([{ id: 'map', label: 'map' }], 'map');
+  const roof = { xMax: 14, zMax: 14 };
+  const body = { x: 9, z: 9, vx: 4, vz: 4, yaw: 45 };
+  const square = wristMap(body, roof, 14), circle = wristMap(body, { ...roof, round: 14 }, 14);
+  assert.deepEqual([square.status, square.edge], ['to edge', 5]);
+  assert.deepEqual([circle.status, circle.edge], ['edge ahead', 1.3]);
+  assert.equal(wristMap({ ...body, x: 15 }, roof, 14).status, 'past edge');
+  assert.equal(wristMap(body, null, 14).edge, null);
+  piece.set({ map: square });
+  const sig = piece.sig(), squarePixels = wristPiecePixels(piece, 128).pixels;
+  piece.set({ map: circle });
+  assert.notEqual(piece.sig(), sig);
+  assert.notDeepEqual(wristPiecePixels(piece, 128).pixels, squarePixels);
+});

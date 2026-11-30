@@ -21,6 +21,7 @@
 // This file is what can be worked out without a card: where the screen is on
 // the arm and which way it faces, where the eye stands to read it, how fine
 // its grid is, and its pixels.
+import { slabEdge } from './world.mjs';
 import { SCREEN_SPAN, screenDetail, screenRows } from './screen-lod.mjs';
 import { painter, pointerEvent } from './panel.mjs'; // 🧩 (the menu's piece paints and is pointed at as a world panel's is)
 
@@ -111,6 +112,42 @@ export function wristArrow(pressure, pixel) {
     if (cell !== '.') pixel(x, y, cell === '#' ? 0x10131c : y >= 9 - filled ? 0x22dcbc : 0xffffff);
   }));
 }
+// North is +z. At yaw zero the player's right is -x.
+export function wristMap(player, slab, half) {
+  const { x, z, vx = 0, vz = 0, yaw = 0 } = player;
+  const nextX = x + vx * 0.6, nextZ = z + vz * 0.6;
+  const edge = slab ? slabEdge(slab, x, z) : null;
+  const ahead = slab && slabEdge(slab, nextX, nextZ) < 0;
+  const tenth = n => Math.round(n * 10) / 10;
+  return { half, round: !!slab?.round, x: tenth(x), z: tenth(z), nextX: tenth(nextX), nextZ: tenth(nextZ),
+    yaw: Math.round(yaw), edge: edge === null ? null : tenth(Math.abs(edge)), status: edge === null ? 'room' : edge < 0 ? 'past edge' : ahead ? 'edge ahead' : 'to edge' };
+}
+function paintMap(map, ink, W, foot, lh) {
+  const radius = Math.max(2, Math.floor((foot - 8) / 2)), cx = radius + 5, cy = Math.floor(foot / 2);
+  const danger = map.status === 'past edge' || map.status === 'edge ahead';
+  const rim = danger ? 0xff644e : 0x78c5da, floor = 0x20394c;
+  for (let y = -radius; y <= radius; y++) {
+    const span = map.round ? Math.floor(Math.sqrt(radius * radius - y * y)) : radius;
+    ink(...rgbOf(rim)).box(cx - span, cy + y, 2 * span + 1, 1);
+    if (Math.abs(y) < radius && span > 0) {
+      const inner = map.round ? Math.floor(Math.sqrt((radius - 1) ** 2 - y * y)) : radius - 1;
+      ink(...rgbOf(floor)).box(cx - inner, cy + y, 2 * inner + 1, 1);
+    }
+  }
+  const offset = n => Math.round(Math.max(-radius - 2, Math.min(radius + 2, -n * radius / map.half)));
+  const x = cx + offset(map.x), y = cy + offset(map.z);
+  const dx = cx + offset(map.nextX) - x, dy = cy + offset(map.nextZ) - y;
+  const length = Math.max(Math.abs(dx), Math.abs(dy));
+  for (let i = 2; i <= length; i += 2)
+    ink(...rgbOf(danger ? rim : 0xffe066)).box(x + Math.round(i * dx / length), y + Math.round(i * dy / length), 2, 2);
+  const angle = map.yaw * Math.PI / 180;
+  for (let i = 2; i <= Math.max(4, radius / 5); i++)
+    ink(99, 228, 255).box(x - Math.round(i * Math.sin(angle)), y - Math.round(i * Math.cos(angle)), 1, 1);
+  ink(255, 255, 255).box(x - 1, y - 1, 3, 3);
+  const tx = Math.min(W - 1, cx + radius + 6);
+  if (map.edge !== null) ink(...rgbOf(danger ? rim : 0xffffff)).write(map.edge.toFixed(1) + ' m', { x: tx, y: Math.max(2, cy - lh) });
+  ink(...rgbOf(danger ? rim : 0x96c4d4)).write(map.status, { x: tx, y: cy + 1 });
+}
 export function wristPiece({ press = () => {} } = {}) {
   // `items`: [{ id, label }]; `tab`: the open one's id; `scores`: [{ name, k, d, color, own }] or null; `face`: the wrist's own picture (paintWrist's, for the replay tab's map); `time`: { h, m }.
   let data = { items: [], tab: null, scores: null, face: null, time: null }, buttons = [], at = null, down = null;
@@ -121,16 +158,18 @@ export function wristPiece({ press = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label).join(',')}|${at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${data.map ? JSON.stringify(data.map) : ''}|${buttons.map((b) => b.id + b.label).join(',')}|${at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, lh = text.height() + 2;
       const foot = Math.floor(py(-0.46)); // (the body of the tab is above the row of tabs)
       wipe(...rgbOf(GROUND));
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
-      if (data.time && data.tab !== 'history' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; ink(...rgbOf(0x8b90a0)).write(t, { x: W - text.width(t) - 4, y: 3 }); }
+      if (data.time && data.tab !== 'history' && data.tab !== 'map' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; ink(...rgbOf(0x8b90a0)).write(t, { x: W - text.width(t) - 4, y: 3 }); }
       const title = (words, color = 0xffe066) => ink(...rgbOf(color)).write(words, { x: 4, y: 3 });
-      if (data.tab === 'scores') {
+      if (data.tab === 'map' && data.map) {
+        paintMap(data.map, ink, W, foot, lh);
+      } else if (data.tab === 'scores') {
         // 📑 The room's kills and deaths, most kills first, this body's own line in white.
         title('scores');
         const rows = data.scores || [], kx = Math.floor(W * 0.66), dx = Math.floor(W * 0.83);
@@ -151,7 +190,6 @@ export function wristPiece({ press = () => {} } = {}) {
         const dots = data.face?.kind === 'tape' ? data.face.dots || [] : [], top = 3 + 2 * lh, side = Math.max(4, foot - top - 3), cx = W - side / 2 - 6, cy = top + side / 2, r = Math.max(1, Math.round(W / 96));
         ink(...rgbOf(TRACK)).box(Math.floor(cx - side / 2), Math.floor(cy - side / 2), Math.floor(side), Math.floor(side), 'outline');
         for (const d of dots) ink(...rgbOf(d.ink ?? PALE)).box(Math.round(cx + (d.x * side) / 2 - (d.big ? 2 * r : r)), Math.round(cy - (d.y * side) / 2 - (d.big ? 2 * r : r)), (d.big ? 4 : 2) * r, (d.big ? 4 : 2) * r);
-      } else if (data.tab === 'ready') { title('ready to respawn');
       } else if (data.tab === 'game') {
         title('last match');
         ink(...rgbOf(0x9aa0b0)).write(data.matchStatus || 'room recording', { x: 4, y: 3 + lh });
