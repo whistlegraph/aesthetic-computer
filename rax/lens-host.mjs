@@ -189,7 +189,8 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
     }
   }
   // 🌫️ …and lays a little of the sky's own colour over it, so how far off a thing is reads from its colour too.
-  return mix(c / n, u.haze, mist * .3 * u.dof);
+  // 🌫️ (lens-host-gl.mjs: in play a third of the way; looking on, most of the way.)
+  return mix(c / n, u.haze, mist * mix(.85, .3, u.dof));
 }
 fn hash(p: vec2f) -> f32 {
   var v = fract(vec3f(p.xyx) * .1031);

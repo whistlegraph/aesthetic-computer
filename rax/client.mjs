@@ -899,8 +899,8 @@ setInterval(async () => {
   const now = await askRevision();
   if (now && now !== bootRevision && !sheetOpen) location.reload();
 }, 30000);
-// A console cast from a LAN development server follows working-tree edits.
-if (ff1Player && location.protocol === 'http:') {
+// 🔄 A console follows new code by itself (2026-11-30, @jeffrey: "pick up deploys!!!!"): every few seconds it reads the page's import map, whose modules carry the stamps of the files served, and when one has changed (a deploy of rax's pages, which restarts nothing and so drops no socket; or a LAN development server's working-tree edit) it loads again, at a moment the pad has been let alone for a second and a half.
+if (consoleMode) {
   const selector = 'script[type="importmap"]';
   const bootMap = document.querySelector(selector)?.textContent;
   async function watchDevelopment() {
@@ -909,11 +909,12 @@ if (ff1Player && location.protocol === 'http:') {
       if (response.ok) {
         const html = new DOMParser().parseFromString(await response.text(), 'text/html');
         const currentMap = html.querySelector(selector)?.textContent;
-        if (bootMap && currentMap && currentMap !== bootMap) return location.reload();
+        if (bootMap && currentMap && currentMap !== bootMap) return reloadWhenQuiet();
       }
     } catch {}
     setTimeout(watchDevelopment, 3000);
   }
+  const reloadWhenQuiet = () => (performance.now() - inputAt > 1500 ? location.reload() : setTimeout(reloadWhenQuiet, 250));
   setTimeout(watchDevelopment, 3000);
 }
 let parked = false; // The client closed the room's socket itself (back on the curtain).

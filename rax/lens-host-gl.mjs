@@ -180,7 +180,8 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim) {
       n += w;
     }
   }
-  return mix(c / n, haze, fog * .3 * dof);
+  // 🌫️ (Far off the land goes into the air: in play a third of the way, as the focus wants; looking on, where there is no focus, most of the way, so a block two hundred metres off is a pale shape on the horizon and not a black hole in the sky. 2026-11-30, @jeffrey.)
+  return mix(c / n, haze, fog * mix(.85, .3, dof));
 }
 float hash(vec2 p) {
   vec3 v = fract(vec3(p.xyx) * .1031);
