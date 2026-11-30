@@ -98,7 +98,7 @@ Chords:
 | X, item in hand | nothing | drop the item | `HOLD_MS.drop` |
 | B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
 | START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
-| Y | change the camera | become a drone | `HOLD_MS.drone` |
+| Y | change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 | LB | nothing | open the build ring | `HOLD_SECONDS` |
 
 - The sprint latch starts when L3 is released in first person while the left stick is away from rest.

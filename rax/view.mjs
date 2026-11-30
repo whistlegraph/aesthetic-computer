@@ -120,7 +120,7 @@ const DRONE_LEGEND = {
   ],
   pad: [
     '[LS] move / [RS] look / [LB][RB] roll',
-    '[LT] zoom / [RT] boost / [Y] drone',
+    '[LT] zoom / [RT] boost / [Y] camera',
     '[X] lock on / [B] warp / [BACK] full screen',
   ],
   touch: [],
@@ -146,7 +146,7 @@ const sticklessLegend = (p) => [
 const sticklessDrone = () => [
   '[D+] move / [L] [R] strafe',
   'hold [L][R]: [D+] look / [A] fast',
-  '[X] lock on / [B] warp / [Y] drone',
+  '[X] lock on / [B] warp / [Y] camera',
 ];
 // Each action has its own colour, shared by its words and its key caps, so
 // the eye finds a control by colour (2026-11-08). Separators stay dim.
@@ -4325,7 +4325,7 @@ export async function createView(canvas) {
                     // and taking a handle belong to the paper, 2026-11-18.)
                     // (Three short rows, as a walker's are: each key lights while it is down, each action in its colour.)
                     ...legendRows(input === 'touch' ? 'touch' : input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND),
-                    ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? '[L3] take body' : '{p} take body', THEME.text))] : []),
+                    ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] or [L3] take body' : '{p} take body', THEME.text))] : []),
                     // Target controls for the drone.
                     ...(objectHint && (focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint.split('\n').map((l) => colourRow(hintSpans(l, THEME.text))) : []),
                   ]

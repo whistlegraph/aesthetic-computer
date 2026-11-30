@@ -4592,6 +4592,8 @@ function step(now, xr) {
     if (!gamepad.cameraHeld) { cameraHeldAt = 0; if (!holdBusy) holdStep = -1; }
     else if (!cameraHeldAt) cameraHeldAt = performance.now();
     else if (seat >= 0 && cameraHeldAt !== Infinity && holdOn('drone', cameraHeldAt, HOLD_MS.drone)) { cameraHeldAt = Infinity; holdMeter = null; takeDrone(); }
+    // 🧍 …and as a drone, Y held as long takes its body back: Y is the same key either way, tapped to change the camera, held to change what you are (2026-11-30, @jeffrey: "y should probably align to what y aligns to in normal non-drone mode").
+    else if (seat < 0 && selfMember?.canTakeBody && cameraHeldAt !== Infinity && holdOn('body', cameraHeldAt, HOLD_MS.drone)) { cameraHeldAt = Infinity; holdMeter = null; takeBody(); }
     if (gamepad.zoomRelease) {
       if (seat >= 0 && third && !dock && !boomSticked) {
         boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0];
