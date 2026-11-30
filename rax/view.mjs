@@ -2962,6 +2962,8 @@ export async function createView(canvas) {
           aim = along(eye, direction(me0.yaw, me0.pitch || 0), 10);
         }
         const nearYaw = Math.atan2(aim.x - eye.x, aim.z - eye.z);
+        const nearPitch = Math.atan2(aim.y - eye.y, Math.hypot(aim.x - eye.x, aim.z - eye.z));
+        const farPitch = Math.atan2(centre.y - far.y, Math.hypot(centre.x - far.x, centre.z - far.z));
         // The overhead eye's heading is -a. Keep the chosen arc across the
         // +/-pi seam, including when the paper reverses mid-flight.
         const rawTurn = nearYaw + a;
@@ -2970,12 +2972,11 @@ export async function createView(canvas) {
         const heading = -a + e * flightTurn;
         const bez = (p, q, r) => (1 - e) * (1 - e) * p + 2 * (1 - e) * e * q + e * e * r;
         eye = { x: bez(far.x, behind.x, eye.x), y: bez(far.y, behind.y, eye.y), z: bez(far.z, behind.z, eye.z) };
-        // Follow the landing point in elevation. Heading stays defined even
-        // when the sightline passes directly beneath the camera.
-        const targetX = centre.x + (aim.x - centre.x) * e;
-        const targetZ = centre.z + (aim.z - centre.z) * e;
-        const reach = Math.max(0.0001, Math.hypot(targetX - eye.x, targetZ - eye.z));
-        aim = { x: eye.x + Math.sin(heading) * reach, y: centre.y + (aim.y - centre.y) * e, z: eye.z + Math.cos(heading) * reach };
+        // Keep looking down at the globe until it fills the corner. Blend
+        // directions so a spectator aiming 100 m ahead takes the same arc
+        // as a player looking at something close.
+        const pitch = farPitch + (nearPitch - farPitch) * e ** 4;
+        aim = { x: eye.x + Math.sin(heading) * Math.cos(pitch), y: eye.y + Math.sin(pitch), z: eye.z + Math.cos(heading) * Math.cos(pitch) };
       }
     }
     orbitWas = orbit;

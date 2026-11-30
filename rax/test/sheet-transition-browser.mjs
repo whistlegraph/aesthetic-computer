@@ -1,15 +1,17 @@
-// node rax/test/sheet-transition-browser.mjs <replay.html> [prompt-url] [--worktree]
+// node rax/test/sheet-transition-browser.mjs <replay.html> [prompt-url] [--worktree] [--webkit]
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
+import sharp from 'sharp';
 
-const [output, address = 'https://aesthetic.computer/'] = process.argv.slice(2).filter(arg => arg !== '--worktree');
+const [output, address = 'https://aesthetic.computer/'] = process.argv.slice(2).filter(arg => !['--worktree', '--webkit'].includes(arg));
 if (!output) throw new Error('Provide a destination for the HTML replay');
 const url = new URL(address);
 url.searchParams.set('ac-automation', '1');
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu'] });
+const safari = process.argv.includes('--webkit');
+const browser = safari ? await webkit.launch() : await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu'] });
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 448 }, serviceWorkers: 'block' });
   await page.addInitScript(() => { window.acAutomation = true; });
@@ -18,6 +20,7 @@ try {
     const files = new Map([
       ['/aesthetic.computer/bios.mjs', '../../system/public/aesthetic.computer/bios.mjs'],
       ['/aesthetic.computer/disks/prompt.mjs', '../../system/public/aesthetic.computer/disks/prompt.mjs'],
+      ['/rax/view.mjs', '../view.mjs'],
     ]);
     await page.context().route(u => u.origin === url.origin && files.has(u.pathname), route => {
       const path = new URL(route.request().url()).pathname;
@@ -25,20 +28,21 @@ try {
       return route.fulfill({ contentType: 'text/javascript', path: fileURLToPath(new URL(files.get(path), import.meta.url)) });
     });
   }
-  await page.clock.install();
+  // Use the same daylight for the sandy terrain in every capture.
+  await page.clock.install({ time: new Date('2026-11-30T20:00:00Z') });
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => {
     const guest = document.querySelector('iframe[title="rax"]');
     return window.acFrameGrid && guest?.contentDocument?.querySelector('canvas')?.raxStats &&
       !document.querySelector('canvas[title="rax is loading"]');
   }, null, { timeout: 90000 });
-  if (process.argv.includes('--worktree')) assert.equal(overlays.size, 2, 'both worktree modules must load');
+  if (process.argv.includes('--worktree')) assert.equal(overlays.size, 3, 'all worktree modules must load');
   const grid = await page.evaluate(() => window.acFrameGrid);
   const x = grid.left + (grid.width - 22) * grid.pixel;
   const y = grid.top + (grid.height - 22) * grid.pixel;
   await page.mouse.move(x, y);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1500)));
-  const cdp = await page.context().newCDPSession(page);
+  const cdp = safari ? null : await page.context().newCDPSession(page);
   const frames = [];
   const sample = async ms => {
     const state = await page.evaluate(() => {
@@ -46,7 +50,8 @@ try {
       const paper = document.getElementById('aesthetic-computer');
       return { opacity: Number(getComputedStyle(paper).opacity), open: guest.style.pointerEvents === 'auto' };
     });
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, fromSurface: true });
+    const data = cdp ? (await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, fromSurface: true })).data
+      : (await page.screenshot({ type: 'jpeg', quality: 86 })).toString('base64');
     frames.push({ ms, ...state, data });
   };
   await sample(0);
@@ -63,10 +68,20 @@ try {
   }
   assert.ok(frames[0].opacity > 0.99 && frames.at(-1).open && frames.at(-1).opacity === 0, 'reticle click must complete the handoff');
   for (let i = 1; i < frames.length; i++) assert.ok(frames[i].opacity <= frames[i - 1].opacity, 'paper reappeared during entry');
-  await writeFile(resolve(output), viewer(frames));
   assert.equal(await page.evaluate(() => window.transitionInputFocus), 0, 'crosshair click opened the Prompt editor');
   await page.evaluate(() => history.back());
-  await page.clock.runFor(800);
+  const exitStart = frames.length;
+  for (let i = 1; i <= 60; i++) {
+    await page.clock.runFor(16);
+    await sample(1760 + i * 16);
+  }
+  await writeFile(resolve(output), viewer(frames));
+  const parkedPixels = await terrainPixels(frames[0]);
+  assert.ok(parkedPixels > 100, 'the parked globe must be visible');
+  for (const [index, frame] of frames.entries()) {
+    assert.ok(await terrainPixels(frame) >= parkedPixels / 2, `globe disappeared on frame ${index + 1} at ${frame.ms} ms`);
+  }
+  for (let i = exitStart; i < frames.length; i++) assert.ok(frames[i].opacity >= frames[i - 1].opacity, 'paper vanished during exit');
   assert.equal(await page.evaluate(() => window.acRaxSheet.up), false, 'Back restores Prompt');
   await page.mouse.click(90, 120);
   await page.clock.runFor(160);
@@ -74,12 +89,26 @@ try {
   console.log(`${frames.length} frames at 16 ms intervals · ${resolve(output)}`);
 } finally { await browser.close(); }
 
+// Count warm terrain in the lower right, where the globe lands. This reads
+// the composited screenshot so a sheet or an empty GPU layer can fail it.
+async function terrainPixels(frame) {
+  const { data, info } = await sharp(Buffer.from(frame.data, 'base64')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let count = 0;
+  for (let y = Math.floor(info.height / 2); y < info.height; y++) {
+    for (let x = Math.floor(info.width / 2); x < info.width; x++) {
+      const i = (y * info.width + x) * info.channels;
+      if (data[i] > data[i + 1] + 4 && data[i + 1] > data[i + 2] + 9 && data[i] < 235 && data[i + 2] > 65) count++;
+    }
+  }
+  return count;
+}
+
 function viewer(frames) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Prompt → Rax</title><style>
+<title>Prompt → Rax → Prompt</title><style>
 *{box-sizing:border-box}body{margin:auto;background:#111318;color:#f7f5ee;font:16px system-ui;max-width:1000px;padding:16px}img{display:block;width:100%;max-height:78vh;object-fit:contain;image-rendering:pixelated}
 nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}button{font:inherit;color:inherit;background:#282c35;border:1px solid #545a66;border-radius:4px;padding:6px 12px}button:focus-visible,input:focus-visible{outline:2px solid #ffe18a}input{flex:1;min-width:90px}output{font-variant-numeric:tabular-nums}
-</style><img id="shot" alt="Captured browser frame of the Prompt to Rax transition"><nav aria-label="Replay controls">
+</style><img id="shot" alt="Captured browser frame of the round trip between Prompt and Rax"><nav aria-label="Replay controls">
 <button id="prev" aria-label="Previous frame">←</button><button id="play">Play</button><button id="next" aria-label="Next frame">→</button>
 <input id="seek" type="range" aria-label="Frame" min="0" max="${frames.length-1}" value="0"><output id="label"></output></nav>
 <script>
