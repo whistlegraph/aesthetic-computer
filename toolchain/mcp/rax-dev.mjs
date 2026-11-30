@@ -6,7 +6,7 @@
 // attack and a fall and returns a screenshot a second (rax/test/look-browser.mjs).
 // rax_served tells what production serves beside local HEAD.
 //
-// Nothing here deploys, commits or reads a key. ac-deploy is only ever run
+// FF1 casts use the configured ff-cli identity. ac-deploy is only ever run
 // with --verify: with any other argument it ships lith.
 
 import { execFile } from "node:child_process";
@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ff1Status, ff1Play } from "./rax-ff1.mjs";
 import { serveStdio, serveHttp, httpPort } from "./http-front.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -62,6 +63,16 @@ async function raxServed() {
 
 const TOOLS = [
   {
+    name: "rax_ff1_status",
+    description: "Check FF OS version, current Rax playback and renderer state on the configured Art Computer.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "rax_ff1_play",
+    description: "Cast a signed, day-long Rax session to the configured FF1. atBoot also replaces its saved startup playlist and displays Rax now.",
+    inputSchema: { type: "object", properties: { atBoot: { type: "boolean", default: false }, development: { type: "boolean", description: "Display the configured RAX_FF1_DEV_URL for this session.", default: false } }, additionalProperties: false },
+  },
+  {
     name: "rax_say",
     description: "Speak one short status line aloud on this Mac in @jeffrey's own ElevenLabs voice (falls back to macOS `say` and reports why). Each call spends ElevenLabs characters: keep it to a sentence.",
     inputSchema: { type: "object", properties: { text: { type: "string", description: "The sentence to speak (cut at 600 characters)." } }, required: ["text"], additionalProperties: false },
@@ -87,7 +98,7 @@ const TOOLS = [
 ];
 
 async function callTool(name, args = {}) {
-  const tool = { rax_say: raxSay, rax_look: raxLook, rax_served: raxServed }[name];
+  const tool = { rax_ff1_status: ff1Status, rax_ff1_play: ff1Play, rax_say: raxSay, rax_look: raxLook, rax_served: raxServed }[name];
   if (!tool) throw new Error(`unknown tool ${name}`);
   return [{ type: "text", text: JSON.stringify(await tool(args), null, 2) }];
 }
@@ -124,4 +135,4 @@ async function handleMessage(message) {
 
 const port = httpPort(process.argv, 0);
 if (port) serveHttp({ handleMessage, port, banner: "🎮 rax-dev shared daemon" });
-else serveStdio({ handleMessage, banner: "🎮 rax-dev started (rax_say, rax_look, rax_served)" });
+else serveStdio({ handleMessage, banner: "🎮 rax-dev started" });

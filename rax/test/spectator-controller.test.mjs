@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Room} from '../room.mjs';
-import {Controller,stick,lookCurve,OUTER,LOOK_CURVE,padLayout,padName,padHint} from '../controller.mjs';
+import {Controller,readGamepads,stick,lookCurve,OUTER,LOOK_CURVE,padLayout,padName,padHint} from '../controller.mjs';
 import {moveFreecam} from '../freecam.mjs';
 import {parseSource,sourceFrame} from '../object-language.mjs';
 
@@ -32,6 +32,18 @@ test('the looking eye flies as a drone: it takes up speed, never more on a diago
  let high={...camera,y:49999.9};
  for(let i=0;i<60;i++)high=moveFreecam(high,{fwd:0,right:0,up:1,boost:true},1/60);
  assert.equal(high.y,50000);assert.equal(high.vy,0);assert.deepEqual(camera,{x:0,y:2,z:0,yaw:0,pitch:0});
+});
+test('drone boost scales continuously with trigger pressure', () => {
+  const speed = (boost) => {
+    let camera = { x: 0, y: 2, z: 0, yaw: 0, pitch: 0 };
+    for (let i = 0; i < 180; i++) {
+      camera = moveFreecam(camera, { fwd: 1, right: 0, up: 0, boost }, 1 / 60);
+    }
+    return Math.hypot(camera.vx, camera.vz);
+  };
+  for (const [pressure, expected] of [[0, 6], [0.5, 11], [1, 16]]) {
+    assert.ok(Math.abs(speed(pressure) - expected) < 0.01);
+  }
 });
 test('controller deadzone, edge actions, disconnect and pane focus',()=>{
  assert.deepEqual(stick(.1,.05),[0,0]);assert.deepEqual(stick(1,0),[1,0]);
@@ -158,4 +170,32 @@ test('the walking stick has three reaches: a walk, a run and a sprint, each held
   for (const s of [0.95, 1]) assert.ok(Math.abs(pace(s) - 1) < 1e-9, 'a sprint');
   assert.ok(pace(0.47) > GAIT.walk[1] && pace(0.47) < GAIT.run[1], 'between two it passes from one to the other');
   const [x, y] = gait([0.3, -0.4]); assert.ok(Math.abs(x / y - 0.3 / -0.4) < 1e-9, 'and the way it points is kept');
+});
+
+test('Ultimate 2 raw Bluetooth layout keeps bumpers, analog triggers and hat independent', () => {
+  const pad = {
+    id: '8BitDo Ultimate 2 Wireless (Vendor: 2dc8 Product: 6012)', index: 0,
+    mapping: '', connected: true, axes: [0, 0, 0, 0, -1, -1, 0, 0],
+    buttons: Array.from({ length: 24 }, () => ({ pressed: false, value: 0 })),
+  };
+  const browser = { getGamepads: () => [pad, null] };
+  const c = new Controller();
+  const sample = () => c.sample(readGamepads(browser));
+  sample();
+  pad.axes[7] = -1;
+  assert.equal(sample().dup, true);
+  assert.equal(c.layout, 'standard');
+  pad.buttons[6] = { pressed: true, value: 1 };
+  let state = sample();
+  assert.equal(state.buildPress, true);
+  assert.equal(state.lt, 0);
+  pad.buttons[6] = { pressed: false, value: 0 };
+  pad.axes[5] = 0.5;
+  state = sample();
+  assert.equal(state.lt, 0.75);
+  assert.equal(state.rt, 0);
+  pad.axes[4] = 1;
+  assert.equal(sample().rt, 1);
+  pad.mapping = 'standard';
+  assert.equal(readGamepads(browser)[0], pad);
 });

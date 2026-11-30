@@ -1,0 +1,11 @@
+[Unit]
+Description=Rax headset controls and output volume
+After=pulseaudio.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/bin/ff1-volume.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

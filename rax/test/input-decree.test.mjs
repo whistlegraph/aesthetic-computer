@@ -49,19 +49,22 @@ test('every number the decree gives is in the file it names', () => {
   }
   assert.ok(seen > 40, `${seen} numbers were looked for`);
   // (And the ones this file can hold in its hand.)
-  assert.deepEqual(HOLD_MS, { wrist: 320, drop: 450, remove: 600, leave: 700, drone: 700 });
+  assert.deepEqual(HOLD_MS, { wrist: 320, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600 });
   assert.deepEqual([TRIGGER_BREAK, TRIGGER_RESET], [0.62, 0.3]);
   assert.deepEqual([GAIT.walk[1], GAIT.run[1], GAIT.sprint[1]], [0.32, 0.65, 1]);
 });
 
-test('L3 and R3 together are the debugging layer, once, and neither is itself until both are up; R3 alone is nothing', () => {
-  const { set, sample } = fresh();
-  set(BUTTON.R3); assert.equal(sample().debug, false, 'R3 alone');
-  set(BUTTON.L3); let s = sample(); assert.equal(s.debug, true, 'the second of the pair'); assert.equal(s.zoomClick, false);
-  assert.equal(sample().debug, false, 'once');
-  set(BUTTON.R3, 0); s = sample(); assert.ok(!s.debug && !s.zoomHeld, 'L3 still down after the pair is not a held L3');
-  set(BUTTON.L3, 0); assert.equal(sample().zoomRelease, false, 'and letting it go is not a click');
-  set(BUTTON.L3); sample(); set(BUTTON.L3, 0); assert.equal(sample().zoomRelease, true, 'a click of its own again');
+test('Start and Select held for 600 ms toggle debug once and consume both releases', () => {
+  const { c, p, set } = fresh();
+  set(BUTTON.START); set(BUTTON.VIEW);
+  assert.equal(c.sample([p], true, 100).debug, false);
+  assert.equal(c.sample([p], true, 400).debugProgress, 0.5);
+  assert.equal(c.sample([p], true, 699).debug, false);
+  assert.equal(c.sample([p], true, 700).debug, true);
+  assert.equal(c.sample([p], true, 1800).debug, false);
+  set(BUTTON.VIEW, 0); assert.equal(c.sample([p]).swap, false);
+  set(BUTTON.START, 0); assert.equal(c.sample([p]).start, false);
+  set(BUTTON.L3); set(BUTTON.R3); assert.equal(c.sample([p]).debug, false);
 });
 
 test('an L3 click holds the sprint where the client says it may, until the stick rests', () => {
@@ -96,7 +99,7 @@ test('START and View act when let go and are silent together; START says while i
   const { set, sample } = fresh();
   set(BUTTON.START); let s = sample(); assert.ok(s.startHeld && !s.start);
   set(BUTTON.START, 0); s = sample(); assert.ok(s.start && !s.startHeld);
-  set(BUTTON.START); sample(); set(BUTTON.VIEW); s = sample(); assert.ok(!s.startHeld && s.density === 0, 'the pair is Slab\'s');
+  set(BUTTON.START); sample(); set(BUTTON.VIEW); s = sample(); assert.ok(!s.startHeld && s.density === 0, 'the chord consumes Start');
   set(BUTTON.START, 0); assert.equal(sample().start, false);
   set(BUTTON.VIEW, 0); assert.equal(sample().swap, false);
 });

@@ -125,7 +125,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -300,6 +300,13 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   let bayer = array<u32,16>(0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
   let threshold = (f32(bayer[cell.y*4u+cell.x]) + 0.5) / 16.;
   let edge = clamp(length(fwidth(rgb)) * 6., 0., 1.);
+  if (u.scan > 0.) {
+    let value = dot(rgb, vec3f(.2126, .7152, .0722));
+    let vignette = 1. - .38 * smoothstep(.42, 1.34, length(in.at));
+    let sweep = 1. - smoothstep(.0, .035, abs(in.at.y - (1. - 2. * fract(u.time * .48))));
+    let camera = mix(vec3f(.025, .06, .10), vec3f(.55, .90, .84), smoothstep(.035, .9, value));
+    rgb = mix(rgb, camera * vignette + vec3f(.17, .46, .36) * edge + vec3f(.01, .06, .05) * sweep, u.scan);
+  }
   return vec4f(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * u.dither), 1.);
 }`;
 
@@ -427,7 +434,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       device.queue.writeBuffer(this.uvBuffer, 0, scene.uvs, 0, scene.triangleCount * 12);
     }
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
-    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0])]));
+    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0]));

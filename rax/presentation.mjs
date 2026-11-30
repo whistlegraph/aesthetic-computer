@@ -172,3 +172,40 @@ export class SeatClocks {
     return { tick: c.shown, ahead: c.ahead || 0 };
   }
 }
+
+// Animate only confirmed mixer changes. Reconnecting establishes a silent baseline.
+export class VolumeHud {
+  reset() {
+    this.target = null;
+  }
+  value(now) {
+    const t = Math.max(0, Math.min(1, (now - this.at) / 135));
+    return this.from + (this.target - this.from) * (1 - (1 - t) ** 2);
+  }
+  update({ percent, muted }, now) {
+    if (!Number.isInteger(percent) || percent < 0 || typeof muted !== 'boolean') return;
+    if (this.target === percent && this.muted === muted) return;
+    const initial = this.target == null;
+    this.from = initial ? percent : this.value(now);
+    this.target = percent;
+    this.muted = muted;
+    this.at = now;
+    this.flashAt = initial ? -Infinity : now;
+    if (initial || muted) {
+      this.sounded = percent;
+      this.tickAt = -Infinity;
+    }
+  }
+  frame(now) {
+    if (this.target == null) return null;
+    const percent = Math.round(this.value(now));
+    let tick = 0;
+    const age = now - this.flashAt;
+    if (!this.muted && percent !== this.sounded && now - this.tickAt >= 48) {
+      if (age < 240) tick = Math.sign(percent - this.sounded);
+      this.sounded = percent;
+      this.tickAt = now;
+    }
+    return { percent, muted: this.muted, tick, blink: age < 320 && age % 160 < 82 };
+  }
+}

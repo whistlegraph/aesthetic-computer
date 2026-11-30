@@ -56,7 +56,7 @@ resets at 0.30. X paints floor squares; with an item in hand, X held (0.45 s) dr
 does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, d-pad up/down selects a floor; anywhere else it does
 nothing bare, and with View held it changes the picture's density. View tapped fills the screen.
 Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
-camera's distance. L3 and R3 together toggle the debug layer; R3 alone does nothing. Hold LB on foot to open the build wheel. Aim with the right stick and press A to add a choice, or B to undo. Release LB in the center to build. Release elsewhere to discard the draft. Aimed at your own object, the ring offers changes ("make it spin");
+camera's distance. Hold Start and Select (View) together for 600 ms to toggle debug; R3 alone does nothing. Hold LB on foot to open the build wheel. Aim with the right stick and press A to add a choice, or B to undo. Release LB in the center to build. Release elsewhere to discard the draft. Aimed at your own object, the ring offers changes ("make it spin");
 otherwise you pick a thing and then traits ("a red spinning tower"). Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.
 
@@ -477,7 +477,7 @@ per-character colors from the handle-colors API.
 jumps, left face button paints the floor (held, it drops the item in hand), top face button
 switches first/third person, right face button cancels (held on a locked object, it removes it);
 LB held opens the build ring. Typing still uses the keyboard.
-In freecam, LB rolls left, RB rolls right and A moves faster. View toggles fullscreen; Start
+In freecam, LB rolls left, RB rolls right and A moves faster. RT boosts the drone with a rising motor sound. View toggles fullscreen; Start
 opens wrist history, and held it returns to the prompt ([INPUT.md](INPUT.md) has the whole table). Only the focused pane consumes controller
 input. Deadzones suppress stick drift, actions trigger on press edges, and
 unplugging clears movement. Chromium may require a button press before exposing
@@ -494,6 +494,20 @@ sizes. Localhost links are never offered as join QR codes.
 macOS uses fullscreen on the current desktop so switching panes retains focus.
 `node rax/test/rig.mjs --layout-only --accounts --controls` checks duplicate-handle
 spectating and simulated controller input through the native app.
+
+### Feral File Art Computer
+
+The `rax-dev` MCP uses Node 22+ and `ff-cli` 4.3.0. Configure the FF1 with
+`ff-cli setup`, then save its stable device ID with
+`ff-cli device add --name art-computer --host http://<device-ip>:1111 --id <FF1-ID>`.
+Set `RAX_FF1_DEVICE` if you use a different name.
+
+- `rax_ff1_status` checks device identity, FF OS version and playback. Render status 2 means the player loaded the item. Verify Rax drew the world on the TV.
+- `rax_ff1_play` displays a signed 24-hour Rax playlist. `atBoot: true` also saves it as startup content using the FF1’s open LAN control. Confirm startup on the next boot.
+- For development, set `RAX_FF1_DEV_URL` to a Rax server the device can reach and call `rax_ff1_play` with `development: true`. Use HTTPS for browser gamepad tests. The production sign-in QR requires a production Rax socket.
+- The FF1 artwork player automatically uses console controls. Other kiosks can set `window.raxConsole = true` before Rax loads. For a browser test, `?console=1` enables the console layout and `?console=0` restores windowed controls.
+- On an FF1 with PulseAudio, install `rax/bin/ff1-volume.py` and `rax/bin/ff1_caption.py` in `~/.local/bin` and `rax/bin/ff1-volume.service` in `~/.config/systemd/user`. Set `RAX_FF1_DEV_ORIGIN` to the exact development origin in the service environment if needed, then run `systemctl --user daemon-reload && systemctl --user enable --now ff1-volume`. The FF1 HUD follows the mixer over a loopback event stream. BlackShark consumer volume keys adjust the selected headset in two-point steps. Set `RAX_FF1_HEADSET_MIC=1` in the service environment for a local eight-segment RMS mic meter. The meter sends eight amplitude levels. For live captions, set `RAX_FF1_CAPTIONS=1` for the session and forward FF1 loopback port 18791 to a local `whisper-server` on Neo. The FF1 sends in-memory speech segments to Whisper and displays its text on the top bar.
+- `node rax/test/ff1-embed-browser.mjs` checks that Rax connects and draws in a cross-origin artwork frame with gamepads blocked.
 
 ### Signing a screen in from a phone
 

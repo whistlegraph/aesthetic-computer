@@ -87,9 +87,8 @@ Sticks:
 - The right stick turns the eye.
 
 Chords:
-- L3 + R3 together MUST toggle the debug layer. Then neither button does its own action until the two are released.
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
-- VIEW + START together MUST do nothing in rax (rule R9).
+- Hold VIEW (Select) + START together for 600 ms to toggle debug once. Release both to rearm.
 - L3 held + right stick, in third person, moves the camera in and out and around the body.
 
 ### 5.2 Hold, tap, latch
@@ -110,7 +109,7 @@ Chords:
 
 | Context | Difference from the body on foot |
 | --- | --- |
-| Drone | LB and RB roll. A is fast. X locks on. B releases a lock, or goes home. Y shows the drone from behind. L3 takes a body. VIEW fills the screen. |
+| Drone | LB and RB roll. A is fast. RT boosts in the direction of travel or forward from a hover. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. Roll accelerates while held and coasts on release. X locks on, including to a loose or carried gun. B releases a lock, or goes home. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. On consoles, hold START + VIEW for the debug controls. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
@@ -309,7 +308,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 - R6. The pad, the keys and the glass MUST each reach each action that a body needs to play: move, look, jump, use, lock, build and leave.
 - R7. One trigger has one break and one reset for all guns.
 - R8. A control that changes with context MUST be named in section 5.3.
-- R9. VIEW + START together, and a tap of HOME, belong to the Slab app on the host Mac. Rax MUST NOT bind them. START and VIEW act on release. Thus rax sees the pair before it sees one button.
+- R9. HOME belongs to Slab. START and VIEW act individually on release. Their debug chord consumes both releases.
 - R10. The debug layer MUST NOT be on one button of the pad.
 - R11. The speed of a player who uses the default controls MUST NOT become slower because of a new binding.
 

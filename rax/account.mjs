@@ -3,7 +3,7 @@
 const CLIENT_ID = 'LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt';
 // Under the prompt's paper the host page is the same origin and already holds
 // the session: its token is this world's token, with no second sign-in.
-function host() {
+export function sameOriginHost() {
   try {
     return window.parent !== window && window.parent.location.origin === location.origin ? window.parent : null;
   } catch {
@@ -30,7 +30,7 @@ const handed = () => {
 // holds the seat for the handle when this says yes, so a slow sign-in never
 // shows as a guest first.
 export function accountExpected() {
-  const h = host();
+  const h = sameOriginHost();
   return !!(window.acTOKEN || h?.acTOKEN || h?.acUSER || stored() || handed() || returning());
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -74,7 +74,7 @@ export async function accountToken() {
   await land();
   try {
     if (window.acTOKEN) return window.acTOKEN;
-    const h = host();
+    const h = sameOriginHost();
     if (h) {
       // The host may still be starting its own session: give it a moment
       // (8 s: on a slow link the prompt's own sign-in takes that long)
@@ -100,7 +100,7 @@ export async function accountToken() {
 // 🪪 The way to a seat. Under the prompt the host's own sign-up opens; a
 // page on its own goes to the prompt, where an account or a handle is made.
 export function askAccount(needs = 'account') {
-  const h = host();
+  const h = sameOriginHost();
   if (needs === 'account' && typeof h?.acLOGIN === 'function') return void h.acLOGIN('signup');
   // On rax.ac the sign-in is this page's own.
   if (needs === 'account' && OWN) {

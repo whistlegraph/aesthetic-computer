@@ -23,7 +23,7 @@ export function moveFreecam(camera, input, seconds, air = null, hollow = true) {
     y = f.y * input.fwd + input.up,
     z = f.z * input.fwd + r.z * input.right;
   // The speed asked for: never more on a diagonal than straight ahead.
-  const length = Math.max(1, Math.hypot(x, y, z)), top = (input.boost ? 16 : 6) / length;
+  const length = Math.max(1, Math.hypot(x, y, z)), top = (6 + 10 * clamp(Number(input.boost || 0), 0, 1)) / length;
   // Above the rooftops it climbs and sinks as fast as it is high (the tower is
   // kilometres tall); across, it flies as it does anywhere.
   const climb = 1 + Math.min(60, Math.max(0, camera.y - 20) / 40);

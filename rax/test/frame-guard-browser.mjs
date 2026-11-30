@@ -27,7 +27,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 400)); });
   await page.addInitScript(() => { window.acTOKEN = 'jeffrey'; try { if (!sessionStorage.getItem('set')) { localStorage.setItem('ac:fps-hud', '1'); sessionStorage.setItem('set', '1'); } } catch {} });
-  await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug`);
+  await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug&console=1`);
   const state = () => page.evaluate(() => window.rax?.state());
   for (const end = Date.now() + 20000; Date.now() < end; await delay(100)) { const s = await state(); if (s?.connected && s.you.seated && s.you.x !== null) break; }
   assert.ok((await state())?.you.seated, 'seated in the room');
@@ -46,7 +46,13 @@ try {
   if (out) await page.screenshot({ path: join(out, 'stopped.png') });
   await page.evaluate(() => { Math.hypot = window.raxWas; });
   await page.waitForSelector('[role=alertdialog]', { state: 'detached', timeout: 5000 });
-  console.log('ok: hitboxes draw; a failing frame is said and offered a reload; a good frame takes the bar down');
+  const reports = await (await fetch(`http://127.0.0.1:${app.server.address().port}/stalls`)).json();
+  assert.ok(reports.frameErrors.some(r => r.kind === 'Error'), 'persistent failure reached the Rax server');
+  await page.evaluate(() => { Math.hypot = () => { throw new Error('second failure'); }; });
+  await page.waitForSelector('[role=alertdialog] canvas', { timeout: 15000 });
+  await page.waitForFunction(() => performance.getEntriesByType('navigation')[0]?.type === 'reload', null, {timeout: 15000});
+  await page.waitForFunction(() => window.rax?.state()?.connected && document.querySelector('#game')?.raxStats?.backend);
+  console.log('Console recovered automatically and delivered its frame error report.');
 } catch (error) {
   console.error(error); process.exitCode = 1;
 } finally {

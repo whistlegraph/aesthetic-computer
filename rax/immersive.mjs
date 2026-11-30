@@ -1,6 +1,6 @@
 // One tracking origin for looking, walking and both eyes. Rax faces +Z at
 // yaw zero. WebXR faces -Z and its positive X is the wearer's right.
-import { stick } from './controller.mjs';
+import { readGamepads, stick } from './controller.mjs';
 
 const degrees = 180 / Math.PI;
 // WebXR names each digit's joints in wrist-to-tip order.
@@ -265,7 +265,7 @@ export function immersive({ frame, getYaw, transition, release }) {
         next.requestAnimationFrame(tick);
         const pose = xrFrame.getViewerPose(space);
         if (!pose) { release(); return; }
-        const input = rig.update(pose, visible ? next.inputSources : [], getYaw(), xrFrame, space, visible ? navigator.getGamepads?.() : []);
+        const input = rig.update(pose, visible ? next.inputSources : [], getYaw(), xrFrame, space, visible ? readGamepads() : []);
         frame(now, { ...input, mixed, pose, layer, draw, room: roomPlanes(xrFrame, space, rig.point, next) });
       }
       transition(true);

@@ -20,7 +20,7 @@ import { schemeFor } from './schemes.mjs';
 import { HZ, DT, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, inOffice } from './world.mjs';
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
-import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks } from './presentation.mjs';
+import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, VolumeHud } from './presentation.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
@@ -28,11 +28,11 @@ import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
 import { Stalls } from './stalls.mjs';
-import { frameGuard } from './frame-guard.mjs';
-import { accountToken, accountExpected, askAccount } from './account.mjs';
+import { frameGuard, errorPanel } from './frame-guard.mjs';
+import { accountToken, accountExpected, askAccount, sameOriginHost } from './account.mjs';
 import { createPairDesk } from './pair-desk.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
-import { Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, GAIT, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
+import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, GAIT, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
@@ -82,6 +82,8 @@ bootMark('view');
 const canvas = view.canvas,
   keys = new Set();
 const query = new URLSearchParams(location.search);
+const ff1Player = Array.from(location.ancestorOrigins || []).includes('http://127.0.0.1:8080');
+const consoleMode = query.has('console') ? query.get('console') !== '0' : (window.raxConsole ?? ff1Player);
 // 🏷️ A room is asked for the way AC asks for anything: a word after `~`
 // (rax.ac/~studio, as aesthetic.computer/rax~studio). `?room=` is still read
 // (the prompt's paper loads the page that way) but never written.
@@ -536,14 +538,16 @@ function nearestOnTour(t, at) {
   return best;
 }
 let rolledAt = -Infinity;
+let boostWasDown = false, debugStep = -1, debugLabel = '';
+let rollVelocity = 0, boostPressure = 0, chaseMix = 0;
 let droneRoll = 0; // radians your own drone is rolled over
 let beyond = new Map(), drones = new Map(), myEye = null, droneView = false; // droneView: looking on, from behind your own drone
 // The eye a little behind and above your own drone, along the way it looks.
 let droneBoom = 1.6;
-function droneBack() {
-  const d = direction(yaw, pitch);
-  const y = freecam.y - d.y * droneBoom + Math.min(0.35, droneBoom * 0.22);
-  return { x: freecam.x - d.x * droneBoom, y: freecam.y < 0 ? Math.min(-0.2, y) : Math.max(0.2, y), z: freecam.z - d.z * droneBoom }; // (the eye keeps to the drone's side of the land: over it, or under it inside the planet)
+function droneBack(mix) {
+  const d = direction(yaw, pitch), boom = droneBoom * mix;
+  const y = freecam.y - d.y * boom + mix * Math.min(0.35, droneBoom * 0.22);
+  return { x: freecam.x - d.x * boom, y: freecam.y < 0 ? Math.min(-0.2, y) : Math.max(0.2, y), z: freecam.z - d.z * boom }; // (the eye keeps to the drone's side of the land: over it, or under it inside the planet)
 }
 function droneAt(d, now) {
   const k = Math.min(1, (now - d.at) / 110), f = d.from;
@@ -895,6 +899,23 @@ setInterval(async () => {
   const now = await askRevision();
   if (now && now !== bootRevision && !sheetOpen) location.reload();
 }, 30000);
+// A console cast from a LAN development server follows working-tree edits.
+if (ff1Player && location.protocol === 'http:') {
+  const selector = 'script[type="importmap"]';
+  const bootMap = document.querySelector(selector)?.textContent;
+  async function watchDevelopment() {
+    try {
+      const response = await fetch(new URL('./', import.meta.url), {cache: 'no-store', signal: AbortSignal.timeout(2500)});
+      if (response.ok) {
+        const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const currentMap = html.querySelector(selector)?.textContent;
+        if (bootMap && currentMap && currentMap !== bootMap) return location.reload();
+      }
+    } catch {}
+    setTimeout(watchDevelopment, 3000);
+  }
+  setTimeout(watchDevelopment, 3000);
+}
 let parked = false; // The client closed the room's socket itself (back on the curtain).
 let lastSeat = -1; // The seat held last time, for the next flight in.
 let cornerScale = 1, shownCornerScale = 1; // The curtain crosshair's breadth, which the room follows.
@@ -1225,6 +1246,7 @@ function postProcess(elapsed) {
 // 🖥️ Fill the screen with the room, or give it back: the browser is asked, and
 // a host (the Mac app, the prompt's page) is told so it can do it itself.
 function fullScreen() {
+  if (consoleMode) return;
   const full = document.fullscreenElement || document.webkitFullscreenElement;
   const done = full
     ? (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)
@@ -1238,9 +1260,24 @@ function fullScreen() {
 // null when free. The d-pad moves the lock around you.
 let lockOn = null,
   thirdBeforeLock = false;
+// The same moving box supplies aim, lock tracking and the on-screen brackets.
+function droneGunFocus(object) {
+  if (seat >= 0 || object?.item !== 'shoot') return null;
+  const item = snapshot?.items?.find(it => it.id === object.id);
+  if (!item) return null;
+  const at = view.gunPose(object.id) || item;
+  return { ...object, box: {
+    xMin: at.x - 0.45, xMax: at.x + 0.45, yMin: at.y - 0.18, yMax: at.y + 0.32,
+    zMin: at.z - 0.45, zMax: at.z + 0.45,
+  } };
+}
 function spotOf(id) {
   const o = objects.find((x) => x.id === id);
   if (o) {
+    if (seat < 0 && o.item === 'shoot') {
+      const gun = droneGunFocus(o);
+      return gun ? boxMiddle(gun.box) : null;
+    }
     const it = snapshot?.items?.find((x) => x.id === id);
     return { x: it ? it.x : o.x, y: (it ? it.y : 0) + 1, z: it ? it.z : o.z };
   }
@@ -1381,7 +1418,8 @@ function approach(id) {
   let to = null;
   if (o) {
     const at = spotOf(id), boxes = o.item ? [] : objectBoxes([o], (snapshot?.tick || 0) / HZ);
-    const box = boxes.reduce((w, q) => (w ? { xMin: Math.min(w.xMin, q.xMin), xMax: Math.max(w.xMax, q.xMax), yMin: Math.min(w.yMin, q.yMin), yMax: Math.max(w.yMax, q.yMax), zMin: Math.min(w.zMin, q.zMin), zMax: Math.max(w.zMax, q.zMax) } : { ...q }), null)
+    if (!at) return null;
+    const box = droneGunFocus(o)?.box || boxes.reduce((w, q) => (w ? { xMin: Math.min(w.xMin, q.xMin), xMax: Math.max(w.xMax, q.xMax), yMin: Math.min(w.yMin, q.yMin), yMax: Math.max(w.yMax, q.yMax), zMin: Math.min(w.zMin, q.zMin), zMax: Math.max(w.zMax, q.zMax) } : { ...q }), null)
       || { xMin: at.x - 0.6, xMax: at.x + 0.6, yMin: at.y - 1, yMax: at.y + 0.2, zMin: at.z - 0.6, zMax: at.z + 0.6 };
     to = boxStandoff(box, freecam, airFrom(boxMiddle(box), bearingFrom(box, freecam), 60, id));
   }
@@ -3859,9 +3897,31 @@ function takeBody() {
 }
 // 🔋 The machine's battery, where the browser tells it (Chrome does; Safari and the Mac app's web view do not): shown on your line of the HUD.
 let battery = null;
+const volumeHud = new VolumeHud();
+let micLevel = null, micCaption = null;
+if (ff1Player) {
+  const changes = new EventSource('http://127.0.0.1:18789/volume/events');
+  changes.onmessage = ({ data }) => {
+    try { volumeHud.update(JSON.parse(data), performance.now()); } catch {}
+  };
+  changes.onerror = () => volumeHud.reset();
+  const mic = new EventSource('http://127.0.0.1:18789/mic/events');
+  mic.onmessage = ({ data }) => {
+    const level = Number(data);
+    micLevel = Number.isInteger(level) && level >= 0 && level <= 8 ? level : null;
+  };
+  mic.addEventListener('caption', ({ data }) => {
+    try {
+      const {text} = JSON.parse(data);
+      if (typeof text === 'string' && text.trim()) micCaption = { text: text.trim(), until: performance.now() + 6500 };
+    } catch {}
+  });
+  mic.onerror = () => { micLevel = null; micCaption = null; };
+}
 // (The Mac app tells it itself, the web view having no word for it: window.acBattery = { level, charging }, and an `ac:battery` event when it changes. ContentView.swift.)
 { const told = () => { const b = window.acBattery; if (b && Number.isFinite(b.level)) battery = { level: b.level, charging: !!b.charging }; }; told(); window.addEventListener('ac:battery', told); }
-try { navigator.getBattery?.().then((b) => { const read = () => (battery = { level: b.level, charging: b.charging }); read(); b.addEventListener('levelchange', read); b.addEventListener('chargingchange', read); }).catch(() => {}); } catch {}
+// (A console is on mains: the FF1 says it has a full, charging battery it does not have. No battery is shown there. 2026-11-30, @jeffrey.)
+if (!consoleMode) try { navigator.getBattery?.().then((b) => { const read = () => (battery = { level: b.level, charging: b.charging }); read(); b.addEventListener('levelchange', read); b.addEventListener('chargingchange', read); }).catch(() => {}); } catch {}
 try {
   const kept = parseFloat(localStorage.getItem('rax-boom'));
   if (Number.isFinite(kept)) boomLength = Math.min(BOOM_MAX, Math.max(BOOM_MIN, kept));
@@ -3964,7 +4024,7 @@ function reticleShift(now) {
 }
 // 🧊 Stalls (stalls.mjs): gaps in the picture and what filled them, reported
 // as numbers to /rax/stalls and shown beside the fps readout.
-const AGENT = window.webkit?.messageHandlers?.iOSApp || (() => { try { return window.parent?.webkit?.messageHandlers?.iOSApp; } catch { return null; } })() ? 'app'
+const AGENT = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit?.messageHandlers?.iOSApp ? 'app'
   : /firefox/i.test(navigator.userAgent) ? 'firefox'
   : /chrome|chromium|crios/i.test(navigator.userAgent) ? 'chrome'
   : /safari/i.test(navigator.userAgent) ? 'safari' : 'other';
@@ -4016,15 +4076,34 @@ function trouble(text, { reload = false, forMs = 0 } = {}) {
   troubleDown();
   troubleBar = document.createElement(reload ? 'button' : 'div');
   troubleBar.setAttribute('role', reload ? 'alertdialog' : 'status');
-  troubleBar.textContent = reload ? `${text} — click, Enter or A to reload` : text;
-  troubleBar.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;max-width:min(56vw,560px);padding:8px 12px;'
-    + 'font:12px/1.4 ui-monospace,Menlo,monospace;text-align:center;color:#fff;border:1px solid #fff;border-radius:0;'
-    + `background:${reload ? '#b3261e' : '#1f2328'};cursor:${reload ? 'pointer' : 'default'}`;
+  const retryKey = 'rax:frame-reload';
+  let automatic = false;
+  if (reload && consoleMode) {
+    try { automatic = Date.now() - Number(sessionStorage.getItem(retryKey)) > 30000; } catch {}
+  }
+  const hint = reload ? (automatic ? 'reloading in 3s' : 'A / Enter to reload') : '';
+  const pixel = view.hudPixel();
+  const panel = errorPanel(text, hint, Math.floor(innerWidth * 0.86 / pixel));
+  const picture = document.createElement('canvas');
+  picture.width = panel.width; picture.height = panel.height;
+  picture.getContext('2d').putImageData(new ImageData(panel.pixels, panel.width, panel.height), 0, 0);
+  picture.setAttribute('aria-hidden', 'true');
+  const accessible = document.createElement('span');
+  accessible.textContent = [text, hint].filter(Boolean).join('. ');
+  accessible.style.cssText = 'position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden';
+  troubleBar.setAttribute('aria-label', accessible.textContent);
+  troubleBar.append(picture, accessible);
+  const left = Math.round((innerWidth / pixel - panel.width) / 2) * pixel;
+  troubleBar.style.cssText = `position:fixed;left:${left}px;top:${Math.ceil(innerHeight * 0.07 / pixel) * pixel}px;z-index:99;width:${panel.width * pixel}px;height:${panel.height * pixel}px;border:0;padding:0;background:#15171f;box-shadow:${pixel}px ${pixel}px #080a10`;
+  if (automatic) troubleTimer = setTimeout(() => {
+    try { sessionStorage.setItem(retryKey, String(Date.now())); } catch {}
+    location.reload();
+  }, 3000);
   document.body.append(troubleBar);
   if (reload) {
     troubleBar.onclick = () => location.reload();
     addEventListener('keydown', troubleKey, true);
-    troublePoll = setInterval(() => { for (const pad of navigator.getGamepads?.() || []) if (pad?.buttons[0]?.pressed) location.reload(); }, 100);
+    troublePoll = setInterval(() => { for (const pad of readGamepads()) if (pad?.buttons[0]?.pressed) location.reload(); }, 100);
   }
   if (forMs) troubleTimer = setTimeout(troubleDown, forMs);
 }
@@ -4037,7 +4116,16 @@ const frames = frameGuard({
     return down.join(' and ');
   },
   recovered({ what, error }) { if (what) trouble(`Rax turned off ${what}: it stopped the picture (${said(error)})`, { forMs: 9000 }); },
-  alert(error) { trouble(`Rax has stopped drawing: ${said(error)}`, { reload: true }); },
+  alert(error) {
+    if (consoleMode) {
+      const site = String(error?.stack || '').match(/\/([a-z][a-z0-9-]*\.mjs)(?:\?[^):\s]*)?:(\d+):\d+/);
+      void fetch(new URL('./frame-error', import.meta.url), {method: 'POST', keepalive: true,
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+          kind: error?.name, module: site?.[1], line: Number(site?.[2]) || 0,
+        })}).catch(() => {});
+    }
+    trouble(`Rax has stopped drawing: ${said(error)}`, { reload: true });
+  },
   clear: troubleDown,
 });
 function frame(now, xr) {
@@ -4092,7 +4180,7 @@ function frame(now, xr) {
 function step(now, xr) {
   const elapsed = Math.max(0, (now - last) / 1000);
   stepLifts(Date.now() + (clockOffset || 0)); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
-  const pads = navigator.getGamepads?.();
+  const pads = readGamepads();
   // A controller should just work: if it's touched while the game is in the
   // background, ask the rig to bring the game to the front.
   if (!document.hasFocus() && window.raxRig?.claimFocus && now - claimedAt > 1000) {
@@ -4232,11 +4320,19 @@ function step(now, xr) {
   }
   // VIEW (back) fills the screen with the room, and gives it back.
   if (gamepad.swap) fullScreen();
-  // 🧰 Both sticks clicked together show and hide the debugging layer, as ` does (the right stick alone is nothing: controller.mjs): the frame meter, where you stand in metres, the hitboxes (hitboxes.mjs), and the fences on the lines between rooms.
-  if (gamepad.debug) {
-    toggleStats();
-    sfx.ringMove(statsShown ? 7 : 2);
+  // 🧰 Start and Select held together show and hide the debugging layer, as ` does (the right stick alone is nothing: controller.mjs): the frame meter, where you stand in metres, the hitboxes (hitboxes.mjs), and the fences on the lines between rooms.
+  if (debugStep < 0) debugLabel = statsShown ? 'hide debug' : 'show debug';
+  const debugHold = gamepad.debugProgress == null ? null : {
+    label: debugLabel, progress: gamepad.debugProgress,
+  };
+  const nextDebugStep = debugHold ? Math.floor(debugHold.progress * 5) : -1;
+  if (nextDebugStep !== debugStep && nextDebugStep >= 0) {
+    if (nextDebugStep === 0 && !sfx.ready) void sfx.wake();
+    if (nextDebugStep === 5) sfx.ringPick(4);
+    else sfx.ringMove(nextDebugStep * 2);
   }
+  debugStep = nextDebugStep;
+  if (gamepad.debug) toggleStats();
   if (wristEntry) {
     if (down || xr || dock || radial.open || typing() || !player?.alive || player.bike || !sheetOpen || !document.hasFocus()) wristEntry = null;
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
@@ -4482,6 +4578,7 @@ function step(now, xr) {
     activeSeconds += Math.min(0.1, elapsed);
   const connected = ws?.readyState === WebSocket.OPEN && snapshot;
   let spectatorShot = null;
+  let droneThrust = 0, manualRoll = false;
   if (seat < 0 && connected && !joining()) {
     // 🛫 Nobody at the stick for a while, over the plaza: the drone takes itself on its tour (flyover.mjs). Any key, stick or look gives it back.
     const moving = keys.size || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || gamepad.roll || gamepad.lt > 0.06 || gamepad.rt > 0.06 || gamepad.hold || pad.fwd || pad.right || pad.dx || pad.dy;
@@ -4572,30 +4669,35 @@ function step(now, xr) {
       {
         const keyRoll = 0.6 * (Number(keys.has('KeyQ')) - Number(keys.has('KeyR')));
         const turn = clamp(gamepad.roll + keyRoll, -1, 1);
-        if (turn) droneRoll += turn * (Math.PI / 2) * Math.min(0.1, elapsed);
+        manualRoll = true;
+        const dt = Math.min(0.1, elapsed);
+        const desiredRate = turn * Math.PI / 2;
+        rollVelocity += (desiredRate - rollVelocity) * (1 - Math.exp(-dt * (turn ? 4.5 : 5.5)));
+        droneRoll += rollVelocity * dt;
         // (Held where it was left for two seconds, then brought level slowly.)
-        else if (now - rolledAt > 2000) { droneRoll -= Math.round(droneRoll / (2 * Math.PI)) * 2 * Math.PI; droneRoll *= Math.exp(-Math.min(0.1, elapsed) * 1.2); }
+        if (!turn && now - rolledAt > 2000) { droneRoll -= Math.round(droneRoll / (2 * Math.PI)) * 2 * Math.PI; droneRoll *= Math.exp(-Math.min(0.1, elapsed) * 1.2); }
         if (turn) rolledAt = now;
       }
       // 🦾 Looking on, the words-and-calls surface flies the drone as it would walk a body (agent.mjs).
       const flown = seat < 0 ? agentSurface.drive(freecam, now, room) : null;
       if (flown) inputAt = now; // (not left to the idle tour)
       if (Number.isFinite(flown?.yaw)) yaw = flown.yaw;
+      if (!typing() && !radial.open && !panels.hot && !screenHasControls && !xr && !down) {
+        const pressure = clamp((gamepad.rt - 0.025) / 0.975, 0, 1);
+        droneThrust = pressure ** 1.35;
+      }
+      if (droneThrust > 0 && !boostWasDown) sfx.boostPulse();
+      const demand = gamepad.hold || keys.has('KeyE') ? 1 : droneThrust;
+      boostPressure += (demand - boostPressure) * (1 - Math.exp(-Math.min(0.1, elapsed) * (demand > boostPressure ? 9 : 5)));
+      const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + gamepad.fwd + pad.fwd + (flown?.fwd || 0);
+      const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + gamepad.right + pad.right + (flown?.right || 0);
       freecam = moveFreecam(
         { ...freecam, yaw, pitch },
         {
-          fwd: clamp(
-            Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + gamepad.fwd + pad.fwd + (flown?.fwd || 0),
-            -1,
-            1,
-          ),
-          right: clamp(
-            Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + gamepad.right + pad.right + (flown?.right || 0),
-            -1,
-            1,
-          ),
+          fwd: clamp(forward || right || flown ? forward : droneThrust, -1, 1),
+          right: clamp(right, -1, 1),
           up: 0,
-          boost: gamepad.hold || keys.has('KeyE'),
+          boost: boostPressure,
         },
         elapsed,
         // 🌬️ The air where the eye is, in the world's metres at this moment.
@@ -4605,6 +4707,9 @@ function step(now, xr) {
       );
     }
   }
+  if (!manualRoll) { rollVelocity = 0; boostPressure = 0; }
+  chaseMix += (Number(droneView && seat < 0) - chaseMix) * (1 - Math.exp(-Math.min(0.1, elapsed) * 9));
+  boostWasDown = droneThrust > 0;
   // 👀 Someone looking on tells the room where their eye is, a few times a
   // second and only when it has moved, so maps can show who is overhead.
   if (seat < 0 && connected && !joining() && sheetOpen && !inHeadset && now - lookAt > 100) { // (👻 a headset says no eye: it is its hands, not a drone) // (ten times a second: the room draws it as a drone)
@@ -4777,7 +4882,14 @@ function step(now, xr) {
         focusObject = objects.find((o) => o.id === box.objectId);
       }
     }
-    // (A loose item, a gun on the floor, is not aimed at: it is picked up, not focused or edited from the floor.)
+    if (seat < 0) {
+      for (const object of objects) {
+        const gun = droneGunFocus(object);
+        if (!gun) continue;
+        const distance = rayBox(origin, dir, gun.box, nearest);
+        if (distance < nearest) { nearest = distance; focusObject = gun; }
+      }
+    }
     // The KidLisp walls are objects too: aim at one to see its code.
     for (const w of walls) {
       if (PLAIN_ROOF && platformSlab() && w.face === 'west') continue; // (on a plain roof that piece is the clock's face, forty metres off: nothing to aim at where the billboard stood)
@@ -4846,7 +4958,10 @@ function step(now, xr) {
       const screen = screens.find((x) => `screen:${x.id}` === id);
       if (panel) focusObject = panelFocus(panel);
       else if (screen) focusObject = screenFocus(screen);
-      else if (lockOn) focusObject = objects.find((o) => o.id === id) || farThings.get(id) || null;
+      else if (lockOn) {
+        const object = objects.find(o => o.id === id);
+        focusObject = droneGunFocus(object) || object || farThings.get(id) || null;
+      }
       else {
         const w = walls.find((x) => `wall:${x.code}` === id);
         if (w) focusObject = wallFocus(w);
@@ -4997,7 +5112,7 @@ function step(now, xr) {
       const close = Math.max(0, 1 - Math.hypot(d.x - eye.x, d.y - eye.y, d.z - eye.z) / 18);
       if (close > near) { near = close; work = Math.min(1, Math.hypot(d.vx || 0, d.vz || 0) / 16); }
     }
-    sfx.drone(near, work);
+    sfx.drone(near, Math.max(work, boostPressure), flying ? rollVelocity / (Math.PI / 2) : 0);
   }
   if (held && ((seat >= 0 && player) || now > held.until)) {
     if (crossing) {
@@ -5041,6 +5156,8 @@ function step(now, xr) {
       else if (e.kind === 'patter') sfx.bloodPatter(e.at, e.size);
     }
   }
+  const outputVolume = volumeHud.frame(now);
+  if (outputVolume?.tick && sheetOpen && !document.hidden) sfx.volumeTick(outputVolume.percent, outputVolume.tick);
   view.render({
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),
@@ -5049,7 +5166,7 @@ function step(now, xr) {
     seam: { crossing: !!held || now - crossedAt < 400, shown: statsShown && query.get('seams') === '1' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=1 opts in
     weather,
     eyes: [...(sheetOpen && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
-      ...(droneView && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
+      ...(chaseMix > 0.20 && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
     beyond: sheetOpen && beyond.size ? [...beyond.values()].filter((b) => now - b.at < 1500).map((b) => beyondAt(b, now)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).
@@ -5074,7 +5191,7 @@ function step(now, xr) {
       : ws?.readyState !== WebSocket.OPEN ? { text: /UNAVAILABLE/.test(notice) ? 'rax cannot be reached: retry' : /DISCONNECTED/.test(notice) ? 'rax is restarting: back in a moment' : 'connecting to rax', silent: true, symbol: 'plug', whole: true, color: 0x8fd3ff }
       : seat < 0 && authState === 'failed' ? { text: authTries < 2 ? 'sign-in did not go through: trying again' : 'sign-in failed: reload to try again', silent: true, symbol: 'lock', whole: true, color: 0xff6b6b }
       : signingIn() ? { text: authState === 'slow' ? 'still signing in: rax just restarted' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
-      : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'play', silent: true, symbol: 'click', pat: !window.acFocusButton, plain: true, ...(Array.from(navigator.getGamepads?.() || []).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
+      : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'play', silent: true, symbol: 'click', pat: !window.acFocusButton, plain: true, ...(Array.from(readGamepads()).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', silent: true, whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
@@ -5098,7 +5215,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: xr ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: {w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh}, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(droneView && !spectatorShot && !filmShot ? droneBack() : { roll: droneRoll }), yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
+    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: {w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh}, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll * (1 - chaseMix), yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
@@ -5131,6 +5248,7 @@ function step(now, xr) {
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
+    debugHold,
     deaths: deathCount,
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
@@ -5150,6 +5268,12 @@ function step(now, xr) {
     served: ws?.url ? servedFrom(new URL(ws.url)) : null, // 🏙️ the city (or host) this room's socket is on, beside the ping
     roomName: room === HOME_ROOM ? cubeFull(ORIGIN) : room, // 📍 the space you are in, on the line under the braincells: a cube by its numbers (level:x,y,z), a room by its name
     battery,
+    outputVolume,
+    micLevel,
+    droneBoost: manualRoll ? boostPressure : 0,
+    droneChase: chaseMix,
+    micCaption: micCaption && now < micCaption.until ? micCaption.text : null,
+    consoleMode,
     objects,
     prompt,
     chat: {

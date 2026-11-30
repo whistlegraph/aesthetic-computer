@@ -130,7 +130,7 @@ const LENS_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 at;
 uniform vec2 detailCenter;
-uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist;
+uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan;
 uniform vec2 blur;
 uniform vec3 shade, haze;
 uniform sampler2D picture;     // the whole picture, read as the screen wants it (smooth when it is drawn finer)
@@ -274,6 +274,13 @@ void main() {
   ivec2 cell = ivec2(pos) % 4;
   float threshold = (float(bayer[cell.y * 4 + cell.x]) + 0.5) / 16.;
   float edge = clamp(length(fwidth(rgb)) * 6., 0., 1.);
+  if (scan > 0.) {
+    float value = dot(rgb, vec3(.2126, .7152, .0722));
+    float vignette = 1. - .38 * smoothstep(.42, 1.34, length(at));
+    float sweep = 1. - smoothstep(.0, .035, abs(at.y - (1. - 2. * fract(time * .48))));
+    vec3 camera = mix(vec3(.025, .06, .10), vec3(.55, .90, .84), smoothstep(.035, .9, value));
+    rgb = mix(rgb, camera * vignette + vec3(.17, .46, .36) * edge + vec3(.01, .06, .05) * sweep, scan);
+  }
   outColor = vec4(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * dither), 1.);
 }`;
 
@@ -311,7 +318,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -499,7 +506,7 @@ export class LensScene3DGL {
     gl.useProgram(this.lensProgram.made);
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
-    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0);
+    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0);
     gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);

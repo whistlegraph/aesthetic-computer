@@ -526,12 +526,23 @@ export class Sfx {
     src.start(t);
   }
 
+  volumeTick(percent, direction) {
+    this.voice(320 * 2 ** (Math.min(100, percent) / 100), 0.035, {
+      type: 'sine', volume: 0.009, slide: direction > 0 ? 1.12 : 0.89,
+    });
+  }
+
+  boostPulse() {
+    this.voice(110, 0.14, { type: 'triangle', slide: 2.4, volume: 0.055 });
+    this.noise(0.09, { from: 550, to: 2200, volume: 0.025 });
+  }
+
   // 🛗 The car in motion: a motor's hum and the wind in the shaft, both
   // rising with its speed (0 to 1). Asked every frame; nothing at 0.
   // 🚁 A drone's whir: four rotors as two pairs a little apart in pitch, a
   // buzz with a flutter in it. `near` is how close it is (1: it is yours, or
   // at your ear; 0: none in earshot); `work` how hard it is flying, 0 to 1.
-  drone(near, work = 0) {
+  drone(near, work = 0, roll = 0) {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime;
     if (!this.rotors) {
@@ -578,16 +589,21 @@ export class Sfx {
       depth.gain.value = 0;
       flutter.connect(depth).connect(out.gain);
       flutter.start();
-      out.connect(this.environmentOutput());
-      this.rotors = { out, band, soft, hum, depth };
+      const pan = a.createStereoPanner?.();
+      if (pan) out.connect(pan).connect(this.environmentOutput());
+      else out.connect(this.environmentOutput());
+      this.rotors = { out, band, soft, hum, depth, pan, flutter };
     }
     const n = Math.max(0, Math.min(1, near)), w = Math.max(0, Math.min(1, work)), r = this.rotors;
     // Working harder it opens up (more of the air is heard) and its hum rises a little.
-    r.band.frequency.setTargetAtTime(320 + 380 * w, t, 0.4);
+    const spin = Math.min(1, Math.abs(roll));
+    r.pan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, -roll)) * 0.6, t, 0.06);
+    r.flutter.frequency.setTargetAtTime(11 + 17 * spin, t, 0.08);
+    r.band.frequency.setTargetAtTime(320 + 380 * w + spin * 520, t, 0.14);
     r.soft.frequency.setTargetAtTime(700 + 600 * w, t, 0.4);
-    r.hum.frequency.setTargetAtTime(86 + 34 * w, t, 0.2);
+    r.hum.frequency.setTargetAtTime(86 + 34 * w + 52 * spin, t, 0.12);
     // (Barely there: a hush at a hover, a little more when it works. It was eight times this and filled the room.)
-    r.out.gain.setTargetAtTime(n ? (0.006 + 0.008 * w) * n * n * MASTER : 0, t, 0.3);
+    r.out.gain.setTargetAtTime(n ? (0.006 + 0.008 * w + 0.007 * spin) * n * n * MASTER : 0, t, 0.3);
     r.depth.gain.setTargetAtTime(n ? 0.0006 * n * n * MASTER : 0, t, 0.3);
   }
   // 🛞 The edge, heard (2026-11-29, @jeffrey: "a bit of a squeel from the player so we know when we are dangerously close to edge sonically"): a shoe's squeal, one held voice, silent until the feet are near a roof's edge and then higher, louder and more unsteady the nearer they are. `near` is 0 to 1; asked every frame, and it lets go by itself if it is not asked.

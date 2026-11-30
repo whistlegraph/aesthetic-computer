@@ -120,10 +120,15 @@ const DRONE_LEGEND = {
   ],
   pad: [
     '[LS] move / [RS] look / [LB][RB] roll',
-    '[LT] zoom / [A] fast / [Y] drone',
+    '[LT] zoom / [RT] boost / [Y] drone',
     '[X] lock on / [B] warp / [BACK] full screen',
   ],
   touch: [],
+};
+const CONSOLE_DRONE_LEGEND = {
+  ...DRONE_LEGEND,
+  keys: [...DRONE_LEGEND.keys.slice(0, 2), [['f', 'KeyF'], ' lock on / ', ['b', 'KeyB'], ' warp']],
+  pad: [...DRONE_LEGEND.pad.slice(0, 2), '[X] lock on / [B] warp'],
 };
 // 🎮 A pad with no sticks (controller.mjs PROFILES) has rows of its own, in the buttons it has and no others: the d-pad walks and turns, L and R step aside, and X held is the other half.
 const sticklessLegend = (p) => [
@@ -150,7 +155,7 @@ const ACTION_COLORS = {
   camera: 0xb46bff, build: 0xffe066, builds: 0xffe066, use: 0xff9f43, drop: 0xff6b6b,
   cursor: 0x00ffff, paint: 0xff7ac8, chalk: 0xe8e8e8, rooms: 0x2ec4b6, 'lock on': 0x00ffff, lock: 0x00ffff, remove: 0xff6b6b, cancel: 0xff6b6b, prompt: 0xb0b0ff, '$ list': 0xffd28a, list: 0xffd28a, chat: 0x9be7a0,
   change: 0xffe066, next: 0x00ffff, unlock: 0x00ffff,
-  up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
+  up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, boost: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
 };
 const actionColor = (text) => {
   const word = text.replace(/^[\s:]*(drag to )?/, '').trim();
@@ -169,7 +174,7 @@ function legendRows(input, held = {}, table = LEGEND) {
   const lit = (code) => (Array.isArray(code) ? code.some((c) => down.has(c)) : down.has(code));
   // (A pad with no sticks has rows of its own; a table that is neither of these, as a game's, is said in its buttons by hintSpans.)
   const profile = input === 'pad' && PROFILES[padLayoutShown()];
-  const own = profile && (table === LEGEND ? sticklessLegend(profile) : table === DRONE_LEGEND ? sticklessDrone(profile) : null);
+  const own = profile && (table === LEGEND ? sticklessLegend(profile) : (table === DRONE_LEGEND || table === CONSOLE_DRONE_LEGEND) ? sticklessDrone(profile) : null);
   return (own || table[input] || table.keys).map((line) => {
     const spans =
       typeof line === 'string'
@@ -2290,6 +2295,21 @@ export async function createView(canvas) {
       }
     }
   }));
+  const plumeMeshes = [];
+  function dronePlumes(strength) {
+    const step = Math.min(16, Math.round(strength * 16));
+    return plumeMeshes[step] ||= model(({tri}) => {
+      for (const side of [-1, 1]) {
+        const x = side * 0.20, z = -0.20, y = 0.01;
+        const tip = [x + side * step * 0.005, y - step * 0.009, z - step * 0.047];
+        const rim = [[x - .045, y, z], [x, y + .04, z], [x + .045, y, z], [x, y - .04, z]];
+        for (let i = 0; i < rim.length; i++) {
+          const next = rim[(i + 1) % rim.length], ink = i % 2 ? 0x62dbe9 : 0xf3e1a1;
+          tri(rim[i], next, tip, ink); tri(next, rim[i], tip, ink);
+        }
+      }
+    });
+  }
   // (A football proper: twelve black pentagons and twenty white hexagons, an
   // icosahedron with its corners cut, each corner pushed out to the sphere.)
   const ballFor = () => (ballModel ||= model(({ quad }) => {
@@ -2642,6 +2662,12 @@ export async function createView(canvas) {
     spending = false,
     served = null,
     roomName = null,
+    outputVolume = null,
+    consoleMode = false,
+    droneBoost = 0, droneChase = 0,
+    micLevel = null,
+    micCaption = null,
+    debugHold = null,
     battery = null, // 🔋 { level 0…1, charging } where the browser says (client.mjs), else null
     tiles = {},
     park = null, basement = false,
@@ -2733,7 +2759,8 @@ export async function createView(canvas) {
     const parked = !!grid && bare && orbit === 1 && !reticle;
     const solidObjects = objects.filter((o) => !o.item);
     lastWorldTime = worldTime;
-    // 👀 Looking on, the connection's meter stays away: it sat over the controls.
+    // 👀 Looking on, the connection's meter stays away: it sat over the controls. (Its bars and milliseconds still lead the top line, beside where the room is kept: 2026-11-30, @jeffrey.)
+    const topConnection = connection;
     if (spectator) connection = null;
     // The corner join code is retired for now: rax is joining the AC homepage.
     const cells = null;
@@ -2751,19 +2778,29 @@ export async function createView(canvas) {
       const d = new Date(), text = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
       const byDay = d.getHours() >= 6 && d.getHours() < 18, [, hh = text, mm = '', ss = '', half = ''] = text.match(/^(\d+):(\d+):(\d+)\s*(.*)$/) || [];
       const time = mm ? [[hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, 1], [':', 0x8b90a0, 1], [ss, 0x8b90a0, half ? 3 : 0], ...(half ? [[half, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[text, 0xd0d4e0, 0]];
-      const ping = (connection?.label || '').toLowerCase(), bars = connection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
+      const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
+      // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
       const line = [
+        ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
+        ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
+        ...(micLevel === null ? [] : [{ t: 'mic', c: 0xd0d4e0, gap: 2 }, { micLevel, w: 15, gap: 6 }]),
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
-        ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
       ];
       if (d.getMilliseconds() < 150) for (const part of line) if (part.t === ss) part.c = 0xffffff;
       return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
     const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
+    let captionText = micCaption || '';
+    const captionLimit = Math.floor((layoutWidth * 0.55) / hud.unit);
+    while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
+      captionText = captionText.slice(captionText.indexOf(' ') + 1);
+    }
+    const captionBox = clockBox && captionText ? hudPack.reserve('mic caption', 'tr',
+      Math.min(captionLimit, smallWidth(captionText) + 4) * hud.unit, 12 * hud.unit) : null;
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
     const triggerBox = trigger && !bare && !radial && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
@@ -3016,7 +3053,7 @@ export async function createView(canvas) {
       }
     }
     const freeLook = !xr && !scheme?.camera && orbit <= 0;
-    projector.camera(eye, aim, aspect, roll, freeLook ? LOOK_FOV : undefined);
+    projector.camera(eye, aim, aspect, roll, freeLook ? LOOK_FOV + 11 * droneBoost : undefined);
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
     if (((through && !camera) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
       const r = projector.right, feet = me.y - CFG.eyeHeight;
@@ -3992,6 +4029,7 @@ export async function createView(canvas) {
       const bank = Math.max(-0.6, Math.min(0.6, across * 0.05 - pushAcross * 0.012 + hunt(1100, 2)));
       const y = d.y + air.y * 0.03 + hunt(900, 3) * 3 - 0.05;
       draw(droneFor(Math.floor(now / 40) % 2), d.x, y, d.z, yawR, lean, 1, -bank + (d.roll || 0));
+      if (d.boost > 0.04) draw(dronePlumes(d.boost), d.x, y, d.z, yawR, lean, 1, -bank + (d.roll || 0), false);
       if (d.name) tags.push({ label: d.name, x: d.x, y: y + 0.45, z: d.z, at: d });
     }
     // 🎯 Damage numbers: up and away from where the hit landed, then gone.
@@ -4264,7 +4302,7 @@ export async function createView(canvas) {
                     // Looking on. (No way in is offered here: signing up
                     // and taking a handle belong to the paper, 2026-11-18.)
                     // (Three short rows, as a walker's are: each key lights while it is down, each action in its colour.)
-                    ...legendRows(input === 'touch' ? 'touch' : input === 'pad' ? 'pad' : 'keys', held, DRONE_LEGEND),
+                    ...legendRows(input === 'touch' ? 'touch' : input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND),
                     ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? '[L3] take body' : '{p} take body', THEME.text))] : []),
                     // Target controls for the drone.
                     ...(objectHint && (focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint.split('\n').map((l) => colourRow(hintSpans(l, THEME.text))) : []),
@@ -4277,6 +4315,15 @@ export async function createView(canvas) {
                       : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)),
                   )),
             ];
+      const showDebugChord = !bare && !saying && !prompt.open && !replaying &&
+        (debugHold || (input === 'pad' && (spectator || showLegend)));
+      const chordFill = Math.round((debugHold?.progress || 0) * 64);
+      if (showDebugChord) {
+        const chord = hintSpans('([START] + [BACK])', PAPER).map(span => span.badge
+          ? { ...span, lit: (held.pad || []).includes(span.badge) }
+          : { ...span, color: span.text.includes('+') ? 0xffe066 : PAPER });
+        rows.push([{ ...chord[0], debugChord: true }, ...chord.slice(1), { text: ' ' + (debugHold?.label || 'debug'), color: PAPER }]);
+      }
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * 0.26;
       let visible = rows.slice(
@@ -4304,7 +4351,7 @@ export async function createView(canvas) {
       const legendAt = !prompt.open && !saying && !replaying && !(deckIn && me?.alive === false) && visible.length // (not over a tape: the keys do nothing while a death is watched)
         ? hudPack.reserve('controls', 'br', Math.ceil(Math.max(...visible.map((row) => smallSpanWidth(row, unit)))), 14 * visible.length * unit)
         : null;
-      const key = JSON.stringify([visible, width, height, bump, hintOffset, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
+      const key = JSON.stringify([visible, chordFill, width, height, bump, hintOffset, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
       if (key !== promptKey) {
         promptKey = key;
         promptModel = model(({ rect: worldRect, text, small }) => {
@@ -4338,7 +4385,17 @@ export async function createView(canvas) {
             const right = legendAt.x + legendAt.w - width / 2;
             visible.forEach((spans, i) => {
               const w = smallSpanWidth(spans, unit);
-              drawSpans({ rect, text, small }, spans, right - w / 2, height / 2 - legendAt.y - 4 * unit - i * 14 * unit, unit, { shadow: INK, tiny: true }); // (fourteen-pixel rows: a cap and its shadow clear the row under it)
+              const rowY = height / 2 - legendAt.y - 4 * unit - i * 14 * unit;
+              if (spans[0]?.debugChord && chordFill) {
+                const end = spans.findIndex(span => span.text === ')');
+                if (end > 1) {
+                  const left = right - w + smallSpanWidth(spans.slice(0, 1), unit);
+                  const track = smallSpanWidth(spans.slice(1, end), unit);
+                  rect(left, rowY - 10 * unit, 0.000004, track, 2 * unit, INK);
+                  rect(left, rowY - 10 * unit, 0, Math.round(track * chordFill / 64), 2 * unit, 0xffe066);
+                }
+              }
+              drawSpans({ rect, text, small }, spans, right - w / 2, rowY, unit, { shadow: INK, tiny: true }); // (fourteen-pixel rows: a cap and its shadow clear the row under it)
             });
           }
         });
@@ -5002,6 +5059,14 @@ export async function createView(canvas) {
               const cx = pen + (smallWidth(part.t) / 2) * unit;
               small(part.t, cx + unit, top - unit, 0.000002, unit, INK); small(part.t, cx, top, 0, unit, part.c);
               pen += (smallWidth(part.t) + part.gap) * unit;
+            } else if (part.micLevel !== undefined) {
+              for (let i = 0; i < 8; i++) {
+                const h = (2 + Math.floor(i / 2)) * unit, x = pen + 2 * i * unit;
+                const ink = i >= 7 ? 0xff8866 : i >= 5 ? 0xffe066 : 0x62d69b;
+                rect(x + unit, foot - unit, 0.000002, unit, h, INK);
+                rect(x, foot, 0, unit, h, i < part.micLevel ? ink : 0x687183);
+              }
+              pen += (part.w + part.gap) * unit;
             } else if (part.symbol) {
               // 🔋🇺🇸 (A symbol stands where the letters do: a letter's top row is the one over `top`, so the battery and the flag, drawn in their own top seven rows, are put one up, on the digits' middle and not one row under it: 2026-11-29, @jeffrey: "the battery up top should be more vertically centered".)
               const head = top + unit;
@@ -5025,6 +5090,14 @@ export async function createView(canvas) {
           }
         });
         projector.overlay(m, W, H);
+      }
+      if (captionBox) {
+        const { unit } = hud, x = captionBox.x - W / 2, y = H / 2 - captionBox.y;
+        const mesh = model(({rect: worldRect, small}) => {
+          flip(worldRect)(x, y - captionBox.h, 0.000004, captionBox.w, captionBox.h, 0x181c23);
+          small(captionText, x + captionBox.w / 2, y - 2 * unit, 0, unit, PAPER);
+        });
+        projector.overlay(mesh, W, H);
       }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       // 📱 Signed out, the corner is the sign-in code instead, whoever else is here: a phone signed in to AC scans it and this screen is theirs (pairing.mjs). It is the only code on the screen then; the face's place bottom left keeps the drone.
@@ -5389,6 +5462,7 @@ export async function createView(canvas) {
         const u = 2 * hud.unit, x = Math.round(hit.x * W / 2), y = Math.round(hit.y * H / 2);
         const mesh = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
+          wristArrow(wristPressure, (c, r) => rect(x + (c + 1) * u, y - (r + 2) * u, 0.000002, u, u, INK));
           wristArrow(wristPressure, (c, r, color) => rect(x + c * u, y - (r + 1) * u, 0, u, u, color));
           if (wristPushHint) {
             const w = smallWidth(wristPushHint) * hud.unit;
@@ -5401,22 +5475,48 @@ export async function createView(canvas) {
       }
     }
     const scanning = scanner && !bare && !xr && !radial && !replaying && !onPanel;
+    if (lensNow) lensNow.scan = scanning ? 1 : 0;
+    const wind = droneBoost * (1 - droneChase);
+    if (wind > 0.04 && !bare && !xr && !replaying && !radial) {
+      const streaks = model(({quad}) => {
+        const count = Math.ceil(wind * 16);
+        for (let i = 0; i < count; i++) {
+          const angle = i * 2.39996, phase = (i * .618 + now * (.00042 + .0008 * wind)) % 1;
+          const radius = .53 + phase * .56, length = (.012 + .055 * wind) * (.25 + phase);
+          const dx = Math.cos(angle) * W / 2, dy = Math.sin(angle) * H / 2;
+          const x = Math.round(dx * radius), y = Math.round(dy * radius);
+          const tx = x + Math.round(dx * length), ty = y + Math.round(dy * length);
+          const nx = Math.abs(dx) < Math.abs(dy) ? hud.unit : 0, ny = nx ? 0 : hud.unit;
+          const a = [x,y,0], b = [tx,ty,0], c = [tx+nx,ty+ny,0], d = [x+nx,y+ny,0];
+          const ink = i % 3 ? 0x9bcad0 : PAPER;
+          quad(a,b,c,d,ink); quad(d,c,b,a,ink);
+        }
+      });
+      projector.overlay(streaks, W, H);
+    }
     if (scanning) {
       const mesh = model(({ rect: worldRect }) => {
         const rect = flip(worldRect), u = hud.unit;
-        const corners = (x, y, w, h, ink) => {
-          const arm = Math.max(2 * u, Math.min(8 * u, Math.round(Math.min(w, h) / 2)));
+        const stroke = (x, y, w, h, ink) => {
+          rect(x + u, y - u, 0.000002, w, h, 0x10131c);
+          rect(x, y, 0, w, h, ink);
+        };
+        const corners = (x, y, w, h, ink, maxArm = 8) => {
+          const arm = Math.max(2 * u, Math.min(maxArm * u, Math.round(Math.min(w, h) / 2)));
           for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
             const l = Math.round(x + sx * w), b = Math.round(y + sy * h);
-            rect(sx < 0 ? l : l - arm + u, b, 0, arm, u, ink);
-            rect(l, sy < 0 ? b : b - arm + u, 0, u, arm, ink);
+            stroke(sx < 0 ? l : l - arm + u, b, arm, u, ink);
+            stroke(l, sy < 0 ? b : b - arm + u, u, arm, ink);
           }
         };
         const gate = Math.round(Math.min(W, H) * 0.13);
+        corners(0, 0, Math.round(W * .42), Math.round(H * .37), 0xb1eee7, 16);
         corners(0, 0, gate, gate, 0x55e5d0);
-        const sweep = Math.round(gate * (1 - 2 * ((now % 1600) / 1600)));
-        rect(-gate, sweep, 0, 4 * u, u, 0x55e5d0);
-        rect(gate - 3 * u, sweep, 0, 4 * u, u, 0x55e5d0);
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+          const x = Math.round(sx * W / 6), y = Math.round(sy * H / 6);
+          stroke(x - 2 * u, y, 5 * u, u, PAPER);
+          stroke(x, y - 2 * u, u, 5 * u, PAPER);
+        }
         const mark = (x, y, z, radius, height) => {
           const at = projector.project(x, y, z);
           if (!at || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) return;
@@ -6908,6 +7008,8 @@ export async function createView(canvas) {
     },
     // The camera's eye and the unit ray through a CSS point on the canvas,
     // so a free mouse aims where it points instead of at the view's centre.
+    hudPixel: () => canvas.clientWidth / Math.max(1, layoutWidth),
+    gunPose: id => displayedGuns.get(id)?.pose,
     aimOrigin() {
       return lastEye;
     },

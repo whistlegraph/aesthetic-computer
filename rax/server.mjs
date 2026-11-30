@@ -258,6 +258,7 @@ export function createRaxServer({
     .then((m) => (text) => { try { return String(m.filter(text)); } catch { return text; } })
     .catch(() => (text) => text));
   const loopStalls = []; // 🧊 when this process's own clock came late (over 100 ms), newest last
+  const frameErrors = [];
   const stallLog = []; // 🧊 The newest stalls clients reported (GET /stalls).
   let stallRevision = 'local';
   // 👣 Who came in and how they moved, kept beside the stores (walks.mjs).
@@ -578,10 +579,28 @@ export function createRaxServer({
         .end(JSON.stringify({ handle, accountId, colors, room: to, position, at, until, ride, heldObject }));
       return;
     }
+    if (path === '/frame-error' && req.method === 'POST') {
+      if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host && req.headers.origin !== 'https://' + req.headers.host) {
+        res.writeHead(403).end(); return;
+      }
+      const report = await jsonBody(req);
+      if (!report || !['Error', 'ReferenceError', 'TypeError', 'RangeError', 'SyntaxError'].includes(report.kind)) {
+        res.writeHead(400).end(); return;
+      }
+      const module = typeof report.module === 'string' && assets.has('/' + report.module) &&
+        /^[a-z][a-z0-9-]*\.mjs$/.test(report.module) ? report.module : null;
+      const line = Number.isInteger(report.line) && report.line >= 0 && report.line < 100000 ? report.line : 0;
+      const last = frameErrors.at(-1);
+      if (!last || Date.now() - last.at > 5000 || last.kind !== report.kind || last.module !== module || last.line !== line) {
+        frameErrors.push({ at: Date.now(), revision: stallRevision, kind: report.kind, module, line });
+        if (frameErrors.length > 64) frameErrors.shift();
+      }
+      res.writeHead(204).end(); return;
+    }
     if (path === '/stalls' && req.method === 'GET') {
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, loop: loopStalls }));
+        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, loop: loopStalls, frameErrors }));
       return;
     }
     // 🗺️ The map: every open block, who settled it, and the world's size.
