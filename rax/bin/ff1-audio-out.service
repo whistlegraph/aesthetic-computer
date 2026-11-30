@@ -1,0 +1,12 @@
+[Unit]
+Description=Art Computer sound to the TV and a USB headset at once
+After=pulseaudio.service
+Wants=pulseaudio.service
+
+[Service]
+ExecStart=%h/.local/bin/ff1-audio-out
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
