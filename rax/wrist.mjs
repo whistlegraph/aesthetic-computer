@@ -56,28 +56,18 @@ export function wristPose({ elbow, wrist, head, left, raise = 0 }) {
   const level = Math.hypot(n[0], n[2]);
   return { x: on[0] + n[0] * WRIST.proud, y: on[1] + n[1] * WRIST.proud, z: on[2] + n[2] * WRIST.proud, on, n, yaw: Math.atan2(-n[0], -n[2]), pitch: Math.atan2(n[1], level) };
 }
-// 🤚 The hand of the arm that wears it. Its model (view.mjs: a mitten, its
-// thumb and the cuff behind it) is a block a fifth of a
-// metre long, which hanging is drawn on the wrist itself. Raised, that put it
-// over the face: the face begins three centimetres up the forearm, and the
-// block stood seventeen high in front of it (2026-11-29, @jeffrey: "when going
-// to my wrist with 'r' my hand is in the way"). So as the arm comes up the
-// hand goes out along the forearm, past the wrist, and lies along it: all of
-// it is then beyond the face's end, at every height, and the eye, which
-// stands over the face's middle, sees none of it across the face.
-// `HAND`: the block's reach each way in its own metres (x across, y up,
-// z along it). `hang`: where and how it is drawn with the arm down
-// ({ x, y, z, yaw, pitch }). `n`: the way the face looks (a pose's). → the same, for the arm `raise` of the way up.
-// (Since 2026-11-29 the hand is a soft mitten with a thumb on a round cuff, view.mjs SOFT.hand, smaller than the block was: these are its mesh's own bounds, a hair out.)
-export const HAND = { x: [-0.08, 0.09], y: [-0.18, 0.15], z: [-0.1, 0.075], out: 0.21 };
-export function wristHand({ elbow, wrist, raise = 0, hang, n = null }) {
-  const k = Math.max(0, Math.min(1, raise * 1.7)), along = unit([wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]]); // (out early: it is there by the time the arm is six tenths up, long before the eye is near)
-  // (Bent at the wrist to lie in the face's own plane, `n` being the way the face looks: the forearm comes up to the chest at a slope, and a hand straight on from it climbed toward the eye.)
-  const lean = n ? along[0] * n[0] + along[1] * n[1] + along[2] * n[2] : 0, d = n ? unit([along[0] - n[0] * lean, along[1] - n[1] * lean, along[2] - n[2] * lean]) : along;
-  const yaw = Math.atan2(d[0], d[2]), pitch = -Math.atan2(d[1], Math.hypot(d[0], d[2]));
-  const turn = Math.atan2(Math.sin(yaw - hang.yaw), Math.cos(yaw - hang.yaw)); // (the short way round)
-  return { x: hang.x + (wrist[0] + d[0] * HAND.out - hang.x) * k, y: hang.y + (wrist[1] + d[1] * HAND.out - hang.y) * k, z: hang.z + (wrist[2] + d[2] * HAND.out - hang.z) * k,
-    yaw: hang.yaw + turn * k, pitch: hang.pitch + (pitch - hang.pitch) * k };
+// The mitten extends along local +Y. The wrist meets the rounded base of
+// its cuff, 14 cm below and 3.5 cm behind the mesh origin (view.mjs softHand).
+export const HAND = { x: [-0.08, 0.09], y: [-0.18, 0.15], z: [-0.1, 0.075] };
+export function wristHand({ elbow, wrist }) {
+  const dx = wrist[0] - elbow[0], dy = wrist[1] - elbow[1], dz = wrist[2] - elbow[2];
+  const yaw = Math.atan2(dx, dz), pitch = Math.atan2(Math.hypot(dx, dz), dy);
+  // Apply the same pitch-then-yaw transform as the mesh, keeping its cuff
+  // centered on the solved wrist even when the arm swings or the watch rises.
+  const cuffY = -0.14 * Math.cos(pitch) + 0.035 * Math.sin(pitch);
+  const cuffZ = -0.14 * Math.sin(pitch) - 0.035 * Math.cos(pitch);
+  return { x: wrist[0] - cuffZ * Math.sin(yaw), y: wrist[1] - cuffY,
+    z: wrist[2] - cuffZ * Math.cos(yaw), yaw, pitch };
 }
 // 💪 Where the left hand is brought to be read, and which way its elbow is
 // held: across in front of the chest, the elbow out and low. `body`: x and z,

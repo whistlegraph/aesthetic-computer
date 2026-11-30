@@ -2493,7 +2493,8 @@ export async function createView(canvas) {
       const to = [S[0] - Math.sin(yaw) * Math.sin(pitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(pitch) * hang, S[2] - Math.cos(yaw) * Math.sin(pitch) * hang + right.z * 0.04 * side];
       const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side]);
       bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
-      fd(f.hand, wrist[0], wrist[1] - 0.04, wrist[2], yaw, pitch + 0.5);
+      const hand = wristHand({ elbow, wrist });
+      fd(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
     }
   };
   // (A place in the world as the frame's triangles have it: x and y in the picture before the card bends it, and how far ahead of the eye. Null when it is not well in front of the eye.)
@@ -3891,9 +3892,8 @@ export async function createView(canvas) {
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
           fleshLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
-          // 🤚 (The hand hangs on the wrist; raised to be read it goes out along the forearm and lies along it, clear of the face: wrist.mjs wristHand.)
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          const hand = wristHand({ elbow, wrist, raise: Math.max(up, ready), n: up > ready ? worn?.n : null, hang: { x: wrist[0], y: wrist[1] - 0.04, z: wrist[2], yaw: trunkYaw, pitch: armPitch + 0.5 } });
+          const hand = wristHand({ elbow, wrist });
           draw(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
           if (side === -1) {
@@ -4806,13 +4806,11 @@ export async function createView(canvas) {
         }
         // 🫳 (A pat's own little picture before its word: a finger coming down on the glass where the screen is touched, a mouse's button going down where there is a mouse. Two pictures, in turn.)
         if (goal.pat && pointerSource !== 'pad') drawSymbol(rect, `pat-${pointerSource === 'touch' ? 'hand' : 'mouse'}-${Math.floor(now / 280) % 2}`, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit, out + 8 * unit, unit, Math.floor(now / 280) % 2 ? 0xffffff : goal.color);
-        // ✳️ (A goal may have a symbol: it stands before its word, in the word's colour.)
-        // ✳️ A goal's symbol is in the crosshair itself, on its middle, where the eye already is: it shivers a square either way and flashes white, so it is seen without being read. While there is something to aim at (a head, a boss) the middle is the aim's, and the symbol stands before the word instead: its rows the letters' own, four clear columns between.
-        if (goal.symbol) {
+        // Enemy goals use the marker at the enemy's location.
+        if (goal.symbol && goal.tag !== 'head') {
           const jx = Math.round(Math.sin(now / 37) * 1.3) * unit, jy = Math.round(Math.cos(now / 29) * 1.3) * unit, ink = Math.floor(now / 130) % 4 === 0 ? 0xffffff : goal.color;
-          if (goal.tag === 'head') drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit + jx, out + 8 * unit + jy, unit, ink);
           // (Down, the mark is the mouse's own pointer: it is where the mouse has moved it, its tip on the spot, and does not shiver.)
-          else if (downCursor) { const k = W / Math.max(1, canvas.clientWidth); drawSymbol(rect, goal.symbol, Math.round((downCursor.x * k) / unit) * unit, Math.round((downCursor.y * k) / unit) * unit, unit, ink); }
+          if (downCursor) { const k = W / Math.max(1, canvas.clientWidth); drawSymbol(rect, goal.symbol, Math.round((downCursor.x * k) / unit) * unit, Math.round((downCursor.y * k) / unit) * unit, unit, ink); }
           else if (!goal.at) drawSymbol(rect, goal.symbol, -4 * unit + jx, (faceHalf ? out + 8 * unit : 4 * unit) + jy, unit, ink); // (📍 a goal with a place has its mark there, not in the crosshair: below)
           // (…and a second, still, after the word: a controller, where one is plugged in.)
           if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);

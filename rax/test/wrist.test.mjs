@@ -260,11 +260,25 @@ const raisedArm = (yawDeg, at = { x: 3, y: 1.7, z: -2 }, sway = [0, 0, 0]) => {
 };
 const SWAYS = [[0, 0, 0], [0.04, 0.03, 0], [-0.04, -0.03, 0.03], [0, 0.05, -0.04], [0.03, -0.04, 0.04]];
 
+test('each empty hand joins the wrist at its cuff and points along the forearm', () => {
+  const wrist = [1, 1.3, -2];
+  for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
+    const length = Math.hypot(x, y, z);
+    if (!length) continue;
+    const along = [x, y, z].map(v => v / length);
+    const elbow = wrist.map((v, i) => v - 0.28 * along[i]);
+    const hand = wristHand({ elbow, wrist });
+    const cuff = turned([0, -0.14, -0.035], hand.yaw, hand.pitch);
+    near(cuff.map((v, i) => v + [hand.x, hand.y, hand.z][i]), wrist, 'cuff meets sleeve');
+    near(turned([0, 1, 0], hand.yaw, hand.pitch), along, 'knuckles follow the forearm');
+  }
+});
+
 test('raised, the hand is never between the eye and the face, however the body stands or sways', () => {
   let least = Infinity;
-  for (const yaw of [0, 37, 90, 151, 180, 233, 270, 322]) for (const sway of SWAYS) for (const raise of [0.6, 0.8, 1]) {
+  for (const yaw of [0, 37, 90, 151, 180, 233, 270, 322]) for (const sway of SWAYS) {
     const { elbow, wrist, pose } = raisedArm(yaw, undefined, sway), eye = wristEye(pose);
-    const hand = wristHand({ elbow, wrist, raise, hang: { x: wrist[0], y: wrist[1] - 0.04, z: wrist[2], yaw: (yaw * Math.PI) / 180, pitch: 0.2 }, n: pose.n });
+    const hand = wristHand({ elbow, wrist });
     const across = turned([1, 0, 0], pose.yaw, pose.pitch), up = turned([0, 1, 0], pose.yaw, pose.pitch), n = pose.n;
     near(turned([0, 0, -1], pose.yaw, pose.pitch), n, 'the face looks the way its pose says');
     // 💪 The forearm under it: the face lies along the bone, and stands off it by more than the sleeve is thick, so no part of the arm comes up through the face.
@@ -282,7 +296,7 @@ test('raised, the hand is never between the eye and the face, however the body s
       const k = E / (E - high), u = (d[0] * across[0] + d[1] * across[1] + d[2] * across[2]) * k, v = (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) * k;
       const clear = Math.max(Math.abs(u) - WRIST.w / 2, Math.abs(v) - WRIST.h / 2);
       least = Math.min(least, clear);
-      assert.ok(clear > 0, `yaw ${yaw}, sway ${sway}, raise ${raise}: a point of the hand lies ${(-clear * 1000).toFixed(0)} mm inside the face as the eye sees it`);
+      assert.ok(clear > 0, `yaw ${yaw}, sway ${sway}: a point of the hand lies ${(-clear * 1000).toFixed(0)} mm inside the face as the eye sees it`);
     }
   }
   assert.ok(least > 0.004, `and by a clear margin (${(least * 1000).toFixed(1)} mm on the face's plane)`);
