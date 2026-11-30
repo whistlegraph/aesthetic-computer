@@ -4649,15 +4649,17 @@ export async function createView(canvas) {
     }
     // 📍 The goal's own place in the room: a marker over it when it is in view (a chevron that bobs, the word and the metres), and when it is not, the same at the screen's edge on the side to turn to. A nudge toward it.
     if (goal?.at && !fallingNow && !bare && !xr && !menu && !radial && !prompt?.open) {
-      // 📍 The goal as a mark of its own, its symbol and how far it is, placed where the goal is (2026-11-29, @jeffrey: "what if we got rid of chevrons and instead just used the icon / distance mechanic all around … positioned the icon smartly … on edge of screen"): over the thing itself while it is in view; at the edge of the screen, the side it is on, while it is not (behind, at the foot's side, turned the short way). At the wrist it is kept off the face. It was a chevron at the crosshair pointing at it, with the symbol in the crosshair's middle.
+      // 📍 The goal as a mark of its own, its symbol and how far it is, placed where the goal is, while it is out of view (2026-11-29, @jeffrey: "what if we got rid of chevrons and instead just used the icon / distance mechanic all around … positioned the icon smartly … on edge of screen"): over the thing itself while it is in view; at the edge of the screen, the side it is on, while it is not (behind, at the foot's side, turned the short way). At the wrist it is kept off the face. It was a chevron at the crosshair pointing at it, with the symbol in the crosshair's middle.
       const { unit } = hud, to = goal.at, s = projector.project(to.x, to.y, to.z);
       const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z);
       const r = projector.right, u = projector.up, f = projector.forward, d = [to.x - eye.x, to.y - eye.y, to.z - eye.z];
       let rx = d[0] * r[0] + d[1] * r[1] + d[2] * r[2], uy = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
       const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2], padX = W / 2 - 14 * unit, padY = H / 2 - 18 * unit;
-      let x, y;
-      if (s && ahead > 0 && Math.abs((s.x * W) / 2) < padX && Math.abs((s.y * H) / 2) < padY) { x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit; } // (in view: just over it)
-      else {
+      let x = null, y = null;
+      // 👁️ (In view it is not marked: the thing itself is there to be seen, 2026-11-29, @jeffrey: "can the gun icon go away once it's on screen". At the wrist, where the face covers the middle, it is marked all the same, off the face.)
+      const inView = s && ahead > 0 && Math.abs((s.x * W) / 2) < padX && Math.abs((s.y * H) / 2) < padY;
+      if (inView && faceHalf) { x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit; }
+      else if (!inView) {
         if (ahead < 0 && Math.abs(rx) < 0.01) rx = 0.01; // (straight behind: the right edge)
         let ax = rx, ay = uy;
         if (ahead < 0) { ax = Math.sign(ax || 1) * Math.max(Math.abs(ax), Math.hypot(rx, uy) * 0.6); ay = Math.min(ay, 0); } // (behind: to a side and low, the way to turn)
@@ -4665,6 +4667,7 @@ export async function createView(canvas) {
         const k = Math.min(padX / Math.max(1e-6, Math.abs(ax)), padY / Math.max(1e-6, Math.abs(ay)));
         x = ax * k; y = ay * k;
       }
+      if (x !== null) {
       if (faceHalf && Math.abs(x) < faceHalf.hw + 12 * unit && Math.abs(y) < faceHalf.hh + 12 * unit) { // (⌚ off the face, out the way it lies)
         const n = Math.hypot(x, y) || 1, ax = x / n || 1, ay = y / n, k = 1 / Math.max(Math.abs(ax) / (faceHalf.hw + 12 * unit), Math.abs(ay) / (faceHalf.hh + 12 * unit));
         x = Math.max(-padX, Math.min(padX, ax * k)); y = Math.max(-padY, Math.min(padY, ay * k));
@@ -4677,6 +4680,7 @@ export async function createView(canvas) {
         else { rect(x - unit, y - 2 * unit, 0.000002, 3 * unit, 3 * unit, INK); rect(x - 2 * unit, y - unit, 0, 3 * unit, 3 * unit, goal.color); }
         small(dist, x + unit, y - 7 * unit, 0.000002, unit, INK); small(dist, x, y - 6 * unit, 0, unit, goal.color);
       }), W, H);
+      }
     }
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !menu && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
