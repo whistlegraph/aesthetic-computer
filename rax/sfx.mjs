@@ -665,8 +665,14 @@ export class Sfx {
     this.noise(0.6, { volume: 0.025, from: 3200, to: 200 });
     this.voice(140, 0.3, { slide: 5, volume: 0.03, type: 'square', at: 0.35 });
   }
+  // 🐇 The jump's hop, as it is pressed (2026-11-29, @jeffrey: "maybe we should have a jump hop"): a springy sine that leaps up a little over an octave and is gone in a sixth of a second, with a soft click of the push off. It was a square blip, near silent.
   jump() {
-    this.voice(220, 0.09, { slide: 1.8, volume: 0.025, type: 'square' });
+    if (!this.ready) return;
+    const a = this.audio, t = a.currentTime + (this.lead || 0), o = a.createOscillator(), g = a.createGain(), f = 190 * (0.96 + Math.random() * 0.08);
+    o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.7, t + 0.12);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08 * MASTER, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.19);
+    this.noise(0.03, { volume: 0.02, from: 2600, to: 900 });
   }
   // 🦶 Coming down from a jump or a drop: a low thud and a scuff, heavier the harder the landing (`hard`, 0 to 1).
   land(hard = 0) {

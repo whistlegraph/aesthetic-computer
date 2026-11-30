@@ -41,7 +41,6 @@ import { Radial, HOLD_SECONDS, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, bikeButtons, tapSteer } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones } from './sfx.mjs';
-import { createVoice } from './voice.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -937,7 +936,8 @@ for (const type of ['pointerdown', 'pointermove']) {
 }
 const sfx = new Sfx();
 // 🗣️ The game's calls, spoken in @jeffrey's own voice (voice.mjs): each goal is said once as it comes up, on the beat of the room's clock, and the last five seconds before a bell are counted on their seconds.
-const voice = createVoice({ audio: () => sfx.audio, clock: () => Date.now() + (clockOffset || 0), output: (at) => sfx.positionedOutput(at), volume: 0.5, warm: ['5', '4', '3', '2', '1'] });
+// 🔇 No spoken lines (2026-11-29, @jeffrey: "can we remove the jeffrey utterances … altogether other than the scream"): the voice is a quiet one with the same calls, so the goal is shown and nothing is said, and no caller's picture comes up. The fall's scream is sfx.mjs's own and stays. (createVoice, voice.mjs, is there to put back.)
+const voice = { goal: (goal) => goal, say() {}, saying: () => null, drop() {}, warm: async () => {}, has: () => false, load: async () => null };
 const notepatScreen = createNotepatScreen({
   at: kioskPlan('lobby').find(p => p.id === 'yard-notepat'), sfx,
   audible: () => room === 'lobby' && sheetOpen && !document.hidden,
