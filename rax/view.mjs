@@ -225,6 +225,12 @@ import {
 import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { countdownPixels, inviteGlyphs } from './shout.mjs';
+
+const inviteLines = ['play at', 'RAX.ac'].map((word, line) => {
+  const glyphs = line === 0 ? chunky : inviteGlyphs;
+  const letters = Array.from(word, ch => glyphs[ch]);
+  return { letters, wordWidth: letters.reduce((width, glyph) => width + glyph[4], -1), firstLine: line === 0 };
+});
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
@@ -5035,15 +5041,11 @@ export async function createView(canvas) {
             // Both lines span the bordered code on the same pixel grid.
             const bottom = H / 2 - at.y - at.h;
             rect(left - unit, bottom, 0.000003, width, 17 * unit, 0x2b1640);
-            for (const word of ['play at', 'RAX.ac']) {
-              const firstLine = word === 'play at';
-              const glyphs = firstLine ? chunky : inviteGlyphs;
-              const wordWidth = [...word].reduce((w, ch) => w + glyphs[ch][4], -1);
+            for (const { letters, wordWidth, firstLine } of inviteLines) {
               const slack = width / unit - wordWidth;
               let pen = 0;
-              [...word].forEach((ch, i) => {
-                const [gw, gh, gx, gy, advance, rows] = glyphs[ch];
-                const offset = pen + Math.round(slack * i / (word.length - 1));
+              letters.forEach(([gw, gh, gx, gy, advance, rows], i) => {
+                const offset = pen + Math.round(slack * i / (letters.length - 1));
                 const ink = firstLine ? 0xffe066 : i < 3 ? wheel(i / 3 - now / 1700) : 0xff9bd8;
                 for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
                   const across = offset + gx + c, down = 8 - gy - gh + r;

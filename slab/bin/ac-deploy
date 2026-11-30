@@ -19,6 +19,7 @@
 //                              edge purge of those addresses, a byte check —
 //                              seconds, nothing restarts, nobody leaves the
 //                              room. Refuses when anything else changed.
+//   ac-deploy rax --push       push committed main and release those exact pages
 //   ac-deploy rax --reload blueberry,here
 //                              …and then has the Mac app on each of those
 //                              machines (`here` is this one) fetch the
@@ -50,6 +51,8 @@ import { workspace, releaseState } from "../../toolchain/private-products.mjs";
 
 const ROOT = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../..");
 const SITE = "https://aesthetic.computer";
+const started = performance.now();
+const elapsed = () => ((performance.now() - started) / 1000).toFixed(2) + " s";
 const waiting = process.argv.includes("--wait");
 const verifyOnly = waiting || process.argv.includes("--verify");
 const aeselOnly = process.argv[2] === "aesel";
@@ -63,9 +66,7 @@ const fail = (text) => { say("✕", text); process.exit(1); };
 function whoami() {
   const name = git("config", "user.name");
   if (!/@jeffrey\b/.test(name)) fail(`lith deploys are @jeffrey's; git identity here is "${name || "unset"}"`);
-  try { git("ls-remote", "--exit-code", "origin", "main"); }
-  catch { fail("your git credentials can't reach the knot (origin) — deploys need @jeffrey's key"); }
-  say("✓", `${name} · knot reachable`);
+
 }
 
 // Private products ship from the vault's pushed main, never from the shared
@@ -294,15 +295,25 @@ async function purgeEdge(raxPages = null) { // (given rax's pages, only their ad
   const email = lookup("CLOUDFLARE_EMAIL"), apiKey = lookup("CLOUDFLARE_API_KEY"), token = lookup("CLOUDFLARE_API_TOKEN");
   const headers = { "content-type": "application/json", ...(email && apiKey ? { "X-Auth-Email": email, "X-Auth-Key": apiKey } : token ? { Authorization: `Bearer ${token}` } : {}) };
   if (!headers["X-Auth-Key"] && !headers.Authorization) { say("·", "no Cloudflare credentials — edge not purged (its TTL still bounds staleness)"); return; }
-  for (const zoneName of raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "prompt.ac"]) {
+  const zonesToPurge = raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "prompt.ac"];
+  await Promise.all(zonesToPurge.map(async zoneName => {
     try {
       const zones = await (await fetch(`https://api.cloudflare.com/client/v4/zones?name=${zoneName}`, { headers })).json();
       const zone = zones.result?.[0]?.id;
-      if (!zone) { say("·", `purge ${zoneName}: zone not found`); continue; }
-      const purge = await (await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, { method: "POST", headers, body: JSON.stringify(raxPages ? { files: raxPages.flatMap((page) => [...new Set([RAX_HOSTS[zoneName], "/rax/"])].map((at) => `https://${zoneName}${at}${page}`)).slice(0, 30) } : { purge_everything: true }) })).json();
-      say(purge.success ? "✓" : "·", `purge ${zoneName}: ${purge.success ? "ok" : JSON.stringify(purge.errors)}`);
+      if (!zone) { say("·", `purge ${zoneName}: zone not found`); return; }
+      const urls = raxPages?.flatMap(page => [...new Set([RAX_HOSTS[zoneName], "/rax/"])].map(prefix => `https://${zoneName}${prefix}${page}`));
+      const batches = [];
+      if (urls) {
+        for (let i = 0; i < urls.length; i += 30) batches.push({ files: urls.slice(i, i + 30) });
+      } else batches.push({ purge_everything: true });
+      for (const body of batches) {
+        const purge = await (await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, {
+          method: "POST", headers, body: JSON.stringify(body),
+        })).json();
+        say(purge.success ? "✓" : "·", `purge ${zoneName}: ${purge.success ? "ok" : JSON.stringify(purge.errors)}`);
+      }
     } catch (error) { say("·", `purge ${zoneName}: ${error.message}`); }
-  }
+  }));
 }
 
 // rax's pages alone. The rax process reads a page from disk each time it is
@@ -315,7 +326,6 @@ async function purgeEdge(raxPages = null) { // (given rax's pages, only their ad
 // deploy resets it to the knot's main, which holds the same bytes.
 const RAX_HOSTS = { "aesthetic.computer": "/rax/", "prompt.ac": "/rax/", "rax.ac": "/" };
 async function releaseRax(sha) {
-  const clock = Date.now(), lap = () => `${((Date.now() - clock) / 1000).toFixed(1)} s`;
   const host = process.env.LITH_HOST || "lith.aesthetic.computer";
   const { key, done } = lithKey();
   // (One connection for both calls: the second rides the first.)
@@ -340,7 +350,7 @@ async function releaseRax(sha) {
     const tar = execFileSync("git", ["-C", ROOT, "archive", "--format=tar", sha, "--", ...files], { maxBuffer: 256 << 20 });
     const put = there ? { status: 0 } : ssh("tar -xmf - -C /opt/ac", tar);
     if (put.status !== 0) fail("could not put the pages on lith");
-    if (!there) say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${lap()}`);
+    if (!there) say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${elapsed()}`);
     await purgeEdge(files.map((file) => file.slice(4)));
     // What a browser gets, at the address it asks (no ?t=: the edge's own copy), against the commit.
     let ok = true;
@@ -353,7 +363,7 @@ async function releaseRax(sha) {
       }
       if (!have?.equals(want)) { ok = false; say("✕", `${SITE}/${file} is not what ${sha.slice(0, 10)} holds`); }
     }
-    if (ok) say("✓", `served as committed (${files.length} file${files.length === 1 ? "" : "s"}) · ${lap()} in all`);
+    if (ok) say("✓", `served as committed (${files.length} file${files.length === 1 ? "" : "s"}) · ${elapsed()} in all`);
     else process.exit(1);
     return files;
   } finally { spawnSync("ssh", ["-o", `ControlPath=${socket}`, "-O", "exit", `root@${host}`], { stdio: "ignore" }); done(); }
@@ -427,12 +437,23 @@ async function follow() {
 
 whoami();
 if (waiting) await follow();
-git("fetch", "-q", "origin", "main");
+const pushMain = process.argv.includes("--push");
+if (pushMain && (!raxOnly || verifyOnly)) fail("--push is for ac-deploy rax --push");
+let sha;
+if (pushMain) {
+  sha = git("rev-parse", "refs/heads/main");
+  // A successful non-forced push authenticates and confirms this exact commit.
+  git("push", "origin", `${sha}:refs/heads/main`);
+  say("✓", `main pushed · ${elapsed()}`);
+} else {
+  try { git("fetch", "-q", "origin", "main"); }
+  catch { fail("could not fetch main from the knot with this checkout's credentials"); }
+  sha = git("rev-parse", "FETCH_HEAD");
+}
 if (waiting) {
   const ahead = git("rev-list", "--count", "origin/main..main");
   if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — they were not pushed, so they are not deployed`);
 }
-const sha = git("rev-parse", "origin/main");
 
 if (aeselOnly) {
   if (!verifyOnly) {
