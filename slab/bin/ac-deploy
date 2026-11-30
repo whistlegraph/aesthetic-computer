@@ -338,6 +338,53 @@ async function pushRaxMain(sha) {
   say("✓", `main pushed · ${elapsed()}`);
 }
 
+// Resolve the import map again on retries: the origin caches file stamps for one second.
+async function verifyRaxPages(files, sha) {
+  const modules = files.some(file => /^rax\/[\w.-]+\.mjs$/.test(file));
+  const hosts = modules ? Object.entries(RAX_HOSTS) : [["aesthetic.computer", "/rax/"]];
+  const expected = new Map(files.map(file => [file.slice(4),
+    execFileSync("git", ["-C", ROOT, "show", `${sha}:${file}`], { maxBuffer: 64 << 20 })]));
+  await Promise.all(hosts.map(async ([host, path]) => {
+    const base = `https://${host}${path}`;
+    const pending = new Map(expected);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, 400));
+      try {
+        let imports = {};
+        if (modules) {
+          const page = await fetch(base, { signal: AbortSignal.timeout(15000) });
+          if (!page.ok) throw Error(`HTTP ${page.status}`);
+          const raw = (await page.text()).match(/<script type="importmap">([^<]+)<\/script>/)?.[1];
+          imports = raw && JSON.parse(raw).imports;
+          if (!imports?.["./view.mjs"]) throw Error("missing import map");
+        }
+        for (const [name, bytes] of pending) {
+          const mapped = imports["./" + name];
+          const route = name === "index.html" ? "./" : name === "pair.html" ? "pair" : name;
+          const url = new URL(mapped || route, base);
+          const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+          if (!mapped && route === name && res.status === 404) {
+            if (host === "aesthetic.computer") say("·", `no public route for rax/${name}`);
+          } else {
+            if (!res.ok) continue;
+            let body = Buffer.from(await res.arrayBuffer());
+            if (name === "index.html") {
+              // The origin inserts module stamps into these two parts of the committed HTML.
+              const html = body.toString().replace(/("[.]\/[^"]+\.mjs":"[.]\/[^"]+\.mjs\?v=[a-z0-9]+",)+/, "")
+                .replace(/src="[.]\/client\.mjs\?v=[a-z0-9]+"/, 'src="./client.mjs"');
+              body = Buffer.from(html);
+            }
+            if (!body.equals(bytes)) continue;
+          }
+          pending.delete(name);
+        }
+        if (!pending.size) { say("✓", `${host} verified · ${elapsed()}`); return; }
+      } catch (error) { if (attempt === 5) throw error; }
+    }
+    throw new Error(`${base} differs from ${sha.slice(0, 10)}: ${[...pending.keys()].join(", ")}`);
+  }));
+}
+
 async function releaseRax(sha) {
   const host = process.env.LITH_HOST || "lith.aesthetic.computer";
   const { key, done } = lithKey();
@@ -369,42 +416,11 @@ async function releaseRax(sha) {
     const put = there ? { status: 0 } : ssh("tar -xmf - -C /opt/ac", tar);
     if (put.status !== 0) fail("could not put the pages on lith");
     if (!there) say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${elapsed()}`);
-    await purgeEdge(files.map((file) => file.slice(4)));
-    // What a browser gets, at the address it asks (no ?t=: the edge's own copy), against the commit.
-    const pages = files.some(file => /^rax\/[\w.-]+\.mjs$/.test(file))
-      ? await Promise.all(Object.entries(RAX_HOSTS).map(async ([host, path]) => {
-          const url = `https://${host}${path}`;
-          const page = await fetch(url, { signal: AbortSignal.timeout(15000) });
-          if (!page.ok) throw new Error(`${url} returned ${page.status}`);
-          const raw = (await page.text()).match(/<script type="importmap">([^<]+)<\/script>/)?.[1];
-          const imports = raw && JSON.parse(raw).imports;
-          if (!imports?.["./view.mjs"]) throw new Error(`missing Rax import map at ${url}`);
-          return { url, imports };
-        })) : [];
-    let ok = true;
-    for (const file of files) {
-      const want = execFileSync("git", ["-C", ROOT, "show", `${sha}:${file}`], { maxBuffer: 64 << 20 });
-      const specifier = "./" + file.slice(4);
-      const mapped = pages.some(page => page.imports[specifier]);
-      const urls = mapped ? pages.map(page => {
-        if (!page.imports[specifier]) throw new Error(`missing ${specifier} at ${page.url}`);
-        return new URL(page.imports[specifier], page.url).href;
-      }) : [`${SITE}/${file}`];
-      await Promise.all(urls.map(async url => {
-        for (let attempt = 0; attempt < 6; attempt++) {
-          if (attempt) await new Promise(resolve => setTimeout(resolve, 700));
-          try {
-            const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
-            if (!mapped && res.status === 404) { say("·", `no public route for ${file}`); return; }
-            if (res.ok && Buffer.from(await res.arrayBuffer()).equals(want)) return;
-          } catch { /* retry transient edge failures */ }
-        }
-        ok = false;
-        say("✕", `${url} differs from ${sha.slice(0, 10)}`);
-      }));
-    }
-    if (ok) say("✓", `served as committed (${files.length} file${files.length === 1 ? "" : "s"}) · ${elapsed()} in all`);
-    else process.exit(1);
+    await Promise.all([
+      purgeEdge(files.map(file => file.slice(4))),
+      verifyRaxPages(files, sha),
+    ]);
+    say("✓", `served as committed · ${elapsed()} in all`);
     return files;
   } finally { spawnSync("ssh", ["-o", `ControlPath=${socket}`, "-O", "exit", `root@${host}`], { stdio: "ignore" }); done(); }
 }

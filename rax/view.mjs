@@ -234,6 +234,7 @@ import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
 // The QR caption uses fixed glyphs. Only spacing, scale and ink vary per frame.
+const inviteCode = joinCode('https://rax.ac/');
 const inviteLines = ['play at', 'RAX.ac'].map((word, line) => {
   const glyphs = line === 0 ? chunky : inviteGlyphs;
   let pen = 0;
@@ -5024,7 +5025,7 @@ export async function createView(canvas) {
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !scheme) {
         // 🔬 Micro: where a unit is two of the picture's pixels or more (a large window, a high scale), the code and its words are drawn on a smaller one, six tenths of it, so the corner is a small thing in the corner and not a fifth of the screen. A code's squares are still three of the screen's pixels and up, which a phone reads.
-        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = joinCode('https://rax.ac/'), n = cells?.length || 0;
+        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = inviteCode, n = cells?.length || 0;
         // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
         const wheel = (hue) => {
           const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
