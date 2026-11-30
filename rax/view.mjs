@@ -1419,6 +1419,8 @@ export async function createView(canvas) {
     return enemyBodies.get(key);
   };
   // ✳️ One of rax's own symbols (symbols.mjs), eight squares a side, its top left at (left, top): each square `cell` across, with the dark of the screen's letters behind it one down and one over.
+  // 🔬 Micro letters: three squares wide and five tall, for where a unit is one of the picture's own pixels and that pixel is large on the screen (a coarse picture on a big window), so the usual eight-row letters are a fifth of an inch each. Only the letters the code's corner needs. Kept in the shape of the chunky font's glyphs: [wide, tall, x, y, advance, rows], a row's left square its high bit.
+  const MICRO = Object.fromEntries(Object.entries({ p: [6, 5, 6, 4, 4], l: [4, 4, 4, 4, 7], a: [2, 5, 7, 5, 5], y: [5, 5, 2, 2, 2], i: [7, 2, 2, 2, 7], t: [7, 2, 2, 2, 2], o: [7, 5, 5, 5, 7], n: [6, 5, 5, 5, 5], r: [6, 5, 6, 5, 5], x: [5, 5, 2, 5, 5], c: [7, 4, 4, 4, 7], '.': [0, 0, 0, 0, 2] }).map(([ch, rows]) => [ch, [3, 5, 0, 0, ch === '.' ? 2 : 4, rows.map((v) => v << 5)]]));
   const drawSymbol = (rect, name, left, top, cell, color = 0xffffff) => symbolSquares(name, color, (c, r, ink) => {
     rect(left + (c + 1) * cell, top - (r + 2) * cell, 0.000002, cell, cell, INK);
     rect(left + c * cell, top - (r + 1) * cell, 0, cell, cell, ink);
@@ -4735,7 +4737,7 @@ export async function createView(canvas) {
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !scheme) {
         // 🔬 Micro: where a unit is two of the picture's pixels or more (a large window, a high scale), the code and its words are drawn on a smaller one, six tenths of it, so the corner is a small thing in the corner and not a fifth of the screen. A code's squares are still three of the screen's pixels and up, which a phone reads.
-        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play it on']; // (one line down the side, read from the top, and on into the address under the code: play it on RAX.ac)
+        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, tiny = hud.unit === 1, glyph = (ch) => (tiny ? MICRO[ch.toLowerCase()] : chunky[ch]), gapW = tiny ? 2 : 4, colW = tiny ? 6 : 10, label = ['play it on']; // (one line down the side, read from the top, and on into the address under the code: play it on RAX.ac)
         // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
         const wheel = (hue) => {
           const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
@@ -4745,8 +4747,8 @@ export async function createView(canvas) {
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
           // (A letter keeps the room of its capital; a space is four. The line is longer than the code is tall, so the corner is as tall as the line, and the line stands from its foot.)
-          const long = [...label[0]].reduce((sum, ch) => sum + (chunky[ch] ? Math.max(chunky[ch][4], (chunky[ch.toUpperCase()] || chunky[ch])[4]) : 4), 0);
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + 12 * unit, Math.max(size + 14 * unit, (long + 1) * unit)); // (the code in a border one pixel wide, the words down its left side, and its address under it)
+          const long = [...label[0]].reduce((sum, ch) => sum + (glyph(ch) ? Math.max(glyph(ch)[4], (glyph(ch.toUpperCase()) || glyph(ch))[4]) : gapW), 0);
+          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + (colW + 2) * unit, Math.max(size + (tiny ? 10 : 14) * unit, (long + 1) * unit)); // (the code in a border one pixel wide, the words down its left side, and its address under it)
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect, text, small }) => {
             const rect = flip(worldRect);
@@ -4762,10 +4764,10 @@ export async function createView(canvas) {
             }
             // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
             // 🔠 RAX.ac, as wide as the code: its letters set apart to reach from edge to edge, each a colour of the wheel over its shadow, riding a wave a pixel high.
-            { const word = 'RAX.ac', wideOf = [...word].reduce((w, ch) => w + (chunky[ch] ? chunky[ch][4] : 4), -1), slack = Math.max(0, size / unit - wideOf), y0 = top - size - 3 * unit;
+            { const word = 'RAX.ac', wideOf = [...word].reduce((w, ch) => w + (glyph(ch) ? glyph(ch)[4] : gapW), -1), slack = Math.max(0, size / unit - wideOf), y0 = top - size - 3 * unit + (tiny ? 3 * unit : 0);
               let pen = 0;
               [...word].forEach((ch, i) => {
-                const g = chunky[ch]; if (!g) { pen += 4; return; }
+                const g = glyph(ch); if (!g) { pen += gapW; return; }
                 const [gw, gh, gx, gy, advance, rows] = g, bob = Math.round(Math.sin(now / 260 - i * 0.9)) * unit, color = wheel(i / word.length - now / 1700);
                 const x = left + (pen + Math.round((slack * i) / (word.length - 1))) * unit;
                 for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
@@ -4780,13 +4782,13 @@ export async function createView(canvas) {
             const letters = label.reduce((sum, word) => sum + word.replace(/ /g, '').length, 0), beat = Math.floor(now / 240);
             label.forEach((word, col) => {
               let pen = 0;
-              const x0 = left - unit - (10 + col * 10) * unit, y0 = top; // (the line hangs from the border's top, so its first letter is level with the code's)
+              const x0 = left - unit - (colW + col * colW) * unit, y0 = top; // (the line hangs from the border's top, so its first letter is level with the code's)
               const before = label.slice(col + 1).reduce((sum, w) => sum + w.length, 0); // (the letters of the lines read before this one)
               [...word].forEach((ch, nth) => {
                 const i = before + nth, big = (((beat - i) % (letters + 3)) + letters + 3) % (letters + 3) < 2;
-                const lower = chunky[ch], upper = chunky[ch.toUpperCase()] || lower, g = big ? upper : lower;
-                if (!g) { pen += 4; return; }
-                const [gw, gh, gx, gy, , rows] = g, color = wheel(i / letters + now / 1700), lift = big ? unit : 0;
+                const lower = glyph(ch), upper = glyph(ch.toUpperCase()) || lower, g = big ? upper : lower;
+                if (!g) { pen += gapW; return; }
+                const [gw, gh, gx, gy, , rows] = g, color = wheel(i / letters + now / 1700), lift = big && !tiny ? unit : 0;
                 for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
                   const px = x0 + lift + (8 - (8 - gy - gh + r)) * unit, py = y0 - (pen + gx + c) * unit; // (turned a quarter the other way: a letter's top is toward the code, and the line runs down) // (a letter's own rows hang from the font's ascent, as paint.mjs sets them: i and j stood a row off their neighbours)
                   rect(px + unit, py - unit, 0.000002, unit, unit, INK);
