@@ -3964,7 +3964,7 @@ function reticleShift(now) {
 }
 // 🧊 Stalls (stalls.mjs): gaps in the picture and what filled them, reported
 // as numbers to /rax/stalls and shown beside the fps readout.
-const AGENT = window.webkit?.messageHandlers?.iOSApp || window.parent?.webkit?.messageHandlers?.iOSApp ? 'app'
+const AGENT = window.webkit?.messageHandlers?.iOSApp || (() => { try { return window.parent?.webkit?.messageHandlers?.iOSApp; } catch { return null; } })() ? 'app'
   : /firefox/i.test(navigator.userAgent) ? 'firefox'
   : /chrome|chromium|crios/i.test(navigator.userAgent) ? 'chrome'
   : /safari/i.test(navigator.userAgent) ? 'safari' : 'other';
