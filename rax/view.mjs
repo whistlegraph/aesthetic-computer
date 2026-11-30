@@ -3669,8 +3669,9 @@ export async function createView(canvas) {
           if (!whole && !far && i === seat && !flail && !xr && me && me.alive !== false) {
             rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + (1 - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * 7);
             ready *= 1 - up;
-            const look = direction(p.yaw, p.pitch), step = Math.sin(rig.phase * 2 + (side === 1 ? 0 : 1.3)) * rig.amp * 0.014;
-            const held = [p.x + look.x * 0.46 + right.x * 0.31 * side, p.y - 0.42 + look.y * 0.46 + step, p.z + look.z * 0.46 + right.z * 0.31 * side], low = [right.x * side, -0.8, right.z * side];
+            // (Placed from the eye the picture is drawn through and the way it looks, which move every frame: from the body's own yaw and pitch, which come in steps, the hands jerked against a smooth picture.)
+            const fw = projector.forward, rt = projector.right, at0 = projector.eye, step = Math.sin(rig.phase * 2 + (side === 1 ? 0 : 1.3)) * rig.amp * 0.014;
+            const held = [at0.x + fw[0] * 0.46 + rt[0] * 0.31 * side, at0.y - 0.42 + fw[1] * 0.46 + step, at0.z + fw[2] * 0.46 + rt[2] * 0.31 * side], low = [right.x * side, -0.8, right.z * side];
             for (let k = 0; k < 3; k++) { to[k] += (held[k] - to[k]) * ready; pole[k] += (low[k] - pole[k]) * ready; }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);

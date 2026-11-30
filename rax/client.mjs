@@ -4923,6 +4923,7 @@ function step(now, xr) {
     downStep: downed() ? downStep : null, // ✋ how far through being down this body is: 0 its death again, 1 the scores, 2 ready?
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).
+    // (Shown and not said, since 2026-11-29, @jeffrey: the wait for a wave, which has lost "on the bell", and "blast". Their symbols and counts are on the screen; the last five seconds are still counted aloud.)
     // (No goal says "pat", in letters or aloud, since 2026-11-29, @jeffrey: "nothing.. just symbols". What is to be pressed is shown by its picture: the pointer, and a finger or a mouse going down. Down, the three steps are silent; only "standing" is said.)
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
     goal: voice.goal(downed() ? { text: ['the scores', 'ready', 'stand', 'standing'][Math.min(3, downStep)], silent: downStep < 3, symbol: 'click', pat: downStep < 3, plain: true, whole: true, color: Math.floor(now / 300) % 2 ? [0xffe066, 0x8fd3ff, 0x7dff7a, 0x7dff7a][Math.min(3, downStep)] : 0xffffff }
@@ -4938,8 +4939,8 @@ function step(now, xr) {
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', silent: true, whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: 'gun', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
-      : snapshot.left ? { text: 'blast!', symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
-      : { text: `wait for wave ${snapshot.wave + 1} on the bell`, symbol: 'wait', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null),
+      : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
+      : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
     stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
