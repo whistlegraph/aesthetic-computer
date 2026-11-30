@@ -2389,6 +2389,7 @@ export async function createView(canvas) {
     lockedOn = false,
     lockCursor = null,
     screenCursor = null,
+    wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
     steady = 0, // 🫳 how far the trigger is squeezed toward its break (0 … 1): a squeeze steadies the hand
     docked = false,
@@ -4558,8 +4559,10 @@ export async function createView(canvas) {
     goalBand = null;
     // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
     const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
+    // ⌚ In at the wrist its face fills most of the picture: what the goal says and points with stands outside the face, over it and round it, never on it (2026-11-29, @jeffrey: "when we are in wrist screen mode indicators like the gun pickup or mission indicators should exist outside screen"). The face's half width and half height on the screen, as wristZoom makes them.
+    const faceHalf = wristIn > 0.6 && !xr ? (() => { const hh = Math.round(Math.min((WRIST.fill * H) / 2, (WRIST.fill * W * WRIST.h) / (2 * WRIST.w))); return { hh, hw: Math.round((hh * WRIST.w) / WRIST.h) }; })() : null;
     if (goal && !fallingNow && !bare && !xr && !menu && !radial && !prompt?.open) {
-      const { unit } = hud, clear = Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
+      const { unit } = hud, clear = faceHalf ? Math.min(H / 2 - 18 * unit, faceHalf.hh + 4 * unit) : Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
       // (One word, upright: the first of what there is to do (grab, kill, wave), and beside the crosshair the number that goes with it. Whole sentences and words turned on their sides round the aim were too much to read there.)
       // ✳️ (A goal that has a symbol is its symbol alone, with no word beside it, 2026-11-29. One without a symbol is still said in its word.)
       const word = goal.symbol ? [] : [{ text: goal.whole ? goal.text : goal.text.split(' ')[0].replace(/[^a-z]/gi, ''), color: goal.color }], num = (goal.count || '').match(/\d+/)?.[0];
@@ -4633,6 +4636,7 @@ export async function createView(canvas) {
           if (ahead < 0) { ax = Math.sign(ax || 1) * Math.max(0.6, Math.abs(ax)); const m2 = Math.hypot(ax, ay); ax /= m2; ay /= m2; }
           // (Further out when it points up, where the goal's word stands.)
           const ring = (ay > 0.5 ? 44 : 30) * unit; x = ax * ring; y = ay * ring;
+          if (faceHalf) { const k = 1 / Math.max(Math.abs(ax) / (faceHalf.hw + 10 * unit), Math.abs(ay) / (faceHalf.hh + 10 * unit)); x = Math.max(-W / 2 + 12 * unit, Math.min(W / 2 - 12 * unit, ax * k)); y = Math.max(-H / 2 + 12 * unit, Math.min(H / 2 - 12 * unit, ay * k)); } // (at the wrist: just outside the face's edge, the way the goal is)
         }
         const m = model(({ quad, rect: worldRect, text, small }) => {
           // A chevron of two true lines meeting at its point, along (ax, ay): each a thin slanted quad, not squares stepped along a slope (those read as a saw's edge at any angle but four).
@@ -4659,9 +4663,15 @@ export async function createView(canvas) {
           tx = Math.max(-W / 2 + wordsW / 2 + 4 * unit, Math.min(W / 2 - wordsW / 2 - 4 * unit, tx));
           if (goalBand && Math.abs(tx) < goalBand.half + wordsW / 2 && ty > goalBand.bottom - 8 * unit && ty < goalBand.top + 4 * unit) ty = goalBand.top + 10 * unit; // (not across the goal's own words: over them)
           ty = Math.max(-H / 2 + 12 * unit, Math.min(H / 2 - 6 * unit, ty));
-          // (No words on it: the crosshair says the word, and this is that word's colour, pointing. 2026-11-28.)
+          // 📏 (No words on it, but how far: its metres behind the elbow, in its colour. 2026-11-29, @jeffrey: "numbered distances … so we could know how far away the pickups are". The crosshair still says the word.)
+          const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, dw = smallWidth(dist) * unit, dx = Math.max(-W / 2 + dw / 2 + 4 * unit, Math.min(W / 2 - dw / 2 - 4 * unit, tipX - ax * (long + 4 * unit + (Math.abs(ax) > 0.5 ? dw / 2 : 0)))), dy = Math.max(-H / 2 + 12 * unit, Math.min(H / 2 - 6 * unit, tipY - ay * (long + 4 * unit + (Math.abs(ay) > 0.5 ? 5 * unit : 0)) + 4 * unit));
+          small(dist, dx + unit, dy - unit, 0.000002, unit, INK); small(dist, dx, dy, 0, unit, goal.color); // (text is placed screen-right already: no flip)
         });
         projector.overlay(m, W, H);
+      } else if (s && ahead > 0 && Math.abs(s.x) < 1 && Math.abs(s.y) < 1) {
+        // 📏 (In view, with no chevron to carry it: its metres under the thing itself.)
+        const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, x = Math.round((s.x * W) / 2 / unit) * unit, y = Math.round((s.y * H) / 2 / unit) * unit - 10 * unit;
+        projector.overlay(model(({ small }) => { small(dist, x + unit, y - unit, 0.000002, unit, INK); small(dist, x, y, 0, unit, goal.color); }), W, H);
       }
     }
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
@@ -5093,6 +5103,20 @@ export async function createView(canvas) {
       projector.overlay(m, W, H);
     }
     // ⌚ (Gone in to the wrist with a tape on it: what the deck says, under the face. The word and how to put it away at the right, how fast the tape is going and which camera it is at the left, as under a death's own tape.)
+    // 🖱️ The wrist's pointer: AC's own arrow, drawn over the face where the mouse or the stick has put it, while the eye is in at the wrist. Its place is a share of the face as it lies on the screen (its four corners, projected), so it is on the face however the arm is turned.
+    if (wristCursor && wristSeen && wristIn > 0.6 && !xr) {
+      const pts = wristCorners(wristSeen).map(([x, y, z]) => projector.project(x, y, z)).filter((p) => p && p.depth > 0);
+      if (pts.length === 4) {
+        const xs = pts.map((p) => (p.x * W) / 2), ys = pts.map((p) => (p.y * H) / 2), u = Math.max(2, 2 * hud.unit); // (twice the HUD's unit: it is read against a face that fills the picture)
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2 + (wristCursor.x * (Math.max(...xs) - Math.min(...xs))) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2 + (wristCursor.y * (Math.max(...ys) - Math.min(...ys))) / 2;
+        const x0 = Math.round(cx / u) * u, y0 = Math.round(cy / u) * u;
+        const ARROW = ['#.......', '##......', '#o#.....', '#oo#....', '#ooo#...', '#oooo#..', '#ooooo#.', '#oo####.', '#o#.....', '##......', '#.......'];
+        projector.overlay(model(({ rect: worldRect }) => {
+          const rect = flip(worldRect);
+          ARROW.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '.') return; rect(x0 + (c + 1) * u, y0 - (r + 2) * u, 0.000002, u, u, INK); rect(x0 + c * u, y0 - (r + 1) * u, 0, u, u, ch === '#' ? 0x10131c : 0xffffff); }));
+        }), W, H);
+      }
+    }
     if (wristShown?.live && wristIn > 0.6 && !replaying && !xr && !bare) {
       // ⌚ What the wrist is playing, as a line of the HUD: at the foot of the screen in the middle, in a place the screen's packing gives it (2026-11-29, @jeffrey: "the ui that appears is below it and off screen but should be part of my hud"). It stood a fixed way under the face, which on a tall or small window is past the bottom edge.
       const { unit } = hud, on = Math.floor(now / 400) % 2, rate = wristShown.live.rate ?? 1;

@@ -118,12 +118,12 @@ test('the join code is a corner badge that a phone can read', () => {
     const { qrSize, module, unit } = hudLayout(w, h, cells, 1);
     assert.ok(qrSize <= Math.min(w, h) / 2, `${w}x${h}: ${qrSize}`);
     assert.ok(module >= Math.min(3, Math.floor(Math.min(w, h) / 2 / span)), `${w}x${h}: module ${module}`);
-    assert.ok(unit >= 2, `${w}x${h}: unit ${unit}`);
+    assert.equal(unit, 1, `${w}x${h}: a HUD unit is one of the world's pixels`);
   }
   // A 2x buffer behind a 1280x720 window: the same screen sizes, half the units.
   const two = hudLayout(640, 360, cells, 2);
   assert.ok(two.module * 2 >= 3 && two.qrSize * 2 >= 3 * span, `2x: ${two.qrSize}`);
-  assert.ok(two.unit * 2 >= 2 && two.unit <= 2, `2x: unit ${two.unit}`);
+  assert.equal(two.unit, 1, `2x: unit ${two.unit}`);
   // The sizes stay a corner badge, not a panel, on a big 1x buffer.
   assert.ok(hudLayout(1024, 600, cells, 1).qrSize <= 600 * 0.3);
 });

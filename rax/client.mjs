@@ -3048,6 +3048,7 @@ document.addEventListener('mousemove', (e) => {
   if (!locked()) {
     // A free mouse: remember where it is; the aim ray goes through it.
     const r = canvas.getBoundingClientRect();
+    if (deckOut() && mouseAt) wristCursor = { x: clamp(wristCursor.x + (e.clientX - r.left - mouseAt.x) / (r.width * 0.32), -1, 1), y: clamp(wristCursor.y - (e.clientY - r.top - mouseAt.y) / (r.height * 0.22), -1, 1) }; // 🖱️ (a free mouse moves the wrist's pointer by as much as it moves)
     mouseAt = { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() };
     if (downed()) downCursor = { x: mouseAt.x - r.width / 2, y: r.height / 2 - mouseAt.y };
     return;
@@ -3060,6 +3061,7 @@ document.addEventListener('mousemove', (e) => {
     return;
   }
   if (performance.now() - mouseTakenAt < 120 || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+  if (deckOut()) { wristCursor = { x: clamp(wristCursor.x + e.movementX / (canvas.clientWidth * 0.32), -1, 1), y: clamp(wristCursor.y - e.movementY / (canvas.clientHeight * 0.22), -1, 1) }; return; } // 🖱️ (the wrist's pointer, and the eye stays on the wrist)
   // 🎯 The lens closed, the mouse turns the eye as much less as the stick does (2026-11-29: it did not, so at 2.5x a mouse was two and a half times as quick as the picture). Not at a screen gone in to, where the mouse is that screen's pointer.
   const turn = lookGain(e) / (dock ? 1 : focusZoom);
   yaw = (yaw - e.movementX * turn + 360) % 360;
@@ -3595,6 +3597,8 @@ function replayBody(i, again) {
 // 📟 The deck (2026-11-29, @jeffrey: "what if the replays are actually watched on a screen / phone in the left hand of the player … and the camera zooms into it … and then you can leave it … more of a pov / mode"): the last death is kept as a tape, and R takes it out. The body stays where it stands in the room, alive, seen by everyone; its own eye goes into the screen in its hand, and the tape plays as it did. R again, or any step, jump or shot, puts it away.
 // ⌚ The deck is the screen on the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out --- i want it to be like a screen on the wrist that LODs on closeup"; 2026-11-30: "the wrist watch doesnt show the world outside ... make it diagetic"). Taken out, the left arm comes up, the eye goes down to the wrist in the room as it is, and the tape plays at once on the wrist's own face (`worn`, in step): the room is never put away for it. With no tape kept yet the wrist is still gone in to, and read: it shows the time (`wristOut`). RB on a pad with nothing to lock does what R does.
 let lastTape = null, wristOut = false;
+// 🖱️ With the wrist up the mouse and the right stick are its pointer, not the eye (2026-11-29, @jeffrey: "when using r to check screen shouldnt there be a mouse cursor … the stick / mouse becomes software cursor"). Where it is on the face, -1 to 1 each way across the face as it is seen (x right, y up); it comes back to the middle each time the wrist comes up.
+let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 const deckOut = () => wristOut || !!replay?.held;
 let wristXr = false; // (this frame is a headset's: step says)
 let deckStowedAt = -Infinity; // ⎋ (when Escape last put the deck away: that press is not Escape again)
@@ -3649,7 +3653,7 @@ async function watchGame() {
   } catch (e) { console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
 let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
-const LEAVES_TAPE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']); // (Escape too, by its own line: it is spent on it)
+const LEAVES_TAPE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']); // (🚶 not the walking keys, since 2026-11-29, @jeffrey: "we should still be able to walk / move laterally with wasd / left stick … that way we could grab pickups": the wrist stays up while the body walks, as a watch is read on the move) // (Escape too, by its own line: it is spent on it)
 function replayTick(now) {
   replayPass = null;
   // 📟 (A tape taken out by hand, `held`, is watched by a body that is alive and standing: see watchTape. One that is not is let go once the body stands, and kept as the last tape.)
@@ -4177,7 +4181,7 @@ function step(now, xr) {
   // ⌚ (RB with nothing to lock or come out of is the wrist: it is gone in to as any screen is, and RB again puts it away.)
   // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
   if (deckOut() && gamepad.cancel) { stowDeck(true); sfx.ringBack(); gamepad.cancel = false; }
-  if (deckOut() && (Math.abs(gamepad.fwd) > 0.5 || Math.abs(gamepad.right) > 0.5 || gamepad.jump)) stowDeck(); // (a step on the stick puts it away, as a step on the keys does)
+  // 🚶 (The left stick walks with the wrist up, as the keys do; the right stick is the wrist's pointer.)
   if (seat >= 0 && gamepad.focus && !typing() && !radial.open && !menu && !dock && !lockOn && (deckOut() || !focusObject) && watchTape()) { /* the wrist took it */ }
   else if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open && !menu) pressLock();
   if ((lockOn || dock) && !menu && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
@@ -4300,7 +4304,8 @@ function step(now, xr) {
       boomOrbit *= Math.exp(-Math.min(0.1, elapsed) * 7);
       if (Math.abs(boomOrbit) < 0.2) boomOrbit = 0;
     }
-    if (!dock && !lockOn && !booming) {
+    if (deckOut()) { const dt = Math.min(0.1, elapsed); wristCursor = { x: clamp(wristCursor.x + gamepad.lookX * 1.6 * dt, -1, 1), y: clamp(wristCursor.y - gamepad.lookY * 1.6 * dt, -1, 1) }; } // 🖱️ (the stick moves the wrist's pointer as a speed: let go, it stays)
+    else if (!dock && !lockOn && !booming) {
       const dt = Math.min(0.1, elapsed) / focusZoom;
       // 🎯 Turning far: with the stick held hard across (past TURN_RIM) the turn grows over a quarter of a second to twice, and falls back the moment the stick comes in. Inside the rim nothing is added or smoothed: the stick's place is the turn's speed, at once. Up and down are slower than across, and never boosted.
       turnHeld = (gamepad.lookRim || 0) > TURN_RIM ? Math.min(TURN_RAMP, turnHeld + Math.min(0.1, elapsed)) : 0;
@@ -5046,6 +5051,7 @@ function step(now, xr) {
     lockedOn: !!lockOn,
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
+    wristCursor: (deckOut() !== wristCursorFor && (wristCursorFor = deckOut()) && (wristCursor = { x: 0, y: 0 }), deckOut() ? wristCursor : null),
     docked: !!dock,
     nearZoom: focusZoom,
     steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)
