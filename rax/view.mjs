@@ -2392,6 +2392,7 @@ export async function createView(canvas) {
     lockedOn = false,
     lockCursor = null,
     screenCursor = null,
+    wristTab = null, // 📑 the wrist's tab now: 'replay', 'scores' or 'game' (client.mjs)
     wristButtons = null, // 📋 the wrist's menu: [{ id, label, x0, x1, y0, y1, over }] in shares of its face (wrist.mjs wristMenu)
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
@@ -5129,9 +5130,18 @@ export async function createView(canvas) {
             for (const b of wristButtons) {
               const [bx0, by0] = at(b.x0, b.y0), [bx1, by1] = at(b.x1, b.y1);
               rect(bx0 + hu, by0 - hu, 0.000004, bx1 - bx0, by1 - by0, INK);
-              rect(bx0, by0, 0.000003, bx1 - bx0, by1 - by0, b.over ? 0xffe066 : 0x24365a);
+              rect(bx0, by0, 0.000003, bx1 - bx0, by1 - by0, b.over ? 0xffe066 : b.on ? 0x3f6fd8 : 0x24365a); // (the tab that is open a brighter blue)
               const s2 = Math.max(1, Math.floor(((by1 - by0) * 0.5) / 8));
               small(b.label, (bx0 + bx1) / 2 + s2, (by0 + by1) / 2 + 4 * s2 - s2, 0.000002, s2, INK); small(b.label, (bx0 + bx1) / 2, (by0 + by1) / 2 + 4 * s2, 0.000001, s2, b.over ? 0x10131c : 0xdff3ff);
+            }
+            // 📑 The scores tab: the room's kills and deaths over the face, above the tabs, most kills first, this page's own line in white. (The face's own picture, the time, is under it: a dark plate keeps them apart.)
+            if (wristTab === 'scores') {
+              const mine2 = self?.handle?.toLowerCase() || null;
+              const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === mine2), k: board[m.seat][0], d: board[m.seat][1], seat: m.seat })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6);
+              const [px0, py0] = at(-0.97, -0.46), [px1, py1] = at(0.97, 0.97), s3 = Math.max(1, Math.floor((py1 - py0) / 7 / 10));
+              rect(px0, py0, 0.000005, px1 - px0, py1 - py0, 0x0b1428);
+              const lines = rows.length ? rows.map((r) => [{ text: r.name.slice(0, 16), color: r.own ? 0xffffff : seatColor(r.seat) }, { text: `  ${r.k}`, color: 0x7dff7a }, { text: ' k', color: 0x8b90a0 }, { text: `  ${r.d}`, color: 0xff6b6b }, { text: ' d', color: 0x8b90a0 }]) : [[{ text: 'no scores yet', color: 0x8b90a0 }]];
+              [[{ text: 'scores', color: 0xffe066 }], ...lines].forEach((line, k) => { let pen = px0 + 6 * s3; for (const span of line) { const w = smallWidth(span.text) * s3; small(span.text, pen + w / 2 + s3, py1 - (6 + k * 10) * s3 - s3, 0.000002, s3, INK); small(span.text, pen + w / 2, py1 - (6 + k * 10) * s3, 0.000001, s3, span.color); pen += w + s3; } });
             }
           }), W, H);
         }

@@ -3600,17 +3600,21 @@ let lastTape = null, wristOut = false;
 // 🖱️ With the wrist up the mouse and the right stick are its pointer, not the eye (2026-11-29, @jeffrey: "when using r to check screen shouldnt there be a mouse cursor … the stick / mouse becomes software cursor"). Where it is on the face, -1 to 1 each way across the face as it is seen (x right, y up); it comes back to the middle each time the wrist comes up.
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
+// 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
+let wristTab = 'scores';
 function wristButtons() {
   if (!deckOut()) return [];
   if (replay?.held) return wristMenu([{ id: 'back', label: 'back' }]);
-  return wristMenu([...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'game', label: 'game' }]);
+  return wristMenu([...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'game' }]).map((b) => ({ ...b, on: b.id === wristTab }));
 }
 // A button pressed (a click, or the use button on a pad): it does its thing and says it did. → true when the pointer was on one.
 function pressWrist() {
   const hit = wristHit(wristButtons(), wristCursor);
   if (!hit) return false;
   sfx.ringBack?.();
-  if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
+  if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
+  else if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
+  else if (hit.id === 'scores') wristTab = 'scores';
   else if (hit.id === 'game') { wristOut = false; watchGame(); }
   else if (hit.id === 'back') { replay = null; wristOut = true; }
   return true;
@@ -3674,7 +3678,7 @@ const LEAVES_TAPE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 function replayTick(now) {
   replayPass = null;
   // 📟 (A tape taken out by hand, `held`, is watched by a body that is alive and standing: see watchTape. One that is not is let go once the body stands, and kept as the last tape.)
-  if (replay && !replay.held && seat >= 0 && player?.alive !== false && now - replay.at > 400) { lastTape = replay; replay = null; }
+  if (replay && !replay.held && seat >= 0 && player?.alive !== false && now - replay.at > 400) { lastTape = replay; replay = null; wristOut = true; wristTab = 'replay'; } // 📑 (stood again: the wrist comes up on the death's replay)
   if (replay && (seat < 0 || (replay.held && player?.alive === false))) replay = null;
   if (wristOut && (seat < 0 || player?.alive === false || dock || menu)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
   // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
@@ -5073,6 +5077,7 @@ function step(now, xr) {
     lockedOn: !!lockOn,
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
+    wristTab: deckOut() && !replay?.held ? wristTab : null,
     wristButtons: deckOut() ? wristButtons().map((b) => ({ ...b, over: !!wristHit([b], wristCursor) })) : null,
     wristCursor: (deckOut() !== wristCursorFor && (wristCursorFor = deckOut()) && (wristCursor = { x: 0, y: 0 }), deckOut() ? wristCursor : null),
     docked: !!dock,
