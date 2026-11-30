@@ -5876,13 +5876,16 @@ export async function createView(canvas) {
       const at = triggerBox, gx = at.x - W / 2 + 2 * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
       const safetyAge = now - (trigger.safetyAt ?? -Infinity), safetyFlash = safetyAge < 700;
       const cock = safetyAge < 200 ? Math.round(3 * Math.sin(Math.PI * safetyAge / 200)) : 0;
-      const fresh = !safetyFlash && now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
+      const fresh = !safetyFlash && now - trigger.firedAt < 160, ink = trigger.unusable ? 0x5a5f70 : fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
         // (Every part over a hard shadow, a square down and across, as the screen's letters are: 2026-11-29, @jeffrey: "can the center gun graphic have sharp shadow". The shadows lie behind every part, so one part's shadow never falls on another.)
         const px = (cx, cy, w, h, c, z = 0.000002) => { if (c !== INK) rect(gx + (cx + 1) * unit, y + (cy - 1) * unit, 0.000006, w * unit, h * unit, INK); rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c); };
         if (codeSaid) drawSpans({ rect, text }, [{ text: '$', color: 0x5fd0d6 }, { text: codeSaid.slice(1), color: 0x7dff7a }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (in the large letters: it is the thing's name)
-        else if (kind !== 'pistol') drawSpans({ rect, text }, [{ text: kind, color: 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
+        else if (kind !== 'pistol' && kind !== 'none') drawSpans({ rect, text }, [{ text: kind, color: 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
+        // 🚁 A drone's lock (2026-11-30, @jeffrey: "the locked on item show more front and center, like where an equipped gun would show … but shows its unusable"): a thing that is no gun is its $code alone; a gun is drawn as held, greyed, and says a drone cannot fire it.
+        if (kind === 'none') return;
+        if (trigger.unusable) drawSpans({ rect, text }, [{ text: 'drone cannot fire', color: 0xff6b6b }], gx + 20 * unit, y - 12 * unit, unit, { shadow: INK, tiny: true });
         if (rounds !== null && magazine > 0) {
           // (Each round two units wide and five tall with a pointed nose, a unit between; more than sixteen and they are a unit wide.)
           const w = magazine > 16 ? 1 : 2, pitch = w + 1, from = 20 - (magazine * pitch - 1) / 2;
@@ -6020,7 +6023,8 @@ export async function createView(canvas) {
     // matrix; modules and margins use buffer pixels, independent of HUD size.
     qrRect = null;
     qrURL = null;
-    if (focusObject?.code && !radial && !bare) {
+    // (🚁 A drone shows a thing's code only while it looks down its sights; otherwise the $code stands front and centre on its own: the card, below. 2026-11-30, @jeffrey.)
+    if (focusObject?.code && !radial && !bare && (!spectator || scanner)) {
       const url = `https://prompt.ac/$${focusObject.code}`;
       qrURL = url;
       const cells = joinCode(url);

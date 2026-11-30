@@ -2628,6 +2628,14 @@ function holding() {
   return !!snapshot?.items?.some((it) => it.holder === seat && seat >= 0);
 }
 // What the held item is: 'shoot', 'poke', 'throw' (or null).
+// 🚁 What a drone has locked on to (or looks at), shown where a held gun's card is: a gun drawn as held, greyed, that a drone cannot fire; a thing with a $code, its code. (view.mjs triggerBox.)
+function droneCard() {
+  const target = (lockOn && objects.find((o) => o.id === lockOn.id)) || focusObject;
+  if (!target || (target.item !== 'shoot' && !target.code)) return null;
+  const it = target.item === 'shoot' ? snapshot?.items?.find((i) => i.id === target.id) : null;
+  return { unusable: true, safetyAt: -Infinity, curve: [], value: 0, breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: false, firedAt: -Infinity, shotAt: -Infinity, cool: 300,
+    kind: target.item !== 'shoot' ? 'none' : it?.scatter ? 'shotgun' : it?.auto ? 'smg' : 'pistol', code: target.code || null };
+}
 function heldKind() {
   return (seat >= 0 && snapshot?.items?.find((it) => it.holder === seat)?.kind) || null;
 }
@@ -5269,7 +5277,7 @@ function step(now, xr) {
       : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), color: 0xffe066, tag: 'clock', edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, bikes: snapshot?.bikes || [],
-    trigger: gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,
