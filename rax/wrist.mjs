@@ -92,7 +92,7 @@ export function carried(pose, from, me) {
 }
 // 📋 The wrist's menu (2026-11-29, @jeffrey: "the replay cam when dying … needs to be on wrist too … after respawn"): a row of buttons along the foot of the face, pressed with its pointer. Each is placed by its share of the face (x and y from -1 to 1, y up), so the page that hit-tests the pointer and the view that draws them agree. `items`: [{ id, label }].
 export function wristMenu(items) {
-  const n = items.length, gap = 0.08, w = n ? (1.84 - gap * (n - 1)) / n : 0;
+  const n = items.length, gap = n >= 5 ? 0.04 : 0.08, w = n ? (1.84 - gap * (n - 1)) / n : 0;
   return items.map((it, k) => ({ ...it, x0: -0.92 + k * (w + gap), x1: -0.92 + k * (w + gap) + w, y0: -0.92, y1: -0.5 }));
 }
 // Which of them the pointer is on, or null.
@@ -101,6 +101,7 @@ export const wristHit = (buttons, at) => (at && buttons.find((b) => at.x >= b.x0
 // 🧩 The wrist's menu is a piece of its own (2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus … it's like we have menu system there"). It is shaped as an AC piece is (panel.mjs): `boot`, `paint({ wipe, ink, write, box, screen, text })` and `act({ event, screen })`, and it is painted on the face's own grid of pixels, so the menu is part of the screen on the arm and is seen in the room with it, not laid over the picture. The page says what it is to show (`set`: the tabs, the open one, and the scores and the time) and hears what is pressed (`press(id)`); what a press does is the page's (client.mjs). Its pointer is AC's: `move`, `touch` and `lift` at a pixel of the grid named by `screen`, which may be any size, since everything in it is placed by its share of the face (wristMenu's).
 // The coarsest grid the menu is painted on: on a coarser one, the wrist not yet up to the eye, the face is the plain one (the time, or the tape's map).
 export const WRIST_MENU_COLS = 128;
+export const RAISED_MENU_COLS = 384;
 // The grid the page's pointer events are said on (any will do; this is the finest the face has).
 export const WRIST_EVENTS = { width: 256, height: 144 };
 const rgbOf = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -133,49 +134,53 @@ export function wristPiece({ press = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label).join(',')}|${at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
-      const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, lh = text.height() + 2;
+      const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
+      const words = (color, value, x, y, scale = size) => ink(...rgbOf(color)).write(value, { x, y, size: scale });
       const foot = Math.floor(py(-0.46)); // (the body of the tab is above the row of tabs)
       wipe(...rgbOf(GROUND));
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
-      if (data.time && data.tab !== 'history' && data.tab !== 'front' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; ink(...rgbOf(0x8b90a0)).write(t, { x: W - text.width(t) - 4, y: 3 }); }
-      const title = (words, color = 0xffe066) => ink(...rgbOf(color)).write(words, { x: 4, y: 3 });
+      if (data.time && data.tab !== 'history' && data.tab !== 'front' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
+      const title = (label, color = 0xffe066) => words(color, label, 4, 3);
       if (data.tab === 'scores') {
         // 📑 The room's kills and deaths, most kills first, this body's own line in white.
         title('scores');
         const rows = data.scores || [], kx = Math.floor(W * 0.66), dx = Math.floor(W * 0.83);
-        if (!rows.length) ink(...rgbOf(0x8b90a0)).write('no scores yet', { x: 4, y: 3 + lh });
+        if (!rows.length) ink(...rgbOf(0x8b90a0)).write('no scores yet', { x: 4, y: 3 + lh, size });
         rows.forEach((r, k) => {
           const y = 3 + (k + 1) * lh;
           if (y + lh > foot) return;
           let name = r.name;
-          while (name.length > 1 && text.width(name) > kx - 8) name = name.slice(0, -1);
-          ink(...rgbOf(r.own ? 0xffffff : r.color ?? PALE)).write(name, { x: 4, y });
-          ink(...rgbOf(0x7dff7a)).write(`${r.k}`, { x: kx, y }); ink(...rgbOf(0x8b90a0)).write('k', { x: kx + text.width(`${r.k}`) + 2, y });
-          ink(...rgbOf(0xff6b6b)).write(`${r.d}`, { x: dx, y }); ink(...rgbOf(0x8b90a0)).write('d', { x: dx + text.width(`${r.d}`) + 2, y });
+          while (name.length > 1 && text.width(name, size) > kx - 8) name = name.slice(0, -1);
+          ink(...rgbOf(r.own ? 0xffffff : r.color ?? PALE)).write(name, { x: 4, y, size });
+          ink(...rgbOf(0x7dff7a)).write(`${r.k}`, { x: kx, y, size }); ink(...rgbOf(0x8b90a0)).write('k', { x: kx + text.width(`${r.k}`, size) + 2, y, size });
+          ink(...rgbOf(0xff6b6b)).write(`${r.d}`, { x: dx, y, size }); ink(...rgbOf(0x8b90a0)).write('d', { x: dx + text.width(`${r.d}`, size) + 2, y, size });
         });
       } else if (data.tab === 'replay') {
         // 📼 The death's tape as its map (who stood where, the heads coming), and what a press of the tab again does.
         title('replay');
-        ink(...rgbOf(0x9aa0b0)).write('press again to play', { x: 4, y: 3 + lh });
+        ink(...rgbOf(0x9aa0b0)).write('press again to play', { x: 4, y: 3 + lh, size });
         const dots = data.face?.kind === 'tape' ? data.face.dots || [] : [], top = 3 + 2 * lh, side = Math.max(4, foot - top - 3), cx = W - side / 2 - 6, cy = top + side / 2, r = Math.max(1, Math.round(W / 96));
         ink(...rgbOf(TRACK)).box(Math.floor(cx - side / 2), Math.floor(cy - side / 2), Math.floor(side), Math.floor(side), 'outline');
         for (const d of dots) ink(...rgbOf(d.ink ?? PALE)).box(Math.round(cx + (d.x * side) / 2 - (d.big ? 2 * r : r)), Math.round(cy - (d.y * side) / 2 - (d.big ? 2 * r : r)), (d.big ? 4 : 2) * r, (d.big ? 4 : 2) * r);
       } else if (data.tab === 'game') {
         title('last match');
-        ink(...rgbOf(0x9aa0b0)).write(data.matchStatus || 'room recording', { x: 4, y: 3 + lh });
+        ink(...rgbOf(0x9aa0b0)).write(data.matchStatus || 'room recording', { x: 4, y: 3 + lh, size });
 
       }
-      if (data.playback) ink(...rgbOf(0xffe066)).write(data.playback, { x: 3, y: Math.floor(H * 0.55) });
+      if (data.playback) ink(...rgbOf(0xffe066)).write(data.playback, { x: 3, y: Math.floor(H * 0.55), size });
       // 📋 The tabs along the face's foot: the open one a brighter blue, the one under the pointer yellow, its word in the middle.
       for (const b of buttons) {
         const x0 = Math.round(px(b.x0)), x1 = Math.round(px(b.x1)), y0 = Math.round(py(b.y1)), y1 = Math.round(py(b.y0)), over = wristHit([b], at), on = b.id === data.tab;
         ink(...rgbOf(over ? (down === b.id ? 0xffb020 : 0xffe066) : on ? 0x3f6fd8 : TRACK)).box(x0, y0, x1 - x0, y1 - y0);
         let label = b.label;
-        while (label.length > 1 && text.width(label) > x1 - x0 - 2) label = label.slice(0, -1);
-        ink(...rgbOf(over ? 0x10131c : PALE)).write(label, { x: Math.round((x0 + x1 - text.width(label)) / 2), y: Math.round((y0 + y1 - text.height()) / 2) });
+        const scale = Math.max(1, Math.min(size + (W >= 320 ? 1 : 0),
+          Math.floor((y1 - y0 - 2) / text.height()), Math.floor((x1 - x0 - 2) / Math.max(1, text.width(label)))));
+        while (label.length > 1 && text.width(label, scale) > x1 - x0 - 2) label = label.slice(0, -1);
+        words(over ? 0x10131c : PALE, label, Math.round((x0 + x1 - text.width(label, scale)) / 2),
+          Math.round((y0 + y1 - text.height(scale)) / 2), scale);
       }
       // 🖱️ The pointer: AC's own arrow, a pixel of the face to each of its squares (more on a finer face, so it reads the same).
       if (at && !data.overlayCursor) {

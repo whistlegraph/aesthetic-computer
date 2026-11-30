@@ -226,7 +226,7 @@ import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { countdownPixels, shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -1994,6 +1994,7 @@ export async function createView(canvas) {
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const orbitInset = 22; // Prompt pixels from the paper edge to the reticle center.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  let readingDisplay = false;
   function resize() {
     // Bound software pixel work on a TV, including when Rax sits under the prompt.
     const softwareScale = (w, h) => backend === 'canvas2d' ? Math.max(w / 480, h / 360) : 0;
@@ -2004,7 +2005,7 @@ export async function createView(canvas) {
       // before the viewport's edge so the two grids coincide, and fills past
       // the far edge. The HUD unit is then 1, the prompt's own font size.
       const paperPixel = Math.max(0.5, grid.pixel);
-      const p = Math.max(paperPixel, softwareScale(innerWidth, innerHeight));
+      const p = Math.max(readingDisplay ? Math.min(1, paperPixel) : paperPixel, softwareScale(innerWidth, innerHeight));
       const shift = (v) => {
         const r = ((v % p) + p) % p;
         return r ? r - p : 0;
@@ -2038,7 +2039,7 @@ export async function createView(canvas) {
     const step = Math.max(1, Math.floor(Math.min(width / 640, height / 360)));
     // (Standing alone, a controller's L4 and R4 make it chunkier or sharper: density below.)
     const baseScale = tablet ? 2 : step * (devicePixelRatio >= 1.5 ? 0.75 : 1);
-    const scale = Math.max(0.5, softwareScale(width, height), Math.min(8, baseScale * 0.8 ** density));
+    const scale = Math.max(0.5, softwareScale(width, height), Math.min(readingDisplay ? 1 : 8, baseScale * 0.8 ** density));
     host.resize(Math.ceil(width / scale), Math.ceil(height / scale));
     aspect = width / height;
     pixelScale = scale;
@@ -2396,7 +2397,8 @@ export async function createView(canvas) {
   let wristShown = null, wristMenuShown = null; // (🧩 wristMenuShown: the menu's piece, while this body's wrist is up: wrist.mjs wristPiece)
   function wristFace(mine, out, far, zoom, now) {
     const blink = Math.floor(now / 500) % 2 === 0, tape = mine && wristShown?.kind === 'tape' ? wristShown : null;
-    const own = mine ? wristFaces.get('me') : null, detail = wristDetail(far, zoom, own?.cols || 0), key = mine ? 'me' : `${detail.cols}${out ? '/out' : ''}`;
+    const own = mine ? wristFaces.get('me') : null, detail = mine && wristMenuShown && readingDisplay
+      ? { cols: RAISED_MENU_COLS, hz: 30 } : wristDetail(far, zoom, own?.cols || 0), key = mine ? 'me' : `${detail.cols}${out ? '/out' : ''}`;
     let kept = wristFaces.get(key);
     if (!kept) wristFaces.set(key, (kept = { cols: 0, at: -Infinity, sig: '' }));
     // 🧩 Up at the eye, this body's own face is the menu's piece, painted on the face's own grid (wrist.mjs wristPiece): made again when what it shows changes, as often as its tier steps.
@@ -2511,6 +2513,7 @@ export async function createView(canvas) {
       if (!o.geometry) continue;
       const it = positions.get(o.id);
       if (o.item && !it) continue;
+      if (live.forward && it?.holder === live.as && it.kind === 'shoot') continue;
       const p = live.players[it?.holder], pos = it || o;
       let x = pos.x, y = pos.y || 0, z = pos.z, yaw = (it?.spin || 0) * worldTime, pitch = 0;
       if (p) {
@@ -2606,6 +2609,7 @@ export async function createView(canvas) {
     wristPressure = 0, wristPushHint = '',
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
     scanner = false,
+    wristMagnification = 1,
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
     steady = 0, // 🫳 how far the trigger is squeezed toward its break (0 … 1): a squeeze steadies the hand
     docked = false,
@@ -2690,6 +2694,8 @@ export async function createView(canvas) {
     bare = false, // Behind the prompt's curtain: no panel, hint or legend.
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
+    const reading = !!((docked || (deckIn && me?.alive)) && !xr && !bare);
+    if (reading !== readingDisplay) { readingDisplay = reading; resize(); }
     setPadLayout(padLayout);
     if (lost) {
       location.reload();
@@ -3067,7 +3073,7 @@ export async function createView(canvas) {
     }
     const inPlay = !!me && !camera && orbit <= 0;
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
-    lensNow = projector.card ? { blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    lensNow = projector.card ? { blur: readingDisplay ? null : smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, fovea: readingDisplay || parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
@@ -3471,6 +3477,9 @@ export async function createView(canvas) {
         // In hand: follow the holder's aim; loose: tumble with its spin.
         let at = it, yaw = (now / 1000) * (it.spin || 0), pitch = 0;
         const holder = it.holder >= 0 ? (it.holder === seat && me ? me : players[it.holder]) : null;
+        // The wearer lowers the weapon as the wrist comes up. Other players
+        // still see the item in hand.
+        if (it.holder === seat && seat >= 0 && (it.kind || object.item) === 'shoot' && (docked || deckIn || wristPreview > 0) && !xr) continue;
         if (holder) {
           // 🔫 (In your own first-person hand the thing has weight: it comes round a moment after the eye, never more than seven degrees behind, and rides the walk's bob.)
           const own = it.holder === seat && !third && !xr && !!me;
@@ -3895,7 +3904,7 @@ export async function createView(canvas) {
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
           const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
           const fw = projector.forward;
-          const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, nearZoom, wristCursor) : null;
+          const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor) : null;
           if (raised) for (let k = 0; k < 3; k++) {
             elbow[k] += (raised.elbow[k] - elbow[k]) * lockK;
             wrist[k] += (raised.wrist[k] - wrist[k]) * lockK;
@@ -4065,7 +4074,7 @@ export async function createView(canvas) {
       };
       const named = (o) => (o.code ? `$${o.code}` : o.geometry.name);
       const verb = holding ? { shoot: 'shoot', poke: 'poke', throw: 'throw' }[holding.item] : null;
-      const carry = holding
+      const carry = holding && !docked && !deckIn && !wristPreview
         ? pad
           ? `[RT] ${verb} / hold [X] drop`
           : input === 'touch'
@@ -4222,7 +4231,7 @@ export async function createView(canvas) {
                     // Target controls for the drone.
                     ...(objectHint && (focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint.split('\n').map((l) => colourRow(hintSpans(l, THEME.text))) : []),
                   ]
-                : !me ? [] // Still arriving: no seat yet, so no controls to offer.
+                : deckIn || wristPreview || !me ? [] // Reading the wrist, or still arriving: no seat yet, so no controls to offer.
                 : scheme && !moded ? [] // a game's legend is its whole hint
                 : !hint ? [] : hint.split('\n').map((l, i) =>
                     i === 0 && moded && hint.includes('\n')

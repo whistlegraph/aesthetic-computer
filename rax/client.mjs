@@ -352,7 +352,7 @@ function linkAgents(handle, now) {
   socket.onerror = () => { try { socket.close(); } catch {} };
 }
 // LT sets the optical zoom. A click of the left stick doubles it for this screen.
-let focusZoom = 1;
+let focusZoom = 1, wristMagnification = 1, readingLastFrame = false;
 const AIM_PACE = 0.45; // 🎯 how much of its pace a body keeps with the gun fully up
 const AIM_FULL = 2.2; // 🎯 the zoom at which the gun is fully up (the pace eases from 1 at no zoom to AIM_PACE here)
 // 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It stays where it is left (2026-11-29, @jeffrey: no timeout on the zoom): only the scroll back, or going behind the body, opens it, so the hand is free to tap and to look.
@@ -365,18 +365,27 @@ function releaseAim() {
 }
 let wheelLast = -Infinity, wheelPast = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
 function focusStep(elapsed) {
+  const reading = wristControls();
+  if (reading !== readingLastFrame) {
+    if (!reading) releaseAim();
+    wheelZoom = wheelPast = 0;
+    focusZoom = wristMagnification = 1;
+    readingLastFrame = reading;
+  }
   const active = !typing() && !radial.open && !chalkMode;
-  if (active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
+  if (!reading && active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
   const lt = gamepad.lt > 0.06 ? gamepad.lt : 0;
   if (!lt) ltCancelled = false;
   // LT takes ownership of a zoom left by the wheel. Its release returns to 1x.
   if (lt && !ltCancelled) wheelZoom = 0;
   const pressure = Math.max(ltCancelled ? 0 : lt, Number(keys.has('KeyZ') || aimMouse), wheelZoom); // (🖱️ the right button held is Z: aimMouse)
   const want = active ? (1 + (MAX_FOCUS_ZOOM - 1) * pressure) * (dock?.way > 0 && dock.extended ? 2 : 1) : 1;
-  const was = focusZoom;
-  focusZoom += (want - focusZoom) * (1 - Math.exp(-Math.min(0.1, elapsed) * 9));
-  if (Math.abs(focusZoom - want) < 0.002) focusZoom = want;
-  return elapsed > 0 ? Math.min(1, Math.abs(Math.log2(focusZoom / was)) / Math.min(0.1, elapsed)) : 0; // how fast the lens moves, for its whirr
+  const was = reading ? wristMagnification : focusZoom;
+  const next = was + (want - was) * (1 - Math.exp(-Math.min(0.1, elapsed) * 9));
+  const zoom = Math.abs(next - want) < 0.002 ? want : next;
+  if (reading) wristMagnification = zoom;
+  else focusZoom = zoom;
+  return elapsed > 0 ? Math.min(1, Math.abs(Math.log2(zoom / was)) / Math.min(0.1, elapsed)) : 0;
 }
 let padHolds = false, keyHolds = false; // a panel held by A or RT on a pad, or by Enter
 let lastMotionLook = null;
@@ -2847,7 +2856,7 @@ function startScreenContact(id, { target, hit }) {
   tellScreenFinger(finger, 'touch', hit);
 }
 function beginScreenFinger(e) {
-  if (dock && view.overHud(e.offsetX, e.offsetY)) return false;
+  if (wristControls() || (dock && view.overHud(e.offsetX, e.offsetY))) return false;
   const eye = view.aimOrigin(), ray = view.aimRay(e.offsetX, e.offsetY);
   if (!eye || !ray || dock?.way < 0) return false;
   const target = nearestScreen(screenTargets(dock?.id), face => panelHit(face, eye, ray, dock ? Infinity : PANEL_REACH));
@@ -2937,7 +2946,7 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture?.(e.pointerId);
   const first = !touch.active;
   // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
-  if (seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
+  if (!wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
     touch.active = true; gunFinger = e.pointerId; mouseFiring = heldKind() === 'shoot'; useQueued = true;
     if (first) void capture();
     return;
@@ -3030,26 +3039,37 @@ document.addEventListener('pointerlockchange', () => {
     if (!escFlash || unlockedAt - escFlash.at > 400) { escFlash = { color: 0xffe066, at: unlockedAt }; sfx.escStep(1); }
   }
 });
+function moveWristPointer(dx, dy, width, height) {
+  const gain = trackpadActive() ? TRACKPAD_GAIN : 1;
+  wristCursor = {
+    x: clamp(wristCursor.x + dx * gain / (width * 0.32), -1, 1),
+    y: clamp(wristCursor.y - dy * gain / (height * 0.22), -1, 1),
+  };
+}
 document.addEventListener('mousemove', (e) => {
   if (e.movementX || e.movementY) inputAt = performance.now(); // (a hand on the mouse: not idle)
   if (!locked()) {
     // A free mouse: remember where it is; the aim ray goes through it.
     const r = canvas.getBoundingClientRect();
-    if (deckOut() && mouseAt) wristCursor = { x: clamp(wristCursor.x + (e.clientX - r.left - mouseAt.x) / (r.width * 0.32), -1, 1), y: clamp(wristCursor.y - (e.clientY - r.top - mouseAt.y) / (r.height * 0.22), -1, 1) }; // 🖱️ (a free mouse moves the wrist's pointer by as much as it moves)
+    if (deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
     mouseAt = { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() };
     return;
   }
   if (prompt.open) return;
   if (downed()) return;
   if (performance.now() - mouseTakenAt < 120 || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
-  if (deckOut()) { wristCursor = { x: clamp(wristCursor.x + e.movementX / (canvas.clientWidth * 0.32), -1, 1), y: clamp(wristCursor.y - e.movementY / (canvas.clientHeight * 0.22), -1, 1) }; return; } // 🖱️ (the wrist's pointer, and the eye stays on the wrist)
+  if (deckOut()) { moveWristPointer(e.movementX, e.movementY, canvas.clientWidth, canvas.clientHeight); return; }
   // 🎯 The lens closed, the mouse turns the eye as much less as the stick does (2026-11-29: it did not, so at 2.5x a mouse was two and a half times as quick as the picture). Not at a screen gone in to, where the mouse is that screen's pointer.
   const turn = lookGain(e) / (dock ? 1 : focusZoom);
   yaw = (yaw - e.movementX * turn + 360) % 360;
   pitch = clamp(pitch - e.movementY * turn, -85, 85);
 });
-// 🖐️ A trackpad is not a mouse (2026-11-29, @jeffrey: "for macos trackpad … up the sensitivity a bit on the mouse look or … a nicer acceleration curve … different default accel curves per input device"). A mouse turns the eye the same for every count it moves, as it did (0.12° a count). A trackpad has a few centimetres to turn a whole room with, so it starts a little quicker (0.14°) and gains with the speed of the finger, to nearly twice that for a fast swipe, eased in so a slow finger is as fine as before.
-// Which it is: a page is not told. It is read from the scroll, where the two differ (a trackpad's is in fractions of a pixel, small, often with some sideways in it, and a pinch is a trackpad's alone; a wheel's comes in whole notches), and kept until the other is seen. An app that knows (AC's Mac app is told by the system which device moved) says so by setting window.raxPointerKind to 'trackpad' or 'mouse', and is believed over the guess.
+// Prefer the host's device hint. Otherwise use the most recent scroll gesture.
+const TRACKPAD_GAIN = 1.125;
+function trackpadActive() {
+  const native = window.raxPointerKind;
+  return (native === 'mouse' || native === 'trackpad' ? native : pointerKind) === 'trackpad';
+}
 let pointerKind = 'mouse', lookWas = 0;
 const notePointerKind = (e) => {
   if (e.type !== 'wheel') { pointerKind = 'trackpad'; return; } // (a gesture: Safari and the Mac app)
@@ -3060,11 +3080,10 @@ const notePointerKind = (e) => {
 addEventListener('wheel', notePointerKind, { passive: true, capture: true });
 addEventListener('gesturestart', notePointerKind, { passive: true, capture: true });
 function lookGain(e) {
-  const kind = window.raxPointerKind === 'trackpad' || window.raxPointerKind === 'mouse' ? window.raxPointerKind : pointerKind;
   const dt = clamp(e.timeStamp - lookWas, 4, 40); lookWas = e.timeStamp;
-  if (kind !== 'trackpad') return 0.12;
+  if (!trackpadActive()) return 0.12;
   const speed = Math.hypot(e.movementX, e.movementY) / dt; // counts a millisecond
-  return 0.14 * (1 + 0.9 * smooth(speed / 2.5));
+  return TRACKPAD_GAIN * 0.14 * (1 + 0.9 * smooth(speed / 2.5));
 }
 if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
@@ -3261,7 +3280,7 @@ document.addEventListener('keydown', (e) => {
   }
   // (A letter is rax's too — C's lens, F, Q — and one left to the page is an error ding on every repeat in AC's Mac app.)
   if (CONTROL_KEYS.includes(e.code) || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) e.preventDefault();
-  keys.add(e.code);
+  if (e.code !== 'KeyZ' || !e.repeat) keys.add(e.code);
   if (seat >= 0 && e.code === 'Space' && !e.repeat) {
     jumpQueued = true;
     sfx.jump();
@@ -3285,7 +3304,8 @@ document.addEventListener('keydown', (e) => {
   // (E is F as well, 2026-11-29: it is the interact key of most of what is played beside this. A piece that hears the keyboard has its E before this is reached, as it has its F; looking on, E is the drone's speed.)
   // 🔫 One rule with a gun in hand as without: the press that locks does not fire. Only a press that was a use (aimed at nothing) holds an SMG firing (keyFiring), so F on a thing is the lock alone; the mouse's button and the trigger are always the gun's.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
-    if (dock || lockOn || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
+    if (wristControls()) { if (deckOut()) pressWrist(); }
+    else if (dock || lockOn || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
     else if (focusObject) pressLock();
     else useQueued = keyFiring = true;
@@ -3353,7 +3373,11 @@ document.addEventListener('keyup', (e) => {
   if (keyHolds && (e.code === 'Enter' || e.code === 'NumpadEnter')) { keyHolds = false; panels.release(); }
 });
 document.addEventListener('mousedown', (e) => {
-  if (deckOut()) { if (!pressWrist()) stowDeck(); e.preventDefault(); return; } // 📋 (on a wrist button it is that button) // 📟 (a click puts the deck away, and is not a shot)
+  if (wristControls()) {
+    if (e.button === 0 && deckOut() && !pressWrist()) stowDeck();
+    e.preventDefault();
+    return;
+  } // 📋 (on a wrist button it is that button) // 📟 (a click puts the deck away, and is not a shot)
   // 🖼️ A click on a world panel is that panel's (panel.mjs): down now, up on the mouse's release.
   if (locked() && e.button === 0 && panels.hot && !radial.open && !prompt.open) {
     e.preventDefault();
@@ -3635,6 +3659,7 @@ function wristAction(id) {
   return true;
 }
 const deckOut = () => wristOut || !!replay?.held;
+const wristControls = () => !!wristEntry || deckOut();
 let wristXr = false; // (this frame is a headset's: step says)
 let wristHintUntil = 0;
 let deckStowedAt = -Infinity; // ⎋ (when Escape last put the deck away: that press is not Escape again)
@@ -3845,6 +3870,10 @@ addEventListener('wheel', (e) => {
   const at = performance.now(), push = Math.max(-120, Math.min(120, lines));
   if (at - wheelLast > 150) wheelPast = 0;
   wheelLast = at;
+  if (wristControls()) {
+    wheelZoom = clamp(wheelZoom + push * (e.ctrlKey ? -0.02 : 0.0045), 0, 1);
+    return;
+  }
   const drone = seat < 0;
   if (drone && (held || inHeadset || film)) return;
   const behind = drone ? droneView : third;
@@ -4338,17 +4367,22 @@ function step(now, xr) {
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   const safety = gunHeld && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
   if (!keyFiring && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
-  if (gunHeld && controller.id && !wristInput) {
-    if (trigger(rtState, rt).fired) { if (!safety) rtFiredAt = now; if (!typing() && !radial.open && !chalkMode) useQueued = true; }
+  const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
+  if (screenHasControls) {
+    useQueued = keyFiring = mouseFiring = false;
+    if (rt > TRIGGER_RESET) safetyHeld = true;
+  }
+  if (gunHeld && controller.id && !screenHasControls) {
+    if (trigger(rtState, rt).fired && !safetyHeld) { if (!safety) rtFiredAt = now; if (!typing() && !radial.open && !chalkMode) useQueued = true; }
     rtArmed = !rtState.down;
     rtCurve.push(rt); if (rtCurve.length > 64) rtCurve.shift();
     // 🔊 The squeeze is heard: a thin tone that climbs with the pressure, tight as the break comes, and gone as the trigger is let back.
     sfx.squeeze(safety ? 0 : rt, TRIGGER_BREAK, rtArmed);
-  } else { rtState.down = wristInput && rt > TRIGGER_RESET; rtArmed = !rtState.down; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
-  if (gamepad.use && !deckOut() && seat >= 0 && !typing() && !radial.open && !chalkMode && holding() && !(gunHeld && controller.id))
+  } else { rtState.down = screenHasControls && rt > TRIGGER_RESET; rtArmed = !rtState.down; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
+  if (gamepad.use && !screenHasControls && seat >= 0 && !typing() && !radial.open && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
   // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS). The trigger is down from its break until it is back under its reset, the same two points as a single shot's (2026-11-29: it also went on from 0.5, the browser's "pressed"); the key only if its press was a use and not a lock.
-  if (gunHeld && !safety && !safetyHeld && !wristInput && heldAuto() && !typing() && !radial.open && !chalkMode && !dock && (keyFiring || mouseFiring || (controller.id && rtState.down)))
+  if (gunHeld && !safety && !safetyHeld && !screenHasControls && heldAuto() && !typing() && !radial.open && !chalkMode && !dock && (keyFiring || mouseFiring || (controller.id && rtState.down)))
     useQueued = true;
   if (safety) {
     if (useQueued && player?.alive && !wristInput) safetyClick(now);
@@ -4629,7 +4663,7 @@ function step(now, xr) {
       ) * aimPace,
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || player?.onGround === false)) ? 1 : 0,
-      use: useQueued && !safety,
+      use: useQueued && !safety && !screenHasControls,
       drop: dropQueued,
       chalk: (() => {
         const at = chalkPoint();
@@ -5042,7 +5076,7 @@ function step(now, xr) {
       : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: String(BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))), color: 0xffe066, tag: 'clock', edgeOnly: true }) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, bikes: snapshot?.bikes || [],
-    trigger: gunHeld ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,
@@ -5152,7 +5186,8 @@ function step(now, xr) {
       ? (controller.layout.startsWith('m30') ? 'C push' : 'RT push') : '',
     wristPiece: (deckOut() || worn) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
-    nearZoom: spectatorShot ? 1 : focusZoom,
+    nearZoom: spectatorShot || wristControls() ? 1 : focusZoom,
+    wristMagnification,
     scanner: seat < 0 && sheetOpen && !droneView && !spectatorShot && !touring && !dock && !nearing && !held && !film && !typing() && focusZoom > 1.05,
     steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)
     removeArmed:
