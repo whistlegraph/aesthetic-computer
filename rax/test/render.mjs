@@ -260,7 +260,7 @@ try {
     await page.screenshot({ path: new URL(`flat-${backend}-near.png`, shots).pathname });
     await context.close();
   }
-  // 🚫 With neither WebGPU nor WebGL 2 the page says so and stops.
+  // A browser without either GPU API still draws the world on a 2D canvas.
   {
     const context = await browser.newContext({ viewport: { width: 640, height: 400 } });
     await context.addInitScript(() => {
@@ -270,12 +270,21 @@ try {
     });
     const page = await context.newPage();
     await page.route('**/rax/render-test?*', (r) => r.fulfill({ contentType: 'text/html', body: fixture }));
-    const refused = [];
-    page.on('pageerror', (e) => refused.push(e.message));
+    page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(base + 'render-test?lens=0&fovea=0');
-    await page.waitForFunction(() => document.querySelector('canvas')?.dataset.engine === 'none');
-    assert.ok(refused.some((m) => /needs WebGPU or WebGL 2/.test(m)), 'the page says it needs WebGPU or WebGL 2');
-    await page.screenshot({ path: new URL('flat-none.png', shots).pathname });
+    await page.waitForFunction(() => window.ready);
+    assert.equal(await page.locator('#game').getAttribute('data-engine'), 'canvas2d');
+    const surface = await page.evaluate(() => {
+      const canvas = document.querySelector('#game');
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      const colors = new Set();
+      for (let i = 0; i < data.length; i += 4) colors.add(data[i] << 16 | data[i + 1] << 8 | data[i + 2]);
+      return { colors: colors.size, triangles: canvas.raxStats.triangles };
+    });
+    assert.ok(surface.triangles > 0 && surface.colors > 16, 'world geometry reached the framebuffer');
+    const before = await page.screenshot({ path: new URL('flat-canvas2d.png', shots).pathname });
+    await page.evaluate(() => view.render({ ...state, me: { ...state.me, yaw: 90 } }));
+    assert.ok(!before.equals(await page.screenshot()), 'turning the camera changes the software frame');
     await context.close();
   }
   // The flat picture, exact colours: the two cards must agree.

@@ -204,9 +204,9 @@ WebSockets and an explicit static-file allowlist. `client.mjs` handles input and
 network state; `view.mjs` draws through Oskiewar's shared scene contract (`xbox/live/scene3d.mjs`).
 The new shared `scene3d-webgpu.mjs` host uses one bounded vertex buffer, one
 render pass and one triangle draw per frame, with a real depth buffer.
-WebGPU is selected asynchronously; browsers without an adapter use Oskiewar's
-existing WebGL 2 host, with antialiasing disabled for this game. Device loss
-reloads the renderer. Other Oskiewar hosts keep their existing defaults.
+Rax tries WebGPU, then WebGL 2. If both fail, a 2D canvas draws the same
+projected world and HUD with a software depth buffer and textured triangles.
+The software path uses a lower resolution and omits lens effects and shadows.
 
 `presentation.mjs` keeps displayed movement separate from physics. Local position
 interpolation adds one simulation tick (16.7 ms) of visual delay. Corrections over

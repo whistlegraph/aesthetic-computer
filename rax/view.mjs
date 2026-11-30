@@ -355,38 +355,6 @@ function thumbPixels(b64) {
 const shadowInk = (label) =>
   Array.from({ length: label.length + 1 }, () => ({ r: 24, g: 24, b: 24 }));
 
-// 🚫 Neither WebGPU nor WebGL 2: the page says so in its own hand, sized to
-// the screen it is on (a television across a room reads it), with what each
-// one answered underneath, and what to do.
-function needsCard(canvas, why = []) {
-  const board = canvas.cloneNode(false); // (a failed start can already own the canvas)
-  canvas.replaceWith(board);
-  board.dataset.engine = 'none';
-  const g = board.getContext('2d');
-  if (!g) return;
-  const ratio = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1);
-  const w = board.width = Math.round((board.clientWidth || 640) * ratio), h = board.height = Math.round((board.clientHeight || 360) * ratio);
-  const unit = Math.max(12, Math.min(w / 34, h / 16));
-  g.fillStyle = '#0b0d1a'; g.fillRect(0, 0, w, h);
-  // A faint floor of dots, as the studio's is.
-  g.fillStyle = '#1b2040';
-  for (let y = unit; y < h; y += unit * 2) for (let x = unit; x < w; x += unit * 2) g.fillRect(Math.round(x), Math.round(y), Math.max(2, unit / 8), Math.max(2, unit / 8));
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  const line = (text, y, size, ink) => {
-    g.font = `${Math.round(size)}px ui-monospace, Menlo, Consolas, monospace`;
-    // (A line too long for the screen is drawn smaller, never cut.)
-    const wide = g.measureText(text).width, most = w - unit * 2;
-    if (wide > most) g.font = `${Math.max(9, Math.floor(size * most / wide))}px ui-monospace, Menlo, Consolas, monospace`;
-    g.fillStyle = ink; g.fillText(text, w / 2, y);
-  };
-  const secure = typeof isSecureContext === 'undefined' || isSecureContext;
-  line('rax', h / 2 - unit * 3.2, unit * 2.4, '#ff5fa2');
-  line('this browser cannot draw the world', h / 2 - unit * 0.6, unit * 1.15, '#f2f2f2');
-  line(secure ? 'it needs WebGPU or WebGL 2: try a current Chrome, Edge, Safari or Firefox' : 'open it over https (or on localhost): WebGPU is only given to a secure page',
-    h / 2 + unit * 1.1, unit * 0.7, '#9aa3d8');
-  why.slice(0, 2).forEach((text, n) => line(text.slice(0, 96), h / 2 + unit * (2.6 + n * 0.9), unit * 0.5, '#5b6296'));
-}
-
 export async function createView(canvas) {
   let host, backend;
   let lost = false;
@@ -405,7 +373,7 @@ export async function createView(canvas) {
   // older phones): the same lens, shadows, textures and glaze from the same
   // triangles (lens-host.mjs, lens-host-gl.mjs). ?gl asks for WebGL 2 anyway.
   const wantGL = typeof location !== 'undefined' && new URLSearchParams(location.search).has('gl');
-  const why = []; // what each one said, for the page that has neither
+  const why = [];
   if (!wantGL) {
     try {
       host = await LensScene3D.create(canvas, options);
@@ -434,9 +402,24 @@ export async function createView(canvas) {
     }
   }
   if (!host) {
-    console.error('rax needs WebGPU or WebGL 2.', ...why);
-    needsCard(canvas, why);
-    throw new Error('rax needs WebGPU or WebGL 2');
+    try {
+      const { CanvasScene } = await import('./scene-canvas.mjs');
+      const fresh = canvas.cloneNode(false);
+      host = new CanvasScene(fresh, options);
+      canvas.replaceWith(fresh);
+      canvas = fresh;
+      backend = 'canvas2d';
+      console.warn('rax: using software rendering.', ...why);
+    } catch (error) {
+      why.push(`Canvas: ${error?.message || error}`);
+      console.error('rax could not start a renderer.', ...why);
+      const message = document.createElement('p');
+      message.setAttribute('role', 'alert');
+      message.textContent = 'Rax could not start a drawing surface. Reload to try again.';
+      Object.assign(message.style, { position: 'fixed', inset: '40% 1rem auto', textAlign: 'center', color: 'white' });
+      canvas.replaceWith(message);
+      throw new Error('rax could not start a renderer');
+    }
   }
   canvas.dataset.engine = backend;
   const projector = new Projector(host.scene);
@@ -2035,13 +2018,16 @@ export async function createView(canvas) {
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const orbitInset = 22; // Prompt pixels from the paper edge to the reticle center.
   function resize() {
+    // Bound software pixel work on a TV, including when Rax sits under the prompt.
+    const softwareScale = (w, h) => backend === 'canvas2d' ? Math.max(w / 480, h / 360) : 0;
     if (grid) {
       // Pixel-matched to the prompt (2026-11-03): one buffer pixel is one of
       // the prompt's buffer pixels, on the same grid. The prompt's canvas sits
       // at (left, top) in CSS pixels; our canvas starts a fraction of a pixel
       // before the viewport's edge so the two grids coincide, and fills past
       // the far edge. The HUD unit is then 1, the prompt's own font size.
-      const p = Math.max(0.5, grid.pixel);
+      const paperPixel = Math.max(0.5, grid.pixel);
+      const p = Math.max(paperPixel, softwareScale(innerWidth, innerHeight));
       const shift = (v) => {
         const r = ((v % p) + p) % p;
         return r ? r - p : 0;
@@ -2051,9 +2037,9 @@ export async function createView(canvas) {
       const cols = Math.ceil((innerWidth - left) / p),
         rows = Math.ceil((innerHeight - top) / p);
       paperLeft = Math.round((grid.left - left) / p);
-      paperRight = Number.isFinite(grid.width) ? cols - paperLeft - grid.width : 0;
+      paperRight = Number.isFinite(grid.width) ? cols - paperLeft - Math.round(grid.width * paperPixel / p) : 0;
       paperBottom = Number.isFinite(grid.height)
-        ? rows - Math.round((grid.top - top) / p) - grid.height : 0;
+        ? rows - Math.round((grid.top - top) / p) - Math.round(grid.height * paperPixel / p) : 0;
       Object.assign(canvas.style, {
         position: 'absolute',
         left: `${left}px`,
@@ -2074,7 +2060,7 @@ export async function createView(canvas) {
     // detail. A 1x screen keeps whole CSS pixels.
     const step = Math.max(1, Math.floor(Math.min(width / 640, height / 360)));
     // (Standing alone, a controller's L4 and R4 make it chunkier or sharper: density below.)
-    const scale = Math.max(0.5, Math.min(8, step * (devicePixelRatio >= 1.5 ? 0.75 : 1) * 0.8 ** density));
+    const scale = Math.max(0.5, softwareScale(width, height), Math.min(8, step * (devicePixelRatio >= 1.5 ? 0.75 : 1) * 0.8 ** density));
     host.resize(Math.ceil(width / scale), Math.ceil(height / scale));
     aspect = width / height;
     pixelScale = scale;
@@ -2987,8 +2973,8 @@ export async function createView(canvas) {
     projector.chunk = chunk;
     projector.fuzz = fuzz;
     projector.decayAt = now;
-    projector.card = !xr;
-    projector.under = projector.card ? 1 : 0;
+    projector.card = !xr && backend !== 'canvas2d';
+    projector.under = xr ? 0 : 1;
     // 🪐 How much each hung planet is the place the eye is at: 1 on it and close by, 0 from 30 m off.
     const hungNear = hung.map((b) => { const t = Math.min(1, Math.max(0, (Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z) - b.r - 6) / 24)); return 1 - t * t * (3 - 2 * t); });
     const onHung = Math.max(0, ...hungNear);
@@ -6769,7 +6755,7 @@ export async function createView(canvas) {
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
     else host.present({ clear: sky, shadow, lens: lensNow, metal: metalNow });
     metalNow = null;
-    if (!xr && gpu.queued < 64) {
+    if (!xr && host.device && gpu.queued < 64) {
       const handed = performance.now();
       gpu.queued++;
       const done = () => {

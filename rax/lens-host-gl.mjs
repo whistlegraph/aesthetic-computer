@@ -289,7 +289,8 @@ function program(gl, vertex, fragment, names) {
 export class LensScene3DGL {
   static async create(canvas, options = {}) {
     // (No antialias: the lens does its own. No alpha: the page behind never shows.)
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false })
+      || canvas.getContext('webgl2', { antialias: false });
     if (!gl) throw new Error('WebGL 2 unavailable');
     return new LensScene3DGL(canvas, gl, options);
   }
