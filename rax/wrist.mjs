@@ -28,7 +28,8 @@ import { SCREEN_SPAN, screenDetail, screenRows } from './screen-lod.mjs';
 // how far off the eye stands, gone in to it. `fill`: how much of the picture,
 // the longer way, its face then takes: most of it, with the room still seen
 // all round.)
-export const WRIST = { w: 0.12, h: 0.0675, back: 0.09, proud: 0.066, eye: 0.3, fill: 0.8 };
+// (`proud` is more than the forearm and the band are from the bone's line to their corners: both are square in section (the band 0.118 by 0.124, so 0.086 to a corner), and the face is not turned with them, so at 0.066 a corner of each came up through the face and lay across it: 2026-11-29.)
+export const WRIST = { w: 0.12, h: 0.0675, back: 0.09, proud: 0.094, eye: 0.3, fill: 0.8 };
 // The coarsest grid on which a tape is the room itself, drawn small (below): on a coarser one, farther off, it is the map.
 export const TAPE_COLS = 64;
 

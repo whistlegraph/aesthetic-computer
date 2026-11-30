@@ -1173,7 +1173,7 @@ export async function createView(canvas) {
   const ADS_LOW = 0.2, modelTops = new WeakMap();
   const topOfModel = (v) => { let top = modelTops.get(v); if (top === undefined) { top = 0; for (let k = 1; k < v.length; k += 6) if (v[k] > top) top = v[k]; modelTops.set(v, top); } return top; };
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
-  const wristSlab = model(({ box }) => box(0, 0, 0.013, WRIST.w + 0.014, WRIST.h + 0.014, 0.022, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
+  const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
   let wristIn = 0, wristSeen = null;
   // 📼 The tape's own camera (wrist.mjs insetTriangles), and what the room is made of this frame, kept as it is drawn so the tape can draw the same room again from that camera (`roomRec` while it is being kept).
   const tapecam = new Projector(host.scene), roomParts = [];
@@ -5094,11 +5094,13 @@ export async function createView(canvas) {
     }
     // ⌚ (Gone in to the wrist with a tape on it: what the deck says, under the face. The word and how to put it away at the right, how fast the tape is going and which camera it is at the left, as under a death's own tape.)
     if (wristShown?.live && wristIn > 0.6 && !replaying && !xr && !bare) {
-      const { unit } = hud, on = Math.floor(now / 400) % 2, hh = Math.round(Math.min((WRIST.fill * H) / 2, (WRIST.fill * W * WRIST.h) / (2 * WRIST.w))), hw = Math.round((hh * WRIST.w) / WRIST.h), rate = wristShown.live.rate ?? 1;
+      // ⌚ What the wrist is playing, as a line of the HUD: at the foot of the screen in the middle, in a place the screen's packing gives it (2026-11-29, @jeffrey: "the ui that appears is below it and off screen but should be part of my hud"). It stood a fixed way under the face, which on a tall or small window is past the bottom edge.
+      const { unit } = hud, on = Math.floor(now / 400) % 2, rate = wristShown.live.rate ?? 1;
+      const line = [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: me?.alive === false ? 'replay' : `${wristShown.live.whole ? 'game' : 'replay'}  esc: back`, color: 0xffffff }, { text: rate < 0.99 ? '   > ' : '   >> ', color: 0x7dff7a }, { text: `x${rate < 0.99 ? rate.toFixed(2) : '1'}  cam ${(wristShown.live.pass || 0) + 1}`, color: 0x9aa0b0 }];
+      const wide = Math.ceil(spanWidthOf(line, unit)), at = hudPack.reserve('wrist', 'bc', wide + 2 * unit, 12 * unit);
       const m = model(({ rect: worldRect, text }) => {
-        const rect = flip(worldRect), y = -hh - 22 * unit;
-        drawSpans({ rect, text }, [{ text: on ? '* ' : '  ', color: 0xff3b3b }, { text: me?.alive === false ? 'replay' : `${wristShown.live.whole ? 'game' : 'replay'}  esc: back`, color: 0xffffff }], hw - 96 * unit, y, unit, { shadow: INK });
-        drawSpans({ rect, text }, [{ text: rate < 0.99 ? '> ' : '>> ', color: 0x7dff7a }, { text: `x${rate < 0.99 ? rate.toFixed(2) : '1'}  cam ${(wristShown.live.pass || 0) + 1}`, color: 0x9aa0b0 }], -hw + 40 * unit, y, unit, { shadow: INK });
+        const rect = flip(worldRect);
+        drawSpans({ rect, text }, line, at.x + at.w / 2 - W / 2, H / 2 - at.y - 2 * unit, unit, { shadow: INK });
       });
       projector.overlay(m, W, H);
     }

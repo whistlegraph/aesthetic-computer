@@ -270,7 +270,7 @@ test('raised, the hand is never between the eye and the face, however the body s
     // 💪 The forearm under it: the face lies along the bone, and stands off it by more than the sleeve is thick, so no part of the arm comes up through the face.
     const bone = [wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]], long = Math.hypot(...bone);
     assert.ok(Math.abs((bone[0] * n[0] + bone[1] * n[1] + bone[2] * n[2]) / long) < 0.06, `yaw ${yaw}: the face lies along the forearm`);
-    assert.ok(WRIST.proud > 0.0625, 'and stands clear of the sleeve (a forearm is 0.125 through at its thickest)');
+    assert.ok(WRIST.proud > Math.hypot(0.118, 0.124) / 2 + 0.004 && WRIST.proud > Math.hypot(0.125, 0.13) / 2, 'and stands clear of the band and the sleeve whichever way they are turned about the bone (their sections are square: it is their corners that reach farthest)');
     // Every point of the hand's block, on a grid through it: seen from the eye, where on the face's own plane it falls.
     const N = 6, E = Math.hypot(eye.x - pose.x, eye.y - pose.y, eye.z - pose.z);
     for (let a = 0; a <= N; a++) for (let b = 0; b <= N; b++) for (let c = 0; c <= N; c++) {
