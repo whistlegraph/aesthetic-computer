@@ -7,6 +7,7 @@ import { rackFor } from '../armory.mjs';
 // One body alone in a room (waiting), holding a gun: house or its own.
 const armed = (house = true) => {
   const m = new Match(), seat = m.join();
+  m.nearOpponent = true;
   const [gun] = rackFor('lobby');
   const thing = house ? gun : { ...gun, id: 'made-gun', house: false };
   m.setObjects([thing]);
@@ -101,6 +102,7 @@ test('off a platform a round meets no wall and no floor: only the block', () => 
 
 test('an SMG fires for as long as its trigger is held, each round a step further along its arpeggio, and a breath starts it over', () => {
   const m = new Match(), seat = m.join();
+  m.nearOpponent = true;
   const smg = rackFor('lobby').find((o) => o.auto);
   assert.ok(smg && smg.item === 'shoot', 'there is one on the rack');
   m.setObjects([smg]);
@@ -121,4 +123,23 @@ test('an SMG fires for as long as its trigger is held, each round a step further
   assert.ok(m.held(seat), 'still in hand');
   hold();
   assert.equal(shots().at(-1).arp, 0, 'let go and pulled again, the run starts over');
+});
+
+test('wave safety consumes no round until an enemy materializes and returns on the last kill', () => {
+  const { m, seat, it } = armed();
+  m.waves = true;
+  const shooter = m.seats[seat], ammo = it.ammo, ready = it.ready;
+  m.headsOwed = 3;
+  m.useItem(shooter, { use: true });
+  assert.equal(m.snapshot().gunSafe, true);
+  assert.deepEqual([it.ammo, it.ready, m.bullets.length], [ammo, ready, 0]);
+  assert.equal(m.events.filter(e => e.type === 'safety').length, 1);
+  m.heads.push(m.skyArrival());
+  assert.equal(m.snapshot().gunSafe, false);
+  m.useItem(shooter, { use: true });
+  assert.equal(it.ammo, ammo - 1);
+  m.heads = [];
+  assert.equal(m.snapshot().gunSafe, true);
+  m.waves = false; m.nearOpponent = false;
+  assert.equal(m.gunSafe, true);
 });

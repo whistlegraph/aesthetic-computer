@@ -365,7 +365,7 @@ function releaseAim() {
 }
 let wheelLast = -Infinity, wheelPast = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
 function focusStep(elapsed) {
-  const active = !typing() && !menu && !radial.open && !chalkMode;
+  const active = !typing() && !radial.open && !chalkMode;
   if (active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
   const lt = gamepad.lt > 0.06 ? gamepad.lt : 0;
   if (!lt) ltCancelled = false;
@@ -484,7 +484,7 @@ function idlePlayerCamera(now, body) {
     return null;
   }
   const idle = now - inputAt >= IDLE_MS && !document.hidden && document.hasFocus() &&
-    !joining() && !dock && !lockOn && !menu && !typing() && !chalkMode && !rideMoving(now) && !scheme();
+    !joining() && !dock && !lockOn && !typing() && !chalkMode && !rideMoving(now) && !scheme();
   if (!idle) {
     if (!idleEntry?.shot) return null;
     idleEntry.exitAt ??= now;
@@ -1095,7 +1095,7 @@ function ambientState(at, f) {
   const place = placeOf(room) || { x: 0, z: 0 }, day = sun(skyPhase());
   const air = weather && at.y >= 0 && !scheme() ? airAt(weather, at.x + place.x, at.y, at.z + place.z, Date.now() / 1000, { day }) : null;
   const wind = air ? Math.hypot(air.x, air.y, air.z) : 0, roof = platformSlab();
-  const lee = Math.max(0, Math.min(1, 1 - (Math.hypot(at.x - CLOCK.x, at.z - CLOCK.z) - CLOCK.r) / 8));
+  const lee = PLAIN_ROOF ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(at.x - CLOCK.x, at.z - CLOCK.z) - CLOCK.r) / 8));
   const brink = roof && at.y > 0 ? slabEdge(roof, at.x, at.z) : Infinity, rim = brink < 6 ? 1 - Math.max(0, brink) / 6 : 0;
   const exposure = (roof ? 0.25 + 0.4 * Math.min(1, Math.max(0, at.y) / 15) + 0.35 * rim : 0.15) * (1 - 0.7 * lee);
   const body = seat >= 0 ? (player?.alive !== false ? player : null) : freecam;
@@ -1340,7 +1340,7 @@ function goIn(id, face) {
 // ⌨️ The panel this page has stepped in to, if its piece hears a keyboard; the keys it holds there (let go when the eye comes out, so no note is left sounding); and the keys rax keeps while inside.
 const INSIDE_KEYS = new Set(['Escape', 'Tab']), pieceKeys = new Map();
 const keyPanel = () => {
-  if (!dock || dock.way < 0 || prompt.open || chat.open || menu || radial.open || chalkMode || typing()) return null;
+  if (!dock || dock.way < 0 || prompt.open || chat.open || radial.open || chalkMode || typing()) return null;
   const panel = panels.list.find((p) => !p.hidden && `panel:${p.id}` === dock.id);
   return panel?.takesKeys ? panel : null;
 };
@@ -1406,11 +1406,11 @@ function moveTargetCursor(elapsed) {
     const dx = ((yaw - dock.headYaw + 540) % 360) - 180, dy = pitch - dock.headPitch;
     yaw = dock.headYaw;
     pitch = dock.headPitch;
-    if (dock.way < 0 || typing() || menu || radial.open) return;
+    if (dock.way < 0 || typing() || radial.open) return;
     const rate = Math.max(dock.face.cols, dock.face.rows) / 1.1;
     if (dx || dy || sx || sy) dock.cursor = cursorStep(dock.cursor, dock.face,
       -dx * dock.perDegree + sx * rate * dt, -dy * dock.perDegree + sy * rate * dt);
-  } else if (lockOn && !typing() && !menu && !radial.open) {
+  } else if (lockOn && !typing() && !radial.open) {
     lockOn.cursor.x = clamp(lockOn.cursor.x + sx * dt / 1.1, 0, 1);
     lockOn.cursor.y = clamp(lockOn.cursor.y + sy * dt / 1.1, 0, 1);
   }
@@ -1432,7 +1432,7 @@ function carry(elapsed, now, turned) {
       x: dock.returnEye.x + player.x - dock.bodyAt.x, y: dock.returnEye.y + player.y - dock.bodyAt.y,
       z: dock.returnEye.z + player.z - dock.bodyAt.z } : dock.from;
     dock.eye = glide(from, dock.to, e);
-    const looking = dock.way > 0 && !typing() && !menu && !radial.open && !chalkMode;
+    const looking = dock.way > 0 && !typing() && !radial.open && !chalkMode;
     const spring = 1 - Math.exp(-dt * 12);
     dock.peekX += ((looking ? gamepad.right : 0) - dock.peekX) * spring;
     dock.peekY += ((looking ? gamepad.fwd : 0) - dock.peekY) * spring;
@@ -1495,9 +1495,7 @@ function removeAimed() {
     sfx.refuse();
   }
 }
-let menu = null,
-  codeHistory = [],
-  menuStickAt = 0;
+let codeHistory = [];
 let objects = [],
   owner = null,
   builder = false,
@@ -1950,7 +1948,7 @@ function tendWarm() {
 // What was known of a room's match goes when the body leaves it: its
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false) {
-  replayLog = []; replay = null; lastTape = null; wristOut = false; wristTab = 'map';
+  replayLog = []; replay = null; lastTape = null; wristOut = false; wristEntry = null; wristTab = 'map';
   history = [];
   pending = [];
   player = null;
@@ -2176,10 +2174,7 @@ function connect(adopt = null) {
     if (data.type === 'handle-history' && Array.isArray(data.items)) {
       handleHistory = data.items;
       historyPending = false;
-      if (menu) {
-        menu.items = menuItems();
-        menu.selected = Math.min(menu.selected, menu.items.length - 1);
-      }
+
     }
     if (data.type === 'hands' && typeof data.id === 'string' && handsValid(data.hands) && headValid(data.head)) farHands.set(data.id, { seat: data.seat, hands: handsUnpacked(data.hands), head: data.head || null, ride: Number.isInteger(data.ride) ? data.ride : null, at: performance.now() });
     // 📣 A new rax is shipping: this room goes in `seconds`, and the page comes back to the new one by itself. Said on the top line until it does.
@@ -2363,12 +2358,13 @@ function connect(adopt = null) {
       eventId = event.id;
       if (data.tick - event.tick > 15) continue;
       view.effect(event);
+      if (event.type === 'safety' && event.seat === seat) safetyClick(performance.now());
       if (event.type === 'launch') sfx.launch();
       if (event.type === 'blast') sfx.blast();
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
       if (event.type === 'streak' && event.seat === seat && seat >= 0) { streakNote = { n: event.n, at: performance.now() }; sfx.streak(event.n); }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
-        wristOut = false;
+        wristOut = false; wristEntry = null;
         replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, log: replayLog.slice(), full: false };
       }
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
@@ -2406,7 +2402,7 @@ function connect(adopt = null) {
       // 🦷 A boss: a round into it is brass struck (the ricochet's own knock, lower); a stage breaking is a blast; out of the tower it is the bell's low note; ended, the long chord.
       if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
       if (event.type === 'bossstage') { sfx.blast(); sfx.streak(3); }
-      if (event.type === 'boss') sfx.bell({ x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, 2, 3);
+      if (event.type === 'boss') sfx.bell(event.at || player || freecam, 2, 3);
       if (event.type === 'bossdown') { sfx.blast(); sfx.streak(7); }
       if (event.type === 'downed' && event.eye === myEye && seat < 0) {
         freecam = { ...freecam, x: DRONE_HOME.x, y: DRONE_HOME.y, z: DRONE_HOME.z, vx: 0, vy: 0, vz: 0 };
@@ -2464,7 +2460,7 @@ function connect(adopt = null) {
     prediction = null;
     resetPrediction = false;
     pending = [];
-    replayLog = []; replay = null; lastTape = null; wristOut = false; wristTab = 'map';
+    replayLog = []; replay = null; lastTape = null; wristOut = false; wristEntry = null; wristTab = 'map';
     history = [];
     presentation.reset(null);
     playback.reset();
@@ -2531,38 +2527,16 @@ function menuItems() {
   // Everything your handle has made that fits the space, from any session,
   // with what this room remembers for you; newest first, a code once.
   const time = (at) => (typeof at === 'number' ? at : Date.parse(at) || 0);
-  const thumbs = new Map(handleHistory.map((h) => [h.code, h.thumb]));
   const seen = new Set();
   const list = [
     ...codeHistory.map((h) => ({ code: h.code, at: time(h.at), label: `$${h.code} ${h.name.toLowerCase()} v${h.version}${h.kind && h.kind !== 'object' ? ' · ' + h.kind : ''}` })),
     ...handleHistory.map((h) => ({ code: h.code, at: time(h.at), label: `$${h.code} ${h.name.toLowerCase()}` })),
   ]
     .sort((a, b) => b.at - a.at)
-    .filter((h) => !seen.has(h.code) && seen.add(h.code))
-    .map((h) => ({ ...h, thumb: thumbs.get(h.code) || null }));
+    .filter((h) => !seen.has(h.code) && seen.add(h.code));
   return list.length
     ? list.map((h) => ({ ...h, act: () => { builds.ask({ type: 'restore', code: h.code }, `$${h.code}`, room); sfx.buildAsk(); } }))
     : [{ label: historyPending ? 'loading' : 'nothing made yet', act: () => {} }];
-}
-function toggleMenu() {
-  if (menu) return closeMenu();
-  if (seat >= 0 && !buildBodyReady()) return;
-  historyPending = !handleHistory.length;
-  send({ type: 'handle-history' });
-  menu = { kind: 'history', tabs: ['$'], tab: 0, items: menuItems(), selected: 0 };
-  closeBuild();
-  releaseInput();
-  sfx.ringOpen();
-}
-function closeMenu() {
-  menu = null;
-  sfx.ringBack();
-}
-function chooseMenu() {
-  const item = menu?.items[menu.selected];
-  sfx.ringPick(0);
-  menu = null;
-  item?.act();
 }
 function holding() {
   return !!snapshot?.items?.some((it) => it.holder === seat && seat >= 0);
@@ -2599,12 +2573,6 @@ function goalGunCode() {
   // (Always by its code: the one lying loose, or else any gun the room has, as while the only one is away being loaded again.)
   const code = o?.code || objects.find((x) => x.item === 'shoot' && x.code)?.code;
   return code ? `$${code}` : 'gun';
-}
-function goalHead() {
-  const from = player || freecam;
-  let best = null, near = Infinity;
-  for (const [, x, y, z] of snapshot?.heads || []) { const d = Math.hypot(x - from.x, y - from.y, z - from.z); if (d < near) { near = d; best = { x, y, z }; } }
-  return best;
 }
 function submitPrompt(gesture = true) {
   if (!buildBodyReady() || !prompt.text.trim()) return false;
@@ -2753,11 +2721,11 @@ const sampleAudience = startRaxAudience(window, {
   socket: () => ws && !ws.left && ws.readyState <= WebSocket.OPEN ? ws : null,
   send: message => ws?.audienceIdentified && send(message),
 });
-const touchMode = () => (seat < 0 || down || radial.open || menu ? null : chalkMode ? 'chalk' : typing() ? 'typing' : canBike() ? 'play' : null);
+const touchMode = () => (seat < 0 || down || radial.open ? null : chalkMode ? 'chalk' : typing() ? 'typing' : canBike() ? 'play' : null);
 // 👆 A tap on the play surface is an order, as in a game of units: a place on the ground, and the body walks there; a gun lying loose, and it walks on to it (which takes it up); a head, with a gun in hand, and it turns to the head and fires. A stick moved, or a second tap, replaces the order.
 let tapWalk = null, tapFireAt = 0;
 function tapOrder(x, y, now) {
-  if (seat < 0 || !player || down || dock || typing() || menu || chalkMode) return;
+  if (seat < 0 || !player || down || dock || typing() || chalkMode) return;
   const ray = view.aimRay(x, y), from = view.aimOrigin() || player;
   if (!ray) return;
   const near = (to) => { const d = [to.x - from.x, to.y - from.y, to.z - from.z], n = Math.hypot(...d) || 1; return (d[0] * ray.x + d[1] * ray.y + d[2] * ray.z) / n; }; // (the cosine of how far off the tap a thing is)
@@ -2977,7 +2945,7 @@ function trackScreenFinger(e, lift = false) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (!touchy(e)) return;
-  if (downed() && !menu && !typing()) { e.preventDefault(); return; }
+  if (downed() && !typing()) { e.preventDefault(); return; }
   const mode = view.headsetHit(e.offsetX, e.offsetY);
   if (mode) { headsetTap = { id: e.pointerId, mode }; canvas.setPointerCapture(e.pointerId); return; }
   e.preventDefault();
@@ -2985,25 +2953,15 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (view.pairHit(e.offsetX, e.offsetY)) return askAccount('account');
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
-  if (!typing() && !chalkMode && !menu && !radial.open && beginScreenFinger(e)) {
+  if (!typing() && !chalkMode && !radial.open && beginScreenFinger(e)) {
     touch.active = true;
     void sfx.wake();
-    return;
-  }
-  // An open menu takes the tap: a row is chosen, anywhere off the panel closes it.
-  if (menu) {
-    const row = view.menuHit(e.offsetX, e.offsetY);
-    if (row === null) closeMenu();
-    else if (row >= 0) {
-      menu.selected = row;
-      chooseMenu();
-    }
     return;
   }
   canvas.setPointerCapture?.(e.pointerId);
   const first = !touch.active;
   // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
-  if (seat >= 0 && holding() && !typing() && !radial.open && !menu && ((touch.stick && touch.look) || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
+  if (seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
     touch.active = true; gunFinger = e.pointerId; mouseFiring = heldKind() === 'shoot'; useQueued = true;
     if (first) void capture();
     return;
@@ -3020,7 +2978,7 @@ canvas.addEventListener('pointermove', (e) => {
 const motionHost = hosted && document.referrer && new URL(document.referrer).origin === location.origin ? window.parent : window;
 const gyro = gyroLook(motionHost,
   () => touch.active && sheetOpen && !document.hidden && !down &&
-    !typing() && !menu && !radial.open && !dock && !lockOn && !screenFingers.size && !fixedCamera() && !away && !resting,
+    !typing() && !radial.open && !dock && !lockOn && !screenFingers.size && !fixedCamera() && !away && !resting,
   (dx, dy) => {
     yaw = (yaw + dx / focusZoom + 360) % 360;
     pitch = clamp(pitch + dy / focusZoom, -85, 85);
@@ -3030,7 +2988,7 @@ window.addEventListener('pagehide', e => { if (!e.persisted) gyro.dispose(); els
 // 📵 Motion control is off on phones for now (2026-11-28, @jeffrey, while the touch controls are worked on): turning the phone no longer turns the look, and the motion permission is not asked for. ?motion brings it back to try.
 const MOTION_LOOK = query.has('motion');
 function enablePhoneLook() {
-  if (MOTION_LOOK && sheetOpen && !typing() && !menu && !radial.open) void gyro.enable();
+  if (MOTION_LOOK && sheetOpen && !typing() && !radial.open) void gyro.enable();
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
@@ -3085,10 +3043,10 @@ document.addEventListener('pointerlockchange', () => {
   // ⎋ (Gone in to the wrist with the mouse held, Escape is the wrist's: wrist.mjs escapeStep. A browser ends the lock on Escape by itself and nothing can stop it, and some never hand the key over: so a lock that ends with the deck out puts the deck away, and that is all the press did. The lock is asked for again at once; where the browser will not give it back without a click, the next click takes it as any click does.)
   if (!locked() && deckOut() && document.hasFocus()) {
     stowDeck(true); sfx.ringBack();
-    if (!prompt.open && !chat.open && !menu) Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {});
+    if (!prompt.open && !chat.open) Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {});
     return;
   }
-  if (!locked() && performance.now() - deckStowedAt < 450 && !prompt.open && !chat.open && !menu && document.hasFocus()) { Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {}); return; }
+  if (!locked() && performance.now() - deckStowedAt < 450 && !prompt.open && !chat.open && document.hasFocus()) { Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {}); return; }
   if (!locked()) {
     aimMouse = false;
     unlockedAt = performance.now();
@@ -3134,7 +3092,7 @@ function lookGain(e) {
 }
 if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
-  if (!typing() && !menu && !e.repeat && ['Space', 'Enter', 'KeyF', 'KeyE'].includes(e.code) && downed()) { e.preventDefault(); return; }
+  if (!typing() && !e.repeat && ['Space', 'Enter', 'KeyF', 'KeyE'].includes(e.code) && downed()) { e.preventDefault(); return; }
   if (!typing() && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'KeyV' || e.code === 'KeyM')) {
     const mode = e.code === 'KeyV' ? 'immersive-vr' : 'immersive-ar';
     if (headset.controls?.modes.includes(mode)) { e.preventDefault(); void headset.enter(mode); return; }
@@ -3159,7 +3117,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     return;
   }
-  if (!chat.open && !prompt.open && !menu && !radial.open && seat >= 0 && player && hasCar() && inCar(player)
+  if (!chat.open && !prompt.open && !radial.open && seat >= 0 && player && hasCar() && inCar(player)
     && /^(Digit|Numpad)\d$/.test(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey) {
     if (!e.repeat) dial = { text: (dial.text + e.code.slice(-1)).slice(-4), at: performance.now() };
     e.preventDefault();
@@ -3201,15 +3159,16 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyR' && e.shiftKey && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing()) { e.preventDefault(); void watchGame(); return; }
-  if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing() && watchTape()) { e.preventDefault(); return; }
+  if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing() && watchTape('key')) { e.preventDefault(); return; }
   // ⎋ Escape in layers (wrist.mjs escapeStep; 2026-11-30, @jeffrey: "we hit escape once to go back to playing and esc again to prompt"): gone in to the wrist, Escape only comes back out of it. That press is spent: it does not let the mouse go and does not leave for the prompt, and the same press heard again a moment later (a browser ends the mouse's lock on Escape by itself, and may hand the key over after) does nothing either. (It put the deck away and then went on to be Escape as well.)
+  if (e.code === 'Escape' && wristEntry) { stowDeck(true); e.preventDefault(); return; }
   if (e.code === 'Escape' && !prompt.open && !chat.open) {
     const step = escapeStep({ deckOut: deckOut(), now: performance.now(), stowedAt: deckStowedAt });
     if (step !== 'pass') { e.preventDefault(); e.stopPropagation(); if (step === 'wrist' && !e.repeat) { stowDeck(true); sfx.ringBack(); } return; }
   }
   if (deckOut() && LEAVES_TAPE.has(e.code)) stowDeck(); // (a step puts the deck away, and is a step)
   if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
-    !prompt.open && !menu && !radial.open && !chalkMode) {
+    !prompt.open && !radial.open && !chalkMode) {
     e.preventDefault();
     releaseInput();
     liftLine = false;
@@ -3218,31 +3177,20 @@ document.addEventListener('keydown', (e) => {
   }
   // 🧱 G is the build prompt (2026-11-29: it was Enter, which is chat in most of what is played beside this; INPUT.md): aimed at a thing of yours it changes that thing, else it asks for a new one. Not at the stage, where nothing is built.
   if (e.code === 'KeyG' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
-    !prompt.open && !menu && !radial.open && !chalkMode && !snapshot?.heads) {
+    !prompt.open && !radial.open && !chalkMode && !snapshot?.heads) {
     e.preventDefault();
     beginBuild();
     return;
   }
-  // Tab: the $ menu, and Tab again puts it away (2026-11-29: it left for the prompt at one press, where a player's hand goes for the scores; Escape, twice, is the way out, and a held START on a pad). $ (shift
-  // 4): the same menu, the list of what you made, as the prompt's $ starts a code; not while typing, where $ is a letter
-  // (2026-11-08). The room menu on R and ` is retired (2026-11-13).
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (!e.repeat && !prompt.open && !radial.open) toggleMenu();
+    if (!e.repeat && !prompt.open && !radial.open) toggleWristHistory();
     return;
   }
   const dollar = e.key === '$' && !prompt.open;
   if (!e.repeat && dollar) {
     e.preventDefault();
-    toggleMenu();
-    return;
-  }
-  if (menu) {
-    e.preventDefault();
-    if (e.code === 'ArrowDown' || e.code === 'KeyS') menu.selected = (menu.selected + 1) % menu.items.length;
-    if (e.code === 'ArrowUp' || e.code === 'KeyW') menu.selected = (menu.selected - 1 + menu.items.length) % menu.items.length;
-    if (e.code === 'Enter') chooseMenu();
-    if (e.code === 'Escape') closeMenu();
+    toggleWristHistory();
     return;
   }
   if (e.code === 'Escape' && radial.open && !e.repeat) {
@@ -3276,7 +3224,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   // (Standing alone too, 2026-11-28: on rax.ac Escape let the mouse go and a second did nothing. The second goes to the prompt, as the corner does.)
-  if (e.code === 'Escape' && !e.repeat && !prompt.open && !chat.open && !menu && !(!hosted && seat < 0 && lockOn)) {
+  if (e.code === 'Escape' && !e.repeat && !prompt.open && !chat.open && !(!hosted && seat < 0 && lockOn)) {
     e.preventDefault();
     if (locked()) document.exitPointerLock();
     else if (performance.now() - unlockedAt > 250) leave();
@@ -3285,12 +3233,12 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Enter' && !e.repeat) {
     e.preventDefault();
     // 🖼️ Aimed at a world panel, Enter presses it.
-    if (!prompt.open && !menu && !radial.open && !chalkMode && panels.hot) return void (e.repeat || (keyHolds = panels.press())); // (held while the key is down)
+    if (!prompt.open && !radial.open && !chalkMode && panels.hot) return void (e.repeat || (keyHolds = panels.press())); // (held while the key is down)
     // (The build prompt open, Enter sends it.)
     if (prompt.open) { if (!submitPrompt() && prompt.text.trim()) sfx.refuse(); return; }
     if (seat < 0) return; // Looking on: Enter asks for nothing.
     // 🛗 Standing in the car, Enter asks where to.
-    if (!prompt.open && hasCar() && inCar(player) && !menu && !radial.open && !chalkMode) {
+    if (!prompt.open && hasCar() && inCar(player) && !radial.open && !chalkMode) {
       releaseInput();
       liftLine = true;
       chat.text = '';
@@ -3301,7 +3249,7 @@ document.addEventListener('keydown', (e) => {
       return;
     }
     // 💬 Anywhere else Enter opens the chat line, as T does (2026-11-29: it opened the build prompt, which is G now).
-    if (!menu && !radial.open && !chalkMode) { releaseInput(); liftLine = false; chat.begin(); }
+    if (!radial.open && !chalkMode) { releaseInput(); liftLine = false; chat.begin(); }
     return;
   }
   if (prompt.open && radial.open && e.key.length === 1) radial.close();
@@ -3349,8 +3297,8 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) startWarp(); // 🌀 (as B does on a pad)
   // 🚁 Looking on, V steps back to see your own drone.
-  if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !menu && !dock) takeBody();
-  else if (seat >= 0 && selfMember?.handle && e.code === 'KeyP' && !e.repeat && !typing() && !menu && !dock) takeDrone();
+  if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeBody();
+  else if (seat >= 0 && selfMember?.handle && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
   if (seat < 0 && e.code === 'KeyV' && !e.repeat && !typing()) droneView = !droneView;
   // 🎯 F is the lock key, beside WASD (2026-11-27; it was Z, which no longer
   // is): aimed at a thing it locks on, at a screen it goes in, and locked on
@@ -3421,6 +3369,7 @@ document.addEventListener('keyup', (e) => {
   // ⌨️ A key the piece was given goes up in the piece (wherever the eye is by then).
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
+  if (e.code === 'KeyR' && wristEntry?.source === 'key') finishWristHold(performance.now());
   keys.delete(e.code);
   if (!keys.has('KeyF') && !keys.has('KeyE')) keyFiring = false;
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
@@ -3430,7 +3379,7 @@ document.addEventListener('keyup', (e) => {
 document.addEventListener('mousedown', (e) => {
   if (deckOut()) { if (!pressWrist()) stowDeck(); e.preventDefault(); return; } // 📋 (on a wrist button it is that button) // 📟 (a click puts the deck away, and is not a shot)
   // 🖼️ A click on a world panel is that panel's (panel.mjs): down now, up on the mouse's release.
-  if (locked() && e.button === 0 && panels.hot && !menu && !radial.open && !prompt.open) {
+  if (locked() && e.button === 0 && panels.hot && !radial.open && !prompt.open) {
     e.preventDefault();
     panels.press();
     return;
@@ -3605,8 +3554,14 @@ function stepXRStops(xr) {
 }
 let windAt = 0, windYaw = 0, windPitch = 0, windTurn = 0; // 🌬️ (the head's turning, lately, for the air's sound)
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseFiring = false; });
-addEventListener('blur', () => { mouseFiring = aimMouse = keyFiring = false; });
+addEventListener('blur', () => { wristEntry = null; mouseFiring = aimMouse = keyFiring = false; });
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
+let safetyAt = -Infinity, safetyHeld = false;
+function safetyClick(now) {
+  if (now - safetyAt < 140) return;
+  safetyAt = now;
+  sfx.safetyClick();
+}
 let rtArmed = true, rtFiredAt = -Infinity, rtCurve = [];
 let shotFlashes = [], ownShotAt = -Infinity; // 💥 the shots of the last moments, to be seen at the screen's edges: { at, own, x, y, z, scatter, auto }
 // 🎚️ How the trigger was pulled for the shot now going, where a trigger has a travel (2026-11-29, @jeffrey: "can the pressure curve of the shooting of the guns affect the envelope / adsr of the shot … lovely dynamics on shots from all the guns"). `speed`: 1 for a snatch (the pressure up from nothing in a couple of frames), 0 for a squeeze of a third of a second or more; held down, as an SMG's is, it is how hard it is held. `press`: how far past its break the trigger is. Null where there is no travel (a click, a key): the shot is then as it is made.
@@ -3644,7 +3599,7 @@ function replayBody(i, again) {
 }
 // 📟 The deck (2026-11-29, @jeffrey: "what if the replays are actually watched on a screen / phone in the left hand of the player … and the camera zooms into it … and then you can leave it … more of a pov / mode"): the last death is kept as a tape, and R takes it out. The body stays where it stands in the room, alive, seen by everyone; its own eye goes into the screen in its hand, and the tape plays as it did. R again, or any step, jump or shot, puts it away.
 // ⌚ The deck is the screen on the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out --- i want it to be like a screen on the wrist that LODs on closeup"; 2026-11-30: "the wrist watch doesnt show the world outside ... make it diagetic"). Taken out, the left arm comes up, the eye goes down to the wrist in the room as it is, and the tape plays at once on the wrist's own face (`worn`, in step): the room is never put away for it. With no tape kept yet the wrist is still gone in to, and read: it shows the time (`wristOut`). RB on a pad with nothing to lock does what R does.
-let lastTape = null, wristOut = false;
+let lastTape = null, wristOut = false, wristEntry = null;
 // 🖱️ With the wrist up the mouse and the right stick are its pointer, not the eye (2026-11-29, @jeffrey: "when using r to check screen shouldnt there be a mouse cursor … the stick / mouse becomes software cursor"). Where it is on the face, -1 to 1 each way across the face as it is seen (x right, y up); it comes back to the middle each time the wrist comes up.
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
@@ -3709,12 +3664,25 @@ const deckOut = () => wristOut || !!replay?.held;
 let wristXr = false; // (this frame is a headset's: step says)
 let wristHintUntil = 0;
 let deckStowedAt = -Infinity; // ⎋ (when Escape last put the deck away: that press is not Escape again)
-function stowDeck(byEscape = false) { if (replay?.held) replay = null; wristOut = false; wristHintUntil = 0; if (byEscape) deckStowedAt = performance.now(); }
-function watchTape() {
+function stowDeck(byEscape = false) { wristEntry = null; if (replay?.held) replay = null; wristOut = false; wristHintUntil = 0; if (byEscape) deckStowedAt = performance.now(); }
+function finishWristHold(now) {
+  if (!wristEntry) return;
+  if (now - wristEntry.at >= HOLD_MS.wrist) wristOut = true;
+  wristEntry = null;
+}
+function toggleWristHistory() {
+  if (!buildBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
+  if (deckOut() && !replay?.held && wristTab === 'history') { stowDeck(true); return; }
+  if (replay?.held) replay = null;
+  wristEntry = null;
+  wristOut = true;
+  wristAction('history');
+}
+function watchTape(source) {
   if (deckOut()) { stowDeck(); return true; }
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
-  if (replay || seat < 0 || player?.alive === false || dock || menu || typing()) return false;
-  wristOut = true;
+  if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
+  wristEntry = { source, at: performance.now() };
   return true;
 }
 // ⌚ What this body's wrist shows while its tape is not being watched: the tape, over and over at half its speed, as a map from above with the place it fell in the middle (wrist.mjs tapeDots). Made about fifteen times a second, as fast as the finest wrist grid steps. With no tape: nothing, and the wrist shows the time.
@@ -3758,7 +3726,7 @@ function wristTape(now) {
 let gameAsked = false;
 async function watchGame(fromWrist = false) {
   if (!fromWrist && deckOut()) { stowDeck(); return; }
-  if (gameAsked || replay || seat < 0 || player?.alive === false || dock || menu || typing() || typeof DecompressionStream === 'undefined') return;
+  if (gameAsked || replay || seat < 0 || player?.alive === false || dock || typing() || typeof DecompressionStream === 'undefined') return;
   gameAsked = true; matchStatus = 'loading match';
   try {
     const { tapes } = await (await fetch(new URL('tapes', import.meta.url), { signal: AbortSignal.timeout(8000) })).json();
@@ -3799,7 +3767,7 @@ function replayTick(now) {
     wristOut = !playable;
   }
   if (replay && (seat < 0 || (replay.held && player?.alive === false))) replay = null;
-  if (wristOut && (seat < 0 || player?.alive === false || dock || menu)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
+  if (wristOut && (seat < 0 || player?.alive === false || dock)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
   // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
   if (deckOut() && seat >= 0 && now - deckSaid > 900) { deckSaid = now; send({ type: 'deck' }); }
   if (!replay?.held || seat < 0) return null;
@@ -3897,7 +3865,7 @@ let boomSaveTimer = 0;
 addEventListener('wheel', (e) => {
   if (!sheetOpen) return;
   e.preventDefault(); // The page never scrolls or zooms under the world.
-  if (typing() || menu) return;
+  if (typing()) return;
   const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   // (One push of the fingers is one gesture: its events come less than 150 ms apart, a trackpad's coasting among them.)
   const at = performance.now(), push = Math.max(-120, Math.min(120, lines));
@@ -4125,7 +4093,6 @@ function step(now, xr) {
   // ignored and the HUD rests; only the way back to the paper stays open.
   down = netDown(now);
   if (down) {
-    if (menu) closeMenu();
     if (radial.open) radial.close();
     if (prompt.open) prompt.open = false;
     chat.open = false;
@@ -4134,7 +4101,7 @@ function step(now, xr) {
   }
   sampleAudience(pads, xr);
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
-  controller.latchable = seat >= 0 && !third && !dock && !player?.bike && !flat() && !menu && !typing();
+  controller.latchable = seat >= 0 && !third && !dock && !player?.bike && !flat() && !typing();
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
   // 🔀 With the wrist up (RB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
   if (deckOut() && !xr) { const { fwd, right, lookX, lookY } = gamepad; Object.assign(gamepad, { fwd: -(lookY || 0), right: lookX || 0, lookX: right || 0, lookY: -(fwd || 0) }); }
@@ -4169,13 +4136,12 @@ function step(now, xr) {
     inputAt = now;
     keepHands('pad');
   } else if (keys.size) { inputAt = now; keepHands('keys'); }
-  if (seat < 0 && selfMember?.canTakeBody && gamepad.zoomClick && !dock && !menu && !typing()) takeBody();
+  if (seat < 0 && selfMember?.canTakeBody && gamepad.zoomClick && !dock && !typing()) takeBody();
   const buildReady = buildBodyReady();
   if (seat >= 0 && !buildReady) {
     if (prompt.open || radial.open) closeBuild();
-    if (menu) closeMenu();
   }
-  const canBuild = sheetOpen && buildReady && !down && !joining() && !menu && !chat.open && !chalkMode;
+  const canBuild = sheetOpen && buildReady && !down && !joining() && !chat.open && !chalkMode;
   if (gamepad.buildPress && canBuild && !typing() && !radial.open) bumperStart = now;
   if (bumperStart !== null && (!canBuild || !gamepad.buildHeld || typing())) bumperStart = null;
   if (bumperStart !== null && now - bumperStart >= HOLD_SECONDS * 1000) {
@@ -4233,19 +4199,18 @@ function step(now, xr) {
   sticksMoving = sticksNow;
   dragBrush();
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
-  let opened = false;
-  // START (2026-11-29: one press of it left the room, where every shooter has its pause): tapped it is the $ menu, and again puts it away; held for HOLD_MS.leave, with the meter, it leaves for the prompt as Escape twice does. Under the prompt too: its page (lib/rax-sheet.mjs) leaves START to this one while the paper is down, and takes the leave when it is told. (Was: standing alone only, so nothing is done with it here.
+  // Tapping Start opens wrist history. Holding it leaves for the prompt.
   {
     const h = padHold('to prompt', holds.start, gamepad.startHeld, HOLD_MS.leave);
     if (h.fired) leave();
-    else if (gamepad.start && h.tap && (menu || (!dock && !prompt.open && !radial.open))) { toggleMenu(); opened = !!menu; }
+    else if (gamepad.start && h.tap && !dock && !prompt.open && !radial.open) { toggleWristHistory(); }
   }
   const riding = seat >= 0 && hasCar() && inCar(player);
-  if (gamepad.dright && !dock && !lockOn && !menu && !prompt.open && !radial.open) { toggleMenu(); opened = true; }
+  if (gamepad.dright && !dock && !lockOn && !prompt.open && !radial.open) { toggleWristHistory(); }
   // 🛵 Left on the d-pad: on or off the cabin bike (as B is on the keys). A held lifts it, B held lets it sink.
-  if (gamepad.dleft && seat >= 0 && !dock && !lockOn && !menu && !prompt.open && !radial.open) bikeQueued = true;
+  if (gamepad.dleft && seat >= 0 && !dock && !lockOn && !prompt.open && !radial.open) bikeQueued = true;
   // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
-  if (gamepad.density && !menu && !opened && !prompt.open && !radial.open) {
+  if (gamepad.density && !prompt.open && !radial.open) {
     const step = gamepad.density;
     if (hosted) toHost({ type: 'rax:sheet:density', step });
     else { view.density?.(step); sfx.shutter?.(step); }
@@ -4257,42 +4222,32 @@ function step(now, xr) {
     toggleStats();
     sfx.ringMove(statsShown ? 7 : 2);
   }
-  if (menu) {
-    // Move with the d-pad or the stick, choose with A, close with B.
-    let step = opened ? 0 : (gamepad.ddown ? 1 : 0) - (gamepad.dup ? 1 : 0);
-    if (!step && Math.abs(gamepad.fwd) > 0.6 && now - menuStickAt > 220) {
-      step = gamepad.fwd > 0 ? -1 : 1;
-      menuStickAt = now;
-    }
-    if (step) {
-      menu.selected = (menu.selected + step + menu.items.length) % menu.items.length;
-      sfx.ringMove(menu.selected);
-    }
-    if (gamepad.select) chooseMenu();
-    if (gamepad.cancel) closeMenu();
-    gamepad = { ...gamepad, select: false, cancel: false, jump: false, use: false, focus: false, zoomClick: false, prompt: false, fwd: 0, right: 0, lookX: 0, lookY: 0 };
+  if (wristEntry) {
+    if (down || xr || dock || radial.open || typing() || !player?.alive || player.bike || !sheetOpen || !document.hasFocus()) wristEntry = null;
+    else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
+    else if ((wristEntry.source === 'pad' && !gamepad.focusHeld) || now - wristEntry.at >= HOLD_MS.wrist) finishWristHold(now);
   }
-  const wristInput = deckOut() && !xr && !menu && !radial.open && !typing();
+  const wristInput = deckOut() && !xr && !radial.open && !typing();
   if (wristInput) {
     if (gamepad.jump) wristHintUntil = now + 1250;
     if (gamepad.jump || gamepad.use) { if (gamepad.use) wristHintUntil = 0; pressWrist(); }
     gamepad = { ...gamepad, select: false, jump: false, hold: false, use: false };
   }
   // A and RT both hold a panel at its cursor until the last button lifts.
-  if (!menu && !radial.open && !typing() && !chalkMode && panels.hot && (gamepad.select || gamepad.use)) {
+  if (!radial.open && !typing() && !chalkMode && panels.hot && (gamepad.select || gamepad.use)) {
     if (!padHolds) padHolds = panels.press();
     gamepad = { ...gamepad, select: false, use: false, jump: false };
   }
-  if (!menu && !radial.open && !typing() && (gamepad.select || gamepad.use) && (screenPress || pressScreen()))
+  if (!radial.open && !typing() && (gamepad.select || gamepad.use) && (screenPress || pressScreen()))
     gamepad = { ...gamepad, select: false, use: false, jump: false };
   if (screenPress && (dock !== screenPress.dock || dock.way < 0 || !(gamepad.hold || gamepad.triggerHeld))) pointScreen('lift');
   if (padHolds && !gamepad.hold && !gamepad.triggerHeld) { padHolds = false; panels.release(); }
   // 🛗 In the car the d-pad rides a floor up or down.
-  if (!menu && riding && gamepad.floorDirection && (gamepad.dup || gamepad.ddown || (padFloorRepeat && now >= padFloorRepeat))) {
+  if (riding && gamepad.floorDirection && (gamepad.dup || gamepad.ddown || (padFloorRepeat && now >= padFloorRepeat))) {
     if (!padFloorRepeat || gamepad.dup || gamepad.ddown) padFloorStart = now;
     selectFloor(gamepad.floorDirection > 0 ? 'up' : 'down', now - padFloorStart);
     padFloorRepeat = now + (gamepad.dup || gamepad.ddown ? 300 : 140);
-  } else if (!gamepad.floorDirection || !riding || menu) padFloorRepeat = 0;
+  } else if (!gamepad.floorDirection || !riding) padFloorRepeat = 0;
   const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now);
   for (const event of pad.events) {
     if (event.type === 'tap' && !event.menu && !radial.open) tapOrder(event.x, event.y, now);
@@ -4312,7 +4267,7 @@ function step(now, xr) {
   // RB toggles a lock on the aimed object; while locked, B removes it (the
   // lock is the confirmation).
   // (Looking on, the bumpers roll, so the lock is on X; B lets go.)
-  if (gamepad.cancel && !menu && !radial.open && !typing() && !chalkMode && !dock && !deckOut() && !lockOn &&
+  if (gamepad.cancel && !radial.open && !typing() && !chalkMode && !dock && !deckOut() && !lockOn &&
       (wheelZoom || aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled))) {
     releaseAim();
     gamepad.cancel = false;
@@ -4331,9 +4286,9 @@ function step(now, xr) {
   // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
   if (deckOut() && gamepad.cancel) { stowDeck(true); releaseAim(); sfx.ringBack(); gamepad.cancel = false; }
   // 🚶 (With the wrist up the sticks are swapped where they are read: the right walks, the left is the wrist's pointer.)
-  if (seat >= 0 && gamepad.focus && !typing() && !radial.open && !menu && !dock && !lockOn && (deckOut() || !focusObject) && watchTape()) { /* the wrist took it */ }
-  else if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open && !menu) pressLock();
-  if ((lockOn || dock) && !menu && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
+  if (seat >= 0 && gamepad.focus && !typing() && !radial.open && !dock && !lockOn && (deckOut() || !focusObject) && watchTape('pad')) { /* the wrist took it */ }
+  else if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open) pressLock();
+  if ((lockOn || dock) && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
   // 🅱️ Locked on, in a body: B tapped lets the lock go, and B held for HOLD_MS.remove, with the meter, removes the thing (2026-11-29: a bare press removed it, and B is crouch under most thumbs). So B acts here as it is let go. On a bike B held is the way down, so there a press lets the lock go at once and nothing is removed; nor is a wall, which is never removed. (A build of yours being made is cancelled first, below.)
   {
     const lockedOn = !!lockOn && seat >= 0 && !prompt.open && !radial.open && !prompt.busy, removable = lockedOn && !lockOn.wall && !player?.bike;
@@ -4366,7 +4321,7 @@ function step(now, xr) {
     const building = seat >= 0 && (prompt.busy || highlighted), asking = prompt.open || radial.open;
     if (building) send({ type: 'cancel-build' });
     if (building || asking) { closeBuild(); document.exitPointerLock(); }
-    else if (!chalkMode && !menu && !typing() && !dock && !flat() && !wristInput && seat >= 0 && player?.alive && !player.bike) crouchToggled = !crouchToggled;
+    else if (!chalkMode && !typing() && !dock && !flat() && !wristInput && seat >= 0 && player?.alive && !player.bike) crouchToggled = !crouchToggled;
   }
   if (chalkMode) {
     if (gamepad.prompt) {
@@ -4388,7 +4343,7 @@ function step(now, xr) {
       const first = clockSecond === null;
       clockSecond = second;
       sfx.lead = Math.max(0, second * 1000 - clockNow) / 1000;
-      const at = { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z };
+      const at = PLAIN_ROOF ? (player || freecam) : { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z };
       // ⏲️ The scheme timer (its name, 2026-11-29, @jeffrey): the fifteen seconds between bells that the waves come by. It is not heard at all until a gun is up: no tick, no bell, no beat ("we dont need any music at all until a gun is picked up"). It ticked and rang from the moment the page opened, a metronome over an empty roof.
       const timed = !first && stageBeat();
       if (timed && second % (BELL_MS / 1000) === 0) sfx.bell(at, second % 60 === 0 ? 3 : 1, Math.floor(second / (BELL_MS / 1000)));
@@ -4416,21 +4371,28 @@ function step(now, xr) {
     if (!sfx.fallScream(depth) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else { screamStep = -1; sfx.fallScream(null); }
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
+  const safety = gunHeld && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
+  if (!keyFiring && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   if (gunHeld && controller.id && !wristInput) {
-    if (trigger(rtState, rt).fired) { rtFiredAt = now; if (!typing() && !radial.open && !menu && !chalkMode) useQueued = true; }
+    if (trigger(rtState, rt).fired) { if (!safety) rtFiredAt = now; if (!typing() && !radial.open && !chalkMode) useQueued = true; }
     rtArmed = !rtState.down;
     rtCurve.push(rt); if (rtCurve.length > 64) rtCurve.shift();
     // 🔊 The squeeze is heard: a thin tone that climbs with the pressure, tight as the break comes, and gone as the trigger is let back.
-    sfx.squeeze(rt, TRIGGER_BREAK, rtArmed);
+    sfx.squeeze(safety ? 0 : rt, TRIGGER_BREAK, rtArmed);
   } else { rtState.down = wristInput && rt > TRIGGER_RESET; rtArmed = !rtState.down; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
-  if (gamepad.use && !deckOut() && seat >= 0 && !typing() && !radial.open && !menu && !chalkMode && holding() && !(gunHeld && controller.id))
+  if (gamepad.use && !deckOut() && seat >= 0 && !typing() && !radial.open && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
   // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS). The trigger is down from its break until it is back under its reset, the same two points as a single shot's (2026-11-29: it also went on from 0.5, the browser's "pressed"); the key only if its press was a use and not a lock.
-  if (gunHeld && !wristInput && heldAuto() && !typing() && !radial.open && !menu && !chalkMode && !dock && (keyFiring || mouseFiring || (controller.id && rtState.down)))
+  if (gunHeld && !safety && !safetyHeld && !wristInput && heldAuto() && !typing() && !radial.open && !chalkMode && !dock && (keyFiring || mouseFiring || (controller.id && rtState.down)))
     useQueued = true;
+  if (safety) {
+    if (useQueued && player?.alive && !wristInput) safetyClick(now);
+    if (keyFiring || mouseFiring || rtState.down) safetyHeld = true;
+    useQueued = false;
+  }
   // ❎ X with a thing in hand: held for HOLD_MS.drop, with the meter, it drops it; tapped it does nothing (2026-11-29: a tap dropped the gun, and X is reload under every thumb that has played a shooter). A pad with no sticks has no X to hold (its X is its other half, and is X only as it is let go: controller.mjs), so there the tap still drops.
   {
-    const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && !menu && holding();
+    const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && holding();
     if (padHold('drop', holds.drop, gamepad.paintHeld && mine && controller.layout === 'standard', HOLD_MS.drop).fired) dropQueued = true;
     if (gamepad.prompt && mine) { if (controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
   }
@@ -4529,7 +4491,7 @@ function step(now, xr) {
     if (followSaid?.ws !== ws || followSaid.on !== following) { followSaid = { ws, on: following }; send({ type: 'follow', on: following }); }
     const followed = following ? shownBody(ownBodySeat(), playback.tick ?? snapshot.tick, now).p : null;
     if (!followed?.alive) followFlight = null;
-    const idle = sheetOpen && !dock && !lockOn && !nearing && !film && !held && !typing() && !menu && !radial.open && !following && !inHeadset && !warp && now - inputAt > IDLE_MS;
+    const idle = sheetOpen && !dock && !lockOn && !nearing && !film && !held && !typing() && !radial.open && !following && !inHeadset && !warp && now - inputAt > IDLE_MS;
     if (idle && selfMember && !selfMember.handle) {
       const inPlay = balls.filter(b => now - b.at < 4000 && Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0) > 0.3);
       spectatorShot = actionShot(snapshot, inPlay, canvas.width / Math.max(1, canvas.height));
@@ -4670,7 +4632,7 @@ function step(now, xr) {
   const walkFwd = prompt.open ? 0 : (dock ? 0 : gamepad.fwd) + pad.fwd + (driven?.fwd || 0) + (tapped?.fwd || 0);
   const walkRight = prompt.open ? 0 : (dock ? 0 : gamepad.right) + pad.right + (driven?.right || 0) + (tapped?.right || 0);
   if (!player?.alive || player.bike || flat()) crouchToggled = false;
-  const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !menu && !typing() && (crouchToggled || keys.has('ControlLeft'));
+  const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (crouchToggled || keys.has('ControlLeft'));
   const firstSequence = seq;
   while (debt >= DT) {
     debt -= DT;
@@ -4702,7 +4664,7 @@ function step(now, xr) {
       ) * aimPace,
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || player?.onGround === false)) ? 1 : 0,
-      use: useQueued,
+      use: useQueued && !safety,
       drop: dropQueued,
       chalk: (() => {
         const at = chalkPoint();
@@ -4896,7 +4858,7 @@ function step(now, xr) {
   // unattended tour has its own flight path.
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
   if (movingBody && connected && !down && sheetOpen && !document.hidden && document.hasFocus() &&
-      !typing() && !menu && !radial.open && !dock && !nearing && !touring && !warp && !held && !joining()) {
+      !typing() && !radial.open && !dock && !nearing && !touring && !warp && !held && !joining()) {
     const flyingInput = gamepad.fwd || gamepad.right || pad.fwd || pad.right ||
       ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(key => keys.has(key));
     const speed = seat < 0 ? (flyingInput ? Math.hypot(movingBody.vx, movingBody.vy, movingBody.vz) : 0)
@@ -4994,7 +4956,7 @@ function step(now, xr) {
   carPad.y = CAR_PAD.y + lift;
   const orbit = orbitStep(now);
   const miniature = orbit >= 0.94;
-  if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !menu && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
+  if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
     const body = seat >= 0 ? displayed : freecam;
     if (body) updateXRContacts(xr, { ...body, y: body.y + (seat >= 0 ? lift : 0) });
     else releaseXRContacts();
@@ -5110,13 +5072,14 @@ function step(now, xr) {
       : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'play', silent: true, symbol: 'click', pat: !window.acFocusButton, plain: true, ...(Array.from(navigator.getGamepads?.() || []).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', silent: true, whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
-      : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
-      : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
-      : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: String(BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))), color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null),
+      : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
+      : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }
+      : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: String(BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))), color: 0xffe066, tag: 'clock', edgeOnly: true }) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
     stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
-    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    safetyNotice: safety && now - safetyAt < 1050,
+    trigger: gunHeld && !safety ? { curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,
@@ -5161,6 +5124,7 @@ function step(now, xr) {
     replayRate: replayPass?.rate ?? 1,
     replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
     wristTape: seat >= 0 && !downed() ? (worn ? wornTape(again) : wristTape(now)) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
+    wristPreview: wristEntry ? clamp((now - wristEntry.at) / HOLD_MS.wrist, 0.02, 1) : 0,
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
@@ -5215,7 +5179,6 @@ function step(now, xr) {
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,
-    menu,
     lockedOn: !!lockOn,
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
@@ -5394,7 +5357,6 @@ const headset = immersive({ frame, release: releaseXRContacts, getYaw: () => yaw
     if (dock) comeOut();
     if (lockOn) selectTarget(null);
     closeBuild();
-    if (menu) closeMenu();
     void sfx.wake();
   } else canvas.focus({ preventScroll: true });
 } });

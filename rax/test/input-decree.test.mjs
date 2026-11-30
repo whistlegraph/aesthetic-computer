@@ -18,8 +18,7 @@ function table(heading) {
 }
 const blank = () => ({ id: 'Xbox test pad', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) });
 // A controller that has been sampled once with focus, so an edge can be an edge.
-// (A stick is stirred first: a pad whose d-pad is pressed before either stick has moved is taken for one with no sticks, controller.mjs.)
-function fresh() { const c = new Controller(), p = blank(); c.sample([p]); p.axes = [0.3, 0, 0, 0]; c.sample([p]); p.axes = [0, 0, 0, 0]; c.sample([p]); return { c, p, set: (i, v = 1) => { p.buttons[i] = { pressed: v > 0.5, value: v }; }, sample: () => c.sample([p]) }; }
+function fresh() { const c = new Controller(), p = blank(); c.sample([p]); return { c, p, set: (i, v = 1) => { p.buttons[i] = { pressed: v > 0.5, value: v }; }, sample: () => c.sample([p]) }; }
 
 test('the decree\'s pad table is the controller\'s: every index, and what each button sets and when', () => {
   const rows = table('### 5.1 Button table');
@@ -50,7 +49,7 @@ test('every number the decree gives is in the file it names', () => {
   }
   assert.ok(seen > 40, `${seen} numbers were looked for`);
   // (And the ones this file can hold in its hand.)
-  assert.deepEqual(HOLD_MS, { drop: 450, remove: 600, leave: 700, drone: 700 });
+  assert.deepEqual(HOLD_MS, { wrist: 320, drop: 450, remove: 600, leave: 700, drone: 700 });
   assert.deepEqual([TRIGGER_BREAK, TRIGGER_RESET], [0.62, 0.3]);
   assert.deepEqual([GAIT.walk[1], GAIT.run[1], GAIT.sprint[1]], [0.32, 0.65, 1]);
 });

@@ -803,6 +803,9 @@ export class Sfx {
 
   // Items.
   // (`arp`: an SMG's round, counted from the trigger's pull: the pistol's crack a step further up a minor seventh, two octaves and down again, shorter and with less of a blast, so a held trigger plays a run.)
+  safetyClick() {
+    this.noise(0.016, { volume: 0.065, from: 3100, to: 950 });
+  }
   // ✋ Down, each of the three taps that stand a body up has its note: a low one, the fourth over it, and at the last the octave with the fifth under it held.
   downTap(n = 1) {
     const f = [262, 349, 523][Math.min(2, Math.max(0, n - 1))];

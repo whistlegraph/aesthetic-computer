@@ -1,3 +1,11 @@
+import { getNoteColorForOctave } from '../system/public/aesthetic.computer/lib/note-colors.mjs';
+
+const digitNotes = [['g', 5], ['c', 4], ['d', 4], ['e', 4], ['f', 4], ['g', 4], ['a', 4], ['b', 4], ['b', 5], ['f', 5]];
+export const digitColors = digitNotes.map(([note, octave]) => {
+  const [r, g, b] = getNoteColorForOctave(note, octave);
+  return (r << 16) | (g << 8) | b;
+});
+
 // 📣 Shout
 // The letters a streak is announced in ("DOUBLE KILL!"), and how they jump.
 // A face of our own, drawn for this: heavy black-letter capitals seven squares

@@ -69,17 +69,17 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
 | Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
 | LB | 4 | buildHeld | hold | Open the build ring. |
-| RB | 5 | focus | press | Lock on, or go into a screen, or release. With no object: the wrist. |
+| RB | 5 | focus | press | Lock on, or go into a screen, or release. With no object, hold 320 ms to open the wrist. Release early to cancel. |
 | LT | 6 | lt | analog | Hold to aim. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Use the item in hand. Fire a gun. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
-| START | 9 | start | release | Standalone: tap opens the `$` menu, hold goes to the prompt. |
+| START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomRelease | release | First person: latch the sprint. Third person: step the camera distance. |
 | R3 | 11 | none | none | Nothing. Reserved (section 11). |
 | DUP | 12 | dup | press | Nothing. Reserved (section 11). |
 | DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
 | DLEFT | 14 | dleft | press | Get on or off the bike. With a lock: previous object. |
-| DRIGHT | 15 | dright | press | Open the `$` menu. With a lock: next object. |
+| DRIGHT | 15 | dright | press | Open the wrist’s `$` tab. With a lock: next object. |
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 
 Sticks:
@@ -98,7 +98,7 @@ Chords:
 | --- | --- | --- | --- |
 | X, item in hand | nothing | drop the item | `HOLD_MS.drop` |
 | B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
-| START, standalone | toggle the `$` menu | go to the prompt | `HOLD_MS.leave` |
+| START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
 | Y | change the camera | become a drone | `HOLD_MS.drone` |
 | LB | nothing | open the build ring | `HOLD_SECONDS` |
 
@@ -114,7 +114,7 @@ Chords:
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
-| `$` menu | D-pad or left stick moves. A chooses. B closes. START closes. |
+| wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
 | Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. Map shows your heading and distance to the roof edge. The $ tab restores builds. |
 | Screen (gone into) | Left stick looks around. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT go to the next screen. |
 | Build ring | Right stick points. A adds a choice. B undoes. LB released at the centre builds. |
@@ -144,12 +144,12 @@ Chords:
 | Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing. |
 | C | hold | Draw chalk. |
-| R | press | The wrist. Shift + R plays the last game. |
+| R | hold | Raise the wrist. Release before 320 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Get on or off the bike. |
 | T, Enter | press | Open chat. In the lift: ask for a floor (Enter). On a panel: press it (Enter). |
-| Tab, `$` | press | Toggle the `$` menu. |
+| Tab, `$` | press | Toggle the wrist’s `$` tab. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | Backquote | press | Toggle the debug layer. |
@@ -271,6 +271,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
+| Hold R or RB for the wrist | 320 ms | controller.mjs | `wrist: 320` |
 | Hold X to drop | 450 ms | controller.mjs | `drop: 450` |
 | Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
 | Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
@@ -336,8 +337,8 @@ Pad:
 | Weapon change | Y | LB, RB | Y | Y | Y | none. Y is the camera. | Different. Rax has one item in hand and two views. |
 | Build | none | B | none | none | none | LB hold | Different. Rax builds from a ring of words. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
-| Menu | Menu | Menu | Menu | Menu | Menu | START tap: `$` menu | Same place |
-| Map, scores | View | View | View | View | View | VIEW tap: full screen | Different. Rax has no map. |
+| Menu | Menu | Menu | Menu | Menu | Menu | START tap: wrist `$` tab | Same place |
+| Map, scores | View | View | View | View | View | Hold RB, select Map or Scores | On the wrist. |
 
 Keys and mouse:
 
@@ -355,7 +356,7 @@ Keys and mouse:
 | Weapon change | wheel, 1 2 | wheel, 1 to 5 | wheel | wheel, V | wheel, 1 2 3 | wheel, 1 to 5 | none. The wheel is the lens. | Different |
 | Drop | none | none | none | none | none | G | Q | Different |
 | Chat | Enter | Enter | Enter | Y | Enter | Y | Enter, T | Same |
-| Scores | Tab | Tab | Tab | Tab | Tab | Tab | Tab: `$` menu | Same place |
+| Scores | Tab | Tab | Tab | Tab | Tab | Tab | Hold R, select Scores | On the wrist. |
 | Menu | Esc | Esc | Esc | Esc | Esc | Esc | Esc: mouse, then prompt | Different. Rax has no pause. |
 
 - NOTE: some rows of the sources came from memory and not from the page: the hold of LT and RMB in CoD, and VIEW and Menu in CoD. The Fortnite sources disagree on the build keys.
@@ -371,7 +372,7 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 | Melee | R3 | Mouse button 4 | R3 alone is empty for this. |
 | Weapon change | DUP next, hold Y is not available | 1 to 5 | The wheel stays the lens. |
 | Ping | DDOWN | Middle mouse button | |
-| Scores | START tap and Tab, in a scheme that has scores | Tab | The `$` menu stays on DRIGHT and `$`. |
+| Scores | START tap and Tab, in a scheme that has scores | Tab | The wrist `$` tab stays on DRIGHT and `$`. |
 | Invert-Y | a setting, no binding | a setting, no binding | Apply it where section 8.2 has the rates. |
 | Sensitivity | a setting, no binding | a setting, no binding | A multiplier on the rates of section 8.2. |
 | Aim assist | pad only, off by default | none | Apply it in `client.mjs` where the stick turns the eye. |

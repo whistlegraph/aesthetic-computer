@@ -145,7 +145,11 @@ float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turne
 // 🌫️ The smear, the focus and the air (lens-host.mjs nearness, air and soft, line for line: the why is there). 2026-11-29.
 float rooted(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).g : textureLod(farMask, turned(p), 0.).g; }
 float nearness(vec2 p, bool within) { float g = rooted(p, within); return 2. * g * g; }
-float air(vec2 p, bool within) { return (1. - smoothstep(.0224, .112, rooted(p, within))) * step(masked(p, within), .5) * mist; }
+float air(vec2 p, bool within) {
+  float g = rooted(p, within);
+  float distanceToEye = .5 / max(g * g, .00001);
+  return (1. - exp2(-max(distanceToEye - 25., 0.) / 160.)) * step(masked(p, within), .5) * mist;
+}
 vec3 soft(vec2 p, vec2 px, bool within, float rim) {
   vec3 c = look(p, within);
   float n = 1.;
@@ -498,7 +502,7 @@ export class LensScene3DGL {
     gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
     const shown = aa > 1 ? this.smooth : this.sampler;
     [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, shown], [u.pictureLit, this.layers[0].picture, this.sampler],
-      [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, shown], [u.middleMask, this.layers[1].mask, shown]].forEach(([at, texture, sampler], unit) => {
+      [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, this.smooth], [u.middleMask, this.layers[1].mask, this.smooth]].forEach(([at, texture, sampler], unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.bindSampler(unit, sampler);

@@ -179,7 +179,7 @@ const block = {
   z: 0,
   geometry: geometry({ name: 'Cover', boxes: [{ x: 0, y: 3, z: 0, w: 2, h: 6, d: 6 }] }),
 };
-test('cover stops rockets and warmup permits firing without scoring', () => {
+test('cover stops rockets and the safety blocks launches in an empty warmup', () => {
   const cover = playing();
   cover.objects = [block];
   cover.seats[0].player.x = cover.seats[1].player.x = 6;
@@ -188,7 +188,8 @@ test('cover stops rockets and warmup permits firing without scoring', () => {
   assert.equal(cover.seats[1].player.health, 100);
   assert.equal(cover.rockets.length, 0);
   const warmup = new Match(); warmup.join(); shoot(warmup);
-  assert.equal(warmup.rockets.length, 1);
+  assert.equal(warmup.rockets.length, 0);
+  assert.ok(warmup.events.some(e => e.type === 'safety'));
   assert.equal(warmup.seats[0].player.score, 0);
 });
 

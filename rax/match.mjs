@@ -14,9 +14,8 @@ import {
   surfaceHit,
   reflect,
   WORLD,
-  CLOCK,
   CFG,
-  annexOf, PLAIN_ROOF, TOWER_TOP,
+  annexOf, PLAIN_ROOF,
   stepLifts,
   cityBoxes,
  HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab } from './world.mjs';
@@ -93,6 +92,7 @@ export class Match {
     // 🚁 Those looking on from their drones, [{ eye, x, y, z }], set each
     // tick by the server: a round that meets one blows it up.
     this.watchers = [];
+    this.nearOpponent = false;
     this.zombies = []; // 🧟 the horde's walkers standing here, set each tick (horde.mjs inRoom)
     this.zombieKills = [];
     // 👹 Heads (stepHeads): on where `waves` is set. They fly in from outside the room in waves and make for the nearest body; a round ends one, and one that reaches a body ends the body, which comes apart.
@@ -334,6 +334,17 @@ export class Match {
     it.cool[p.seat] = this.tick + HZ; // no instant re-pickup
   }
 
+  get gunSafe() {
+    if (this.phase === 'countdown' || this.phase === 'finished') return true;
+    if (this.waves) return !this.heads.length;
+    return !this.nearOpponent && !this.zombies.length && !this.drones.some(d => d.alive) &&
+      this.seats.filter(s => s?.player.alive).length < 2;
+  }
+  safetyClick(s) {
+    if (this.tick < (s.nextSafetyClick || 0)) return;
+    s.nextSafetyClick = this.tick + Math.ceil(HZ / 3);
+    this.emit('safety', { seat: s.player.seat });
+  }
   useItem(s, c) {
     const p = s.player,
       it = this.held(p.seat);
@@ -343,7 +354,9 @@ export class Match {
       this.emit('drop', { seat: p.seat, item: it.id });
       return;
     }
-    if (!c.use || this.tick < it.ready) return;
+    if (!c.use) return;
+    if (it.kind === 'shoot' && this.gunSafe) return this.safetyClick(s);
+    if (this.tick < it.ready) return;
     const f = direction(p.yaw, p.pitch);
     if (it.kind === 'shoot') {
       it.ready = this.tick + Math.round(HZ * (it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
@@ -456,9 +469,9 @@ export class Match {
   }
 
   // 👣 A mark on the floor at (x, z), one square of it: where a round struck it (shade 3, dark) or where a foot came down (shade 4, pale). Kept with the stains and told as they are, but a mark gives way before blood does when the floor is full, and a new one is not a reason to tell the whole floor again.
-  mark(x, z, shade = 3) {
+  mark(x, z, shade = 3, yaw = 0) {
     if (Math.abs(x) > this.half - 0.1 || Math.abs(z) > this.half - 0.1 || !this.walls.some((b) => b.slab) || (this.slab?.round && Math.hypot(x, z) > this.slab.round - 0.1)) return;
-    const row = [Math.round(x * 100) / 100, Math.round(z * 100) / 100, 0.1, shade];
+    const row = [Math.round(x * 100) / 100, Math.round(z * 100) / 100, 0.1, shade, ...(shade === 4 ? [Math.round(yaw)] : [])];
     this.stains.push(row);
     if (this.stains.length > STAINS) { const old = this.stains.findIndex((r) => r[3] >= 3); this.stains.splice(old < 0 ? 0 : old, 1); }
     this.emit('stain', { stain: row });
@@ -963,7 +976,12 @@ export class Match {
           // 👣 Walking on the floor leaves a print every pace (0.9 m), one square, where the foot came down.
           if (p.alive && p.onGround && !p.bike && Math.abs(p.y - CFG.eyeHeight) < 0.06) {
             if (!s.trod) s.trod = { x: p.x, z: p.z };
-            else if (Math.hypot(p.x - s.trod.x, p.z - s.trod.z) > 0.9) { s.trod = { x: p.x, z: p.z }; this.mark(p.x, p.z, 4); }
+            else if (Math.hypot(p.x - s.trod.x, p.z - s.trod.z) > 0.9) {
+              const yaw = Math.atan2(p.x - s.trod.x, p.z - s.trod.z);
+              const side = s.trod.side === 1 ? -1 : 1;
+              s.trod = { x: p.x, z: p.z, side };
+              this.mark(p.x + side * Math.cos(yaw) * 0.095, p.z - side * Math.sin(yaw) * 0.095, 4, yaw * 180 / Math.PI);
+            }
           }
           if (board && p.bike) { board.rider = p.seat; board.lidAt = this.tick; board.from = stood; } // (where it stood: the hop in is drawn from there, bike.mjs hopAt)
           // 🤸 Getting out is a hop too: up and out over the left side.
@@ -1017,6 +1035,13 @@ export class Match {
     this.zombies = [...this.zombies.filter((z) => !z.head), ...this.heads];
   }
   // …and after: the ones a round met are gone; the rest fly on, each at the nearest living body.
+  skyArrival() {
+    const angle = this.random() * 2 * Math.PI, radius = this.half + 6 + this.random() * 4;
+    return { id: `head-${++this.headId}`, head: true, born: this.tick,
+      x: Math.sin(angle) * radius, y: 9 + this.random() * 5, z: Math.cos(angle) * radius,
+      vx: 0, vy: -1.5, vz: 0, yaw: angle * 180 / Math.PI + 180 };
+  }
+
   stepHeads() {
     const shot = this.heads.filter((h) => !this.zombies.includes(h));
     if (shot.length) {
@@ -1030,12 +1055,13 @@ export class Match {
     const armed = this.wave > 0 || [...this.items.values()].some((it) => it.kind === 'shoot' && it.holder >= 0);
     const bell = this.bellMs ? Math.floor(this.now() / this.bellMs) : null, struck = bell === null || (this.bellWas !== null && bell !== this.bellWas);
     this.bellWas = bell;
-    // 🦷 Every third wave ends with a boss (enemies.mjs bossFor): when the last of the wave's heads is down it comes up out of the tower, over the spire, and the wave is not over until it is.
+    // The boss materializes after the last ordinary head of its wave.
     if (this.bossOwed && !this.heads.length && !this.headsOwed && this.tick >= this.headAt) {
       const record = ENEMIES[this.bossOwed], st = record.stages[0];
-      this.heads.push({ id: `head-${++this.headId}`, head: true, boss: true, kind: record.id, stage: 0, hp: st.hp, max: st.hp, r: st.r, move: st.move, speed: st.speed,
-        x: CLOCK.x, y: CLOCK.top + TOWER_TOP.cap + (TOWER_TOP.bore ? 0 : TOWER_TOP.chimney + 0.3 + st.r), z: CLOCK.z, rising: !!TOWER_TOP.bore, vx: 0, vy: TOWER_TOP.bore ? 6 : 2.5, vz: TOWER_TOP.bore ? 0 : -1.5, yaw: 180, guard: this.tick + Math.round(HZ * STAGE_GUARD) });
-      this.emit('boss', { kind: record.id, wave: this.wave });
+      this.heads.push({ ...this.skyArrival(), boss: true, kind: record.id, stage: 0, hp: st.hp, max: st.hp, r: st.r, move: st.move, speed: st.speed,
+        guard: this.tick + Math.round(HZ * STAGE_GUARD) });
+      const { x, y, z } = this.heads.at(-1);
+      this.emit('boss', { kind: record.id, wave: this.wave, at: { x, y, z } });
       this.bossOwed = null;
     }
     if (armed && struck && !this.heads.length && !this.headsOwed && !this.bossOwed && this.tick >= this.headAt) {
@@ -1047,14 +1073,10 @@ export class Match {
       this.emit('wave', { wave: this.wave, heads: this.headsOwed, ...(this.bossOwed ? { boss: this.bossOwed } : {}) });
     }
     if (this.headsOwed && this.tick >= this.headAt) {
-      // (Out of the top of the clock tower, on its bell: thrown up and outward from its cap, one after another, and then they come. They flew in from a ring all round the roof until 2026-11-28.)
-      const a = this.random() * Math.PI * 2, out = 3 + this.random() * 4;
       // 🪜 What this one is (enemies.mjs): a record's size, pace, law and how many rounds end it. A plain red head carries none of it, and is told as it always was.
       const kind = this.headQueue?.shift() || 'head', rec = kind !== 'head' ? ENEMIES[kind] : null;
       const own = rec ? { kind: rec.id, tier: rec.tier, r: rec.r, pace: rec.pace || 1, move: rec.move, shots: rec.hp, max: rec.hp } : {};
-      this.heads.push(TOWER_TOP.bore
-        ? { id: `head-${++this.headId}`, head: true, rising: true, x: CLOCK.x, y: CLOCK.top + TOWER_TOP.cap, z: CLOCK.z, vx: 0, vy: 6 + this.random() * 2, vz: 0, yaw: 180, ...own }
-        : { id: `head-${++this.headId}`, head: true, x: CLOCK.x + Math.sin(a) * 1.3, y: CLOCK.top + 1.2 + HEAD.r + 0.05, z: CLOCK.z + Math.cos(a) * 1.3, vx: Math.sin(a) * out, vy: 5 + this.random() * 4, vz: Math.cos(a) * out, yaw: 0, ...own });
+      this.heads.push({ ...this.skyArrival(), ...own });
       this.headsOwed--;
       this.headAt = this.tick + Math.round(HZ * (this.headsOwed ? HEAD.gap : HEAD.rest));
     }
@@ -1092,13 +1114,8 @@ export class Match {
       if (h.hp <= 0 && !h.burst) { h.burst = true; this.emit('headpop', { at: { x: h.x, y: h.y, z: h.z }, attacker: -1, dir, yaw: h.yaw || 0, off: { x: -dir.x, y: -dir.y, z: -dir.z } }); }
     };
     for (const h of this.heads) {
-      // (The tower stands well off the roof: over the gap between they fly three times as fast, and slow to their own pace as they come over its edge.)
+      // Heads close the distance faster outside the arena.
       R = h.r || HEAD.r;
-      if (h.rising) {
-        h.y += h.vy * DT;
-        if (h.y - R < CLOCK.top + TOWER_TOP.cap + TOWER_TOP.chimney + 0.15) continue;
-        delete h.rising;
-      }
       const speed = (h.boss ? h.speed : cruise * (h.pace || 1)) * (Math.max(Math.abs(h.x), Math.abs(h.z)) > this.half + 6 ? 3 : 1);
       let to = null, near = Infinity;
       for (const p of bodies) { const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z); if (d < near) { near = d; to = p; } }
@@ -1193,6 +1210,7 @@ export class Match {
   }
 
   shoot(s) {
+    if (this.gunSafe) return this.safetyClick(s);
     const p = s.player,
       dir = direction(p.yaw, p.pitch);
     p.cooldown = FIRE_COOLDOWN;
@@ -1351,13 +1369,14 @@ export class Match {
       tick: this.tick,
       epoch: Date.now(),
       phase: this.phase,
+      gunSafe: this.gunSafe,
       until: this.until,
       winner: this.winner,
       players: this.seats.map((s) => s && { ...s.player, kills: s.kills || 0, deaths: s.deaths || 0 }),
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
       ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1, ...(b.rider >= 0 && b.from && this.tick - b.lidAt < 60 ? b.from.map((v) => Math.round(v * 100) / 100) : [])]) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are.
-      ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...(h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max, guard }) => ({ kind, stage, hp, max, guarded: this.tick < (guard || 0) }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || [...this.items.values()].some((it) => it.kind === 'shoot' && it.holder >= 0) } : {}),
+      ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...(this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max, guard }) => ({ kind, stage, hp, max, guarded: this.tick < (guard || 0) }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || [...this.items.values()].some((it) => it.kind === 'shoot' && it.holder >= 0) } : {}),
       // 🩸 (All the stains, every two seconds and whenever one was just made: the events carry them as they happen, this is for whoever was not here.)
       ...(this.stains.length && (this.tick % 120 === 0 || this.stainsNew) ? { stains: (this.stainsNew = false, this.stains) } : {}),
       acks: this.seats.map((s) => s?.ack || 0),

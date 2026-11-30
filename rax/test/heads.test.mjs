@@ -41,6 +41,7 @@ test('a shotgun throws a spread of shot at one pull, has six shells and is slow 
   for (let k = 0; k < HZ; k++) m.step();
   const it = m.held(seat);
   assert.ok(it.scatter); assert.equal(it.ammo, SCATTER_CLIP);
+  m.nearOpponent = true;
   let n = 0; m.random = () => ((n++ * 0.37) % 1);
   const s = m.seats[seat], pull = () => m.useItem(s, { use: true });
   pull();
@@ -219,12 +220,12 @@ test('one shot that ends more than one is a run: a round goes on through a head 
   assert.deepEqual(said(), []);
 });
 
-test('a plain roof is its block and nothing round it, and the city is its tower, the clock and the street', async () => {
+test('a plain roof is its block and nothing round it, and the city is its shaft and the street', async () => {
   const { spawnSync } = await import('node:child_process');
   const code = `const w = await import('./rax/world.mjs'); const r = w.roofBoxes(w.WORLD), c = w.cityBoxes(w.WORLD);
     console.log(JSON.stringify({ plain: w.PLAIN_ROOF, roof: r.length, slab: !!r[0].slab, city: c.filter(b => !b.rim).length, rim: c.filter(b => b.rim).length, office: w.inOffice({ x: 0, y: -1, z: 0 }) }));`;
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, NODE_TEST_CONTEXT: '' }, encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(run.stdout), { plain: true, roof: 1, slab: true, city: 4, rim: 4, office: false });
+  assert.deepEqual(JSON.parse(run.stdout), { plain: true, roof: 1, slab: true, city: 2, rim: 0, office: false });
   const { PLAIN_ROOF, roofBoxes, WORLD } = await import('../world.mjs');
   assert.equal(PLAIN_ROOF, false, 'the tests keep the full roof'); assert.ok(roofBoxes(WORLD).length > 20);
 });
@@ -264,7 +265,8 @@ test('every third wave ends with a boss: it comes when the heads are down, takes
   const boss = m.heads.find((h) => h.boss), record = ENEMIES['brass-molar'];
   assert.ok(boss && m.events.some((e) => e.type === 'boss')); assert.equal(m.heads.length, 1);
   assert.deepEqual([m.snapshot().boss.kind, m.snapshot().boss.stage, m.snapshot().boss.max], ['brass-molar', 0, record.stages[0].hp]);
-  assert.equal(m.snapshot().heads[0].length, 7, 'its row says what it is and which stage');
+  assert.deepEqual(m.snapshot().heads[0].slice(5), ['brass-molar', 0, 0]);
+  assert.ok(boss.y >= 8 && Math.hypot(boss.x, boss.z) > m.half, 'materializes in the sky beyond the roof');
   const hit = () => { m.bullets.push({ x: boss.x, y: boss.y, z: boss.z - boss.r - 0.3, vx: 0, vy: 0, vz: 32, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 8000 + m.tick, tally: { n: 0 } }); far(); m.step(); };
   hit(); assert.equal(boss.hp, record.stages[0].hp, 'nothing hurts it as it comes out');
   for (let k = 0; k < HZ * STAGE_GUARD; k++) { far(); m.step(); }

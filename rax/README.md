@@ -24,7 +24,7 @@ WASD moves at the full pace and Shift held is a careful walk. The mouse aims, th
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. F or E locks on to what is aimed at, goes in to a
 screen, or uses the thing in hand when nothing is aimed at. Q drops, X paints the floor, G opens
-the build prompt, T or Enter opens chat, Tab or $ opens the menu of what you made, V switches
+the build prompt, T or Enter opens chat, Tab or $ opens your build history on the wrist, V switches
 first/third person. Escape releases the mouse, and a second Escape goes back to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
 the pointer, and the arrow keys turn and tilt. The controls legend for the hand in use (keys,
@@ -53,9 +53,7 @@ the selected target. Releasing the stick leaves it in place. While focused on a 
 at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets. B or the entry button leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
 RT uses the item in hand, including a poke; a gun's trigger breaks at 0.62 of its travel and
 resets at 0.30. X paints floor squares; with an item in hand, X held (0.45 s) drops it and a tap
-does nothing. Standing alone, Start tapped opens the $ menu and Start held (0.7 s) returns to the
-prompt; under the prompt Start is the prompt's own and turns the paper. D-pad right opens the $
-menu when there is no lock. In the elevator, d-pad up/down selects a floor; anywhere else it does
+does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, d-pad up/down selects a floor; anywhere else it does
 nothing bare, and with View held it changes the picture's density. View tapped fills the screen.
 Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
 camera's distance. L3 and R3 together toggle the debug layer; R3 alone does nothing. Hold LB on foot to open the build wheel. Aim with the right stick and press A to add a choice, or B to undo. Release LB in the center to build. Release elsewhere to discard the draft. Aimed at your own object, the ring offers changes ("make it spin");
@@ -470,7 +468,7 @@ jumps, left face button paints the floor (held, it drops the item in hand), top 
 switches first/third person, right face button cancels (held on a locked object, it removes it);
 LB held opens the build ring. Typing still uses the keyboard.
 In freecam, LB rolls left, RB rolls right and A moves faster. View toggles fullscreen; Start
-opens the $ menu, and held it returns to the prompt ([INPUT.md](INPUT.md) has the whole table). Only the focused pane consumes controller
+opens wrist history, and held it returns to the prompt ([INPUT.md](INPUT.md) has the whole table). Only the focused pane consumes controller
 input. Deadzones suppress stick drift, actions trigger on press edges, and
 unplugging clears movement. Chromium may require a button press before exposing
 a newly connected controller.

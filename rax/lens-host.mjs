@@ -133,6 +133,7 @@ struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dit
 @group(0) @binding(4) var shadowPoint: sampler;
 @group(0) @binding(5) var farMask: texture_2d<f32>;
 @group(0) @binding(6) var middleMask: texture_2d<f32>;
+@group(0) @binding(7) var atmosphere: sampler;
 // Read one stencil texel even when the world colours are supersampled.
 fn lit(t: texture_2d<f32>, at: vec2f) -> f32 {
   return textureSampleLevel(t, shadowPoint, at, 0.).a;
@@ -150,8 +151,9 @@ fn nearness(at: vec2f, within: bool) -> f32 {
 }
 // 🌫️ How much air is between the eye and a pixel's surface: none nearer than some forty metres, all of it by a kilometre, read straight off the stored root (whose steps are finest far off, where this is wanted). The cleared sky is all air. A screen has none, so it reads at any distance. (2026-11-29, @jeffrey: "i think distant elements could have some depth of field smoothing / atmospheric smoothing too")
 fn air(at: vec2f, within: bool) -> f32 {
-  let g = select(textureSampleLevel(farMask, nearest, at, 0.).g, textureSampleLevel(middleMask, nearest, at, 0.).g, within);
-  return (1. - smoothstep(.0224, .112, g)) * step(masked(at, within), .5) * u.mist;
+  let g = select(textureSampleLevel(farMask, atmosphere, at, 0.).g, textureSampleLevel(middleMask, atmosphere, at, 0.).g, within);
+  let distance = .5 / max(g * g, .00001);
+  return (1. - exp2(-max(distance - 25., 0.) / 160.)) * step(masked(at, within), .5) * u.mist;
 }
 fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
   var c = look(at, within);
@@ -400,7 +402,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     });
     if (changed || !this.bind || this.bindSmooth !== smooth) this.bind = this.device.createBindGroup({ layout: this.lensPipe.getBindGroupLayout(0), entries: [
       { binding: 0, resource: this.layers[0].view }, { binding: 1, resource: smooth ? this.smooth : this.sampler }, { binding: 2, resource: { buffer: this.uniform } }, { binding: 3, resource: this.layers[1].view }, { binding: 4, resource: this.sampler },
-      { binding: 5, resource: this.layers[0].maskView }, { binding: 6, resource: this.layers[1].maskView }] });
+      { binding: 5, resource: this.layers[0].maskView }, { binding: 6, resource: this.layers[1].maskView }, { binding: 7, resource: this.smooth }] });
     this.bindSmooth = smooth;
   }
   // lens: { sx, sy, wide, lens, over, fovea } (project.mjs has the first four).

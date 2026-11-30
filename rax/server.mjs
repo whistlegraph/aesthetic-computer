@@ -140,9 +140,10 @@ const assets = new Map([
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
   ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
-  ...['rax-audience', 'visit-model'].map(name => [
+  ...['note-colors', 'rax-audience', 'visit-model'].map(name => [
     `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
   ]),
+  ['/system/public/aesthetic.computer/lib/note-colors.mjs', ['../system/public/aesthetic.computer/lib/note-colors.mjs', 'text/javascript']],
   ['/qr.mjs', ['../system/public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs', 'text/javascript']],
   ['/object-compiler.mjs', ['../xbox/live/object-lisp.mjs', 'text/javascript']],
   [
@@ -2188,6 +2189,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (Math.abs(di) > BEYOND || Math.abs(dj) > BEYOND || overlaid(at, here.at)) continue;
         seen.push([`z${z.id}`, '', 3, r(z.x + di * SPAN), r(ZOMBIE.eye + at.h - here.at.h), r(z.z + dj * SPAN), r(z.yaw), 0, r(z.vx), r(z.vz), false, false]);
       }
+      // PvP across an open block seam uses the same safety as a local opponent.
+      here.room.match.nearOpponent = seen.some(([, , , x, y, z]) =>
+        Math.abs(x) <= SPAN && Math.abs(z) <= SPAN && Math.abs(y) <= SPAN);
       if (!seen.length && !drones.length && !shots.length && !here.room.beyondSeen) continue; // (nobody, and it was said)
       here.room.beyondSeen = seen.length + drones.length + shots.length;
       const word = JSON.stringify({ type: 'beyond', people: seen, drones, ...(shots.length ? { shots } : {}) });

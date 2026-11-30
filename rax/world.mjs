@@ -145,11 +145,10 @@ export const slabNearest = (slab, x, z) => { if (!slab.round) return [clamp(x, s
 // second and strikes a bell every BELL_MS; at the stage a wave of heads comes
 // on the bell (match.mjs), so the clock is what the room is waiting for.
 // 🪧 West of it, on the side of a building, a billboard that runs KidLisp.
-// 🏙️ A plain roof (2026-11-28, @jeffrey: "all we have now is just building, and clocktower … no fire escape no separate buildings … lets see how that works out"): the roof is the top of its tower and nothing else is on or round it but the clock tower. No fire escape, no office under it, no annex with its hall, lift and second tower, no billboard's building: off the edge is the street. Everything those were is still here behind this one word (RAX_FULL_ROOF=1 on the server; the tests run with the full roof, as they were written).
+// The live stage has a roof, shaft and street. RAX_FULL_ROOF enables the city fixtures.
 export const PLAIN_ROOF = !(typeof process !== 'undefined' && (process.env?.RAX_FULL_ROOF === '1' || process.env?.NODE_TEST_CONTEXT));
-// (Smaller and nearer since 2026-11-28, @jeffrey: "the fov and clocktower / scale of the game is too large … more eye level". It stood 36 m off and 30 m over the roof with its face 21 m up, and was looked up at; its face is now a little over a head's height, 22 m off.)
-export const CLOCK = PLAIN_ROOF ? { x: 0, z: 22, y: 1.6, r: 2.6, top: 3.2 } : { x: 0, z: 22, y: 6, r: 2.6, top: 15.5 };
-export const TOWER_TOP = PLAIN_ROOF ? { cap: 0.4, chimney: 1.35, wide: 4.4, bore: 3.7 } : { cap: 1.2, chimney: 4.9, wide: 1.2, bore: 0 };
+export const CLOCK = { x: 0, z: 22, y: 6, r: 2.6, top: 15.5 };
+export const TOWER_TOP = { cap: 1.2, chimney: 4.9, wide: 1.2 };
 export const BELL_MS = 15000;
 export const BILLBOARD = { codes: ['bop', 'roz', 'berz'] }; // (the KidLisp it shows, one a minute in turn: jeffrey's three, 2026-11-28. It showed @fifi's newest.)
 // 🪜 The fire escape (2026-11-27): a landing all round the roof, ESCAPE_DROP
@@ -196,16 +195,15 @@ const cities = new Map();
 export function cityBoxes(half = WORLD) {
   if (!cities.has(half)) {
     const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * half - 1.2;
-    const rim = TOWER_TOP.wide / 2, bore = TOWER_TOP.bore / 2, base = c.top + TOWER_TOP.cap;
-    const rimBox = (x0, x1, z0, z1) => ({ ...box(c.x + x0, c.x + x1, base - 0.1, base + TOWER_TOP.chimney, c.z + z0, c.z + z1), rim: true });
-    const chimney = bore ? [rimBox(-rim, -bore, -rim, rim), rimBox(bore, rim, -rim, rim),
-      rimBox(-bore, bore, -rim, -bore), rimBox(-bore, bore, bore, rim)] : [rimBox(-rim, rim, -rim, rim)];
     cities.set(half, [
       box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2),
-      box(c.x - wide / 2, c.x + wide / 2, -drop, c.top, c.z - wide / 2, c.z + wide / 2),
-      box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + TOWER_TOP.cap, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
-      ...chimney,
-      ...(PLAIN_ROOF ? [] : [box(-SCREEN - 12.2, -SCREEN - 0.2, -drop, 22, -18, 18), box(T.x0 + 0.3, T.x1 - 0.3, -drop, hallY - 0.2, T.z0 + 0.3, T.z1 - 0.3)]),
+      ...(PLAIN_ROOF ? [] : [
+        box(c.x - wide / 2, c.x + wide / 2, -drop, c.top, c.z - wide / 2, c.z + wide / 2),
+        box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + TOWER_TOP.cap, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
+        box(c.x - TOWER_TOP.wide / 2, c.x + TOWER_TOP.wide / 2, c.top + TOWER_TOP.cap - 0.1, c.top + TOWER_TOP.cap + TOWER_TOP.chimney, c.z - TOWER_TOP.wide / 2, c.z + TOWER_TOP.wide / 2),
+        box(-SCREEN - 12.2, -SCREEN - 0.2, -drop, 22, -18, 18),
+        box(T.x0 + 0.3, T.x1 - 0.3, -drop, hallY - 0.2, T.z0 + 0.3, T.z1 - 0.3),
+      ]),
       box(-210, 210, -drop - 1, -drop, -210, 210),
     ].map((b) => ({ ...b, city: true })));
   }

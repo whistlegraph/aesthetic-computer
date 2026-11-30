@@ -57,13 +57,13 @@ const reticleStrokes = cursorCells().filter(([, , ink]) => ink !== cursorInks.gl
 // What each kind of input does, one line per hand, as Oskiewar lists its
 // controls: the same world plays from a keyboard alone, a pad or a touchscreen.
 // A key is [label, code]; it lights while held. Plain strings are the verbs.
-// (START under the prompt is the prompt's own page's: it turns the paper, one press, and this page does nothing with it. Standing alone it is the $ menu, and held it is the way out. The row says which.)
+// (START under the prompt is the prompt's own page's: it turns the paper, one press, and this page does nothing with it. Standing alone it is the $ wrist, and held it is the way out. The row says which.)
 const HOSTED = typeof window !== 'undefined' && window.parent !== window && new URLSearchParams(window.location?.search || '').get('embed') === 'prompt'; // (as client.mjs `hosted`)
-const START_ROWS = ['[START] [D>] $ menu', 'hold [START] prompt']; // (the same under the prompt as standing alone, since lib/rax-sheet.mjs leaves START to rax while the paper is down)
+const START_ROWS = ['[START] [D>] $ wrist', 'hold [START] prompt']; // (the same under the prompt as standing alone, since lib/rax-sheet.mjs leaves START to rax while the paper is down)
 export const LEGEND = {
   // Lines stay under thirty columns so a phone or a narrow window shows them whole.
   // Keys and pad list the same actions, row for row (2026-11-08).
-  // 📜 Every row here is read by the code and laid down in INPUT.md (The Rax Input Decree, 2026-11-29: X and B destroy only when held, START and Tab are the $ menu, the right button and Z are the lens, Shift walks, L3 sprints, G builds and Enter chats). A binding changed is changed there, here and in the tests together.
+  // 📜 Every row here is read by the code and laid down in INPUT.md (The Rax Input Decree, 2026-11-29: X and B destroy only when held, START and Tab are the $ wrist, the right button and Z are the lens, Shift walks, L3 sprints, G builds and Enter chats). A binding changed is changed there, here and in the tests together.
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' walk'],
@@ -72,9 +72,9 @@ export const LEGEND = {
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' lock or use / ', ['q', 'KeyQ'], ' drop'],
     [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
-    [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
+    ['hold ', ['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
-    [['tab', 'Tab'], ['$', 'Digit4'], ' menu / ', ['t', 'KeyT'], ['enter', 'Enter'], ' chat'],
+    [['tab', 'Tab'], ['$', 'Digit4'], ' wrist / ', ['t', 'KeyT'], ['enter', 'Enter'], ' chat'],
     [['esc', 'Escape'], ' twice: prompt'],
   ],
   pad: [
@@ -90,7 +90,7 @@ export const LEGEND = {
     '[B] crouch / stand',
     'locked: tap [B] release',
     'locked: hold [B] remove',
-    '[RB] wrist / [B] back',
+    'hold [RB] wrist / [B] back',
     ...START_ROWS,
     'hold [BACK]: [DV] density',
     ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
@@ -134,9 +134,9 @@ const sticklessLegend = (p) => [
   `[${p.lock}] lock or go in`,
   '[B] let go / hold [B] remove',
   '[X] paint or drop',
-  ...START_ROWS.map((row) => row.replace(' / [D>] $ menu', '').replace('[D>] ', '')),
+  ...START_ROWS.map((row) => row.replace(' / [D>] $ wrist', '').replace('[D>] ', '')),
   'hold [X]: [L] build / [R] zoom',
-  PLAIN_ROOF ? 'hold [X]: [D>] $ menu' : 'hold [X]: [D>] $ menu / [D<] bike',
+  PLAIN_ROOF ? 'hold [X]: [D>] $ wrist' : 'hold [X]: [D>] $ wrist / [D<] bike',
   'hold [X][BACK]: [DV] density',
 ];
 const sticklessDrone = () => [
@@ -224,7 +224,7 @@ import {
 } from './highlight.mjs';
 import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
-import { shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
+import { digitColors, shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, wristPiecePixels, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristPath, wristHand, readingArm, carried } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
@@ -337,25 +337,6 @@ import {
   slabOf, eyeHeightOf, STAGE_HALF, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
 } from './world.mjs';
 
-// The $ history's thumbnails: TINY-square base64 RGB from the server, decoded
-// once into 0xRRGGBB per pixel.
-const TINY = 20;
-const thumbCache = new Map();
-function thumbPixels(b64) {
-  if (thumbCache.has(b64)) return thumbCache.get(b64);
-  let out = null;
-  try {
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    if (bytes.length === TINY * TINY * 3) {
-      out = new Uint32Array(TINY * TINY);
-      for (let i = 0; i < out.length; i++) out[i] = (bytes[i * 3] << 16) | (bytes[i * 3 + 1] << 8) | bytes[i * 3 + 2];
-    }
-  } catch {}
-  if (thumbCache.size > 512) thumbCache.delete(thumbCache.keys().next().value);
-  thumbCache.set(b64, out);
-  return out;
-}
-
 // Handle glyphs take one colour per character, '@' included.
 const shadowInk = (label) =>
   Array.from({ length: label.length + 1 }, () => ({ r: 24, g: 24, b: 24 }));
@@ -447,9 +428,16 @@ export async function createView(canvas) {
     make('metal', (x, y) => { const row = noise(0, y, 1.3) * 46, grain = noise(x, y, 2.1) * 14, scratch = noise(0, y, 5.7) > 0.93 && noise(x >> 3, y, 3.3) > 0.4 ? -52 : 0, glint = noise(x, y, 9.1) > 0.985 ? 40 : 0, v = Math.max(120, Math.min(255, 196 + row + grain + scratch + glint)); return [v, v, Math.min(255, v + 6)]; });
     make('cloth', (x, y) => { const over = ((x >> 1) + (y >> 1)) % 2, thread = over ? (x % 2 ? 250 : 232) : (y % 2 ? 214 : 198), v = thread + noise(x, y, 1.7) * 12 - 6 + (soft(x, y, 16, 2.3) - 0.5) * 26; return [v, v, v]; });
     make('flesh', (x, y) => { const blotch = soft(x, y, 14, 1.1) * 0.6 + soft(x, y, 5, 3.9) * 0.4, pore = noise(x, y, 6.3) > 0.94 ? -70 : 0, vein = Math.abs(soft(x, y, 9, 7.7) - 0.5) < 0.035 ? -46 : 0, v = 178 + blotch * 77 + pore + vein; return [Math.min(255, v + 10), v * (0.8 + blotch * 0.2), v * (0.78 + blotch * 0.2)]; });
+    make('roof', (x, y) => {
+      const grain = noise(x, y, 3.7), aggregate = noise(x >> 1, y >> 1, 6.1);
+      const seam = x < 2 || (y === 0 && x > 55);
+      const v = seam ? 163 + 12 * grain : 210 + 17 * aggregate + 13 * grain + (grain > 0.94 ? 12 : 0);
+      return [v - 2, v, v + 1];
+    });
     make('bone', (x, y) => { const v = 228 + noise(x, y, 4.4) * 18 + (soft(x, y, 20, 1.9) - 0.5) * 22; return [v, v - 2, v - 8]; });
   }
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
+  const roofMaterial = keyOf('fn:roof:128');
   projector.textures = (key) => textures.resolve(key);
   // ✨ What the card makes metal shine by (lens-host.mjs `metallic`), taken where a weapon is drawn, so a frame with no weapon in it pays nothing: metal's layer, the world's up and the way to the lamp as the eye has them (right, up, ahead), and how strong the lamp is. (2026-11-29: a gun wore the brushed picture and was flat grey.)
   let metalNow = null;
@@ -541,47 +529,18 @@ export async function createView(canvas) {
         for (let x = T.x0 + 2; x < L.x0; x += 3) box(x, wallTop - 0.05, cz, 1.2, 0.06, 0.3, 0xfff1c8, 0xfff1c8, 0xfff1c8);
         for (let n = 0; n < 4; n++) box(A.bikes.x + n * A.bikes.gap, T.top + 0.01, A.bikes.z, 1.1, 0.02, 2.4, 0xffe066, 0xffe066, 0xffe066);
       }
-      if (part === 'clock') {
-          const c = CLOCK, wide = 2 * c.r + 2.4, stone = 0x5b6172, shade = 0x444a59;
-          // (On a plain roof the tower is round, 2026-11-28: sixteen sides from the street to its top, each as light as it faces the way the light comes, with a round cap. What stops a body or a head at it is still the square it stands in.)
-          const round = (y0, y1, radius, ink, lid = null) => {
-            const N = 16, at = (k) => [c.x + Math.sin((k / N) * 2 * Math.PI) * radius, c.z + Math.cos((k / N) * 2 * Math.PI) * radius];
-            for (let k = 0; k < N; k++) {
-              const [x0, z0] = at(k), [x1, z1] = at(k + 1), lit = 0.72 + 0.28 * Math.cos(((k + 0.5) / N) * 2 * Math.PI - 2.4);
-              quad([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], tint(ink, lit));
-              if (lid !== null) quad([c.x, y1, c.z], [x0, y1, z0], [x1, y1, z1], [c.x, y1, c.z], lid);
-            }
-          };
-          if (PLAIN_ROOF) round(-drop, c.top, wide / 2, stone);
-          else box(c.x, (c.top - drop) / 2, c.z, wide, c.top + drop, wide, stone, shade, 0x4f5565);
-          const T = TOWER_TOP, capTop = c.top + T.cap;
-          if (T.bore) {
-            round(c.top, capTop, wide / 2 + 0.5, 0x70778a, 0x7b8296);
-            round(capTop, capTop + T.chimney, T.wide / 2, 0x778093);
-            const ring = (i, radius, y) => [c.x + Math.sin(i * Math.PI / 8) * radius, y, c.z + Math.cos(i * Math.PI / 8) * radius];
-            for (let i = 0; i < 16; i++) {
-              const lip = capTop + T.chimney, outer = k => ring(k, T.wide / 2, lip), inner = k => ring(k, T.bore / 2, lip);
-              const floor = k => ring(k, T.bore / 2, capTop + 0.01);
-              quad(outer(i), outer(i + 1), inner(i + 1), inner(i), 0x969eab);
-              quad(inner(i), inner(i + 1), floor(i + 1), floor(i), 0x252936);
-              quad([c.x, capTop + 0.01, c.z], floor(i), floor(i + 1), [c.x, capTop + 0.01, c.z], 0x10131b);
-            }
-          } else {
-            box(c.x, c.top + T.cap / 2, c.z, wide + 1, T.cap, wide + 1, 0x70778a, shade, shade);
-            box(c.x, capTop + T.chimney / 2 - 0.05, c.z, T.wide, T.chimney + 0.1, T.wide, 0x8b90a0, shade, shade);
-          }
-          const front = c.z - wide / 2 - 0.05;
-          // (On a plain roof the tower is bare since 2026-11-28, @jeffrey: no face, no hours or hands, no picture behind them, no time in figures, no lamps and no board. A tower with a cap and a spire, that things come out of.)
-          if (!PLAIN_ROOF) {
-          // (On a plain roof the face is a screen: the billboard's KidLisp runs on it, dimmed, and the hours and the hands are forms standing off it. The face itself is dark, for the moments the picture is not there.)
-          box(c.x, c.y, front, 2 * c.r, 2 * c.r, 0.1, PLAIN_ROOF ? 0x10131c : 0xf2ecd8, PLAIN_ROOF ? 0x10131c : 0xf2ecd8, PLAIN_ROOF ? 0x10131c : 0xf2ecd8);
-          for (let h = 0; h < 12; h++) {
-            const a = (h / 12) * Math.PI * 2, far = c.r * 0.86, big = h % 3 === 0;
-            if (PLAIN_ROOF) { const k = c.r / 4.2; box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.2 - 0.1 * k, (big ? 0.5 : 0.26) * k, (big ? 0.5 : 0.26) * k, 0.4 * k, 0xf6f1e2, 0xbdb8aa, 0xf6f1e2); }
-            else box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.06, big ? 0.34 : 0.18, big ? 0.34 : 0.18, 0.06, 0x10131c, 0x10131c, 0x10131c);
-          }
-          }
+      if (part === 'clock' && !PLAIN_ROOF) {
+        const c = CLOCK, wide = 2 * c.r + 2.4, shade = 0x444a59;
+        const T = TOWER_TOP, capTop = c.top + T.cap, front = c.z - wide / 2 - 0.05;
+        box(c.x, (c.top - drop) / 2, c.z, wide, c.top + drop, wide, 0x5b6172, shade, 0x4f5565);
+        box(c.x, c.top + T.cap / 2, c.z, wide + 1, T.cap, wide + 1, 0x70778a, shade, shade);
+        box(c.x, capTop + T.chimney / 2 - 0.05, c.z, T.wide, T.chimney + 0.1, T.wide, 0x8b90a0, shade, shade);
+        box(c.x, c.y, front, 2 * c.r, 2 * c.r, 0.1, 0xf2ecd8, 0xf2ecd8, 0xf2ecd8);
+        for (let h = 0; h < 12; h++) {
+          const a = h * Math.PI / 6, far = c.r * 0.86, size = h % 3 === 0 ? 0.34 : 0.18;
+          box(c.x + Math.sin(a) * far, c.y + Math.cos(a) * far, front - 0.06, size, size, 0.06, 0x10131c, 0x10131c, 0x10131c);
         }
+      }
       if (part === 'board') {
           box(-SCREEN - 6.2, (22 - drop) / 2, 0, 12, 22 + drop, 36, 0x303646, 0x262b38, 0x20242f);
           box(-SCREEN - 0.3, 10.5, 0, 0.3, 19.4, 33.4, 0x10131c, 0x10131c, 0x10131c); // its frame (behind the picture: a hand nearer and it stood in front of it, and the billboard was a black board)
@@ -594,7 +553,11 @@ export async function createView(canvas) {
       // (A platform's floor is one piece, edge to edge; a walled room's is the cellar's ceiling, with its stair hole.)
       // ⭕ (The plain roof is a disc, world.mjs slabOf `round`: its floor a fan of forty-eight pieces, its dots only where there is floor.)
       const disc = !walled && PLAIN_ROOF && W === STAGE_HALF, SIDES = 48, rim = (k) => [Math.sin((k / SIDES) * 2 * Math.PI) * W, Math.cos((k / SIDES) * 2 * Math.PI) * W];
-      if (disc) for (let k = 0; k < SIDES; k++) { const [x0, z0] = rim(k), [x1, z1] = rim(k + 1); quad([0, 0, 0], [x0, 0, z0], [x1, 0, z1], [0, 0, 0], p.floor); }
+      if (disc) for (let k = 0; k < SIDES; k++) {
+        const [x0, z0] = rim(k), [x1, z1] = rim(k + 1);
+        quad([0, 0, 0], [x0, 0, z0], [x1, 0, z1], [0, 0, 0], p.floor,
+          { texture: roofMaterial, uv: [[0, 0], [x0 / 1.4, z0 / 3], [x1 / 1.4, z1 / 3], [0, 0]] });
+      }
       else if (!walled) quad([-W, 0, -W], [-W, 0, W], [W, 0, W], [W, 0, -W], p.floor);
       else for (const b of ceiling)
           quad([b.xMin, 0, b.zMin], [b.xMin, 0, b.zMax], [b.xMax, 0, b.zMax], [b.xMax, 0, b.zMin], p.floor);
@@ -1477,27 +1440,6 @@ export async function createView(canvas) {
   const GIB = [0xc0202a, 0x8a1018, 0xe84a4a, 0xf0e6d8].map((c) => model(({ box }) => box(0, 0, 0, 0.16, 0.16, 0.16, c, c, c)));
   const BRAIN_SPARK = [0xb46bff, 0xd7a6ff, 0x8e44ff, 0xf0d8ff].map((c) => model(({ box }) => box(0, 0, 0, 0.08, 0.08, 0.08, c, c, c)));
   const sparkModels = SPARK.map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
-  // 🌫️ A puff's picture (2026-11-29): a flat sprite one unit wide, of square pixels, that is always turned to the eye (as the smoke of old games was). `lobes` are the balls it is a heap of ([x, y, radius]); each is lit from over its left shoulder in three inks (dark, middle, light), so the heap reads as lumps, one in front of another. Nothing is half-clear, so the edge is soft by its steps and its notches, and `gone` (0 to 1) eats each lump in from its edge, until the heap is a few wisps. Nothing below `floor` is drawn (a cloud's flat foot).
-  const puffPicture = (seed, cols, rows, lobes, inks, gone = 0, floor = -1) => model(({ rect }) => {
-    const roll = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453; return v - Math.floor(v); };
-    const w = 1 / cols;
-    for (let j = 0; j < rows; j++) {
-      // (A row is laid as runs of one ink: a rectangle a run, not a pixel.)
-      let from = 0, was = -1;
-      for (let i = 0; i <= cols; i++) {
-        const x = (i + 0.5) * w - 0.5, y = (j + 0.5 - rows / 2) * w;
-        let tone = -1, near = null, d = 1;
-        if (i < cols && y >= floor) for (const l of lobes) { const q = Math.hypot(x - l[0], y - l[1]) / l[2]; if (q < d) { d = q; near = l; } }
-        if (near && d < 1 - 0.8 * gone - 0.3 * (0.4 + gone) * roll(i, j)) {
-          const lit = ((near[0] - x) * 0.45 + (y - near[1]) * 0.9) / near[2] - d * 0.25 + (roll(j, i) - 0.5) * 0.12;
-          tone = lit > 0.3 ? 2 : lit > -0.3 ? 1 : 0;
-        }
-        if (tone === was) continue;
-        if (was >= 0) rect(from * w - 0.5, (j - rows / 2) * w, 0, (i - from) * w, w, inks[was]);
-        from = i; was = tone;
-      }
-    }
-  });
   const lump = (seed, k) => { const v = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
   // 🌫️ Smoke (a wave's, out of the clock tower; a boss's). Each puff is a small body of hot air (smoke.mjs): lifted by its heat, taken by the wind, growing as it mixes, and thinner as it grows. Its picture is turned to the eye, a heap of six lumps in one grey's three shades, and is see-through by how much smoke a line of sight passes: a pixel is drawn where that cover is over an ordered screen's step there, so the middle of a fresh puff is solid, its rim is a lattice, and a thin old one is a scatter the world shows through. One picture a density (SMOKE.levels). (Until 2026-11-29 a puff hid what it covered and rode a written curve.)
   // (Two grains of picture: 16 pixels across from far off, 32 for a puff that is large on the screen, so its lattice stays fine and does not read as a chessboard.)
@@ -1560,22 +1502,6 @@ export async function createView(canvas) {
     const inks = [tint(c, 0.62), c, tint(c, 1.45)];
     return { lattice: SMOKE_GRAINS.map((grain) => SMOKE.levels.map((d) => smokePicture(n, lobes, inks, d, grain))), clear: Array.from({ length: SMOKE_STEPS }, (_, k) => smokeClear(n, lobes, inks, SMOKE_FADE ** k, 20)) };
   });
-  // ☁️ The clouds' pictures: four shapes, each a row of lumps on a flat foot, in the sky's own colours at this hour (white by day, the dusk's colours at dusk, a little paler than the night at night) and greyer under a full cover. Made again only when the sky's clock steps on.
-  let cloudsKept = null;
-  function cloudPictures(step, s, cover) {
-    const grey = Math.round(Math.max(0, cover - 0.5) * 10);
-    if (cloudsKept?.step === step && cloudsKept.grey === grey) return cloudsKept.models;
-    const white = 0.12 + 0.68 * Math.min(1, Math.max(0, (s.sun.y + 0.15) / 0.25));
-    const inks = [blendInk(s.zenith, 0xffffff, white * 0.45), blendInk(s.mid, 0xffffff, white * 0.75), blendInk(s.horizon, 0xffffff, white)]
-      .map((c) => blendInk(c, blendInk(s.zenith, 0x8a909c, 0.6), grey * 0.09));
-    const models = [0, 1, 2, 3].map((n) => {
-      const lobes = [];
-      for (let k = 0; k < 6; k++) { const mid = 1 - Math.abs(k - 2.5) / 3; lobes.push([(k - 2.5) * 0.14 + (lump(n + 9, k) - 0.5) * 0.05, -0.07 + 0.06 * mid * lump(n + 5, k), 0.08 + 0.08 * mid * (0.5 + lump(n, k))]); }
-      return puffPicture(n + 20, 24, 10, lobes, inks, 0, -0.1);
-    });
-    cloudsKept = { step, grey, models };
-    return models;
-  }
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
@@ -1590,6 +1516,15 @@ export async function createView(canvas) {
     }
     return enemyFaces.get(key);
   };
+  const markerFaces = new Map();
+  function markerFace(kind, stage) {
+    const key = kind + ':' + stage;
+    if (!markerFaces.has(key)) {
+      const face = enemyFace(kind, stage);
+      markerFaces.set(key, face && profile(sourceFrame(face, 0).vertices, { cols: 10, rows: 10 }).pixels);
+    }
+    return markerFaces.get(key);
+  }
   const enemyBody = (kind, stage) => {
     const key = `${kind}:${stage}`;
     if (!enemyBodies.has(key)) {
@@ -1705,7 +1640,6 @@ export async function createView(canvas) {
   const overlayBounds = new WeakMap();
   let headsetRects = [];
   let cornerRect = null; // The corner block, in buffer pixels from the top left.
-  let menuBox = null; // The open menu's panel and rows, in buffer pixels about the centre.
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
   let natural = null; // 🖥️ The picture's scale last frame before any zoom a camera asked for: what going in to a screen works its own zoom from (dock.mjs).
   let snow = null, snowAt = 0; // The room's falling snow.
@@ -1727,6 +1661,20 @@ export async function createView(canvas) {
   const armOf = (i) => { const c = seatColor(i); if (!arms.has(c)) arms.set(c, model(({ box }) => box(0, 0, 0.5, 0.2, 0.24, 1, c, INK, PAPER))); return arms.get(c); };
   const armBar = model(({ box }) => box(0, 0, 0.5, 0.2, 0.2, 1, 0xf2f2f2, 0xcfcfcf, 0xe2e2e2));
   // 👹 A head, four ways: jaw shut or open, and the fire inside it low or high (seen through its eyes and the back of its mouth). Meaner than it was: slanted brows, a wider mouth, teeth above and below.
+  const lowerFace = model(({ tri, quad }) => {
+    const bridge = [0, 0.046, 0], tip = [0, 0.012, -0.022];
+    const left = [-0.021, 0.002, 0], right = [0.021, 0.002, 0];
+    tri(bridge, left, tip, 0xddd4cb); tri(bridge, tip, right, 0xf5eade);
+    tri(left, right, tip, 0xa89893);
+    quad([-0.036, -0.017, 0], [-0.021, -0.01, -0.006], [0.021, -0.01, -0.006], [0.036, -0.017, 0], 0xb59294);
+    tri([-0.036, -0.017, 0], [0, -0.026, -0.007], [0.036, -0.017, 0], 0xcca6a3);
+  });
+  const arrival = model(({ box }) => {
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4, ink = i % 2 ? 0x81fff2 : 0xb59aff;
+      box(Math.sin(angle) * 0.9, (i % 3 - 1) * 0.24, Math.cos(angle) * 0.9, 0.33, 0.045, 0.12, ink, ink, ink);
+    }
+  });
   const enemyHeads = [0, 1, 2, 3].map((n) => wearAll(model(({ box }) => {
     const open = n >= 2, glow = n % 2 ? 0xfff07a : 0xff8a1e, gape = open ? 0.13 : 0.06, low = -0.085 - (open ? 0.035 : 0);
     box(0, 0, 0, 0.3, 0.34, 0.3, 0xb3202a, 0x7d141c, 0x991a23);
@@ -2129,7 +2077,7 @@ export async function createView(canvas) {
     if (e.at && e.type === 'bop') burst(e.at.x, e.at.y, e.at.z, 14, 0.8);
     if (e.at && e.type === 'removed') burst(e.at.x, e.at.y, e.at.z, 24, 1.3);
     if (e.at && e.type === 'dust') burst(e.at.x, e.at.y, e.at.z, 3, 0.25);
-    // 🦷 A boss comes out of the tower, a stage of it breaks, it is ended: smoke where it is each time, and a burst.
+    // A broken boss stage leaves a burst and smoke at the hit.
     if ((e.type === 'bossstage' || e.type === 'bossdown') && e.at) {
       const born = performance.now(), n = e.type === 'bossdown' ? 46 : 22;
       burst(e.at.x, e.at.y, e.at.z, e.type === 'bossdown' ? 60 : 30, 2.2);
@@ -2137,16 +2085,6 @@ export async function createView(canvas) {
         const a = Math.random() * Math.PI * 2;
         // (Thrown out all round, hot: it balloons and lifts off the roof it was thrown across.)
         smokes.push(smokePuff({ x: e.at.x, y: e.at.y + 0.3, z: e.at.z, vx: Math.cos(a) * (2 + Math.random() * 5), vy: 1 + Math.random() * 3, vz: Math.sin(a) * (2 + Math.random() * 5), spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() ** 2 * 1800, life: 2.5 + Math.random() * 6, size: 0.5 + Math.random() * 0.9, heat: 0.5 + Math.random() * 0.5, rate: 0.5 + Math.random() * 1.3, floor: e.at.y - 0.4, model: smokeModels[i % smokeModels.length] }));
-      }
-    }
-    // 🌫️ A wave: the clock tower billows. Smoke pours out of its top for some eight seconds, thick at first and tailing off, each puff its own size, heat and life, so the cloud is fed and thins a puff at a time and is never all there or all gone at once.
-    if (e.type === 'wave' || e.type === 'boss') {
-      const born = performance.now(), n = e.type === 'boss' ? 70 : Math.min(70, 34 + 6 * (e.wave || 1));
-      for (let i = 0; i < n && smokes.length < 220; i++) {
-        const a = Math.random() * Math.PI * 2, out = Math.random() * 1.6;
-        // (Out of the top, hot and fast: where it goes from there is the air's doing.)
-        smokes.push(smokePuff({ x: CLOCK.x + Math.cos(a) * out, y: CLOCK.top + 1.4 + Math.random() * 2, z: CLOCK.z + Math.sin(a) * out, vx: Math.cos(a) * (0.5 + Math.random() * 1.6), vy: 2.2 + Math.random() * 3.2, vz: Math.sin(a) * (0.5 + Math.random() * 1.6),
-          spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() ** 1.7 * 8000, life: 5 + Math.random() * 11, size: 1 + Math.random() * 2.4, heat: 0.55 + Math.random() * 0.45, rate: 0.5 + Math.random() * 1.3, floor: -1e9, model: smokeModels[i % smokeModels.length] }));
       }
     }
     if (e.type === 'blast') {
@@ -2523,10 +2461,12 @@ export async function createView(canvas) {
       const p = i === live.as && !corpse ? follow : q;
       if (p?.alive && Number.isFinite(p.x)) tapeBody(fd, p, i, now);
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
-    for (const [id, hx, hy, hz, hyaw, kind, stage] of live.heads || []) {
+    for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
+      const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
+      if (formed < 1) fd(arrival, hx, hy, hz, formed * 2.2, 0, 2 - formed);
       const own = kind ? enemyBody(kind, stage || 0) : null, n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
-      if (own) fd(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180);
-      else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4, Math.sin(t * 3.1) * 0.35);
+      if (own) fd(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed);
+      else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
     }
     for (const g of live.parts || []) {
       const fig = g.seat == null ? null : g.part.startsWith('gib-') ? gibFighters[g.seat % gibFighters.length] : fighters[g.seat % fighters.length];
@@ -2632,13 +2572,12 @@ export async function createView(canvas) {
     ride = null, // { from, to, handle, age } while the elevator runs
     walls = [],
     cube = [],
-    menu = null,
     removeArmed = null,
     lockedOn = false,
     lockCursor = null,
     screenCursor = null,
     wristTab = null, // 📑 the wrist's tab now: 'replay', 'scores' or 'game' (client.mjs)
-    wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
+    safetyNotice = false, wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
     wristPressure = 0, wristPushHint = '',
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
     scanner = false,
@@ -2662,7 +2601,7 @@ export async function createView(canvas) {
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
-    replayHeld = false, replayWhole = false, decks = [], wristTape = null, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
+    replayHeld = false, replayWhole = false, decks = [], wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
     replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
     bikes = [], // 🛵 the bikes standing in the room: [id, x, y, z, yaw, rider, since] (match.mjs snapshot)
@@ -2774,9 +2713,9 @@ export async function createView(canvas) {
     const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (clockFace.wait === null ? 8 : 11) * hud.unit);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
-    const triggerBox = trigger && !bare && !radial && !menu && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
+    const triggerBox = trigger && !bare && !radial && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
     const zoomWidth = 60 * hud.unit;
-    const zoomBox = nearZoom > 1.01 && !bare && !radial && !menu && !xr
+    const zoomBox = nearZoom > 1.01 && !bare && !radial && !xr
       ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('9.9x')) * hud.unit, 10 * hud.unit) : null;
     inviteRect = null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
@@ -2798,7 +2737,7 @@ export async function createView(canvas) {
     function hudOverlay(id, mesh, width, height) {
       if (mesh.length) {
         if (camera?.face || stats) hudPack.claim(id, hudBounds(mesh, width, height));
-        else if (goal?.at || tapTo) markerObstacles.push(hudBounds(mesh, width, height));
+        else if (goal?.at || heads.length || tapTo) markerObstacles.push(hudBounds(mesh, width, height));
       }
       projector.overlay(mesh, width, height);
     }
@@ -3006,9 +2945,11 @@ export async function createView(canvas) {
       wristMenuShown = wristPiece.set({ playback, overlayCursor: !!wristCursor, scores, face: wristTape, time: { h: t.getHours(), m: t.getMinutes() } });
     } else wristMenuShown = null;
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
-    wristIn += ((deckIn && me && wristSeen && !xr && !bare && orbit <= 0 ? 1 : 0) - wristIn) * Math.min(1, (camDt || 0.016) * (deckIn ? 3.6 : 6));
+    const wristTarget = me?.alive && wristSeen && !xr && !bare && orbit <= 0 ? (deckIn ? 1 : wristPreview) : 0;
+    const wristStep = (camDt || 0.016) * (wristTarget < wristIn ? 7 : 4.5);
+    wristIn += Math.max(-wristStep, Math.min(wristStep, wristTarget - wristIn));
     if (wristIn < 0.003) wristIn = 0;
-    const wristK = wristSeen && !replaying && !xr ? wristIn * wristIn * (3 - 2 * wristIn) : 0;
+    const wristK = wristSeen && !replaying && !xr ? wristIn : 0;
     if (wristK) {
       // (2026-11-30, @jeffrey: "i thought it would be like zooming into the players wrist": out of the body's own eye the way in goes round, wrist.mjs wristPath: back out of the head and up behind the left shoulder, where the body and its raised arm are seen, and down over the shoulder to the wrist. The eye turns to the wrist sooner than it gets there, so the wrist is in the middle of the picture for most of the way.)
       const turned = Math.min(1, wristK * 1.8);
@@ -3160,26 +3101,6 @@ export async function createView(canvas) {
         const depth = xr ? -(i + 1) : 1 - (i + 1) / 0x400000;
         for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = depth;
       }
-      // ☁️ The clouds (2026-11-29): as much of the sky as the weather says is covered (weather.mjs `cloud`), in flat pictures turned to the eye. They lie on a grid of 900 m squares that goes with the wind, the same for everyone; a square has a cloud or has none by its own number, so more cover is more clouds. Only the 49 squares round the eye are asked, and a cloud at the edge of them is small: it grows in, it does not appear. Drawn in front of the sky and behind all else, the far ones first.
-      if (weather?.cloud > 0.05 && orbit <= 0 && !under && !basement && !xr) {
-        const pictures = cloudPictures(skyStep, today, weather.cloud), wind = heading(weather), gone = (Date.now() / 1000) * (2 + (weather.wind || 0) * 2.5);
-        const CELL = 900, px = eye.x + (place?.x || 0) - wind.x * gone, pz = eye.z + (place?.z || 0) - wind.z * gone, ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL);
-        const dice = (a, b, n) => { const v = Math.sin(a * 127.1 + b * 311.7 + n * 74.7) * 43758.5453; return v - Math.floor(v); };
-        const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
-        const seen = [];
-        for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) {
-          if (dice(i, j, 0) >= weather.cloud * 0.75) continue;
-          const x = (i + 0.2 + 0.6 * dice(i, j, 1)) * CELL - px, z = (j + 0.2 + 0.6 * dice(i, j, 2)) * CELL - pz;
-          const size = (380 + 420 * dice(i, j, 3)) * Math.min(1, Math.max(0, (3.5 * CELL - Math.hypot(x, z)) / CELL));
-          if (size > 1) seen.push({ x, y: Math.max(300, 700 + 300 * dice(i, j, 4) - eye.y), z, size, picture: pictures[Math.floor(dice(i, j, 5) * pictures.length)] });
-        }
-        seen.sort((a, b) => Math.hypot(b.x, b.y, b.z) - Math.hypot(a.x, a.y, a.z));
-        seen.forEach((c, n) => {
-          const first = host.scene.triangleCount;
-          draw(c.picture, eye.x + c.x, eye.y + c.y, eye.z + c.z, faceYaw, facePitch, c.size);
-          for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = 1 - (layers.length + 1 + n) / 0x400000;
-        });
-      }
       projector.bends = true;
     }
     // 🪐 The planets hung over home, whole.
@@ -3198,6 +3119,7 @@ export async function createView(canvas) {
         const CELL = 0.25, N = Math.ceil((2 * half) / CELL), grid = new Uint8Array(N * N);
         stains.forEach(([x, z, size, shade], n) => {
           // 👣 (A mark is one square: a round's pock dark, a footprint pale. Blood lies over either.)
+          if (shade === 4) return;
           if (shade >= 3) {
             const i = Math.floor((x + half) / CELL), j = Math.floor((z + half) / CELL);
             if (i >= 0 && i < N && j >= 0 && j < N) grid[j * N + i] = Math.max(grid[j * N + i], shade === 3 ? 2 : 1);
@@ -3217,6 +3139,15 @@ export async function createView(canvas) {
         });
         stainModel = model(({ quad }) => {
           const inks = [0, paletteName === 'day' ? 0xa9afbd : 0x4b4f5e, 0x0d0e13, 0x7a0c14, 0x8f1119, 0x5e0810], y = 0.013; // (a footprint, a pock, and blood's three)
+          for (const [x, z, , shade, yaw = 0] of stains) {
+            if (shade !== 4) continue;
+            const angle = yaw * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+            const at = (u, v) => [x + u * c + v * s, 0.009, z - u * s + v * c];
+            for (const [w, start, end] of [[0.043, -0.137, -0.085], [0.048, -0.065, -0.035],
+              [0.054, 0.005, 0.034], [0.058, 0.05, 0.08], [0.047, 0.096, 0.12], [0.031, 0.126, 0.139]]) {
+              quad(at(-w, start), at(-w, end), at(w, end), at(w, start), inks[1]);
+            }
+          }
           for (let j = 0; j < N; j++) for (let i = 0; i < N;) {
             const c = grid[j * N + i];
             if (!c) { i++; continue; }
@@ -3319,7 +3250,7 @@ export async function createView(canvas) {
         const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
         if (!over) draw(city('shaft'));
-        draw(city('street')); draw(city('clock'));
+        draw(city('street')); if (!PLAIN_ROOF) draw(city('clock'));
         if (!PLAIN_ROOF) { draw(city('board')); draw(city('annex')); }
         // 🛗 The lift, where the clock has it: its pad, four posts and a lid, and on its far side a screen that says which way it goes next and in how many seconds.
         if (!PLAIN_ROOF) {
@@ -3752,18 +3683,20 @@ export async function createView(canvas) {
     // 🛵 The bikes nobody is in: parked, or left where someone got out (and falling, if that was in the air), each with its cabin as it is.
     bikes.forEach((b, n) => { if (b[5] < 0) drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, null, b[6]); });
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
-    for (const [id, hx, hy, hz, hyaw, kind, stage] of heads) {
+    for (const [id, hx, hy, hz, hyaw, kind, stage, age] of heads) {
+      const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
+      if (formed < 1) draw(arrival, hx, hy, hz, formed * 2.2, 0, 2 - formed);
       // 🦷 One with a body of its own is that body, turned the way it goes; while nothing can hurt it (a stage of it has just broken) it shows every other tenth of a second.
       const own = kind ? enemyBody(kind, stage || 0) : null;
       if (own) {
-        if (!(boss?.guarded && Math.floor(now / 100) % 2)) draw(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180);
+        if (!(boss?.guarded && Math.floor(now / 100) % 2)) draw(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed);
         continue;
       }
       // (Each its own: the jaw works, it rolls from side to side as it comes, the light inside it flickers through its eyes and mouth, and it leaves a trail of colour behind it.)
       const n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
       const jaw = Math.sin(t * 9) > 0 ? 1 : 0, hot = Math.sin(t * 23) > 0.2 ? 1 : 0;
       const y = hy + Math.sin(now / 130 + hx) * 0.06, yaw = (hyaw * Math.PI) / 180;
-      draw(enemyHeads[jaw * 2 + hot], hx, y, hz, yaw, Math.sin(t * 2.3) * 0.18, 2.4, Math.sin(t * 3.1) * 0.35);
+      draw(enemyHeads[jaw * 2 + hot], hx, y, hz, yaw, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
       if (sparkles.length < 380 && Math.random() < 0.55)
         sparkles.push({ x: hx - Math.sin(yaw) * 0.4 + (Math.random() - 0.5) * 0.3, y: y + (Math.random() - 0.5) * 0.3, z: hz - Math.cos(yaw) * 0.4 + (Math.random() - 0.5) * 0.3,
           vx: (Math.random() - 0.5) * 0.4, vy: 0.3 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.4, spin: (Math.random() - 0.5) * 8, born: performance.now(), life: 500 + Math.random() * 500, model: HEAD_TRAIL[(n + Math.floor(now / 90)) % HEAD_TRAIL.length] });
@@ -3864,6 +3797,13 @@ export async function createView(canvas) {
         fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
         const headed = i === seat && !far && wristIn > 0 && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
+        if (!whole && !headed && !xr && !wristIn && p.pitch < -48 && !replaying && nearZoom < 1.1) {
+          const visible = Math.min(1, (-p.pitch - 48) / 30), depth = 0.21;
+          const drop = depth * (1.43 - 0.43 * visible) / projector.sy;
+          const fwd = projector.forward, up = projector.up;
+          draw(lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
+            eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible / projector.sy);
+        }
         if (headed) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         if (headed) draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         // Name tags are screen text drawn after the world (see below), so
@@ -4286,7 +4226,7 @@ export async function createView(canvas) {
       let hintOffset = modeBox && !idleCamera ? modeBox.h + 2 * unit : 0;
       if (buildLines.length && !prompt.open && !saying) {
         const rightWidth = Math.max(0, ...visible.map((row) => smallSpanWidth(row, unit)));
-        const wireWidth = wire && !menu ? wire.text.length * 6 * unit : 0;
+        const wireWidth = wire ? wire.text.length * 6 * unit : 0;
         if (promptX + Math.max(buildWidth, wireWidth) + 2 * unit > width - safeX - rightWidth)
           hintOffset += (buildLines.length + (wireWidth ? 1 : 0)) * 10 * unit;
       }
@@ -4466,7 +4406,7 @@ export async function createView(canvas) {
       H = canvas.height,
       pixel = W / Math.max(1, canvas.clientWidth);
     const chatting = !bare && chat && (chat.open || chat.lines.length);
-    if (!xr && (tags.length || ownTag || chatting || ride) && !menu) {
+    if (!xr && (tags.length || ownTag || chatting || ride)) {
       const { unit } = hud;
       // 📍 World position in metres (x y z), small, after a handle: yours
       // bottom left, everyone else's over their head.
@@ -4651,7 +4591,7 @@ export async function createView(canvas) {
       projector.overlay(ringModel, W, H);
     }
     // ☝️ What a hand on the glass is missing, in words: 'drag to move' while no finger walks, '2nd finger looks' while one walks and none looks. Gone with both down, which is how it is played.
-    if (touch && input === 'touch' && me && !bare && !menu && !radial && !prompt?.open && !(touch.stick && touch.look)) {
+    if (touch && input === 'touch' && me && !bare && !radial && !prompt?.open && !(touch.stick && touch.look)) {
       const { unit } = hud, say = touch.stick ? '2nd finger looks' : 'drag to move';
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect), spans = [{ text: say, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }];
@@ -4759,7 +4699,7 @@ export async function createView(canvas) {
       hudOverlay('controller', m, W, H);
     }
     // 🚁 A drone's dials along the bottom's middle: speed, the rotors, height.
-    if (gauge && !bare && !menu) {
+    if (gauge && !bare) {
       const { unit } = hud;
       const parts = [[`${Math.round(gauge.mph)}`, PAPER], [' mph   ', THEME.dim], [`${(Math.round(gauge.rpm / 10) * 10).toLocaleString('en-US')}`, 0x00ffff], [' rpm   ', THEME.dim],
           [`${Math.round(gauge.feet).toLocaleString('en-US')}`, AXIS.y], [' ft', THEME.dim]];
@@ -4783,7 +4723,7 @@ export async function createView(canvas) {
     // 📦 This frame's places at the edges (hud.mjs createPack). The aimed object's code tag is the corner's first tenant; what else stands bottom right takes its room after it.
 
     headsetRects = [];
-    if (headsetControls?.modes.length && !menu && !prompt?.open && !chat?.open) {
+    if (headsetControls?.modes.length && !prompt?.open && !chat?.open) {
       const { unit } = hud, { modes, busy, message } = headsetControls;
       const size = Math.max(20 * unit, Math.ceil(44 * pixel));
       const row = hudPack.reserve('headset', 'br', size * modes.length, size);
@@ -4806,7 +4746,7 @@ export async function createView(canvas) {
       });
       projector.overlay(buttons, W, H);
     }
-    const codeTag = focusObject?.code && !radial && !menu && !bare ? joinCode(`https://prompt.ac/$${focusObject.code}`) : null;
+    const codeTag = focusObject?.code && !radial && !bare ? joinCode(`https://prompt.ac/$${focusObject.code}`) : null;
     const codeAt = codeTag ? hudPack.reserve('code', 'br', (codeTag.length + 1) * hud.unit, (9 + codeTag.length + 2) * hud.unit) : null;
     if (buildLines.length) {
       const { unit } = hud;
@@ -4832,7 +4772,7 @@ export async function createView(canvas) {
     const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
     // ⌚ In at the wrist its face fills most of the picture: what the goal says and points with stands outside the face, over it and round it, never on it (2026-11-29, @jeffrey: "when we are in wrist screen mode indicators like the gun pickup or mission indicators should exist outside screen"). The face's half width and half height on the screen, as wristZoom makes them.
     const faceHalf = wristIn > 0.6 && !xr ? (() => { const hh = Math.round(Math.min((WRIST.fill * H) / 2, (WRIST.fill * W * WRIST.h) / (2 * WRIST.w))); return { hh, hw: Math.round((hh * WRIST.w) / WRIST.h) }; })() : null;
-    if (goal && !fallingNow && !bare && !xr && !menu && !radial && !prompt?.open) {
+    if (goal && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
       const { unit } = hud, clear = faceHalf ? Math.min(H / 2 - 18 * unit, faceHalf.hh + 4 * unit) : Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
       // (One word, upright: the first of what there is to do (grab, kill, wave), and beside the crosshair the number that goes with it. Whole sentences and words turned on their sides round the aim were too much to read there.)
       // ✳️ (A goal that has a symbol is its symbol alone, with no word beside it, 2026-11-29. One without a symbol is still said in its word.)
@@ -4859,7 +4799,7 @@ export async function createView(canvas) {
         // 🫳 (A pat's own little picture before its word: a finger coming down on the glass where the screen is touched, a mouse's button going down where there is a mouse. Two pictures, in turn.)
         if (goal.pat && pointerSource !== 'pad') drawSymbol(rect, `pat-${pointerSource === 'touch' ? 'hand' : 'mouse'}-${Math.floor(now / 280) % 2}`, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit, out + 8 * unit, unit, Math.floor(now / 280) % 2 ? 0xffffff : goal.color);
         // Enemy goals use the marker at the enemy's location.
-        if (goal.symbol && goal.tag !== 'head') {
+        if (goal.symbol && goal.tag !== 'head' && goal.tag !== 'clock') {
           const jx = Math.round(Math.sin(now / 37) * 1.3) * unit, jy = Math.round(Math.cos(now / 29) * 1.3) * unit, ink = Math.floor(now / 130) % 4 === 0 ? 0xffffff : goal.color;
           if (!goal.at) drawSymbol(rect, goal.symbol, -4 * unit + jx, (faceHalf ? out + 8 * unit : 4 * unit) + jy, unit, ink); // (📍 a goal with a place has its mark there, not in the crosshair: below)
           // (…and a second, still, after the word: a controller, where one is plugged in.)
@@ -4870,7 +4810,7 @@ export async function createView(canvas) {
       hudOverlay('goal', m, W, H);
     }
     // 👆 Where a tap has sent the body: four corners on the spot, closing and opening, in the goal's yellow when it is a thing to take up and cyan when it is only a place.
-    if (tapTo && !bare && !xr && !menu && !radial) {
+    if (tapTo && !bare && !xr && !radial) {
       const { unit } = hud, s = projector.project(tapTo.x, tapTo.y + (tapTo.grab ? 0.3 : 0), tapTo.z);
       if (s && s.depth > 0.2 && Math.abs(s.x) < 1 && Math.abs(s.y) < 1) {
         const x = Math.round((s.x * W) / 2 / unit) * unit, y = Math.round((s.y * H) / 2 / unit) * unit, r = (6 + Math.round(Math.abs(Math.sin(now / 160)) * 3)) * unit, arm = 3 * unit, color = tapTo.grab ? 0xffe066 : 0x00ffff;
@@ -4887,48 +4827,64 @@ export async function createView(canvas) {
       }
     }
     // 📍 The goal's own place in the room: a marker over it when it is in view (a chevron that bobs, the word and the metres), and when it is not, the same at the screen's edge on the side to turn to. A nudge toward it.
-    if (goal?.at && !fallingNow && !bare && !xr && !menu && !radial && !prompt?.open) {
-      // 📍 The goal as a mark of its own, its symbol and how far it is, placed where the goal is, while it is out of view (2026-11-29, @jeffrey: "what if we got rid of chevrons and instead just used the icon / distance mechanic all around … positioned the icon smartly … on edge of screen"): over the thing itself while it is in view; at the edge of the screen, the side it is on, while it is not (behind, at the foot's side, turned the short way). At the wrist it is kept off the face. It was a chevron at the crosshair pointing at it, with the symbol in the crosshair's middle.
-      const { unit } = hud, to = goal.at, s = projector.project(to.x, to.y, to.z);
-      const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z);
-      const r = projector.right, u = projector.up, f = projector.forward, d = [to.x - eye.x, to.y - eye.y, to.z - eye.z];
-      let rx = d[0] * r[0] + d[1] * r[1] + d[2] * r[2], uy = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
-      const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2], padX = W / 2 - 14 * unit, padY = H / 2 - 18 * unit;
-      let x = null, y = null;
-      // 👁️ In view it is marked over the thing, and goes as the crosshair comes to it (2026-11-29, @jeffrey: "can the gun icon go away once it's on screen … or maybe like once it's within the crosshairs, can sort of fade away"): far from the middle its symbol and distance; nearer, the distance alone, dimmer; on the crosshair, nothing. At the wrist, where the face covers the middle, it is marked whole, off the face.
-      const inView = s && ahead > 0 && Math.abs((s.x * W) / 2) < padX && Math.abs((s.y * H) / 2) < padY;
-      let fading = 0;
-      if (inView) {
-        x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit;
-        const fromMiddle = Math.hypot(x, y - 10 * unit);
-        if (!faceHalf) { if (fromMiddle < 24 * unit) x = y = null; else if (fromMiddle < 64 * unit) fading = 1; }
-      }
-      else if (!inView) {
-        if (ahead < 0 && Math.abs(rx) < 0.01) rx = 0.01; // (straight behind: the right edge)
-        let ax = rx, ay = uy;
-        if (ahead < 0) { ax = Math.sign(ax || 1) * Math.max(Math.abs(ax), Math.hypot(rx, uy) * 0.6); ay = Math.min(ay, 0); } // (behind: to a side and low, the way to turn)
-        const n = Math.hypot(ax, ay) || 1; ax /= n; ay /= n;
-        const k = Math.min(padX / Math.max(1e-6, Math.abs(ax)), padY / Math.max(1e-6, Math.abs(ay)));
-        x = ax * k; y = ay * k;
-      }
-      if (x !== null) {
-      if (faceHalf && Math.abs(x) < faceHalf.hw + 12 * unit && Math.abs(y) < faceHalf.hh + 12 * unit) { // (⌚ off the face, out the way it lies)
-        const n = Math.hypot(x, y) || 1, ax = x / n || 1, ay = y / n, k = 1 / Math.max(Math.abs(ax) / (faceHalf.hw + 12 * unit), Math.abs(ay) / (faceHalf.hh + 12 * unit));
-        x = Math.max(-padX, Math.min(padX, ax * k)); y = Math.max(-padY, Math.min(padY, ay * k));
-      }
-      x = Math.round(x / unit) * unit; y = Math.round(y / unit) * unit;
-      const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
-      markers.push(model(({ rect: worldRect, small }) => {
-        const rect = flip(worldRect);
-        if (fading) { small(dist, x + unit, y - unit, 0.000002, unit, INK); small(dist, x, y, 0, unit, 0x9aa0b0); return; } // (going: its distance alone, in grey. It called a `mix` that is not in reach here, which threw each frame a goal faded: 2026-11-29)
-        if (goal.symbol) drawSymbol(rect, goal.symbol, x - 4 * unit, y + 4 * unit, unit, hot ? 0xffffff : goal.color);
-        else { rect(x - unit, y - 2 * unit, 0.000002, 3 * unit, 3 * unit, INK); rect(x - 2 * unit, y - unit, 0, 3 * unit, 3 * unit, goal.color); }
-        small(dist, x + unit, y - 7 * unit, 0.000002, unit, INK); small(dist, x, y - 6 * unit, 0, unit, goal.color);
-      }));
+    if ((goal?.at || heads.length) && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
+      const targets = heads.map(([, x, y, z, , kind = 'head', stage = 0]) => ({ x, y, z, kind, stage }));
+      if (goal?.at) targets.push(goal.at);
+      for (const to of targets) {
+        const { kind, stage } = to;
+        const color = kind ? 0xff777c : goal.color;
+        // 📍 The goal as a mark of its own, its symbol and how far it is, placed where the goal is, while it is out of view (2026-11-29, @jeffrey: "what if we got rid of chevrons and instead just used the icon / distance mechanic all around … positioned the icon smartly … on edge of screen"): over the thing itself while it is in view; at the edge of the screen, the side it is on, while it is not (behind, at the foot's side, turned the short way). At the wrist it is kept off the face. It was a chevron at the crosshair pointing at it, with the symbol in the crosshair's middle.
+        const { unit } = hud, s = projector.project(to.x, to.y, to.z);
+        const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z);
+        const r = projector.right, u = projector.up, f = projector.forward, d = [to.x - eye.x, to.y - eye.y, to.z - eye.z];
+        let rx = d[0] * r[0] + d[1] * r[1] + d[2] * r[2], uy = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
+        const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2], padX = W / 2 - 14 * unit, padY = H / 2 - 18 * unit;
+        let x = null, y = null;
+        // 👁️ In view it is marked over the thing, and goes as the crosshair comes to it (2026-11-29, @jeffrey: "can the gun icon go away once it's on screen … or maybe like once it's within the crosshairs, can sort of fade away"): far from the middle its symbol and distance; nearer, the distance alone, dimmer; on the crosshair, nothing. At the wrist, where the face covers the middle, it is marked whole, off the face.
+        const inView = s && ahead > 0 && Math.abs((s.x * W) / 2) < padX && Math.abs((s.y * H) / 2) < padY;
+        if (inView && (kind || goal?.edgeOnly)) continue;
+        let fading = 0;
+        if (inView) {
+          x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit;
+          const fromMiddle = Math.hypot(x, y - 10 * unit);
+          if (!faceHalf) { if (fromMiddle < 24 * unit) x = y = null; else if (fromMiddle < 64 * unit) fading = 1; }
+        }
+        else if (!inView) {
+          if (ahead < 0 && Math.abs(rx) < 0.01) rx = 0.01; // (straight behind: the right edge)
+          let ax = rx, ay = uy;
+          if (ahead < 0) { ax = Math.sign(ax || 1) * Math.max(Math.abs(ax), Math.hypot(rx, uy) * 0.6); ay = Math.min(ay, 0); } // (behind: to a side and low, the way to turn)
+          const n = Math.hypot(ax, ay) || 1; ax /= n; ay /= n;
+          const k = Math.min(padX / Math.max(1e-6, Math.abs(ax)), padY / Math.max(1e-6, Math.abs(ay)));
+          x = ax * k; y = ay * k;
+        }
+        if (x !== null) {
+        if (faceHalf && Math.abs(x) < faceHalf.hw + 12 * unit && Math.abs(y) < faceHalf.hh + 12 * unit) { // (⌚ off the face, out the way it lies)
+          const n = Math.hypot(x, y) || 1, ax = x / n || 1, ay = y / n, k = 1 / Math.max(Math.abs(ax) / (faceHalf.hw + 12 * unit), Math.abs(ay) / (faceHalf.hh + 12 * unit));
+          x = Math.max(-padX, Math.min(padX, ax * k)); y = Math.max(-padY, Math.min(padY, ay * k));
+        }
+        x = Math.round(x / unit) * unit; y = Math.round(y / unit) * unit;
+        const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
+        markers.push(model(({ rect: worldRect, small }) => {
+          const rect = flip(worldRect);
+          if (fading) { small(dist, x + unit, y - unit, 0.000002, unit, INK); small(dist, x, y, 0, unit, 0x9aa0b0); return; } // (going: its distance alone, in grey. It called a `mix` that is not in reach here, which threw each frame a goal faded: 2026-11-29)
+          const pixels = kind && markerFace(kind, stage);
+          if (pixels) {
+            for (let row = 0; row < 10; row++) for (let col = 0; col < 10; col++) {
+              const ink = pixels[row * 10 + col];
+              if (ink < 0) continue;
+              const left = x + (col - 5) * unit, bottom = y + (4 - row) * unit;
+              rect(left + unit, bottom - unit, 0.000002, unit, unit, INK);
+              rect(left, bottom, 0, unit, unit, ink);
+            }
+          } else if (kind || goal?.symbol) drawSymbol(rect, kind ? 'head' : goal.symbol, x - 4 * unit, y + 4 * unit, unit, hot ? 0xffffff : color);
+          else { rect(x - unit, y - 2 * unit, 0.000002, 3 * unit, 3 * unit, INK); rect(x - 2 * unit, y - unit, 0, 3 * unit, 3 * unit, color); }
+          small(dist, x + unit, y - 7 * unit, 0.000002, unit, INK); small(dist, x, y - 6 * unit, 0, unit, color);
+        }));
+        }
       }
     }
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
-    if ((!bare || idleCamera) && !xr && !menu && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
+    if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
@@ -5242,7 +5198,7 @@ export async function createView(canvas) {
     // connection's log a letter at a time under the corner block, as a
     // machine going down and coming back up would (2026-11-15).
     if (!offline) netSince = null;
-    if (offline && !menu) {
+    if (offline) {
       const { unit } = hud;
       netSince ??= now;
       const safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
@@ -5285,7 +5241,7 @@ export async function createView(canvas) {
     }
     // 📞 A line is being said: the speaker's picture comes up at the top left, under the corner's own line, with the words beside it, and stays a moment after the last word (caller.mjs). Always with its words: a line heard is a line read.
     if (call) callShown = { text: call, until: now + 450, since: callShown && now < callShown.until ? callShown.since : now };
-    if (callShown && now < callShown.until && !bare && !xr && !menu && !prompt?.open) {
+    if (callShown && now < callShown.until && !bare && !xr && !prompt?.open) {
       const { unit } = hud, safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
       const left = -W / 2 + safeX + unit, top = H / 2 - safeY - 28 * unit, open = !!call && Math.floor(now / 110) % 2 === 0;
       const lines = callerLines(callShown.text), coming = Math.min(1, (now - callShown.since) / 160); // (it opens from a line, as a set switched on)
@@ -5309,7 +5265,7 @@ export async function createView(canvas) {
       hudOverlay('call', m, W, H);
     }
     // 📟 Not down, but worth a word: one line where the outage's log goes.
-    if (wire && !offline && !menu && !prompt.open) {
+    if (wire && !offline && !prompt.open) {
       const { unit } = hud;
       const safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
       const m = model(({ rect: worldRect, text }) => {
@@ -5328,7 +5284,7 @@ export async function createView(canvas) {
     const onPanel = !lockedOn && panels.some((p) => p.cursor); // 🖼️ on a world panel it is the panel's own mouse (below)
     // 💥 Down, the crosshair breaks apart: its four corners and its point are thrown out from the middle, turning red, and fall off the screen. It is whole again when the body stands.
     brokeAt = me && me.alive === false ? brokeAt || now : replaying ? brokeAt : 0;
-    if (brokeAt && now - brokeAt < 1600 && !bare && !xr && !radial && !menu) {
+    if (brokeAt && now - brokeAt < 1600 && !bare && !xr && !radial) {
       const { unit } = hud, t = (now - brokeAt) / 1000, arm = 4 * unit, half = 7 * unit;
       const fade = Math.max(0, 1 - t / 1.6), ink = fade > 0.5 ? 0xff3b3b : 0x8a2a2a;
       const m = model(({ rect: worldRect }) => {
@@ -5368,7 +5324,7 @@ export async function createView(canvas) {
         hudOverlay('wrist-pointer', mesh, W, H);
       }
     }
-    const scanning = scanner && !bare && !xr && !radial && !menu && !replaying && !onPanel;
+    const scanning = scanner && !bare && !xr && !radial && !replaying && !onPanel;
     if (scanning) {
       const mesh = model(({ rect: worldRect }) => {
         const rect = flip(worldRect), u = hud.unit;
@@ -5406,7 +5362,7 @@ export async function createView(canvas) {
       });
       projector.overlay(mesh, W, H);
     }
-    if ((!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || (spectator && (lockCursor || screenCursor))) && !radial && !menu && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
+    if ((!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || (spectator && (lockCursor || screenCursor))) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).
@@ -5617,6 +5573,23 @@ export async function createView(canvas) {
         // rect(left, bottom, w, h): screen x right, y up, whole pixels.
         const rect0 = flip(worldRect);
         const rect = lockCursor || screenCursor ? rect0 : (x, y, z, w, h, color) => rect0(x + cx0, y + cy0, z, w, h, color);
+        if (safetyNotice && !deckIn && !wristPreview && !prompt?.open)
+          drawSpans({ rect, text }, [{ text: 'safety is on', color: 0xffe066 }], 0, -half - 5 * unit, unit, { shadow: INK });
+        if (countdown) {
+          const digits = goal.count, k = digitUnit;
+          const left = -shoutWidth(digits) * k / 2, top = SHOUT_H * k / 2;
+          for (const letter of shoutLetters(digits, 1000)) {
+            const ink = digitColors[Number(letter.ch)];
+            letter.rows?.forEach((row, r) => {
+              for (let c = 0; c < row.length; c++) if (row[c] === '#') {
+                const x = left + (letter.x + c) * k, y = top - (r + 1) * k;
+                rect(x + k, y - k, 0.000003, k, k, INK);
+                rect(x, y, 0, k, k, r >= SHOUT_H - 2 ? tint(ink, 0.75) : ink);
+              }
+            });
+          }
+          return;
+        }
         // The highlighted object's offer, under its bracket (or the reticle).
         if (objectHintSpans) {
           const cx = box ? (box.left + box.right) / 2 : 0, under = (box ? box.bottom : -half) - 4 * unit;
@@ -5632,7 +5605,7 @@ export async function createView(canvas) {
           rect(x, y, 0, w, h, shotFlash ? 0xffffff : color);
         };
         // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
-        const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && goal.tag !== 'head' && !bare && !menu && !radial && !prompt?.open, noCross = symbolPoint && (!!goal.plain || !box); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
+        const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && goal.tag !== 'head' && !bare && !radial && !prompt?.open, noCross = symbolPoint && (!!goal.plain || !box); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
         // 🔴 Down the sights the crosshair is one hard red dot (2026-11-29, @jeffrey: "turn cursor into more of a red dot / something more sharp"): no corners, no stick square, nothing that moves with the walk. A bracket round a thing (a head, a lock) stays.
         const sight = !third && orbit <= 0 && (nearZoom - 1) / 1.2 > 0.12 && !box && !screenCursor && !lockCursor && !afraid && !noCross;
         if (!sight && !noCross && !screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
@@ -5651,20 +5624,6 @@ export async function createView(canvas) {
           rect(x - t, y - t, 0, 2 * t, 2 * t, 0xffffff);
         };
         // (Over a head the bracket goes round the head, and the point stays where the aim truly is, inside it: a round strikes the very spot the point is on, so a shot is placed, not only landed. Empty-handed the point is the face, above.)
-        if (countdown) {
-          const digits = goal.count, k = digitUnit;
-          const left = -shoutWidth(digits) * k / 2, top = SHOUT_H * k / 2;
-          for (const letter of shoutLetters(digits, 1000)) {
-            letter.rows?.forEach((row, r) => {
-              for (let c = 0; c < row.length; c++) if (row[c] === '#') {
-                const x = left + (letter.x + c) * k, y = top - (r + 1) * k;
-                rect(x + k, y - k, 0.000003, k, k, INK);
-                rect(x, y, 0, k, k, r >= SHOUT_H - 2 ? 0xc93624 : goal.color);
-              }
-            });
-          }
-          return;
-        }
         // 🕹️ The look stick, small, in the crosshair: a square the size of its deadzone (of a travel that reaches the corners) and a mark where the stick lies; dim inside the deadzone, where it turns nothing, lit outside it.
         if (stickAim && !sight && !noCross && !afraid && threat === null && !box) {
           const reach = half - 2 * t, d = Math.max(t, Math.round((stickAim.dead * reach) / t) * t), live = Math.hypot(stickAim.x, stickAim.y) > stickAim.dead, ink = live ? 0x00ffff : 0x5a6072;
@@ -5797,7 +5756,7 @@ export async function createView(canvas) {
     // looks (down its yaw and pitch to the floor, or forty metres out) is
     // projected into this view and marked with that seat's own small reticle,
     // drawn on whole pixels like your own (2026-11-27).
-    if (spectator && !bare && !radial && !menu) {
+    if (spectator && !bare && !radial) {
       const { unit } = hud, t = unit, half = 4 * unit, arm = 2 * unit; 
       const marks = [];
       players.forEach((p, i) => {
@@ -5837,7 +5796,7 @@ export async function createView(canvas) {
     // matrix; modules and margins use buffer pixels, independent of HUD size.
     qrRect = null;
     qrURL = null;
-    if (focusObject?.code && !radial && !menu && !bare) {
+    if (focusObject?.code && !radial && !bare) {
       const url = `https://prompt.ac/$${focusObject.code}`;
       qrURL = url;
       const cells = joinCode(url);
@@ -5885,7 +5844,7 @@ export async function createView(canvas) {
         projector.overlay(qrModel.mesh, W, H);
       }
     }
-    if (notices.length && !menu) {
+    if (notices.length) {
       // Build results, briefly, above the panel.
       const { unit, safeY } = hud;
       const base = (panelTop ?? -H / 2 + safeY) + 6 * unit;
@@ -5990,7 +5949,7 @@ export async function createView(canvas) {
     // 👁️ Looking on there is no face: the connection and where the eye is, in
     // the world's metres, stand where the face's column would, bottom left.
     // 📱 Signed out, the sign-in code stands in the face's place and that column beside it.
-    pairAt = pair && !face && !bare && !menu && !scheme ? pairLayout(pair, hud, W, H, panelTop, pixelScale) : null;
+    pairAt = pair && !face && !bare && !scheme ? pairLayout(pair, hud, W, H, panelTop, pixelScale) : null;
     if (pairAt) hudOverlay('pairing', pairModel(pairAt, flip), W, H);
     if (!face && !bare && !scheme && camera && !me) {
       const { unit, safeX, safeY } = hud;
@@ -6630,75 +6589,6 @@ export async function createView(canvas) {
         }
       }), p.x, p.y, p.z, yaw);
     }
-    menuBox = null;
-    if (menu) {
-      // A modal: the scene dimmed behind it, a panel with a title and a
-      // left-aligned list, the chosen row on yellow. Drawn nearest of all.
-      const { unit } = hud;
-      // A list with thumbnails (the $ history) gets taller rows, each led by
-      // its object; a long list scrolls a window around the chosen row.
-      const pictured = menu.items.some((r) => r.thumb);
-      const lineH = (pictured ? TINY + 3 : 12) * unit;
-      const fits = Math.max(3, Math.min(12, Math.floor((H - 40 * unit) / lineH) - 1));
-      const first = Math.max(0, Math.min(menu.selected - Math.floor(fits / 2), menu.items.length - fits));
-      const rows = menu.items.slice(first, first + fits);
-      const indent = pictured ? (TINY + 6) * unit : 0;
-      const w = Math.min(W - 40 * unit, Math.max(170, ...rows.map((r) => r.label.length * 6 + 28)) * unit + indent);
-      const titleH = 12 * unit,
-        h = rows.length * lineH + titleH + 8 * unit;
-      const z = -0.000009;
-      const near = z - 0.000004; // text clearly in front of the row highlight
-      menuBox = { w, h, titleH, lineH, first, count: rows.length, unit, W, H, tabs: [] };
-      const m = model(({ rect: worldRect, text }) => {
-        const rect = flip(worldRect);
-        rect(-W / 2, -H / 2, z + 0.000004, W, H, 0x0b0c10);
-        rect(-w / 2 - unit, -h / 2 - unit, z + 0.000003, w + 2 * unit, h + 2 * unit, LINE);
-        rect(-w / 2, -h / 2, z + 0.000002, w, h, 0x15171e);
-        const left = -w / 2 + 8 * unit;
-        const more = menu.items.length > rows.length ? `  ${menu.selected + 1}/${menu.items.length}` : '';
-        // The tabs along the top, the open one on the row's yellow; then
-        // the place in a long list.
-        let tx = left;
-        (menu.tabs || []).forEach((name, i) => {
-          const tw = name.length * 6 * unit, on = i === menu.tab;
-          if (on) rect(tx - 3 * unit, h / 2 - 11 * unit, z + 0.000001, tw + 5 * unit, 10 * unit, 0xffe066);
-          const span = [{ text: name, color: on ? INK : THEME.text }];
-          drawSpans({ rect, text }, span, tx + tw / 2, h / 2 - 5 * unit, unit, { shadow: null, z: near });
-          menuBox.tabs.push([tx - 3 * unit, tx + tw + 3 * unit]);
-          tx += tw + 10 * unit;
-        });
-        if (more) {
-          const count = [{ text: more.trim(), color: THEME.text }];
-          drawSpans({ rect, text }, count, w / 2 - 8 * unit - spanWidthOf(count, unit) / 2, h / 2 - 5 * unit, unit, { shadow: null, z: near });
-        }
-        rows.forEach((r, k) => {
-          const i = first + k;
-          const top = h / 2 - titleH - 2 * unit - k * lineH;
-          const y = top - (2 + Math.floor((lineH / unit - 12) / 2)) * unit; // centred in the row
-          const on = i === menu.selected;
-          if (on) rect(-w / 2 + 4 * unit, top - lineH + unit, z + 0.000001, w - 8 * unit, lineH - unit, 0xffe066);
-          const pixels = r.thumb && thumbPixels(r.thumb);
-          if (pixels) {
-            // One rect per run of a colour along each pixel row.
-            const x0 = left - 2 * unit,
-              y0 = top - (TINY + 1) * unit;
-            for (let py = 0; py < TINY; py++)
-              for (let px = 0; px < TINY; ) {
-                const c = pixels[py * TINY + px];
-                let run = 1;
-                while (px + run < TINY && pixels[py * TINY + px + run] === c) run++;
-                rect(x0 + px * unit, y0 + (TINY - 1 - py) * unit, near, run * unit, unit, c);
-                px += run;
-              }
-          }
-          const spans = r.label.startsWith('$')
-            ? [{ text: r.label.split(' ')[0], color: on ? INK : THEME.verb }, { text: ' ' + r.label.split(' ').slice(1).join(' '), color: on ? INK : THEME.text }]
-            : [{ text: r.label, color: on ? INK : THEME.text }];
-          drawSpans({ rect, text }, spans, left + indent + spanWidthOf(spans, unit) / 2, y, unit, { shadow: null, z: near });
-        });
-      });
-      projector.overlay(m, W, H);
-    }
     if (modeIcon) {
       const u = hud.unit;
       const { x, y } = modeBox;
@@ -7000,22 +6890,6 @@ export async function createView(canvas) {
       const x = cssX * canvas.width / canvas.clientWidth, y = cssY * canvas.height / canvas.clientHeight;
       const inside = r => r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
       return inside(qrRect) ? qrURL : inside(inviteRect) ? 'https://rax.ac/' : null;
-    },
-    // A tap on the open menu: the row under it, a tab (-10 and down), -1 on
-    // the panel but neither, or null outside the panel.
-    menuHit(cssX, cssY) {
-      if (!menuBox) return null;
-      const { w, h, titleH, lineH, first, count, unit, W, H, tabs } = menuBox;
-      const x = (cssX * canvas.width) / (canvas.clientWidth || 1) - W / 2,
-        y = H / 2 - (cssY * canvas.height) / (canvas.clientHeight || 1);
-      if (Math.abs(x) > w / 2 || Math.abs(y) > h / 2) return null;
-      // The tab strip: -10 for the first tab, -11 the next, and so on.
-      if (y > h / 2 - titleH) {
-        const t = tabs.findIndex(([a, b]) => x >= a && x <= b);
-        return t >= 0 ? -10 - t : -1;
-      }
-      const k = Math.floor((h / 2 - titleH - 2 * unit - y) / lineH);
-      return k >= 0 && k < count ? first + k : -1;
     },
     cornerHit(cssX, cssY) {
       if (!cornerRect) return false;

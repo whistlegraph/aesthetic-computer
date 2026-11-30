@@ -5,10 +5,10 @@
 //   X held              the other half: the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car), L is LB (the build ring, which the d-pad picks in), R is LT (the zoom, and the d-pad looks), and the camera's and the lock's buttons are L3 and R3
 //   X alone             X, on letting go (so a held X is never both)
 // 📜 What each button does is laid down in INPUT.md (The Rax Input Decree), and test/input-decree.test.mjs holds this file to it: BUTTON below is the standard mapping's indexes by name, and a change of binding changes that table, the decree, the legends (view.mjs) and the tests together (2026-11-29).
-// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), X paints (held with a thing in hand: drops it), Y is the camera (held: a drone), LB held is the build ring, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, L3 and R3 together are the debugging layer (R3 alone is nothing), START tapped is the $ menu and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. START and View act when let go and never together: that pair is Slab's.
+// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), X paints (held with a thing in hand: drops it), Y is the camera (held: a drone), LB held is the build ring, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, L3 and R3 together are the debugging layer (R3 alone is nothing), START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. START and View act when let go and never together: that pair is Slab's.
 export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, START: 9, L3: 10, R3: 11, DUP: 12, DDOWN: 13, DLEFT: 14, DRIGHT: 15, HOME: 16 };
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
-export const HOLD_MS = { drop: 450, remove: 600, leave: 700, drone: 700 };
+export const HOLD_MS = { wrist: 320, drop: 450, remove: 600, leave: 700, drone: 700 };
 // 🔫 A gun's trigger: the shot goes as the pressure passes TRIGGER_BREAK, and none goes again until it has come back under TRIGGER_RESET. One pair for the single shot and for an SMG's repeat (2026-11-29: the repeat went on from 0.5, the browser's own "pressed", below where a shot could begin).
 export const TRIGGER_BREAK = 0.62, TRIGGER_RESET = 0.3;
 // `state.down` is whether the trigger is past its break and not yet back under its reset; `fired` is the frame it broke.
@@ -98,6 +98,7 @@ export const neutralPad = () => ({
   hold: false,
   select: false,
   focus: false,
+  focusHeld: false,
   zoomClick: false,
   zoomHeld: false,
   zoomRelease: false,
@@ -219,7 +220,7 @@ export class Controller {
       // A stick stirs through the middle of its travel; a d-pad that comes as an axis only ever jumps to the end of it.
       if (p.axes.slice(0, 4).some((a, i) => { const d = Math.abs(a - (k.rest[i] || 0)); return d > 0.02 && d < 0.9 && Math.abs(a) < 0.9; })) k.sticks = true;
       const dpad = [12, 13, 14, 15].some((i) => down(p.buttons[i])) || p.axes.slice(0, 2).some((a) => Math.abs(a) > 0.9);
-      if (dpad && !k.sticks) k.dpad = true;
+      if (dpad && !k.sticks && !(p.axes.length >= 4 && /xbox|x-box/i.test(p.id))) k.dpad = true;
       const named = padLayout(p.id);
       // (A stickless pad that does not give its name: six face buttons as the M30 has them, unless it says it is Sony's or Nintendo's, which have four. One that says only "Wireless Controller", as Sony's do, and has no sticks is the M30 over Bluetooth.)
       const layout = named !== 'standard' ? named : k.dpad && !k.sticks ? (/^wireless controller/i.test(p.id) ? 'm30bt' : FOUR_FACED.test(p.id) ? 'dpad' : 'm30') : 'standard';
@@ -302,9 +303,10 @@ export class Controller {
       result.buildHeld = !!buttons[4] && !changed && this.focused;
       result.buildRelease = !buttons[4] && this.previous[4] && !changed && this.focused;
       result.focus = edge(5);
+      result.focusHeld = !!buttons[5] && !changed && this.focused;
       result.use = edge(7);
       result.triggerHeld = !!buttons[7] && !changed && this.focused;
-      // 🔬 View held, the d-pad's up and down are the picture's density (2026-11-29: they were that bare, where a shooter has its ping and its inventory, and a stray press coarsened the picture). Bare, they ride a floor in the car and move in the $ menu, and are otherwise nothing. A View that was used so does not fill the screen when let go.
+      // 🔬 View held, the d-pad's up and down are the picture's density (2026-11-29: they were that bare, where a shooter has its ping and its inventory, and a stray press coarsened the picture). Bare, they select a floor in the car. A View that was used so does not fill the screen when let go.
       const viewHeld = !!buttons[8] && !buttons[9] && !changed && this.focused;
       result.density = viewHeld ? Number(edge(12)) - Number(edge(13)) : 0;
       if (viewHeld && (buttons[12] || buttons[13])) this.viewUsed = true;
