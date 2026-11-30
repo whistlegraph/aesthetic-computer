@@ -532,13 +532,14 @@ export function createRaxServer({
       return;
     }
     // AC's own libraries, read-only, so a wall can run real KidLisp; and its disks, so a world panel can run a real piece (ac-piece.mjs).
-    if (req.method === 'GET' && /^\/ac\/(lib|dep|disks)\/[\w@./-]+\.(mjs|js)$/.test(path) && !path.includes('..')) {
+    const offlineEmoji = /^\/ac\/disks\/common\/emoji-atlas\/atlas-[0-9a-f]{16}\.bin$/.test(path);
+    if (req.method === 'GET' && (offlineEmoji || /^\/ac\/(lib|dep|disks)\/[\w@./-]+\.(mjs|js)$/.test(path)) && !path.includes('..')) {
       const root = resolve(here, '../system/public/aesthetic.computer');
       const file = resolve(root, path.slice(4));
       if (file.startsWith(root + '/')) {
         try {
           const body = await readFile(file);
-          res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'max-age=60', 'X-Content-Type-Options': 'nosniff' }).end(body);
+          res.writeHead(200, { 'Content-Type': offlineEmoji ? 'application/octet-stream' : 'text/javascript', 'Cache-Control': 'max-age=60', 'X-Content-Type-Options': 'nosniff' }).end(body);
         } catch {
           res.writeHead(404).end();
         }

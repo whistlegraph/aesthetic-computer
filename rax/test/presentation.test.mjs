@@ -3,7 +3,7 @@ import test from 'node:test';
 import { LocalPresentation, SnapshotClock } from '../presentation.mjs';
 import { DT, HZ, HORIZON, INTERP_TICKS, OVERRUN, WORLD, move, spawn } from '../world.mjs';
 import { Match } from '../match.mjs';
-import { reconcile } from '../net.mjs';
+import { interpolate, reconcile, tapeFrame } from '../net.mjs';
 
 const pose = (x, extra = {}) => ({ ...spawn(0), x, ...extra });
 const command = (seq) => ({ seq, fwd: 1, right: 0, yaw: 0, pitch: 0, buttons: 0, fire: false });
@@ -224,4 +224,24 @@ test('a room line preserves the interpolated eye and its pending correction', ()
   assert.ok(Math.abs(after.x + 16 - before.x) < 1e-9);
   assert.equal(after.y, before.y);
   assert.equal(after.z, before.z);
+});
+
+test('one bracket serves every recorded seat with the same poses as live interpolation', () => {
+  const ticks = [2, 4, 4, 7, 10, 12];
+  const log = ticks.map((tick, i) => ({ tick, players: [
+    pose(i, { yaw: i % 2 ? 2 : 358, alive: i !== 3, life: i < 4 ? 1 : 2 }),
+    i % 3 ? null : pose(-i), null,
+  ] }));
+  for (let tick = -1; tick <= 14; tick += 0.25) {
+    const { snap, next, players } = tapeFrame(log, tick);
+    assert.equal(snap, log.findLast(s => s.tick <= tick) || log[0]);
+    assert.equal(next, log.find(s => s.tick > tick));
+    assert.deepEqual(players, snap.players.map((_, i) => interpolate(log, tick, i)));
+  }
+  let reads = 0;
+  const players = Array(16).fill(null); players[0] = pose(0);
+  const long = Array.from({ length: 9000 }, (_, n) => ({ get tick() { reads++; return n * 2; }, players }));
+  assert.equal(tapeFrame(long, 2.5).players.length, 16);
+  assert.ok(reads < 30, `read ${reads} ticks`);
+  assert.equal(tapeFrame([], 0), null);
 });

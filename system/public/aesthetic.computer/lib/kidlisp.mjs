@@ -15,7 +15,7 @@ import {
   applyPCenterShifts,
 } from "./melody-parser.mjs";
 import { buildColoredMelodyString } from "./melody-highlighter.mjs";
-import { emojiMetrics, hasEmoji } from "../disks/common/laklok-emoji.mjs";
+import { emojiMetrics, hasEmoji, prepareEmoji } from "../disks/common/laklok-emoji.mjs";
 import { stripColorCodes } from "./color-codes.mjs";
 import { RichTextFlow, richNode, richLink } from "./rich-text.mjs";
 import { KidLispExecution } from "./kidlisp-execution.mjs";
@@ -3660,6 +3660,9 @@ class KidLisp {
 
     /*if (VERBOSE)*/ // console.log("🐍 Snake:", parsed);
 
+    let emojiReady = /[^\x00-\x7f]/.test(source) ? prepareEmoji(parsed.flat(Infinity).filter(v => typeof v === "string").join("\n")) : undefined;
+    emojiReady?.then(() => { emojiReady = null; });
+
     // 🧩 Piece API
     return {
       boot: ({ wipe, params, clock, screen, sound, delay, pieceCount, net, backgroundFill, fps, colon }) => {
@@ -3750,8 +3753,10 @@ class KidLisp {
         // Always reset on boot to prevent carrying over system/previous ink state
         this.inkState = undefined;
         this.inkStateSet = false;
+        return emojiReady;
       },
       paint: ($) => {
+        if (emojiReady) return;
         this.richFlowActive = false;
         // 🔄 GPU failover reset — if an effect just got disabled, restart the
         // piece so feedback loops (burn) don't carry corrupted frames.

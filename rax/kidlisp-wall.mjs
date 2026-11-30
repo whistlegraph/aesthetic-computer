@@ -111,6 +111,29 @@ export async function kidlispWall(code, { width = 96, height = 54, source: given
     net: {},
     hud: { hidden: () => true, label() {}, tinyLabel() {}, qr() {} },
     cachedKidlispOwner: null,
+    text: {
+      width: value => [...value].length * 6,
+      height: () => 10,
+      box(value, pos, bounds, scale = 1, wrap = true, font) {
+        const lines = [''], charMap = [[]];
+        let width = 0, offset = 0;
+        const newline = () => { lines.push(''); charMap.push([]); width = 0; };
+        const advance = ch => (font?.getAdvance(ch) ?? 6) * scale;
+        for (const word of value.match(/[^\s]+|[^\S\n]+|\n/gu) || []) {
+          if (word === '\n') { newline(); offset++; continue; }
+          const span = [...word].reduce((n, ch) => n + advance(ch), 0);
+          if (wrap && width && bounds > 0 && span <= bounds && width + span > bounds) newline();
+          for (const ch of word) {
+            const pixels = advance(ch);
+            if (wrap && width && bounds > 0 && width + pixels > bounds) newline();
+            lines[lines.length - 1] += ch;
+            for (let i = 0; i < ch.length; i++) charMap.at(-1).push(offset++);
+            width += pixels;
+          }
+        }
+        return { lines, charMap };
+      },
+    },
     inkrn: () => graph.c.slice(),
     fps() {},
     needsPaint() {},
@@ -192,7 +215,7 @@ export async function kidlispWall(code, { width = 96, height = 54, source: given
   const piece = lisp.module(source, true);
   lisp.cacheInitiated = true;
   try {
-    piece?.boot?.(api);
+    await piece?.boot?.(api);
   } catch {}
   const hands = new Map();
   base.pens = () => [...hands.values()];

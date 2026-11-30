@@ -84,9 +84,39 @@ export function interpolate(history, tick, seat, ahead = 0, own = false, carry =
     return tick < key(b) ? p : q;
   }
   const t = key(a) === key(b) ? 0 : clamp((tick - key(a)) / (key(b) - key(a)), 0, 1);
+  return blendPose(p, q, t);
+}
+
+function blendPose(p, q, t) {
   const out = { ...q };
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;
   const turn = ((q.yaw - p.yaw + 540) % 360) - 180;
   out.yaw = p.yaw + turn * t;
   return out;
+}
+
+// Tapes are ordered by room tick. All seats and world objects share this
+// lookup. Keep the preceding player sample at an exact tick, as interpolate
+// does for seats appearing/disappearing or yaw passing through 360 degrees.
+export function tapeFrame(history, tick, whole = true) {
+  if (!history.length) return null;
+  let lo = 0, hi = history.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (history[mid].tick < tick) lo = mid + 1;
+    else hi = mid;
+  }
+  const b = history[Math.min(lo, history.length - 1)];
+  const a = history[Math.max(0, Math.min(lo, history.length - 1) - 1)];
+  const t = b.tick === a.tick ? 0 : clamp((tick - a.tick) / (b.tick - a.tick), 0, 1);
+  // Object state changes on the tick itself, including repeated snapshots.
+  while (lo < history.length && history[lo].tick === tick) lo++;
+  const snap = history[Math.max(0, lo - 1)], next = history[lo];
+  const players = whole && Array.from({ length: snap.players?.length || 0 }, (_, i) => {
+    const p = a.players?.[i], q = b.players?.[i];
+    if (!p || !q) return q || p;
+    if (p.life !== q.life || p.alive !== q.alive) return tick < b.tick ? p : q;
+    return blendPose(p, q, t);
+  });
+  return { snap, next, players };
 }

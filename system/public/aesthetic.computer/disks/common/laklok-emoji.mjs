@@ -1,4 +1,4 @@
-import { atlasKeys, atlasSprite } from "./emoji-atlas/atlas.mjs";
+import { atlasKeys, atlasSprite, prepareAtlasSprite } from "./emoji-atlas/atlas.mjs";
 import { radioGardenGlyphs } from "./radio-garden-glyphs.mjs";
 import { escapeColorCodes, splitColorCodes } from "../../lib/color-codes.mjs";
 
@@ -144,6 +144,17 @@ for (const grid of pixelGlyphs.values()) grid.width = Math.max(...grid.rows.map(
 function pixelGlyph(glyph) {
   return pixelGlyphs.get(glyph.replace(/\uFE0F$/u, ""));
 }
+// Sizing and sequence recognition need no sprite pixels. A piece can wait
+// for the artwork in its source before painting even a one-shot/baked frame.
+export function prepareEmoji(value) {
+  const jobs = new Set();
+  for (const m of emojiMatches(value)) {
+    if (pixelGlyph(m.glyph)) continue;
+    const job = prepareAtlasSprite(m.atlasIndex);
+    if (job) jobs.add(job);
+  }
+  return jobs.size ? Promise.all(jobs) : undefined;
+}
 function glyphWidth(glyph, height) {
   const grid = pixelGlyph(glyph);
   return grid ? Math.round(grid.width * height / grid.rows.length) : height;
@@ -185,6 +196,7 @@ function emojiSprite(glyph, size, atlasIndex) {
       sprite = { width: size, height: size, pixels };
     }
   }
+  if (!sprite) return null;
   if (sprites.size >= 256) sprites.delete(sprites.keys().next().value);
   sprites.set(key, sprite);
   return sprite;
@@ -301,7 +313,7 @@ export function emojiDraftLayout(value, prompt) {
     const width = newline ? 0 : emoji ? glyphWidth(glyph, size) + 1 : typeface.getAdvance(glyph);
     if (px && px + width > gutter - prompt.letterWidth) nextLine();
     const cell = { start: at, end: at + glyph.length, x, y, left: px, width, top: y * lineHeight + (emoji ? 0 : Math.floor((lineHeight - letterHeight) / 2)),
-      height: emoji ? lineHeight : letterHeight, glyph, bitmap: emoji ? emojiSprite(glyph, size, atlasIndex) : null };
+      height: emoji ? lineHeight : letterHeight, glyph, get bitmap() { return emoji ? emojiSprite(glyph, size, atlasIndex) : null; } };
     cells.push(cell);
     at = cell.end;
     if (newline) nextLine(); else { px += width; x++; }

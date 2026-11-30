@@ -18,7 +18,7 @@ import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where 
 import * as keypad from './pieces/keypad.mjs';
 import { schemeFor } from './schemes.mjs';
 import { HZ, DT, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BELL_MS, BILLBOARD, STAGE, inOffice } from './world.mjs';
-import { reconcile, interpolate } from './net.mjs';
+import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks } from './presentation.mjs';
 import { Prompt } from './prompt.mjs';
@@ -3595,9 +3595,9 @@ let replayLog = [], replay = null, stains = [];
 function replayBody(i, again) {
   let end = null;
   const log = replay.log || replayLog;
+  if (replay.whole) return interpolate(log, again, i);
   for (let k = log.length - 1; k >= 0; k--) if (log[k].tick <= replay.tick) { end = log[k]; break; }
   const last = end?.moves?.[i];
-  if (replay.whole) return interpolate(log, again, i);
   return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true, true) : interpolate(log, again, i, 0, false, true);
 }
 // Raising the wrist brings the display into the forward view. The world keeps
@@ -3692,11 +3692,10 @@ let wristFaceAt = -1, wristFaceKept = null;
 // 📼 A worn tape at the moment it has come to (`again`, replayTick's), for the view to draw on the wrist: everyone as they were then and the heads, whom its camera follows (this body; in a whole game whoever is alive), where that camera stands (the pass's, as a death's own tape has them), and the same moment as the map's dots for a face too far off to be drawn as the room.
 function wornTape(again) {
   const log = replay.log || replayLog;
-  let left = 0, right = log.length;
-  while (left < right) { const mid = (left + right) >>> 1; if (log[mid].tick <= again) left = mid + 1; else right = mid; }
-  const snap = log[Math.max(0, left - 1)], next = log[left];
-  if (!snap) return null;
-  const players = Array.from({ length: snap.players?.length || 0 }, (_, i) => replayBody(i, again));
+  const frame = tapeFrame(log, again, !!replay.whole);
+  if (!frame) return null;
+  const { snap, next } = frame;
+  const players = frame.players || Array.from({ length: snap.players?.length || 0 }, (_, i) => replayBody(i, again));
   const follow = replay.whole ? players.find((p) => p?.alive) : players[seat], first = replay.whole ? replay.from : replay.tick - REPLAY_BACK * HZ, last = replay.whole ? replay.tick : replay.tick + REPLAY_ON * HZ;
   const fraction = next ? clamp((again - snap.tick) / Math.max(1, next.tick - snap.tick), 0, 1) : 0;
   function moving(key) {
@@ -4860,7 +4859,6 @@ function step(now, xr) {
   }
   const displayed = presentation.sample(debt / DT, elapsed);
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
-  if (raxDebug) window.raxReplayAt = replay && replayLog.length ? (() => { const t = replayTick(now); const p = t === null ? null : replayBody(seat, t); return p ? [t, p.x, p.y, p.z] : null; })() : null; // (?debug: where this body is in the replay this frame)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
@@ -4916,6 +4914,11 @@ function step(now, xr) {
   // ⌚ A tape taken out by hand is worn: it plays on the wrist's own face, in the room as it is now (wrist.mjs; 2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... make it diagetic"). The room, the bodies in it, the camera and the sounds stay the room's own; what the tape has is handed to the view beside them (`wornTape`). Only a death's own tape, with no arm to look at, still takes the whole picture (`shown`).
   // (2026-11-30: a death's own tape too, wrist.mjs tapePlan. It was the one that still put the room away and stood in the dark, and the first anyone saw. `shown`, the moment of a tape that takes the picture, is never anything now.)
   const plan = tapePlan(again, !!replay?.held, wristOut), worn = plan.worn, shown = null;
+  const playingTape = worn && seat >= 0 && !downed() ? wornTape(again) : null;
+  if (raxDebug) {
+    const p = playingTape ? playingTape.live.players[seat] : replay && again !== null ? replayBody(seat, again) : null;
+    window.raxReplayAt = p ? [again, p.x, p.y, p.z] : null;
+  }
   replaySounds(replay?.automatic ? again : null); // (a death's own is heard, slowed, as it was; one taken out by hand is silent, so the room is heard as it is)
   const then = shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1);
   const shownPlayers = connected ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
@@ -5129,7 +5132,7 @@ function step(now, xr) {
     boomOrbit: replayPass && !worn ? replayPass.orbit : boomOrbit, // ⌚ (a worn tape's camera is the tape's own, on the wrist: the room's stays where it is)
     replayRate: replayPass?.rate ?? 1,
     replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
-    wristTape: seat >= 0 && !downed() ? (worn ? wornTape(again) : wristTape(now)) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
+    wristTape: seat >= 0 && !downed() ? (worn ? playingTape : wristTape(now)) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
     wristPreview: wristEntry ? clamp((now - wristEntry.at) / HOLD_MS.wrist, 0.02, 1) : 0,
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
