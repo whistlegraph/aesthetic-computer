@@ -29,11 +29,11 @@ const desk = (limits) => {
   return { pairing, screen, wait: (ms) => (at += ms) };
 };
 
-test('a code is long, URL-safe, and carries a four-digit number both sides can work out', async () => {
+test('a code is short, URL-safe, and carries a four-digit number both sides can work out', async () => {
   const { pairing, screen } = desk();
   const s = screen(), made = await pairing.create(s, '1.1.1.1', s.approve);
   assert.match(made.code, CODE);
-  assert.ok(Buffer.from(made.code, 'base64url').length >= 16, 'at least 128 bits');
+  assert.equal(made.code.length, 7, 'seven letters, 42 bits: a small QR');
   assert.match(made.number, /^\d{4}$/);
   assert.equal(made.number, await pairNumber(made.code), 'the phone derives the same number from the code');
   assert.notEqual((await pairing.create(screen(), '1.1.1.1', () => true)).code, made.code);

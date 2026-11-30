@@ -2,7 +2,8 @@
 // signed in it keeps one live code from its socket, asked for again before
 // the code runs out, and forgets it with the socket. A code lives in this
 // page's memory only: a reload asks for a new one.
-export const PAIR_URL = 'https://aesthetic.computer/rax/pair#';
+// (prompt.ac sends the phone on to aesthetic.computer, keeping the path and the fragment, so the phone's own AC sign-in is the one asked: a shorter address, a smaller code. 2026-11-30.)
+export const PAIR_URL = 'https://prompt.ac/rax/pair#';
 const SETTLE = 1500; // a walker between rooms looks gated for a moment: wait it out
 const EARLY = 30000; // a code shown has at least this long left to be scanned and approved
 

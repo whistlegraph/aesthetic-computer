@@ -60,7 +60,8 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
       if (codes.size >= L.codes) return { error: 'busy' };
       const mine = [...codes].filter(([, e]) => e.socket === socket);
       for (const [code] of mine.slice(0, Math.max(0, mine.length - L.live + 1))) codes.delete(code);
-      const code = randomBytes(16).toString('base64url');
+      // (Seven URL-safe letters, 42 bits: short enough that its address is a small QR (2026-11-30, @jeffrey). A guess is worth little: a code lives two minutes, five wrong tries throw it away, an address gets ten tries a minute, and one that lands only seats the guesser on someone's screen.)
+      const code = randomBytes(6).toString('base64url').slice(0, 7);
       codes.set(code, { socket, approve, until: now() + L.ttl, fails: 0 });
       return { code, number: await pairNumber(code), ttl: L.ttl };
     },

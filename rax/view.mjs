@@ -44,7 +44,6 @@ import { LEG as LEG_BONES, jointOf, newRig, stepRig, standOf } from './gait.mjs'
 import { LOOK_FOV, LOOK_LENS, Projector, screen } from './project.mjs';
 import { PLANET, FAR, landTiles, viewCurvature, bend } from './planet.mjs';
 import { joinCode, hudLayout, createPack, fitHudScreen, placeMarker } from './hud.mjs';
-import { pairLayout, pairModel } from './pair-view.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { glide } from './dock.mjs';
@@ -235,8 +234,9 @@ import { spanWidth as spanWidthOf } from './highlight.mjs';
 
 // The QR caption uses fixed glyphs. Only spacing, scale and ink vary per frame.
 const inviteCode = joinCode('https://rax.ac/');
-const inviteLines = ['play at', 'RAX.ac'].map((word, line) => {
-  const glyphs = line === 0 ? chunky : inviteGlyphs;
+// 📱 Signed out, the same corner holds the sign-in code instead (pairing.mjs), and says so (2026-11-30, @jeffrey: "scan to login", in place of the bottom-left code).
+const captionLines = (words, glyphSets) => words.map((word, line) => {
+  const glyphs = glyphSets[line];
   let pen = 0;
   const letters = Array.from(word, ch => {
     const [width, height, x, y, advance, rows] = glyphs[ch];
@@ -251,6 +251,8 @@ const inviteLines = ['play at', 'RAX.ac'].map((word, line) => {
   });
   return { letters, wordWidth: pen - 1, firstLine: line === 0 };
 });
+const inviteLines = captionLines(['play at', 'RAX.ac'], [chunky, inviteGlyphs]);
+const loginLines = captionLines(['scan to', 'login'], [chunky, chunky]);
 
 // Build status shares the input prompt's font and wraps on its six-pixel grid.
 function buildTextLines(builds, columns, now) {
@@ -1684,7 +1686,7 @@ export async function createView(canvas) {
   let rain = null, rainAt = 0; // The rain that falls when it rains in Los Angeles.
   let inviteRect = null, qrRect = null, qrURL = null; // The aimed object's code tag, a button.
   let triggerAt = null; // 🔫 where the gun's card was last drawn, in the picture's pixels
-  let pairAt = null; // 📱 The sign-in code bottom left (pair-view.mjs), a button too.
+  let pairAt = null; // 📱 The sign-in code in the top-right corner ({ rect }), a button too.
   let qrModel = null; // Retain the tag until its code or pixel dimensions change.
   // One frame fits every four-metre standing screen, including those whose
   // KidLisp program is still loading.
@@ -2770,6 +2772,7 @@ export async function createView(canvas) {
     const zoomBox = (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
       ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('9.9x')) * hud.unit, 10 * hud.unit) : null;
     inviteRect = null;
+    pairAt = null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
     let sideRegions = []; // 📦 the packing inside the lines beside the face cam (drawn with the debugging layer)
     const markers = [], markerObstacles = [];
@@ -5024,9 +5027,15 @@ export async function createView(canvas) {
         projector.overlay(m, W, H);
       }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
-      if (!others.length && self && !scheme) {
+      // 📱 Signed out, the corner is the sign-in code instead, whoever else is here: a phone signed in to AC scans it and this screen is theirs (pairing.mjs). It is the only code on the screen then; the face's place bottom left keeps the drone.
+      const login = pair && !face && !scheme ? joinCode(pair.url) : null;
+      if ((login || (!others.length && self)) && !scheme) {
         // 🔬 Micro: where a unit is two of the picture's pixels or more (a large window, a high scale), the code and its words are drawn on a smaller one, six tenths of it, so the corner is a small thing in the corner and not a fifth of the screen. A code's squares are still three of the screen's pixels and up, which a phone reads.
-        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = inviteCode, n = cells?.length || 0;
+        // (The sign-in code's squares are larger, three quarters of a unit, to be read from across a room: 2026-11-30, @jeffrey. Where that will not fit, it takes the invite's size.)
+        const micro = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = login || inviteCode, n = cells?.length || 0;
+        const large = login && hud.unit >= 2 ? Math.max(micro, Math.ceil(hud.unit * 0.75)) : micro;
+        const fits = (u) => ((n + 4) * u) < W * 0.2 && ((n + 22) * u) < H * 0.33;
+        const unit = fits(large) ? large : micro, lines = login ? loginLines : inviteLines;
         // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
         const wheel = (hue) => {
           const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
@@ -5037,7 +5046,8 @@ export async function createView(canvas) {
         const size = (n + 2) * unit, width = size + 2 * unit, height = size + 20 * unit;
         if (n && width < W * 0.2 && height < H * 0.33) {
           const at = hudPack.reserve('invite', 'tr', width, height);
-          inviteRect = at;
+          if (login) pairAt = { rect: at }; // (a button too: a click signs in here the ordinary way, pairHit)
+          else inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect }) => {
             const rect = flip(worldRect), left = at.x + unit - W / 2, top = H / 2 - at.y - unit;
@@ -5056,7 +5066,7 @@ export async function createView(canvas) {
             // Both lines span the bordered code on the same pixel grid.
             const bottom = H / 2 - at.y - at.h;
             rect(left - unit, bottom, 0.000003, width, 17 * unit, 0x2b1640);
-            for (const { letters, wordWidth, firstLine } of inviteLines) {
+            for (const { letters, wordWidth, firstLine } of lines) {
               const slack = width / unit - wordWidth;
               letters.forEach((pixels, i) => {
                 const offset = Math.round(slack * i / (letters.length - 1));
@@ -6008,13 +6018,11 @@ export async function createView(canvas) {
     }
     // 👁️ Looking on there is no face: the connection and where the eye is, in
     // the world's metres, stand where the face's column would, bottom left.
-    // 📱 Signed out, the sign-in code stands in the face's place and that column beside it.
-    pairAt = pair && !face && !bare && !scheme ? pairLayout(pair, hud, W, H, panelTop, pixelScale) : null;
-    if (pairAt) hudOverlay('pairing', pairModel(pairAt, flip), W, H);
+    // (📱 Signed out, the sign-in code is in the top-right corner now, with the invite's: 2026-11-30.)
     if (!face && !bare && !scheme && camera && !me) {
-      const { unit, safeX, safeY } = hud;
+      const { unit } = hud;
       // 🛸 The frame your picture stands in, with a drone in it: you are one. The lines stand beside it, as they do beside the picture.
-      const fx = pairAt ? -W / 2 + safeX + 2 + pairAt.size + 5 * unit : handleX + unit, fy = pairAt ? Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 8 * unit : handleY + 8 * unit;
+      const fx = handleX + unit, fy = handleY + 8 * unit;
       const x0 = fx + 29 * unit, y0 = fy + 4 * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
