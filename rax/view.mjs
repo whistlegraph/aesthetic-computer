@@ -2470,6 +2470,7 @@ export async function createView(canvas) {
     builds = [], // 🧱 this page's own builds, each with its state (client.mjs buildRows): { state, text, note, phase, parts, seconds, tries, name, where, version }
     worldTime = 0,
     locked = false,
+    shotFlashes = [], // 💥 the last moments' shots (client.mjs)
     flash = null, // ⎋ { color, at }: a step of Escape just taken, shown around the screen
     legend = false,
     held = {},
@@ -4926,6 +4927,30 @@ export async function createView(canvas) {
       });
       hudOverlay('prompt-button', m, W, H);
     }
+    // 💥 A gunshot is seen at the screen's edges, so it is noticed with the sound low or off (2026-11-29, @jeffrey: "the screen flashes / edge flashes aren't extreme enough … when sound is like low … to notice gunshots"). Its own: the whole border goes white-hot, a tenth of the screen deep, and is gone in a fifth of a second (a shotgun deeper and longer, an SMG's each shot shallower). Another's: the edge on the side it came from, as deep as it is near, in amber.
+    if (shotFlashes.length && !xr) {
+      const m = model(({ rect: worldRect }) => {
+        const rect = flip(worldRect), deepest = Math.min(W, H);
+        for (const f of shotFlashes) {
+          const life = f.scatter ? 300 : f.auto ? 140 : 210, age = (now - f.at) / life;
+          if (age < 0 || age >= 1) continue;
+          const fade = (1 - age) ** 2, color = age < 0.25 ? 0xffffff : f.own ? 0xfff3c4 : 0xffb300;
+          if (f.own || !Number.isFinite(f.x)) {
+            const wide = Math.max(hud.unit, Math.round((deepest * (f.scatter ? 0.16 : f.auto ? 0.06 : 0.1) * fade) / hud.unit) * hud.unit);
+            rect(-W / 2, -H / 2, 0.000004, wide, H, color); rect(W / 2 - wide, -H / 2, 0.000004, wide, H, color);
+            rect(-W / 2, H / 2 - wide, 0.000004, W, wide, color); rect(-W / 2, -H / 2, 0.000004, W, wide, color);
+            continue;
+          }
+          const r = projector.right, f2 = projector.forward, d = [f.x - eye.x, f.y - eye.y, f.z - eye.z], far = Math.hypot(...d) || 1;
+          const side = (d[0] * r[0] + d[2] * r[2]) / far, ahead = (d[0] * f2[0] + d[2] * f2[2]) / far;
+          const near = Math.max(0.15, Math.min(1, 6 / far)), wide = Math.max(hud.unit, Math.round((deepest * 0.08 * near * fade) / hud.unit) * hud.unit);
+          if (Math.abs(side) >= Math.abs(ahead) || ahead < 0) { if (side >= 0) rect(W / 2 - wide, -H / 2, 0.000004, wide, H, color); else rect(-W / 2, -H / 2, 0.000004, wide, H, color); }
+          if (ahead < -0.3) rect(-W / 2, -H / 2, 0.000004, W, wide, color); // (from behind: the foot too)
+          if (Math.abs(ahead) > Math.abs(side) && ahead >= 0) rect(-W / 2, H / 2 - wide, 0.000004, W, wide, color); // (from before: the top)
+        }
+      });
+      projector.overlay(m, W, H);
+    }
     // ⎋ A step of Escape: the full border narrows over a third of a second.
     if (flash && now - flash.at < 360) {
       const wide = Math.max(1, Math.round(8 * (1 - (now - flash.at) / 360))) * hud.unit;
@@ -5253,6 +5278,9 @@ export async function createView(canvas) {
       // ⚡ A shot of this body's own: for a tenth of a second the corners jump out and go white.
       const shotFlash = !!trigger && now - trigger.firedAt < 100;
       if (shotFlash && !lockedOn && threat === null) half += 3 * unit;
+      // 🔥 …and while the gun cools its corners stand out, by as much as it has left to cool, and are its heat's orange, coming back to their own as it comes ready.
+      const coolLeft = trigger && trigger.kind !== 'smg' ? Math.max(0, Math.min(1, 1 - (now - (trigger.shotAt ?? -Infinity)) / (trigger.cool || 300))) : 0;
+      if (coolLeft > 0 && !lockedOn) { half += Math.round(coolLeft * 5) * unit; color = mix(color, 0xff8a3d, coolLeft); }
       // Locked on: the corners surround the object on screen instead of
       // closing in on the centre. Its world box projects to a screen box,
       // padded a little and kept at least as big as the resting reticle.
@@ -5482,6 +5510,21 @@ export async function createView(canvas) {
         }
         px(18 - pull, 3, 2, 4, fresh ? 0x7dff7a : pull ? 0xffe066 : 0xf2f2f2, 0); // the trigger
         if (fresh) { px(muzzle, muzzleY, 3, 5, 0xfff3c4, 0); px(muzzle + 3, muzzleY + 1, 3, 3, 0xffb000, 0); px(muzzle + 6, muzzleY + 2, 2, 1, 0xff5a5f, 0); } // the flash, out of the end
+        // 🔥 Its cooling (2026-11-29, @jeffrey: "shotgun and pistol etc should show the kickback time / cooldown time … with smoke coming off the tip"): over the slide a bar that fills as the gun comes ready, orange while it cannot fire and white the moment it can; and smoke off the muzzle, puffs that rise and drift and thin, for as long as it cools and a little after.
+        const since = now - (trigger.shotAt ?? -Infinity), cool = trigger.cool || 300, cooling = Math.max(0, Math.min(1, 1 - since / cool));
+        if (since < cool + 1600 && kind !== 'smg') {
+          const long = muzzle - sx, filled = Math.round(long * (1 - cooling));
+          px(sx, 22, long, 1, 0x2c3040, 0.000001);
+          px(sx, 22, filled, 1, cooling > 0 ? 0xff8a3d : since < cool + 200 ? 0xffffff : 0x7dff7a, 0);
+        }
+        const smokeFor = cool + 1400;
+        if (since < smokeFor) for (let k = 0; k < 7; k++) {
+          const t = since / 1000 - k * 0.09;
+          if (t < 0 || t > smokeFor / 1000) continue;
+          const thin = 1 - t / (smokeFor / 1000), rise = Math.round(t * 14), drift = Math.round(Math.sin(t * 5 + k) * 2 + t * 3), r = 1 + Math.floor(t * 2.5);
+          if (thin <= 0 || (k / 7 > thin)) continue; // (fewer puffs as it thins)
+          px(muzzle + 1 + drift, muzzleY + 3 + rise, r, r, t < 0.15 ? 0xd8d0c0 : 0xa8acb8, 0);
+        }
         px(sx + 1, 10 + Math.round(rows * trigger.breakAt), cols, 1, 0xff5a5f, 0.0000005);
         const curve = trigger.curve.length > 1 ? trigger.curve.slice(-cols) : [trigger.value ?? 0, trigger.value ?? 0], from = cols - curve.length;
         const hOf = (v) => Math.round(rows * Math.max(0, Math.min(1, v)));

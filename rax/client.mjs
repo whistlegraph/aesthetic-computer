@@ -2335,6 +2335,8 @@ function connect(adopt = null) {
       if (event.type === 'frag' && event.seat === seat && seat >= 0) { downStep = 0; downAt = performance.now(); downCursor = { x: 0, y: 0 }; }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick, log: replayLog.slice(), full: false };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
+      if (event.type === 'shot' && event.seat === seat) ownShotAt = performance.now(); // 🔥 (when this body's gun last went off, by the room: its cooling starts there)
+      if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
       if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null, event.seat === seat ? shotDynamics() : null);
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();
@@ -3561,6 +3563,7 @@ addEventListener('mouseup', (e) => { if (e.button === 0) mouseFiring = false; })
 addEventListener('blur', () => { mouseFiring = aimMouse = keyFiring = false; });
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 let rtArmed = true, rtFiredAt = -Infinity, rtCurve = [];
+let shotFlashes = [], ownShotAt = -Infinity; // 💥 the shots of the last moments, to be seen at the screen's edges: { at, own, x, y, z, scatter, auto }
 // 🎚️ How the trigger was pulled for the shot now going, where a trigger has a travel (2026-11-29, @jeffrey: "can the pressure curve of the shooting of the guns affect the envelope / adsr of the shot … lovely dynamics on shots from all the guns"). `speed`: 1 for a snatch (the pressure up from nothing in a couple of frames), 0 for a squeeze of a third of a second or more; held down, as an SMG's is, it is how hard it is held. `press`: how far past its break the trigger is. Null where there is no travel (a click, a key): the shot is then as it is made.
 function shotDynamics() {
   if (!controller.id || rtCurve.length < 2) return null;
@@ -4975,7 +4978,7 @@ function step(now, xr) {
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
     stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
-    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: seat >= 0 && heldKind() === 'shoot' ? { curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,
@@ -5138,6 +5141,7 @@ function step(now, xr) {
     worldTime,
     locked: locked(),
     flash: escFlash,
+    shotFlashes,
     legend: sheetOpen && sheetShown && seat >= 0 && legendShown(),
     corner: sheetOpen && !down && !film,
     screens: sceneScreens,
