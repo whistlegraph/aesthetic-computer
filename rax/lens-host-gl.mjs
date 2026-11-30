@@ -91,7 +91,7 @@ void main() {
     if (at == int(metal) && c.r < 1.5 && c.g < 3.5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
   if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
-  outScreen = vec4(screen, 0., 0., 1.);
+  outScreen = vec4(screen, sqrt(clamp(vTex.z * .5, 0., 1.)), 0., 1.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
   outColor = vec4(c, 1.);
   if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
 }`;
@@ -128,8 +128,9 @@ void main() {
 const LENS_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 at;
-uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height;
-uniform vec3 shade;
+uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist;
+uniform vec2 blur;
+uniform vec3 shade, haze;
 uniform sampler2D picture;     // the whole picture, read as the screen wants it (smooth when it is drawn finer)
 uniform sampler2D middle;      // its middle, larger
 uniform sampler2D pictureLit;  // the same two, read one texel at a time for the shadows' mark
@@ -141,6 +142,36 @@ vec2 turned(vec2 p) { return vec2(p.x, 1. - p.y); } // a picture's first row is 
 float lit(bool within, vec2 p) { return within ? textureLod(middleLit, turned(p), 0.).a : textureLod(pictureLit, turned(p), 0.).a; }
 vec3 look(vec2 p, bool within) { return within ? textureLod(middle, turned(p), 0.).rgb : textureLod(picture, turned(p), 0.).rgb; }
 float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).r : textureLod(farMask, turned(p), 0.).r; }
+// 🌫️ The smear, the focus and the air (lens-host.mjs nearness, air and soft, line for line: the why is there). 2026-11-29.
+float rooted(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).g : textureLod(farMask, turned(p), 0.).g; }
+float nearness(vec2 p, bool within) { float g = rooted(p, within); return 2. * g * g; }
+float air(vec2 p, bool within) { return (1. - smoothstep(.0224, .112, rooted(p, within))) * step(masked(p, within), .5) * mist; }
+vec3 soft(vec2 p, vec2 px, bool within, float rim) {
+  vec3 c = look(p, within);
+  float n = 1.;
+  vec2 turn = blur * (within ? 1. / max(fovea, .0001) : 1.);
+  if (dot(turn, turn) > 1e-9) {
+    for (int i = 0; i < 8; i++) c += look(p + turn * (float(i) - 3.5) / 7., within);
+    n += 8.;
+  }
+  float off = max(0., abs(nearness(p, within) - focus) - .1);
+  float fog = air(p, within) * step(1e-6, nearness(p, within));
+  float blurred = fog * 1.5;
+  float sharpness = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
+  float coc = min(5., (sharpness + blurred) * dof);
+  float share = blurred / max(sharpness + blurred, 1e-4);
+  if (coc > .4) {
+    for (int i = 0; i < 12; i++) {
+      float a = float(i) * 2.399963;
+      float r = sqrt((float(i) + .5) / 12.) * coc;
+      vec2 q = p + vec2(cos(a), sin(a)) * r * px;
+      float w = max(1. - share, air(q, within));
+      c += look(q, within) * w;
+      n += w;
+    }
+  }
+  return mix(c / n, haze, fog * .3 * dof);
+}
 float hash(vec2 p) {
   vec3 v = fract(vec3(p.xyx) * .1031);
   v += dot(v, v.yzx + 33.33);
@@ -205,9 +236,9 @@ void main() {
   vec4 sharp = textureLod(middle, turned(sharpAt), 0.);
   bool within = fovea > 0. && max(abs(inner.x), abs(inner.y)) < .985;
   float light = lit(within, within ? sharpAt : farAt);
-  vec3 rgb = within ? sharp.rgb : far.rgb;
   // (Taken outside the branches: a slope asked for inside one is not promised to be right.)
   vec2 farWidth = fwidth(farAt);
+  vec3 rgb = soft(within ? sharpAt : farAt, farWidth * (within ? 1. / max(fovea, .0001) : 1.), within, length(at));
   if (glaze > 0.) {
     // 📺 The screens and the world, glazed apart.
     vec2 p = within ? sharpAt : farAt;
@@ -274,7 +305,7 @@ export class LensScene3DGL {
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'idle', 'dither', 'time', 'glaze', 'height', 'shade',
-      'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask']);
+      'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.buffer = gl.createBuffer();
@@ -375,7 +406,7 @@ export class LensScene3DGL {
         return made;
       };
       layer.picture = flat(gl.RGBA8);
-      layer.mask = flat(gl.R8); // 📺 where the screens are
+      layer.mask = flat(gl.RG8); // 📺 where the screens are; 🌫️ and beside it how near the surface is (lens-host.mjs MASK)
       layer.depth = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, layer.depth);
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, w, h);
@@ -462,6 +493,8 @@ export class LensScene3DGL {
     gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);
+    gl.uniform2f(u.blur, l.blur?.[0] || 0, l.blur?.[1] || 0); gl.uniform1f(u.focus, l.focus > 0 ? 1 / l.focus : 0); gl.uniform1f(u.dof, l.dof || 0);
+    gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
     const shown = aa > 1 ? this.smooth : this.sampler;
     [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, shown], [u.pictureLit, this.layers[0].picture, this.sampler],
       [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, shown], [u.middleMask, this.layers[1].mask, shown]].forEach(([at, texture, sampler], unit) => {

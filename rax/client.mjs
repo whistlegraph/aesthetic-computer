@@ -48,7 +48,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots, tapePlan, escapeStep, wristMenu, wristHit } from './wrist.mjs';
+import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { sourceTones, beatAt } from './object-language.mjs';
@@ -1077,6 +1077,22 @@ function solids() {
 // Every object's oscillators, placed in the room.
 // 👹 Each flying head has a little voice of its own, placed where the head is (SpatialTones: HRTF), so they are heard coming: from behind, from above, from which side. A buzzing chatter in short bursts, each head at its own pitch and its own pace.
 const headVoices = new Map();
+// 🌫️ What the world is doing at the ear, for the bed under everything (sfx.mjs ambientMix; 2026-11-29, @jeffrey: "also we need more dynamic ambient tones"): the air there and which side it comes from, the weather, how high and how open the ear is (out over a roof's edge, or in the clock tower's lee), the sun, the body's going, and the danger.
+function ambientState(at, f) {
+  const place = placeOf(room) || { x: 0, z: 0 }, day = sun(skyPhase());
+  const air = weather && at.y >= 0 && !scheme() ? airAt(weather, at.x + place.x, at.y, at.z + place.z, Date.now() / 1000, { day }) : null;
+  const wind = air ? Math.hypot(air.x, air.y, air.z) : 0, roof = platformSlab();
+  const lee = Math.max(0, Math.min(1, 1 - (Math.hypot(at.x - CLOCK.x, at.z - CLOCK.z) - CLOCK.r) / 8));
+  const brink = roof && at.y > 0 ? slabEdge(roof, at.x, at.z) : Infinity, rim = brink < 6 ? 1 - Math.max(0, brink) / 6 : 0;
+  const exposure = (roof ? 0.25 + 0.4 * Math.min(1, Math.max(0, at.y) / 15) + 0.35 * rim : 0.15) * (1 - 0.7 * lee);
+  const body = seat >= 0 ? (player?.alive !== false ? player : null) : freecam;
+  let near = Infinity; for (const [, x, y, z] of snapshot?.heads || []) near = Math.min(near, Math.hypot(x - at.x, y - at.y, z - at.z));
+  return { time: performance.now() / 1000, wind, gust: weather?.gust, rain: weather?.rain, snow: weather?.snow, height: at.y, exposure, day,
+    side: wind > 0.05 ? (air.x * f.z - air.z * f.x) / wind : 0, // (from the ear's right, as the panners hear it: forward × up)
+    speed: body ? Math.hypot(body.vx || 0, body.vz || 0) : 0, fall: body && !body.onGround ? Math.abs(body.vy || 0) : 0,
+    near, heads: snapshot?.heads?.length || 0, waiting: snapshot?.heads && snapshot.armed && !snapshot.boss && !snapshot.left ? 1 : 0,
+    health: seat >= 0 && player?.alive ? player.health : undefined };
+}
 function headTones() {
   const heads = snapshot?.heads || [], out = [];
   for (const id of headVoices.keys()) if (!heads.some((h) => h[0] === id)) headVoices.delete(id);
@@ -2552,6 +2568,11 @@ function goalGun() {
   const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10);
   return it ? { x: it.x, y: it.y + 0.6, z: it.z } : null;
 }
+// 🔫 (Which gun it is, for its own mark: symbols.mjs pistol, smg, shotgun.)
+function goalGunKind() {
+  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10);
+  return it?.scatter ? 'shotgun' : it?.auto ? 'smg' : 'pistol';
+}
 // (The gun by its own name: the $code it was made as, said as code is.)
 function goalGunCode() {
   const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10), o = it && objects.find((x) => x.id === it.id);
@@ -3611,13 +3632,30 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 let wristTab = 'scores';
 function wristButtons() {
   if (!deckOut()) return [];
-  if (replay?.held) return wristMenu([{ id: 'back', label: 'back' }]);
-  return wristMenu([...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'game' }]).map((b) => ({ ...b, on: b.id === wristTab }));
+  if (replay?.held) return [{ id: 'back', label: 'back' }];
+  return [...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'game' }];
+}
+// 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
+let wristPresses = 0;
+const wristMenuPiece = wristPiece({ press: (id) => { wristPresses++; wristAction(id); } });
+wristMenuPiece.boot();
+// What it shows now, and where the pointer is on it. → the piece, for the view
+function wristMenuNow() {
+  wristMenuPiece.set({ items: wristButtons(), tab: replay?.held ? null : wristTab });
+  wristPointer(wristMenuPiece, 'move', wristCursor);
+  return wristMenuPiece;
 }
 // A button pressed (a click, or the use button on a pad): it does its thing and says it did. → true when the pointer was on one.
 function pressWrist() {
-  const hit = wristHit(wristButtons(), wristCursor);
-  if (!hit) return false;
+  const was = wristPresses;
+  wristMenuNow();
+  wristPointer(wristMenuPiece, 'touch', wristCursor);
+  wristPointer(wristMenuPiece, 'lift', wristCursor);
+  return wristPresses !== was;
+}
+// What a button of it does, by its id (the piece says which was pressed).
+function wristAction(id) {
+  const hit = { id };
   sfx.ringBack?.();
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
   else if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
@@ -4803,6 +4841,7 @@ function step(now, xr) {
         const body = seat >= 0 && player?.alive !== false ? player : null;
         sfx.air(body ? Math.hypot(body.vx || 0, body.vz || 0) / 9 : 0, windTurn, body && !body.onGround ? Math.min(1, Math.abs(body.vy || 0) / 22 + 0.15) : 0);
       }
+      if (!document.hidden) sfx.ambient(ambientState(at, f)); // 🌫️ the bed under everything (sfx.mjs ambient)
     }
   }
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
@@ -4976,7 +5015,7 @@ function step(now, xr) {
       : signingIn() ? { text: authState === 'slow' ? 'still signing in: rax just restarted' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
       : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'play', silent: true, symbol: 'click', pat: !window.acFocusButton, plain: true, ...(Array.from(navigator.getGamepads?.() || []).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', silent: true, whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
-      : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: 'gun', code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
+      : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, at: goalHead(), tag: 'head', edgeOnly: true }
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, at: goalHead(), tag: 'head', edgeOnly: true }
       : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: `${BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))}s`, color: 0xffe066, at: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z }, tag: 'clock', edgeOnly: true }) : null),
@@ -5086,8 +5125,8 @@ function step(now, xr) {
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
     wristTab: deckOut() && !replay?.held ? wristTab : null,
-    wristButtons: deckOut() ? wristButtons().map((b) => ({ ...b, over: !!wristHit([b], wristCursor) })) : null,
     wristCursor: (deckOut() !== wristCursorFor && (wristCursorFor = deckOut()) && (wristCursor = { x: 0, y: 0 }), deckOut() ? wristCursor : null),
+    wristPiece: deckOut() ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
     nearZoom: focusZoom,
     steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)

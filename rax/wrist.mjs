@@ -22,6 +22,7 @@
 // the arm and which way it faces, where the eye stands to read it, how fine
 // its grid is, and its pixels.
 import { SCREEN_SPAN, screenDetail, screenRows } from './screen-lod.mjs';
+import { painter, pointerEvent } from './panel.mjs'; // 🧩 (the menu's piece paints and is pointed at as a world panel's is)
 
 // (Metres. `back`: how far up the forearm from the wrist its middle is.
 // `proud`: how far its face stands off the forearm's own middle line. `eye`:
@@ -55,8 +56,8 @@ export function wristPose({ elbow, wrist, head, left, raise = 0 }) {
   const level = Math.hypot(n[0], n[2]);
   return { x: on[0] + n[0] * WRIST.proud, y: on[1] + n[1] * WRIST.proud, z: on[2] + n[2] * WRIST.proud, on, n, yaw: Math.atan2(-n[0], -n[2]), pitch: Math.atan2(n[1], level) };
 }
-// 🤚 The hand of the arm that wears it. Its model (view.mjs: the palm, the
-// cuff behind it, four fingers over it and a thumb) is a block a fifth of a
+// 🤚 The hand of the arm that wears it. Its model (view.mjs: a mitten, its
+// thumb and the cuff behind it) is a block a fifth of a
 // metre long, which hanging is drawn on the wrist itself. Raised, that put it
 // over the face: the face begins three centimetres up the forearm, and the
 // block stood seventeen high in front of it (2026-11-29, @jeffrey: "when going
@@ -67,7 +68,8 @@ export function wristPose({ elbow, wrist, head, left, raise = 0 }) {
 // `HAND`: the block's reach each way in its own metres (x across, y up,
 // z along it). `hang`: where and how it is drawn with the arm down
 // ({ x, y, z, yaw, pitch }). `n`: the way the face looks (a pose's). → the same, for the arm `raise` of the way up.
-export const HAND = { x: [-0.12, 0.12], y: [-0.18, 0.16], z: [-0.15, 0.1], out: 0.21 };
+// (Since 2026-11-29 the hand is a soft mitten with a thumb on a round cuff, view.mjs SOFT.hand, smaller than the block was: these are its mesh's own bounds, a hair out.)
+export const HAND = { x: [-0.08, 0.09], y: [-0.18, 0.15], z: [-0.1, 0.075], out: 0.21 };
 export function wristHand({ elbow, wrist, raise = 0, hang, n = null }) {
   const k = Math.max(0, Math.min(1, raise * 1.7)), along = unit([wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]]); // (out early: it is there by the time the arm is six tenths up, long before the eye is near)
   // (Bent at the wrist to lie in the face's own plane, `n` being the way the face looks: the forearm comes up to the chest at a slope, and a hand straight on from it climbed toward the eye.)
@@ -105,6 +107,89 @@ export function wristMenu(items) {
 }
 // Which of them the pointer is on, or null.
 export const wristHit = (buttons, at) => (at && buttons.find((b) => at.x >= b.x0 && at.x <= b.x1 && at.y >= b.y0 && at.y <= b.y1)) || null;
+
+// 🧩 The wrist's menu is a piece of its own (2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus … it's like we have menu system there"). It is shaped as an AC piece is (panel.mjs): `boot`, `paint({ wipe, ink, write, box, screen, text })` and `act({ event, screen })`, and it is painted on the face's own grid of pixels, so the menu is part of the screen on the arm and is seen in the room with it, not laid over the picture. The page says what it is to show (`set`: the tabs, the open one, and the scores and the time) and hears what is pressed (`press(id)`); what a press does is the page's (client.mjs). Its pointer is AC's: `move`, `touch` and `lift` at a pixel of the grid named by `screen`, which may be any size, since everything in it is placed by its share of the face (wristMenu's).
+// The coarsest grid the menu is painted on: on a coarser one, the wrist not yet up to the eye, the face is the plain one (the time, or the tape's map).
+export const WRIST_MENU_COLS = 128;
+// The grid the page's pointer events are said on (any will do; this is the finest the face has).
+export const WRIST_EVENTS = { width: 256, height: 144 };
+const rgbOf = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+const ARROW = ['#.......', '##......', '#o#.....', '#oo#....', '#ooo#...', '#oooo#..', '#ooooo#.', '#oo####.', '#o#.....', '##......', '#.......'];
+export function wristPiece({ press = () => {} } = {}) {
+  // `items`: [{ id, label }]; `tab`: the open one's id; `scores`: [{ name, k, d, color, own }] or null; `face`: the wrist's own picture (paintWrist's, for the replay tab's map); `time`: { h, m }.
+  let data = { items: [], tab: null, scores: null, face: null, time: null }, buttons = [], at = null, down = null;
+  const share = (e, screen) => (e.x < 0 || e.y < 0 ? null : { x: (e.x / screen.width) * 2 - 1, y: 1 - (e.y / screen.height) * 2 });
+  return {
+    set(next) { data = { ...data, ...next }; if (next.items) buttons = wristMenu(next.items); return this; },
+    // The buttons as they are laid now, with the open one (`on`) and the one under the pointer (`over`).
+    get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab, over: !!wristHit([b], at) })); },
+    get pointer() { return at; },
+    // What its picture depends on, as a word: the face is made again only when this changes.
+    sig: () => `${data.tab}|${buttons.map((b) => b.id).join(',')}|${at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    boot() { buttons = wristMenu(data.items || []); },
+    paint({ wipe, ink, write, box, screen, text }) {
+      const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, lh = text.height() + 2;
+      const foot = Math.floor(py(-0.46)); // (the body of the tab is above the row of tabs)
+      wipe(...rgbOf(GROUND));
+      // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
+      if (data.time) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; ink(...rgbOf(0x8b90a0)).write(t, { x: W - text.width(t) - 4, y: 3 }); }
+      const title = (words, color = 0xffe066) => ink(...rgbOf(color)).write(words, { x: 4, y: 3 });
+      if (data.tab === 'scores') {
+        // 📑 The room's kills and deaths, most kills first, this body's own line in white.
+        title('scores');
+        const rows = data.scores || [], kx = Math.floor(W * 0.66), dx = Math.floor(W * 0.83);
+        if (!rows.length) ink(...rgbOf(0x8b90a0)).write('no scores yet', { x: 4, y: 3 + lh });
+        rows.forEach((r, k) => {
+          const y = 3 + (k + 1) * lh;
+          if (y + lh > foot) return;
+          let name = r.name;
+          while (name.length > 1 && text.width(name) > kx - 8) name = name.slice(0, -1);
+          ink(...rgbOf(r.own ? 0xffffff : r.color ?? PALE)).write(name, { x: 4, y });
+          ink(...rgbOf(0x7dff7a)).write(`${r.k}`, { x: kx, y }); ink(...rgbOf(0x8b90a0)).write('k', { x: kx + text.width(`${r.k}`) + 2, y });
+          ink(...rgbOf(0xff6b6b)).write(`${r.d}`, { x: dx, y }); ink(...rgbOf(0x8b90a0)).write('d', { x: dx + text.width(`${r.d}`) + 2, y });
+        });
+      } else if (data.tab === 'replay') {
+        // 📼 The death's tape as its map (who stood where, the heads coming), and what a press of the tab again does.
+        title('replay');
+        ink(...rgbOf(0x9aa0b0)).write('press again to play', { x: 4, y: 3 + lh });
+        const dots = data.face?.kind === 'tape' ? data.face.dots || [] : [], top = 3 + 2 * lh, side = Math.max(4, foot - top - 3), cx = W - side / 2 - 6, cy = top + side / 2, r = Math.max(1, Math.round(W / 96));
+        ink(...rgbOf(TRACK)).box(Math.floor(cx - side / 2), Math.floor(cy - side / 2), Math.floor(side), Math.floor(side), 'outline');
+        for (const d of dots) ink(...rgbOf(d.ink ?? PALE)).box(Math.round(cx + (d.x * side) / 2 - (d.big ? 2 * r : r)), Math.round(cy - (d.y * side) / 2 - (d.big ? 2 * r : r)), (d.big ? 4 : 2) * r, (d.big ? 4 : 2) * r);
+      } else if (data.tab === 'game') {
+        title('game');
+        ink(...rgbOf(0x9aa0b0)).write('the last whole game', { x: 4, y: 3 + lh });
+        ink(...rgbOf(0x9aa0b0)).write('press to watch', { x: 4, y: 3 + 2 * lh });
+      }
+      // 📋 The tabs along the face's foot: the open one a brighter blue, the one under the pointer yellow, its word in the middle.
+      for (const b of buttons) {
+        const x0 = Math.round(px(b.x0)), x1 = Math.round(px(b.x1)), y0 = Math.round(py(b.y1)), y1 = Math.round(py(b.y0)), over = wristHit([b], at), on = b.id === data.tab;
+        ink(...rgbOf(over ? (down === b.id ? 0xffb020 : 0xffe066) : on ? 0x3f6fd8 : TRACK)).box(x0, y0, x1 - x0, y1 - y0);
+        ink(...rgbOf(over ? 0x10131c : PALE)).write(b.label, { x: Math.round((x0 + x1 - text.width(b.label)) / 2), y: Math.round((y0 + y1 - text.height()) / 2) });
+      }
+      // 🖱️ The pointer: AC's own arrow, a pixel of the face to each of its squares (more on a finer face, so it reads the same).
+      if (at) {
+        const u = Math.max(1, Math.round(W / 160)), x = Math.round(px(at.x)), y = Math.round(py(at.y));
+        ARROW.forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== '.') ink(...rgbOf(ch === '#' ? 0x10131c : 0xffffff)).box(x + c * u, y + r * u, u, u); }));
+      }
+    },
+    act({ event: e, screen = WRIST_EVENTS }) {
+      if (e.is('move') || e.is('draw')) at = share(e, screen);
+      else if (e.is('touch')) { at = share(e, screen); down = wristHit(buttons, at)?.id ?? null; }
+      else if (e.is('lift')) { const hit = wristHit(buttons, share(e, screen)); if (down && hit?.id === down) press(down); down = null; }
+    },
+  };
+}
+// The page's pointer, a share of the face (-1 to 1, y up) or null for off it, said to the piece as an AC pointer event named `name` ('move', 'touch', 'lift').
+export function wristPointer(piece, name, at, screen = WRIST_EVENTS) {
+  const x = at ? ((at.x + 1) / 2) * screen.width : -1, y = at ? ((1 - at.y) / 2) * screen.height : -1;
+  piece.act({ event: pointerEvent(name, x, y), screen });
+}
+// The piece painted on a fresh grid `cols` wide. → { cols, rows, pixels }, as wristPixels gives.
+export function wristPiecePixels(piece, cols) {
+  const rows = screenRows(cols), g = painter(cols, rows);
+  piece.paint({ ...g, screen: g.screen });
+  return { cols, rows, pixels: g.screen.pixels };
+}
 // Where the eye stands to read it: straight out from the face.
 export const wristEye = (pose, far = WRIST.eye) => ({ x: pose.x + pose.n[0] * far, y: pose.y + pose.n[1] * far, z: pose.z + pose.n[2] * far });
 // How many times the lens must close, from WRIST.eye off, for the face to

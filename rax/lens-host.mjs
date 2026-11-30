@@ -123,7 +123,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32 }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -146,6 +146,11 @@ fn nearness(at: vec2f, within: bool) -> f32 {
   let g = select(textureSampleLevel(farMask, nearest, at, 0.).g, textureSampleLevel(middleMask, nearest, at, 0.).g, within);
   return 2. * g * g;
 }
+// 🌫️ How much air is between the eye and a pixel's surface: none nearer than some forty metres, all of it by a kilometre, read straight off the stored root (whose steps are finest far off, where this is wanted). The cleared sky is all air. A screen has none, so it reads at any distance. (2026-11-29, @jeffrey: "i think distant elements could have some depth of field smoothing / atmospheric smoothing too")
+fn air(at: vec2f, within: bool) -> f32 {
+  let g = select(textureSampleLevel(farMask, nearest, at, 0.).g, textureSampleLevel(middleMask, nearest, at, 0.).g, within);
+  return (1. - smoothstep(.0224, .112, g)) * step(masked(at, within), .5) * u.mist;
+}
 fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
   var c = look(at, within);
   var n = 1.;
@@ -156,16 +161,26 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
   }
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
   let off = max(0., abs(nearness(at, within) - u.focus) - .1);
-  let coc = min(5., (off * 5. + smoothstep(.62, 1.3, rim) * 3.2) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
+  // 🌫️ (Far off, whatever the focus, the air softens a thing by up to a pixel and a half: in 1/z everything past the focus lies together, so the focus alone left the far world as hard as the near.)
+  // (The cleared sky, and what is past the stored root's reach (the moon, the stars), is neither softened nor coloured itself: so it is not spread over what stands before it, a thing's own edge is softened into the sky from the thing's side, and the moon keeps its white.)
+  let mist = air(at, within) * step(1e-6, nearness(at, within));
+  let blurred = mist * 1.5;
+  let sharp = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
+  let coc = min(5., (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
+  // 🌫️ (Where the air is all of the softening, a look that lands on something nearer counts for nothing, so a far thing never takes a near one's edge: the hands and the near world keep their outlines against the distance.)
+  let share = blurred / max(sharp + blurred, 1e-4);
   if (coc > .4) {
     for (var i = 0; i < 12; i++) {
       let a = f32(i) * 2.399963; // (one name to a let: two on a line is not WGSL, and with it the whole lens was refused and the world drawn by WebGL 2, with no smear and no focus at all, from the day this was written until 2026-11-28)
       let r = sqrt((f32(i) + .5) / 12.) * coc;
-      c += look(at + vec2f(cos(a), sin(a)) * r * px, within);
+      let p = at + vec2f(cos(a), sin(a)) * r * px;
+      let w = max(1. - share, air(p, within));
+      c += look(p, within) * w;
+      n += w;
     }
-    n += 12.;
   }
-  return c / n;
+  // 🌫️ …and lays a little of the sky's own colour over it, so how far off a thing is reads from its colour too.
+  return mix(c / n, u.haze, mist * .3 * u.dof);
 }
 fn hash(p: vec2f) -> f32 {
   var v = fract(vec3f(p.xyx) * .1031);
@@ -362,7 +377,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
-    this.uniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     // Two pictures of the world: the whole of it, and its middle larger.
@@ -419,7 +434,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       device.queue.writeBuffer(this.uvBuffer, 0, scene.uvs, 0, scene.triangleCount * 12);
     }
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
-    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0]));
+    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine]));

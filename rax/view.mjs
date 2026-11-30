@@ -222,7 +222,7 @@ import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, TAPE_COLS, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, fallenPose, wristPath, wristHand, readingArm, carried } from './wrist.mjs';
+import { WRIST, TAPE_COLS, WRIST_MENU_COLS, wristPiecePixels, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, fallenPose, wristPath, wristHand, readingArm, carried } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -469,6 +469,7 @@ export async function createView(canvas) {
   let staged = []; // 🎭 (stage)
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const facecam = new Projector(host.scene);
+  let camYaw = null, camAt0 = 0; // 📷 (the face cam's own heading, which comes round after the head's: face cam below)
   // A small studio: a floor marked only by faint dots every two metres, four
   // plain walls and a low ceiling, all at the world's edges.
   const ROOM_HEIGHT = 4;
@@ -1197,59 +1198,94 @@ export async function createView(canvas) {
   let roomRec = null;
   const wristFaces = new Map();
   const LEG = LEG_BONES, ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
-  // A bar along +z from 0 to `length`, w0 by h0 at its start and w1 by h1 at its end: the faces of a box, drawn in.
-  const taper = (quad, length, w0, h0, w1, h1, color) => {
-    const a = -w0 / 2, b = w0 / 2, c = -h0 / 2, e = h0 / 2, A = -w1 / 2, B = w1 / 2, C = -h1 / 2, E = h1 / 2, g = length, side = tint(color, 0.72);
-    quad([a, c, 0], [b, c, 0], [b, e, 0], [a, e, 0], color);
-    quad([B, C, g], [A, C, g], [A, E, g], [B, E, g], tint(color, 0.94));
-    quad([A, C, g], [a, c, 0], [a, e, 0], [A, E, g], side);
-    quad([b, c, 0], [B, C, g], [B, E, g], [b, e, 0], side);
-    quad([a, e, 0], [b, e, 0], [B, E, g], [A, E, g], color);
-    quad([A, C, g], [B, C, g], [b, c, 0], [a, c, 0], side);
+  // 🧸 Soft parts (2026-11-29, @jeffrey: "can we try a more tubular gumby like player model / mesh now? more calculated from like sdf like logic than just flat geometry"): each part of a body is a signed distance, less than nought inside it, made of balls, ovals and tubes run smoothly into one another; its skin is found by casting rays out from a line through it (round its start, square off it along its length, round its end) and stopping each where the distance comes to nought. Each corner is shaded by the way the skin faces there (the distance's slope), and the screen blends between corners, so a limb reads as a soft tube and not a bar. A part's rays are cast once, at start-up, and its rings are the same for every seat's colour.
+  const softLen = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
+  const sdOval = (p, c, r) => { const x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2], k0 = softLen(x / r[0], y / r[1], z / r[2]), k1 = softLen(x / (r[0] * r[0]), y / (r[1] * r[1]), z / (r[2] * r[2])); return k1 > 1e-9 ? (k0 * (k0 - 1)) / k1 : -Math.min(r[0], r[1], r[2]); };
+  // (A tube from a to b, ra round at a and rb at b, with round ends.)
+  const sdTube = (p, a, b, ra, rb) => { const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], px = p[0] - a[0], py = p[1] - a[1], pz = p[2] - a[2], h = Math.max(0, Math.min(1, (px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz))); return softLen(px - bx * h, py - by * h, pz - bz * h) - (ra + (rb - ra) * h); };
+  // (A box of half-sizes `half` with its edges rounded `r`.)
+  const sdPillow = (p, c, half, r) => { const qx = Math.abs(p[0] - c[0]) - half[0] + r, qy = Math.abs(p[1] - c[1]) - half[1] + r, qz = Math.abs(p[2] - c[2]) - half[2] + r; return softLen(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r; };
+  const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - (h * h * k) / 4; };
+  // (The light a soft part is shaded by, in its own frame: from above and a little in front, as a box's faces are tinted.)
+  const SOFT_LIGHT = [0.25, 1, -0.45].map((v, _, l) => v / Math.hypot(...l));
+  // A part's skin: rings of `sides` corners round the line from a to b (both inside it), `along` more rings between its ends.
+  const swell = (sdf, a, b, sides = 8, along = 0) => {
+    const W = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], wl = softLen(...W), w = W.map((v) => v / wl);
+    const ref = Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1], U0 = [ref[1] * w[2] - ref[2] * w[1], ref[2] * w[0] - ref[0] * w[2], ref[0] * w[1] - ref[1] * w[0]], ul = softLen(...U0), u = U0.map((v) => v / ul);
+    const v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
+    const rows = [[0, 0], [0, Math.PI / 4], [0, Math.PI / 2], ...Array.from({ length: along }, (_, k) => [(k + 1) / (along + 1), Math.PI / 2]), [1, Math.PI / 2], [1, (3 * Math.PI) / 4], [1, Math.PI]];
+    const at = (o, d, t) => [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
+    const cast = (o, d) => {
+      let t = 0; const step = 0.006;
+      while (t < 2 && sdf(at(o, d, t)) < 0) t += step;
+      let lo = Math.max(0, t - step), hi = t;
+      for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (sdf(at(o, d, m)) < 0) lo = m; else hi = m; }
+      const p = at(o, d, (lo + hi) / 2), e = 0.002;
+      const n = [sdf([p[0] + e, p[1], p[2]]) - sdf([p[0] - e, p[1], p[2]]), sdf([p[0], p[1] + e, p[2]]) - sdf([p[0], p[1] - e, p[2]]), sdf([p[0], p[1], p[2] + e]) - sdf([p[0], p[1], p[2] - e])], nl = softLen(...n) || 1;
+      return { p, n: n.map((c) => c / nl) };
+    };
+    const ring = rows.map(([s, phi]) => {
+      const o = at(a, W, s), c = Math.cos(phi), sn = Math.sin(phi);
+      if (sn < 1e-6) return [cast(o, w.map((x) => -x * c))];
+      return Array.from({ length: sides }, (_, j) => { const th = (j / sides) * Math.PI * 2, ct = Math.cos(th), st = Math.sin(th); return cast(o, [0, 1, 2].map((i) => -w[i] * c + (u[i] * ct + v[i] * st) * sn)); });
+    });
+    return ring;
   };
+  // Draws a skin (`swell`) in `paint(p)`'s colour at each corner (or one colour), shaded, moved by `off`.
+  const swathe = (tri, skin, paint, off = [0, 0, 0]) => {
+    const ink = (q) => { const base = typeof paint === 'function' ? paint(q.p) : paint, d = q.n[0] * SOFT_LIGHT[0] + q.n[1] * SOFT_LIGHT[1] + q.n[2] * SOFT_LIGHT[2]; return tint(base, Math.min(1, 0.7 + 0.34 * Math.max(0, d))); };
+    const corner = skin.map((row) => row.map((q) => ({ p: [q.p[0] + off[0], q.p[1] + off[1], q.p[2] + off[2]], c: ink(q) })));
+    for (let r = 0; r + 1 < corner.length; r++) {
+      const A = corner[r], B = corner[r + 1], n = Math.max(A.length, B.length);
+      for (let j = 0; j < n; j++) {
+        const k = (j + 1) % n;
+        if (A.length === 1) tri(A[0].p, B[k].p, B[j].p, [A[0].c, B[k].c, B[j].c]);
+        else if (B.length === 1) tri(A[j].p, A[k].p, B[0].p, [A[j].c, A[k].c, B[0].c]);
+        else { tri(A[j].p, A[k].p, B[k].p, [A[j].c, A[k].c, B[k].c]); tri(A[j].p, B[k].p, B[j].p, [A[j].c, B[k].c, B[j].c]); }
+      }
+    }
+  };
+  // 🧸 The parts' shapes, in their own frames as the boxes were (the trunk and the head standing on the ground, a limb's bones along +z from their joints, round ends at the joints so a knee or an elbow is a soft bend; the hand a mitten with a thumb, on a cuff).
+  const softTorso = (p) => smin(smin(sdOval(p, [0, 1.08, 0], [0.2, 0.21, 0.13]), sdOval(p, [0, 0.86, 0], [0.18, 0.17, 0.125]), 0.1), smin(sdTube(p, [-0.17, 1.2, 0], [0.17, 1.2, 0], 0.095, 0.095), sdTube(p, [0, 1.2, 0], [0, 1.34, 0], 0.07, 0.065), 0.06), 0.08);
+  const softHead = (p) => smin(sdOval(p, [0, 1.59, 0], [0.21, 0.21, 0.18]), smin(sdOval(p, [-0.075, 1.82, 0], [0.11, 0.08, 0.15]), sdOval(p, [0.075, 1.82, 0], [0.11, 0.08, 0.15]), 0.03), 0.06);
+  const softHand = (p) => smin(smin(sdOval(p, [0, 0.03, 0], [0.08, 0.12, 0.075]), sdTube(p, [0.035, -0.01, 0.01], [0.085, 0.05, 0.01], 0.032, 0.028), 0.03), sdTube(p, [0, -0.09, -0.035], [0, -0.12, -0.035], 0.06, 0.06), 0.04);
+  const SOFT = {
+    torso: swell(softTorso, [0, 0.8, 0], [0, 1.3, 0], 10, 3),
+    head: swell(softHead, [0, 1.46, 0], [0, 1.8, 0], 10, 1),
+    limb: swell((p) => sdTube(p, [0, -0.07, 0], [0, -0.39, 0], 0.07, 0.06), [0, -0.07, 0], [0, -0.39, 0]),
+    thigh: swell((p) => sdTube(p, [0, 0, 0], [0, 0, LEG[0]], 0.095, 0.075), [0, 0, 0], [0, 0, LEG[0]]),
+    shin: swell((p) => sdTube(p, [0, 0, 0], [0, 0, LEG[1]], 0.075, 0.06), [0, 0, 0], [0, 0, LEG[1]]),
+    upperArm: swell((p) => sdTube(p, [0, 0, 0], [0, 0, ARM[0]], 0.072, 0.06), [0, 0, 0], [0, 0, ARM[0]]),
+    forearm: swell((p) => sdTube(p, [0, 0, 0], [0, 0, ARM[1]], 0.06, 0.05), [0, 0, 0], [0, 0, ARM[1]]), // (under the wrist's face, which stands WRIST.proud off this line: kept well inside it)
+    shoe: swell((p) => sdPillow(p, [0, 0.045, 0.045], [0.065, 0.045, 0.135], 0.04), [0, 0.045, -0.04], [0, 0.045, 0.13]),
+    hand: swell(softHand, [0, -0.11, -0.025], [0, 0.08, 0], 8, 1),
+  };
+  const headInk = (p) => (p[1] < 1.77 ? PAPER : Math.abs(p[0]) < 0.02 && p[1] > 1.8 ? tint(BRAIN, 0.55) : p[1] > 1.86 ? 0xc58cff : BRAIN);
   // (Two bones and their joint, from a hip to a foot or a shoulder to a hand: gait.mjs jointOf.)
   const fighters = COLORS.map((color) => ({
-    torso: model(({ box }) =>
-      box(0, 1.02, 0, 0.42, 0.62, 0.26, color, INK, PAPER),
-    ),
-    head: model(({ box }) => {
-      box(0, 1.59, 0, 0.44, 0.42, 0.36, PAPER, 0xc0c0c0, PAPER);
-      // The brain: a magical purple cap of lobes on top of the head.
-      box(0, 1.835, 0, 0.36, 0.09, 0.3, BRAIN, tint(BRAIN, 0.75), tint(BRAIN, 1.15));
-      box(-0.09, 1.89, 0, 0.15, 0.06, 0.26, tint(BRAIN, 1.1), tint(BRAIN, 0.8), tint(BRAIN, 1.25));
-      box(0.09, 1.89, 0, 0.15, 0.06, 0.26, tint(BRAIN, 1.1), tint(BRAIN, 0.8), tint(BRAIN, 1.25));
-      box(0, 1.88, 0, 0.012, 0.07, 0.27, tint(BRAIN, 0.55), tint(BRAIN, 0.55), tint(BRAIN, 0.55));
-    }),
-    limb: model(({ box }) =>
-      box(0, -0.23, 0, 0.13, 0.46, 0.16, color, INK, PAPER),
-    ),
-    // 🦴 The limbs, jointed (2026-11-29): a thigh and a shin that meet at a knee, an upper arm and a forearm that meet at an elbow, each a bar that narrows along its length (+z, from its joint), the lower one with its joint's block at its start. They are placed each frame from hip to foot and from shoulder to hand, so a limb is always joined to the body and to itself. (One stiff block a limb, hung by its top, was the look before: a toy's.)
-    thigh: model(({ quad, box }) => { taper(quad, LEG[0], 0.17, 0.19, 0.14, 0.15, color); box(0, 0, 0, 0.165, 0.185, 0.14, color, INK, PAPER); }),
-    shin: model(({ quad, box }) => { taper(quad, LEG[1], 0.14, 0.15, 0.11, 0.12, color); box(0, 0, 0, 0.15, 0.16, 0.15, color, INK, PAPER); }),
-    upperArm: model(({ quad, box }) => { taper(quad, ARM[0], 0.14, 0.15, 0.115, 0.12, color); box(0, 0, 0, 0.14, 0.15, 0.14, color, INK, PAPER); }),
-    forearm: model(({ quad, box }) => { taper(quad, ARM[1], 0.115, 0.12, 0.095, 0.1, color); box(0, 0, 0, 0.125, 0.13, 0.125, color, INK, PAPER); }),
-    shoe: model(({ box }) => box(0, 0.045, 0.045, 0.13, 0.09, 0.27, 0x23262f, 0x16181f, 0x2e323d)),
-    hand: model(({ box }) => {
-      box(0, 0, 0, 0.16, 0.17, 0.2, PAPER, 0xc0c0c0, PAPER);
-      box(0, -0.12, -0.06, 0.17, 0.12, 0.18, color, INK, color);
-      // Five digits: four fingers along the top edge and a thumb to the side.
-      for (let k = 0; k < 4; k++) box(-0.06 + k * 0.04, 0.12, 0.03, 0.03, 0.08, 0.04, PAPER, 0xc0c0c0, PAPER);
-      box(0.1, 0.03, 0.05, 0.04, 0.07, 0.04, PAPER, 0xc0c0c0, PAPER);
-    }),
+    torso: model(({ tri, hull }) => { swathe(tri, SOFT.torso, color); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
+    // (The head is paper, with the brain's magical purple lobes on top of it, the groove between them dark.)
+    head: model(({ tri, hull }) => { swathe(tri, SOFT.head, headInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
+    limb: model(({ tri }) => swathe(tri, SOFT.limb, color)),
+    // 🦴 The limbs, jointed (2026-11-29): a thigh and a shin that meet at a knee, an upper arm and a forearm that meet at an elbow, each a tube that narrows along its length (+z, from its joint) with a round end at each joint, so the two bones of a limb run into one another at the bend. They are placed each frame from hip to foot and from shoulder to hand, so a limb is always joined to the body and to itself. (Tapered bars with a block at each joint were the look before, and one stiff block a limb before that.)
+    thigh: model(({ tri }) => swathe(tri, SOFT.thigh, color)),
+    shin: model(({ tri }) => swathe(tri, SOFT.shin, color)),
+    upperArm: model(({ tri }) => swathe(tri, SOFT.upperArm, color)),
+    forearm: model(({ tri }) => swathe(tri, SOFT.forearm, color)),
+    shoe: model(({ tri, hull }) => { swathe(tri, SOFT.shoe, 0x23262f); hull(0, 0.045, 0.045, 0.13, 0.09, 0.27); }),
+    // (A mitten with a thumb, paper, on a cuff in the seat's colour: wrist.mjs HAND is its reach.)
+    hand: model(({ tri }) => swathe(tri, SOFT.hand, (p) => (p[1] < -0.065 ? color : PAPER))),
   }));
   for (const f of fighters) { wearAll(f.torso, MATERIAL.cloth, 0.5); wearAll(f.limb, MATERIAL.cloth, 0.5); for (const k of ['thigh', 'shin', 'upperArm', 'forearm']) wearAll(f[k], MATERIAL.cloth, 0.5); wearAll(f.head, MATERIAL.bone, 0.5); wearAll(f.hand, MATERIAL.bone, 0.3); }
   // 🩸 Gore (gore.mjs): the same parts, centred so a flying one spins about
   // itself, with a red cut where it came away; drops; three splats.
   const RED = 0xa8101c, DARK = 0x5c0610;
   const gibFighters = COLORS.map((color) => ({
-    'gib-torso': model(({ box }) => { box(0, 0, 0, 0.42, 0.62, 0.26, color, INK, PAPER); box(0, 0.31, 0, 0.3, 0.02, 0.18, RED, DARK, RED); }),
-    'gib-head': model(({ box }) => {
-      box(0, 0, 0, 0.44, 0.42, 0.36, PAPER, 0xc0c0c0, PAPER);
-      box(0, 0.245, 0, 0.36, 0.09, 0.3, BRAIN, tint(BRAIN, 0.75), tint(BRAIN, 1.15));
-      box(0, -0.215, 0, 0.2, 0.02, 0.18, RED, DARK, RED); // (the neck)
-    }),
-    'gib-limb': model(({ box }) => { box(0, 0, 0, 0.13, 0.46, 0.16, color, INK, PAPER); box(0, 0.235, 0, 0.1, 0.02, 0.12, RED, DARK, RED); }),
-    'gib-hand': model(({ box }) => box(0, 0, 0, 0.16, 0.17, 0.2, PAPER, 0xc0c0c0, PAPER)),
+    // (The soft parts themselves, moved to centre on their middles, the cut a red disc where each came away.)
+    'gib-torso': model(({ tri, box }) => { swathe(tri, SOFT.torso, color, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
+    'gib-head': model(({ tri, box }) => { swathe(tri, SOFT.head, headInk, [0, -1.59, 0]); box(0, -0.2, 0, 0.16, 0.02, 0.14, RED, DARK, RED); }), // (the neck)
+    'gib-limb': model(({ tri, box }) => { swathe(tri, SOFT.limb, color, [0, 0.225, 0]); box(0, 0.21, 0, 0.1, 0.02, 0.1, RED, DARK, RED); }),
+    'gib-hand': model(({ tri }) => swathe(tri, SOFT.hand, (p) => (p[1] < -0.065 ? color : PAPER))),
   }));
   const goreModels = {
     'gib-meat': model(({ box }) => { box(0, 0, 0, 0.14, 0.11, 0.12, RED, DARK, 0xd4303c); box(0.04, 0.05, 0, 0.06, 0.05, 0.06, 0xf0e6d8, 0xc8b8a0, 0xf0e6d8); }),
@@ -2268,12 +2304,20 @@ export async function createView(canvas) {
   });
   const panelModels = new Map(); // a world panel's face and slab, by its id
   // ⌚ A wrist screen's face (wrist.mjs), as a grid for an eye `far` metres from it through a lens closed `zoom` times. This body's own (`mine`) shows what the page hands it (`wristShown`: its last tape as a map, or nothing) and keeps its grid a little past a tier's edge; everyone else's shows the time, and since the time is the same on every wrist one face is made for each grid and worn by all who are that far off. A face is made again when its grid changes, when the clock's second does, and for a tape as often as its tier steps (screen-lod.mjs).
-  let wristShown = null;
+  let wristShown = null, wristMenuShown = null; // (🧩 wristMenuShown: the menu's piece, while this body's wrist is up: wrist.mjs wristPiece)
   function wristFace(mine, out, far, zoom, now) {
     const blink = Math.floor(now / 500) % 2 === 0, tape = mine && wristShown?.kind === 'tape' ? wristShown : null;
     const own = mine ? wristFaces.get('me') : null, detail = wristDetail(far, zoom, own?.cols || 0), key = mine ? 'me' : `${detail.cols}${out ? '/out' : ''}`;
     let kept = wristFaces.get(key);
     if (!kept) wristFaces.set(key, (kept = { cols: 0, at: -Infinity, sig: '' }));
+    // 🧩 Up at the eye, this body's own face is the menu's piece, painted on the face's own grid (wrist.mjs wristPiece): made again when what it shows changes, as often as its tier steps.
+    if (mine && wristMenuShown && detail.cols >= WRIST_MENU_COLS) {
+      const sig = `menu:${wristMenuShown.sig()}`;
+      if (kept.model && kept.cols === detail.cols && (kept.sig === sig || now - kept.at < 1000 / (detail.hz || 20))) return kept.model;
+      const { cols, rows, pixels } = wristPiecePixels(wristMenuShown, detail.cols);
+      Object.assign(kept, { cols, at: now, sig, model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) });
+      return kept.model;
+    }
     const t = new Date(), sig = tape ? 'tape' : `${t.getHours()}:${t.getMinutes()}:${t.getSeconds()}:${out && blink}`;
     if (kept.model && kept.cols === detail.cols && kept.sig === sig && !(tape && detail.hz && now - kept.at >= 1000 / detail.hz)) return kept.model;
     const face = tape ? { ...tape, rec: blink } : { kind: 'clock', h: t.getHours(), m: t.getMinutes(), s: t.getSeconds(), colon: t.getSeconds() % 2 === 0, rec: out && blink };
@@ -2335,8 +2379,11 @@ export async function createView(canvas) {
     // (The layer the tape lies in, in front of the face: a centimetre deep, and deeper as the eye goes in to the wrist, when nothing can come between them.)
     const deep = 0.012 + 0.12 * wristIn, range = projector.range;
     const quad = spots.map((c) => ({ x: c.x, y: c.y, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
+    // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
+    const tall = wristMenuShown ? 0.73 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
+    if (tall < 1) { quad[3] = mix(quad[0], quad[3]); quad[2] = mix(quad[1], quad[2]); }
     const start = scene.triangleCount, shot = tapeCamera(follow, live);
-    tapecam.camera(shot.eye, shot.aim, WRIST.w / WRIST.h);
+    tapecam.camera(shot.eye, shot.aim, WRIST.w / (WRIST.h * tall));
     const fd = (...a) => tapecam.draw(...a);
     (live.players || []).forEach((q, i) => { const p = i === live.as ? follow : q; if (p?.alive && Number.isFinite(p.x)) tapeBody(fd, p, i, now); }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage] of live.heads || []) {
@@ -2407,7 +2454,7 @@ export async function createView(canvas) {
     lockCursor = null,
     screenCursor = null,
     wristTab = null, // 📑 the wrist's tab now: 'replay', 'scores' or 'game' (client.mjs)
-    wristButtons = null, // 📋 the wrist's menu: [{ id, label, x0, x1, y0, y1, over }] in shares of its face (wrist.mjs wristMenu)
+    wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
     steady = 0, // 🫳 how far the trigger is squeezed toward its break (0 … 1): a squeeze steadies the hand
@@ -2527,12 +2574,12 @@ export async function createView(canvas) {
       const byDay = d.getHours() >= 6 && d.getHours() < 18, [, hh = text, mm = '', ss = '', half = ''] = text.match(/^(\d+):(\d+):(\d+)\s*(.*)$/) || [];
       const time = mm ? [[hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, 1], [':', 0x8b90a0, 1], [ss, 0x8b90a0, half ? 3 : 0], ...(half ? [[half, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[text, 0xd0d4e0, 0]];
       const ping = (connection?.label || '').toLowerCase(), bars = connection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
-      const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
+      const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       const line = [
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
-        ...(charge ? [{ symbol: 'battery', level: battery.level, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, w: 9, gap: 2 }, { t: charge, c: battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950, gap: 6 }] : []),
+        ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
       ];
       // ⏳ (In tandem with the spire: while a wave is waited for, how near the bell is, and whether it is the last three seconds; the seconds flash as each one turns.)
@@ -2758,6 +2805,12 @@ export async function createView(canvas) {
     }
     // ⌚ Gone in to the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out"): the eye leaves where it was and comes down to stand a hand's length off the screen on this body's own wrist, looking straight at it, in the room as it is and with everything in it still going on. It stays there while a tape plays on the wrist's face (wristTapeInset), with the room still drawn all round it; put away, it draws back from the wrist to where it was. The screen is where it was drawn last frame: a body with its wrist up is standing still.
     wristShown = wristTape;
+    // 🧩 The menu's piece, with what only the view has for it: the room's kills and deaths (most kills first, this page's own line in white) and the time.
+    if (wristPiece && seat >= 0 && !xr) {
+      const own = self?.handle?.toLowerCase() || null, t = new Date();
+      const scores = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === own), k: board[m.seat][0], d: board[m.seat][1], color: seatColor(m.seat) })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6);
+      wristMenuShown = wristPiece.set({ scores, face: wristTape, time: { h: t.getHours(), m: t.getMinutes() } });
+    } else wristMenuShown = null;
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
     wristIn += ((deckIn && me && wristSeen && !xr && !bare && orbit <= 0 ? 1 : 0) - wristIn) * Math.min(1, (camDt || 0.016) * (deckIn ? 3.6 : 6));
     if (wristIn < 0.003) wristIn = 0;
@@ -4752,9 +4805,16 @@ export async function createView(canvas) {
               small(part.t, cx + unit, top - unit, 0.000002, unit, INK); small(part.t, cx, top, 0, unit, part.c);
               pen += (smallWidth(part.t) + part.gap) * unit;
             } else if (part.symbol) {
-              drawSymbol(rect, part.symbol, pen, top, unit, part.c ?? 0xffffff);
-              // (A cell is as full as the machine's own: its six columns filled from the left.)
-              if (Number.isFinite(part.level)) rect(pen + unit, top - 6 * unit, 0, Math.max(1, Math.round(6 * part.level)) * unit, 4 * unit, part.c);
+              // 🔋🇺🇸 (A symbol stands where the letters do: a letter's top row is the one over `top`, so the battery and the flag, drawn in their own top seven rows, are put one up, on the digits' middle and not one row under it: 2026-11-29, @jeffrey: "the battery up top should be more vertically centered".)
+              const head = top + unit;
+              drawSymbol(rect, part.symbol, pen, head, unit, part.c ?? 0xffffff);
+              // 🔋 (A cell is as full as the machine's own: of its inside, six columns by five rows, as many columns from the left in its level's colour and the rest dark, so an empty one still reads as a cell; and while it charges, a white bolt over both.)
+              if (Number.isFinite(part.level)) {
+                const full = Math.max(1, Math.min(6, Math.round(6 * part.level)));
+                rect(pen + unit, head - 6 * unit, 0.000001, full * unit, 5 * unit, part.fill);
+                if (full < 6) rect(pen + (1 + full) * unit, head - 6 * unit, 0.000001, (6 - full) * unit, 5 * unit, 0x2c3040);
+                if (part.charging) symbolSquares('charge', 0xffffff, (c, r) => rect(pen + (1 + c) * unit, head - (r + 2) * unit, 0, unit, unit, 0xffffff));
+              }
               pen += (part.w + part.gap) * unit;
             } else {
               for (let i = 0; i < 4; i++) {
@@ -4937,14 +4997,14 @@ export async function createView(canvas) {
           if (age < 0 || age >= 1) continue;
           const fade = (1 - age) ** 2, color = age < 0.25 ? 0xffffff : f.own ? 0xfff3c4 : 0xffb300;
           if (f.own || !Number.isFinite(f.x)) {
-            const wide = Math.max(hud.unit, Math.round((deepest * (f.scatter ? 0.16 : f.auto ? 0.06 : 0.1) * fade) / hud.unit) * hud.unit);
-            rect(-W / 2, -H / 2, 0.000004, wide, H, color); rect(W / 2 - wide, -H / 2, 0.000004, wide, H, color);
-            rect(-W / 2, H / 2 - wide, 0.000004, W, wide, color); rect(-W / 2, -H / 2, 0.000004, W, wide, color);
+            // (Its own: only by the gun, low at the right where the gun is held, a corner of light along the foot and the side that is gone in a breath. The whole border was too much, 2026-11-29: "more subtle / local to the gun".)
+            const wide = Math.max(hud.unit, Math.round((deepest * (f.scatter ? 0.03 : f.auto ? 0.012 : 0.02) * fade) / hud.unit) * hud.unit), along = Math.round((f.scatter ? 0.4 : 0.28) * fade * W);
+            rect(W / 2 - along, -H / 2, 0.000004, along, wide, color); rect(W / 2 - wide, -H / 2, 0.000004, wide, Math.round(along * H / W), color);
             continue;
           }
           const r = projector.right, f2 = projector.forward, d = [f.x - eye.x, f.y - eye.y, f.z - eye.z], far = Math.hypot(...d) || 1;
           const side = (d[0] * r[0] + d[2] * r[2]) / far, ahead = (d[0] * f2[0] + d[2] * f2[2]) / far;
-          const near = Math.max(0.15, Math.min(1, 6 / far)), wide = Math.max(hud.unit, Math.round((deepest * 0.08 * near * fade) / hud.unit) * hud.unit);
+          const near = Math.max(0.15, Math.min(1, 6 / far)), wide = Math.max(hud.unit, Math.round((deepest * 0.025 * near * fade) / hud.unit) * hud.unit); // (thinner: a hint of the side it came from)
           if (Math.abs(side) >= Math.abs(ahead) || ahead < 0) { if (side >= 0) rect(W / 2 - wide, -H / 2, 0.000004, wide, H, color); else rect(-W / 2, -H / 2, 0.000004, wide, H, color); }
           if (ahead < -0.3) rect(-W / 2, -H / 2, 0.000004, W, wide, color); // (from behind: the foot too)
           if (Math.abs(ahead) > Math.abs(side) && ahead >= 0) rect(-W / 2, H / 2 - wide, 0.000004, W, wide, color); // (from before: the top)
@@ -5141,36 +5201,13 @@ export async function createView(canvas) {
       projector.overlay(m, W, H);
     }
     // ⌚ (Gone in to the wrist with a tape on it: what the deck says, under the face. The word and how to put it away at the right, how fast the tape is going and which camera it is at the left, as under a death's own tape.)
-    // 🖱️ The wrist's pointer: AC's own arrow, drawn over the face where the mouse or the stick has put it, while the eye is in at the wrist. Its place is a share of the face as it lies on the screen (its four corners, projected), so it is on the face however the arm is turned.
-    if (wristCursor && (wristDrawn || wristSeen) && wristIn > 0.6 && !xr) {
+    // 🖱️ The wrist's pointer, over the tape: the menu, its tabs and its pointer are painted on the face itself (wrist.mjs wristPiece, wristFace above), and a tape laid on the face is over them; so while one plays, AC's own arrow is drawn over the face where the mouse or the stick has put it. Its place is a share of the face as it lies on the screen (its four corners, projected), so it is on the face however the arm is turned.
+    if (wristCursor && wristShown?.live && (wristDrawn || wristSeen) && wristIn > 0.6 && !xr) {
       const pts = wristCorners(wristDrawn || wristSeen).map(([x, y, z]) => projector.project(x, y, z)).filter((p) => p && p.depth > 0);
       if (pts.length === 4) {
         const xs = pts.map((p) => (p.x * W) / 2), ys = pts.map((p) => (p.y * H) / 2), u = Math.max(2, 2 * hud.unit); // (twice the HUD's unit: it is read against a face that fills the picture)
         const cx = (Math.min(...xs) + Math.max(...xs)) / 2 + (wristCursor.x * (Math.max(...xs) - Math.min(...xs))) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2 + (wristCursor.y * (Math.max(...ys) - Math.min(...ys))) / 2;
         const x0 = Math.round(cx / u) * u, y0 = Math.round(cy / u) * u;
-        // 📋 Its buttons, over the face's foot: a plate each, lit where the pointer is, its word in the middle.
-        if (wristButtons?.length) {
-          const L = Math.min(...xs), R = Math.max(...xs), B = Math.min(...ys), T = Math.max(...ys), at = (fx, fy) => [(L + R) / 2 + (fx * (R - L)) / 2, (B + T) / 2 + (fy * (T - B)) / 2], hu = hud.unit;
-          projector.overlay(model(({ rect: worldRect, small }) => {
-            const rect = flip(worldRect);
-            for (const b of wristButtons) {
-              const [bx0, by0] = at(b.x0, b.y0), [bx1, by1] = at(b.x1, b.y1);
-              rect(bx0 + hu, by0 - hu, 0.000004, bx1 - bx0, by1 - by0, INK);
-              rect(bx0, by0, 0.000003, bx1 - bx0, by1 - by0, b.over ? 0xffe066 : b.on ? 0x3f6fd8 : 0x24365a); // (the tab that is open a brighter blue)
-              const s2 = Math.max(1, Math.floor(((by1 - by0) * 0.5) / 8));
-              small(b.label, (bx0 + bx1) / 2 + s2, (by0 + by1) / 2 + 4 * s2 - s2, 0.000002, s2, INK); small(b.label, (bx0 + bx1) / 2, (by0 + by1) / 2 + 4 * s2, 0.000001, s2, b.over ? 0x10131c : 0xdff3ff);
-            }
-            // 📑 The scores tab: the room's kills and deaths over the face, above the tabs, most kills first, this page's own line in white. (The face's own picture, the time, is under it: a dark plate keeps them apart.)
-            if (wristTab === 'scores') {
-              const mine2 = self?.handle?.toLowerCase() || null;
-              const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === mine2), k: board[m.seat][0], d: board[m.seat][1], seat: m.seat })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6);
-              const [px0, py0] = at(-0.97, -0.46), [px1, py1] = at(0.97, 0.97), s3 = Math.max(1, Math.floor((py1 - py0) / 7 / 10));
-              rect(px0, py0, 0.000005, px1 - px0, py1 - py0, 0x0b1428);
-              const lines = rows.length ? rows.map((r) => [{ text: r.name.slice(0, 16), color: r.own ? 0xffffff : seatColor(r.seat) }, { text: `  ${r.k}`, color: 0x7dff7a }, { text: ' k', color: 0x8b90a0 }, { text: `  ${r.d}`, color: 0xff6b6b }, { text: ' d', color: 0x8b90a0 }]) : [[{ text: 'no scores yet', color: 0x8b90a0 }]];
-              [[{ text: 'scores', color: 0xffe066 }], ...lines].forEach((line, k) => { let pen = px0 + 6 * s3; for (const span of line) { const w = smallWidth(span.text) * s3; small(span.text, pen + w / 2 + s3, py1 - (6 + k * 10) * s3 - s3, 0.000002, s3, INK); small(span.text, pen + w / 2, py1 - (6 + k * 10) * s3, 0.000001, s3, span.color); pen += w + s3; } });
-            }
-          }), W, H);
-        }
         const ARROW = ['#.......', '##......', '#o#.....', '#oo#....', '#ooo#...', '#oooo#..', '#ooooo#.', '#oo####.', '#o#.....', '##......', '#.......'];
         projector.overlay(model(({ rect: worldRect }) => {
           const rect = flip(worldRect);
@@ -5469,7 +5506,8 @@ export async function createView(canvas) {
       const fresh = now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect);
-        const px = (cx, cy, w, h, c, z = 0.000002) => rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c);
+        // (Every part over a hard shadow, a square down and across, as the screen's letters are: 2026-11-29, @jeffrey: "can the center gun graphic have sharp shadow". The shadows lie behind every part, so one part's shadow never falls on another.)
+        const px = (cx, cy, w, h, c, z = 0.000002) => { if (c !== INK) rect(gx + (cx + 1) * unit, y + (cy - 1) * unit, 0.000006, w * unit, h * unit, INK); rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c); };
         if (codeSaid) drawSpans({ rect, text }, [{ text: '$', color: 0x5fd0d6 }, { text: codeSaid.slice(1), color: 0x7dff7a }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (in the large letters: it is the thing's name)
         else if (kind !== 'pistol') drawSpans({ rect, text }, [{ text: kind, color: 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
         if (rounds !== null && magazine > 0) {
@@ -5667,25 +5705,43 @@ export async function createView(canvas) {
       const floor = handleY;
       const listTop = floor + 4 * unit;
       const S = 24 * unit, x0 = handleX + unit, y0 = listTop + 4 * unit; // (on the frame's own left edge, which is the handle's: it stood at the screen's edge plus two, so the picture and its frame came apart as the pixels grew, 2026-11-29)
+      // 📷 A real camera on your own head (2026-11-29, @jeffrey: "can we make the avatar in bottom left actually the face / more of a real camera on the face … less of an abstraction"). It stands a metre off, a little above the eyes and a quarter turn to one side, so the head's side and its brain show and it reads as a thing and not a flat card. It is a hand-held camera: it comes round after the head, so a turn is seen as the head turning in it before the camera catches up, and a hit shakes it.
       const base = me.y - CFG.eyeHeight,
         yawR = (me.yaw * Math.PI) / 180;
-      const f2 = direction(me.yaw, 0);
-      const head = { x: me.x, y: base + 1.5, z: me.z };
-      const camAt = { x: head.x + f2.x * 1.3, y: head.y + 0.1, z: head.z + f2.z * 1.3 };
+      const dt = Math.min(0.2, Math.max(0, (now - camAt0) / 1000));
+      camAt0 = now;
+      if (camYaw === null || !Number.isFinite(camYaw)) camYaw = me.yaw;
+      const behind = ((me.yaw - camYaw + 540) % 360) - 180; // (how far the head has turned past the camera, -180 to 180)
+      camYaw = me.yaw - Math.max(-50, Math.min(50, behind * Math.exp(-dt * 3.5))); // (never more than half way to the head's profile)
+      // 🕺 The body as the world has it this frame (rigOf, read and not stepped): the trunk leans about the feet, and the head on its neck leans with it and nods the way you look.
+      const rig = rigs.get(face.seat), lean = rig?.lean || 0, NECK = 1.38;
+      const nod = lean * 0.55 + Math.max(-1, Math.min(1, -(me.pitch || 0) / 90)) * 0.35;
+      const ahead = direction(me.yaw, 0);
+      const neck = { x: me.x + ahead.x * NECK * Math.sin(lean), y: base + NECK * Math.cos(lean), z: me.z + ahead.z * NECK * Math.sin(lean) };
+      const headAt = [neck.x - ahead.x * NECK * Math.sin(nod), neck.y - NECK * Math.cos(nod), neck.z - ahead.z * NECK * Math.sin(nod)]; // (where the head's feet would be, so it turns about its neck)
+      const middle = { x: neck.x + ahead.x * 0.2 * Math.sin(nod), y: neck.y + 0.18, z: neck.z + ahead.z * 0.2 * Math.sin(nod) };
+      const hurtFor = (now - face.hurtAt) / 1000, shake = hurtFor < 0.4 ? (1 - hurtFor / 0.4) * 0.05 : 0;
+      const off = direction(camYaw + 22, 0), jolt = () => (Math.random() - 0.5) * 2 * shake;
+      const camAt = { x: middle.x + off.x * 1.05 + jolt(), y: middle.y + 0.24 + jolt(), z: middle.z + off.z * 1.05 + jolt() };
       const start = host.scene.triangleCount;
-      facecam.camera(camAt, head, 1);
-      // A narrow lens: head and shoulders fill the frame.
-      facecam.sx *= 2.2;
-      facecam.sy *= 2.2;
+      facecam.camera(camAt, { x: middle.x, y: middle.y - 0.02, z: middle.z }, 1);
+      // A long lens: about eighty centimetres top to bottom at the head, the brain's top to the shoulders, so the head is two thirds of the frame's height.
+      facecam.sx *= 2.7;
+      facecam.sy *= 2.7;
       const fd = (...a) => facecam.draw(...a);
       fd(arena);
       // (Not the KidLisp walls: a billboard forty metres off is thousands of faces, and every one of them was turned, cut to the cam's little square and thrown away, each frame, to be a few pixels behind a head.)
       for (const o of objects)
         if (!o.item && o.geometry.format === OBJECT_FORMAT) fd(sourceFrame(o.geometry, worldTime).vertices, o.x, 0, o.z);
       const fs = fighters[Math.max(0, face.seat) % fighters.length];
-      fd(fs.torso, me.x, base, me.z, yawR);
-      fd(fs.head, me.x, base, me.z, yawR);
-      fd(eyeFor(me, face.seat, now, face), me.x, base, me.z, yawR);
+      fd(fs.torso, me.x, base, me.z, yawR, lean);
+      // (Its shoulders: the tops of its two upper arms, hanging from where the world hangs them.)
+      for (const s of [-1, 1]) fd(fs.upperArm, me.x + ahead.z * 0.27 * s + ahead.x * NECK * Math.sin(lean) * 0.92, base + 1.27 * Math.cos(lean), me.z - ahead.x * 0.27 * s + ahead.z * NECK * Math.sin(lean) * 0.92, yawR, Math.PI / 2);
+      fd(fs.head, ...headAt, yawR, nod);
+      fd(eyeFor(me, face.seat, now, face), ...headAt, yawR, nod);
+      // 🩸 What it feels, in the picture's own colours: a red flash as it is hit, a slow red pulse as its health runs low, and grey when it is dead.
+      const flash = hurtFor < 0.35 ? (1 - hurtFor / 0.35) * 0.55 : 0, hp = face.health ?? 100;
+      const redden = Math.max(flash, hp < 35 ? (0.5 + 0.5 * Math.sin(now / 160)) * 0.25 * (1 - hp / 35) : 0), grey = face.alive === false ? 0.75 : 0;
       // Into the frame: clip each triangle to the cam's square (so big ones
       // keep correct depth and nothing spills), scale it into the portrait,
       // and pull it in front of the world.
@@ -5720,9 +5776,16 @@ export async function createView(canvas) {
             v[at++] = cx + p[0] * sx;
             v[at++] = cy + p[1] * sy;
             v[at++] = p[2] * 0.001 - (projector.under || 0);
-            v[at++] = p[3];
-            v[at++] = p[4];
-            v[at++] = p[5];
+            if (redden || grey) {
+              const l = (p[3] + p[4] + p[5]) / 3, r = p[3] + (l - p[3]) * grey, g = p[4] + (l - p[4]) * grey, bl = p[5] + (l - p[5]) * grey;
+              v[at++] = r + (1 - r) * redden;
+              v[at++] = g * (1 - redden * 0.7);
+              v[at++] = bl * (1 - redden * 0.7);
+            } else {
+              v[at++] = p[3];
+              v[at++] = p[4];
+              v[at++] = p[5];
+            }
           }
         }
       }
@@ -5775,8 +5838,7 @@ export async function createView(canvas) {
       hudOverlay('drone-status', m, W, H);
     }
     if (face && !bare) {
-      // A face cam, bottom left above your handle: an original pixel portrait
-      // in the player's own look that reacts to what happens to them.
+      // A face cam, bottom left above your handle: its frame, health bar and lines. The picture in it is the camera on your own head (📷 above); only with no body in the world is it the pixel portrait drawn here, in the player's own look.
       const { unit, safeX, safeY } = hud;
       const floor = handleY;
       const listTop = floor + 4 * unit;

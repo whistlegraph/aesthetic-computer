@@ -6,10 +6,14 @@
 //   #  the symbol's own colour, handed in where it is drawn
 //   o  white     k  dark     r  red     b  blue     y  yellow     g  grey
 // Add one by drawing it here. Nothing else needs to know its name.
-export const SYMBOL_INKS = { o: 0xffffff, k: 0x10131c, r: 0xff5a5f, b: 0x3b6cff, y: 0xffe066, g: 0x8b90a0 };
+export const SYMBOL_INKS = { o: 0xffffff, k: 0x10131c, r: 0xff5a5f, b: 0x3b6cff, y: 0xffe066, g: 0x8b90a0, w: 0x966034, p: 0xff78c8 }; // (w: a shotgun's wood; p: an SMG's stripe)
 export const SYMBOLS = {
   // a gun, from its side: to be taken up
   gun: ['........', '#######g', '#######.', '.##k#...', '.##.....', '.##.....', '........', '........'],
+  // 🔫 Each gun as its picture at the foot of the screen has it, small (2026-11-29, @jeffrey: "can the yellow icons be different per gun too … just like the side graphics"): the pistol's slide over a raked grip; the SMG's square body, a stub of barrel, its pink stripe and the long magazine under it; the shotgun's long barrel over its tube, the pump, and a wooden stock falling away behind.
+  pistol: ['.........', '########g', '########.', '.##.k#...', '.##......', '##.......', '##.......', '........'],
+  smg: ['..........', '########gg', '#pppppp#..', '########..', '.##...##..', '.##...##..', '......##..', '......##..'],
+  shotgun: ['............', 'ww########gg', 'www#######..', '.www..ww....', '..ww..ww....', '...w........', '............', '............'],
   // a head, jaw open: what comes out of the tower
   head: ['.######.', '########', '#ok##ok#', '########', '##kkkk##', '#okokok#', '.#kkkk#.', '..####..'],
   // a glass with its sand run half through: wait
@@ -31,10 +35,12 @@ export const SYMBOLS = {
   pad: ['........', '.######.', '########', '#k#gg#r#', '########', '###..###', '##....##', '........'],
   // a tooth with two roots: Brass Molar
   tooth: ['.##..##.', '########', '########', '########', '.######.', '.##..##.', '.##..##.', '.#....#.'],
-  // a cell, as full as it is (drawn over by its level where it is used)
-  battery: ['........', '########.', '#......#.', '#......##', '#......##', '#......#.', '########.', '........'],
-  // the flag of the country the room is kept in
-  us: ['bbbbrrrr', 'bobboooo', 'bbbbrrrr', 'oooooooo', 'rrrrrrrr', 'oooooooo', 'rrrrrrrr', '........'],
+  // 🔋 a cell: its case with the corners taken off and its nub, seven rows from the top, as the digits beside it are, so it sits on their middle (its inside, six by five, is filled with its level where it is used) (2026-11-29, @jeffrey: "the battery up top should be more vertically centered")
+  battery: ['.######..', '#......#.', '#......##', '#......##', '#......##', '#......#.', '.######..', '.........'],
+  // ⚡ a bolt, drawn over the cell's level while it charges (the cell's inside, six by five, from its top left)
+  charge: ['...##.', '..##..', '.####.', '..##..', '.##...'],
+  // 🇺🇸 the flag of the country the room is kept in: seven stripes, red at the top and the foot, and a blue canton of four with three white stars, in the same seven rows as the digits beside it (2026-11-29, @jeffrey: "american flag … those elements could be nicer")
+  us: ['bbbbrrrr', 'bobboooo', 'bbobrrrr', 'bobboooo', 'rrrrrrrr', 'oooooooo', 'rrrrrrrr', '........'],
 };
 // Each square of a symbol: f(column, row, ink) for every one that is drawn.
 export function symbolSquares(name, color, f) {

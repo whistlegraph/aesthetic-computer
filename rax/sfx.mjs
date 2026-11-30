@@ -16,6 +16,56 @@ const note = (step, root = 392) =>
 let Smash = null;
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
 
+// 🌫️ The world's own bed, as numbers (2026-11-29, @jeffrey: "also we need more dynamic ambient tones … we dont need any music at all until a gun is picked up"). What is heard under everything is worked out here from what the world is doing, and nothing else, so it can be tested without a speaker: the wind at the ear (air.mjs airAt) and its gusts, rain, how high and how open the ear is, the sun, the body's own speed and fall, and how close the danger is (heads near, a wave waiting, health low). Out come gains, frequencies and Qs, each held to the range in AMBIENT_RANGE whatever comes in: a NaN, a missing field or a gale is a number in range. Nothing here keeps time: the slow drift is three waves of 23, 37 and 61 seconds that never line up, so the bed breathes and does not beat.
+export const AMBIENT_RANGE = {
+  bus: [0, 1], gain: [0, 0.03], wind: [120, 2400], whistle: [260, 2600], q: [0.3, 16],
+  city: [60, 260], rush: [500, 4200], rain: [2500, 7000], drone: [38, 90], cut: [80, 1400], tension: [0, 1],
+};
+const fin = (v, or = 0) => (typeof v === 'number' && v - v === 0 ? v : or);
+const hold = (v, [lo, hi], or = lo) => Math.max(lo, Math.min(hi, fin(v, or)));
+const unit = (v, or = 0) => hold(v, [0, 1], or);
+const ease = (v) => { const x = unit(v); return x * x * (3 - 2 * x); };
+export function ambientMix(s = {}) {
+  const R = AMBIENT_RANGE, T = fin(s.time) % 100000, drift = 0.5 * Math.sin(T / 23) + 0.3 * Math.sin(T / 37 + 1.7) + 0.2 * Math.sin(T / 61 + 4.1);
+  const wind = hold(s.wind, [0, 40]), gust = Math.max(wind, hold(s.gust, [0, 50], wind)), height = hold(s.height, [0, 200]);
+  const open = unit(s.exposure, 0.5), day = unit(s.day), rain = unit(s.rain), snow = unit(s.snow);
+  const blow = ease(wind / 14), gusty = unit((gust - wind) / 8), muffle = 1 - 0.4 * snow;
+  // 🌬️ The wind: a broad band that opens and swells with it, louder in the open; a gusty day wanders more.
+  const windGain = (0.003 + 0.02 * blow * (0.35 + 0.65 * open)) * (1 + 0.25 * gusty * drift);
+  const windFreq = (200 + 45 * wind + 500 * open * blow) * muffle * (1 + 0.12 * drift);
+  // 🎐 Its whistle over an open edge: a narrow, pitched band that climbs with the speed of the air (an Aeolian tone), only where the ear is high and exposed.
+  const whistleGain = 0.007 * ease((wind - 3) / 10) * ease((open - 0.35) / 0.5) * (0.7 + 0.3 * drift);
+  const whistleFreq = (380 + 75 * wind) * (1 + 0.05 * drift), whistleQ = 4 + 10 * open;
+  // 🏙️ The city under it: a low rumble of traffic, busier by day, fading as the ear climbs.
+  const cityGain = 0.006 * (0.45 + 0.55 * day) * (1 - ease(height / 40)) * (1 - 0.5 * open * blow);
+  // 💨 The air of the body's own going: a hiss that opens with speed and wide in a fall.
+  const going = unit(hold(s.speed, [0, 200]) / 14), falling = unit(hold(s.fall, [0, 200]) / 25), rushed = Math.max(going * going, falling);
+  const rushGain = 0.012 * rushed, rushFreq = 700 + 2400 * rushed;
+  // 🌧️ Rain on the roofs, a high hiss, nearer in the open; snow is quieter and duller.
+  const rainGain = 0.014 * Math.max(rain, 0.35 * snow) * (0.4 + 0.6 * open), rainFreq = 4200 - 1200 * snow;
+  // 😬 Danger: heads near (more of them, nearer), a wave waiting, health low. Each 0..1; together they are one tension, and the bed darkens and a low rub comes up under it.
+  const nearest = hold(s.near, [0, 1e6], 1e6), heads = hold(s.heads, [0, 1000]);
+  const close = ease(1 - nearest / 30) * unit(0.55 + 0.15 * heads);
+  const hurt = s.health === undefined || s.health === null ? 0 : ease((60 - hold(s.health, [0, 100], 100)) / 50);
+  const waiting = unit(s.waiting) * 0.45;
+  const tension = 1 - (1 - close) * (1 - hurt) * (1 - waiting);
+  // 🌑 A drone low under all of it: the night's is lower and a little louder, the day's a little higher; tension pulls it down and opens a tone a tritone under it.
+  const droneFreq = (46 + 10 * day) * (1 - 0.06 * tension) * (1 + 0.004 * drift);
+  const droneGain = (0.0035 + 0.002 * (1 - day)) * (1 + 0.3 * tension) * (0.85 + 0.15 * drift);
+  // 🔫 Under a gunshot the bed bows out for a moment and comes back over a second and a half.
+  const since = hold(s.sinceShot, [0, 1e6], 1e6), bus = 0.35 + 0.65 * ease(since / 1.5);
+  return {
+    bus: hold(bus, R.bus, 1), tension: hold(tension, R.tension),
+    wind: { gain: hold(windGain, R.gain), freq: hold(windFreq, R.wind), q: hold(0.6 + 0.5 * gusty, R.q) },
+    whistle: { gain: hold(whistleGain, R.gain), freq: hold(whistleFreq, R.whistle), q: hold(whistleQ, R.q), pan: hold(s.side, [-0.8, 0.8], 0) },
+    city: { gain: hold(cityGain, R.gain), freq: hold(110 + 60 * day, R.city) },
+    rush: { gain: hold(rushGain, R.gain), freq: hold(rushFreq, R.rush) },
+    rain: { gain: hold(rainGain, R.gain), freq: hold(rainFreq, R.rain) },
+    drone: { gain: hold(droneGain, R.gain), freq: hold(droneFreq, R.drone), cut: hold(220 + 260 * day - 120 * tension, R.cut) },
+    rub: { gain: hold(0.006 * tension * tension, R.gain), freq: hold(droneFreq / Math.SQRT2, [26, 70]), cut: hold(120 + 700 * tension, R.cut) },
+  };
+}
+
 export class Sfx {
   constructor() {
     this.audio = null;
@@ -111,6 +161,60 @@ export class Sfx {
     v.gust.frequency.setTargetAtTime(420 + 2200 * k + 900 * f, t, 0.05);
     v.gustGain.gain.setTargetAtTime((0.09 * k + 0.03 * f) * MASTER, t, 0.05);
     v.pan.pan?.setTargetAtTime(-turned * 0.8, t, 0.06);
+  }
+  // 🌫️ The bed (ambientMix says what it is): one looped noise through five bands (wind, whistle, city, rush, rain) and three low tones (the drone, its inharmonic partner, the rub), all made once and only steered after: twenty-one nodes, never more. Asked every frame, it moves its parameters at most twelve times a second, each slowly (a second or more), and every number it hands one is finite and in range. The bus holds a lease: if the frames stop coming it fades out by itself.
+  ambient(state = {}) {
+    if (!this.ready) return;
+    const a = this.audio, t = a.currentTime;
+    if (this.bedAt !== undefined && t - this.bedAt < 0.08) return;
+    this.bedAt = t;
+    if (!this.bed) {
+      const rate = a.sampleRate, length = Math.floor(rate * 6), buffer = a.createBuffer(1, length, rate), data = buffer.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0; // (pink, near enough: Paul Kellet's three poles, so it has lows for the wind and highs for the rain)
+      for (let i = 0; i < length; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0526;
+        data[i] = (b0 + b1 + b2 + w * 0.1848) * 0.22;
+      }
+      const fade = Math.floor(rate * 0.5); // (the loop's ends eased into one another: no seam to be heard every six seconds)
+      for (let i = 0; i < fade; i++) { const m = i / fade; data[i] = data[i] * m + data[length - fade + i] * (1 - m); }
+      const bus = a.createGain(); bus.gain.value = 0; bus.connect(a.destination);
+      const src = a.createBufferSource(); src.buffer = buffer; src.loop = true; src.loopEnd = (length - fade) / rate;
+      const band = (type, freq, q, to = bus) => { const f = a.createBiquadFilter(), g = a.createGain(); f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; src.connect(f).connect(g).connect(to); return { f, g }; };
+      const pan = a.createStereoPanner ? a.createStereoPanner() : a.createGain(); pan.connect(bus);
+      const layers = { wind: band('bandpass', 300, 0.7), whistle: band('bandpass', 800, 8, pan), city: band('lowpass', 130, 0.4), rush: band('bandpass', 900, 0.8), rain: band('highpass', 4000, 0.5) };
+      const tone = (type, freq) => { const o = a.createOscillator(); o.type = type; o.frequency.value = freq; o.start(); return o; };
+      const droneCut = a.createBiquadFilter(), droneGain = a.createGain(), partner = a.createGain(), rubCut = a.createBiquadFilter(), rubGain = a.createGain();
+      droneCut.type = 'lowpass'; droneCut.frequency.value = 300; droneGain.gain.value = 0; partner.gain.value = 0.18;
+      rubCut.type = 'lowpass'; rubCut.frequency.value = 150; rubGain.gain.value = 0;
+      const drone = tone('sine', 50), partnerTone = tone('sine', 50 * 2.76), rub = tone('sawtooth', 35);
+      drone.connect(droneCut); partnerTone.connect(partner).connect(droneCut); droneCut.connect(droneGain).connect(bus);
+      rub.connect(rubCut).connect(rubGain).connect(bus);
+      src.start();
+      this.bed = { bus, pan, layers, drone, partnerTone, droneCut, droneGain, rub, rubCut, rubGain };
+    }
+    const b = this.bed, mix = ambientMix({ ...state, sinceShot: this.shotAt === undefined ? undefined : t - this.shotAt });
+    // 🛡️ (A parameter is only ever handed a finite number, and one that has moved: what was queued is cleared first, so nothing piles up.)
+    const glide = (param, value, k, eps) => { if (!param || !(value - value === 0) || Math.abs(param.value - value) < eps) return; param.cancelScheduledValues(t); param.setTargetAtTime(value, t, k); };
+    for (const name of ['wind', 'whistle', 'city', 'rush', 'rain']) {
+      const m = mix[name], l = b.layers[name];
+      glide(l.g.gain, m.gain * MASTER, name === 'rush' ? 0.25 : 1.2, 0.0002);
+      glide(l.f.frequency, m.freq, name === 'rush' ? 0.2 : 1.5, 2);
+      if (m.q !== undefined) glide(l.f.Q, m.q, 1.5, 0.05);
+    }
+    if (b.pan.pan) glide(b.pan.pan, mix.whistle.pan, 1.5, 0.02);
+    glide(b.drone.frequency, mix.drone.freq, 3, 0.05);
+    glide(b.partnerTone.frequency, mix.drone.freq * 2.76, 3, 0.1);
+    glide(b.droneCut.frequency, mix.drone.cut, 3, 2);
+    glide(b.droneGain.gain, mix.drone.gain * MASTER, 2, 0.0002);
+    glide(b.rub.frequency, mix.rub.freq, 3, 0.05);
+    glide(b.rubCut.frequency, mix.rub.cut, 2, 2);
+    glide(b.rubGain.gain, mix.rub.gain * MASTER, 2, 0.0002);
+    // (The lease: the bus goes to its level and, unless it is asked again within a second and a half, back to nothing.)
+    const bus = b.bus.gain;
+    bus.cancelScheduledValues(t);
+    bus.setTargetAtTime(mix.bus, t, mix.bus < bus.value ? 0.04 : 0.5);
+    bus.setTargetAtTime(0, t + 1.5, 0.5);
   }
   // 🔫 The trigger's squeeze, held as one voice while a gun is in hand on a pad: silent at rest, a thin sine from the first pressure that climbs toward the break (an octave over its travel), a little rougher in the last tenth before it; quiet again while the trigger has yet to be let back.
   squeeze(pressure, breakAt = 0.62, armed = true) {
@@ -716,6 +820,7 @@ export class Sfx {
   // (The report itself is the charge's, by smash-sfx.mjs `report`: the shock, the jet behind it, the hollow of the space and its slaps. Over it only a little of the old chip voice, so the three guns still have their own notes; they were the whole of the sound and the blast a tick under them, until 2026-11-29.)
   // (`dyn`: how this page's own trigger was pulled, { speed, press }: the report's attack, level and tail go by it. smash-sfx.mjs shot.)
   shot(arp = null, scatter = false, at = null, dyn = null) {
+    this.shotAt = this.audio?.currentTime; // 🌫️ (the bed bows out under it: ambient)
     const soft = dyn ? 0.45 + 0.55 * Math.max(0, Math.min(1, dyn.speed ?? 1)) : 1; // (the chip note over it is quieter for a slow pull too)
     if (scatter) {
       this.voice(120, 0.2, { slide: 0.3, volume: 0.02 * soft, type: 'square' });
