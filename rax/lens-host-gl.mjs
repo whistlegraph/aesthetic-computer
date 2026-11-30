@@ -80,6 +80,8 @@ void main() {
   if (textured) c.b -= 8.;
   float ring = 0.; // ✏️ (lens-host.mjs: a blue over 3.5, under the texture's 8, is a shape the lens rings)
   if (c.b > 3.5) { c.b -= 4.; ring = 1.; }
+  float kept = 0.; // 🔭 (a blue over 1.5, under the ring's 4: a thing the scan leaves in its own colours)
+  if (c.b > 1.5) { c.b -= 2.; kept = 1.; }
   if (textured) {
     vec2 uv = vTex.xy / max(vTex.z, 1e-6);
     int at = clamp(int(vTex.w + .5), 0, ${TEXTURE_LAYERS - 1});
@@ -96,7 +98,7 @@ void main() {
   if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
-  outScreen = vec4(screen, hi, ring, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
+  outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
   outColor = vec4(c, 1.);
   if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
 }`;
@@ -292,10 +294,12 @@ void main() {
   float edge = clamp(length(fwidth(rgb)) * 6., 0., 1.);
   if (scan > 0.) {
     float value = dot(rgb, vec3(.2126, .7152, .0722));
-    float vignette = 1. - .38 * smoothstep(.42, 1.34, length(at));
+    // 🔭 (Gentler, 2026-11-30, @jeffrey: "not be as aggressive": a little over half the camera's look, a lighter vignette and sweep; and things keep their own colours in it.)
+    float vignette = 1. - .2 * smoothstep(.42, 1.34, length(at));
     float sweep = 1. - smoothstep(.0, .035, abs(at.y - (1. - 2. * fract(time * .48))));
     vec3 camera = mix(vec3(.025, .06, .10), vec3(.55, .90, .84), smoothstep(.035, .9, value));
-    rgb = mix(rgb, camera * vignette + vec3(.17, .46, .36) * edge + vec3(.01, .06, .05) * sweep, scan);
+    float thing = step(.2, ringed(within ? sharpAt : farAt, within));
+    rgb = mix(rgb, camera * vignette + vec3(.17, .46, .36) * edge * .6 + vec3(.01, .06, .05) * sweep * .6, scan * .55 * (1. - thing));
   }
   outColor = vec4(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * dither), 1.);
 }`;

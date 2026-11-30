@@ -90,6 +90,8 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   if (textured) { c.b -= 8.; }
   // ✏️ A blue over 3.5 (under the texture's 8) is a shape the lens rings: a 1 in the mask's third number, and round it the lens draws a line.
   if (c.b > 3.5) { c.b -= 4.; out.screen.b = 1.; }
+  // 🔭 A blue over 1.5 (under the ring's 4): a thing the drone's scan leaves in its own colours: .4 in the mask's third number (1 is a ring).
+  if (c.b > 1.5) { c.b -= 2.; if (out.screen.b < .5) { out.screen.b = .4; } }
   let uv = in.tex.xy / max(in.tex.z, 1e-6);
   let at = i32(in.tex.w + .5);
   let s = scales.each[clamp(at, 0, ${TEXTURE_LAYERS - 1})].xy;
@@ -322,10 +324,12 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   let edge = clamp(length(fwidth(rgb)) * 6., 0., 1.);
   if (u.scan > 0.) {
     let value = dot(rgb, vec3f(.2126, .7152, .0722));
-    let vignette = 1. - .38 * smoothstep(.42, 1.34, length(in.at));
+    // 🔭 (lens-host-gl.mjs: gentler, and things keep their own colours.)
+    let vignette = 1. - .2 * smoothstep(.42, 1.34, length(in.at));
     let sweep = 1. - smoothstep(.0, .035, abs(in.at.y - (1. - 2. * fract(u.time * .48))));
     let camera = mix(vec3f(.025, .06, .10), vec3f(.55, .90, .84), smoothstep(.035, .9, value));
-    rgb = mix(rgb, camera * vignette + vec3f(.17, .46, .36) * edge + vec3f(.01, .06, .05) * sweep, u.scan);
+    let thing = step(.2, ringed(select(farAt, sharpAt, within), within));
+    rgb = mix(rgb, camera * vignette + vec3f(.17, .46, .36) * edge * .6 + vec3f(.01, .06, .05) * sweep * .6, u.scan * .55 * (1. - thing));
   }
   return vec4f(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * u.dither), 1.);
 }`;

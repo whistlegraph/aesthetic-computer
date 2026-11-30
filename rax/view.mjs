@@ -3560,6 +3560,7 @@ export async function createView(canvas) {
     let muzzleGlint = null;
     const poses = new Map(items?.map(it => [it.id, it]));
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
+    projector.kept = !!scanner; // 🔭 (the room's things keep their own colours in a drone's scan: lens-host.mjs)
     for (const object of objects) {
       if (object.item) {
         const it = poses.get(object.id) || (!items && { x: object.x, y: object.y || 0, z: object.z, holder: -1 });
@@ -3665,6 +3666,7 @@ export async function createView(canvas) {
       stand(object, 0, 0);
       if (scanner && focusObject?.id === object.id) draw(outlineOf(object, 2), object.x, object.y || 0, object.z);
     }
+    projector.kept = false;
     for (const b of around)
       for (const object of b.objects || [])
         if (object.geometry) stand(object, b.dx, b.dz, (b.dy || 0) + (object.y || 0));
