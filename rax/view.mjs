@@ -1277,6 +1277,141 @@ export async function createView(canvas) {
     hand: model(({ tri }) => swathe(tri, SOFT.hand, (p) => (p[1] < -0.065 ? color : PAPER))),
   }));
   for (const f of fighters) { wearAll(f.torso, MATERIAL.cloth, 0.5); wearAll(f.limb, MATERIAL.cloth, 0.5); for (const k of ['thigh', 'shin', 'upperArm', 'forearm']) wearAll(f[k], MATERIAL.cloth, 0.5); wearAll(f.head, MATERIAL.bone, 0.5); wearAll(f.hand, MATERIAL.bone, 0.3); }
+  // 🧸 One skin a body (2026-11-29, @jeffrey: "the pill guy shapes — I wish the bodies were fully connected … like the oskiewar bodies"): the trunk and the four limbs are one surface, drawn once a frame. Each limb is a single tube of rings from a root deep in the trunk out through the shoulder or the hip, down the upper bone, round the elbow or the knee and down the lower bone to the wrist or the ankle, so there is no seam where a limb leaves the trunk or where its two bones meet. At a joint the tube does not break: its middle runs on a curve from a little before the joint to a little after it (a quadratic through the joint), its rings turned along the curve, so a bend is a soft hose's bend, as Gumby's. Each ring is turned from the one before it (carried along the tube, not set afresh), so a limb never wrings. The whole body is lit by one light in its own frame, the trunk's shading moved with its lean, so a limb is shaded as the trunk beside it is and the pieces no longer show by their light. The head, the hands and the shoes stay parts of their own, as they are in oskiewar's fighter. The ring sizes follow oskiewar's (xbox/live/oskiewar-fighter.mjs, the `thigh`, `shin`, `upper-arm` and `forearm` profiles and its `knee` and `elbow` balls: fullest a third of the way down a bone, narrowing to the joint below, the joint itself as full as the bone's end), at rax's rounder girth. The rig, its joints and its lengths are as they were: only the skin over them is new. (The separate soft parts stay, for the tape's small figures, the face camera and gore.)
+  const FLESH_SIDES = 10, FLESH_COS = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.cos((j / FLESH_SIDES) * Math.PI * 2)), FLESH_SIN = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.sin((j / FLESH_SIDES) * Math.PI * 2));
+  // (A limb's rings, root to end, as [where, how far, radius]: `where` 0, 1 and 2 are the stretch from the root in the trunk to the shoulder or the hip, the upper bone and the lower bone; -1 and -2 are the bends at the shoulder or the hip and at the elbow or the knee, `how far` through each. The forearm stays under 0.061 m, well inside the wrist's face, which stands WRIST.proud off its line.)
+  const ARM_RINGS = [[0, 0, 0.045], [0, 1, 0.066], [-1, 0.5, 0.072], [1, 0, 0.071], [1, 0.4, 0.07], [1, 1, 0.061], [-2, 0.25, 0.059], [-2, 0.5, 0.058], [-2, 0.75, 0.057], [2, 0, 0.056], [2, 0.3, 0.06], [2, 0.8, 0.05], [2, 1, 0.046]];
+  const LEG_RINGS = [[0, 0, 0.06], [0, 1, 0.09], [-1, 0.5, 0.097], [1, 0, 0.097], [1, 0.45, 0.094], [1, 1, 0.079], [-2, 0.25, 0.079], [-2, 0.5, 0.08], [-2, 0.75, 0.078], [2, 0, 0.075], [2, 0.3, 0.077], [2, 0.75, 0.066], [2, 1, 0.06]];
+  // (Each limb's root, in the trunk's own frame on its right side (mirrored for the left), and how long each of its two bends is.)
+  const FLESH_LIMBS = [ARM_RINGS, ARM_RINGS, LEG_RINGS, LEG_RINGS].map((rings, k) => ({ rings, root: k < 2 ? [0.1, 1.22, 0] : [0.075, 0.9, 0], bend: k < 2 ? [0.06, 0.07] : [0.06, 0.08], count: rings.length * FLESH_SIDES + 2 }));
+  // (The trunk's skin as the soft torso has it, its corners in rows, and the way each faces.)
+  const TRUNK_ROWS = [], TRUNK_P = [], TRUNK_N = [];
+  for (const row of SOFT.torso) TRUNK_ROWS.push(row.map((q) => (TRUNK_P.push(...q.p), TRUNK_N.push(...q.n), TRUNK_P.length / 3 - 1)));
+  const TRUNK_REST = Float32Array.from(TRUNK_P), TRUNK_FACING = Float32Array.from(TRUNK_N), TRUNK_COUNT = TRUNK_REST.length / 3;
+  const FLESH_COUNT = TRUNK_COUNT + FLESH_LIMBS.reduce((n, l) => n + l.count, 0);
+  const fleshScratch = new Float64Array(12);
+  // (A point of the trunk as the trunk is leaned and rolled, in the body's own turned frame: draw's roll, then its pitch, project.mjs.)
+  const trunkTurn = (fl, x, y, z, out, at) => { const rx = x * fl.cr - y * fl.sr, ry = x * fl.sr + y * fl.cr; out[at] = rx; out[at + 1] = ry * fl.cp - z * fl.sp; out[at + 2] = ry * fl.sp + z * fl.cp; };
+  const fleshShade = (fl, at, nx, ny, nz) => { const d = nx * SOFT_LIGHT[0] + ny * SOFT_LIGHT[1] + nz * SOFT_LIGHT[2], s = Math.min(1, 0.7 + 0.34 * Math.max(0, d)); fl.C[at] = fl.ink[0] * s; fl.C[at + 1] = fl.ink[1] * s; fl.C[at + 2] = fl.ink[2] * s; };
+  // (One limb's rings from its four points, J0 the root to J3 the wrist or ankle, all in the body's frame.)
+  const fleshLimbRings = (fl, k) => {
+    const form = FLESH_LIMBS[k], J = fl.joints, o = k * 12, P = fl.P, D = fleshScratch;
+    let at = fl.limbAt[k];
+    for (let s = 0; s < 3; s++) {
+      const ax = J[o + s * 3 + 3] - J[o + s * 3], ay = J[o + s * 3 + 4] - J[o + s * 3 + 1], az = J[o + s * 3 + 5] - J[o + s * 3 + 2], l = Math.hypot(ax, ay, az) || 1e-6;
+      D[s * 3] = ax / l; D[s * 3 + 1] = ay / l; D[s * 3 + 2] = az / l; D[9 + s] = l;
+    }
+    const h1 = Math.min(form.bend[0], 0.45 * Math.min(D[9], D[10])), h2 = Math.min(form.bend[1], 0.45 * Math.min(D[10], D[11]));
+    let ux = 0, uy = 0, uz = 1, first = true, cx = 0, cy = 0, cz = 0, tx = 0, ty = -1, tz = 0, rad = 0;
+    const rings = form.rings, capAt = at;
+    at += 3; // (the root's cap first, once its first ring is known)
+    for (let r = 0; r < rings.length; r++) {
+      const where = rings[r][0], f = rings[r][1];
+      rad = rings[r][2];
+      if (where >= 0) {
+        const s = where, a = o + s * 3, hs = s === 1 ? h1 : s === 2 ? h2 : 0, he = s === 0 ? h1 : s === 1 ? h2 : 0, dx = D[s * 3], dy = D[s * 3 + 1], dz = D[s * 3 + 2];
+        const x0 = J[a] + dx * hs, y0 = J[a + 1] + dy * hs, z0 = J[a + 2] + dz * hs, x1 = J[a + 3] - dx * he, y1 = J[a + 4] - dy * he, z1 = J[a + 5] - dz * he;
+        cx = x0 + (x1 - x0) * f; cy = y0 + (y1 - y0) * f; cz = z0 + (z1 - z0) * f; tx = dx; ty = dy; tz = dz;
+      } else {
+        const j = -where, h = j === 1 ? h1 : h2, b = o + j * 3, p = (j - 1) * 3, q = j * 3;
+        const Ax = J[b] - D[p] * h, Ay = J[b + 1] - D[p + 1] * h, Az = J[b + 2] - D[p + 2] * h, Cx = J[b] + D[q] * h, Cy = J[b + 1] + D[q + 1] * h, Cz = J[b + 2] + D[q + 2] * h, g = 1 - f;
+        cx = g * g * Ax + 2 * f * g * J[b] + f * f * Cx; cy = g * g * Ay + 2 * f * g * J[b + 1] + f * f * Cy; cz = g * g * Az + 2 * f * g * J[b + 2] + f * f * Cz;
+        const ex = g * (J[b] - Ax) + f * (Cx - J[b]), ey = g * (J[b + 1] - Ay) + f * (Cy - J[b + 1]), ez = g * (J[b + 2] - Az) + f * (Cz - J[b + 2]), el = Math.hypot(ex, ey, ez);
+        if (el > 1e-6) { tx = ex / el; ty = ey / el; tz = ez / el; } // (folded right back on itself, it keeps the way it was going)
+      }
+      // (The ring's own across, carried from the last ring's: what of it lies along the tube is taken off.)
+      if (first && Math.abs(tz) > 0.9) { ux = 1; uy = 0; uz = 0; }
+      first = false;
+      const along = ux * tx + uy * ty + uz * tz;
+      ux -= tx * along; uy -= ty * along; uz -= tz * along;
+      let ul = Math.hypot(ux, uy, uz);
+      if (ul < 1e-4) { ux = Math.abs(tx) < 0.9 ? 1 : 0; uy = Math.abs(tx) < 0.9 ? 0 : 1; uz = 0; const a2 = ux * tx + uy * ty; ux -= tx * a2; uy -= ty * a2; uz -= tz * a2; ul = Math.hypot(ux, uy, uz); }
+      ux /= ul; uy /= ul; uz /= ul;
+      const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
+      for (let j = 0; j < FLESH_SIDES; j++, at += 3) {
+        const c = FLESH_COS[j], s = FLESH_SIN[j], nx = ux * c + vx * s, ny = uy * c + vy * s, nz = uz * c + vz * s;
+        P[at] = cx + nx * rad; P[at + 1] = cy + ny * rad; P[at + 2] = cz + nz * rad;
+        fleshShade(fl, at, nx, ny, nz);
+      }
+      if (r === 0) { P[capAt] = cx - tx * rad * 0.5; P[capAt + 1] = cy - ty * rad * 0.5; P[capAt + 2] = cz - tz * rad * 0.5; fleshShade(fl, capAt, -tx, -ty, -tz); }
+    }
+    P[at] = cx + tx * rad * 0.7; P[at + 1] = cy + ty * rad * 0.7; P[at + 2] = cz + tz * rad * 0.7; fleshShade(fl, at, tx, ty, tz);
+  };
+  // (A body's skin: its own vertex array, made once with the seat's colour and its cloth, and written over each frame. The rows are joined as a soft part's are, swathe above. Each corner the array draws is one of the skin's points, `map`; a few corners far out at the start, never moved, keep the array's bounds (planet.mjs ballOf, kept for an array once) wide enough for any reach of its limbs.)
+  const fleshes = new Map();
+  const fleshFor = (key, color) => {
+    let fl = fleshes.get(key);
+    if (fl) return fl;
+    fl = { P: new Float32Array(FLESH_COUNT * 3), C: new Float32Array(FLESH_COUNT * 3), joints: new Float64Array(48), on: new Uint8Array(4), limbAt: [], ink: rgb(color), ox: 0, oy: 0, oz: 0, yaw: 0, cy: 1, sy: 0, cp: 1, sp: 0, cr: 1, sr: 0 };
+    let at = TRUNK_COUNT * 3;
+    for (const form of FLESH_LIMBS) { fl.limbAt.push(at); at += form.count * 3; }
+    const rows = TRUNK_ROWS.map((row) => row.slice());
+    const limbRows = FLESH_LIMBS.map((form, k) => { const b = fl.limbAt[k] / 3, out = [[b]]; for (let r = 0; r < form.rings.length; r++) out.push(Array.from({ length: FLESH_SIDES }, (_, j) => b + 1 + r * FLESH_SIDES + j)); out.push([b + form.count - 1]); return out; });
+    // (The rest pose the cloth is laid on: arms hanging, legs standing.)
+    fleshPose(fl, 0, 0, 0, 0, 0, 0);
+    for (const s of [1, -1]) { fleshLimb(fl, s === 1 ? 1 : 0, [0.27 * s, 1.27, 0], [0.29 * s, 0.97, -0.03], [0.3 * s, 0.69, 0.02]); fleshLimb(fl, s === 1 ? 3 : 2, [0.125 * s, 0.74, 0], [0.125 * s, 0.4, 0.07], [0.125 * s, 0.075, 0]); }
+    fleshWrite(fl);
+    const ids = [];
+    const corner = (id) => [fl.P[id * 3], fl.P[id * 3 + 1], fl.P[id * 3 + 2]];
+    fl.made = model(({ tri, hull }) => {
+      for (const far of [[-0.95, -0.25, -0.95], [0.95, 2.25, 0.95]]) { tri(far, far, far, color); ids.push(-1, -1, -1); }
+      const put = (a, b, c) => { tri(corner(a), corner(b), corner(c), color); ids.push(a, b, c); };
+      for (const skin of [rows, ...limbRows])
+        for (let r = 0; r + 1 < skin.length; r++) {
+          const A = skin[r], B = skin[r + 1], n = Math.max(A.length, B.length);
+          for (let j = 0; j < n; j++) {
+            const k = (j + 1) % n;
+            if (A.length === 1) put(A[0], B[k], B[j]);
+            else if (B.length === 1) put(A[j], A[k], B[0]);
+            else { put(A[j], A[k], B[k]); put(A[j], B[k], B[j]); }
+          }
+        }
+      hull(0, 1.02, 0, 0.42, 0.62, 0.26);
+    });
+    fl.map = Int32Array.from(ids);
+    wearAll(fl.made, MATERIAL.cloth, 0.5);
+    if (fleshes.size >= 48) fleshes.delete(fleshes.keys().next().value); // (people beyond the room come and go)
+    fleshes.set(key, fl);
+    return fl;
+  };
+  // (Where the body stands and how its trunk is turned, leaned and rolled this frame: as the torso was drawn. Every limb is put away until it is given its joints.)
+  function fleshPose(fl, x, y, z, yaw, lean, tilt) {
+    fl.ox = x; fl.oy = y; fl.oz = z; fl.yaw = yaw; fl.cy = Math.cos(yaw); fl.sy = Math.sin(yaw); fl.cp = Math.cos(lean); fl.sp = Math.sin(lean); fl.cr = Math.cos(tilt); fl.sr = Math.sin(tilt);
+    fl.on.fill(0);
+  }
+  // (A limb's three joints, in the world: shoulder, elbow, wrist; or hip, knee, ankle. 0 and 1 are the arms, 2 and 3 the legs.)
+  function fleshLimb(fl, k, a, b, c) {
+    const J = fl.joints;
+    let o = k * 12 + 3;
+    for (const w of [a, b, c]) { const dx = w[0] - fl.ox, dz = w[2] - fl.oz; J[o] = dx * fl.cy - dz * fl.sy; J[o + 1] = w[1] - fl.oy; J[o + 2] = dx * fl.sy + dz * fl.cy; o += 3; }
+    fl.on[k] = 1;
+  }
+  // (The skin's points and their light, from the pose; a limb not given this frame, the arm on a gun through one's own eye, say, is folded away into its root inside the trunk.)
+  function fleshWrite(fl) {
+    const P = fl.P, J = fl.joints;
+    for (let i = 0; i < TRUNK_COUNT * 3; i += 3) {
+      trunkTurn(fl, TRUNK_REST[i], TRUNK_REST[i + 1], TRUNK_REST[i + 2], P, i);
+      trunkTurn(fl, TRUNK_FACING[i], TRUNK_FACING[i + 1], TRUNK_FACING[i + 2], fleshScratch, 0);
+      fleshShade(fl, i, fleshScratch[0], fleshScratch[1], fleshScratch[2]);
+    }
+    for (let k = 0; k < 4; k++) {
+      const form = FLESH_LIMBS[k], o = k * 12, side = k % 2 === 1 ? 1 : -1;
+      trunkTurn(fl, form.root[0] * (fl.on[k] ? Math.sign(J[o + 3]) || side : side), form.root[1], form.root[2], J, o);
+      if (fl.on[k]) { fleshLimbRings(fl, k); continue; }
+      for (let at = fl.limbAt[k], end = at + form.count * 3; at < end; at += 3) { P[at] = J[o]; P[at + 1] = J[o + 1]; P[at + 2] = J[o + 2]; }
+    }
+  }
+  // (The skin as it is drawn this frame: every corner set from its point. Drawn at where the body stands, turned as the trunk is.)
+  const fleshMade = (fl) => {
+    fleshWrite(fl);
+    const out = fl.made, map = fl.map, P = fl.P, C = fl.C;
+    for (let v = 0, o = 0; v < map.length; v++, o += 6) {
+      const id = map[v] * 3;
+      if (id < 0) continue;
+      out[o] = P[id]; out[o + 1] = P[id + 1]; out[o + 2] = P[id + 2]; out[o + 3] = C[id]; out[o + 4] = C[id + 1]; out[o + 5] = C[id + 2];
+    }
+    return out;
+  };
   // 🩸 Gore (gore.mjs): the same parts, centred so a flying one spins about
   // itself, with a red cut where it came away; drops; three splats.
   const RED = 0xa8101c, DARK = 0x5c0610;
@@ -3676,7 +3811,9 @@ export async function createView(canvas) {
         base = stand.base;
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
-        draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt); // (through its own eye too: looking down, its chest and belly are under it)
+        // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
+        const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${i % fighters.length}`, COLORS[i % COLORS.length]);
+        fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
         const headed = i === seat && !far && wristIn > 0 && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
         if (headed) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
@@ -3700,14 +3837,14 @@ export async function createView(canvas) {
           const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
           if (stand.legs) {
             const leg = stand.legs[side === 1 ? 1 : 0];
-            bone(f.thigh, leg.hip, leg.knee); bone(f.shin, leg.knee, leg.ankle);
+            fleshLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
             draw(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, Math.min(0.9, Math.max(0, leg.lift) * 3.2));
           } else {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
             const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + (flail ? 0.2 : 0)), p.z + hipRight.z * 0.125 * side + go.z * reach];
             const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
-            bone(f.thigh, [hip.x, hip.y, hip.z], knee); bone(f.shin, knee, ankle);
+            fleshLimb(flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
             draw(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
           }
           if (!whole && side === 1 && gripOf.get(i)) continue; // (through its own eye: both arms, but not the one on the gun, which is drawn with the gun)
@@ -3718,7 +3855,7 @@ export async function createView(canvas) {
             // (Shoulder, elbow, the hand on the thing: the elbow low and out to the side.)
             const sh = onTrunk(0.27, 1.27), S = [sh.x, sh.y, sh.z];
             const [elbow, wrist] = jointOf(S, [grip.x, grip.y - 0.03, grip.z], ARM[0], ARM[1], [right.x, -0.6, right.z]);
-            bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
+            fleshLimb(flesh, 1, S, elbow, wrist);
             draw(f.hand, grip.x, grip.y - 0.05, grip.z, yaw, -(p.pitch * Math.PI) / 180);
             continue;
           }
@@ -3753,7 +3890,7 @@ export async function createView(canvas) {
             for (let k = 0; k < 3; k++) { to[k] += (held[k] - to[k]) * ready; pole[k] += (low[k] - pole[k]) * ready; }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
-          bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
+          fleshLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           // 🤚 (The hand hangs on the wrist; raised to be read it goes out along the forearm and lies along it, clear of the face: wrist.mjs wristHand.)
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
           const hand = wristHand({ elbow, wrist, raise: Math.max(up, ready), n: up > ready ? worn?.n : null, hang: { x: wrist[0], y: wrist[1] - 0.04, z: wrist[2], yaw: trunkYaw, pitch: armPitch + 0.5 } });
@@ -3772,6 +3909,7 @@ export async function createView(canvas) {
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
           }
         }
+        draw(fleshMade(flesh), flesh.ox, flesh.oy, flesh.oz, flesh.yaw);
       }
     }
     // 🚁 Those looking on: a quadcopter each, hovering with a small bob,
