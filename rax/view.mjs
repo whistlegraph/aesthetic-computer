@@ -224,7 +224,7 @@ import {
 } from './highlight.mjs';
 import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
-import { digitColors, shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
+import { countdownPixels, shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
@@ -2639,6 +2639,7 @@ export async function createView(canvas) {
 
     boss = null, // 🦷 { kind, stage, hp, max, guarded } while a boss is out (match.mjs), for the bar at the top
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
+    enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
@@ -4828,7 +4829,7 @@ export async function createView(canvas) {
           // (…and a second, still, after the word: a controller, where one is plugged in.)
           if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);
         }
-        if (num && goal.tag !== 'clock') drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
+        if (num && goal.tag !== 'clock' && goal.tag !== 'head') drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
       });
       hudOverlay('goal', m, W, H);
     }
@@ -4927,6 +4928,17 @@ export async function createView(canvas) {
           }
         });
         projector.overlay(m, W, H);
+      }
+      if (enemiesLeft > 0 && !bare && !fallingNow && !prompt?.open) {
+        const { unit } = hud, label = `wave ${wave}  ${enemiesLeft} left`;
+        const width = smallWidth(label) * unit;
+        const at = hudPack.reserve('enemies-left', 'tc', width + 2 * unit, 10 * unit);
+        const x = at.x + at.w / 2 - W / 2, y = H / 2 - at.y - unit;
+        const count = model(({ small }) => {
+          small(label, x + unit, y - unit, 0.000002, unit, INK);
+          small(label, x, y, 0, unit, PAPER);
+        });
+        projector.overlay(count, W, H);
       }
       // 🕰️ …drawn: the corner's first line (clockFace), each part in its turn from the left.
       if (clockBox) {
@@ -5475,7 +5487,7 @@ export async function createView(canvas) {
         t = unit;
       const countdown = goal?.tag === 'clock' && !deckIn && !screenCursor && !lockCursor && !prompt?.open && !afraid;
       const digitUnit = countdown && Number(goal.count) <= 3 ? 2 * unit : unit;
-      if (countdown) half = Math.max(half, Math.ceil(shoutWidth(goal.count) * digitUnit / 2) + 2 * unit, SHOUT_H * digitUnit / 2 + 2 * unit);
+      if (countdown) half = Math.max(half, Math.ceil(goal.count.length * 4 * digitUnit) + 2 * unit, 5 * digitUnit + 2 * unit);
       // ⚡ A shot of this body's own: for a tenth of a second the corners jump out and go white.
       const shotFlash = !!trigger && now - trigger.firedAt < 100;
       if (shotFlash && !lockedOn && threat === null) half += 3 * unit;
@@ -5599,17 +5611,11 @@ export async function createView(canvas) {
         const rect = lockCursor || screenCursor ? rect0 : (x, y, z, w, h, color) => rect0(x + cx0, y + cy0, z, w, h, color);
         if (countdown) {
           const digits = goal.count, k = digitUnit;
-          const left = -shoutWidth(digits) * k / 2, top = SHOUT_H * k / 2;
-          for (const letter of shoutLetters(digits, 1000)) {
-            const ink = digitColors[Number(letter.ch)];
-            letter.rows?.forEach((row, r) => {
-              for (let c = 0; c < row.length; c++) if (row[c] === '#') {
-                const x = left + (letter.x + c) * k, y = top - (r + 1) * k;
-                rect(x + k, y - k, 0.000003, k, k, INK);
-                rect(x, y, 0, k, k, r >= SHOUT_H - 2 ? tint(ink, 0.75) : ink);
-              }
-            });
-          }
+          countdownPixels(digits, (column, row, ink) => {
+            const x = column * k, y = row * k;
+            rect(x + k, y - k, 0.000003, k, k, INK);
+            rect(x, y, 0, k, k, ink);
+          });
           return;
         }
         // The highlighted object's offer, under its bracket (or the reticle).

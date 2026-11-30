@@ -6,6 +6,35 @@ export const digitColors = digitNotes.map(([note, octave]) => {
   return (r << 16) | (g << 8) | b;
 });
 
+// GNU Unifont 17.0.05, U+0030–0039. Copyright the Unifont contributors.
+// SIL Open Font License 1.1: https://aesthetic.computer/aesel/UNIFONT-OFL-1.1.txt
+// Each hex byte is one row of the original 8 × 16 bitmap.
+const countdownGlyphs = [
+  '00000000182442464A52624224180000',
+  '000000000818280808080808083E0000',
+  '000000003C4242020C102040407E0000',
+  '000000003C4242021C020242423C0000',
+  '00000000040C142444447E0404040000',
+  '000000007E4040407C020202423C0000',
+  '000000001C2040407C424242423C0000',
+  '000000007E0202040404080808080000',
+  '000000003C4242423C424242423C0000',
+  '000000003C4242423E02020204380000',
+].map(hex => Uint8Array.from(hex.match(/../g), byte => parseInt(byte, 16)));
+
+// All ten glyphs have ink on rows 4–13, centered within an eight-pixel advance.
+export function countdownPixels(digits, pixel) {
+  for (let i = 0; i < digits.length; i++) {
+    const glyph = countdownGlyphs[digits[i]];
+    if (!glyph) continue;
+    for (let row = 4; row < 14; row++) {
+      for (let col = 0; col < 8; col++) {
+        if (glyph[row] & (0x80 >> col)) pixel(i * 8 + col - digits.length * 4, 8 - row, digitColors[digits[i]]);
+      }
+    }
+  }
+}
+
 // 📣 Shout
 // The letters a streak is announced in ("DOUBLE KILL!"), and how they jump.
 // A face of our own, drawn for this: heavy black-letter capitals seven squares
@@ -13,16 +42,6 @@ export const digitColors = digitNotes.map(([note, octave]) => {
 // so a word of them reads as cut from iron. Only the letters the shouts use
 // are drawn; one that is not here is left as a gap.
 const FACE = {
-  0: ['.#####.', '##...##', '##..###', '##..###', '##.#.##', '###..##', '###..##', '.#####.', '...#...'],
-  1: ['...##..', '..###..', '.####..', '...##..', '...##..', '...##..', '..###..', '.#####.', '...#...'],
-  2: ['.#####.', '##...##', '.....##', '....##.', '...##..', '..##...', '.##...#', '#######', '#......'],
-  3: ['.#####.', '##...##', '.....##', '...###.', '....###', '.....##', '##...##', '.#####.', '....#..'],
-  4: ['....##.', '...###.', '..####.', '.##.##.', '##..##.', '#######', '....##.', '....##.', '....#..'],
-  5: ['#######', '##....#', '##.....', '######.', '.....##', '.....##', '##...##', '.#####.', '...#...'],
-  6: ['..####.', '.##...#', '##.....', '######.', '##...##', '##...##', '##...##', '.#####.', '...#...'],
-  7: ['#######', '#....##', '....##.', '...##..', '...##..', '..##...', '..##...', '..##...', '..#....'],
-  8: ['.#####.', '##...##', '##...##', '.#####.', '##...##', '##...##', '##...##', '.#####.', '...#...'],
-  9: ['.#####.', '##...##', '##...##', '##...##', '.######', '.....##', '#...##.', '.####..', '..#....'],
   A: ['..###..', '.##.##.', '##...##', '##...##', '#######', '##...##', '##...##', '##...##', '#.....#'],
   B: ['######.', '##...##', '##...##', '######.', '##...##', '##...##', '##...##', '######.', '#......'],
   D: ['#####..', '##..##.', '##...##', '##...##', '##...##', '##...##', '##..##.', '#####..', '#......'],
