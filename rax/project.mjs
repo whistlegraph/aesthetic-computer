@@ -395,21 +395,48 @@ export class Projector {
     const least = z0 < z1 ? (z0 < z2 ? z0 : z2) : z1 < z2 ? z1 : z2;
     if (least < this.nearest && (z0 > SPLIT || z1 > SPLIT || z2 > SPLIT) && Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) > SIZED)
       this.nearest = least > SPLIT ? least : SPLIT;
-    // 📉 Coming apart (decay, 0 to 1, when the server has gone): each shape
-    // has its own number, and by it some drop out, the rest snap to a
-    // coarser and coarser grid and slip sideways in bands, some turn to the
-    // green of a terminal, and at the end they fall.
-    if (this.decay > 0) {
-      const g = this.decay, tick = Math.floor((this.decayAt || 0) / 90);
-      let h = (Math.imul((ax * 4096) | 0, 73856093) ^ Math.imul((ay * 4096) | 0, 19349663) ^ Math.imul(tick + ((z0 * 16) | 0), 83492791)) >>> 0;
+    // 📉 Coming apart (decay, 0 to 1, when the server has gone): the picture
+    // goes to points. Each shape has its own number, and by it its turn
+    // comes: then it is no longer a face but the points that lay on it, as
+    // many as its room on the screen holds, each a small square whose size is
+    // by how far off it is (near ones large, far ones a pixel), so the cloud
+    // has the world's depth. The points wink, a few go a terminal's green,
+    // and then they fall, each in its own time and the near ones fastest
+    // across the screen, as near things do. (Until 2026-11-29 the shapes
+    // stayed whole: they snapped to a coarse grid, slipped in bands and
+    // dropped, which was large triangles everywhere.)
+    if (this.decay > 0 && !this.dotting) {
+      const g = this.decay, tick = Math.floor((this.decayAt || 0) / 110);
+      let h = (Math.imul((ax * 4096) | 0, 73856093) ^ Math.imul((ay * 4096) | 0, 19349663) ^ Math.imul((z0 * 16) | 0, 83492791)) >>> 0;
       const roll = () => ((h = (Math.imul(h, 1664525) + 1013904223) >>> 0) / 4294967296);
-      if (roll() < g * 0.55) return; // gone
-      const cell = 1 / (160 - 150 * g), snap = (n) => Math.round(n / cell) * cell;
-      const slip = roll() < g * 0.6 ? (roll() - 0.5) * 0.5 * g : 0, drop = g > 0.6 ? (g - 0.6) * 2.5 * roll() : 0;
-      ax = snap(ax) + slip; bx = snap(bx) + slip; cx = snap(cx) + slip;
-      ay = snap(ay) - drop; by = snap(by) - drop; cy = snap(cy) - drop;
-      if (roll() < g * 0.45) { const lit = 0.25 + 0.75 * roll(); r0 = r1 = r2 = 0.05 * lit; g0 = g1 = g2 = lit; b0 = b1 = b2 = 0.3 * lit; }
-      else if (roll() < g * 0.3) { let t = r0; r0 = b0; b0 = g0; g0 = t; t = r1; r1 = b1; b1 = g1; g1 = t; t = r2; r2 = b2; b2 = g2; g2 = t; } // the colours' wires crossed
+      const area = Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2, zm = (z0 + z1 + z2) / 3;
+      if (roll() < g * (1.8 + area * 600)) { // its turn has come (all of them by a little past half way, and the large ones first: a face left whole among points is the large triangle this is rid of)
+        const wide = this.sy ? this.sx / this.sy : 1, focal = this.sy || 1.2;
+        const dot = (z) => Math.max(0.0036, Math.min(0.028, 0.04 / Math.max(0.4, z))) * (1 - 0.4 * g);
+        // (How far a point has fallen on the screen: slow gravity from its own moment, over its distance.)
+        const fall = (own, z) => { const t = Math.max(0, g - 0.28 - 0.42 * own) * 5; return (1.6 * t * t * focal) / Math.max(0.5, z); };
+        const room = this.scene.maxTriangles * 0.72 - this.scene.triangleCount;
+        const s0 = dot(zm), small = area < 3 * s0 * s0;
+        if (!small && room < 64) return; // (no room left this frame for its points: it is gone, never drawn whole)
+        const n = small ? 0 : Math.min(160, room >> 1, Math.max(1, Math.round((area / (s0 * s0)) * 0.24 * (1 - 0.55 * g))));
+        this.dotting = true;
+        if (!n) {
+          // (A shape already as small as a point is one: it winks and falls whole.)
+          const own = roll(), d = fall(own, zm);
+          if (((Math.imul(h ^ tick, 2654435761) >>> 0) % 1000) / 1000 >= g * 0.35) this.emit(ax, ay - d, z0, bx, by - d, z1, cx, cy - d, z2, k0, k1, k2, shade);
+        } else for (let i = 0; i < n; i++) {
+          let u = roll(), v = roll();
+          if (u + v > 1) { u = 1 - u; v = 1 - v; }
+          const w = 1 - u - v, z = z0 * w + z1 * u + z2 * v, own = roll();
+          if (((Math.imul((h + i) ^ tick, 2654435761) >>> 0) % 1000) / 1000 < g * 0.22) continue; // a wink
+          const sz = dot(z) * (0.6 + 0.8 * own), x = ax * w + bx * u + cx * v, y = ay * w + by * u + cy * v - fall(own, z), k = w > u && w > v ? k0 : u > v ? k1 : k2;
+          const sxw = sz * wide;
+          this.emit(x - sxw, y - sz, z, x + sxw, y - sz, z, x + sxw, y + sz, z, k, k, k, shade);
+          this.emit(x - sxw, y - sz, z, x + sxw, y + sz, z, x - sxw, y + sz, z, k, k, k, shade);
+        }
+        this.dotting = false;
+        return;
+      }
     } else {
       // 🧱 Chunking in: each shape's own number (not the clock's, so it
       // stays put) says when it arrives; until then the rest sit on a

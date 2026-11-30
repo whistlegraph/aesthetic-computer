@@ -4730,7 +4730,7 @@ export async function createView(canvas) {
       }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !scheme) {
-        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play now']; // (one line up the side, read from the foot)
+        const { unit } = hud, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, label = ['play it']; // (one line down the side, read from the top, and on into the address under the code: play it @ rax.ac)
         // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
         const wheel = (hue) => {
           const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
@@ -4756,13 +4756,13 @@ export async function createView(canvas) {
               rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, wheel(k / round - now / 3000));
             }
             // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
-            small('rax.ac', left + size / 2 + unit, top - size - 2 * unit - unit, 0.000002, unit, INK); small('rax.ac', left + size / 2, top - size - 2 * unit, 0, unit, 0xffffff); // (two pixels under the border: small() hangs a line from its top, and its small letters start two rows down)
+            small('@ rax.ac', left + size / 2 + unit, top - size - 2 * unit - unit, 0.000002, unit, INK); small('@ rax.ac', left + size / 2, top - size - 2 * unit, 0, unit, 0xffffff); // (two pixels under the border: small() hangs a line from its top, and its small letters start two rows down)
             // (Up the code's left side, turned a quarter round to read from the foot. All of it in the corner's own region, nothing under.)
             // 🔠 Each letter is its own: a colour of the wheel that moves on, and a capital that goes through the words two letters at a time, standing a pixel proud.
             const letters = label.reduce((sum, word) => sum + word.replace(/ /g, '').length, 0), beat = Math.floor(now / 240);
             label.forEach((word, col) => {
               let pen = 0;
-              const x0 = left - unit - (10 + col * 10) * unit, y0 = top + unit - at.h + unit;
+              const x0 = left - unit - (10 + col * 10) * unit, y0 = top; // (the line hangs from the border's top, so its first letter is level with the code's)
               const before = label.slice(col + 1).reduce((sum, w) => sum + w.length, 0); // (the letters of the lines read before this one)
               [...word].forEach((ch, nth) => {
                 const i = before + nth, big = (((beat - i) % (letters + 3)) + letters + 3) % (letters + 3) < 2;
@@ -4770,7 +4770,7 @@ export async function createView(canvas) {
                 if (!g) { pen += 4; return; }
                 const [gw, gh, gx, gy, , rows] = g, color = wheel(i / letters + now / 1700), lift = big ? unit : 0;
                 for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
-                  const px = x0 - lift + (8 - gy - gh + r) * unit, py = y0 + (pen + gx + c) * unit; // (a letter's own rows hang from the font's ascent, as paint.mjs sets them: i and j stood a row off their neighbours)
+                  const px = x0 + lift + (8 - (8 - gy - gh + r)) * unit, py = y0 - (pen + gx + c) * unit; // (turned a quarter the other way: a letter's top is toward the code, and the line runs down) // (a letter's own rows hang from the font's ascent, as paint.mjs sets them: i and j stood a row off their neighbours)
                   rect(px + unit, py - unit, 0.000002, unit, unit, INK);
                   rect(px, py, 0, unit, unit, color);
                 }
