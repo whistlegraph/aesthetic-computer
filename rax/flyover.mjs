@@ -26,6 +26,24 @@ const TOWER_HALF = 11; // the tower's footprint and a drone's width of air round
 export const solidAt = (x, y, z, roof) =>
   (Math.abs(x) < 8.6 && z > 0.9 && z < 8.6 && y < 12.5) || (Math.abs(x) < 8.8 && Math.abs(z) < 8.8 && y > 11.5 && y < roof + 1);
 
+// A three-quarter view of the live group. A sphere around the group fits
+// even when the narrow side of the viewport changes on rotation.
+export function actionShot(snapshot, movingBalls, aspect) {
+  const subjects = [];
+  for (const p of snapshot.players || [])
+    if (p && p.alive !== false) subjects.push({ x: p.x, y: p.y - 0.65, z: p.z, r: 1.15 });
+  for (const [, x, y, z] of snapshot.heads || []) subjects.push({ x, y, z, r: 1.3 });
+  for (const drone of snapshot.drones || []) subjects.push({ x: drone.x, y: drone.y + 0.55, z: 0, r: 0.65 });
+  for (const p of [...(snapshot.rockets || []), ...movingBalls]) subjects.push({ x: p.x, y: p.y, z: p.z, r: 0.4 });
+  if (!subjects.length) return null;
+  const middle = axis => (Math.min(...subjects.map(p => p[axis] - p.r)) + Math.max(...subjects.map(p => p[axis] + p.r))) / 2;
+  const lx = middle('x'), ly = middle('y'), lz = middle('z');
+  const radius = Math.max(...subjects.map(p => Math.hypot(p.x - lx, p.y - ly, p.z - lz) + p.r));
+  const narrow = Math.min(1, Math.sqrt(3) * aspect) * 0.62;
+  const back = Math.max(4, radius * Math.hypot(1, 1 / narrow));
+  return { x: lx, y: ly + 0.6 * back, z: lz - 0.8 * back, lx, ly, lz };
+}
+
 // A sight: { x, y, z } its middle, r how big it is (metres), and if it moves, at() → { x, y, z } | null where it is now.
 // roof: how high the tower stands. planet: the planet's radius. Back comes
 // { seconds, keys, at(t) }, where at() gives { x, y, z } and what to look at

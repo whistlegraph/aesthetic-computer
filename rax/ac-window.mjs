@@ -20,7 +20,6 @@
 // stepped in to, or else the nearest within WAKE metres. The other keeps the
 // last picture it had. A frame is taken down when its room is left, when
 // another window wakes, or when nobody has been near it for REST_MS.
-import { HOME_ROOM } from './world.mjs';
 
 const FACE = { w: 3.2, h: 2, cols: 320, rows: 200 };
 // 🗺️ The windows there are: the piece as typed at AC's prompt, the rooms it
@@ -30,8 +29,6 @@ export const AC_WINDOWS = [
   // (behind the $rbc screen that stands at z -1.5 in the studio, facing the same way)
   { id: 'ac-laer-klokken', piece: 'laer-klokken', rooms: ['studio'], x: 0, y: 1.5, z: 2, yaw: 0, ...FACE },
   { id: 'ac-prompt', piece: 'prompt', rooms: ['studio'], x: -5.2, y: 1.5, z: 2, yaw: 0, ...FACE },
-  // 🏢 (in the office under home's roof: on its north wall, facing the door)
-  { id: 'ac-office-notepat', piece: 'notepat', rooms: [HOME_ROOM], x: 0, y: -1.45, z: 7.2, yaw: 0, w: 2.88, h: 1.8, cols: 320, rows: 200 },
 ];
 
 export const WAKE = 9, REST_MS = 30000;

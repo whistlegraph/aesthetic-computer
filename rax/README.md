@@ -62,7 +62,7 @@ camera's distance. L3 and R3 together toggle the debug layer; R3 alone does noth
 otherwise you pick a thing and then traits ("a red spinning tower"). Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.
 
-A signed-in drone can take its handle’s body from another room with L3, P, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
+A signed-in drone can take its handle’s body from another room with L3, P, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
 
 Screen focus fits the panel between occupied HUD rectangles. Debug outlines the HUD in cyan and the screen frame in yellow. Add `?seams=1` to see the server room boundaries in debug.
 

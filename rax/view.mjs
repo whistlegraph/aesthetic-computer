@@ -324,6 +324,7 @@ import {
   TILE_COLORS,
   CFG,
   direction,
+  muzzleOf,
   wallDistance,
   along,
   clamp,
@@ -2017,6 +2018,7 @@ export async function createView(canvas) {
     paperLeft = 0, paperRight = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const orbitInset = 22; // Prompt pixels from the paper edge to the reticle center.
+  const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   function resize() {
     // Bound software pixel work on a TV, including when Rax sits under the prompt.
     const softwareScale = (w, h) => backend === 'canvas2d' ? Math.max(w / 480, h / 360) : 0;
@@ -2060,7 +2062,8 @@ export async function createView(canvas) {
     // detail. A 1x screen keeps whole CSS pixels.
     const step = Math.max(1, Math.floor(Math.min(width / 640, height / 360)));
     // (Standing alone, a controller's L4 and R4 make it chunkier or sharper: density below.)
-    const scale = Math.max(0.5, softwareScale(width, height), Math.min(8, step * (devicePixelRatio >= 1.5 ? 0.75 : 1) * 0.8 ** density));
+    const baseScale = tablet ? 2 : step * (devicePixelRatio >= 1.5 ? 0.75 : 1);
+    const scale = Math.max(0.5, softwareScale(width, height), Math.min(8, baseScale * 0.8 ** density));
     host.resize(Math.ceil(width / scale), Math.ceil(height / scale));
     aspect = width / height;
     pixelScale = scale;
@@ -2519,12 +2522,22 @@ export async function createView(canvas) {
     // 🌫️ (The card is told how far off each shape is, for what is in focus: the tape is as far off as the face it is on.)
     if (scene.uvs) { const far = 1 / Math.max(1e-4, (spots[0].depth + spots[2].depth) / 2); for (let t = start; t < scene.triangleCount; t++) { const u = t * 12; scene.uvs[u + 2] = scene.uvs[u + 6] = scene.uvs[u + 10] = far; } }
   }
+  // A white core and four tapered rays, rooted at the animated barrel tip.
+  const muzzleFlare = model(({ tri }) => {
+    const rim = [[-0.18, 0], [-0.028, 0.018], [0, 0.095], [0.028, 0.018],
+      [0.18, 0], [0.028, -0.018], [0, -0.075], [-0.028, -0.018]];
+    for (let i = 0; i < rim.length; i++) {
+      const a = [...rim[i], 0.025], b = [...rim[(i + 1) % rim.length], 0.025];
+      tri([0, 0, 0], a, b, [0xffffec, 0xffaa36, 0xffaa36]);
+      tri([0, 0, 0.15], b, a, [0xffecc0, 0xffaa36, 0xffaa36]);
+    }
+  });
   function render({
     xr = null, headset = false, headsetControls = null,
     players = [],
     me,
     camera,
-    spectator = false,
+    spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
     pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
@@ -2578,6 +2591,7 @@ export async function createView(canvas) {
     wristTab = null, // 📑 the wrist's tab now: 'replay', 'scores' or 'game' (client.mjs)
     wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
+    scanner = false,
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
     steady = 0, // 🫳 how far the trigger is squeezed toward its break (0 … 1): a squeeze steadies the hand
     docked = false,
@@ -2956,7 +2970,8 @@ export async function createView(canvas) {
         { x: me.x, y: me.y, z: me.z }, { x: me.x, y: feet + 1.1, z: me.z }, { x: me.x, y: feet + 0.15, z: me.z },
         { x: me.x + r[0] * 0.35, y: feet + 1.2, z: me.z + r[2] * 0.35 }, { x: me.x - r[0] * 0.35, y: feet + 1.2, z: me.z - r[2] * 0.35 },
       ]);
-    } else projector.look();
+    } else if (spectatorFocus) projector.look([spectatorFocus], 1);
+    else projector.look();
     if (camera?.zoom) {
       projector.sx *= camera.zoom;
       projector.sy *= camera.zoom;
@@ -3443,6 +3458,7 @@ export async function createView(canvas) {
       });
       draw(dial, me.x, me.y - CFG.eyeHeight + 0.03, me.z);
     }
+    let muzzleGlint = null;
     const poses = new Map(items?.map(it => [it.id, it]));
     for (const object of objects) {
       if (object.item) {
@@ -3502,10 +3518,28 @@ export async function createView(canvas) {
         }
         if ((holder || it.spin) && object.geometry.format === OBJECT_FORMAT)
         {
-          const made = sourceFrame(object.geometry, worldTime).vertices;
+          const frame = sourceFrame(object.geometry, worldTime), made = frame.vertices;
           if (!skinOf(made)) wearAll(made, MATERIAL.metal, 0.3); // 🧵 (a weapon is metal: laid on once for each of its shapes)
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           draw(made, at.x, at.y, at.z, yaw, pitch);
+          if (holder && object.item === 'shoot') {
+            const shot = shotFlashes.findLast(f => f.seat === it.holder);
+            if (shot) {
+              const age = (now - shot.at) / (shot.scatter ? 175 : shot.auto ? 85 : 125);
+              const tip = age >= 0 && age < 1 && muzzleOf(frame);
+              if (tip) {
+                const depth = tip.y * Math.sin(pitch) + tip.z * Math.cos(pitch);
+                const height = tip.y * Math.cos(pitch) - tip.z * Math.sin(pitch);
+                const size = (shot.scatter ? 1.35 : shot.auto ? 0.75 : 1) * (1 - age * age);
+                const x = at.x + depth * Math.sin(yaw), y = at.y + height, z = at.z + depth * Math.cos(yaw);
+                draw(muzzleFlare, x, y, z, yaw, pitch, size);
+                if (it.holder === seat && !third && !xr && !camera && age < 0.65) {
+                  const point = projector.project(x, y, z);
+                  if (point) muzzleGlint = { ...point, size: size * (1 - age / 0.65) };
+                }
+              }
+            }
+          }
         }
         else stand(object, at.x - object.x, at.z - object.z, at.y);
         // ✨ A weapon lying loose glows, so it is known from the things that only stand there: two square rings of light turning about it, breathing, and a thin beam up from it.
@@ -3525,6 +3559,7 @@ export async function createView(canvas) {
         continue;
       }
       stand(object, 0, 0);
+      if (scanner && focusObject?.id === object.id) draw(outlineOf(object, 2), object.x, object.y || 0, object.z);
     }
     for (const b of around)
       for (const object of b.objects || [])
@@ -5110,20 +5145,27 @@ export async function createView(canvas) {
       });
       hudOverlay('prompt-button', m, W, H);
     }
-    // 💥 A gunshot is seen at the screen's edges, so it is noticed with the sound low or off (2026-11-29, @jeffrey: "the screen flashes / edge flashes aren't extreme enough … when sound is like low … to notice gunshots"). Its own: the whole border goes white-hot, a tenth of the screen deep, and is gone in a fifth of a second (a shotgun deeper and longer, an SMG's each shot shallower). Another's: the edge on the side it came from, as deep as it is near, in amber.
+    // Brief optical streak across the shooter's own view of the muzzle.
+    if (muzzleGlint) {
+      const cx = -muzzleGlint.x * W / 2, cy = muzzleGlint.y * H / 2;
+      const r = Math.min(W, H) * 0.032 * muzzleGlint.size;
+      const mesh = model(({ tri }) => {
+        const middle = [cx, cy, 0];
+        const tips = [[cx - r, cy, 0], [cx, cy + r * 0.16, 0], [cx + r, cy, 0], [cx, cy - r * 0.16, 0]];
+        for (let i = 0; i < tips.length; i++)
+          tri(middle, tips[i], tips[(i + 1) % tips.length], [0xffffff, 0xffd586, 0xffd586]);
+      });
+      projector.overlay(mesh, W, H);
+    }
+    // Directional sound cue for another player's shot.
     if (shotFlashes.length && !xr) {
       const m = model(({ rect: worldRect }) => {
         const rect = flip(worldRect), deepest = Math.min(W, H);
         for (const f of shotFlashes) {
           const life = f.scatter ? 300 : f.auto ? 140 : 210, age = (now - f.at) / life;
           if (age < 0 || age >= 1) continue;
-          const fade = (1 - age) ** 2, color = age < 0.25 ? 0xffffff : f.own ? 0xfff3c4 : 0xffb300;
-          if (f.own || !Number.isFinite(f.x)) {
-            // (Its own: only by the gun, low at the right where the gun is held, a corner of light along the foot and the side that is gone in a breath. The whole border was too much, 2026-11-29: "more subtle / local to the gun".)
-            const wide = Math.max(hud.unit, Math.round((deepest * (f.scatter ? 0.03 : f.auto ? 0.012 : 0.02) * fade) / hud.unit) * hud.unit), along = Math.round((f.scatter ? 0.4 : 0.28) * fade * W);
-            rect(W / 2 - along, -H / 2, 0.000004, along, wide, color); rect(W / 2 - wide, -H / 2, 0.000004, wide, Math.round(along * H / W), color);
-            continue;
-          }
+          const fade = (1 - age) ** 2, color = age < 0.25 ? 0xffffff : 0xffb300;
+          if (f.own || !Number.isFinite(f.x)) continue;
           const r = projector.right, f2 = projector.forward, d = [f.x - eye.x, f.y - eye.y, f.z - eye.z], far = Math.hypot(...d) || 1;
           const side = (d[0] * r[0] + d[2] * r[2]) / far, ahead = (d[0] * f2[0] + d[2] * f2[2]) / far;
           const near = Math.max(0.15, Math.min(1, 6 / far)), wide = Math.max(hud.unit, Math.round((deepest * 0.025 * near * fade) / hud.unit) * hud.unit); // (thinner: a hint of the side it came from)
@@ -5348,7 +5390,45 @@ export async function createView(canvas) {
       });
       projector.overlay(m, W, H);
     }
-    if (!replaying && wristIn < 0.3 && (me?.alive || reticle || (spectator && (lockCursor || screenCursor))) && !radial && !menu && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
+    const scanning = scanner && !bare && !xr && !radial && !menu && !replaying && !onPanel;
+    if (scanning) {
+      const mesh = model(({ rect: worldRect }) => {
+        const rect = flip(worldRect), u = hud.unit;
+        const corners = (x, y, w, h, ink) => {
+          const arm = Math.max(2 * u, Math.min(8 * u, Math.round(Math.min(w, h) / 2)));
+          for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+            const l = Math.round(x + sx * w), b = Math.round(y + sy * h);
+            rect(sx < 0 ? l : l - arm + u, b, 0, arm, u, ink);
+            rect(l, sy < 0 ? b : b - arm + u, 0, u, arm, ink);
+          }
+        };
+        const gate = Math.round(Math.min(W, H) * 0.13);
+        corners(0, 0, gate, gate, 0x55e5d0);
+        const sweep = Math.round(gate * (1 - 2 * ((now % 1600) / 1600)));
+        rect(-gate, sweep, 0, 4 * u, u, 0x55e5d0);
+        rect(gate - 3 * u, sweep, 0, 4 * u, u, 0x55e5d0);
+        const mark = (x, y, z, radius, height) => {
+          const at = projector.project(x, y, z);
+          if (!at || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) return;
+          const cx = at.x * W / 2, cy = at.y * H / 2;
+          const inGate = Math.abs(cx) <= gate && Math.abs(cy) <= gate;
+          corners(cx, cy, Math.max(3 * u, radius * projector.sx * W / (2 * at.depth)),
+            Math.max(3 * u, height * projector.sy * H / (2 * at.depth)), inGate ? 0xffda76 : 0x55e5d0);
+        };
+        for (const p of players) if (p && p.alive !== false) mark(p.x, p.y - 0.65, p.z, 0.48, 1);
+        for (const [, x, y, z] of heads) mark(x, y, z, 0.58, 0.58);
+        if (focusObject && !lockedOn) {
+          const item = poses.get(focusObject.id);
+          const box = focusObject.box;
+          if (box) mark((box.xMin + box.xMax) / 2, (box.yMin + box.yMax) / 2, (box.zMin + box.zMax) / 2,
+            Math.max(box.xMax - box.xMin, box.zMax - box.zMin) / 2, (box.yMax - box.yMin) / 2);
+          else if (item) mark(item.x, item.y + 0.2, item.z, 0.32, 0.32);
+          else if (Number.isFinite(focusObject.x)) mark(focusObject.x, (focusObject.y || 0) + 0.5, focusObject.z, 0.5, 0.5);
+        }
+      });
+      projector.overlay(mesh, W, H);
+    }
+    if ((!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || (spectator && (lockCursor || screenCursor))) && !radial && !menu && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).
