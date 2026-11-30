@@ -2335,7 +2335,7 @@ function connect(adopt = null) {
       if (event.type === 'frag' && event.seat === seat && seat >= 0) { downStep = 0; downAt = performance.now(); downCursor = { x: 0, y: 0 }; }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) replay = { at: performance.now(), tick: data.tick, log: replayLog.slice(), full: false };
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
-      if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null);
+      if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null, event.seat === seat ? shotDynamics() : null);
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
@@ -3559,6 +3559,14 @@ addEventListener('mouseup', (e) => { if (e.button === 0) mouseFiring = false; })
 addEventListener('blur', () => { mouseFiring = aimMouse = keyFiring = false; });
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 let rtArmed = true, rtFiredAt = -Infinity, rtCurve = [];
+// 🎚️ How the trigger was pulled for the shot now going, where a trigger has a travel (2026-11-29, @jeffrey: "can the pressure curve of the shooting of the guns affect the envelope / adsr of the shot … lovely dynamics on shots from all the guns"). `speed`: 1 for a snatch (the pressure up from nothing in a couple of frames), 0 for a squeeze of a third of a second or more; held down, as an SMG's is, it is how hard it is held. `press`: how far past its break the trigger is. Null where there is no travel (a click, a key): the shot is then as it is made.
+function shotDynamics() {
+  if (!controller.id || rtCurve.length < 2) return null;
+  let rise = 0;
+  for (let i = rtCurve.length - 1; i >= 0 && rtCurve[i] > 0.06; i--) rise++;
+  const now = rtCurve.at(-1), press = Math.max(0, Math.min(1, (now - TRIGGER_BREAK) / (1 - TRIGGER_BREAK)));
+  return { speed: Math.max(press, Math.max(0, Math.min(1, 1 - (rise - 2) / 20))), press };
+}
 // 🫳 A click or a key has no travel, but the gun's picture shows one all the same (2026-11-29, @jeffrey: "even when tap firing can we show the pressure curve … sawtooth"): each shot is drawn as a tooth, straight up to the full and down again over a fifth of a second, so the line is there to be seen and a pad's squeeze is known to exist.
 let clickCurve = [];
 const clickTooth = (now) => { clickCurve.push(Math.max(0, 1 - (now - lastShotAt) / 200)); if (clickCurve.length > 64) clickCurve.shift(); return clickCurve; };
@@ -4227,9 +4235,11 @@ function step(now, xr) {
       clockSecond = second;
       sfx.lead = Math.max(0, second * 1000 - clockNow) / 1000;
       const at = { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z };
-      if (!first && second % (BELL_MS / 1000) === 0) sfx.bell(at, second % 60 === 0 ? 3 : 1, Math.floor(second / (BELL_MS / 1000)));
-      else if (!first) sfx.clockTick(at, second % (BELL_MS / 1000));
-      if (!first && stageBeat()) sfx.clockBeat(at, second % (BELL_MS / 1000)); // 🥁 (and under either, the second's bar of its beat: once the gun is up)
+      // ⏲️ The scheme timer (its name, 2026-11-29, @jeffrey): the fifteen seconds between bells that the waves come by. It is not heard at all until a gun is up: no tick, no bell, no beat ("we dont need any music at all until a gun is picked up"). It ticked and rang from the moment the page opened, a metronome over an empty roof.
+      const timed = !first && stageBeat();
+      if (timed && second % (BELL_MS / 1000) === 0) sfx.bell(at, second % 60 === 0 ? 3 : 1, Math.floor(second / (BELL_MS / 1000)));
+      else if (timed) sfx.clockTick(at, second % (BELL_MS / 1000));
+      if (timed) sfx.clockBeat(at, second % (BELL_MS / 1000)); // 🥁 (and under either, the second's bar of its beat)
       { const left = BELL_MS / 1000 - (second % (BELL_MS / 1000)); // 🗣️ the last five seconds of a wait, each number on its own second
         if (!first && left <= 5 && seat >= 0 && snapshot?.heads && snapshot.armed && !snapshot.boss && !snapshot.left && !downed()) voice.say(String(left), { when: second * 1000, key: 'count', priority: 0, ttl: 900 }); }
       sfx.lead = 0;

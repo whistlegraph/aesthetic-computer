@@ -127,15 +127,36 @@ export class SmashSfx {
   }
   // A gun: its muzzle blast is a small charge, a gram or two of TNT's worth for a rifle.
   // (Its whole report, made once for each charge and kept: the shock, the jet behind it, the hollow of the space and its slaps.)
-  shot({ grams = 1.5, metres = 2, level = .6 } = {}, at = null) { // (`level`: a gun fired many times a second is turned down, its reports lying over one another)
-    const a = this.audio, key = `${grams}:${metres}`, kept = (this.reports ||= new Map());
+  // 🎚️ `dyn`: how the trigger was pulled, where a trigger has a travel ({ speed, press }, each 0 to 1), and it is the shot's own envelope:
+  //   attack   a trigger snatched breaks the shot at once and bright; one squeezed slowly lets it come on over a few hundredths of a second, duller (a lowpass, lower for a slower pull);
+  //   level    the harder it is pressed past its break, the louder;
+  //   sustain and release   the report's tail is held up for as long as the trigger is (`hold`, each frame after), and let down as it is let back.
+  // With no `dyn` (a click, a key, another body's shot) the report is as it is made.
+  shot({ grams = 1.5, metres = 2, level = .6, dyn = null } = {}, at = null) { // (`level`: a gun fired many times a second is turned down, its reports lying over one another)
+    const a = this.audio, key = `${grams}:${metres}`, kept = (this.reports ||= new Map()), t = a.currentTime;
     let buf = kept.get(key);
     if (!buf) { const d = report(grams, metres, a.sampleRate); buf = a.createBuffer(1, d.length, a.sampleRate); buf.getChannelData(0).set(d); kept.set(key, buf); }
     const src = a.createBufferSource(), hp = a.createBiquadFilter(), g = a.createGain();
     src.buffer = buf; src.playbackRate.value = .97 + Math.random() * .06; // (no two shots quite the same)
-    hp.type = 'highpass'; hp.frequency.value = 45; g.gain.value = this.master * level;
-    src.connect(hp).connect(g).connect(this.output(at)); src.start();
+    hp.type = 'highpass'; hp.frequency.value = 45;
+    let last = hp;
+    if (dyn) {
+      const speed = Math.max(0, Math.min(1, dyn.speed ?? 1)), press = Math.max(0, Math.min(1, dyn.press ?? 1)), peak = this.master * level * (.55 + .3 * speed + .35 * press), attack = .001 + (1 - speed) * .022;
+      const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800 + 15000 * speed * speed; lp.Q.value = .5;
+      hp.connect(lp); last = lp;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + attack);
+      this.lastShot = { g, peak, t: t + attack };
+    } else g.gain.value = this.master * level;
+    src.connect(hp); last.connect(g).connect(this.output(at)); src.start();
     return buf;
+  }
+  // The trigger's pressure now (0 to 1), a frame after a shot with `dyn`: the tail follows it. Held, it rings on; let back, it is let down.
+  hold(pressure, breakAt = .62) {
+    const s = this.lastShot, t = this.audio.currentTime;
+    if (!s || t < s.t) return;
+    if (t - s.t > 1) { this.lastShot = null; return; }
+    const k = Math.max(0, Math.min(1, pressure / breakAt));
+    s.g.gain.cancelScheduledValues(t); s.g.gain.setTargetAtTime(s.peak * (.18 + .82 * k), t, .045);
   }
 }
 export { MATERIALS, AIR, reflected };

@@ -115,6 +115,7 @@ export class Sfx {
   // 🔫 The trigger's squeeze, held as one voice while a gun is in hand on a pad: silent at rest, a thin sine from the first pressure that climbs toward the break (an octave over its travel), a little rougher in the last tenth before it; quiet again while the trigger has yet to be let back.
   squeeze(pressure, breakAt = 0.62, armed = true) {
     if (!this.ready) return;
+    if (this.smashed?.lastShot) this.smashed.hold(pressure, breakAt); // 🎚️ (a shot just fired by this trigger: its tail is held up or let down by it)
     const a = this.audio, t = a.currentTime;
     if (!this.squeezeVoice) {
       if (pressure < 0.03) return;
@@ -707,24 +708,26 @@ export class Sfx {
   // (`scatter`: a shotgun's: a bigger charge and a lower, longer report, with the slide worked after it.)
   // (`at`: the muzzle, for a shot that is not this page's own: its blast is heard from there.)
   // (The report itself is the charge's, by smash-sfx.mjs `report`: the shock, the jet behind it, the hollow of the space and its slaps. Over it only a little of the old chip voice, so the three guns still have their own notes; they were the whole of the sound and the blast a tick under them, until 2026-11-29.)
-  shot(arp = null, scatter = false, at = null) {
+  // (`dyn`: how this page's own trigger was pulled, { speed, press }: the report's attack, level and tail go by it. smash-sfx.mjs shot.)
+  shot(arp = null, scatter = false, at = null, dyn = null) {
+    const soft = dyn ? 0.45 + 0.55 * Math.max(0, Math.min(1, dyn.speed ?? 1)) : 1; // (the chip note over it is quieter for a slow pull too)
     if (scatter) {
-      this.voice(120, 0.2, { slide: 0.3, volume: 0.02, type: 'square' });
+      this.voice(120, 0.2, { slide: 0.3, volume: 0.02 * soft, type: 'square' });
       this.noise(0.16, { volume: 0.02, from: 2400, to: 200 });
-      this.smash()?.shot({ grams: 7, metres: 1.5, level: 0.8 }, at);
+      this.smash()?.shot({ grams: 7, metres: 1.5, level: 0.8, dyn }, at);
       this.noise(0.05, { volume: 0.02, from: 1800, to: 900, at: 0.34 }); this.noise(0.05, { volume: 0.024, from: 900, to: 2200, at: 0.46 }); // (back, and forward)
       return;
     }
     if (Number.isFinite(arp)) {
       const steps = [0, 3, 7, 10, 12, 15, 19, 22, 24, 22, 19, 15, 12, 10, 7, 3];
       const f = 450 * 2 ** (steps[arp % steps.length] / 12);
-      this.voice(f, 0.085, { slide: 0.5, volume: 0.02, type: 'square' });
+      this.voice(f, 0.085, { slide: 0.5, volume: 0.02 * soft, type: 'square' });
       this.voice(f * 2, 0.05, { volume: 0.006, type: 'triangle' });
-      this.smash()?.shot({ grams: 1.1, metres: 1.5, level: 0.32 }, at);
+      this.smash()?.shot({ grams: 1.1, metres: 1.5, level: 0.32, dyn }, at);
       return;
     }
-    this.voice(420, 0.1, { slide: 0.25, volume: 0.014, type: 'square' });
-    this.smash()?.shot({ grams: 2.6, metres: 1.5, level: 0.55 }, at); // 🔫 the muzzle's own report
+    this.voice(420, 0.1, { slide: 0.25, volume: 0.014 * soft, type: 'square' });
+    this.smash()?.shot({ grams: 2.6, metres: 1.5, level: 0.55, dyn }, at); // 🔫 the muzzle's own report
   }
   poke() {
     this.noise(0.14, { volume: 0.035, from: 800, to: 4000 });
