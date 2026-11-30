@@ -1182,7 +1182,11 @@ final class ClaudeIn {
               zip(given, wanted).reduce(UInt8(0), { $0 | ($1.0 ^ $1.1) }) == 0 else {
             return json(connection, "403 Forbidden", ["ok": false, "error": "refused"])
         }
-        guard let webView else { return json(connection, "503 Service Unavailable", ["ok": false, "error": "no page"]) }
+        // (No page: its window was closed while the app ran on. A window is opened again, so the next knock finds a page; this one is told so. 2026-11-29: a click on the close button mid-reload left the app with no window, and the door answered `no page` until the app was quit.)
+        guard let webView else {
+            Task { @MainActor in AppDelegate.shared?.openPromptWindow?() }
+            return json(connection, "503 Service Unavailable", ["ok": false, "error": "no page: the window was closed; opening one again"])
+        }
         switch (method, path) {
         case ("GET", "/info"):
             json(connection, "200 OK", [

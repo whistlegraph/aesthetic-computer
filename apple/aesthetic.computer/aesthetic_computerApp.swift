@@ -704,7 +704,21 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         frame = info
         active = true
         NSCursor.hide()
+        // (The hidden cursor is put in the middle of the page before it is frozen, and a press that lands outside the page is let fall: frozen over the title bar, a click while playing closed the window, 2026-11-29.)
+        if let window = view.window, let screen = window.screen ?? NSScreen.main {
+            let inWindow = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+            let onScreen = window.convertPoint(toScreen: inWindow)
+            let top = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+            CGWarpMouseCursorPosition(CGPoint(x: onScreen.x, y: top - onScreen.y))
+        }
         _ = CGAssociateMouseAndMouseCursorPosition(0)
+        let press = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+            MainActor.assumeIsolated {
+                guard let view = webView, event.window === view.window else { return event }
+                let at = view.convert(event.locationInWindow, from: nil)
+                return view.bounds.contains(at) ? event : nil
+            }
+        }
         let mouse = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged,
                                                                 .otherMouseDragged]) { event in
             MainActor.assumeIsolated { move(event.deltaX, event.deltaY) }
@@ -714,7 +728,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             if event.keyCode == 53 { MainActor.assumeIsolated { release(notifyPage: true) } } // Escape
             return event
         }
-        monitors = [mouse, keys].compactMap { $0 }
+        monitors = [press, mouse, keys].compactMap { $0 }
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
