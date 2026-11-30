@@ -1189,7 +1189,8 @@ function droneHit(from, to) {
   const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, len = Math.hypot(dx, dy, dz);
   if (len < 1e-4) return null;
   // (The land, or a floor of the tower: the eye coming down on to it.)
-  if (from.y > FLOOR + 0.01 && to.y <= FLOOR + 0.01) return to;
+  const land = platformSlab() ? -TOWER_DROP + 0.15 : FLOOR + 0.01; // (round a roof the land is the street, far down; elsewhere the floor)
+  if (from.y > land && to.y <= land) return to;
   const dir = { x: dx / len, y: dy / len, z: dz / len }, reach = len + DRONE_R, time = (snapshot?.tick || 0) / HZ;
   const slab = platformSlab();
   let t = wallDistance(from, dir, reach, objects, time, half());
