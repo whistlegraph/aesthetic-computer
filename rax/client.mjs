@@ -894,6 +894,10 @@ const padsTold = new Set(); // 🎮 the pads the server has been told of, each o
 let bootRevision = null;
 const askRevision = () => fetch(new URL('./health', import.meta.url), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((h) => h?.revision || null).catch(() => null);
 void askRevision().then((r) => { bootRevision = r; });
+// 🏷️ Which build is served, said on the top line (server.mjs /health `version`), asked again every half minute so a deploy shows there.
+let servedVersion = null;
+const askVersion = () => fetch(new URL('./health', import.meta.url), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((h) => { if (typeof h?.version === 'string') servedVersion = h.version.slice(0, 7); }).catch(() => {});
+void askVersion(); setInterval(askVersion, 30000);
 setInterval(async () => {
   if (!hosted || sheetOpen || !bootRevision) return;
   const now = await askRevision();
@@ -5358,6 +5362,7 @@ function step(now, xr) {
     droneChase: chaseMix,
     micCaption: micCaption && now < micCaption.until ? micCaption.text : null,
     consoleMode,
+    version: servedVersion,
     objects,
     prompt,
     chat: {

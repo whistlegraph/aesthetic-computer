@@ -413,7 +413,8 @@ async function releaseRax(sha) {
     const files = changed.map(([, file]) => file).filter((file) => file.startsWith("rax/"));
     if (!files.length) { say("·", `no rax pages changed since ${core.slice(0, 10)}`); return []; }
     const tar = execFileSync("git", ["-C", ROOT, "archive", "--format=tar", sha, "--", ...files], { maxBuffer: 256 << 20 });
-    const put = there ? { status: 0 } : ssh("tar -xmf - -C /opt/ac", tar);
+    // (…and its commit, for the page to say which build it is: rax/server.mjs /health `version`.)
+    const put = there ? { status: 0 } : ssh(`tar -xmf - -C /opt/ac && printf %s ${sha} > /opt/ac/rax/.served`, tar);
     if (put.status !== 0) fail("could not put the pages on lith");
     if (!there) say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${elapsed()}`);
     await Promise.all([
