@@ -77,8 +77,10 @@ void main() {
   float screen = 0.;
   vec2 slope = vec2(dFdx(vTex.z), dFdy(vTex.z)) / vec2(dFdx(vAt.x), dFdy(vAt.y)); // ✨ (taken outside the branches, as the lens's are)
   bool textured = c.b > 7.5;
+  if (textured) c.b -= 8.;
+  float ring = 0.; // ✏️ (lens-host.mjs: a blue over 3.5, under the texture's 8, is a shape the lens rings)
+  if (c.b > 3.5) { c.b -= 4.; ring = 1.; }
   if (textured) {
-    c.b -= 8.;
     vec2 uv = vTex.xy / max(vTex.z, 1e-6);
     int at = clamp(int(vTex.w + .5), 0, ${TEXTURE_LAYERS - 1});
     // (0 … 1 is the picture once, edges included; past it, it repeats.)
@@ -92,7 +94,7 @@ void main() {
     if (at == int(metal) && c.r < 1.5 && c.g < 3.5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
   if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
-  outScreen = vec4(screen, sqrt(clamp(vTex.z * .5, 0., 1.)), 0., 1.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
+  outScreen = vec4(screen, sqrt(clamp(vTex.z * .5, 0., 1.)), ring, 1.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
   outColor = vec4(c, 1.);
   if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
 }`;
@@ -132,6 +134,7 @@ in vec2 at;
 uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan;
 uniform vec2 blur;
+uniform vec4 ring; // ✏️ the line round a ringed shape: its colour, and how much of it (0: none)
 uniform vec3 shade, haze;
 uniform sampler2D picture;     // the whole picture, read as the screen wants it (smooth when it is drawn finer)
 uniform sampler2D middle;      // its middle, larger
@@ -143,6 +146,7 @@ out vec4 outColor;
 vec2 turned(vec2 p) { return vec2(p.x, 1. - p.y); } // a picture's first row is its bottom one here
 float lit(bool within, vec2 p) { return within ? textureLod(middleLit, turned(p), 0.).a : textureLod(pictureLit, turned(p), 0.).a; }
 vec3 look(vec2 p, bool within) { return within ? textureLod(middle, turned(p), 0.).rgb : textureLod(picture, turned(p), 0.).rgb; }
+float ringed(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).b : textureLod(farMask, turned(p), 0.).b; }
 float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).r : textureLod(farMask, turned(p), 0.).r; }
 // 🌫️ The smear, the focus and the air (lens-host.mjs nearness, air and soft, line for line: the why is there). 2026-11-29.
 float rooted(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).g : textureLod(farMask, turned(p), 0.).g; }
@@ -270,6 +274,15 @@ void main() {
     float edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(at));
     rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, idle);
   }
+  // ✏️ A ringed shape's outline, as a stencil's: one pixel of the picture wide, only where the shape meets what is not it, so it fits the form seen and draws none of its own inner edges (2026-11-30, @jeffrey).
+  if (ring.a > 0.) {
+    vec2 p = within ? sharpAt : farAt;
+    vec2 px = within ? 1. / vec2(textureSize(middleMask, 0)) : 1. / vec2(textureSize(farMask, 0));
+    if (ringed(p, within) < .5) {
+      float n = max(max(ringed(p + vec2(px.x, 0.), within), ringed(p - vec2(px.x, 0.), within)), max(ringed(p + vec2(0., px.y), within), ringed(p - vec2(0., px.y), within)));
+      rgb = mix(rgb, ring.rgb, step(.5, n) * ring.a);
+    }
+  }
   // Quantize only mixed edge pixels. The ordered pattern stays on the paper grid.
   ivec2 cell = ivec2(pos) % 4;
   float threshold = (float(bayer[cell.y * 4 + cell.x]) + 0.5) / 16.;
@@ -318,7 +331,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -420,7 +433,7 @@ export class LensScene3DGL {
         return made;
       };
       layer.picture = flat(gl.RGBA8);
-      layer.mask = flat(gl.RG8); // 📺 where the screens are; 🌫️ and beside it how near the surface is (lens-host.mjs MASK)
+      layer.mask = flat(gl.RGBA8); // 📺 where the screens are; 🌫️ and beside it how near the surface is (lens-host.mjs MASK)
       layer.depth = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, layer.depth);
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, w, h);
@@ -506,7 +519,7 @@ export class LensScene3DGL {
     gl.useProgram(this.lensProgram.made);
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
-    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0);
+    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0]));
     gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);

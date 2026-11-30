@@ -3590,7 +3590,16 @@ export async function createView(canvas) {
           const frame = sourceFrame(object.geometry, worldTime), made = frame.vertices;
           if (!skinOf(made)) wearAll(made, MATERIAL.metal, 0.3); // 🧵 (a weapon is metal: laid on once for each of its shapes)
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
+          // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
+          const ringed = !holder && object.item === 'shoot' && it.y > -10 && !!lensNow && projector.marks;
+          projector.ringed = ringed;
           draw(made, at.x, at.y, at.z, yaw, pitch);
+          projector.ringed = false;
+          if (ringed) {
+            // (It glistens, its yellow going to white and back; and now and then, for a blink, it glitches to cyan and magenta.)
+            const beat = now % 1700;
+            lensNow.ring = beat < 120 ? [...rgb(beat < 60 ? 0x00ffff : 0xff3fa4), 1] : [...rgb(Math.floor(now / 220) % 2 ? 0xffffff : 0xffe066), 1];
+          }
           if (holder && object.item === 'shoot') {
             const shot = shotFlashes.findLast(f => f.seat === it.holder);
             if (shot) {
@@ -3613,7 +3622,7 @@ export async function createView(canvas) {
         else stand(object, at.x - object.x, at.z - object.z, at.y);
         // ✨ A weapon lying loose glows, so it is known from the things that only stand there: two square rings of light turning about it, breathing, and a thin beam up from it.
         // (Its own outline, not a tower of light over it: every edge of every part of the thing, drawn a little proud of it in a yellow that breathes to white, so the highlight is the thing's own form.)
-        if (!holder && object.item === 'shoot' && it.y > -10)
+        if (!holder && object.item === 'shoot' && it.y > -10 && !(lensNow && projector.marks)) // (Where the lens is not drawing, as in a headset: every edge of every part, as bars.)
         {
           // (It glistens, its yellow going to white and back; and now and then, for a blink, it glitches: the outline doubles to either side in cyan and magenta, like a picture come off its registration.)
           const spinYaw = yaw, y0 = at.y;

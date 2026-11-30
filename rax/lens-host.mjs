@@ -14,7 +14,7 @@
 import { unlens } from './planet.mjs';
 export { unlens };
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
-const MASK = 'rg8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
+const MASK = 'rgba8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
 // 🖼️ Textures: one array of square layers, each holding one picture (a
 // painting, a KidLisp piece's frame) at up to TEXTURE_SIZE a side, from its
 // top-left corner; `scale` says how much of the layer it fills, so a small
@@ -88,6 +88,8 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   var tex = vec4f(1.);
   var textured = c.b > 7.5;
   if (textured) { c.b -= 8.; }
+  // ✏️ A blue over 3.5 (under the texture's 8) is a shape the lens rings: a 1 in the mask's third number, and round it the lens draws a line.
+  if (c.b > 3.5) { c.b -= 4.; out.screen.b = 1.; }
   let uv = in.tex.xy / max(in.tex.z, 1e-6);
   let at = i32(in.tex.w + .5);
   let s = scales.each[clamp(at, 0, ${TEXTURE_LAYERS - 1})].xy;
@@ -102,7 +104,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
     if (at == i32(layer.metal) && c.r < 1.5 && c.g < 3.5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
   }
-  if (c.g > 3.5) { c.g -= 4.; out.screen = vec4f(1.); }
+  if (c.g > 3.5) { c.g -= 4.; out.screen.r = 1.; }
   out.screen.g = sqrt(clamp(in.tex.z * .5, 0., 1.));
   out.color = vec4f(c, 1.);
   if (c.r > 1.5) { let k = floor(c.r * .5 + .25); out.color = vec4f(c.r - 2. * k, c.gb, select((k - 1.) / 8., .42, k < 1.5)); }
@@ -125,7 +127,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32 }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, ring: vec4f }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -140,6 +142,9 @@ fn lit(t: texture_2d<f32>, at: vec2f) -> f32 {
 }
 fn look(at: vec2f, within: bool) -> vec3f {
   return select(textureSampleLevel(picture, nearest, at, 0.), textureSampleLevel(middle, nearest, at, 0.), within).rgb;
+}
+fn ringed(at: vec2f, within: bool) -> f32 {
+  return select(textureSampleLevel(farMask, nearest, at, 0.).b, textureSampleLevel(middleMask, nearest, at, 0.).b, within);
 }
 fn masked(at: vec2f, within: bool) -> f32 {
   return select(textureSampleLevel(farMask, nearest, at, 0.).r, textureSampleLevel(middleMask, nearest, at, 0.).r, within);
@@ -295,6 +300,15 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(in.at));
     rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, u.idle);
   }
+  // ✏️ A ringed shape's outline (lens-host-gl.mjs, line for line): one pixel wide, only where the shape meets what is not it.
+  if (u.ring.a > 0.) {
+    let p = select(farAt, sharpAt, within);
+    let px = select(1. / vec2f(textureDimensions(farMask)), 1. / vec2f(textureDimensions(middleMask)), within);
+    if (ringed(p, within) < .5) {
+      let n = max(max(ringed(p + vec2f(px.x, 0.), within), ringed(p - vec2f(px.x, 0.), within)), max(ringed(p + vec2f(0., px.y), within), ringed(p - vec2f(0., px.y), within)));
+      rgb = mix(rgb, u.ring.rgb, step(.5, n) * u.ring.a);
+    }
+  }
   // Quantize only mixed edge pixels. The ordered pattern stays on the paper grid.
   let cell = vec2u(in.position.xy) % 4u;
   let bayer = array<u32,16>(0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
@@ -376,7 +390,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
-    this.uniform = device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = device.createBuffer({ size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     // Two pictures of the world: the whole of it, and its middle larger.
@@ -434,7 +448,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       device.queue.writeBuffer(this.uvBuffer, 0, scene.uvs, 0, scene.triangleCount * 12);
     }
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
-    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0]));
+    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, 0, ...(l.ring || [0, 0, 0, 0])]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0]));

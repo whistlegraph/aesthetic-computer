@@ -473,11 +473,12 @@ export class Projector {
     // blue is lifted by 8, and its corners' places on the texture go to the
     // second buffer, over their distance, so the card can undo the
     // perspective (u/z, v/z, 1/z, layer).
-    const lift = this.lift, tex = this.layer >= 0 && !this.immersive ? 8 : 0;
+    // ✏️ A shape the lens rings (its outline, drawn in the picture round what is seen of it) has its blue lifted by 4 under the texture's 8.
+    const lift = this.lift, tex = this.layer >= 0 && !this.immersive ? 8 : 0, blue = tex + (this.ringed && this.marks ? 4 : 0);
     const tri = this.scene.triangleCount++, at = tri * 18;
-    v[at] = ax; v[at + 1] = ay; v[at + 2] = d0; v[at + 3] = r0; v[at + 4] = g0 + lift; v[at + 5] = b0 + tex;
-    v[at + 6] = bx; v[at + 7] = by; v[at + 8] = d1; v[at + 9] = r1; v[at + 10] = g1 + lift; v[at + 11] = b1 + tex;
-    v[at + 12] = cx; v[at + 13] = cy; v[at + 14] = d2; v[at + 15] = r2; v[at + 16] = g2 + lift; v[at + 17] = b2 + tex;
+    v[at] = ax; v[at + 1] = ay; v[at + 2] = d0; v[at + 3] = r0; v[at + 4] = g0 + lift; v[at + 5] = b0 + blue;
+    v[at + 6] = bx; v[at + 7] = by; v[at + 8] = d1; v[at + 9] = r1; v[at + 10] = g1 + lift; v[at + 11] = b1 + blue;
+    v[at + 12] = cx; v[at + 13] = cy; v[at + 14] = d2; v[at + 15] = r2; v[at + 16] = g2 + lift; v[at + 17] = b2 + blue;
     const uvs = tex && this.scene.uvs;
     if (uvs) {
       const u = tri * 12, L = this.layer, w0 = 1 / Math.max(1e-4, z0), w1 = 1 / Math.max(1e-4, z1), w2 = 1 / Math.max(1e-4, z2);
