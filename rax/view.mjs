@@ -94,6 +94,20 @@ export const LEGEND = {
   ],
   touch: [],
 };
+// ⌚ The wrist's controls, while the eye is in at it (2026-11-29, @jeffrey: "it should be clear when in the screen view what the controls are … how to click or go back and how to still walk"): its pointer, a press, the way out, and walking on with it up. On a pad the sticks have changed places (client.mjs).
+const WRIST_LEGEND = {
+  keys: [
+    [' mouse: point / click: press'],
+    [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' walk with it up'],
+    [['r', 'KeyR'], ['esc', 'Escape'], ' back'],
+  ],
+  pad: [
+    '[LS] point / [RT] press',
+    '[RS] walk with it up',
+    '[RB] [B] back',
+  ],
+  touch: [],
+};
 // 🚁 A drone's controls (looking on), in the same shape.
 const DRONE_LEGEND = {
   keys: [
@@ -3611,7 +3625,7 @@ export async function createView(canvas) {
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
         draw(f.torso, p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt); // (through its own eye too: looking down, its chest and belly are under it)
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
-        const headed = whole || (i === seat && !far && wristIn > 0 && !!me && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42);
+        const headed = i === seat && !far && wristIn > 0 && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
         if (headed) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         if (headed) draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         // Name tags are screen text drawn after the world (see below), so
@@ -3997,7 +4011,8 @@ export async function createView(canvas) {
                 : []),
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
-              ...(showLegend ? legendRows(input, held, scheme?.legend || LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []), // ⌚ (always shown while in at the wrist: it is a different way of holding the controls)
+              ...(showLegend && !(wristIn > 0.6 && !xr) ? legendRows(input, held, scheme?.legend || LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
               ...(spectator
                 ? [
                     // Looking on. (No way in is offered here: signing up
