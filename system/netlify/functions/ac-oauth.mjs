@@ -52,6 +52,24 @@ export async function verifiedUser(headers) {
   return resolveNoPaintAccount(headers, { authorize, identity: fighterIdentity });
 }
 
+// The Braincell balance the link page shows beside the handle. A slow or
+// failed read leaves it out: the count is a courtesy, linking never waits on it.
+export async function braincellsFor(sub, read = readBalance) {
+  let timer;
+  try {
+    const value = await Promise.race([read(sub), new Promise((resolve) => { timer = setTimeout(resolve, 3000, null); })]);
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+async function readBalance(sub) {
+  const [{ connect }, { balance }] = await Promise.all([
+    import("../../backend/database.mjs"), import("../../backend/easel-paid-credits.mjs")]);
+  const connection = await connect();
+  try { return Math.floor(await balance(sub, connection.db.collection("ac-credit-wallets"))); }
+  finally { await connection.disconnect(); }
+}
+
 const escape = (value) => String(value).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -75,13 +93,13 @@ button{cursor:pointer}button.go{background:var(--accent);border-color:var(--acce
   };
 }
 
-function linkPage({ client, product, request }) {
+export function linkPage({ client, product, request }) {
   const host = new URL(client.redirect).host;
   return page(`Link ${product.name}`, `
 <h1>Link ${escape(client.name)} to your AC account</h1>
 <p><b>${escape(client.name)}</b> wants to use <b>${escape(product.name)}</b> as you: ${escape(product.permissions)}.</p>
 <p class="dim">It will return to ${escape(host)}. It can't reach the rest of your AC account.</p>
-<section id="who" hidden><p id="as"></p><button class="go" id="approve">Link</button><button id="other">Use another account</button></section>
+<section id="who" hidden><p id="as"></p><p id="cells" class="dim" hidden><img src="/aesthetic.computer/braincell.svg" alt="" width="14" height="14"> <span id="count"></span><span id="more" hidden> · <a href="/braincells" target="_blank" rel="noopener" style="color:var(--accent)">get braincells</a></span></p><button class="go" id="approve">Link</button><button id="other">Use another account</button></section>
 <section id="signin" hidden>
   <p class="dim">Sign in with AC</p>
   <input id="email" type="email" autocomplete="email" placeholder="email">
@@ -121,8 +139,13 @@ async function show() {
   try { token = (await otp.token()) || (await spaToken().catch(() => null)); } catch { token = null; }
   if (token) {
     try {
-      const { handle } = await link("whoami");
+      const { handle, braincells } = await link("whoami");
       $("as").textContent = "Signed in as " + handle;
+      $("cells").hidden = braincells == null;
+      if (braincells != null) {
+        $("count").textContent = braincells.toLocaleString() + (braincells === 1 ? " braincell" : " braincells");
+        $("more").hidden = braincells > 0;
+      }
       $("who").hidden = false; $("signin").hidden = true; return;
     } catch (error) { say(error.message, true); }
   }
@@ -183,7 +206,7 @@ export async function handler(event) {
       let user;
       try { user = await verifiedUser(event.headers); }
       catch (error) { return json(error.status || 401, { error: "login_required", error_description: error.message }); }
-      if (body.action === "whoami") return json(200, { handle: user.handle });
+      if (body.action === "whoami") return json(200, { handle: user.handle, braincells: await braincellsFor(user.sub) });
       if (body.action === "approve")
         return json(200, { redirect: await oauth.approve(body.request || {}, { sub: user.sub, handle: user.handle }) });
       return json(400, { error: "invalid_request", error_description: "Unknown action" });
