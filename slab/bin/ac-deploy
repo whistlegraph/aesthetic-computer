@@ -453,7 +453,12 @@ if (raxOnly) {
   const js = `await Promise.all(${JSON.stringify(files.map((f) => `/${f}`))}.map((u) => fetch(u, { cache: "reload" }).catch(() => null))); setTimeout(() => location.reload(), 50); return "loading again";`;
   for (const machine of where) {
     const run = spawnSync("node", [join(ROOT, "toolchain/mcp/acin-app.mjs"), ...(machine === "here" ? [] : ["--machine", machine]), "eval", js], { encoding: "utf8" });
-    say(run.status === 0 ? "✓" : "·", `${machine}: ${run.status === 0 ? "loading again" : (run.stderr || run.stdout).trim().split("\n").pop()}`);
+    // The door answers pretty JSON; its last line is a lone "}". Say its error instead.
+    let said = (run.stderr || run.stdout || "").trim();
+    try { said = JSON.parse(run.stdout).error || said; } catch { said = said.split("\n").pop(); }
+    // "no page": the app is up with no window (closed mid-reload); a reopen of the app opens one.
+    if (said === "no page") said += " — the app has no window; open it again (open -a Aesthetic.Computer) and go to rax";
+    say(run.status === 0 ? "✓" : "·", `${machine}: ${run.status === 0 ? "loading again" : said}`);
   }
   process.exit(0);
 }
