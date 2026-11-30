@@ -4656,9 +4656,14 @@ export async function createView(canvas) {
       let rx = d[0] * r[0] + d[1] * r[1] + d[2] * r[2], uy = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
       const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2], padX = W / 2 - 14 * unit, padY = H / 2 - 18 * unit;
       let x = null, y = null;
-      // 👁️ (In view it is not marked: the thing itself is there to be seen, 2026-11-29, @jeffrey: "can the gun icon go away once it's on screen". At the wrist, where the face covers the middle, it is marked all the same, off the face.)
+      // 👁️ In view it is marked over the thing, and goes as the crosshair comes to it (2026-11-29, @jeffrey: "can the gun icon go away once it's on screen … or maybe like once it's within the crosshairs, can sort of fade away"): far from the middle its symbol and distance; nearer, the distance alone, dimmer; on the crosshair, nothing. At the wrist, where the face covers the middle, it is marked whole, off the face.
       const inView = s && ahead > 0 && Math.abs((s.x * W) / 2) < padX && Math.abs((s.y * H) / 2) < padY;
-      if (inView && faceHalf) { x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit; }
+      let fading = 0;
+      if (inView) {
+        x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit;
+        const fromMiddle = Math.hypot(x, y - 10 * unit);
+        if (!faceHalf) { if (fromMiddle < 24 * unit) x = y = null; else if (fromMiddle < 64 * unit) fading = 1; }
+      }
       else if (!inView) {
         if (ahead < 0 && Math.abs(rx) < 0.01) rx = 0.01; // (straight behind: the right edge)
         let ax = rx, ay = uy;
@@ -4676,6 +4681,7 @@ export async function createView(canvas) {
       const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
       projector.overlay(model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
+        if (fading) { small(dist, x + unit, y - unit, 0.000002, unit, INK); small(dist, x, y, 0, unit, mix(goal.color, 0x8b90a0, 0.55)); return; } // (going: its distance alone, dimmed)
         if (goal.symbol) drawSymbol(rect, goal.symbol, x - 4 * unit, y + 4 * unit, unit, hot ? 0xffffff : goal.color);
         else { rect(x - unit, y - 2 * unit, 0.000002, 3 * unit, 3 * unit, INK); rect(x - 2 * unit, y - unit, 0, 3 * unit, 3 * unit, goal.color); }
         small(dist, x + unit, y - 7 * unit, 0.000002, unit, INK); small(dist, x, y - 6 * unit, 0, unit, goal.color);
