@@ -126,7 +126,7 @@ export class Room {
       seat: r.seat,
       role: r.seat < 0 ? 'spectator' : 'player',
       handle: r.handle,
-      name: r.handle ? null : guestName(r.owner),
+      name: r.owner ? guestName(r.owner) : null, // 🚁 (a handle's drone has its own name too, 2026-11-30: its deaths are counted under it)
       colors: r.colors,
       owner: r.owner,
     };

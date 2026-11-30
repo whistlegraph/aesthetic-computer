@@ -662,7 +662,7 @@ export function createRaxServer({
           if (p) seated.push({ handle: m.handle, room, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
           // Someone looking on, if their eye was heard from in the last ten seconds.
           else if (m.seat < 0 && m.look && Date.now() - m.look.at < 10000 && (m.handle || m.owner))
-            watching.push({ name: m.handle ? `@${m.handle}` : guestName(m.owner), room, ...m.look });
+            watching.push({ name: m.handle ? `${m.owner ? guestName(m.owner) + ' ' : ''}@${m.handle}` : guestName(m.owner), room, ...m.look });
         }
       if (path === '/people') {
         res
@@ -1978,6 +1978,22 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         room.match.emit('blast', { at, seat: -1 });
         room.match.emit('downed', { eye: (member.eye ||= randomUUID().slice(0, 8)), attacker: -1, at, crash: true });
         if (member.owner) void deaths?.countDrone?.(guestName(member.owner), 'crash');
+        // 🧍 What it flew into takes the blow (2026-11-30, @jeffrey: "the drone impact should have ragdoll … and breakability"): a body within reach of the burst is knocked down, thrown back from it, and falls as a ragdoll (match.mjs damage → 'frag', client gore); a loose thing near it is thrown off the way the burst pushes.
+        const m = room.match;
+        m.seats.forEach((s, seat) => {
+          const p = s?.player;
+          if (!p?.alive || Math.hypot(p.x - at.x, p.z - at.z) > 1.1 || at.y < p.y - 2 || at.y > p.y + 0.6) return;
+          const d = Math.hypot(p.x - at.x, p.z - at.z) || 1;
+          p.vx = (p.vx || 0) + ((p.x - at.x) / d) * 6; p.vz = (p.vz || 0) + ((p.z - at.z) / d) * 6; p.vy = (p.vy || 0) + 3;
+          m.damage(seat, 1000, -1);
+        });
+        for (const it of m.items.values()) {
+          if (it.holder >= 0) continue;
+          const d = Math.hypot(it.x - at.x, it.y - at.y, it.z - at.z);
+          if (d > 1.6) continue;
+          const k = 1 - d / 1.6, n = d || 1;
+          it.vx += ((it.x - at.x) / n) * 8 * k; it.vz += ((it.z - at.z) / n) * 8 * k; it.vy += 3 + 4 * k; it.spin = (it.spin || 0) + 12 * k;
+        }
       }
       // Where a screen asked for at (x, z) stands: in the room, and never on the car, in its shaft or across its door.
       const screenAt = (d) => ({
@@ -2184,7 +2200,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
         if (m.seat < 0 && m.eye && m.look && m.look.at > fresh)
-          eyes.push([m.eye, m.handle ? `@${m.handle}` : m.owner ? guestName(m.owner) : '', m.look.x, m.look.y, m.look.z, m.look.yaw]);
+          eyes.push([m.eye, m.handle ? `${m.owner ? guestName(m.owner) + ' ' : ''}@${m.handle}` : m.owner ? guestName(m.owner) : '', m.look.x, m.look.y, m.look.z, m.look.yaw]); // (🚁 a handle's drone by its own name, and whose)
       // 🔫 Its rounds in flight, so the rooms around see a shot fly on.
       const shots = room.match.bullets.map((b) => [b.id, r(b.x), r(b.y), r(b.z), r(b.vx), r(b.vy), r(b.vz)]);
       stood.push({ key, room, at, people, eyes, shots });

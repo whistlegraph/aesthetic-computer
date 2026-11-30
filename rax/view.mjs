@@ -497,7 +497,9 @@ export async function createView(canvas) {
   const buildCity = (p, W, part) =>
     model(({ box, quad }) => {
       const drop = TOWER_DROP;
-      if (part === 'shaft') {
+      // 🏙️ (`shaftFar`: the same tower seen from far off, 2026-11-30: its panes one even colour between a lit room's and the sky's, so a pane a pixel wide does not flicker lit and unlit as the eye moves.)
+      if (part === 'shaft' || part === 'shaftFar') {
+        const evenPane = part === 'shaftFar' ? blendInk(p.sky, 0xffe9a8, 0.38) : null;
         const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22; // (from under the office's floor down; on a plain roof, from under the roof's own block)
         // ⭕ (Under a round roof the tower is round: thirty-two sides from the street up, each as light as it faces the light, and a pane to a side on every storey.)
         const disc = PLAIN_ROOF && W === STAGE_HALF, N = 32, rim = (k, radius) => [Math.sin((k / N) * 2 * Math.PI) * radius, Math.cos((k / N) * 2 * Math.PI) * radius];
@@ -510,13 +512,13 @@ export async function createView(canvas) {
           if (disc) {
             for (let k = 0; k < N; k++) {
               const [x0, z0] = rim(k + 0.2, shaft / 2 + 0.02), [x1, z1] = rim(k + 0.8, shaft / 2 + 0.02);
-              const c = ((Math.sin(y * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1 > 0.6 ? 0xffe9a8 : (k + Math.round(y)) % 3 ? p.sky : tint(p.sky, 1.35);
+              const c = evenPane ?? (((Math.sin(y * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1 > 0.6 ? 0xffe9a8 : (k + Math.round(y)) % 3 ? p.sky : tint(p.sky, 1.35));
               quad([x0, y - 0.75, z0], [x1, y - 0.75, z1], [x1, y + 0.75, z1], [x0, y + 0.75, z0], c);
             }
             continue;
           }
           // (Glass: a lit room behind it, or the sky in it. An unlit pane takes the sky's own colour, paler toward its top as the sky is, so the tower's faces read as mirror, not as holes.)
-          const lit = (n) => ((Math.sin(y * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1 > 0.6 ? 0xffe9a8 : (n + Math.round(y)) % 3 ? p.sky : tint(p.sky, 1.35);
+          const lit = (n) => evenPane ?? (((Math.sin(y * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1 > 0.6 ? 0xffe9a8 : (n + Math.round(y)) % 3 ? p.sky : tint(p.sky, 1.35));
           for (let n = 0; n < 4; n++) {
             const across = n % 2 === 0, sign = n < 2 ? 1 : -1, face = sign * (shaft / 2 + 0.02);
             for (let k = -2; k <= 2; k++) {
@@ -3354,7 +3356,7 @@ export async function createView(canvas) {
       if (!scheme && !(orbit > 0.02)) {
         const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
-        if (!over) draw(city('shaft'));
+        if (!over) draw(city(Math.hypot(eye.x, eye.z) > 70 ? 'shaftFar' : 'shaft'));
         draw(city('street')); if (!PLAIN_ROOF) draw(city('clock'));
         if (!PLAIN_ROOF) { draw(city('board')); draw(city('annex')); }
         // 🛗 The lift, where the clock has it: its pad, four posts and a lid, and on its far side a screen that says which way it goes next and in how many seconds.
@@ -4450,7 +4452,7 @@ export async function createView(canvas) {
       const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
       const labels = (self ? [self] : members.filter((m) => seat >= 0 ? m.seat === seat : owner && m.owner === owner).slice(0, 1)).map((m) => ({
         seat: m.seat,
-        label: (m.handle ? `@${m.handle}` : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns),
+        label: (m.handle ? (m.seat < 0 && m.name ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
         handle: m.handle,
         colors: m.colors,
       }));
