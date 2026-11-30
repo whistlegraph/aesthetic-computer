@@ -357,15 +357,20 @@ export class Controller {
 
 // Linux Bluetooth GUID 05000000c82d00001260000001000000, SDL_GameControllerDB.
 const ULTIMATE_2 = /8bitdo ultimate 2 wireless.*vendor: 2dc8 product: 6012/i;
+const triggersMoved = new Map(); // pad index → [LT, RT] seen off their first 0
 function ultimate2ToStandard(pad) {
   if (!pad || pad.mapping !== '' || !ULTIMATE_2.test(pad.id) ||
       pad.buttons.length !== 24 || pad.axes.length !== 8) return pad;
   const { axes, buttons: b } = pad;
   const button = value => ({ value, pressed: value > 0.5, touched: value > 0 });
-  const triggerButton = axis => button((axis + 1) / 2);
+  // 🎚️ A trigger reads 0 until it is first touched (Chrome on Linux: an axis has no value before its first event), and 0 on a trigger's -1…1 is half pulled: RT, boost, thrust a drone forward from the moment the page came up (2026-11-30, the FF1). So each trigger counts as let go until it has been seen off that 0.
+  const moved = triggersMoved.get(pad.index) || [false, false];
+  for (const [i, at] of [[0, 5], [1, 4]]) if (axes[at] !== 0) moved[i] = true;
+  triggersMoved.set(pad.index, moved);
+  const triggerButton = (axis, i) => button(moved[i] ? (axis + 1) / 2 : 0);
   const buttons = [
     b[0], b[1], b[3], b[4], b[6], b[7],
-    triggerButton(axes[5]), triggerButton(axes[4]),
+    triggerButton(axes[5], 0), triggerButton(axes[4], 1),
     b[10], b[11], b[13], b[14],
     button(Number(axes[7] < -0.5)), button(Number(axes[7] > 0.5)),
     button(Number(axes[6] < -0.5)), button(Number(axes[6] > 0.5)), b[12],
