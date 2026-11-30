@@ -15396,6 +15396,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
 
           if (currentPieceHasKeyboard) e.preventDefault();
+          // The Rax reticle owns this lift before the worker can send keyboard:lock.
+          if (hitboxes["rax-entry"]?.contains(e)) return;
 
           if (
             currentPieceHasKeyboard &&

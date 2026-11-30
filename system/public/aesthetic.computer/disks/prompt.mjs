@@ -6413,6 +6413,10 @@ function paint($) {
     } else caretBurstAt = 0;
   }
 
+  if (raxBtn && !(showLoginCurtain && curtainIdle && !raxFlight)) {
+    raxBtn.removeFromDom($, "rax-entry");
+    raxBtn = undefined;
+  }
   if (showLoginCurtain) {
     // ✨ Starfield on the backdrop layer, under everything else on the curtain.
     if (flairEnabled && starsEnabled && theme === "default") {
@@ -6900,12 +6904,15 @@ function paint($) {
       for (const [x, y, w, h] of parts) $.ink(24, 24, 24).box(ox + x + t, oy + y + t, w, h);
       for (const [x, y, w, h] of parts) $.ink(color).box(ox + x, oy + y, w, h);
       if (!raxFlight) {
-        // A Button hit-tests through its Box, so hand it a real one.
-        const hit = { x: ox - 20, y: oy - 20, w: 40, h: 40 };
-        raxBtn = raxBtn || new $.ui.Button(hit.x, hit.y, hit.w, hit.h);
-        raxBtn.box = $.geo.Box.from(hit);
-      } else raxBtn = undefined;
-    } else raxBtn = undefined;
+        // BIOS needs the clickable area before pointerup can focus the text input.
+        const x = ox - 20, y = oy - 20;
+        if (!raxBtn || raxBtn.box.x !== x || raxBtn.box.y !== y) {
+          raxBtn ||= new $.ui.Button(x, y, 40, 40);
+          raxBtn.box = $.geo.Box.from({ x, y, w: 40, h: 40 });
+          raxBtn.publishToDom($, "rax-entry");
+        }
+      }
+    }
 
     // 📦 Commit hash button - shows version status / update availability
     // Hide commits button when KidLisp button is active (they share the same screen area)
@@ -9552,6 +9559,8 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
+  if (api?.send) raxBtn?.removeFromDom(api, "rax-entry");
+  raxBtn = undefined;
   promptAway = true; // a word being drawn stays in the store for the way back
   making = null;
   motdController?.abort(); // Abort any motd update.

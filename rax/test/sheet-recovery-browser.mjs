@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { STAGE } from '../world.mjs';
 const app = createRaxServer({ guests: true, prefix: '/rax' });
 await app.ready; app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
 const base = `http://127.0.0.1:${app.server.address().port}`;
@@ -33,7 +34,7 @@ try {
   const connected = () => frame.waitForFunction(() => document.querySelector('canvas')?.raxStats?.connection?.samples >= 1);
   await connected();
   const before = await page.evaluate(() => paints);
-  for (const ws of app.rooms.get('lobby').clients.keys()) ws.terminate();
+  for (const ws of app.rooms.get(STAGE).clients.keys()) ws.terminate();
   await page.waitForFunction(() => guestMessages.length === 2, {}, { timeout: 15000 });
   await connected();
   await frame.waitForFunction(() => document.querySelector('canvas')?.raxStats?.bare === false);

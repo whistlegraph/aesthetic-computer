@@ -347,6 +347,16 @@ node rax/test/sheet-recovery-browser.mjs # embedded reload, HUD, meter, prompt r
 The load fixture is synthetic. `RAX_ROOM_FIXTURE=/private/path/objects.json`
 can replay a private store locally; never commit that store or its output.
 
+Capture the Prompt → Rax handoff in Chrome at 16 ms steps. Open the resulting
+HTML and use the slider or arrow keys to inspect each frame. By default the
+capture opens the public Prompt as an automated guest. An optional Prompt URL
+selects a development server. `--worktree` serves the local BIOS and Prompt
+modules in the capture.
+
+```sh
+node rax/test/sheet-transition-browser.mjs /tmp/rax-entry.html --worktree
+```
+
 ## Aesel objects
 
 Press G to open a GPU-rendered text prompt (on a pad, hold LB for the build ring). Type a request such as `add a staircase`
