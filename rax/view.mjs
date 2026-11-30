@@ -4607,7 +4607,7 @@ export async function createView(canvas) {
           if (goal.tag === 'head') drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit + jx, out + 8 * unit + jy, unit, ink);
           // (Down, the mark is the mouse's own pointer: it is where the mouse has moved it, its tip on the spot, and does not shiver.)
           else if (downCursor) { const k = W / Math.max(1, canvas.clientWidth); drawSymbol(rect, goal.symbol, Math.round((downCursor.x * k) / unit) * unit, Math.round((downCursor.y * k) / unit) * unit, unit, ink); }
-          else drawSymbol(rect, goal.symbol, -4 * unit + jx, 4 * unit + jy, unit, ink);
+          else drawSymbol(rect, goal.symbol, -4 * unit + jx, (faceHalf ? out + 8 * unit : 4 * unit) + jy, unit, ink); // (⌚ at the wrist, over the face with the goal's words: never on its middle)
           // (…and a second, still, after the word: a controller, where one is plugged in.)
           if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);
         }
