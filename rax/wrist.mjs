@@ -10,7 +10,7 @@
 // What it shows: the time, and for the body that wears it the last tape it
 // kept, played over and over as a map from above (who stood where, and the
 // heads coming). Gone in to (R, or RB on a pad with nothing to lock), the arm
-// comes up and the eye goes down to the wrist, in the room as it is; and the
+// comes up into the forward view, with the room visible behind it. The
 // tape plays there, on the wrist's own face, as the room it was taken in: the
 // tape's world is drawn a second time from the tape's own camera, cut to the
 // face's four corners and laid on it (insetTriangles), with the room that is
@@ -21,7 +21,6 @@
 // This file is what can be worked out without a card: where the screen is on
 // the arm and which way it faces, where the eye stands to read it, how fine
 // its grid is, and its pixels.
-import { slabEdge } from './world.mjs';
 import { SCREEN_SPAN, screenDetail, screenRows } from './screen-lod.mjs';
 import { painter, pointerEvent } from './panel.mjs'; // 🧩 (the menu's piece paints and is pointed at as a world panel's is)
 
@@ -112,41 +111,17 @@ export function wristArrow(pressure, pixel) {
     if (cell !== '.') pixel(x, y, cell === '#' ? 0x10131c : y >= 9 - filled ? 0x22dcbc : 0xffffff);
   }));
 }
-// North is +z. At yaw zero the player's right is -x.
-export function wristMap(player, slab, half) {
-  const { x, z, vx = 0, vz = 0, yaw = 0 } = player;
-  const nextX = x + vx * 0.6, nextZ = z + vz * 0.6;
-  const edge = slab ? slabEdge(slab, x, z) : null;
-  const ahead = slab && slabEdge(slab, nextX, nextZ) < 0;
-  const tenth = n => Math.round(n * 10) / 10;
-  return { half, round: !!slab?.round, x: tenth(x), z: tenth(z), nextX: tenth(nextX), nextZ: tenth(nextZ),
-    yaw: Math.round(yaw), edge: edge === null ? null : tenth(Math.abs(edge)), status: edge === null ? 'room' : edge < 0 ? 'past edge' : ahead ? 'edge ahead' : 'to edge' };
-}
-function paintMap(map, ink, W, foot, lh) {
-  const radius = Math.max(2, Math.floor((foot - 8) / 2)), cx = radius + 5, cy = Math.floor(foot / 2);
-  const danger = map.status === 'past edge' || map.status === 'edge ahead';
-  const rim = danger ? 0xff644e : 0x78c5da, floor = 0x20394c;
-  for (let y = -radius; y <= radius; y++) {
-    const span = map.round ? Math.floor(Math.sqrt(radius * radius - y * y)) : radius;
-    ink(...rgbOf(rim)).box(cx - span, cy + y, 2 * span + 1, 1);
-    if (Math.abs(y) < radius && span > 0) {
-      const inner = map.round ? Math.floor(Math.sqrt((radius - 1) ** 2 - y * y)) : radius - 1;
-      ink(...rgbOf(floor)).box(cx - inner, cy + y, 2 * inner + 1, 1);
-    }
-  }
-  const offset = n => Math.round(Math.max(-radius - 2, Math.min(radius + 2, -n * radius / map.half)));
-  const x = cx + offset(map.x), y = cy + offset(map.z);
-  const dx = cx + offset(map.nextX) - x, dy = cy + offset(map.nextZ) - y;
-  const length = Math.max(Math.abs(dx), Math.abs(dy));
-  for (let i = 2; i <= length; i += 2)
-    ink(...rgbOf(danger ? rim : 0xffe066)).box(x + Math.round(i * dx / length), y + Math.round(i * dy / length), 2, 2);
-  const angle = map.yaw * Math.PI / 180;
-  for (let i = 2; i <= Math.max(4, radius / 5); i++)
-    ink(99, 228, 255).box(x - Math.round(i * Math.sin(angle)), y - Math.round(i * Math.cos(angle)), 1, 1);
-  ink(255, 255, 255).box(x - 1, y - 1, 3, 3);
-  const tx = Math.min(W - 1, cx + radius + 6);
-  if (map.edge !== null) ink(...rgbOf(danger ? rim : 0xffffff)).write(map.edge.toFixed(1) + ' m', { x: tx, y: Math.max(2, cy - lh) });
-  ink(...rgbOf(danger ? rim : 0x96c4d4)).write(map.status, { x: tx, y: cy + 1 });
+// Hold the display below the sightline. Magnification expands it around the
+// selected pixel so the pointer stays on the same control.
+export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, cursor = null) {
+  const depth = 0.26;
+  const scale = Math.min(0.50 * 2 * depth / (sx * WRIST.w), 0.35 * 2 * depth / (sy * WRIST.h));
+  const mag = Math.max(1, Math.min(2.2, magnification));
+  const dx = -0.08 * depth / sx - (cursor?.x || 0) * (mag - 1) * scale * WRIST.w / 2;
+  const dy = -0.42 * depth / sy - (cursor?.y || 0) * (mag - 1) * scale * WRIST.h / 2;
+  const center = [eye.x, eye.y, eye.z].map((v, i) => v + depth * forward[i] + dx * right[i] + dy * up[i]);
+  const on = center.map((v, i) => v + (WRIST.proud + 0.035) * forward[i]);
+  return { center, scale: scale * mag, elbow: on.map((v, i) => v - (0.28 - WRIST.back) * right[i]), wrist: on.map((v, i) => v + WRIST.back * right[i]) };
 }
 export function wristPiece({ press = () => {} } = {}) {
   // `items`: [{ id, label }]; `tab`: the open one's id; `scores`: [{ name, k, d, color, own }] or null; `face`: the wrist's own picture (paintWrist's, for the replay tab's map); `time`: { h, m }.
@@ -158,18 +133,16 @@ export function wristPiece({ press = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${data.map ? JSON.stringify(data.map) : ''}|${buttons.map((b) => b.id + b.label).join(',')}|${at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label).join(',')}|${at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, lh = text.height() + 2;
       const foot = Math.floor(py(-0.46)); // (the body of the tab is above the row of tabs)
       wipe(...rgbOf(GROUND));
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
-      if (data.time && data.tab !== 'history' && data.tab !== 'map' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; ink(...rgbOf(0x8b90a0)).write(t, { x: W - text.width(t) - 4, y: 3 }); }
+      if (data.time && data.tab !== 'history' && data.tab !== 'front' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; ink(...rgbOf(0x8b90a0)).write(t, { x: W - text.width(t) - 4, y: 3 }); }
       const title = (words, color = 0xffe066) => ink(...rgbOf(color)).write(words, { x: 4, y: 3 });
-      if (data.tab === 'map' && data.map) {
-        paintMap(data.map, ink, W, foot, lh);
-      } else if (data.tab === 'scores') {
+      if (data.tab === 'scores') {
         // 📑 The room's kills and deaths, most kills first, this body's own line in white.
         title('scores');
         const rows = data.scores || [], kx = Math.floor(W * 0.66), dx = Math.floor(W * 0.83);
@@ -318,7 +291,7 @@ export function tapeDots(snap, centre, { span = 16, colorOf = () => PALE, seat =
 export function wristCorners(pose, proud = 0.0015) {
   const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch), cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);
   return [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([sx, sv]) => {
-    const lx = (sx * WRIST.w) / 2, ly = (sv * WRIST.h) / 2, lz = -proud, py = ly * cp - lz * sp, pz = ly * sp + lz * cp;
+    const lx = (sx * WRIST.w * (pose.scale || 1)) / 2, ly = (sv * WRIST.h * (pose.scale || 1)) / 2, lz = -proud, py = ly * cp - lz * sp, pz = ly * sp + lz * cp;
     return [pose.x + lx * cy + pz * sy, pose.y + py, pose.z - lx * sy + pz * cy];
   });
 }

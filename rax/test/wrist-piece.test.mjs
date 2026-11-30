@@ -105,19 +105,17 @@ test('analog fill preserves the cursor outline and a history row dispatches its 
   assert.deepEqual(pressed, ['restore:abc']);
 });
 
-test('the wrist map draws the collision boundary and warns when velocity carries the wearer across it', async () => {
-  const { wristMap } = await import('../wrist.mjs');
-  const { piece } = made([{ id: 'map', label: 'map' }], 'map');
-  const roof = { xMax: 14, zMax: 14 };
-  const body = { x: 9, z: 9, vx: 4, vz: 4, yaw: 45 };
-  const square = wristMap(body, roof, 14), circle = wristMap(body, { ...roof, round: 14 }, 14);
-  assert.deepEqual([square.status, square.edge], ['to edge', 5]);
-  assert.deepEqual([circle.status, circle.edge], ['edge ahead', 1.3]);
-  assert.equal(wristMap({ ...body, x: 15 }, roof, 14).status, 'past edge');
-  assert.equal(wristMap(body, null, 14).edge, null);
-  piece.set({ map: square });
-  const sig = piece.sig(), squarePixels = wristPiecePixels(piece, 128).pixels;
-  piece.set({ map: circle });
-  assert.notEqual(piece.sig(), sig);
-  assert.notDeepEqual(wristPiecePixels(piece, 128).pixels, squarePixels);
+test('the raised wrist fits below the horizon and magnifies about its pointer', async () => {
+  const { WRIST, raisedWrist } = await import('../wrist.mjs');
+  const eye = { x: 0, y: 1.7, z: 0 }, cursor = { x: 0.35, y: -0.2 };
+  for (const [sx, sy] of [[0.7, 1.1], [1.1, 0.5], [0.45, 1.1]]) {
+    const args = [eye, [0, 0, 1], [1, 0, 0], [0, 1, 0], sx, sy];
+    const normal = raisedWrist(...args), enlarged = raisedWrist(...args, 1.6, cursor);
+    assert.ok(normal.center[1] + normal.scale * WRIST.h / 2 < eye.y);
+    assert.ok(Math.abs(normal.scale * WRIST.w * sx / (2 * normal.center[2])) <= 0.501);
+    for (const [i, d, c] of [[0, WRIST.w, cursor.x], [1, WRIST.h, cursor.y]]) {
+      const pixel = p => p.center[i] + d * p.scale * c / 2;
+      assert.ok(Math.abs(pixel(normal) - pixel(enlarged)) < 1e-9);
+    }
+  }
 });

@@ -226,7 +226,7 @@ import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { digitColors, shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, wristPiecePixels, wristPose, wristEye, wristZoom, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristPath, wristHand, readingArm, carried } from './wrist.mjs';
+import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -1146,7 +1146,7 @@ export async function createView(canvas) {
   const topOfModel = (v) => { let top = modelTops.get(v); if (top === undefined) { top = 0; for (let k = 1; k < v.length; k += 6) if (v[k] > top) top = v[k]; modelTops.set(v, top); } return top; };
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
-  let wristIn = 0, wristSeen = null, wristSteady = null, wristDrawn = null; // (wristSteady: the wrist the eye goes by, the body's bob let out of it; wristDrawn: where the face was drawn this frame)
+  let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   // 📐 A pose (wrist.mjs's shape) turned to face along `n`, its middle at `at`.
   const poseAt = (at, n) => { const l = Math.hypot(n[0], n[1], n[2]) || 1, u = [n[0] / l, n[1] / l, n[2] / l]; return { x: at[0], y: at[1], z: at[2], on: [at[0] - u[0] * WRIST.proud, at[1] - u[1] * WRIST.proud, at[2] - u[2] * WRIST.proud], n: u, yaw: Math.atan2(-u[0], -u[2]), pitch: Math.atan2(u[1], Math.hypot(u[0], u[2])) }; };
   const mixPose = (a, b, k) => poseAt([0, 1, 2].map((i) => [a.x, a.y, a.z][i] + ([b.x, b.y, b.z][i] - [a.x, a.y, a.z][i]) * k), [0, 1, 2].map((i) => a.n[i] + (b.n[i] - a.n[i]) * k));
@@ -1215,25 +1215,42 @@ export async function createView(canvas) {
     upperArm: swell((p) => sdTube(p, [0, 0, 0], [0, 0, ARM[0]], 0.072, 0.06), [0, 0, 0], [0, 0, ARM[0]]),
     forearm: swell((p) => sdTube(p, [0, 0, 0], [0, 0, ARM[1]], 0.06, 0.05), [0, 0, 0], [0, 0, ARM[1]]), // (under the wrist's face, which stands WRIST.proud off this line: kept well inside it)
     shoe: swell((p) => sdPillow(p, [0, 0.045, 0.045], [0.065, 0.045, 0.135], 0.04), [0, 0.045, -0.04], [0, 0.045, 0.13]),
-    hand: swell(softHand, [0, -0.11, -0.025], [0, 0.08, 0], 8, 1),
+    hand: swell(softHand, [0, -0.11, -0.025], [0, 0.08, 0], 8, 3),
   };
   const headInk = (p) => (p[1] < 1.77 ? PAPER : Math.abs(p[0]) < 0.02 && p[1] > 1.8 ? tint(BRAIN, 0.55) : p[1] > 1.86 ? 0xc58cff : BRAIN);
   // (Two bones and their joint, from a hip to a foot or a shoulder to a hand: gait.mjs jointOf.)
-  const fighters = COLORS.map((color) => ({
-    torso: model(({ tri, hull }) => { swathe(tri, SOFT.torso, color); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
-    // (The head is paper, with the brain's magical purple lobes on top of it, the groove between them dark.)
-    head: model(({ tri, hull }) => { swathe(tri, SOFT.head, headInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
-    limb: model(({ tri }) => swathe(tri, SOFT.limb, color)),
-    // 🦴 The limbs, jointed (2026-11-29): a thigh and a shin that meet at a knee, an upper arm and a forearm that meet at an elbow, each a tube that narrows along its length (+z, from its joint) with a round end at each joint, so the two bones of a limb run into one another at the bend. They are placed each frame from hip to foot and from shoulder to hand, so a limb is always joined to the body and to itself. (Tapered bars with a block at each joint were the look before, and one stiff block a limb before that.)
-    thigh: model(({ tri }) => swathe(tri, SOFT.thigh, color)),
-    shin: model(({ tri }) => swathe(tri, SOFT.shin, color)),
-    upperArm: model(({ tri }) => swathe(tri, SOFT.upperArm, color)),
-    forearm: model(({ tri }) => swathe(tri, SOFT.forearm, color)),
-    shoe: model(({ tri, hull }) => { swathe(tri, SOFT.shoe, 0x23262f); hull(0, 0.045, 0.045, 0.13, 0.09, 0.27); }),
-    // (A mitten with a thumb, paper, on a cuff in the seat's colour: wrist.mjs HAND is its reach.)
-    hand: model(({ tri }) => swathe(tri, SOFT.hand, (p) => (p[1] < -0.065 ? color : PAPER))),
-  }));
-  for (const f of fighters) { wearAll(f.torso, MATERIAL.cloth, 0.5); wearAll(f.limb, MATERIAL.cloth, 0.5); for (const k of ['thigh', 'shin', 'upperArm', 'forearm']) wearAll(f[k], MATERIAL.cloth, 0.5); wearAll(f.head, MATERIAL.bone, 0.5); wearAll(f.hand, MATERIAL.bone, 0.3); }
+  const bodiesByPalette = new Map();
+  function fighterFor(seat, colors) {
+    const inks = colors?.length ? colors.map(c => typeof c === 'number' ? c : (c.r << 16) | (c.g << 8) | c.b) : null;
+    const key = inks ? inks.join(',') : 'seat:' + seat % COLORS.length;
+    if (bodiesByPalette.has(key)) return bodiesByPalette.get(key);
+    const inkAt = t => inks[Math.max(0, Math.min(inks.length - 1, Math.floor(t * inks.length)))];
+    const color = inks ? inkAt(0) : seatColor(seat);
+    const torsoInk = inks ? p => inkAt((1.43 - p[1]) / 0.8) : color;
+    const faceInk = inks ? p => inkAt(0.5 + p[0] / 0.42) : headInk;
+    const handInk = inks ? p => inkAt((0.13 - p[1]) / 0.27) : p => p[1] < -0.065 ? color : PAPER;
+    const armInk = inks ? inkAt(0.25) : color, endInk = inks ? inkAt(0.75) : color;
+    const f = { key, color, armInk, endInk, torsoInk, lowerFace: makeLowerFace(inks && inkAt(0.5)),
+      torso: model(({ tri, hull }) => { swathe(tri, SOFT.torso, torsoInk); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
+      head: model(({ tri, hull }) => { swathe(tri, SOFT.head, faceInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
+      limb: model(({ tri }) => swathe(tri, SOFT.limb, armInk)),
+      thigh: model(({ tri }) => swathe(tri, SOFT.thigh, color)),
+      shin: model(({ tri }) => swathe(tri, SOFT.shin, endInk)),
+      upperArm: model(({ tri }) => swathe(tri, SOFT.upperArm, armInk)),
+      forearm: model(({ tri }) => swathe(tri, SOFT.forearm, endInk)),
+      shoe: model(({ tri, hull }) => { swathe(tri, SOFT.shoe, 0x23262f); hull(0, 0.045, 0.045, 0.13, 0.09, 0.27); }),
+      hand: model(({ tri }) => swathe(tri, SOFT.hand, handInk)),
+      'gib-torso': model(({ tri, box }) => { swathe(tri, SOFT.torso, torsoInk, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
+      'gib-head': model(({ tri, box }) => { swathe(tri, SOFT.head, faceInk, [0, -1.59, 0]); box(0, -0.2, 0, 0.16, 0.02, 0.14, RED, DARK, RED); }), // (the neck)
+      'gib-limb': model(({ tri, box }) => { swathe(tri, SOFT.limb, armInk, [0, 0.225, 0]); box(0, 0.21, 0, 0.1, 0.02, 0.1, RED, DARK, RED); }),
+      'gib-hand': model(({ tri }) => swathe(tri, SOFT.hand, handInk)),
+    };
+    for (const k of ['torso', 'limb', 'thigh', 'shin', 'upperArm', 'forearm']) wearAll(f[k], MATERIAL.cloth, 0.5);
+    wearAll(f.head, MATERIAL.bone, 0.5); wearAll(f.hand, MATERIAL.bone, 0.3);
+    if (bodiesByPalette.size >= 64) bodiesByPalette.delete(bodiesByPalette.keys().next().value);
+    bodiesByPalette.set(key, f);
+    return f;
+  }
   // 🧸 One skin a body (2026-11-29, @jeffrey: "the pill guy shapes — I wish the bodies were fully connected … like the oskiewar bodies"): the trunk and the four limbs are one surface, drawn once a frame. Each limb is a single tube of rings from a root deep in the trunk out through the shoulder or the hip, down the upper bone, round the elbow or the knee and down the lower bone to the wrist or the ankle, so there is no seam where a limb leaves the trunk or where its two bones meet. At a joint the tube does not break: its middle runs on a curve from a little before the joint to a little after it (a quadratic through the joint), its rings turned along the curve, so a bend is a soft hose's bend, as Gumby's. Each ring is turned from the one before it (carried along the tube, not set afresh), so a limb never wrings. The whole body is lit by one light in its own frame, the trunk's shading moved with its lean, so a limb is shaded as the trunk beside it is and the pieces no longer show by their light. The head, the hands and the shoes stay parts of their own, as they are in oskiewar's fighter. The ring sizes follow oskiewar's (xbox/live/oskiewar-fighter.mjs, the `thigh`, `shin`, `upper-arm` and `forearm` profiles and its `knee` and `elbow` balls: fullest a third of the way down a bone, narrowing to the joint below, the joint itself as full as the bone's end), at rax's rounder girth. The rig, its joints and its lengths are as they were: only the skin over them is new. (The separate soft parts stay, for the tape's small figures, the face camera and gore.)
   const FLESH_SIDES = 10, FLESH_COS = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.cos((j / FLESH_SIDES) * Math.PI * 2)), FLESH_SIN = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.sin((j / FLESH_SIDES) * Math.PI * 2));
   // (A limb's rings, root to end, as [where, how far, radius]: `where` 0, 1 and 2 are the stretch from the root in the trunk to the shoulder or the hip, the upper bone and the lower bone; -1 and -2 are the bends at the shoulder or the hip and at the elbow or the knee, `how far` through each. The forearm stays under 0.061 m, well inside the wrist's face, which stands WRIST.proud off its line.)
@@ -1249,7 +1266,7 @@ export async function createView(canvas) {
   const fleshScratch = new Float64Array(12);
   // (A point of the trunk as the trunk is leaned and rolled, in the body's own turned frame: draw's roll, then its pitch, project.mjs.)
   const trunkTurn = (fl, x, y, z, out, at) => { const rx = x * fl.cr - y * fl.sr, ry = x * fl.sr + y * fl.cr; out[at] = rx; out[at + 1] = ry * fl.cp - z * fl.sp; out[at + 2] = ry * fl.sp + z * fl.cp; };
-  const fleshShade = (fl, at, nx, ny, nz) => { const d = nx * SOFT_LIGHT[0] + ny * SOFT_LIGHT[1] + nz * SOFT_LIGHT[2], s = Math.min(1, 0.7 + 0.34 * Math.max(0, d)); fl.C[at] = fl.ink[0] * s; fl.C[at + 1] = fl.ink[1] * s; fl.C[at + 2] = fl.ink[2] * s; };
+  const fleshShade = (fl, at, nx, ny, nz) => { const d = nx * SOFT_LIGHT[0] + ny * SOFT_LIGHT[1] + nz * SOFT_LIGHT[2], s = Math.min(1, 0.7 + 0.34 * Math.max(0, d)); const ink = fl.inks || fl.ink, i = fl.inks ? at : 0; fl.C[at] = ink[i] * s; fl.C[at + 1] = ink[i + 1] * s; fl.C[at + 2] = ink[i + 2] * s; };
   // (One limb's rings from its four points, J0 the root to J3 the wrist or ankle, all in the body's frame.)
   const fleshLimbRings = (fl, k) => {
     const form = FLESH_LIMBS[k], J = fl.joints, o = k * 12, P = fl.P, D = fleshScratch;
@@ -1296,7 +1313,8 @@ export async function createView(canvas) {
   };
   // (A body's skin: its own vertex array, made once with the seat's colour and its cloth, and written over each frame. The rows are joined as a soft part's are, swathe above. Each corner the array draws is one of the skin's points, `map`; a few corners far out at the start, never moved, keep the array's bounds (planet.mjs ballOf, kept for an array once) wide enough for any reach of its limbs.)
   const fleshes = new Map();
-  const fleshFor = (key, color) => {
+  const fleshFor = (key, figure) => {
+    const { color, torsoInk } = figure;
     let fl = fleshes.get(key);
     if (fl) return fl;
     fl = { P: new Float32Array(FLESH_COUNT * 3), C: new Float32Array(FLESH_COUNT * 3), joints: new Float64Array(48), on: new Uint8Array(4), limbAt: [], ink: rgb(color), ox: 0, oy: 0, oz: 0, yaw: 0, cy: 1, sy: 0, cp: 1, sp: 0, cr: 1, sr: 0 };
@@ -1308,6 +1326,10 @@ export async function createView(canvas) {
     fleshPose(fl, 0, 0, 0, 0, 0, 0);
     for (const s of [1, -1]) { fleshLimb(fl, s === 1 ? 1 : 0, [0.27 * s, 1.27, 0], [0.29 * s, 0.97, -0.03], [0.3 * s, 0.69, 0.02]); fleshLimb(fl, s === 1 ? 3 : 2, [0.125 * s, 0.74, 0], [0.125 * s, 0.4, 0.07], [0.125 * s, 0.075, 0]); }
     fleshWrite(fl);
+    if (typeof torsoInk === 'function') {
+      fl.inks = new Float32Array(fl.P.length);
+      for (let i = 0; i < fl.P.length; i += 3) fl.inks.set(rgb(torsoInk(fl.P.subarray(i, i + 3))), i);
+    }
     const ids = [];
     const corner = (id) => [fl.P[id * 3], fl.P[id * 3 + 1], fl.P[id * 3 + 2]];
     fl.made = model(({ tri, hull }) => {
@@ -1372,13 +1394,6 @@ export async function createView(canvas) {
   // 🩸 Gore (gore.mjs): the same parts, centred so a flying one spins about
   // itself, with a red cut where it came away; drops; three splats.
   const RED = 0xa8101c, DARK = 0x5c0610;
-  const gibFighters = COLORS.map((color) => ({
-    // (The soft parts themselves, moved to centre on their middles, the cut a red disc where each came away.)
-    'gib-torso': model(({ tri, box }) => { swathe(tri, SOFT.torso, color, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
-    'gib-head': model(({ tri, box }) => { swathe(tri, SOFT.head, headInk, [0, -1.59, 0]); box(0, -0.2, 0, 0.16, 0.02, 0.14, RED, DARK, RED); }), // (the neck)
-    'gib-limb': model(({ tri, box }) => { swathe(tri, SOFT.limb, color, [0, 0.225, 0]); box(0, 0.21, 0, 0.1, 0.02, 0.1, RED, DARK, RED); }),
-    'gib-hand': model(({ tri }) => swathe(tri, SOFT.hand, (p) => (p[1] < -0.065 ? color : PAPER))),
-  }));
   const goreModels = {
     'gib-meat': model(({ box }) => { box(0, 0, 0, 0.14, 0.11, 0.12, RED, DARK, 0xd4303c); box(0.04, 0.05, 0, 0.06, 0.05, 0.06, 0xf0e6d8, 0xc8b8a0, 0xf0e6d8); }),
     drop: model(({ box }) => box(0, 0, 0, 0.045, 0.045, 0.045, RED, DARK, 0xd02030)),
@@ -1661,13 +1676,13 @@ export async function createView(canvas) {
   const armOf = (i) => { const c = seatColor(i); if (!arms.has(c)) arms.set(c, model(({ box }) => box(0, 0, 0.5, 0.2, 0.24, 1, c, INK, PAPER))); return arms.get(c); };
   const armBar = model(({ box }) => box(0, 0, 0.5, 0.2, 0.2, 1, 0xf2f2f2, 0xcfcfcf, 0xe2e2e2));
   // 👹 A head, four ways: jaw shut or open, and the fire inside it low or high (seen through its eyes and the back of its mouth). Meaner than it was: slanted brows, a wider mouth, teeth above and below.
-  const lowerFace = model(({ tri, quad }) => {
+  const makeLowerFace = color => model(({ tri, quad }) => {
     const bridge = [0, 0.046, 0], tip = [0, 0.012, -0.022];
     const left = [-0.021, 0.002, 0], right = [0.021, 0.002, 0];
-    tri(bridge, left, tip, 0xddd4cb); tri(bridge, tip, right, 0xf5eade);
-    tri(left, right, tip, 0xa89893);
-    quad([-0.036, -0.017, 0], [-0.021, -0.01, -0.006], [0.021, -0.01, -0.006], [0.036, -0.017, 0], 0xb59294);
-    tri([-0.036, -0.017, 0], [0, -0.026, -0.007], [0.036, -0.017, 0], 0xcca6a3);
+    tri(bridge, left, tip, color == null ? 0xddd4cb : tint(color, .87)); tri(bridge, tip, right, color == null ? 0xf5eade : tint(color, 1));
+    tri(left, right, tip, color == null ? 0xa89893 : tint(color, .65));
+    quad([-0.036, -0.017, 0], [-0.021, -0.01, -0.006], [0.021, -0.01, -0.006], [0.036, -0.017, 0], color == null ? 0xb59294 : tint(color, .7));
+    tri([-0.036, -0.017, 0], [0, -0.026, -0.007], [0.036, -0.017, 0], color == null ? 0xcca6a3 : tint(color, .79));
   });
   const arrival = model(({ box }) => {
     for (let i = 0; i < 8; i++) {
@@ -1838,7 +1853,13 @@ export async function createView(canvas) {
   // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
   let camAt = 0, camDt = 0, camFrom = null, bobPhase = 0, bobAmount = 0, bobUp = 0, bobSide = 0, swayYaw = 0, swayPitch = 0, bobCalm = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
   const limbs = new Map();
-  const limbOf = (i) => { const c = seatColor(i); if (!limbs.has(c)) limbs.set(c, wearAll(model(({ box }) => box(0, 0, 0.5, 0.3, 0.32, 1, c, INK, PAPER)), MATERIAL.cloth, 0.5)); return limbs.get(c); }; // (an arm's one bone, a unit long: drawn its own length, so it is as thick as a third of that)
+  const limbOf = (color) => {
+    if (!limbs.has(color)) {
+      if (limbs.size >= 64) limbs.delete(limbs.keys().next().value);
+      limbs.set(color, wearAll(model(({ box }) => box(0, 0, 0.5, 0.3, 0.32, 1, color, INK, PAPER)), MATERIAL.cloth, 0.5));
+    }
+    return limbs.get(color);
+  };
   let aimMeet = 20; // (how far along the body's sightline the third-person camera looks, eased)
   let aimReach = 0; // (how far from the middle the crosshair's corners went last frame: what is written round it stands clear of them)
   let callShown = null; // 📞 { text, until, since }: the line the caller's picture is up for
@@ -2410,8 +2431,8 @@ export async function createView(canvas) {
   // 📼 The tape, on the wrist's own face (2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... can we fix that once and for all and make it diagetic"). The room the tape was taken in is drawn a second time, from the tape's own camera and with everyone where the tape has them, into the end of the frame's triangles; those are then cut to that camera's picture and laid inside the four corners the face has in this one (wrist.mjs insetTriangles, as the face cam is cut into its square below). So the tape is a thing in the room, as large as the face is, with the room that is there now all round it at any distance; nothing is painted over the world for it, and the world is not changed for the tape's. `live` is what the page hands over: { players, me, heads, orbit, boom }.
   //   It is drawn only on a face of TAPE_COLS columns and up (the wrist raised to the eye, or gone in to): farther off the face shows the tape as its map, which costs nothing.
   //   A body in the tape is its trunk, head and eyes, leaned as it goes, on legs and arms that swing by its stride (not the stepping gait of a body in the room: a figure this small is read by its stride).
-  const tapeBody = (fd, p, i, now) => {
-    const f = fighters[i % fighters.length], yaw = (p.yaw * Math.PI) / 180, base = p.y - CFG.eyeHeight, rig = rigOf(`tape:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
+  const tapeBody = (fd, p, i, now, f) => {
+    const yaw = (p.yaw * Math.PI) / 180, base = p.y - CFG.eyeHeight, rig = rigOf(`tape:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
     fd(f.torso, p.x, base, p.z, yaw, rig.lean, 1, rig.tilt);
     fd(f.head, p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
     fd(eyeFor(p, i, now, null), p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
@@ -2449,17 +2470,21 @@ export async function createView(canvas) {
     const deep = 0.012 + 0.12 * wristIn, range = projector.range;
     const quad = spots.map((c) => ({ x: c.x, y: c.y, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
     // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
-    const tall = wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
+    const tall = live.forward ? 0.70 : wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
     if (tall < 1) { quad[3] = mix(quad[0], quad[3]); quad[2] = mix(quad[1], quad[2]); }
-    const start = scene.triangleCount, shot = tapeCamera(follow, live);
+    const start = scene.triangleCount;
+    const shot = live.forward
+      ? { eye: follow, aim: along(follow, direction(follow.yaw, follow.pitch), 10) }
+      : tapeCamera(follow, live);
     tapecam.camera(shot.eye, shot.aim, WRIST.w / (WRIST.h * tall));
     const fd = (...a) => tapecam.draw(...a);
     now = (live.time ?? worldTime) * 1000;
     worldTime = now / 1000;
     (live.players || []).forEach((q, i) => {
+      if (live.forward && i === live.as) return;
       const corpse = !q?.alive && live.parts?.some(g => g.seat === i);
       const p = i === live.as && !corpse ? follow : q;
-      if (p?.alive && Number.isFinite(p.x)) tapeBody(fd, p, i, now);
+      if (p?.alive && Number.isFinite(p.x)) tapeBody(fd, p, i, now, fighterFor(i, live.members?.find(m => m.seat === i)?.colors));
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
       const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
@@ -2469,7 +2494,7 @@ export async function createView(canvas) {
       else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
     }
     for (const g of live.parts || []) {
-      const fig = g.seat == null ? null : g.part.startsWith('gib-') ? gibFighters[g.seat % gibFighters.length] : fighters[g.seat % fighters.length];
+      const fig = g.seat == null ? null : fighterFor(g.seat, live.members?.find(m => m.seat === g.seat)?.colors);
       const m = fig?.[g.part] || goreModels[g.part];
       if (m) fd(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
     }
@@ -2577,7 +2602,7 @@ export async function createView(canvas) {
     lockCursor = null,
     screenCursor = null,
     wristTab = null, // 📑 the wrist's tab now: 'replay', 'scores' or 'game' (client.mjs)
-    safetyNotice = false, wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
+    wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
     wristPressure = 0, wristPushHint = '',
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
     scanner = false,
@@ -2606,7 +2631,6 @@ export async function createView(canvas) {
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
     bikes = [], // 🛵 the bikes standing in the room: [id, x, y, z, yaw, rider, since] (match.mjs snapshot)
     tapTo = null, // 👆 { x, y, z, grab }: where a tap has sent the body
-    stickAim = null, // 🕹️ { x, y, dead }: the look stick as it lies and its deadzone, on a pad
     trigger = null, // 🔫 { curve, breakAt, resetAt, armed, firedAt }: the right trigger's pressure lately, with a gun in hand
     stage = false, // 👹 the room is the stage: painting and building are off
     roof = false, // 🏙️ the room is a roof over a street (a platform): the planet and its hollow are not under it
@@ -2935,8 +2959,10 @@ export async function createView(canvas) {
       eye = { ...eye, y: eye.y + breath };
       aim = { ...aim, y: aim.y + breath };
     }
-    // ⌚ Gone in to the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out"): the eye leaves where it was and comes down to stand a hand's length off the screen on this body's own wrist, looking straight at it, in the room as it is and with everything in it still going on. It stays there while a tape plays on the wrist's face (wristTapeInset), with the room still drawn all round it; put away, it draws back from the wrist to where it was. The screen is where it was drawn last frame: a body with its wrist up is standing still.
-    wristShown = wristTape;
+    const front = deckIn && wristTab === 'front' && !xr && me?.alive ? {
+      forward: true, me, as: seat, members, players, heads, objects, items, rockets, bullets, balls, drones, bikes,
+    } : null;
+    wristShown = front ? { live: front } : wristTape;
     // 🧩 The menu's piece, with what only the view has for it: the room's kills and deaths (most kills first, this page's own line in white) and the time.
     if (wristPiece && seat >= 0 && !xr) {
       const own = self?.handle?.toLowerCase() || null, t = new Date();
@@ -2950,16 +2976,12 @@ export async function createView(canvas) {
     wristIn += Math.max(-wristStep, Math.min(wristStep, wristTarget - wristIn));
     if (wristIn < 0.003) wristIn = 0;
     const wristK = wristSeen && !replaying && !xr ? wristIn : 0;
-    if (wristK) {
-      // (2026-11-30, @jeffrey: "i thought it would be like zooming into the players wrist": out of the body's own eye the way in goes round, wrist.mjs wristPath: back out of the head and up behind the left shoulder, where the body and its raised arm are seen, and down over the shoulder to the wrist. The eye turns to the wrist sooner than it gets there, so the wrist is in the middle of the picture for most of the way.)
-      const turned = Math.min(1, wristK * 1.8);
-      const carriedNow = me?.alive === false ? wristSeen : carried(wristSeen, wristSeen.from, me);
-      // 🫧 (The eye goes by the wrist with the body's step let out of it: each step lifts and rolls the arm, and the eye that followed it bounced with it, 2026-11-29: "the wrist bounce / headbobble is so extreme". Eased toward the arm's wrist at about a tenth of a second; where the body has gone, it is carried as it goes.)
-      wristSteady = wristSteady && wristIn > 0.003 ? mixPose(carried(wristSteady, wristSteady.from, me) || wristSteady, carriedNow, Math.min(1, (camDt || 0.016) * 9)) : carriedNow;
-      wristSteady.from = me ? { x: me.x, y: me.y, z: me.z, yaw: me.yaw } : null;
-      const seen = wristSteady; // 🏃 (the wrist as it is now, the body having gone on since it was drawn: wrist.mjs)
-      eye = wristPath(eye, seen, wristK, { me, third: third || me?.alive === false });
-      aim = { x: aim.x + (seen.x - aim.x) * turned, y: aim.y + (seen.y - aim.y) * turned, z: aim.z + (seen.z - aim.z) * turned };
+    if (wristK && third && me) {
+      const dir = direction(me.yaw, me.pitch);
+      for (const k of ['x', 'y', 'z']) {
+        eye[k] += (me[k] - eye[k]) * wristK;
+        aim[k] += (me[k] + dir[k] * 20 - aim[k]) * wristK;
+      }
     }
     const freeLook = !xr && !scheme?.camera && orbit <= 0;
     projector.camera(eye, aim, aspect, roll, freeLook ? LOOK_FOV : undefined);
@@ -3013,17 +3035,9 @@ export async function createView(canvas) {
         projector.shiftY = f * (1 - (2 * box.y + box.h) / H);
       }
     } else { screenFrame = null; frameLayoutKey = ''; }
-    // Zoom changes the apparent distance used for detail as well as the projection.
-    // ⌚ (At the wrist the lens closes until the screen's face takes as much of the picture as a tape does: wrist.mjs wristZoom. Its grid is chosen by this zoom too, so it sharpens as the lens closes on it.)
-    const zoom = (orbit <= 0 ? nearZoom : 1) * (wristK ? 1 + (wristZoom(projector.sx, projector.sy) - 1) * wristK * wristK * wristK : 1); // (the lens closes late: on the way in the room and the body are seen wide, and only the last of it closes on the face)
+    const zoom = orbit <= 0 ? 1 + (nearZoom - 1) * (1 - wristK) : 1;
     projector.sx *= zoom;
     projector.sy *= zoom;
-    if (wristCursor && wristK && nearZoom > 1) {
-      // Offset the enlarged face by the extra travel of the pixel under the pointer.
-      const pan = (1 - 1 / nearZoom) * wristK / (2 * WRIST.eye);
-      projector.shiftX -= wristCursor.x * WRIST.w * projector.sx * pan;
-      projector.shiftY -= wristCursor.y * WRIST.h * projector.sy * pan;
-    }
     // 📼 (No tape takes the picture any more, and nothing is painted round one: a death's own was drawn small in the middle of a dark set, with the room put away for it, until 2026-11-30. Every tape is on the wrist's screen now, in the room: wristTapeInset.)
     if (xr) {
       // 🪑 (The room on a table: the eye is over it, as far off as the head is from the table, times the room's smallness. immersive.mjs tableEye.)
@@ -3492,7 +3506,7 @@ export async function createView(canvas) {
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
           // 🔫 In first person the thing is held by the body's own right arm, where that arm is: from the shoulder (under the eye and to its right, where it is in third person) an upper arm down to an elbow and a forearm on to the grip, the hand on it. Two bones of fixed length, the elbow where they meet, low and out to the side. It is the arm seen from the eye it belongs to. (It was one bar that came in from the corner of the view, joined to nothing.)
           if (it.holder === seat && !third && !xr && me) {
-            const fl = fighters[seat % fighters.length], side = direction(me.yaw - 90), fwd = direction(me.yaw, 0);
+            const fl = fighterFor(seat, members.find(m => m.seat === seat)?.colors), side = direction(me.yaw - 90), fwd = direction(me.yaw, 0);
             const S = [me.x + side.x * 0.27 - fwd.x * EYE_AHEAD, me.y - CFG.eyeHeight + 1.27, me.z + side.z * 0.27 - fwd.z * EYE_AHEAD], G = [at.x, at.y - 0.07, at.z];
             const L1 = 0.33, L2 = 0.33, v = [G[0] - S[0], G[1] - S[1], G[2] - S[2]], far = Math.min(L1 + L2 - 0.005, Math.max(0.05, Math.hypot(...v))), n = v.map((c) => c / (Math.hypot(...v) || 1));
             const mid = (L1 * L1 - L2 * L2 + far * far) / (2 * far), out = Math.sqrt(Math.max(0, L1 * L1 - mid * mid));
@@ -3500,8 +3514,8 @@ export async function createView(canvas) {
             let pole = [side.x, -0.4, side.z]; const along2 = pole[0] * n[0] + pole[1] * n[1] + pole[2] * n[2];
             pole = pole.map((c, i) => c - n[i] * along2); const pl = Math.hypot(...pole) || 1;
             const E = S.map((c, i) => c + n[i] * mid + (pole[i] / pl) * out);
-            const bone = (a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2], length = Math.hypot(dx, dy, dz); if (length > 0.01) projector.draw(limbOf(seat), a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length); };
-            bone(S, E); bone(E, G);
+            const bone = (a, b2, ink) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2], length = Math.hypot(dx, dy, dz); if (length > 0.01) projector.draw(limbOf(ink), a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length); };
+            bone(S, E, fl.armInk); bone(E, G, fl.endInk);
             draw(fl.hand, at.x, at.y - 0.09, at.z, yaw, pitch);
           }
         }
@@ -3748,7 +3762,7 @@ export async function createView(canvas) {
       gore.step(dt, goreSolids(solidObjects), half, scheme ? null : slabOf(half));
       recordedParts = gore.draws();
       for (const g of recordedParts) {
-        const fig = g.seat === undefined ? null : g.part.startsWith('gib-') ? gibFighters[g.seat % gibFighters.length] : fighters[g.seat % fighters.length];
+        const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat)?.colors);
         const m = fig?.[g.part] || goreModels[g.part];
         if (m) draw(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
       }
@@ -3769,7 +3783,7 @@ export async function createView(canvas) {
       let p = far || (i === seat && me ? me : players[i]);
       if (!p?.alive) continue;
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)
-      const f = fighters[i % fighters.length],
+      const f = fighterFor(i, far ? far.colors : members.find(m => m.seat === i)?.colors),
         yaw = (p.yaw * Math.PI) / 180;
       let base = p.y - CFG.eyeHeight - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
@@ -3793,7 +3807,7 @@ export async function createView(canvas) {
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
-        const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${i % fighters.length}`, COLORS[i % COLORS.length]);
+        const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
         fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
         const headed = i === seat && !far && wristIn > 0 && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
@@ -3801,7 +3815,7 @@ export async function createView(canvas) {
           const visible = Math.min(1, (-p.pitch - 48) / 30), depth = 0.21;
           const drop = depth * (1.43 - 0.43 * visible) / projector.sy;
           const fwd = projector.forward, up = projector.up;
-          draw(lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
+          draw(f.lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
             eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible / projector.sy);
         }
         if (headed) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
@@ -3878,20 +3892,26 @@ export async function createView(canvas) {
             for (let k = 0; k < 3; k++) { to[k] += (held[k] - to[k]) * ready; pole[k] += (low[k] - pole[k]) * ready; }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
+          const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
+          const fw = projector.forward;
+          const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, nearZoom, wristCursor) : null;
+          if (raised) for (let k = 0; k < 3; k++) {
+            elbow[k] += (raised.elbow[k] - elbow[k]) * lockK;
+            wrist[k] += (raised.wrist[k] - wrist[k]) * lockK;
+          }
           fleshLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
           const hand = wristHand({ elbow, wrist });
           draw(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
           if (side === -1) {
-            // ⌚ Gone in to, the face is where the eye reads it: straight ahead of the eye, square to it, as far off as the eye stands from a wrist (2026-11-29, @jeffrey: "track the screen to the viewport … perfect in sync regardless of the body movement"). On the way in and out it goes from the arm to there and back, so it comes up with the arm and is held still in front of the eye once there.
-            const lockK = !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0, f0 = projector.forward;
-            const pose = lockK > 0 ? mixPose(worn, poseAt([eye.x + f0[0] * WRIST.eye, eye.y + f0[1] * WRIST.eye, eye.z + f0[2] * WRIST.eye], [-f0[0], -f0[1], -f0[2]]), lockK) : worn;
+            const pose = raised ? mixPose(worn, poseAt(raised.center, fw.map(v => -v)), lockK) : worn;
+            pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             bone(wristBand, worn.on, elbow);
-            draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
+            draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             const mine = !far && i === seat && !replaying;
-            draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
+            draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom * pose.scale, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
           }
@@ -4770,10 +4790,13 @@ export async function createView(canvas) {
     goalBand = null;
     // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
     const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
-    // ⌚ In at the wrist its face fills most of the picture: what the goal says and points with stands outside the face, over it and round it, never on it (2026-11-29, @jeffrey: "when we are in wrist screen mode indicators like the gun pickup or mission indicators should exist outside screen"). The face's half width and half height on the screen, as wristZoom makes them.
-    const faceHalf = wristIn > 0.6 && !xr ? (() => { const hh = Math.round(Math.min((WRIST.fill * H) / 2, (WRIST.fill * W * WRIST.h) / (2 * WRIST.w))); return { hh, hw: Math.round((hh * WRIST.w) / WRIST.h) }; })() : null;
+    const faceCorners = wristIn > 0.6 && wristDrawn && !xr ? wristCorners(wristDrawn).map(v => projector.project(...v)) : null;
+    const faceBounds = faceCorners?.every(Boolean) ? (() => {
+      const xs = faceCorners.map(p => p.x * W / 2), ys = faceCorners.map(p => p.y * H / 2);
+      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.max(...ys), bottom: Math.min(...ys) };
+    })() : null;
     if (goal && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
-      const { unit } = hud, clear = faceHalf ? Math.min(H / 2 - 18 * unit, faceHalf.hh + 4 * unit) : Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
+      const { unit } = hud, clear = Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
       // (One word, upright: the first of what there is to do (grab, kill, wave), and beside the crosshair the number that goes with it. Whole sentences and words turned on their sides round the aim were too much to read there.)
       // ✳️ (A goal that has a symbol is its symbol alone, with no word beside it, 2026-11-29. One without a symbol is still said in its word.)
       const word = goal.symbol ? [] : [{ text: goal.whole ? goal.text : goal.text.split(' ')[0].replace(/[^a-z]/gi, ''), color: goal.color }], num = (goal.count || '').match(/\d+/)?.[0];
@@ -4801,7 +4824,7 @@ export async function createView(canvas) {
         // Enemy goals use the marker at the enemy's location.
         if (goal.symbol && goal.tag !== 'head' && goal.tag !== 'clock') {
           const jx = Math.round(Math.sin(now / 37) * 1.3) * unit, jy = Math.round(Math.cos(now / 29) * 1.3) * unit, ink = Math.floor(now / 130) % 4 === 0 ? 0xffffff : goal.color;
-          if (!goal.at) drawSymbol(rect, goal.symbol, -4 * unit + jx, (faceHalf ? out + 8 * unit : 4 * unit) + jy, unit, ink); // (📍 a goal with a place has its mark there, not in the crosshair: below)
+          if (!goal.at) drawSymbol(rect, goal.symbol, -4 * unit + jx, 4 * unit + jy, unit, ink); // (📍 a goal with a place has its mark there, not in the crosshair: below)
           // (…and a second, still, after the word: a controller, where one is plugged in.)
           if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);
         }
@@ -4847,7 +4870,7 @@ export async function createView(canvas) {
         if (inView) {
           x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit;
           const fromMiddle = Math.hypot(x, y - 10 * unit);
-          if (!faceHalf) { if (fromMiddle < 24 * unit) x = y = null; else if (fromMiddle < 64 * unit) fading = 1; }
+          if (!faceBounds) { if (fromMiddle < 24 * unit) x = y = null; else if (fromMiddle < 64 * unit) fading = 1; }
         }
         else if (!inView) {
           if (ahead < 0 && Math.abs(rx) < 0.01) rx = 0.01; // (straight behind: the right edge)
@@ -4858,10 +4881,6 @@ export async function createView(canvas) {
           x = ax * k; y = ay * k;
         }
         if (x !== null) {
-        if (faceHalf && Math.abs(x) < faceHalf.hw + 12 * unit && Math.abs(y) < faceHalf.hh + 12 * unit) { // (⌚ off the face, out the way it lies)
-          const n = Math.hypot(x, y) || 1, ax = x / n || 1, ay = y / n, k = 1 / Math.max(Math.abs(ax) / (faceHalf.hw + 12 * unit), Math.abs(ay) / (faceHalf.hh + 12 * unit));
-          x = Math.max(-padX, Math.min(padX, ax * k)); y = Math.max(-padY, Math.min(padY, ay * k));
-        }
         x = Math.round(x / unit) * unit; y = Math.round(y / unit) * unit;
         const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
         markers.push(model(({ rect: worldRect, small }) => {
@@ -4963,13 +4982,13 @@ export async function createView(canvas) {
           return (Math.round(70 + 185 * r) << 16) | (Math.round(70 + 185 * g) << 8) | Math.round(70 + 185 * b);
         };
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
-        const size = (n + 2) * unit, width = size + 2 * unit, height = size + 21 * unit;
+        const size = (n + 2) * unit, width = size + 11 * unit, height = size + 12 * unit;
         if (n && width < W * 0.2 && height < H * 0.33) {
           const at = hudPack.reserve('invite', 'tr', width, height);
           inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect }) => {
-            const rect = flip(worldRect), left = at.x + unit - W / 2, top = H / 2 - at.y - unit;
+            const rect = flip(worldRect), left = at.x + 10 * unit - W / 2, top = H / 2 - at.y - unit;
             rect(left, top - size - 2 * unit, 0.000004, size + 2 * unit, size + 2 * unit, INK); // (the code's own shadow, a square down and across, as every letter has)
             rect(left, top - size, 0.000002, size, size, 0xffffff);
             cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
@@ -4982,22 +5001,27 @@ export async function createView(canvas) {
               const lamp = (k + Math.floor(now / 110)) % 3 === 0, swap = Math.floor(now / 900) % 2;
               rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, lamp ? 0xfff3c4 : (k + swap) % 2 ? 0xff2e88 : 0xffb300);
             }
-            // Two pixel-aligned lines share the full width of the QR border.
-            const foot = top - size - 2 * unit;
-            rect(left - unit, H / 2 - at.y - at.h, 0.000003, width, 18 * unit, 0x2b1640);
-            ['play at', 'RAX.ac'].forEach((word, line) => {
+            // Rotate the side label clockwise so it reads from top to bottom.
+            const bottom = H / 2 - at.y - at.h;
+            rect(left - unit, bottom, 0.000003, size + 2 * unit, 9 * unit, 0x2b1640);
+            for (const word of ['play at', 'RAX.ac']) {
+              const vertical = word === 'play at';
               const slack = Math.max(0, size / unit - smallWidth(word));
               let pen = 0;
               [...word].forEach((ch, i) => {
                 const [gw, gh, gx, gy, advance, rows] = chunky[ch];
-                const x = left + (pen + Math.round(slack * i / (word.length - 1))) * unit;
-                const y = foot - (line * 9 + 8 - gy - gh) * unit;
-                const color = !line ? 0xffe066 : i < 3 ? wheel(i / 3 - now / 1700) : 0xff9bd8;
-                for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c))
-                  rect(x + (gx + c) * unit, y - (r + 1) * unit, 0, unit, unit, color);
+                const offset = pen + Math.round(slack * i / (word.length - 1));
+                const ink = vertical ? 0xffe066 : i < 3 ? wheel(i / 3 - now / 1700) : 0xff9bd8;
+                for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
+                  const across = offset + gx + c, down = 8 - gy - gh + r;
+                  const x = vertical ? left - (3 + down) * unit : left + across * unit;
+                  const y = vertical ? top - (1 + across) * unit : bottom + (8 - down) * unit;
+                  if (vertical) rect(x + unit, y - unit, 0.000002, unit, unit, INK);
+                  rect(x, y, 0, unit, unit, ink);
+                }
                 pen += advance;
               });
-            });
+            }
           });
           projector.overlay(m, W, H);
         }
@@ -5573,8 +5597,6 @@ export async function createView(canvas) {
         // rect(left, bottom, w, h): screen x right, y up, whole pixels.
         const rect0 = flip(worldRect);
         const rect = lockCursor || screenCursor ? rect0 : (x, y, z, w, h, color) => rect0(x + cx0, y + cy0, z, w, h, color);
-        if (safetyNotice && !deckIn && !wristPreview && !prompt?.open)
-          drawSpans({ rect, text }, [{ text: 'safety is on', color: 0xffe066 }], 0, -half - 5 * unit, unit, { shadow: INK });
         if (countdown) {
           const digits = goal.count, k = digitUnit;
           const left = -shoutWidth(digits) * k / 2, top = SHOUT_H * k / 2;
@@ -5624,13 +5646,6 @@ export async function createView(canvas) {
           rect(x - t, y - t, 0, 2 * t, 2 * t, 0xffffff);
         };
         // (Over a head the bracket goes round the head, and the point stays where the aim truly is, inside it: a round strikes the very spot the point is on, so a shot is placed, not only landed. Empty-handed the point is the face, above.)
-        // 🕹️ The look stick, small, in the crosshair: a square the size of its deadzone (of a travel that reaches the corners) and a mark where the stick lies; dim inside the deadzone, where it turns nothing, lit outside it.
-        if (stickAim && !sight && !noCross && !afraid && threat === null && !box) {
-          const reach = half - 2 * t, d = Math.max(t, Math.round((stickAim.dead * reach) / t) * t), live = Math.hypot(stickAim.x, stickAim.y) > stickAim.dead, ink = live ? 0x00ffff : 0x5a6072;
-          rect(-d - t, -d - t, 0.000003, 2 * d + t, t, 0x5a6072); rect(-d - t, d, 0.000003, 2 * d + 2 * t, t, 0x5a6072); rect(-d - t, -d - t, 0.000003, t, 2 * d + t, 0x5a6072); rect(d, -d - t, 0.000003, t, 2 * d + t, 0x5a6072);
-          const mx = Math.round((stickAim.x * reach) / t) * t, my = Math.round((-stickAim.y * reach) / t) * t;
-          rect(mx - t, my - t, 0.0000005, 2 * t, 2 * t, ink);
-        }
         if (afraid) { /* the face */ }
         else if (threat !== null || (threatK > 0 && threatCore)) { const px = Math.round(restAt.x * (1 - eased)), py = Math.round(restAt.y * (1 - eased)); rect0(px - 2 * t, py - 2 * t, 0.000002, 4 * t, 4 * t, INK); rect0(px - t, py - t, 0, 2 * t, 2 * t, threat !== null && eased >= 1 ? (Math.floor(now / 110) % 2 ? 0xff3b3b : 0xffffff) : color); } // (the point goes from where it rested to the true aim as the bracket opens, and blinks only once it is there)
         else if (sight) { rect(-2 * t, -2 * t, 0.000002, 4 * t, 4 * t, INK); rect(-t, -t, 0, 2 * t, 2 * t, 0xff2020); }
@@ -5659,8 +5674,10 @@ export async function createView(canvas) {
       const codeSaid = trigger.code ? `$${trigger.code}` : '', rounds = Number.isFinite(ammo) ? ammo : null, kind = trigger.kind || 'pistol';
       if (rounds !== null) magazine = Math.max(rounds, trigger.code === magazineOf ? magazine : 0); magazineOf = trigger.code;
       const at = triggerBox, gx = at.x - W / 2 + 2 * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
-      const fresh = now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
-      const m = model(({ rect: worldRect, text }) => {
+      const safetyAge = now - (trigger.safetyAt ?? -Infinity), safetyFlash = safetyAge < 700;
+      const cock = safetyAge < 200 ? Math.round(3 * Math.sin(Math.PI * safetyAge / 200)) : 0;
+      const fresh = !safetyFlash && now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
+      const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
         // (Every part over a hard shadow, a square down and across, as the screen's letters are: 2026-11-29, @jeffrey: "can the center gun graphic have sharp shadow". The shadows lie behind every part, so one part's shadow never falls on another.)
         const px = (cx, cy, w, h, c, z = 0.000002) => { if (c !== INK) rect(gx + (cx + 1) * unit, y + (cy - 1) * unit, 0.000006, w * unit, h * unit, INK); rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c); };
@@ -5674,7 +5691,7 @@ export async function createView(canvas) {
             px(x + 1, -8 - 1, w, 5, INK, 0.000003); px(x, -8, w, 4, c, 0); px(x, -4, w > 1 ? 1 : w, 1, c, 0);
           }
         }
-        const kick = fresh ? 2 : 0, pull = Math.round(Math.max(0, Math.min(1, trigger.value ?? 0)) * 4), dark = 0x5a5f70, sx = 4 - kick;
+        const kick = fresh ? 2 : cock, pull = Math.round(Math.max(0, Math.min(1, trigger.value ?? 0)) * 4), dark = 0x5a5f70, sx = 4 - kick;
         px(sx, 9, cols + 2, rows + 3, 0x8b90a0); px(sx + 1, 10, cols, rows + 1, 0x1b1e26, 0.000001); // the slide, and the window in it
         // (Each gun is its own from the side, round the same window: the pistol's slide over a raked grip; the SMG's square body with a long magazine under it, a stock folded behind, a stub of barrel and its pink stripe; the shotgun's body with a wooden stock behind, a long barrel over a tube, a wooden grip to pump on it and its red band. 2026-11-28: all three were the pistol.)
         let muzzle = sx + cols + 2, muzzleY = 11;
@@ -5719,6 +5736,12 @@ export async function createView(canvas) {
           const thin = 1 - t / (smokeFor / 1000), rise = Math.round(t * 14), drift = Math.round(Math.sin(t * 5 + k) * 2 + t * 3), r = 1 + Math.floor(t * 2.5);
           if (thin <= 0 || (k / 7 > thin)) continue; // (fewer puffs as it thins)
           px(muzzle + 1 + drift, muzzleY + 3 + rise, r, r, t < 0.15 ? 0xd8d0c0 : 0xa8acb8, 0);
+        }
+        if (safetyFlash) {
+          const label = 'safety on', plate = smallWidth(label) + 2, center = sx + 1 + cols / 2;
+          px(Math.floor(center - plate / 2), 9, plate, 9, 0x272331, 0.0000005);
+          small(label, gx + center * unit, y + 16 * unit, 0, unit, safetyAge < 180 ? 0xfff5bb : 0xffbd51);
+          return;
         }
         px(sx + 1, 10 + Math.round(rows * trigger.breakAt), cols, 1, 0xff5a5f, 0.0000005);
         const curve = trigger.curve.length > 1 ? trigger.curve.slice(-cols) : [trigger.value ?? 0, trigger.value ?? 0], from = cols - curve.length;
@@ -5889,7 +5912,7 @@ export async function createView(canvas) {
       // (Not the KidLisp walls: a billboard forty metres off is thousands of faces, and every one of them was turned, cut to the cam's little square and thrown away, each frame, to be a few pixels behind a head.)
       for (const o of objects)
         if (!o.item && o.geometry.format === OBJECT_FORMAT) fd(sourceFrame(o.geometry, worldTime).vertices, o.x, 0, o.z);
-      const fs = fighters[Math.max(0, face.seat) % fighters.length];
+      const fs = fighterFor(face.seat, members.find(m => m.seat === face.seat)?.colors);
       fd(fs.torso, me.x, base, me.z, yawR, lean);
       // (Its shoulders: the tops of its two upper arms, hanging from where the world hangs them.)
       for (const s of [-1, 1]) fd(fs.upperArm, me.x + ahead.z * 0.27 * s + ahead.x * NECK * Math.sin(lean) * 0.92, base + 1.27 * Math.cos(lean), me.z - ahead.x * 0.27 * s + ahead.z * NECK * Math.sin(lean) * 0.92, yawR, Math.PI / 2);
@@ -6616,13 +6639,8 @@ export async function createView(canvas) {
     }
     if (markers.length) {
       const blocked = [...hudPack.taken, ...markerObstacles, ...(screenFrame ? [screenFrame] : [])];
-      if (faceHalf && (wristDrawn || wristSeen)) {
-        const corners = wristCorners(wristDrawn || wristSeen).map(sceneSpot);
-        if (corners.every(Boolean)) {
-          const xs = corners.map(p => (1 + p.x) * W / 2), ys = corners.map(p => (1 - p.y) * H / 2);
-          blocked.push({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
-        }
-      }
+      if (faceBounds) blocked.push({ x: W / 2 + faceBounds.left, y: H / 2 - faceBounds.top,
+        w: faceBounds.right - faceBounds.left, h: faceBounds.top - faceBounds.bottom });
       for (const mesh of markers) {
         const rect = hudBounds(mesh, W, H), at = placeMarker(W, H, rect, blocked, 2 * hud.unit);
         if (!at) continue;

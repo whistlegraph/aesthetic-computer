@@ -1,11 +1,11 @@
 // 🌫️ The bed under everything (sfx.mjs ambientMix): finite and in range whatever the world hands it, and moving the right way.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ambientMix, AMBIENT_RANGE as R } from '../sfx.mjs';
+import { Sfx, ambientMix, AMBIENT_RANGE as R } from '../sfx.mjs';
 
 const ranges = {
   'wind.freq': R.wind, 'whistle.freq': R.whistle, 'city.freq': R.city, 'rush.freq': R.rush, 'rain.freq': R.rain,
-  'drone.freq': R.drone, 'drone.cut': R.cut, 'rub.cut': R.cut, 'rub.freq': [26, 70], 'whistle.pan': [-0.8, 0.8],
+  'drone.freq': R.drone, 'rub.freq': [26, 70], 'whistle.pan': [-0.8, 0.8],
   'wind.q': R.q, 'whistle.q': R.q,
 };
 function check(mix, label) {
@@ -14,7 +14,7 @@ function check(mix, label) {
   walk(mix, '');
   for (const [name, v] of seen) {
     assert.ok(typeof v === 'number' && Number.isFinite(v), `${label}: ${name} is ${v}`);
-    const [lo, hi] = name.endsWith('.gain') ? R.gain : name === 'bus' ? R.bus : name === 'tension' ? R.tension : ranges[name];
+    const [lo, hi] = name.endsWith('.gain') ? R.gain : name === 'tension' ? R.tension : ranges[name];
     assert.ok(v >= lo && v <= hi, `${label}: ${name} = ${v} outside ${lo}..${hi}`);
   }
 }
@@ -25,7 +25,7 @@ test('finite and in range for missing, broken and extreme input', () => {
   check(ambientMix({}), 'empty');
   check(ambientMix(null ?? undefined), 'undefined');
   const bad = [NaN, undefined, null, Infinity, -Infinity, 1e300, -1e300, 0, 'gale', {}];
-  const keys = [...Object.keys(base), 'side', 'sinceShot'];
+  const keys = [...Object.keys(base), 'side'];
   for (const k of keys) for (const v of bad) check(ambientMix({ ...base, [k]: v }), `${k}=${String(v)}`);
   for (const v of bad) check(ambientMix(Object.fromEntries(keys.map((k) => [k, v]))), `all=${String(v)}`);
   check(ambientMix({ ...base, wind: 1e9, gust: 1e9, rain: 1, snow: 1, speed: 1e6, fall: 1e6, near: 0, heads: 1e6, waiting: 1, health: 0, exposure: 1, time: 1e15 }), 'everything at once');
@@ -48,7 +48,7 @@ test('the city is below, busier by day; the drone is lower by night', () => {
   assert.equal(ambientMix({ ...base, height: 60 }).city.gain, 0);
   assert.ok(ambientMix({ ...base, day: 1 }).city.gain > ambientMix({ ...base, day: 0 }).city.gain);
   const night = ambientMix({ ...base, day: 0, time: 0 }), noon = ambientMix({ ...base, day: 1, time: 0 });
-  assert.ok(night.drone.freq < noon.drone.freq && night.drone.gain > noon.drone.gain && night.drone.cut < noon.drone.cut);
+  assert.ok(night.drone.freq < noon.drone.freq && night.drone.gain > noon.drone.gain);
 });
 
 test('the body rushes with speed and a fall; rain is heard', () => {
@@ -72,11 +72,33 @@ test('danger is tension: heads near, a wave waiting, health low', () => {
   assert.ok(tense.tension > 0.9 && tense.rub.gain > 0 && tense.drone.freq < calm.drone.freq);
 });
 
-test('the bed bows out under a shot and comes back', () => {
-  assert.ok(ambientMix({ ...base, sinceShot: 0 }).bus < 0.4);
-  assert.ok(ambientMix({ ...base, sinceShot: 0.5 }).bus < ambientMix({ ...base, sinceShot: 1 }).bus);
-  assert.equal(ambientMix({ ...base, sinceShot: 5 }).bus, 1);
-  assert.equal(ambientMix(base).bus, 1);
+test('shots and deaths lower the environment on the audio clock, and repeated events renew the hold', () => {
+  const sfx = new Sfx(), calls = [];
+  const gain = {
+    cancelAndHoldAtTime: (t) => calls.push(['hold', t]),
+    setTargetAtTime: (...args) => calls.push(args),
+  };
+  sfx.audio = { state: 'running', currentTime: 2, createGain: () => ({ gain, connect() {} }) };
+  sfx.noise = sfx.voice = () => {};
+  sfx.smash = () => null;
+  sfx.shot();
+  sfx.audio.currentTime = 2.1;
+  sfx.frag();
+  for (const [i, t] of [2, 2.1].entries()) {
+    const [hold, dip, release] = calls.slice(i * 3, i * 3 + 3);
+    assert.deepEqual(hold, ['hold', t]);
+    assert.ok(dip[0] < 0.3 && dip[1] === t && dip[2] <= 0.01);
+    assert.ok(release[0] === 1 && release[1] >= t + 0.15 && release[2] < 0.5);
+  }
+});
+
+test('rain patters in uneven clusters and passing traffic swells more slowly', () => {
+  const levels = Array.from({ length: 150 }, (_, i) => ambientMix({ ...base, rain: 1, time: i / 10 }));
+  for (const name of ['city', 'rain']) {
+    const gains = levels.map(m => m[name].gain);
+    assert.ok(Math.max(...gains) > 1.8 * Math.min(...gains));
+  }
+  assert.equal(ambientMix({ ...base, rain: 0 }).rain.gain, 0);
 });
 
 test('quiet: every layer at its loudest together stays under a pistol chip voice', () => {
@@ -87,7 +109,7 @@ test('quiet: every layer at its loudest together stays under a pistol chip voice
   assert.ok(ambientMix(base).wind.gain < 0.014, 'a usual day is under the chip');
 });
 
-test('nothing keeps time: the drift has no period under a minute', () => {
+test('the wind filter drifts between gusts without a short repeating period', () => {
   const at = (t) => ambientMix({ ...base, wind: 8, exposure: 1, time: t }).wind.freq;
   for (const p of [1, 2, 4, 15, 30]) {
     let same = 0;

@@ -16,10 +16,10 @@ const note = (step, root = 392) =>
 let Smash = null;
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
 
-// 🌫️ The world's own bed, as numbers (2026-11-29, @jeffrey: "also we need more dynamic ambient tones … we dont need any music at all until a gun is picked up"). What is heard under everything is worked out here from what the world is doing, and nothing else, so it can be tested without a speaker: the wind at the ear (air.mjs airAt) and its gusts, rain, how high and how open the ear is, the sun, the body's own speed and fall, and how close the danger is (heads near, a wave waiting, health low). Out come gains, frequencies and Qs, each held to the range in AMBIENT_RANGE whatever comes in: a NaN, a missing field or a gale is a number in range. Nothing here keeps time: the slow drift is three waves of 23, 37 and 61 seconds that never line up, so the bed breathes and does not beat.
+// Levels and filter bands for the rooftop weather and distant traffic.
 export const AMBIENT_RANGE = {
-  bus: [0, 1], gain: [0, 0.03], wind: [120, 2400], whistle: [260, 2600], q: [0.3, 16],
-  city: [60, 260], rush: [500, 4200], rain: [2500, 7000], drone: [38, 90], cut: [80, 1400], tension: [0, 1],
+  gain: [0, 0.03], wind: [120, 2400], whistle: [260, 2600], q: [0.3, 16],
+  city: [60, 260], rush: [500, 4200], rain: [2500, 7000], drone: [38, 90], tension: [0, 1],
 };
 const fin = (v, or = 0) => (typeof v === 'number' && v - v === 0 ? v : or);
 const hold = (v, [lo, hi], or = lo) => Math.max(lo, Math.min(hi, fin(v, or)));
@@ -31,38 +31,39 @@ export function ambientMix(s = {}) {
   const open = unit(s.exposure, 0.5), day = unit(s.day), rain = unit(s.rain), snow = unit(s.snow);
   const blow = ease(wind / 14), gusty = unit((gust - wind) / 8), muffle = 1 - 0.4 * snow;
   // 🌬️ The wind: a broad band that opens and swells with it, louder in the open; a gusty day wanders more.
-  const windGain = (0.003 + 0.02 * blow * (0.35 + 0.65 * open)) * (1 + 0.25 * gusty * drift);
+  const gustPulse = 0.5 + 0.5 * Math.sin(T * 1.35 + 1.8 * Math.sin(T * 0.37));
+  const windGain = (0.003 + 0.02 * blow * (0.35 + 0.65 * open)) * (1 - 0.38 * gusty * gustPulse);
   const windFreq = (200 + 45 * wind + 500 * open * blow) * muffle * (1 + 0.12 * drift);
   // 🎐 Its whistle over an open edge: a narrow, pitched band that climbs with the speed of the air (an Aeolian tone), only where the ear is high and exposed.
   const whistleGain = 0.007 * ease((wind - 3) / 10) * ease((open - 0.35) / 0.5) * (0.7 + 0.3 * drift);
   const whistleFreq = (380 + 75 * wind) * (1 + 0.05 * drift), whistleQ = 4 + 10 * open;
   // 🏙️ The city under it: a low rumble of traffic, busier by day, fading as the ear climbs.
-  const cityGain = 0.006 * (0.45 + 0.55 * day) * (1 - ease(height / 40)) * (1 - 0.5 * open * blow);
+  const passing = 0.5 + 0.5 * Math.cos(T * 0.55 + Math.sin(T * 0.23));
+  const cityGain = (0.003 + 0.005 * passing) * (0.45 + 0.55 * day) * (1 - ease(height / 40)) * (1 - 0.5 * open * blow);
   // 💨 The air of the body's own going: a hiss that opens with speed and wide in a fall.
   const going = unit(hold(s.speed, [0, 200]) / 14), falling = unit(hold(s.fall, [0, 200]) / 25), rushed = Math.max(going * going, falling);
   const rushGain = 0.012 * rushed, rushFreq = 700 + 2400 * rushed;
   // 🌧️ Rain on the roofs, a high hiss, nearer in the open; snow is quieter and duller.
-  const rainGain = 0.014 * Math.max(rain, 0.35 * snow) * (0.4 + 0.6 * open), rainFreq = 4200 - 1200 * snow;
+  const patter = (0.5 + 0.5 * Math.sin(T * 10.1 + Math.sin(T * 4.7))) ** 2;
+  const rainGain = (0.008 + 0.009 * patter) * Math.max(rain, 0.35 * snow) * (0.4 + 0.6 * open), rainFreq = 4200 - 1200 * snow;
   // 😬 Danger: heads near (more of them, nearer), a wave waiting, health low. Each 0..1; together they are one tension, and the bed darkens and a low rub comes up under it.
   const nearest = hold(s.near, [0, 1e6], 1e6), heads = hold(s.heads, [0, 1000]);
   const close = ease(1 - nearest / 30) * unit(0.55 + 0.15 * heads);
   const hurt = s.health === undefined || s.health === null ? 0 : ease((60 - hold(s.health, [0, 100], 100)) / 50);
   const waiting = unit(s.waiting) * 0.45;
   const tension = 1 - (1 - close) * (1 - hurt) * (1 - waiting);
-  // 🌑 A drone low under all of it: the night's is lower and a little louder, the day's a little higher; tension pulls it down and opens a tone a tritone under it.
+  // Low bands of traffic and roof vibration drift with the air.
   const droneFreq = (46 + 10 * day) * (1 - 0.06 * tension) * (1 + 0.004 * drift);
   const droneGain = (0.0035 + 0.002 * (1 - day)) * (1 + 0.3 * tension) * (0.85 + 0.15 * drift);
-  // 🔫 Under a gunshot the bed bows out for a moment and comes back over a second and a half.
-  const since = hold(s.sinceShot, [0, 1e6], 1e6), bus = 0.35 + 0.65 * ease(since / 1.5);
   return {
-    bus: hold(bus, R.bus, 1), tension: hold(tension, R.tension),
+    tension: hold(tension, R.tension),
     wind: { gain: hold(windGain, R.gain), freq: hold(windFreq, R.wind), q: hold(0.6 + 0.5 * gusty, R.q) },
     whistle: { gain: hold(whistleGain, R.gain), freq: hold(whistleFreq, R.whistle), q: hold(whistleQ, R.q), pan: hold(s.side, [-0.8, 0.8], 0) },
     city: { gain: hold(cityGain, R.gain), freq: hold(110 + 60 * day, R.city) },
     rush: { gain: hold(rushGain, R.gain), freq: hold(rushFreq, R.rush) },
     rain: { gain: hold(rainGain, R.gain), freq: hold(rainFreq, R.rain) },
-    drone: { gain: hold(droneGain, R.gain), freq: hold(droneFreq, R.drone), cut: hold(220 + 260 * day - 120 * tension, R.cut) },
-    rub: { gain: hold(0.006 * tension * tension, R.gain), freq: hold(droneFreq / Math.SQRT2, [26, 70]), cut: hold(120 + 700 * tension, R.cut) },
+    drone: { gain: hold(droneGain, R.gain), freq: hold(droneFreq, R.drone) },
+    rub: { gain: hold(0.006 * tension * tension, R.gain), freq: hold(droneFreq / Math.SQRT2, [26, 70]) },
   };
 }
 
@@ -134,6 +135,25 @@ export class Sfx {
     o.start(t);
     o.stop(t + duration + 0.02);
   }
+  environmentOutput() {
+    if (!this.environment) {
+      this.environment = this.audio.createGain();
+      this.environment.connect(this.audio.destination);
+    }
+    return this.environment;
+  }
+  duckEnvironment() {
+    if (!this.ready) return;
+    const t = this.audio.currentTime, gain = this.environmentOutput().gain;
+    if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(t);
+    else {
+      const current = gain.value;
+      gain.cancelScheduledValues(t);
+      gain.setValueAtTime(current, t);
+    }
+    gain.setTargetAtTime(0.22, t, 0.008);
+    gain.setTargetAtTime(1, t + 0.20, 0.32);
+  }
   // 🌬️ The air a body moves through, one held voice of noise: dark and low at rest, almost nothing (the air of a cabin: Menu Band's cabin air, brown noise with a low band over it, MenuBandAirNoise.swift), opening and louder with speed over the ground, opening wide in a fall or a jump, and a narrower gust over it that rises with how fast the head turns and sits in the ear the turn leaves behind. `move`, `fall` 0..1; `turn` -1..1 (to the right is positive).
   air(move = 0, turn = 0, fall = 0) {
     if (!this.ready) return;
@@ -150,8 +170,8 @@ export class Sfx {
       src.buffer = buffer; src.loop = true;
       body.type = 'lowpass'; body.frequency.value = 220; body.Q.value = 0.3; bodyGain.gain.value = 0;
       gust.type = 'bandpass'; gust.frequency.value = 500; gust.Q.value = 2.4; gustGain.gain.value = 0;
-      src.connect(body).connect(bodyGain).connect(a.destination);
-      src.connect(gust).connect(gustGain).connect(pan).connect(a.destination);
+      src.connect(body).connect(bodyGain).connect(this.environmentOutput());
+      src.connect(gust).connect(gustGain).connect(pan).connect(this.environmentOutput());
       src.start();
       this.airVoice = { body, bodyGain, gust, gustGain, pan };
     }
@@ -162,7 +182,7 @@ export class Sfx {
     v.gustGain.gain.setTargetAtTime((0.09 * k + 0.03 * f) * MASTER, t, 0.05);
     v.pan.pan?.setTargetAtTime(-turned * 0.8, t, 0.06);
   }
-  // 🌫️ The bed (ambientMix says what it is): one looped noise through five bands (wind, whistle, city, rush, rain) and three low tones (the drone, its inharmonic partner, the rub), all made once and only steered after: twenty-one nodes, never more. Asked every frame, it moves its parameters at most twelve times a second, each slowly (a second or more), and every number it hands one is finite and in range. The bus holds a lease: if the frames stop coming it fades out by itself.
+  // A single noise loop supplies the weather, traffic and roof vibration.
   ambient(state = {}) {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime;
@@ -178,42 +198,30 @@ export class Sfx {
       }
       const fade = Math.floor(rate * 0.5); // (the loop's ends eased into one another: no seam to be heard every six seconds)
       for (let i = 0; i < fade; i++) { const m = i / fade; data[i] = data[i] * m + data[length - fade + i] * (1 - m); }
-      const bus = a.createGain(); bus.gain.value = 0; bus.connect(a.destination);
+      const bus = a.createGain(); bus.gain.value = 0; bus.connect(this.environmentOutput());
       const src = a.createBufferSource(); src.buffer = buffer; src.loop = true; src.loopEnd = (length - fade) / rate;
       const band = (type, freq, q, to = bus) => { const f = a.createBiquadFilter(), g = a.createGain(); f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; src.connect(f).connect(g).connect(to); return { f, g }; };
       const pan = a.createStereoPanner ? a.createStereoPanner() : a.createGain(); pan.connect(bus);
       const layers = { wind: band('bandpass', 300, 0.7), whistle: band('bandpass', 800, 8, pan), city: band('lowpass', 130, 0.4), rush: band('bandpass', 900, 0.8), rain: band('highpass', 4000, 0.5) };
-      const tone = (type, freq) => { const o = a.createOscillator(); o.type = type; o.frequency.value = freq; o.start(); return o; };
-      const droneCut = a.createBiquadFilter(), droneGain = a.createGain(), partner = a.createGain(), rubCut = a.createBiquadFilter(), rubGain = a.createGain();
-      droneCut.type = 'lowpass'; droneCut.frequency.value = 300; droneGain.gain.value = 0; partner.gain.value = 0.18;
-      rubCut.type = 'lowpass'; rubCut.frequency.value = 150; rubGain.gain.value = 0;
-      const drone = tone('sine', 50), partnerTone = tone('sine', 50 * 2.76), rub = tone('sawtooth', 35);
-      drone.connect(droneCut); partnerTone.connect(partner).connect(droneCut); droneCut.connect(droneGain).connect(bus);
-      rub.connect(rubCut).connect(rubGain).connect(bus);
+      layers.drone = band('bandpass', 50, 0.85);
+      layers.rub = band('bandpass', 35, 0.9);
       src.start();
-      this.bed = { bus, pan, layers, drone, partnerTone, droneCut, droneGain, rub, rubCut, rubGain };
+      this.bed = { bus, pan, layers };
     }
-    const b = this.bed, mix = ambientMix({ ...state, sinceShot: this.shotAt === undefined ? undefined : t - this.shotAt });
+    const b = this.bed, mix = ambientMix(state);
     // 🛡️ (A parameter is only ever handed a finite number, and one that has moved: what was queued is cleared first, so nothing piles up.)
     const glide = (param, value, k, eps) => { if (!param || !(value - value === 0) || Math.abs(param.value - value) < eps) return; param.cancelScheduledValues(t); param.setTargetAtTime(value, t, k); };
-    for (const name of ['wind', 'whistle', 'city', 'rush', 'rain']) {
+    for (const name of Object.keys(b.layers)) {
       const m = mix[name], l = b.layers[name];
-      glide(l.g.gain, m.gain * MASTER, name === 'rush' ? 0.25 : 1.2, 0.0002);
+      glide(l.g.gain, m.gain * MASTER, name === 'rain' ? 0.065 : name === 'wind' || name === 'rush' ? 0.25 : 1.2, 0.0002);
       glide(l.f.frequency, m.freq, name === 'rush' ? 0.2 : 1.5, 2);
       if (m.q !== undefined) glide(l.f.Q, m.q, 1.5, 0.05);
     }
     if (b.pan.pan) glide(b.pan.pan, mix.whistle.pan, 1.5, 0.02);
-    glide(b.drone.frequency, mix.drone.freq, 3, 0.05);
-    glide(b.partnerTone.frequency, mix.drone.freq * 2.76, 3, 0.1);
-    glide(b.droneCut.frequency, mix.drone.cut, 3, 2);
-    glide(b.droneGain.gain, mix.drone.gain * MASTER, 2, 0.0002);
-    glide(b.rub.frequency, mix.rub.freq, 3, 0.05);
-    glide(b.rubCut.frequency, mix.rub.cut, 2, 2);
-    glide(b.rubGain.gain, mix.rub.gain * MASTER, 2, 0.0002);
     // (The lease: the bus goes to its level and, unless it is asked again within a second and a half, back to nothing.)
     const bus = b.bus.gain;
     bus.cancelScheduledValues(t);
-    bus.setTargetAtTime(mix.bus, t, mix.bus < bus.value ? 0.04 : 0.5);
+    bus.setTargetAtTime(1, t, 0.5);
     bus.setTargetAtTime(0, t + 1.5, 0.5);
   }
   // 🔫 The trigger's squeeze, held as one voice while a gun is in hand on a pad: silent at rest, a thin sine from the first pressure that climbs toward the break (an octave over its travel), a little rougher in the last tenth before it; quiet again while the trigger has yet to be let back.
@@ -232,68 +240,6 @@ export class Sfx {
     v.o.type = travel > 0.9 && armed ? 'triangle' : 'sine';
     v.o.frequency.setTargetAtTime(330 * 2 ** travel, t, 0.02);
     v.g.gain.setTargetAtTime(armed && pressure >= 0.03 ? (0.006 + 0.02 * travel) * MASTER : 0, t, 0.03);
-  }
-  // 🕰️ The clock tower's seconds, where it stands. Not one tick over and over: each second is a note of a slow tune that takes the fifteen seconds between two bells to go round (a pentatonic music box, low then climbing toward the bell), a soft sine with its octave ringing over it, the last three seconds before the bell rising and louder: it is heard coming.
-  // 🥁 The tower is a machine that keeps time by striking things: on every second, a bar of a dance beat at 120 to the minute, heard from where it stands. A kick on the second and on its half (four on the floor), a clap with the second kick, a closed hat on the quarters between and an open one on the last; in the three seconds before the bell the hats double and a snare rolls up to it. All of it scheduled a second ahead on the audio clock, so it is even.
-  clockBeat(at, second = 0) {
-    if (!this.ready) return;
-    const a = this.audio, t0 = (a.currentTime + (this.lead || 0)) + 0.01, step = ((second % 15) + 15) % 15, near = step >= 12, out = a.createGain();
-    out.gain.value = 3.2 * MASTER; // (it stands forty metres off: struck hard, to be heard on the roof)
-    out.connect(this.positionedOutput(at));
-    if (!this.beatNoise) { const b = a.createBuffer(1, a.sampleRate, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.beatNoise = b; }
-    const kick = (t, loud = 1) => {
-      const o = a.createOscillator(), g = a.createGain(), click = a.createOscillator(), cg = a.createGain();
-      o.type = 'sine'; o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.11);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
-      click.type = 'square'; click.frequency.value = 1100; cg.gain.setValueAtTime(0.12 * loud, t); cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
-      o.connect(g).connect(out); click.connect(cg).connect(out);
-      o.start(t); o.stop(t + 0.28); click.start(t); click.stop(t + 0.02);
-    };
-    const hiss = (t, long, hz, type, q, loud) => {
-      const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-      s.buffer = this.beatNoise; f.type = type; f.frequency.value = hz; f.Q.value = q;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + long);
-      s.connect(f).connect(g).connect(out);
-      s.start(t, Math.random() * 0.5, long + 0.02);
-    };
-    kick(t0); kick(t0 + 0.5, 0.9);
-    hiss(t0 + 0.5, 0.1, 1500, 'bandpass', 1.2, 0.5); hiss(t0 + 0.512, 0.09, 1900, 'bandpass', 1.5, 0.35); // the clap, twice a hair apart
-    hiss(t0 + 0.25, 0.035, 8000, 'highpass', 0.7, 0.3); hiss(t0 + 0.75, 0.16, 7000, 'highpass', 0.7, 0.26); // closed, then open
-    if (near) {
-      for (const k of [0.125, 0.375, 0.625, 0.875]) hiss(t0 + k, 0.03, 9000, 'highpass', 0.7, 0.2);
-      const rolls = step === 14 ? 8 : step === 13 ? 4 : 2;
-      for (let n = 0; n < rolls; n++) hiss(t0 + 1 - (rolls - n) * (step === 14 ? 0.0625 : 0.125), 0.07, 2600, 'bandpass', 0.9, 0.18 + 0.3 * (n / rolls));
-    }
-  }
-  clockTick(at, second = 0) {
-    if (!this.ready) return;
-    const TUNE = [0, 7, 4, 9, 7, 12, 9, 4, 7, 2, 9, 12, 14, 16, 19], step = ((second % 15) + 15) % 15, near = step >= 12;
-    const a = this.audio, t = (a.currentTime + (this.lead || 0)), f = 392 * 2 ** (TUNE[step] / 12), out = this.positionedOutput(at);
-    for (const [ratio, level, ring] of [[1, 1, near ? 0.5 : 0.32], [2, 0.35, 0.18], [3.01, 0.12, 0.09]]) {
-      const o = a.createOscillator(), g = a.createGain();
-      o.type = 'sine'; o.frequency.value = f * ratio;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((near ? 0.9 : 0.55) * level * MASTER, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
-      o.connect(g).connect(out);
-      o.start(t); o.stop(t + ring + 0.03);
-    }
-  }
-  // 🔔 …and its bell: first a chime of four notes, a different turn of the same four each time round (as a clock's quarters are), then the bell itself, `strokes` of it: sines only, a struck bell's own partials (hum, prime, tierce, quint, nominal), each dying at its own pace, the hum beating slowly against a second a hair off it.
-  bell(at, strokes = 1, turn = 0) {
-    if (!this.ready) return;
-    const a = this.audio, out = this.positionedOutput(at), base = 196;
-    const strike = (t, f, loud, long) => {
-      for (const [ratio, level, ring] of [[0.5, 0.5, 3.2], [0.503, 0.3, 3.2], [1, 1, 2.6], [1.19, 0.6, 1.9], [1.5, 0.4, 1.5], [2, 0.5, 1.2], [2.76, 0.25, 0.8], [5.4, 0.1, 0.4]]) {
-        const o = a.createOscillator(), g = a.createGain();
-        o.type = 'sine'; o.frequency.value = f * ratio;
-        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud * level * MASTER, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + ring * long);
-        o.connect(g).connect(out);
-        o.start(t); o.stop(t + ring * long + 0.05);
-      }
-    };
-    // The four notes (a fifth, a third, a second, the low fifth over the bell's own note) in one of four orders.
-    const NOTES = [7, 4, 2, -5], TURNS = [[1, 2, 0, 3], [0, 2, 1, 3], [1, 0, 2, 3], [3, 2, 1, 0]], order = TURNS[((turn % 4) + 4) % 4];
-    order.forEach((n, i) => strike((a.currentTime + (this.lead || 0)) + i * 0.34, base * 2 * 2 ** (NOTES[n] / 12), 0.55, 0.45));
-    for (let n = 0; n < strokes; n++) strike((a.currentTime + (this.lead || 0)) + 1.5 + n * 1.15, base, 1.4, 1);
   }
   // 😱 A fall's scream: a real one (scream.mp3, four seconds of it, made for this), held for as long as the body falls and bent in pitch as it goes: a little high at the edge, sliding down as the street comes up (`depth` 0 at the roof, 1 at the street), a shake on it; cut short when the fall ends. `depth` null: not falling. True while the real scream is sounding: until it has been fetched the notes below stand in.
   loadScream() {
@@ -514,7 +460,7 @@ export class Sfx {
       depth.gain.value = 0;
       flutter.connect(depth).connect(out.gain);
       flutter.start();
-      out.connect(a.destination);
+      out.connect(this.environmentOutput());
       this.rotors = { out, band, soft, hum, depth };
     }
     const n = Math.max(0, Math.min(1, near)), w = Math.max(0, Math.min(1, work)), r = this.rotors;
@@ -569,7 +515,7 @@ export class Sfx {
         const tone = a.createOscillator(), out = a.createGain();
         tone.type = type;
         out.gain.value = 0;
-        tone.connect(out).connect(a.destination);
+        tone.connect(out).connect(this.environmentOutput());
         tone.start();
         return { tone, out };
       });
@@ -585,7 +531,7 @@ export class Sfx {
       band.frequency.value = 500;
       band.Q.value = 0.7;
       out.gain.value = 0;
-      src.connect(band).connect(out).connect(a.destination);
+      src.connect(band).connect(out).connect(this.environmentOutput());
       src.start();
       this.lookAir = { band, out };
     }
@@ -631,7 +577,7 @@ export class Sfx {
         soft.type = 'lowpass';
         soft.frequency.value = 1500;
         out.gain.value = 0;
-        motor.connect(band).connect(soft).connect(out).connect(a.destination);
+        motor.connect(band).connect(soft).connect(out).connect(this.environmentOutput());
         motor.start();
         return { motor, band, out, low, high };
       });
@@ -731,37 +677,6 @@ export class Sfx {
     c.windGain.gain.setTargetAtTime(0.05 * s * s * MASTER, t, 0.12);
   }
 
-  // A chord of sines, each voice gliding from from × its pitch to its pitch,
-  // a little detuned against its neighbours so the chord shimmers.
-  chord(steps, { root = 196, duration = 1, from = 1, attack = 0.06, volume = 0.012, stagger = 0.03, at = 0 } = {}) {
-    if (!this.ready) return;
-    const a = this.audio;
-    steps.forEach((step, i) => {
-      const t = a.currentTime + at + i * stagger,
-        f = root * 2 ** (step / 12) * 2 ** (((i % 2 ? 1 : -1) * 4) / 1200),
-        o = a.createOscillator(),
-        g = a.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(f * from, t);
-      o.frequency.exponentialRampToValueAtTime(f, t + duration * 0.55);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(volume * MASTER, t + attack);
-      g.gain.setValueAtTime(volume * MASTER, t + duration * 0.45);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-      o.connect(g).connect(a.destination);
-      o.start(t);
-      o.stop(t + duration + 0.02);
-    });
-  }
-  // Into the room from the prompt: a wide chord sliding up into place as the
-  // paper drops; back to the paper: the chord sinks and gathers (2026-11-08).
-  enter() {
-    this.chord([0, 7, 14, 16, 23], { duration: 1.5, from: 0.66, attack: 0.12, stagger: 0.045 });
-  }
-  exit() {
-    this.chord([23, 16, 14, 7, 0], { root: 196, duration: 0.8, from: 1.5, attack: 0.03, stagger: 0.02, volume: 0.011 });
-  }
-
   // Game.
   // 🌀 A drone warps home: a tone falling away, a breath of hiss, and one rising where it lands.
   warp() {
@@ -772,7 +687,7 @@ export class Sfx {
   // 🐇 The jump's hop, as it is pressed (2026-11-29, @jeffrey: "maybe we should have a jump hop"): a springy sine that leaps up a little over an octave and is gone in a sixth of a second, with a soft click of the push off. It was a square blip, near silent.
   jump() {
     if (!this.ready) return;
-    const a = this.audio, t = a.currentTime + (this.lead || 0), o = a.createOscillator(), g = a.createGain(), f = 190 * (0.96 + Math.random() * 0.08);
+    const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = 190 * (0.96 + Math.random() * 0.08);
     o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.7, t + 0.12);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08 * MASTER, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
     o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.19);
@@ -793,16 +708,16 @@ export class Sfx {
     return (this.smashed ||= new Smash.SmashSfx(this.audio, { output: (at, refDistance) => this.positionedOutput(at, refDistance), most: 20, perBlow: 4, master: 0.1 * MASTER }));
   }
   blast() {
+    this.duckEnvironment();
     this.noise(0.35, { volume: 0.05, from: 2400, to: 120 });
     this.smash()?.blast({ kg: 0.4, metres: 8 }); // 💥 a rocket's charge, heard across the room
   }
-  frag(mine) {
-    if (mine) [0, 2, 4].forEach((s, i) => this.voice(note(s + 5), 0.18, { at: i * 0.06 }));
-    else this.voice(110, 0.3, { slide: 0.5 });
+  frag() {
+    this.duckEnvironment();
+    this.noise(0.15, { volume: 0.07, from: 1600, to: 160 });
   }
 
   // Items.
-  // (`arp`: an SMG's round, counted from the trigger's pull: the pistol's crack a step further up a minor seventh, two octaves and down again, shorter and with less of a blast, so a held trigger plays a run.)
   safetyClick() {
     this.noise(0.016, { volume: 0.065, from: 3100, to: 950 });
   }
@@ -813,17 +728,12 @@ export class Sfx {
     this.voice(f, n >= 3 ? 0.4 : 0.12, { volume: 0.05, type: 'triangle' });
     if (n >= 3) { this.voice(392, 0.4, { volume: 0.035, type: 'triangle' }); this.voice(1046, 0.25, { volume: 0.02, type: 'square', at: 0.05 }); }
   }
-  // 🔥 A run of kills: as many notes as there are kills in it, going up a major chord and over, each a little louder, and a held one at the top.
-  streak(n = 2) {
-    const steps = [0, 4, 7, 12, 16, 19, 24], count = Math.min(steps.length, Math.max(2, n));
-    for (let i = 0; i < count; i++) this.voice(330 * 2 ** (steps[i] / 12), i === count - 1 ? 0.42 : 0.1, { at: i * 0.07, volume: 0.05 + i * 0.008, type: i === count - 1 ? 'square' : 'triangle' });
-  }
   // (`scatter`: a shotgun's: a bigger charge and a lower, longer report, with the slide worked after it.)
   // (`at`: the muzzle, for a shot that is not this page's own: its blast is heard from there.)
   // (The report itself is the charge's, by smash-sfx.mjs `report`: the shock, the jet behind it, the hollow of the space and its slaps. Over it only a little of the old chip voice, so the three guns still have their own notes; they were the whole of the sound and the blast a tick under them, until 2026-11-29.)
   // (`dyn`: how this page's own trigger was pulled, { speed, press }: the report's attack, level and tail go by it. smash-sfx.mjs shot.)
   shot(arp = null, scatter = false, at = null, dyn = null) {
-    this.shotAt = this.audio?.currentTime; // 🌫️ (the bed bows out under it: ambient)
+    this.duckEnvironment();
     const soft = dyn ? 0.45 + 0.55 * Math.max(0, Math.min(1, dyn.speed ?? 1)) : 1; // (the chip note over it is quieter for a slow pull too)
     if (scatter) {
       this.voice(120, 0.2, { slide: 0.3, volume: 0.02 * soft, type: 'square' });
@@ -833,10 +743,7 @@ export class Sfx {
       return;
     }
     if (Number.isFinite(arp)) {
-      const steps = [0, 3, 7, 10, 12, 15, 19, 22, 24, 22, 19, 15, 12, 10, 7, 3];
-      const f = 450 * 2 ** (steps[arp % steps.length] / 12);
-      this.voice(f, 0.085, { slide: 0.5, volume: 0.02 * soft, type: 'square' });
-      this.voice(f * 2, 0.05, { volume: 0.006, type: 'triangle' });
+      this.noise(0.07, { volume: 0.065 * soft, from: 2700, to: 480 });
       this.smash()?.shot({ grams: 1.1, metres: 1.5, level: 0.32, dyn }, at);
       return;
     }
@@ -860,10 +767,6 @@ export class Sfx {
     this.voice((mine ? 330 : 220) * 2 ** (Math.min(12, combo - 1) / 12), 0.16, { slide: 1.9, volume: 0.05, type: 'square' });
     this.noise(0.06, { volume: 0.03, from: 300, to: 1800 });
   }
-  // 🔗 A chain landing: its points counted in, a rising run as long as the chain.
-  bank(combo = 1) {
-    for (let i = 0; i < Math.min(6, combo + 1); i++) this.voice(note(i * 2 + 4), 0.07, { volume: 0.03, at: i * 0.045 });
-  }
   pickup(mine) {
     if (!mine) return;
     this.voice(note(4), 0.07, { volume: 0.03 });
@@ -878,6 +781,7 @@ export class Sfx {
       struck: (this.paving ||= Smash.bodyOf({ material: 'concrete', shape: 'plate', size: [0.6, 0.6, 0.05], thick: 0.05, seed: 5 })), on: 'concrete', speed: 32 }, at);
   }
   headshot() {
+    this.duckEnvironment();
     this.voice(1200, 0.06, { volume: 0.04, type: 'square' });
     this.voice(600, 0.25, { slide: 0.5, volume: 0.04, at: 0.04 });
   }
@@ -942,6 +846,7 @@ export class Sfx {
     if (!this.ready) return;
     const out = this.goreOut(at, 0.4 + delay, { always });
     if (!out) return;
+    this.duckEnvironment();
     const t = this.audio.currentTime + delay, k = Math.sqrt(Math.max(0.2, size));
     this.thump(out, t, 0.24, 96 / k, 36, 0.13 * k);
     this.wet(out, t, 0.3, { type: 'lowpass', from: 1900, to: 190, q: 0.7, volume: 0.085 * k, wobble: 23 });

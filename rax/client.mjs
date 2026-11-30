@@ -48,10 +48,10 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristMap } from './wrist.mjs';
+import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
-import { sourceTones, beatAt } from './object-language.mjs';
+import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
 const rounds = new Rounds(); // 🔫 Rounds in flight, flown on between snapshots and fired at once (rounds.mjs).
 
@@ -1076,7 +1076,6 @@ async function syncClock() {
 syncClock();
 setInterval(syncClock, 5 * 60 * 1000);
 const tones = new SpatialTones(sfx);
-const toneCache = new Map();
 // Items are carried and run over, so only the rest collide.
 let solidList = [],
   solidFrom = null;
@@ -1118,24 +1117,6 @@ function headTones() {
       });
     }
     out.push({ key: `head:${id}`, wave: 'sawtooth', x, y, z, ...headVoices.get(id) });
-  }
-  return out;
-}
-function toneSources() {
-  const out = [];
-  for (const o of objects) {
-    const key = `${o.id}:${o.version}`;
-    if (!toneCache.has(key)) {
-      if (toneCache.size > 64) toneCache.clear();
-      try {
-        toneCache.set(key, sourceTones(o.geometry));
-      } catch {
-        toneCache.set(key, []);
-      }
-    }
-    toneCache.get(key).forEach((t, i) =>
-      out.push({ ...t, key: `${key}:${i}`, x: o.x + t.at[0], y: t.at[1], z: o.z + t.at[2] }),
-    );
   }
   return out;
 }
@@ -1948,7 +1929,7 @@ function tendWarm() {
 // What was known of a room's match goes when the body leaves it: its
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false) {
-  replayLog = []; replay = null; lastTape = null; wristOut = false; wristEntry = null; wristTab = 'map';
+  replayLog = []; replay = null; lastTape = null; wristOut = false; wristEntry = null; wristTab = 'front';
   history = [];
   pending = [];
   player = null;
@@ -2111,9 +2092,9 @@ function connect(adopt = null) {
       const now = performance.now(), next = new Map();
       // 🌐 Rounds flying in the rooms around (a shot carried on over a seam), flown on here between words.
       farShots = (data.shots || []).map(([id, x, y, z, vx, vy, vz]) => ({ id: `far-${id}`, x, y, z, vx, vy, vz, at: now }));
-      for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike] of data.people) {
+      for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors] of data.people) {
         const was = beyond.get(id), from = was ? beyondAt(was, now) : null;
-        next.set(id, { id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, alive: true, from, at: now });
+        next.set(id, { id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors, alive: true, from, at: now });
       }
       beyond = next;
       // 🚁 And who looks on from the air, each a drone (your own is not drawn).
@@ -2343,7 +2324,7 @@ function connect(adopt = null) {
     history.push(data);
     history = history.slice(-64);
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
-    const tapeFrame = { ...data, objects, parts: view.replayParts(), balls: balls.filter(b => latestAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (latestAt - b.at) / 1000) })) };
+    const tapeFrame = { ...data, members, objects, parts: view.replayParts(), balls: balls.filter(b => latestAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (latestAt - b.at) / 1000) })) };
     if (replayLog.length && data.tick <= replayLog.at(-1).tick) replayLog = [];
     replayLog.push(tapeFrame);
     if (replayLog.length > 380) replayLog.shift();
@@ -2362,7 +2343,7 @@ function connect(adopt = null) {
       if (event.type === 'launch') sfx.launch();
       if (event.type === 'blast') sfx.blast();
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
-      if (event.type === 'streak' && event.seat === seat && seat >= 0) { streakNote = { n: event.n, at: performance.now() }; sfx.streak(event.n); }
+      if (event.type === 'streak' && event.seat === seat && seat >= 0) streakNote = { n: event.n, at: performance.now() };
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
         wristOut = false; wristEntry = null;
         replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, log: replayLog.slice(), full: false };
@@ -2397,19 +2378,16 @@ function connect(adopt = null) {
       if (event.type === 'gib') sfx.blast();
       // 🏙️ …and one that fell the whole way to the street meets it hard (sfx.mjs streetHit: the blow, and the body coming apart on it).
       if (event.type === 'gib' && event.at && event.at.y < -TOWER_DROP / 2) sfx.streetHit(event.at);
-      if (event.type === 'headpop') { sfx.bounce(); sfx.ricochet?.(0.8); }
+      if (event.type === 'headpop') { sfx.duckEnvironment(); sfx.bounce(); sfx.ricochet?.(0.8); }
       if (event.type === 'headbump' && event.at) sfx.headBump(event.at);
-      // 🦷 A boss: a round into it is brass struck (the ricochet's own knock, lower); a stage breaking is a blast; out of the tower it is the bell's low note; ended, the long chord.
       if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
-      if (event.type === 'bossstage') { sfx.blast(); sfx.streak(3); }
-      if (event.type === 'boss') sfx.bell(event.at || player || freecam, 2, 3);
-      if (event.type === 'bossdown') { sfx.blast(); sfx.streak(7); }
+      if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
+      if (event.type === 'bossdown') sfx.blast();
       if (event.type === 'downed' && event.eye === myEye && seat < 0) {
         freecam = { ...freecam, x: DRONE_HOME.x, y: DRONE_HOME.y, z: DRONE_HOME.z, vx: 0, vy: 0, vz: 0 };
         notice = 'SHOT DOWN';
         setTimeout(() => { if (notice === 'SHOT DOWN') notice = ''; }, 2000);
       }
-      if (event.type === 'bank' && event.seat === seat) sfx.bank(event.combo);
       if (event.type === 'bop') {
         sfx.bop(event.attacker === seat, event.combo);
         if (event.attacker === seat) face.grinAt = performance.now();
@@ -2460,7 +2438,7 @@ function connect(adopt = null) {
     prediction = null;
     resetPrediction = false;
     pending = [];
-    replayLog = []; replay = null; lastTape = null; wristOut = false; wristEntry = null; wristTab = 'map';
+    replayLog = []; replay = null; lastTape = null; wristOut = false; wristEntry = null; wristTab = 'front';
     history = [];
     presentation.reset(null);
     playback.reset();
@@ -2555,8 +2533,6 @@ function heldMuzzle() {
   if (id !== muzzleFor) { muzzleFor = id; muzzleKept = muzzleOf(objects.find((o) => o.id === id)?.geometry); }
   return muzzleKept;
 }
-// 🥁 The tower's beat is the quest's: silent until a gun has been taken up, then kept for as long as waves come.
-const stageBeat = () => (snapshot?.wave || 0) > 0 || !!snapshot?.items?.some((i) => i.kind === 'shoot' && i.holder >= 0);
 // 🎯 Where the stage's goals are: the nearest gun lying loose, the nearest head to this body.
 function goalGun() {
   const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10);
@@ -3597,18 +3573,18 @@ function replayBody(i, again) {
   if (replay.whole) return interpolate(log, again, i);
   return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true, true) : interpolate(log, again, i, 0, false, true);
 }
-// 📟 The deck (2026-11-29, @jeffrey: "what if the replays are actually watched on a screen / phone in the left hand of the player … and the camera zooms into it … and then you can leave it … more of a pov / mode"): the last death is kept as a tape, and R takes it out. The body stays where it stands in the room, alive, seen by everyone; its own eye goes into the screen in its hand, and the tape plays as it did. R again, or any step, jump or shot, puts it away.
-// ⌚ The deck is the screen on the wrist (wrist.mjs; 2026-11-29, @jeffrey: "i dont see the wrist watch like within the world it sort of blacks out --- i want it to be like a screen on the wrist that LODs on closeup"; 2026-11-30: "the wrist watch doesnt show the world outside ... make it diagetic"). Taken out, the left arm comes up, the eye goes down to the wrist in the room as it is, and the tape plays at once on the wrist's own face (`worn`, in step): the room is never put away for it. With no tape kept yet the wrist is still gone in to, and read: it shows the time (`wristOut`). RB on a pad with nothing to lock does what R does.
+// Raising the wrist brings the display into the forward view. The world keeps
+// running while its face shows the front camera, menus or a recorded tape.
 let lastTape = null, wristOut = false, wristEntry = null;
 // 🖱️ With the wrist up the mouse and the right stick are its pointer, not the eye (2026-11-29, @jeffrey: "when using r to check screen shouldnt there be a mouse cursor … the stick / mouse becomes software cursor"). Where it is on the face, -1 to 1 each way across the face as it is seen (x right, y up); it comes back to the middle each time the wrist comes up.
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
-let wristTab = 'map', wristPage = 0, matchStatus = '';
+let wristTab = 'front', wristPage = 0, matchStatus = '';
 function wristButtons() {
   if (!deckOut()) return [];
   if (replay?.held) return [{ id: 'back', label: 'wrist menu' }];
-  return [{ id: 'map', label: 'map' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, { id: 'history', label: '$' }];
+  return [{ id: 'front', label: 'front' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, { id: 'history', label: '$' }];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0;
@@ -3627,9 +3603,7 @@ function wristMenuNow() {
     if (wristPage < last) rows.push({ id: 'next', label: 'next', x0: 0.05, x1: 0.92, y1: -0.09, y0: -0.43 });
   }
   if (tab === 'game' && !gameAsked) rows.push({ id: 'play-match', label: 'play last match', x0: -0.88, x1: 0.88, y0: -0.42, y1: 0 });
-  const roof = platformSlab();
-  const map = tab === 'map' && player ? wristMap(player, roof, half()) : null;
-  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus, map });
+  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus });
   wristPointer(wristMenuPiece, 'move', wristCursor);
   return wristMenuPiece;
 }
@@ -3647,7 +3621,7 @@ function wristAction(id) {
   sfx.ringBack?.();
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
   else if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
-  else if (id === 'scores' || id === 'map') wristTab = id;
+  else if (id === 'scores' || id === 'front') wristTab = id;
   else if (id === 'game') { wristTab = 'game'; matchStatus = ''; }
   else if (id === 'play-match') void watchGame(true);
   else if (id === 'history') { wristPage = 0; wristTab = 'history'; historyPending = !handleHistory.length; send({ type: 'handle-history' }); }
@@ -3706,7 +3680,7 @@ function wornTape(again) {
     });
   }
   return { kind: 'tape', dots: tapeDots({ players, heads: snap.heads }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
-    live: { players, time: again / HZ, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
+    live: { players, members: snap.members, time: again / HZ, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
       rockets: moving('rockets'), bullets: moving('bullets'), balls: moving('balls'), bikes: snap.bikes || [], drones: snap.drones || [],
       effects: (snap.events || []).filter(e => e.at && e.tick <= again && again - e.tick < 0.18 * HZ).map(e => ({ ...e, age: (again-e.tick) / HZ })),
       as: follow ? players.indexOf(follow) : -1, me: follow ? { ...follow, alive: true } : null, heads: snap.heads || [], orbit: replayPass?.orbit || 0, boom: replayPass?.boom ?? 3.2, rate: replayPass?.rate ?? 1, pass: replayPass?.n || 0, whole: !!replay.whole } };
@@ -3762,7 +3736,7 @@ function replayTick(now) {
   if (replay && !replay.held && own?.alive && own.life !== replay.life && player?.life === own.life && player.alive) {
     const playable = replay.log.length >= 2 && replay.log[0].tick <= replay.tick - REPLAY_BACK * HZ + 30;
     lastTape = playable ? replay : null;
-    wristTab = playable ? 'replay' : 'map';
+    wristTab = playable ? 'replay' : 'front';
     replay = playable ? { ...lastTape, at: now - REPLAY_WAIT, held: true, automatic: true } : null;
     wristOut = !playable;
   }
@@ -4335,23 +4309,14 @@ function step(now, xr) {
     }
   }
   // 🔫 With a gun in hand the right trigger is a trigger: it has a travel, a point where it breaks (TRIGGER_BREAK) and the shot goes, and it must be let back past TRIGGER_RESET before it will break again. No shot from a trigger rested on, none from one held. Its pressure over the last second is kept for the view to draw.
-  // 🕰️ The clock tower is heard from where it stands: a tick each second, and each BELL_MS a bell (three strokes on the minute). By the room's own clock, so everyone hears the same stroke, and the heads come on it.
   if (platformSlab() && sheetOpen) {
     // (Each second is laid on the sound's own clock a little before it comes (CLOCK_LEAD), to start on the second itself: not when a frame happens to notice it.)
     const clockNow = Date.now() + (clockOffset || 0), second = Math.floor((clockNow + CLOCK_LEAD) / 1000);
     if (second !== clockSecond) {
       const first = clockSecond === null;
       clockSecond = second;
-      sfx.lead = Math.max(0, second * 1000 - clockNow) / 1000;
-      const at = PLAIN_ROOF ? (player || freecam) : { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z };
-      // ⏲️ The scheme timer (its name, 2026-11-29, @jeffrey): the fifteen seconds between bells that the waves come by. It is not heard at all until a gun is up: no tick, no bell, no beat ("we dont need any music at all until a gun is picked up"). It ticked and rang from the moment the page opened, a metronome over an empty roof.
-      const timed = !first && stageBeat();
-      if (timed && second % (BELL_MS / 1000) === 0) sfx.bell(at, second % 60 === 0 ? 3 : 1, Math.floor(second / (BELL_MS / 1000)));
-      else if (timed) sfx.clockTick(at, second % (BELL_MS / 1000));
-      if (timed) sfx.clockBeat(at, second % (BELL_MS / 1000)); // 🥁 (and under either, the second's bar of its beat)
       { const left = BELL_MS / 1000 - (second % (BELL_MS / 1000)); // 🗣️ the last five seconds of a wait, each number on its own second
         if (!first && left <= 5 && seat >= 0 && snapshot?.heads && snapshot.armed && !snapshot.boss && !snapshot.left && !downed()) voice.say(String(left), { when: second * 1000, key: 'count', priority: 0, ttl: 900 }); }
-      sfx.lead = 0;
     }
     // 🪧 …and the billboard runs its KidLisp (the west wall's machinery, stood on a building's side): asked for once, the handle's newest piece if the site will say, else the one named.
     if (room === STAGE && !billboardAsked && !PLAIN_ROOF) { // (no billboard and no clock's face on a plain roof: its piece is not run)
@@ -4888,7 +4853,7 @@ function step(now, xr) {
     if (at) {
       const f = direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));
-      tones.update([...toneSources(), ...headTones()], { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z }, worldTime, beat);
+      tones.update(headTones(), { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z }, worldTime, beat);
       // 🌬️ The air: how fast the body goes over the ground, how fast the head turns (eased, so a flick is a gust and not a click), and how fast it rises or falls off the ground.
       {
         const nowMs = performance.now(), dt = Math.max(0.004, Math.min(0.1, (nowMs - windAt) / 1000));
@@ -5076,10 +5041,8 @@ function step(now, xr) {
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }
       : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: String(BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))), color: 0xffe066, tag: 'clock', edgeOnly: true }) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
-    tapTo: tapWalk, beat: stageBeat(), bikes: snapshot?.bikes || [],
-    stickAim: gamepad?.lookRaw && controller.layout === 'standard' ? { x: gamepad.lookRaw[0], y: gamepad.lookRaw[1], dead: gamepad.lookDead } : null,
-    safetyNotice: safety && now - safetyAt < 1050,
-    trigger: gunHeld && !safety ? { curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    tapTo: tapWalk, bikes: snapshot?.bikes || [],
+    trigger: gunHeld ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,
@@ -5300,7 +5263,6 @@ if (hosted) {
     if (e.data.phase === 'closing') {
       sheetShown = false;
       closingAt = performance.now();
-      sfx.exit(); // As the paper starts back up.
     }
     if (e.data.phase === 'opened') closingAt = 0;
     if (!('open' in e.data)) { headset.show(sheetOpen && sheetShown); return; }
@@ -5327,7 +5289,7 @@ if (hosted) {
       if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
       canvas.focus();
       clearTimeout(hushTimer);
-      void sfx.wake().then(() => sheetOpen && sfx.enter());
+      void sfx.wake();
       // The tap that dropped the paper is a fresh gesture: take the mouse now,
       // so no cursor flickers over the world. A refusal leaves click-to-capture.
       if (!touch.active && !headset.supported) {

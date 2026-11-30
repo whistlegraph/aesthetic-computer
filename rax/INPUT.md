@@ -144,7 +144,7 @@ Chords:
 | Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing. |
 | C | hold | Draw chalk. |
-| R | hold | Raise the wrist. Release before 320 ms to cancel. Shift + R plays the last game. |
+| R | hold | Raise the wrist into the forward view. Release before 320 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Get on or off the bike. |
@@ -338,7 +338,7 @@ Pad:
 | Build | none | B | none | none | none | LB hold | Different. Rax builds from a ring of words. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
 | Menu | Menu | Menu | Menu | Menu | Menu | START tap: wrist `$` tab | Same place |
-| Map, scores | View | View | View | View | View | Hold RB, select Map or Scores | On the wrist. |
+| Map, scores | View | View | View | View | View | Hold RB, select Front or Scores | Front shows the live forward camera. |
 
 Keys and mouse:
 

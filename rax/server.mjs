@@ -2152,7 +2152,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const people = [], eyes = [];
       room.match.seats.forEach((s, seat) => {
         const p = s?.player, m = room.members[seat];
-        if (p?.alive && m) people.push([`${key}:${seat}`, m.handle ? `@${m.handle}` : m.name || '', seat, p.x, p.y, p.z, p.yaw, p.pitch || 0, p.vx || 0, p.vz || 0, !!p.boat, !!p.bike]);
+        if (p?.alive && m) people.push([`${key}:${seat}`, m.handle ? `@${m.handle}` : m.name || '', seat, p.x, p.y, p.z, p.yaw, p.pitch || 0, p.vx || 0, p.vz || 0, !!p.boat, !!p.bike, ...(m.colors ? [m.colors.map(c => (c.r << 16) | (c.g << 8) | c.b)] : [])]);
       });
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
@@ -2179,8 +2179,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (there === here) continue; // (its own people are in its snapshot)
         for (const [id, x, y, z, vx, vy, vz] of there.shots || [])
           shots.push([`${there.key}:${id}`, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), vx, vy, vz]);
-        for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike] of there.people)
-          seen.push([id, name, seat, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), r(pitch), r(vx), r(vz), boat, bike]);
+        for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors] of there.people)
+          seen.push([id, name, seat, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), r(pitch), r(vx), r(vz), boat, bike, ...(colors ? [colors] : [])]);
       }
       for (const z of horde?.zombies || []) { // 🧟 (its own block's too: they are not in any snapshot)
         const at = cellOf(z.room);
