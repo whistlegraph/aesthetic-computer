@@ -1229,6 +1229,27 @@ let members = [];
 // Start opens the room menu; Back opens the $code history.
 // Short notices for finished or failed builds, newest last.
 let notices = [];
+// 👋 A handle that has just signed in on this browser (not a reload): shown big for a few seconds with its braincells (view.mjs arrival). The browser keeps the last handle it welcomed, and forgets it once nobody is signed in, so signing in again is welcomed again.
+const ARRIVED = 'rax-arrived', ARRIVAL_S = 5, ARRIVAL_OUT = 0.5, COUNT_UP_MS = 1400;
+let arrival = null; // { handle, at, cellsAt }
+if (!accountExpected()) try { localStorage.removeItem(ARRIVED); } catch {}
+function arrive(handle) {
+  if (arrival || !handle || query.has('film')) return;
+  let last = null;
+  try { last = localStorage.getItem(ARRIVED); } catch {}
+  if (last?.toLowerCase() === handle.toLowerCase()) return;
+  try { localStorage.setItem(ARRIVED, handle); } catch {}
+  arrival = { handle: '@' + handle.replace(/^@/, ''), at: performance.now(), cellsAt: null };
+}
+function arrivalShown(now) {
+  if (!arrival) return null;
+  const t = (now - arrival.at) / 1000;
+  if (t > ARRIVAL_S) return (arrival = null);
+  if (arrival.cellsAt === null && braincells !== null) arrival.cellsAt = now;
+  const up = arrival.cellsAt === null ? 0 : Math.min(1, (now - arrival.cellsAt) / COUNT_UP_MS);
+  return { handle: arrival.handle, t, out: Math.max(0, (t - (ARRIVAL_S - ARRIVAL_OUT)) / ARRIVAL_OUT),
+    cells: braincells === null ? null : braincells * (1 - (1 - up) ** 3) };
+}
 let braincells = null,
   shownBraincells = null;
 let tiles = {},
@@ -2227,6 +2248,7 @@ function connect(adopt = null) {
     if (data.type === 'presence') {
       members = data.members;
       selfMember = data.self || null;
+      if (seat >= 0 && selfMember?.handle) arrive(selfMember.handle);
       if (selfMember?.canTakeBody) joiningUntil = 0; // 🪞 its body walks on another screen: this one looks on, it is not waiting for a seat (so a drone brought to the next room flies on at once)
     }
     if (data.type === 'handle-history' && Array.isArray(data.items)) {
@@ -5294,6 +5316,7 @@ function step(now, xr) {
     hold: prompt.open ? null : holdMeter,
     debugHold,
     deaths: deathCount,
+    arrival: arrivalShown(performance.now()),
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,

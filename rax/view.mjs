@@ -258,6 +258,18 @@ const captionLines = (words, glyphSets) => words.map((word, line) => {
 });
 const inviteLines = captionLines(['play at', 'RAX.ac'], [chunky, inviteGlyphs]);
 const loginLines = captionLines(['scan to', 'login'], [chunky, chunky]);
+// 👋 One line in the chunky font: each letter's pixels as [x, y], y up from the line's foot, and the line's width.
+const chunkyLine = (text) => {
+  let pen = 0;
+  const letters = Array.from(text, (ch) => {
+    const [width, height, x, y, advance, rows] = chunky[ch] || chunky['?'];
+    const pixels = [];
+    for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) if (rows[r] & (128 >> c)) pixels.push([pen + x + c, y + height - r]);
+    pen += advance;
+    return pixels;
+  });
+  return { letters, width: pen };
+};
 
 // Build status shares the input prompt's font and wraps on its six-pixel grid.
 function buildTextLines(builds, columns, now) {
@@ -2697,6 +2709,7 @@ export async function createView(canvas) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
+    arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
     hold = null, // ⏳ { label, progress 0 to 1 }: a button being held toward its action, drawn as a meter under the crosshair
     sticks = null, // 🎮 { move: [x, y], look: [x, y], buttons: [bool] } from -1 to 1: a controller's two sticks and what is pressed, shown while looking on
@@ -5160,6 +5173,35 @@ export async function createView(canvas) {
           projector.overlay(m, W, H);
         }
       }
+    }
+    // 👋 Just signed in (2026-11-30, @jeffrey: "showing braincells when logging into ac … like when authing into rax"): the handle, big, typed in a letter at a time, and under it the braincells counting up, purple; they leave from the end, as they came.
+    if (arrival) {
+      const U = hud.unit, brain = ['.##.##.', '#######', '###.###', '#######', '.##.##.'];
+      const top = chunkyLine(arrival.handle), cells = Number.isFinite(arrival.cells) ? chunkyLine(`${Math.round(arrival.cells).toLocaleString('en-US')} braincells`) : null;
+      const s1 = Math.max(U, Math.min(4 * U, Math.floor((W * 0.8) / (top.width + 2)))), s2 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / ((cells?.width || 0) + 11))));
+      const kept = (i, n) => i < Math.ceil(n * (1 - arrival.out)) && arrival.t > i * 0.04;
+      const m = model(({ rect: worldRect }) => {
+        const rect = flip(worldRect);
+        const letters = (line, s, left, foot, ink) => line.letters.forEach((pixels, i) => {
+          if (!kept(i, line.letters.length)) return;
+          for (const [x, y] of pixels) {
+            rect(left + x * s + s, foot + y * s - s, 0.000002, s, s, INK); // (each letter over its shadow, a square down and across)
+            rect(left + x * s, foot + y * s, 0.000001, s, s, ink(i));
+          }
+        });
+        const foot1 = Math.round(H * 0.12);
+        letters(top, s1, -Math.round((top.width * s1) / 2), foot1, (i) => (i === 0 ? 0xff5fa2 : 0xffffff));
+        if (cells && arrival.t > 0.25) {
+          const wide = (cells.width + 9) * s2, left = -Math.round(wide / 2), foot2 = foot1 - 14 * s2;
+          if (kept(0, 1)) brain.forEach((row, r) => [...row].forEach((on, c) => {
+            if (on !== '#') return;
+            rect(left + c * s2 + s2, foot2 + (6 - r) * s2 - s2, 0.000002, s2, s2, INK);
+            rect(left + c * s2, foot2 + (6 - r) * s2, 0.000001, s2, s2, r === 2 && c === 3 ? 0x8e44ff : 0xb46bff);
+          }));
+          letters(cells, s2, left + 9 * s2, foot2, () => 0xd7a6ff);
+        }
+      });
+      projector.overlay(m, W, H);
     }
     if (stats) {
       const { unit } = hud, at = camera || me;
