@@ -103,7 +103,11 @@ end
 # vault copy exists, ask the slab menubar daemon for the passphrase and
 # decrypt to a tempfile we use for this run only.
 set DECRYPTED_KEY ""
-function cleanup_decrypted_key --on-event fish_exit
+set DEPLOY_NOTICE ""
+function cleanup_release --on-event fish_exit
+    if string match -qr '^/run/ac-deploy/notice\.[a-zA-Z0-9]+$' -- "$DEPLOY_NOTICE"
+        ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$DEPLOY_NOTICE'"
+    end
     if test -n "$DECRYPTED_KEY"; and test -f $DECRYPTED_KEY
         rm -f $DECRYPTED_KEY
     end
@@ -298,6 +302,9 @@ else if not ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "grep -q '^LITH_OPERATIO
     echo -e "$RED x Production needs LITH_OPERATIONS_TOKEN before operational routes become private.$NC"
     exit 1
 end
+
+# Unique notices let concurrent releases finish independently. A killed deploy expires.
+set DEPLOY_NOTICE (ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /run/ac-deploy && find /run/ac-deploy -name 'notice.*' -mmin +15 -delete && mktemp /run/ac-deploy/notice.XXXXXXXX")
 
 # Freeze the private revision and backup the installed products before reset.
 source "$REPO_ROOT/toolchain/private-products-deploy.fish"

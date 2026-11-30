@@ -195,6 +195,20 @@ async function getLatestFromTangledMirror(deployedCommit) {
   };
 }
 
+// All long polls share one local marker check per second.
+let noticeChecked = 0, deploying = false;
+function deployInProgress() {
+  const now = Date.now();
+  if (now - noticeChecked < LONG_POLL_TICK_MS) return deploying;
+  noticeChecked = now;
+  const dir = "/run/ac-deploy";
+  try {
+    deploying = fs.readdirSync(dir).some(name => /^notice\.[a-zA-Z0-9]+$/.test(name) &&
+      now - (fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0) < 900000);
+  } catch { deploying = false; }
+  return deploying;
+}
+
 export default async (request) => {
   const repoRoot = getRepoRoot();
   let deployedCommit = await getDeployedCommit(repoRoot);
@@ -218,24 +232,22 @@ export default async (request) => {
   const clientProducts = url.searchParams.get("products");
   const matches = () => clientHash === deployedCommit.slice(0, 7) &&
     (!clientProducts || clientProducts === deployedProducts.slice(0, 7));
-  if (clientHash && matches()) {
+  const observed = url.searchParams.get("deploy");
+  if (clientHash) {
     const deadline = Date.now() + LONG_POLL_MS;
-    while (Date.now() < deadline && !request.signal?.aborted) {
-      await new Promise((r) => setTimeout(r, LONG_POLL_TICK_MS));
+    for (;;) {
+      const pending = deployInProgress();
+      // Opted-in workers get a phase change immediately. While the release is
+      // underway, wait for cutover and verification before offering its revision.
+      if (!(observed !== null && pending) && !matches()) break;
+      if ((observed !== null && pending !== (observed === "1")) ||
+          Date.now() >= deadline || request.signal?.aborted) {
+        return Response.json({ changed: false, deployed: clientHash, products: deployedProducts.slice(0, 7), deploying: pending },
+          { headers: { "Cache-Control": "no-store" } });
+      }
+      await new Promise(r => setTimeout(r, LONG_POLL_TICK_MS));
       deployedCommit = await getDeployedCommit(repoRoot);
       deployedProducts = getDeployedProducts();
-      if (!matches()) break;
-    }
-    if (matches()) {
-      return new Response(
-        JSON.stringify({ changed: false, deployed: clientHash, products: deployedProducts.slice(0, 7) }),
-        {
-          headers: {
-            "Content-Type": "application/json",
-            "Cache-Control": "no-store",
-          },
-        }
-      );
     }
   }
 
@@ -257,6 +269,7 @@ export default async (request) => {
     return new Response(
       JSON.stringify({
         deployed: deployedCommit.slice(0, 7),
+        deploying: deployInProgress(),
         products: deployedProducts.slice(0, 7),
         latest: latestCommit?.slice(0, 7),
         status,
@@ -275,6 +288,7 @@ export default async (request) => {
     return new Response(
       JSON.stringify({
         deployed: deployedCommit.slice(0, 7),
+        deploying: deployInProgress(),
         products: deployedProducts.slice(0, 7),
         status: "unknown",
         error: e.message,

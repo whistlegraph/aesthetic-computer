@@ -12,6 +12,11 @@ const stage = () => {
   return { m, seat };
 };
 
+function firstHead(match) {
+  for (let k = 0; k < 4 * HZ && !match.heads.length; k++) match.step();
+  assert.ok(match.heads.length, 'a head has arrived');
+}
+
 test('the stage returns the same pistol after it is spent', () => {
   const { m, seat } = stage();
   for (let k = 0; k < HZ; k++) m.step();
@@ -51,8 +56,14 @@ test('no head comes until someone takes the gun up', () => {
   for (let k = 0; k < HZ * 3; k++) m.step();
   assert.equal(m.heads.length, 0); assert.equal(m.wave, 0);
   Object.assign(m.seats[seat].player, { x: 0, z: 0 });
-  for (let k = 0; k < HZ; k++) m.step();
+  while (!m.held(seat) && m.tick < 4 * HZ) m.step();
   assert.ok(m.held(seat), 'the gun is in hand');
+  for (let count = 3; count > 0; count--) {
+    assert.equal(m.snapshot().waveCount, count);
+    assert.equal(m.heads.length, 0);
+    for (let k = 0; k < HZ; k++) m.step();
+  }
+  assert.equal(m.snapshot().waveCount, 0);
   assert.equal(m.wave, 1); assert.ok(m.heads.length >= 1);
   assert.ok(Math.hypot(m.heads[0].x, m.heads[0].z) > m.half, 'it comes from outside the room');
   assert.ok(m.snapshot().heads.length >= 1 && m.snapshot().wave === 1);
@@ -60,7 +71,7 @@ test('no head comes until someone takes the gun up', () => {
 
 test('a head makes for the body, a round ends it, and the next wave is one more', () => {
   const { m, seat } = stage();
-  for (let k = 0; k < HZ; k++) m.step();
+  firstHead(m);
   const first = Math.hypot(m.heads[0].x, m.heads[0].z);
   for (let k = 0; k < HZ; k++) m.step();
   assert.ok(Math.hypot(m.heads[0].x, m.heads[0].z) < first, 'nearer');
@@ -77,7 +88,7 @@ test('a head makes for the body, a round ends it, and the next wave is one more'
   assert.ok(m.events.some((e) => e.type === 'wave'));
   // (A head shot bursts as a head: never the body's coming apart.)
   const { m: n, seat: who } = stage();
-  for (let k = 0; k < HZ; k++) n.step();
+  firstHead(n);
   const h = n.heads[0];
   n.bullets.push({ x: h.x, y: h.y, z: h.z - 0.6, vx: 0, vy: 0, vz: 32, owner: who, born: n.tick, safeUntil: n.tick + HZ, bounces: 0, id: 9001 });
   n.step();
@@ -86,7 +97,7 @@ test('a head makes for the body, a round ends it, and the next wave is one more'
 
 test('heads do not pass through one another: two that meet are put apart and pushed off', () => {
   const { m } = stage();
-  for (let k = 0; k < HZ; k++) m.step();
+  firstHead(m);
   const a = m.heads[0];
   m.heads = [a, { ...a, id: 'head-x', x: a.x + 0.1, vx: a.vx - 6 }];
   m.headsOwed = 0;
@@ -116,7 +127,7 @@ test('a head that reaches a body ends it: the body comes apart, the wave is over
 test('a head that meets a wall hard comes back off it and is the worse for it, and three such knocks burst it', () => {
   const { m } = stage();
   m.setWalls([{ xMin: 4, xMax: 5, yMin: 0, yMax: 6, zMin: -6, zMax: 6 }]);
-  for (let k = 0; k < HZ; k++) m.step();
+  firstHead(m);
   const h = m.heads[0]; m.heads = [h]; m.headsOwed = 0;
   let bumps = 0, popped = false;
   for (let n = 0; n < HEAD.hp && !popped; n++) {
@@ -130,7 +141,7 @@ test('a head that meets a wall hard comes back off it and is the worse for it, a
   // (Met softly it only slides: no knock.)
   const { m: n } = stage();
   n.setWalls([{ xMin: 4, xMax: 5, yMin: 0, yMax: 6, zMin: -6, zMax: 6 }]);
-  for (let k = 0; k < HZ; k++) n.step();
+  firstHead(n);
   const g = n.heads[0]; n.heads = [g]; n.headsOwed = 0;
   Object.assign(g, { x: 3.5, y: 3, z: 0, vx: 1.5, vy: 0, vz: 0 });
   n.step();
@@ -196,7 +207,7 @@ test('a round off the roof leaves a pock and a walk leaves prints, a square each
 
 test('one shot that ends more than one is a run: a round goes on through a head to the one behind it, and separate shots are not', () => {
   const { m, seat } = stage();
-  for (let k = 0; k < HZ; k++) m.step();
+  firstHead(m);
   const h = m.heads[0], said = () => m.events.filter((e) => e.type === 'streak').map((e) => [e.seat, e.n]);
   const row = (n) => Array.from({ length: n }, (_, i) => ({ ...h, id: `head-r${i}`, x: 3, y: 3, z: 4 + i * 1.2, vx: 0, vy: 0, vz: 0 }));
   m.heads = row(3); m.headsOwed = 0; m.events = [];
@@ -225,7 +236,7 @@ test('the board: a seat\'s kills and deaths are told with its body, and a fall t
   const { FALL_Y, WORLD, roofBoxes } = await import('../world.mjs');
   const { m, seat } = stage();
   m.setWalls(roofBoxes(WORLD));
-  for (let k = 0; k < HZ; k++) m.step();
+  firstHead(m);
   const h = m.heads[0];
   m.heads = [{ ...h, x: 3, y: 3, z: 4, vx: 0, vy: 0, vz: 0 }]; m.headsOwed = 0;
   m.bullets = [{ x: 3, y: 3, z: 2, vx: 0, vy: 0, vz: 32, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 701, tally: { n: 0 } }];
@@ -284,7 +295,7 @@ test('the ladder: a wave is made of tiers, a tough one takes its rounds and stop
   }
   // A tough one in the air: three rounds, the first two stop in it.
   const { m, seat } = stage();
-  for (let n = 0; n < HZ; n++) m.step();
+  firstHead(m);
   const h = m.heads[0], rec = ENEMIES.anvil;
   const far = () => Object.assign(m.seats[seat].player, { x: -7, z: -7, alive: true, health: 100 });
   const anvil = { ...h, id: 'head-a', kind: 'anvil', tier: 'tough', r: rec.r, pace: rec.pace, move: rec.move, shots: rec.hp, max: rec.hp, x: 3, y: 3, z: 5, vx: 0, vy: 0, vz: 0 };
@@ -296,7 +307,7 @@ test('the ladder: a wave is made of tiers, a tough one takes its rounds and stop
   shoot(); assert.ok(!m.heads.includes(anvil), 'the third ends it');
   assert.equal(m.snapshot().players[seat].kills >= 1, true);
   // An elite out: the snapshot says its count, for the bar.
-  const bishop = { ...h, id: 'head-e', kind: 'bishop', tier: 'elite', r: 0.8, pace: 1.1, move: 'orbit', shots: 8, max: 8, x: 4, y: 4, z: 6 };
+  const bishop = { ...h, born: m.tick - HZ, id: 'head-e', kind: 'bishop', tier: 'elite', r: 0.8, pace: 1.1, move: 'orbit', shots: 8, max: 8, x: 4, y: 4, z: 6 };
   m.heads = [bishop];
   assert.deepEqual(m.snapshot().elite, { kind: 'bishop', stage: 0, hp: 8, max: 8 });
   assert.deepEqual(m.snapshot().heads[0].slice(5), ['bishop', 0]);

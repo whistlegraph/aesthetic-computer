@@ -6910,7 +6910,7 @@ function paint($) {
     // 📦 Commit hash button - shows version status / update availability
     // Hide commits button when KidLisp button is active (they share the same screen area)
     // Also part of flair — hidden (along with the notepat button) when flair is off.
-    if (flairEnabled && versionInfo && versionInfo.deployed) {
+    if (flairEnabled && versionInfo?.deployed && !versionInfo.deploying) {
       // Always the build this page is running; an update shows as orange flashing.
       const commitText = versionInfo.running || versionInfo.deployed;
       // Create button using TextButtonSmall (MatrixChunky8 font) in the top-right
@@ -7920,6 +7920,14 @@ function paint($) {
     }
   }
   //}
+
+  if (versionInfo?.deploying) {
+    const label = "deploying";
+    const width = $.text.box(label, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width;
+    const x = Math.max(0, screen.width - width - 9);
+    $.ink(25, 19, 32).box(x - 2, 5, width + 4, 12);
+    $.ink(255, 212, 99).write(label, { x, y: 7 }, undefined, undefined, false, "MatrixChunky8");
+  }
 
   // 📏 Paint a measurement line in the center of the display.
   if (ruler) {

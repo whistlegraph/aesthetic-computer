@@ -885,6 +885,11 @@ export class Sfx {
     this.voice((mine ? 330 : 220) * 2 ** (Math.min(12, combo - 1) / 12), 0.16, { slide: 1.9, volume: 0.05, type: 'square' });
     this.noise(0.06, { volume: 0.03, from: 300, to: 1800 });
   }
+  waveDing(count) {
+    const pitch = note(3 - count);
+    this.voice(pitch, 0.23, { type: 'sine', volume: 0.075 });
+    this.voice(pitch * 2, 0.08, { type: 'sine', volume: 0.025 });
+  }
   pickup(mine) {
     if (!mine) return;
     this.voice(note(4), 0.07, { volume: 0.03 });

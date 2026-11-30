@@ -10995,12 +10995,18 @@ async function startGlobalVersionPoll() {
       }
       updatePollController = new AbortController();
       const res = await fetch(
-        `/api/version?current=${globalVersionInfo.deployed}`,
+        `/api/version?current=${globalVersionInfo.deployed}&deploy=${globalVersionInfo.deploying ? 1 : 0}`,
         { signal: updatePollController.signal, cache: "no-store" },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data.changed === false) continue; // Server held the request open.
+      if (data.changed === false) {
+        if (!!data.deploying !== !!globalVersionInfo.deploying) {
+          globalVersionInfo = { ...globalVersionInfo, deploying: !!data.deploying };
+          $commonApi.needsPaint?.();
+        }
+        continue;
+      }
       if (!/^[a-f0-9]{7}$/i.test(data.deployed || "") ||
           data.deployed === globalVersionInfo.deployed) {
         // Cached full responses and transient version lookup failures are not
@@ -11022,7 +11028,7 @@ async function startGlobalVersionPoll() {
         console.warn("📦 Could not request SW cache clear:", e);
       }
       try { $commonApi.needsPaint?.(); } catch {}
-      break; // Stop polling — update is available
+      // Keep watching so the prompt can announce subsequent releases.
     } catch (e) {
       if (e.name === "AbortError") break;
       console.warn("📦 Version poll error:", e);

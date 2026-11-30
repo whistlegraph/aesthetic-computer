@@ -27,6 +27,7 @@ const SIZED = 8e-4; // twice the area in the picture over which a shape counts a
 // triangle drawn; a corner made by cutting or halving takes the blend of
 // the two it lies between, so a gradient and a texture run on unbroken.
 const ATTR = 5, POOL = 65536;
+export const LOOK_FOV = 85, LOOK_LENS = 0.8;
 export class Projector {
   constructor(scene) {
     this.scene = scene;

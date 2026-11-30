@@ -17,7 +17,7 @@ import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorSte
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BELL_MS, BILLBOARD, STAGE, inOffice } from './world.mjs';
+import { HZ, DT, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, inOffice } from './world.mjs';
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks } from './presentation.mjs';
@@ -2326,6 +2326,7 @@ function connect(adopt = null) {
       const offset = data.epoch - Date.now();
       clockOffset = clockOffset === null ? offset : Math.max(offset, clockOffset - 2);
     }
+    if (data.waveCount > 0 && data.waveCount !== snapshot?.waveCount && sheetOpen && !document.hidden && seat >= 0 && own?.alive) sfx.waveDing(data.waveCount);
     snapshot = data;
     latestAt = performance.now();
     // 📣 (The room is heard again after the moment it was to go: it is back, and the word that it is coming back is taken down. It stood for twenty seconds whatever happened, and said "coming back" to someone already standing in the new room.)
@@ -2354,7 +2355,11 @@ function connect(adopt = null) {
       if (event.type === 'launch') sfx.launch();
       if (event.type === 'blast') sfx.blast();
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
-      if (event.type === 'streak' && event.seat === seat && seat >= 0) streakNote = { n: event.n, at: performance.now() };
+      if (event.type === 'streak' && event.seat === seat && seat >= 0) {
+        const text = STREAKS[Math.min(STREAKS.length - 1, event.n - 2)] + '!';
+        streakNote = { text, until: performance.now() + 1800, color: 0xffe066 };
+        voice.say(text, { key: 'streak', priority: 2 });
+      }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
         wristOut = false; wristEntry = null;
         replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, log: replayLog.slice(), full: false };
@@ -3812,15 +3817,14 @@ function replaySounds(again) {
   sfx.rate = 1;
 }
 const downed = () => seat >= 0 && player?.alive === false && !!snapshot?.heads;
-// 🔥 More than one ended by one shot, said over the crosshair for a moment (match.mjs streak): two is a double kill, and on.
+// 🔥 More than one ended by one shot, in the upper-left status line (match.mjs streak): two is a double kill, and on.
 const STREAKS = ['double kill', 'multi kill', 'mega kill', 'giga kill', 'tera kill', 'rax kill'];
 let streakNote = null;
 let restartAt = 0; // 📣 when the room goes for a new rax (0: no such word)
-const CLOCK_LEAD = 150; // ms
 let turnHeld = 0; // 🎯 seconds the look stick has been hard across (the turn boost)
 const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares across its thirty-two metres, a third of a metre each. A hundred and sixty read finer but every square is two triangles turned in JavaScript each frame it is in view: 28,800 of them took the frame rate to fifteen. The finer picture wants the billboard as one texture: not yet.)
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
-let clockSecond = null, billboardAsked = false; // 🕰️ the last second the tower ticked on; 🪧 whether the billboard's piece was asked for
+let billboardAsked = false;
 let screamStep = -1; // 😱 the last sixteenth a falling body's scream sounded on
 let holdMeter = null, holdStep = -1;
 // 🧱 The build prompt, from the keys (G): for a thing of yours that is aimed at, or for a new one.
@@ -4347,14 +4351,6 @@ function step(now, xr) {
   }
   // 🔫 With a gun in hand the right trigger is a trigger: it has a travel, a point where it breaks (TRIGGER_BREAK) and the shot goes, and it must be let back past TRIGGER_RESET before it will break again. No shot from a trigger rested on, none from one held. Its pressure over the last second is kept for the view to draw.
   if (platformSlab() && sheetOpen) {
-    // (Each second is laid on the sound's own clock a little before it comes (CLOCK_LEAD), to start on the second itself: not when a frame happens to notice it.)
-    const clockNow = Date.now() + (clockOffset || 0), second = Math.floor((clockNow + CLOCK_LEAD) / 1000);
-    if (second !== clockSecond) {
-      const first = clockSecond === null;
-      clockSecond = second;
-      { const left = BELL_MS / 1000 - (second % (BELL_MS / 1000)); // 🗣️ the last five seconds of a wait, each number on its own second
-        if (!first && left <= 5 && seat >= 0 && snapshot?.heads && snapshot.armed && !snapshot.boss && !snapshot.left && !downed()) voice.say(String(left), { when: second * 1000, key: 'count', priority: 0, ttl: 900 }); }
-    }
     // 🪧 …and the billboard runs its KidLisp (the west wall's machinery, stood on a building's side): asked for once, the handle's newest piece if the site will say, else the one named.
     if (room === STAGE && !billboardAsked && !PLAIN_ROOF) { // (no billboard and no clock's face on a plain roof: its piece is not run)
       billboardAsked = true;
@@ -4364,7 +4360,7 @@ function step(now, xr) {
       const turn = Math.floor((Date.now() + (clockOffset || 0)) / 60000) % billboardCodes.length;
       if (turn !== billboardShown) { billboardShown = turn; setWalls({ west: billboardCodes[turn] }, BILLBOARD_RES); }
     }
-  } else clockSecond = null;
+  }
   // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
   if (seat >= 0 && player?.alive !== false && platformSlab() && player && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
     const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
@@ -5068,11 +5064,9 @@ function step(now, xr) {
     stains,
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).
-    // (Shown and not said, since 2026-11-29, @jeffrey: the wait for a wave, which has lost "on the bell", and "blast". Their symbols and counts are on the screen; the last five seconds are still counted aloud.)
     // (No goal says "pat", in letters or aloud, since 2026-11-29, @jeffrey: "nothing.. just symbols". What is to be pressed is shown by its picture: the pointer, and a finger or a mouse going down.)
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
     goal: voice.goal(downed() ? null
-      : streakNote && now - streakNote.at < 1800 ? { text: STREAKS[Math.min(STREAKS.length, streakNote.n - 1) - 1] + '!', symbol: 'skull', whole: true, shout: now - streakNote.at, color: Math.floor((now - streakNote.at) / 110) % 2 ? 0xffffff : [0xffe066, 0xffb86b, 0xff5a5f, 0xff4fd8, 0xb46bff, 0x7dff7a][Math.min(6, streakNote.n - 1) - 1] }
       // (Not on a phone: a page under the prompt there is seldom the focused one, though every touch reaches it, and it said 'click to play' for good.)
       // 🪟 The window is not the one in front, so nothing a pad or a key does reaches it: it says how to come back to it. In the Mac app a controller's Home button, held, brings it forward where System Settings › Game Controllers is set so (window.acFocusButton, which the app sets then: PadRouter.focusScript).
       // 🔇 (Shown and not spoken, 2026-11-29: the wire, the sign-in, a window to come back to and a restart are the page's state, not the game's lines. `silent`, as "grab" is.)
@@ -5085,7 +5079,7 @@ function step(now, xr) {
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }
-      : { text: `wait for wave ${snapshot.wave + 1}`, silent: true, symbol: 'wait', count: String(BELL_MS / 1000 - (Math.floor((Date.now() + (clockOffset || 0)) / 1000) % (BELL_MS / 1000))), color: 0xffe066, tag: 'clock', edgeOnly: true }) : null),
+      : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), color: 0xffe066, tag: 'clock', edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, bikes: snapshot?.bikes || [],
     trigger: gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
@@ -5243,7 +5237,8 @@ function step(now, xr) {
     wire: !sheetOpen || down ? null
       : ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held
         ? { text: `no word from the server ${((now - connection.lastSnapshot) / 1000).toFixed(1)} s`, color: 0xffe066 }
-        : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 } : null,
+        : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 }
+        : streakNote && now < streakNote.until ? streakNote : null,
     cursor: cursorAim ? mouseAt : null,
     pointerSource,
     handlePoint: pointerSource === 'mouse' && !locked() ? mouseAt : null,

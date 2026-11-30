@@ -104,10 +104,8 @@ export class Match {
     this.headId = 0;
     this.random = Math.random;
     // 🩸 Stains: the roof's own record of what was spilled on it, the same for everyone there. Each [x, z, size, shade]; the oldest go as new ones come (STAINS at the most). Told as they are made (a `stain` event) and whole now and then in the snapshot, so whoever comes later sees the floor as it is.
-    // 🕰️ Waves on the bell: with `bellMs` set (the stage's clock: world.mjs BELL_MS) a wave starts only as the clock strikes, by `now` (the server's own clock; a test's).
-    this.bellMs = 0;
+    this.openingWaveAt = null;
     this.now = Date.now;
-    this.bellWas = null;
     this.stains = [];
     this.stainsNew = false; // …and the ids a round has met, for the server to take off the horde
     // 🏙️ Instagib: a body a round meets comes apart, and comes back on the
@@ -1042,6 +1040,10 @@ export class Match {
       vx: 0, vy: -1.5, vz: 0, yaw: angle * 180 / Math.PI + 180 };
   }
 
+  hasHeldGun() {
+    return [...this.items.values()].some(it => it.kind === 'shoot' && it.holder >= 0);
+  }
+
   stepHeads() {
     const shot = this.heads.filter((h) => !this.zombies.includes(h));
     if (shot.length) {
@@ -1050,11 +1052,10 @@ export class Match {
     }
     const bodies = this.seats.filter(Boolean).map((s) => s.player).filter((p) => p.alive);
     // Nobody to come for: the sky empties and the count starts over.
-    if (!bodies.length) { this.heads = []; this.wave = 0; this.headsOwed = 0; this.bossOwed = null; this.headAt = 0; return; }
-    // The first wave waits for someone to take the gun up; after that they keep coming.
-    const armed = this.wave > 0 || [...this.items.values()].some((it) => it.kind === 'shoot' && it.holder >= 0);
-    const bell = this.bellMs ? Math.floor(this.now() / this.bellMs) : null, struck = bell === null || (this.bellWas !== null && bell !== this.bellWas);
-    this.bellWas = bell;
+    if (!bodies.length) { this.heads = []; this.wave = 0; this.headsOwed = 0; this.bossOwed = null; this.headAt = 0; this.openingWaveAt = null; return; }
+    // One pickup starts the room's count. Dropping or passing the gun cannot restart it.
+    if (!this.wave && this.openingWaveAt === null && this.hasHeldGun()) this.openingWaveAt = this.tick + 3 * HZ;
+    const ready = this.wave ? this.tick >= this.headAt : this.openingWaveAt !== null && this.tick >= this.openingWaveAt;
     // The boss materializes after the last ordinary head of its wave.
     if (this.bossOwed && !this.heads.length && !this.headsOwed && this.tick >= this.headAt) {
       const record = ENEMIES[this.bossOwed], st = record.stages[0];
@@ -1064,7 +1065,8 @@ export class Match {
       this.emit('boss', { kind: record.id, wave: this.wave, at: { x, y, z } });
       this.bossOwed = null;
     }
-    if (armed && struck && !this.heads.length && !this.headsOwed && !this.bossOwed && this.tick >= this.headAt) {
+    if (ready && !this.heads.length && !this.headsOwed && !this.bossOwed) {
+      this.openingWaveAt = null;
       this.wave++;
       this.headsOwed = HEAD.first + this.wave;
       this.headQueue = waveOf(this.wave, this.headsOwed, this.random); // 🪜 which kind each of them is, in the order they come (enemies.mjs)
@@ -1205,7 +1207,7 @@ export class Match {
     if (this.heads.some((h) => h.done)) {
       // It got someone: the wave is over and the count starts again, after a breath.
       this.heads = []; this.headsOwed = 0; this.wave = 0; this.bossOwed = null; this.headQueue = [];
-      this.headAt = this.tick + Math.round(HZ * (HEAD.down + 1));
+      this.headAt = 0;
     }
   }
 
@@ -1376,7 +1378,7 @@ export class Match {
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
       ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1, ...(b.rider >= 0 && b.from && this.tick - b.lidAt < 60 ? b.from.map((v) => Math.round(v * 100) / 100) : [])]) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are.
-      ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...(this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max, guard }) => ({ kind, stage, hp, max, guarded: this.tick < (guard || 0) }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || [...this.items.values()].some((it) => it.kind === 'shoot' && it.holder >= 0) } : {}),
+      ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...(this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max, guard }) => ({ kind, stage, hp, max, guarded: this.tick < (guard || 0) }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || this.openingWaveAt !== null || this.hasHeldGun(), waveCount: this.openingWaveAt === null ? 0 : Math.max(0, Math.ceil((this.openingWaveAt - this.tick) / HZ)) } : {}),
       // 🩸 (All the stains, every two seconds and whenever one was just made: the events carry them as they happen, this is for whoever was not here.)
       ...(this.stains.length && (this.tick % 120 === 0 || this.stainsNew) ? { stains: (this.stainsNew = false, this.stains) } : {}),
       acks: this.seats.map((s) => s?.ack || 0),

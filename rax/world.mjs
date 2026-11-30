@@ -141,15 +141,12 @@ export const slabEdge = (slab, x, z) => (slab.round ? slab.round - Math.hypot(x,
 // The point of the block nearest (x, z), as [x, z].
 export const slabNearest = (slab, x, z) => { if (!slab.round) return [clamp(x, slab.xMin, slab.xMax), clamp(z, slab.zMin, slab.zMax)]; const d = Math.hypot(x, z); return d <= slab.round ? [x, z] : [(x / d) * slab.round, (z / d) * slab.round]; };
 // 🕰️ The clock tower (2026-11-27): north of the roof, across the street, a
-// tower with a clock on the face that looks at the roof. It ticks every
-// second and strikes a bell every BELL_MS; at the stage a wave of heads comes
-// on the bell (match.mjs), so the clock is what the room is waiting for.
+// tower with a clock on the face that looks at the roof.
 // 🪧 West of it, on the side of a building, a billboard that runs KidLisp.
 // The live stage has a roof, shaft and street. RAX_FULL_ROOF enables the city fixtures.
 export const PLAIN_ROOF = !(typeof process !== 'undefined' && (process.env?.RAX_FULL_ROOF === '1' || process.env?.NODE_TEST_CONTEXT));
 export const CLOCK = { x: 0, z: 22, y: 6, r: 2.6, top: 15.5 };
 export const TOWER_TOP = { cap: 1.2, chimney: 4.9, wide: 1.2 };
-export const BELL_MS = 15000;
 export const BILLBOARD = { codes: ['bop', 'roz', 'berz'] }; // (the KidLisp it shows, one a minute in turn: jeffrey's three, 2026-11-28. It showed @fifi's newest.)
 // 🪜 The fire escape (2026-11-27): a landing all round the roof, ESCAPE_DROP
 // under its edge and ESCAPE_WIDE out from it, with a rail along its outer

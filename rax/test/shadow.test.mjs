@@ -4,9 +4,9 @@ import { shadowVolume, VOLUME_TRIANGLES, trianglesIn, reach, shadeFor } from '..
 import { skyAt } from '../sky.mjs';
 
 const unit = (x, y, z) => { const n = Math.hypot(x, y, z); return { x: x / n, y: y / n, z: z / n }; };
-function volume(box, light, { yaw = 0, scale = 1, at = [0, 0, 0], near = 0.02, far = 30 } = {}) {
+function volume(box, light, { yaw = 0, scale = 1, at = [0, 0, 0], near = 0.02, far = 30, pitch = 0, roll = 0 } = {}) {
   const out = new Float32Array(VOLUME_TRIANGLES * 18);
-  const end = shadowVolume(out, 0, box, ...at, yaw, scale, light, near, far);
+  const end = shadowVolume(out, 0, box, ...at, yaw, scale, light, near, far, pitch, roll);
   const tris = [];
   for (let i = 0; i < end; i += 18) tris.push([0, 6, 12].map((k) => [out[i + k], out[i + k + 1], out[i + k + 2]]));
   return tris;
@@ -41,6 +41,16 @@ test('a box\'s shadow is one closed solid, faces outward, whatever the sun and h
         // Swept from 0.02 to 20 m along the light: the box's shadow area times that run.
         assert.ok(signed(tris) > 0, 'faces outward');
       }
+});
+
+test('a posed caster rolls and pitches about its model origin before casting', () => {
+  const box = { x: 1, y: 0, z: 0, w: 0.4, h: 0.6, d: 0.8 };
+  const tris = volume(box, unit(0, -1, 0), { pitch: Math.PI / 2, roll: Math.PI / 2 });
+  assert.equal(open(tris), 0);
+  assert.ok(signed(tris) > 0);
+  const zs = tris.flat().map(p => p[2]);
+  assert.ok(Math.abs(Math.min(...zs) - 0.8) < 1e-6);
+  assert.ok(Math.abs(Math.max(...zs) - 1.2) < 1e-6);
 });
 
 test('a box written with a negative size casts the same shadow, not one inside out', () => {

@@ -19,7 +19,7 @@ const stage = () => {
 
 test('a head is drawn the size the room meets a round at: every kind, and a boss at each stage', () => {
   const { m, seat } = stage();
-  for (let k = 0; k < HZ; k++) m.step();
+  for (let k = 0; k < 4 * HZ && !m.heads.length; k++) m.step();
   const plain = m.heads[0];
   assert.ok(plain && !plain.kind, 'a plain red head, with no size of its own');
   const far = () => Object.assign(m.seats[seat].player, { x: -9, z: -9, alive: true, health: 100 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Projector } from '../project.mjs';
+import { Projector, LOOK_FOV, LOOK_LENS } from '../project.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 
 const triangle = (a, b, c) => new Float32Array([a, b, c].flatMap((p) => [...p, 1, 0, 0]));
@@ -71,10 +71,12 @@ test('85-degree free look keeps central angular scale on rotation and extends th
   const { unlens } = await import('../planet.mjs');
   const { p } = setup(), focal = 1 / Math.tan(85 * Math.PI / 360);
   for (const [w, h] of [[400, 900], [900, 400], [600, 600], [2100, 900]]) {
-    p.camera({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, w / h, 0, 85);
+    p.camera({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, w / h, 0, LOOK_FOV);
     assert.ok(Math.abs(p.sx * w - focal * Math.min(w, h)) < 1e-9);
     assert.ok(Math.abs(p.sy * h - p.sx * w) < 1e-9);
-    p.lens = 0.55;
+    p.lens = LOOK_LENS;
+    const shortAngle = 2 * Math.atan(unlens(1 / Math.max(p.sx, p.sy), p.lens)) * 180 / Math.PI;
+    assert.ok(shortAngle > 94 && shortAngle < 95);
     assert.ok(Math.abs(p.squeeze(0.001, 0) - 1) < 1e-6);
     for (const [x, y] of [[1 / p.sx, 0], [0, 1 / p.sy], [1 / p.sx, 1 / p.sy]]) {
       const r = Math.hypot(x, y), t = unlens(r, p.lens);

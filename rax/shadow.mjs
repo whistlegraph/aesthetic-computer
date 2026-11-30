@@ -21,8 +21,9 @@ const corners = new Float64Array(24), lit = new Array(6);
 // the model stands at (px, py, pz) turned `yaw` and scaled, as the view
 // draws it. `light` is the unit direction the light travels, `near` how far
 // behind the lit skin the volume begins, `far` how far it runs.
-export function shadowVolume(out, at, box, px, py, pz, yaw, scale, light, near, far) {
+export function shadowVolume(out, at, box, px, py, pz, yaw, scale, light, near, far, pitch = 0, roll = 0) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
   // A box given a negative size is the same solid: without this its volume
   // would be inside out and cancel the shadows it overlaps.
   const w = Math.abs(box.w), h = Math.abs(box.h), d = Math.abs(box.d);
@@ -31,9 +32,11 @@ export function shadowVolume(out, at, box, px, py, pz, yaw, scale, light, near, 
     const lx = (box.x + (i & 1 ? w : -w) / 2) * scale;
     const ly = (box.y + (i & 2 ? h : -h) / 2) * scale;
     const lz = (box.z + (i & 4 ? d : -d) / 2) * scale;
-    corners[i * 3] = lx * cy + lz * sy + px;
-    corners[i * 3 + 1] = ly + py;
-    corners[i * 3 + 2] = -lx * sy + lz * cy + pz;
+    const rx = lx * cr - ly * sr, ry = lx * sr + ly * cr;
+    const rz = ry * sp + lz * cp;
+    corners[i * 3] = rx * cy + rz * sy + px;
+    corners[i * 3 + 1] = ry * cp - lz * sp + py;
+    corners[i * 3 + 2] = -rx * sy + rz * cy + pz;
   }
   for (let f = 0; f < 6; f++) {
     const [a, b, c] = FACES[f];

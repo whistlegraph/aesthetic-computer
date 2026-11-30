@@ -41,7 +41,7 @@ import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
 import { LEG as LEG_BONES, jointOf, newRig, stepRig, standOf } from './gait.mjs';
-import { Projector, screen } from './project.mjs';
+import { LOOK_FOV, LOOK_LENS, Projector, screen } from './project.mjs';
 import { PLANET, FAR, landTiles, viewCurvature, bend } from './planet.mjs';
 import { joinCode, hudLayout, createPack, fitHudScreen, placeMarker } from './hud.mjs';
 import { pairLayout, pairModel } from './pair-view.mjs';
@@ -224,7 +224,7 @@ import {
 } from './highlight.mjs';
 import { PROFILES } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
-import { countdownPixels, shoutLetters, shoutWidth, SHOUT_H } from './shout.mjs';
+import { countdownPixels, inviteGlyphs } from './shout.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
@@ -334,7 +334,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, eyeHeightOf, STAGE_HALF, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, BELL_MS, OFFICE_DOOR, OFFICE_WALL, inOffice,
+  slabOf, eyeHeightOf, STAGE_HALF, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -1633,7 +1633,6 @@ export async function createView(canvas) {
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
   let netSince = null; // When the connection went down, for the log's typing.
   // 🔭 The lens: how much of it (1: straight lines near the edge bow a good deal), and how much larger the middle is drawn under all of it. It is done to the finished picture on the card (lens-host.mjs): corner by corner it could not keep two things that lie on one another in order, and holes opened in them.
-  const LOOK_FOV = 85, LOOK_LENS = 0.55;
   let lensNow = null; // what the card is told of the lens this frame
   // 🪶 Anti-aliasing: the world drawn twice as fine each way as it is shown, and averaged (lens-host.mjs). ?aa=1 turns it off, ?aa=3 is finer still.
   const AA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('aa') ? Math.max(1, Math.min(3, Number(q.get('aa')) || 1)) : 1; })();
@@ -2119,7 +2118,7 @@ export async function createView(canvas) {
   // 🌑 While the sun is up, every model drawn standing in the world is also
   // noted with where it stands, so its boxes can cast shadows at the end of
   // the frame: the model, then x, y, z, yaw and scale, flat in one list.
-  const casters = [];
+  const casters = [], actorCasters = [];
   let casting = false;
   const SHADOW_BUDGET = 14000; // triangles of shadow volume in a frame, at most
   const SHADOW_SIGHT = 45; // metres from the eye a box still casts
@@ -2418,7 +2417,7 @@ export async function createView(canvas) {
     Object.assign(kept, { cols, at: now, sig, model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) });
     return kept.model;
   }
-  const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
+  const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true) => {
     // 🪐 What stands on a hung planet is drawn where the planet is drawn, as it is (not spread round the land's ball).
     if (hungNow.length && projector.bends && projector.planet)
       for (const m of hungNow)
@@ -2430,7 +2429,7 @@ export async function createView(canvas) {
         }
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll);
-    if (casting && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
+    if (casting && staticShadow && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
   };
   // 📼 The tape, on the wrist's own face (2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... can we fix that once and for all and make it diagetic"). The room the tape was taken in is drawn a second time, from the tape's own camera and with everyone where the tape has them, into the end of the frame's triangles; those are then cut to that camera's picture and laid inside the four corners the face has in this one (wrist.mjs insetTriangles, as the face cam is cut into its square below). So the tape is a thing in the room, as large as the face is, with the room that is there now all round it at any distance; nothing is painted over the world for it, and the world is not changed for the tape's. `live` is what the page hands over: { players, me, heads, orbit, boom }.
   //   It is drawn only on a face of TAPE_COLS columns and up (the wrist raised to the eye, or gone in to): farther off the face shows the tape as its map, which costs nothing.
@@ -2739,12 +2738,10 @@ export async function createView(canvas) {
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
       ];
-      // ⏳ (In tandem with the spire: while a wave is waited for, how near the bell is, and whether it is the last three seconds; the seconds flash as each one turns.)
-      const n = BELL_MS / 1000, sec = (Date.now() / 1000) % n, waiting = goal?.tag === 'clock';
       if (d.getMilliseconds() < 150) for (const part of line) if (part.t === ss) part.c = 0xffffff;
-      return { wait: waiting ? sec / n : null, late: waiting && n - sec < 3, line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
+      return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
-    const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (clockFace.wait === null ? 8 : 11) * hud.unit);
+    const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
     const triggerBox = trigger && !bare && !radial && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
@@ -2799,7 +2796,7 @@ export async function createView(canvas) {
     // 🌙 With the sun down the moon casts (it stands across the sky from the sun: sky.mjs), and its shadows are faint: the night is lit a little all over.
     const lamp = !sunNow ? null : sunNow.y >= 0 ? sunNow : { x: -sunNow.x, y: -sunNow.y, z: -sunNow.z };
     const shade = lamp && !headset && !xr && host.shadows && shadows && orbit < 0.6 ? shadeFor(lamp.y, lamp === sunNow ? undefined : MOON_SHADE) : null;
-    casters.length = 0;
+    casters.length = actorCasters.length = 0;
     casting = !!shade;
     let eye = { x: 15, y: 19, z: -22 },
       aim = { x: 0, y: 0, z: 0 };
@@ -3704,6 +3701,33 @@ export async function createView(canvas) {
     }
     // 🛵 The bikes nobody is in: parked, or left where someone got out (and falling, if that was in the air), each with its cabin as it is.
     bikes.forEach((b, n) => { if (b[5] < 0) drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, null, b[6]); });
+    // Moving bodies cast from their current pose onto any surface below them.
+    const castActor = (boxes, x, y, z, yaw, pitch = 0, scale = 1, roll = 0) => {
+      if (!casting || !boxes || Math.hypot(x - eye.x, z - eye.z) > shadowReach * zoom) return;
+      for (const box of boxes) {
+        if (Math.min(box.w, box.h, box.d) * scale < 0.025) continue;
+        actorCasters.push({ box, x, y, z, yaw, pitch, scale, roll });
+      }
+    };
+    const drawActor = (made, x, y, z, yaw, pitch = 0, scale = 1, roll = 0, boxes = boxesOf(made)) => {
+      draw(made, x, y, z, yaw, pitch, scale, roll, false);
+      castActor(boxes, x, y, z, yaw, pitch, scale, roll);
+    };
+    const posedLimb = (flesh, limb, a, b, c) => {
+      fleshLimb(flesh, limb, a, b, c);
+      if (!casting || Math.hypot(a[0] - eye.x, a[2] - eye.z) > shadowReach * zoom) return;
+      const width = limb < 2 ? 0.12 : 0.15;
+      const castBone = (from, to) => {
+        const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+        const length = Math.hypot(dx, dy, dz);
+        if (!length) return;
+        actorCasters.push({ box: { x: 0, y: 0, z: length / 2, w: width, h: width, d: length },
+          x: from[0], y: from[1], z: from[2], yaw: Math.atan2(dx, dz),
+          pitch: -Math.atan2(dy, Math.hypot(dx, dz)), scale: 1, roll: 0 });
+      };
+      castBone(a, b);
+      castBone(b, c);
+    };
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of heads) {
       const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
@@ -3711,20 +3735,23 @@ export async function createView(canvas) {
       // 🦷 One with a body of its own is that body, turned the way it goes; while nothing can hurt it (a stage of it has just broken) it shows every other tenth of a second.
       const own = kind ? enemyBody(kind, stage || 0) : null;
       if (own) {
-        if (!(boss?.guarded && Math.floor(now / 100) % 2)) draw(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed);
+        if (!(boss?.guarded && Math.floor(now / 100) % 2)) {
+          const frame = sourceFrame(own, worldTime);
+          drawActor(frame.vertices, hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed, 0, frame.boxes);
+        }
         continue;
       }
       // (Each its own: the jaw works, it rolls from side to side as it comes, the light inside it flickers through its eyes and mouth, and it leaves a trail of colour behind it.)
       const n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
       const jaw = Math.sin(t * 9) > 0 ? 1 : 0, hot = Math.sin(t * 23) > 0.2 ? 1 : 0;
       const y = hy + Math.sin(now / 130 + hx) * 0.06, yaw = (hyaw * Math.PI) / 180;
-      draw(enemyHeads[jaw * 2 + hot], hx, y, hz, yaw, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
+      drawActor(enemyHeads[jaw * 2 + hot], hx, y, hz, yaw, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
       if (sparkles.length < 380 && Math.random() < 0.55)
         sparkles.push({ x: hx - Math.sin(yaw) * 0.4 + (Math.random() - 0.5) * 0.3, y: y + (Math.random() - 0.5) * 0.3, z: hz - Math.cos(yaw) * 0.4 + (Math.random() - 0.5) * 0.3,
           vx: (Math.random() - 0.5) * 0.4, vy: 0.3 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.4, spin: (Math.random() - 0.5) * 8, born: performance.now(), life: 500 + Math.random() * 500, model: HEAD_TRAIL[(n + Math.floor(now / 90)) % HEAD_TRAIL.length] });
     }
     for (const d of drones)
-      draw(droneModel(), d.x, d.y + Math.abs(Math.sin(now / 90 + d.id)) * 0.03, 0, (d.dir > 0 ? Math.PI : -Math.PI) / 2);
+      drawActor(droneModel(), d.x, d.y + Math.abs(Math.sin(now / 90 + d.id)) * 0.03, 0, (d.dir > 0 ? Math.PI : -Math.PI) / 2);
     // 🔲 Hitboxes (`): every body in green, the band a stomper's feet must
     // fall through to bop it in pink, drones in cyan, ledge tops in white,
     // your own feet as a yellow mark. Drawn in front of the plane.
@@ -3820,7 +3847,9 @@ export async function createView(canvas) {
           draw(f.lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
             eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible / projector.sy);
         }
-        if (headed) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+        if (headed) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6, false);
+        castActor(boxesOf(f.head), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+        castActor(boxesOf(f.torso), p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
         if (headed) draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         // Name tags are screen text drawn after the world (see below), so
         // they stay crisp and never fight the scene for depth.
@@ -3841,15 +3870,15 @@ export async function createView(canvas) {
           const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
           if (stand.legs) {
             const leg = stand.legs[side === 1 ? 1 : 0];
-            fleshLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
-            draw(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, Math.min(0.9, Math.max(0, leg.lift) * 3.2));
+            posedLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
+            drawActor(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, Math.min(0.9, Math.max(0, leg.lift) * 3.2));
           } else {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
             const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + (flail ? 0.2 : 0)), p.z + hipRight.z * 0.125 * side + go.z * reach];
             const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
-            fleshLimb(flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
-            draw(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
+            posedLimb(flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
+            drawActor(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
           }
           const real = !far && riders.get(i)?.hands.find((h) => h.side === (side === 1 ? 'right' : 'left'))?.fingers[0][0];
           if (real) {
@@ -3894,7 +3923,7 @@ export async function createView(canvas) {
             elbow[k] += (raised.elbow[k] - elbow[k]) * lockK;
             wrist[k] += (raised.wrist[k] - wrist[k]) * lockK;
           }
-          fleshLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
+          posedLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
           const hand = wristHand({ elbow, wrist });
           draw(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
@@ -3911,7 +3940,7 @@ export async function createView(canvas) {
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
           }
         }
-        draw(fleshMade(flesh), flesh.ox, flesh.oy, flesh.oz, flesh.yaw);
+        draw(fleshMade(flesh), flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, false);
       }
     }
     // 🚁 Those looking on: a quadcopter each, hovering with a small bob,
@@ -4816,21 +4845,6 @@ export async function createView(canvas) {
         const rect = flip(worldRect);
         goalBand = { half: spanWidthOf(word, unit) / 2 + 4 * unit, bottom: out - 10 * unit, top: out + 8 * unit };
         drawSpans({ rect, text }, word, 0, out + 6 * unit, unit, { shadow: INK });
-        // 📣 A streak is shouted: its words in capitals over the crosshair, in the shout's own letters (shout.mjs), each dropping in after the last and bouncing. (`goal.shout`: ms since it began.) The symbol alone was not enough for these: 2026-11-29, @jeffrey.
-        if (goal.shout !== undefined) {
-          const squares = shoutWidth(goal.text), k = Math.max(unit, Math.min(3 * unit, Math.floor((W * 0.82) / squares / unit) * unit)); // (as large as three units a square, and never wider than the screen)
-          const left = -(squares * k) / 2, base = out + 14 * unit;
-          for (const l of shoutLetters(goal.text, goal.shout)) {
-            if (!l.on || !l.rows) continue;
-            const ink = (Math.floor(goal.shout / 90) + l.i) % 3 === 0 ? 0xffffff : goal.color, top = base + (SHOUT_H + l.lift) * k;
-            l.rows.forEach((row, r) => [...row].forEach((ch, c) => {
-              if (ch !== '#') return;
-              const x = left + (l.x + c) * k, y = top - (r + 1) * k;
-              rect(x + k, y - k, 0.000003, k, k, INK); // its shadow, a square down and across
-              rect(x, y, 0, k, k, ink);
-            }));
-          }
-        }
         // 🫳 (A pat's own little picture before its word: a finger coming down on the glass where the screen is touched, a mouse's button going down where there is a mouse. Two pictures, in turn.)
         if (goal.pat && pointerSource !== 'pad') drawSymbol(rect, `pat-${pointerSource === 'touch' ? 'hand' : 'mouse'}-${Math.floor(now / 280) % 2}`, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit, out + 8 * unit, unit, Math.floor(now / 280) % 2 ? 0xffffff : goal.color);
         // Enemy goals use the marker at the enemy's location.
@@ -4957,15 +4971,8 @@ export async function createView(canvas) {
         const { unit } = hud;
         const m = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
-          // (The last three seconds before a bell the whole line shivers a square either way; and under it a thin bar fills as the bell comes, red and blinking at the last.)
-          const shiver = clockFace.late ? Math.round(Math.sin(now / 31) * 1.2) * unit : 0;
-          let pen = clockBox.x - W / 2 + shiver;
-          const top = H / 2 - clockBox.y + (clockFace.late ? Math.round(Math.cos(now / 23) * 1.2) * unit : 0), foot = top - 7 * unit;
-          if (clockFace.wait !== null) {
-            const wide = clockFace.wide * unit, left = clockBox.x - W / 2;
-            rect(left, H / 2 - clockBox.y - 10 * unit, 0.000002, wide, unit, 0x2c3040);
-            rect(left, H / 2 - clockBox.y - 10 * unit, 0, Math.max(unit, Math.round((wide * clockFace.wait) / unit) * unit), unit, clockFace.late ? (Math.floor(now / 160) % 2 ? 0xffffff : 0xff3b3b) : 0xffe066);
-          }
+          let pen = clockBox.x - W / 2;
+          const top = H / 2 - clockBox.y, foot = top - 7 * unit;
           for (const part of clockFace.line) {
             if (part.t) {
               const cx = pen + (smallWidth(part.t) / 2) * unit;
@@ -5006,14 +5013,14 @@ export async function createView(canvas) {
           return (Math.round(70 + 185 * r) << 16) | (Math.round(70 + 185 * g) << 8) | Math.round(70 + 185 * b);
         };
         // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
-        const size = (n + 2) * unit, width = size + 11 * unit, height = size + 12 * unit;
+        const size = (n + 2) * unit, width = size + 2 * unit, height = size + 20 * unit;
         if (n && width < W * 0.2 && height < H * 0.33) {
           const at = hudPack.reserve('invite', 'tr', width, height);
           inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect }) => {
-            const rect = flip(worldRect), left = at.x + 10 * unit - W / 2, top = H / 2 - at.y - unit;
-            rect(left, top - size - 2 * unit, 0.000004, size + 2 * unit, size + 2 * unit, INK); // (the code's own shadow, a square down and across, as every letter has)
+            const rect = flip(worldRect), left = at.x + unit - W / 2, top = H / 2 - at.y - unit;
+            rect(left - unit, top - size - 2 * unit, 0.000004, width, size + 2 * unit, INK); // (the code's own shadow, a square down and across, as every letter has)
             rect(left, top - size, 0.000002, size, size, 0xffffff);
             cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
             // 🌈 Round the code, a border of every colour, going round.
@@ -5025,22 +5032,23 @@ export async function createView(canvas) {
               const lamp = (k + Math.floor(now / 110)) % 3 === 0, swap = Math.floor(now / 900) % 2;
               rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, lamp ? 0xfff3c4 : (k + swap) % 2 ? 0xff2e88 : 0xffb300);
             }
-            // Rotate the side label clockwise so it reads from top to bottom.
+            // Both lines span the bordered code on the same pixel grid.
             const bottom = H / 2 - at.y - at.h;
-            rect(left - unit, bottom, 0.000003, size + 2 * unit, 9 * unit, 0x2b1640);
+            rect(left - unit, bottom, 0.000003, width, 17 * unit, 0x2b1640);
             for (const word of ['play at', 'RAX.ac']) {
-              const vertical = word === 'play at';
-              const slack = Math.max(0, size / unit - smallWidth(word));
+              const firstLine = word === 'play at';
+              const glyphs = firstLine ? chunky : inviteGlyphs;
+              const wordWidth = [...word].reduce((w, ch) => w + glyphs[ch][4], -1);
+              const slack = width / unit - wordWidth;
               let pen = 0;
               [...word].forEach((ch, i) => {
-                const [gw, gh, gx, gy, advance, rows] = chunky[ch];
+                const [gw, gh, gx, gy, advance, rows] = glyphs[ch];
                 const offset = pen + Math.round(slack * i / (word.length - 1));
-                const ink = vertical ? 0xffe066 : i < 3 ? wheel(i / 3 - now / 1700) : 0xff9bd8;
+                const ink = firstLine ? 0xffe066 : i < 3 ? wheel(i / 3 - now / 1700) : 0xff9bd8;
                 for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
                   const across = offset + gx + c, down = 8 - gy - gh + r;
-                  const x = vertical ? left - (3 + down) * unit : left + across * unit;
-                  const y = vertical ? top - (1 + across) * unit : bottom + (8 - down) * unit;
-                  if (vertical) rect(x + unit, y - unit, 0.000002, unit, unit, INK);
+                  const x = left + (across - 1) * unit;
+                  const y = bottom + ((firstLine ? 16 : 7) - down) * unit;
                   rect(x, y, 0, unit, unit, ink);
                 }
                 pen += advance;
@@ -5499,7 +5507,7 @@ export async function createView(canvas) {
         t = unit;
       const countdown = goal?.tag === 'clock' && !deckIn && !screenCursor && !lockCursor && !prompt?.open && !afraid;
       const digitUnit = countdown && Number(goal.count) <= 3 ? 2 * unit : unit;
-      if (countdown) half = Math.max(half, Math.ceil(goal.count.length * 4 * digitUnit) + 2 * unit, 5 * digitUnit + 2 * unit);
+      if (countdown) half = Math.max(half, Math.ceil(goal.count.length * 4 * digitUnit) + 2 * unit, 8 * digitUnit + 2 * unit);
       // ⚡ A shot of this body's own: for a tenth of a second the corners jump out and go white.
       const shotFlash = !!trigger && now - trigger.firedAt < 100;
       if (shotFlash && !lockedOn && threat === null) half += 3 * unit;
@@ -6699,7 +6707,7 @@ export async function createView(canvas) {
     // 🌑 The shadow volumes go last in the stream; the host counts them in
     // its stencil and shades what lies inside (scene3d-webgpu.mjs).
     let shadow = null;
-    if (casting && (casters.length || ballCasters.length)) {
+    if (casting && (casters.length || ballCasters.length || actorCasters.length)) {
       const first = host.scene.triangleCount;
       // What the shadows may take of the frame: a share of it, so they cost no more than a few milliseconds to work out.
       const most = Math.min(first + SHADOW_MOST, host.scene.maxTriangles - 64);
@@ -6735,6 +6743,17 @@ export async function createView(canvas) {
         projector.draw(ballVolume, ballCasters[i], ballCasters[i+1], ballCasters[i+2], lightYaw, lightPitch);
         if (projector.overflow || host.scene.triangleCount > most) {
           host.scene.triangleCount = before;
+          break;
+        }
+      }
+      for (const actor of actorCasters) {
+        const { box, x, y, z, yaw, pitch, scale, roll } = actor;
+        const before = host.scene.triangleCount;
+        const end = shadowVolume(volumeFloats, 0, box, x, y, z, yaw, scale, light, 0.02, 30, pitch, roll);
+        projector.draw(volumeFloats.subarray(0, end));
+        if (projector.overflow || host.scene.triangleCount > most) {
+          host.scene.triangleCount = before;
+          projector.overflow = false;
           break;
         }
       }
