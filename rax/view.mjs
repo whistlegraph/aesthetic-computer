@@ -695,6 +695,7 @@ export async function createView(canvas) {
     box(w / 2 - 0.1, 1.5, 0, 0.06, 1.1, d - 0.5, dark, dark, dark); // the screen's own dark, on the far side from the door
     box(w / 2 - 0.1, 0.5, 0, 0.04, 1, d - 0.3, 0xbfe6ff, 0xbfe6ff, 0xbfe6ff); // a rail under it
   }));
+  const GROUND_FAR = 0x4a5060; // 🌄 the far land's colour under the air (a city floor), before the light and the air are on it
   let domeKept = null;
   let magazine = 0, magazineOf = null; // 🔫 the most rounds the gun in hand has been seen to hold (its magazine), and which gun that was
   function skyDome(step) {
@@ -702,9 +703,11 @@ export async function createView(canvas) {
     const s = skyAt(step / STEPS), R = 2350, n = 32;
     // (Each corner of the dome takes the air's colour along its own direction (sky.mjs airColor) and the faces cross between their corners: a gradient, with the sun's glow in it. It was seven rings of one colour each, which showed as stripes. Finer near the horizon, where the colour turns fastest.)
     const bands = model(({ quad }) => {
-      const edges = [-0.12, 0, 0.03, 0.07, 0.12, 0.18, 0.26, 0.36, 0.5, 0.68, 0.9, 1.2, Math.PI / 2];
+      // 🌄 Under the horizon the dome is the land, painted (2026-11-30, @jeffrey: an endless landscape, to be seen only): the air's own colour at the line, going over into a city floor's further down, so what lies off a roof is a ground lost in the air and not the sky again under it.
+      const edges = [-Math.PI / 2, -0.7, -0.4, -0.22, -0.12, -0.06, -0.025, 0, 0.03, 0.07, 0.12, 0.18, 0.26, 0.36, 0.5, 0.68, 0.9, 1.2, Math.PI / 2];
       const at = (turn, e) => [Math.cos(turn) * R * Math.cos(e), R * Math.sin(e), Math.sin(turn) * R * Math.cos(e)];
-      const ink = (turn, e) => airColor(s, { x: Math.cos(turn) * Math.cos(Math.max(0, e)), y: Math.sin(Math.max(0, e)), z: Math.sin(turn) * Math.cos(Math.max(0, e)) });
+      const air = (turn, e) => airColor(s, { x: Math.cos(turn) * Math.cos(Math.max(0, e)), y: Math.sin(Math.max(0, e)), z: Math.sin(turn) * Math.cos(Math.max(0, e)) });
+      const ink = (turn, e) => (e >= 0 ? air(turn, e) : blendInk(air(turn, 0), tint(GROUND_FAR, 0.55 + 0.45 * Math.max(0, s.sun.y + 0.2)), 0.72 * Math.min(1, Math.pow(-e / 0.4, 0.7))));
       for (let b = 0; b < edges.length - 1; b++) {
         const lo = edges[b], hi = edges[b + 1];
         for (let k = 0; k < n; k++) {
