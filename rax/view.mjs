@@ -3664,11 +3664,20 @@ export async function createView(canvas) {
             const { to: read, pole: low } = readingArm({ x: p.x, z: p.z, base, eyeHeight: CFG.eyeHeight, ahead, right });
             for (let k = 0; k < 3; k++) { to[k] += (read[k] - to[k]) * up; pole[k] += (low[k] - pole[k]) * up; }
           }
+          // 🙌 Out of its own eye, a body's empty hands are held up where it sees them: low at the left and the right of the picture, the elbows down and out, riding its step a little (2026-11-29, @jeffrey: "if no gun is held then hands still appear … on left and right of screen … in fps pov"). They go where the eye looks, as a held thing does. The left one gives way to the wrist as that comes up.
+          let ready = 0;
+          if (!whole && !far && i === seat && !flail && !xr && me && me.alive !== false) {
+            rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + (1 - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * 7);
+            ready *= 1 - up;
+            const look = direction(p.yaw, p.pitch), step = Math.sin(rig.phase * 2 + (side === 1 ? 0 : 1.3)) * rig.amp * 0.014;
+            const held = [p.x + look.x * 0.46 + right.x * 0.31 * side, p.y - 0.42 + look.y * 0.46 + step, p.z + look.z * 0.46 + right.z * 0.31 * side], low = [right.x * side, -0.8, right.z * side];
+            for (let k = 0; k < 3; k++) { to[k] += (held[k] - to[k]) * ready; pole[k] += (low[k] - pole[k]) * ready; }
+          } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
           bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
           // 🤚 (The hand hangs on the wrist; raised to be read it goes out along the forearm and lies along it, clear of the face: wrist.mjs wristHand.)
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          const hand = wristHand({ elbow, wrist, raise: up, n: worn?.n, hang: { x: wrist[0], y: wrist[1] - 0.04, z: wrist[2], yaw: trunkYaw, pitch: armPitch + 0.5 } });
+          const hand = wristHand({ elbow, wrist, raise: Math.max(up, ready), n: up > ready ? worn?.n : null, hang: { x: wrist[0], y: wrist[1] - 0.04, z: wrist[2], yaw: trunkYaw, pitch: armPitch + 0.5 } });
           draw(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
           if (side === -1) {
@@ -4737,7 +4746,7 @@ export async function createView(canvas) {
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       if (!others.length && self && !scheme) {
         // 🔬 Micro: where a unit is two of the picture's pixels or more (a large window, a high scale), the code and its words are drawn on a smaller one, six tenths of it, so the corner is a small thing in the corner and not a fifth of the screen. A code's squares are still three of the screen's pixels and up, which a phone reads.
-        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, tiny = hud.unit === 1, glyph = (ch) => (tiny ? MICRO[ch.toLowerCase()] : chunky[ch]), gapW = tiny ? 2 : 4, colW = tiny ? 6 : 10, label = ['play it on']; // (one line down the side, read from the top, and on into the address under the code: play it on RAX.ac)
+        const unit = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = joinCode('https://rax.ac/'), n = cells?.length || 0, tiny = hud.unit === 1, glyph = (ch) => (tiny ? MICRO[ch.toLowerCase()] : chunky[ch]), gapW = tiny ? 2 : 4, colW = tiny ? 6 : 10, label = [tiny ? 'play at' : 'play it on']; // (micro: the shorter line, as long as the code is tall) // (one line down the side, read from the top, and on into the address under the code: play it on RAX.ac)
         // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
         const wheel = (hue) => {
           const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
@@ -4748,11 +4757,12 @@ export async function createView(canvas) {
         if (n && (n + 2) * unit < W * 0.2 && (n + 16) * unit < H * 0.33) {
           // (A letter keeps the room of its capital; a space is four. The line is longer than the code is tall, so the corner is as tall as the line, and the line stands from its foot.)
           const long = [...label[0]].reduce((sum, ch) => sum + (glyph(ch) ? Math.max(glyph(ch)[4], (glyph(ch.toUpperCase()) || glyph(ch))[4]) : gapW), 0);
-          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + (colW + 2) * unit, Math.max(size + (tiny ? 10 : 14) * unit, (long + 1) * unit)); // (the code in a border one pixel wide, the words down its left side, and its address under it)
+          const size = (n + 2) * unit, at = hudPack.reserve('invite', 'tr', size + (colW + 3) * unit, Math.max(size + (tiny ? 10 : 14) * unit, (long + 1) * unit)); // (the code in a border one pixel wide, the words down its left side, and its address under it)
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect, text, small }) => {
             const rect = flip(worldRect);
             const left = at.x + at.w - unit - size - W / 2, top = H / 2 - at.y - unit; // (the code's own left edge and top, from the middle of the screen, y up)
+            rect(left, top - size - 2 * unit, 0.000004, size + 2 * unit, size + 2 * unit, INK); // (the code's own shadow, a square down and across, as every letter has)
             rect(left, top - size, 0.000002, size, size, 0xffffff);
             cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
             // 🌈 Round the code, a border of every colour, going round.
@@ -4760,15 +4770,18 @@ export async function createView(canvas) {
             for (let k = 0; k < round; k++) {
               const e = Math.floor(k / (side - 1)), i = k % (side - 1);
               const [c, r] = [[i, 0], [side - 1, i], [side - 1 - i, side - 1], [0, side - 1 - i]][e];
-              rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, wheel(k / round - now / 3000));
+              // 🎰 A sign's border, not a rainbow: every third square is a lamp, lit warm white, and the lamps run round; between them the squares are two colours of the room's own evening (a hot pink and an amber) that change places slowly.
+              const lamp = (k + Math.floor(now / 110)) % 3 === 0, swap = Math.floor(now / 900) % 2;
+              rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, lamp ? 0xfff3c4 : (k + swap) % 2 ? 0xff2e88 : 0xffb300);
             }
             // (Under the code, upright: where it goes. It stood up the side beside the word until 2026-11-28.)
             // 🔠 RAX.ac, as wide as the code: its letters set apart to reach from edge to edge, each a colour of the wheel over its shadow, riding a wave a pixel high.
             { const word = 'RAX.ac', wideOf = [...word].reduce((w, ch) => w + (glyph(ch) ? glyph(ch)[4] : gapW), -1), slack = Math.max(0, size / unit - wideOf), y0 = top - size - 3 * unit + (tiny ? 3 * unit : 0);
               let pen = 0;
+              rect(left - unit, y0 - (tiny ? 9 : 9) * unit, 0.000003, size + 2 * unit, (tiny ? 7 : 10) * unit, 0x2b1640); // (its ground: a deep purple band as wide as the code and its border)
               [...word].forEach((ch, i) => {
                 const g = glyph(ch); if (!g) { pen += gapW; return; }
-                const [gw, gh, gx, gy, advance, rows] = g, bob = Math.round(Math.sin(now / 260 - i * 0.9)) * unit, color = wheel(i / word.length - now / 1700);
+                const [gw, gh, gx, gy, advance, rows] = g, name = i < 3, bob = name && !tiny ? Math.round(Math.sin(now / 260 - i * 0.9)) * unit : 0, color = name ? wheel(i / 3 - now / 1700) : ch === '.' ? 0xb46bff : 0xff7ac8; // (RAX is the lively part: a colour of the wheel each, on a wave. The .ac is still: a purple point and pink letters.)
                 const x = left + (pen + Math.round((slack * i) / (word.length - 1))) * unit;
                 for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
                   const px = x + (gx + c) * unit, py = y0 + bob - (8 - gy - gh + r + 1) * unit;
@@ -4782,13 +4795,14 @@ export async function createView(canvas) {
             const letters = label.reduce((sum, word) => sum + word.replace(/ /g, '').length, 0), beat = Math.floor(now / 240);
             label.forEach((word, col) => {
               let pen = 0;
-              const x0 = left - unit - (colW + col * colW) * unit, y0 = top; // (the line hangs from the border's top, so its first letter is level with the code's)
+              const x0 = left - 2 * unit - (colW + col * colW) * unit, y0 = top; // (the line hangs from the border's top, so its first letter is level with the code's)
+              rect(x0, y0 - (long + 1) * unit, 0.000003, (colW - 1) * unit, (long + 2) * unit, 0x14233f); // (its ground: a deep blue band the line's own length)
               const before = label.slice(col + 1).reduce((sum, w) => sum + w.length, 0); // (the letters of the lines read before this one)
               [...word].forEach((ch, nth) => {
                 const i = before + nth, big = (((beat - i) % (letters + 3)) + letters + 3) % (letters + 3) < 2;
                 const lower = glyph(ch), upper = glyph(ch.toUpperCase()) || lower, g = big ? upper : lower;
                 if (!g) { pen += gapW; return; }
-                const [gw, gh, gx, gy, , rows] = g, color = wheel(i / letters + now / 1700), lift = big && !tiny ? unit : 0;
+                const [gw, gh, gx, gy, , rows] = g, color = [0xffe066, 0xffffff, 0x9aa0b0][Math.min(2, word.slice(0, nth).split(' ').length - 1)], lift = big && !tiny ? unit : 0; // (said as a line of code is coloured: the verb yellow, its object white, the joining word grey. It was a colour of the wheel a letter, 2026-11-29: too much rainbow.)
                 for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) if (rows[r] & (128 >> c)) {
                   const px = x0 + lift + (8 - (8 - gy - gh + r)) * unit, py = y0 - (pen + gx + c) * unit; // (turned a quarter the other way: a letter's top is toward the code, and the line runs down) // (a letter's own rows hang from the font's ascent, as paint.mjs sets them: i and j stood a row off their neighbours)
                   rect(px + unit, py - unit, 0.000002, unit, unit, INK);
