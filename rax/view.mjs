@@ -1439,6 +1439,10 @@ export async function createView(canvas) {
   const goreModels = {
     'gib-meat': model(({ box }) => { box(0, 0, 0, 0.14, 0.11, 0.12, RED, DARK, 0xd4303c); box(0.04, 0.05, 0, 0.06, 0.05, 0.06, 0xf0e6d8, 0xc8b8a0, 0xf0e6d8); }),
     drop: model(({ box }) => box(0, 0, 0, 0.045, 0.045, 0.045, RED, DARK, 0xd02030)),
+    // 🚁 A drone's pieces, when it goes up (2026-11-30): an arm with its rotor, a plate of its shell, its eye.
+    'gib-rotor': model(({ box }) => { box(0, 0, 0, 0.42, 0.04, 0.05, 0x8b90a0, 0x5a5f70, 0x8b90a0); box(0.19, 0.04, 0, 0.18, 0.012, 0.04, 0x7fd4ff, 0x4fa8d8, 0x7fd4ff); }),
+    'gib-plate': model(({ box }) => box(0, 0, 0, 0.2, 0.03, 0.16, 0xd0d4e0, 0x8b90a0, 0xb8bccb)),
+    'gib-eye': model(({ box }) => { box(0, 0, 0, 0.12, 0.12, 0.06, 0x10131c, 0x10131c, 0x10131c); box(0, 0, 0.035, 0.06, 0.06, 0.01, 0xff6b9d, 0xff6b9d, 0xff6b9d); }),
     // Splats: a pool and its droplets, flat on y = 0 (each a different throw).
     ...Object.fromEntries([0, 1, 2].map((k) => [`splat${k}`, model(({ box }) => {
       let seed = 7 + k * 31;
@@ -2152,6 +2156,8 @@ export async function createView(canvas) {
         smokes.push(smokePuff({ x: e.at.x, y: e.at.y + 0.3, z: e.at.z, vx: Math.cos(a) * (2 + Math.random() * 5), vy: 1 + Math.random() * 3, vz: Math.sin(a) * (2 + Math.random() * 5), spin: (Math.random() - 0.5) * 1.6, born: born + Math.random() ** 2 * 1800, life: 2.5 + Math.random() * 6, size: 0.5 + Math.random() * 0.9, heat: 0.5 + Math.random() * 0.5, rate: 0.5 + Math.random() * 1.3, floor: e.at.y - 0.4, model: smokeModels[i % smokeModels.length] }));
       }
     }
+    // 🚁 A drone shot down or flown into something comes apart: its arms, shell and eye thrown out, tumbling, landing where they land (gore.mjs).
+    if (e.type === 'downed' && e.at) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 9, blood: 0, speed: 6, parts: ['rotor', 'plate', 'rotor', 'plate', 'eye', 'rotor', 'plate', 'rotor', 'plate'], seat: -1, sound: 0, dry: true });
     if (e.type === 'blast') {
       if (effects.length >= 24) effects.shift();
       effects.push({ at: e.at, born: performance.now() });

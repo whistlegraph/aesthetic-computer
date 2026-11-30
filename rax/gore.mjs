@@ -180,7 +180,8 @@ export class Gore {
   // 🎆 A firework of gore: `count` pieces and `blood` drops thrown out from one point, evenly round it (a sphere's worth of directions, turned at random),
   // each then falling in its own arc, trailing blood, bouncing on what it meets and staining it. `dir` the way the round went and `off` where it struck
   // from the middle: the burst leans on along the one and away from the other. `parts` the pieces' names (the view's gib-<name> models), `seat` whose colours.
-  firework(at, { dir = v(), off = v(), count = 12, blood = 32, speed = 8, parts = ['meat'], seat, sound = 1 } = {}) {
+  // (`dry`: a machine's pieces, 2026-11-30: they tumble and bounce as any, but trail nothing and stain nothing where they land.)
+  firework(at, { dir = v(), off = v(), count = 12, blood = 32, speed = 8, parts = ['meat'], seat, sound = 1, dry = false } = {}) {
     const lean = add(v(dir.x * 3, dir.y * 3, dir.z * 3), off, -2.5);
     const round = (n, k, turn) => {
       const y = 1 - (2 * (k + 0.5)) / n, r = Math.sqrt(Math.max(0, 1 - y * y)), a = k * 2.399963 + turn;
@@ -191,7 +192,8 @@ export class Gore {
       const out = round(count, k, turn), part = parts[k % parts.length];
       const g = this.piece(part, seat, add(at, out, 0.15), frame(v(this.random() - 0.5, 1, this.random() - 0.5), v(1, 0, 0)), add(lean, out, speed * (0.75 + this.random() * 0.5)), part === 'meat' ? 'meat' : 'bit');
       g.scale = 1 + this.random() * 0.9;
-      g.trailFor = 0.8; g.trailEvery = 0.08; g.life = 5; // (a short stream behind each, so a dozen do not fill the air)
+      g.trailFor = dry ? -1 : 0.8; g.trailEvery = 0.08; g.life = 5; // (a short stream behind each, so a dozen do not fill the air)
+      if (dry) g.kind = 'dry';
     }
     const spin = this.random() * Math.PI * 2;
     for (let k = 0; k < blood; k++) this.drop(at, add(lean, round(blood, k, spin), speed * (0.35 + this.random() * 0.6)));
@@ -320,7 +322,7 @@ export class Gore {
       g.vel = add(g.vel, n, -2 * d);
       g.vel = v(g.vel.x * DAMPEN, g.vel.y * DAMPEN, g.vel.z * DAMPEN);
       g.spin = v((this.random() - 0.5) * 14, (this.random() - 0.5) * 14, (this.random() - 0.5) * 14);
-      if (speed > 2.5 && g.kind !== 'drop') this.splat(add(g.at, n, -0.02), n, g.kind === 'bit' ? 0.5 : g.kind === 'meat' ? 0.7 : 1.1);
+      if (speed > 2.5 && g.kind !== 'drop' && g.kind !== 'dry') this.splat(add(g.at, n, -0.02), n, g.kind === 'bit' ? 0.5 : g.kind === 'meat' ? 0.7 : 1.1);
       if (speed > 0.8) this.hear('land', g.at, speed, (HEFT[g.kind] || 0.5) * (g.kind === 'meat' || g.kind === 'bit' ? g.scale : 1), g.bounces);
       g.bounces = (g.bounces || 0) + 1;
       if (len(g.vel) < 0.6 && n.y > 0.5) { g.resting = true; g.vel = v(); }

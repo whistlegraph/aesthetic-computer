@@ -125,6 +125,10 @@ export class SmashSfx {
   gib({ bone = false, size = .2, speed = 4, on = 'concrete', seed = 1 }, at = null) {
     return this.hit({ body: bodyOf({ material: bone ? 'bone' : 'flesh', shape: 'block', size: [size, size * .6, size * .6], seed }), on, speed }, at);
   }
+  // 🚁 A shard of something broken landing: a plate of `material`, `size` metres across (a drone's shell, its arms).
+  shard({ material = 'steel', size = .12, speed = 6, on = 'concrete', seed = 1 }, at = null) {
+    return this.hit({ body: bodyOf({ material, shape: 'plate', size: [size, size * .7, .004], seed }), on, speed }, at);
+  }
   // A blast of `kg` at `at`, the listener `metres` from it: the shock itself, as a microphone takes it.
   blast({ kg = .5, metres = 10 }, at = null) {
     const a = this.audio, p = pulse(kg, metres, a.sampleRate), buf = a.createBuffer(1, p.samples.length, a.sampleRate);

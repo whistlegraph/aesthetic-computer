@@ -2443,7 +2443,12 @@ function connect(adopt = null) {
       view.effect(event);
       if (event.type === 'safety' && event.seat === seat) safetyClick(performance.now());
       if (event.type === 'launch') sfx.launch();
-      if (event.type === 'blast') sfx.blast();
+      // 💥 (A drone's own burst is heard as one, below: its blast is not heard twice.)
+      if (event.type === 'blast' && !data.events.some((o) => o.type === 'downed' && o.at && event.at && Math.hypot(o.at.x - event.at.x, o.at.y - event.at.y, o.at.z - event.at.z) < 0.5)) sfx.blast();
+      if (event.type === 'downed' && event.at) {
+        const ear = seat < 0 ? freecam : player, far = ear ? Math.hypot(ear.x - event.at.x, ear.y - event.at.y, ear.z - event.at.z) : 20;
+        sfx.droneBurst(event.at, Math.max(0, 1 - far / 40));
+      }
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
       if (event.type === 'streak' && event.seat === seat && seat >= 0) {
         const text = STREAKS[Math.min(STREAKS.length - 1, event.n - 2)] + '!';
@@ -2489,7 +2494,7 @@ function connect(adopt = null) {
       if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
-      if (event.type === 'downed' && event.eye === myEye && seat < 0 && event.crash) sfx.blast(); // (💥 a crash of its own: the eye waits where it hit, above, then warps home)
+      if (event.type === 'downed' && event.eye === myEye && seat < 0 && event.crash) {} // (💥 a crash of its own: the eye waits where it hit, above, then warps home; its burst is heard above)
       else if (event.type === 'downed' && event.eye === myEye && seat < 0) {
         freecam = { ...freecam, x: DRONE_HOME.x, y: DRONE_HOME.y, z: DRONE_HOME.z, vx: 0, vy: 0, vz: 0 };
         notice = 'SHOT DOWN';
