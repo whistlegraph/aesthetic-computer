@@ -156,6 +156,7 @@ Chords:
 | Escape | press | First press releases the mouse. Second press goes to the prompt. It also closes a menu, a ring and a screen. |
 
 - A press of F or E that locks MUST NOT fire. Only a press that was a use repeats an SMG.
+- Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.
 - As a drone: Q and R roll, E is fast, F locks on or fills the screen, B goes home, V shows the drone from behind.
 - After a death the body respawns automatically. The wrist then opens on the last replay.

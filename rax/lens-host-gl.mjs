@@ -24,11 +24,12 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
 layout(location = 2) in vec4 tex;
 uniform float zoom;
+uniform vec2 detailCenter;
 out vec3 vColor;
 out vec4 vTex;
 out vec2 vAt;
 void main() {
-  gl_Position = vec4(position.xy * zoom, position.z, 1.);
+  gl_Position = vec4((position.xy - detailCenter) * zoom, position.z, 1.);
   if (position.z < -.5) gl_Position = vec4(2., 2., 2., 1.); // the HUD's: not in the world's picture
   vColor = color;
   vTex = tex;
@@ -128,6 +129,7 @@ void main() {
 const LENS_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 at;
+uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist;
 uniform vec2 blur;
 uniform vec3 shade, haze;
@@ -235,7 +237,7 @@ void main() {
   vec2 farAt = clamp(vec2(ndc.x * .5 + .5, .5 - ndc.y * .5), vec2(0.), vec2(1.));
   vec4 far = textureLod(picture, turned(farAt), 0.);
   // 👁️ Near the middle the sharp texture has it (a texel in from its edge, so none of its border is read).
-  vec2 inner = ndc / max(fovea, .0001);
+  vec2 inner = (ndc - detailCenter) / max(fovea, .0001);
   vec2 sharpAt = clamp(vec2(inner.x * .5 + .5, .5 - inner.y * .5), vec2(0.), vec2(1.));
   vec4 sharp = textureLod(middle, turned(sharpAt), 0.);
   bool within = fovea > 0. && max(abs(inner.x), abs(inner.y)) < .985;
@@ -306,10 +308,10 @@ export class LensScene3DGL {
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'pictures', 'scales', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'idle', 'dither', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -430,7 +432,8 @@ export class LensScene3DGL {
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
     const aa = Math.max(1, Math.min(3, Math.round(l.aa || 1)));
     const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
-    this.room(fovea ? [over * 0.5, over * fovea] : [over, 1 / Math.max(this.canvas.width, this.canvas.height)]);
+    const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
+    this.room(fovea ? [over * 0.5 * gridScale, over * fovea] : [over * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)]);
     if (scene.triangleCount) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.frameVertices());
@@ -464,6 +467,7 @@ export class LensScene3DGL {
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.worldProgram.made);
       gl.uniform1f(this.worldProgram.at.zoom, zooms[n]);
+      gl.uniform2fv(this.worldProgram.at.detailCenter, n && l.detailCenter || [0, 0]);
       gl.bindVertexArray(this.worldArray);
       if (drawn) gl.drawArrays(gl.TRIANGLES, 0, drawn * 3);
       if (cast) {
@@ -494,6 +498,7 @@ export class LensScene3DGL {
     const u = this.lensProgram.at;
     gl.useProgram(this.lensProgram.made);
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
+    gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
     gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0);
     gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);

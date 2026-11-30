@@ -12,31 +12,22 @@ const stage = () => {
   return { m, seat };
 };
 
-test('the gun in the middle of the stage is the pistol, the SMG or the shotgun, one at a time, dealt again each time it comes back', () => {
-  const guns = rackFor('origin'), kind = (it) => (it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol');
-  assert.deepEqual(guns.map((g) => [g.x, g.z, g.item, kind(g)]), [[0, 0, 'shoot', 'pistol'], [0, 0, 'shoot', 'smg'], [0, 0, 'shoot', 'shotgun']]);
-  const out = (m) => [...m.items.values()].filter((it) => !it.awayUntil);
-  for (const [roll, first, next, then] of [[0.1, 'pistol', 0.5, 'smg'], [0.5, 'smg', 0.9, 'shotgun'], [0.9, 'shotgun', 0.1, 'pistol']]) {
-    const m = new Match(), seat = m.join();
-    m.random = () => roll; m.setObjects(guns);
-    assert.deepEqual(out(m).map(kind), [first], 'one lies there');
-    Object.assign(m.seats[seat].player, { x: 0, z: 0 });
-    for (let k = 0; k < HZ; k++) m.step();
-    assert.equal(kind(m.held(seat)), first, 'and it is the one taken up');
-    // Emptied and dropped, it breaks, and another may come back in its place.
-    const it = m.held(seat);
-    m.random = () => next;
-    Object.assign(it, { holder: -1, spent: true, x: 6, y: 0, z: 6 });
-    Object.assign(m.seats[seat].player, { x: 8, z: 8 });
-    for (let k = 0; k < HZ * 5; k++) m.step();
-    assert.deepEqual(out(m).map((i) => [kind(i), i.x, i.y, i.z]), [[then, 0, 0, 0]], 'another, back on the slot');
-  }
+test('the stage returns the same pistol after it is spent', () => {
+  const { m, seat } = stage();
+  for (let k = 0; k < HZ; k++) m.step();
+  const it = m.held(seat);
+  assert.equal(it.id, 'house-gun-stage');
+  assert.ok(!it.auto && !it.scatter);
+  Object.assign(it, { holder: -1, spent: true, x: 6, y: 0, z: 6 });
+  Object.assign(m.seats[seat].player, { x: 8, z: 8 });
+  for (let k = 0; k < 5 * HZ; k++) m.step();
+  assert.deepEqual([...m.items.values()].map(i => [i.id, i.x, i.y, i.z, !!i.awayUntil]), [[it.id, 0, 0, 0, false]]);
 });
 
 test('a shotgun throws a spread of shot at one pull, has six shells and is slow to be ready again', async () => {
   const { SCATTER, SCATTER_CLIP, SCATTER_SECONDS } = await import('../match.mjs');
   const m = new Match(), seat = m.join();
-  m.random = () => 0.9; m.setObjects(rackFor('origin'));
+  m.random = () => 0.9; m.setObjects([{ ...rackFor('origin')[0], scatter: true }]);
   Object.assign(m.seats[seat].player, { x: 0, z: 0 });
   for (let k = 0; k < HZ; k++) m.step();
   const it = m.held(seat);

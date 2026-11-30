@@ -112,14 +112,14 @@ export function wristArrow(pressure, pixel) {
     if (cell !== '.') pixel(x, y, cell === '#' ? 0x10131c : y >= 9 - filled ? 0x22dcbc : 0xffffff);
   }));
 }
-// Hold the display below the sightline. Magnification expands it around the
+// Raise the forearm into the upper-left prompt corner. Magnification expands it around the
 // selected pixel so the pointer stays on the same control.
 export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, cursor = null) {
   const depth = 0.26;
-  const scale = Math.min(0.50 * 2 * depth / (sx * WRIST.w), 0.35 * 2 * depth / (sy * WRIST.h));
+  const scale = Math.min((sx > sy ? 0.72 : 0.46) * 2 * depth / (sx * WRIST.w), 0.35 * 2 * depth / (sy * WRIST.h));
   const mag = Math.max(1, Math.min(2.2, magnification));
-  const dx = -0.08 * depth / sx - (cursor?.x || 0) * (mag - 1) * scale * WRIST.w / 2;
-  const dy = -0.42 * depth / sy - (cursor?.y || 0) * (mag - 1) * scale * WRIST.h / 2;
+  const dx = -0.98 * depth / sx + scale * WRIST.w / 2 - (cursor?.x || 0) * (mag - 1) * scale * WRIST.w / 2;
+  const dy = 0.98 * depth / sy - scale * WRIST.h / 2 - (cursor?.y || 0) * (mag - 1) * scale * WRIST.h / 2;
   const center = [eye.x, eye.y, eye.z].map((v, i) => v + depth * forward[i] + dx * right[i] + dy * up[i]);
   const on = center.map((v, i) => v + (WRIST.proud + 0.035) * forward[i]);
   return { center, scale: scale * mag, elbow: on.map((v, i) => v - (0.28 - WRIST.back) * right[i]), wrist: on.map((v, i) => v + WRIST.back * right[i]) };

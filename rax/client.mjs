@@ -363,6 +363,7 @@ function releaseAim() {
   keys.delete('KeyZ');
   ltCancelled = gamepad.lt > 0.06;
 }
+let wheelLatched = false, wheelClickAt = -Infinity;
 let wheelLast = -Infinity, wheelPast = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
 function focusStep(elapsed) {
   const reading = wristControls();
@@ -960,7 +961,7 @@ let pointerSource = touch.active ? 'touch' : padRemembered ? 'pad' : 'mouse';
 for (const type of ['pointerdown', 'pointermove']) {
   canvas.addEventListener(type, e => { pointerSource = e.pointerType === 'mouse' ? 'mouse' : 'touch'; if (e.pointerType === 'mouse' && type === 'pointerdown') keepHands('keys'); });
 }
-const sfx = new Sfx();
+const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden });
 // 🗣️ The game's calls, spoken in @jeffrey's own voice (voice.mjs): each goal is said once as it comes up, on the beat of the room's clock, and the last five seconds before a bell are counted on their seconds.
 // 🔇 No spoken lines (2026-11-29, @jeffrey: "can we remove the jeffrey utterances … altogether other than the scream"): the voice is a quiet one with the same calls, so the goal is shown and nothing is said, and no caller's picture comes up. The fall's scream is sfx.mjs's own and stays. (createVoice, voice.mjs, is there to put back.)
 const voice = { goal: (goal) => goal, say() {}, saying: () => null, drop() {}, warm: async () => {}, has: () => false, load: async () => null };
@@ -1938,6 +1939,7 @@ function tendWarm() {
 // What was known of a room's match goes when the body leaves it: its
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false) {
+  sfx.quiet();
   replayLog = []; replay = null; lastTape = null; wristOut = false; wristEntry = null; wristTab = 'front';
   history = [];
   pending = [];
@@ -2409,6 +2411,7 @@ function connect(adopt = null) {
   };
   socket.onclose = (e) => {
     if (socket !== ws) return;
+    sfx.quiet();
     notepatScreen.leave();
     if (parked || socket.left) {
       // Our own leave: drop the seat quietly; the room stays as it was seen.
@@ -3799,11 +3802,11 @@ function replaySounds(again) {
   for (const s of replay.log || replayLog) for (const e of s.events || []) {
     if (replayHeard.ids.has(e.id) || !(e.tick >= replayHeard.from && e.tick <= again)) continue;
     replayHeard.ids.add(e.id);
-    if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, null);
+    if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, view.wristSpeaker());
     else if (e.type === 'hit') sfx.hit(e.seat === seat);
     else if (e.type === 'frag') sfx.frag(e.attacker === seat);
     else if (e.type === 'headshot') sfx.headshot();
-    else if (e.type === 'ricochet') sfx.ricochet(1);
+    else if (e.type === 'ricochet') sfx.ricochet(1, view.wristSpeaker());
     else if (e.type === 'launch') sfx.launch();
     else if (e.type === 'bounce') sfx.bounce();
   }
@@ -3868,18 +3871,26 @@ addEventListener('wheel', (e) => {
   const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   // (One push of the fingers is one gesture: its events come less than 150 ms apart, a trackpad's coasting among them.)
   const at = performance.now(), push = Math.max(-120, Math.min(120, lines));
-  if (at - wheelLast > 150) wheelPast = 0;
+  if (at - wheelLast > 180) { wheelPast = 0; wheelLatched = false; }
   wheelLast = at;
   if (wristControls()) {
     wheelZoom = clamp(wheelZoom + push * (e.ctrlKey ? -0.02 : 0.0045), 0, 1);
     return;
   }
+  if (wheelLatched) return;
+  const clickIntoFirst = () => {
+    wheelZoom = wheelPast = 0;
+    wheelLatched = true;
+    wheelClickAt = at;
+    sfx.ringMove(0);
+  };
   const drone = seat < 0;
   if (drone && (held || inHeadset || film)) return;
   const behind = drone ? droneView : third;
   if (!behind || e.ctrlKey || (drone && dock)) {
     const was = wheelZoom;
     wheelZoom = clamp(wheelZoom + push * (e.ctrlKey ? -0.02 : 0.0045), 0, 1);
+    if (!behind && !dock && was > 0 && wheelZoom === 0) { clickIntoFirst(); return; }
     if (!e.ctrlKey && !behind && (!drone || !dock) && push < 0 && was < 0.001) {
       wheelPast -= push;
       if (wheelPast >= 60) {
@@ -3894,14 +3905,11 @@ addEventListener('wheel', (e) => {
   const next = clamp(hung * Math.exp(-push * 0.004), BOOM_NEAR, BOOM_MAX);
   if (drone) droneBoom = next;
   else boomLength = next;
-  if (push > 0 && hung <= BOOM_NEAR + 0.001) {
-    wheelPast += push;
-    if (wheelPast >= 60) {
-      if (drone) { droneView = false; droneBoom = 1.6; }
-      else { third = false; boomLength = Math.max(BOOM_MIN, boomLength); }
-      wheelPast = 0;
-    }
-  } else wheelPast = 0;
+  if (push > 0 && next <= BOOM_NEAR + 0.001) {
+    if (drone) { droneView = false; droneBoom = 1.6; }
+    else { third = false; boomLength = BOOM_MIN; }
+    clickIntoFirst();
+  }
   if (!drone) keepBoom();
 }, { passive: false });
 // A held thumb is a control, never a selection: iOS starts its loupe and
@@ -4056,6 +4064,7 @@ function frame(now, xr) {
     applyPrediction();
     predicted = performance.now() - began;
     step(now, xr);
+    if (snapshot && ws?.readyState === WebSocket.OPEN) sfx.frame();
     frames.ok();
   } catch (error) {
     if (diagnostics.enabled) diagnostics.values.frameErrors++;
@@ -4883,11 +4892,11 @@ function step(now, xr) {
   }
   // The listener is wherever the camera is, facing where it looks.
   {
-    const at = seat < 0 ? freecam : displayed || player;
+    const at = view.aimOrigin() || (seat < 0 ? freecam : displayed || player);
     if (at) {
-      const f = direction(yaw, pitch);
+      const f = view.aimForward() || direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));
-      tones.update(headTones(), { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z }, worldTime, beat);
+      tones.update(headTones(), { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z, up: view.cameraUp() }, worldTime, beat);
       // 🌬️ The air: how fast the body goes over the ground, how fast the head turns (eased, so a flick is a gust and not a click), and how fast it rises or falls off the ground.
       {
         const nowMs = performance.now(), dt = Math.max(0.004, Math.min(0.1, (nowMs - windAt) / 1000));
@@ -5186,6 +5195,7 @@ function step(now, xr) {
       ? (controller.layout.startsWith('m30') ? 'C push' : 'RT push') : '',
     wristPiece: (deckOut() || worn) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
+    zoomClickAge: !third && !wristControls() ? now - wheelClickAt : Infinity,
     nearZoom: spectatorShot || wristControls() ? 1 : focusZoom,
     wristMagnification,
     scanner: seat < 0 && sheetOpen && !droneView && !spectatorShot && !touring && !dock && !nearing && !held && !film && !typing() && focusZoom > 1.05,
@@ -5302,6 +5312,7 @@ if (hosted) {
     if (e.data.phase === 'opened') closingAt = 0;
     if (!('open' in e.data)) { headset.show(sheetOpen && sheetShown); return; }
     sheetOpen = e.data.open === true;
+    if (!sheetOpen) sfx.quiet();
     // Back on the curtain you are not in the room (2026-11-03): the seat is
     // given up at once, as if teleported out, and taken fresh on the next drop.
     if (!sheetOpen && ws && ws.readyState !== WebSocket.CLOSED) {

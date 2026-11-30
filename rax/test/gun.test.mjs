@@ -103,8 +103,7 @@ test('off a platform a round meets no wall and no floor: only the block', () => 
 test('an SMG fires for as long as its trigger is held, each round a step further along its arpeggio, and a breath starts it over', () => {
   const m = new Match(), seat = m.join();
   m.nearOpponent = true;
-  const smg = rackFor('lobby').find((o) => o.auto);
-  assert.ok(smg && smg.item === 'shoot', 'there is one on the rack');
+  const smg = { ...rackFor('lobby')[0], auto: true };
   m.setObjects([smg]);
   Object.assign(m.seats[seat].player, { x: smg.x, z: smg.z, yaw: 0, pitch: 0 });
   for (let k = 0; k < HZ / 4; k++) m.step();
@@ -142,4 +141,22 @@ test('wave safety consumes no round until an enemy materializes and returns on t
   assert.equal(m.snapshot().gunSafe, true);
   m.waves = false; m.nearOpponent = false;
   assert.equal(m.gunSafe, true);
+});
+
+test('pistol handoffs start at the displayed pose, including a reversed pickup', async () => {
+  const { carryPose } = await import('../sights.mjs');
+  const ground = { x: 0, y: 0, z: 0, yaw: 3.1, pitch: 0 };
+  const hand = { x: 1, y: 1.4, z: 0.45, yaw: -3.1, pitch: -0.2 };
+  const loose = carryPose(null, ground, -1, 0);
+  const pickup = carryPose(loose, hand, 0, 10);
+  assert.deepEqual(pickup.pose, ground);
+  const half = carryPose(pickup, hand, 0, 125);
+  assert.equal(half.pose.y, 0.7);
+  assert.ok(Math.abs(half.pose.yaw - Math.PI) < 1e-6);
+  const released = carryPose(half, ground, -1, 126);
+  assert.deepEqual(released.pose, half.pose);
+  assert.equal(released.reach, half.reach);
+  const done = carryPose(released, ground, -1, 400);
+  assert.deepEqual(done.pose, ground);
+  assert.equal(done.reach, 0);
 });

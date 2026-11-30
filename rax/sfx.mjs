@@ -24,6 +24,7 @@ export const AMBIENT_RANGE = {
 const fin = (v, or = 0) => (typeof v === 'number' && v - v === 0 ? v : or);
 const hold = (v, [lo, hi], or = lo) => Math.max(lo, Math.min(hi, fin(v, or)));
 const unit = (v, or = 0) => hold(v, [0, 1], or);
+const validPoint = p => p && [p.x, p.y, p.z].every(v => Number.isFinite(v) && Number.isFinite(Math.fround(v)));
 const ease = (v) => { const x = unit(v); return x * x * (3 - 2 * x); };
 export function ambientMix(s = {}) {
   const R = AMBIENT_RANGE, T = fin(s.time) % 100000, drift = 0.5 * Math.sin(T / 23) + 0.3 * Math.sin(T / 37 + 1.7) + 0.2 * Math.sin(T / 61 + 4.1);
@@ -67,54 +68,156 @@ export function ambientMix(s = {}) {
   };
 }
 
+// Delay one render block so both ears can turn down together ahead of a peak.
+// The previous block starts at a safe gain and ends safe for the next block.
+export class StereoLimiter {
+  constructor(rate) {
+    this.rate = rate;
+    this.gain = this.limit = 1;
+  }
+  process(input, output) {
+    const n = output[0].length;
+    if (this.left?.length !== n) {
+      this.left = new Float32Array(n);
+      this.right = new Float32Array(n);
+    }
+    const l = input[0], r = input[1] || l;
+    let peak = 0, invalid = 0;
+    for (let i = 0; l && i < n; i++) {
+      const a = l[i], b = r[i];
+      if (Number.isFinite(a)) peak = Math.max(peak, Math.abs(a)); else invalid++;
+      if (Number.isFinite(b)) peak = Math.max(peak, Math.abs(b)); else invalid++;
+    }
+    const needed = peak <= 0.6 ? 1 : (0.6 + 0.2 * Math.tanh((peak - 0.6) / 0.2)) / peak;
+    const target = Math.min(this.limit, needed);
+    const end = target < this.gain ? target : target + (this.gain - target) * Math.exp(-n / (0.08 * this.rate));
+    for (let i = 0; i < n; i++) {
+      const gain = this.gain + (end - this.gain) * (i / n);
+      output[0][i] = this.left[i] * gain;
+      output[1][i] = this.right[i] * gain;
+      this.left[i] = l && Number.isFinite(l[i]) ? l[i] : 0;
+      this.right[i] = r && Number.isFinite(r[i]) ? r[i] : 0;
+    }
+    this.gain = end;
+    this.limit = needed;
+    return invalid;
+  }
+}
+
+async function protectOutput(audio, input, volume, report) {
+  let node;
+  if (audio.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+    const code = `const Limiter = ${StereoLimiter.toString()};
+    registerProcessor('rax-limiter', class extends AudioWorkletProcessor {
+      constructor() { super(); this.limiter = new Limiter(sampleRate); this.bad = 0; this.reportAt = 0; }
+      process(ins, outs) {
+        this.bad += this.limiter.process(ins[0], outs[0]);
+        if (this.bad && currentTime >= this.reportAt) {
+          this.port.postMessage(this.bad); this.bad = 0; this.reportAt = currentTime + 1;
+        }
+        return true;
+      }
+    });`;
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    try {
+      await audio.audioWorklet.addModule(url);
+      node = new AudioWorkletNode(audio, 'rax-limiter', { outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+      node.port.onmessage = e => report(e.data);
+    } catch { /* Older and restricted browsers use the same DSP below. */ }
+    finally { URL.revokeObjectURL(url); }
+  }
+  if (!node) {
+    const limiter = new StereoLimiter(audio.sampleRate);
+    node = audio.createScriptProcessor(512, 2, 2);
+    node.onaudioprocess = ({ inputBuffer, outputBuffer }) => {
+      const bad = limiter.process([inputBuffer.getChannelData(0), inputBuffer.getChannelData(1)],
+        [outputBuffer.getChannelData(0), outputBuffer.getChannelData(1)]);
+      if (bad) report(bad);
+    };
+  }
+  input.connect(node).connect(volume).connect(audio.destination);
+  return node;
+}
+
+function holdGain(param, time) {
+  if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(time);
+  else {
+    const current = param.value;
+    param.cancelScheduledValues(time);
+    param.setValueAtTime(current, time);
+  }
+}
+
 export class Sfx {
-  constructor() {
+  constructor({ audible = () => true } = {}) {
     this.audio = null;
+    this.audible = audible;
     this.parts = new Map();
   }
-  // Electron plays without a gesture; a browser waits for the first input.
+  // The mixer starts disconnected. Only the protected stereo path reaches the speakers.
   wake() {
+    if (!this.audible()) return Promise.resolve();
     try {
       if (!this.audio) {
-        this.audio = new AudioContext();
-        // 🔊 AC's volume (the prompt's `volume`, the Mac app's slider) is over everything here too. Every sound in rax is joined to `audio.destination`, so that name is given a gain of our own that leads to the true one: the host page's number where rax is under the paper (it says when it changes), else the one kept on this origin.
-        try {
-          const out = this.audio.createGain(), truly = this.audio.destination;
-          const kept = () => { try { const v = window.parent !== window && window.parent.acGetVolume ? window.parent.acGetVolume() : localStorage.getItem('ac-volume'); return v === null || v === undefined || !Number.isFinite(Number(v)) ? 1 : Math.max(0, Math.min(1, Number(v))); } catch { return 1; } };
-          out.gain.value = kept();
-          out.connect(truly);
-          Object.defineProperty(this.audio, 'destination', { value: out });
-          addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'ac:volume' && Number.isFinite(e.data.value)) out.gain.value = Math.max(0, Math.min(1, e.data.value)); });
-          // 🛡️ Nothing that is not a number goes to the speaker (2026-11-29, @jeffrey on the Mac: "rax killed system audio again"). The Mac's own log said why: `issue_type=NonFinites … nan_frames=6` at the output, and a Mac's speaker that is handed a NaN goes quiet for every app. So the last thing before the true destination is a small worklet that lets finite samples by (held to ±1.5) and puts silence where one is not, and says so here, once a second at most, with the name of the last sound asked for.
-          const guard = `registerProcessor('rax-finite', class extends AudioWorkletProcessor { process(ins, outs) { const i = ins[0], o = outs[0]; let bad = 0; for (let c = 0; c < o.length; c++) { const a = i[c] || i[0], b = o[c]; if (!a) continue; for (let k = 0; k < b.length; k++) { const v = a[k]; if (v - v === 0) b[k] = v > 1.5 ? 1.5 : v < -1.5 ? -1.5 : v; else { b[k] = 0; bad++; } } } if (bad && currentTime - (this.told ?? -9) > 1) { this.told = currentTime; this.port.postMessage(bad); } return true; } });`;
-          this.audio.audioWorklet?.addModule(URL.createObjectURL(new Blob([guard], { type: 'text/javascript' }))).then(() => {
-            const node = new AudioWorkletNode(this.audio, 'rax-finite', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
-            node.port.onmessage = (e) => { this.stopped = (this.stopped || 0) + e.data; console.warn(`rax sound: ${e.data} samples that were not numbers were kept from the speaker`); };
-            out.disconnect(); out.connect(node); node.connect(truly);
-          }).catch(() => {});
-        } catch {}
+        const a = this.audio = new AudioContext();
+        this.output = a.createGain();
+        this.output.gain.value = 0;
+        const volume = a.createGain();
+        let level;
+        try { level = window.parent !== window && window.parent.acGetVolume ? window.parent.acGetVolume() : localStorage.getItem('ac-volume'); } catch {}
+        volume.gain.value = level == null ? 1 : unit(Number(level), 1);
+        addEventListener('message', e => {
+          if (e.origin === location.origin && e.data?.type === 'ac:volume' && Number.isFinite(e.data.value))
+            volume.gain.setTargetAtTime(unit(e.data.value), a.currentTime, 0.01);
+        });
+        this.protected = protectOutput(a, this.output, volume, count => { this.stopped = (this.stopped || 0) + count; })
+          .then(node => { this.limiter = node; })
+          .catch(error => console.warn('RAX audio output unavailable', error));
         this.heal();
       }
-      this.loadScream(); // (so it is there before the first fall)
-      if (this.audio.state !== 'running') return this.audio.resume();
+      this.loadScream();
+      if (this.audio.state !== 'running') return this.audio.resume().catch(() => {});
     } catch {}
     return Promise.resolve();
   }
-  // 🔊 Sound that stops comes back by itself (2026-11-28, @jeffrey in the Mac app: "my sound loses focus sometimes"). The sound's own clock is stopped from outside now and then: the window is put behind another, another app takes the output, a headset is plugged in or taken out. It was only ever started again by a key or a button. Now it is asked to run again whenever it says it has stopped, whenever the window comes back, and every two seconds while the page is seen. It is only ever ASKED TO RUN: nothing here stops it. (The first of this also stopped and started the clock itself, on a change of output device and when its time seemed to stand still. A page that is played by a controller has had no hand on it that the browser counts, so a clock this stopped could not be started again, and the sound was lost for good: that is out.)
+  // The audio clock releases the entire mix even if JS stops delivering frames.
+  frame() {
+    if (!this.ready || !this.output) return;
+    const t = this.audio.currentTime;
+    if (t < this.nextFrame) return;
+    this.nextFrame = t + 0.12;
+    const g = this.output.gain;
+    holdGain(g, t);
+    g.linearRampToValueAtTime(1, t + 0.015);
+    g.setValueAtTime(1, t + 0.45);
+    g.linearRampToValueAtTime(0, t + 0.52);
+  }
+  quiet() {
+    if (!this.output) return;
+    const t = this.audio.currentTime, g = this.output.gain;
+    holdGain(g, t);
+    g.linearRampToValueAtTime(0, t + 0.02);
+    this.nextFrame = 0;
+    this.stopScream();
+  }
   heal() {
     const a = this.audio;
-    const again = () => { if (a.state !== 'running' && a.state !== 'closed' && !document.hidden) a.resume().catch(() => {}); };
+    const again = () => {
+      if (this.audible() && a.state !== 'running' && a.state !== 'closed' && !document.hidden)
+        a.resume().catch(() => {});
+    };
     a.addEventListener('statechange', () => setTimeout(again, 120));
     for (const type of ['focus', 'pageshow', 'pointerdown', 'keydown']) addEventListener(type, again, true);
-    document.addEventListener('visibilitychange', again);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.quiet(); else again(); });
+    addEventListener('pagehide', () => this.quiet());
     navigator.mediaDevices?.addEventListener?.('devicechange', () => setTimeout(again, 300));
-    setInterval(() => { if (!document.hidden) again(); }, 2000);
+    setInterval(again, 2000);
   }
   get ready() {
-    return this.audio?.state === 'running';
+    return this.audio?.state === 'running' && this.audible();
   }
   // (`pan`: -1 the left ear, 1 the right.)
-  voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, pan = 0 } = {}) {
+  voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, pan = 0, place = null } = {}) {
     if (!this.ready) return;
     // 🐌 (`rate`: a replay's slow motion, client.mjs replaySounds. A sound made while it is under 1 is that much lower, longer and later, as a tape played slow.)
     const slow = this.rate || 1;
@@ -130,15 +233,16 @@ export class Sfx {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(volume, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); o.connect(g).connect(p).connect(a.destination); }
-    else o.connect(g).connect(a.destination);
+    const output = this.positionedOutput(place);
+    if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); o.connect(g).connect(p).connect(output); }
+    else o.connect(g).connect(output);
     o.start(t);
     o.stop(t + duration + 0.02);
   }
   environmentOutput() {
     if (!this.environment) {
       this.environment = this.audio.createGain();
-      this.environment.connect(this.audio.destination);
+      this.environment.connect(this.output);
     }
     return this.environment;
   }
@@ -175,7 +279,7 @@ export class Sfx {
       src.start();
       this.airVoice = { body, bodyGain, gust, gustGain, pan };
     }
-    const v = this.airVoice, m = Math.max(0, Math.min(1, move)), f = Math.max(0, Math.min(1, fall)), turned = Math.max(-1, Math.min(1, turn)), k = Math.abs(turned);
+    const v = this.airVoice, m = unit(move), f = unit(fall), turned = hold(turn, [-1, 1]), k = Math.abs(turned);
     v.body.frequency.setTargetAtTime(180 + 900 * m + 2600 * f, t, 0.08);
     v.bodyGain.gain.setTargetAtTime((0.012 + 0.05 * m + 0.11 * f) * MASTER, t, 0.1);
     v.gust.frequency.setTargetAtTime(420 + 2200 * k + 900 * f, t, 0.05);
@@ -233,10 +337,10 @@ export class Sfx {
       if (pressure < 0.03) return;
       const o = a.createOscillator(), g = a.createGain();
       o.type = 'sine'; g.gain.value = 0;
-      o.connect(g).connect(a.destination); o.start();
+      o.connect(g).connect(this.output); o.start();
       this.squeezeVoice = { o, g };
     }
-    const v = this.squeezeVoice, travel = Math.min(1, pressure / breakAt);
+    const v = this.squeezeVoice, travel = unit(pressure / breakAt);
     v.o.type = travel > 0.9 && armed ? 'triangle' : 'sine';
     v.o.frequency.setTargetAtTime(330 * 2 ** travel, t, 0.02);
     v.g.gain.setTargetAtTime(armed && pressure >= 0.03 ? (0.006 + 0.02 * travel) * MASTER : 0, t, 0.03);
@@ -247,11 +351,19 @@ export class Sfx {
     this.screamAsked = true;
     fetch(new URL('./scream.mp3', import.meta.url)).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => b && this.audio.decodeAudioData(b)).then((buffer) => { this.screamBuffer = buffer || null; }).catch(() => {});
   }
+  stopScream() {
+    if (!this.screaming) return;
+    const { src, gain } = this.screaming, t = this.audio.currentTime;
+    this.screaming = null;
+    holdGain(gain.gain, t);
+    gain.gain.linearRampToValueAtTime(0, t + 0.05);
+    src.stop(t + 0.05);
+  }
   fallScream(depth) {
     if (!this.ready) return false;
     const a = this.audio, t = a.currentTime;
     if (depth === null) {
-      if (this.screaming) { const { src, gain } = this.screaming; this.screaming = null; gain.gain.cancelScheduledValues(t); gain.gain.setTargetAtTime(0.0001, t, 0.03); src.stop(t + 0.2); }
+      this.stopScream();
       return false;
     }
     this.loadScream();
@@ -261,8 +373,9 @@ export class Sfx {
       src.buffer = this.screamBuffer; src.loop = true; src.loopStart = 0.6; src.loopEnd = Math.max(1.2, this.screamBuffer.duration - 1); // (round the held part of it: its last second dies away)
       shake.frequency.value = 7; amount.gain.value = 0.03; shake.connect(amount).connect(src.playbackRate);
       gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(0.5 * MASTER, t + 0.015);
-      src.connect(gain).connect(a.destination);
-      src.start(t, 0.08); shake.start(t); // (a hair in: past the breath before it) src.onended = () => shake.stop();
+      src.connect(gain).connect(this.output);
+      src.onended = () => { shake.stop(); shake.disconnect(); amount.disconnect(); };
+      src.start(t, 0.08); shake.start(t);
       this.screaming = { src, gain };
     }
     this.screaming.src.playbackRate.setTargetAtTime(1.18 - 0.5 * Math.min(1, Math.max(0, depth)), t, 0.08);
@@ -283,7 +396,7 @@ export class Sfx {
       band.type = 'bandpass'; band.frequency.setValueAtTime(hz, t); band.frequency.linearRampToValueAtTime(hz * 1.25, t + 0.09); band.Q.value = q; lift.gain.value = level;
       o.connect(band).connect(lift).connect(g);
     }
-    g.connect(a.destination);
+    g.connect(this.output);
     o.start(t); o.stop(t + 0.13);
   }
   // 😱 One note of a falling body's scream. A saw through two formants (an open "ah": 800 and 1250 Hz) with a quick shake on its pitch, so it is a voice and not a tone. `step` picks the note from a falling arpeggio (a minor seventh, two octaves of it), and `depth` (0 at the roof, 1 at the street) brings the whole thing down an octave and makes it louder.
@@ -305,7 +418,7 @@ export class Sfx {
       band.type = 'bandpass'; band.frequency.value = hz * (1 - depth * 0.12); band.Q.value = q; lift.gain.value = level;
       o.connect(band).connect(lift).connect(g);
     }
-    g.connect(a.destination);
+    g.connect(this.output);
     o.start(t); shake.start(t);
     o.stop(t + 0.13); shake.stop(t + 0.13);
   }
@@ -336,16 +449,18 @@ export class Sfx {
   }
   positionedOutput(at, refDistance = 2) {
     const a = this.audio;
-    if (!at || !a.createPanner) return a.destination;
-    // 🛡️ (A place that is not three numbers, or is the ear's own, has no direction to be heard from: it is heard plainly. A panner asked for the way to a point it stands on answers with a NaN in WebKit.)
+    if (!at) return this.output;
+    if (!validPoint(at)) return (this.silent ||= a.createGain());
+    if (!a.createPanner) return this.output;
+    // A source inside the listener has no binaural direction.
     const L = a.listener, lx = L.positionX ? L.positionX.value : NaN, ly = L.positionY ? L.positionY.value : NaN, lz = L.positionZ ? L.positionZ.value : NaN;
-    if (!(at.x - at.x === 0 && at.y - at.y === 0 && at.z - at.z === 0) || (lx - lx === 0 && Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05)) return a.destination;
+    if (Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05) return this.output;
     const p = a.createPanner();
     // (HRTF, as the room's held tones are (SpatialTones): a sound is heard before, behind, over or under, not only to a side.)
     Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance, maxDistance: 60, rolloffFactor: 1.4 });
     if (p.positionX) { p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; }
     else p.setPosition?.(at.x, at.y, at.z);
-    p.connect(a.destination);
+    p.connect(this.output);
     return p;
   }
   sampleOutput(at) {
@@ -357,35 +472,37 @@ export class Sfx {
   // 🎹 A tone held until it is let go (a piece's `synth` with no end): → { kill(fade) }.
   // `at` { x, y, z }: where in the world it sounds from (the listener is the eye: SpatialTones keeps it).
   hold(frequency, { volume = 0.035, type = 'sine', at = null } = {}) {
-    if (!this.ready || !(frequency > 0)) return { kill() {} };
+    if (!this.ready || !Number.isFinite(frequency) || !(frequency > 0) || !(volume > 0)) return { kill() {} };
     const a = this.audio, o = a.createOscillator(), g = a.createGain();
     o.type = ['sine', 'square', 'triangle', 'sawtooth'].includes(type) ? type : 'square';
-    o.frequency.setValueAtTime(frequency, a.currentTime);
+    o.frequency.setValueAtTime(Math.min(frequency, a.sampleRate / 2), a.currentTime);
     g.gain.setValueAtTime(0.0001, a.currentTime);
-    g.gain.exponentialRampToValueAtTime(volume * MASTER * (at ? 2.2 : 1), a.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(unit(volume) * MASTER * (at ? 2.2 : 1), a.currentTime + 0.01);
     const out = this.positionedOutput(at);
     o.connect(g).connect(out);
     o.start();
     let gone = false;
     return {
-      // (A voice bent while it is held: the pitch glides to the new one.)
-      update: ({ tone } = {}) => { if (!gone && tone > 0) o.frequency.setTargetAtTime(tone, a.currentTime, 0.015); },
+      update: ({ tone } = {}) => {
+        if (!gone && Number.isFinite(tone) && tone > 0)
+          o.frequency.setTargetAtTime(Math.min(tone, a.sampleRate / 2), a.currentTime, 0.015);
+      },
       kill: (fade = 0.05) => {
-      if (gone) return;
-      gone = true;
-      const t = a.currentTime, f = Math.max(0.01, Number(fade) || 0.05);
-      g.gain.cancelScheduledValues(t);
-      g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + f);
-      o.stop(t + f + 0.03);
-    } };
+        if (gone) return;
+        gone = true;
+        const t = a.currentTime, f = hold(Number(fade), [0.01, 15], 0.05);
+        holdGain(g.gain, t);
+        g.gain.linearRampToValueAtTime(0, t + f);
+        o.stop(t + f + 0.03);
+      },
+    };
   }
   // 📷 A shutter: two short clicks, brighter going sharper (the picture's density changed).
   shutter(step = 1) {
     this.noise(0.016, { volume: 0.05, from: step < 0 ? 1800 : 2800, to: step < 0 ? 900 : 1600 });
     this.noise(0.02, { volume: 0.04, at: 0.045, from: step < 0 ? 1200 : 3400, to: step < 0 ? 600 : 2000 });
   }
-  noise(duration, { volume = 0.03, at = 0, from = 1800, to = 300 } = {}) {
+  noise(duration, { volume = 0.03, at = 0, from = 1800, to = 300, place = null } = {}) {
     if (!this.ready) return;
     const slow = this.rate || 1;
     if (slow !== 1) { duration /= slow; at /= slow; from *= slow; to *= slow; }
@@ -402,9 +519,10 @@ export class Sfx {
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(from, t);
     filter.frequency.exponentialRampToValueAtTime(to, t + duration);
-    g.gain.setValueAtTime(volume, t);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(Math.max(0.0001, volume), t + Math.min(0.002, duration / 4));
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    src.connect(filter).connect(g).connect(a.destination);
+    src.connect(filter).connect(g).connect(this.positionedOutput(place));
     src.start(t);
   }
 
@@ -480,7 +598,7 @@ export class Sfx {
       const tone = a.createOscillator(), band = a.createBiquadFilter(), out = a.createGain(), shake = a.createOscillator(), depth = a.createGain();
       tone.type = 'sawtooth'; band.type = 'bandpass'; band.Q.value = 9; out.gain.value = 0;
       shake.frequency.value = 23; depth.gain.value = 0; shake.connect(depth).connect(tone.frequency);
-      tone.connect(band).connect(out).connect(a.destination);
+      tone.connect(band).connect(out).connect(this.output);
       tone.start(); shake.start();
       this.edgeVoice = { tone, band, out, shake, depth };
     }
@@ -602,7 +720,7 @@ export class Sfx {
       chop.frequency.value = 9;
       chopGain.gain.value = 0;
       chop.connect(chopGain).connect(toneGain.gain);
-      tone.connect(toneGain).connect(a.destination);
+      tone.connect(toneGain).connect(this.output);
       const buffer = a.createBuffer(1, a.sampleRate, a.sampleRate), data = buffer.getChannelData(0);
       // (Held samples: a hiss with its bits taken away.)
       for (let i = 0, held = 0; i < data.length; i++) { if (i % 6 === 0) held = Math.round((Math.random() * 2 - 1) * 4) / 4; data[i] = held; }
@@ -610,7 +728,7 @@ export class Sfx {
       hiss.buffer = buffer;
       hiss.loop = true;
       hissGain.gain.value = 0;
-      hiss.connect(hissGain).connect(a.destination);
+      hiss.connect(hissGain).connect(this.output);
       tone.start(); chop.start(); hiss.start();
       this.fall = { tone, toneGain, chop, chopGain, hissGain };
     }
@@ -638,7 +756,7 @@ export class Sfx {
       band.frequency.value = 2400;
       band.Q.value = 0.7;
       gain.gain.value = 0;
-      src.connect(band).connect(gain).connect(a.destination);
+      src.connect(band).connect(gain).connect(this.output);
       src.start();
       this.crackle = { gain, band };
     }
@@ -656,7 +774,7 @@ export class Sfx {
       low.type = 'lowpass';
       low.frequency.value = 220;
       humGain.gain.value = 0;
-      hum.connect(low).connect(humGain).connect(a.destination);
+      hum.connect(low).connect(humGain).connect(this.output);
       hum.start();
       const buffer = a.createBuffer(1, a.sampleRate * 2, a.sampleRate), data = buffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -666,7 +784,7 @@ export class Sfx {
       band.type = 'bandpass';
       band.Q.value = 0.7;
       windGain.gain.value = 0;
-      wind.connect(band).connect(windGain).connect(a.destination);
+      wind.connect(band).connect(windGain).connect(this.output);
       wind.start();
       this.car = { hum, humGain, band, windGain };
     }
@@ -690,7 +808,7 @@ export class Sfx {
     const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = 190 * (0.96 + Math.random() * 0.08);
     o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.7, t + 0.12);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08 * MASTER, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
-    o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.19);
+    o.connect(g).connect(this.output); o.start(t); o.stop(t + 0.19);
     this.noise(0.03, { volume: 0.02, from: 2600, to: 900 });
   }
   // 🦶 Coming down from a jump or a drop: a low thud and a scuff, heavier the harder the landing (`hard`, 0 to 1).
@@ -704,7 +822,7 @@ export class Sfx {
   }
   // (null until smash-sfx.mjs has come and the page has made a sound)
   smash() {
-    if (!Smash || this.audio?.state !== 'running') return null;
+    if (!Smash || !this.ready) return null;
     return (this.smashed ||= new Smash.SmashSfx(this.audio, { output: (at, refDistance) => this.positionedOutput(at, refDistance), most: 20, perBlow: 4, master: 0.1 * MASTER }));
   }
   blast() {
@@ -736,18 +854,18 @@ export class Sfx {
     this.duckEnvironment();
     const soft = dyn ? 0.45 + 0.55 * Math.max(0, Math.min(1, dyn.speed ?? 1)) : 1; // (the chip note over it is quieter for a slow pull too)
     if (scatter) {
-      this.voice(120, 0.2, { slide: 0.3, volume: 0.02 * soft, type: 'square' });
-      this.noise(0.16, { volume: 0.02, from: 2400, to: 200 });
+      this.voice(120, 0.2, { place: at, slide: 0.3, volume: 0.02 * soft, type: 'square' });
+      this.noise(0.16, { place: at, volume: 0.02, from: 2400, to: 200 });
       this.smash()?.shot({ grams: 7, metres: 1.5, level: 0.8, dyn }, at);
-      this.noise(0.05, { volume: 0.02, from: 1800, to: 900, at: 0.34 }); this.noise(0.05, { volume: 0.024, from: 900, to: 2200, at: 0.46 }); // (back, and forward)
+      this.noise(0.05, { place: at, volume: 0.02, from: 1800, to: 900, at: 0.34 }); this.noise(0.05, { place: at, volume: 0.024, from: 900, to: 2200, at: 0.46 }); // (back, and forward)
       return;
     }
     if (Number.isFinite(arp)) {
-      this.noise(0.07, { volume: 0.065 * soft, from: 2700, to: 480 });
+      this.noise(0.07, { place: at, volume: 0.065 * soft, from: 2700, to: 480 });
       this.smash()?.shot({ grams: 1.1, metres: 1.5, level: 0.32, dyn }, at);
       return;
     }
-    this.voice(420, 0.1, { slide: 0.25, volume: 0.014 * soft, type: 'square' });
+    this.voice(420, 0.1, { place: at, slide: 0.25, volume: 0.014 * soft, type: 'square' });
     this.smash()?.shot({ grams: 2.6, metres: 1.5, level: 0.55, dyn }, at); // 🔫 the muzzle's own report
   }
   poke() {
@@ -775,8 +893,8 @@ export class Sfx {
   // (`at`: where the round struck. There it is also the thing itself, by smash-sfx.mjs: a steel slug of nine millimetres meeting a concrete slab at the round's own speed, the slab knocking at its own modes and the click of so short a touch, heard from where it happened. The ping is the round singing off.)
   ricochet(up = 1, at = null) {
     // oskiewar's ricochet: a hat tick and a high sine ping.
-    this.noise(0.03, { volume: at ? 0.018 : 0.03, from: 9000, to: 5000 });
-    this.voice(1550 * up + Math.random() * 400, 0.05, { volume: at ? 0.012 : 0.02, type: 'sine' });
+    this.noise(0.03, { place: at, volume: at ? 0.018 : 0.03, from: 9000, to: 5000 });
+    this.voice(1550 * up + Math.random() * 400, 0.05, { place: at, volume: at ? 0.012 : 0.02, type: 'sine' });
     if (at && Smash) this.smash()?.hit({ body: (this.slug ||= Smash.bodyOf({ material: 'steel', shape: 'block', size: [0.009, 0.009, 0.016], seed: 3 })),
       struck: (this.paving ||= Smash.bodyOf({ material: 'concrete', shape: 'plate', size: [0.6, 0.6, 0.05], thick: 0.05, seed: 5 })), on: 'concrete', speed: 32 }, at);
   }
@@ -798,7 +916,7 @@ export class Sfx {
     this.goreEnds.push(t + seconds);
     const out = this.positionedOutput(at);
     // (Heard across a roof: it falls away with distance more gently than a held tone does. A drop's tick is not worth HRTF.)
-    if (out !== a.destination) { out.refDistance = 4; out.rolloffFactor = 1; if (cheap) out.panningModel = 'equalpower'; }
+    if ('refDistance' in out) { out.refDistance = 4; out.rolloffFactor = 1; if (cheap) out.panningModel = 'equalpower'; }
     return out;
   }
   // (One second of white noise, made once: every wet sound is a filtered stretch of it from a different place.)
@@ -964,11 +1082,11 @@ export class SpatialTones {
   }
   update(sources, listener, time, beat = 0) {
     const a = this.sfx.audio;
-    if (!a || a.state !== 'running') return;
+    if (!this.sfx.ready) return;
     if (!this.out) {
       this.out = a.createGain();
       this.out.gain.value = 0.5;
-      this.out.connect(a.destination);
+      this.out.connect(this.sfx.output);
     }
     const L = a.listener,
       t = a.currentTime;
@@ -981,13 +1099,20 @@ export class SpatialTones {
       param.setTargetAtTime(value, t, k);
     };
     const set = (param, value) => glide(param, value, 0.05, 0.01);
-    // 🛡️ The ear's facing, made fit to be one: three numbers, of length one, and never within a few degrees of straight up or down (its level part is then the last heading it had).
-    let fx = listener.fx, fy = listener.fy, fz = listener.fz;
-    if (!(fx - fx === 0 && fy - fy === 0 && fz - fz === 0 && listener.x - listener.x === 0 && listener.y - listener.y === 0 && listener.z - listener.z === 0)) return;
+    // Keep the last horizontal heading at the poles and rotate up with forward.
+    if (!validPoint(listener) || ![listener.fx, listener.fy, listener.fz].every(Number.isFinite)) { this.silence(); return; }
+    let { fx, fy, fz } = listener;
     const level = Math.hypot(fx, fz), heading = level > 1e-3 ? [fx / level, fz / level] : this.heading || [0, -1];
     this.heading = heading;
-    const tip = Math.max(-0.96, Math.min(0.96, fy / (Math.hypot(fx, fy, fz) || 1))), flat = Math.sqrt(1 - tip * tip);
+    const tip = hold(fy / (Math.hypot(fx, fy, fz) || 1), [-1, 1]), flat = Math.sqrt(1 - tip * tip);
     fx = heading[0] * flat; fy = tip; fz = heading[1] * flat;
+    let ux = -fy * heading[0], uy = flat, uz = -fy * heading[1];
+    if (listener.up?.length === 3 && listener.up.every(Number.isFinite)) {
+      const [x, y, z] = listener.up;
+      const dot = x * fx + y * fy + z * fz;
+      const length = Math.hypot(x - dot * fx, y - dot * fy, z - dot * fz);
+      if (length > 1e-3) { ux = (x - dot * fx) / length; uy = (y - dot * fy) / length; uz = (z - dot * fz) / length; }
+    }
     if (L.positionX) {
       set(L.positionX, listener.x);
       set(L.positionY, listener.y);
@@ -995,14 +1120,14 @@ export class SpatialTones {
       // 🛡️ (The way the ear faces is set whole and at once, never slid to: each of its three numbers slid on its own, so in a quick turn the three passed through nothing at all, and looking straight down, as at a wrist, they lay along `up`. Either leaves the ear with no left and right, and WebKit's panner then puts out NaN, which silences the Mac's speaker for every app.)
       const put = (param, value) => { if (param && Math.abs(param.value - value) > 0.002) { param.cancelScheduledValues(t); param.setValueAtTime(value, t); } };
       put(L.forwardX, fx); put(L.forwardY, fy); put(L.forwardZ, fz);
-      put(L.upX, 0); put(L.upY, 1); put(L.upZ, 0);
+      put(L.upX, ux); put(L.upY, uy); put(L.upZ, uz);
     } else {
       L.setPosition?.(listener.x, listener.y, listener.z);
-      L.setOrientation?.(fx, fy, fz, 0, 1, 0);
+      L.setOrientation?.(fx, fy, fz, ux, uy, uz);
     }
-    const nearest = sources
+    const nearest = sources.filter(validPoint)
       .map((s) => ({ ...s, d: Math.hypot(s.x - listener.x, s.y - listener.y, s.z - listener.z) }))
-      .filter((s) => s.d < 45)
+      .filter((s) => s.d < 45 && ['sine', 'square', 'triangle', 'sawtooth'].includes(s.wave))
       .sort((p, q) => p.d - q.d)
       .slice(0, this.max);
     const live = new Set(nearest.map((s) => s.key));
@@ -1016,12 +1141,12 @@ export class SpatialTones {
     for (const s of nearest) {
       let v = this.voices.get(s.key);
       if (!v || v.wave !== s.wave) {
-        if (v) v.osc.stop(t + 0.05);
+        if (v) { holdGain(v.gain.gain, t); v.gain.gain.linearRampToValueAtTime(0, t + 0.025); v.osc.stop(t + 0.03); }
         const osc = a.createOscillator(),
           gain = a.createGain(),
           pan = a.createPanner();
         osc.type = s.wave;
-        pan.panningModel = 'HRTF';
+        pan.panningModel = s.d < 0.05 ? 'equalpower' : 'HRTF';
         pan.distanceModel = 'inverse';
         pan.refDistance = 2;
         pan.maxDistance = 45;
@@ -1033,10 +1158,13 @@ export class SpatialTones {
         this.voices.set(s.key, v);
       }
       // Square and saw are loud for their amplitude; even them out.
-      const level = s.gain(time, beat) * (s.wave === 'sine' || s.wave === 'triangle' ? 0.25 : 0.1);
+      const level = hold(s.gain(time, beat), [0, 4]) * (s.wave === 'sine' || s.wave === 'triangle' ? 0.25 : 0.1);
       // Short time constants so strikes and steps land crisply on the beat.
       glide(v.gain.gain, level, 0.008, 0.0005);
-      glide(v.osc.frequency, Math.max(20, Math.min(4000, s.frequency(time, beat))), 0.004, 0.25);
+      glide(v.osc.frequency, hold(s.frequency(time, beat), [20, 4000], 220), 0.004, 0.25);
+      // Direction is undefined inside the listener. Hysteresis avoids toggling at its edge.
+      if (s.d < 0.05 && v.pan.panningModel === 'HRTF') v.pan.panningModel = 'equalpower';
+      else if (s.d > 0.10 && v.pan.panningModel === 'equalpower') v.pan.panningModel = 'HRTF';
       if (v.pan.positionX) {
         set(v.pan.positionX, s.x);
         set(v.pan.positionY, s.y);

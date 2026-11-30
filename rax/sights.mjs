@@ -36,3 +36,23 @@ export function aimedGrip(vertices, eye, forward, up) {
     pitch: -Math.asin(Math.max(-1, Math.min(1, forward[1]))),
   };
 }
+
+// Carry one visible model through a change of ownership. A rapid second
+// handoff starts at the last drawn pose, while the destination keeps moving.
+export function carryPose(previous, target, holder, now) {
+  let from = previous?.from, began = previous?.began, startReach = previous?.startReach || 0;
+  const recent = previous && now - previous.time < 500;
+  if (!recent) from = null;
+  else if (previous.holder !== holder) { from = previous.pose; began = now; startReach = previous.reach; }
+  const t = from ? Math.min(1, Math.max(0, (now - began) / 230)) : 1;
+  const weight = t * t * (3 - 2 * t);
+  let pose = target;
+  if (from && t < 1) {
+    const mix = key => from[key] + (target[key] - from[key]) * weight;
+    const turn = Math.atan2(Math.sin(target.yaw - from.yaw), Math.cos(target.yaw - from.yaw));
+    pose = { x: mix('x'), y: mix('y'), z: mix('z'), pitch: mix('pitch'), yaw: from.yaw + turn * weight };
+  }
+  const hand = holder >= 0 ? holder : recent ? previous.hand : -1;
+  return { pose, from: t < 1 ? from : null, began, holder, hand, time: now, startReach,
+    reach: startReach + (Number(holder >= 0) - startReach) * weight };
+}

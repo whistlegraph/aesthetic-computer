@@ -207,7 +207,7 @@ function colourRow(spans) {
   return out;
 }
 import { radialSlots, ringGeometry } from './radial.mjs';
-import { aimedGrip } from './sights.mjs';
+import { aimedGrip, carryPose } from './sights.mjs';
 import { profile } from './profile.mjs';
 import {
   THEME,
@@ -1852,14 +1852,7 @@ export async function createView(canvas) {
   let brokeAt = 0; // 💥 when this body came apart: its crosshair comes apart with it
   // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
   let camAt = 0, camDt = 0, camFrom = null, bobPhase = 0, bobAmount = 0, bobUp = 0, bobSide = 0, swayYaw = 0, swayPitch = 0, bobCalm = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
-  const limbs = new Map();
-  const limbOf = (color) => {
-    if (!limbs.has(color)) {
-      if (limbs.size >= 64) limbs.delete(limbs.keys().next().value);
-      limbs.set(color, wearAll(model(({ box }) => box(0, 0, 0.5, 0.3, 0.32, 1, color, INK, PAPER)), MATERIAL.cloth, 0.5));
-    }
-    return limbs.get(color);
-  };
+  const displayedGuns = new Map();
   let aimMeet = 20; // (how far along the body's sightline the third-person camera looks, eased)
   let aimReach = 0; // (how far from the middle the crosshair's corners went last frame: what is written round it stands clear of them)
   let callShown = null; // 📞 { text, until, since }: the line the caller's picture is up for
@@ -1994,7 +1987,16 @@ export async function createView(canvas) {
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const orbitInset = 22; // Prompt pixels from the paper edge to the reticle center.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  let readingDisplay = false;
+  let readingDisplay = false, layoutWidth = 1, layoutHeight = 1;
+  function resizeGrid(cols, rows, cssWidth) {
+    layoutWidth = cols;
+    layoutHeight = rows;
+    // The final composite can resolve a small screen more finely. World targets,
+    // HUD geometry and hit testing retain the room's original pixel grid.
+    const density = readingDisplay && backend !== 'canvas2d'
+      ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : 1;
+    host.resize(Math.round(cols * density), Math.round(rows * density));
+  }
   function resize() {
     // Bound software pixel work on a TV, including when Rax sits under the prompt.
     const softwareScale = (w, h) => backend === 'canvas2d' ? Math.max(w / 480, h / 360) : 0;
@@ -2005,7 +2007,7 @@ export async function createView(canvas) {
       // before the viewport's edge so the two grids coincide, and fills past
       // the far edge. The HUD unit is then 1, the prompt's own font size.
       const paperPixel = Math.max(0.5, grid.pixel);
-      const p = Math.max(readingDisplay ? Math.min(1, paperPixel) : paperPixel, softwareScale(innerWidth, innerHeight));
+      const p = Math.max(paperPixel, softwareScale(innerWidth, innerHeight));
       const shift = (v) => {
         const r = ((v % p) + p) % p;
         return r ? r - p : 0;
@@ -2025,7 +2027,7 @@ export async function createView(canvas) {
         width: `${cols * p}px`,
         height: `${rows * p}px`,
       });
-      host.resize(cols, rows);
+      resizeGrid(cols, rows, cols * p);
       aspect = (cols * p) / (rows * p);
       pixelScale = p;
       return;
@@ -2039,8 +2041,8 @@ export async function createView(canvas) {
     const step = Math.max(1, Math.floor(Math.min(width / 640, height / 360)));
     // (Standing alone, a controller's L4 and R4 make it chunkier or sharper: density below.)
     const baseScale = tablet ? 2 : step * (devicePixelRatio >= 1.5 ? 0.75 : 1);
-    const scale = Math.max(0.5, softwareScale(width, height), Math.min(readingDisplay ? 1 : 8, baseScale * 0.8 ** density));
-    host.resize(Math.ceil(width / scale), Math.ceil(height / scale));
+    const scale = Math.max(0.5, softwareScale(width, height), Math.min(8, baseScale * 0.8 ** density));
+    resizeGrid(Math.ceil(width / scale), Math.ceil(height / scale), width);
     aspect = width / height;
     pixelScale = scale;
   }
@@ -2610,6 +2612,7 @@ export async function createView(canvas) {
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
     scanner = false,
     wristMagnification = 1,
+    zoomClickAge = Infinity,
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
     steady = 0, // 🫳 how far the trigger is squeezed toward its break (0 … 1): a squeeze steadies the hand
     docked = false,
@@ -2713,14 +2716,14 @@ export async function createView(canvas) {
     if (spectator) connection = null;
     // The corner join code is retired for now: rax is joining the AC homepage.
     const cells = null;
-    const hud = hudLayout(canvas.width, canvas.height, cells, pixelScale, grid ? 1 : 0);
+    const hud = hudLayout(layoutWidth, layoutHeight, cells, pixelScale, grid ? 1 : 0);
     const flashAge = flash ? (now - flash.at) / 360 : 1;
     const bump = flashAge >= 0 && flashAge < 1 ? Math.round(7 * (1 - flashAge) ** 2) * hud.unit : 0;
     hud.safeX += bump;
     hud.safeY += bump;
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare && scheme ? 'spectator' : null; // (🛸 a drone is drawn in the frame at the foot, where your picture would be; its mark in the corner is for a game's own screen, which has no frame)
     // 📐 One safe zone for every edge (hud.mjs SAFE_ZONE): what stands in the right corners is as far in from the edge as what stands in the left ones. The right's were four pixels in whatever the screen, and sat on the edge of a large one.
-    const hudPack = createPack(canvas.width, canvas.height, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
+    const hudPack = createPack(layoutWidth, layoutHeight, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
     const clockFace = (() => {
@@ -2746,7 +2749,8 @@ export async function createView(canvas) {
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
     const triggerBox = trigger && !bare && !radial && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
     const zoomWidth = 60 * hud.unit;
-    const zoomBox = nearZoom > 1.01 && !bare && !radial && !xr
+    const zoomClicked = zoomClickAge < 330;
+    const zoomBox = (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
       ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('9.9x')) * hud.unit, 10 * hud.unit) : null;
     inviteRect = null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
@@ -2775,7 +2779,7 @@ export async function createView(canvas) {
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
     let chartTop = modeBox && !idleCamera ? modeBox.y + modeBox.h + 2 * hud.unit : clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
     const promptX = grid ? 6 + bump : hud.safeX, promptY = grid ? 6 + bump : hud.safeY;
-    const columns = Math.max(1, Math.floor((canvas.width - 2 * promptX) / (6 * hud.unit)));
+    const columns = Math.max(1, Math.floor((layoutWidth - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
     const buildWidth = Math.max(0, ...buildLines.map((row) => spanWidthOf(row, hud.unit)));
     let promptRows = 0;
@@ -2912,15 +2916,15 @@ export async function createView(canvas) {
       const tan = aspect < 1 ? Math.min(Math.sqrt(3), 1 / aspect) : 1;
       // (🏙️ A roof has no planet under it to fit to the cursor: there the eye turns about the roof itself, a little off straight above, and the roof with its fire escape is what is fitted. It used to look down past the roof at the middle of a planet that is not drawn there, from a planet's radius to one side, and the roof stood off from the crosshair.)
       const height = PLANET * 10, reach = roof ? PLANET * 0.02 : PLANET; // (over a roof the eye is all but straight above it, as far up as ever and fitted as ever: only where it looks from is changed)
-      const natural = PLANET / Math.sqrt(height * (height + 2 * PLANET)) * canvas.height / (2 * tan);
+      const natural = PLANET / Math.sqrt(height * (height + 2 * PLANET)) * layoutHeight / (2 * tan);
       orbitZoom = Math.pow((15 * cornerScale) / natural, (1 - landed));
       const far = { x: Math.sin(a) * reach, y: ground + height, z: -Math.cos(a) * reach };
-      const px = canvas.width / Math.max(1, canvas.clientWidth);
+      const px = layoutWidth / Math.max(1, canvas.clientWidth);
       // The crosshair's centre sits 22 prompt pixels in from the corner; on
       // the host's grid a buffer pixel is a prompt pixel.
       const inset = grid ? orbitInset : orbitInset * px;
-      const cornerX = 1 - 2 * (inset + (grid ? paperRight : 0)) / canvas.width;
-      const cornerY = 2 * (inset + (grid ? paperBottom : 0)) / canvas.height - 1;
+      const cornerX = 1 - 2 * (inset + (grid ? paperRight : 0)) / layoutWidth;
+      const cornerY = 2 * (inset + (grid ? paperBottom : 0)) / layoutHeight - 1;
       // (On the way home the prompt's own crosshair flies from the middle to this corner over the paper, eased out (disks/prompt.mjs `back`: 1 - (1 - t)²), and this one flies under the paper: on the same curve they are one cursor. This one went on a smoothstep, behind at the start and ahead at the end, and there were two.)
       const homing = orbit > orbitWas || (orbit === orbitWas && wasHoming && orbit < 1), toCorner = homing ? 1 - (1 - orbit) * (1 - orbit) : 1 - landed;
       wasHoming = homing;
@@ -3027,7 +3031,7 @@ export async function createView(canvas) {
     natural = { sx: projector.sx / (camera?.zoom || 1), sy: projector.sy / (camera?.zoom || 1) };
     if (camera?.face && orbit <= 0) {
       // (A standing screen has a casing round its picture: the casing is what is fitted, so no edge of it runs under the HUD.)
-      const W = canvas.width, H = canvas.height, w = camera.face.fw || camera.face.w, h = camera.face.fh || camera.face.h;
+      const W = layoutWidth, H = layoutHeight, w = camera.face.fw || camera.face.w, h = camera.face.fh || camera.face.h;
       const layoutKey = JSON.stringify([W, H, w / h, hud.unit, previousRegions]);
       if (layoutKey !== frameLayoutKey) {
         frameLayoutKey = layoutKey;
@@ -3073,7 +3077,7 @@ export async function createView(canvas) {
     }
     const inPlay = !!me && !camera && orbit <= 0;
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
-    lensNow = projector.card ? { blur: readingDisplay ? null : smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, fovea: readingDisplay || parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    lensNow = projector.card ? { blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
@@ -3468,8 +3472,10 @@ export async function createView(canvas) {
         draw(labelModel(me.onGround ? (input === 'pad' ? 'A: jump' : 'space: jump') : 'strafe + turn'), x, y + 0.13, z, aim + Math.PI, 0, 0.8);
       }
     }
+    const gripOf = new Map();
     let muzzleGlint = null;
     const poses = new Map(items?.map(it => [it.id, it]));
+    for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
     for (const object of objects) {
       if (object.item) {
         const it = poses.get(object.id) || (!items && { x: object.x, y: object.y || 0, z: object.z, holder: -1 });
@@ -3514,23 +3520,15 @@ export async function createView(canvas) {
           }
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
-          // 🔫 In first person the thing is held by the body's own right arm, where that arm is: from the shoulder (under the eye and to its right, where it is in third person) an upper arm down to an elbow and a forearm on to the grip, the hand on it. Two bones of fixed length, the elbow where they meet, low and out to the side. It is the arm seen from the eye it belongs to. (It was one bar that came in from the corner of the view, joined to nothing.)
-          if (it.holder === seat && !third && !xr && me) {
-            const fl = fighterFor(seat, members.find(m => m.seat === seat)?.colors), side = direction(me.yaw - 90), fwd = direction(me.yaw, 0);
-            const S = [me.x + side.x * 0.27 - fwd.x * EYE_AHEAD, me.y - CFG.eyeHeight + 1.27, me.z + side.z * 0.27 - fwd.z * EYE_AHEAD], G = [at.x, at.y - 0.07, at.z];
-            const L1 = 0.33, L2 = 0.33, v = [G[0] - S[0], G[1] - S[1], G[2] - S[2]], far = Math.min(L1 + L2 - 0.005, Math.max(0.05, Math.hypot(...v))), n = v.map((c) => c / (Math.hypot(...v) || 1));
-            const mid = (L1 * L1 - L2 * L2 + far * far) / (2 * far), out = Math.sqrt(Math.max(0, L1 * L1 - mid * mid));
-            // (The elbow out to the side more than down: the forearm is seen coming in to the grip, as one's own is.)
-            let pole = [side.x, -0.4, side.z]; const along2 = pole[0] * n[0] + pole[1] * n[1] + pole[2] * n[2];
-            pole = pole.map((c, i) => c - n[i] * along2); const pl = Math.hypot(...pole) || 1;
-            const E = S.map((c, i) => c + n[i] * mid + (pole[i] / pl) * out);
-            const bone = (a, b2, ink) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2], length = Math.hypot(dx, dy, dz); if (length > 0.01) projector.draw(limbOf(ink), a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length); };
-            bone(S, E, fl.armInk); bone(E, G, fl.endInk);
-            draw(fl.hand, at.x, at.y - 0.09, at.z, yaw, pitch);
-          }
         }
-        if ((holder || it.spin) && object.geometry.format === OBJECT_FORMAT)
-        {
+        if (object.item === 'shoot') {
+          const carry = carryPose(displayedGuns.get(object.id), { x: at.x, y: at.y, z: at.z, yaw, pitch }, it.holder, now);
+          displayedGuns.set(object.id, carry);
+          at = carry.pose;
+          ({ yaw, pitch } = at);
+          if (carry.reach > 0 && (holder || !gripOf.has(carry.hand))) gripOf.set(carry.hand, { ...at, reach: carry.reach });
+        } else if (holder) gripOf.set(it.holder, { ...at, reach: 1 });
+        if ((holder || it.spin || object.item === 'shoot') && object.geometry.format === OBJECT_FORMAT) {
           const frame = sourceFrame(object.geometry, worldTime), made = frame.vertices;
           if (!skinOf(made)) wearAll(made, MATERIAL.metal, 0.3); // 🧵 (a weapon is metal: laid on once for each of its shapes)
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
@@ -3560,13 +3558,13 @@ export async function createView(canvas) {
         if (!holder && object.item === 'shoot' && it.y > -10)
         {
           // (It glistens, its yellow going to white and back; and now and then, for a blink, it glitches: the outline doubles to either side in cyan and magenta, like a picture come off its registration.)
-          const spinYaw = it.spin ? (now / 1000) * it.spin : 0, y0 = it.y || 0;
-          draw(outlineOf(object, Math.floor(now / 220) % 2), it.x, y0, it.z, spinYaw);
+          const spinYaw = yaw, y0 = at.y;
+          draw(outlineOf(object, Math.floor(now / 220) % 2), at.x, y0, at.z, spinYaw, pitch);
           const beat = now % 1700;
           if (beat < 120) {
             const j = 0.02 + (beat / 120) * 0.03;
-            draw(outlineOf(object, 2), it.x + j, y0 + j / 2, it.z, spinYaw);
-            draw(outlineOf(object, 3), it.x - j, y0 - j / 2, it.z, spinYaw);
+            draw(outlineOf(object, 2), at.x + j, y0 + j / 2, at.z, spinYaw, pitch);
+            draw(outlineOf(object, 3), at.x - j, y0 - j / 2, at.z, spinYaw, pitch);
           }
         }
         continue;
@@ -3778,13 +3776,7 @@ export async function createView(canvas) {
       }
     }
     // (Where each seat's held thing is: the hand's place, as the things themselves are drawn there, above.)
-    const gripOf = new Map();
-    for (const it of items || []) if (it.holder >= 0) {
-      const holder = it.holder === seat && me ? me : players[it.holder];
-      if (!holder) continue;
-      const hf = direction(holder.yaw, holder.pitch), hr = direction(holder.yaw - 90);
-      gripOf.set(it.holder, { x: holder.x + hr.x * 0.3 + hf.x * 0.45, y: holder.y - 0.55 + hf.y * 0.45, z: holder.z + hr.z * 0.3 + hf.z * 0.45 });
-    }
+
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
     for (let n = 0; n < inRoom + beyond.length; n++) {
@@ -3859,18 +3851,6 @@ export async function createView(canvas) {
             fleshLimb(flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
             draw(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
           }
-          if (!whole && side === 1 && gripOf.get(i)) continue; // (through its own eye: both arms, but not the one on the gun, which is drawn with the gun)
-          // 🧍 A body with a headset riding in it has that headset's hands for its own: each arm runs from the shoulder to the real wrist, and the hand there is the hand as it is (drawn with everyone's hands, above).
-          // 🔫 A body with something in hand holds it: the right arm runs from the shoulder to the thing, with the hand on it, where the thing is drawn (not swinging at its side while the gun floats beside it).
-          const grip = !flail && !far && side === 1 && !riders.get(i) ? gripOf.get(i) : null;
-          if (grip) {
-            // (Shoulder, elbow, the hand on the thing: the elbow low and out to the side.)
-            const sh = onTrunk(0.27, 1.27), S = [sh.x, sh.y, sh.z];
-            const [elbow, wrist] = jointOf(S, [grip.x, grip.y - 0.03, grip.z], ARM[0], ARM[1], [right.x, -0.6, right.z]);
-            fleshLimb(flesh, 1, S, elbow, wrist);
-            draw(f.hand, grip.x, grip.y - 0.05, grip.z, yaw, -(p.pitch * Math.PI) / 180);
-            continue;
-          }
           const real = !far && riders.get(i)?.hands.find((h) => h.side === (side === 1 ? 'right' : 'left'))?.fingers[0][0];
           if (real) {
             const sx = p.x + right.x * 0.3 * side, sy = base + 1.4, sz = p.z + right.z * 0.3 * side;
@@ -3901,6 +3881,11 @@ export async function createView(canvas) {
             const held = [at0.x + fw[0] * 0.46 + rt[0] * 0.31 * side, at0.y - 0.42 + fw[1] * 0.46 + step, at0.z + fw[2] * 0.46 + rt[2] * 0.31 * side], low = [right.x * side, -0.8, right.z * side];
             for (let k = 0; k < 3; k++) { to[k] += (held[k] - to[k]) * ready; pole[k] += (low[k] - pole[k]) * ready; }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
+          const grip = side === 1 && !flail && !far && !riders.get(i) && gripOf.get(i);
+          if (grip) {
+            const grasp = [grip.x, grip.y - 0.05, grip.z];
+            for (let k = 0; k < 3; k++) to[k] += (grasp[k] - to[k]) * grip.reach;
+          }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
           const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
           const fw = projector.forward;
@@ -4033,8 +4018,8 @@ export async function createView(canvas) {
       else draw(blast, e.at.x, e.at.y, e.at.z, 0, 0, 0.2 + age * 1.5);
     }
     if (prompt && !xr) {
-      const width = canvas.width,
-        height = canvas.height;
+      const width = layoutWidth,
+        height = layoutHeight;
       const { unit, safeX, safeY } = hud;
       const columns = Math.max(12, Math.min(48, Math.floor((width - 2 * safeX - 16) / (6 * unit))));
       const wrap = (line) => line.match(new RegExp(`.{1,${columns}}`, 'g')) || [''];
@@ -4313,13 +4298,13 @@ export async function createView(canvas) {
     // Prompt's profile button has a six-pixel margin, four pixels of padding,
     // and a ten-row font. handleText places row zero one unit above its origin.
     // Match the paper only during its transition. In the room, use the visible viewport.
-    const handleX = -canvas.width / 2 + (grid ? paperLeft * orbit : 0) + 10 * hud.unit + bump;
-    const handleY = -canvas.height / 2 + (grid ? paperBottom * orbit : 0) + 19 * hud.unit + bump;
+    const handleX = -layoutWidth / 2 + (grid ? paperLeft * orbit : 0) + 10 * hud.unit + bump;
+    const handleY = -layoutHeight / 2 + (grid ? paperBottom * orbit : 0) + 19 * hud.unit + bump;
     handleRect = null;
     let ownTag = null; // Where your own handle ends, for your world position beside it.
     if (!xr && (members.length || connection || cells)) {
-      const width = canvas.width,
-        height = canvas.height,
+      const width = layoutWidth,
+        height = layoutHeight,
         { unit, safeX, safeY, qrSize } = hud;
       const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
       const labels = (self ? [self] : members.filter((m) => seat >= 0 ? m.seat === seat : owner && m.owner === owner).slice(0, 1)).map((m) => ({
@@ -4432,8 +4417,8 @@ export async function createView(canvas) {
       }
       hudOverlay('handle', presenceModel, width, height);
     }
-    const W = canvas.width,
-      H = canvas.height,
+    const W = layoutWidth,
+      H = layoutHeight,
       pixel = W / Math.max(1, canvas.clientWidth);
     const chatting = !bare && chat && (chat.open || chat.lines.length);
     if (!xr && (tags.length || ownTag || chatting || ride)) {
@@ -4792,7 +4777,7 @@ export async function createView(canvas) {
       projector.overlay(m, W, H);
     }
     // 🎯 The goal: beside the corner block at the top left, in place of what Escape does (below); over the crosshair, large, only where there is no corner block to stand it by.
-    const cornerShown = corner && input !== 'touch' && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length;
+    const cornerShown = corner && !wristK && input !== 'touch' && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length;
     // (A $code in a goal is said as code is: the sigil dim, the name in the green of things made.)
     const goalSpans = (g) => [{ text: g.text, color: g.color }, ...(g.code ? (g.code[0] === '$' ? [{ text: ' $', color: 0x5fd0d6 }, { text: g.code.slice(1), color: 0x7dff7a }] : [{ text: ' ' + g.code, color: 0x7dff7a }]) : []),
       ...(g.count ? [{ text: '  ' + g.count, color: 0xffffff }] : []), ...(g.sub ? [{ text: '  ' + g.sub, color: THEME.dim }] : [])];
@@ -4801,10 +4786,27 @@ export async function createView(canvas) {
     // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
     const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
     const faceCorners = wristIn > 0.6 && wristDrawn && !xr ? wristCorners(wristDrawn).map(v => projector.project(...v)) : null;
+    if (readingDisplay && lensNow) {
+      // The sharp pass runs before the wide-angle lens. Locate the glass
+      // in that flat picture and quantize its size to avoid churning textures.
+      const corners = wristK && wristDrawn && wristCorners(wristDrawn).map(sceneSpot);
+      if (corners && corners.every(Boolean)) {
+        const xs = corners.map(c => c.x), ys = corners.map(c => c.y);
+        const left = Math.max(-1, Math.min(...xs)), right = Math.min(1, Math.max(...xs));
+        const top = Math.min(1, Math.max(...ys)), bottom = Math.max(-1, Math.min(...ys));
+        lensNow.detailCenter = [(left + right) / 2, (top + bottom) / 2];
+        lensNow.fovea = Math.min(0.99, Math.max(0.125, Math.ceil(Math.max(right-left, top-bottom) * 4 + 0.25) / 8));
+      } else if (docked) {
+        lensNow.fovea = 0.75;
+      }
+    }
     const faceBounds = faceCorners?.every(Boolean) ? (() => {
       const xs = faceCorners.map(p => p.x * W / 2), ys = faceCorners.map(p => p.y * H / 2);
       return { left: Math.min(...xs), right: Math.max(...xs), top: Math.max(...ys), bottom: Math.min(...ys) };
     })() : null;
+    const wristRect = faceBounds && { x: W / 2 + faceBounds.left - 3 * hud.unit, y: H / 2 - faceBounds.top - 3 * hud.unit,
+      w: faceBounds.right - faceBounds.left + 6 * hud.unit, h: faceBounds.top - faceBounds.bottom + 6 * hud.unit };
+    if (wristRect) hudPack.claim('wrist', wristRect);
     if (goal && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
       const { unit } = hud, clear = Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
       // (One word, upright: the first of what there is to do (grab, kill, wave), and beside the crosshair the number that goes with it. Whole sentences and words turned on their sides round the aim were too much to read there.)
@@ -4825,7 +4827,7 @@ export async function createView(canvas) {
               if (ch !== '#') return;
               const x = left + (l.x + c) * k, y = top - (r + 1) * k;
               rect(x + k, y - k, 0.000003, k, k, INK); // its shadow, a square down and across
-              rect(x, y, 0, k, k, r >= SHOUT_H - 2 ? 0xb3122a : ink); // (the points that hang under the line are blood red)
+              rect(x, y, 0, k, k, ink);
             }));
           }
         }
@@ -4950,7 +4952,8 @@ export async function createView(canvas) {
         projector.overlay(count, W, H);
       }
       // 🕰️ …drawn: the corner's first line (clockFace), each part in its turn from the left.
-      if (clockBox) {
+      if (clockBox && !(wristRect && clockBox.x < wristRect.x + wristRect.w && clockBox.x + clockBox.w > wristRect.x &&
+          clockBox.y < wristRect.y + wristRect.h && clockBox.y + clockBox.h > wristRect.y)) {
         const { unit } = hud;
         const m = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
@@ -5093,7 +5096,7 @@ export async function createView(canvas) {
     // where the system label sits on every AC piece (SCREEN.md). A tap on it
     // goes back to the prompt.
     cornerRect = null;
-    if (corner && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
+    if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
       const { unit } = hud;
       const safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
       const w = 6 * unit,
@@ -5574,7 +5577,7 @@ export async function createView(canvas) {
       }
       // 👹 Over a head the corners go out to surround it, as they do a thing locked on to: its own size on the screen, a little clear of it, following it as it comes.
       // (Where the crosshair rests when the mouse is free: on the cursor. A head's bracket leaves from there and goes back to there.)
-      const freeK = canvas.width / Math.max(1, canvas.clientWidth), restAt = !(projector.shiftX || projector.shiftY) && !reticleShift && cursor ? { x: Math.round(cursor.x * freeK - W / 2), y: Math.round(H / 2 - cursor.y * freeK) } : { x: 0, y: 0 };
+      const freeK = layoutWidth / Math.max(1, canvas.clientWidth), restAt = !(projector.shiftX || projector.shiftY) && !reticleShift && cursor ? { x: Math.round(cursor.x * freeK - W / 2), y: Math.round(H / 2 - cursor.y * freeK) } : { x: 0, y: 0 };
       if (threatK > 0 && threatCore && !afraid && !box) {
         const cx = Math.round((threatCore.x * W) / 2), cy = Math.round((threatCore.y * H) / 2);
         const r = Math.max(5 * unit, Math.round(((0.6 / threatCore.depth) * projector.sx * W) / 2)), pad = 3 * unit;
@@ -5594,7 +5597,7 @@ export async function createView(canvas) {
         }
       }
       // With a free mouse the reticle sits on the cursor (2026-11-03).
-      const pxc = canvas.width / Math.max(1, canvas.clientWidth);
+      const pxc = layoutWidth / Math.max(1, canvas.clientWidth);
       // In flight the reticle rides the lens shift: it sits on the room's
       // centre as the camera carries that from the corner to the middle.
       const shifted = projector.shiftX || projector.shiftY;
@@ -5775,7 +5778,8 @@ export async function createView(canvas) {
     if (zoomBox) {
       const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
       const part = Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
-      const said = `${nearZoom.toFixed(1)}x`;
+      const said = zoomClicked ? '1.0x' : `${nearZoom.toFixed(1)}x`;
+      const lensInk = zoomClicked && (zoomClickAge < 90 || zoomClickAge > 160) ? 0xffffff : 0x00ffff;
       // (Room asked of the pack: bottom centre, clear of whatever else stands there.)
       const wide = zoomWidth, tall = 3 * unit, at = zoomBox;
       const x = at.x - W / 2, y = H / 2 - at.y - at.h + 3 * unit;
@@ -5783,10 +5787,10 @@ export async function createView(canvas) {
         const rect = flip(worldRect);
         rect(x + unit, y - unit, 0.000002, wide, tall, INK);
         rect(x, y, 0.000001, wide, tall, 0x2c3040);
-        rect(x, y, 0, Math.round((wide * part) / unit) * unit, tall, 0x00ffff);
+        rect(x, y, 0, zoomClicked ? unit * 2 : Math.round((wide * part) / unit) * unit, tall, lensInk);
         const tx = x + wide + (4 + smallWidth(said) / 2) * unit, ty = y + 5 * unit;
         small(said, tx + unit, ty - unit, 0.000002, unit, INK);
-        small(said, tx, ty, 0, unit, 0x00ffff);
+        small(said, tx, ty, 0, unit, lensInk);
       });
       projector.overlay(m, W, H);
     }
@@ -6654,8 +6658,7 @@ export async function createView(canvas) {
     }
     if (markers.length) {
       const blocked = [...hudPack.taken, ...markerObstacles, ...(screenFrame ? [screenFrame] : [])];
-      if (faceBounds) blocked.push({ x: W / 2 + faceBounds.left, y: H / 2 - faceBounds.top,
-        w: faceBounds.right - faceBounds.left, h: faceBounds.top - faceBounds.bottom });
+      if (wristRect) blocked.push(wristRect);
       for (const mesh of markers) {
         const rect = hudBounds(mesh, W, H), at = placeMarker(W, H, rect, blocked, 2 * hud.unit);
         if (!at) continue;
@@ -6840,7 +6843,7 @@ export async function createView(canvas) {
       }
     },
     effect,
-    clearGore: () => gore.clear(), // 🩸 (a room left: what fell there stays there)
+    clearGore: () => { gore.clear(); displayedGuns.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures,
@@ -6858,6 +6861,7 @@ export async function createView(canvas) {
       hostDark = typeof dark === 'boolean' ? dark : null;
     },
     replayParts() { return recordedParts; },
+    wristSpeaker() { return wristDrawn || wristSeen || null; },
     grid(g) {
       const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height } : null;
       if (JSON.stringify(next) === JSON.stringify(grid)) return;
@@ -6876,20 +6880,21 @@ export async function createView(canvas) {
     },
     // The camera's centre ray: exactly the crosshair's normal, bob, nod and
     // third-person offset included (2026-11-03).
+    cameraUp() { return projector.up; },
     aimForward() {
       const f = projector.forward;
       return f && lastEye ? { x: f[0], y: f[1], z: f[2] } : null;
     },
     headsetHit(cssX, cssY) {
-      const x = cssX * canvas.width / canvas.clientWidth, y = cssY * canvas.height / canvas.clientHeight;
+      const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       return headsetRects.find(r => x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h)?.mode;
     },
     handleHit(cssX, cssY) {
-      const x = cssX * canvas.width / canvas.clientWidth, y = cssY * canvas.height / canvas.clientHeight;
+      const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       return handleRect && x >= handleRect.x && y >= handleRect.y && x < handleRect.x + handleRect.w && y < handleRect.y + handleRect.h;
     },
     overHud(cssX, cssY) {
-      const x = cssX * canvas.width / canvas.clientWidth, y = cssY * canvas.height / canvas.clientHeight;
+      const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       return previousRegions.some(r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h);
     },
     aimRay(cssX, cssY) {
@@ -6911,22 +6916,22 @@ export async function createView(canvas) {
     // 🔫 The gun's card, bottom middle: a finger on it fires (client.mjs).
     triggerHit(cssX, cssY) {
       if (!triggerAt) return false;
-      const px = canvas.width / Math.max(1, canvas.clientWidth), x = cssX * px, y = cssY * px, r = triggerAt;
+      const px = layoutWidth / Math.max(1, canvas.clientWidth), x = cssX * px, y = cssY * px, r = triggerAt;
       return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     },
     pairHit(cssX, cssY) {
       if (!pairAt) return false;
-      const px = canvas.width / Math.max(1, canvas.clientWidth), x = cssX * px, y = cssY * px, r = pairAt.rect;
+      const px = layoutWidth / Math.max(1, canvas.clientWidth), x = cssX * px, y = cssY * px, r = pairAt.rect;
       return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     },
     linkAt(cssX, cssY) {
-      const x = cssX * canvas.width / canvas.clientWidth, y = cssY * canvas.height / canvas.clientHeight;
+      const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       const inside = r => r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
       return inside(qrRect) ? qrURL : inside(inviteRect) ? 'https://rax.ac/' : null;
     },
     cornerHit(cssX, cssY) {
       if (!cornerRect) return false;
-      const px = canvas.width / Math.max(1, canvas.clientWidth);
+      const px = layoutWidth / Math.max(1, canvas.clientWidth);
       const x = cssX * px,
         y = cssY * px,
         slack = 6 * px;

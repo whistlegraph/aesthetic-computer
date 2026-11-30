@@ -8,18 +8,16 @@ import { Match } from '../match.mjs';
 import { HZ } from '../world.mjs';
 import { rackFor, RACK_RETURN_SECONDS } from '../armory.mjs';
 
-// 🔫 The rack beside the dispenser: four house guns in the lobby only,
-// counted apart from what people built, and back in their slots when left.
-test('the lobby lists four house guns beside the dispenser, three pistols and an SMG; other rooms none', async () => {
+test('house racks supply pistols in the lobby and east range', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-armory-'));
   try {
     const s = new ObjectStore(dir);
     await s.load();
     const guns = s.objects('lobby').filter((o) => o.house && o.item);
-    assert.equal(guns.length, 4);
-    assert.ok(guns.every((g) => g.item === 'shoot'));
-    assert.deepEqual(guns.map((g) => g.geometry?.name).sort(), ['Pistol', 'Pistol', 'Pistol', 'SMG'], 'three pistols and the SMG');
-    assert.ok(guns.find((g) => g.geometry.name === 'SMG').auto, 'which fires while its trigger is held');
+    for (const rack of [guns, rackFor('east').filter(o => o.item)]) {
+      assert.equal(rack.length, 3);
+      assert.ok(rack.every(g => g.item === 'shoot' && g.geometry.name === 'Pistol' && !g.auto && !g.scatter));
+    }
     assert.equal(s.stored('lobby').length, 0, 'not counted as built things');
     assert.equal(s.objects('e1n1').filter((o) => o.house).length, 0);
   } finally {
@@ -122,7 +120,7 @@ test('aimed down its sights, no house gun cuts into the middle of the view', asy
     return Math.hypot(ax + dx * t, ay + dy * t);
   };
   const guns = rackFor(STAGE);
-  assert.deepEqual(guns.map((g) => g.geometry.name).sort(), ['Pistol', 'SMG', 'Shotgun']);
+  assert.deepEqual(guns.map((g) => g.geometry.name).sort(), ['Pistol']);
   for (const gun of guns) {
     assert.equal(gun.version, 1, `${gun.geometry.name} is v1`);
     let ears = 0;
