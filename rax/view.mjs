@@ -4607,7 +4607,7 @@ export async function createView(canvas) {
           if (goal.tag === 'head') drawSymbol(rect, goal.symbol, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit + jx, out + 8 * unit + jy, unit, ink);
           // (Down, the mark is the mouse's own pointer: it is where the mouse has moved it, its tip on the spot, and does not shiver.)
           else if (downCursor) { const k = W / Math.max(1, canvas.clientWidth); drawSymbol(rect, goal.symbol, Math.round((downCursor.x * k) / unit) * unit, Math.round((downCursor.y * k) / unit) * unit, unit, ink); }
-          else drawSymbol(rect, goal.symbol, -4 * unit + jx, (faceHalf ? out + 8 * unit : 4 * unit) + jy, unit, ink); // (⌚ at the wrist, over the face with the goal's words: never on its middle)
+          else if (!goal.at) drawSymbol(rect, goal.symbol, -4 * unit + jx, (faceHalf ? out + 8 * unit : 4 * unit) + jy, unit, ink); // (📍 a goal with a place has its mark there, not in the crosshair: below)
           // (…and a second, still, after the word: a controller, where one is plugged in.)
           if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);
         }
@@ -4634,58 +4634,34 @@ export async function createView(canvas) {
     }
     // 📍 The goal's own place in the room: a marker over it when it is in view (a chevron that bobs, the word and the metres), and when it is not, the same at the screen's edge on the side to turn to. A nudge toward it.
     if (goal?.at && !fallingNow && !bare && !xr && !menu && !radial && !prompt?.open) {
+      // 📍 The goal as a mark of its own, its symbol and how far it is, placed where the goal is (2026-11-29, @jeffrey: "what if we got rid of chevrons and instead just used the icon / distance mechanic all around … positioned the icon smartly … on edge of screen"): over the thing itself while it is in view; at the edge of the screen, the side it is on, while it is not (behind, at the foot's side, turned the short way). At the wrist it is kept off the face. It was a chevron at the crosshair pointing at it, with the symbol in the crosshair's middle.
       const { unit } = hud, to = goal.at, s = projector.project(to.x, to.y, to.z);
-      const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z), said = `${goal.tag || ''} ${far.toFixed(0)}m`.trim();
-      // (Not a mark floating over the thing, nor one at the screen's edge: a chevron at the crosshair, a short way out from it, pointing through space at the goal: the way to look, or to walk. It is the goal word's own colour and goes round the crosshair as the body turns; with the aim nearly on the goal it is gone, and the crosshair itself has it. 2026-11-28.)
+      const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z);
       const r = projector.right, u = projector.up, f = projector.forward, d = [to.x - eye.x, to.y - eye.y, to.z - eye.z];
       let rx = d[0] * r[0] + d[1] * r[1] + d[2] * r[2], uy = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
-      const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
-      const onIt = s && ahead > 0 && Math.hypot((s.x * W) / 2, (s.y * H) / 2) < 22 * unit;
-      if (!onIt && !(goal.edgeOnly && s && Math.abs(s.x) < 0.94 && Math.abs(s.y) < 0.9)) {
-        let x, y, ax, ay;
-        {
-          if (ahead < 0 && Math.abs(rx) < 0.01) rx = 0.01; // (straight behind: turn right)
-          const n = Math.hypot(rx, uy) || 1; ax = rx / n; ay = uy / n;
-          if (ahead < 0) { ax = Math.sign(ax || 1) * Math.max(0.6, Math.abs(ax)); const m2 = Math.hypot(ax, ay); ax /= m2; ay /= m2; }
-          // (Further out when it points up, where the goal's word stands.)
-          const ring = (ay > 0.5 ? 44 : 30) * unit; x = ax * ring; y = ay * ring;
-          if (faceHalf) { const k = 1 / Math.max(Math.abs(ax) / (faceHalf.hw + 10 * unit), Math.abs(ay) / (faceHalf.hh + 10 * unit)); x = Math.max(-W / 2 + 12 * unit, Math.min(W / 2 - 12 * unit, ax * k)); y = Math.max(-H / 2 + 12 * unit, Math.min(H / 2 - 12 * unit, ay * k)); } // (at the wrist: just outside the face's edge, the way the goal is)
-        }
-        const m = model(({ quad, rect: worldRect, text, small }) => {
-          // A chevron of two true lines meeting at its point, along (ax, ay): each a thin slanted quad, not squares stepped along a slope (those read as a saw's edge at any angle but four).
-          const stroke = (x1, y1, x2, y2, wide, color, z) => {
-            const dx = x2 - x1, dy = y2 - y1, n = Math.hypot(dx, dy) || 1, nx = (-dy / n) * wide / 2, ny = (dx / n) * wide / 2;
-            // (Screen x runs the other way in the overlay's own space: project.mjs overlay.)
-            quad([-(x1 + nx), y1 + ny, z], [-(x2 + nx), y2 + ny, z], [-(x2 - nx), y2 - ny, z], [-(x1 - nx), y1 - ny, z], color);
-            quad([-(x1 - nx), y1 - ny, z], [-(x2 - nx), y2 - ny, z], [-(x2 + nx), y2 + ny, z], [-(x1 + nx), y1 + ny, z], color); // (both faces: whichever way round it is seen)
-          };
-          // (A square elbow: both arms the same length at a right angle to one another, meeting in a filled corner at the point.)
-          const tipX = x, tipY = y, long = 9 * unit, wide = 2 * unit;
-          const arms = [-1, 1].map((side) => [tipX - ax * long - ay * side * long, tipY - ay * long + ax * side * long]);
-          for (const [ex, ey] of arms) stroke(tipX + unit, tipY - unit, ex + unit, ey - unit, wide + unit, INK, 0.000002);
-          for (const [ex, ey] of arms) stroke(tipX, tipY, ex, ey, wide, goal.color, 0);
-          // (The corner itself, so the two strokes do not leave a notch at the point.)
-          stroke(tipX - ax * wide * 0.5, tipY - ay * wide * 0.5, tipX + ax * wide * 0.5, tipY + ay * wide * 0.5, wide * 1.4, goal.color, 0);
-          // The words stand behind the elbow, clear of it by their own size: over it when it points down at a thing in view, and inward of it at the screen's edge. Never across its arms.
-          // (What to do with the thing is said before its name, on the thing itself: grab $qrr.)
-          const words = goal.tag && goal.tag[0] === '$'
-            ? [...(goal.verb ? [{ text: goal.verb + ' ', color: goal.color }] : []), { text: '$', color: 0x5fd0d6 }, { text: goal.tag.slice(1), color: 0x7dff7a }, { text: ` ${far.toFixed(0)}m`, color: goal.color }]
-            : [{ text: said, color: goal.color }];
-          const wordsW = smallSpanWidth(words, unit), back = long + 5 * unit;
-          let tx = tipX - ax * (back + (Math.abs(ax) > 0.5 ? wordsW / 2 : 0)), ty = tipY - ay * (back + (Math.abs(ay) > 0.5 ? 6 * unit : 0)) + 4 * unit;
-          tx = Math.max(-W / 2 + wordsW / 2 + 4 * unit, Math.min(W / 2 - wordsW / 2 - 4 * unit, tx));
-          if (goalBand && Math.abs(tx) < goalBand.half + wordsW / 2 && ty > goalBand.bottom - 8 * unit && ty < goalBand.top + 4 * unit) ty = goalBand.top + 10 * unit; // (not across the goal's own words: over them)
-          ty = Math.max(-H / 2 + 12 * unit, Math.min(H / 2 - 6 * unit, ty));
-          // 📏 (No words on it, but how far: its metres behind the elbow, in its colour. 2026-11-29, @jeffrey: "numbered distances … so we could know how far away the pickups are". The crosshair still says the word.)
-          const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, dw = smallWidth(dist) * unit, dx = Math.max(-W / 2 + dw / 2 + 4 * unit, Math.min(W / 2 - dw / 2 - 4 * unit, tipX - ax * (long + 4 * unit + (Math.abs(ax) > 0.5 ? dw / 2 : 0)))), dy = Math.max(-H / 2 + 12 * unit, Math.min(H / 2 - 6 * unit, tipY - ay * (long + 4 * unit + (Math.abs(ay) > 0.5 ? 5 * unit : 0)) + 4 * unit));
-          small(dist, dx + unit, dy - unit, 0.000002, unit, INK); small(dist, dx, dy, 0, unit, goal.color); // (text is placed screen-right already: no flip)
-        });
-        projector.overlay(m, W, H);
-      } else if (s && ahead > 0 && Math.abs(s.x) < 1 && Math.abs(s.y) < 1) {
-        // 📏 (In view, with no chevron to carry it: its metres under the thing itself.)
-        const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, x = Math.round((s.x * W) / 2 / unit) * unit, y = Math.round((s.y * H) / 2 / unit) * unit - 10 * unit;
-        projector.overlay(model(({ small }) => { small(dist, x + unit, y - unit, 0.000002, unit, INK); small(dist, x, y, 0, unit, goal.color); }), W, H);
+      const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2], padX = W / 2 - 14 * unit, padY = H / 2 - 18 * unit;
+      let x, y;
+      if (s && ahead > 0 && Math.abs((s.x * W) / 2) < padX && Math.abs((s.y * H) / 2) < padY) { x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit; } // (in view: just over it)
+      else {
+        if (ahead < 0 && Math.abs(rx) < 0.01) rx = 0.01; // (straight behind: the right edge)
+        let ax = rx, ay = uy;
+        if (ahead < 0) { ax = Math.sign(ax || 1) * Math.max(Math.abs(ax), Math.hypot(rx, uy) * 0.6); ay = Math.min(ay, 0); } // (behind: to a side and low, the way to turn)
+        const n = Math.hypot(ax, ay) || 1; ax /= n; ay /= n;
+        const k = Math.min(padX / Math.max(1e-6, Math.abs(ax)), padY / Math.max(1e-6, Math.abs(ay)));
+        x = ax * k; y = ay * k;
       }
+      if (faceHalf && Math.abs(x) < faceHalf.hw + 12 * unit && Math.abs(y) < faceHalf.hh + 12 * unit) { // (⌚ off the face, out the way it lies)
+        const n = Math.hypot(x, y) || 1, ax = x / n || 1, ay = y / n, k = 1 / Math.max(Math.abs(ax) / (faceHalf.hw + 12 * unit), Math.abs(ay) / (faceHalf.hh + 12 * unit));
+        x = Math.max(-padX, Math.min(padX, ax * k)); y = Math.max(-padY, Math.min(padY, ay * k));
+      }
+      x = Math.round(x / unit) * unit; y = Math.round(y / unit) * unit;
+      const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
+      projector.overlay(model(({ rect: worldRect, small }) => {
+        const rect = flip(worldRect);
+        if (goal.symbol) drawSymbol(rect, goal.symbol, x - 4 * unit, y + 4 * unit, unit, hot ? 0xffffff : goal.color);
+        else { rect(x - unit, y - 2 * unit, 0.000002, 3 * unit, 3 * unit, INK); rect(x - 2 * unit, y - unit, 0, 3 * unit, 3 * unit, goal.color); }
+        small(dist, x + unit, y - 7 * unit, 0.000002, unit, INK); small(dist, x, y - 6 * unit, 0, unit, goal.color);
+      }), W, H);
     }
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !menu && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
@@ -5411,7 +5387,7 @@ export async function createView(canvas) {
           rect(x, y, 0, w, h, shotFlash ? 0xffffff : color);
         };
         // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
-        const symbolPoint = !!goal?.symbol && !fallingNow && goal.tag !== 'head' && !bare && !menu && !radial && !prompt?.open, noCross = symbolPoint && (!!goal.plain || !box); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
+        const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && goal.tag !== 'head' && !bare && !menu && !radial && !prompt?.open, noCross = symbolPoint && (!!goal.plain || !box); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
         // 🔴 Down the sights the crosshair is one hard red dot (2026-11-29, @jeffrey: "turn cursor into more of a red dot / something more sharp"): no corners, no stick square, nothing that moves with the walk. A bracket round a thing (a head, a lock) stays.
         const sight = !third && orbit <= 0 && (nearZoom - 1) / 1.2 > 0.12 && !box && !screenCursor && !lockCursor && !afraid && !noCross;
         if (!sight && !noCross && !screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
