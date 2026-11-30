@@ -94,7 +94,9 @@ void main() {
     if (at == int(metal) && c.r < 1.5 && c.g < 3.5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
   if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
-  outScreen = vec4(screen, sqrt(clamp(vTex.z * .5, 0., 1.)), ring, 1.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
+  // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
+  float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
+  outScreen = vec4(screen, hi, ring, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
   outColor = vec4(c, 1.);
   if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
 }`;
@@ -149,7 +151,7 @@ vec3 look(vec2 p, bool within) { return within ? textureLod(middle, turned(p), 0
 float ringed(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).b : textureLod(farMask, turned(p), 0.).b; }
 float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).r : textureLod(farMask, turned(p), 0.).r; }
 // 🌫️ The smear, the focus and the air (lens-host.mjs nearness, air and soft, line for line: the why is there). 2026-11-29.
-float rooted(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).g : textureLod(farMask, turned(p), 0.).g; }
+float rooted(vec2 p, bool within) { vec4 m = within ? textureLod(middleMask, turned(p), 0.) : textureLod(farMask, turned(p), 0.); return m.g + m.a / 255.; }
 float nearness(vec2 p, bool within) { float g = rooted(p, within); return 2. * g * g; }
 float air(vec2 p, bool within) {
   float g = rooted(p, within);

@@ -105,7 +105,10 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
     if (at == i32(layer.metal) && c.r < 1.5 && c.g < 3.5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
   }
   if (c.g > 3.5) { c.g -= 4.; out.screen.r = 1.; }
-  out.screen.g = sqrt(clamp(in.tex.z * .5, 0., 1.));
+  // 🌫️ How near, in two bytes: the root in the green and the rest of it in the fourth. In one byte the far land came in steps, and the air drew them as stripes (2026-11-30).
+  let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
+  out.screen.g = floor(nv * 255.) / 255.;
+  out.screen.a = (nv - out.screen.g) * 255.;
   out.color = vec4f(c, 1.);
   if (c.r > 1.5) { let k = floor(c.r * .5 + .25); out.color = vec4f(c.r - 2. * k, c.gb, select((k - 1.) / 8., .42, k < 1.5)); }
   return out;
@@ -151,12 +154,14 @@ fn masked(at: vec2f, within: bool) -> f32 {
 }
 // 🌫️ What the eye has of a pixel: smeared along the way the camera turned this frame (u.blur, in the far picture's measure), and out of focus by how far its surface is from the one the eye is on (u.focus is 1 over that distance; u.dof how much of it there is). Nearness is beside the screens' mask.
 fn nearness(at: vec2f, within: bool) -> f32 {
-  let g = select(textureSampleLevel(farMask, nearest, at, 0.).g, textureSampleLevel(middleMask, nearest, at, 0.).g, within);
+  let m = select(textureSampleLevel(farMask, nearest, at, 0.), textureSampleLevel(middleMask, nearest, at, 0.), within);
+  let g = m.g + m.a / 255.;
   return 2. * g * g;
 }
 // 🌫️ How much air is between the eye and a pixel's surface: none nearer than some forty metres, all of it by a kilometre, read straight off the stored root (whose steps are finest far off, where this is wanted). The cleared sky is all air. A screen has none, so it reads at any distance. (2026-11-29, @jeffrey: "i think distant elements could have some depth of field smoothing / atmospheric smoothing too")
 fn air(at: vec2f, within: bool) -> f32 {
-  let g = select(textureSampleLevel(farMask, atmosphere, at, 0.).g, textureSampleLevel(middleMask, atmosphere, at, 0.).g, within);
+  let m = select(textureSampleLevel(farMask, atmosphere, at, 0.), textureSampleLevel(middleMask, atmosphere, at, 0.), within);
+  let g = m.g + m.a / 255.;
   let distance = .5 / max(g * g, .00001);
   return (1. - exp2(-max(distance - 25., 0.) / 160.)) * step(masked(at, within), .5) * u.mist;
 }
