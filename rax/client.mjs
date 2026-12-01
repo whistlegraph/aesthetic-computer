@@ -1170,6 +1170,9 @@ const WARP_MS = 700;
 let warp = null; // { at, moved } while one is under way
 // 🛰️ Orbit (2026-11-30, @jeffrey: "after locking on can we have a 'orbit' button"): locked on, a drone's A (O on keys) circles what it is locked on to, at the distance and height it has now, looking at it the while. A stick touched, the lock let go, or A again, and it flies as it was.
 let orbiting = null; // { id, angle, radius, height, at }
+// 🌀 A barrel roll (2026-11-30, @jeffrey: "a should be more for a barrel roll … a and direction"): A tapped, not locked on, rolls the drone once round the way the stick leans (right with none), in half a second, and throws it a few metres that way as it goes.
+const BARREL_MS = 520;
+let barrel = null; // { at, dir, base }
 function toggleOrbit() {
   if (orbiting || seat >= 0 || !lockOn) return void (orbiting = null);
   const c = spotOf(lockOn.id);
@@ -3430,6 +3433,7 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) startWarp(); // 🌀 (as B does on a pad)
   if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
+  if (seat < 0 && !lockOn && e.code === 'Space' && !e.repeat && !barrel && !typing() && !e.metaKey && !e.ctrlKey) barrel = { at: performance.now(), dir: keys.has('KeyA') ? -1 : 1, base: droneRoll }; // 🌀 (as A does on a pad)
   // 🚁 Looking on, V steps back to see your own drone.
   if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeBody();
   else if (seat >= 0 && selfMember?.handle && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
@@ -4484,6 +4488,7 @@ function step(now, xr) {
     sfx.ringBack();
   }
   if (seat < 0 && lockOn && gamepad.jump && !radial.open && !prompt.open && !chalkMode) { toggleOrbit(); gamepad.jump = false; } // 🛰️
+  if (seat < 0 && !lockOn && gamepad.jump && !barrel && !wristOut && !radial.open && !prompt.open && !chalkMode && !dock) { barrel = { at: performance.now(), dir: (gamepad.right || 0) < -0.2 ? -1 : 1, base: droneRoll }; gamepad.jump = false; sfx.boostPulse(); } // 🌀
   if (seat < 0 && gamepad.cancel && !radial.open && !prompt.open && !chalkMode) {
     if (lockOn) selectTarget(null);
     else { startWarp(); gamepad.cancel = false; } // 🌀 with nothing to let go, B warps it home
@@ -4791,6 +4796,12 @@ function step(now, xr) {
         // (Held where it was left for two seconds, then brought level slowly.)
         if (!turn && now - rolledAt > 2000) { droneRoll -= Math.round(droneRoll / (2 * Math.PI)) * 2 * Math.PI; droneRoll *= Math.exp(-Math.min(0.1, elapsed) * 1.2); }
         if (turn) rolledAt = now;
+        if (barrel) {
+          const k = Math.min(1, (now - barrel.at) / BARREL_MS), e = k * k * (3 - 2 * k);
+          droneRoll = barrel.base - barrel.dir * 2 * Math.PI * e;
+          if (!barrel.thrown) { barrel.thrown = true; const r = direction(yaw - 90); freecam = { ...freecam, vx: (freecam.vx || 0) + r.x * barrel.dir * 9, vz: (freecam.vz || 0) + r.z * barrel.dir * 9 }; }
+          if (k >= 1) { droneRoll = barrel.base; barrel = null; rolledAt = now; }
+        }
       }
       // 🦾 Looking on, the words-and-calls surface flies the drone as it would walk a body (agent.mjs).
       const flown = seat < 0 ? agentSurface.drive(freecam, now, room) : null;
@@ -4801,7 +4812,7 @@ function step(now, xr) {
         droneThrust = pressure ** 1.35;
       }
       if (droneThrust > 0 && !boostWasDown) sfx.boostPulse();
-      const demand = gamepad.hold || keys.has('KeyE') ? 1 : droneThrust;
+      const demand = keys.has('KeyE') ? 1 : droneThrust; // (A rolls now: RT is the pad's boost)
       boostPressure += (demand - boostPressure) * (1 - Math.exp(-Math.min(0.1, elapsed) * (demand > boostPressure ? 9 : 5)));
       const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + gamepad.fwd + pad.fwd + (flown?.fwd || 0);
       const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + gamepad.right + pad.right + (flown?.right || 0);

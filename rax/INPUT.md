@@ -109,7 +109,7 @@ Chords:
 
 | Context | Difference from the body on foot |
 | --- | --- |
-| Drone | LB and RB roll. A is fast. RT boosts in the direction of travel or forward from a hover. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. Roll accelerates while held and coasts on release. X locks on, including to a loose or carried gun. B releases a lock, or goes home. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. On consoles, hold START + VIEW for the debug controls. |
+| Drone | LB and RB roll. A is a barrel roll the way the stick leans (locked on, A orbits). RT boosts in the direction of travel or forward from a hover. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. Roll accelerates while held and coasts on release. X locks on, including to a loose or carried gun. B releases a lock, or goes home. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. On consoles, hold START + VIEW for the debug controls. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |

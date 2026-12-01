@@ -120,8 +120,8 @@ const DRONE_LEGEND = {
   ],
   pad: [
     '[LS] move / [RS] look / [LB][RB] roll',
-    '[LT] zoom / [RT] boost / [Y] camera',
-    '[X] lock on / [B] warp / [BACK] full screen',
+    '[LT] zoom / [RT] boost / [A] barrel roll',
+    '[X] lock on / [B] warp / [Y] camera',
   ],
   touch: [],
 };
