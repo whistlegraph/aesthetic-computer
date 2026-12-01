@@ -23,8 +23,13 @@ Backquote shows the physics overlay. With the overlay up, backslash also cycles 
 Everyone connected to that server shares the speed. Physics still advances in 1/60-second steps.
 On foot, the chart shows ground contact, horizontal and vertical speed, ticks since takeoff through landing,
 and horizontal speed gained over the hop. The last hop stays up until the next takeoff.
-The compass at your feet shows your horizontal velocity in cyan and your movement input in amber.
-When your feet are out of view it sits low on the screen. Camera look, frame timing, and network latency use real time.
+In flight, an arc from your feet predicts up to one second with your current heading and input.
+The landing ring and signed crosshair readout show the projected horizontal speed change since takeoff.
+Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera look, frame timing, and network latency use real time.
+
+On Mac, entering Rax shows an eight-bar mic meter beside the clock and requests the default
+system input. Allow microphone access to see live levels. **M** turns the meter input off or on.
+Leaving the world or hiding the page releases the mic.
 
 Every binding and every number that defines the feel is laid down in
 [INPUT.md](INPUT.md), The Rax Input Decree; the notes here are a summary of it.
@@ -65,8 +70,7 @@ resets at 0.30. X paints floor squares; with an item in hand, X held (0.45 s) dr
 does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, d-pad up/down selects a floor; anywhere else it does
 nothing bare, and with View held it changes the picture's density. View tapped fills the screen.
 Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
-camera's distance. Hold Start and Select (View) together for 600 ms to toggle debug; R3 alone does nothing. Hold LB on foot to open the build wheel. Aim with the right stick and press A to add a choice, or B to undo. Release LB in the center to build. Release elsewhere to discard the draft. Aimed at your own object, the ring offers changes ("make it spin");
-otherwise you pick a thing and then traits ("a red spinning tower"). Typing on
+camera's distance. Hold Start and Select (View) together for 600 ms to toggle debug; R3 alone does nothing. Tap LB on foot to raise or lower your left wrist. Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.
 
 A signed-in drone can take its handle’s body from another room with L3, P, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
@@ -368,7 +372,7 @@ node rax/test/sheet-transition-browser.mjs /tmp/rax-entry.html --worktree
 
 ## Aesel objects
 
-Press G to open a GPU-rendered text prompt (on a pad, hold LB for the build ring). Type a request such as `add a staircase`
+Press G to open a GPU-rendered text prompt. Type a request such as `add a staircase`
 and press Enter. Escape closes it. Aim at your object and press G to
 revise it. The first build is v0; revisions append v1, v2, etc. Players and spectators see
 completed objects and collide with the same geometry. A pending build does not
@@ -485,7 +489,7 @@ per-character colors from the handle-colors API.
 8BitDo/standard gamepad: left stick moves, right stick looks, bottom face button
 jumps, left face button paints the floor (held, it drops the item in hand), top face button
 switches first/third person, right face button cancels (held on a locked object, it removes it);
-LB held opens the build ring. Typing still uses the keyboard.
+LB toggles the wrist. Typing still uses the keyboard.
 In freecam, LB rolls left, RB rolls right and A moves faster. RT boosts the drone with a rising motor sound. View toggles fullscreen; Start
 opens wrist history, and held it returns to the prompt ([INPUT.md](INPUT.md) has the whole table). Only the focused pane consumes controller
 input. Deadzones suppress stick drift, actions trigger on press edges, and

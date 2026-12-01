@@ -68,8 +68,8 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | B | 1 | cancel | press | On foot, tap to crouch or stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. |
 | X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
 | Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
-| LB | 4 | buildHeld | hold | Open the build ring. |
-| RB | 5 | focus | press | Lock on, or go into a screen, or release. With no object, hold 320 ms to open the wrist. Release early to cancel. |
+| LB | 4 | wrist | press | Raise or lower the left wrist. |
+| RB | 5 | focus | press | Lock on, or go into a screen, or release. |
 | LT | 6 | lt | analog | Hold to aim. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Use the item in hand. Fire a gun. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
@@ -99,7 +99,6 @@ Chords:
 | B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
 | START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
 | Y | change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
-| LB | nothing | open the build ring | `HOLD_SECONDS` |
 
 - The sprint latch starts when L3 is released in first person while the left stick is away from rest.
 - The sprint latch ends when the left stick returns to rest.
@@ -116,7 +115,7 @@ Chords:
 | wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
 | Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. Map shows your heading and distance to the roof edge. The $ tab restores builds. |
 | Screen (gone into) | Left stick looks around. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT go to the next screen. |
-| Build ring | Right stick points. A adds a choice. B undoes. LB released at the centre builds. |
+| Build ring | Right stick points. A adds a choice. B undoes. X submits the choices. |
 | Chalk mode | RT held draws. X builds. B cancels. |
 | Flat scheme (`bop`) | Left stick left and right walks. A or stick up jumps. Stick down ducks. |
 
@@ -142,6 +141,7 @@ Chords:
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
 | Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing. |
+| M, Mac | press | Mute or re-enable the top-bar mic meter during play. |
 | C | hold | Draw chalk. |
 | R | hold | Raise the wrist into the forward view. Release before 320 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
@@ -272,12 +272,11 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
-| Hold R or RB for the wrist | 320 ms | controller.mjs | `wrist: 320` |
+| Hold R for the wrist | 320 ms | controller.mjs | `wrist: 320` |
 | Hold X to drop | 450 ms | controller.mjs | `drop: 450` |
 | Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
 | Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
 | Hold Y for a drone | 700 ms | controller.mjs | `drone: 700` |
-| Hold LB for the ring | 0.45 s | radial.mjs | `HOLD_SECONDS = 0.45` |
 | Shortest hold that shows the meter | 110 ms | client.mjs | `now - since < 110` |
 | Tap on glass, longest time | 280 ms | touch.mjs | `TAP_MS = 280` |
 | Tap on glass, longest travel | 12 px | touch.mjs | `TAP_PX = 12` |
@@ -336,7 +335,7 @@ Pad:
 | Reload | X | X | X | X | X | none. X tap in hand is empty. | Reserved |
 | Melee | R3 | Y | R3 | R3 | RB | none. R3 is empty. | Reserved |
 | Weapon change | Y | LB, RB | Y | Y | Y | none. Y is the camera. | Different. Rax has one item in hand and two views. |
-| Build | none | B | none | none | none | LB hold | Different. Rax builds from a ring of words. |
+| Build | none | B | none | none | none | none | G opens the build prompt on a keyboard. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
 | Menu | Menu | Menu | Menu | Menu | Menu | START tap: wrist `$` tab | Same place |
 | Map, scores | View | View | View | View | View | Hold RB, select Front or Scores | Front shows the live forward camera. |

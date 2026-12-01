@@ -2,10 +2,10 @@
 // 🎮 A pad with no sticks has a layout of its own, in its own buttons (2026-11-28). The world is played with two sticks and a d-pad, so what such a pad has is turned into those (sticklessToStandard):
 //   d-pad               walk (up, down) and turn (left, right)
 //   L, R                step to the left, to the right; both held, the d-pad looks (up and down too)
-//   X held              the other half: the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car), L is LB (the build ring, which the d-pad picks in), R is LT (the zoom, and the d-pad looks), and the camera's and the lock's buttons are L3 and R3
+//   X held              the other half: the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car), L is LB (the wrist), R is LT (the zoom, and the d-pad looks), and the camera's and the lock's buttons are L3 and R3
 //   X alone             X, on letting go (so a held X is never both)
 // 📜 What each button does is laid down in INPUT.md (The Rax Input Decree), and test/input-decree.test.mjs holds this file to it: BUTTON below is the standard mapping's indexes by name, and a change of binding changes that table, the decree, the legends (view.mjs) and the tests together (2026-11-29).
-// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), X paints (held with a thing in hand: drops it), Y is the camera (held: a drone), LB held is the build ring, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, Start + Select held toggles debugging, START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. Their individual releases are consumed after the chord.
+// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), X paints (held with a thing in hand: drops it), Y is the camera (held: a drone), LB toggles the wrist, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, Start + Select held toggles debugging, START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. Their individual releases are consumed after the chord.
 export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, START: 9, L3: 10, R3: 11, DUP: 12, DDOWN: 13, DLEFT: 14, DRIGHT: 15, HOME: 16 };
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
 export const HOLD_MS = { wrist: 320, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600 };
@@ -97,8 +97,8 @@ export const neutralPad = () => ({
   prompt: false,
   hold: false,
   select: false,
+  wrist: false,
   focus: false,
-  focusHeld: false,
   zoomClick: false,
   zoomHeld: false,
   zoomRelease: false,
@@ -317,11 +317,8 @@ export class Controller {
       // A jumps and chooses (on a screen it presses, and does not jump); the left trigger is the focus zoom (`lt`, below).
       result.jump = edge(0);
       result.select = edge(0);
-      result.buildPress = edge(4);
-      result.buildHeld = !!buttons[4] && !changed && this.focused;
-      result.buildRelease = !buttons[4] && this.previous[4] && !changed && this.focused;
+      result.wrist = edge(BUTTON.LB);
       result.focus = edge(5);
-      result.focusHeld = !!buttons[5] && !changed && this.focused;
       result.use = edge(7);
       result.triggerHeld = !!buttons[7] && !changed && this.focused;
       // 🔬 View held, the d-pad's up and down are the picture's density (2026-11-29: they were that bare, where a shooter has its ping and its inventory, and a stray press coarsened the picture). Bare, they select a floor in the car. A View that was used so does not fill the screen when let go.

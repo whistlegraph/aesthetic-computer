@@ -37,6 +37,14 @@ export function aimedGrip(vertices, eye, forward, up) {
   };
 }
 
+// Apply the same pitch, yaw and translation as the displayed item's mesh.
+export function gripPoint(pose, [x, y, z]) {
+  const cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);
+  const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch);
+  const depth = y * sp + z * cp;
+  return [pose.x + x * cy + depth * sy, pose.y + y * cp - z * sp, pose.z - x * sy + depth * cy];
+}
+
 // Carry one visible model through a change of ownership. A rapid second
 // handoff starts at the last drawn pose, while the destination keeps moving.
 export function carryPose(previous, target, holder, now) {

@@ -72,6 +72,8 @@ const assets = new Map([
     'paint',
     'project',
     'presentation',
+    'mic-meter',
+    'hop-preview',
     'net',
     'world',
     'objects',

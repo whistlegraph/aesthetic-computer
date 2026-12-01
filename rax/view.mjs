@@ -12,6 +12,7 @@ import { OBJECT_PROXY_DISTANCE, SCREEN_SPAN, screenDetail, screenSeen, carryPixe
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
+import { gainInk, hopFoot } from './hop-preview.mjs';
 import { still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, airColor, stars as fixedStars, STEPS, blend as blendInk } from './sky.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
@@ -84,12 +85,12 @@ export const LEGEND = {
     'hold [L3]: [RS] zoom, swing',
     'hold [Y] drone',
     '[RT] use / hold [X] drop',
-    '[X] paint / hold [LB] build',
+    '[X] paint',
     '[RB] lock or go in',
     '[B] crouch / stand',
     'locked: tap [B] release',
     'locked: hold [B] remove',
-    'hold [RB] wrist / [B] back',
+    'tap [LB] wrist / [B] back',
     ...START_ROWS,
     'hold [BACK]: [DV] density',
     ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
@@ -107,7 +108,7 @@ const WRIST_LEGEND = {
     '[LS] point / [A] or [RT] push',
     '[RS] walk with it up',
     '[LT] zoom at pointer',
-    '[B] leave wrist',
+    'tap [LB] or [B] to leave',
   ],
   touch: [],
 };
@@ -211,7 +212,7 @@ function colourRow(spans) {
   return out;
 }
 import { radialSlots, ringGeometry } from './radial.mjs';
-import { aimedGrip, carryPose } from './sights.mjs';
+import { aimedGrip, carryPose, gripPoint } from './sights.mjs';
 import { profile } from './profile.mjs';
 import {
   THEME,
@@ -1274,7 +1275,7 @@ export async function createView(canvas) {
     const faceInk = inks ? p => inkAt(0.5 + p[0] / 0.42) : headInk;
     const handInk = inks ? p => inkAt((0.13 - p[1]) / 0.27) : p => p[1] < -0.065 ? color : PAPER;
     const armInk = inks ? inkAt(0.25) : color, endInk = inks ? inkAt(0.75) : color;
-    const f = { key, color, armInk, endInk, torsoInk, lowerFace: makeLowerFace(inks && inkAt(0.5)),
+    const f = { key, color, armInk, endInk, torsoInk, gloveInk: handInk, lowerFace: makeLowerFace(inks && inkAt(0.5)),
       torso: model(({ tri, hull }) => { swathe(tri, SOFT.torso, torsoInk); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
       head: model(({ tri, hull }) => { swathe(tri, SOFT.head, faceInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
       limb: model(({ tri }) => swathe(tri, SOFT.limb, armInk)),
@@ -1294,6 +1295,33 @@ export async function createView(canvas) {
     if (bodiesByPalette.size >= 64) bodiesByPalette.delete(bodiesByPalette.keys().next().value);
     bodiesByPalette.set(key, f);
     return f;
+  }
+  // Cache each glove with its wearer's palette. All coordinates are relative
+  // to the animated grip part, so its rocking motion carries the hand too.
+  function closedHand(fighter, socket) {
+    fighter.gripMeshes ??= new WeakMap();
+    let made = fighter.gripMeshes.get(socket);
+    if (made) return made;
+    const { palm, wrist, thumb, fingers } = socket;
+    const ink = fighter.gloveInk;
+    made = model(({ tri }) => {
+      const tube = (a, b, r, tip = r) =>
+        swathe(tri, swell(p => sdTube(p, a, b, r, tip), a, b), ink);
+      tube(wrist, palm, 0.050, 0.062);
+      tube([palm[0], -0.040, palm[2]], [palm[0], 0.062, palm[2]], 0.048);
+      const web = [0.036, 0.041, -0.067];
+      tube(palm, web, 0.043, 0.027);
+      tube(web, thumb, 0.027, 0.020);
+      for (const [i, tip] of fingers.entries()) {
+        const root = [palm[0], tip[1], palm[2]];
+        const bend = [-0.052, tip[1], i === 0 ? 0.037 : 0.066];
+        tube(root, bend, 0.022, 0.020);
+        tube(bend, tip, 0.020, 0.018);
+      }
+    });
+    wearAll(made, MATERIAL.bone, 0.3);
+    fighter.gripMeshes.set(socket, made);
+    return made;
   }
   // 🧸 One skin a body (2026-11-29, @jeffrey: "the pill guy shapes — I wish the bodies were fully connected … like the oskiewar bodies"): the trunk and the four limbs are one surface, drawn once a frame. Each limb is a single tube of rings from a root deep in the trunk out through the shoulder or the hip, down the upper bone, round the elbow or the knee and down the lower bone to the wrist or the ankle, so there is no seam where a limb leaves the trunk or where its two bones meet. At a joint the tube does not break: its middle runs on a curve from a little before the joint to a little after it (a quadratic through the joint), its rings turned along the curve, so a bend is a soft hose's bend, as Gumby's. Each ring is turned from the one before it (carried along the tube, not set afresh), so a limb never wrings. The whole body is lit by one light in its own frame, the trunk's shading moved with its lean, so a limb is shaded as the trunk beside it is and the pieces no longer show by their light. The head, the hands and the shoes stay parts of their own, as they are in oskiewar's fighter. The ring sizes follow oskiewar's (xbox/live/oskiewar-fighter.mjs, the `thigh`, `shin`, `upper-arm` and `forearm` profiles and its `knee` and `elbow` balls: fullest a third of the way down a bone, narrowing to the joint below, the joint itself as full as the bone's end), at rax's rounder girth. The rig, its joints and its lengths are as they were: only the skin over them is new. (The separate soft parts stay, for the tape's small figures, the face camera and gore.)
   const FLESH_SIDES = 10, FLESH_COS = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.cos((j / FLESH_SIDES) * Math.PI * 2)), FLESH_SIN = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.sin((j / FLESH_SIDES) * Math.PI * 2));
@@ -2443,8 +2471,8 @@ export async function createView(canvas) {
   // 🔲 Lines in the world, for the hitboxes: each [x0, y0, z0, x1, y1, z1, ink] is two thin slats crossed along it, seen from either side, so it shows from any way round. A slat is as wide as three thousandths of how far its end is from `at` (the eye), and never thinner than that at a metre and a half: about the same on the screen near and far. A long line is cut in lengths of six metres, so its width follows the eye along it.
   const WIRE_FAR = 90, WIRE_WIDE = 0.003, WIRE_PIECE = 6;
   let wireKept = null; // { set, x, y, z, made }: what stands still, as last built, and where the eye was
-  const wireMesh = (list, at) => model(({ quad }) => {
-    const wide = (x, y, z) => WIRE_WIDE * Math.max(1.5, Math.hypot(x - at.x, y - at.y, z - at.z));
+  const wireMesh = (list, at, width = WIRE_WIDE) => model(({ quad }) => {
+    const wide = (x, y, z) => width * Math.max(1.5, Math.hypot(x - at.x, y - at.y, z - at.z));
     for (const [x0, y0, z0, x1, y1, z1, ink] of list) {
       const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, long = Math.hypot(dx, dy, dz);
       if (long < 1e-6) continue;
@@ -2694,6 +2722,7 @@ export async function createView(canvas) {
     version = null, // 🏷️ the build served (client.mjs servedVersion), first on the top line
     droneBoost = 0, droneChase = 0,
     micLevel = null,
+    micHint = null,
     micCaption = null,
     debugHold = null,
     battery = null, // 🔋 { level 0…1, charging } where the browser says (client.mjs), else null
@@ -2818,7 +2847,7 @@ export async function createView(canvas) {
         ...(version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
-        ...(micLevel === null ? [] : [{ t: 'mic', c: 0xd0d4e0, gap: 2 }, { micLevel, w: 15, gap: 6 }]),
+        ...(micLevel === null ? [] : [{ t: micHint || 'mic', c: 0xd0d4e0, gap: 2 }, { micLevel, w: 15, gap: 6 }]),
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
@@ -3601,7 +3630,20 @@ export async function createView(canvas) {
           displayedGuns.set(object.id, carry);
           at = carry.pose;
           ({ yaw, pitch } = at);
-          if (carry.reach > 0 && (holder || !gripOf.has(carry.hand))) gripOf.set(carry.hand, { ...at, reach: carry.reach });
+          if (carry.reach > 0 && (holder || !gripOf.has(carry.hand))) {
+            const grip = { ...at, reach: carry.reach };
+            const socket = object.grip;
+            if (socket && object.geometry.format === OBJECT_FORMAT) {
+              const part = sourceFrame(object.geometry, worldTime).boxes[socket.part];
+              if (part) {
+                const [x, y, z] = gripPoint(at, [part.x, part.y, part.z]);
+                grip.pose = { x, y, z, yaw, pitch };
+                grip.wrist = gripPoint(grip.pose, socket.wrist);
+                grip.socket = socket;
+              }
+            }
+            gripOf.set(carry.hand, grip);
+          }
         } else if (holder) gripOf.set(it.holder, { ...at, reach: 1 });
         if ((holder || it.spin || object.item === 'shoot') && object.geometry.format === OBJECT_FORMAT) {
           const frame = sourceFrame(object.geometry, worldTime), made = frame.vertices;
@@ -3864,6 +3906,28 @@ export async function createView(canvas) {
         if (me?.alive) { const feet = me.y - CFG.eyeHeight; bar(me.x - 0.12, feet - 0.02, me.x + 0.12, feet + 0.02, 0xffe066); }
       }));
     }
+    const flight = stats && physicsDebug && me?.alive && !deckIn && !bare && !xr && !camera && !docked
+      ? physicsDebug.hop : null;
+    if (flight?.forecast) {
+      const { points, fromStep, landingGain } = flight.forecast;
+      const lines = [];
+      let from = hopFoot(me);
+      for (const point of points) {
+        if (fromStep + point.step <= flight.steps) continue;
+        lines.push([...from, ...point.foot, gainInk(point.gain)]);
+        from = point.foot;
+      }
+      const ring = ([x, y, z], radius, ink) => {
+        for (let i = 0; i < 12; i++) {
+          const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6;
+          lines.push([x + radius * Math.cos(a), y, z + radius * Math.sin(a),
+            x + radius * Math.cos(b), y, z + radius * Math.sin(b), ink]);
+        }
+      };
+      ring(flight.takeoff, 0.18, 0xd0d4e0);
+      if (landingGain !== null) ring(points.at(-1).foot, 0.38, gainInk(landingGain));
+      projector.draw(wireMesh(lines, eye, 0.006));
+    }
     // 🔲 The hitboxes (the debugging layer: ` or the right stick clicked; 2026-11-29, @jeffrey: "can debug mode show the hitboxes on stuff?"): every volume the room's sums are done on, as lines in the world, each kind its own colour (hitboxes.mjs KINDS). Bodies as a round meets them (green) with the top of the column walls stop (yellow); enemies as a round meets them (red) and how near they bite (orange); loose things' rings to stand in to take them (yellow); the walls (white), fixed boxes (grey), ledges (blue), ceilings (purple), the roof's block (pale blue), round a roof the city's buildings, which only enemies meet (dark red), planets (amber), built things' parts (cyan) and targets (pink). The sizes are the room's own, read from where it reads them; nothing is measured off what is drawn.
     // (Lines are thin slats, wider the further off so they stay about a pixel or two; what stands still is built again only when it changes or the eye has gone half a metre.)
     if (hitboxes && stats && !bare) {
@@ -4001,7 +4065,7 @@ export async function createView(canvas) {
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
           const grip = side === 1 && !flail && !far && !riders.get(i) && gripOf.get(i);
           if (grip) {
-            const grasp = [grip.x, grip.y - 0.05, grip.z];
+            const grasp = grip.wrist || [grip.x, grip.y - 0.05, grip.z];
             for (let k = 0; k < 3; k++) to[k] += (grasp[k] - to[k]) * grip.reach;
           }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
@@ -4012,10 +4076,19 @@ export async function createView(canvas) {
             elbow[k] += (raised.elbow[k] - elbow[k]) * lockK;
             wrist[k] += (raised.wrist[k] - wrist[k]) * lockK;
           }
+          const attached = grip?.socket && grip.reach === 1;
+          // Aim can extend beyond the resting arm length. End the sleeve at
+          // the authored cuff so the glove stays joined at every pitch.
+          if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          const hand = wristHand({ elbow, wrist });
-          draw(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
+          if (attached) {
+            const { x, y, z, yaw, pitch } = grip.pose;
+            draw(closedHand(f, grip.socket), x, y, z, yaw, pitch);
+          } else {
+            const hand = wristHand({ elbow, wrist });
+            draw(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
+          }
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
           if (side === -1) {
             const pose = raised ? mixPose(worn, poseAt(raised.center, fw.map(v => -v)), lockK) : worn;
@@ -4304,7 +4377,7 @@ export async function createView(canvas) {
             ...(radial || prompt.busy
               ? [
                   hintSpans(
-                    radial?.bumper ? '[RS] aim / [A] add / release [LB] at centre to build' : radial
+                    radial
                       ? input === 'touch'
                         ? 'tap a choice / centre builds / outside undoes'
                         : '[A] choose / [X] build / [B] undo'
@@ -4733,11 +4806,11 @@ export async function createView(canvas) {
           });
           // The centre names what X (or a tap) does: build once there is a prompt.
           const centre = radial.ready
-            ? hintSpans(radial.bumper || input === 'touch' ? 'build' : '[X] build', INK)
+            ? hintSpans(input === 'touch' ? 'build' : '[X] build', INK)
             : [{ text: radial.title.toLowerCase(), color: INK }];
           const w = (centre.reduce((n, c) => n + (c.badge ? 10 : c.text.length * 6), 0) + 8) * unit;
           rect(-w / 2 + unit, cy - 6 * unit, 0.000005, w, 13 * unit, INK);
-          rect(-w / 2, cy - 5 * unit, 0.000004, w, 13 * unit, radial.ready && (!radial.bumper || radial.centered) ? 0xffe066 : PAPER);
+          rect(-w / 2, cy - 5 * unit, 0.000004, w, 13 * unit, radial.ready ? 0xffe066 : PAPER);
           drawSpans({ rect, text }, centre, 0, cy + 5 * unit, unit, { shadow: null });
         });
       }
@@ -5288,33 +5361,7 @@ export async function createView(canvas) {
         }, rows, fit);
       });
       hudOverlay('debug-chart', m, W, H);
-      if (physicsDebug && me?.alive && !deckIn && !bare && !xr && !camera && !docked) {
-        // At the projected feet when visible. Looking level in first person puts
-        // the feet behind the near plane, so keep the compass at the lower edge.
-        const foot = projector.project(me.x, me.y - eyeHeightOf(me), me.z);
-        const roomX = Math.max(0, W / 2 - 34 * unit), roomY = Math.max(0, H / 2 - hud.safeY - 32 * unit);
-        const x = Math.round(foot ? clamp(foot.x * W / 2, -roomX, roomX) : 0);
-        const y = Math.round(foot ? clamp(foot.y * H / 2, -roomY, roomY) : -roomY);
-        const look = me.yaw * Math.PI / 180, speed = physicsDebug.speed;
-        const d = model(({ rect: worldRect, small }) => {
-          const rect = flip(worldRect);
-          const ray = (side, ahead, length, color) => {
-            const norm = Math.hypot(side, ahead);
-            if (norm < 0.01) return;
-            for (let i = 2; i <= length; i++) {
-              const dx = Math.round(side * i / norm), dy = Math.round(ahead * i / norm);
-              rect(x + (dx - 1) * unit, y + (dy - 1) * unit, 0.000003, 3 * unit, 3 * unit, INK);
-              rect(x + dx * unit, y + dy * unit, 0, unit, unit, color);
-            }
-          };
-          ray(physicsDebug.right, physicsDebug.fwd, 11, 0xffc65c);
-          ray(me.vx * Math.cos(look) - me.vz * Math.sin(look), me.vx * Math.sin(look) + me.vz * Math.cos(look), 17, 0x73e8ff);
-          rect(x - unit, y - unit, 0, 3 * unit, 3 * unit, physicsDebug.grounded ? 0x7dff7a : PAPER);
-          const label = physicsDebug.grounded ? 'ground' : `${speed.toFixed(1)} m/s`;
-          small(label, x, y - 19 * unit, 0, unit, PAPER);
-        });
-        hudOverlay('debug-strafe', d, W, H);
-      }
+
     }
     // The corner block: the prompt's own pink cursor block at the top left,
     // where the system label sits on every AC piece (SCREEN.md). A tap on it
@@ -5869,7 +5916,7 @@ export async function createView(canvas) {
         cursorX = Math.round(region.left + (region.right - region.left) * lockCursor.x);
         cursorY = Math.round(region.top + (region.bottom - region.top) * lockCursor.y);
       }
-      const m = model(({ rect: worldRect, text }) => {
+      const m = model(({ rect: worldRect, text, small }) => {
         // rect(left, bottom, w, h): screen x right, y up, whole pixels.
         // 🎯 (On whole pixels always, 2026-11-30, @jeffrey: "the dot in cursor is always pixel centered … never a pixel off": on a picture an odd number of pixels across or high the middle falls between two, and every square of the crosshair is moved the half pixel on to the grid.)
         const flat = flip(worldRect), ox = (W % 2) / 2, oy = (H % 2) / 2;
@@ -5883,6 +5930,13 @@ export async function createView(canvas) {
             rect(x, y, 0, k, k, ink);
           });
           return;
+        }
+        const projectedGain = flight?.forecast?.landingGain;
+        if (projectedGain != null && !screenCursor && !lockCursor && !hold && !afraid) {
+          const label = `${projectedGain >= 0 ? '+' : ''}${projectedGain.toFixed(2)} m/s`;
+          const top = (box ? Math.min(cy0 - half, box.bottom) : cy0 - half) - (objectHintSpans ? 14 : 6) * unit;
+          small(label, cx0 + unit, top - unit, 0.000002, unit, INK);
+          small(label, cx0, top, 0, unit, gainInk(projectedGain));
         }
         // The highlighted object's offer, under its bracket (or the reticle).
         if (objectHintSpans) {

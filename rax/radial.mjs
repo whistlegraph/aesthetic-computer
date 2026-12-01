@@ -54,24 +54,19 @@ export const SOUND_TRAITS = ['low', 'high', 'deep', 'bright', 'ringing', 'buzzin
 // Animals can move like animals.
 export const ANIMAL_TRAITS = ['singing', 'big', 'tiny', 'walking', 'flying', 'red', 'striped', 'fluffy'];
 
-export const HOLD_SECONDS = 0.45;
-
 export class Radial {
   constructor() {
     this.close();
   }
   close() {
     this.open = false;
-    this.bumper = false;
-    this.centered = false;
     this.target = null;
     this.category = null;
     this.picks = [];
     this.selected = -1;
   }
-  begin(target = null, bumper = false) {
+  begin(target = null) {
     this.open = true;
-    this.bumper = bumper;
     this.target = target;
     this.category = null;
     this.picks = [];

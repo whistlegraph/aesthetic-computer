@@ -73,13 +73,13 @@ test('an 8BitDo M30 is known by name and plays without sticks', () => {
   assert.ok(!s.dup && !s.dright, 'the d-pad alone opens nothing');
   assert.ok(c.held.includes('D+'));
   s = press(12); assert.equal(c.fresh, null, 'and named once');
-  s = press(4, 12); assert.ok(s.right < 0 && s.fwd > 0 && !s.buildHeld, 'L steps left, still walking');
+  s = press(4, 12); assert.ok(s.right < 0 && s.fwd > 0 && !s.wrist, 'L steps left, still walking');
   s = press(6); assert.ok(s.right > 0 && !s.lt, 'R steps right');
   s = press(4, 6, 12); assert.ok(!s.right && !s.fwd && s.lookY < 0, 'L and R: the d-pad looks');
   press();
   s = press(2); assert.equal(s.prompt, false, 'X waits');
   s = press(2, 15); assert.ok(s.dright && !s.lookX, 'X held, the d-pad is a d-pad');
-  s = press(2, 4, 14); assert.ok(s.buildHeld && s.lookX < 0, 'X and L: the build ring, picked in with the d-pad');
+  s = press(2, 4, 14); assert.ok(s.wrist && s.lookX < 0, 'X and L: the wrist');
   s = press(2, 6); assert.equal(s.lt, 1, 'X and R: the zoom');
   s = press(); assert.equal(s.prompt, false, 'and that X was a shift');
   press(2); s = press(); assert.equal(s.prompt, true, 'X alone, let go, is X');
@@ -187,7 +187,7 @@ test('Ultimate 2 raw Bluetooth layout keeps bumpers, analog triggers and hat ind
   assert.equal(c.layout, 'standard');
   pad.buttons[6] = { pressed: true, value: 1 };
   let state = sample();
-  assert.equal(state.buildPress, true);
+  assert.equal(state.wrist, true);
   assert.equal(state.lt, 0);
   pad.buttons[6] = { pressed: false, value: 0 };
   pad.axes[5] = 0.5;

@@ -92,6 +92,20 @@ export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN };
 let geometry = null;
 const pistol = () => (geometry ||= sourceGeometry({ name: 'Pistol', source: fitItemSource(PISTOL) }));
 
+// Hand contacts in the animated handle's local frame, relative to its center.
+const pistolGrip = {
+  part: 0,
+  wrist: [-0.036, -0.047, -0.136],
+  palm: [-0.045, 0.003, -0.046],
+  thumb: [0.046, 0.065, 0.012],
+  fingers: [
+    [-0.042, 0.080, 0.094],
+    [0.022, 0.035, 0.074],
+    [0.017, -0.002, 0.074],
+    [0.010, -0.039, 0.072],
+  ],
+};
+
 // 🎯 A straw man on a post, to shoot at (match.mjs strike).
 const SCARECROW = `; Scarecrow
 (ink 120 84 48)
@@ -139,7 +153,7 @@ const RANGE_TARGETS = [-6.7, -1.3].map((z, i) => ({ id: `house-target-${i + 1}`,
 // A room's house things, shaped as the store lists a room's things.
 export function rackFor(room) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
-    version: 1, code: 'm6e', geometry: pistol(), first: '$m6e' });
+    version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
     target: true, effect: null, house: true, version: 0, code: null, geometry, first });
   if (room === RACK_ROOM) return [...LOBBY.map(gun), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),

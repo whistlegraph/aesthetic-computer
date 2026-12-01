@@ -105,6 +105,26 @@ test('the lobby stands two scarecrows and two zombies along the east wall', () =
   assert.equal(m.targets.length, 4);
 });
 
+test('Origin pistol hand contacts travel with the animated handle', async () => {
+  const { sourceFrame } = await import('../object-language.mjs');
+  const { gripPoint } = await import('../sights.mjs');
+  const { STAGE } = await import('../world.mjs');
+  const [pistol] = rackFor(STAGE);
+  const { part, thumb, fingers, palm, wrist } = pistol.grip;
+  const handle = time => sourceFrame(pistol.geometry, time).boxes[part];
+  const rest = handle(0), moving = handle(0.4);
+  assert.ok(Math.abs(moving.z - rest.z) > 0.005);
+  assert.ok(palm[0] < -rest.w / 2 && thumb[0] > rest.w / 2);
+  assert.ok(fingers.slice(1).every(([x,,z]) => x > 0 && z >= rest.d / 2));
+  for (const p of [wrist, palm, thumb, ...fingers]) {
+    const place = box => gripPoint({ x: 2, y: 1, z: 3, yaw: Math.PI / 2, pitch: 0 },
+      [box.x + p[0], box.y + p[1], box.z + p[2]]);
+    const a = place(rest), b = place(moving);
+    assert.ok(Math.abs(b[0] - a[0] - (moving.z - rest.z)) < 1e-7);
+    assert.ok(Math.hypot(a[1] - b[1], a[2] - b[2]) < 1e-7);
+  }
+});
+
 // 🎯 Brought up, each house gun is held by its own sights and never covers
 // the middle of the view: whichever way the eye looks and at every moment of
 // the gun's kick, nothing of it that is in front of the eye comes within
@@ -122,7 +142,7 @@ test('aimed down its sights, no house gun cuts into the middle of the view', asy
   const guns = rackFor(STAGE);
   assert.deepEqual(guns.map((g) => g.geometry.name).sort(), ['Pistol']);
   for (const gun of guns) {
-    assert.equal(gun.version, 1, `${gun.geometry.name} is v1`);
+    assert.equal(gun.version, 2);
     let ears = 0;
     for (const [yaw, pitch] of [[0, 0], [37, 20], [200, -60], [-90, 84]]) for (let time = 0; time < 3.3; time += 0.07) {
       const v = sourceFrame(gun.geometry, time).vertices;

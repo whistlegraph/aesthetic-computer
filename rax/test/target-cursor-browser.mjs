@@ -185,33 +185,16 @@ try {
   await button(7);
   await page.waitForFunction(() => window.testPoked);
   await button(2);
+  await page.evaluate(() => { testPad.buttons[4].pressed = true; });
+  await page.waitForFunction(() => raxDebug().wristOpen);
+  await page.waitForTimeout(650);
+  assert.ok(await page.evaluate(() => raxDebug().wristOpen && !document.querySelector('canvas').raxStats.radial));
+  await page.evaluate(() => { testPad.buttons[4].pressed = false; });
+  await page.waitForTimeout(80);
+  assert.ok((await sample()).wristOpen);
   await button(4);
-  await button(17);
-  assert.ok(await page.evaluate(() => {
-    const s = document.querySelector('canvas').raxStats;
-    return !s.radial && !s.promptOpen;
-  }), 'bumper and rear button leave the build menu closed');
-  async function draft() {
-    await page.evaluate(() => { testPad.buttons[4].pressed = true; });
-    await page.waitForFunction(() => document.querySelector('canvas').raxStats.radial?.bumper);
-    await page.evaluate(() => { testPad.axes[3] = -1; });
-    await button(0);
-    await button(0);
-    await page.waitForFunction(() => document.querySelector('canvas').raxStats.radial?.ready);
-  }
-  await draft();
-  await button(2);
+  await page.waitForFunction(() => !raxDebug().wristOpen);
   assert.equal(buildRequests.length, 0);
-  await page.evaluate(() => { testPad.buttons[4].pressed = false; });
-  await page.waitForFunction(() => !document.querySelector('canvas').raxStats.radial);
-  assert.equal(buildRequests.length, 0, 'release over a slice discards the draft');
-  assert.equal(await page.evaluate(() => document.querySelector('canvas').raxStats.promptText), '');
-  await draft();
-  await page.evaluate(() => { testPad.axes[3] = 0; });
-  await page.waitForFunction(() => document.querySelector('canvas').raxStats.radial?.centered);
-  await page.evaluate(() => { testPad.buttons[4].pressed = false; });
-  await page.waitForFunction(() => !document.querySelector('canvas').raxStats.radial);
-  assert.equal(buildRequests.length, 1, 'release over Build sends one request');
   await aim('panel:car-pad', CAR_PAD.x, CAR_Z, CAR_PAD.yaw);
   await button(5);
   await page.waitForFunction(() => raxDebug().dock?.id === 'panel:car-pad' && raxDebug().dock.t === 1);

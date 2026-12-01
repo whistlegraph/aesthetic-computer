@@ -21,6 +21,8 @@ import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, play
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, VolumeHud } from './presentation.mjs';
+import { hopFoot, projectHop } from './hop-preview.mjs';
+import { MicMeter } from './mic-meter.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
@@ -37,7 +39,7 @@ import { createBuilds } from './build-line.mjs';
 import { moveFreecam, FLOOR } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull } from './lattice.mjs';
-import { Radial, HOLD_SECONDS, ringGeometry } from './radial.mjs';
+import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, bikeButtons, tapSteer } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones } from './sfx.mjs';
@@ -814,7 +816,7 @@ function setSimulationRate(rate, now) {
   rateChangedAt = now;
   simulationRate = rate;
 }
-let hop = null, wishRight = 0, wishFwd = 0;
+let hop = null;
 let selfMember = null;
 // 🪞 A drone signed in as someone who walks here on another screen follows that body and looks where it looks, from just behind it. Its own stick, keys or look take it back; let go for a few seconds, it follows again.
 const FOLLOW_AFTER_MS = 6000;
@@ -990,7 +992,6 @@ function watchHealth(hadSnapshot) {
 }
 const controller = new Controller();
 const radial = new Radial();
-let bumperStart = null;
 const touch = new TouchPad();
 // Use the touch HUD before the first gesture on a phone.
 touch.active = !!window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia?.('(any-pointer: fine)').matches;
@@ -1803,7 +1804,7 @@ if (query.has('debug'))
     forward: view.aimForward(),
     floorAim,
     corrections: { ...corrections },
-    simulationRate, hop, tick: snapshot?.tick,
+    simulationRate, hop, wristOpen: deckOut(), tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
     focus: focusObject?.id || null,
@@ -1910,7 +1911,6 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   // 🚶 The body goes on between the two rooms (held): it keeps walking by its
   // own commands, which the next room runs when it seats it. A walk across
   // a block's edge keeps its motion and the commands the old room never ran.
-  cancelBumper();
   inputAt = performance.now();
   const walk = Number.isInteger(ack), from = room;
   if (walk) crossing = { from, to, at: performance.now() };
@@ -2813,7 +2813,7 @@ function buildBodyReady() {
   return seat >= 0 && player?.alive && snapshot?.players?.[seat]?.alive !== false &&
     !(player.onGround === false && player.vy < -0.1 && !player.bike && !player.swimming);
 }
-function openRadial(wall = null, bumper = false) {
+function openRadial(wall = null) {
   if (!buildBodyReady() || radial.open) return;
   if (prompt.busy) {
     refuseBuild('', builds.live >= 3 ? 'aesel is already making three things for you' : 'still waiting for word of the last one');
@@ -2826,14 +2826,10 @@ function openRadial(wall = null, bumper = false) {
   canvas.focus();
   prompt.text = '';
   prompt.begin(target);
-  radial.begin(target, bumper);
+  radial.begin(target);
   sfx.ringOpen();
 }
 function closeBuild() {
-  if (radial.bumper) {
-    prompt.text = '';
-    prompt.cursor = 0;
-  }
   prompt.open = false;
   radial.close();
   releaseInput();
@@ -2841,7 +2837,7 @@ function closeBuild() {
 function pickRadial(index) {
   if (!radial.pick(index)) return;
   // Chalk category: erase, or step out of the ring to draw the shape.
-  if (!radial.bumper && radial.chalk && radial.picks.length === 1) {
+  if (radial.chalk && radial.picks.length === 1) {
     const thing = radial.picks[0];
     if (thing === 'erase my chalk') send({ type: 'chalk-clear' });
     else {
@@ -3268,6 +3264,12 @@ function lookGain(e) {
 }
 if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
+  if (macMic && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
+      e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    if (!e.repeat) void macMic.toggle();
+    return;
+  }
   if (!typing() && !e.repeat && ['Space', 'Enter', 'KeyF', 'KeyE'].includes(e.code) && downed()) { e.preventDefault(); return; }
   if (!typing() && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'KeyV' || e.code === 'KeyM')) {
     const mode = e.code === 'KeyV' ? 'immersive-vr' : 'immersive-ar';
@@ -3288,7 +3290,6 @@ document.addEventListener('keydown', (e) => {
     keys.clear(); view.density?.(-step); sfx.shutter?.(-step); // (⌘+ is larger pixels, as it is under the prompt: a step down in density)
     return;
   }
-  if (radial.bumper && e.code !== 'Escape') { e.preventDefault(); return; }
   if (down && e.code !== 'Escape') {
     e.preventDefault();
     return;
@@ -3553,7 +3554,7 @@ document.addEventListener('keyup', (e) => {
   // ⌨️ A key the piece was given goes up in the piece (wherever the eye is by then).
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
-  if (e.code === 'KeyR' && wristEntry?.source === 'key') finishWristHold(performance.now());
+  if (e.code === 'KeyR' && wristEntry) finishWristHold(performance.now());
   keys.delete(e.code);
   if (!keys.has('KeyF') && !keys.has('KeyE')) keyFiring = false;
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
@@ -3877,7 +3878,8 @@ function watchTape(source) {
   if (deckOut()) { stowDeck(); return true; }
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
-  wristEntry = { source, at: performance.now() };
+  if (source === 'pad') wristOut = true;
+  else wristEntry = { at: performance.now() };
   return true;
 }
 // ⌚ What this body's wrist shows while its tape is not being watched: the tape, over and over at half its speed, as a map from above with the place it fell in the middle (wrist.mjs tapeDots). Made about fifteen times a second, as fast as the finest wrist grid steps. With no tape: nothing, and the wrist shows the time.
@@ -4048,6 +4050,15 @@ function takeBody() {
 // 🔋 The machine's battery, where the browser tells it (Chrome does; Safari and the Mac app's web view do not): shown on your line of the HUD.
 let battery = null;
 const volumeHud = new VolumeHud();
+const macDesktop = /\bAestheticMac\b/.test(navigator.userAgent) ||
+  (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2);
+const macMic = macDesktop && !ff1Player ? new MicMeter() : null;
+const syncMic = () => macMic?.setVisible(sheetOpen && sheetShown && !document.hidden);
+if (macMic) {
+  window.addEventListener('pagehide', () => macMic.setVisible(false));
+  window.addEventListener('pageshow', syncMic);
+  document.addEventListener('visibilitychange', syncMic);
+}
 let micLevel = null, micCaption = null;
 if (ff1Player) {
   const changes = new EventSource('http://127.0.0.1:18789/volume/events');
@@ -4131,14 +4142,9 @@ addEventListener('wheel', (e) => {
 canvas.addEventListener('touchstart', (e) => { e.preventDefault(); if (!typing()) canvas.focus({ preventScroll: true }); }, { passive: false });
 for (const type of ['selectstart', 'dragstart', 'gesturestart'])
   document.addEventListener(type, (e) => e.preventDefault());
-function cancelBumper() {
-  bumperStart = null;
-  if (radial.bumper) closeBuild();
-}
-window.addEventListener('blur', () => { cancelBumper(); releaseInput(); liftPieceKeys(); });
+window.addEventListener('blur', () => { releaseInput(); liftPieceKeys(); });
 document.addEventListener('visibilitychange', () => {
   notepatScreen.visibility();
-  cancelBumper();
   diagnostics.reset();
   releaseInput();
   debt = 0;
@@ -4359,7 +4365,7 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = seat >= 0 && !third && !dock && !player?.bike && !flat() && !typing();
   gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
-  // 🔀 With the wrist up (RB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
+  // 🔀 With the wrist up (LB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
   if (deckOut() && !xr) { const { fwd, right, lookX, lookY } = gamepad; Object.assign(gamepad, { fwd: -(lookY || 0), right: lookX || 0, lookX: right || 0, lookY: -(fwd || 0) }); }
   holdMeter = null; holdBusy = false;
   // 🎮 A pad touched for the first time is named, bottom right over the controls, and what kind it is taken for (again if that changes: a pad with no sticks is known by its d-pad). The server is told once what it says of itself, so a kind not met before can be given its drawing (pad-art.mjs).
@@ -4397,33 +4403,8 @@ function step(now, xr) {
   if (seat >= 0 && !buildReady) {
     if (prompt.open || radial.open) closeBuild();
   }
-  const canBuild = sheetOpen && buildReady && !down && !joining() && !chat.open && !chalkMode;
-  if (gamepad.buildPress && canBuild && !typing() && !radial.open) bumperStart = now;
-  if (bumperStart !== null && (!canBuild || !gamepad.buildHeld || typing())) bumperStart = null;
-  if (bumperStart !== null && now - bumperStart >= HOLD_SECONDS * 1000) {
-    bumperStart = null;
-    openRadial(focusObject, true);
-  }
-  if (radial.bumper) {
-    const { lookX, lookY } = gamepad;
-    radial.centered = Math.hypot(lookX, lookY) < 0.22;
-    const prev = radial.selected;
-    radial.point(lookX, -lookY);
-    if (!canBuild || !gamepad.buildHeld) {
-      if (canBuild && gamepad.buildRelease && radial.centered && prompt.text.trim()) {
-        if (radial.chalk && radial.picks[0] !== 'erase my chalk') {
-          chalkMode = { text: radial.picks[0], target: radial.target };
-          send({ type: 'chalk-clear' });
-        } else if (!submitPrompt(false)) sfx.refuse();
-      }
-      closeBuild();
-    } else {
-      if (radial.selected >= 0 && radial.selected !== prev) sfx.ringMove(radial.selected);
-      if (gamepad.select && radial.selected >= 0 && !(radial.chalk && radial.picks.length)) pickRadial(radial.selected);
-      if (gamepad.cancel) backRadial();
-    }
-    gamepad = neutralPad();
-  }
+  if (gamepad.wrist && sheetOpen && !down && !joining() && !typing() && !radial.open && !chalkMode && !dock && seat >= 0 && player?.alive)
+    watchTape('pad');
   // 🧱 The build line's clock: an asking unheard is said once more (the same note, lower), then given up with the failing two notes and its row saying so.
   for (const e of builds.tick()) {
     if (e.type === 'again') sfx.buildAsk(true);
@@ -4489,7 +4470,7 @@ function step(now, xr) {
   if (wristEntry) {
     if (down || xr || dock || radial.open || typing() || !player?.alive || player.bike || !sheetOpen || !document.hasFocus()) wristEntry = null;
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
-    else if ((wristEntry.source === 'pad' && !gamepad.focusHeld) || now - wristEntry.at >= HOLD_MS.wrist) finishWristHold(now);
+    else if (now - wristEntry.at >= HOLD_MS.wrist) finishWristHold(now);
   }
   const wristInput = deckOut() && !xr && !radial.open && !typing();
   if (wristInput) {
@@ -4515,7 +4496,7 @@ function step(now, xr) {
   const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now);
   for (const event of pad.events) {
     if (event.type === 'tap' && !event.menu && !radial.open) tapOrder(event.x, event.y, now);
-    if (event.type === 'tap' && radial.open && !radial.bumper && event.menu) {
+    if (event.type === 'tap' && radial.open && event.menu) {
       const ring = touchRing();
       const x = (event.x - ring.cx) / ring.r,
         y = (ring.cy - event.y) / ring.r,
@@ -4548,12 +4529,10 @@ function step(now, xr) {
     if (lockOn) selectTarget(null);
     else { startWarp(); gamepad.cancel = false; } // 🌀 with nothing to let go, B warps it home
   }
-  // ⌚ (RB with nothing to lock or come out of is the wrist: it is gone in to as any screen is, and RB again puts it away.)
   // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
   if (deckOut() && gamepad.cancel) { stowDeck(true); releaseAim(); sfx.ringBack(); gamepad.cancel = false; }
   // 🚶 (With the wrist up the sticks are swapped where they are read: the right walks, the left is the wrist's pointer.)
-  if (seat >= 0 && gamepad.focus && !typing() && !radial.open && !dock && !lockOn && (deckOut() || !focusObject) && watchTape('pad')) { /* the wrist took it */ }
-  else if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open) pressLock();
+  if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open && !wristControls() && (seat < 0 || dock || lockOn || focusObject)) pressLock();
   if ((lockOn || dock) && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
   // 🅱️ Locked on, in a body: B tapped lets the lock go, and B held for HOLD_MS.remove, with the meter, removes the thing (2026-11-29: a bare press removed it, and B is crouch under most thumbs). So B acts here as it is let go. On a bike B held is the way down, so there a press lets the lock go at once and nothing is removed; nor is a wall, which is never removed. (A build of yours being made is cancelled first, below.)
   {
@@ -4565,7 +4544,7 @@ function step(now, xr) {
       gamepad.cancel = false;
     }
   }
-  if (radial.open && !radial.bumper) {
+  if (radial.open) {
     const left = Math.hypot(gamepad.right, gamepad.fwd),
       right = Math.hypot(gamepad.lookX, gamepad.lookY);
     if (controller.id) {
@@ -5010,18 +4989,24 @@ function step(now, xr) {
       continue;
     }
     if (snapshot.phase === 'playing' || snapshot.phase === 'waiting') {
-      wishRight = c.right; wishFwd = c.fwd;
       const before = player;
-      player = move(player, c, solids(), (snapshot.tick + pending.length) / HZ, fixedBoxes(), flat(), openEdges(), half());
+      const worldTick = snapshot.tick + pending.length;
+      const obstacles = solids(), fixed = fixedBoxes();
+      player = move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half());
       if (!statsShown || !player.alive || player.bike || hop?.life !== player.life) hop = null;
       if (statsShown && player.alive && !player.bike) {
         const speed = Math.hypot(player.vx, player.vz);
-        if (before.onGround && !player.onGround && c.buttons && player.vy > 0)
-          hop = { life: player.life, start: Math.hypot(before.vx, before.vz), gain: 0, steps: 0, landed: false };
+        if (before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0)
+          hop = { life: player.life, start: Math.hypot(before.vx, before.vz), gain: 0, steps: 0, landed: false, takeoff: hopFoot(before), forecast: null };
         if (hop && !hop.landed) {
           hop.steps++;
           hop.gain = speed - hop.start;
           hop.landed = player.onGround;
+          if (hop.landed) hop.forecast = null;
+          else if (hop.steps % 4 === 1) {
+            hop.forecast = projectHop(player, c, hop.start, worldTick, obstacles, fixed, flat(), openEdges(), half());
+            hop.forecast.fromStep = hop.steps;
+          }
         }
       }
     }
@@ -5484,7 +5469,8 @@ function step(now, xr) {
     roomName: room === HOME_ROOM ? cubeFull(ORIGIN) : room, // 📍 the space you are in, on the line under the braincells: a cube by its numbers (level:x,y,z), a room by its name
     battery,
     outputVolume,
-    micLevel,
+    micLevel: macMic ? macMic.read(now) : micLevel,
+    micHint: macMic?.hint,
     droneBoost: manualRoll ? boostPressure : 0,
     droneChase: chaseMix,
     micCaption: micCaption && now < micCaption.until ? micCaption.text : null,
@@ -5509,7 +5495,6 @@ function step(now, xr) {
     ride: rideNow,
     radial: radial.open
       ? {
-          bumper: radial.bumper, centered: radial.centered,
           items: radial.items,
           selected: radial.selected,
           title: radial.title,
@@ -5520,7 +5505,7 @@ function step(now, xr) {
     touchButtons: shownButtons().map((b) => ({ ...b, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
     input: touch.active ? 'touch' : controller.id || padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike
-      ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, right: wishRight, fwd: wishFwd, hop } : null,
+      ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,
     debugRate: debugClock ? simulationRate : null,
     stallNote: stalls.note(),
     walls,
@@ -5653,7 +5638,7 @@ if (hosted) {
       closingAt = performance.now();
     }
     if (e.data.phase === 'opened') closingAt = 0;
-    if (!('open' in e.data)) { headset.show(sheetOpen && sheetShown); return; }
+    if (!('open' in e.data)) { syncMic(); headset.show(sheetOpen && sheetShown); return; }
     sheetOpen = e.data.open === true;
     if (!sheetOpen) sfx.quiet();
     // Back on the curtain you are not in the room (2026-11-03): the seat is
@@ -5667,6 +5652,7 @@ if (hosted) {
     if (sheetOpen) parked = false;
     if (sheetOpen && !(seat >= 0 && player)) shownAt = performance.now();
     if (!sheetOpen) sheetShown = false;
+    syncMic();
     headset.show(sheetOpen && sheetShown);
     if (sheetOpen) closingAt = 0; // A fresh drop starts the reticle at the centre.
     if (sheetOpen && e.data.straight) orbitMix = 0; // 🔁 a page loaded again while in the world: no fly-in from the far view
@@ -5711,4 +5697,5 @@ const headset = immersive({ frame, release: releaseXRContacts, getYaw: () => yaw
     void sfx.wake();
   } else canvas.focus({ preventScroll: true });
 } });
+syncMic();
 headset.show(sheetOpen && sheetShown);
