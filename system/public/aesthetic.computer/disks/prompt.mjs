@@ -7202,13 +7202,13 @@ function paint($) {
       add("login", "log in", live(login));
       add("profile", "your page", live(profile));
       // The curtain's own caret: the prompt, where every word starts.
-      if (caretRect && performance.now() - caretRect.at < 500) add("prompt", "type a word", caretRect);
-      if (curtainIdle && mimeBox) add("mimes", "MIMEs", mimeBox);
-      if (raxBtn?.box) add("rax", "enter rax", raxBtn.box);
+      if (caretRect && performance.now() - caretRect.at < 500) add("prompt", "enter a piece name\nor try 'laklok' to chat", caretRect);
+      if (curtainIdle && mimeBox) add("mimes", "MIMEs: all media", mimeBox);
+      if (raxBtn?.box) add("rax", "hop in and shoot", raxBtn.box);
       add("mail", "mail", mailBtn?.box);
       add("notepat", "play notes", live(notepatBtn));
       add("give", "support AC", live(subscribersBtn));
-      add("commit", "what's new", live(commitBtn));
+      add("commit", "peep what @jeffrey's\nbeen coding", live(commitBtn));
       add("wallet", "wallet", live(walletBtn));
       decemberBaby.paint($, targets, { signedOut: !!live(signup) });
     }

@@ -37,6 +37,13 @@ const COMMIT = 0.5; // of the screen: the halfway line decides, nothing else
 
 let frame;
 let state = "cold"; // cold | parked | moving | open
+// Every change of state is told to the page, so the rax sheet can hide its
+// crosshair while the feed is off its slot (it belongs to the curtain alone).
+function setState(next) {
+  if (next === state) return;
+  state = next;
+  dispatchEvent(new CustomEvent("ac:mime-sheet", { detail: { up: next === "moving" || next === "open" } }));
+}
 let pausedLoop = false;
 let lastDownY = null; // clientY of the latest pointerdown, for an exact grab.
 let historyEntry = false; // We pushed a /mime/?p= entry for the open sheet.
@@ -86,7 +93,7 @@ function ensure() {
     pointerEvents: "none",
   });
   document.body.append(frame);
-  state = "parked";
+  setState("parked");
   return frame;
 }
 
@@ -206,7 +213,7 @@ function begin() {
   }
   sheet({ open: true, playing: false });
   f.style.opacity = "1"; // Seen from the first pixel of the trip.
-  state = "moving";
+  setState("moving");
   toward = null;
   pausePrompt(); // The last frame rides along; the loop is back at home().
   const s = stage();
@@ -218,7 +225,7 @@ function settle(target) {
   const f = ensure();
   if (state === "parked" && target === 0) begin();
   else if (state === "open" && target === innerHeight) begin();
-  state = "moving";
+  setState("moving");
   toward = target;
   f.style.pointerEvents = "none";
   goal = target;
@@ -231,7 +238,7 @@ function opened() {
     trackingOpen = true;
     window.acAccountActivity?.feedOpen(entryMethod);
   }
-  state = "open";
+  setState("open");
   sheet({ open: true, playing: true });
   write();
   pausePrompt();
@@ -273,7 +280,7 @@ function home() {
   if (gz) gz.style.visibility = "";
   if (trackingOpen) window.acAccountActivity?.feedClose("prompt");
   trackingOpen = false;
-  state = "parked";
+  setState("parked");
   still();
   y = goal = innerHeight;
   Object.assign(frame.style, {

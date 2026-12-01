@@ -229,27 +229,33 @@ export function paint($, targets, { signedOut = false } = {}) {
   // above the block; a marching dotted line runs from the block to the target.
   if (landed) {
     const held = now - state.since - HOP;
-    const label = target.label;
-    let lw = 0;
-    const widths = [...label].map((ch) => {
+    const width = (ch) => {
       let cw = glyphs.get(ch);
       if (cw === undefined) {
         cw = $.text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width;
         glyphs.set(ch, cw);
       }
-      lw += cw;
       return cw;
-    });
-    let lx = Math.max(2, Math.min(screen.width - lw - 2, Math.round(x + w / 2 - lw / 2)));
-    const ly = y - 12 - (m.angel ? 5 * u : 2 * u);
-    [...label].forEach((ch, i) => {
-      const since = held - i * (SPELL / Math.max(4, label.length));
-      if (since > 0 && ch !== " ") {
-        const drop = Math.max(0, 1 - since / 180);
-        const bob = Math.round(Math.sin(now / 240 + i * 0.9) * 1.5 - drop * 6);
-        ink(...rainbow(i / 14 + now / 2000)).write(ch, { x: lx, y: ly + bob }, undefined, undefined, false, "MatrixChunky8");
-      }
-      lx += widths[i];
+    };
+    // Lines stack upward, the last nearest the block; letters count on
+    // across lines so the whole thing spells itself out in order.
+    const lines = target.label.split("\n");
+    const per = SPELL / Math.max(4, target.label.length);
+    let n = 0;
+    lines.forEach((line, row) => {
+      const widths = [...line].map(width);
+      const lw = widths.reduce((a, b) => a + b, 0);
+      let lx = Math.max(2, Math.min(screen.width - lw - 2, Math.round(x + w / 2 - lw / 2)));
+      const ly = y - 12 - (m.angel ? 5 * u : 2 * u) - (lines.length - 1 - row) * 10;
+      [...line].forEach((ch, i) => {
+        const since = held - n++ * per;
+        if (since > 0 && ch !== " ") {
+          const drop = Math.max(0, 1 - since / 180);
+          const bob = Math.round(Math.sin(now / 240 + n * 0.9) * 1.5 - drop * 6);
+          ink(...rainbow(n / 14 + now / 2000)).write(ch, { x: lx, y: ly + bob }, undefined, undefined, false, "MatrixChunky8");
+        }
+        lx += widths[i];
+      });
     });
     pointer($, x, y, w, h, target.box, now);
   }

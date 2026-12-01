@@ -43,12 +43,14 @@ const grid = () => window.acFrameGrid || null;
 const stage = () => document.getElementById("aesthetic-computer");
 
 // The sheet owns this sprite across the paper, the flight, and ordinary aiming.
+let mimeUp = false; // The mime feed is off its slot: the crosshair is the curtain's, not the feed's.
+addEventListener("ac:mime-sheet", (e) => { mimeUp = !!e.detail?.up; placeCursor(); });
 let cursor, entryVisible = false, near = false, gameAim = null, returnFrom = null, cursorInk = "";
 function placeCursor() {
   const g = grid();
   if (!cursor || !g) return;
   const playing = state === "open";
-  const visible = !away && said && (playing ? !!gameAim : state === "moving" || entryVisible);
+  const visible = !away && said && (playing ? !!gameAim : !mimeUp && (state === "moving" || entryVisible));
   cursor.style.display = visible ? "block" : "none";
   cursor.hidden = !visible;
   if (!visible) return;
