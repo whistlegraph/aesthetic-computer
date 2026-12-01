@@ -2911,7 +2911,7 @@ export async function createView(canvas) {
         bobUp = Math.sin(bobPhase * 2) * 0.03 * bobAmount; bobSide = Math.cos(bobPhase) * 0.022 * bobAmount;
         // 🫳 With a gun in hand the walk is in the aim too (2026-11-29, @jeffrey): the point the gun bears on wanders with the stride, most of a degree to a side at a run and a little up and down, the crosshair shows where it is, and a round goes there (client.mjs adds the same angles to the shot). A squeeze of the trigger steadies it, and so does the gun brought up to the eye: fully squeezed or fully raised it is still.
         bobCalm = Math.max(0, Math.min(1, Math.max(steady, (nearZoom - 1) / 1.2)));
-        const wander = !third && trigger && !xr ? bobAmount * (1 - bobCalm) : 0;
+        const wander = !third && trigger && !trigger.unusable && !xr ? bobAmount /* (a drone's lock card is no gun in hand: its crosshair does not sway) */ * (1 - bobCalm) : 0;
         swayYaw = Math.cos(bobPhase) * 0.9 * wander; swayPitch = Math.sin(bobPhase * 2) * 0.55 * wander;
         if (!third) eye = { x: origin.x + side.x * bobSide, y: origin.y + bobUp, z: origin.z + side.z * bobSide };
       }
@@ -5843,7 +5843,9 @@ export async function createView(canvas) {
       }
       const m = model(({ rect: worldRect, text }) => {
         // rect(left, bottom, w, h): screen x right, y up, whole pixels.
-        const rect0 = flip(worldRect);
+        // 🎯 (On whole pixels always, 2026-11-30, @jeffrey: "the dot in cursor is always pixel centered … never a pixel off": on a picture an odd number of pixels across or high the middle falls between two, and every square of the crosshair is moved the half pixel on to the grid.)
+        const flat = flip(worldRect), ox = (W % 2) / 2, oy = (H % 2) / 2;
+        const rect0 = (x, y, z, w, h, color) => flat(x + ox, y + oy, z, w, h, color);
         const rect = lockCursor || screenCursor ? rect0 : (x, y, z, w, h, color) => rect0(x + cx0, y + cy0, z, w, h, color);
         if (countdown) {
           const digits = goal.count, k = digitUnit;
