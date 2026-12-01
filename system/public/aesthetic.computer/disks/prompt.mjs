@@ -85,6 +85,7 @@ const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 import { validateHandle } from "../lib/text.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
+import * as decemberBaby from "../lib/december-baby.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
 import { signed as shop } from "../lib/shop.mjs";
@@ -7189,372 +7190,24 @@ function paint($) {
     motdBylineHandleBox = null;
     motdBylineHandleHover = false;
 
-    // 😡😢😭 Emotional face stamp - cycles through angry, sad, crying (winter only)
+    // 👶 December Baby (winter): a sign spinner touring what you can tap
+    // (lib/december-baby.mjs, its pixel art in KidLisp).
     const month = new Date().getMonth(); // 0-indexed: 0=Jan, 11=Dec
     const isWinter = month === 11 || month === 0 || month === 1; // Dec, Jan, Feb
     if (isWinter && screen.height >= 120) {
-      // Face dimensions (scaled 3x for larger illustrative face)
-      const faceSize = 16;
-      const scaledSize = faceSize * 3;
-      let symbolX = Math.floor((screen.width - scaledSize) / 2);
-      // Lower on screen - closer to center
-      let symbolY = Math.floor(screen.height / 2 - 60);
-
-      // Cycle through emotions every 3 seconds: 0=angry, 1=sad, 2=crying
-      const emotionPhase = Math.floor(Date.now() / 3000) % 3;
-
-      // Only draw if there's enough space from top
-      if (symbolY > 20) {
-        // Shake animation - VERY intense when angry (vertical only)
-        const shakeIntensity = emotionPhase === 0 ? 8 : 1; // Much more shake when angry!
-        const shakeSpeed = emotionPhase === 0 ? 0.4 : 0.3; // Slower but still intense when angry
-        const shakeX = emotionPhase === 0 ? 0 : Math.sin(motdFrame * shakeSpeed) * shakeIntensity; // No horizontal shake when angry
-        const shakeY = Math.cos(motdFrame * (shakeSpeed * 1.3)) * (shakeIntensity * 0.7);
-
-        // Color palette based on emotion
-        let faceColors;
-        if (emotionPhase === 0) {
-          // Angry: VERY RED - pure saturated reds
-          faceColors = [
-            [255, 0, 0],     // Pure red
-            [255, 30, 0],    // Slightly orange red
-            [255, 0, 30],    // Slightly pink red
-            [220, 0, 0],     // Dark red
-          ];
-        } else if (emotionPhase === 1) {
-          // Sad: yellow colors (not blue!)
-          faceColors = [
-            [255, 220, 80],  // Golden yellow
-            [255, 200, 50],  // Bright yellow
-            [255, 240, 100], // Light yellow
-            [230, 180, 40],  // Darker yellow
-          ];
-        } else {
-          // Crying: cyan/teal colors
-          faceColors = [
-            [80, 200, 255],  // Cyan
-            [100, 220, 230], // Light cyan
-            [60, 180, 220],  // Teal
-            [120, 200, 255], // Sky blue
-          ];
-        }
-        const colorIndex = Math.floor(motdFrame * 0.08) % faceColors.length;
-        const faceColor = faceColors[colorIndex];
-        const faceAlpha = 200 + Math.sin(motdFrame * 0.1) * 55; // 145-255 pulsing
-
-        const faceX = Math.floor(symbolX + shakeX);
-        const faceY = Math.floor(symbolY + shakeY);
-
-        // Draw filled, illustrative kid face at 3x scale
-        const s = 3; // scale factor
-        const box2x = (x, y, w, h) => $.box(faceX + x * s, faceY + y * s, w * s, h * s);
-
-        // --- Skin fill (warm peach) ---
-        const skinColor = [255, 205, 168];
-        ink(...skinColor, 235);
-        box2x(4, 1, 8, 1);
-        box2x(2, 2, 12, 2);
-        box2x(1, 4, 14, 8);
-        box2x(2, 12, 12, 2);
-        box2x(4, 14, 8, 1);
-
-        // --- Hair (dark brown, messy tufts) ---
-        const hairDark = emotionPhase === 0 ? [80, 25, 15] : [65, 40, 25];
-        const hairLight = emotionPhase === 0 ? [110, 40, 20] : [90, 60, 35];
-        ink(...hairDark, 245);
-        box2x(4, 0, 8, 1);
-        box2x(2, 1, 12, 1);
-        box2x(1, 2, 2, 1); box2x(13, 2, 2, 1);
-        // Tufts sticking up
-        ink(...hairLight, 230);
-        box2x(3, -1, 2, 1);
-        box2x(7, -1, 3, 1);
-        box2x(12, -1, 2, 1);
-
-        // --- Emotion-colored outline ---
-        ink(...faceColor, faceAlpha);
-        box2x(4, 0, 8, 1);
-        box2x(2, 1, 2, 1); box2x(12, 1, 2, 1);
-        box2x(1, 2, 1, 2); box2x(14, 2, 1, 2);
-        box2x(0, 4, 1, 8); box2x(15, 4, 1, 8);
-        box2x(1, 12, 1, 2); box2x(14, 12, 1, 2);
-        box2x(2, 14, 2, 1); box2x(12, 14, 2, 1);
-        box2x(4, 15, 8, 1);
-
-        // --- Rosy cheeks ---
-        ink(255, 130, 130, emotionPhase === 0 ? 160 : 110);
-        box2x(2, 8, 2, 2);
-        box2x(12, 8, 2, 2);
-
-        // --- Eyes and expression per emotion ---
-        if (emotionPhase === 0) {
-          // ANGRY FACE - white sclera, dark pupils, V-brows, gritted teeth
-          ink(255, 255, 255, 230);
-          box2x(3, 5, 4, 2); box2x(9, 5, 4, 2);
-          ink(30, 10, 10, 255);
-          box2x(5, 5, 2, 2); box2x(9, 5, 2, 2);
-          // V-shaped angry eyebrows
-          ink(...faceColor, 255);
-          box2x(2, 3, 2, 1); box2x(4, 4, 2, 1);
-          box2x(12, 3, 2, 1); box2x(10, 4, 2, 1);
-          // Gritted teeth with dark mouth
-          ink(60, 10, 10, 220);
-          box2x(5, 11, 6, 3);
-          ink(255, 255, 255, 230);
-          box2x(5, 11, 6, 1); box2x(5, 13, 6, 1);
-          ink(60, 10, 10, 220);
-          box2x(6, 11, 1, 1); box2x(8, 11, 1, 1); box2x(10, 11, 1, 1);
-          box2x(6, 13, 1, 1); box2x(8, 13, 1, 1); box2x(10, 13, 1, 1);
-        } else if (emotionPhase === 1) {
-          // SAD FACE - big eyes looking down, worried brows, frown
-          ink(255, 255, 255, 240);
-          box2x(3, 5, 4, 3); box2x(9, 5, 4, 3);
-          ink(40, 25, 25, 255);
-          box2x(4, 6, 2, 2); box2x(10, 6, 2, 2);
-          // Eye shine
-          ink(255, 255, 255, 200);
-          box2x(3, 5, 1, 1); box2x(9, 5, 1, 1);
-          // Worried eyebrows (angled up toward center)
-          ink(...faceColor, 220);
-          box2x(2, 4, 1, 1); box2x(3, 3, 2, 1); box2x(5, 4, 1, 1);
-          box2x(13, 4, 1, 1); box2x(11, 3, 2, 1); box2x(10, 4, 1, 1);
-          // Sad frown
-          ink(170, 90, 90, 210);
-          box2x(5, 12, 1, 1); box2x(6, 13, 4, 1); box2x(10, 12, 1, 1);
-        } else {
-          // CRYING FACE - squinted watery eyes, tear tracks, wailing mouth
-          // Squinted eyes (skin covers top half, watery blue showing)
-          ink(255, 255, 255, 200);
-          box2x(3, 5, 4, 2); box2x(9, 5, 4, 2);
-          ink(...skinColor, 240);
-          box2x(3, 5, 4, 1); box2x(9, 5, 4, 1);
-          ink(80, 180, 255, 230);
-          box2x(4, 6, 2, 1); box2x(10, 6, 2, 1);
-          // Sad eyebrows
-          ink(...faceColor, 200);
-          box2x(2, 3, 1, 1); box2x(3, 2, 3, 1);
-          box2x(13, 3, 1, 1); box2x(10, 2, 3, 1);
-          // Tear tracks on cheeks
-          ink(100, 190, 255, 100);
-          box2x(4, 7, 1, 3); box2x(11, 7, 1, 3);
-
-          // Falling tear drops
-          const tearSpawnY = symbolY + 14;
-          const tearColors = [
-            [80, 180, 255],
-            [100, 200, 255],
-            [120, 220, 255],
-          ];
-          for (let t = 0; t < 6; t++) {
-            const tearPhase = (motdFrame * 0.15 + t * 1.2) % 8;
-            const tearProgress = tearPhase / 8;
-            const tearY = tearSpawnY + tearProgress * (screen.height - tearSpawnY + 10);
-            const tearDriftX = Math.sin(tearPhase * 0.8 + t * 2.1) * (3 + tearProgress * 8);
-            const tearDriftY = Math.cos(tearPhase * 0.5 + t) * 2;
-            const leftTearBaseX = symbolX + 8 + (t % 2) * 4;
-            const leftTearX = leftTearBaseX + tearDriftX;
-            const rightTearBaseX = symbolX + 22 - (t % 2) * 4;
-            const rightTearX = rightTearBaseX - tearDriftX;
-            const tearColor = tearColors[t % tearColors.length];
-            const tearAlpha = Math.floor((1 - tearProgress * 0.5) * 200);
-            const tearSize = t % 2 === 0 ? 3 : 2;
-            if (tearY < screen.height) {
-              ink(...tearColor, tearAlpha);
-              $.box(Math.floor(leftTearX), Math.floor(tearY + tearDriftY), tearSize, tearSize + 1);
-              $.box(Math.floor(rightTearX), Math.floor(tearY + tearDriftY), tearSize, tearSize + 1);
-            }
-          }
-
-          // Wailing open mouth with teeth
-          ink(60, 15, 15, 220);
-          box2x(5, 10, 6, 5);
-          ink(220, 100, 100, 180);
-          box2x(6, 13, 4, 1);
-          ink(255, 255, 255, 220);
-          box2x(6, 10, 4, 1);
-        }
-
-        // Sparks flying off the head (color matches emotion)
-        // WAY more particles when angry!
-        const sparkCount = emotionPhase === 0 ? 24 : 8;
-        for (let i = 0; i < sparkCount; i++) {
-          // Each spark has a phase offset for continuous emission
-          const sparkPhase = (motdFrame * 0.15 + i * 0.7) % 3; // 0-3 lifecycle
-          const sparkLife = sparkPhase / 3; // 0-1 normalized
-
-          // Sparks fly upward and outward - more spread when angry
-          const spreadFactor = emotionPhase === 0 ? 0.4 : 0.25;
-          const sparkAngle = -Math.PI / 2 + (i - sparkCount / 2) * spreadFactor + Math.sin(motdFrame * 0.1 + i) * 0.15;
-          const sparkSpeed = emotionPhase === 0 ? (20 + i * 2) : (15 + i * 3);
-          const sparkDist = sparkLife * sparkSpeed;
-
-          // Start from top of head (center-top of face)
-          const sparkStartX = faceX + scaledSize / 2;
-          const sparkStartY = faceY;
-
-          const sparkX = sparkStartX + Math.cos(sparkAngle) * sparkDist + Math.sin(motdFrame * 0.2 + i) * 3;
-          const sparkY = sparkStartY + Math.sin(sparkAngle) * sparkDist - sparkLife * 8; // extra upward drift
-
-          // Spark colors match emotion
-          let sparkColors;
-          if (emotionPhase === 0) {
-            // VERY RED sparks for angry
-            sparkColors = [[255, 0, 0], [255, 50, 0], [255, 100, 0], [255, 30, 30]];
-          } else if (emotionPhase === 1) {
-            // Yellow sparks for sad
-            sparkColors = [[255, 220, 50], [255, 200, 80], [255, 240, 100], [230, 180, 40]];
-          } else {
-            sparkColors = [[80, 200, 255], [100, 220, 255], [150, 230, 255], [120, 210, 255]];
-          }
-          const sparkColorIdx = (i + Math.floor(motdFrame * 0.1)) % sparkColors.length;
-          const sparkColor = sparkColors[sparkColorIdx];
-
-          // Fade out as spark ages
-          const sparkAlpha = Math.floor((1 - sparkLife) * 255);
-
-          // Spark size shrinks as it ages
-          const sparkSize = Math.max(1, Math.floor((1 - sparkLife * 0.7) * 3));
-
-          if (sparkAlpha > 20) {
-            ink(...sparkColor, sparkAlpha).box(
-              Math.floor(sparkX),
-              Math.floor(sparkY),
-              sparkSize,
-              sparkSize
-            );
-          }
-        }
-
-        // Words floating laterally off BOTH sides - mood-dependent
-        // emotionPhase: 0 = ANGRY, 1 = SAD, 2 = CRYING
-        const moodWords = ["GRRR!", "sigh...", "HELP!"];
-        const moodWord = moodWords[emotionPhase] || "HELP!";
-        const numWordsPerSide = 3;
-        // Sourced from the face position (words emerge from the kid)
-        const wordOriginX = faceX + scaledSize / 2;
-        const wordOriginY = faceY + scaledSize / 2;
-
-        // Mood-based color palettes
-        const moodLeftColors = [
-          [[255, 80, 80], [255, 120, 60], [200, 50, 50], [255, 100, 100]],    // Angry: reds
-          [[140, 140, 180], [160, 160, 200], [120, 120, 160], [180, 180, 220]], // Sad: muted blues/grays
-          [[100, 200, 255], [150, 100, 255], [50, 255, 200], [180, 150, 255]] // Crying: cool blues
-        ];
-        const moodRightColors = [
-          [[255, 60, 60], [255, 100, 40], [220, 40, 40], [255, 80, 80]],      // Angry: reds
-          [[160, 160, 190], [140, 140, 170], [180, 180, 210], [130, 130, 160]], // Sad: muted blues/grays
-          [[255, 150, 100], [255, 200, 50], [255, 100, 150], [255, 180, 80]]  // Crying: warm oranges
-        ];
-        const leftColors = moodLeftColors[emotionPhase] || moodLeftColors[2];
-        const rightColors = moodRightColors[emotionPhase] || moodRightColors[2];
-
-        // Mood-based motion parameters
-        const moodSpeed = [0.055, 0.025, 0.035][emotionPhase] || 0.035;       // Angry fast, sad slow
-        const moodWaveAmp = [2, 8, 5][emotionPhase] || 5;                      // Sad droopy, angry tight
-        const moodShake = [3, 0.5, 1][emotionPhase] || 1;                      // Angry shaky, sad still
-        const moodDrift = [2, 12, 6][emotionPhase] || 6;                       // Sad sinks more
-
-        // RIGHT side words - fixed origin, independent of head
-        for (let w = 0; w < numWordsPerSide; w++) {
-          const wordPhase = ((motdFrame * moodSpeed + w * 0.85) % 3) / 3;
-
-          const startX = wordOriginX + 15; // Fixed offset from center
-          const startY = wordOriginY + w * 4;
-
-          const floatDist = wordPhase * 80;
-          // Sad: droop down; Angry: jitter; Crying: wave
-          const waveY = emotionPhase === 1
-            ? wordPhase * moodWaveAmp + Math.sin(wordPhase * Math.PI) * 3  // Sad droops
-            : Math.sin(wordPhase * Math.PI * 2 + w) * moodWaveAmp;
-
-          const wordX = startX + floatDist;
-          const wordY = startY + waveY + (emotionPhase === 1 ? wordPhase * moodDrift : -wordPhase * moodDrift);
-
-          const alpha = Math.floor((1 - wordPhase * 0.85) * 255);
-          // Scale from 0.3 to 1.5 as it moves outward
-          const wordScale = 0.3 + wordPhase * 1.2;
-
-          if (alpha > 20) {
-            let coloredWord = "";
-            for (let i = 0; i < moodWord.length; i++) {
-              const colorIdx = Math.floor((i + motdFrame * 0.12 + w * 2) % rightColors.length);
-              const c = rightColors[colorIdx];
-              coloredWord += `\\${c[0]},${c[1]},${c[2]},${alpha}\\${moodWord[i]}`;
-            }
-
-            const shakeX = Math.sin(motdFrame * 0.2 + w) * moodShake;
-            const shakeY = Math.cos(motdFrame * 0.25 + w) * moodShake;
-            const wx = Math.floor(wordX + shakeX);
-            const wy = Math.floor(wordY + shakeY);
-
-            // Shadow passes for clarity
-            const shadowAlpha = Math.min(alpha, 180);
-            ink(0, 0, 0).write(
-              `\\0,0,0,${shadowAlpha}\\${moodWord}`,
-              { x: wx + 2, y: wy + 2, size: wordScale }
-            );
-            ink(0, 0, 0).write(
-              `\\0,0,0,${Math.floor(shadowAlpha * 0.6)}\\${moodWord}`,
-              { x: wx + 1, y: wy + 1, size: wordScale }
-            );
-            // Main colored word
-            ink(255, 255, 255).write(
-              coloredWord,
-              { x: wx, y: wy, size: wordScale }
-            );
-          }
-        }
-
-        // LEFT side words (float leftward, fixed origin)
-        const wordWidth = moodWord.length * 6;
-        for (let w = 0; w < numWordsPerSide; w++) {
-          const wordPhase = ((motdFrame * (moodSpeed * 1.08) + w * 0.9 + 0.3) % 3) / 3;
-
-          const startX = wordOriginX - 15 - wordWidth * 0.3; // Fixed offset from center
-          const startY = wordOriginY + w * 4;
-
-          const floatDist = wordPhase * 80;
-          const waveY = emotionPhase === 1
-            ? wordPhase * moodWaveAmp + Math.sin(wordPhase * Math.PI + 1) * 3
-            : Math.sin(wordPhase * Math.PI * 2 + w + 1) * moodWaveAmp;
-
-          const wordX = startX - floatDist - wordPhase * wordWidth * 0.7; // Account for growing text width
-          const wordY = startY + waveY + (emotionPhase === 1 ? wordPhase * moodDrift : -wordPhase * moodDrift);
-
-          const alpha = Math.floor((1 - wordPhase * 0.85) * 255);
-          const wordScale = 0.3 + wordPhase * 1.2;
-
-          if (alpha > 20) {
-            let coloredWord = "";
-            for (let i = 0; i < moodWord.length; i++) {
-              const colorIdx = Math.floor((i + motdFrame * 0.12 + w * 2) % leftColors.length);
-              const c = leftColors[colorIdx];
-              coloredWord += `\\${c[0]},${c[1]},${c[2]},${alpha}\\${moodWord[i]}`;
-            }
-
-            const shakeX = Math.sin(motdFrame * 0.22 + w) * moodShake;
-            const shakeY = Math.cos(motdFrame * 0.27 + w) * moodShake;
-            const wx = Math.floor(wordX + shakeX);
-            const wy = Math.floor(wordY + shakeY);
-
-            // Shadow passes for clarity
-            const shadowAlpha = Math.min(alpha, 180);
-            ink(0, 0, 0).write(
-              `\\0,0,0,${shadowAlpha}\\${moodWord}`,
-              { x: wx + 2, y: wy + 2, size: wordScale }
-            );
-            ink(0, 0, 0).write(
-              `\\0,0,0,${Math.floor(shadowAlpha * 0.6)}\\${moodWord}`,
-              { x: wx + 1, y: wy + 1, size: wordScale }
-            );
-            // Main colored word
-            ink(255, 255, 255).write(
-              coloredWord,
-              { x: wx, y: wy, size: wordScale }
-            );
-          }
-        }
-      }
+      const live = (b) => b && !b.btn.disabled && b.btn.box;
+      const caret = $.system.prompt.input?.prompt?.pos?.(undefined, true);
+      const targets = [];
+      const add = (key, label, box) => box && targets.push({ key, label, box });
+      add("signup", "sign up!", live(signup));
+      add("login", "log in", live(login));
+      add("profile", "your page", live(profile));
+      if (caret?.x !== undefined) add("type", "type here", { x: caret.x, y: caret.y, w: caret.w || 6, h: caret.h || 10 });
+      add("notepat", "play notes", live(notepatBtn));
+      add("give", "support AC", live(subscribersBtn));
+      add("commit", "what's new", live(commitBtn));
+      add("wallet", "wallet", live(walletBtn));
+      decemberBaby.paint($, targets, { signedOut: !!live(signup) });
     }
   }
 
@@ -8193,6 +7846,7 @@ function softGlow($, box, color, strength = 1, R = 9) {
 
 // 🧮 Sim
 function sim($) {
+  decemberBaby.sim($); // The glass stops glowing once the baby is gone.
   // The curtain caret animates every frame while it is on screen.
   if (curtainAnimating) {
     curtainAnimating = false; // Set again by the next paint that draws it.
@@ -9466,6 +9120,7 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
+  decemberBaby.rest(api);
   if (api?.send) raxBtn?.removeFromDom(api, "rax-entry");
   raxBtn = undefined;
   promptAway = true; // a word being drawn stays in the store for the way back

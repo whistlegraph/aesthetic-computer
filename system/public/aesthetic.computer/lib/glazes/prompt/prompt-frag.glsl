@@ -40,6 +40,7 @@ uniform vec3 lightDirection;
 uniform vec3 bgColor;
 uniform vec3 lightColor;
 uniform vec4 hud; // The fps HUD's box in the image, as uv (x, y, w, h); w 0 is none.
+uniform vec4 glow; // A glow on the glass, as uv (x, y, radius, hue); radius 0 is none, hue >= 1 rings it.
 
 vec3 normLightDirection;
 
@@ -349,6 +350,20 @@ void main()
 
     // Daylight treats the image as ink on light paper through the same glaze.
     if (iDay > 0.5) color = mix(1.0 - src, 1.0 - color, 0.35);
+
+    // 👶 December Baby's light: a soft glow of its mood's hue where it
+    // stands, a slow pulse, and for an angel a ring of light around it.
+    if (glow.z > 0.0) {
+        vec2 d = (clean - glow.xy) * vec2(iResolution.x / iResolution.y, 1.0);
+        float r = glow.z;
+        float g = exp(-dot(d, d) / (r * r));
+        float angel = step(1.0, glow.w);
+        vec3 tint = mix(clamp(abs(fract(fract(glow.w) + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0), vec3(1.0), 0.35);
+        float edge = (length(d) - r * 0.9) / (r * 0.12);
+        float ring = angel * exp(-edge * edge);
+        float pulse = 0.85 + 0.15 * sin(tt * 5.0);
+        color = 1.0 - (1.0 - color) * (1.0 - tint * (g * 0.22 * pulse + ring * 0.3));
+    }
 
     // Premultiplied out: opaque pixels are exactly the old glaze; a veil
     // keeps a little more of the glaze than its own alpha, so the look reads

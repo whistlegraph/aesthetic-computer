@@ -5,6 +5,7 @@ struct Frame {
   time: f32,
   day: f32,
   hud: vec4f, // The fps HUD's box in the image, as uv (x, y, w, h); w 0 is none.
+  glow: vec4f, // A glow on the glass, as uv (x, y, radius, hue); radius 0 is none, hue ≥ 1 rings it.
 };
 @group(0) @binding(0) var image: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> frame: Frame;
@@ -94,6 +95,23 @@ fn wrapped(uv: vec2f, texel: vec2f, seconds: f32) -> vec4f {
   return vec4f(color * src.a, src.a);
 }
 
+// 👶 December Baby's light: a soft glow of its mood's hue where it stands, a
+// slow pulse, and for an angel a ring of light around it. Screen-blended, so
+// it only ever brightens the glass.
+fn glowAt(color: vec3f, uv: vec2f, seconds: f32) -> vec3f {
+  if frame.glow.z <= 0.0 { return color; }
+  let d = (uv - frame.glow.xy) * vec2f(frame.size.x / frame.size.y, 1.0);
+  let r = frame.glow.z;
+  let g = exp(-dot(d, d) / (r * r));
+  let angel = step(1.0, frame.glow.w);
+  let hue = fract(frame.glow.w);
+  let tint = mix(saturate(abs(fract(hue + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0), vec3f(1.0), 0.35);
+  let band = (length(d) - r * 0.9) / (r * 0.12);
+  let ring = angel * exp(-band * band);
+  let pulse = 0.85 + 0.15 * sin(seconds * 5.0);
+  return 1.0 - (1.0 - color) * (1.0 - tint * (g * 0.22 * pulse + ring * 0.3));
+}
+
 @fragment fn fragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let uv = pos.xy / frame.size;
   let texel = 1.0 / vec2f(textureDimensions(image));
@@ -162,6 +180,7 @@ fn wrapped(uv: vec2f, texel: vec2f, seconds: f32) -> vec4f {
   color *= 1.0 + 0.06 * smoothstep(0.0, 0.12, bar) * (1.0 - smoothstep(0.12, 0.3, bar));
   color = saturate(color + (noise(fragCoord + fract(seconds * 7.0) * 289.0) - 0.5) * 0.012);
   if day > 0.5 { color = mix(1.0 - src, 1.0 - color, 0.35); }
+  color = glowAt(color, sampleUV, seconds);
   let alpha = pow(smear.a, 1.1);
   return vec4f(color * alpha, alpha);
 }

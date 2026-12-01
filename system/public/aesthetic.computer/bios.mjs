@@ -16239,6 +16239,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
 
+    // 👶 December Baby's light on the prompt's glass (lib/december-baby.mjs).
+    if (type === "glaze:glow") {
+      Glaze.glow?.(content);
+      return;
+    }
+
     if (type === "fps:hud") {
       setFpsHud(content?.toggle ? !fpsHud.on : content?.on);
       return;

@@ -32,6 +32,7 @@ uniforms.prompt = {
   "3f:lightColor": [1, 1, 1], // r, g, b
   "3f:lightDirection": [0, -1, -0.05], // x, y, z — overhead; the shader sways it evenly to either side and tips it with the breath
   "4f:hud": [0, 0, 0, 0], // the fps HUD's box in the image, as uv (x, y, w, h); set live
+  "4f:glow": [0, 0, 0, 0], // a glow on the glass, as uv (x, y, radius, hue); hue ≥ 1 rings it; set live
   "3f:bgColor": [0.035, 0.05, 0.11], // r, g, b — a blue night
   //"3f:bgColor": [0.084, 0.0533, 0.078], // r, g, b — the old plum
   //"3f:bgColor": [0.1, 0.1, 0.1], // r, g, b,

@@ -511,6 +511,10 @@ export function unfreeze() {
 // the prompt off its compact path, and the HUD must not change what it measures.
 let hudBox = [0, 0, 0, 0];
 export function hud(box) { hudBox = box || [0, 0, 0, 0]; }
+// A glow on the glass, [x, y, radius, hue] in image uv (radius 0 is none);
+// set the same way as the HUD's box, off the dynamic uniforms.
+let glowSpot = [0, 0, 0, 0];
+export function glow(spot) { glowSpot = spot || [0, 0, 0, 0]; }
 
 // Set dynamic uniform values that override static ones
 export function setDynamicUniform(uniformIdentifier, value) {
@@ -611,6 +615,7 @@ export function render(time, mouse, day = false) {
 
   glaze.setCustomUniforms(locations, gl);
   if (locations.hud) gl.uniform4f(locations.hud, ...hudBox);
+  if (locations.glow) gl.uniform4f(locations.glow, ...glowSpot);
   if (compactPrompt) {
     gl.uniform1i(locations.fogIterations, 6);
     gl.uniform1i(locations.shadowIterations, 2);

@@ -34,6 +34,7 @@ export async function on(w, h, rect, width, height, wrapper, type, ready) {
     if (request !== next) return;
     gpu = renderer;
     gpu.hud(hudBox);
+    gpu.glow(glowSpot);
     gpu.resize(...args);
     ready();
   } catch (error) {
@@ -64,6 +65,14 @@ export function hud(box) {
   hudBox = box || [0, 0, 0, 0];
   gpu?.hud(hudBox);
   legacy.hud(hudBox);
+}
+// A glow on the glass, as [x, y, radius, hue] in image uv, or null; a hue
+// of 1 or more also draws a ring (December Baby as an angel).
+let glowSpot = [0, 0, 0, 0];
+export function glow(spot) {
+  glowSpot = spot || [0, 0, 0, 0];
+  gpu?.glow(glowSpot);
+  legacy.glow(glowSpot);
 }
 export function clear() { if (gpu) gpu.clear(); else legacy.clear(); }
 export function unfreeze() { if (gpu) gpu.unfreeze(); else if (!pending || failed) legacy.unfreeze(); }
