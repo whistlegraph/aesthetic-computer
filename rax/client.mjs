@@ -909,7 +909,8 @@ setInterval(async () => {
   if (now && now !== bootRevision && !sheetOpen) location.reload();
 }, 30000);
 // 🔄 A console follows new code by itself (2026-11-30, @jeffrey: "pick up deploys!!!!"): every few seconds it reads the page's import map, whose modules carry the stamps of the files served, and when one has changed (a deploy of rax's pages, which restarts nothing and so drops no socket; or a LAN development server's working-tree edit) it loads again, at a moment the pad has been let alone for a second and a half.
-if (consoleMode) {
+// (…and a page with ?follow in its address, on a machine being developed at: 2026-11-30, @jeffrey "lets switch development to here".)
+if (consoleMode || query.has('follow')) {
   const selector = 'script[type="importmap"]';
   const bootMap = document.querySelector(selector)?.textContent;
   async function watchDevelopment() {
