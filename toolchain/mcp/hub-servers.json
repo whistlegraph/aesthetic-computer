@@ -56,6 +56,41 @@
       "args": [
         "plugins/illy/scripts/illy-mcp.mjs"
       ]
+    },
+    "slack": {
+      "type": "stdio",
+      "command": "bash",
+      "args": [
+        "toolchain/mcp/slack-mcp.sh"
+      ]
+    },
+    "instagram": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "slab/bin/instagram-mcp.mjs"
+      ]
+    },
+    "photo": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "slab/bin/photo-mcp.mjs"
+      ]
+    },
+    "choir": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "toolchain/mcp/choir-mcp.mjs"
+      ]
+    },
+    "sotce": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "toolchain/mcp/sotce-mcp.mjs"
+      ]
     }
   }
 }

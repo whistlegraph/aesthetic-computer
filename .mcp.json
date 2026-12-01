@@ -14,43 +14,10 @@
         "xbox/live/coach.mjs"
       ]
     },
-    "slack": {
-      "type": "stdio",
-      "command": "bash",
-      "args": [
-        "toolchain/mcp/slack-mcp.sh"
-      ]
-    },
-    "instagram": {
-      "type": "stdio",
-      "command": "node",
-      "args": [
-        "slab/bin/instagram-mcp.mjs"
-      ]
-    },
-    "photo": {
-      "type": "stdio",
-      "command": "node",
-      "args": [
-        "slab/bin/photo-mcp.mjs"
-      ]
-    },
     "venue": {
       "command": "node",
       "args": [
         "toolchain/mcp/ac-venue-mcp.mjs"
-      ]
-    },
-    "choir": {
-      "command": "node",
-      "args": [
-        "toolchain/mcp/choir-mcp.mjs"
-      ]
-    },
-    "sotce": {
-      "command": "node",
-      "args": [
-        "toolchain/mcp/sotce-mcp.mjs"
       ]
     },
     "aesel": {
