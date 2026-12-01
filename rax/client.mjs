@@ -5556,7 +5556,7 @@ function step(now, xr) {
     held: {
       keys: [...keys],
       pad: controller.layout !== 'standard' ? controller.held : [
-        ...['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3'].filter((_, i) => controller.previous[i]),
+        ...['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3'].filter((_, i) => controller.previous[i]),
         ...(gamepad.fwd || gamepad.right ? ['LS'] : []),
         ...(gamepad.lookX || gamepad.lookY ? ['RS'] : []),
       ],

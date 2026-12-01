@@ -25,6 +25,7 @@ export const BUTTONS = {
   RT: { fill: 0x5a5f70, ink: 0xffffff },
   LT: { fill: 0x5a5f70, ink: 0xffffff },
   L3: { fill: 0x5a5f70, ink: 0xffffff },
+  R3: { fill: 0x5a5f70, ink: 0xffffff }, // (the debug chord's other half, 2026-11-30)
   LS: { fill: 0x5a5f70, ink: 0xffffff },
   RS: { fill: 0x5a5f70, ink: 0xffffff },
   START: { fill: 0x5a5f70, ink: 0xffffff },
@@ -109,7 +110,7 @@ export function hintSpans(line, color = THEME.text, own = false) {
   const spans = [];
   let at = 0;
   if (layout !== 'standard' && !own) line = padHint(line, layout);
-  for (const m of line.matchAll(/\[(LB|LT|RB|RT|L3|LS|RS|START|BACK|D[<>^v+HV]|[ABCXYZLR])\]|\{([^}]+)\}/g)) {
+  for (const m of line.matchAll(/\[(LB|LT|RB|RT|L3|R3|LS|RS|START|BACK|D[<>^v+HV]|[ABCXYZLR])\]|\{([^}]+)\}/g)) {
     if (m.index > at) spans.push({ text: line.slice(at, m.index), color });
     if (m[1]) spans.push({ badge: m[1] });
     else spans.push({ cap: m[2] });
