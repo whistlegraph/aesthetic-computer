@@ -5493,9 +5493,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const login = pair && !face && !scheme ? joinCode(pair.url, ErrorCorrectLevel.L) : null;
       if ((login || (!others.length && self)) && !scheme) {
         const cells = login || inviteCode, n = cells?.length || 0;
-        const unit = hud.unit, rim = 4 * unit, captionH = 23 * unit;
-        // Four white modules on every side. Scale the QR independently of the type.
-        const across = n + 8;
+        const unit = hud.unit, rim = 2 * unit, captionH = 18 * unit;
+        const quiet = 2, across = n + 2 * quiet;
         const module = Math.min(Math.max(2, Math.ceil(3 * pixel)),
           Math.floor((W * 0.32 - 2 * rim) / across),
           Math.floor((H * 0.48 - 2 * rim - captionH) / across));
@@ -5520,27 +5519,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 if (!row[c]) { c++; continue; }
                 const first = c++;
                 while (c < n && row[c]) c++;
-                box(rim + (first + 4) * module, qrFoot + (n + 3 - r) * module,
+                box(rim + (first + quiet) * module, qrFoot + (n + quiet - 1 - r) * module,
                   (c - first) * module, module, 0x10131c, 0.000001);
               }
             });
             for (const edge of [0, width - 2 * unit]) {
-              for (let i = 0; i < 3; i++) box(edge, (7 + i * 4) * unit, 2 * unit, 2 * unit, 0xe7b875, 0.000002);
+              for (let i = 0; i < 3; i++) box(edge, (4 + i * 4) * unit, 2 * unit, 2 * unit, 0xe7b875, 0.000002);
             }
             // Route a contact on each side to a plated via beside the caption.
             for (const side of [0, 1]) {
               const pad = (x, y, w, h, ink) => box(side ? width - (x + w) * unit : x * unit,
                 y * unit, w * unit, h * unit, ink, 0.000001);
-              pad(2, 11, 3, 1, 0x527e79);
-              pad(5, 12, 1, 1, 0x527e79);
-              pad(6, 13, 2, 2, 0xe7b875);
+              pad(2, 8, 2, 1, 0x527e79);
+              pad(4, 9, 1, 1, 0x527e79);
+              pad(5, 10, 1, 1, 0xe7b875);
             }
             box(rim, captionH, width - 2 * rim, unit, 0x397572, 0.000002);
             for (const { letters, wordWidth, firstLine } of login ? loginLines : inviteLines) {
               const x0 = Math.floor((width - wordWidth * unit) / 2) + unit;
               const ink = firstLine ? 0xa5e5d7 : 0xffce91;
               for (const letter of letters) for (const [x, y] of letter)
-                box(x0 + x * unit, (3 + y) * unit, unit, unit, ink, 0);
+                box(x0 + x * unit, (1 + y) * unit, unit, unit, ink, 0);
             }
           });
           projector.overlay(m, W, H);
