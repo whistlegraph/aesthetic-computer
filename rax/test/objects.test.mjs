@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { guestName } from '../guest-name.mjs';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -80,6 +82,35 @@ test('prompt editing never leaks WASD into movement', () => {
   p.key({ key: 'Escape' });
   assert.equal(p.open, false);
 });
+test('existing and concurrent drone identities reserve permanent names for the whole world', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'rax-drone-names-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new ObjectStore(dir);
+  await store.load();
+  const owners = new Map();
+  let first, second;
+  for (let i = 0; !second; i++) {
+    const owner = `legacy-${i}`, base = guestName(owner);
+    if (owners.has(base)) { first = owners.get(base); second = owner; }
+    else owners.set(base, owner);
+  }
+  const tokens = ['a'.repeat(64), 'b'.repeat(64)];
+  await store.transact(data => {
+    for (const [i, token] of tokens.entries())
+      data.owners[createHash('sha256').update(token).digest('hex')] = [first, second][i];
+  });
+  const [b, a, again] = await Promise.all([store.identity(tokens[1]), store.identity(tokens[0]), store.identity(tokens[1])]);
+  assert.equal(a.droneName, guestName(first) + '-1');
+  assert.equal(b.droneName, guestName(first) + '-2');
+  assert.deepEqual(again, b);
+  const fresh = await Promise.all(Array.from({ length: 257 }, () => store.identity()));
+  assert.equal(new Set([a, b, ...fresh].map(id => id.droneName)).size, 259);
+  const reloaded = new ObjectStore(dir);
+  await reloaded.load();
+  assert.deepEqual(await reloaded.identity(tokens[1]), b);
+  assert.deepEqual(await reloaded.identity(fresh[0].token), fresh[0]);
+});
+
 test('ownership and immutable versions survive restart; stale and foreign edits fail', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-objects-'));
   try {

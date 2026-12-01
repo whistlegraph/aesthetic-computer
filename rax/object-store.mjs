@@ -1,4 +1,5 @@
 import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './item-words.mjs';
+import { guestName } from './guest-name.mjs';
 import { rackFor } from './armory.mjs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
@@ -112,15 +113,42 @@ export class ObjectStore {
     this.queue = task.catch(() => {});
     return task;
   }
-  identity(token) {
+  // Home issues names for the whole world, including satellite rooms. Both
+  // the reservation and the owner token are committed by the same transaction.
+  identity(token, freshToken) {
+    const key = typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) ? digest(token) : null;
+    const known = key && this.data.owners[key];
+    if (known && this.data.droneNames?.[known])
+      return Promise.resolve({ owner: known, token, droneName: this.data.droneNames[known] });
     return this.transact((data) => {
-      if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) && data.owners[digest(token)])
-        return { owner: data.owners[digest(token)], token };
-      if (Object.keys(data.owners).length >= 10000) throw Error('Identity capacity reached');
-      const fresh = randomBytes(32).toString('hex'),
-        owner = randomUUID();
-      data.owners[digest(fresh)] = owner;
-      return { owner, token: fresh };
+      const reserve = (owner) => {
+        const base = guestName(owner);
+        const serial = (data.droneSerials[base] || 0) + 1;
+        data.droneSerials[base] = serial;
+        data.droneNames[owner] = `${base}-${serial}`;
+      };
+      if (!data.droneNames) {
+        data.droneNames = {};
+        data.droneSerials = {};
+        // Old owner tokens keep their identities. Allocate in issuance order
+        // so reconnect order cannot change an existing drone's number.
+        for (const owner of Object.values(data.owners)) if (!data.droneNames[owner]) reserve(owner);
+      }
+      let owner = key && data.owners[key];
+      if (!owner) {
+        // A satellite supplies its own random issuance token so a lost reply
+        // can be retried on the host link without reserving a second name.
+        token = freshToken || randomBytes(32).toString('hex');
+        const freshKey = digest(token);
+        owner = data.owners[freshKey];
+        if (!owner) {
+          if (Object.keys(data.owners).length >= 10000) throw Error('Identity capacity reached');
+          owner = randomUUID();
+          data.owners[freshKey] = owner;
+          reserve(owner);
+        }
+      }
+      return { owner, token, droneName: data.droneNames[owner] };
     });
   }
   objects(room) {

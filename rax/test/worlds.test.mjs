@@ -18,7 +18,7 @@ const wait = async (f, what = 'it', ms = 4000) => {
   assert.fail(`waited too long for ${what}`);
 };
 
-async function twoHosts(t, { builderToken } = {}) {
+async function twoHosts(t, { builderToken, deaths } = {}) {
   const ports = {};
   const fetchPassage = async (host, receipt) => {
     const r = await fetch(`http://127.0.0.1:${ports[host]}/passage?receipt=${encodeURIComponent(receipt)}`);
@@ -32,7 +32,7 @@ async function twoHosts(t, { builderToken } = {}) {
   sat.server.listen(0, '127.0.0.1');
   await once(sat.server, 'listening');
   ports['sat.test'] = sat.server.address().port;
-  const home = createRaxServer({ ...common, stateDir: dirs[0], roomHosts: { e1n0: 'sat.test' }, selfHost: 'home.test', homeHost: 'home.test', builderToken,
+  const home = createRaxServer({ ...common, stateDir: dirs[0], roomHosts: { e1n0: 'sat.test' }, selfHost: 'home.test', homeHost: 'home.test', builderToken, deaths,
     linkURL: (host) => `ws://127.0.0.1:${ports[host]}/link` });
   await home.ready;
   home.server.listen(0, '127.0.0.1');
@@ -205,19 +205,36 @@ test('things built in the block on the other host are home\'s: seen there, and t
 });
 
 test('a page keeps only its home identity: building from the satellite is done as itself at home', async (t) => {
-  const { home, sat, connect, bodyOf } = await twoHosts(t);
+  const crashes = [];
+  const { home, sat, connect } = await twoHosts(t, { deaths: {
+    read: async () => 0, count: async () => 0,
+    countDrone: (name, kind) => crashes.push([name, kind]),
+  } });
   const a = await connect('home.test', 'lobby', 'walker-token', { stay: '1' });
   await wait(() => a.messages.some((m) => m.type === 'identity'), 'an identity at home');
-  const { owner, token } = a.messages.find((m) => m.type === 'identity');
+  const { owner, token, droneName } = a.messages.find((m) => m.type === 'identity');
   // The page brings its home token to the satellite.
   const ws = new WebSocket(`ws://127.0.0.1:${sat.server.address().port}/play?` + new URLSearchParams({ room: 'e1n0', protocol: (await import('../world.mjs')).PROTOCOL, account: '1', stay: '1' }));
   const msgs = [];
   ws.on('message', (raw) => msgs.push(JSON.parse(raw)));
   await once(ws, 'open');
   t.after(() => ws.close());
-  ws.send(JSON.stringify({ type: 'identity', token }));
+  ws.send(JSON.stringify({ type: 'identity', token, surface: 'ff1' }));
   ws.send(JSON.stringify({ type: 'account', accessToken: 'walker-token' }));
   await wait(() => [...(sat.rooms.get('e1n0')?.sessions.values() || [])].some((m) => m.homeToken === token), 'the satellite keeps the home token');
+  await wait(() => msgs.some(m => m.type === 'identity'), 'home reserves the name for the satellite');
+  const identity = msgs.find(m => m.type === 'identity');
+  assert.deepEqual([identity.droneName, identity.owner, identity.token], [droneName, owner, token]);
+  assert.equal(identity.homeIdentity, true);
+  await wait(() => msgs.some(m => m.type === 'presence' && m.self?.name === droneName), 'same public drone name on both hosts');
+  await wait(() => msgs.some(m => m.type === 'presence' && m.self?.surface === 'ff1' && m.self.handle === 'walker'), 'FF1 with a verified handle');
+  const list = await (await fetch(`http://127.0.0.1:${sat.server.address().port}/people`)).json();
+  assert.deepEqual(list.ff1Sessions, [{ drone: droneName, handle: 'walker', room: 'e1n0' }]);
+  ws.send(JSON.stringify({ type: 'take-drone' }));
+  await wait(() => msgs.some(m => m.type === 'presence' && m.self?.drone), 'FF1 is in drone mode');
+  ws.send(JSON.stringify({ type: 'crash', x: 0, y: 0, z: 0, drone: 'another-drone-1' }));
+  await wait(() => crashes.length, 'the home ledger counted the satellite crash');
+  assert.deepEqual(crashes, [[droneName, 'crash']]);
   // What home makes of it is the same owner the page has at home.
   assert.equal((await home.store.identity(token)).owner, owner);
 });

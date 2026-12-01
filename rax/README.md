@@ -541,6 +541,13 @@ macOS uses fullscreen on the current desktop so switching panes retains focus.
 `node rax/test/rig.mjs --layout-only --accounts --controls` checks duplicate-handle
 spectating and simulated controller input through the native app.
 
+Home reserves each browser profile a permanent drone name (for example,
+`velvet-vole-2`). The number distinguishes profiles with the same two words.
+Reconnects and satellite rooms use the same reservation. Clearing the profile’s
+Rax identity starts a new drone. Presence and walk reports show the drone name
+and mark clients that identify themselves as FF1 artwork players. Older
+unnumbered crash totals remain under their original names.
+
 ### Feral File Art Computer
 
 The `rax-dev` MCP uses Node 22+ and `ff-cli` 4.3.0. Configure the FF1 with
@@ -548,7 +555,7 @@ The `rax-dev` MCP uses Node 22+ and `ff-cli` 4.3.0. Configure the FF1 with
 `ff-cli device add --name art-computer --host http://<device-ip>:1111 --id <FF1-ID>`.
 Set `RAX_FF1_DEVICE` if you use a different name.
 
-- `rax_ff1_status` checks device identity, FF OS version and playback. Render status 2 means the player loaded the item. Verify Rax drew the world on the TV.
+- `rax_ff1_status` checks device identity, FF OS version and playback. For production playback it also lists drone names, handles, and rooms reported by FF1 clients on the production host. Render status 2 means the player loaded the item. Verify Rax drew the world on the TV.
 - `rax_ff1_play` displays a signed 24-hour Rax playlist. `atBoot: true` also saves it as startup content using the FF1’s open LAN control. Confirm startup on the next boot.
 - For development, set `RAX_FF1_DEV_URL` to a Rax server the device can reach and call `rax_ff1_play` with `development: true`. Use HTTPS for browser gamepad tests. The production sign-in QR requires a production Rax socket.
 - The FF1 artwork player automatically uses console controls. Other kiosks can set `window.raxConsole = true` before Rax loads. For a browser test, `?console=1` enables the console layout and `?console=0` restores windowed controls.

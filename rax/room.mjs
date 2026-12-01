@@ -1,4 +1,3 @@
-import { guestName } from './guest-name.mjs';
 import { Match } from './match.mjs';
 import { MAX_PLAYERS } from './world.mjs';
 
@@ -25,6 +24,7 @@ export class Room {
       handle: null,
       colors: null,
       owner: null,
+      droneName: null,
       ready: !pending,
       welcomed: false,
     };
@@ -126,7 +126,8 @@ export class Room {
       seat: r.seat,
       role: r.seat < 0 ? 'spectator' : 'player',
       handle: r.handle,
-      name: r.owner ? guestName(r.owner) : null, // 🚁 (a handle's drone has its own name too, 2026-11-30: its deaths are counted under it)
+      ...(r.ff1 && { surface: 'ff1' }),
+      name: r.droneName, // 🚁 (a handle's drone has its own name too, 2026-11-30: its deaths are counted under it)
       colors: r.colors,
       owner: r.owner,
     };

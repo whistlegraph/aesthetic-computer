@@ -19,15 +19,14 @@
 // reads alone. A frame in which nothing moved is not written: a gap means the
 // body held its last pose.
 //
-// `v` names one visit (a connection). `g` is the start of a guest's owner id:
-// two guests can share one of the 256 two-word names. Days older than
+// `v` names one visit. `drone` is the name reserved at home. Older entries
+// have a two-word name and an eight-character guest prefix. Days older than
 // `keepDays` are deleted. World state is not kept here (see
 // plans/rax-world-in-datomic.md): this is motion, that is fact.
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { guestName } from './guest-name.mjs';
 import { HZ } from './world.mjs';
 
 const FRAME = 2 * HZ; // ticks in a frame
@@ -105,10 +104,10 @@ export function createWalks({ directory, now = Date.now, keepDays = 35, flushMs 
       for (const r of room.sessions.values()) {
         if (!r.ready) continue;
         const v = visitFor(key, r);
-        if ((r.handle || r.owner) && (v.handle !== r.handle || v.owner !== r.owner || v.seat !== r.seat)) {
-          Object.assign(v, { handle: r.handle, owner: r.owner, seat: r.seat });
-          write(r.handle ? { e: 'who', v: v.id, handle: r.handle, seat: r.seat }
-            : { e: 'who', v: v.id, name: guestName(r.owner), g: r.owner.slice(0, 8), seat: r.seat });
+        if ((r.handle || r.owner) && (v.handle !== r.handle || v.owner !== r.owner || v.drone !== r.droneName || v.seat !== r.seat)) {
+          Object.assign(v, { handle: r.handle, owner: r.owner, drone: r.droneName, seat: r.seat });
+          write({ e: 'who', v: v.id, seat: r.seat, ...(r.handle && { handle: r.handle }),
+            ...(r.droneName && { drone: r.droneName }), ...(r.ff1 && { surface: 'ff1' }) });
         }
         const p = r.seat >= 0 && room.match.seats[r.seat]?.player;
         if (!p) { seal(v); continue; }
@@ -135,7 +134,7 @@ export function createWalks({ directory, now = Date.now, keepDays = 35, flushMs 
       // Attribute at input time. A later login on this socket never relabels it.
       write({ e: interacted ? 'control' : 'seen', v: v.id,
         ...(interacted && member.accountId && member.handle ? { handle: member.handle.toLowerCase() }
-          : interacted && member.ready && member.owner && !member.signedIn ? { g: member.owner.slice(0, 8) } : {}) });
+          : interacted && member.ready && member.droneName && !member.signedIn ? { drone: member.droneName, g: member.owner.slice(0, 8) } : {}) });
     },
     // 🎮 A pad in a visitor's hand, as it names itself: the list of kinds rax has met (pad-art.mjs draws the ones it knows).
     pad(key, member, said) {
@@ -199,6 +198,7 @@ export function readMotion(buffer, into = new Map()) {
 // connection opened before the reporting window. No motion files are needed.
 export function walkAudience(lines, since, until) {
   const measured = new Set(), controls = new Set(), guests = new Set(), handles = new Set();
+  const legacyGuests = new Set(), namedPrefixes = new Set();
   let unidentified = 0;
   for (const line of lines) {
     let row;
@@ -209,9 +209,11 @@ export function walkAudience(lines, since, until) {
     if (row.e !== 'control' || controls.has(row.v)) continue;
     controls.add(row.v);
     if (row.handle) handles.add(row.handle.toLowerCase());
-    else if (row.g) guests.add(row.g);
+    else if (row.drone) { guests.add(row.drone); if (row.g) namedPrefixes.add(row.g); }
+    else if (row.g) legacyGuests.add(row.g);
     else unidentified++;
   }
+  for (const prefix of legacyGuests) if (!namedPrefixes.has(prefix)) guests.add(prefix);
   return {
     measuredConnections: measured.size,
     connectionsWithInput: measured.size ? controls.size : null,
@@ -235,7 +237,9 @@ export function readWalks(lines, motion = new Map()) {
     v.end = Math.max(v.end, row.t);
     if (row.e === 'enter') v.room = row.room;
     if (row.e === 'who') {
-      v.who = row.handle ? '@' + row.handle : `${row.name} (${row.g})`;
+      if (row.drone) v.drone = row.drone;
+      if (row.surface) v.surface = row.surface;
+      v.who = row.handle ? '@' + row.handle : row.drone || (row.name ? `${row.name} (${row.g})` : null);
       v.guest = !row.handle;
       if (row.seat >= 0) v.seated = true;
     }

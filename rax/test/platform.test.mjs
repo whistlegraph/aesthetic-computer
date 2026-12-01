@@ -138,3 +138,21 @@ test('a whole marker moves around a responsive stack, or hides when the viewport
     assert.equal(placeMarker(w, h, { x: 30, y: 30, w: 26, h: 17 }, [{ x: 0, y: 0, w, h }]), null);
   }
 });
+
+test('billboard letters stay shaded outside the HUD, dither at its edge and disappear under it', async () => {
+  const { billboardInk } = await import('../hud.mjs');
+  const ink = [];
+  const paint = billboardInk(100, 80, [{ x: 30, y: 30, w: 40, h: 20 }], 1, 0.8)((...row) => ink.push(row));
+  // Screen x=31..40, y=39 lies inside the block. Mirrored model coordinates.
+  paint(10, 0, 0, 9, 1, 0xffffff);
+  assert.equal(ink.length, 0);
+  paint(30, 0, 0, 8, 1, 0xffffff);
+  assert.deepEqual(ink, [[30, 0, 0, 8, 1, 0xcccccc]]);
+  ink.length = 0;
+  paint(20, 0, 0, 7, 1, 0xffffff);
+  assert.ok(ink.length > 0 && ink.length < 7);
+  const stable = ink.slice();
+  ink.length = 0;
+  paint(20, 0, 0, 7, 1, 0xffffff);
+  assert.deepEqual(ink, stable);
+});

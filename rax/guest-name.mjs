@@ -1,5 +1,4 @@
-// A guest's name, from their server-issued identity: the same owner reads
-// the same name in every room, and two words beat "guest 1".
+// The two-word base of a drone name. ObjectStore reserves its number at home.
 const FIRST = ['moss', 'cobalt', 'amber', 'velvet', 'quartz', 'ember', 'dusk', 'mint',
   'tidal', 'paper', 'lunar', 'copper', 'neon', 'fern', 'opal', 'static'];
 const SECOND = ['newt', 'heron', 'comet', 'fox', 'moth', 'otter', 'lark', 'pike',

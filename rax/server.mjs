@@ -20,7 +20,6 @@ import { objectBoxes, distantBoxes } from './objects.mjs';
 import { worldMap, peopleNow } from './map.mjs';
 import { WEATHER_URL, CLEAR, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
-import { guestName } from './guest-name.mjs';
 import { atriumRoof, aloft, storeyWindows, towerSides, SLAB, clearOfCar, altitude, floorsNear, rideSeconds, rideEase, shutTicks, ROOF, roofOf, roofNumber, roofWalls, storeyAt, storeyOf, PARAPET } from './elevator.mjs';
 import { TowerStore, GROUND, floorRoom, isFloorRoom, carTo, carWalls, lobbyWalls, inCar, CAR_ARRIVAL, CAR, CAR_Z, LOBBY_FRONT, DOOR } from './tower.mjs';
 import { kioskPlan } from './kiosks-plan.mjs';
@@ -38,7 +37,7 @@ import { schemeFor } from './schemes.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
@@ -458,7 +457,7 @@ export function createRaxServer({
   const passages = new Map();
   // What a passage carries besides the place: who walked through it. The
   // room they left knew them, so the room they reach need not ask again.
-  const carry = (member) => ({ handle: member.handle || null, accountId: member.accountId || null,
+  const carry = (member) => ({ droneName: member.droneName, handle: member.handle || null, accountId: member.accountId || null,
     colors: member.colors || null, token: member.token || null });
   // 🔐 A token that verified a few minutes ago is not asked about again: a
   // reload or a new room would otherwise wait on two round trips every time.
@@ -684,13 +683,15 @@ export function createRaxServer({
           const p = m.handle && r.match.seats[m.seat]?.player;
           if (p) seated.push({ handle: m.handle, room, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
           // Someone looking on, if their eye was heard from in the last ten seconds.
-          else if (m.seat < 0 && m.look && Date.now() - m.look.at < 10000 && (m.handle || m.owner))
-            watching.push({ name: m.handle ? `${m.owner ? guestName(m.owner) + ' ' : ''}@${m.handle}` : guestName(m.owner), room, ...m.look });
+          else if (m.seat < 0 && m.look && Date.now() - m.look.at < 10000 && (m.handle || m.droneName))
+            watching.push({ name: m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName, room, ...m.look });
         }
       if (path === '/people') {
+        const ff1Sessions = [...connections].filter(m => m.ff1 && m.ready && m.welcomed && m.droneName)
+          .map(m => ({ drone: m.droneName, handle: m.handle, room: m.room.key }));
         res
           .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' })
-          .end(JSON.stringify(peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names })));
+          .end(JSON.stringify({ ...peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names }), ff1Sessions }));
         return;
       }
       res
@@ -905,13 +906,52 @@ export function createRaxServer({
     const text = JSON.stringify(message);
     for (const [ws, h] of links) if (h === host && ws.readyState === WebSocket.OPEN) ws.send(text);
   };
+  // One outstanding identity per live satellite client. Resend the same
+  // request if the home link returns before the client disconnects.
+  const pendingIdentities = new Map();
+  const worldIdentity = (ws, token) => {
+    if (!satellite) return store.identity(token);
+    const request = { type: 'reserve-drone', id: randomUUID(), token, fresh: randomBytes(32).toString('hex') };
+    return new Promise((resolve, reject) => {
+      const closed = () => {
+        pendingIdentities.delete(request.id);
+        reject(new Error('Client disconnected'));
+      };
+      ws.once('close', closed);
+      pendingIdentities.set(request.id, { request, finish(identity) {
+        ws.off('close', closed);
+        pendingIdentities.delete(request.id);
+        if (identity) resolve(identity);
+        else reject(new Error('Home identity unavailable'));
+      } });
+      sendTo(homeHost, request);
+    });
+  };
   const hearLink = (ws, host) => {
     links.set(ws, host);
+    if (satellite && host === homeHost)
+      for (const { request } of pendingIdentities.values()) ws.send(JSON.stringify(request));
     // 🧱 A satellite's rooms: what home keeps of them, said as the link opens.
     if (!satellite) for (const [room, h] of Object.entries(roomHosts)) if (h === host) sendTo(host, { type: 'objects', room, objects: store.stored(room) });
     ws.on('message', (raw) => {
       let m;
       try { m = JSON.parse(raw); } catch { return; }
+      if (!satellite && m?.type === 'reserve-drone' && typeof m.id === 'string' && /^[0-9a-f]{64}$/.test(m.fresh)) {
+        const reply = (identity) => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'reserved-drone', id: m.id, identity }));
+        };
+        void store.identity(m.token, m.fresh).then(reply, () => reply(null));
+        return;
+      }
+      if (!satellite && m?.type === 'drone-crash' && typeof m.owner === 'string') {
+        const name = store.data.droneNames?.[m.owner];
+        if (typeof name === 'string') void deaths?.countDrone?.(name, 'crash');
+        return;
+      }
+      if (satellite && host === homeHost && m?.type === 'reserved-drone') {
+        pendingIdentities.get(m.id)?.finish(m.identity);
+        return;
+      }
       // Only what that host keeps is believed of it.
       // 🎒 A thing of ours, carried to that host, left lying there: home again here.
       if (m?.type === 'home' && typeof m.id === 'string') {
@@ -1292,6 +1332,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (!mine || pass.room !== key || pass.until < Date.now()) return;
       passages.delete(receipt);
       for (const k of ['handle', 'accountId', 'colors', 'token']) if (pass[k] && !member[k]) member[k] = pass[k];
+      member.droneName ||= pass.droneName;
       member.owner ||= pass.owner; // the page's own word may still be on its way
       // (Looking on until now, with no account of the page's own: a screen a
       // phone signed in. The handle it brought seats it.)
@@ -1676,19 +1717,20 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (data?.type === 'identity' && !owner && !identifying) {
         identifying = true;
-        if (typeof data.token === 'string') member.homeToken = data.token; // (🌐 the page's identity at home, for building from a satellite)
+        member.ff1 = data.surface === 'ff1';
         member.linkId ||= randomUUID();
-        store
-          .identity(data.token)
+        worldIdentity(ws, data.token)
           .then((identity) => {
             owner = identity.owner;
             if (ws.readyState === WebSocket.OPEN && room.sessions.has(ws)) {
               member.owner = owner;
+              member.droneName = identity.droneName;
+              member.homeToken = identity.token;
               room.assign(member.handle);
               arrive();
               void refreshBraincells(ws, member);
             }
-            send(ws, { type: 'identity', ...identity });
+            send(ws, { type: 'identity', ...identity, homeIdentity: true });
           })
           .catch(() =>
             send(ws, { type: 'build-result', error: 'Identity unavailable' }),
@@ -2032,7 +2074,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const at = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, -50000, 50000), z: clamp(data.z, -4000, 4000) };
         room.match.emit('blast', { at, seat: -1 });
         room.match.emit('downed', { eye: (member.eye ||= randomUUID().slice(0, 8)), attacker: -1, at, crash: true, solid: !!data.solid }); // (🧱 flown into something built: it chips, view.mjs)
-        if (member.owner) void deaths?.countDrone?.(guestName(member.owner), 'crash');
+        if (member.droneName) {
+          if (satellite) sendTo(homeHost, { type: 'drone-crash', owner: member.owner });
+          else void deaths?.countDrone?.(member.droneName, 'crash');
+        }
         // 🧍 What it flew into takes the blow (2026-11-30, @jeffrey: "the drone impact should have ragdoll … and breakability"): a body within reach of the burst is knocked down, thrown back from it, and falls as a ragdoll (match.mjs damage → 'frag', client gore); a loose thing near it is thrown off the way the burst pushes.
         const m = room.match;
         m.seats.forEach((s, seat) => {
@@ -2250,7 +2295,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
         if (m.seat < 0 && m.eye && m.look && m.look.at > fresh)
-          eyes.push([m.eye, m.handle ? `${m.owner ? guestName(m.owner) + ' ' : ''}@${m.handle}` : m.owner ? guestName(m.owner) : '', m.look.x, m.look.y, m.look.z, m.look.yaw]); // (🚁 a handle's drone by its own name, and whose)
+          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw]); // (🚁 a handle's drone by its own name, and whose)
       if (!at) {
         // Standalone game rooms share local drones without joining the world lattice.
         if (eyes.length || room.beyondSeen) {

@@ -113,6 +113,31 @@ export function placeMarker(width, height, rect, regions, gap = 2) {
   return best;
 }
 
+// Fade billboard ink through a fixed four-by-four pattern at the edge of HUD
+// blocks. Whole glyph runs away from the HUD keep their usual geometry.
+const DITHER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+export function billboardInk(width, height, blocks, unit, light) {
+  const feather = 7 * unit;
+  return draw => (x, y, z, w, h, color) => {
+    const left = width / 2 - x - w, top = height / 2 - y - h;
+    const shade = (Math.round(((color >> 16) & 255) * light) << 16) |
+      (Math.round(((color >> 8) & 255) * light) << 8) | Math.round((color & 255) * light);
+    let near = false;
+    for (const b of blocks) {
+      if (left + w > b.x - feather && left < b.x + b.w + feather &&
+          top + h > b.y - feather && top < b.y + b.h + feather) { near = true; break; }
+    }
+    if (!near) { draw(x, y, z, w, h, shade); return; }
+    for (let col = 0; col < w; col += unit) {
+      const cell = Math.min(unit, w - col), px = left + col + cell / 2, py = top + h / 2;
+      let distance = feather;
+      for (const b of blocks) distance = Math.min(distance, Math.max(b.x - px, px - b.x - b.w, b.y - py, py - b.y - b.h, 0));
+      const threshold = DITHER[(Math.floor(py / unit) & 3) * 4 + (Math.floor(px / unit) & 3)];
+      if (distance * 16 > threshold * feather) draw(x + w - col - cell, y, z, cell, h, shade);
+    }
+  };
+}
+
 export function drawJoinCode(rect, text, cells, width, height, layout) {
   if (!cells) return;
   const { safeX, safeY, module, qrSize, unit } = layout;

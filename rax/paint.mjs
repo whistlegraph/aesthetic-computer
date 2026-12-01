@@ -69,7 +69,7 @@ const colorOf = (color) => {
 };
 
 // Models contain only solid triangles. Text uses Oskiewar's exact block glyphs.
-export function model(build) {
+export function model(build, decorateRects) {
   // Written straight into a growing float buffer: overlays rebuild every
   // frame, and per-vertex arrays and spreads made them a garbage storm that
   // stuttered the room while a build streamed (2026-11-08).
@@ -124,7 +124,7 @@ export function model(build) {
     tri(a, b, c, each ? [color[0], color[1], color[2]] : color, wear && { texture: wear.texture, uv: [uv[0], uv[1], uv[2]] });
     tri(a, c, d, each ? [color[0], color[2], color[3]] : color, wear && { texture: wear.texture, uv: [uv[0], uv[2], uv[3]] });
   };
-  const rect = (x, y, z, w, h, color) => {
+  const flatRect = (x, y, z, w, h, color) => {
     const ink = colorOf(color),
       X = x + w,
       Y = y + h;
@@ -136,6 +136,7 @@ export function model(build) {
     vertex(X, Y, z, ink);
     vertex(x, Y, z, ink);
   };
+  const rect = decorateRects ? decorateRects(flatRect) : flatRect;
   let solids = audit.on ? [] : null;
   const built = [];
   const box = (x, y, z, w, h, d, color, side = color, top = PAPER) => {

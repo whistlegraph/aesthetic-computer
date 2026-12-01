@@ -2074,7 +2074,7 @@ function warmUp(to) {
       entry.ready = true;
       let token;
       try { token = localStorage.getItem('rax-owner'); } catch {}
-      entry.socket.send(JSON.stringify({ type: 'identity', token }));
+      if (token) entry.socket.send(JSON.stringify({ type: 'identity', token, ...(ff1Player && { surface: 'ff1' }) }));
       if (accountExpected()) void accountToken().then((accessToken) => {
         if (accessToken && warm.get(to) === entry && entry.socket.readyState === WebSocket.OPEN) entry.socket.send(JSON.stringify({ type: 'account', accessToken }));
       });
@@ -2245,7 +2245,7 @@ function connect(adopt = null) {
       try {
         token = localStorage.getItem('rax-owner');
       } catch {}
-      send({ type: 'identity', token });
+      send({ type: 'identity', token, ...(ff1Player && { surface: 'ff1' }) });
       void (async () => {
         let accessToken = await (account || accountToken());
         // Signed in here but no token yet (a slow link times the sign-in out):
@@ -2402,9 +2402,8 @@ function connect(adopt = null) {
       // 🧱 Known to the room again (a new socket): a build of ours it already spoke of joins the line, and an asking it never answered is said again under its own name.
       if (heardRoom === room) builds.room(room, jobs, objects, mineJob);
       builds.rejoined();
-      // 🌐 Only home's identity is kept: a satellite (a room kept on another box)
-      // hands out its own, which would leave this page a stranger to what it built at home.
-      if (playURL(room, import.meta.url).host === location.host || /^(localhost|127\.)/.test(location.hostname))
+      // Older satellites issued local identities. New ones ask home for this token.
+      if (data.homeIdentity || playURL(room, import.meta.url).host === location.host || /^(localhost|127\.)/.test(location.hostname))
         try {
           localStorage.setItem('rax-owner', data.token);
         } catch {}

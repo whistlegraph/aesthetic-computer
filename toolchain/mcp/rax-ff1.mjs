@@ -40,7 +40,15 @@ export async function ff1Status() {
   try {
     const { message } = await request(selected, "/api/cast", { command: "checkStatus", request: {} });
     const source = message?.items?.[message.index ?? 0]?.source;
-    return { ...summary, playingRax: source === liveUrl, playingDevelopment: Boolean(source && source === process.env.RAX_FF1_DEV_URL), renderStatus: message?.renderStatus, playlistId: message?.playlist?.id };
+    let ff1Sessions;
+    if (source === liveUrl) {
+      // These are self-reported FF1 sessions. A playlist identifies the artwork;
+      // multiple screens can run it, so never pick one as this device's account.
+      const people = await fetch(new URL('people', liveUrl), { signal: AbortSignal.timeout(4000) })
+        .then(r => r.ok ? r.json() : null).catch(() => null);
+      ff1Sessions = Array.isArray(people?.ff1Sessions) ? people.ff1Sessions : null;
+    }
+    return { ...summary, ff1Sessions, playingRax: source === liveUrl, playingDevelopment: Boolean(source && source === process.env.RAX_FF1_DEV_URL), renderStatus: message?.renderStatus, playlistId: message?.playlist?.id };
   } catch (err) {
     return { ...summary, playbackError: err.message };
   }

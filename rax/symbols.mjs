@@ -14,6 +14,8 @@ export const SYMBOLS = {
   pistol: ['.........', '########g', '########.', '.##.k#...', '.##......', '##.......', '##.......', '........'],
   smg: ['..........', '########gg', '#pppppp#..', '########..', '.##...##..', '.##...##..', '......##..', '......##..'],
   shotgun: ['............', 'ww########gg', 'www#######..', '.www..ww....', '..ww..ww....', '...w........', '............', '............'],
+  // Twin rotors, camera light and landing feet, seen from the front.
+  drone: ['###..###', '.g....g.', '.goooog.', '..o##o..', '..oppo..', '..g..g..', '.gg..gg.', '........'],
   // a head, jaw open: what comes out of the tower
   head: ['.######.', '########', '#ok##ok#', '########', '##kkkk##', '#okokok#', '.#kkkk#.', '..####..'],
   // a glass with its sand run half through: wait

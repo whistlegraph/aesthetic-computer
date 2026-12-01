@@ -30,7 +30,7 @@ for (const name of names) {
 const audience = walkAudience(lines, since, until);
 const audienceNote = 'Foreground Rax observations on lith. First control per connection, attributed at input time. Guest profiles can reconnect, share a browser, clear storage or sign in. Handles and profiles can overlap. Null means no coverage in this window.';
 const visits = summaryOnly ? [] : readWalks(lines, motion).filter((v) => v.end >= since);
-const row = (v) => ({ visit: v.id, room: v.room, who: v.who, guest: v.guest, seated: v.seated,
+const row = (v) => ({ visit: v.id, room: v.room, who: v.who, ...(v.drone && { drone: v.drone }), ...(v.surface && { surface: v.surface }), guest: v.guest, seated: v.seated,
   entered: new Date(v.start).toISOString(), seconds: Math.round((v.end - v.start) / 1000),
   distance: Math.round(v.distance * 10) / 10, ticks: v.ticks, ...(v.seam ? { seam: v.seam } : {}), stillIn: !v.left });
 if (summaryOnly) {

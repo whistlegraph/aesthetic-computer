@@ -143,3 +143,16 @@ test('hover sounds once on entry and again after leaving a control', () => {
   }
   assert.deepEqual(notes, [0, 1, 1]);
 });
+
+test('zooming toward any corner keeps the raised casing inside its HUD frame', async () => {
+  const { WRIST, raisedWrist } = await import('../wrist.mjs');
+  for (const aspect of [0.46, 1.2, 2.2]) for (const zoom of [1, 1.2, 2.2]) {
+    const frame = { x: 0, y: 0.15, w: 1.65, h: 1.24 };
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      const sx = 1 / aspect, sy = 1;
+      const { center: [cx, cy, depth], scale } = raisedWrist({ x: 0, y: 0, z: 0 }, [0,0,1], [1,0,0], [0,1,0], sx, sy, zoom, { x, y }, frame);
+      assert.ok(Math.abs(cx * sx / depth - frame.x) + (WRIST.w + 0.014) * scale * sx / (2 * depth) <= frame.w / 2 + 1e-9);
+      assert.ok(Math.abs(cy * sy / depth - frame.y) + (WRIST.h + 0.014) * scale * sy / (2 * depth) <= frame.h / 2 + 1e-9);
+    }
+  }
+});

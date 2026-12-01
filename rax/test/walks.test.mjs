@@ -14,7 +14,7 @@ test('a visit is indexed and its motion kept tick for tick', async () => {
   const walks = createWalks({ directory, now: () => t, flushMs: 1e9 });
   const player = { x: 0, y: 1.7, z: -5, yaw: 0, pitch: 0 };
   const member = { ready: true, handle: null, owner: null, seat: -1 };
-  const watcher = { ready: true, handle: null, owner: 'abcdef0123456789', seat: -1 };
+  const watcher = { ready: true, handle: null, owner: 'abcdef0123456789', droneName: 'velvet-vole-2', ff1: true, seat: -1 };
   const room = { sessions: new Map([[1, member], [2, watcher]]), match: { seats: [{ player }, null] } };
   const step = (fn) => { fn?.(); walks.tick('lobby', room); t += 1000 / HZ; };
   step(); // nobody yet
@@ -44,7 +44,9 @@ test('a visit is indexed and its motion kept tick for tick', async () => {
   assert.ok(Math.abs(path[1].t - path[0].t - 1000 / HZ) <= 1, 'a tick apart');
   assert.ok(Math.abs(a.distance - (119 * 0.02 + 20 * 0.011)) < 0.01);
   assert.ok(a.left && a.seated);
-  assert.match(b.who, /^[a-z]+-[a-z]+ \(abcdef01\)$/);
+  assert.equal(b.who, 'velvet-vole-2');
+  assert.equal(b.surface, 'ff1');
+  assert.equal(readWalks([JSON.stringify({ t, e: 'who', v: 'old', name: 'velvet-vole', g: 'abcdef01' })])[0].who, 'velvet-vole (abcdef01)');
   assert.ok(b.guest && !b.seated && b.left && !motion.has(b.id), 'close ends visits still open');
   const size = (await readFile(join(directory, names[1]))).length;
   assert.ok(size < 180 * 6, `motion is small on disk (${size} bytes for 180 ticks)`);

@@ -64,7 +64,7 @@ async function raxServed() {
 const TOOLS = [
   {
     name: "rax_ff1_status",
-    description: "Check FF OS version, current Rax playback and renderer state on the configured Art Computer.",
+    description: "Check FF OS version, current Rax playback and renderer state on the configured Art Computer, and the live FF1 drone names and handles reported by the production Rax host.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
