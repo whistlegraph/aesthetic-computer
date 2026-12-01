@@ -1,5 +1,5 @@
 // The FF1 meter samples a mono RMS window every 40 ms. Keep the same scale on Mac.
-// 🗣️ (Only the AC Mac app hears words: a browser's meter is the level alone.)
+// 🗣️ (Only the AC Mac app hears words, and only while M is held: a browser's meter is the level alone.)
 const captions = (on) => { try { window.webkit?.messageHandlers?.acCaptions?.postMessage({ on }); } catch {} };
 
 // 🎙️ WebKit refuses the mic while the page's audio session is for playback only, and the AC prompt
@@ -17,6 +17,15 @@ export class MicMeter {
   tries = 0;
   retryTimer = 0;
 
+  // 🗣️ Push to talk: while M is held the Mac app listens for words (Captions). Only then: on-device
+  // recognition of every sound the mic heard cost rax half its frames on an 8 GB Mac (2026-11-30).
+  talking = false;
+  talk(on) {
+    if (this.talking === on) return;
+    this.talking = on;
+    captions(on);
+  }
+
   retry() {
     clearTimeout(this.retryTimer);
     if (!this.enabled || !this.visible) return;
@@ -31,13 +40,6 @@ export class MicMeter {
     this.visible = visible;
     if (visible && this.enabled) void this.start();
     else this.stop();
-  }
-
-  toggle() {
-    this.enabled = !this.enabled;
-    if (this.enabled && this.visible) return this.start();
-    this.stop();
-    this.hint = 'm: mic off';
   }
 
   async start() {
@@ -70,12 +72,11 @@ export class MicMeter {
       if (this.session !== session) return;
       this.hint = null;
       this.tries = 0;
-      captions(true); // 🗣️ the Mac app listens for words while the meter is up (Captions)
     } catch (error) {
       if (this.session !== session) return;
       this.stop();
-      // (Denied stays denied until M: asking again would only be refused again.)
-      if (error.name === 'NotAllowedError') { this.enabled = false; this.hint = 'm: mic denied'; }
+      // (Denied stays denied until the meter is shown again: asking at once would only be refused again.)
+      if (error.name === 'NotAllowedError') this.hint = 'mic denied';
       else this.retry();
     }
   }
@@ -99,7 +100,7 @@ export class MicMeter {
     const session = this.session;
     this.session = null;
     if (!this.visible || !this.enabled) clearTimeout(this.retryTimer);
-    if (session) { captions(false); audioSession('playback'); }
+    if (session) audioSession('playback');
     session?.source?.disconnect();
     session?.analyser?.disconnect();
     if (session?.context) void session.context.close().catch(() => {});

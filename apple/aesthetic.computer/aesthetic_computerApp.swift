@@ -290,11 +290,46 @@ struct aesthetic_computerApp: App {
     private let live = LiveRequest() // (the request the audio thread hands buffers to)
 
     private struct WeakView { weak var view: WKWebView? }
+    /// The request the audio thread hands buffers to, but only while someone is speaking: the
+    /// recogniser works on every buffer it is given, silence too, and on an 8 GB Mac that cost
+    /// rax half its frames (2026-11-30). A buffer louder than VOICE_DB opens the gate, which stays
+    /// open HOLD seconds after the last one; the few buffers before it are sent first, so the
+    /// start of a word is not lost.
     private final class LiveRequest: @unchecked Sendable {
         private let lock = NSLock()
         private var request: SFSpeechAudioBufferRecognitionRequest?
-        func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; lock.unlock() }
-        func append(_ b: AVAudioPCMBuffer) { lock.lock(); request?.append(b); lock.unlock() }
+        private var lead: [AVAudioPCMBuffer] = []
+        private var lastVoice: TimeInterval = 0
+        private static let VOICE_DB: Float = -48, HOLD: TimeInterval = 1.2, LEAD = 6
+        func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; lead.removeAll(); lock.unlock() }
+        func append(_ b: AVAudioPCMBuffer) {
+            let now = ProcessInfo.processInfo.systemUptime, loud = Self.level(b) > Self.VOICE_DB
+            lock.lock(); defer { lock.unlock() }
+            guard let request else { return }
+            if loud { lastVoice = now }
+            if now - lastVoice < Self.HOLD {
+                for kept in lead { request.append(kept) }
+                lead.removeAll(keepingCapacity: true)
+                request.append(b)
+            } else {
+                // (Copied: the tap hands the same buffer back each time.)
+                if let copy = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: b.frameLength) {
+                    copy.frameLength = b.frameLength
+                    if let from = b.floatChannelData, let to = copy.floatChannelData {
+                        for c in 0..<Int(b.format.channelCount) { to[c].update(from: from[c], count: Int(b.frameLength)) }
+                        lead.append(copy)
+                        if lead.count > Self.LEAD { lead.removeFirst() }
+                    }
+                }
+            }
+        }
+        /// The buffer's loudness in dB below full scale, from its first channel.
+        private static func level(_ b: AVAudioPCMBuffer) -> Float {
+            guard let data = b.floatChannelData?[0], b.frameLength > 0 else { return -120 }
+            var power: Float = 0
+            for i in 0..<Int(b.frameLength) { power += data[i] * data[i] }
+            return 10 * log10(max(1e-12, power / Float(b.frameLength)))
+        }
     }
 
     func handle(_ message: WKScriptMessage) {

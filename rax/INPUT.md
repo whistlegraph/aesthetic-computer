@@ -141,7 +141,7 @@ Chords:
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
 | Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing. |
-| M, Mac | press | Mute or re-enable the top-bar mic meter during play. |
+| M, Mac | hold | Push to talk. While M is held, the AC Mac app recognizes speech and shows the words beside the top-bar mic meter. |
 | C | hold | Draw chalk. |
 | R | hold | Raise the wrist into the forward view. Release before 320 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |

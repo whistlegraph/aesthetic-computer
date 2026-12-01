@@ -3273,7 +3273,8 @@ document.addEventListener('keydown', (e) => {
   if (macMic && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
       e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
-    if (!e.repeat) void macMic.toggle();
+    // 🗣️ M is push to talk and nothing else (2026-11-30, @jeffrey: "m wouldnt have any other use"): held, the Mac app listens for words, from the press so the first is not lost; let go (below), it stops. The meter itself is always up with the paper.
+    if (!e.repeat) { micTalkAt = performance.now(); macMic.talk(true); }
     return;
   }
   if (!typing() && !e.repeat && ['Space', 'Enter', 'KeyF', 'KeyE'].includes(e.code) && downed()) { e.preventDefault(); return; }
@@ -3556,7 +3557,12 @@ function dragBrush() {
   brush.key = key;
   if ((tiles[key] || 0) !== brush.colour) layTile(at, brush.colour);
 }
+let micTalkAt = 0; // (when M went down, while it is held)
 document.addEventListener('keyup', (e) => {
+  if (e.code === 'KeyM' && micTalkAt) {
+    micTalkAt = 0;
+    macMic?.talk(false);
+  }
   // ⌨️ A key the piece was given goes up in the piece (wherever the eye is by then).
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
@@ -4061,6 +4067,7 @@ const macDesktop = /\bAestheticMac\b/.test(navigator.userAgent) ||
 const macMic = macDesktop && !ff1Player ? new MicMeter() : null;
 const syncMic = () => macMic?.setVisible(sheetOpen && sheetShown && !document.hidden);
 if (macMic) {
+  window.addEventListener('blur', () => { if (micTalkAt) { micTalkAt = 0; macMic.talk(false); } }); // (M let go where the page cannot hear it)
   window.addEventListener('pagehide', () => macMic.setVisible(false));
   window.addEventListener('pageshow', syncMic);
   document.addEventListener('visibilitychange', syncMic);
