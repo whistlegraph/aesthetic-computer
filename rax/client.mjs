@@ -43,6 +43,7 @@ import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, bikeButtons, tapSteer } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones } from './sfx.mjs';
+import { kick } from './rumble.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -2519,6 +2520,8 @@ function connect(adopt = null) {
         sfx.droneBurst(event.at, Math.max(0, 1 - far / 40), !!event.solid);
       }
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
+      // 🫨 Felt as well as heard (rumble.mjs): your own death, and one you made.
+      if (event.type === 'frag' && seat >= 0) { if (event.seat === seat) kick.death(); else if (event.attacker === seat) kick.frag(); }
       if (event.type === 'streak' && event.seat === seat && seat >= 0) {
         const text = STREAKS[Math.min(STREAKS.length - 1, event.n - 2)] + '!';
         streakNote = { text, until: performance.now() + 1800, color: 0xffe066 };
@@ -2529,6 +2532,7 @@ function connect(adopt = null) {
         replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, log: replayLog.slice(), full: false };
       }
       if (event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
+      if (event.type === 'shot' && event.seat === seat && seat >= 0) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
       if (event.type === 'shot' && event.seat === seat) ownShotAt = performance.now(); // 🔥 (when this body's gun last went off, by the room: its cooling starts there)
       if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
       if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null, event.seat === seat ? shotDynamics() : null);
@@ -2544,6 +2548,7 @@ function connect(adopt = null) {
           const rel = ((to - yaw + 540) % 360) - 180;
           face.hurtSide = Math.abs(rel) < 30 ? 0 : rel > 0 ? -1 : 1;
         } else face.hurtSide = 0;
+        kick.hit(face.hurtSide); // 🫨 in the handles, heavier on the side it came from
       }
       if ((event.type === 'pickup' && event.seat === seat) || (event.type === 'frag' && event.attacker === seat && event.seat !== seat))
         face.grinAt = performance.now();
@@ -2554,6 +2559,7 @@ function connect(adopt = null) {
       if (event.type === 'ricochet') sfx.ricochet(1, event.at);
       if (event.type === 'cancel') sfx.ricochet(1.5);
       if (event.type === 'headshot') sfx.headshot();
+      if (event.type === 'headshot' && event.attacker === seat && seat >= 0) kick.headshot(); // 🫨 one you made
       // 🏙️ Instagib: a body comes apart (view.mjs 'gib'); 🚁 a drone shot down is set back at its perch.
       if (event.type === 'gib') sfx.blast();
       // 🏙️ …and one that fell the whole way to the street meets it hard (sfx.mjs streetHit: the blow, and the body coming apart on it).

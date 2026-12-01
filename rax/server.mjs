@@ -135,6 +135,7 @@ const assets = new Map([
     'real-place', // 🗺️ a real place's land, streets and buildings, drawn when a page asks for one (?place=; bin/osm-place.mjs)
     'sights', // 🎯 a gun held by its own sights (view.mjs)
     'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
+    'rumble', // 🫨 a controller's motors, on a hit, a death and your own shot (the Mac app plays the trigger motors)
     'voice', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
     'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
     'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)

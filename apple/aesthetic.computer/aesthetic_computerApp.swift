@@ -4,6 +4,7 @@ import WebKit
 #if os(macOS)
 import AppKit
 import GameController
+import CoreHaptics
 import UniformTypeIdentifiers
 #endif
 
@@ -199,6 +200,78 @@ struct aesthetic_computerApp: App {
         }
         sent = sent.filter { pair in views.contains { ObjectIdentifier($0) == pair.key } }
     }
+
+    /// The controllers a page may move: its own while windows are routed, else every one.
+    func pads(for view: WKWebView?) -> [GCController] {
+        let all = GCController.controllers().filter { $0.extendedGamepad != nil }
+        guard routing, let view else { return all }
+        return all.filter { owners[ObjectIdentifier($0)] == ObjectIdentifier(view) }
+    }
+}
+
+/// 🫨 Rumble. A page asks (`webkit.messageHandlers.acRumble.postMessage({strong, weak,
+/// left, right, ms})`, rax/rumble.mjs) and the app plays it through GameController's
+/// haptics: `strong` on the left handle, `weak` on the right, `left` and `right` in the
+/// triggers. WebKit's own gamepads have no motors on macOS, and no page can reach the
+/// trigger motors at all. A controller without haptics (an 8BitDo over Bluetooth) is
+/// passed over without a word.
+@MainActor final class Rumble {
+    static let shared = Rumble()
+    private var engines: [ObjectIdentifier: [GCHapticsLocality: CHHapticEngine]] = [:]
+    private var players: [ObjectIdentifier: [GCHapticsLocality: CHHapticPatternPlayer]] = [:]
+
+    func handle(_ message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any] else { return }
+        let n = { (key: String) in Float(truncating: (body[key] as? NSNumber) ?? 0).clamped(0, 1) }
+        let ms = Double(truncating: (body["ms"] as? NSNumber) ?? 120).clamped(10, 2000)
+        play(strong: n("strong"), weak: n("weak"), left: n("left"), right: n("right"), seconds: ms / 1000, on: PadRouter.shared.pads(for: message.webView))
+    }
+
+    func play(strong: Float, weak: Float, left: Float, right: Float, seconds: Double, on pads: [GCController]) {
+        for pad in pads {
+            guard let haptics = pad.haptics else { continue }
+            let has = haptics.supportedLocalities
+            // Handles apart where they can be, both together where they cannot.
+            var parts: [(GCHapticsLocality, Float)] = has.contains(.leftHandle) && has.contains(.rightHandle)
+                ? [(.leftHandle, strong), (.rightHandle, weak)]
+                : [(.handles, max(strong, weak))]
+            if has.contains(.leftTrigger) { parts.append((.leftTrigger, left)) }
+            if has.contains(.rightTrigger) { parts.append((.rightTrigger, right)) }
+            for (locality, level) in parts where level > 0 { buzz(pad, locality, level, seconds) }
+        }
+    }
+
+    private func buzz(_ pad: GCController, _ locality: GCHapticsLocality, _ level: Float, _ seconds: Double) {
+        let id = ObjectIdentifier(pad)
+        guard let engine = engine(pad, locality) else { return }
+        let event = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+            CHHapticEventParameter(parameterID: .hapticIntensity, value: level),
+            CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5),
+        ], relativeTime: 0, duration: seconds)
+        do {
+            try? players[id]?[locality]?.stop(atTime: CHHapticTimeImmediate) // A new kick takes the place of one still going.
+            let player = try engine.makePlayer(with: CHHapticPattern(events: [event], parameters: []))
+            try player.start(atTime: CHHapticTimeImmediate)
+            players[id, default: [:]][locality] = player
+        } catch {
+            engines[id]?[locality] = nil // Started again on the next kick (a controller that slept stops its engine).
+        }
+    }
+
+    private func engine(_ pad: GCController, _ locality: GCHapticsLocality) -> CHHapticEngine? {
+        let id = ObjectIdentifier(pad)
+        if let engine = engines[id]?[locality] { return engine }
+        guard let engine = pad.haptics?.createEngine(withLocality: locality) else { return nil }
+        engine.stoppedHandler = { [weak self] _ in Task { @MainActor in self?.engines[id]?[locality] = nil } }
+        engine.resetHandler = { [weak self] in Task { @MainActor in self?.engines[id]?[locality] = nil } }
+        guard (try? engine.start()) != nil else { return nil }
+        engines[id, default: [:]][locality] = engine
+        return engine
+    }
+}
+
+private extension Comparable {
+    func clamped(_ low: Self, _ high: Self) -> Self { min(max(self, low), high) }
 }
 #endif
 

@@ -21,6 +21,8 @@ const clock = (rel) => {
 };
 const EDGE = { north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0] };
 
+import { kick } from './rumble.mjs';
+
 export function createAgentSurface({ canvas, read, act }) {
   let goal = null; // { x, z, within, until, done, last, stuckAt }
   let held = null; // { fwd, right, until }
@@ -169,6 +171,11 @@ export function createAgentSurface({ canvas, read, act }) {
     // 🚁 Step back to look on as a drone, and take the body again (signed in).
     spectate: () => (act.drone() ? { ok: true } : { ok: false, error: 'only a signed-in body can step back to a drone' }),
     takeBody: () => (act.body() ? { ok: true } : { ok: false, error: 'there is no body to take' }),
+    // 🫨 Feel one of the room's kicks now (rumble.mjs): 'shot', 'auto', 'hit', 'left', 'right', 'death', 'frag', 'headshot'.
+    rumble(kind = 'hit') {
+      const done = kind === 'auto' ? kick.shot(true) : kind === 'left' ? kick.hit(-1) : kind === 'right' ? kick.hit(1) : kick[kind]?.();
+      return done === undefined ? { ok: false, error: `no kick called "${kind}"` } : { ok: done };
+    },
   };
 
   // 🪞 The mirror: text and buttons beside the canvas. Off screen, not hidden:

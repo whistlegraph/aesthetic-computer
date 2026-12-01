@@ -444,6 +444,10 @@ final class BootStatus: ObservableObject {
             PointerLock.handle(message)
             return
         }
+        if message.name == "acRumble" {
+            Rumble.shared.handle(message)
+            return
+        }
         if message.name == "fullscreen" {
             // rax's full-screen word (F, or a pad's View button, which WebKit
             // takes for no gesture): the window itself fills the screen.
@@ -641,6 +645,8 @@ struct WebView: ACWebViewRepresentable {
         config.userContentController.add(context.coordinator, name: "acPointerLock")
         // Every frame as well: rax asks for the window to fill the screen.
         config.userContentController.add(context.coordinator, name: "fullscreen")
+        // 🫨 …and rumble, which rax asks of the app's controllers (Rumble).
+        config.userContentController.add(context.coordinator, name: "acRumble")
         config.userContentController.addUserScript(WKUserScript(
             source: PointerLock.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // 🎮 Every frame too: with two windows open each is given its own controllers.
