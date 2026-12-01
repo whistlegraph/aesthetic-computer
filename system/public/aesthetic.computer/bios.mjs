@@ -15,7 +15,7 @@ import { Box } from "./lib/geo.mjs";
 import { Keyboard } from "./lib/keyboard.mjs";
 import { notepatHasEditor, focusNotepatSurface } from "./lib/notepat-focus.mjs";
 import { fastNotepatKey } from "./lib/notepat-latency.mjs";
-import { Gamepad } from "./lib/gamepad.mjs";
+import { Gamepad, toStandard } from "./lib/gamepad.mjs";
 import { createOutputWaveform } from "./lib/output-waveform.mjs";
 import { startCapturingMotion, stopCapturingMotion } from "./lib/motion.mjs";
 import { speak, speakAPI } from "./lib/speech.mjs";
@@ -4911,7 +4911,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     setInterval(() => {
       if (document.hidden || window.acRaxSheet?.up) return void held.clear();
       let pads = [];
-      try { pads = navigator.getGamepads?.() || []; } catch {}
+      try { pads = Array.from(navigator.getGamepads?.() || [], toStandard); } catch {} // (🎮 an 8BitDo with no standard mapping is read as one: lib/gamepad.mjs)
       // While editing the prompt or reading mimes, the d-pad navigates.
       const navigating = reelHosted || window.acMimeSheet?.up ||
         (currentPiece?.endsWith("/disks/prompt") && document.activeElement === keyboard?.input);

@@ -6,20 +6,20 @@
 <meta name="robots" content="noindex">
 <title>sign in a screen · rax</title>
 <style>
-  html, body { margin: 0; min-height: 100%; background: #141720; color: #e8eaf0; font: 18px/1.4 ui-monospace, Menlo, monospace; }
+  html, body { margin: 0; min-height: 100%; background: #fff; color: #111; font: 20px/1.45 system-ui, -apple-system, sans-serif; } /* (plain: 2026-11-30, @jeffrey "no weird purple screen, keep it simple") */
   main { max-width: 22em; margin: 0 auto; padding: 12vh 1.2em 2em; }
   #number { font-size: 4.5em; font-weight: 700; letter-spacing: 0.12em; line-height: 1; margin: 0 0 0.3em; color: #fff; }
   #handle { color: #ffe066; }
   p { margin: 0 0 1em; }
-  .quiet { color: #8b90a0; font-size: 0.8em; }
-  button, a.button { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: 0.9em; margin: 0 0 0.7em; border: 2px solid #5a5f70; border-radius: 6px; background: none; color: inherit; text-align: center; text-decoration: none; }
-  #yes { background: #3fb950; border-color: #3fb950; color: #10131a; font-weight: 700; }
+  .quiet { color: #666; font-size: 0.8em; }
+  button, a.button { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: 0.9em; margin: 0 0 0.7em; border: 2px solid #ccc; border-radius: 6px; background: none; color: inherit; text-align: center; text-decoration: none; }
+  #yes { background: #111; border-color: #111; color: #fff; font-weight: 700; }
   button:disabled { opacity: 0.4; }
   [hidden] { display: none; }
 </style>
 <main>
   <p id="number" aria-label="number on the screen" hidden></p>
-  <p id="say" role="status">one moment…</p>
+  <p id="say" role="status"></p>
   <p id="note" class="quiet" hidden>Tap only if you scanned this from a screen in front of you. That tab plays rax as you until it is closed or reloaded. Your sign-in stays on this phone.</p>
   <button id="yes" hidden></button>
   <a id="in" class="button" href="https://rax.ac/pair" target="_blank" rel="noopener" hidden>sign in</a>

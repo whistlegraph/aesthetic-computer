@@ -1,5 +1,30 @@
 const { abs } = Math;
 
+// 🎮 An 8BitDo Ultimate 2 over Bluetooth on Linux (the FF1) has no standard
+// mapping: 24 raw buttons and 8 axes, its triggers and d-pad among the axes.
+// Read as a standard pad, as rax reads it (rax/controller.mjs ultimate2ToStandard;
+// SDL_GameControllerDB 05000000c82d00001260000001000000), so A is button 0 here
+// too. A trigger reads 0 until first touched: let go until it has moved. 2026-11-30.
+const ULTIMATE_2 = /8bitdo ultimate 2 wireless.*vendor: 2dc8 product: 6012/i;
+const triggersMoved = new Map();
+export function toStandard(pad) {
+  if (!pad || pad.mapping !== "" || !ULTIMATE_2.test(pad.id) || pad.buttons.length !== 24 || pad.axes.length !== 8) return pad;
+  const { axes, buttons: b } = pad;
+  const button = (value) => ({ value, pressed: value > 0.5, touched: value > 0 });
+  const moved = triggersMoved.get(pad.index) || [false, false];
+  for (const [i, at] of [[0, 5], [1, 4]]) if (axes[at] !== 0) moved[i] = true;
+  triggersMoved.set(pad.index, moved);
+  const trigger = (axis, i) => button(moved[i] ? (axis + 1) / 2 : 0);
+  const buttons = [
+    b[0], b[1], b[3], b[4], b[6], b[7],
+    trigger(axes[5], 0), trigger(axes[4], 1),
+    b[10], b[11], b[13], b[14],
+    button(Number(axes[7] < -0.5)), button(Number(axes[7] > 0.5)),
+    button(Number(axes[6] < -0.5)), button(Number(axes[6] > 0.5)), b[12],
+  ];
+  return { id: pad.id, index: pad.index, connected: pad.connected, mapping: "standard", timestamp: pad.timestamp, axes: axes.slice(0, 4), buttons };
+}
+
 export class Gamepad {
   events = [];           // All events (backwards compatible)
   eventsByGamepad = [];  // Events separated by gamepad index
@@ -35,8 +60,9 @@ export class Gamepad {
 
     const poll = () => {
       const gamepads = navigator.getGamepads();
-      gamepads.forEach((gamepad, gi) => {
-        if (!gamepad) return;
+      gamepads.forEach((raw, gi) => {
+        if (!raw) return;
+        const gamepad = toStandard(raw);
 
         gamepad.buttons.forEach((button, bi) => {
           const prevButton = this.deviceData[gi]?.buttons[bi] || {
