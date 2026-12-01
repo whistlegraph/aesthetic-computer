@@ -4207,8 +4207,9 @@ addEventListener('wheel', (e) => {
 canvas.addEventListener('touchstart', (e) => { e.preventDefault(); if (!typing()) canvas.focus({ preventScroll: true }); }, { passive: false });
 for (const type of ['selectstart', 'dragstart', 'gesturestart'])
   document.addEventListener(type, (e) => e.preventDefault());
-window.addEventListener('blur', () => { releaseInput(); liftPieceKeys(); });
+window.addEventListener('blur', () => { stalls.begin(performance.now(), false); releaseInput(); liftPieceKeys(); });
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stalls.begin(performance.now(), false);
   notepatScreen.visibility();
   diagnostics.reset();
   releaseInput();
@@ -4357,7 +4358,7 @@ function frame(now, xr) {
   stalls.begin(now, !document.hidden && document.hasFocus() && (hosted ? sheetShown : true) && !resting && !away, {
     building: jobs.length, objects: objects.length, pending: pending.length,
     rtt: Number.isFinite(connection.rtt) ? connection.rtt : undefined,
-    backend: canvas.raxStats?.backend, agent: AGENT, hosted,
+    backend: canvas.raxStats?.backend, qualityLevel: canvas.raxStats?.qualityLevel, agent: AGENT, hosted,
   });
   if (away && !sheetOpen) return; // Unseen under another piece: no step, no draw.
   // With the host window in the background and the paper down, the room
@@ -5575,6 +5576,7 @@ function step(now, xr) {
     physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,
     debugRate: debugClock ? simulationRate : null,
+    below60Ms: stalls.below60Ms,
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,

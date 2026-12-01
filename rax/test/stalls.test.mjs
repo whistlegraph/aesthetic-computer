@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Stalls, cause, stallRow } from '../stalls.mjs';
+import { Stalls, cause, framePaceRow, stallRow } from '../stalls.mjs';
 
 test('regular callbacks that drop drawing produce one report upon recovery', () => {
   let now = 0;
@@ -142,4 +142,33 @@ test('a slow run on the card is one gpu row, its worst frame', () => {
   s.begin(clock, false); s.gpu(400, 20);
   s.begin(clock + 16, false); s.gpu(5, 0);
   assert.equal(s.count, 3);
+});
+
+test('steady 30 FPS reaches the pace history without consuming a stall report', () => {
+  const sent = [];
+  const s = new Stalls({ send: row => sent.push(row) });
+  const context = { backend: 'webgpu', qualityLevel: 2 };
+  for (let i = 0; i <= 150; i++) s.begin(i * 1000 / 30, true, context);
+  assert.equal(s.count, 0);
+  assert.deepEqual(sent, [{ type: 'frame-pace', fps: 30, watchedMs: 5000,
+    below60Ms: 5000, qualityLevel: 2, backend: 'webgpu' }]);
+  s.begin(5010, false);
+  s.begin(60000, true, context);
+  for (let i = 1; i <= 300; i++) s.begin(60000 + i * 1000 / 59.94, true, { ...context, qualityLevel: 0 });
+  assert.equal(s.count, 0);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].fps, 60);
+  assert.equal(sent[1].qualityLevel, 0);
+  assert.equal(sent[1].below60Ms, 5000);
+  assert.equal(sent[1].watchedMs, 10005);
+  assert.equal(s.frames().below60Ms, 5000);
+});
+
+test('pace rows validate totals and quality and retain only performance fields', () => {
+  const data = { fps: 30, watchedMs: 5000, below60Ms: 4000, qualityLevel: 3, backend: 'webgpu' };
+  assert.deepEqual(framePaceRow({ ...data, handle: 'private' }, { at: 1, session: 'test' }),
+    { at: 1, session: 'test', ...data });
+  for (const invalid of [{ below60Ms: 6000 }, { watchedMs: -1 }, { fps: Infinity }, { qualityLevel: 4 }])
+    assert.equal(framePaceRow({ ...data, ...invalid }), null);
+  assert.equal(stallRow({ cause: 'render', gap: 80, qualityLevel: 2 }).qualityLevel, 2);
 });

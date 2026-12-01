@@ -49,6 +49,11 @@ export class Stalls {
     this.gpuAt = 0;
     // 🎞️ Every frame, not only the stalls: the gap before it and what the frame before it cost, five numbers a frame in one fixed ring (no garbage), read by `frames()` for a slow stretch that never stalls (2026-11-30: thirty a second as the heads came).
     this.ring = new Float32Array(FRAME_RING * 5);
+    this.windowMs = 0;
+    this.windowFrames = 0;
+    this.watchedMs = 0;
+    this.below60Ms = 0;
+    this.lastPaceMs = 0;
     this.ringAt = 0;
     this.ringCount = 0;
   }
@@ -124,6 +129,20 @@ export class Stalls {
       this.record(row);
     }
     if (watching && this.watched && gap > 0) {
+      this.windowMs += gap;
+      this.windowFrames++;
+      if (this.windowMs >= 1000) {
+        // Match the integer FPS readout. Timer jitter and 59.94 Hz both round to 60.
+        const fps = Math.round(1000 * this.windowFrames / this.windowMs);
+        this.watchedMs += this.windowMs;
+        if (fps < 60) this.below60Ms += this.windowMs;
+        if (this.watchedMs - this.lastPaceMs >= 5000) {
+          this.lastPaceMs = this.watchedMs;
+          this.send({ type: 'frame-pace', fps, watchedMs: Math.round(this.watchedMs),
+            below60Ms: Math.round(this.below60Ms), qualityLevel: context.qualityLevel, backend: context.backend });
+        }
+        this.windowMs = this.windowFrames = 0;
+      }
       const i = (this.ringAt % FRAME_RING) * 5, r = this.ring;
       r[i] = gap; r[i + 1] = this.work; r[i + 2] = this.render; r[i + 3] = this.predict; r[i + 4] = this.message;
       this.ringAt++;
@@ -165,7 +184,8 @@ export class Stalls {
     }
     const sum = (list) => { const s = [...list].sort((a, b) => a - b), at = (q) => +(s[Math.min(s.length - 1, Math.floor(s.length * q))] || 0).toFixed(1); return { p50: at(0.5), p95: at(0.95), max: at(1) }; };
     const [gap, work, render, predict, message] = cols;
-    return { frames: count, fps: count ? +(1000 / (gap.reduce((a, b) => a + b, 0) / count)).toFixed(1) : 0, slow: gap.filter((g) => g > slow).length, gap: sum(gap), work: sum(work), render: sum(render), predict: sum(predict), message: sum(message), causes };
+    return { below60Ms: Math.round(this.below60Ms), watchedMs: Math.round(this.watchedMs), qualityLevel: this.context.qualityLevel,
+      frames: count, fps: count ? +(1000 / (gap.reduce((a, b) => a + b, 0) / count)).toFixed(1) : 0, slow: gap.filter((g) => g > slow).length, gap: sum(gap), work: sum(work), render: sum(render), predict: sum(predict), message: sum(message), causes };
   }
   // One short line for the fps readout.
   note() {
@@ -178,6 +198,17 @@ export class Stalls {
 const NUMBERS = ['ago', 'gap', 'work', 'render', 'predict', 'message', 'late', 'building', 'objects', 'pending', 'rtt', 'queued', 'missed'];
 const CAUSE = /^(render|step|starved|net|gpu|draw|socket:[a-z-]{1,20})$/;
 const ENUMS = { backend: ['webgpu', 'webgl2'], agent: ['app', 'safari', 'chrome', 'firefox', 'other'] };
+function validQuality(level) {
+  return Number.isInteger(level) && level >= 0 && level <= 3;
+}
+export function framePaceRow(data, { at = Date.now(), session = '' } = {}) {
+  if (!Number.isSafeInteger(data.watchedMs) || data.watchedMs < 1000 ||
+      !Number.isSafeInteger(data.below60Ms) || data.below60Ms < 0 || data.below60Ms > data.watchedMs ||
+      !Number.isInteger(data.fps) || data.fps < 0 || data.fps > 1000 || !validQuality(data.qualityLevel)) return null;
+  const row = { at, session, fps: data.fps, watchedMs: data.watchedMs, below60Ms: data.below60Ms, qualityLevel: data.qualityLevel };
+  if (ENUMS.backend.includes(data.backend)) row.backend = data.backend;
+  return row;
+}
 export function stallRow(data, { at = Date.now(), session = '', revision = '' } = {}) {
   if (!data || !CAUSE.test(data.cause || '')) return null;
   const row = { at, session, revision, cause: data.cause };
@@ -190,6 +221,7 @@ export function stallRow(data, { at = Date.now(), session = '', revision = '' } 
   delete row.ago;
   if (TYPES.has(data.messageType)) row.messageType = data.messageType;
   for (const [k, allowed] of Object.entries(ENUMS)) if (allowed.includes(data[k])) row[k] = data[k];
+  if (validQuality(data.qualityLevel)) row.qualityLevel = data.qualityLevel;
   row.hosted = data.hosted === true;
   return row;
 }

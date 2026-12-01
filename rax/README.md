@@ -333,6 +333,15 @@ work nor socket handling alone accounts for half the gap. A browser timeline
 covering that gap can distinguish other page tasks from time spent outside
 JavaScript.
 
+The FPS chart shows cumulative active seconds below 60 FPS and the current
+world render scale. Each completed second of watched frame intervals counts
+when its average FPS rounds below 60. Hidden or unfocused time is excluded.
+`GET /stalls` includes a bounded `framePace` history, sampled about every
+five active seconds even during smooth play. Each sample includes the latest
+one-second FPS, cumulative `below60Ms` and `watchedMs` for the page, and
+`qualityLevel` (0–3 for 100%, 85%, 72%, 60%). Compare successive samples
+from the same connection, since their time counters are cumulative.
+
 The stall counter also checks whether a callback submitted a scene. On the
 first successful draw after skipped callbacks, a `draw` report records the
 time between submissions and how many callbacks missed. One missed draw

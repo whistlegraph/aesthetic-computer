@@ -2854,7 +2854,7 @@ export async function createView(canvas, onSubmit) {
     input = 'keys',
     pointerSource = 'mouse', handlePoint = null,
     devLog = [],
-    stallNote = '', physicsDebug = null, debugRate = null,
+    below60Ms = 0, stallNote = '', physicsDebug = null, debugRate = null,
     chat = null,
     tower = null, // 🏢 { count, top, here: { number, handle, colors }, lift } where a car stands
     skyline = null, // 🏢 the tower seen from this room: { top, dx, dy, dz } (dy is the plaza's height from here)
@@ -5567,7 +5567,7 @@ export async function createView(canvas, onSubmit) {
     }
     if (stats) {
       const { unit } = hud, at = camera || me;
-      const rows = [];
+      const rows = [`under 60: ${Math.floor(below60Ms / 1000)}s`, `quality: ${Math.round(worldScale * 100)}%`];
       if (debugRate !== null) rows.push(`sim ${debugRate}x`);
       if (physicsDebug) {
         const { grounded, speed, vy, hop } = physicsDebug;

@@ -28,7 +28,7 @@ import { handleColors } from './handle-style.mjs';
 import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
-import { stallRow } from './stalls.mjs';
+import { framePaceRow, stallRow } from './stalls.mjs';
 import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { createTapes } from './tapes.mjs';
@@ -265,6 +265,7 @@ export function createRaxServer({
     .catch(() => (text) => text));
   const loopStalls = []; // 🧊 when this process's own clock came late (over 100 ms), newest last
   const frameErrors = [];
+  const framePace = []; // Five-second samples, independent of the stall budget.
   const stallLog = []; // 🧊 The newest stalls clients reported (GET /stalls).
   let stallRevision = 'local';
   // 👣 Who came in and how they moved, kept beside the stores (walks.mjs).
@@ -610,7 +611,7 @@ export function createRaxServer({
     if (path === '/stalls' && req.method === 'GET') {
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, loop: loopStalls, frameErrors }));
+        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, framePace, loop: loopStalls, frameErrors }));
       return;
     }
     // 🗺️ The map: every open block, who settled it, and the world's size.
@@ -1190,7 +1191,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const nativeAccount = authorization?.startsWith('Bearer ');
     ws.diagnosticSession = randomUUID();
     ws.diagnosticJobs = new Map();
-    let diagnosticAt = -Infinity, stallAt = -Infinity, saidAt = -Infinity;
+    let diagnosticAt = -Infinity, stallAt = -Infinity, paceAt = -Infinity, saidAt = -Infinity;
     const stallSession = randomUUID().slice(0, 6); // One visit, not a person.
     const creditRefreshes = new Set();
     // A page that says it is signed in waits for its handle before it is
@@ -1586,6 +1587,16 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'audience') {
         if (audienceAllowed && !waiting && !watching && data.version === 1 && typeof data.interacted === 'boolean')
           walks.observe(key, member, data.interacted);
+        return;
+      }
+      if (data?.type === 'frame-pace') {
+        if (now - paceAt < 4000) return;
+        const row = framePaceRow(data, { session: stallSession });
+        if (row) {
+          paceAt = now;
+          framePace.push(row);
+          if (framePace.length > 500) framePace.shift();
+        }
         return;
       }
       if (data?.type === 'stall') {
