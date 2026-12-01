@@ -1839,6 +1839,7 @@ let hideLabel = false;
 let hideLabelForFrame = false;
 let hideLabelViaTab = false; // Track if label is hidden via tab key toggle
 let hideSource = false; // `?nosource`: a KidLisp $code labels itself by name, not source
+let nosourceAsked = false; // `?nosource` was in the address (carried on jumps)
 
 // Put the corner label back at once, no animation: a piece that isn't
 // KidLisp never hides it, so a Tab-hidden label stops at the next such piece.
@@ -3497,7 +3498,7 @@ const $commonApi = {
     // which boot never read; the ledger spells it `auto-scale`.)
     {
       paramStore.remember("nolabel", hideLabel);
-      paramStore.remember("nosource", hideSource);
+      paramStore.remember("nosource", nosourceAsked); // not the $code default
       const carried = serialize(paramStore.carried("jump"));
 
       if (carried) {
@@ -10732,11 +10733,15 @@ async function load(
   // Parse search parameters properly to check for nolabel
   // Also hide label in pack mode (standalone bundles have no URL params)
   hideLabel = (typeof window !== "undefined" && window.acPACK_MODE && !window.acKEEP_LABEL) || hideLabelForFrame;
-  hideSource = false;
+  // A piece entered by its `$code` labels itself by that name; source typed
+  // on the prompt labels itself with the source.
+  hideSource = typeof slug === "string" && slug.length > 1 && slug.startsWith("$");
+  nosourceAsked = false;
   if (parsed.search) {
     const searchParams = new URLSearchParams(parsed.search);
     if (searchParams.has("nolabel")) hideLabel = hideLabelForFrame = true;
-    if (searchParams.has("nosource")) hideSource = true;
+    nosourceAsked = searchParams.has("nosource");
+    if (nosourceAsked) hideSource = true;
     if (searchParams.has("autoreload")) autoUpdateForFrame = true;
   }
   if (shellHTMLMode) hideLabel = true; // the shell's DOM corner overlay replaces it

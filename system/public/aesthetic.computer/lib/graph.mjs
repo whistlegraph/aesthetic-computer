@@ -4343,6 +4343,7 @@ function shape() {
 //       https://gist.github.com/ideasman42/983738130f754ef58ffa66bcdbbab892
 // Fills a shape using the scan line algorithm, hitting every pixel via `point`.
 function fillShape(points) {
+  if (fillShapeSolid(points)) return;
   // Find the minimum and maximum y-coordinates of the points
   let minY = Infinity;
   let maxY = -Infinity;
@@ -4376,6 +4377,76 @@ function fillShape(points) {
       }
     }
   }
+}
+
+// The opaque case of fillShape: the same scan lines and the same pixels, but
+// each span is stored as one run of packed words instead of a `point` call
+// per pixel. Ovals, circles and marks all fill through here. Returns false
+// (and draws nothing) when the ink, mask or skips need the per-pixel path.
+const shapeHits = [];
+function fillShapeSolid(points) {
+  if (!pixels || pixels.byteLength === 0 || skips.length > 0) return false;
+  if (typeof c[0] !== "number" || c[0] === -1 || c[3] !== 255) return false;
+  if (span32Pixels !== pixels) {
+    if (pixels.byteOffset % 4 !== 0) return false;
+    span32 = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >> 2);
+    span32Pixels = pixels;
+  }
+  const n = points.length;
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const y = points[i][1];
+    if (!(y === y) || y === Infinity || y === -Infinity) return false;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const r = c[0], g = c[1], b = c[2];
+  const packed = littleEndian
+    ? ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0
+    : ((r << 24) | (g << 16) | (b << 8) | 255) >>> 0;
+  const px = panTranslation.x, py = panTranslation.y;
+  let left = 0, top = 0, right = width, bottom = height;
+  if (activeMask) {
+    left = max(left, activeMask.x);
+    top = max(top, activeMask.y);
+    right = min(right, activeMask.x + activeMask.width);
+    bottom = min(bottom, activeMask.y + activeMask.height);
+  }
+  // Step y exactly as fillShape does (from a possibly fractional minY), but
+  // skip the rows that land above the screen without walking them.
+  let y = minY;
+  if (floor(y + py) < top) y += max(0, ceil(top - py - minY) - 1);
+  const hits = shapeHits;
+  for (; y <= maxY; y++) {
+    const row = floor(y + py);
+    if (row < top) continue;
+    if (row >= bottom) break;
+    hits.length = 0;
+    for (let i = 0; i < n; i++) {
+      const p1 = points[i], p2 = points[i + 1 === n ? 0 : i + 1];
+      const y1 = p1[1], y2 = p2[1];
+      if ((y1 <= y && y < y2) || (y2 <= y && y < y1)) {
+        hits.push(((y - y1) * (p2[0] - p1[0])) / (y2 - y1) + p1[0]);
+      }
+    }
+    if (hits.length < 2) continue;
+    if (hits.length === 2) { if (hits[0] > hits[1]) { const t = hits[0]; hits[0] = hits[1]; hits[1] = t; } }
+    else hits.sort((a, b) => a - b);
+    const base = row * width;
+    for (let i = 0; i + 1 < hits.length; i += 2) {
+      // point(x) floors x + pan for x in [floor(a), ceil(b)).
+      let sx0 = floor(floor(hits[i]) + px), sx1 = floor(ceil(hits[i + 1]) - 1 + px) + 1;
+      if (sx0 < left) sx0 = left;
+      if (sx1 > right) sx1 = right;
+      if (sx0 >= sx1) continue;
+      if (sx1 - sx0 < 32) {
+        for (let k = base + sx0, e = base + sx1; k < e; k++) span32[k] = packed;
+      } else {
+        span32.fill(packed, base + sx0, base + sx1);
+      }
+    }
+  }
+  return true;
 }
 
 // Draws a filled triangle with gradient colors using barycentric interpolation
