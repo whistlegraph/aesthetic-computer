@@ -1002,11 +1002,12 @@ export class Match {
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
           if (p.alive && p.y < FALL_Y) {
+            const impactSpeed = Math.max(0, -p.vy); // Speed into the street before the body stops.
             p = { ...p, y: FALL_Y, health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + Math.round(HZ * (this.waves ? HEAD.down : 2.5)) };
             this.deaths.push({ seat: p.seat, attacker: -1, fell: true });
             s.deaths = (s.deaths || 0) + 1;
             this.emit('frag', { seat: p.seat, attacker: -1 });
-            this.emit('gib', { seat: p.seat, attacker: -1, kind: 'blast', zone: 'legs', fell: 1, at: { x: p.x, y: p.y - 0.8, z: p.z }, hit: { x: p.x, y: p.y - 1.6, z: p.z }, dir: { x: 0, y: -1, z: 0 } }); // (`fell`: on the street, from the roof: the page makes it a big one and marks the street)
+            this.emit('gib', { seat: p.seat, attacker: -1, kind: 'blast', zone: 'legs', fell: 1, impactSpeed, at: { x: p.x, y: p.y - 0.8, z: p.z }, hit: { x: p.x, y: p.y - 1.6, z: p.z }, dir: { x: 0, y: -1, z: 0 } }); // (`fell`: on the street, from the roof: the page makes it a big one and marks the street)
             s.last = {};
           }
         } else if (c) {

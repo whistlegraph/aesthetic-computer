@@ -1115,14 +1115,16 @@ export class Sfx {
     this.wet(out, this.audio.currentTime, 0.035, { from: 2200 + Math.random() * 2000, to: 800, q: 5, volume: 0.028 * Math.min(1.4, size) });
   }
   // 🏙️ A body meets the street after the whole fall: a hard, heavy blow (a deep thump, a knock over it, a crack and a wide slam of noise), and the body comes apart on it.
-  streetHit(at) {
+  streetHit(at, impactSpeed = 82) { // Older replays carry no speed. A full rooftop drop reaches about 82 m/s.
     if (!this.ready) return;
+    const hard = unit(impactSpeed / 100, 0.82);
     const out = this.goreOut(at, 0.6, { always: true }), t = this.audio.currentTime;
-    this.thump(out, t, 0.55, 82, 24, 0.2);
-    this.thump(out, t, 0.12, 170, 52, 0.12, 'triangle');
-    this.wet(out, t, 0.022, { type: 'highpass', from: 2600, to: 1800, q: 0.7, volume: 0.09, attack: 0.001 });
-    this.wet(out, t, 0.45, { type: 'lowpass', from: 4200, to: 80, q: 0.6, volume: 0.17 });
-    this.gibBurst(at, 1.7, { delay: 0.035, always: true });
+    this.thump(out, t, 0.19 + 0.23 * hard, 108, 38, 0.09 + 0.24 * hard);
+    this.thump(out, t, 0.08 + 0.06 * hard, 210, 70, 0.06 + 0.14 * hard, 'triangle');
+    // A broad midrange slap carries the impact on laptop speakers.
+    this.wet(out, t, 0.055 + 0.04 * hard, { from: 1500 + 1700 * hard, to: 650, q: 0.8, volume: 0.12 + 0.37 * hard, attack: 0.0015 });
+    this.wet(out, t + 0.014, 0.12 + 0.14 * hard, { type: 'lowpass', from: 1400 + 2100 * hard, to: 180, q: 0.7, volume: 0.06 + 0.17 * hard });
+    this.gibBurst(at, 0.75 + 1.3 * hard, { delay: 0.035, always: true });
   }
 
   // Build ring.

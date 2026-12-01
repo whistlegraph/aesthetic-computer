@@ -2573,9 +2573,7 @@ function connect(adopt = null) {
       if (event.type === 'headshot') sfx.headshot();
       if (event.type === 'headshot' && event.attacker === seat && seat >= 0) kick.headshot(); // 🫨 one you made
       // 🏙️ Instagib: a body comes apart (view.mjs 'gib'); 🚁 a drone shot down is set back at its perch.
-      if (event.type === 'gib') sfx.blast();
-      // 🏙️ …and one that fell the whole way to the street meets it hard (sfx.mjs streetHit: the blow, and the body coming apart on it).
-      if (event.type === 'gib' && event.at && event.at.y < -TOWER_DROP / 2) sfx.streetHit(event.at);
+      if (event.type === 'gib') soundGib(event, event.seat === seat ? null : event.at);
       if (event.type === 'headpop') sfx.duckEnvironment();
       if (event.type === 'headbump' && event.at) sfx.headBump(event.at);
       if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
@@ -4052,13 +4050,18 @@ function replaySounds(again) {
     else if (e.type === 'frag') sfx.frag(e.attacker === seat);
     else if (e.type === 'headshot') sfx.headshot();
     else if (e.type === 'ricochet') sfx.ricochet(1, view.wristSpeaker());
-    else if (e.type === 'gib' || e.type === 'blast' || e.type === 'bossdown') sfx.blast();
+    else if (e.type === 'gib') soundGib(e, view.wristSpeaker());
+    else if (e.type === 'blast' || e.type === 'bossdown') sfx.blast();
     else if (e.type === 'headpop') sfx.gibBurst(view.wristSpeaker(), 1);
     else if (e.type === 'pickup') sfx.pickup(e.seat === seat);
     else if (e.type === 'launch') sfx.launch();
     else if (e.type === 'bounce') sfx.bounce();
   }
   sfx.rate = 1;
+}
+function soundGib(event, at) {
+  if (event.fell) sfx.streetHit(at, event.impactSpeed);
+  else sfx.blast();
 }
 const downed = () => seat >= 0 && player?.alive === false && !!snapshot?.heads;
 // 🔥 More than one ended by one shot, in the upper-left status line (match.mjs streak): two is a double kill, and on.

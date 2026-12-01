@@ -26,10 +26,12 @@ test('a body fallen off the roof hits the street, comes apart there, and stands 
   m.setWalls([slabOf(WORLD)]);
   const seat = m.join();
   const s = m.seats[seat];
-  s.player = { ...s.player, x: WORLD + 3, y: FALL_Y - 1, onGround: false };
+  s.player = { ...s.player, x: WORLD + 3, y: FALL_Y - 1, vy: -70, onGround: false };
   m.step();
   assert.equal(m.seats[seat].player.alive, false);
-  assert.ok(m.events.some((e) => e.type === 'gib' && e.seat === seat));
+  const impact = m.events.find(e => e.type === 'gib' && e.seat === seat);
+  assert.ok(impact.fell && impact.impactSpeed >= 70 && impact.impactSpeed < 71);
+  assert.equal(s.player.vy, 0);
   assert.deepEqual(m.deaths, [{ seat, attacker: -1, fell: true }]);
   for (let k = 0; k < 60 * 3; k++) m.step();
   assert.ok(m.seats[seat].player.alive && m.seats[seat].player.y > 0, 'back on top');
