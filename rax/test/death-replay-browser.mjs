@@ -49,6 +49,21 @@ try {
   assert.equal(film.channels, 2);
   assert.ok(film.audible);
   await page.waitForFunction(() => raxSfx.clipPlay?.source.playbackRate.value === .75);
+  let x = 320, y = 200;
+  await page.mouse.move(x, y);
+  for (let i = 0; i < 6; i++) {
+    const at = await page.evaluate(() => raxDebug().wristPoint);
+    if (at.x < -.06 && at.x > -.9 && at.y < -.51 && at.y > -.91) break;
+    x += Math.round((-.45 - at.x) * 640 * .32);
+    y -= Math.round((-.7 - at.y) * 400 * .22);
+    await page.mouse.move(x, y);
+  }
+  const downloaded = page.waitForEvent('download', { timeout: 20000 });
+  await page.mouse.click(x, y);
+  const file = await downloaded;
+  assert.match(file.suggestedFilename(), /rax-death-.*\.mp4$/);
+  assert.equal(await file.failure(), null);
+  await page.mouse.move(320, 200);
   await page.mouse.click(320, 200);
   await page.waitForFunction(() => !raxDebug().wristOpen && !raxSfx.clipPlay);
   console.log('Adaptive quality, two replay cuts, recorded stereo and one-click return passed.', film);

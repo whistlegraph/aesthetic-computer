@@ -24,7 +24,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32 }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32 }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -107,6 +107,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   if (textured) {
     let uv = in.tex.xy / max(in.tex.z, 1e-6);
     let at = i32(in.tex.w + .5);
+    if (at == i32(layer.roof)) { bevel = 0.; } // The flat roof has no crease at its triangle boundaries.
     let s = scales.each[clamp(at, 0, ${TEXTURE_LAYERS - 1})].xy;
     // (0 … 1 is the picture once, edges included; past it, it repeats.)
     var t = uv;
@@ -534,7 +535,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null } = {}) {
+  present({ clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -553,8 +554,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, 0, ...(l.ring || [0, 0, 0, 0]), l.slit || 0, l.qualityLevel || 0, 0, 0, ...(l.screenBounds || [-1, -1, 1, 1])]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep)]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep)]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const encoder = device.createCommandEncoder();
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;

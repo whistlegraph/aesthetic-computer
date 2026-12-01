@@ -29,6 +29,7 @@ import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLift
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
+import { deathCuts, encodeDeathReel } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { accountToken, accountExpected, askAccount, sameOriginHost } from './account.mjs';
@@ -81,7 +82,7 @@ tellApp('boot:heartbeat');
 // a picture gone quiet, is not a hung page.
 setInterval(() => tellApp('boot:heartbeat'), 8000);
 const stalls = new Stalls({ send: (m) => send(m) });
-const view = await createView(document.getElementById('game'), () => stalls.submitted());
+const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt));
 bootMark('view');
 const canvas = view.canvas,
   keys = new Set();
@@ -1173,19 +1174,23 @@ function ambientState(at, f) {
     near, heads: snapshot?.heads?.length || 0, waiting: snapshot?.heads && snapshot.armed && !snapshot.boss && !snapshot.left ? 1 : 0,
     health: seat >= 0 && player?.alive ? player.health : undefined };
 }
+const rotorFrequency = t => 132 + 6 * Math.sin(t * 39);
+const rotorGain = t => .5 + .16 * Math.sin(t * 46);
 function headTones(heads) {
   const out = [];
-  for (const id of headVoices.keys()) if (!heads.some((h) => h[0] === id)) headVoices.delete(id);
+  const live = new Set();
   for (const [id, x, y, z] of heads) {
+    live.add(id);
     if (!headVoices.has(id)) {
-      const n = Number(String(id).replace(/\D/g, '')) || 0, base = 150 + ((n * 53) % 9) * 28, pace = 5 + (n % 4) * 1.3, phase = n * 1.7;
+      const n = Number(String(id).replace(/\D/g, '')) || 0, base = 54 + ((n * 11) % 47), pace = 5 + (n % 4) * 1.3, phase = n * 1.7;
       headVoices.set(id, {
-        frequency: (t) => base * (1 + 0.22 * Math.sin(t * 11 + phase) + 0.08 * Math.sin(t * 37 + phase)),
-        gain: (t) => Math.max(0, Math.sin(t * pace + phase)) ** 3 * 1.6,
+        frequency: (t) => base * (1 + 0.04 * Math.sin(t * 5 + phase)),
+        gain: (t) => 0.55 + 0.25 * Math.sin(t * pace + phase),
       });
     }
     out.push({ key: `head:${id}`, wave: 'sawtooth', x, y, z, ...headVoices.get(id) });
   }
+  for (const id of headVoices.keys()) if (!live.has(id)) headVoices.delete(id);
   return out;
 }
 let claimedAt = 0;
@@ -1245,12 +1250,6 @@ function droneHit(from, to) {
   if (slab || !worldPlace(room)) t = Math.min(reach, ...[slab, ...fixedBoxes()].filter(Boolean).map((b) => rayBox(from, dir, b, reach))); // (on a platform no walls stand round it: only its block and what is fixed on it)
   else t = Math.min(t, ...fixedBoxes().map((b) => rayBox(from, dir, b, reach)));
   if (t > 1e-3 && t < reach) return { ...along(from, dir, Math.max(0, t - DRONE_R)), solid: true }; // (🧱 a thing built, a wall, the roof: what it hits chips) // (0: it began inside, and is let fly out)
-  // (A body or a drone counts only flown into: a drone that begins at its own body, as a handle's does, is not wrecked on it.)
-  const inBody = (q, p) => Math.hypot(q.x - p.x, q.z - p.z) < 0.45 + DRONE_R && q.y > p.y - 1.7 - DRONE_R && q.y < p.y + 0.25 + DRONE_R;
-  for (const p of snapshot?.players || []) {
-    if (!p || p.alive === false || ![p.x, p.y, p.z].every(Number.isFinite)) continue;
-    if (inBody(to, p) && !inBody(from, p)) return to;
-  }
   const now = performance.now();
   for (const d of drones.values()) {
     if (now - d.at > 1500) continue;
@@ -3136,7 +3135,12 @@ function trackScreenFinger(e, lift = false) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (!touchy(e)) return;
-  if (replay?.held && !replay.whole) { e.preventDefault(); stowDeck(); return; }
+  if (replay?.held && !replay.whole) {
+    e.preventDefault();
+    const point = view.wristPoint(e.offsetX, e.offsetY);
+    if (point) { wristCursor = point; pressWrist(); } else stowDeck();
+    return;
+  }
   if (downed() && !typing()) { e.preventDefault(); return; }
   const mode = view.headsetHit(e.offsetX, e.offsetY);
   if (mode) { headsetTap = { id: e.pointerId, mode }; canvas.setPointerCapture(e.pointerId); return; }
@@ -3831,9 +3835,35 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
 const wristFootage = wristFilm(() => document.createElement('canvas'));
 let wristTab = 'front', wristPage = 0, matchStatus = '';
+let reelBusy = false;
+async function downloadReel(tape) {
+  if (reelBusy || !tape?.frames) return;
+  reelBusy = true;
+  try {
+    const existing = tape.mp4;
+    const file = existing || await encodeDeathReel(tape, sfx.audio, HZ, REPLAY_BACK, REPLAY_ON);
+    tape.mp4 = file;
+    if (lastTape?.frames === tape.frames) lastTape.mp4 = file;
+    if (AGENT === 'app' && navigator.canShare) {
+      const files = [new File([file], 'rax-death-' + tape.tick + '.mp4', { type: 'video/mp4' })];
+      if (navigator.canShare({ files })) {
+        if (existing || navigator.userActivation?.isActive) await navigator.share({ files });
+        return;
+      }
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file); link.download = 'rax-death-' + tape.tick + '.mp4';
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  } catch (e) { if (e.name !== 'AbortError') trouble(e.message || 'Replay download failed', { forMs: 3500 }); }
+  finally { reelBusy = false; }
+}
 function wristButtons() {
   if (!deckOut()) return [];
-  if (replay?.held) return [{ id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }];
+  if (replay?.held) return [
+    ...(replay.frames?.length ? [{ id: 'download', label: reelBusy ? 'encoding...' : replay.mp4 ? 'save MP4' : 'download MP4' }] : []),
+    { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
+  ];
   return [{ id: 'front', label: 'front' }, { id: 'orbit', label: 'orbit' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : []), { id: 'history', label: 'builds' }];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
@@ -3866,17 +3896,20 @@ function wristMenuNow() {
 }
 // A button pressed (a click, or the use button on a pad): it does its thing and says it did. → true when the pointer was on one.
 function pressWrist() {
-  if (replay?.held && !replay.whole) { stowDeck(); return true; }
+  const death = replay?.held && !replay.whole;
   const was = wristPresses;
   wristMenuNow();
   wristPointer(wristMenuPiece, 'touch', wristCursor);
   wristPointer(wristMenuPiece, 'lift', wristCursor);
+  if (death && wristPresses === was) { stowDeck(); return true; }
   return wristPresses !== was;
 }
 // What a button of it does, by its id (the piece says which was pressed).
 function wristAction(id) {
   const hit = { id };
   sfx.ringBack?.();
+  if (id === 'download') { void downloadReel(replay); return true; }
+  if (id === 'back' && replay?.held && !replay.whole) { stowDeck(); return true; }
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
   else if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
   else if (id === 'scores' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
@@ -4020,14 +4053,13 @@ function replayTick(now) {
   // A recorded death cuts from the player's view at full speed to a tighter
   // repeat of the impact. Both cuts follow the gameplay clock, including audio.
   if (replay.frames?.length >= 2) {
-    const start = Math.max(replay.frames[0].tick, replay.tick - REPLAY_BACK * HZ);
-    const end = Math.min(replay.frames.at(-1).tick, replay.tick + REPLAY_ON * HZ);
-    if (end > start) {
-      const cut = Math.max(start, Math.min(end, replay.tick) - .85 * HZ);
-      const first = (end - start) / HZ, duration = first + (end - cut) / (.75 * HZ);
-      const t = (since / 1000) % duration, close = t >= first;
-      replayPass = { n: Number(close), lap: Math.floor(since / 1000 / duration), rate: close ? .75 : 1 };
-      return close ? cut + (t - first) * .75 * HZ : start + t * HZ;
+    const cuts = replay.cuts ||= deathCuts(replay.frames, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
+    if (cuts.length) {
+      const first = (cuts[0].end - cuts[0].start) / HZ;
+      const duration = first + (cuts[1].end - cuts[1].start) / (HZ * cuts[1].rate);
+      const t = (since / 1000) % duration, n = Number(t >= first), cut = cuts[n];
+      replayPass = { n, lap: Math.floor(since / 1000 / duration), rate: cut.rate };
+      return cut.start + (t - (n ? first : 0)) * cut.rate * HZ;
     }
   }
   const first = replay.tick - REPLAY_BACK * HZ;
@@ -4681,6 +4713,7 @@ function step(now, xr) {
     const depth = Math.min(1, -player.y / TOWER_DROP);
     if (!sfx.fallScream(depth) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else { screamStep = -1; sfx.fallScream(null); }
+  sfx.otherFalls(sheetOpen && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   const safety = gunHeld && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
   if (!keyFiring && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
@@ -4948,6 +4981,15 @@ function step(now, xr) {
         // 🕳️ Under the land the planet is hollow (freecam.mjs); a floor of the tower, and a game's arena, are only floors.
         !aloft(room) && !scheme(),
       );
+      // A walking player can brush a hovering drone aside, even when its pilot is still.
+      if (!crashed && !warp && !dock && !xr) for (const body of snapshot?.players || []) {
+        if (!body?.alive || freecam.y < body.y - 1.8 || freecam.y > body.y + .35) continue;
+        const dx = freecam.x - body.x, dz = freecam.z - body.z, distance = Math.hypot(dx, dz);
+        if (distance >= .8) continue;
+        const nx = distance > .001 ? dx / distance : 1, nz = distance > .001 ? dz / distance : 0;
+        freecam.x += nx * (.8 - distance); freecam.z += nz * (.8 - distance);
+        freecam.vx += nx * 0.7; freecam.vz += nz * 0.7;
+      }
       // 💥 (Only a drone flown: not on its way home, docked, warping, in a headset or a game's own screen.)
       const hit = !crashed && !warp && !dock && !xr && !scheme() && connected && droneHit(was, freecam);
       // 📼 The drone's last three seconds, for the crash's replay (view.mjs crashTape).
@@ -5283,7 +5325,16 @@ function step(now, xr) {
     if (at) {
       const f = view.aimForward() || direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));
-      tones.update(headTones(shownHeads), { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z, up: view.cameraUp() }, worldTime, beat);
+      const enemies = shownHeads.slice();
+      for (const d of snapshot?.drones || []) enemies.push(['bot:' + d.id, d.x, d.y, 0]);
+      for (const b of beyond.values()) {
+        if (/^z\d+$/.test(b.id) && now - b.at < 1500) enemies.push([b.id, b.x, b.y, b.z]);
+      }
+      const sources = headTones(enemies);
+      for (const [id, d] of drones) if (now - d.at < 1500) {
+        sources.push({ key: 'rotor:' + id, x: d.x, y: d.y, z: d.z, wave: 'triangle', frequency: rotorFrequency, gain: rotorGain });
+      }
+      tones.update(sources, { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z, up: view.cameraUp() }, worldTime, beat);
       // 🌬️ The air: how fast the body goes over the ground, how fast the head turns (eased, so a flick is a gust and not a click), and how fast it rises or falls off the ground.
       {
         const nowMs = performance.now(), dt = Math.max(0.004, Math.min(0.1, (nowMs - windAt) / 1000));
@@ -5386,10 +5437,6 @@ function step(now, xr) {
   {
     const eye = seat < 0 && !held ? freecam : displayed || player, flying = seat < 0 && !held && sheetOpen && snapshot;
     let near = flying ? 0.8 : 0, work = flying ? Math.min(1, Math.hypot(freecam.vx || 0, freecam.vy || 0, freecam.vz || 0) / 16) : 0;
-    if (eye && sheetOpen) for (const d of drones.values()) {
-      const close = Math.max(0, 1 - Math.hypot(d.x - eye.x, d.y - eye.y, d.z - eye.z) / 18);
-      if (close > near) { near = close; work = Math.min(1, Math.hypot(d.vx || 0, d.vz || 0) / 16); }
-    }
     sfx.drone(near, Math.max(work, boostPressure), flying ? rollVelocity / (Math.PI / 2) : 0);
   }
   if (held && ((seat >= 0 && player) || now > held.until)) {

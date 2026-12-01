@@ -380,7 +380,7 @@ import {
 const shadowInk = (label) =>
   Array.from({ length: label.length + 1 }, () => ({ r: 24, g: 24, b: 24 }));
 
-export async function createView(canvas, onSubmit) {
+export async function createView(canvas, onSubmit, onRainHits) {
   let host, backend;
   let lost = false;
   // 🧊 The card's side of a frame (stalls.mjs): hand-off to finished, the
@@ -515,7 +515,13 @@ export async function createView(canvas, onSubmit) {
   const roofMaterial = keyOf('fn:roof:128');
   const filmKey = keyOf('wrist-film'), filmLayer = TEXTURE_LAYERS - 1;
   let lastFilmFrame = null, filmQuad = null, filmAspect = 0;
-  projector.textures = (key) => key === filmKey ? filmLayer : textures.resolve(key);
+  let roofLayer = -1;
+  projector.textures = (key) => {
+    if (key === filmKey) return filmLayer;
+    const layer = textures.resolve(key);
+    if (key === roofMaterial) roofLayer = layer;
+    return layer;
+  };
   const filmDisplay = document.createElement('canvas');
   const filmInk = filmDisplay.getContext('2d', { alpha: false });
   let lastFilmZoom = 0;
@@ -1868,6 +1874,7 @@ export async function createView(canvas, onSubmit) {
   let previousRegions = [], screenFrame = null, frameLayoutKey = '', handleRect = null;
   const overlayBounds = new WeakMap();
   let headsetRects = [];
+  let wristHitBox = null;
   let cornerRect = null; // The corner block, in buffer pixels from the top left.
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
   let natural = null; // 🖥️ The picture's scale last frame before any zoom a camera asked for: what going in to a screen works its own zoom from (dock.mjs).
@@ -1876,6 +1883,7 @@ export async function createView(canvas, onSubmit) {
   let orbitWas = 0, wasHoming = false; // (which way the far view is going: home to the prompt's corner, or in)
   let orbitZoom = 1; // The curtain view's picture scale (below 1 shrinks it).
   let motes = null, motesAt = 0; // the air's own motes
+  const rainImpacts = new Float32Array(520 * 3);
   let rain = null, rainAt = 0; // The rain that falls when it rains in Los Angeles.
   let inviteRect = null, qrRect = null, qrURL = null; // The aimed object's code tag, a button.
   let triggerAt = null; // 🔫 where the gun's card was last drawn, in the picture's pixels
@@ -3423,7 +3431,7 @@ export async function createView(canvas, onSubmit) {
     // (🏙️ Off a roof there is a street below, not the planet's hollow with its water: falling past the edge used to show the pool's blue ball.)
     if (roof) projector.planet = 0;
     const under = !roof && !!projector.planet && eye.y < projector.ground;
-    if (under) casting = false;
+    if (under || qualityLevel >= 3) casting = false;
     // The sky is the clear colour alone: no banded dome (2026-11-03).
     lastEye = eye;
     const tags = [];
@@ -4341,7 +4349,7 @@ export async function createView(canvas, onSubmit) {
       const y = d.y + air.y * 0.03 + hunt(900, 3) * 3 - 0.05;
       draw(droneFor(Math.floor(now / 40) % 2), d.x, y, d.z, yawR, lean, 1, -bank + (d.roll || 0));
       if (d.boost > 0.04) draw(dronePlumes(d.boost), d.x, y, d.z, yawR, lean, 1, -bank + (d.roll || 0), false);
-      if (d.name) tags.push({ label: d.name, x: d.x, y: y + 0.45, z: d.z, at: d });
+      tags.push({ label: d.name || 'drone', color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d });
     }
     // 🎯 Damage numbers: up and away from where the hit landed, then gone.
     const popNow = performance.now();
@@ -5230,6 +5238,8 @@ export async function createView(canvas, onSubmit) {
     })() : null;
     const wristRect = faceBounds && { x: W / 2 + faceBounds.left - 3 * hud.unit, y: H / 2 - faceBounds.top - 3 * hud.unit,
       w: faceBounds.right - faceBounds.left + 6 * hud.unit, h: faceBounds.top - faceBounds.bottom + 6 * hud.unit };
+    wristHitBox = faceBounds && wristIn > .9 ? { x: W/2 + faceBounds.left, y: H/2 - faceBounds.top,
+      w: faceBounds.right - faceBounds.left, h: faceBounds.top - faceBounds.bottom } : null;
     if (wristRect) hudPack.claim('wrist', wristRect);
     if (goal && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
       const { unit } = hud, clear = Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
@@ -5271,12 +5281,15 @@ export async function createView(canvas, onSubmit) {
       }
     }
     // 📍 The goal's own place in the room: a marker over it when it is in view (a chevron that bobs, the word and the metres), and when it is not, the same at the screen's edge on the side to turn to. A nudge toward it.
-    if ((goal?.at || heads.length) && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
+    if ((goal?.at || heads.length || (me && eyes.length)) && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
       const targets = heads.map(([, x, y, z, , kind = 'head', stage = 0]) => ({ x, y, z, kind, stage }));
       if (goal?.at) targets.push(goal.at);
+      if (me) for (const d of eyes) {
+        if (Math.hypot(d.x-me.x,d.y-me.y,d.z-me.z) < 22) targets.push({ x: d.x, y: d.y, z: d.z, drone: true });
+      }
       for (const to of targets) {
         const { kind, stage } = to;
-        const color = kind ? 0xff777c : goal.color;
+        const color = to.drone ? 0x87dcdb : kind ? 0xff777c : goal.color;
         // 📍 The goal as a mark of its own, its symbol and how far it is, placed where the goal is, while it is out of view (2026-11-29, @jeffrey: "what if we got rid of chevrons and instead just used the icon / distance mechanic all around … positioned the icon smartly … on edge of screen"): over the thing itself while it is in view; at the edge of the screen, the side it is on, while it is not (behind, at the foot's side, turned the short way). At the wrist it is kept off the face. It was a chevron at the crosshair pointing at it, with the symbol in the crosshair's middle.
         const { unit } = hud, s = projector.project(to.x, to.y, to.z);
         const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z);
@@ -5286,7 +5299,7 @@ export async function createView(canvas, onSubmit) {
         let x = null, y = null;
         // 👁️ In view it is marked over the thing, and goes as the crosshair comes to it (2026-11-29, @jeffrey: "can the gun icon go away once it's on screen … or maybe like once it's within the crosshairs, can sort of fade away"): far from the middle its symbol and distance; nearer, the distance alone, dimmer; on the crosshair, nothing. At the wrist, where the face covers the middle, it is marked whole, off the face.
         const inView = s && ahead > 0 && Math.abs((s.x * W) / 2) < padX && Math.abs((s.y * H) / 2) < padY;
-        if (inView && (kind || goal?.edgeOnly)) continue;
+        if (inView && (to.drone || kind || goal?.edgeOnly)) continue;
         let fading = 0;
         if (inView) {
           x = (s.x * W) / 2; y = (s.y * H) / 2 + 10 * unit;
@@ -5306,6 +5319,11 @@ export async function createView(canvas, onSubmit) {
         const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
         markers.push(model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
+          if (to.drone) {
+            small('drone', x + unit, y - unit, 0.000002, unit, INK);
+            small('drone', x, y, 0, unit, color);
+            return;
+          }
           if (fading) { small(dist, x + unit, y - unit, 0.000002, unit, INK); small(dist, x, y, 0, unit, 0x9aa0b0); return; } // (going: its distance alone, in grey. It called a `mix` that is not in reach here, which threw each frame a goal faded: 2026-11-29)
           const pixels = kind && markerFace(kind, stage);
           if (pixels) {
@@ -6814,20 +6832,28 @@ export async function createView(canvas, onSubmit) {
       }
       const dt = Math.min(0.1, (now - (rainAt || now)) / 1000);
       rainAt = now;
-      const r = projector.right, lean = Math.min(0.35, (weather.wind || 0) * 0.03), blown = heading(weather), count = Math.round(rain.length * Math.min(1, 0.15 + weather.rain));
+      const r = projector.right, lean = Math.min(0.35, (weather.wind || 0) * 0.03), blown = heading(weather), count = Math.round(rain.length * worldScale * Math.min(1, 0.15 + weather.rain));
       const cx = eye?.x || 0, cz = eye?.z || 0;
+      let impacts = 0;
       const m = model(({ quad }) => {
         for (let i = 0; i < count; i++) {
           const f = rain[i];
           f.y -= f.v * dt;
           f.x += f.v * lean * blown.x * dt;
           f.z += f.v * lean * blown.z * dt;
-          if (f.y < 0.02) { f.y = 13 + Math.random(); f.x = (Math.random() - 0.5) * 34; f.z = (Math.random() - 0.5) * 34; }
+          if (f.y < 0.02) {
+            const gain = 1 / (1 + f.x * f.x + f.z * f.z);
+            const pan = Math.max(-1, Math.min(1, (f.x * r[0] + f.z * r[2]) / 6));
+            rainImpacts[impacts++] = Math.max(0, dt - (0.02 - f.y) / f.v);
+            rainImpacts[impacts++] = gain * (1 - pan);
+            rainImpacts[impacts++] = gain * (1 + pan);
+            f.y = 13 + Math.random(); f.x = (Math.random() - 0.5) * 34; f.z = (Math.random() - 0.5) * 34; }
           const x = cx + f.x, z = cz + f.z, w = 0.02, long = 0.5;
           quad([x - r[0] * w, f.y, z - r[2] * w], [x + r[0] * w, f.y, z + r[2] * w],
             [x + r[0] * w - blown.x * lean * long, f.y + long, z + r[2] * w - blown.z * lean * long], [x - r[0] * w - blown.x * lean * long, f.y + long, z - r[2] * w - blown.z * lean * long], 0x5f7fb0);
         }
       });
+      if (impacts) onRainHits?.(rainImpacts, impacts, dt);
       draw(m, 0, 0, 0);
     }
     // 🌬️ The air seen: pale motes that ride it (air.mjs), each drawn as a
@@ -7367,9 +7393,10 @@ export async function createView(canvas, onSubmit) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else if (host.present({ clear: sky, shadow, lens: lensNow, metal: metalNow }) === false) return;
+    else if (host.present({ clear: sky, shadow, lens: lensNow, metal: metalNow, roofLayer }) === false) return;
     onSubmit?.();
     metalNow = null;
+    roofLayer = -1;
     if (!xr && host.device && gpu.queued < 64) {
       const handed = performance.now();
       gpu.queued++;
@@ -7529,6 +7556,13 @@ export async function createView(canvas, onSubmit) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       const inside = r => r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
       return inside(qrRect) ? qrURL : inside(inviteRect) ? 'https://rax.ac/' : null;
+    },
+    wristPoint(cssX, cssY) {
+      if (!wristHitBox) return null;
+      const r = wristHitBox;
+      const x = (cssX * layoutWidth / canvas.clientWidth - r.x) / r.w;
+      const y = (cssY * layoutHeight / canvas.clientHeight - r.y) / r.h;
+      return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x: 2*x-1, y: 1-2*y } : null;
     },
     cornerHit(cssX, cssY) {
       if (!cornerRect) return false;

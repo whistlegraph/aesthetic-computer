@@ -97,6 +97,7 @@ const assets = new Map([
     'caller', // 📞 the speaker's picture and words, top left, while a line is said (view.mjs)
     'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
+    'death-reel',
     'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'chunky-font',
     'kidlisp-wall',
@@ -2233,16 +2234,24 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const r = (n) => Math.round(n * 100) / 100, stood = [], fresh = Date.now() - 4000;
     for (const [key, room] of rooms) {
       const at = cellOf(key);
-      if (!at) continue;
       const people = [], eyes = [];
-      room.match.seats.forEach((s, seat) => {
-        const p = s?.player, m = room.members[seat];
-        if (p?.alive && m) people.push([`${key}:${seat}`, m.handle ? `@${m.handle}` : m.name || '', seat, p.x, p.y, p.z, p.yaw, p.pitch || 0, p.vx || 0, p.vz || 0, !!p.boat, !!p.bike, ...(m.colors ? [m.colors.map(c => (c.r << 16) | (c.g << 8) | c.b)] : [])]);
-      });
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
         if (m.seat < 0 && m.eye && m.look && m.look.at > fresh)
           eyes.push([m.eye, m.handle ? `${m.owner ? guestName(m.owner) + ' ' : ''}@${m.handle}` : m.owner ? guestName(m.owner) : '', m.look.x, m.look.y, m.look.z, m.look.yaw]); // (🚁 a handle's drone by its own name, and whose)
+      if (!at) {
+        // Standalone game rooms share local drones without joining the world lattice.
+        if (eyes.length || room.beyondSeen) {
+          const word = JSON.stringify({ type: 'beyond', people: [], drones: eyes });
+          for (const ws of room.clients.keys()) sendText(ws, word);
+          room.beyondSeen = eyes.length;
+        }
+        continue;
+      }
+      room.match.seats.forEach((s, seat) => {
+        const p = s?.player, m = room.members[seat];
+        if (p?.alive && m) people.push([`${key}:${seat}`, m.handle ? `@${m.handle}` : m.name || '', seat, p.x, p.y, p.z, p.yaw, p.pitch || 0, p.vx || 0, p.vz || 0, !!p.boat, !!p.bike, ...(m.colors ? [m.colors.map(c => (c.r << 16) | (c.g << 8) | c.b)] : [])]);
+      });
       // 🔫 Its rounds in flight, so the rooms around see a shot fly on.
       const shots = room.match.bullets.map((b) => [b.id, r(b.x), r(b.y), r(b.z), r(b.vx), r(b.vy), r(b.vz)]);
       stood.push({ key, room, at, people, eyes, shots });

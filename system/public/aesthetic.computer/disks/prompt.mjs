@@ -6077,6 +6077,9 @@ function paint($) {
   // nothing typed — logged in or not, whatever the screen's shape.
   const curtainIdle = theme === "default" && !$.system.prompt.input.canType &&
     !$.system.prompt.input.text;
+  const nowCurtain = performance.now();
+  if (!curtainIdle || !showLoginCurtain || nowCurtain - lastCurtainPaint > 1000) fairyIdleSince = nowCurtain;
+  lastCurtainPaint = nowCurtain;
   if (curtainIdle !== mimeArmed) {
     mimeArmed = curtainIdle;
     $.send({ type: "mime:sheet", content: { action: "armed", on: curtainIdle } });
@@ -7194,7 +7197,7 @@ function paint($) {
     // (lib/december-baby.mjs, its pixel art in KidLisp).
     const month = new Date().getMonth(); // 0-indexed: 0=Jan, 11=Dec
     const isWinter = month === 11 || month === 0 || month === 1; // Dec, Jan, Feb
-    if (isWinter && screen.height >= 120) {
+    if (isWinter && curtainIdle && flairEnabled && nowCurtain - fairyIdleSince >= 12000 && screen.height >= 120) {
       const live = (b) => b && !b.btn.disabled && b.btn.box;
       const targets = [];
       const add = (key, label, box) => box && targets.push({ key, label, box });
@@ -7757,6 +7760,7 @@ let caretRect = null; // Where the curtain caret was last drawn, for the focus b
 const caretBurst = [];
 let caretBurstAt = 0;
 let curtainPressAt = 0; // A press on the bare curtain, charging the caret.
+let fairyIdleSince = 0, lastCurtainPaint = -Infinity;
 let curtainAnimating = false; // The curtain caret drew this paint: keep frames coming.
 // 🖼️ The painting under the prompt, already veiled, kept between frames.
 // While you type nothing under the text moves, yet every frame used to wipe
@@ -8031,6 +8035,10 @@ function act({
   notice,
   ui,
 }) {
+  if (e.is("move") || e.is("touch") || e.is("draw") || e.is("lift") || e.is("scroll") || e.is("keyboard:down") || e.is("gamepad:down")) {
+    fairyIdleSince = performance.now();
+    decemberBaby.rest({ send });
+  }
   if (e.is("dark-mode") || e.is("light-mode"))
     glaze({ on: promptGlazeEnabled, day: !api.dark, type: promptGlazeType });
 
@@ -9123,7 +9131,7 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
-  decemberBaby.rest(api);
+  decemberBaby.rest({ send });
   if (api?.send) raxBtn?.removeFromDom(api, "rax-entry");
   raxBtn = undefined;
   promptAway = true; // a word being drawn stays in the store for the way back

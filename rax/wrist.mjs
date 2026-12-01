@@ -352,7 +352,7 @@ export function tapeCamera(me, { orbit = 0, boom = 3.2 } = {}) {
 export function wristFilm(makeCanvas) {
   // Sixteen frames share one canvas context. Both strips are bounded even on
   // a 144 Hz display; the previous life stays immutable until the next take.
-  const capacity = 210, tileW = 176, tileH = 100;
+  const capacity = 210, tileW = 99, tileH = 176;
   const bank = () => ({ pages: [], frames: [] });
   let strip = bank(), spare = bank(), next = 0, count = 0, due = 0;
   return {
@@ -368,10 +368,11 @@ export function wristFilm(makeCanvas) {
         page = strip.pages[index] = { canvas, ctx: canvas.getContext('2d', { alpha: false }) };
       }
       const cell = strip.frames[next] ||= { canvas: page.canvas, x: (next % 4) * tileW, y: (Math.floor(next / 4) % 4) * tileH };
-      const scale = Math.min(tileW / source.width, tileH / source.height);
-      cell.width = Math.max(1, Math.round(source.width * scale));
-      cell.height = Math.max(1, Math.round(source.height * scale));
-      page.ctx.drawImage(source, cell.x, cell.y, cell.width, cell.height);
+      // Centre the aim point in a 9:16 crop. Same atlas memory budget as the landscape strip.
+      const scale = Math.min(source.width / tileW, source.height / tileH);
+      const sw = tileW * scale, sh = tileH * scale;
+      cell.width = tileW; cell.height = tileH;
+      page.ctx.drawImage(source, (source.width - sw) / 2, (source.height - sh) / 2, sw, sh, cell.x, cell.y, tileW, tileH);
       cell.tick = tick;
       next = (next + 1) % capacity;
       count = Math.min(count + 1, capacity);

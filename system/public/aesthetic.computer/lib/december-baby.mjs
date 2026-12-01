@@ -77,7 +77,7 @@ const MOODS = {
 (box 5 1 1 1)
 (box 3 4 2 1)` },
 };
-const ORDER = ["love", "giggle", "wonder", "shy", "happy", "sleepy", "grumpy", "crying", "angel"];
+const ORDER = ["love", "giggle", "wonder", "shy", "happy", "sleepy", "angel"];
 
 // 🧁 Bake each face once.
 const baked = new Map();
@@ -107,10 +107,10 @@ const glyphs = new Map(); // a letter's width in MatrixChunky8
 
 // The shape a target lends the block: its aspect, kept to about the same area.
 function shapeOf(target, u) {
-  const area = 13 * 15 * u * u;
+  const area = 10 * 11 * u * u;
   const aspect = target.key === "prompt" ? 13 / 15 : Math.max(0.5, Math.min(3.2, target.box.w / Math.max(1, target.box.h)));
-  const w = Math.round(Math.min(40 * u, Math.sqrt(area * aspect)));
-  return { w, h: Math.max(10 * u, Math.round(area / w)) };
+  const w = Math.max(10 * u, Math.round(Math.sqrt(area * aspect)));
+  return { w, h: Math.max(8 * u, Math.round(area / w)) };
 }
 
 function place(target, screen, size, u) {
@@ -149,7 +149,7 @@ export function paint($, targets, { signedOut = false } = {}) {
   lastPaint = now;
   targets = targets.filter((t) => t?.box && t.box.w > 0);
   if (!targets.length) return rest($);
-  const u = screen.height >= 420 && screen.width >= 360 ? 3 : screen.height >= 220 && screen.width >= 220 ? 2 : 1;
+  const u = screen.height >= 560 && screen.width >= 480 ? 2 : 1;
 
   // Next stop.
   if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.key === state.target.key)) {
@@ -181,7 +181,7 @@ export function paint($, targets, { signedOut = false } = {}) {
 
   // 🪽 Wings: two thin pairs of light, flapping, behind the block.
   const flap = Math.abs(Math.sin(now / (flying ? 70 : 160)));
-  const span = (6 + 4 * flap) * u;
+  const span = (3 + 2 * flap) * u;
   for (const side of [-1, 1]) {
     const root = side < 0 ? x : x + w;
     for (let i = 0; i < 4; i++) {
@@ -237,26 +237,41 @@ export function paint($, targets, { signedOut = false } = {}) {
       }
       return cw;
     };
-    // Lines stack upward, the last nearest the block; letters count on
-    // across lines so the whole thing spells itself out in order.
-    const lines = target.label.split("\n");
-    const per = SPELL / Math.max(4, target.label.length);
-    let n = 0;
-    lines.forEach((line, row) => {
-      const widths = [...line].map(width);
-      const lw = widths.reduce((a, b) => a + b, 0);
-      let lx = Math.max(2, Math.min(screen.width - lw - 2, Math.round(x + w / 2 - lw / 2)));
-      const ly = y - 12 - (m.angel ? 5 * u : 2 * u) - (lines.length - 1 - row) * 10;
-      [...line].forEach((ch, i) => {
-        const since = held - n++ * per;
-        if (since > 0 && ch !== " ") {
-          const drop = Math.max(0, 1 - since / 180);
-          const bob = Math.round(Math.sin(now / 240 + n * 0.9) * 1.5 - drop * 6);
-          ink(...rainbow(n / 14 + now / 2000)).write(ch, { x: lx, y: ly + bob }, undefined, undefined, false, "MatrixChunky8");
+    // Wrap long words too. Keep the entire caption, its padding and shadow on the paper.
+    const maxWidth = Math.min(screen.width - 8, 144);
+    const lines = [];
+    let line = "", used = 0;
+    const finish = () => { if (line) lines.push({ text: line, width: used }); line = ""; used = 0; };
+    for (const paragraph of target.label.split("\n")) {
+      for (const word of paragraph.split(/\s+/)) {
+        const wordWidth = [...word].reduce((n, ch) => n + width(ch), 0);
+        if (line && used + width(" ") + wordWidth > maxWidth) finish();
+        if (line) { line += " "; used += width(" "); }
+        for (const ch of word) {
+          if (used + width(ch) > maxWidth) finish();
+          if (width(ch) <= maxWidth) { line += ch; used += width(ch); }
         }
-        lx += widths[i];
+      }
+      finish();
+    }
+    const rows = Math.max(1, Math.floor((screen.height - 10) / 10));
+    const start = Math.floor(held / 1150) % Math.max(1, Math.ceil(lines.length / rows)) * rows;
+    const page = lines.slice(start, start + rows);
+    if (page.length) {
+      const bw = Math.max(...page.map(l => l.width)) + 6, bh = page.length * 10 + 4;
+      const bx = Math.max(0, Math.min(screen.width - bw - 1, Math.round(x + (w - bw) / 2)));
+      const above = y - bh - 5;
+      const by = Math.max(0, Math.min(screen.height - bh - 1, above >= 1 ? above : y + h + 3));
+      ink(0, 0, 0, 150).box(bx + 1, by + 1, bw, bh);
+      ink(8, 10, 18).box(bx, by, bw, bh);
+      page.forEach((l, row) => {
+        let lx = bx + 3;
+        for (const ch of l.text) {
+          if (ch !== " ") ink(248, 248, 235).write(ch, { x: lx, y: by + 2 + row * 10 }, undefined, undefined, false, "MatrixChunky8");
+          lx += width(ch);
+        }
       });
-    });
+    }
     pointer($, x, y, w, h, target.box, now);
   }
 
@@ -306,7 +321,7 @@ function pointer($, x, y, w, h, b, now) {
 // angel's (its ring). Sent only when it changes.
 function glow($, cx, cy, m) {
   const { width, height } = $.screen;
-  const value = [cx / width, cy / height, Math.max(40, 72) / height, (m.angel ? 1 : 0) + m.hue];
+  const value = [cx / width, cy / height, 28 / height, (m.angel ? 1 : 0) + m.hue];
   const key = value.map((v) => v.toFixed(3)).join();
   if (key === glowKey) return;
   glowKey = key;
@@ -316,6 +331,7 @@ function glow($, cx, cy, m) {
 // The curtain is gone: turn the glass's glow off.
 export function rest($) {
   if (!glowKey) return;
+  state.at = state.size = state.target = null;
   glowKey = "";
   $.send?.({ type: "glaze:glow", content: null });
 }

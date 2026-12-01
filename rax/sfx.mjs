@@ -168,14 +168,29 @@ async function protectOutput(audio, input, volume, report, game, clipReady) {
   }
   if (!node) {
     const limiter = new StereoLimiter(audio.sampleRate);
-    node = audio.createScriptProcessor(512, 2, 2);
+    const ring = new ReplaySoundRing(audio.sampleRate);
+    const inputs = audio.createChannelMerger(4);
+    for (const [source, offset] of [[input, 0], [game, 2]]) {
+      const split = audio.createChannelSplitter(2);
+      source.connect(split); split.connect(inputs, 0, offset); split.connect(inputs, 1, offset + 1);
+    }
+    let clip;
+    node = audio.createScriptProcessor(512, 4, 2);
+    node.requestClip = request => { clip = request; };
+    inputs.connect(node);
     node.onaudioprocess = ({ inputBuffer, outputBuffer }) => {
+      const frame = Math.round(audio.currentTime * audio.sampleRate);
+      ring.write([inputBuffer.getChannelData(2), inputBuffer.getChannelData(3)], frame);
+      if (clip && frame >= clip.end) {
+        clipReady({ id: clip.id, channels: ring.read(clip.start, clip.end) }); clip = null;
+      }
       const bad = limiter.process([inputBuffer.getChannelData(0), inputBuffer.getChannelData(1)],
         [outputBuffer.getChannelData(0), outputBuffer.getChannelData(1)]);
       if (bad) report(bad);
     };
   }
-  input.connect(node).connect(volume).connect(audio.destination);
+  if (!node.requestClip) input.connect(node);
+  node.connect(volume).connect(audio.destination);
   return node;
 }
 
@@ -233,12 +248,14 @@ export class Sfx {
   }
   captureClip(before, after) {
     const a = this.audio;
-    if (!this.limiter?.port || a.state !== 'running') return null;
+    if (!this.limiter || a?.state !== 'running') return null;
     const id = (this.clipId || 0) + 1;
     this.clipId = id;
     const clip = this.pendingClip = { id, before };
-    this.limiter.port.postMessage({ id, start: Math.round((a.currentTime - before) * a.sampleRate),
-      end: Math.round((a.currentTime + after) * a.sampleRate) });
+    const request = { id, start: Math.round((a.currentTime - before) * a.sampleRate),
+      end: Math.round((a.currentTime + after) * a.sampleRate) };
+    if (this.limiter.port) this.limiter.port.postMessage(request);
+    else this.limiter.requestClip(request);
     return clip;
   }
   playClip(clip, seconds, rate, key) {
@@ -431,34 +448,54 @@ export class Sfx {
     this.screamAsked = true;
     fetch(new URL('./scream.mp3', import.meta.url)).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => b && this.audio.decodeAudioData(b)).then((buffer) => { this.screamBuffer = buffer || null; }).catch(() => {});
   }
-  stopScream() {
-    if (!this.screaming) return;
-    const { src, gain } = this.screaming, t = this.audio.currentTime;
-    this.screaming = null;
+  stopScream(key) {
+    if (!this.screams) return;
+    if (key === undefined) { for (const id of this.screams.keys()) this.stopScream(id); return; }
+    const voice = this.screams.get(key);
+    if (!voice) return;
+    this.screams.delete(key);
+    const { src, gain } = voice, t = this.audio.currentTime;
     holdGain(gain.gain, t);
     gain.gain.linearRampToValueAtTime(0, t + 0.05);
     src.stop(t + 0.05);
   }
-  fallScream(depth) {
+  otherFalls(players, ownSeat, drop) {
+    for (const key of this.screams?.keys() || []) {
+      if (key === 'own') continue;
+      const p = players?.[key];
+      if (!p?.alive || key === ownSeat || p.y >= -2.6 || p.vy >= -8) this.stopScream(key);
+    }
+    for (let i = 0; i < (players?.length || 0); i++) {
+      const p = players[i];
+      if (i !== ownSeat && p?.alive && p.y < -2.6 && p.vy < -8) this.fallScream(Math.min(1, -p.y / drop), i, p);
+    }
+  }
+  fallScream(depth, key = 'own', at = null) {
     if (!this.ready) return false;
     const a = this.audio, t = a.currentTime;
     if (depth === null) {
-      this.stopScream();
+      this.stopScream(key);
       return false;
     }
     this.loadScream();
     if (!this.screamBuffer) return false;
-    if (!this.screaming) {
+    this.screams ||= new Map();
+    let voice = this.screams.get(key);
+    if (!voice) {
       const src = a.createBufferSource(), gain = a.createGain(), shake = a.createOscillator(), amount = a.createGain();
       src.buffer = this.screamBuffer; src.loop = true; src.loopStart = 0.6; src.loopEnd = Math.max(1.2, this.screamBuffer.duration - 1); // (round the held part of it: its last second dies away)
       shake.frequency.value = 7; amount.gain.value = 0.03; shake.connect(amount).connect(src.playbackRate);
       gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(0.5 * MASTER, t + 0.015);
-      src.connect(gain).connect(this.output);
-      src.onended = () => { shake.stop(); shake.disconnect(); amount.disconnect(); };
+      const out = this.positionedOutput(at, 8);
+      src.connect(gain).connect(out);
+      src.onended = () => { shake.stop(); shake.disconnect(); amount.disconnect(); gain.disconnect(); if (out !== this.output) out.disconnect(); };
       src.start(t, 0.08); shake.start(t);
-      this.screaming = { src, gain };
+      voice = { src, gain, out }; this.screams.set(key, voice);
     }
-    this.screaming.src.playbackRate.setTargetAtTime(1.18 - 0.5 * Math.min(1, Math.max(0, depth)), t, 0.08);
+    if (at && voice.out.positionX) {
+      voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
+    }
+    voice.src.playbackRate.setTargetAtTime(1.18 - 0.5 * Math.min(1, Math.max(0, depth)), t, 0.08);
     return true;
   }
   // 🐇 A jump's own sound, the other way up from a fall's: a short voiced "hup" that goes up as the body does. The same throat as the scream (a saw through formants), but a closed, round vowel, a third of an octave upward in a tenth of a second, and no shake on it.
@@ -1108,6 +1145,26 @@ export class Sfx {
     this.wet(out, this.audio.currentTime, 0.19, { from: 3600 + Math.random() * 800, to: 1700, q: 1.2, volume: 0.03 * Math.min(1, strength), attack: 0.03, wobble: 13 });
   }
   // 💧 A drop lands: a tick, each a little different.
+  rainHits(hits, length, dt) {
+    if (!this.ready || !this.audible()) return;
+    // Mix this frame's individual contacts into a single short stereo buffer.
+    const audio = this.audio, rate = 16000, tail = 224;
+    if (!this.dropGrain) {
+      this.dropGrain = Float32Array.from({ length: tail }, (_, i) =>
+        Math.exp(-i / 46) * (Math.sin(i * .86 + i * i * .0008) + (Math.random() - .5) * .65) * .15);
+    }
+    const buffer = audio.createBuffer(2, Math.ceil(dt * rate) + tail + 1, rate);
+    const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+    for (let h = 0; h < length; h += 3) {
+      const start = Math.round(hits[h] * rate);
+      for (let i = 0; i < tail; i++) {
+        left[start + i] += this.dropGrain[i] * hits[h + 1];
+        right[start + i] += this.dropGrain[i] * hits[h + 2];
+      }
+    }
+    const src = audio.createBufferSource();
+    src.buffer = buffer; src.connect(this.output); src.start();
+  }
   bloodPatter(at, size = 1) {
     if (!this.ready) return;
     const out = this.goreOut(at, 0.045, { cheap: true });
