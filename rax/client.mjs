@@ -1252,6 +1252,20 @@ let members = [];
 // Start opens the room menu; Back opens the $code history.
 // Short notices for finished or failed builds, newest last.
 let notices = [];
+// 🗺️ A real place is a room of its own (2026-11-30, @jeffrey: "a separate rax map from 'origin'"): its land, streets and buildings from open data (real-place.mjs, bin/osm-place.mjs), at ./places/<room>.json with its pictures in ./places/<room>/. Which rooms are places is said once by ./places/index.json (["name", …]); where there is none, no room is.
+let realPlace = null, realPlaceRoom = null, placeNames = null;
+fetch(new URL('./places/index.json', import.meta.url)).then((r) => (r.ok ? r.json() : [])).catch(() => []).then((names) => { placeNames = Array.isArray(names) ? names : []; });
+function realPlaceHere() {
+  if (realPlaceRoom === room) return realPlace;
+  if (!placeNames) return null; // (not known yet)
+  realPlaceRoom = room; realPlace = null;
+  if (!placeNames.includes(room) || !/^[a-z0-9-]{1,32}$/.test(room)) return null;
+  const want = room, base = new URL(`./places/${want}/`, import.meta.url);
+  Promise.all([import('./real-place.mjs'), fetch(new URL(`./places/${want}.json`, import.meta.url)).then((r) => (r.ok ? r.json() : null))])
+    .then(([{ placeModel }, data]) => { if (data?.grid && realPlaceRoom === want) realPlace = placeModel(data, base.href); })
+    .catch(() => {});
+  return null;
+}
 // 👋 A handle that has just signed in on this browser (not a reload): shown big for a few seconds with its braincells (view.mjs arrival). The browser keeps the last handle it welcomed, and forgets it once nobody is signed in, so signing in again is welcomed again.
 const ARRIVED = 'rax-arrived', ARRIVAL_S = 5, ARRIVAL_OUT = 0.5, COUNT_UP_MS = 1400;
 let arrival = null; // { handle, at, cellsAt }
@@ -5400,6 +5414,7 @@ function step(now, xr) {
     deaths: deathCount,
     arrival: arrivalShown(performance.now()),
     crashTape: crashTape && performance.now() - crashTape.at < CRASH_MS + 1600 ? { ...crashTape, t: (performance.now() - crashTape.at) / 1000 } : (crashTape = null),
+    realPlace: realPlaceHere(),
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,

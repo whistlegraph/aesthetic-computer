@@ -130,6 +130,7 @@ const assets = new Map([
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
+    'real-place', // 🗺️ a real place's land, streets and buildings, drawn when a page asks for one (?place=; bin/osm-place.mjs)
     'sights', // 🎯 a gun held by its own sights (view.mjs)
     'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
     'voice', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
