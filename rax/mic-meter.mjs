@@ -2,11 +2,29 @@
 // 🗣️ (Only the AC Mac app hears words: a browser's meter is the level alone.)
 const captions = (on) => { try { window.webkit?.messageHandlers?.acCaptions?.postMessage({ on }); } catch {} };
 
+// 🎙️ WebKit refuses the mic while the page's audio session is for playback only, and the AC prompt
+// under rax sets it so when its sound starts (bios.mjs): "AudioSession category is not compatible
+// with audio capture". The meter asks for play-and-record while it listens and gives playback back
+// when it stops (2026-11-30).
+const audioSession = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
+const RETRY = [1000, 2000, 4000, 8000]; // 🔁 a mic that drops or will not open is asked again, more slowly each time
+
 export class MicMeter {
   enabled = true;
   visible = false;
   hint = null;
   session = null;
+  tries = 0;
+  retryTimer = 0;
+
+  retry() {
+    clearTimeout(this.retryTimer);
+    if (!this.enabled || !this.visible) return;
+    const wait = RETRY[Math.min(this.tries, RETRY.length - 1)];
+    this.tries++;
+    this.hint = 'mic retrying';
+    this.retryTimer = setTimeout(() => { if (this.enabled && this.visible && !this.session) void this.start(); }, wait);
+  }
 
   setVisible(visible) {
     if (this.visible === visible) return;
@@ -27,6 +45,7 @@ export class MicMeter {
     const session = this.session = { level: 0, ceiling: -30, next: 0 };
     this.hint = 'mic waiting';
     try {
+      audioSession('play-and-record');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (this.session !== session) {
         for (const track of stream.getTracks()) track.stop();
@@ -37,8 +56,7 @@ export class MicMeter {
       const ended = () => {
         if (this.session !== session) return;
         this.stop();
-        this.enabled = false;
-        this.hint = 'm: retry mic';
+        this.retry();
       };
       track.addEventListener('ended', ended, { once: true });
       if (track.readyState === 'ended') return ended();
@@ -51,12 +69,14 @@ export class MicMeter {
       if (context.state !== 'running') await context.resume();
       if (this.session !== session) return;
       this.hint = null;
+      this.tries = 0;
       captions(true); // 🗣️ the Mac app listens for words while the meter is up (Captions)
     } catch (error) {
       if (this.session !== session) return;
       this.stop();
-      this.enabled = false;
-      this.hint = error.name === 'NotAllowedError' ? 'm: mic denied' : 'm: retry mic';
+      // (Denied stays denied until M: asking again would only be refused again.)
+      if (error.name === 'NotAllowedError') { this.enabled = false; this.hint = 'm: mic denied'; }
+      else this.retry();
     }
   }
 
@@ -78,7 +98,8 @@ export class MicMeter {
   stop() {
     const session = this.session;
     this.session = null;
-    if (session) captions(false);
+    if (!this.visible || !this.enabled) clearTimeout(this.retryTimer);
+    if (session) { captions(false); audioSession('playback'); }
     session?.source?.disconnect();
     session?.analyser?.disconnect();
     if (session?.context) void session.context.close().catch(() => {});
