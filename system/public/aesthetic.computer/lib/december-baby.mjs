@@ -1,15 +1,5 @@
-// 🧚 December Baby, the prompt block fairy, on the prompt's curtain in winter.
-// Its body is the curtain's caret: a block in a rainbow ring, with a face.
-// It flits from one thing you can tap to the next (the prompt, "I'm new", the
-// handle, MIMEs, rax, notepat…), taking that thing's shape as it lands: a
-// button, a crosshair, piano keys, an envelope. Its word for the thing drops
-// in loose above it, letter by letter, and a marching dotted line points the
-// way. A visitor who is not signed in is shown "I'm new" at every other stop.
-//
-// Faces are KidLisp, run once into 8 × 6 paintings and pasted at 1×, 2× or
-// 3× by screen size; everything else is a few dozen boxes a frame. The fairy
-// also lights the prompt's glaze: a glow of its mood's hue on the glass where
-// it is, and a ring of light when it is an angel.
+// The winter prompt guide is a rotorcraft with the curtain caret for a cabin.
+// Each KidLisp face is baked once. The rotors, skids and letters share the pixel grid.
 
 // 🙂 Faces, 8 × 6, light on the block's dark glass.
 const FACE_W = 8, FACE_H = 6;
@@ -100,8 +90,9 @@ const rainbow = (h) => {
 };
 
 // 🪄 The tour.
-const HOP = 750, SPELL = 700, HOLD = 2600; // ms: flight, the word dropping in, holding
-const state = { at: null, from: null, size: null, fromSize: null, target: null, mood: "love", stop: 0, tour: 0, since: 0 };
+const HOP = 750, SPELL = 1050, HOLD = 2600;
+const state = { at: null, from: null, size: null, fromSize: null, target: null, mood: "love", stop: 0, since: 0, saying: "" };
+const visits = new Map();
 let glowKey = "", lastPaint = 0;
 const glyphs = new Map(); // a letter's width in MatrixChunky8
 
@@ -126,24 +117,16 @@ function place(target, screen, size, u) {
     x = Math.round(centre - size.w / 2); // no room beside: above it, or below
     y = b.y - size.h - gap - 12 > 30 ? b.y - size.h - gap : b.y + b.h + gap + 12;
   }
-  x = Math.max(4, Math.min(screen.width - size.w - 4, x));
-  y = Math.max(30, Math.min(screen.height - size.h - 4, y)); // clear of the corner label
+  const margin = 9 * u; // rotor tips
+  x = Math.max(margin, Math.min(screen.width - size.w - margin, x));
+  y = Math.max(30, Math.min(screen.height - size.h - 6 * u, y)); // clear of the corner label
   return { x, y };
-}
-
-function pick(targets, signedOut) {
-  const join = targets.find((t) => t.key === "signup");
-  if (signedOut && join && state.stop % 2 === 0) return join;
-  const others = targets.filter((t) => t !== join || !signedOut);
-  if (!others.length) return join || null;
-  state.tour += 1;
-  return others[state.tour % others.length];
 }
 
 const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function paint($, targets, { signedOut = false } = {}) {
+export function paint($, targets) {
   const { screen, ink } = $;
   const now = performance.now();
   lastPaint = now;
@@ -153,7 +136,12 @@ export function paint($, targets, { signedOut = false } = {}) {
 
   // Next stop.
   if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.key === state.target.key)) {
-    const next = pick(targets.filter((t) => t.key !== state.target?.key || targets.length === 1), signedOut) || targets[0];
+    const last = targets.findIndex(t => t.key === state.target?.key);
+    const next = targets[(last + 1) % targets.length];
+    const lines = Array.isArray(next.label) ? next.label : [next.label];
+    const visit = visits.get(next.key) || 0;
+    state.saying = lines[visit % lines.length];
+    visits.set(next.key, visit + 1);
     state.stop += 1;
     state.fromSize = state.size || shapeOf(next, u);
     state.from = state.at || place(next, screen, state.fromSize, u);
@@ -179,17 +167,22 @@ export function paint($, targets, { signedOut = false } = {}) {
   if (t >= 1) { state.from = to; state.fromSize = size; }
   const landed = t >= 1;
 
-  // 🪽 Wings: two thin pairs of light, flapping, behind the block.
-  const flap = Math.abs(Math.sin(now / (flying ? 70 : 160)));
-  const span = (3 + 2 * flap) * u;
+  // Rotor discs change apparent width as the blades turn. The motor pods,
+  // offset arms and landing gear stay legible even at one pixel per unit.
+  const spin = now / (flying ? 55 : 85);
   for (const side of [-1, 1]) {
-    const root = side < 0 ? x : x + w;
-    for (let i = 0; i < 4; i++) {
-      const len = Math.round(span * (1 - i / 4));
-      const wx = side < 0 ? root - len : root;
-      ink(140, 235, 255, 150 - i * 25).box(wx, y + Math.round(h * 0.3) - (i + 1) * u, len, u); // upper wing, swept up
-      if (i < 3) ink(255, 120, 200, 130 - i * 30).box(side < 0 ? root - Math.round(len * 0.7) : root, y + Math.round(h * 0.55) + i * u, Math.round(len * 0.7), u); // lower
-    }
+    const root = side < 0 ? x : x + w - u;
+    const hub = root + side * 5 * u;
+    const armY = y + 2 * u, rotorY = y - 2 * u;
+    ink(70, 96, 114).box(Math.min(root, hub), armY, 6 * u, 2 * u);
+    ink(181, 214, 219).box(hub - u, rotorY + u, 3 * u, 3 * u);
+    const blade = (2 + Math.round(2 * Math.abs(Math.cos(spin + side)))) * u;
+    ink(35, 51, 68).box(hub - blade, rotorY + u, 2 * blade + u, u);
+    ink(178, 244, 252).box(hub - blade, rotorY, 2 * blade + u, u);
+    ink(...(side < 0 ? [255, 110, 132] : [120, 255, 181])).box(hub, rotorY, u, u);
+    const leg = side < 0 ? x + u : x + w - 2 * u;
+    ink(102, 136, 157).box(leg, y + h, u, 2 * u);
+    ink(208, 223, 226).box(leg - u, y + h + 2 * u, 3 * u, u);
   }
 
   // ▮ The block: glass tinted after its target, a rainbow ring round it as
@@ -212,22 +205,8 @@ export function paint($, targets, { signedOut = false } = {}) {
   const f = face($, mood);
   if (f) $.paste(f, Math.round(x + w / 2 - (FACE_W * u) / 2), Math.round(y + h / 2 - (FACE_H * u) / 2), u);
 
-  // 😇 An angel wears a rainbow line for a halo.
-  if (m.angel) {
-    const hy = y - 4 * u + Math.round(Math.sin(now / 300) * u);
-    for (let k = 0; k < 6; k++) ink(...rainbow(k / 6 + now / 1200), 230).box(x + Math.round(w * 0.2) + Math.round((w * 0.6 * k) / 6), hy, Math.ceil((w * 0.6) / 6), u);
-  }
-
-  // ✨ Motes falling off the block, in the ring's colours.
-  for (let i = 0; i < 6; i++) {
-    const life = (now / 1600 + i / 6) % 1;
-    const mx = x + (((i * 37 + Math.floor(now / 1600 + i / 6) * 11) % 97) / 97) * w;
-    ink(...rainbow(i / 6 + now / 2400), Math.round(220 * (1 - life))).box(Math.round(mx), Math.round(y + h + life * 18 * u), u, u);
-  }
-
-  // 🔤 The word, loose: letters drop in one by one and bob on their own,
-  // above the block; a marching dotted line runs from the block to the target.
   if (landed) {
+    pointer($, x, y, w, h, target.box, now);
     const held = now - state.since - HOP;
     const width = (ch) => {
       let cw = glyphs.get(ch);
@@ -242,7 +221,7 @@ export function paint($, targets, { signedOut = false } = {}) {
     const lines = [];
     let line = "", used = 0;
     const finish = () => { if (line) lines.push({ text: line, width: used }); line = ""; used = 0; };
-    for (const paragraph of target.label.split("\n")) {
+    for (const paragraph of state.saying.split("\n")) {
       for (const word of paragraph.split(/\s+/)) {
         const wordWidth = [...word].reduce((n, ch) => n + width(ch), 0);
         if (line && used + width(" ") + wordWidth > maxWidth) finish();
@@ -255,24 +234,37 @@ export function paint($, targets, { signedOut = false } = {}) {
       finish();
     }
     const rows = Math.max(1, Math.floor((screen.height - 10) / 10));
-    const start = Math.floor(held / 1150) % Math.max(1, Math.ceil(lines.length / rows)) * rows;
+    const pages = Math.max(1, Math.ceil(lines.length / rows));
+    const pageTime = (SPELL + HOLD) / pages;
+    const start = Math.min(pages - 1, Math.floor(held / pageTime)) * rows;
     const page = lines.slice(start, start + rows);
     if (page.length) {
-      const bw = Math.max(...page.map(l => l.width)) + 6, bh = page.length * 10 + 4;
-      const bx = Math.max(0, Math.min(screen.width - bw - 1, Math.round(x + (w - bw) / 2)));
-      const above = y - bh - 5;
-      const by = Math.max(0, Math.min(screen.height - bh - 1, above >= 1 ? above : y + h + 3));
-      ink(0, 0, 0, 150).box(bx + 1, by + 1, bw, bh);
-      ink(8, 10, 18).box(bx, by, bw, bh);
+      const bw = Math.max(...page.map(l => l.width)), bh = page.length * 10;
+      const bx = Math.max(1, Math.min(screen.width - bw - 2, Math.round(x + (w - bw) / 2)));
+      const above = y - bh - 4 * u;
+      const by = Math.max(1, Math.min(screen.height - bh - 2, above >= 1 ? above : y + h + 4 * u));
+      const mouthX = Math.round(x + w / 2), mouthY = Math.round(y + h / 2 + 2 * u);
+      const count = page.reduce((n, l) => n + [...l.text].length, 0);
+      const flight = Math.min(220, pageTime * 0.2);
+      const stagger = Math.min(38, (Math.min(SPELL, pageTime * 0.65) - flight) / Math.max(1, count - 1));
+      const elapsed = held - (start / rows) * pageTime;
+      let index = 0;
       page.forEach((l, row) => {
-        let lx = bx + 3;
+        let lx = bx;
         for (const ch of l.text) {
-          if (ch !== " ") ink(248, 248, 235).write(ch, { x: lx, y: by + 2 + row * 10 }, undefined, undefined, false, "MatrixChunky8");
-          lx += width(ch);
+          const age = elapsed - index++ * stagger;
+          const cw = width(ch);
+          if (age >= 0 && ch !== " ") {
+            const travel = Math.min(1, age / flight), settle = 1 - (1 - travel) ** 2;
+            const px = Math.round(lerp(mouthX - cw / 2, lx, settle));
+            const py = Math.round(lerp(mouthY - 4, by + row * 10, settle) - 2 * Math.sin(Math.PI * travel));
+            ink(9, 13, 23).write(ch, { x: px + 1, y: py + 1 }, undefined, undefined, false, "MatrixChunky8");
+            ink(248, 248, 235).write(ch, { x: px, y: py }, undefined, undefined, false, "MatrixChunky8");
+          }
+          lx += cw;
         }
       });
     }
-    pointer($, x, y, w, h, target.box, now);
   }
 
   glow($, x + w / 2, y + h / 2, m);

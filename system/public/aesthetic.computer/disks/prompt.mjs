@@ -7198,27 +7198,26 @@ function paint($) {
     motdBylineHandleBox = null;
     motdBylineHandleHover = false;
 
-    // 👶 December Baby (winter): a sign spinner touring what you can tap
-    // (lib/december-baby.mjs, its pixel art in KidLisp).
-    const month = new Date().getMonth(); // 0-indexed: 0=Jan, 11=Dec
-    const isWinter = month === 11 || month === 0 || month === 1; // Dec, Jan, Feb
+    // The little block drone tours the curtain controls after a quiet moment.
+    const month = new Date().getMonth();
+    const isWinter = month === 11 || month === 0 || month === 1;
     if (isWinter && curtainIdle && flairEnabled && nowCurtain - fairyIdleSince >= 12000 && screen.height >= 120) {
       const live = (b) => b && !b.btn.disabled && b.btn.box;
       const targets = [];
       const add = (key, label, box) => box && targets.push({ key, label, box });
-      add("signup", "sign up!", live(signup));
-      add("login", "log in", live(login));
-      add("profile", "your page", live(profile));
-      // The curtain's own caret: the prompt, where every word starts.
-      if (caretRect && performance.now() - caretRect.at < 500) add("prompt", "enter a piece name\nor try 'laklok' to chat", caretRect);
-      if (curtainIdle && mimeBox) add("mimes", "MIMEs: all media", mimeBox);
-      if (raxBtn?.box) add("rax", "hop in and shoot", raxBtn.box);
-      add("mail", "mail", mailBtn?.box);
-      add("notepat", "play notes", live(notepatBtn));
-      add("give", "support AC", live(subscribersBtn));
-      add("commit", "peep what @jeffrey's\nbeen coding", live(commitBtn));
-      add("wallet", "wallet", live(walletBtn));
-      decemberBaby.paint($, targets, { signedOut: !!live(signup) });
+      if (profileAction === "profile") add("profile", ["your @handle is an address", "this one's your corner\nof the computer"], live(profile));
+      if (caretRect && performance.now() - caretRect.at < 500) {
+        add("prompt", ["try typing 'notepat'\nthen hit enter", "type 'laklok' here\nif you feel like a chat"], caretRect);
+      }
+      if (mimeBox) add("mimes", "browse all media", mimeBox);
+      if (raxBtn?.box) add("rax", ["there's a world\nunder this paper", "meet me downstairs\nin rax"], raxBtn.box);
+      add("mail", ["let's peek in the inbox", "you've got a mailbox\nin here"], mailBtn?.box);
+      add("notepat", ["tap out a little tune", "your keys can sing\ntry notepat"], live(notepatBtn));
+      add("give", ["help keep this thing flying", "a little fuel\nfor the computer"], live(subscribersBtn));
+      add("commit", ["want to see what changed?", "peek under the hood\nat the latest edits"], live(commitBtn));
+      add("wallet", ["how much tez is aboard?", "your wallet's tucked in here"], live(walletBtn));
+      add("signup", ["what should I call you?\npick a handle here", "save a spot\nfor your @handle"], live(signup));
+      decemberBaby.paint($, targets);
     }
   }
 
