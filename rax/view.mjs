@@ -2749,6 +2749,7 @@ export async function createView(canvas) {
     cornerScale = 1, // The curtain crosshair's breadth (1 at rest); the room scales with it.
     netLog = [], // The connection's own story, newest last, shown while it is down.
     connected = true,
+    warp = 0, // 🌀 0 to 1 to 0 across a drone's warp (client.mjs stepWarp): the lens's slit-scan
     decay = 0, // 📉 0 to 1: the server is gone and the picture is coming apart into blocks and bits
     chunk = 0, // 🧱 0 to 1: the room not yet spoken (a drop, a rejoin): coarse blocks, pieces still missing
     fuzz = 0, // 📶 0 to 1: the line is shoddy: bands of the picture tear sideways
@@ -3161,7 +3162,7 @@ export async function createView(canvas) {
     }
     const inPlay = !!me && !camera && orbit <= 0;
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
-    lensNow = projector.card ? { blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    lensNow = projector.card ? { slit: warp, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';

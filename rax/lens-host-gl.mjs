@@ -138,6 +138,7 @@ in vec2 at;
 uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan;
 uniform vec2 blur;
+uniform float slit; // 🌀 the warp, 0 to 1
 uniform vec4 ring; // ✏️ the line round a ringed shape: its colour, and how much of it (0: none)
 uniform vec3 shade, haze;
 uniform sampler2D picture;     // the whole picture, read as the screen wants it (smooth when it is drawn finer)
@@ -279,6 +280,18 @@ void main() {
     float edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(at));
     rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, idle);
   }
+  // 🌀 The warp (2026-11-30, @jeffrey: "more of a slitscan matrixy thing … less of a retriangulation glitch"): each column of the picture pours down by a length of its own, as a slit-scan smears time down a frame, and goes over into a phosphor green with a bright head running down each streak.
+  if (slit > 0.) {
+    vec2 p = within ? sharpAt : farAt;
+    float col = floor(p.x * 213.), h = fract(sin(col * 12.9898) * 43758.5453), pull = slit * (.12 + .55 * h);
+    vec3 acc = vec3(0.);
+    for (int i = 0; i < 10; i++) acc += look(vec2(p.x, clamp(p.y - pull * float(i) / 9., 0., 1.)), within);
+    acc /= 10.;
+    float lum = dot(acc, vec3(.2126, .7152, .0722));
+    float run = fract(p.y * (1.2 + h) - time * (1.1 + 1.7 * h) - h);
+    vec3 green = vec3(.03, .85, .38) * (.04 + 1.25 * lum * lum) + vec3(.75, 1., .85) * smoothstep(.06, 0., abs(run - .97)) * slit;
+    rgb = mix(rgb, mix(acc * .35, green, .85), smoothstep(0., .35, slit));
+  }
   // ✏️ A ringed shape's outline, as a stencil's: one pixel of the picture wide, only where the shape meets what is not it, so it fits the form seen and draws none of its own inner edges (2026-11-30, @jeffrey).
   if (ring.a > 0.) {
     vec2 p = within ? sharpAt : farAt;
@@ -338,7 +351,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'slit', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -526,7 +539,7 @@ export class LensScene3DGL {
     gl.useProgram(this.lensProgram.made);
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
-    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0]));
+    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.slit, l.slit || 0);
     gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);

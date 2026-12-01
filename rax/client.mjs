@@ -5482,7 +5482,8 @@ function step(now, xr) {
     netLog,
     connected: !down, // connecting counts; a dead or long-silent socket shows the log
     offline: sheetOpen && down,
-    decay: (() => { const g = decayOf(now); sfx.down(g); return Math.max(stepWarp(now), g); })(),
+    decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
+    warp: stepWarp(now), // 🌀 (the lens's slit-scan, not the decay's coming apart: 2026-11-30)
     chunk: chunkOf(now),
     // 📶 Not down but shoddy (late, uneven or slow word from the server): the picture tears and the line crackles.
     fuzz: (() => { const f = sheetOpen && !down && !document.hidden ? connection.shoddy(now) : 0; sfx.shoddy(f); return f; })(),
