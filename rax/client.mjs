@@ -886,22 +886,18 @@ function decayOf(now) {
   downSince ??= now;
   return Math.min(1, (now - downSince) / 5000);
 }
-// 🧱 Chunking in: from a drop (or a rejoin) until the room's first snapshot
-// the picture is coarse blocks with pieces still missing; when the room
-// speaks it fills in over half a second, from wherever it got to.
-let chunkAt = null, chunkPeak = 0, landedAt = null;
-function chunkOf(now) {
-  if (!sheetOpen || down) { chunkAt = landedAt = null; chunkPeak = 0; return 0; }
-  if (connection.lastSnapshot === null && !held) {
-    landedAt = null;
-    chunkAt ??= now;
-    return (chunkPeak = Math.min(0.85, (now - chunkAt) / 180)); // (a quick join barely shows)
-  }
-  if (chunkAt === null) return 0;
-  landedAt ??= now;
-  const left = chunkPeak * (1 - (now - landedAt) / 500);
-  if (left <= 0) { chunkAt = landedAt = null; chunkPeak = 0; return 0; }
-  return left;
+// Hold the flight through the first snapshot and any outstanding account check.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let flightStarted = null, flightLanded = null;
+function joinFlight(now) {
+  if (flightStarted === null) return 0;
+  if (!sheetOpen || held || down) { flightStarted = null; return 0; }
+  const rise = smooth((now - flightStarted) / 230);
+  if ((connection.lastSnapshot === null || signingIn()) && !gate && authState !== 'failed') return rise;
+  flightLanded ??= Math.max(now, flightStarted + 230);
+  const fade = smooth((now - flightLanded) / 420);
+  if (fade >= 1) flightStarted = null;
+  return rise * (1 - fade);
 }
 let statsShown = false;
 const chartKey = 'ac:fps-hud';
@@ -1215,7 +1211,7 @@ let holdTime = 0,
 // ceiling and the dotted floor all show and the room reads as a room.
 const DRONE_HOME = { x: -3, y: 2.1, z: -WORLD + 2, yaw: 28, pitch: -7 };
 let freecam = { ...DRONE_HOME };
-// 🌀 Warp: a drone, however far it has flown, jumps back to where drones begin (B, on the keys and on a pad). The picture comes apart on the way out and together again on the way in; it is moved at the middle, when least can be seen.
+// 🌀 Warp: a drone, however far it has flown, jumps back to where drones begin (B, on the keys and on a pad). The drone moves at the peak of the flight.
 const WARP_MS = 700;
 let warp = null; // { at, moved } while one is under way
 // 🛰️ Orbit (2026-11-30, @jeffrey: "after locking on can we have a 'orbit' button"): locked on, a drone's A (O on keys) circles what it is locked on to, at the distance and height it has now, looking at it the while. A stick touched, the lock let go, or A again, and it flies as it was.
@@ -2149,6 +2145,8 @@ function connect(adopt = null) {
   const account = accountExpected() ? accountToken() : null;
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(account && droneWanted ? { drone: '1' } : {}), ...(query.has('film') ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
   unseat();
+  flightStarted = sheetOpen && !held ? performance.now() : null;
+  flightLanded = null;
   notice = held ? '' : 'CONNECTING';
   // 🚶 Walking over a seam you are still you and the line is still the line:
   // your face, your ping and the roster stay up until the next room speaks.
@@ -2183,7 +2181,7 @@ function connect(adopt = null) {
     }
     if (data.type === 'debug-rate' && debugClock && DEBUG_RATES.includes(data.rate) && data.rate !== simulationRate) {
       setSimulationRate(data.rate, messageAt);
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) timeWarpAt = messageAt;
+      if (!reducedMotion.matches) timeWarpAt = messageAt;
     }
     if (data.type === 'welcome' || data.type === 'role') {
       if (!appTold) { appTold = true; tellApp('boot:ready'); } // 🍎 in the room: the native app stops watching the load
@@ -5542,6 +5540,7 @@ function step(now, xr) {
   }
   const outputVolume = volumeHud.frame(now);
   if (outputVolume?.tick && sheetOpen && !document.hidden) sfx.volumeTick(outputVolume.percent, outputVolume.tick);
+  const flight = Math.max(joinFlight(now), stepWarp(now), now >= timeWarpAt && now < timeWarpAt + 400 ? 0.3 * Math.sin(Math.PI * (now - timeWarpAt) / 400) : 0);
   const body = held || (seat >= 0 ? player : null);
   const here = body ? displayed || body : freecam;
   const roomCube = cubeFromKey(room);
@@ -5760,8 +5759,7 @@ function step(now, xr) {
     offline: sheetOpen && down,
     decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
     asleep,
-    warp: Math.max(stepWarp(now), now >= timeWarpAt && now < timeWarpAt + 400 ? 0.3 * Math.sin(Math.PI * (now - timeWarpAt) / 400) : 0), // 🌀 (the lens's slit-scan, not the decay's coming apart: 2026-11-30)
-    chunk: chunkOf(now),
+    flight: reducedMotion.matches ? 0 : flight,
     // 📶 Not down but shoddy (late, uneven or slow word from the server): the picture tears and the line crackles.
     fuzz: (() => { const f = sheetOpen && !down && !document.hidden ? connection.shoddy(now) : 0; sfx.shoddy(f); return f; })(),
     // 📟 The server quiet for a moment (not yet an outage), or the page just back on new code.

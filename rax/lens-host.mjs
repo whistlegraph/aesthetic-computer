@@ -148,7 +148,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, ring: vec4f, slit: f32, qualityLevel: f32, screenBounds: vec4f }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, ring: vec4f, flight: f32, qualityLevel: f32, screenBounds: vec4f }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -240,6 +240,38 @@ fn hash(p: vec2f) -> f32 {
   var v = fract(vec3f(p.xyx) * .1031);
   v += dot(v, v.yzx + 33.33);
   return fract((v.x + v.y) * v.z);
+}
+// Each angular lane holds a pin at a fixed transverse distance from the eye.
+// Project its leading and trailing depth separately: the pin stretches as it passes.
+fn hyperspace(ray: vec2f, time: f32, strength: f32) -> vec3f {
+  let pixel = .0038;
+  let p = (floor(ray / pixel) + .5) * pixel;
+  let radius = length(p);
+  let angle = atan2(p.y, p.x) / 6.2831853;
+  let core = exp(-7. * radius);
+  var field = vec3f(.013, .012, .048) + vec3f(.14, .106, .22) * core;
+  for (var i = 0; i < 6; i++) {
+    let layer = f32(i);
+    let lanes = 103. + 12. * layer;
+    let lane = fract(angle + .1381 * layer) * lanes;
+    let seed = vec2f(floor(lane), layer + 1.);
+    let h = hash(seed);
+    let offset = hash(seed + vec2f(37., 17.));
+    let span = .036 + .64 * h * h;
+    let z = 1. - 1.12 * fract(time * .64 + offset);
+    let head = span / max(z, .001);
+    let tail = span / max(z + .035 + .047 * strength, .001);
+    let width = .0015 + .0011 / (.23 + z);
+    let side = abs(fract(lane) - (.16 + .68 * fract(h * 123.7))) * (6.2831853 / lanes) * radius;
+    let coverage = 1. - smoothstep(width * .45, width + .001, side);
+    let streak = smoothstep(tail - width, tail + width, radius) * (1. - smoothstep(head, head + width, radius));
+    let tip = smoothstep(tail, head + width, radius);
+    let warm = step(.82, fract(offset * 53.1));
+    let ink = mix(vec3f(.28, .67, 1.), vec3f(1., .47, .29), warm);
+    let light = mix(ink * .32, mix(ink, vec3f(1., .97, .93), .80 * tip), tip);
+    field += light * coverage * streak * smoothstep(0., .12, 1. - z) * (.38 + .75 * (1. - z));
+  }
+  return field;
 }
 // 📺 A screen, glazed as the Prompt's paper is (lib/glazes/prompt/prompt.wgsl),
 // in the picture's own space: each band of rows slips a little in time
@@ -349,19 +381,9 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(in.at));
     rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, u.idle);
   }
-  // 🌀 The warp's slit-scan (lens-host-gl.mjs, line for line).
-  if (u.slit > 0.) {
-    let p = select(farAt, sharpAt, within);
-    let col = floor(p.x * 213.);
-    let h = fract(sin(col * 12.9898) * 43758.5453);
-    let pull = u.slit * (.12 + .55 * h);
-    var acc = vec3f(0.);
-    for (var i = 0; i < 10; i++) { acc += look(vec2f(p.x, clamp(p.y - pull * f32(i) / 9., 0., 1.)), within); }
-    acc = acc / 10.;
-    let lum = dot(acc, vec3f(.2126, .7152, .0722));
-    let run = fract(p.y * (1.2 + h) - u.time * (1.1 + 1.7 * h) - h);
-    let green = vec3f(.03, .85, .38) * (.04 + 1.25 * lum * lum) + vec3f(.75, 1., .85) * smoothstep(.06, 0., abs(run - .97)) * u.slit;
-    rgb = mix(rgb, mix(acc * .35, green, .85), smoothstep(0., .35, u.slit));
+  if (u.flight > 0.) {
+    let ray = in.at * vec2f(u.sy / u.sx, 1.);
+    rgb = mix(rgb, hyperspace(ray, u.time, u.flight), smoothstep(0., .92, u.flight));
   }
   // ✏️ A ringed shape's outline (lens-host-gl.mjs, line for line): one pixel wide, only where the shape meets what is not it.
   if (u.ring.a > 0.) {
@@ -551,7 +573,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       device.queue.writeBuffer(this.uvBuffer, 0, scene.uvs, 0, scene.triangleCount * 12);
     }
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
-    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, 0, ...(l.ring || [0, 0, 0, 0]), l.slit || 0, l.qualityLevel || 0, 0, 0, ...(l.screenBounds || [-1, -1, 1, 1])]));
+    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, 0, ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, 0, 0, ...(l.screenBounds || [-1, -1, 1, 1])]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer]));

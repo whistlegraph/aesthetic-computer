@@ -2973,9 +2973,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     cornerScale = 1, // The curtain crosshair's breadth (1 at rest); the room scales with it.
     netLog = [], // The connection's own story, newest last, shown while it is down.
     connected = true,
-    asleep = false, warp = 0, // 🌀 0 to 1 to 0 across a drone's warp (client.mjs stepWarp): the lens's slit-scan
+    asleep = false, flight: hyperspace = 0,
     decay = 0, // 📉 0 to 1: the server is gone and the picture is coming apart into blocks and bits
-    chunk = 0, // 🧱 0 to 1: the room not yet spoken (a drop, a rejoin): coarse blocks, pieces still missing
     fuzz = 0, // 📶 0 to 1: the line is shoddy: bands of the picture tear sideways
     wire = null, // 📟 { text, color }: one line of the connection's story, top left, while the room is still up (the server quiet, or just back on new code; a pad's name is not said here but bottom right, padSaid)
     offline = false, // The sheet is open and the connection is down: the log panel, nothing else.
@@ -3341,7 +3340,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Ease in the planet as the camera leaves the ground.
     const curvature = eye.y < ground || basement ? 1 : viewCurvature(eye.y - ground, orbit);
     projector.decay = decay;
-    projector.chunk = chunk;
     projector.fuzz = fuzz;
     projector.decayAt = now;
     projector.card = !xr && backend !== 'canvas2d';
@@ -3409,8 +3407,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, slit: warp, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
       if (canvas.style.filter !== grade) canvas.style.filter = grade;
@@ -7390,7 +7388,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else if (host.present({ clear: sky, shadow, lens: lensNow, metal: metalNow, roofLayer }) === false) return;
+    else if (host.present({ clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
     onSubmit?.();
     metalNow = null;
     roofLayer = -1;

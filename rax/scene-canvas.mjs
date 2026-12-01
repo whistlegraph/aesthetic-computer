@@ -41,7 +41,7 @@ export class CanvasScene {
     return width * height * 4;
   }
 
-  present({ clear }) {
+  present({ clear, flight = 0 }) {
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
     for (let p = 0; p < data.length; p += 4) {
@@ -101,7 +101,52 @@ export class CanvasScene {
         }
       }
     }
+    if (flight > 0) this.drawFlight(flight);
     this.context.putImageData(this.image, 0, 0);
+  }
+
+  // Software lens. Project the two ends of each pin directly into the image.
+  drawFlight(strength) {
+    const { width, height, data } = this.image;
+    const mix = Math.min(1, strength / .92);
+    const cover = mix * mix * (3 - 2 * mix);
+    for (let i = 0; i < this.depth.length; i++) {
+      if (this.depth[i] < -.5) continue; // The HUD sits in front of the lens.
+      const at = i * 4;
+      data[at] += (4 - data[at]) * cover;
+      data[at + 1] += (4 - data[at + 1]) * cover;
+      data[at + 2] += (13 - data[at + 2]) * cover;
+    }
+    if (!this.pins) {
+      let seed = 3571;
+      const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+      this.pins = Array.from({ length: 760 }, () => {
+        const angle = random() * Math.PI * 2, span = .036 + .64 * random() ** 2;
+        return { x: Math.cos(angle) * span, y: Math.sin(angle) * span, phase: random(), warm: random() > .82 };
+      });
+    }
+    const clock = performance.now() * .00064;
+    for (const pin of this.pins) {
+      const z = 1 - 1.12 * ((clock + pin.phase) % 1);
+      const near = height / (2 * Math.max(.001, z));
+      const far = height / (2 * Math.max(.001, z + .035 + .047 * strength));
+      // Stop at the edge even when the leading end has passed the eye.
+      const end = Math.min(near, width / (2 * Math.abs(pin.x)), height / (2 * Math.abs(pin.y)));
+      if (end < far) continue;
+      const steps = Math.ceil((end - far) * Math.max(Math.abs(pin.x), Math.abs(pin.y)));
+      for (let n = 0; n <= steps; n++) {
+        const d = far + (end - far) * n / Math.max(1, steps);
+        const x = Math.floor(width / 2 + pin.x * d), y = Math.floor(height / 2 + pin.y * d);
+        if (x < 0 || x >= width || y < 0 || y >= height) continue;
+        const i = y * width + x;
+        if (this.depth[i] < -.5) continue;
+        const tip = Math.min(1, (d - far + 1) / (near - far + 1));
+        const light = cover * (.35 + .65 * tip) * Math.min(1, (1 - z) * 8);
+        data[4 * i] += light * (pin.warm ? 250 : 65 + 155 * tip);
+        data[4 * i + 1] += light * (pin.warm ? 120 + 90 * tip : 160 + 70 * tip);
+        data[4 * i + 2] += light * (pin.warm ? 75 + 130 * tip : 250);
+      }
+    }
   }
 
   destroy() { this.pictures.length = 0; this.scratch = null; }

@@ -159,7 +159,7 @@ uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan;
 uniform vec2 blur;
 uniform float qualityLevel;
-uniform float slit; // 🌀 the warp, 0 to 1
+uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec4 screenBounds;
 uniform vec4 ring; // ✏️ the line round a ringed shape: its colour, and how much of it (0: none)
 uniform vec3 shade, haze;
@@ -236,6 +236,38 @@ float hash(vec2 p) {
   vec3 v = fract(vec3(p.xyx) * .1031);
   v += dot(v, v.yzx + 33.33);
   return fract((v.x + v.y) * v.z);
+}
+// Each angular lane holds a pin at a fixed transverse distance from the eye.
+// Project its leading and trailing depth separately: the pin stretches as it passes.
+vec3 hyperspace(vec2 ray, float clock, float strength) {
+  float pixel = .0038;
+  vec2 p = (floor(ray / pixel) + .5) * pixel;
+  float radius = length(p);
+  float angle = atan(p.y, p.x) / 6.2831853;
+  float core = exp(-7. * radius);
+  vec3 field = vec3(.013, .012, .048) + vec3(.14, .106, .22) * core;
+  for (int i = 0; i < 6; i++) {
+    float layer = float(i);
+    float lanes = 103. + 12. * layer;
+    float lane = fract(angle + .1381 * layer) * lanes;
+    vec2 seed = vec2(floor(lane), layer + 1.);
+    float h = hash(seed);
+    float offset = hash(seed + vec2(37., 17.));
+    float span = .036 + .64 * h * h;
+    float z = 1. - 1.12 * fract(clock * .64 + offset);
+    float head = span / max(z, .001);
+    float tail = span / max(z + .035 + .047 * strength, .001);
+    float width = .0015 + .0011 / (.23 + z);
+    float side = abs(fract(lane) - (.16 + .68 * fract(h * 123.7))) * (6.2831853 / lanes) * radius;
+    float coverage = 1. - smoothstep(width * .45, width + .001, side);
+    float streak = smoothstep(tail - width, tail + width, radius) * (1. - smoothstep(head, head + width, radius));
+    float tip = smoothstep(tail, head + width, radius);
+    float warm = step(.82, fract(offset * 53.1));
+    vec3 ink = mix(vec3(.28, .67, 1.), vec3(1., .47, .29), warm);
+    vec3 light = mix(ink * .32, mix(ink, vec3(1., .97, .93), .80 * tip), tip);
+    field += light * coverage * streak * smoothstep(0., .12, 1. - z) * (.38 + .75 * (1. - z));
+  }
+  return field;
 }
 vec3 glazed(vec2 p, vec2 px, bool within, vec2 pos, vec3 here) {
   float band = floor(pos.y / 3.);
@@ -327,17 +359,9 @@ void main() {
     float edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(at));
     rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, idle);
   }
-  // 🌀 The warp (2026-11-30, @jeffrey: "more of a slitscan matrixy thing … less of a retriangulation glitch"): each column of the picture pours down by a length of its own, as a slit-scan smears time down a frame, and goes over into a phosphor green with a bright head running down each streak.
-  if (slit > 0.) {
-    vec2 p = within ? sharpAt : farAt;
-    float col = floor(p.x * 213.), h = fract(sin(col * 12.9898) * 43758.5453), pull = slit * (.12 + .55 * h);
-    vec3 acc = vec3(0.);
-    for (int i = 0; i < 10; i++) acc += look(vec2(p.x, clamp(p.y - pull * float(i) / 9., 0., 1.)), within);
-    acc /= 10.;
-    float lum = dot(acc, vec3(.2126, .7152, .0722));
-    float run = fract(p.y * (1.2 + h) - time * (1.1 + 1.7 * h) - h);
-    vec3 green = vec3(.03, .85, .38) * (.04 + 1.25 * lum * lum) + vec3(.75, 1., .85) * smoothstep(.06, 0., abs(run - .97)) * slit;
-    rgb = mix(rgb, mix(acc * .35, green, .85), smoothstep(0., .35, slit));
+  if (flight > 0.) {
+    vec2 ray = at * vec2(sy / sx, 1.);
+    rgb = mix(rgb, hyperspace(ray, time, flight), smoothstep(0., .92, flight));
   }
   // ✏️ A ringed shape's outline, as a stencil's: one pixel of the picture wide, only where the shape meets what is not it, so it fits the form seen and draws none of its own inner edges (2026-11-30, @jeffrey).
   if (ring.a > 0.) {
@@ -399,7 +423,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'screenBounds', 'qualityLevel', 'slit', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'screenBounds', 'qualityLevel', 'flight', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -595,7 +619,7 @@ export class LensScene3DGL {
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     gl.uniform4fv(u.screenBounds, l.screenBounds || [-1, -1, 1, 1]);
-    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.slit, l.slit || 0);
+    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.flight, l.flight || 0);
     gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);

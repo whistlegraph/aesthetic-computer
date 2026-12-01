@@ -447,15 +447,6 @@ export class Projector {
         return;
       }
     } else {
-      // 🧱 Chunking in: each shape's own number (not the clock's, so it
-      // stays put) says when it arrives; until then the rest sit on a
-      // coarse grid that fines down as the room fills in.
-      if (this.chunk > 0) {
-        const g = this.chunk, h = ((Math.imul((ax * 512) | 0, 73856093) ^ Math.imul((ay * 512) | 0, 19349663) ^ Math.imul((z0 * 4) | 0, 83492791)) >>> 0) / 4294967296;
-        if (h < g * 0.8) return; // not here yet
-        const cell = 1 / (24 + 600 * (1 - g) * (1 - g)), snap = (n) => Math.round(n / cell) * cell;
-        ax = snap(ax); bx = snap(bx); cx = snap(cx); ay = snap(ay); by = snap(by); cy = snap(cy);
-      }
       // 📶 A shoddy line: bands across the picture tear sideways, a few
       // at a time, fresh every 50 ms; a rare one crosses its colours.
       if (this.fuzz > 0) {
