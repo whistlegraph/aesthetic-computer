@@ -2815,7 +2815,7 @@ export async function createView(canvas) {
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
       const line = [
-        ...(version ? [{ t: version, c: 0x5a5f70, gap: 6 }] : []),
+        ...(version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         ...(micLevel === null ? [] : [{ t: 'mic', c: 0xd0d4e0, gap: 2 }, { micLevel, w: 15, gap: 6 }]),
@@ -4870,8 +4870,9 @@ export async function createView(canvas) {
       });
       hudOverlay('controller', m, W, H);
     }
-    // 🚁 A drone's dials along the bottom's middle: speed, the rotors, height.
-    if (gauge && !bare) {
+    // 🚁 A drone's dials along the bottom's middle: speed, the rotors, height. (Where the drone's own card stands bottom left, they are a line beside it instead, as braincells and deaths are beside a face: on a phone the two met in the middle. 2026-11-30, @jeffrey.)
+    const gaugeBesideCard = !face && !bare && !scheme && camera && !me;
+    if (gauge && !bare && !gaugeBesideCard) {
       const { unit } = hud;
       const parts = [[`${Math.round(gauge.mph)}`, PAPER], [' mph   ', THEME.dim], [`${(Math.round(gauge.rpm / 10) * 10).toLocaleString('en-US')}`, 0x00ffff], [' rpm   ', THEME.dim],
           [`${Math.round(gauge.feet).toLocaleString('en-US')}`, AXIS.y], [' ft', THEME.dim]];
@@ -5106,6 +5107,20 @@ export async function createView(canvas) {
               const cx = pen + (smallWidth(part.t) / 2) * unit;
               small(part.t, cx + unit, top - unit, 0.000002, unit, INK); small(part.t, cx, top, 0, unit, part.c);
               pen += (smallWidth(part.t) + part.gap) * unit;
+            } else if (part.badge) {
+              // 🏷️ The build as a badge, as the prompt has it (prompt.mjs commitBtn, 2026-11-30, @jeffrey: "color the version string the same way … the nice badgy coloring"): a dark slip, and the hash's letters in a hue taken from its own first six hex digits, a bright sheen sweeping across them.
+              const v = part.badge, hex = v.replace(/[^0-9a-f]/gi, '').padEnd(6, '8').slice(0, 6), rgb0 = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)), most = Math.max(...rgb0, 1);
+              const base = rgb0.map((x) => 110 + Math.round((x / most) * 120)), tt = performance.now();
+              rect(pen - unit, top - 8 * unit, 0.000004, part.w * unit, 10 * unit, 0x28323c); rect(pen, top - 7 * unit, 0.000003, (part.w - 2) * unit, 8 * unit, 0x14191e);
+              let x = pen + 1.5 * unit;
+              [...v].forEach((ch, i) => {
+                const band = Math.pow(Math.max(0, Math.cos((i * 0.9 - tt / 160) * 0.5)), 6), shade = 0.7 + 0.3 * Math.sin(i * 1.7 + tt / 900);
+                const [r, g, b] = base.map((c) => Math.min(255, Math.round(c * shade + (255 - c * shade) * band)));
+                const cx = x + (smallWidth(ch) / 2) * unit;
+                small(ch, cx + unit, top - unit, 0.000002, unit, INK); small(ch, cx, top, 0, unit, (r << 16) | (g << 8) | b);
+                x += (smallWidth(ch) + 1) * unit;
+              });
+              pen += (part.w + part.gap) * unit;
             } else if (part.micLevel !== undefined) {
               for (let i = 0; i < 8; i++) {
                 const h = (2 + Math.floor(i / 2)) * unit, x = pen + 2 * i * unit;
@@ -6254,6 +6269,16 @@ export async function createView(canvas) {
           const tx = x0 + (14 + smallWidth(ping) / 2) * unit, ty = y0 + row * unit;
           small(ping, tx + unit, ty - unit, 0.000002, unit, INK);
           small(ping, tx, ty, 0, unit, pingColor);
+          row -= 10;
+        }
+        // 🚁 The dials, the card's own line (speed, the rotors, height).
+        if (gauge) {
+          let gx = x0;
+          for (const [t, c] of [[`${Math.round(gauge.mph)}`, PAPER], [' mph  ', THEME.dim], [`${(Math.round(gauge.rpm / 10) * 10).toLocaleString('en-US')}`, 0x00ffff], [' rpm  ', THEME.dim], [`${Math.round(gauge.feet).toLocaleString('en-US')}`, AXIS.y], [' ft', THEME.dim]]) {
+            const cx = gx + (smallWidth(t) / 2) * unit, cy = y0 + row * unit;
+            if (t.trim()) { small(t, cx + unit, cy - unit, 0.000002, unit, INK); small(t, cx, cy, 0, unit, c); }
+            gx += (smallWidth(t) + 1) * unit;
+          }
           row -= 10;
         }
         let left = x0;
