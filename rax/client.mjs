@@ -374,7 +374,7 @@ function releaseAim() {
   ltCancelled = gamepad.lt > 0.06;
 }
 let wheelLatched = false, wheelClickAt = -Infinity;
-let wheelLast = -Infinity, wheelPast = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
+let wheelLast = -Infinity, wheelPast = 0, wheelSpeed = 0; // (when the last of a scroll came, and how far it has gone past an end: a little way past, the view changes places)
 function focusStep(elapsed) {
   const reading = wristControls();
   if (reading !== readingLastFrame) {
@@ -4066,6 +4066,11 @@ if (macMic) {
   document.addEventListener('visibilitychange', syncMic);
 }
 let micLevel = null, micCaption = null;
+// 🗣️ The words the Mac app hears (an `ac:caption` event: Captions in the app), kept a while after they stop.
+window.addEventListener('ac:caption', ({ detail }) => {
+  const text = typeof detail?.text === 'string' ? detail.text.trim() : '';
+  if (text) micCaption = { text, until: performance.now() + 6500 };
+});
 if (ff1Player) {
   const changes = new EventSource('http://127.0.0.1:18789/volume/events');
   changes.onmessage = ({ data }) => {
@@ -4102,15 +4107,20 @@ addEventListener('wheel', (e) => {
   // (One push of the fingers is one gesture: its events come less than 150 ms apart, a trackpad's coasting among them.)
   const at = performance.now(), push = Math.max(-120, Math.min(120, lines));
   if (at - wheelLast > 180) { wheelPast = 0; wheelLatched = false; }
+  // 🖱️ How fast the hand goes, eased over the gesture: a flick catches in the eye's notch and stops there; a slow scroll goes through it (2026-11-30, @jeffrey: "snap in then quick scroll out … slow wouldnt really catch the notch so much as fast").
+  wheelSpeed = at - wheelLast > 180 ? Math.abs(push) : wheelSpeed * 0.6 + Math.abs(push) * 0.4;
+  const flick = wheelSpeed >= 24;
   wheelLast = at;
   if (wristControls()) {
     wheelZoom = clamp(wheelZoom + push * (e.ctrlKey ? -0.02 : 0.0045), 0, 1);
     return;
   }
+  // (Caught in the eye, the same way on is held there; the other way lets go at once, so a snap in can be scrolled straight back out.)
+  if (wheelLatched && push < 0) { wheelLatched = false; wheelPast = 0; }
   if (wheelLatched) return;
   const clickIntoFirst = () => {
     wheelZoom = wheelPast = 0;
-    wheelLatched = true;
+    wheelLatched = flick;
     wheelClickAt = at;
     sfx.ringMove(0);
   };
@@ -4123,7 +4133,7 @@ addEventListener('wheel', (e) => {
     if (!behind && !dock && was > 0 && wheelZoom === 0) { clickIntoFirst(); return; }
     if (!e.ctrlKey && !behind && (!drone || !dock) && push < 0 && was < 0.001) {
       wheelPast -= push;
-      if (wheelPast >= 60) {
+      if (wheelPast >= (flick ? 60 : 14)) { // (a flick has to mean it to leave the eye; a slow scroll goes on through)
         if (drone) { droneView = true; droneBoom = BOOM_NEAR; }
         else { third = true; boomLength = BOOM_NEAR; keepBoom(); }
         wheelPast = 0;

@@ -40,5 +40,7 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Use the microphone in Aesthetic Computer pieces.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Show the words you say beside the mic meter in rax.</string>
 </dict>
 </plist>

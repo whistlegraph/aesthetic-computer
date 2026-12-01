@@ -5,6 +5,8 @@ import WebKit
 import AppKit
 import GameController
 import CoreHaptics
+import Speech
+import AVFoundation
 import UniformTypeIdentifiers
 #endif
 
@@ -267,6 +269,103 @@ struct aesthetic_computerApp: App {
         guard (try? engine.start()) != nil else { return nil }
         engines[id, default: [:]][locality] = engine
         return engine
+    }
+}
+
+/// 🗣️ Captions. rax's mic meter asks (`webkit.messageHandlers.acCaptions.postMessage({on})`,
+/// rax/client.mjs) and the app listens with the Speech framework, on the device where it
+/// can, and tells the page each guess as it changes: an `ac:caption` event with
+/// `{ text, final }`. WebKit's own SpeechRecognition asks nothing of the app and is not
+/// used. A recognition task lasts about a minute, so each is ended after 50 s, or at a
+/// final result, and the next begins on the same microphone tap.
+@MainActor final class Captions {
+    static let shared = Captions()
+    private let engine = AVAudioEngine()
+    private var recognizer: SFSpeechRecognizer?
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var listeners: [ObjectIdentifier: WeakView] = [:]
+    private var renewal: Timer?
+    private var tapped = false
+    private let live = LiveRequest() // (the request the audio thread hands buffers to)
+
+    private struct WeakView { weak var view: WKWebView? }
+    private final class LiveRequest: @unchecked Sendable {
+        private let lock = NSLock()
+        private var request: SFSpeechAudioBufferRecognitionRequest?
+        func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; lock.unlock() }
+        func append(_ b: AVAudioPCMBuffer) { lock.lock(); request?.append(b); lock.unlock() }
+    }
+
+    func handle(_ message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let view = message.webView else { return }
+        let id = ObjectIdentifier(view)
+        if (body["on"] as? Bool) == true { listeners[id] = WeakView(view: view) } else { listeners[id] = nil }
+        listeners = listeners.filter { $0.value.view != nil }
+        listeners.isEmpty ? stop() : start()
+    }
+
+    private func tell(_ text: String, final: Bool) {
+        guard let data = try? JSONSerialization.data(withJSONObject: ["text": text, "final": final]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        for listener in listeners.values {
+            listener.view?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('ac:caption', { detail: \(json) }))", completionHandler: nil)
+        }
+    }
+
+    private func start() {
+        guard task == nil else { return }
+        SFSpeechRecognizer.requestAuthorization { status in
+            Task { @MainActor in
+                guard status == .authorized else { self.tell("", final: true); NSLog("AC captions: speech not authorized (%d)", status.rawValue); return }
+                self.begin()
+            }
+        }
+    }
+
+    private func begin() {
+        guard !listeners.isEmpty, task == nil else { return }
+        if recognizer == nil { recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) ?? SFSpeechRecognizer() }
+        guard let recognizer, recognizer.isAvailable else { NSLog("AC captions: no recognizer"); return }
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        self.request = request
+        live.set(request)
+        if !tapped {
+            let input = engine.inputNode
+            let live = self.live
+            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+                live.append(buffer) // (on the audio thread)
+            }
+            tapped = true
+            engine.prepare()
+            do { try engine.start() } catch { NSLog("AC captions: mic would not start: %@", "\(error)"); stop(); return }
+        }
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let final = result?.isFinal ?? false
+            Task { @MainActor in
+                guard let self else { return }
+                if let text { self.tell(text, final: final) }
+                if final || error != nil { self.renew() }
+            }
+        }
+        renewal?.invalidate()
+        renewal = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { _ in Task { @MainActor in Captions.shared.renew() } }
+    }
+
+    private func renew() {
+        task?.cancel(); task = nil
+        live.set(nil); request?.endAudio(); request = nil
+        if !listeners.isEmpty { begin() }
+    }
+
+    private func stop() {
+        renewal?.invalidate(); renewal = nil
+        task?.cancel(); task = nil
+        live.set(nil); request?.endAudio(); request = nil
+        if tapped { engine.inputNode.removeTap(onBus: 0); engine.stop(); tapped = false }
     }
 }
 

@@ -1,4 +1,7 @@
 // The FF1 meter samples a mono RMS window every 40 ms. Keep the same scale on Mac.
+// 🗣️ (Only the AC Mac app hears words: a browser's meter is the level alone.)
+const captions = (on) => { try { window.webkit?.messageHandlers?.acCaptions?.postMessage({ on }); } catch {} };
+
 export class MicMeter {
   enabled = true;
   visible = false;
@@ -48,6 +51,7 @@ export class MicMeter {
       if (context.state !== 'running') await context.resume();
       if (this.session !== session) return;
       this.hint = null;
+      captions(true); // 🗣️ the Mac app listens for words while the meter is up (Captions)
     } catch (error) {
       if (this.session !== session) return;
       this.stop();
@@ -74,6 +78,7 @@ export class MicMeter {
   stop() {
     const session = this.session;
     this.session = null;
+    if (session) captions(false);
     session?.source?.disconnect();
     session?.analyser?.disconnect();
     if (session?.context) void session.context.close().catch(() => {});

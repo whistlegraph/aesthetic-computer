@@ -448,6 +448,10 @@ final class BootStatus: ObservableObject {
             Rumble.shared.handle(message)
             return
         }
+        if message.name == "acCaptions" {
+            Captions.shared.handle(message)
+            return
+        }
         if message.name == "fullscreen" {
             // rax's full-screen word (F, or a pad's View button, which WebKit
             // takes for no gesture): the window itself fills the screen.
@@ -647,6 +651,8 @@ struct WebView: ACWebViewRepresentable {
         config.userContentController.add(context.coordinator, name: "fullscreen")
         // 🫨 …and rumble, which rax asks of the app's controllers (Rumble).
         config.userContentController.add(context.coordinator, name: "acRumble")
+        // 🗣️ …and the words the mic hears, for the meter (Captions).
+        config.userContentController.add(context.coordinator, name: "acCaptions")
         config.userContentController.addUserScript(WKUserScript(
             source: PointerLock.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // 🎮 Every frame too: with two windows open each is given its own controllers.

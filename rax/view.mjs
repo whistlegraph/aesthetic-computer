@@ -1925,7 +1925,7 @@ export async function createView(canvas) {
   });
   const distantModels = new WeakMap();
   const chalkModels = new Map();
-  let boom = 4;
+  let boom = 4, boomWasThird = false; // (🖱️ whether the camera was behind last frame: stepping out of the eye starts the boom there, not where it was left)
   let stainKey = '', stainModel = null; // 🩸 the floor's stains, made again only when one is added
   let brokeAt = 0; // 💥 when this body came apart: its crosshair comes apart with it
   // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
@@ -2843,11 +2843,16 @@ export async function createView(canvas) {
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
+      // 🗣️ The newest of what was heard, as many whole words as fit in about thirty letters.
+      let heard = (micCaption || '').replace(/\s+/g, ' ').toLowerCase();
+      while (heard.length > 30 && heard.includes(' ')) heard = heard.slice(heard.indexOf(' ') + 1);
+      if (heard.length > 30) heard = heard.slice(-30);
       const line = [
         ...(version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         ...(micLevel === null ? [] : [{ t: micHint || 'mic', c: 0xd0d4e0, gap: 2 }, { micLevel, w: 15, gap: 6 }]),
+        ...(micLevel !== null && heard ? [{ t: heard, c: 0x9fe8ff, gap: 6 }] : []), // 🗣️ (what the mic heard, its newest words, right of the meter: 2026-11-30, @jeffrey)
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
@@ -2856,7 +2861,7 @@ export async function createView(canvas) {
       return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
     const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
-    let captionText = micCaption || '';
+    let captionText = micLevel === null ? micCaption || '' : ''; // (with the meter up the words are on its line, above; this box is for a caption with no meter)
     const captionLimit = Math.floor((layoutWidth * 0.55) / hud.unit);
     while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
       captionText = captionText.slice(captionText.indexOf(' ') + 1);
@@ -2950,6 +2955,7 @@ export async function createView(canvas) {
         if (!camFrom || Math.hypot(camFrom.x - origin.x, camFrom.y - origin.y, camFrom.z - origin.z) > 4) camFrom = { ...origin };
         else { const k = 1 - Math.exp(-camDt * 11); for (const a of ['x', 'y', 'z']) camFrom[a] += (origin[a] - camFrom[a]) * k; }
       } else camFrom = null;
+      if (!third) boomWasThird = false;
       if (third) {
         const back = { x: -dir.x, y: -dir.y + 0.22, z: -dir.z },
           len = Math.hypot(back.x, back.y, back.z);
@@ -2963,7 +2969,10 @@ export async function createView(canvas) {
         // behind you: a wall or a ceiling there is looked through (see
         // `projector.look` below), never a reason to rush the camera in
         // (2026-11-18). Only the ground you stand on holds it up, by sliding.
-        boom += (boomLength - boom) * 0.2;
+        // 🖱️ (Out of the eye, the boom starts where it is asked to be, just behind the head, and does not come in from wherever it was last left; after that it eases by the time passed, not by the frame, so a slow frame does not lag it: 2026-11-30, @jeffrey: "snap in then quick scroll out … have it feel smooth".)
+        if (!boomWasThird) boom = boomLength;
+        boomWasThird = true;
+        boom += (boomLength - boom) * (1 - Math.exp(-(camDt || 1 / 60) * 16));
         eye = along(camFrom, back, boom);
         // 🎥 Over a shoulder, not straight behind: the camera stands to one
         // side, so the body is off the middle and what is aimed at is not
