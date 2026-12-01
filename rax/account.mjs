@@ -64,7 +64,7 @@ const land = () =>
     try {
       const back = await (await client()).handleRedirectCallback();
       // 📱 Signed in from a phone's pair page (pair.mjs signInToPair): back to that page, which signs the screen in.
-      if (back?.appState?.pair) { location.replace(`/pair#${back.appState.pair}`); await new Promise(() => {}); }
+      if (back?.appState?.pair && location.pathname !== '/pair') { location.replace(`/pair#${back.appState.pair}`); await new Promise(() => {}); }
     } catch {}
     try {
       const address = new URL(location.href);
@@ -124,3 +124,35 @@ export function askAccount(needs = 'account') {
 
 // 📱 (Back from Auth0 with a pair page to return to: go there at once, before the world is loaded behind it.)
 if (returning()) void land();
+
+// 🔁 One sign-in for both names (2026-12-01, @jeffrey): rax.ac with no session
+// of its own asks hi.aesthetic.computer, without showing it, whether this
+// browser is signed in there (prompt=none). A top-level bounce, not Auth0's
+// hidden frame, so Safari's cookie rules let it through. Once a tab; the
+// address is kept and put back. Signed in there: back with a code (land,
+// above). Not: back with login_required, and the visit is a guest's as before.
+const ASKED = 'rax-asked-hi';
+const BACK = 'rax-asked-hi-back';
+const answered = () => OWN && /[?&]error=/.test(location.search) && /[?&]state=/.test(location.search);
+function putBack() {
+  try {
+    const back = sessionStorage.getItem(BACK);
+    sessionStorage.removeItem(BACK);
+    const address = new URL(back || location.href, location.origin);
+    if (!back) for (const k of ['code', 'state', 'error', 'error_description']) address.searchParams.delete(k);
+    if (address.href !== location.href) history.replaceState(history.state, '', address);
+  } catch {}
+}
+if (answered()) putBack();
+else if (returning()) await land().then(putBack);
+else if (OWN && window.top === window && !navigator.webdriver && !stored() && !handed()) {
+  let asked = true;
+  try { asked = !!sessionStorage.getItem(ASKED); sessionStorage.setItem(ASKED, '1'); } catch {}
+  if (!asked) {
+    try {
+      sessionStorage.setItem(BACK, location.pathname + location.search + location.hash);
+      await (await client()).loginWithRedirect({ authorizationParams: { prompt: 'none' } });
+      await new Promise(() => {}); // (the page is leaving: nothing below runs as a guest first)
+    } catch {}
+  }
+}
