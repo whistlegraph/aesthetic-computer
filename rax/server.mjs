@@ -1051,11 +1051,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   }
   // Braincells: AC's allowance, read with the player's own sign-in and sent
   // to them alone. Refreshed every minute and after each build.
+  async function braincellsWith(token) {
+    try {
+      const r = await fetch('https://aesthetic.computer/api/easel-credits', { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) });
+      if (!r.ok) return null;
+      const b = await r.json();
+      return Number.isFinite(b.remaining) ? { remaining: b.remaining + (Number.isFinite(b.purchased) ? b.purchased : 0), limit: b.limit } : null;
+    } catch { return null; }
+  }
   async function refreshBraincells(ws, member) {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (!member?.token) {
       // A guest: the day's allowance, once their identity is known.
-      if (member?.owner) send(ws, { type: 'braincells', remaining: builders.guestRemaining(member.owner), limit: GUEST_BUILDS });
+      if (member?.owner && !member.handle) send(ws, { type: 'braincells', remaining: builders.guestRemaining(member.owner), limit: GUEST_BUILDS }); // (a paired handle has no token here, and is no guest: its count came once at pairing)
       return;
     }
     try {
@@ -1663,8 +1671,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // socket in with (pairing.mjs). A reload is a new socket: scan again.
       if (data?.type === 'pair') {
         if (guests || watching || waiting || member.handle) return;
-        const approve = (account) => {
-          try { return !member.handle && signIn(account, null, true); } catch { return false; }
+        const approve = (account, phoneToken) => {
+          let ok = false;
+          try { ok = !member.handle && signIn(account, null, true); } catch { return false; }
+          // 🧠 (A paired screen holds no token of its own, so its braincells are read once now with the phone's, which is then let go: it said the guest allowance, five, for @jeffrey. 2026-11-30.)
+          if (ok && phoneToken) void braincellsWith(phoneToken).then((b) => b && send(ws, { type: 'braincells', ...b }));
+          return ok;
         };
         void pairing.create(ws, ws.ip, approve).then((made) => send(ws, { type: 'pair', ...made }));
         return;

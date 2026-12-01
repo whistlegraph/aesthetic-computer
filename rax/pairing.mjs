@@ -92,7 +92,7 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
       // Someone else may have used it while this token was being checked.
       if (live(code) !== entry) return { status: 410, error: 'gone' };
       drop(entry.socket); // used: this code and any other the socket held
-      if (!entry.approve(account)) return { status: 410, error: 'gone' };
+      if (!entry.approve(account, token)) return { status: 410, error: 'gone' }; // (the phone's token, for the screen's braincells once: server.mjs; never kept)
       return { status: 200, ok: true, handle };
     },
   };
