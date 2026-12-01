@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { Radial, THINGS, CATEGORIES, CHANGES, radialSlots } from '../radial.mjs';
 import { devEntries, redact } from '../dev-log.mjs';
-import { TouchPad, touchButtons } from '../touch.mjs';
+import { TouchPad, touchButtons, HOLD_MS } from '../touch.mjs';
 import { hudLayout, joinCode } from '../hud.mjs';
 
 test('the ring composes a new object from a thing and its traits', () => {
@@ -68,7 +68,7 @@ test('dev log keeps notes and tool summaries, redacted', () => {
 });
 
 test('touch: left thumb moves, right thumb looks; a tap there is an order (2026-11-28), a hold is nothing', () => {
-  const t = new TouchPad();
+  const t = new TouchPad('sticks');
   t.down({ pointerId: 1, clientX: 100, clientY: 500 }, 800, 600, 0);
   t.move({ pointerId: 1, clientX: 100, clientY: 300 }, 800, 600);
   const moved = t.sample(800, 600, 10);
@@ -88,7 +88,7 @@ test('touch: left thumb moves, right thumb looks; a tap there is an order (2026-
 
 test('the play surface takes gestures all the way to the bottom corners; editor controls take taps', () => {
   for (const [w, h] of [[390, 844], [844, 390], [1024, 768]]) {
-    const t = new TouchPad(), buttons = touchButtons('play', w, h);
+    const t = new TouchPad('sticks'), buttons = touchButtons('play', w, h);
     assert.deepEqual(buttons, []);
     // (The first finger down walks and the second looks, wherever each lands, 2026-11-29: both corners are still play surface.)
     t.down({ pointerId: 1, clientX: 25, clientY: h - 25 }, w, h, 0, false, buttons);
@@ -96,7 +96,7 @@ test('the play surface takes gestures all the way to the bottom corners; editor 
     t.down({ pointerId: 3, clientX: w - 25, clientY: h - 25 }, w, h, 0, false, buttons);
     t.move({ pointerId: 3, clientX: w - 45, clientY: h - 25 }, w, h);
     assert.equal(t.sample(w, h, 10).dx, -20, 'the second looks, from the bottom right');
-    const other = new TouchPad();
+    const other = new TouchPad('sticks');
     other.down({ pointerId: 1, clientX: w - 25, clientY: h - 25 }, w, h, 0, false, buttons);
     assert.equal(other.stick?.id, 1, 'and from the right, for the other hand: it is by order, not by side');
     const typing = touchButtons('typing', w, h * 0.55, { context: [{ name: 'ring' }] });
@@ -130,7 +130,7 @@ test('the join code is a corner badge that a phone can read', () => {
 
 test('a tap is a finger down and up in one place; a drag or a long hold is not', async () => {
   const { TAP_MS, TAP_PX } = await import('../touch.mjs');
-  const t = new TouchPad(), w = 844, h = 390;
+  const t = new TouchPad('sticks'), w = 844, h = 390;
   for (const [id, x] of [[1, 100], [2, 700]]) { // (either half of the screen)
     t.down({ pointerId: id, clientX: x, clientY: 200 }, w, h, 0);
     t.up({ pointerId: id, clientX: x, clientY: 200 }, TAP_MS - 10);
@@ -142,6 +142,36 @@ test('a tap is a finger down and up in one place; a drag or a long hold is not',
   t.down({ pointerId: 4, clientX: 700, clientY: 200 }, w, h, 0);
   t.up({ pointerId: 4, clientX: 700, clientY: 200 }, TAP_MS + 50);
   assert.deepEqual(t.sample(w, h, 0).events, []);
+});
+
+test('tap scheme (2026-12-01): a drag looks, a tap orders, a hold runs, two fingers pinch', () => {
+  const w = 390, h = 844, t = new TouchPad();
+  assert.equal(t.scheme, 'tap');
+  t.down({ pointerId: 1, clientX: 200, clientY: 400 }, w, h, 0);
+  t.move({ pointerId: 1, clientX: 240, clientY: 410 }, w, h);
+  const look = t.sample(w, h, 20);
+  assert.deepEqual([look.dx, look.dy, look.fwd, look.right], [40, 10, 0, 0], 'one finger dragged looks, and walks nowhere');
+  t.up({ pointerId: 1, clientX: 240, clientY: 410 }, 60);
+  assert.deepEqual(t.sample(w, h, 70).events, [], 'a drag is no tap');
+  t.down({ pointerId: 2, clientX: 100, clientY: 600 }, w, h, 100);
+  t.up({ pointerId: 2, clientX: 100, clientY: 600 }, 180);
+  assert.deepEqual(t.sample(w, h, 190).events, [{ type: 'tap', x: 100, y: 600 }]);
+  t.down({ pointerId: 3, clientX: 150, clientY: 500 }, w, h, 200);
+  assert.equal(t.sample(w, h, 200 + HOLD_MS - 20).run, null, 'not yet a hold');
+  assert.deepEqual(t.sample(w, h, 200 + HOLD_MS + 5).run, { x: 150, y: 500 }, 'held still: the body runs toward it');
+  t.move({ pointerId: 3, clientX: 190, clientY: 480 }, w, h);
+  const steer = t.sample(w, h, 600);
+  assert.deepEqual([steer.run, steer.dx], [{ x: 190, y: 480 }, 0], 'slid, it steers and does not look');
+  t.up({ pointerId: 3, clientX: 190, clientY: 480 }, 700);
+  assert.deepEqual(t.sample(w, h, 710).events, [{ type: 'run-end' }]);
+  t.down({ pointerId: 4, clientX: 150, clientY: 400 }, w, h, 800);
+  t.down({ pointerId: 5, clientX: 250, clientY: 400 }, w, h, 810);
+  t.move({ pointerId: 5, clientX: 350, clientY: 400 }, w, h);
+  const pinch = t.sample(w, h, 820);
+  assert.ok(Math.abs(pinch.zoom - Math.log(2)) < 1e-9, 'apart is +, as the log of how much');
+  t.up({ pointerId: 4, clientX: 150, clientY: 400 }, 900);
+  t.up({ pointerId: 5, clientX: 350, clientY: 400 }, 905);
+  assert.deepEqual(t.sample(w, h, 910).events, [], 'a pinch lets go with no tap');
 });
 
 test('the stick a tap holds walks a body straight to the place, whichever way it looks', async () => {

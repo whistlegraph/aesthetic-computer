@@ -1008,9 +1008,11 @@ function watchHealth(hadSnapshot) {
 }
 const controller = new Controller();
 const radial = new Radial();
-const touch = new TouchPad();
+const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
 // Use the touch HUD before the first gesture on a phone.
 touch.active = !!window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia?.('(any-pointer: fine)').matches;
+// 🎥 On a phone the body is seen from behind to begin with (2026-12-01, @jeffrey: "default to a 3rd person view"): a tap order is easier to follow with the body in the picture. A pinch brings the camera in, all the way to the eye.
+if (touch.active && touch.scheme === 'tap') third = true;
 // 🎮 Which hands were last on it, kept across a reload (2026-11-29, @jeffrey: "when rax restarts it doesn't remember I'm a controller user … when we do the live update"). A browser hides a pad from a page until a button is pressed on it after the page loads, so a reload showed the keys' controls and the mouse's pointer until then. 'pad' or 'keys'.
 const keptHands = () => { try { return localStorage.getItem('rax-hands'); } catch { return null; } };
 let padRemembered = keptHands() === 'pad';
@@ -2929,6 +2931,16 @@ function tapOrder(x, y, now) {
       tapFireAt = now + 90; tapWalk = null; inputAt = now; // (a moment for the camera to come round on it, so the shot goes where the crosshair then is)
       return;
     }
+    // 🔫 No head there, and the tap above the ground (or on it far off): a shot where it was tapped (2026-12-01, @jeffrey: "tap anywhere in space to shoot"). The ground near the body is still a walk.
+    const groundAt = ray.y < -0.03 ? (player.y - eyeHeight() - from.y) / ray.y : Infinity;
+    if (!(groundAt < 25) && !(goalGun() && near(goalGun()) > 0.985)) {
+      const to = { x: from.x + ray.x * 30, y: from.y + ray.y * 30, z: from.z + ray.z * 30 };
+      const dx = to.x - player.x, dy = to.y - player.y, dz = to.z - player.z;
+      yaw = ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;
+      pitch = clamp((Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI, -85, 85);
+      tapFireAt = now + 90; tapWalk = null; inputAt = now;
+      return;
+    }
   }
   // 🛵 A free bike tapped: walked to, and got in to.
   for (const b of snapshot?.bikes || []) if (b[5] < 0 && !player.bike && near({ x: b[1], y: b[2] - 0.9, z: b[3] }) > 0.99) {
@@ -2942,6 +2954,17 @@ function tapOrder(x, y, now) {
     tapWalk = { x: from.x + ray.x * t, z: from.z + ray.z * t, y: feet, grab: false };
   } else return;
   Object.assign(tapWalk, { until: now + 15000, last: { x: player.x, z: player.z }, stuckAt: now });
+  inputAt = now;
+}
+// 🏃 A finger held still on the glass (touch.mjs HOLD_MS): the body runs toward the ground under it, and the finger slid steers it. Over the horizon, it runs along the way the finger points. Asked each frame while the finger is down; let go, and it stops.
+function runToward(x, y, now) {
+  if (seat < 0 || !player || down || dock || typing() || chalkMode) return;
+  const ray = view.aimRay(x, y), from = view.aimOrigin() || player, feet = player.y - eyeHeight();
+  if (!ray) return;
+  const t = ray.y < -0.03 ? Math.min(40, (feet - from.y) / ray.y) : Infinity;
+  const flat = Math.hypot(ray.x, ray.z) || 1;
+  const to = Number.isFinite(t) ? { x: from.x + ray.x * t, z: from.z + ray.z * t } : { x: player.x + (ray.x / flat) * 12, z: player.z + (ray.z / flat) * 12 };
+  tapWalk = { ...to, y: feet, grab: false, run: true, until: now + 250, last: { x: player.x, z: player.z }, stuckAt: now };
   inputAt = now;
 }
 // (Each frame: the stick the order holds, or null. It ends on arriving, on a thumb taking the stick, when the body has not moved for a second, or after a quarter minute. With no finger looking round, the body turns to face where it is going.)
@@ -3135,7 +3158,8 @@ function trackScreenFinger(e, lift = false) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (!touchy(e)) return;
-  if (replay?.held && !replay.whole) {
+  // ⌚ The wrist out (a death's tape, or tapped open): a tap on its face presses there, anywhere else puts it away.
+  if ((replay?.held && !replay.whole) || (deckOut() && touch.scheme === 'tap')) {
     e.preventDefault();
     const point = view.wristPoint(e.offsetX, e.offsetY);
     if (point) { wristCursor = point; pressWrist(); } else stowDeck();
@@ -3149,6 +3173,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (view.pairHit(e.offsetX, e.offsetY)) return askAccount('account');
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
+  // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
+  if (touch.scheme === 'tap' && !third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
+    touch.active = true; toggleWristPage('front'); return;
+  }
   if (!typing() && !chalkMode && !radial.open && beginScreenFinger(e)) {
     touch.active = true;
     void sfx.wake();
@@ -3157,7 +3185,7 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture?.(e.pointerId);
   const first = !touch.active;
   // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
-  if (!wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
+  if (!wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || touch.pinch || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
     touch.active = true; gunFinger = e.pointerId; mouseFiring = heldKind() === 'shoot'; useQueued = true;
     if (first) void capture();
     return;
@@ -3644,6 +3672,22 @@ const keepBoom = () => {
   clearTimeout(boomSaveTimer);
   boomSaveTimer = setTimeout(() => { try { localStorage.setItem('rax-boom', boomLength.toFixed(2)); } catch {} }, 400);
 };
+// 🤏 Two fingers pinched (touch.mjs, tap scheme) move the third-person camera along its boom, as the wheel does: apart is closer, and closer than BOOM_NEAR is the eye itself; together from the eye steps back out behind the body. `amount`: the log of how much further apart the fingers went.
+// (A pinch that crosses between the eye and behind is caught there until its fingers lift, as a scroll is: the rest of it does not go on to close the lens or pull the camera out.)
+let pinchCaught = false;
+function pinchBoom(amount) {
+  if (seat < 0 || dock || fixedCamera() || pinchCaught) return;
+  if (!third) {
+    if (amount < 0) {
+      if (wheelZoom > 0) { wheelZoom = clamp(wheelZoom + amount * 1.2, 0, 1); return; } // (a closed lens opens first)
+      third = true; boomLength = BOOM_MIN; keepBoom(); sfx.ringMove(0); pinchCaught = true;
+    } else wheelZoom = clamp(wheelZoom + amount * 1.2, 0, 1); // (pinched apart in the eye: the lens closes, as a scroll does)
+    return;
+  }
+  boomLength = clamp(boomLength * Math.exp(-amount * 2.2), BOOM_NEAR, BOOM_MAX);
+  if (amount > 0 && boomLength <= BOOM_NEAR + 0.001) { third = false; boomLength = BOOM_MIN; sfx.ringMove(0); pinchCaught = true; }
+  keepBoom();
+}
 // 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (P, or Y held on a pad) and take the body again (P, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
 let droneWanted = false, cameraHeldAt = 0;
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
@@ -4609,7 +4653,11 @@ function step(now, xr) {
     padFloorRepeat = now + (gamepad.dup || gamepad.ddown ? 300 : 140);
   } else if (!gamepad.floorDirection || !riding) padFloorRepeat = 0;
   const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now);
+  if (pad.run && !radial.open) runToward(pad.run.x, pad.run.y, now);
+  if (!touch.pinch) pinchCaught = false;
+  else if (pad.zoom) pinchBoom(pad.zoom);
   for (const event of pad.events) {
+    if (event.type === 'run-end' && tapWalk?.run) tapWalk = null;
     if (event.type === 'tap' && !event.menu && !radial.open) tapOrder(event.x, event.y, now);
     if (event.type === 'tap' && radial.open && event.menu) {
       const ring = touchRing();

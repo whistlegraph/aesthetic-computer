@@ -1316,6 +1316,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
+  let wornSpots = null, wornHitBox = null; // (👆 the worn watch's corners this frame, and the box a finger opens it in)
   // 📐 A pose (wrist.mjs's shape) turned to face along `n`, its middle at `at`.
   const poseAt = (at, n) => { const l = Math.hypot(n[0], n[1], n[2]) || 1, u = [n[0] / l, n[1] / l, n[2] / l]; return { x: at[0], y: at[1], z: at[2], on: [at[0] - u[0] * WRIST.proud, at[1] - u[1] * WRIST.proud, at[2] - u[2] * WRIST.proud], n: u, yaw: Math.atan2(-u[0], -u[2]), pitch: Math.atan2(u[1], Math.hypot(u[0], u[2])) }; };
   const mixPose = (a, b, k) => poseAt([0, 1, 2].map((i) => [a.x, a.y, a.z][i] + ([b.x, b.y, b.z][i] - [a.x, a.y, a.z][i]) * k), [0, 1, 2].map((i) => a.n[i] + (b.n[i] - a.n[i]) * k));
@@ -4317,6 +4318,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (mine && wristShown?.picture && !xr) draw(recordedFace(wristShown.picture, wristShown.zoom), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
+            // 👆 Where your own watch is on the glass while it is worn, for a finger to tap it open (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person"): the face's corners, in the picture's -1..1.
+            if (mine && !raised) { const c = wristCorners(pose).map(sceneSpot); wornSpots = c.every(Boolean) ? c : null; }
           }
         }
         draw(fleshMade(flesh), flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, false);
@@ -5037,8 +5040,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(ringModel, W, H);
     }
     // ☝️ What a hand on the glass is missing, in words: 'drag to move' while no finger walks, '2nd finger looks' while one walks and none looks. Gone with both down, which is how it is played.
-    if (touch && input === 'touch' && me && !bare && !radial && !prompt?.open && !(touch.stick && touch.look)) {
-      const { unit } = hud, say = touch.stick ? '2nd finger looks' : 'drag to move';
+    // (The tap scheme says what is not yet done, in turn: 'tap to go', 'drag to look', 'pinch to zoom', and is quiet once all three have been, or while a finger is down.)
+    const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch ? touch.untaught : null;
+    if (touch && input === 'touch' && me && !bare && !radial && !prompt?.open && (touch.scheme === 'tap' ? !!tapSay : !(touch.stick && touch.look))) {
+      const { unit } = hud, say = tapSay || (touch.stick ? '2nd finger looks' : 'drag to move');
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect), spans = [{ text: say, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }];
         // (Each where its finger would rest, low on the glass, and for either hand: the words for the finger that is missing stand on the other side from the one that is down, and in the middle while none is. They dance about the spot, a square at a time, to be seen.)
@@ -5240,6 +5245,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       w: faceBounds.right - faceBounds.left + 6 * hud.unit, h: faceBounds.top - faceBounds.bottom + 6 * hud.unit };
     wristHitBox = faceBounds && wristIn > .9 ? { x: W/2 + faceBounds.left, y: H/2 - faceBounds.top,
       w: faceBounds.right - faceBounds.left, h: faceBounds.top - faceBounds.bottom } : null;
+    // (A fingertip is broad and the worn watch small: its box is grown to at least twenty-two of the picture's pixels in each direction from its middle, and a little past its own edges.)
+    wornHitBox = null;
+    if (wornSpots && !deckIn) {
+      const xs = wornSpots.map(p => W / 2 + p.x * W / 2), ys = wornSpots.map(p => H / 2 - p.y * H / 2);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const hw = Math.max(22 * hud.unit, (Math.max(...xs) - Math.min(...xs)) / 2 + 6 * hud.unit), hh = Math.max(22 * hud.unit, (Math.max(...ys) - Math.min(...ys)) / 2 + 6 * hud.unit);
+      wornHitBox = { x: cx - hw, y: cy - hh, w: 2 * hw, h: 2 * hh };
+    }
+    wornSpots = null;
     if (wristRect) hudPack.claim('wrist', wristRect);
     if (goal && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
       const { unit } = hud, clear = Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
@@ -7556,6 +7570,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       const inside = r => r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
       return inside(qrRect) ? qrURL : inside(inviteRect) ? 'https://rax.ac/' : null;
+    },
+    // 👆 Is this the worn watch, under a finger? (first person only: the client asks only then)
+    wornWristHit(cssX, cssY) {
+      if (!wornHitBox) return false;
+      const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight, r = wornHitBox;
+      return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     },
     wristPoint(cssX, cssY) {
       if (!wristHitBox) return null;

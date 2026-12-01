@@ -164,6 +164,30 @@ Chords:
 
 ## 7. Glass
 
+The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
+
+### 7.1 Tap
+
+A phone starts in third person.
+
+| Input | Edge | Body on foot |
+| --- | --- | --- |
+| One finger, drag | analog | Turn the eye. |
+| Tap on the ground | tap | Walk to that place. |
+| Tap on a loose gun or a free bike | tap | Walk to it and take it. |
+| Tap on a head, gun in hand | tap | Turn to it and fire. |
+| Tap in the air or far off, gun in hand | tap | Turn to that place and fire. |
+| One finger, hold still | hold (`HOLD_MS`) | Run toward the ground under the finger. Slide the finger to steer. Release to stop. |
+| Two fingers, pinch | analog | Apart: move the camera nearer. At the nearest, go into first person. Together: move the camera back out. In first person, apart closes the lens. |
+| Third finger | press, hold | Use the item in hand. Fire a gun, and hold to repeat. |
+| Your own watch, in first person | tap | Open the wrist. |
+| Tap on the open wrist | tap | Press there. A tap off the wrist closes it. |
+| Finger on a screen | hold | Touch that screen. |
+| Bike buttons | press, hold | Shown only on a bike: off, up, down. |
+| Top left block | tap | Go to the prompt. |
+
+### 7.2 Sticks
+
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | First finger, drag | analog | Move. The first finger is the stick. |
