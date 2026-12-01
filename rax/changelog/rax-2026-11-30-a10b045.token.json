@@ -36,5 +36,14 @@
     "· Put the enemy count in the wave HUD and use Unifont for countdowns (f11be86af8)",
     "· Raise the Rax wrist into forward view and give combat sounds priority (c38f904d59)"
   ],
-  "dryRun": true
+  "artifactUri": "ipfs://QmYWrURZ6h4gAQdwsDsihBKc6VrakA93n7Rx3itn7zhZmF",
+  "thumbnailUri": "ipfs://QmT9NiEdtTRuDx7WgUvAe1YuJK2yDbB8q5Mg1zHMA3kVAB",
+  "metadataUri": "ipfs://QmZRGVEFNqBdnVVCHskCq9DLTYsNribSC7eKKV8xYYuUYW",
+  "mintOp": "ooNkPxQyjb4Zhcd8RuMDZPsmErVqDNocEAMmy71tA5igXGbb5Ro",
+  "tokenId": "887336",
+  "listOp": "oo6vsH3h3wYvzPB9pfKczjsL8Gvc63tmKEnAfHsTF51j3qQ4JuF",
+  "listed": true,
+  "editions": 1,
+  "priceXtz": 5,
+  "teiaUrl": "https://teia.art/objkt/887336"
 }
