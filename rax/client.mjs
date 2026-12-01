@@ -1197,6 +1197,7 @@ function stepWarp(now) {
 // 💥 A drone that flies into something goes up (2026-11-30, @jeffrey: "if the drone contacts objects it explodes … and counts as a death"): the land, a building's or a room's solid, a thing lying about, a body or another drone. The room is told (server.mjs 'crash'): it bursts for everyone, is counted under the drone's name, and the eye waits where it hit for two seconds before it is warped home.
 const CRASH_MS = 2000, DRONE_R = 0.35; // (the drone's own reach: its rotors)
 let crashed = null; // { at, x, y, z } while a drone lies wrecked
+let droneTrail = [], crashTape = null; // 📼 the drone's recent flight, and a crash's replay of it ({ path, hit, at })
 function droneHit(from, to) {
   const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, len = Math.hypot(dx, dy, dz);
   if (len < 1e-4) return null;
@@ -4821,7 +4822,11 @@ function step(now, xr) {
       );
       // 💥 (Only a drone flown: not on its way home, docked, warping, in a headset or a game's own screen.)
       const hit = !crashed && !warp && !dock && !xr && !scheme() && connected && droneHit(was, freecam);
+      // 📼 The drone's last three seconds, for the crash's replay (view.mjs crashTape).
+      if (!crashed && (!droneTrail.length || now - droneTrail.at(-1).t > 50)) { droneTrail.push({ x: freecam.x, y: freecam.y, z: freecam.z, t: now }); while (droneTrail.length && now - droneTrail[0].t > 3000) droneTrail.shift(); }
       if (hit) {
+        crashTape = { path: [...droneTrail, { ...hit, t: now }], hit: { ...hit }, at: now };
+        droneTrail = [];
         crashed = { at: now, ...hit };
         freecam = { ...freecam, x: hit.x, y: hit.y, z: hit.z, vx: 0, vy: 0, vz: 0 };
         send({ type: 'crash', x: hit.x, y: hit.y, z: hit.z });
@@ -5378,6 +5383,7 @@ function step(now, xr) {
     debugHold,
     deaths: deathCount,
     arrival: arrivalShown(performance.now()),
+    crashTape: crashTape && performance.now() - crashTape.at < CRASH_MS + 1600 ? { ...crashTape, t: (performance.now() - crashTape.at) / 1000 } : (crashTape = null),
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,

@@ -2721,6 +2721,7 @@ export async function createView(canvas) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
+    crashTape = null, // 📼 { path, hit, t }: a drone's crash, its last three seconds replayed on a small screen (client.mjs)
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
     hold = null, // ⏳ { label, progress 0 to 1 }: a button being held toward its action, drawn as a meter under the crosshair
@@ -5192,6 +5193,28 @@ export async function createView(canvas) {
       }
     }
     // 👋 Just signed in (2026-11-30, @jeffrey: "showing braincells when logging into ac … like when authing into rax"): the handle, big, typed in a letter at a time, and under it the braincells counting up, purple; they leave from the end, as they came.
+    // 📼 A drone's crash, replayed (2026-11-30, @jeffrey: "show a replay there on a floating screen … similar to the hand held screen"): a small screen in the middle, the last three seconds seen from above, the path drawn as it was flown and the drone going along it to the cross where it hit, over and over until it warps home.
+    if (crashTape?.path?.length >= 2) {
+      const U = hud.unit, pw = Math.round(Math.min(W * 0.34, 150 * U) / U) * U, ph = Math.round(pw * 0.66 / U) * U, pad = 6 * U, path = crashTape.path, hit = crashTape.hit;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const p of path) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+      const span = Math.max(2, x1 - x0, z1 - z0), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, k = Math.min(pw, ph - 10 * U) - 2 * pad;
+      const at = (p) => ({ x: Math.round(((p.x - mx) / span) * k / U) * U, y: Math.round((-(p.z - mz) / span) * k / U) * U - 4 * U });
+      const loop = ((crashTape.t % 1.6) / 1.6), t0 = path[0].t, t1 = path.at(-1).t, tt = t0 + (t1 - t0) * Math.min(1, loop * 1.15);
+      let ki = path.findIndex((p) => p.t >= tt); if (ki < 0) ki = path.length - 1;
+      const fade = Math.min(1, crashTape.t / 0.2) * Math.min(1, Math.max(0, (2 + 1.6 - crashTape.t) / 0.4));
+      const m = model(({ rect: worldRect, small }) => {
+        const rect = flip(worldRect), cy = Math.round(H * 0.12 / U) * U;
+        rect(-pw / 2 + U, cy - ph / 2 - U, 0.000006, pw, ph, INK); rect(-pw / 2, cy - ph / 2, 0.000005, pw, ph, 0x10131c);
+        rect(-pw / 2, cy + ph / 2 - U, 0.000004, pw, U, 0xff6b6b);
+        small('replay', -pw / 2 + 4 * U + smallWidth('replay') * U / 2, cy + ph / 2 - 5 * U, 0.000003, U, 0xff6b6b);
+        small('crashed', pw / 2 - 4 * U - smallWidth('crashed') * U / 2, cy + ph / 2 - 5 * U, 0.000003, U, 0xffe066);
+        for (let i = 1; i < path.length; i++) { const a = at(path[i]); rect(a.x - U / 2, cy + a.y - U / 2, 0.000002, U, U, i <= ki ? 0x55e5d0 : 0x3a3f50); }
+        const h = at(hit); for (let d = -2; d <= 2; d++) { rect(h.x + d * U - U / 2, cy + h.y + d * U - U / 2, 0.000001, U, U, 0xff3b3b); rect(h.x + d * U - U / 2, cy + h.y - d * U - U / 2, 0.000001, U, U, 0xff3b3b); }
+        const d = at(path[ki]); rect(d.x - U, cy + d.y - U, 0, 2 * U, 2 * U, ki >= path.length - 1 ? 0xff3b3b : 0xffffff);
+      });
+      if (fade > 0.05) projector.overlay(m, W, H);
+    }
     if (arrival) {
       const U = hud.unit, brain = ['.##.##.', '#######', '###.###', '#######', '.##.##.'];
       const top = chunkyLine(arrival.handle), cells = Number.isFinite(arrival.cells) ? chunkyLine(`${Math.round(arrival.cells).toLocaleString('en-US')} braincells`) : null;
