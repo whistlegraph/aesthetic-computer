@@ -4366,7 +4366,7 @@ export async function createView(canvas) {
         (debugHold || (input === 'pad' && (spectator || showLegend)));
       const chordFill = Math.round((debugHold?.progress || 0) * 64);
       if (showDebugChord) {
-        const chord = hintSpans('([START] + [BACK])', PAPER).map(span => span.badge
+        const chord = hintSpans('([L3] + [R3])', PAPER).map(span => span.badge
           ? { ...span, lit: (held.pad || []).includes(span.badge) }
           : { ...span, color: span.text.includes('+') ? 0xffe066 : PAPER });
         rows.push([{ ...chord[0], debugChord: true }, ...chord.slice(1), { text: ' ' + (debugHold?.label || 'debug'), color: PAPER }]);

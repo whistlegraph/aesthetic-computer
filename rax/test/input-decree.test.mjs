@@ -54,17 +54,23 @@ test('every number the decree gives is in the file it names', () => {
   assert.deepEqual([GAIT.walk[1], GAIT.run[1], GAIT.sprint[1]], [0.32, 0.65, 1]);
 });
 
-test('Start and Select held for 600 ms toggle debug once and consume both releases', () => {
+test('L3 and R3 held for 600 ms toggle debug once, and L3 neither zooms nor sprints the while', () => {
+  // (Both sticks, 2026-11-30: START + View was the chord, and macOS's own controller shortcuts took it.)
   const { c, p, set } = fresh();
-  set(BUTTON.START); set(BUTTON.VIEW);
-  assert.equal(c.sample([p], true, 100).debug, false);
+  set(BUTTON.L3); set(BUTTON.R3);
+  const first = c.sample([p], true, 100);
+  assert.equal(first.debug, false);
+  assert.equal(first.zoomClick, false, 'the chord is not a zoom click');
   assert.equal(c.sample([p], true, 400).debugProgress, 0.5);
   assert.equal(c.sample([p], true, 699).debug, false);
   assert.equal(c.sample([p], true, 700).debug, true);
   assert.equal(c.sample([p], true, 1800).debug, false);
-  set(BUTTON.VIEW, 0); assert.equal(c.sample([p]).swap, false);
+  set(BUTTON.L3, 0); assert.equal(c.sample([p], true, 1900).zoomRelease, false, 'letting go of the chord is not a zoom release');
+  set(BUTTON.R3, 0); c.sample([p], true, 2000);
+  set(BUTTON.START); set(BUTTON.VIEW); assert.equal(c.sample([p], true, 3000).debug, false, 'START and View are no chord now');
+  assert.equal(c.sample([p], true, 3700).debug, false);
+  set(BUTTON.VIEW, 0); assert.equal(c.sample([p]).swap, false, 'and still silent together');
   set(BUTTON.START, 0); assert.equal(c.sample([p]).start, false);
-  set(BUTTON.L3); set(BUTTON.R3); assert.equal(c.sample([p]).debug, false);
 });
 
 test('an L3 click holds the sprint where the client says it may, until the stick rests', () => {

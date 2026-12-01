@@ -88,7 +88,7 @@ Sticks:
 
 Chords:
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
-- Hold VIEW (Select) + START together for 600 ms to toggle debug once. Release both to rearm.
+- Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
 - L3 held + right stick, in third person, moves the camera in and out and around the body.
 
 ### 5.2 Hold, tap, latch
@@ -308,7 +308,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 - R6. The pad, the keys and the glass MUST each reach each action that a body needs to play: move, look, jump, use, lock, build and leave.
 - R7. One trigger has one break and one reset for all guns.
 - R8. A control that changes with context MUST be named in section 5.3.
-- R9. HOME belongs to Slab. START and VIEW act individually on release. Their debug chord consumes both releases.
+- R9. HOME belongs to Slab. START and VIEW act individually on release. The debug chord is L3 + R3; while it is held L3 neither zooms nor sprints.
 - R10. The debug layer MUST NOT be on one button of the pad.
 - R11. The speed of a player who uses the default controls MUST NOT become slower because of a new binding.
 

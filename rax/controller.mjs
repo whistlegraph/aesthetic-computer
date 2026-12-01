@@ -274,9 +274,13 @@ export class Controller {
     this.index = pad.index;
     const edge = (i) =>
       buttons[i] && !this.previous[i] && !changed && this.focused;
-    if (buttons[BUTTON.VIEW] && buttons[BUTTON.START]) {
-      if (!this.both && focused && this.focused && !changed) this.debugHoldAt = now;
-      this.both = true;
+    // 🧰 The debug chord is both sticks pressed in and held (2026-11-30, @jeffrey: START + BACK "interferes with my macos control scheme"): L3 and R3 together, which nothing else asks for and no hand presses by chance. While they are, L3 is not its zoom or its sprint.
+    this.sticksChord = (buttons[BUTTON.L3] && buttons[BUTTON.R3]) || (this.sticksChord && (buttons[BUTTON.L3] || buttons[BUTTON.R3]));
+    // (START and View pressed together stay silent, as before: on a Mac that is the system's own shortcut, not rax's.)
+    if (buttons[BUTTON.VIEW] && buttons[BUTTON.START]) this.both = true;
+    if (buttons[BUTTON.L3] && buttons[BUTTON.R3]) {
+      if (!this.sticksDown && focused && this.focused && !changed) this.debugHoldAt = now;
+      this.sticksDown = true;
       if (!focused || changed) { this.debugHoldAt = null; this.debugDone = false; }
       if (this.debugHoldAt !== null) result.debugProgress = Math.min(1, (now - this.debugHoldAt) / HOLD_MS.debug);
       if (result.debugProgress === 1) {
@@ -285,6 +289,7 @@ export class Controller {
       }
       if (this.debugDone) result.debugProgress = 1;
     } else {
+      this.sticksDown = false;
       this.debugHoldAt = null;
       this.debugDone = false;
     }
@@ -297,9 +302,9 @@ export class Controller {
         })));
       const reach = stick(pad.axes[0], pad.axes[1], this.deadzones[0], OUTER), far = Math.hypot(reach[0], reach[1]),
         right = stick(pad.axes[2], pad.axes[3], this.deadzones[1], OUTER);
-      result.zoomClick = edge(10);
-      result.zoomHeld = !!buttons[10] && !changed && this.focused;
-      result.zoomRelease = !buttons[10] && this.previous[10] && !changed && this.focused;
+      result.zoomClick = edge(10) && !this.sticksChord;
+      result.zoomHeld = !!buttons[10] && !this.sticksChord && !changed && this.focused;
+      result.zoomRelease = !buttons[10] && this.previous[10] && !this.sticksChord && !changed && this.focused;
       // 🏃 L3 clicked (let go, as the camera's step is) through the body's own eyes holds the sprint (2026-11-29: L3 is sprint in every pad shooter read for INPUT.md, and here it did nothing in first person): wherever the stick points the pace is the full one, until the stick is back at rest. The rim is still the sprint without it.
       if (!this.latchable || far === 0) this.sprint = false;
       else if (result.zoomRelease) this.sprint = true;
