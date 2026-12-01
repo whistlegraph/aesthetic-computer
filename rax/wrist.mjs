@@ -116,10 +116,11 @@ export function wristArrow(pressure, pixel) {
 // selected pixel so the pointer stays on the same control.
 export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, cursor = null) {
   const depth = 0.26;
-  const scale = Math.min((sx > sy ? 0.72 : 0.46) * 2 * depth / (sx * WRIST.w), 0.35 * 2 * depth / (sy * WRIST.h));
+  // 🎯 In the middle of the view, as large as it fits (2026-11-30, @jeffrey: "center it on viewport so its more visible … rather than the top left"): up to nine tenths of the width and seven tenths of the height, so it is always whole on the screen.
+  const scale = Math.min((sx > sy ? 0.9 : 0.86) * 2 * depth / (sx * WRIST.w), 0.7 * 2 * depth / (sy * WRIST.h));
   const mag = Math.max(1, Math.min(2.2, magnification));
-  const dx = -0.98 * depth / sx + scale * WRIST.w / 2 - (cursor?.x || 0) * (mag - 1) * scale * WRIST.w / 2;
-  const dy = 0.98 * depth / sy - scale * WRIST.h / 2 - (cursor?.y || 0) * (mag - 1) * scale * WRIST.h / 2;
+  const dx = -(cursor?.x || 0) * (mag - 1) * scale * WRIST.w / 2;
+  const dy = -(cursor?.y || 0) * (mag - 1) * scale * WRIST.h / 2;
   const center = [eye.x, eye.y, eye.z].map((v, i) => v + depth * forward[i] + dx * right[i] + dy * up[i]);
   const on = center.map((v, i) => v + (WRIST.proud + 0.035) * forward[i]);
   return { center, scale: scale * mag, elbow: on.map((v, i) => v - (0.28 - WRIST.back) * right[i]), wrist: on.map((v, i) => v + WRIST.back * right[i]) };
