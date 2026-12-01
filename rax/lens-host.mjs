@@ -89,8 +89,12 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   let slope = vec2f(dpdx(in.tex.z), dpdy(in.tex.z)) / vec2f(dpdx(in.at.x), dpdy(in.at.y)); // ✨ (how 1/z runs across the picture: metallic's, taken here because a slope may not be asked for inside a branch)
   if (layer.asleep > .5) {
     let edge = in.edge / max(fwidth(in.edge), vec3f(.0001));
-    let line = 1. - smoothstep(.15, 1., min(edge.x, min(edge.y, edge.z)));
-    out.color = vec4f(mix(vec3f(.022,.037,.067), vec3f(.24,.37,.45), line), 1.);
+    let distanceToEdge = min(edge.x, min(edge.y, edge.z));
+    let core = 1. - smoothstep(.2, 1., distanceToEdge);
+    let halo = 1. - smoothstep(.4, 3., distanceToEdge);
+    let pigment = c - 2. * floor(c * .5);
+    let seam = mix(vec3f(.12,.72,.82), vec3f(.79,.56,1.), smoothstep(.3,.8,pigment.r));
+    out.color = vec4f(mix(pigment * .52 + .12 * halo * seam, seam, core * .85), 1.);
     return out;
   }
   var tex = vec4f(1.);
@@ -193,6 +197,17 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
   let coc = min(5., (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
   // 🌫️ (Where the air is all of the softening, a look that lands on something nearer counts for nothing, so a far thing never takes a near one's edge: the hands and the near world keep their outlines against the distance.)
   let share = blurred / max(sharp + blurred, 1e-4);
+  // Luminance-only unsharp mask inside the focus band. Roll off near hard
+  // outlines and while the shutter is smearing the image.
+  let acuity = u.dof * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., length(turn / max(px, vec2f(.00001)))));
+  if (acuity > .01 && mist < .3 && nearness(at, within) > .000001 && masked(at, within) < .5) {
+    let tap = select(1. / vec2f(textureDimensions(picture)), 1. / vec2f(textureDimensions(middle)), within);
+    let low = .25 * (look(at + vec2f(tap.x, 0.), within) + look(at - vec2f(tap.x, 0.), within)
+      + look(at + vec2f(0., tap.y), within) + look(at - vec2f(0., tap.y), within));
+    let high = dot(c / n - low, vec3f(.2126, .7152, .0722));
+    let gain = .68 * acuity * (1. - smoothstep(.09, .24, abs(high)));
+    c += vec3f(clamp(high, -.055, .055) * gain) * n;
+  }
   if (coc > .4) {
     for (var i = 0; i < 12; i++) {
       let a = f32(i) * 2.399963; // (one name to a let: two on a line is not WGSL, and with it the whole lens was refused and the world drawn by WebGL 2, with no smear and no focus at all, from the day this was written until 2026-11-28)

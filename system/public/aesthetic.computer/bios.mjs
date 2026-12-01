@@ -2114,6 +2114,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   let reframeDrawn = false;
   let reframeDrawnAt = 0;
   let lastReframeTime = 0; // Track when the last reframe was requested for debouncing
+  let densityTransition = false;
+  let densityFade = null;
   let freezeFrameRemovalTimeout = null; // Track pending freeze frame removal to prevent stale timeouts
 
   function markReframePixelsReceived(source, width, height) {
@@ -2262,24 +2264,23 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (
       freezeFrame &&
       !freezeFrameFrozen && // Skip if already captured in resize handler
-      imageData &&
-      imageData.data &&
-      imageData.data.buffer &&
-      imageData.data.buffer.byteLength > 0 &&
+      (imageData?.data?.buffer?.byteLength > 0 || (densityTransition && freezeFrameGlaze && Glaze.getCan()?.width)) &&
       !underlayFrame // Don't show freeze frame during tape playback
     ) {
       if (debug && logs.frame) {
         console.log(
           "🥶 Freezing:",
           freezeFrame,
-          imageData.width,
-          imageData.height,
+          imageData?.width,
+          imageData?.height,
         );
       }
 
-      // Size freeze frame canvas to match imageData dimensions (the actual pixel content)
-      freezeFrameCan.width = imageData.width;
-      freezeFrameCan.height = imageData.height;
+      // Capture the paper after its lighting pass. Sampling the shader output
+      // down onto the worker's pixel grid changes the brightness of its grain.
+      const lit = densityTransition && freezeFrameGlaze && Glaze.getCan();
+      freezeFrameCan.width = lit?.width || imageData.width;
+      freezeFrameCan.height = lit?.height || imageData.height;
       
       // Position freeze frame to cover entire wrapper area
       // Using 100% ensures it covers regardless of canvas scaling/positioning
@@ -2293,7 +2294,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (freezeFrameGlaze) {
         // Try Glaze.freeze, fallback to standard capture if it fails
         if (!Glaze.freeze(ffCtx)) {
-          // Glaze capture failed, use fallback
+          // The fallback uses the worker's own pixel grid.
+          freezeFrameCan.width = imageData?.width || canvas.width;
+          freezeFrameCan.height = imageData?.height || canvas.height;
           if (imageData && imageData.data && imageData.data.buffer && imageData.data.buffer.byteLength > 0) {
             try {
               ffCtx.putImageData(imageData, 0, 0);
@@ -2329,6 +2332,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
       // Disable transition to instantly reset opacity (prevents partial
       // transparency if a CSS fade-out was in progress)
+      densityFade?.cancel();
+      densityFade = null;
       freezeFrameCan.style.transition = "none";
       freezeFrameCan.style.opacity = "1";
 
@@ -2817,6 +2822,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // Skip during tape playback — the freeze frame would cover the video
         // underlay with stale opaque content, causing a black screen.
         if (!underlayFrame && imageData && imageData.data && imageData.data.buffer && imageData.data.buffer.byteLength > 0) {
+          densityFade?.cancel();
+          densityFade = null;
+          densityTransition = false;
           freezeFrame = true;
           freezeFrameGlaze = glaze.on;
           
@@ -4865,15 +4873,18 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // density (a pad's d-pad, ⌘+ ⌘−) used to show that as a black frame.
     // frame() takes the picture; the render loop lets it go once new pixels
     // are in.
-    if (!underlayFrame && imageData?.data?.buffer?.byteLength > 0) {
+    densityTransition = currentPiece?.endsWith("/disks/prompt") && !window.acRaxSheet?.up && !window.acMimeSheet?.up;
+    if (!underlayFrame && (imageData?.data?.buffer?.byteLength > 0 || (densityTransition && glaze.on && Glaze.getCan()?.width))) {
       if (freezeFrameRemovalTimeout !== null) {
         clearTimeout(freezeFrameRemovalTimeout);
         freezeFrameRemovalTimeout = null;
       }
       freezeFrame = true;
       freezeFrameGlaze = glaze.on;
-      freezeFrameFrozen = false;
-    }
+      // Rapid repeats can arrive before the new surface has painted. Keep
+      // the last presented frame instead of sampling an empty replacement.
+      if (!densityTransition) freezeFrameFrozen = false;
+    } else densityTransition = false;
     // Trigger reframe to apply new density
     frame();
     densityShutter(newDensity > current ? 1 : -1); // 📷 heard, as a camera's is
@@ -22404,9 +22415,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (glaze.on === false) {
         canvas.style.removeProperty("opacity");
       }
-      // The canvas beneath already holds the new picture: no fade, which
-      // read as a flash on every step of a drag.
-      if (wrapper.contains(freezeFrameCan)) freezeFrameCan.remove();
+      if (densityTransition && freezeFrameCan.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const fade = densityFade = freezeFrameCan.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-out", fill: "forwards" });
+        fade.onfinish = () => {
+          if (densityFade !== fade) return;
+          freezeFrameCan.remove();
+          densityFade = null;
+          fade.cancel();
+        };
+      } else freezeFrameCan.remove();
+      densityTransition = false;
       if (window.acReframeDebug) {
         console.log("✅ REFRAME: freeze frame removed");
       }

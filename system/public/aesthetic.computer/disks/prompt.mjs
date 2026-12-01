@@ -288,11 +288,9 @@ let mimeMarkTop = null; // Top of the mime wordmark this frame, or null when it 
 // 🎯 Rax: the world under the paper. A crosshair waits bottom-right of the
 // curtain; a tap flies it to the centre, then bios drops the paper into rax.
 let raxBtn;
-let raxFlight = null; // { at, phase: "out" | "away" | "back", awayAt }
+let raxEntryShown = false;
 // `room` drops into that room of rax rather than wherever it was.
 function openRax(send, room) {
-  const now = performance.now();
-  raxFlight = { at: now, phase: "held", awayAt: now, seen: now }; // (`seen`: the last frame painted while held: a long gap after it is the loop waking, the paper on its way home)
   send({ type: "rax:sheet", content: { action: "show", value: room } });
 }
 
@@ -6413,7 +6411,12 @@ function paint($) {
     } else caretBurstAt = 0;
   }
 
-  if (raxBtn && !(showLoginCurtain && curtainIdle && !raxFlight)) {
+  const showEntry = showLoginCurtain && curtainIdle;
+  if (showEntry !== raxEntryShown) {
+    raxEntryShown = showEntry;
+    $.send({ type: "rax:sheet", content: { action: "entry", value: showEntry } });
+  }
+  if (raxBtn && !showEntry) {
     raxBtn.removeFromDom($, "rax-entry");
     raxBtn = undefined;
   }
@@ -6806,111 +6809,20 @@ function paint($) {
       mailBtn = undefined;
     }
 
-    // 🎯 Rax waits under the paper: its own square reticle, bottom-right of
-    // the curtain. Tapped, it flies to the centre and grows while the paper
-    // drops; when the paper comes back it flies home again.
-    if (curtainIdle || raxFlight) {
-      const now = performance.now();
-      const side = (s) => 16 * s; // four corners about a dot: 2 × (7 + 1) units
-      const home = { x: screen.width - 14 - side(1), y: screen.height - 14 - side(1) };
-      const centre = (s) => ({
-        x: Math.floor((screen.width - side(s)) / 2),
-        y: Math.floor((screen.height - side(s)) / 2),
-      });
-      const mix = (a, b, t) => ({ x: Math.round(a.x + (b.x - a.x) * t), y: Math.round(a.y + (b.y - a.y) * t) });
-      // Rax draws on the prompt's own pixel grid at HUD unit 1 (hud.mjs
-      // hudLayout under lib/rax-sheet.mjs), so the crosshair lands at the
-      // size it left: one graphic element carries across the paper's drop.
-      const unitAway = 1;
-      let at = home, scale = 1, lit = false;
-      if (raxFlight) {
-        const t = Math.min(1, (now - raxFlight.at) / (raxFlight.phase === "back" ? 640 : 360)); // (home on the paper's own, longer beat: lib/rax-sheet.mjs HOME_BEAT)
-        const ease = 1 - (1 - t) * (1 - t);
-        scale = 1 + ease * (unitAway - 1);
-        if (raxFlight.phase === "out") {
-          at = mix(home, centre(scale), ease);
-          if (t >= 1) {
-            raxFlight.phase = "away";
-            raxFlight.awayAt = now;
-            $.send({ type: "rax:sheet", content: { action: "show" } });
-          }
-        } else if (raxFlight.phase === "held") {
-          at = home;
-          scale = 1;
-          lit = false;
-          // The loop sleeps from the tap until the paper starts home again.
-          // A frame painted long after the one before it is that waking: the
-          // crosshair flies home from the middle on the paper's own beat,
-          // over the room that flies the same path under it (rax/client.mjs),
-          // so the two are one cursor. It used to be put down at home at
-          // once, and for the 640 ms the room took to arrive there were two:
-          // an empty crosshair in the corner and the room coming to it
-          // (2026-11-28). If the loop never slept, the drop never came:
-          // ready for the next tap after a moment.
-          const slept = raxFlight.seen !== undefined && now - raxFlight.seen > 150;
-          raxFlight.seen = now;
-          if (slept) raxFlight = { at: now - 40, phase: "back" }; // (the paper and the room started a frame or two before this loop woke: measured, the crosshair flew that far behind the room)
-          else if (now - raxFlight.awayAt > 1200) raxFlight = null;
-        } else if (raxFlight.phase === "away") {
-          at = centre(unitAway);
-          scale = unitAway;
-          // The loop sleeps while the paper is away; a frame this long after
-          // means it is home again (or the drop never came).
-          if (now - raxFlight.awayAt > 800) raxFlight = { at: now, phase: "back" };
-        } else {
-          scale = unitAway - ease * (unitAway - 1);
-          at = mix(centre(unitAway), home, ease);
-          if (t >= 1) raxFlight = null;
-        }
+    if (showEntry) {
+      const x = screen.width - 42, y = screen.height - 42;
+      if (!raxBtn || raxBtn.box.x !== x || raxBtn.box.y !== y) {
+        raxBtn ||= new $.ui.Button(x, y, 40, 40);
+        raxBtn.box = $.geo.Box.from({ x, y, w: 40, h: 40 });
+        raxBtn.publishToDom($, "rax-entry");
       }
-      const hot = !raxFlight && raxBtn?.over;
-      // The square reticle blinks between wide yellow and tight teal over the globe.
-      const lockBlink = hot && Math.floor(now / 260) % 2 === 0;
-      const grow = hot ? 1 : 0;
-      if (hot) $.needsPaint?.();
-      // The globe stays enlarged throughout the hover.
-      if (grow !== raxNearSent) {
-        raxNearSent = grow;
-        $.send({ type: "rax:sheet", content: { action: "near", value: (7 + grow) / 7 } });
-      }
-
-      // Hover: a soft cyan glow, the arms spread a pixel, a soft tone as the
-      // pointer arrives (2026-11-03).
-      if (hot && !raxHover) {
-        try { $.sound.synth({ type: "sine", tone: 1046.5, attack: 0.005, decay: 0.85, duration: 0.05, volume: 0.12 }); } catch {}
-      }
-      raxHover = !!hot;
-      const s = Math.max(1, Math.round(scale));
-      const t = s, arm = 4 * s, half = (7 + (lockBlink ? 2 : 0)) * s;
-      // (No glow on hover: the lock-on blink is the whole hover.)
-      // The centre stays put as the arms spread (it used to grow from the corner).
-      const ox = at.x + 8 * s, oy = at.y + 8 * s; // the reticle's centre
-      // AC's cursor cyan, except the hover blink's yellow select and teal
-      // inner phases; the press stays cyan for the handoff to the world.
-      const color = !hot || raxFlight ? ($.dark ? [0, 255, 255] : [0, 196, 214]) : lockBlink ? ($.dark ? [255, 224, 102] : [232, 150, 0]) : [0, 190, 175];
-      // Every shadow first, then every stroke: with no depth here, a
-      // vertical arm's shadow drawn after its neighbour's stroke bit a black
-      // notch out of the bottom-left corner (2026-11-03). rax's depth test
-      // keeps its strokes on top on its own.
-      const parts = [];
-      const L = (x, y, w, h) => parts.push([x, y, w, h]);
-      for (const sx of [-1, 1])
-        for (const sy of [-1, 1]) {
-          const x = sx < 0 ? -half - t : half, y = sy < 0 ? -half - t : half;
-          L(sx < 0 ? x : x - arm + t, y, arm, t);
-          L(x, sy < 0 ? y : y - arm + t, t, arm);
+      const hot = !!raxBtn.over;
+      if (hot !== !!raxHover) {
+        if (hot) {
+          try { $.sound.synth({ type: "sine", tone: 1046.5, attack: 0.005, decay: 0.85, duration: 0.05, volume: 0.12 }); } catch {}
         }
-      L(-t, -t, 2 * t, 2 * t);
-      for (const [x, y, w, h] of parts) $.ink(24, 24, 24).box(ox + x + t, oy + y + t, w, h);
-      for (const [x, y, w, h] of parts) $.ink(color).box(ox + x, oy + y, w, h);
-      if (!raxFlight) {
-        // BIOS needs the clickable area before pointerup can focus the text input.
-        const x = ox - 20, y = oy - 20;
-        if (!raxBtn || raxBtn.box.x !== x || raxBtn.box.y !== y) {
-          raxBtn ||= new $.ui.Button(x, y, 40, 40);
-          raxBtn.box = $.geo.Box.from({ x, y, w: 40, h: 40 });
-          raxBtn.publishToDom($, "rax-entry");
-        }
+        raxHover = hot;
+        $.send({ type: "rax:sheet", content: { action: "near", value: hot ? 8 / 7 : 1 } });
       }
     }
 
@@ -8230,7 +8142,7 @@ let wasTyping = false;
 const caretFold = []; // Motes folding back into the caret when the curtain returns.
 let mimeBox = null; // The MIMEs mark's box this frame, for its halo.
 let raxHover = false; // The pointer is over the corner crosshair.
-let raxNearSent = 0; // The last nearness told to the world.
+ // The last nearness told to the world.
 let raxDarkSent; // The last theme told to the world: its room is dark or light with the prompt.
 const CURTAIN_WORLD_SNOW = true; // The world under the curtain carries the snow.
 function paintSnow($) {
@@ -8652,9 +8564,7 @@ function act({
 
   // 🎯 Rax's crosshair, bottom-right of the curtain: a tap sends it flying
   // to the centre, and bios drops the paper into the world once it lands.
-  if (raxFlight) {
-    if (e.is("touch") || e.is("draw") || e.is("lift")) return; // The paper is on its way.
-  } else if (raxBtn) {
+  if (raxBtn) {
     raxBtn.act(e, {
       down: () => {
         system.prompt.input.backdropTouchOff = true; // So the lift won't lift the curtain.
@@ -8663,9 +8573,6 @@ function act({
       },
       push: () => {
         pushSound();
-        // One motion (2026-11-03): the world's camera starts at once and its
-        // reticle carries the cursor from this corner to the centre; this
-        // crosshair holds still and fades with the paper over it.
         openRax(send);
       },
       cancel: () => cancelSound(),
@@ -8684,7 +8591,7 @@ function act({
     }
     // Tab drops straight into rax, as a tap on its crosshair does; Escape
     // in the world comes back (jeffrey, 2026-11-08).
-    if (onCurtain && e.is("keyboard:down:tab") && raxBtn && !raxFlight) {
+    if (onCurtain && e.is("keyboard:down:tab") && raxBtn) {
       pushSound();
       openRax(send);
       return;

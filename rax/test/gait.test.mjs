@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { move, spawn, CFG, HZ, STEP_GRIP, GRIP, gripped, strode } from '../world.mjs';
 import { pmove, newState } from '../../system/public/aesthetic.computer/lib/pmove.mjs';
-import { newRig, stepRig, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
+import { newRig, stepRig, stepVitals, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
 
 const N = (n, c) => Array.from({ length: n }, (_, i) => (typeof c === 'function' ? c(i) : c));
 const SCENES = {
@@ -169,4 +169,23 @@ test('the ground as it is: a sprint is 10 m/s in seven ticks, stops in 0.81 m, a
   assert.equal(st.slice(60).findIndex((p) => sp(p) === 0), 13);
   const hop = ticks([...N(60, { fwd: 1 }), { fwd: 1, buttons: 1 }, ...N(80, { fwd: 1 })]).slice(60), land = hop.findIndex((p, i) => i > 2 && p.onGround);
   assert.ok(Math.abs(hop[land].z - hop[0].z - 7) < 0.2, `a running jump carried ${hop[land].z - hop[0].z} m`);
+});
+
+test('arming and firing raise pulse and breathing, then recover with continuous phases', () => {
+  const rig = { dt: 1 / 60, vf: 0, vs: 0 };
+  function sample(armed, firing, seconds) {
+    let beats = 0, breaths = 0;
+    for (let i = 0; i < seconds * 60; i++) {
+      stepVitals(rig, 0, armed, firing);
+      beats += Number(rig.beat); breaths += Number(rig.inhale);
+    }
+    return { beats, breaths, bpm: rig.bpm };
+  }
+  const rest = sample(false, false, 12), armed = sample(true, false, 12);
+  rig.vf = 6;
+  const action = sample(true, true, 12);
+  assert.ok(armed.bpm > rest.bpm + 9 && action.bpm > armed.bpm + 30);
+  assert.ok(action.beats > armed.beats && action.breaths > rest.breaths);
+  rig.vf = 0;
+  assert.ok(sample(false, false, 40).bpm < rest.bpm + 1);
 });

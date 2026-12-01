@@ -894,8 +894,9 @@ export class Sfx {
       this.smash()?.shot({ grams: 1.1, metres: 1.5, level: 0.32, dyn }, at);
       return;
     }
-    this.voice(420, 0.1, { place: at, slide: 0.25, volume: 0.014 * soft, type: 'square' });
-    this.smash()?.shot({ grams: 2.6, metres: 1.5, level: 0.55, dyn }, at); // 🔫 the muzzle's own report
+    this.noise(0.035, { place: at, volume: 0.14 * soft, from: 5800, to: 1000 });
+    this.voice(175, 0.055, { place: at, slide: 0.43, volume: 0.065 * soft, type: 'triangle' });
+    this.smash()?.shot({ grams: 2.6, metres: 1.5, level: 0.39, dyn }, at); // 🔫 the muzzle's own report
   }
   poke() {
     this.noise(0.14, { volume: 0.035, from: 800, to: 4000 });
@@ -1000,11 +1001,10 @@ export class Sfx {
     if (!out) return;
     this.duckEnvironment();
     const t = this.audio.currentTime + delay, k = Math.sqrt(Math.max(0.2, size));
-    this.thump(out, t, 0.24, 96 / k, 36, 0.13 * k);
-    this.wet(out, t, 0.3, { type: 'lowpass', from: 1900, to: 190, q: 0.7, volume: 0.085 * k, wobble: 23 });
-    this.wet(out, t + 0.012, 0.34, { from: 760, to: 230, q: 4, volume: 0.11 * k, wobble: 31 });
-    this.thump(out, t + 0.06, 0.04, 230, 610, 0.03 * k);
-    this.thump(out, t + 0.13, 0.05, 170, 480, 0.022 * k);
+    this.thump(out, t, 0.14, 145 / k, 48, 0.16 * k, 'triangle');
+    this.wet(out, t, 0.075, { type: 'lowpass', from: 3200, to: 420, q: 0.8, volume: 0.16 * k, attack: 0.002 });
+    this.wet(out, t + 0.035, 0.14, { from: 1120, to: 210, q: 2, volume: 0.12 * k, wobble: 27 });
+    this.thump(out, t + 0.08, 0.09, 170, 64, 0.075 * k, 'triangle');
   }
   // 🥩 A piece meets a surface: a wet slap over a thud. Lower and longer the bigger the piece (`size`: a hand 0.5, a torso 1.6), louder and brighter the faster it came (`speed`, m/s), quieter each `bounce`.
   gibLand(at, { size = 1, speed = 5, bounce = 0 } = {}) {
@@ -1049,6 +1049,15 @@ export class Sfx {
   ringOpen() {
     this.voice(note(0), 0.08, { volume: 0.03 });
     this.voice(note(2), 0.12, { volume: 0.03, at: 0.05 });
+  }
+  vitals(beat, inhale, bpm) {
+    if (!this.ready) return;
+    const effort = Math.min(1, Math.max(0, (bpm - 68) / 65));
+    if (beat) {
+      this.voice(80, 0.09, { type: 'sine', slide: 0.6, volume: 0.009 + effort * 0.02 });
+      this.voice(66, 0.075, { type: 'sine', slide: 0.65, volume: 0.006 + effort * 0.014, at: 0.1 });
+    }
+    if (inhale && effort > 0.15) this.wet(this.positionedOutput(null), this.audio.currentTime, 0.48, { from: 760, to: 1280, q: 0.6, volume: 0.018 * effort, attack: 0.14 });
   }
   ringMove(slot) {
     this.voice(note(slot), 0.035, { volume: 0.012, type: 'sine' });

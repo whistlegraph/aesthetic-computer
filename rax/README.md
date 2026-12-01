@@ -38,7 +38,7 @@ WASD moves at the full pace and Shift held is a careful walk. The mouse aims, th
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. F or E locks on to what is aimed at, goes in to a
 screen, or uses the thing in hand when nothing is aimed at. Q drops, X paints the floor, G opens
-the build prompt, T or Enter opens chat, Tab or $ opens your build history on the wrist, V switches
+the build prompt, T or Enter opens chat, Tab opens the wrist on Front, $ opens build history, V switches
 first/third person. Escape releases the mouse, and a second Escape goes back to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
 the pointer, and the arrow keys turn and tilt. The controls legend for the hand in use (keys,

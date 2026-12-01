@@ -80,8 +80,12 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
 void main() {
   if (asleep) {
     vec3 edge = vEdge / max(fwidth(vEdge), vec3(.0001));
-    float line = 1. - smoothstep(.15, 1., min(edge.x, min(edge.y, edge.z)));
-    outColor = vec4(mix(vec3(.022,.037,.067), vec3(.24,.37,.45), line), 1.);
+    float distanceToEdge = min(edge.x, min(edge.y, edge.z));
+    float core = 1. - smoothstep(.2, 1., distanceToEdge);
+    float halo = 1. - smoothstep(.4, 3., distanceToEdge);
+    vec3 pigment = vColor - 2. * floor(vColor * .5);
+    vec3 seam = mix(vec3(.12,.72,.82), vec3(.79,.56,1.), smoothstep(.3,.8,pigment.r));
+    outColor = vec4(mix(pigment * .52 + .12 * halo * seam, seam, core * .85), 1.);
     outScreen = vec4(0.);
     return;
   }
@@ -187,6 +191,17 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim) {
   float sharpness = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
   float coc = min(5., (sharpness + blurred) * dof);
   float share = blurred / max(sharpness + blurred, 1e-4);
+  // Luminance-only unsharp mask inside the focus band. Roll off near hard
+  // outlines and while the shutter is smearing the image.
+  float acuity = dof * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., length(turn / max(px, vec2(.00001)))));
+  if (acuity > .01 && fog < .3 && nearness(p, within) > .000001 && masked(p, within) < .5) {
+    vec2 tap = within ? 1. / vec2(textureSize(middle, 0)) : 1. / vec2(textureSize(picture, 0));
+    vec3 low = .25 * (look(p + vec2(tap.x, 0.), within) + look(p - vec2(tap.x, 0.), within)
+      + look(p + vec2(0., tap.y), within) + look(p - vec2(0., tap.y), within));
+    float high = dot(c / n - low, vec3(.2126, .7152, .0722));
+    float gain = .68 * acuity * (1. - smoothstep(.09, .24, abs(high)));
+    c += vec3(clamp(high, -.055, .055) * gain) * n;
+  }
   if (coc > .4) {
     for (int i = 0; i < 12; i++) {
       float a = float(i) * 2.399963;

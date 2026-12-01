@@ -141,14 +141,14 @@ Chords:
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
 | Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing. |
-| M, Mac | hold | Push to talk. While M is held, the AC Mac app recognizes speech and shows the words beside the top-bar mic meter. |
+| M, Mac | hold | Push to talk. While M is held, the AC Mac app recognizes speech and shows the words in a bubble above your avatar. |
 | C | hold | Draw chalk. |
-| R | hold | Raise the wrist into the forward view. Release before 320 ms to cancel. Shift + R plays the last game. |
+| R | hold | Open the wrist on Front. Release before 320 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Get on or off the bike. |
 | T, Enter | press | Open chat. In the lift: ask for a floor (Enter). On a panel: press it (Enter). |
-| Tab, `$` | press | Toggle the wrist’s `$` tab. On a standalone debug server, the time tab sets the shared simulation speed. |
+| Tab, `$` | press | Tab toggles the wrist on Front. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | Backquote | press | Toggle the debug layer. |
@@ -338,7 +338,7 @@ Pad:
 | Build | none | B | none | none | none | none | G opens the build prompt on a keyboard. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
 | Menu | Menu | Menu | Menu | Menu | Menu | START tap: wrist `$` tab | Same place |
-| Map, scores | View | View | View | View | View | Hold RB, select Front or Scores | Front shows the live forward camera. |
+| Map, scores | View | View | View | View | View | Hold RB, select Front or Scores | Front shows the live forward camera. Orbit circles your character. |
 
 Keys and mouse:
 

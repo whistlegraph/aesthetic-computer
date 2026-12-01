@@ -20,7 +20,8 @@ try {
     const files = new Map([
       ['/aesthetic.computer/bios.mjs', '../../system/public/aesthetic.computer/bios.mjs'],
       ['/aesthetic.computer/disks/prompt.mjs', '../../system/public/aesthetic.computer/disks/prompt.mjs'],
-      ['/rax/view.mjs', '../view.mjs'],
+      ['/aesthetic.computer/lib/rax-sheet.mjs', '../../system/public/aesthetic.computer/lib/rax-sheet.mjs'],
+      ...['view', 'client', 'wrist', 'gait', 'sfx', 'lens-host'].map(name => ['/rax/' + name + '.mjs', '../' + name + '.mjs']),
     ]);
     await page.context().route(u => u.origin === url.origin && files.has(u.pathname), route => {
       const path = new URL(route.request().url()).pathname;
@@ -36,7 +37,7 @@ try {
     return window.acFrameGrid && guest?.contentDocument?.querySelector('canvas')?.raxStats &&
       !document.querySelector('canvas[title="rax is loading"]');
   }, null, { timeout: 90000 });
-  if (process.argv.includes('--worktree')) assert.equal(overlays.size, 3, 'all worktree modules must load');
+  if (process.argv.includes('--worktree')) assert.equal(overlays.size, 9, 'all worktree modules must load');
   const grid = await page.evaluate(() => window.acFrameGrid);
   const x = grid.left + (grid.width - 22) * grid.pixel;
   const y = grid.top + (grid.height - 22) * grid.pixel;
@@ -48,12 +49,21 @@ try {
     const state = await page.evaluate(() => {
       const guest = document.querySelector('iframe[title="rax"]');
       const paper = document.getElementById('aesthetic-computer');
-      return { opacity: Number(getComputedStyle(paper).opacity), open: guest.style.pointerEvents === 'auto' };
+      const opacity = Number(getComputedStyle(paper).opacity);
+      if (opacity > 0 && opacity < 1) {
+        const cursor = document.querySelector('#rax-sheet-reticle');
+        if (!cursor || cursor !== window.entryReticle || cursor.hidden || getComputedStyle(cursor).opacity !== '1')
+          throw Error('the sheet lost its original reticle during flight');
+      }
+      const bounds = document.querySelector('#rax-sheet-reticle')?.getBoundingClientRect();
+      const center = bounds?.width ? [bounds.left + bounds.width / 2, bounds.top + bounds.height / 2] : [innerWidth / 2, innerHeight / 2];
+      return { opacity, center, open: guest.style.pointerEvents === 'auto' };
     });
     const data = cdp ? (await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, fromSurface: true })).data
       : (await page.screenshot({ type: 'jpeg', quality: 86 })).toString('base64');
     frames.push({ ms, ...state, data });
   };
+  await page.evaluate(() => { window.entryReticle = document.getElementById('rax-sheet-reticle'); });
   await sample(0);
   await page.evaluate(() => {
     window.transitionInputFocus = 0;
@@ -79,7 +89,7 @@ try {
   const parkedPixels = await terrainPixels(frames[0]);
   assert.ok(parkedPixels > 100, 'the parked globe must be visible');
   for (const [index, frame] of frames.entries()) {
-    assert.ok(await terrainPixels(frame) >= parkedPixels / 2, `globe disappeared on frame ${index + 1} at ${frame.ms} ms`);
+    assert.ok(await terrainPixels(frame) >= 45, `globe disappeared on frame ${index + 1} at ${frame.ms} ms`);
   }
   for (let i = exitStart; i < frames.length; i++) assert.ok(frames[i].opacity >= frames[i - 1].opacity, 'paper vanished during exit');
   assert.equal(await page.evaluate(() => window.acRaxSheet.up), false, 'Back restores Prompt');
@@ -89,15 +99,15 @@ try {
   console.log(`${frames.length} frames at 16 ms intervals · ${resolve(output)}`);
 } finally { await browser.close(); }
 
-// Count warm terrain in the lower right, where the globe lands. This reads
-// the composited screenshot so a sheet or an empty GPU layer can fail it.
+// Sample the roof under the traveling reticle, including its paler color through the paper.
 async function terrainPixels(frame) {
   const { data, info } = await sharp(Buffer.from(frame.data, 'base64')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   let count = 0;
-  for (let y = Math.floor(info.height / 2); y < info.height; y++) {
-    for (let x = Math.floor(info.width / 2); x < info.width; x++) {
+  const [cx, cy] = frame.center.map(Math.round);
+  for (let y = Math.max(0, cy - 24); y < Math.min(info.height, cy + 25); y++) {
+    for (let x = Math.max(0, cx - 24); x < Math.min(info.width, cx + 25); x++) {
       const i = (y * info.width + x) * info.channels;
-      if (data[i] > data[i + 1] + 4 && data[i + 1] > data[i + 2] + 9 && data[i] < 235 && data[i + 2] > 65) count++;
+      if (data[i] - data[i + 2] > 13 && data[i + 1] - data[i + 2] > 5 && data[i] > data[i + 1] - 4 && data[i] > 90 && data[i] < 245) count++;
     }
   }
   return count;

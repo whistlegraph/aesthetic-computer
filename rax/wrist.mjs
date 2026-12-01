@@ -114,7 +114,7 @@ const CURSOR_ARMS = [
 const CURSOR_DOT = [[0, -1, 1, 1], [-1, 0, 3, 1], [0, 1, 1, 1]];
 export function wristCrosshair(pressure, rect) {
   for (const spans of [CURSOR_ARMS, CURSOR_DOT]) {
-    for (const [x, y, w, h] of spans) rect(x + 1, y + 1, w, h, 0x10131c, true);
+    for (const [x, y, w, h] of spans) rect(x - 1, y - 1, w + 2, h + 2, 0x10131c, true);
   }
   for (const [x, y, w, h] of CURSOR_ARMS) rect(x, y, w, h, 0x00ffff, false);
   const fill = Math.round(Math.max(0, Math.min(1, pressure)) * 3);
@@ -136,9 +136,18 @@ export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, 
   const on = center.map((v, i) => v + (WRIST.proud + 0.042 * scale * mag) * forward[i]);
   return { center, scale: scale * mag, elbow: on.map((v, i) => v - (0.28 - WRIST.back) * right[i]), wrist: on.map((v, i) => v + WRIST.back * right[i]) };
 }
-export function wristPiece({ press = () => {} } = {}) {
+const WRIST_TABS = {
+  front: [0x61e8f4, [14, 17, 21, 17, 14]],
+  orbit: [0xb59bff, [3, 13, 21, 22, 24]],
+  replay: [0xff9381, [8, 12, 14, 12, 8]],
+  scores: [0xc1f38d, [4, 4, 5, 21, 21]],
+  game: [0xffcc74, [31, 17, 31, 17, 31]],
+  history: [0xf3a6d8, [4, 14, 20, 10, 4]],
+  time: [0x61e8f4, [14, 21, 23, 17, 14]],
+};
+export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
   // `items`: [{ id, label }]; `tab`: the open one's id; `scores`: [{ name, k, d, color, own }] or null; `face`: the wrist's own picture (paintWrist's, for the replay tab's map); `time`: { h, m }.
-  let data = { items: [], tab: null, scores: null, face: null, time: null }, buttons = [], at = null, down = null;
+  let data = { items: [], tab: null, scores: null, face: null, time: null }, buttons = [], at = null, down = null, hovered = null;
   const share = (e, screen) => (e.x < 0 || e.y < 0 ? null : { x: (e.x / screen.width) * 2 - 1, y: 1 - (e.y / screen.height) * 2 });
   return {
     set(next) { data = { ...data, ...next }; if (next.items || next.rows) buttons = [...wristMenu(data.items), ...(data.rows || [])]; return this; },
@@ -154,7 +163,7 @@ export function wristPiece({ press = () => {} } = {}) {
       const foot = Math.floor(py(-0.46)); // (the body of the tab is above the row of tabs)
       wipe(...rgbOf(GROUND));
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
-      if (data.time && data.tab !== 'history' && data.tab !== 'front' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
+      if (data.time && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
       const title = (label, color = 0xffe066) => words(color, label, 4, 3);
       if (data.tab === 'scores') {
         // 📑 The room's kills and deaths, most kills first, this body's own line in white.
@@ -188,13 +197,23 @@ export function wristPiece({ press = () => {} } = {}) {
       // 📋 The tabs along the face's foot: the open one a brighter blue, the one under the pointer yellow, its word in the middle.
       for (const b of buttons) {
         const x0 = Math.round(px(b.x0)), x1 = Math.round(px(b.x1)), y0 = Math.round(py(b.y1)), y1 = Math.round(py(b.y0)), over = wristHit([b], at), on = b.id === data.tab || b.selected;
-        ink(...rgbOf(over ? (down === b.id ? 0xffb020 : 0xffe066) : on ? 0x3f6fd8 : TRACK)).box(x0, y0, x1 - x0, y1 - y0);
+        const tab = WRIST_TABS[b.id], accent = tab?.[0] ?? 0x61e8f4;
+        const color = over ? (down === b.id ? 0xffffff : accent) : on ? 0x284955 : 0x192939;
+        ink(...rgbOf(color)).box(x0, y0, x1 - x0, y1 - y0);
+        ink(...rgbOf(accent)).box(x0, y0, on || over ? x1 - x0 : Math.min(5 * size, x1 - x0), size);
+        if (over) ink(255, 255, 255).box(x0, y1 - size, x1 - x0, size);
         let label = b.label;
         const scale = Math.max(1, Math.min(size + (W >= 320 ? 1 : 0),
           Math.floor((y1 - y0 - 2) / text.height()), Math.floor((x1 - x0 - 2) / Math.max(1, text.width(label)))));
         while (label.length > 1 && text.width(label, scale) > x1 - x0 - 2) label = label.slice(0, -1);
-        words(over ? 0x10131c : PALE, label, Math.round((x0 + x1 - text.width(label, scale)) / 2),
-          Math.round((y0 + y1 - text.height(scale)) / 2), scale);
+        const icon = tab && W >= 192 && y1 - y0 >= text.height(scale) + 8 * size;
+        if (icon) {
+          const ix = Math.round((x0 + x1 - 5 * size) / 2), iy = Math.round((y0 + y1 - text.height(scale) - 6 * size) / 2);
+          ink(...rgbOf(over ? 0x10131c : accent));
+          tab[1].forEach((bits, r) => { for (let c = 0; c < 5; c++) if (bits & (16 >> c)) box(ix+c*size, iy+r*size, size, size); });
+        }
+        words(over ? 0x10131c : on ? accent : PALE, label, Math.round((x0 + x1 - text.width(label, scale)) / 2),
+          Math.round((y0 + y1 - text.height(scale) + (icon ? 6 * size : 0)) / 2), scale);
       }
       // Center the crosshair on the same face pixel the menu hit-tests.
       if (at && !data.overlayCursor) {
@@ -203,7 +222,12 @@ export function wristPiece({ press = () => {} } = {}) {
       }
     },
     act({ event: e, screen = WRIST_EVENTS }) {
-      if (e.is('move') || e.is('draw')) at = share(e, screen);
+      if (e.is('move') || e.is('draw')) {
+        at = share(e, screen);
+        const hit = wristHit(buttons, at);
+        if (hit && hit.id !== hovered) hover(buttons.indexOf(hit));
+        hovered = hit?.id ?? null;
+      }
       else if (e.is('touch')) { at = share(e, screen); down = wristHit(buttons, at)?.id ?? null; }
       else if (e.is('lift')) { const hit = wristHit(buttons, share(e, screen)); if (down && hit?.id === down) press(down); down = null; }
     },
@@ -323,6 +347,49 @@ export function tapeCamera(me, { orbit = 0, boom = 3.2 } = {}) {
   const a = (orbit * Math.PI) / 180, back = { x: -dir.x * Math.cos(a) - dir.z * Math.sin(a), y: -dir.y + 0.22, z: dir.x * Math.sin(a) - dir.z * Math.cos(a) }, l = Math.hypot(back.x, back.y, back.z) || 1;
   const eye = { x: me.x + (back.x / l) * boom, y: Math.max(me.y - 1.2, me.y + (back.y / l) * boom), z: me.z + (back.z / l) * boom }, on = Math.max(0, 1 - Math.abs(orbit) / 45) * 6;
   return { eye, aim: { x: me.x + dir.x * on, y: me.y - 0.25 + dir.y * on, z: me.z + dir.z * on } };
+}
+// Two rotating strips keep the last death available while the next life records.
+export function wristFilm(makeCanvas) {
+  const capacity = 42, fps = 12;
+  let strip = [], spare = [], next = 0, count = 0, due = 0;
+  return {
+    record(source, tick, now) {
+      if (now < due || !source.width || !source.height || !Number.isFinite(tick)) return;
+      due = now + 1000 / fps;
+      let cell = strip[next];
+      if (!cell) {
+        const canvas = makeCanvas();
+        cell = strip[next] = { canvas, ctx: canvas.getContext('2d', { alpha: false }), tick: 0 };
+      }
+      const scale = Math.min(256 / source.width, 144 / source.height);
+      const w = Math.max(1, Math.round(source.width * scale)), h = Math.max(1, Math.round(source.height * scale));
+      if (cell.canvas.width !== w) cell.canvas.width = w;
+      if (cell.canvas.height !== h) cell.canvas.height = h;
+      cell.ctx.drawImage(source, 0, 0, w, h);
+      cell.tick = tick;
+      next = (next + 1) % capacity;
+      count = Math.min(count + 1, capacity);
+    },
+    take() {
+      const frames = Array.from({ length: count }, (_, i) => strip[(next - count + i + capacity) % capacity]);
+      [strip, spare] = [spare, strip];
+      next = count = 0;
+      return frames;
+    },
+    clear() { strip = []; spare = []; next = count = due = 0; },
+  };
+}
+export function wristFilmAt(frames, tick) {
+  if (!frames?.length || tick < frames[0].tick || tick > frames.at(-1).tick + 8) return null;
+  const frame = frames.findLast(frame => frame.tick <= tick);
+  return frame && tick - frame.tick <= 8 ? frame.canvas : null;
+}
+// The live wrist camera circles the wearer at chest height. Its bearing is
+// relative to the room so turning the body leaves the swing continuous.
+export function wristOrbitCamera(me, angle) {
+  const aim = { x: me.x, y: me.y - 0.55, z: me.z };
+  const eye = { x: me.x - Math.sin(angle) * 3.2, y: me.y + 0.5, z: me.z - Math.cos(angle) * 3.2 };
+  return { eye, aim };
 }
 // The triangles `start` to `end` of the list `v` (eighteen numbers each: three
 // corners of x, y, depth, red, green, blue), which a camera of its own has

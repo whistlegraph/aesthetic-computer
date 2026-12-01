@@ -71,11 +71,11 @@ test('the tabs and the open one are drawn on the face where they are hit', () =>
   const cols = WRIST_MENU_COLS, { rows, pixels } = wristPiecePixels(piece, cols);
   const at = ({ x, y }) => { const i = Math.floor(((x + 1) / 2) * cols), j = Math.floor(((1 - y) / 2) * rows), k = (j * cols + i) * 4; return [pixels[k], pixels[k + 1], pixels[k + 2]]; };
   const [replay, scores] = piece.buttons;
-  assert.deepEqual(at({ x: replay.x0 + 0.01, y: replay.y0 + 0.02 }), [0x24, 0x36, 0x5a], 'a tab is its plate');
-  assert.deepEqual(at({ x: scores.x0 + 0.01, y: scores.y0 + 0.02 }), [0x3f, 0x6f, 0xd8], 'the open tab is the brighter blue');
+  assert.deepEqual(at({ x: replay.x0 + 0.01, y: replay.y0 + 0.02 }), [0x19, 0x29, 0x39], 'a tab is its plate');
+  assert.deepEqual(at({ x: scores.x0 + 0.01, y: scores.y0 + 0.02 }), [0x28, 0x49, 0x55], 'the open tab is the brighter blue');
   wristPointer(piece, 'move', middle(replay));
   const lit = wristPiecePixels(piece, cols).pixels, k = (Math.floor(((1 - (replay.y0 + 0.02)) / 2) * rows) * cols + Math.floor(((replay.x1 - 0.01 + 1) / 2) * cols)) * 4;
-  assert.deepEqual([lit[k], lit[k + 1], lit[k + 2]], [0xff, 0xe0, 0x66], 'under the pointer it is yellow');
+  assert.deepEqual([lit[k], lit[k + 1], lit[k + 2]], [0xff, 0xff, 0xff], 'the hovered control has a white lower edge');
 });
 
 test('its picture is said to change when the pointer, the tab or the scores do', () => {
@@ -131,4 +131,34 @@ test('the raised wrist stays centered in the viewport and magnifies about its po
       assert.ok(Math.abs(pixel(normal) - pixel(enlarged)) < 1e-9);
     }
   }
+});
+
+test('hover sounds once on entry and again after leaving a control', () => {
+  const notes = [];
+  const piece = wristPiece({ hover: slot => notes.push(slot) });
+  piece.set({ items: TABS });
+  const [first, second] = piece.buttons;
+  for (const point of [middle(first), middle(first), middle(second), null, middle(second)]) {
+    wristPointer(piece, 'move', point);
+  }
+  assert.deepEqual(notes, [0, 1, 1]);
+});
+
+test('the local replay keeps sampled frames while the next life records', async () => {
+  const { wristFilm, wristFilmAt } = await import('../wrist.mjs');
+  let copies = 0;
+  const film = wristFilm(() => ({ getContext: () => ({ drawImage() { copies++; } }) }));
+  const src = { width: 1920, height: 1080 };
+  for (let i = 0; i < 60; i++) film.record(src, i, i * 100);
+  film.record(src, 60, 5910);
+  const clip = film.take();
+  assert.equal(copies, 60);
+  assert.equal(clip.length, 42);
+  assert.equal(wristFilmAt(clip, 17), null);
+  assert.equal(wristFilmAt(clip, 35.5), clip[17].canvas);
+  assert.deepEqual([clip[0].canvas.width, clip[0].canvas.height], [256, 144]);
+  for (let i = 0; i < 50; i++) film.record(src, 70+i, 6000 + 100*i);
+  assert.equal(clip[17].tick, 35);
+  film.clear();
+  assert.deepEqual(film.take(), []);
 });

@@ -41,7 +41,7 @@ import { symbolSquares } from './symbols.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { LEG as LEG_BONES, jointOf, newRig, stepRig, standOf } from './gait.mjs';
+import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from './gait.mjs';
 import { LOOK_FOV, LOOK_LENS, Projector, screen } from './project.mjs';
 import { PLANET, FAR, landTiles, viewCurvature, bend } from './planet.mjs';
 import { joinCode, hudLayout, createPack, fitHudScreen, placeMarker } from './hud.mjs';
@@ -232,7 +232,7 @@ import { padArt } from './pad-art.mjs';
 import { countdownPixels, inviteGlyphs } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -448,9 +448,44 @@ export async function createView(canvas, onSubmit) {
     }
   }
   canvas.dataset.engine = backend;
+  // Composite the wrist pointer after the world, including the wrist's video
+  // and motion blur. Its size is in CSS pixels so density changes keep it legible.
+  const pointerLayer = document.createElement('canvas');
+  pointerLayer.width = pointerLayer.height = 15;
+  pointerLayer.setAttribute('aria-hidden', 'true');
+  Object.assign(pointerLayer.style, { position: 'fixed', left: '0', top: '0', display: 'none',
+    width: 'clamp(32px, 4vmin, 48px)', height: 'clamp(32px, 4vmin, 48px)', zIndex: '1',
+    pointerEvents: 'none', imageRendering: 'pixelated' });
+  canvas.after(pointerLayer);
+  const pointerInk = pointerLayer.getContext('2d');
+  let pointerFill = -1, pointerBox;
+  function showWristPointer(hit, corners, pressure) {
+    if (!hit || !corners?.every(Boolean)) {
+      if (pointerLayer.style.display !== 'none') pointerLayer.style.display = 'none';
+      return;
+    }
+    const fill = Math.round(pressure * 3);
+    if (fill !== pointerFill) {
+      pointerInk.clearRect(0, 0, 15, 15);
+      wristCrosshair(pressure, (x, y, w, h, color) => {
+        pointerInk.fillStyle = '#' + color.toString(16).padStart(6, '0');
+        pointerInk.fillRect(7 + x, 7 + y, w, h);
+      });
+      pointerFill = fill;
+    }
+    const x = pointerBox.left + (1 + hit.x) * pointerBox.width / 2;
+    const y = pointerBox.top + (1 - hit.y) * pointerBox.height / 2;
+    const clip = corners.map(p => {
+      const dx = (p.x - hit.x) * pointerBox.width / 2, dy = (hit.y - p.y) * pointerBox.height / 2;
+      return `calc(50% + ${dx}px) calc(50% + ${dy}px)`;
+    });
+    pointerLayer.style.clipPath = `polygon(${clip.join(',')})`;
+    pointerLayer.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+    pointerLayer.style.display = 'block';
+  }
   const projector = new Projector(host.scene);
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
-  const textures = createTextures({ host, layers: TEXTURE_LAYERS, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const textures = createTextures({ host, layers: TEXTURE_LAYERS - 1, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
   //   metal: brushed, streaks along it, a few scratches   cloth: a weave, two threads over two   flesh: mottled, with darker pores   bone: nearly plain, a fine grain
   {
@@ -478,7 +513,25 @@ export async function createView(canvas, onSubmit) {
   }
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
   const roofMaterial = keyOf('fn:roof:128');
-  projector.textures = (key) => textures.resolve(key);
+  const filmKey = keyOf('wrist-film'), filmLayer = TEXTURE_LAYERS - 1;
+  let lastFilmFrame = null, filmQuad = null, filmAspect = 0;
+  projector.textures = (key) => key === filmKey ? filmLayer : textures.resolve(key);
+  function recordedFace(frame) {
+    if (lastFilmFrame !== frame) {
+      host.texture(filmLayer, frame);
+      lastFilmFrame = frame;
+    }
+    const ratio = frame.width / frame.height;
+    if (!filmQuad || ratio !== filmAspect) {
+      filmAspect = ratio;
+      const band = WRIST.h * 0.69, w = Math.min(WRIST.w, band * ratio), h = w / ratio;
+      const top = (WRIST.h - band + h) / 2, bottom = top - h, left = w / 2;
+      filmQuad = model(({quad}) => quad([left,bottom,-0.0004], [-left,bottom,-0.0004],
+        [-left,top,-0.0004], [left,top,-0.0004], 0xffffff,
+        { texture: filmKey, uv: [[0,1],[1,1],[1,0],[0,0]] }));
+    }
+    return filmQuad;
+  }
   // ✨ What the card makes metal shine by (lens-host.mjs `metallic`), taken where a weapon is drawn, so a frame with no weapon in it pays nothing: metal's layer, the world's up and the way to the lamp as the eye has them (right, up, ahead), and how strong the lamp is. (2026-11-29: a gun wore the brushed picture and was flat grey.)
   let metalNow = null;
   const shineOf = (lamp, power) => { const axes = [projector.right, projector.up, projector.forward], l = lamp || { x: 0.4, y: 0.8, z: 0.45 }; return { layer: textures.resolve(MATERIAL.metal), up: axes.map((a) => a[1]), lamp: axes.map((a) => a[0] * l.x + a[1] * l.y + a[2] * l.z), power, shift: [projector.shiftX || 0, projector.shiftY || 0] }; };
@@ -495,6 +548,62 @@ export async function createView(canvas, onSubmit) {
   // 🏙️ What stands under and round a roof, each thing a shape of its own, so each is asked about and left out when it is not in the picture (one shape of them all was always partly seen, and so always all drawn: eleven thousand triangles a frame, most of them windows under the viewer's own feet):
   //   shaft: the skyscraper the roof is the top of, and its windows   street: the street and the lower buildings
   //   clock: the clock tower                                          board: the building the billboard hangs on
+  // Window occupants are small facade sprites, shared by the nearby floors.
+  const windowFigures = new Map();
+  function windowFigure(shocked, gaze, style) {
+    const key = style * 4 + (shocked ? 2 + gaze : 0);
+    if (!windowFigures.has(key)) windowFigures.set(key, model(({ rect }) => {
+      const ink = [0x273041, 0x343041, 0x253c40][style], face = [0x705d63, 0x8b6559, 0x6d5557][style];
+      rect(-0.42, -0.72, 0, 0.84, 0.24, ink);
+      rect(-0.31, -0.48, 0, 0.62, 0.23, ink);
+      rect(-0.12, -0.30, 0.008, 0.24, 0.22, face);
+      rect(-0.235, -0.16, 0.012, 0.47, 0.48, face);
+      rect(-0.25, 0.25, 0.02, 0.50, 0.14, ink);
+      if (style === 1) {
+        rect(-0.28, 0.04, 0.024, 0.08, 0.29, ink);
+        rect(-0.23, 0.36, 0.024, 0.15, 0.105, ink);
+      } else if (style === 2) {
+        rect(-0.29, 0.29, 0.024, 0.56, 0.06, ink);
+        rect(-0.17, 0.36, 0.024, 0.32, 0.06, ink);
+      }
+      for (const ex of [-0.13, 0.065]) {
+        rect(ex, 0.10, 0.022, 0.095, shocked ? 0.11 : 0.035, shocked ? 0xfff3ce : ink);
+        if (shocked) rect(ex + 0.03 + gaze * 0.021, 0.105, 0.026, 0.038, 0.051, ink);
+      }
+      rect(-0.05, -0.105, 0.023, 0.105, shocked ? 0.12 : 0.025, ink);
+    }));
+    return windowFigures.get(key);
+  }
+  function drawWindowFigures(eye, me, half) {
+    const radius = half - 0.6, disc = PLAIN_ROOF && half === STAGE_HALF;
+    const top = (PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22) - 2;
+    const nearFloor = Math.round((top - eye.y) / 3.4);
+    const angle = Math.atan2(eye.x, eye.z);
+    const window = (x, y, z, yaw, floor, pane) => {
+      if ((floor + pane + 36) % 3 === 0 || Math.hypot(eye.x - x, eye.z - z) > 17) return;
+      const seen = me?.alive && me.y < 1.2 && me.vy < -5 && Math.abs(y - me.y) < 10 && Math.hypot(me.x - x, me.z - z) < 14;
+      const side = seen ? Math.sign((me.x - x) * Math.cos(yaw) - (me.z - z) * Math.sin(yaw)) : 0;
+      draw(windowFigure(seen, side, Math.abs(7 * floor + 11 * pane) % 3), x, y, z, yaw);
+    };
+    for (let floor = Math.max(0, nearFloor - 2); floor <= nearFloor + 2; floor++) {
+      const y = top - floor * 3.4;
+      if (y <= -TOWER_DROP + 2) break;
+      if (disc) {
+        const slice = Math.PI / 16, center = Math.floor(angle / slice);
+        for (let k = center - 2; k <= center + 2; k++) {
+          const yaw = (k + 0.5) * slice, r = radius * Math.cos(slice / 2) + 0.08;
+          window(r * Math.sin(yaw), y, r * Math.cos(yaw), yaw, floor, (k + 32) % 32);
+        }
+      } else for (let n = 0; n < 4; n++) {
+        const yaw = n * Math.PI / 2, nx = Math.sin(yaw), nz = Math.cos(yaw);
+        if (eye.x * nx + eye.z * nz <= radius) continue;
+        for (let k = -2; k <= 2; k++) {
+          const offset = k * radius * 2 / 5.4;
+          window(nx * (radius + 0.08) + nz * offset, y, nz * (radius + 0.08) - nx * offset, yaw, floor, k + n);
+        }
+      }
+    }
+  }
   const buildCity = (p, W, part) =>
     model(({ box, quad }) => {
       const drop = TOWER_DROP;
@@ -2083,14 +2192,20 @@ export async function createView(canvas, onSubmit) {
   const orbitInset = 22; // Prompt pixels from the paper edge to the reticle center.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let readingDisplay = false, layoutWidth = 1, layoutHeight = 1;
+  let pendingGridSize = null;
   function resizeGrid(cols, rows, cssWidth) {
+    pointerBox = canvas.getBoundingClientRect();
     layoutWidth = cols;
     layoutHeight = rows;
     // The final composite can resolve a small screen more finely. World targets,
     // HUD geometry and hit testing retain the room's original pixel grid.
     const density = readingDisplay && backend !== 'canvas2d'
       ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : 1;
-    host.resize(Math.round(cols * density), Math.round(rows * density));
+    const size = [Math.round(cols * density), Math.round(rows * density)];
+    // The parked world may draw slowly behind the transparent prompt.
+    // Keep its presented image until the frame that replaces it.
+    pendingGridSize = grid ? size : null;
+    if (!grid) host.resize(...size);
   }
   function resize() {
     // Bound software pixel work on a TV, including when Rax sits under the prompt.
@@ -2580,6 +2695,7 @@ export async function createView(canvas, onSubmit) {
   };
   // 📼 The tape on the wrist is the whole room drawn a second time, which halved the frame rate while it played (2026-11-30, @jeffrey: "only 30 fps when … wrist is up"). It is footage, so it is shown as footage (@jeffrey: "the replay can be more like frame based"): its own camera's picture is drawn twelve times a second and each frame held, while the wrist it is on moves at the full rate; each frame the held picture is laid on the face wherever it is. Held in one buffer, grown and never let go, so it makes no garbage.
   const TAPE_FPS = 12;
+  let orbitStarted = null, orbitBearing = 0;
   const insetKept = { at: -Infinity, n: 0, tall: 0, verts: null, uvs: null };
   function wristTapeInset(pose, live, now, worldTime) {
     const e = projector.eye, scene = host.scene, follow = live.me;
@@ -2590,7 +2706,7 @@ export async function createView(canvas, onSubmit) {
     const deep = 0.012 + 0.12 * wristIn, range = projector.range;
     const quad = spots.map((c) => ({ x: c.x, y: c.y, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
     // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
-    const tall = live.forward ? 0.70 : wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
+    const tall = live.forward || live.orbitAngle != null ? 0.70 : wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
     if (tall < 1) { quad[3] = mix(quad[0], quad[3]); quad[2] = mix(quad[1], quad[2]); }
     const start = scene.triangleCount, clock = performance.now();
     const held = clock - insetKept.at < 1000 / TAPE_FPS && insetKept.n && insetKept.tall === tall && start + insetKept.n <= scene.maxTriangles;
@@ -2601,7 +2717,7 @@ export async function createView(canvas, onSubmit) {
     } else {
     const shot = live.forward
       ? { eye: follow, aim: along(follow, direction(follow.yaw, follow.pitch), 10) }
-      : tapeCamera(follow, live);
+      : live.orbitAngle != null ? wristOrbitCamera(follow, live.orbitAngle) : tapeCamera(follow, live);
     tapecam.camera(shot.eye, shot.aim, WRIST.w / (WRIST.h * tall));
     const fd = (...a) => tapecam.draw(...a);
     now = (live.time ?? worldTime) * 1000;
@@ -2788,7 +2904,7 @@ export async function createView(canvas, onSubmit) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0,
+    wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     crashTape = null, // 📼 { path, hit, t }: a drone's crash, its last three seconds replayed on a small screen (client.mjs)
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -2879,16 +2995,11 @@ export async function createView(canvas, onSubmit) {
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
-      // 🗣️ The newest of what was heard, as many whole words as fit in about thirty letters.
-      let heard = (micCaption || '').replace(/\s+/g, ' ').toLowerCase();
-      while (heard.length > 30 && heard.includes(' ')) heard = heard.slice(heard.indexOf(' ') + 1);
-      if (heard.length > 30) heard = heard.slice(-30);
       const line = [
         ...(version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         ...(micLevel === null ? [] : [{ t: micHint || 'mic', c: 0xd0d4e0, gap: 2 }, { micLevel, w: 15, gap: 6 }]),
-        ...(micLevel !== null && heard ? [{ t: heard, c: 0x9fe8ff, gap: 6 }] : []), // 🗣️ (what the mic heard, its newest words, right of the meter: 2026-11-30, @jeffrey)
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
@@ -2897,12 +3008,13 @@ export async function createView(canvas, onSubmit) {
       return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
     const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
-    let captionText = micLevel === null ? micCaption || '' : ''; // (with the meter up the words are on its line, above; this box is for a caption with no meter)
-    const captionLimit = Math.floor((layoutWidth * 0.55) / hud.unit);
+    let captionText = (micCaption || '').trim().replace(/\s+/g, ' ').slice(-180);
+    const captionLimit = Math.min(180, Math.floor((layoutWidth * 0.55) / hud.unit));
     while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
       captionText = captionText.slice(captionText.indexOf(' ') + 1);
     }
-    const captionBox = clockBox && captionText ? hudPack.reserve('mic caption', 'tr',
+    while (captionText && smallWidth(captionText) > captionLimit) captionText = captionText.slice(1);
+    const captionBox = !face && clockBox && captionText ? hudPack.reserve('mic caption', 'tr',
       Math.min(captionLimit, smallWidth(captionText) + 4) * hud.unit, 12 * hud.unit) : null;
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
@@ -2952,6 +3064,10 @@ export async function createView(canvas, onSubmit) {
     dress(today ? (today.day ? 'day' : 'night') : paletteFor());
     sky = [...rgb(orbit === 1 ? PALETTES[paletteFor()].sky : today ? today.horizon : PALETTES[paletteName].sky), 1];
     textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
+    if (pendingGridSize) {
+      host.resize(...pendingGridSize);
+      pendingGridSize = null;
+    }
     host.beginFrame();
     // 🌑 Shadows follow the sun itself, not the sky's three-second pictures.
     // (`sunAt`: a time of day to light by, 0 to 1, for looking at shadows; `shadows: false` casts none.)
@@ -3031,15 +3147,18 @@ export async function createView(canvas, onSubmit) {
       // 🎯 Behind a shoulder, the camera looks at the very spot the body's sightline meets (a surface, a head, or far off in open air), so the middle of the screen is on what a shot will strike at any distance, as it is through the body's own eye. (It looked at a spot twenty metres on: right at twenty metres and off to a side at every other.) The distance is eased, so the camera does not jump as the sightline crosses an edge.
       let meet = 20;
       // 🌫️ (What the body's sightline meets, and how far off: the lens is in focus there, coming to it over a moment as an eye does.)
-      const sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null, scheme ? null : slabOf(half))?.t ?? 160;
-      focusFar += (Math.max(0.8, Math.min(60, sight + (third ? boom : 0))) - focusFar) * Math.min(1, camDt * 5);
+      let sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null, scheme ? null : slabOf(half))?.t ?? 160;
+      for (const [, hx, hy, hz, , kind, stage] of heads) {
+        const t = (hx - origin.x) * dir.x + (hy - origin.y) * dir.y + (hz - origin.z) * dir.z;
+        if (t <= 0.5 || t >= sight) continue;
+        const enemy = ENEMIES[kind], radius = enemy?.stages?.[stage || 0]?.r ?? enemy?.r ?? 0.55;
+        if (Math.hypot(hx - origin.x - dir.x * t, hy - origin.y - dir.y * t, hz - origin.z - dir.z * t) < radius) sight = t;
+      }
+      const focalDistance = Math.max(0.8, Math.min(60, sight + (third ? boom : 0)));
+      focusFar = 1 / (1 / focusFar + (1 / focalDistance - 1 / focusFar) * (1 - Math.exp(-camDt * 7)));
       if (third && !boomOrbit) {
         meet = sight;
-        for (const [, hx, hy, hz] of heads) {
-          const t = (hx - origin.x) * dir.x + (hy - origin.y) * dir.y + (hz - origin.z) * dir.z;
-          if (t > 0.5 && t < meet && Math.hypot(hx - origin.x - dir.x * t, hy - origin.y - dir.y * t, hz - origin.z - dir.z * t) < 0.7) meet = t;
-        }
-        aimMeet += (Math.max(3, meet) - aimMeet) * 0.3;
+        aimMeet += (Math.max(3, meet) - aimMeet) * (1 - Math.exp(-camDt * 21));
         meet = aimMeet;
       }
       aim = along(origin, dir, meet);
@@ -3092,8 +3211,8 @@ export async function createView(canvas, onSubmit) {
       // (On the way home the prompt's own crosshair flies from the middle to this corner over the paper, eased out (disks/prompt.mjs `back`: 1 - (1 - t)²), and this one flies under the paper: on the same curve they are one cursor. This one went on a smoothstep, behind at the start and ahead at the end, and there were two.)
       const homing = orbit > orbitWas || (orbit === orbitWas && wasHoming && orbit < 1), toCorner = homing ? 1 - (1 - orbit) * (1 - orbit) : 1 - landed;
       wasHoming = homing;
-      projector.shiftX = cornerX * toCorner;
-      projector.shiftY = cornerY * toCorner;
+      projector.shiftX = cornerX * (sheetCursor?.cornerWeight ?? toCorner);
+      projector.shiftY = cornerY * (sheetCursor?.cornerWeight ?? toCorner);
       const centre = roof ? { x: 0, y: ground - PLANET, z: 0 } : { x: far.x * 0.98, y: ground - PLANET, z: far.z * 0.98 };
       const me0 = me || flyTo || camera; // Before the seat is granted, fly toward the spawn.
       if (!me0 || orbit >= 1) {
@@ -3135,15 +3254,18 @@ export async function createView(canvas, onSubmit) {
       eye = { ...eye, y: eye.y + breath };
       aim = { ...aim, y: aim.y + breath };
     }
-    const front = deckIn && wristTab === 'front' && !xr && me?.alive ? {
-      forward: true, me, as: seat, members, players, heads, objects, items, rockets, bullets, balls, drones, bikes,
+    const orbitFeed = deckIn && wristTab === 'orbit' && !xr && me?.alive;
+    if (orbitFeed && orbitStarted === null) { orbitStarted = now; orbitBearing = me.yaw * Math.PI / 180; }
+    if (!orbitFeed) orbitStarted = null;
+    const front = deckIn && (wristTab === 'front' || orbitFeed) && !xr && me?.alive ? {
+      forward: !orbitFeed, orbitAngle: orbitFeed ? orbitBearing + (now - orbitStarted) * Math.PI / 8000 : null, me, as: seat, members, players, heads, objects, items, rockets, bullets, balls, drones, bikes,
     } : null;
     wristShown = front ? { live: front } : wristTape;
     // 🧩 The menu's piece, with what only the view has for it: the room's kills and deaths (most kills first, this page's own line in white) and the time.
     if (wristPiece && seat >= 0 && !xr) {
       const own = self?.handle?.toLowerCase() || null, t = new Date();
       const scores = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === own), k: board[m.seat][0], d: board[m.seat][1], color: seatColor(m.seat) })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6);
-      const playback = wristTape?.live ? `${wristTape.live.whole ? 'match' : 'replay'}  cam ${1 + (wristTape.live.pass || 0)}  ${Number((wristTape.live.rate ?? 1).toFixed(2))}x` : '';
+      const playback = wristTape?.picture ? '' : wristTape?.live ? `${wristTape.live.whole ? 'match' : 'replay'}  cam ${1 + (wristTape.live.pass || 0)}  ${Number((wristTape.live.rate ?? 1).toFixed(2))}x` : '';
       wristMenuShown = wristPiece.set({ playback, overlayCursor: !!wristCursor, scores, face: wristTape, time: { h: t.getHours(), m: t.getMinutes() } });
     } else wristMenuShown = null;
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
@@ -3442,7 +3564,11 @@ export async function createView(canvas, onSubmit) {
       if (!scheme && !(orbit > 0.02)) {
         const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
-        if (!over) draw(city(Math.hypot(eye.x, eye.z) > 70 ? 'shaftFar' : 'shaft'));
+        if (!over) {
+          const far = Math.hypot(eye.x, eye.z) > 70;
+          draw(city(far ? 'shaftFar' : 'shaft'));
+          if (!far) drawWindowFigures(eye, me, half);
+        }
         draw(city('street')); if (!PLAIN_ROOF) draw(city('clock'));
         if (!PLAIN_ROOF) { draw(city('board')); draw(city('annex')); }
         // 🛗 The lift, where the clock has it: its pad, four posts and a lid, and on its far side a screen that says which way it goes next and in how many seconds.
@@ -4027,6 +4153,10 @@ export async function createView(canvas, onSubmit) {
       if (whole || (!xr && i === seat && !p.bike)) {
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
         const rig = rigOf(far ? `far:${far.name || i}` : i, p, now);
+        const armed = !far && items?.some(it => it.holder === i && it.kind === 'shoot');
+        const firing = !far && shotFlashes.some(f => f.seat === i && now - f.at < 400);
+        stepVitals(rig, i, armed, firing, p.health);
+        if (!far && i === seat && !bare && !asleep && (rig.beat || rig.inhale)) onVitals?.(rig.beat, rig.inhale, rig.bpm);
         const still = 1 - rig.amp, floorY = base + CFG.eyeHeight - eyeHeightOf(p); // (the ground under it: the feet stand there whatever the body's bob)
         // 👁️ Through its own eye the body is drawn where its head's eyes are the eye (2026-11-29): its eyes are 20 cm ahead of its neck, and its head goes forward and to a side as it leans, so the body is set back and aside by that much. Looking down, the chest is under the chin and the legs stride out in front. (The body stood with its middle on the eye: looking down was looking into the top of its own chest.)
         const eyeAt = [p.x, p.y, p.z]; // ⌚ (where this body's own eye is: its wrist's screen is turned to it)
@@ -4151,6 +4281,7 @@ export async function createView(canvas, onSubmit) {
             draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             const mine = !far && i === seat && !replaying;
             draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom * pose.scale, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
+            if (mine && wristShown?.picture && !xr) draw(recordedFace(wristShown.picture), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
           }
@@ -5053,7 +5184,7 @@ export async function createView(canvas, onSubmit) {
     goalBand = null;
     // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
     const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
-    const faceCorners = wristIn > 0.6 && wristDrawn && !xr ? wristCorners(wristDrawn).map(v => projector.project(...v, EYE_NEAR)) : null;
+    const faceCorners = deckIn && wristDrawn && !xr ? wristCorners(wristDrawn, 0).map(v => projector.project(...v, EYE_NEAR)) : null;
     if (readingDisplay && lensNow) {
       // The sharp pass runs before the wide-angle lens. Locate the glass
       // in that flat picture and quantize its size to avoid churning textures.
@@ -5194,13 +5325,47 @@ export async function createView(canvas, onSubmit) {
         projector.overlay(m, W, H);
       }
       if (enemiesLeft > 0 && !bare && !fallingNow && !prompt?.open) {
-        const { unit } = hud, label = `wave ${wave}  ${enemiesLeft} left`;
-        const width = smallWidth(label) * unit;
-        const at = hudPack.reserve('enemies-left', 'tc', width + 2 * unit, 10 * unit);
+        const { unit } = hud, number = String(wave), left = enemiesLeft + ' left';
+        const labelWidth = smallWidth('wave') + smallWidth(number) + smallWidth(left) + 8;
+        const beat = waveScore?.gapTicks ? (waveTick - waveScore.tick) / waveScore.gapTicks : -1;
+        const lineup = waveScore?.lineup || [];
+        const dealing = lineup.length > 0 && beat >= -1 && beat < lineup.length + 1;
+        const slots = Math.min(6, lineup.length, Math.max(1, Math.floor(W / unit / 30)));
+        const width = Math.max(labelWidth, dealing ? slots * 15 : 0);
+        const at = hudPack.reserve('enemies-left', 'tc', (width + 2) * unit, (dealing ? 29 : 10) * unit);
         const x = at.x + at.w / 2 - W / 2, y = H / 2 - at.y - unit;
-        const count = model(({ small }) => {
-          small(label, x + unit, y - unit, 0.000002, unit, INK);
-          small(label, x, y, 0, unit, PAPER);
+        const count = model(({ rect: worldRect, small }) => {
+          const rect = flip(worldRect);
+          let pen = x - labelWidth * unit / 2;
+          for (const [text, ink] of [['wave', 0x72e8de], [number, 0xffcf73], [left, 0xffa4ae]]) {
+            const w = smallWidth(text) * unit;
+            small(text, pen + w / 2 + unit, y - unit, 0.000002, unit, INK);
+            small(text, pen + w / 2, y, 0, unit, ink);
+            pen += w + 4 * unit;
+          }
+          if (!dealing) return;
+          const first = Math.max(0, Math.min(lineup.length - slots, Math.floor(beat) - 1));
+          const start = x - (slots - 1) * 7.5 * unit, staff = y - 26 * unit;
+          rect(start - 5 * unit, staff, 0.000003, (15 * (slots - 1) + 11) * unit, unit, 0x56727e);
+          for (let j = 0; j < slots; j++) {
+            const i = first + j, note = start + j * 15 * unit;
+            const t = Math.min(1, Math.max(0, (beat + .28 - j * .075) * 3.5));
+            if (!t) continue;
+            const arc = (1 - t) ** 2, cx = note + Math.round(6 * arc) * unit, cy = staff + (4 + Math.round(5 * arc)) * unit;
+            const next = i === Math.max(0, Math.ceil(beat)), ink = next ? 0x76f2e1 : 0x728494;
+            rect(note, staff - unit, 0.000002, unit, 4 * unit, ink);
+            rect(cx - 6 * unit, cy, 0.000003, 13 * unit, 13 * unit, ink);
+            rect(cx - 5 * unit, cy + unit, 0.000002, 11 * unit, 11 * unit, 0x18202b);
+            const pixels = markerFace(lineup[i], 0);
+            if (!pixels) { drawSymbol(rect, 'head', cx - 4 * unit, cy + 10 * unit, unit, 0xff6b6b); continue; }
+            for (let row = 0; row < 10; row++) for (let col = 0; col < 10;) {
+              const k = col++, color = pixels[row * 10 + k];
+              while (col < 10 && pixels[row * 10 + col] === color) col++;
+              if (color >= 0) rect(cx + (k - 5) * unit, cy + (10 - row) * unit, 0, (col - k) * unit, unit, color);
+            }
+          }
+          const play = Math.min(slots - 1, Math.max(0, beat - first));
+          rect(start + Math.round(play * 15) * unit, staff - 2 * unit, 0, unit, 4 * unit, 0xffdb83);
         });
         projector.overlay(count, W, H);
       }
@@ -5653,9 +5818,7 @@ export async function createView(canvas, onSubmit) {
     // A square reticle: four L-shaped corners on whole pixels, symmetric
     // about the centre, each with a one-pixel shadow. It opens with speed,
     // closes and colours on an object (green when yours), in pixel steps.
-    // The reticle holds through the paper's drop and return (2026-11-03): the
-    // prompt's crosshair fades with the paper, so this one must already be
-    // there, solid, under it, and stay until the paper is whole again.
+    // The prompt sheet keeps the ordinary reticle above its curtain.
     const onPanel = !lockedOn && panels.some((p) => p.cursor); // 🖼️ on a world panel it is the panel's own mouse (below)
     // 💥 Down, the crosshair breaks apart: its four corners and its point are thrown out from the middle, turning red, and fall off the screen. It is whole again when the body stands.
     brokeAt = me && me.alive === false ? brokeAt || now : replaying ? brokeAt : 0;
@@ -5679,27 +5842,21 @@ export async function createView(canvas, onSubmit) {
       });
       projector.overlay(m, W, H);
     }
-    // ⌚ (Gone in to the wrist with a tape on it: what the deck says, under the face. The word and how to put it away at the right, how fast the tape is going and which camera it is at the left, as under a death's own tape.)
-    if (wristCursor && (wristDrawn || wristSeen) && wristIn > 0.6 && !xr) {
-      const [tl, tr, , bl] = wristCorners(wristDrawn || wristSeen);
+    let wristHit = null;
+    if (wristCursor && wristDrawn && deckIn && !xr && !bare) {
+      const [tl, tr, , bl] = wristCorners(wristDrawn, 0);
       const across = (1 + wristCursor.x) / 2, down = (1 - wristCursor.y) / 2;
-      const hit = projector.project(...tl.map((v, i) => v + (tr[i] - v) * across + (bl[i] - v) * down), EYE_NEAR);
-      if (hit) {
-        const u = 2 * hud.unit, x = Math.round(hit.x * W / 2), y = Math.round(hit.y * H / 2);
-        const mesh = model(({ rect: worldRect, small }) => {
-          const rect = flip(worldRect);
-          wristCrosshair(wristPressure, (c, r, w, h, color, shadow) => {
-            rect(x + c * u - u / 2, y - (r + h) * u + u / 2, shadow ? 0.000002 : 0, w * u, h * u, color);
-          });
-          if (wristPushHint) {
-            const w = smallWidth(wristPushHint) * hud.unit;
-            const cx = Math.max(-W / 2 + w / 2, Math.min(W / 2 - w / 2, x + 9 * u + w / 2));
-            small(wristPushHint, cx + hud.unit, y - hud.unit, 0.000002, hud.unit, INK);
-            small(wristPushHint, cx, y, 0, hud.unit, 0xffe066);
-          }
-        });
-        hudOverlay('wrist-pointer', mesh, W, H);
-      }
+      wristHit = projector.project(...tl.map((v, i) => v + (tr[i] - v) * across + (bl[i] - v) * down), EYE_NEAR);
+    }
+    showWristPointer(wristHit, faceCorners, wristPressure);
+    if (wristHit && wristPushHint) {
+      const x = Math.round(wristHit.x * W / 2), y = Math.round(wristHit.y * H / 2);
+      const w = smallWidth(wristPushHint) * hud.unit;
+      const cx = Math.max(-W / 2 + w / 2, Math.min(W / 2 - w / 2, x + 20 / pixelScale + w / 2));
+      hudOverlay('wrist-hint', model(({ small }) => {
+        small(wristPushHint, cx + hud.unit, y - hud.unit, 0.000002, hud.unit, INK);
+        small(wristPushHint, cx, y, 0, hud.unit, 0xffe066);
+      }), W, H);
     }
     const scanning = scanner && !bare && !xr && !radial && !replaying && !onPanel;
     if (lensNow) lensNow.scan = scanning ? 1 : 0;
@@ -5765,7 +5922,9 @@ export async function createView(canvas, onSubmit) {
       });
       projector.overlay(mesh, W, H);
     }
-    if ((!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) /* (🚁 a drone has its crosshair always, aimed down its sights or not: 2026-11-30, @jeffrey) */ && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
+    let sheetAim = null;
+    const sheetFlying = sheetCursor?.traveling;
+    if (!sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) /* (🚁 a drone has its crosshair always, aimed down its sights or not: 2026-11-30, @jeffrey) */ && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).
@@ -6013,6 +6172,12 @@ export async function createView(canvas, onSubmit) {
         const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && goal.tag !== 'head' && !bare && !radial && !prompt?.open, noCross = symbolPoint && (!!goal.plain || !box); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
         // 🔴 Down the sights the crosshair is one hard red dot (2026-11-29, @jeffrey: "turn cursor into more of a red dot / something more sharp"): no corners, no stick square, nothing that moves with the walk. A bracket round a thing (a head, a lock) stays.
         const sight = !third && orbit <= 0 && (nearZoom - 1) / 1.2 > 0.12 && !box && !screenCursor && !lockCursor && !afraid && !noCross;
+        if (sheetCursor?.aim && pointerSource === 'mouse' && !sight && !noCross && !afraid && !countdown && !waiting && !threatK && !box && !lockCursor && !screenCursor) {
+          const px = canvas.clientWidth / W;
+          sheetAim = { x: pointerBox.left + (W / 2 + (orbit ? 0 : cx0)) * px,
+            y: pointerBox.top + (H / 2 - (orbit ? 0 : cy0)) * px, pixel: unit * px, half: Math.round(half / unit), color: shotFlash ? 0xffffff : color };
+          return;
+        }
         if (!sight && !noCross && !screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
           for (const sy of [-1, 1]) {
             // The corner's outer pixel, then arms running inward.
@@ -6048,6 +6213,7 @@ export async function createView(canvas, onSubmit) {
       });
       hudOverlay('reticle', m, W, H);
     }
+    if (!sheetFlying) sheetCursor?.aim?.(sheetAim);
     // 🔫 The trigger's travel, bottom centre, with a gun in hand on a pad: its pressure over the last second as a line, the break point across it (the shot goes as the line crosses it) and under that the point it must come back to. The line is white, green for the moment after it breaks, and dim while the trigger has yet to be let back.
     if (triggerBox) {
       // 🔫 One small picture, at the left: the gun from its side, and the finger's pressure drawn inside its slide (the line of the last moments, the break a red row across it), the trigger going back as it is squeezed, and the flash out of the muzzle at a shot. (It was a gun and a chart beside it, in the middle, until 2026-11-28.)
@@ -6521,6 +6687,14 @@ export async function createView(canvas, onSubmit) {
             word(n, left + 9, top, ammo <= 3 ? 0xff6b6b : 0xffe066);
           });
         }
+        const vitals = me?.alive && rigs.get(face.seat);
+        if (vitals?.bpm) {
+          const label = Math.round(vitals.bpm) + ' bpm';
+          line('pulse', 9 + smallWidth(label), (left, top) => {
+            icon(['..#..', '.###.', '#####', '#####', '.#.#.'], left, top, vitals.heartPhase < 0.2 ? 0xff797e : 0xad525f);
+            word(label, left + 8, top, 0xf4bcc2);
+          });
+        }
         // ☠️ Deaths: a pixel skull and the count (the database's: deaths.mjs).
         if (Number.isFinite(deaths)) {
           const n = Math.round(deaths).toLocaleString('en-US');
@@ -6590,6 +6764,17 @@ export async function createView(canvas, onSubmit) {
         px(0, -3, Math.max(0, Math.round((24 * hp) / 100)), 2, hc);
       });
       hudOverlay('avatar', m, W, H);
+      if (captionText) {
+        const bx = x0 - unit, by = y0 + S + 8 * unit, width = (smallWidth(captionText) + 8) * unit;
+        const bubble = model(({ rect: box, small }) => {
+          const rect = flip(box);
+          rect(bx - unit, by - unit, 0.000004, width + 2 * unit, 13 * unit, INK);
+          rect(bx, by, 0.000002, width, 11 * unit, 0xe1fbf7);
+          for (let i = 0; i < 3; i++) rect(bx + (6+i)*unit, by - (i+1)*unit, 0, (5-i)*unit, unit, 0xe1fbf7);
+          small(captionText, bx + width / 2, by + 9 * unit, 0, unit, INK);
+        });
+        hudOverlay('speech', bubble, W, H);
+      }
     }
     // ❄️ Snow falling into the open room (2026-11-03): small camera-facing
     // flakes in a volume over and around the room, depth-tested against the
@@ -7327,6 +7512,7 @@ export async function createView(canvas, onSubmit) {
       return x >= 0 && y >= 0 && x <= cornerRect.x + cornerRect.w + slack && y <= cornerRect.y + cornerRect.h + slack;
     },
     destroy() {
+      pointerLayer.remove();
       observer.disconnect();
       host.destroy();
     },

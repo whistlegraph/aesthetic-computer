@@ -106,6 +106,7 @@ export class Match {
     // 🩸 Stains: the roof's own record of what was spilled on it, the same for everyone there. Each [x, z, size, shade]; the oldest go as new ones come (STAINS at the most). Told as they are made (a `stain` event) and whole now and then in the snapshot, so whoever comes later sees the floor as it is.
     this.openingWaveAt = null;
     this.now = Date.now;
+    this.decalEpoch = 0;
     this.stains = [];
     this.stainsNew = false; // …and the ids a round has met, for the server to take off the horde
     // 🏙️ Instagib: a body a round meets comes apart, and comes back on the
@@ -129,6 +130,7 @@ export class Match {
   // 🍄 A side-on arena: bodies keep to one plane, the ledges are the map,
   // and play never stops for a countdown or a round.
   setArena(ledges) {
+    this.clearDecals();
     this.arena = ledges;
     this.walls = ledges;
     this.drones = drones(ledges);
@@ -796,7 +798,10 @@ export class Match {
     this.seats[seat] = { player: this.fresh(seat), ack: 0, queue: [], last: {} };
     // Someone arriving never moves or stops whoever is already here: the
     // match is simply on (a round that ends still resets, with its countdown).
-    if (this.count === 2 && this.phase === 'waiting') this.phase = 'playing';
+    if (this.count === 2 && this.phase === 'waiting') {
+      if (!this.waves) this.clearDecals();
+      this.phase = 'playing';
+    }
     this.parkBikes();
     return seat;
   }
@@ -850,6 +855,7 @@ export class Match {
     this.seats[seat] = null;
     this.rockets = this.rockets.filter((r) => r.owner !== seat);
     for (const it of this.items.values()) if (it.holder === seat) it.holder = -1;
+    if (!this.count) this.clearDecals();
     if (this.count >= 2 || this.arena) return;
     this.phase = 'waiting';
     this.winner = null;
@@ -858,7 +864,16 @@ export class Match {
     for (const s of this.seats.filter(Boolean)) Object.assign(s.player, { score: 0, health: 100 });
   }
 
+  clearDecals() {
+    this.clearOnNextRun = false;
+    this.stains = [];
+    this.stainsNew = true;
+    this.decalEpoch++;
+    this.decalStartId = this.eventId;
+  }
+
   reset() {
+    this.clearDecals();
     this.phase = 'countdown';
     this.until = this.tick + 3 * HZ;
     this.winner = null;
@@ -1052,7 +1067,8 @@ export class Match {
     }
     const bodies = this.seats.filter(Boolean).map((s) => s.player).filter((p) => p.alive);
     // Nobody to come for: the sky empties and the count starts over.
-    if (!bodies.length) { this.heads = []; this.wave = 0; this.headsOwed = 0; this.bossOwed = null; this.headAt = 0; this.openingWaveAt = null; return; }
+    if (!bodies.length) { if (this.seats.some(Boolean)) this.clearOnNextRun = true; this.heads = []; this.wave = 0; this.headsOwed = 0; this.bossOwed = null; this.headAt = 0; this.openingWaveAt = null; return; }
+    if (this.clearOnNextRun) this.clearDecals();
     // One pickup starts the room's count. Dropping or passing the gun cannot restart it.
     if (!this.wave && this.openingWaveAt === null && this.hasHeldGun()) this.openingWaveAt = this.tick + 3 * HZ;
     const ready = this.wave ? this.tick >= this.headAt : this.openingWaveAt !== null && this.tick >= this.openingWaveAt;
@@ -1072,7 +1088,7 @@ export class Match {
       this.headQueue = waveOf(this.wave, this.headsOwed, this.random); // 🪜 which kind each of them is, in the order they come (enemies.mjs)
       this.bossOwed = bossFor(this.wave);
       this.headAt = this.tick;
-      this.emit('wave', { wave: this.wave, heads: this.headsOwed, ...(this.bossOwed ? { boss: this.bossOwed } : {}) });
+      this.emit('wave', { wave: this.wave, heads: this.headsOwed, lineup: this.headQueue.slice(), gapTicks: Math.round(HZ * HEAD.gap), ...(this.bossOwed ? { boss: this.bossOwed } : {}) });
     }
     if (this.headsOwed && this.tick >= this.headAt) {
       // 🪜 What this one is (enemies.mjs): a record's size, pace, law and how many rounds end it. A plain red head carries none of it, and is told as it always was.
@@ -1206,6 +1222,7 @@ export class Match {
     if (this.heads.some((h) => h.burst)) this.heads = this.heads.filter((h) => !h.burst); // 💢 (knocked to pieces)
     if (this.heads.some((h) => h.done)) {
       // It got someone: the wave is over and the count starts again, after a breath.
+      this.clearOnNextRun = true;
       this.heads = []; this.headsOwed = 0; this.wave = 0; this.bossOwed = null; this.headQueue = [];
       this.headAt = 0;
     }
@@ -1371,6 +1388,8 @@ export class Match {
       tick: this.tick,
       epoch: Date.now(),
       phase: this.phase,
+      decalEpoch: this.decalEpoch,
+      decalStartId: this.decalStartId || 0,
       gunSafe: this.gunSafe,
       until: this.until,
       winner: this.winner,
@@ -1380,7 +1399,7 @@ export class Match {
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are.
       ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...(this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max, guard }) => ({ kind, stage, hp, max, guarded: this.tick < (guard || 0) }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || this.openingWaveAt !== null || this.hasHeldGun(), waveCount: this.openingWaveAt === null ? 0 : Math.max(0, Math.ceil((this.openingWaveAt - this.tick) / HZ)) } : {}),
       // 🩸 (All the stains, every two seconds and whenever one was just made: the events carry them as they happen, this is for whoever was not here.)
-      ...(this.stains.length && (this.tick % 120 === 0 || this.stainsNew) ? { stains: (this.stainsNew = false, this.stains) } : {}),
+      ...((this.stains.length && this.tick % 120 === 0 || this.stainsNew) ? { stains: (this.stainsNew = false, this.stains) } : {}),
       acks: this.seats.map((s) => s?.ack || 0),
       // ⏱️ How many steps each body has lived. A body moves by its own commands, none on a tick when they are late and several on the next, so in the server's ticks it stops and leaps; in its own steps it walks evenly. Whoever watches plays it back by these (net.mjs interpolate, `own`).
       moves: this.seats.map((s) => s?.moves || 0),

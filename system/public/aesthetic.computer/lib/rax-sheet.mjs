@@ -42,6 +42,51 @@ const post = (message) =>
 const grid = () => window.acFrameGrid || null;
 const stage = () => document.getElementById("aesthetic-computer");
 
+// The sheet owns this sprite across the paper, the flight, and ordinary aiming.
+let cursor, entryVisible = false, near = false, gameAim = null, returnFrom = null, cursorInk = "";
+function placeCursor() {
+  const g = grid();
+  if (!cursor || !g) return;
+  const playing = state === "open";
+  const visible = !away && said && (playing ? !!gameAim : state === "moving" || entryVisible);
+  cursor.style.display = visible ? "block" : "none";
+  cursor.hidden = !visible;
+  if (!visible) return;
+  const t = Math.min(1, Math.max(0, y / Math.max(1, innerHeight)));
+  const px = playing ? gameAim.pixel : g.pixel;
+  const homeX = g.left + (g.width - 22) * g.pixel, homeY = g.top + (g.height - 22) * g.pixel;
+  const centerX = returnFrom?.x ?? innerWidth / 2, centerY = returnFrom?.y ?? innerHeight / 2;
+  const x = playing ? gameAim.x : homeX + (centerX - homeX) * t;
+  const cy = playing ? gameAim.y : homeY + (centerY - homeY) * t;
+  const hot = near && state === "parked";
+  const half = playing ? gameAim.half : hot ? 9 : 7;
+  const ink = playing ? gameAim.color : hot ? 0xffdf66 : 0x00ffff;
+  const side = 2 * (half + 2);
+  const key = half + "/" + ink;
+  if (key !== cursorInk) {
+    cursorInk = key;
+    cursor.width = cursor.height = side;
+    const ctx = cursor.getContext("2d"), mid = side / 2;
+    for (const shadow of [1, 0]) {
+      ctx.fillStyle = shadow ? "#181818" : "#" + ink.toString(16).padStart(6, "0");
+      for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+        const left = mid + (dx < 0 ? -half - 1 : half) + shadow;
+        const top = mid + (dy < 0 ? -half - 1 : half) + shadow;
+        ctx.fillRect(left - (dx > 0 ? 3 : 0), top, 4, 1);
+        ctx.fillRect(left, top - (dy > 0 ? 3 : 0), 1, 4);
+      }
+      ctx.fillRect(mid - 1 + shadow, mid - 1 + shadow, 2, 2);
+    }
+  }
+  cursor.style.width = cursor.style.height = side * px + "px";
+  cursor.style.transform = `translate(${Math.round(x - side * px / 2)}px,${Math.round(cy - side * px / 2)}px)`;
+}
+
+function aim(pose) {
+  gameAim = pose;
+  if (state === "open") placeCursor();
+}
+
 function ensure() {
   if (frame) return frame;
   frame = document.createElement("iframe");
@@ -59,7 +104,12 @@ function ensure() {
     colorScheme: "normal",
     pointerEvents: "none",
   });
-  document.body.append(frame);
+  cursor = document.createElement("canvas");
+  cursor.id = "rax-sheet-reticle";
+  cursor.hidden = true;
+  cursor.setAttribute("aria-hidden", "true");
+  Object.assign(cursor.style, { position: "fixed", left: "0", top: "0", zIndex: "1001", pointerEvents: "none", imageRendering: "pixelated" });
+  document.body.append(frame, cursor);
   state = "parked";
   return frame;
 }
@@ -202,13 +252,14 @@ const remember = (on) => { try { on ? localStorage.setItem(WAS_OPEN, "1") : loca
 let firstDrop = true, straight = false;
 
 function write() {
+  placeCursor();
   const s = stage();
   if (s) s.style.opacity = y <= 0 ? "" : String(Math.max(0, 1 - y / innerHeight));
   window.acMeterPaint?.(); // A slide frame is a painted frame to the frame meter.
 }
 
 function run() {
-  if (loop) return;
+  if (loop) cancelAnimationFrame(loop);
   lastStep = performance.now();
   from = y;
   began = lastStep;
@@ -258,6 +309,8 @@ function show(room) {
   if (state === "parked") post({ type: "rax:sheet", open: true, ...(straight ? { straight: true } : {}) });
   state = "moving";
   toward = "open";
+  returnFrom = null;
+  gameAim = { x: innerWidth / 2, y: innerHeight / 2, half: 7, pixel: grid()?.pixel || 1, color: 0x00ffff };
   goal = innerHeight;
   pausePrompt(); // The last frame fades away; the loop is back at home().
   const s = stage();
@@ -267,6 +320,7 @@ function show(room) {
 
 function hide() {
   if (!frame || state === "parked" || state === "cold" || toward === "home") return;
+  if (state === "open") returnFrom = gameAim;
   state = "moving";
   toward = "home";
   straight = false;
@@ -325,6 +379,7 @@ function home() {
   y = goal = 0;
   frame.style.pointerEvents = "none";
   frame.style.zIndex = "-1"; // Back beneath the stage for the paper to cover.
+  placeCursor();
   const s = stage();
   if (s) Object.assign(s.style, { opacity: "", willChange: "" });
   document.documentElement.style.cursor = "";
@@ -385,6 +440,7 @@ addEventListener("message", (e) => {
   const d = e.data || {};
   if (d.type === "rax:sheet:hello") {
     said = true;
+    placeCursor();
     loading(false);
     // This module can load after bios last reported focus: ask the window.
     if (!document.hasFocus() && state === "parked") resting = true;
@@ -443,6 +499,7 @@ function offstage(on) {
   on = !!on && state !== "open" && state !== "moving";
   if (on === away) return;
   away = on;
+  placeCursor();
   if (frame) frame.style.display = away ? "none" : "";
   if (said) post({ type: "rax:sheet", away });
 }
@@ -457,6 +514,7 @@ function nativeCursorHidden(on) {
 
 // bios reframed: pass the new grid down.
 function framed() {
+  placeCursor();
   placeLoader();
   if (said) post({ type: "rax:sheet", grid: grid() });
 }
@@ -470,7 +528,7 @@ function theme(value) {
   if (said && dark !== null) post({ type: "rax:sheet", dark });
 }
 
-window.acRaxSheet = { popstate, framed, windowFocus, offstage, get up() { return state === "open" || state === "moving"; } }; // (`up`: rax has the screen, and the pad with it)
+window.acRaxSheet = { aim, get traveling() { return state !== "open"; }, get cornerWeight() { return 1 - Math.min(1, y / Math.max(1, innerHeight)); }, popstate, framed, windowFocus, offstage, get up() { return state === "open" || state === "moving"; } }; // (`up`: rax has the screen, and the pad with it)
 
 // Messages from the prompt piece:
 //   { action: "warm" }   load the guest on idle
@@ -485,5 +543,6 @@ export function raxSheet({ action, value } = {}) {
   else if (action === "hide") hide();
   else if (action === "theme") theme(value);
   // The crosshair's breadth as the pointer nears: the room scales with it.
-  else if (action === "near") post({ type: "rax:sheet", near: value });
+  else if (action === "entry") { entryVisible = !!value; placeCursor(); }
+  else if (action === "near") { near = value > 1; placeCursor(); post({ type: "rax:sheet", near: value }); }
 }

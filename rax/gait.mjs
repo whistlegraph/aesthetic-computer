@@ -54,6 +54,24 @@ export function stepRig(r, p, now) {
   return r;
 }
 
+// Run both oscillators continuously so a changing pulse never jumps a breath.
+export function stepVitals(r, seat, armed, firing, health = 100) {
+  const dt = r.dt, rest = 66 + (seat % 4) * 2;
+  r.bpm ??= rest;
+  r.heartPhase ??= (seat * 0.31) % 1;
+  r.breathPhase ??= (seat * 0.47) % 1;
+  r.excitement = firing ? 1 : (r.excitement || 0) * Math.exp(-dt / 2.6);
+  const effort = Math.min(1, Math.hypot(r.vf, r.vs) / 7);
+  const target = rest + (armed ? 12 : 0) + 38 * effort + 30 * r.excitement + 14 * (1 - health / 100);
+  r.bpm += (target - r.bpm) * (1 - Math.exp(-dt / (target > r.bpm ? 1.15 : 5.5)));
+  r.heartPhase += dt * r.bpm / 60;
+  r.breathPhase += dt * (13 + (r.bpm - rest) * 0.29) / 60;
+  r.beat = r.heartPhase >= 1;
+  r.inhale = r.breathPhase >= 1;
+  r.heartPhase %= 1;
+  r.breathPhase %= 1;
+}
+
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const turn = (a, b, k) => { let d = b - a; d -= Math.round(d / TAU) * TAU; return a + d * k; };
 // (How far the hips must come down from `high` over the ankles for a leg to reach a foot `d` away across the ground.)
@@ -137,7 +155,7 @@ export function stepGait(g, b, dt) {
 export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) {
   const g = r.gait, run = Math.max(0, Math.min(1, (0.5 - g.duty) / 0.15));
   // (A walk is highest over the planted foot; a run is highest between two footfalls.)
-  base += r.dip + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(now / 900 + seed) * 0.012 * (1 - r.amp);
+  base += r.dip + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(r.breathPhase === undefined ? now / 900 + seed : TAU * r.breathPhase) * (0.012 + (r.excitement || 0) * 0.01) * (1 - 0.7 * r.amp);
   if (loose) { g.set = false; g.sink = 0; return { base, legs: null }; }
   const ahead = direction(p.yaw), right = direction(p.yaw - 90), go = direction(p.yaw - (r.hip * 180) / Math.PI);
   const lx = ahead.x * Math.sin(r.lean) + right.x * Math.sin(r.tilt), lz = ahead.z * Math.sin(r.lean) + right.z * Math.sin(r.tilt), top = HIP_HIGH * Math.cos(r.lean) * Math.cos(r.tilt);

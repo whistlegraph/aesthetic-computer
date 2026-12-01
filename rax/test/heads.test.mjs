@@ -67,6 +67,9 @@ test('no head comes until someone takes the gun up', () => {
   assert.equal(m.wave, 1); assert.ok(m.heads.length >= 1);
   assert.ok(Math.hypot(m.heads[0].x, m.heads[0].z) > m.half, 'it comes from outside the room');
   assert.ok(m.snapshot().heads.length >= 1 && m.snapshot().wave === 1);
+  const wave = m.events.find(e => e.type === 'wave');
+  assert.deepEqual(wave.lineup, [m.heads[0].kind || 'head', ...m.headQueue]);
+  assert.equal(wave.gapTicks, Math.round(HZ * HEAD.gap));
 });
 
 test('a head makes for the body, a round ends it, and the next wave is one more', () => {
@@ -311,4 +314,17 @@ test('the ladder: a wave is made of tiers, a tough one takes its rounds and stop
   m.heads = [bishop];
   assert.deepEqual(m.snapshot().elite, { kind: 'bishop', stage: 0, hp: 8, max: 8 });
   assert.deepEqual(m.snapshot().heads[0].slice(5), ['bishop', 0]);
+});
+
+test('a new round publishes an empty floor and excludes its predecessor’s stain events', () => {
+  const m = new Match();
+  m.stain(1, 1); m.mark(2, 1, 4);
+  const last = m.eventId, epoch = m.snapshot().decalEpoch;
+  m.reset();
+  const fresh = m.snapshot();
+  assert.deepEqual(fresh.stains, []);
+  assert.equal(fresh.decalStartId, last);
+  assert.ok(m.snapshot().decalEpoch > epoch);
+  m.stain(1, 2);
+  assert.ok(m.events.at(-1).id > fresh.decalStartId);
 });

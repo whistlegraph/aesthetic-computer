@@ -21,7 +21,7 @@ const errors = [],
   report = [];
 const fixture = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;width:100%;height:100%;image-rendering:pixelated}</style>
-<canvas id="game"></canvas><script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs"}}</script>
+<canvas id="game"></canvas><script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/note-colors.mjs":"./note-colors.mjs"}}</script>
 <script type="module">
 import {createView} from './view.mjs';import {spawn} from './world.mjs';
 window.view=await createView(document.getElementById('game'));
@@ -65,11 +65,12 @@ try {
     // world-space position and sightline must agree on both sides.
     for (const third of [false, true]) {
       const seam = await page.evaluate(third => {
+        performance.now = () => 1000;
         const sample = x => {
           view.render({ ...state, third, me: { ...state.me, x, z: 0, yaw: 90, pitch: 0, vx: 10 } });
           return { eye: view.aimOrigin(), direction: view.aimForward() };
         };
-        return [sample(8.24), sample(8.24 - 16)];
+        try { return [sample(8.24), sample(8.24 - 16)]; } finally { delete performance.now; }
       }, third);
       const [before, after] = seam;
       assert.ok(Math.abs(before.eye.x - after.eye.x - 16) < 0.001);
