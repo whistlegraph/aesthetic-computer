@@ -127,7 +127,12 @@ function leave() {
     releaseInput();
     if (locked()) document.exitPointerLock();
     toHost({ type: 'rax:sheet:leave' });
-  } else location.href = /(^|\.)rax\.ac$/.test(location.hostname) ? 'https://aesthetic.computer/' : '/'; // (rax.ac is rax at its root: the prompt is aesthetic.computer's)
+  } else {
+    const to = /(^|\.)rax\.ac$/.test(location.hostname) ? 'https://aesthetic.computer/' : '/'; // (rax.ac is rax at its root: the prompt is aesthetic.computer's)
+    // 📺 On a console the prompt comes up at rax's own grain (screen pixels to a picture's pixel: six on the FF1's television, where AC's own would be three), so pressing START is not a change of density (2026-11-30, @jeffrey). Only there: AC keeps a density it is given, and a browser's own is its owner's.
+    const density = consoleMode && canvas.width ? Math.round((canvas.clientWidth * devicePixelRatio) / canvas.width) : 0;
+    location.href = density > 0 ? `${to}?density=${density}` : to;
+  }
 }
 // 🌍 rax is one persistent world: you come back where you last stood. This
 // browser remembers the place so the right room is up before the socket is;
