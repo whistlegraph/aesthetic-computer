@@ -15509,6 +15509,31 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         }
       }
 
+      // 🌦️ Dark or light as rax's sky is (2026-11-30, @jeffrey: "dark mode should be default based on weather, just like we have weather in rax … match that weather aesthetic in prompt"):
+      // rax's day is Los Angeles's, its sunrise and sunset the real ones there, and its weather the real weather
+      // (rax/weather.mjs, served at /rax/weather). Night there, or a storm (the sky closed over and rain or snow
+      // falling), and the prompt is dark; otherwise light. Asked on load and every ten minutes, over the OS's own.
+      if (!window.acWAIT_FOR_PARENT_THEME) {
+        const LA = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "numeric", minute: "numeric" });
+        let skyWas = null;
+        const followSky = async () => {
+          try {
+            const w = await (await fetch("/rax/weather", { signal: AbortSignal.timeout(2500) })).json();
+            const part = Object.fromEntries(LA.formatToParts(new Date()).map((p) => [p.type, Number(p.value)]));
+            const day = (part.hour * 60 + part.minute) / 1440;
+            const night = day < (Number(w.rise) || 0.25) || day > (Number(w.set) || 0.75);
+            const storm = (Number(w.cloud) || 0) >= 0.85 && ((Number(w.rain) || 0) >= 0.25 || (Number(w.snow) || 0) >= 0.25);
+            const dark = night || storm;
+            if (dark === skyWas) return; // (only a change: a dark or light set by hand stands until the sky turns)
+            skyWas = dark;
+            document.documentElement.style.setProperty("color-scheme", dark ? "dark" : "light");
+            send({ type: "dark-mode", content: { enabled: dark } });
+          } catch {}
+        };
+        followSky();
+        setInterval(followSky, 10 * 60 * 1000);
+      }
+
       // Listen for OS theme changes (but respect manual override from kidlisp.com)
       if (window.matchMedia) {
         window
