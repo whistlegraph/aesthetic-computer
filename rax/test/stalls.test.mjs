@@ -2,6 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Stalls, cause, stallRow } from '../stalls.mjs';
 
+test('regular callbacks that drop drawing produce one report upon recovery', () => {
+  let now = 0;
+  const sent = [];
+  const stalls = new Stalls({ now: () => now, send: row => sent.push(row) });
+  function frame(at, drawn, watched = true) {
+    now = at;
+    stalls.begin(at, watched, { backend: 'webgpu' });
+    if (drawn) stalls.submitted();
+  }
+  frame(0, true);
+  for (let i = 1; i <= 20; i++) frame(i * 16, false);
+  frame(336, true);
+  frame(352, true);
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].cause, sent[0].gap, sent[0].missed], ['draw', 336, 20]);
+  assert.equal(stallRow(sent[0]).backend, 'webgpu');
+  frame(368, false);
+  frame(384, true);
+  assert.equal(stallRow(stalls.list.at(-1)).gap, 32);
+  assert.equal(stallRow({ cause: 'draw', gap: 32 }), null);
+  frame(400, false, false);
+  frame(5000, true);
+  assert.equal(stalls.count, 2);
+});
+
 test('a stall is blamed on the largest thing seen inside it', () => {
   assert.equal(cause({ gap: 100, work: 80, render: 70 }), 'render');
   assert.equal(cause({ gap: 100, work: 80, render: 10 }), 'step');

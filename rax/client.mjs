@@ -80,7 +80,8 @@ tellApp('boot:heartbeat');
 // app loads the page again only when it stops. A room slow to let us in, or
 // a picture gone quiet, is not a hung page.
 setInterval(() => tellApp('boot:heartbeat'), 8000);
-const view = await createView(document.getElementById('game'));
+const stalls = new Stalls({ send: (m) => send(m) });
+const view = await createView(document.getElementById('game'), () => stalls.submitted());
 bootMark('view');
 const canvas = view.canvas,
   keys = new Set();
@@ -4207,7 +4208,6 @@ const AGENT = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit
   : /firefox/i.test(navigator.userAgent) ? 'firefox'
   : /chrome|chromium|crios/i.test(navigator.userAgent) ? 'chrome'
   : /safari/i.test(navigator.userAgent) ? 'safari' : 'other';
-const stalls = new Stalls({ send: (m) => send(m) });
 // 🎞️ The last few seconds of frames, summed (stalls.mjs frames): for measuring from outside, as a test or an agent does. Reading it costs only the call.
 window.raxFrames = (n, slow) => stalls.frames(n, slow);
 const corrections = { count: 0, sum: 0, max: 0 };

@@ -480,7 +480,7 @@ export class LensScene3DGL {
   // (lens-host.mjs `present`: the same asks, the same answers.)
   present({ clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null } = {}) {
     const { gl, scene } = this;
-    if (gl.isContextLost()) return;
+    if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
     const aa = Math.max(1, Math.min(3, Math.round(l.aa || 1)));
     const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;

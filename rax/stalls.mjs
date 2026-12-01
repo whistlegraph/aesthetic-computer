@@ -7,10 +7,11 @@
 //   socket:<type>  a message handler ran long (the kind of message is named)
 //   starved        nothing of ours ran long: another script, a collection, the
 //                  compositor, or the machine itself kept the frame away
-// Two more kinds are not a gap between frames at all; frames kept coming:
+// These observe a different clock from the frame callback:
 //   net  the server went quiet (no snapshot for a sixth of a second)
 //   gpu  the graphics card fell behind: a frame we handed it took this long
 //        to be finished, with `queued` more waiting behind it
+//   draw  callbacks ran but one or more produced no scene before the next submission
 export const QUIET_MS = 160;
 export const STALL_MS = 50;
 export const FRAME_RING = 600; // (ten seconds at 60)
@@ -29,7 +30,9 @@ export class Stalls {
     this.now = now;
     this.list = []; // The newest few, for the HUD.
     this.count = 0;
-    this.lastAt = 0; // The frame before this one, on the frame clock.
+    this.lastAt = null; // The frame before this one, on the frame clock.
+    this.lastSubmit = null;
+    this.callbacks = 0; // Watched callbacks since the last submitted scene.
     this.work = 0; // What that frame cost, and its parts.
     this.render = 0;
     this.predict = 0;
@@ -100,7 +103,12 @@ export class Stalls {
   // A frame begins. `watching` is false while nobody is looking (a hidden tab,
   // a parked or resting world), so a throttled timer is never called a stall.
   begin(at, watching, context = {}) {
-    const gap = this.lastAt ? at - this.lastAt : 0;
+    const gap = this.lastAt === null ? 0 : at - this.lastAt;
+    if (!watching || !this.watched) {
+      this.lastSubmit = null;
+      this.callbacks = 0;
+    }
+    if (watching) this.callbacks++;
     if (watching && this.watched && gap >= STALL_MS) {
       const row = {
         gap: Math.round(gap),
@@ -129,6 +137,17 @@ export class Stalls {
     this.message = this.messageMax = 0;
     this.messageType = '';
   }
+  // Only a successful scene handoff gets here. Measure until recovery so one
+  // broken spawn animation is one row with its full duration.
+  submitted() {
+    if (!this.watched) return;
+    const at = this.now();
+    if (this.lastSubmit !== null && this.callbacks > 1) {
+      this.record({ ...this.context, cause: 'draw', gap: Math.round(at - this.lastSubmit), missed: this.callbacks - 1 });
+    }
+    this.callbacks = 0;
+    this.lastSubmit = at;
+  }
   // The frame's own cost, once it is drawn.
   end({ work = 0, render = 0, predict = 0 }) {
     this.work = work;
@@ -156,8 +175,8 @@ export class Stalls {
 }
 
 // The server's side: a bounded, anonymous ring of what clients reported.
-const NUMBERS = ['ago', 'gap', 'work', 'render', 'predict', 'message', 'late', 'building', 'objects', 'pending', 'rtt', 'queued'];
-const CAUSE = /^(render|step|starved|net|gpu|socket:[a-z-]{1,20})$/;
+const NUMBERS = ['ago', 'gap', 'work', 'render', 'predict', 'message', 'late', 'building', 'objects', 'pending', 'rtt', 'queued', 'missed'];
+const CAUSE = /^(render|step|starved|net|gpu|draw|socket:[a-z-]{1,20})$/;
 const ENUMS = { backend: ['webgpu', 'webgl2'], agent: ['app', 'safari', 'chrome', 'firefox', 'other'] };
 export function stallRow(data, { at = Date.now(), session = '', revision = '' } = {}) {
   if (!data || !CAUSE.test(data.cause || '')) return null;
@@ -166,7 +185,7 @@ export function stallRow(data, { at = Date.now(), session = '', revision = '' } 
     const v = data[k];
     if (Number.isFinite(v) && v >= 0) row[k] = Math.min(600000, Math.round(v));
   }
-  if (!(row.gap >= STALL_MS)) return null;
+  if (row.cause === 'draw' ? !(row.missed >= 1 && row.gap > 0) : !(row.gap >= STALL_MS)) return null;
   if (row.ago) row.at = at - row.ago; // Held for a dead socket: when it happened, not when it landed.
   delete row.ago;
   if (TYPES.has(data.messageType)) row.messageType = data.messageType;

@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { STAGE } from '../world.mjs';
 
 const out = process.argv[2];
 if (out) await mkdir(out, { recursive: true });
@@ -36,6 +37,17 @@ try {
   if (out) await page.screenshot({ path: join(out, 'hitboxes.png') });
   assert.deepEqual(errors.filter((e) => /rax frame|is not a function/.test(e)), [], 'the debugging layer draws without a thrown frame');
   assert.equal(await page.evaluate(() => localStorage.getItem('ac:fps-hud')), '1', 'and it was left on');
+
+  // Put the pickup at the player's feet and let the normal room clock run.
+  // The old renderer threw on every frame of both enemies' arrival animations.
+  const match = app.rooms.get(STAGE).match;
+  const player = match.seats.find(s => s?.player).player;
+  const gun = match.items.get('house-gun-stage');
+  Object.assign(gun, { x: player.x, z: player.z, y: 0, vx: 0, vy: 0, vz: 0 });
+  for (const end = Date.now() + 10000; Date.now() < end && match.heads.length < 2;) await delay(50);
+  assert.equal(match.heads.length, 2, 'the first two enemies spawned');
+  await page.waitForFunction(tick => window.raxDebug().tick >= tick, match.heads[1].born + 25);
+  assert.deepEqual(errors.filter(e => e.includes('rax frame')), [], 'enemy arrivals drew through countdown zero');
 
   // A frame made to throw: the canvas's context is asked for by nothing here, so break a thing every step reads.
   await page.evaluate(() => { window.raxWas = Math.hypot; Math.hypot = () => { throw new Error('made to fail'); }; });

@@ -317,6 +317,27 @@ timings exclude GPU completion and display latency; they are not a speedup claim
 The foundations are testable; competitive WAN quality, matchmaking and production
 operations are not established by this scaffold.
 
+## Compute model
+
+Input, prediction and camera placement share the display deadline. The
+server advances the world at 60 Hz. A wrist replay has its own 12 Hz camera,
+so the renderer can place its last picture on the moving wrist each frame.
+After a missed frame, input commands still travel in order. Prediction
+reconciles against the newest authority received. The wrist can skip straight
+to the current moment on the tape.
+
+For a live stall, compare the frame gap with the preceding frame’s work
+and intervening socket handling. Render and prediction time are already
+included in frame work. A `starved` label means neither the measured frame
+work nor socket handling alone accounts for half the gap. A browser timeline
+covering that gap can distinguish other page tasks from time spent outside
+JavaScript.
+
+The stall counter also checks whether a callback submitted a scene. On the
+first successful draw after skipped callbacks, a `draw` report records the
+time between submissions and how many callbacks missed. One missed draw
+can register even when the gap is under 50 ms.
+
 ## Operational diagnostics
 
 Set `RAX_DIAGNOSTICS=1` on the game server to enable private structured journal

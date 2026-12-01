@@ -381,7 +381,7 @@ import {
 const shadowInk = (label) =>
   Array.from({ length: label.length + 1 }, () => ({ r: 24, g: 24, b: 24 }));
 
-export async function createView(canvas) {
+export async function createView(canvas, onSubmit) {
   let host, backend;
   let lost = false;
   // 🧊 The card's side of a frame (stalls.mjs): hand-off to finished, the
@@ -1779,7 +1779,7 @@ export async function createView(canvas) {
     quad([-0.036, -0.017, 0], [-0.021, -0.01, -0.006], [0.021, -0.01, -0.006], [0.036, -0.017, 0], color == null ? 0xb59294 : tint(color, .7));
     tri([-0.036, -0.017, 0], [0, -0.026, -0.007], [0.036, -0.017, 0], color == null ? 0xcca6a3 : tint(color, .79));
   });
-  const arrival = model(({ box }) => {
+  const enemyArrivalMesh = model(({ box }) => {
     for (let i = 0; i < 8; i++) {
       const angle = i * Math.PI / 4, ink = i % 2 ? 0x81fff2 : 0xb59aff;
       box(Math.sin(angle) * 0.9, (i % 3 - 1) * 0.24, Math.cos(angle) * 0.9, 0.33, 0.045, 0.12, ink, ink, ink);
@@ -2614,7 +2614,7 @@ export async function createView(canvas) {
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
       const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
-      if (formed < 1) fd(arrival, hx, hy, hz, formed * 2.2, 0, 2 - formed);
+      if (formed < 1) fd(enemyArrivalMesh, hx, hy, hz, formed * 2.2, 0, 2 - formed);
       const own = kind ? enemyBody(kind, stage || 0) : null, n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
       if (own) fd(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed);
       else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
@@ -3911,7 +3911,7 @@ export async function createView(canvas) {
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of heads) {
       const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
-      if (formed < 1) draw(arrival, hx, hy, hz, formed * 2.2, 0, 2 - formed);
+      if (formed < 1) draw(enemyArrivalMesh, hx, hy, hz, formed * 2.2, 0, 2 - formed);
       // 🦷 One with a body of its own is that body, turned the way it goes; while nothing can hurt it (a stage of it has just broken) it shows every other tenth of a second.
       const own = kind ? enemyBody(kind, stage || 0) : null;
       if (own) {
@@ -7156,7 +7156,8 @@ export async function createView(canvas) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else host.present({ clear: asleep ? [0.019, 0.029, 0.055, 1] : sky, shadow, lens: lensNow, metal: metalNow });
+    else if (host.present({ clear: asleep ? [0.019, 0.029, 0.055, 1] : sky, shadow, lens: lensNow, metal: metalNow }) === false) return;
+    onSubmit?.();
     metalNow = null;
     if (!xr && host.device && gpu.queued < 64) {
       const handed = performance.now();
