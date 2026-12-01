@@ -4030,8 +4030,8 @@ export async function createView(canvas) {
         const still = 1 - rig.amp, floorY = base + CFG.eyeHeight - eyeHeightOf(p); // (the ground under it: the feet stand there whatever the body's bob)
         // 👁️ Through its own eye the body is drawn where its head's eyes are the eye (2026-11-29): its eyes are 20 cm ahead of its neck, and its head goes forward and to a side as it leans, so the body is set back and aside by that much. Looking down, the chest is under the chin and the legs stride out in front. (The body stood with its middle on the eye: looking down was looking into the top of its own chest.)
         const eyeAt = [p.x, p.y, p.z]; // ⌚ (where this body's own eye is: its wrist's screen is turned to it)
-        // (Looking down, the body goes further back still, up to a quarter metre more at straight down, so the eye is never inside the top of its own chest and the near plane does not cut the shoulders open: 2026-11-30, @jeffrey: "when i look down the head still cuts off / clips".)
-        const lookingDown = Math.max(0, Math.min(1, -(p.pitch || 0) / 80)), tuck = 0.25 * lookingDown * lookingDown;
+        // (Looking down, the body goes further back still, up to twelve centimetres more at straight down, so the eye is never inside the top of its own chest and the near plane does not cut the shoulders open: 2026-11-30, @jeffrey: "when i look down the head still cuts off / clips".)
+        const lookingDown = Math.max(0, Math.min(1, -(p.pitch || 0) / 80)), tuck = 0.12 * lookingDown * lookingDown;
         if (!whole) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
         const flail = roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
