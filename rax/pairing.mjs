@@ -5,7 +5,7 @@
 // who it now is. Nothing but the handle goes to the tab: the token stays on
 // this side, and nothing is minted that outlives the socket.
 //
-// A code is 128 random bits, lives two minutes, works once, and is kept in
+// A code is 42 random bits, lives two minutes, works once, and is kept in
 // memory only, with the socket that asked for it. Codes and tokens are never
 // logged.
 import { randomBytes } from 'node:crypto';
@@ -36,19 +36,36 @@ export const PAIR_LIMITS = {
   codes: 4096,
 };
 
-export function createPairing({ verify, handleOf = (a) => a?.handle || null, now = Date.now, limits = {} } = {}) {
+export function createPairing({ verify, handleOf = (a) => a?.handle || null, now = Date.now, limits = {}, authorizeDevice, showDeviceCode } = {}) {
   const L = { ...PAIR_LIMITS, ...limits };
   const codes = new Map(); // code → { socket, approve, until, fails }
   const made = limiter(...L.createPerSocket, now), madeFrom = limiter(...L.createPerIp, now);
   const tried = limiter(...L.approvePerIp, now), triedOn = limiter(...L.approvePerSocket, now);
+  const started = limiter(...L.approvePerIp, now);
   const asked = limiter(...L.whoPerIp, now);
-  const sweep = () => { for (const [code, e] of codes) if (e.until <= now()) codes.delete(code); };
+  const discard = (code) => {
+    codes.get(code)?.controller?.abort();
+    codes.delete(code);
+  };
+  const sweep = () => { for (const [code, e] of codes) if (e.until <= now()) discard(code); };
   const live = (code) => {
     const e = codes.get(code);
-    if (e && e.until <= now()) codes.delete(code);
+    if (e && e.until <= now()) discard(code);
     return codes.get(code) || null;
   };
-  const drop = (socket) => { for (const [code, e] of codes) if (e.socket === socket) codes.delete(code); };
+  const drop = (socket) => { for (const [code, e] of codes) if (e.socket === socket) discard(code); };
+  async function seat(code, entry, token) {
+    let account = null;
+    try { account = await verify(token); } catch {}
+    if (live(code) !== entry) return { status: 410, error: 'gone' };
+    const handle = account && handleOf(account);
+    if (!handle) {
+      if (++entry.fails >= L.fails) discard(code);
+      return account ? { status: 403, error: 'handle' } : { status: 401, error: 'account' };
+    }
+    drop(entry.socket);
+    return entry.approve(account, token) ? { status: 200, ok: true, handle } : { status: 410, error: 'gone' };
+  }
   return {
     get size() { return codes.size; },
     drop,
@@ -57,13 +74,46 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
     async create(socket, ip, approve) {
       if (!made(socket) || !madeFrom(ip || 'unknown')) return { error: 'slow' };
       sweep();
-      if (codes.size >= L.codes) return { error: 'busy' };
       const mine = [...codes].filter(([, e]) => e.socket === socket);
-      for (const [code] of mine.slice(0, Math.max(0, mine.length - L.live + 1))) codes.delete(code);
+      const pending = mine.find(([, e]) => e.device);
+      if (pending) {
+        const [code, e] = pending;
+        return { code, number: await pairNumber(code), userCode: e.userCode, ttl: e.until - now() };
+      }
+      if (codes.size >= L.codes) return { error: 'busy' };
+      for (const [code] of mine.slice(0, Math.max(0, mine.length - L.live + 1))) discard(code);
       // (Seven URL-safe letters, 42 bits: short enough that its address is a small QR (2026-11-30, @jeffrey). A guess is worth little: a code lives two minutes, five wrong tries throw it away, an address gets ten tries a minute, and one that lands only seats the guesser on someone's screen.)
       const code = randomBytes(6).toString('base64url').slice(0, 7);
       codes.set(code, { socket, approve, until: now() + L.ttl, fails: 0 });
       return { code, number: await pairNumber(code), ttl: L.ttl };
+    },
+    async device(code, ip) {
+      if (!started(ip || 'unknown')) return { status: 429, error: 'slow' };
+      const entry = live(code);
+      if (!entry) return { status: 410, error: 'gone' };
+      if (!authorizeDevice) return { status: 200, mode: 'browser' };
+      if (!triedOn(entry.socket)) return { status: 429, error: 'slow' };
+      if (!entry.device) {
+        // Only one pending grant per screen, including across QR rotations.
+        for (const [other, e] of codes) if (other !== code && e.socket === entry.socket) discard(other);
+        entry.controller = new AbortController();
+        const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(Math.max(1, entry.until - now()))]);
+        entry.device = (async () => {
+          const grant = await authorizeDevice(signal);
+          if (signal.aborted || live(code) !== entry) throw Error('Pair expired');
+          entry.userCode = grant.userCode;
+          showDeviceCode(entry.socket, { code, number: await pairNumber(code), userCode: grant.userCode, ttl: entry.until - now() });
+          void grant.token().then(token => seat(code, entry, token))
+            .catch(() => ({ error: 'ended' })).then(result => {
+              if (codes.get(code) !== entry) return;
+              discard(code);
+              showDeviceCode(entry.socket, { code, error: result.error || 'ended' });
+            });
+          return grant.url;
+        })();
+      }
+      try { return { status: 200, url: await entry.device }; }
+      catch { discard(code); return { status: 503, error: 'unavailable' }; }
     },
     // The phone asks whose token it holds, to name the handle before the tap.
     async who(token, ip) {
@@ -82,18 +132,7 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
       const entry = live(code);
       if (!entry) return { status: 410, error: 'gone' };
       if (!triedOn(entry.socket)) return { status: 429, error: 'slow' };
-      let account = null;
-      try { account = await verify(token); } catch {}
-      const handle = account && handleOf(account);
-      if (!handle) {
-        if (++entry.fails >= L.fails) codes.delete(code);
-        return account ? { status: 403, error: 'handle' } : { status: 401, error: 'account' };
-      }
-      // Someone else may have used it while this token was being checked.
-      if (live(code) !== entry) return { status: 410, error: 'gone' };
-      drop(entry.socket); // used: this code and any other the socket held
-      if (!entry.approve(account, token)) return { status: 410, error: 'gone' }; // (the phone's token, for the screen's braincells once: server.mjs; never kept)
-      return { status: 200, ok: true, handle };
+      return seat(code, entry, token);
     },
   };
 }

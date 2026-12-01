@@ -112,3 +112,13 @@ main.af-custom-form:not(:has(.af-step)) .af-custom-form-container::after {
 .ac-handle-print span { display: inline-block; color: #fff; -webkit-text-stroke: 4px #202019; paint-order: stroke fill; text-shadow: 6px 6px 0 #202019; will-change: transform, opacity; animation: ac-pop .14s cubic-bezier(.2, 1.7, .4, 1) both; }
 .ac-handle-print .ac-handle-at { color: #ff3fa4; }
 main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-out .15s ease-out forwards; }
+
+body.rax-pair {
+  background: #f6f7f3 !important;
+  --box-border-color: #336664;
+  --primary-color: #214f4c;
+  --base-focus-color: #214f4c;
+  --border-radius-outer: 8px;
+  --shadow-component-outer: none;
+}
+.rax-pair-title { margin: 0; padding: 12px; text-align: center; font: bold 22px/1.2 system-ui, sans-serif; color: #182c30; }

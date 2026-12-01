@@ -21,7 +21,8 @@
     const q = location.search;
     if (location.hostname === 'rax.ac' && /[?&]state=/.test(q) && /[?&](code|error)=/.test(q)) {
       const back = sessionStorage.getItem('rax-asked-hi-back');
-      const to = sessionStorage.getItem('rax-pair') ? '/pair' : back ? new URL(back, location.origin).pathname : '/';
+      const pairing = sessionStorage.getItem('rax-pair') && (sessionStorage.getItem('rax-pair-login') || sessionStorage.getItem('rax-pair-signed'));
+      const to = pairing ? '/pair' : back ? new URL(back, location.origin).pathname : '/';
       if (to !== location.pathname) location.replace(to + q);
     }
   } catch {}

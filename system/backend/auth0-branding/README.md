@@ -14,6 +14,11 @@ publishing also rebuilds automatically. Check fitting with
 `node system/backend/auth0-branding/test-fit.mjs`, then inspect a fresh hosted
 transaction with the draft applied before publishing only `--only template`.
 
+Rax device pairing uses the application metadata `rax_pair=device`. The shared
+browser client selects the same styling with the literal `ext-rax=pair`.
+Both select static markup around Auth0's widget. The template receives no Rax
+pairing secret and performs no approval.
+
 For a live preview, open a fresh sign-in through AC (so Auth0 owns the transaction), find that exact tab with `puppet list`, then run:
 
 ```sh

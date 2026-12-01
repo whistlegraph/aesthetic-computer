@@ -554,26 +554,24 @@ Set `RAX_FF1_DEVICE` if you use a different name.
 
 ### Signing a screen in from a phone
 
-A tab that looks on with nobody signed in shows a QR bottom left, in the face
-cam's place, with a four-digit number. A phone already signed in to AC scans
-it, sees the same number and its own handle, and on a tap the screen is seated
-as that handle. A click on the QR signs in on the device itself instead.
+Scan the QR in the Rax account panel with your phone. Opening
+`https://rax.ac/pair#<code>` starts pairing in the same tab. Clicking the QR
+in the game opens login on that device.
 
-- The tab sends `{ type: 'pair' }` on its socket and gets `{ code, number, ttl }`.
-  The code is 128 random bits, lives two minutes, works once, and is kept in
-  memory with that socket (`pairing.mjs`). The tab asks again 30 s before it
-  runs out; a socket holds the code it shows and the one before.
-- The QR is `https://aesthetic.computer/rax/pair#<code>`. The phone's page
-  (`pair.html`, `pair.mjs`) takes the code out of the address at once, posts its
-  token to `/pair/who` to learn its handle, and on the tap posts
-  `{ code, accessToken }` to `/pair`.
-- The server verifies the token and signs in the waiting socket only. The tab
-  never receives the token and the server does not keep it for that socket, so
-  a paired screen builds on a guest's allowance. No credential is minted.
-- A reload, or a dropped connection, is a new socket: scan again. Walking
-  between rooms keeps the handle (a passage carries it).
-- Codes and approvals are limited per socket and per address (`PAIR_LIMITS`);
-  five refused approvals discard a code. Codes and tokens are never logged.
+- With `RAX_PAIR_CLIENT_ID` set on the server, a scan starts an Auth0 device
+  grant. Compare the eight characters on the game screen with the ones on
+  `hi.aesthetic.computer` and confirm there. Rax polls Auth0, verifies the
+  resulting account and seats its handle on the original socket. The game
+  never receives an access token or a private device code. Use a dedicated
+  public Native application with the Device Code grant, the AC login
+  connections and client metadata `rax_pair=device` for the hosted template.
+- Without that setting the phone uses its AC session or opens Universal Login
+  with PKCE. Confirm the four digits on the phone against the game screen.
+  The existing root callback forwards the transaction to the pairing page.
+- Each QR contains a 42-bit random code in its fragment. It expires in two
+  minutes and is consumed once. Closing or reloading the game invalidates its
+  codes and stops any pending device grant. The server limits requests by IP
+  and socket. Five failed token verifications discard the scanned code.
 - An agent does the phone's part with `acin_pair` (`toolchain/mcp/acin-pair.mjs`):
   it reads the QR out of a Frame capture of the screen and posts the code with
   the shared `~/.ac-token`. `node toolchain/mcp/acin-pair.mjs <picture>` is the

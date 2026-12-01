@@ -259,7 +259,17 @@ const captionLines = (words, glyphSets) => words.map((word, line) => {
   return { letters, wordWidth: pen - 1, firstLine: line === 0 };
 });
 const inviteLines = captionLines(['play at', 'RAX.ac'], [chunky, inviteGlyphs]);
-const loginLines = captionLines(['scan to', 'login'], [chunky, chunky]);
+let lastPairCaption, loginLines;
+function pairCaption(pair) {
+  const label = pair.userCode || (pair.needsHandle ? 'handle' : pair.number);
+  if (label !== lastPairCaption) {
+    const words = pair.userCode ? [label.slice(0, 4), label.slice(-4)] :
+      pair.needsHandle ? ['claim an AC', '@handle'] : ['scan', label];
+    loginLines = captionLines(words, [chunky, chunky]);
+    lastPairCaption = label;
+  }
+  return loginLines;
+}
 // 👋 One line in the chunky font: each letter's pixels as [x, y], y up from the line's foot, and the line's width.
 const chunkyLine = (text) => {
   let pen = 0;
@@ -5535,7 +5545,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               pad(5, 10, 1, 1, 0xe7b875);
             }
             box(rim, captionH, width - 2 * rim, unit, 0x397572, 0.000002);
-            for (const { letters, wordWidth, firstLine } of login ? loginLines : inviteLines) {
+            for (const { letters, wordWidth, firstLine } of login ? pairCaption(pair) : inviteLines) {
               const x0 = Math.floor((width - wordWidth * unit) / 2) + unit;
               const ink = firstLine ? 0xa5e5d7 : 0xffce91;
               for (const letter of letters) for (const [x, y] of letter)

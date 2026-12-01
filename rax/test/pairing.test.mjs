@@ -181,7 +181,10 @@ test('a phone signs a looking-on screen in: seated under its handle, for that so
     // The phone's page is served, and names the handle before anything is approved.
     const page = await fetch(`http://127.0.0.1:${port}/pair`);
     assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     assert.match(await page.text(), /pair\.mjs/);
+    assert.deepEqual(await post('/pair/device', { code }), { status: 200, mode: 'browser' });
+    assert.equal((await post('/pair/device', { code }, { Origin: 'https://elsewhere.example' })).status, 403);
     assert.deepEqual(await post('/pair/who', { accessToken: 'phone-token' }), { status: 200, ok: true, handle: 'jo' });
 
     assert.equal((await post('/pair', { code, accessToken: 'stolen' })).status, 401);

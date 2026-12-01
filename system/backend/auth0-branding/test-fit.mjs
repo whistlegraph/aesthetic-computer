@@ -13,7 +13,11 @@ const widget = `<main><section class="_prompt-box-outer"><header id="screen-head
 <form><label>Email <input name="email" type="email"></label><button data-action-button-primary>Continue</button></form>
 <p>Create account</p><p>OR</p><button data-provider="google">Continue with Google</button>
 <button data-provider="apple">Continue with Apple</button><div id="challenge"></div></section></main>`;
-const html = template.replace('{%- auth0:head -%}', `<style>
+// Auth0 resolves the Liquid branch before delivering HTML. Exercise the
+// taller Rax variant here, including its heading inside the measured stage.
+const rendered = template.replace(/{%- assign rax_pair = false -%}[\s\S]*?{%- endif -%}/, '')
+  .replace(/{% if rax_pair %}([\s\S]*?){% endif %}/g, '$1');
+const html = rendered.replace('{%- auth0:head -%}', `<style>
 body{margin:0}main{display:flex;justify-content:center}.\_prompt-box-outer{box-sizing:border-box;padding:40px;background:white}
 form,label{display:block}input,button{box-sizing:border-box;width:100%;margin:10px 0}button{height:56px}p{text-align:center}
 </style>`).replace('{%- auth0:widget -%}', widget);

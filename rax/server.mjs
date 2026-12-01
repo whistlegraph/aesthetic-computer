@@ -40,6 +40,7 @@ import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
 import { randomUUID } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
+import { deviceAuthorization } from './pair-device.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
 import { createCommunalNotepat } from './communal-notepat.mjs';
 import { createKiosks } from './kiosks.mjs';
@@ -222,6 +223,7 @@ export function createRaxServer({
   // flies over and looks (2026-11-17); RAX_GUESTS=1 seats anyone, for a
   // private or local server with no accounts.
   guests = process.env.RAX_GUESTS === '1',
+  pairDeviceClientId = process.env.RAX_PAIR_CLIENT_ID,
   pairLimits, // 📱 pairing.mjs PAIR_LIMITS, for a test
   // 🛰️ A satellite: a rax on another box (nearer some players) that keeps
   // only these rooms (satellite.mjs, ROOM_HOSTS in world.mjs). It takes
@@ -477,7 +479,11 @@ export function createRaxServer({
     const h = String(account?.handle || '').replace(/^@/, '');
     return /^[a-z0-9]+([._][a-z0-9]+)*$/i.test(h) && h.length <= 16 ? h : null;
   };
-  const pairing = createPairing({ verify: verifyOnce, handleOf, limits: pairLimits });
+  const pairing = createPairing({
+    verify: verifyOnce, handleOf, limits: pairLimits,
+    authorizeDevice: pairDeviceClientId && deviceAuthorization(pairDeviceClientId),
+    showDeviceCode: (ws, pair) => send(ws, { type: 'pair', ...pair }),
+  });
   const handle = async (req, res) => {
     let url;
     try {
@@ -788,11 +794,12 @@ export function createRaxServer({
     // 📱 A phone approves a pairing: the code it scanned and its own token
     // (pairing.mjs). Only from our own page; neither is ever logged.
     // (/pair/who: the same token alone, answered with its handle.)
-    if ((path === '/pair' || path === '/pair/who') && req.method === 'POST') {
+    if (['/pair', '/pair/who', '/pair/device'].includes(path) && req.method === 'POST') {
       let foreign = false;
       try { foreign = !!req.headers.origin && new URL(req.headers.origin).host !== req.headers.host; } catch { foreign = true; }
       const body = foreign ? null : await jsonBody(req);
       const { status, ...said } = foreign ? { status: 403, error: 'bad' }
+        : path === '/pair/device' ? await pairing.device(body?.code, ipOf(req))
         : path === '/pair' ? await pairing.approve(body?.code, body?.accessToken, ipOf(req))
         : await pairing.who(body?.accessToken, ipOf(req));
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(said));
@@ -818,6 +825,7 @@ export function createRaxServer({
       res
         .writeHead(200, {
           'Content-Type': asset[1],
+          ...(path === '/pair' ? { 'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } : {}),
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         })

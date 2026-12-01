@@ -104,8 +104,14 @@ export async function accountToken() {
 // 📱 A phone on rax.ac's pair page with no sign-in goes straight to hi.aesthetic.computer (sign in, or make an account), and comes back to the page with its code (land, above).
 export async function signInToPair(code) {
   if (!OWN) return false;
-  await (await client()).loginWithRedirect({ appState: { pair: code } });
+  sessionStorage.setItem('rax-pair-login', '1');
+  await (await client()).loginWithRedirect({ appState: { pair: code }, authorizationParams: { 'ext-rax': 'pair' } });
   return true;
+}
+// Only a checked SDK transaction can resume this tab's scanned code.
+export async function finishPairLogin(code) {
+  const back = await (await client()).handleRedirectCallback();
+  if (!code || back?.appState?.pair !== code) throw Error('Pair transaction mismatch');
 }
 export function askAccount(needs = 'account') {
   const h = sameOriginHost();
@@ -123,7 +129,14 @@ export function askAccount(needs = 'account') {
 }
 
 // 📱 (Back from Auth0 with a pair page to return to: go there at once, before the world is loaded behind it.)
-if (returning()) void land();
+const pairPage = location.pathname.endsWith('/pair');
+const pairCallbackAtRoot = () => {
+  try {
+    return OWN && location.pathname === '/' && (returning() || answered()) && sessionStorage.getItem('rax-pair') &&
+      (sessionStorage.getItem('rax-pair-login') || sessionStorage.getItem('rax-pair-signed'));
+  }
+  catch { return false; }
+};
 
 // 🔁 One sign-in for both names (2026-12-01, @jeffrey): rax.ac with no session
 // of its own asks hi.aesthetic.computer, without showing it, whether this
@@ -143,16 +156,20 @@ function putBack() {
     if (address.href !== location.href) history.replaceState(history.state, '', address);
   } catch {}
 }
-if (answered()) putBack();
-else if (returning()) await land().then(putBack);
-else if (OWN && window.top === window && !navigator.webdriver && !stored() && !handed()) {
-  let asked = true;
-  try { asked = !!sessionStorage.getItem(ASKED); sessionStorage.setItem(ASKED, '1'); } catch {}
-  if (!asked) {
-    try {
-      sessionStorage.setItem(BACK, location.pathname + location.search + location.hash);
-      await (await client()).loginWithRedirect({ authorizationParams: { prompt: 'none' } });
-      await new Promise(() => {}); // (the page is leaving: nothing below runs as a guest first)
-    } catch {}
+// index.html forwards the registered root callback before the game uses it.
+if (pairCallbackAtRoot()) await new Promise(() => {});
+if (!pairPage) {
+  if (answered()) putBack();
+  else if (returning()) await land().then(putBack);
+  else if (OWN && window.top === window && !navigator.webdriver && !stored() && !handed()) {
+    let asked = true;
+    try { asked = !!sessionStorage.getItem(ASKED); sessionStorage.setItem(ASKED, '1'); } catch {}
+    if (!asked) {
+      try {
+        sessionStorage.setItem(BACK, location.pathname + location.search + location.hash);
+        await (await client()).loginWithRedirect({ authorizationParams: { prompt: 'none' } });
+        await new Promise(() => {}); // (the page is leaving: nothing below runs as a guest first)
+      } catch {}
+    }
   }
 }
