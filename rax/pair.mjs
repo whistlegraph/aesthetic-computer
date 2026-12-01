@@ -2,7 +2,7 @@
 // page reads the code from the address's fragment, shows the number that
 // screen shows, and on a tap (never before) sends the code with this phone's
 // own AC token to the rax server, which signs that one screen in.
-import { accountToken } from './account.mjs';
+import { accountToken, signInToPair } from './account.mjs';
 import { pairNumber, CODE } from './pair-number.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -53,7 +53,16 @@ async function start() {
     show();
     say('one moment…');
     const token = await accountToken();
-    if (!token) return void (show('in'), say('Sign in on this phone, then come back to this page.'));
+    // 🔑 Not signed in on this phone: straight to hi.aesthetic.computer (sign in, or make an account), and back here, where the screen is signed in at once (2026-11-30, @jeffrey). Off rax.ac (an older code's address) the way is a link to rax.ac's page.
+    if (!token) {
+      try { sessionStorage.setItem('rax-pair-signed', '1'); } catch {}
+      say('taking you to sign in…');
+      if (await signInToPair(code)) return;
+      $('in').href = `https://rax.ac/pair#${code}`;
+      return void (show('in'), say('Sign in on this phone to sign in the screen.'));
+    }
+    let back = false;
+    try { back = sessionStorage.getItem('rax-pair-signed') === '1'; sessionStorage.removeItem('rax-pair-signed'); } catch {}
     // Whose token this is, as the rax server will see it.
     const me = await post('./pair/who', { accessToken: token }), handle = me?.handle;
     if (!me?.ok) return void (show(...(me?.error === 'account' ? ['in'] : [])), say(WHY[me?.error] || 'The rax server did not answer. Try again in a moment.'));
@@ -61,13 +70,16 @@ async function start() {
     $('yes').textContent = `sign in that screen as @${handle}`;
     $('yes').disabled = false;
     show('note', 'yes', 'no');
-    $('yes').onclick = async () => {
+    const approve = async () => {
       $('yes').disabled = true;
       const answer = await post('./pair', { code, accessToken: token });
       forget();
-      show('number');
-      say(answer?.ok ? `Done. The screen showing ${number} is now @${answer.handle}.` : WHY[answer?.error] || 'That did not go through. Scan the screen again.');
+      show();
+      say(answer?.ok ? `You're in as @${answer.handle}. Continue in rax! You can close this tab.` : WHY[answer?.error] || 'That did not go through. Scan the screen again.');
     };
+    $('yes').onclick = approve;
+    // (Back from signing in, having just scanned the screen to do it: that is the asking; the screen is signed in without another tap.)
+    if (back) return void approve();
   } finally {
     busy = false;
   }

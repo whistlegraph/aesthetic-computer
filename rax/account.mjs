@@ -62,7 +62,9 @@ const land = () =>
   (landed ||= (async () => {
     if (!returning()) return;
     try {
-      await (await client()).handleRedirectCallback();
+      const back = await (await client()).handleRedirectCallback();
+      // 📱 Signed in from a phone's pair page (pair.mjs signInToPair): back to that page, which signs the screen in.
+      if (back?.appState?.pair) { location.replace(`/pair#${back.appState.pair}`); await new Promise(() => {}); }
     } catch {}
     try {
       const address = new URL(location.href);
@@ -99,6 +101,12 @@ export async function accountToken() {
 }
 // 🪪 The way to a seat. Under the prompt the host's own sign-up opens; a
 // page on its own goes to the prompt, where an account or a handle is made.
+// 📱 A phone on rax.ac's pair page with no sign-in goes straight to hi.aesthetic.computer (sign in, or make an account), and comes back to the page with its code (land, above).
+export async function signInToPair(code) {
+  if (!OWN) return false;
+  await (await client()).loginWithRedirect({ appState: { pair: code } });
+  return true;
+}
 export function askAccount(needs = 'account') {
   const h = sameOriginHost();
   if (needs === 'account' && typeof h?.acLOGIN === 'function') return void h.acLOGIN('signup');
@@ -113,3 +121,6 @@ export function askAccount(needs = 'account') {
     location.href = to;
   }
 }
+
+// 📱 (Back from Auth0 with a pair page to return to: go there at once, before the world is loaded behind it.)
+if (returning()) void land();
