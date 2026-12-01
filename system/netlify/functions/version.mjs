@@ -2,6 +2,7 @@
 // Used by prompt.mjs to show version status on curtain UI
 
 import fs from "fs";
+import { commitInfo, deployPhase } from "../../../lith/release-info.mjs";
 import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
@@ -195,20 +196,6 @@ async function getLatestFromTangledMirror(deployedCommit) {
   };
 }
 
-// All long polls share one local marker check per second.
-let noticeChecked = 0, deploying = false;
-function deployInProgress() {
-  const now = Date.now();
-  if (now - noticeChecked < LONG_POLL_TICK_MS) return deploying;
-  noticeChecked = now;
-  const dir = "/run/ac-deploy";
-  try {
-    deploying = fs.readdirSync(dir).some(name => /^notice\.[a-zA-Z0-9]+$/.test(name) &&
-      now - (fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0) < 900000);
-  } catch { deploying = false; }
-  return deploying;
-}
-
 export default async (request) => {
   const repoRoot = getRepoRoot();
   let deployedCommit = await getDeployedCommit(repoRoot);
@@ -236,13 +223,15 @@ export default async (request) => {
   if (clientHash) {
     const deadline = Date.now() + LONG_POLL_MS;
     for (;;) {
-      const pending = deployInProgress();
+      const phase = deployPhase();
+      const pending = phase > 0;
       // Opted-in workers get a phase change immediately. While the release is
       // underway, wait for cutover and verification before offering its revision.
       if (!(observed !== null && pending) && !matches()) break;
       if ((observed !== null && pending !== (observed === "1")) ||
+          (url.searchParams.has("phase") && Number(url.searchParams.get("phase")) !== phase) ||
           Date.now() >= deadline || request.signal?.aborted) {
-        return Response.json({ changed: false, deployed: clientHash, products: deployedProducts.slice(0, 7), deploying: pending },
+        return Response.json({ changed: false, deployed: clientHash, products: deployedProducts.slice(0, 7), deploying: pending, phase },
           { headers: { "Cache-Control": "no-store" } });
       }
       await new Promise(r => setTimeout(r, LONG_POLL_TICK_MS));
@@ -251,6 +240,8 @@ export default async (request) => {
     }
   }
 
+  const phase = deployPhase();
+  const commit = await commitInfo(repoRoot, deployedCommit);
   try {
     const cacheKey = `${deployedCommit}:${pathFilter}`;
     let resolved;
@@ -269,7 +260,7 @@ export default async (request) => {
     return new Response(
       JSON.stringify({
         deployed: deployedCommit.slice(0, 7),
-        deploying: deployInProgress(),
+        deploying: phase > 0, phase, commit,
         products: deployedProducts.slice(0, 7),
         latest: latestCommit?.slice(0, 7),
         status,
@@ -288,7 +279,7 @@ export default async (request) => {
     return new Response(
       JSON.stringify({
         deployed: deployedCommit.slice(0, 7),
-        deploying: deployInProgress(),
+        deploying: phase > 0, phase, commit,
         products: deployedProducts.slice(0, 7),
         status: "unknown",
         error: e.message,

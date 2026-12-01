@@ -304,7 +304,7 @@ else if not ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "grep -q '^LITH_OPERATIO
 end
 
 # Unique notices let concurrent releases finish independently. A killed deploy expires.
-set DEPLOY_NOTICE (ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /run/ac-deploy && find /run/ac-deploy -name 'notice.*' -mmin +15 -delete && mktemp /run/ac-deploy/notice.XXXXXXXX")
+set DEPLOY_NOTICE (ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /run/ac-deploy && find /run/ac-deploy -name 'notice.*' -mmin +15 -delete && f=\$(mktemp /run/ac-deploy/notice.XXXXXXXX) && chmod 644 \"\$f\" && echo \"\$f\"")
 
 # Freeze the private revision and backup the installed products before reset.
 source "$REPO_ROOT/toolchain/private-products-deploy.fish"
@@ -325,7 +325,7 @@ end
 echo -e "$GREEN-> Rollback snapshot: $PRODUCT_REMOTE_STAGE ($PREVIOUS_HEAD)$NC"
 
 if not ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "\
-cd $REMOTE_DIR && \
+echo 2 > '$DEPLOY_NOTICE' && cd $REMOTE_DIR && \
 git fetch origin $TARGET_BRANCH --quiet && \
 if git show-ref --verify --quiet refs/heads/$TARGET_BRANCH; then \
   git checkout $TARGET_BRANCH --quiet; \
@@ -388,7 +388,7 @@ end
 
 # Install deps
 echo -e "$GREEN-> Installing dependencies...$NC"
-ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR/lith && npm install --omit=dev && cd $REMOTE_DIR/system && node ../toolchain/pnpm-install.mjs . --prod && cd $REMOTE_DIR/oven && PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev"; or exit 1
+ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "echo 3 > '$DEPLOY_NOTICE' && cd $REMOTE_DIR/lith && npm install --omit=dev && cd $REMOTE_DIR/system && node ../toolchain/pnpm-install.mjs . --prod && cd $REMOTE_DIR/oven && PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev"; or exit 1
 
 # notepat.com amxd build stream.
 # Modeled after `ac-os upload`'s OTA flow: only rebuild + re-upload
@@ -466,7 +466,7 @@ rm -f $TMP_SPACES
 # unchanged config. Certificate-only rotations still need an explicit --force.
 echo -e "$GREEN-> Updating service + Caddy config...$NC"
 ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "\
-cp $REMOTE_DIR/lith/lith.service /etc/systemd/system/lith.service && \
+echo 4 > '$DEPLOY_NOTICE' && cp $REMOTE_DIR/lith/lith.service /etc/systemd/system/lith.service && \
 cp $REMOTE_DIR/lith/lith-mail.service /etc/systemd/system/lith-mail.service && \
 cp $REMOTE_DIR/lith/rax-builder.service /etc/systemd/system/rax-builder.service && \
 (id -u rax-builder >/dev/null 2>&1 || useradd --system --shell /usr/sbin/nologin --home-dir /var/lib/rax-builder rax-builder) && \
@@ -547,6 +547,7 @@ else if test -n "$CF_TOKEN"
     set CF_AUTH -H "Authorization: Bearer $CF_TOKEN"
 end
 
+ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "echo 5 > '$DEPLOY_NOTICE'"
 echo -e "$GREEN-> Purging Cloudflare cache...$NC"
 if test -z "$CF_AUTH"
     echo -e "$YELLOW   No Cloudflare credentials found — skipping purge (Caddy short TTL still applies).$NC"

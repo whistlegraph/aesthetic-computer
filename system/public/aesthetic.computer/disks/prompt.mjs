@@ -80,6 +80,8 @@ const forgetful = true;
 const BARE_KIDLISP_CODE = /^[0-9A-Za-z]{3,64}$/;
 
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
+import { createReleaseBadge, deploySteps } from "../lib/release-badge.mjs";
+const drawReleaseBadge = createReleaseBadge();
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 import { validateHandle } from "../lib/text.mjs";
@@ -6834,8 +6836,8 @@ function paint($) {
     // Hide commits button when KidLisp button is active (they share the same screen area)
     // Also part of flair — hidden (along with the notepat button) when flair is off.
     if (flairEnabled && versionInfo?.deployed && !versionInfo.deploying) {
-      // Always the build this page is running; an update shows as orange flashing.
-      const commitText = versionInfo.running || versionInfo.deployed;
+      const commitText = updateAvailable ? versionInfo.deployed : versionInfo.running || versionInfo.deployed;
+      const commit = versionInfo.commit?.hash === commitText ? versionInfo.commit : recentCommits.find(c => c.hash === commitText && c.date);
       // Create button using TextButtonSmall (MatrixChunky8 font) in the top-right
       const buttonY = 6;
       if (!commitBtn) {
@@ -6918,15 +6920,18 @@ function paint($) {
           const lit = $.dark || updateAvailable || versionInfo.status === "behind";
           const base = [r0, g0, b0].map((v) => (lit ? 110 + Math.round((v / top) * 120) : 18 + Math.round((v / top) * 92))); // keeps the hash's hue
           const tt = performance.now();
-          let tx = cBox.x + 2;
-          [...commitText].forEach((ch, i) => {
+          $.mask({ x: cBox.x + 2, y: cBox.y + 1, width: commitTextWidth, height: cBox.h - 2 });
+          drawReleaseBadge(commitText, commit, commitTextWidth, tt,
+            ch => $.text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width,
+            (ch, offset, ink, i) => {
+            const tx = cBox.x + 2 + offset;
             const band = Math.pow(Math.max(0, Math.cos((i * 0.9 - tt / 160) * 0.5)), 6);
             const shade = 0.7 + 0.3 * Math.sin(i * 1.7 + tt / 900);
             const col = base.map((v) => Math.min(255, Math.round(v * shade + ((lit ? 255 : Math.min(255, v * 2.1)) - v * shade) * band)));
             $.ink(...(lit ? [0, 0, 0, 160] : [255, 255, 255, 230])).write(ch, { x: tx + 1, y: cBox.y + 3 }, undefined, undefined, false, "MatrixChunky8");
-            $.ink(...col).write(ch, { x: tx, y: cBox.y + 2 }, undefined, undefined, false, "MatrixChunky8");
-            tx += $.text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width;
-          });
+            $.ink(...(ink === undefined ? col : [ink >> 16, ink >> 8 & 255, ink & 255])).write(ch, { x: tx, y: cBox.y + 2 }, undefined, undefined, false, "MatrixChunky8");
+          }, lit);
+          $.unmask();
           $.needsPaint?.();
         }
 
@@ -7500,11 +7505,17 @@ function paint($) {
   //}
 
   if (versionInfo?.deploying) {
-    const label = "deploying";
-    const width = $.text.box(label, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width;
-    const x = Math.max(0, screen.width - width - 9);
-    $.ink(25, 19, 32).box(x - 2, 5, width + 4, 12);
-    $.ink(255, 212, 99).write(label, { x, y: 7 }, undefined, undefined, false, "MatrixChunky8");
+    const phase = versionInfo.phase || 1;
+    const label = deploySteps[phase - 1] || "deploying";
+    const width = 48, x = screen.width - width - 6;
+    $.ink(25, 19, 32).box(x, 5, width, 14);
+    $.ink(255, 212, 99).write(label, { x: x + 2, y: 6 }, undefined, undefined, false, "MatrixChunky8");
+    const pulse = Math.round(150 + 80 * Math.sin(performance.now() / 240));
+    deploySteps.forEach((_, i) => {
+      const color = i < phase - 1 ? [117, 211, 169] : i === phase - 1 ? [255, pulse, 75] : [73, 65, 79];
+      $.ink(...color).box(x + 2 + i * 9, 15, 8, 2);
+    });
+    $.needsPaint();
   }
 
   // 📏 Paint a measurement line in the center of the display.

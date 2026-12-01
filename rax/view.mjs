@@ -1,5 +1,6 @@
 import { poolFloor, poolView } from './pool-view.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
+import { createReleaseBadge, deploySteps } from './ac/lib/release-badge.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
@@ -458,6 +459,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   canvas.after(pointerLayer);
   const pointerInk = pointerLayer.getContext('2d');
   let pointerFill = -1, pointerBox;
+  const drawReleaseBadge = createReleaseBadge();
   function showWristPointer(hit, corners, pressure) {
     if (!hit || !corners?.every(Boolean)) {
       if (pointerLayer.style.display !== 'none') pointerLayer.style.display = 'none';
@@ -2893,6 +2895,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     roomName = null,
     outputVolume = null,
     consoleMode = false,
+    commit = null, deployPhase = 0,
     version = null, // 🏷️ the build served (client.mjs servedVersion), first on the top line
     droneBoost = 0, droneChase = 0,
     micLevel = null,
@@ -3019,7 +3022,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
       const line = [
-        ...(version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
+        ...(deployPhase ? [{ stage: deployPhase, w: 47, gap: 6 }] : version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         ...(micLevel === null ? [] : [{ t: micHint || 'mic', c: 0xd0d4e0, gap: 2 }, { micLevel, w: 15, gap: 6 }]),
@@ -5439,18 +5442,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const cx = pen + (smallWidth(part.t) / 2) * unit;
               small(part.t, cx + unit, top - unit, 0.000002, unit, INK); small(part.t, cx, top, 0, unit, part.c);
               pen += (smallWidth(part.t) + part.gap) * unit;
+            } else if (part.stage) {
+              rect(pen, top - 9 * unit, 0.000003, part.w * unit, 12 * unit, 0x191320);
+              const label = deploySteps[part.stage - 1] || 'deploying';
+              small(label, pen + (2 + smallWidth(label) / 2) * unit, top + 2 * unit, 0, unit, 0xffd463);
+              deploySteps.forEach((_, i) => {
+                const active = 0xff004b | (Math.round(150 + 80 * Math.sin(now / 240)) << 8);
+                rect(pen + (2 + i * 9) * unit, top - 8 * unit, 0, 8 * unit, 2 * unit,
+                  i < part.stage - 1 ? 0x75d3a9 : i === part.stage - 1 ? active : 0x49414f);
+              });
+              pen += (part.w + part.gap) * unit;
             } else if (part.badge) {
               // 🏷️ The build as a badge, as the prompt has it (prompt.mjs commitBtn, 2026-11-30, @jeffrey: "color the version string the same way … the nice badgy coloring"): a dark slip, and the hash's letters in a hue taken from its own first six hex digits, a bright sheen sweeping across them.
               const v = part.badge, hex = v.replace(/[^0-9a-f]/gi, '').padEnd(6, '8').slice(0, 6), rgb0 = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)), most = Math.max(...rgb0, 1);
               const base = rgb0.map((x) => 110 + Math.round((x / most) * 120)), tt = performance.now();
               rect(pen - unit, top - 8 * unit, 0.000004, part.w * unit, 10 * unit, 0x28323c); rect(pen, top - 7 * unit, 0.000003, (part.w - 2) * unit, 8 * unit, 0x14191e);
-              let x = pen + 1.5 * unit;
-              [...v].forEach((ch, i) => {
+              const left = pen + unit, right = left + (part.w - 4) * unit;
+              drawReleaseBadge(v, commit, part.w - 4, tt, ch => smallWidth(ch) + 1, (ch, offset, ink, i) => {
                 const band = Math.pow(Math.max(0, Math.cos((i * 0.9 - tt / 160) * 0.5)), 6), shade = 0.7 + 0.3 * Math.sin(i * 1.7 + tt / 900);
                 const [r, g, b] = base.map((c) => Math.min(255, Math.round(c * shade + (255 - c * shade) * band)));
-                const cx = x + (smallWidth(ch) / 2) * unit;
-                small(ch, cx + unit, top - unit, 0.000002, unit, INK); small(ch, cx, top, 0, unit, (r << 16) | (g << 8) | b);
-                x += (smallWidth(ch) + 1) * unit;
+                const cx = left + (offset + smallWidth(ch) / 2) * unit;
+                small(ch, cx + unit, top - unit, 0.000002, unit, INK, left, right);
+                small(ch, cx, top, 0, unit, ink ?? ((r << 16) | (g << 8) | b), left, right);
               });
               pen += (part.w + part.gap) * unit;
             } else if (part.micLevel !== undefined) {
@@ -5652,18 +5665,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
         h = 10 * unit;
       const left = -W / 2 + safeX,
         bottom = H / 2 - safeY - h;
-      // Beside it, what Escape does next: with the mouse held it frees the mouse, and with the mouse free it goes to the prompt.
-      // (With a goal in the room, the goal stands here instead: what there is to do, and how much of it is left.)
-      let label = input === 'touch' ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : locked ? '{esc} to use mouse' : '{esc} to prompt', THEME.dim); // (a pad's way back is START)
-      // 📐 (Fitted: the wave, then the count, go when the line is wider than the screen less the top right's share.)
-      while (goal && label.length > 1 && smallSpanWidth(label, unit) > W * 0.6) label = label.slice(0, -1);
-      const labelW = smallSpanWidth(label, unit);
+      const label = [{ text: 'rax', color: THEME.text }];
+      const labelW = spanWidthOf(label, unit);
+      const labelOffset = w + 4 * unit;
+      const hintOffset = labelOffset + labelW + 4 * unit;
+      const hint = input === 'touch' ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : locked ? '{esc} to use mouse' : '{esc} to prompt', THEME.dim);
+      const hintW = smallSpanWidth(hint, unit);
+      const showHint = hintW > 0 && safeX + hintOffset + hintW + 2 * unit <= (clockBox?.x ?? W - safeX);
+      const buttonW = showHint ? hintOffset + hintW : labelOffset + labelW;
       cornerRect = input === 'touch'
-        ? { x: safeX, y: safeY, w: Math.max(w, 44 * pixel - safeX), h: Math.max(h, 44 * pixel - safeY) }
-        : { x: safeX, y: safeY, w: w + 4 * unit + labelW, h };
+        ? { x: safeX, y: safeY, w: Math.max(buttonW, 44 * pixel - safeX), h: Math.max(h, 44 * pixel - safeY) }
+        : { x: safeX, y: safeY, w: buttonW, h };
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        drawSpans({ rect, text, small }, label, left + w + 4 * unit + labelW / 2, H / 2 - safeY - 2 * unit, unit, { shadow: INK, tiny: true });
+        const y = H / 2 - safeY - 2 * unit;
+        drawSpans({ rect, text }, label, left + labelOffset + labelW / 2, y, unit, { shadow: INK });
+        if (showHint) drawSpans({ rect, text, small }, hint, left + hintOffset + hintW / 2, y, unit, { shadow: INK, tiny: true });
         // An outline like the curtain's caret (2026-11-03): its hue drifting
         // around the edge, each pixel shadowed.
         const ring = [];

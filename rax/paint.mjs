@@ -230,7 +230,7 @@ export function model(build) {
     });
   };
   // MatrixChunky8 for small text: proportional, 8px tall, centred at x like text().
-  const small = (value, x, y, z, unit, color) => {
+  const small = (value, x, y, z, unit, color, clipLeft = -Infinity, clipRight = Infinity) => {
     const string = String(value);
     let left = x - (smallWidth(string) * unit) / 2;
     for (const ch of string) {
@@ -244,7 +244,9 @@ export function model(build) {
           const start = col++;
           while (col < w && bits & (0x80 >> col)) col++;
           // Top of the glyph box sits ascent - (yoff + h) rows below y.
-          rect(-left - (xoff + col) * unit, y - (8 - yoff - h + r) * unit, z, (col - start) * unit, unit, color);
+          const x0 = Math.max(clipLeft, left + (xoff + start) * unit);
+          const x1 = Math.min(clipRight, left + (xoff + col) * unit);
+          if (x1 > x0) rect(-x1, y - (8 - yoff - h + r) * unit, z, x1 - x0, unit, color);
         }
       });
       left += advance * unit;

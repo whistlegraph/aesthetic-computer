@@ -11000,14 +11000,14 @@ async function startGlobalVersionPoll() {
       }
       updatePollController = new AbortController();
       const res = await fetch(
-        `/api/version?current=${globalVersionInfo.deployed}&deploy=${globalVersionInfo.deploying ? 1 : 0}`,
+        `/api/version?current=${globalVersionInfo.deployed}&deploy=${globalVersionInfo.deploying ? 1 : 0}&phase=${globalVersionInfo.phase || 0}`,
         { signal: updatePollController.signal, cache: "no-store" },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.changed === false) {
-        if (!!data.deploying !== !!globalVersionInfo.deploying) {
-          globalVersionInfo = { ...globalVersionInfo, deploying: !!data.deploying };
+        if (!!data.deploying !== !!globalVersionInfo.deploying || data.phase !== globalVersionInfo.phase) {
+          globalVersionInfo = { ...globalVersionInfo, deploying: !!data.deploying, phase: data.phase };
           $commonApi.needsPaint?.();
         }
         continue;

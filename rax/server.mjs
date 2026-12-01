@@ -1,5 +1,6 @@
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
+import { commitInfo, deployPhase } from '../lith/release-info.mjs';
 import { stateHome } from './env.mjs'; // first: it reads the old DOOL_* names
 import { tailDevLog } from './dev-log.mjs';
 import { readFile, stat } from 'node:fs/promises';
@@ -515,7 +516,10 @@ export function createRaxServer({
       ).catch(() => 'local');
       // 🏷️ The build the pages are at (2026-11-30, @jeffrey: "put the version string up top … so i can confirm"): a pages-only release (ac-deploy rax) writes its commit to rax/.served; a full deploy writes .commit-ref. Whichever was written last is what is served.
       const [full, pages] = await Promise.all([stat(resolve(here, '../system/public/.commit-ref')).catch(() => null), stat(resolve(here, '.served')).catch(() => null)]);
-      const version = (pages && (!full || pages.mtimeMs > full.mtimeMs) ? await readFile(resolve(here, '.served'), 'utf8').catch(() => revision) : revision).trim().slice(0, 10);
+      const record = pages && (!full || pages.mtimeMs > full.mtimeMs)
+        ? await readFile(resolve(here, '.served'), 'utf8').catch(() => revision) : revision;
+      const [sha, date, author, message] = record.trim().split('\n');
+      const commit = message ? { hash: sha.slice(0, 7), date, author, message } : await commitInfo(here, sha);
       res
         .writeHead(200, {
           'Content-Type': 'application/json',
@@ -528,7 +532,7 @@ export function createRaxServer({
             persistent: !!stateDir, // false means the room dies with the process
             protocol: PROTOCOL,
             revision: revision.trim(),
-            version,
+            version: sha.slice(0, 10), commit, phase: deployPhase(),
           }),
         );
       return;

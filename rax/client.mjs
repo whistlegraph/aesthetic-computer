@@ -927,9 +927,20 @@ let bootRevision = null;
 const askRevision = () => fetch(new URL('./health', import.meta.url), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((h) => h?.revision || null).catch(() => null);
 void askRevision().then((r) => { bootRevision = r; });
 // 🏷️ Which build is served, said on the top line (server.mjs /health `version`), asked again every half minute so a deploy shows there.
-let servedVersion = null;
-const askVersion = () => fetch(new URL('./health', import.meta.url), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((h) => { if (typeof h?.version === 'string') servedVersion = h.version.slice(0, 7); }).catch(() => {});
-void askVersion(); setInterval(askVersion, 30000);
+let servedVersion = null, servedCommit = null, deployPhase = 0;
+async function pollRelease() {
+  try {
+    const response = await fetch(new URL('./health', import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    if (response.ok) {
+      const health = await response.json();
+      servedVersion = health.version?.slice(0, 7);
+      servedCommit = health.commit;
+      deployPhase = health.phase || 0;
+    }
+  } catch { /* Keep the last release visible through a restart. */ }
+  setTimeout(pollRelease, deployPhase ? 2000 : 15000);
+}
+void pollRelease();
 setInterval(async () => {
   if (!hosted || sheetOpen || !bootRevision) return;
   const now = await askRevision();
@@ -5654,7 +5665,7 @@ function step(now, xr) {
     droneChase: chaseMix,
     micCaption: micCaption && now < micCaption.until ? micCaption.text : null,
     consoleMode,
-    version: servedVersion,
+    version: servedVersion, commit: servedCommit, deployPhase,
     objects,
     prompt,
     chat: {
