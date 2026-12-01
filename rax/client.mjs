@@ -112,8 +112,20 @@ const hosted = query.get('embed') === 'prompt' && window.parent !== window;
 let gridAwaited = hosted;
 const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
 if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 3000); }
-let sheetOpen = !hosted,
-  unlockedAt = -1e9;
+let sheetOpen = !hosted;
+let freeCursor = false, nativeUnlockAt = -Infinity;
+function setFreeCursor(on) {
+  if (freeCursor === on) return;
+  freeCursor = on;
+  document.documentElement.classList.toggle('free-cursor', on);
+  if (on) {
+    keyboardMode = false;
+    mouseFiring = aimMouse = false;
+    releaseInput();
+    escFlash = { color: 0xffe066, at: performance.now() };
+    sfx.escStep(1);
+  } else nativeUnlockAt = -Infinity;
+}
 // (A prompt page loaded before the rename to rax listens for the old names
 // until it reloads, so each message goes up under both.)
 const toHost = (message) => {
@@ -3219,7 +3231,10 @@ function releaseInput({ keepKeys = false } = {}) {
 let mouseTakenAt = -1e9;
 document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
-  if (locked()) mouseTakenAt = performance.now();
+  if (locked()) {
+    setFreeCursor(false);
+    mouseTakenAt = performance.now();
+  }
   // ⎋ (Gone in to the wrist with the mouse held, Escape is the wrist's: wrist.mjs escapeStep. A browser ends the lock on Escape by itself and nothing can stop it, and some never hand the key over: so a lock that ends with the deck out puts the deck away, and that is all the press did. The lock is asked for again at once; where the browser will not give it back without a click, the next click takes it as any click does.)
   if (!locked() && deckOut() && document.hasFocus()) {
     stowDeck(true); sfx.ringBack();
@@ -3227,11 +3242,10 @@ document.addEventListener('pointerlockchange', () => {
     return;
   }
   if (!locked() && performance.now() - deckStowedAt < 450 && !prompt.open && !chat.open && document.hasFocus()) { Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {}); return; }
-  if (!locked()) {
-    aimMouse = false;
-    unlockedAt = performance.now();
-    // ⎋ Escape's first step, the mouse let go: a yellow border and a ding. (Not over the second step's, when leaving let it go.)
-    if (!escFlash || unlockedAt - escFlash.at > 400) { escFlash = { color: 0xffe066, at: unlockedAt }; sfx.escStep(1); }
+  if (!locked() && !freeCursor && sheetOpen && !closingAt && !typing() && !radial.open && !inHeadset && document.hasFocus()) {
+    // The browser can consume Escape itself, or deliver its keydown just after unlocking.
+    nativeUnlockAt = performance.now();
+    setFreeCursor(true);
   }
 });
 function moveWristPointer(dx, dy, width, height) {
@@ -3407,11 +3421,6 @@ document.addEventListener('keydown', (e) => {
     else chalkMode = null;
     return;
   }
-  // Hosted, Escape takes two steps (2026-11-18): the first only frees the
-  // mouse, and the next, with the mouse free and nothing open, brings the
-  // prompt's paper back. Tab is the one-press way out. A browser may end the
-  // lock itself and then hand over the same press; that press has done its
-  // work, so the moment just after an unlock does not leave.
   // 🖥️ Gone in to a screen, Escape brings the eye back.
   if (dock && e.code === 'Escape' && !e.repeat && !prompt.open && !chat.open) {
     e.preventDefault();
@@ -3422,8 +3431,10 @@ document.addEventListener('keydown', (e) => {
   // (Standing alone too, 2026-11-28: on rax.ac Escape let the mouse go and a second did nothing. The second goes to the prompt, as the corner does.)
   if (e.code === 'Escape' && !e.repeat && !prompt.open && !chat.open && !(!hosted && seat < 0 && lockOn)) {
     e.preventDefault();
-    if (locked()) document.exitPointerLock();
-    else if (performance.now() - unlockedAt > 250) leave();
+    if (!freeCursor) {
+      setFreeCursor(true);
+      if (locked()) document.exitPointerLock();
+    } else if (performance.now() - nativeUnlockAt > 250) leave();
     return;
   }
   if (e.code === 'Enter' && !e.repeat) {
@@ -3571,6 +3582,7 @@ function dragBrush() {
 }
 let micTalkAt = 0; // (when M went down, while it is held)
 document.addEventListener('keyup', (e) => {
+  if (e.code === 'Escape') nativeUnlockAt = -Infinity;
   if (e.code === 'KeyM' && micTalkAt) {
     micTalkAt = 0;
     macMic?.talk(false);
@@ -5645,6 +5657,7 @@ function step(now, xr) {
     cursor: cursorAim ? mouseAt : null,
     pointerSource,
     handlePoint: pointerSource === 'mouse' && !locked() ? mouseAt : null,
+    freeCursor,
     reticle: !xr && hosted && sheetOpen && !down && !idleShot,
     reticleShift: reticleShift(now),
     orbit: xr ? 0 : orbit,
@@ -5685,6 +5698,7 @@ let hushTimer = 0;
 if (hosted) {
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || e.origin !== location.origin || !['rax:sheet', 'dool:sheet'].includes(e.data?.type)) return;
+    if (e.data.escape && sheetOpen) { pressKey('keydown', 'Escape', 'Escape'); return; }
     // The prompt's pixel grid rides along: our pixels become its pixels.
     if ('grid' in e.data) { view.grid(e.data.grid); showWorld(); }
     // And its theme: a light prompt sits over the day room, a dark one over the night.
@@ -5711,12 +5725,15 @@ if (hosted) {
     // (The room no longer scales with the crosshair's hover blink.)
     if (e.data.phase === 'opened') sheetShown = true;
     if (e.data.phase === 'closing') {
+      setFreeCursor(false);
       sheetShown = false;
       closingAt = performance.now();
     }
     if (e.data.phase === 'opened') closingAt = 0;
     if (!('open' in e.data)) { syncMic(); headset.show(sheetOpen && sheetShown); return; }
+    const opening = !sheetOpen && e.data.open === true;
     sheetOpen = e.data.open === true;
+    if (!sheetOpen || opening) setFreeCursor(false);
     if (!sheetOpen) sfx.quiet();
     // Back on the curtain you are not in the room (2026-11-03): the seat is
     // given up at once, as if teleported out, and taken fresh on the next drop.
@@ -5744,7 +5761,7 @@ if (hosted) {
       void sfx.wake();
       // The tap that dropped the paper is a fresh gesture: take the mouse now,
       // so no cursor flickers over the world. A refusal leaves click-to-capture.
-      if (!touch.active && !headset.supported) {
+      if (!freeCursor && !touch.active && !headset.supported) {
         try {
           Promise.resolve(canvas.requestPointerLock()).catch(() => {});
         } catch {}
@@ -5764,6 +5781,8 @@ if (hosted) {
   toHost({ type: 'rax:sheet:place', path: placePath() });
 } else connect();
 const headset = immersive({ frame, release: releaseXRContacts, getYaw: () => yaw, transition(entering) {
+  inHeadset = entering;
+  if (entering) setFreeCursor(false);
   releaseInput();
   debt = 0; last = inputAt = performance.now();
   if (entering) {

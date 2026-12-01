@@ -153,7 +153,7 @@ Chords:
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | Backquote | press | Toggle the debug layer. |
 | Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
-| Escape | press | First press releases the mouse. Second press goes to the prompt. It also closes a menu, a ring and a screen. |
+| Escape | press | First press shows the free AC cursor. Click the world to resume aiming, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
 
 - A press of F or E that locks MUST NOT fire. Only a press that was a use repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.

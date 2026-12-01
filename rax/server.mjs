@@ -60,6 +60,7 @@ async function moduleStamps() {
 }
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/precise.svg', ['../system/public/aesthetic.computer/cursors/precise.svg', 'image/svg+xml']],
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
   ...[
     'pair',

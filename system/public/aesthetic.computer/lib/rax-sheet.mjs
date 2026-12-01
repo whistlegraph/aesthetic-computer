@@ -399,10 +399,13 @@ addEventListener("resize", () => {
   write();
 });
 
-// Escape reaching this window while the world is open (focus wandered back
-// to the host) still comes home.
+// Keep the guest's Escape sequence even if keyboard focus wandered to the paper.
 addEventListener("keydown", (e) => {
-  if (state === "open" && e.key === "Escape") hide();
+  if (state !== "open" || e.key !== "Escape") return;
+  e.preventDefault();
+  if (e.repeat) return;
+  frame.contentWindow?.focus();
+  post({ type: "rax:sheet", escape: true });
 });
 
 // 🎮 A pad's START is Tab: it lifts the paper off the room and lays it back.

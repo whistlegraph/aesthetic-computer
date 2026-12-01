@@ -8,9 +8,10 @@
   @media (prefers-color-scheme: light) { html, body { background: #cfe3f5; } }
   /* The world draws its own pointers. The Mac app sets AC's pointer on every element, as important: its rule is put in after this page's own, so this one is the more exact of the two (:root) and says none, as important. */
   html:root, html:root body, html:root body * { cursor: none !important; }
+  html:root.free-cursor, html:root.free-cursor body, html:root.free-cursor body * { cursor: url("./precise.svg") 12 12, crosshair !important; }
   canvas { display: block; width: 100%; height: 100%; outline: none; image-rendering: pixelated; touch-action: none; cursor: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 </style>
-<canvas id="game" tabindex="0" aria-label="Rax world. On a headset, press Shift V for VR or Shift M for mixed reality. Click to capture the mouse. Press Enter to prompt Aesel. Enter submits, Escape cancels. WASD moves, mouse aims, Space jumps, V switches first and third person, Escape releases mouse. On a controller, LB toggles the left wrist, RB focuses a target, A jumps, and the left trigger zooms. While focused on a screen, press left or right on the d-pad to cycle targets. On touch, drag on the left to move or on the right to look. Tap the upper-left block to return to the prompt."></canvas>
+<canvas id="game" tabindex="0" aria-label="Rax world. On a headset, press Shift V for VR or Shift M for mixed reality. Click to capture the mouse. Press Enter to prompt Aesel. Enter submits, Escape cancels. WASD moves, mouse aims, Space jumps, V switches first and third person, Escape shows the cursor. Click the world to aim again or press Escape again to return to the prompt. On a controller, LB toggles the left wrist, RB focuses a target, A jumps, and the left trigger zooms. While focused on a screen, press left or right on the d-pad to cycle targets. On touch, drag on the left to move or on the right to look. Tap the upper-left block to return to the prompt."></canvas>
 <script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/note-colors.mjs":"./note-colors.mjs"}}</script>
 <script type="module" src="./client.mjs"></script>
 </html>
