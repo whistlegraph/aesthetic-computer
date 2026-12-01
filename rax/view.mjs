@@ -2561,6 +2561,16 @@ export async function createView(canvas) {
     const px = (wx * r[0] + wy * r[1] + wz * r[2]) / depth, py = (wx * u[0] + wy * u[1] + wz * u[2]) / depth, k = projector.bend(px, py), wider = projector.card ? projector.stretch || 1 : 1;
     return { x: px * k * projector.sx * wider + (projector.shiftX || 0), y: py * k * projector.sy * wider + (projector.shiftY || 0), depth };
   };
+  // 📼 The tape on the wrist is the whole room drawn a second time, which halved the frame rate while the wrist was up (2026-11-30, @jeffrey: "only 30 fps when … wrist is up"). Where the face stands still on the screen, what was drawn is kept and laid down again, and the room is drawn anew only twenty times a second. Kept in one buffer, grown and never let go, so laying it down makes no garbage.
+  const INSET_REFRESH_MS = 50;
+  const insetKept = { at: -Infinity, n: 0, quad: null, verts: null, uvs: null };
+  const insetStill = (quad) => {
+    const was = insetKept.quad;
+    if (!was) return false;
+    const size = Math.hypot(quad[2].x - quad[0].x, quad[2].y - quad[0].y), give = size * 0.004;
+    for (let i = 0; i < 4; i++) if (Math.abs(quad[i].x - was[i].x) > give || Math.abs(quad[i].y - was[i].y) > give || Math.abs(quad[i].near - was[i].near) > 1e-4) return false;
+    return true;
+  };
   function wristTapeInset(pose, live, now, worldTime) {
     const e = projector.eye, scene = host.scene, follow = live.me;
     if (!follow || !e || (e.x - pose.x) * pose.n[0] + (e.y - pose.y) * pose.n[1] + (e.z - pose.z) * pose.n[2] <= 0.01) return; // (seen from behind, or edge on: its back)
@@ -2572,6 +2582,14 @@ export async function createView(canvas) {
     // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
     const tall = live.forward ? 0.70 : wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
     if (tall < 1) { quad[3] = mix(quad[0], quad[3]); quad[2] = mix(quad[1], quad[2]); }
+    const clock = performance.now();
+    if (clock - insetKept.at < INSET_REFRESH_MS && insetKept.n && scene.triangleCount + insetKept.n <= scene.maxTriangles && insetStill(quad)) {
+      const at = scene.triangleCount;
+      scene.vertices.set(insetKept.verts.subarray(0, insetKept.n * 18), at * 18);
+      if (scene.uvs && insetKept.uvs) scene.uvs.set(insetKept.uvs.subarray(0, insetKept.n * 12), at * 12);
+      scene.triangleCount += insetKept.n;
+      return;
+    }
     const start = scene.triangleCount;
     const shot = live.forward
       ? { eye: follow, aim: along(follow, direction(follow.yaw, follow.pitch), 10) }
@@ -2636,6 +2654,17 @@ export async function createView(canvas) {
     scene.triangleCount = insetTriangles(scene.vertices, start, end, scene.maxTriangles, quad, { a: tapecam.range.a, b: tapecam.range.b, ground: sky ? sky.slice(0, 3) : rgb(PALETTES[paletteName].sky), lift: projector.marks ? 4 : 0 });
     // 🌫️ (The card is told how far off each shape is, for what is in focus: the tape is as far off as the face it is on.)
     if (scene.uvs) { const far = 1 / Math.max(1e-4, (spots[0].depth + spots[2].depth) / 2); for (let t = start; t < scene.triangleCount; t++) { const u = t * 12; scene.uvs[u + 2] = scene.uvs[u + 6] = scene.uvs[u + 10] = far; } }
+    // (Kept for the frames until the next drawing: the buffers grow by half again when too small, and are otherwise reused.)
+    const n = scene.triangleCount - start;
+    if (!insetKept.verts || insetKept.verts.length < n * 18) insetKept.verts = new Float32Array(Math.ceil(n * 1.5) * 18 + 18);
+    insetKept.verts.set(scene.vertices.subarray(start * 18, scene.triangleCount * 18));
+    if (scene.uvs) {
+      if (!insetKept.uvs || insetKept.uvs.length < n * 12) insetKept.uvs = new Float32Array(Math.ceil(n * 1.5) * 12 + 12);
+      insetKept.uvs.set(scene.uvs.subarray(start * 12, scene.triangleCount * 12));
+    }
+    if (!insetKept.quad) insetKept.quad = [{}, {}, {}, {}];
+    for (let i = 0; i < 4; i++) Object.assign(insetKept.quad[i], quad[i]);
+    insetKept.n = n; insetKept.at = clock;
   }
   // A white core and four tapered rays, rooted at the animated barrel tip.
   const muzzleFlare = model(({ tri }) => {
