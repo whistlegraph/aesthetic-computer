@@ -3625,7 +3625,8 @@ export async function createView(canvas) {
           if (ringed) {
             // (It glistens, its yellow going to white and back; and now and then, for a blink, it glitches to cyan and magenta.)
             const beat = now % 1700;
-            lensNow.ring = beat < 120 ? [...rgb(beat < 60 ? 0x00ffff : 0xff3fa4), 1] : [...rgb(Math.floor(now / 220) % 2 ? 0xffffff : 0xffe066), 1];
+            if (focusObject?.id === object.id) lensNow.ring = [...rgb(0x00ffff), 1]; // (aimed at: a steady cyan, the crosshair's own)
+            else lensNow.ring = beat < 120 ? [...rgb(beat < 60 ? 0x00ffff : 0xff3fa4), 1] : [...rgb(Math.floor(now / 220) % 2 ? 0xffffff : 0xffe066), 1];
           }
           if (holder && object.item === 'shoot') {
             const shot = shotFlashes.findLast(f => f.seat === it.holder);
@@ -3664,7 +3665,7 @@ export async function createView(canvas) {
         continue;
       }
       stand(object, 0, 0);
-      if (scanner && focusObject?.id === object.id) draw(outlineOf(object, 2), object.x, object.y || 0, object.z);
+      if (scanner && focusObject?.id === object.id && object.item !== 'shoot') draw(outlineOf(object, 2), object.x, object.y || 0, object.z); // (a gun's highlight is its own lens line: below)
     }
     projector.kept = false;
     for (const b of around)
@@ -4224,7 +4225,7 @@ export async function createView(canvas) {
         ? [
             `${named(focusObject)} locked`,
             ...(pad
-              ? spectator ? ['[RS] cursor / [DH] next', '[X] unlock'] : focusObject.wall
+              ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [X] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
                 : ['hold [B] remove', '[RS] cursor / [DH] next', '[B] [RB] unlock']
               : focusObject.wall
@@ -5593,7 +5594,7 @@ export async function createView(canvas) {
         };
         for (const p of players) if (p && p.alive !== false) mark(p.x, p.y - 0.65, p.z, 0.48, 1);
         for (const [, x, y, z] of heads) mark(x, y, z, 0.58, 0.58);
-        if (focusObject && !lockedOn) {
+        if (focusObject && !lockedOn && focusObject.item !== 'shoot') {
           const item = poses.get(focusObject.id);
           const box = focusObject.box;
           if (box) mark((box.xMin + box.xMax) / 2, (box.yMin + box.yMax) / 2, (box.zMin + box.zMax) / 2,
@@ -5704,7 +5705,8 @@ export async function createView(canvas) {
       // closing in on the centre. Its world box projects to a screen box,
       // padded a little and kept at least as big as the resting reticle.
       let box = null, cursorRegion = null;
-      if (lockedOn && focusObject) {
+      // 🚁 (A drone aimed at a gun: the corners go out round it as round a thing locked on to, so the crosshair says what X will do, as it does over a body. 2026-11-30, @jeffrey: "expand the cross hair … like it is for the avatars".)
+      if (focusObject && (lockedOn || (spectator && focusObject.item === 'shoot' && focusObject.box))) {
         let world = null;
         if (focusObject.box) world = focusObject.box; // (a standing screen, or a thing in another room: its box is told)
         else if (focusObject.wall) {

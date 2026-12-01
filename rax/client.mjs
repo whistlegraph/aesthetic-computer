@@ -1168,6 +1168,14 @@ let freecam = { ...DRONE_HOME };
 // 🌀 Warp: a drone, however far it has flown, jumps back to where drones begin (B, on the keys and on a pad). The picture comes apart on the way out and together again on the way in; it is moved at the middle, when least can be seen.
 const WARP_MS = 700;
 let warp = null; // { at, moved } while one is under way
+// 🛰️ Orbit (2026-11-30, @jeffrey: "after locking on can we have a 'orbit' button"): locked on, a drone's A (O on keys) circles what it is locked on to, at the distance and height it has now, looking at it the while. A stick touched, the lock let go, or A again, and it flies as it was.
+let orbiting = null; // { id, angle, radius, height, at }
+function toggleOrbit() {
+  if (orbiting || seat >= 0 || !lockOn) return void (orbiting = null);
+  const c = spotOf(lockOn.id);
+  if (!c) return;
+  orbiting = { id: lockOn.id, angle: Math.atan2(freecam.x - c.x, freecam.z - c.z), radius: Math.max(1.5, Math.hypot(freecam.x - c.x, freecam.z - c.z)), height: freecam.y - c.y, at: performance.now() };
+}
 function startWarp() {
   if (seat >= 0 || warp || scheme()) return;
   warp = { at: performance.now(), moved: false };
@@ -2652,7 +2660,7 @@ function holding() {
 // What the held item is: 'shoot', 'poke', 'throw' (or null).
 // 🚁 What a drone has locked on to (or looks at), shown where a held gun's card is: a gun drawn as held, greyed, that a drone cannot fire; a thing with a $code, its code. (view.mjs triggerBox.)
 function droneCard() {
-  const target = (lockOn && objects.find((o) => o.id === lockOn.id)) || focusObject;
+  const target = lockOn && objects.find((o) => o.id === lockOn.id); // (only once locked on: aiming over a thing is the crosshair's to say, 2026-11-30)
   if (!target || (target.item !== 'shoot' && !target.code)) return null;
   const it = target.item === 'shoot' ? snapshot?.items?.find((i) => i.id === target.id) : null;
   return { unusable: true, safetyAt: -Infinity, curve: [], value: 0, breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: false, firedAt: -Infinity, shotAt: -Infinity, cool: 300,
@@ -3420,6 +3428,7 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && e.code === 'KeyF' && !e.repeat && !typing()) { if (lockOn || dock || focusObject) pressLock(); else fullScreen(); }
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) startWarp(); // 🌀 (as B does on a pad)
+  if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
   // 🚁 Looking on, V steps back to see your own drone.
   if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeBody();
   else if (seat >= 0 && selfMember?.handle && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
@@ -4473,6 +4482,7 @@ function step(now, xr) {
     gamepad.cancel = false;
     sfx.ringBack();
   }
+  if (seat < 0 && lockOn && gamepad.jump && !radial.open && !prompt.open && !chalkMode) { toggleOrbit(); gamepad.jump = false; } // 🛰️
   if (seat < 0 && gamepad.cancel && !radial.open && !prompt.open && !chalkMode) {
     if (lockOn) selectTarget(null);
     else { startWarp(); gamepad.cancel = false; } // 🌀 with nothing to let go, B warps it home
@@ -4717,6 +4727,23 @@ function step(now, xr) {
       droneRoll -= Math.round(droneRoll / (2 * Math.PI)) * 2 * Math.PI;
       droneRoll += (clamp(-turn * 0.012, -0.3, 0.3) - droneRoll) * (1 - Math.exp(-dt * 3));
       followLook = { yaw, pitch };
+    } else if (orbiting && (orbiting.id !== lockOn?.id || keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD') || Math.abs(gamepad.fwd) > 0.2 || Math.abs(gamepad.right) > 0.2 || Math.abs(gamepad.lookX) > 0.2 || Math.abs(gamepad.lookY) > 0.2)) {
+      orbiting = null; // 🛰️ (let go: the next frame flies as before)
+    } else if (orbiting) {
+      touring = null;
+      const c = spotOf(orbiting.id), dt = Math.min(0.1, elapsed);
+      if (c) {
+        orbiting.angle += dt * Math.min(0.9, 4 / orbiting.radius); // (a lap in about half a minute close in, slower far out)
+        const ease = Math.min(1, (now - orbiting.at) / 900), k = 1 - Math.exp(-dt * (2 + 6 * ease));
+        const to = { x: c.x + Math.sin(orbiting.angle) * orbiting.radius, y: c.y + orbiting.height, z: c.z + Math.cos(orbiting.angle) * orbiting.radius };
+        for (const axis of ['x', 'y', 'z']) freecam[axis] += (to[axis] - freecam[axis]) * k;
+        const dx = c.x - freecam.x, dz = c.z - freecam.z;
+        yaw += (((Math.atan2(dx, dz) * 180 / Math.PI - yaw) % 360 + 540) % 360 - 180) * k;
+        pitch += (Math.atan2(c.y - freecam.y, Math.hypot(dx, dz)) * 180 / Math.PI - pitch) * k;
+        droneRoll *= 1 - k;
+        Object.assign(freecam, { yaw, pitch, vx: 0, vy: 0, vz: 0 });
+        inputAt = now; // (not left to the idle tour)
+      } else orbiting = null;
     } else if (spectatorShot) {
       touring = null;
       const k = 1 - Math.exp(-Math.min(0.1, elapsed) * 3);
