@@ -5385,7 +5385,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     return startTapeAudioLoop(position);
   }
 
-  async function prepareMp4TapeAudio(source, label = "mp4 tape") {
+  async function prepareMp4TapeAudio(video, source, label) {
     const arrayBuffer =
       source instanceof ArrayBuffer
         ? source
@@ -5398,12 +5398,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             })();
     // decodeAudioData detaches the buffer it's given, so hand it a copy and
     // keep the original for later export/upload reuse — one copy, not two.
+    if (mp4PlaybackVideo !== video) return;
     window.tapeAudioArrayBuffer = arrayBuffer;
     const decodeContext =
       audioContext && audioContext.state !== "closed"
         ? audioContext
         : new OfflineAudioContext(1, 1, 48000);
     const decoded = await decodeContext.decodeAudioData(arrayBuffer.slice(0));
+    if (mp4PlaybackVideo !== video) return;
     delete sfxLoaded["tape:audio"];
     sfx["tape:audio"] = decoded;
     console.log(
@@ -13763,7 +13765,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
       // Background scrub-audio decode; hands the soundtrack to Web Audio
       // mid-play once it lands.
-      prepareMp4TapeAudio(mp4Url, "posted MP4")
+      prepareMp4TapeAudio(video, mp4Url, "posted MP4")
         .then((decoded) => {
           if (mp4PlaybackVideo !== video) return; // Superseded by a re-present.
           tapeAudioReady = true;
@@ -17652,7 +17654,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
         // Background soundtrack decode for scrub/loop audio. When it lands,
         // Web Audio takes over from the media element mid-play.
-        prepareMp4TapeAudio(recordedVideoBlob, "fresh compact tape")
+        prepareMp4TapeAudio(video, recordedVideoBlob, "fresh compact tape")
           .then((decoded) => {
             if (mp4PlaybackVideo !== video) return; // Superseded by a re-present.
             tapeAudioReady = true;

@@ -69,6 +69,7 @@ let isExportingAnimWebP = false;
 let isExportingAPNG = false;
 
 let isLoadingTape = false; // Loading a tape from !code
+let tapeRequest = null; // Owned by the current !code visit until leave().
 let tapeLoadPhase = ""; // download, frames, audio
 let tapeLoadProgress = 0; // 0-1
 let tapeLoadMessage = ""; // Status message
@@ -415,8 +416,17 @@ async function createAnimatedWebP(frames, send) {
   }
 }
 
+function meta({ params = [] } = {}) {
+  if (/^![a-z0-9]+$/i.test(params[0])) {
+    return { title: params[0], desc: `Play tape ${params[0]}.` };
+  }
+}
+
 // 🥾 Boot (Runs once before first paint and sim)
 function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
+  tapeRequest?.abort();
+  tapeRequest = null;
+  isLoadingTape = false;
   // Store API references for use in receive() function
   apiJump = jump;
   apiSend = send;
@@ -502,7 +512,9 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
     }
     
     // Fetch tape metadata and load
-    fetch(`/api/get-tape?code=${tapeCode}`)
+    tapeRequest = new AbortController();
+    const { signal } = tapeRequest;
+    fetch(`/api/get-tape?code=${encodeURIComponent(tapeCode)}`, { signal })
       .then(res => {
         if (!res.ok) {
           if (res.status === 404) {
@@ -513,6 +525,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
         return res.json();
       })
       .then(metadata => {
+        if (signal.aborted) return;
         console.log("📊 Tape metadata:", metadata);
         
         // Check if tape is nuked
@@ -539,14 +552,11 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
             content: { code: tapeCode, mp4Url, metadata },
           });
 
-          // No frame download to track — clear the loading overlay shortly.
-          setTimeout(() => {
-            isLoadingTape = false;
-            tapeLoadPhase = "";
-            tapeLoadProgress = 0;
-            tapeLoadMessage = "";
-            requestPaint();
-          }, 300);
+          isLoadingTape = false;
+          tapeLoadPhase = "";
+          tapeLoadProgress = 0;
+          tapeLoadMessage = "";
+          requestPaint();
           return;
         }
 
@@ -570,6 +580,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
         });
       })
       .catch(err => {
+        if (signal.aborted) return;
         console.error("❌ Failed to load tape:", err);
         notice("TAPE NOT FOUND", ["red"]);
         isLoadingTape = false;
@@ -3435,6 +3446,7 @@ function handleSystemMessage({ event: e, rec, needsPaint, jump }) {
   
   // Handle tape:posted callback (successful tape upload)
   if (e.is("tape:posted")) {
+    if (tapeRequest) return true; // An earlier upload can finish during playback.
     if (debug) console.log("✅ Tape posted successfully:", e.content);
     
     const { code, slug } = e.content || {};
@@ -3898,6 +3910,8 @@ function receive(e) {
 
 // Called when leaving the video disk (e.g., pressing escape to go back to prompt)
 function leave({ send, rec }) {
+  tapeRequest?.abort();
+  tapeRequest = null;
   console.log("📼 Leaving video disk - stopping tape playback");
   if (!postedTapeCode) cancelTapeDraft(send);
   // End the presentation properly — otherwise rec.presenting stays true
@@ -3935,7 +3949,7 @@ function leave({ send, rec }) {
   send({ type: "tape:stop" });
 }
 
-export { boot, paint, sim, act, signal, receive, leave };
+export { meta, boot, paint, sim, act, signal, receive, leave };
 
 // 📚 Library (Useful functions used throughout the piece)
 
