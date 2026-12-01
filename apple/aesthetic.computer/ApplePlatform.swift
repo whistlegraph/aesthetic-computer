@@ -487,6 +487,33 @@ extension Image {
         UIApplication.shared.open(url)
         #endif
     }
+
+    // 📤 The system's own share for a link the page hands over (a rax replay's
+    // !code tape): the Mac's share menu at the point the page names, or the
+    // phone's share screen. A web share sheet over a game read as out of place.
+    static func share(_ url: URL, title: String?, at point: CGPoint?, webView: WKWebView) {
+        guard url.scheme?.lowercased() == "https" else { return }
+        let items: [Any] = [url]
+        #if os(macOS)
+        let picker = NSSharingServicePicker(items: items)
+        let bounds = webView.bounds
+        let x = point.map { min(max($0.x, 0), bounds.width) } ?? bounds.midX
+        // (The page counts down from its top; a flipped view does too.)
+        let top = point.map { min(max($0.y, 0), bounds.height) } ?? bounds.midY
+        let y = webView.isFlipped ? top : bounds.height - top
+        picker.show(relativeTo: NSRect(x: x - 1, y: y - 1, width: 2, height: 2), of: webView, preferredEdge: .minY)
+        #else
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = webView
+            let p = point ?? CGPoint(x: webView.bounds.midX, y: webView.bounds.midY)
+            popover.sourceRect = CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)
+        }
+        var top = webView.window?.rootViewController
+        while let shown = top?.presentedViewController { top = shown }
+        top?.present(sheet, animated: true)
+        #endif
+    }
 }
 
 @MainActor final class AppNavigation: ObservableObject {

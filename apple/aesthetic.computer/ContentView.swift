@@ -557,6 +557,17 @@ final class BootStatus: ObservableObject {
             if let urlString = dictionary["body"] as? String, let url = URL(string: urlString) {
                 ApplePlatform.openExternal(url)
             }
+        case "share":
+            guard message.frameInfo.securityOrigin.protocol == "https",
+                  ["aesthetic.computer", "rax.ac", "prompt.ac"].contains(message.frameInfo.securityOrigin.host),
+                  let webView = message.webView,
+                  let body = dictionary["body"] as? [String: Any],
+                  let urlString = body["url"] as? String, let url = URL(string: urlString) else { return }
+            let point: CGPoint? = {
+                guard let x = body["x"] as? Double, let y = body["y"] as? Double, x.isFinite, y.isFinite else { return nil }
+                return CGPoint(x: x, y: y)
+            }()
+            ApplePlatform.share(url, title: body["title"] as? String, at: point, webView: webView)
         default:
             print("Unhandled type: \(type)")
         }

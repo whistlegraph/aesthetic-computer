@@ -3884,6 +3884,9 @@ let reelBusy = false;
 async function saveReelTape(tape) {
   if (reelBusy || !tape?.frames) return;
   if (tape.posted) {
+    // (In the Mac and phone apps their own share opens on it: ApplePlatform.share. The link is copied as well, everywhere, so an app from before the share still does something.)
+    const app = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit?.messageHandlers?.iOSApp;
+    try { app?.postMessage(JSON.stringify({ type: 'share', body: { url: tape.posted.url, title: `rax !${tape.posted.code}` } })); } catch {}
     try { await navigator.clipboard.writeText(tape.posted.url); logNet(`copied ${tape.posted.url.replace('https://', '')}`); sfx.ringMove?.(0); }
     catch { logNet(tape.posted.url.replace('https://', '')); }
     return;
