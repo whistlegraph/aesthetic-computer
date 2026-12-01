@@ -81,6 +81,12 @@ let mp4Playing = true; // best-effort autoplay starts playing
 let mp4Progress = 0; // 0-1, from bios tape:playback-progress
 let mp4BackBtn = null; // Back-to-chat/prompt button for MP4 tapes
 let mp4Grab = null;
+let mp4Track = null;
+
+function tapeTime(seconds) {
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
 
 // Tape info from bios
 let tapeInfo = null; // { frameCount, totalDuration, hasAudio }
@@ -479,6 +485,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
   mp4Playing = true;
   mp4Progress = 0;
   mp4Grab = null;
+  mp4Track = null;
   mp4BackBtn = null;
   isSynthTape = false;
   synthAuto = false;
@@ -780,21 +787,34 @@ function paint({
       ink(255, 200).write("||", { center: "xy" });
       ink(255, 75).box(0, 0, screen.width, screen.height, "inline");
     }
-    // Thin progress bar at the bottom edge, behind the controls.
-    const barH = 2;
-    const barY = screen.height - CONTROL_RAIL_HEIGHT - barH;
-    ink(255, 40).box(0, barY, screen.width, barH);
-    ink(255, 200, 0).box(0, barY, Math.floor(mp4Progress * screen.width), barH);
-    const headX = Math.round(mp4Progress * (screen.width - 3));
-    ink(255, 225, 90).box(headX, barY - 2, 3, barH + 4);
-
     if (!mp4BackBtn) {
-      mp4BackBtn = new ui.TextButton("Back", { left: 6, bottom: 6, screen });
+      mp4BackBtn = new ui.TextButton("Back", { left: 4, bottom: 3, screen });
     }
-    mp4BackBtn.reposition({ left: 6, bottom: 6, screen }, "Back");
+    const railH = mp4BackBtn.height + 6;
+    const top = screen.height - railH;
+    const mid = top + Math.floor(railH / 2);
+    const left = 4 + mp4BackBtn.width + 6;
+    let right = screen.width - 6;
+    ink(16, 16, 18, 225).box(0, top, screen.width, railH);
+    const duration = tapeInfo?.totalDuration;
+    if (duration > 0) {
+      const total = tapeTime(duration);
+      const elapsed = tapeTime(mp4Progress * duration);
+      const clock = `${elapsed} / ${total}`;
+      // Reserve the full clock width for the whole visit so the track stays still.
+      const clockW = api.text.width(`${total} / ${total}`, "MatrixChunky8");
+      if (right - left - clockW > 88) {
+        ink(228).write(clock, { x: right - clockW, y: mid - 4 }, false, undefined, false, "MatrixChunky8");
+        right -= clockW + 7;
+      }
+    }
+    mp4Track = { left, right: Math.max(left + 1, right), top };
+    const head = Math.round(left + (mp4Track.right - left) * mp4Progress);
+    ink(100).box(left, mid - 1, mp4Track.right - left + 1, 3);
+    ink(255, 200, 0).box(left, mid - 1, head - left + 1, 3);
+    ink(255, 225, 90).box(head - 1, mid - 4, 3, 9);
+    mp4BackBtn.reposition({ left: 4, bottom: 3, screen });
     mp4BackBtn.paint(api);
-
-    if (postedTapeCode) hud.label(`!${postedTapeCode}`);
     return true;
   }
 
@@ -1646,7 +1666,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
       (rec?.playing ?? false) ||
       (rec?.recording ?? false) ||
       ((rec?.tapeProgress ?? 0) > 0 && (rec?.tapeProgress ?? 0) < 1) ||
-      postedTapeCode
+      (postedTapeCode && !isMp4Tape)
     ) {
       // Idle playback: the tape video draws on the bios underlay — the
       // overlay chrome (marker, sync, beat blink) runs ~30Hz, cutting the
@@ -1913,7 +1933,7 @@ function act({
 
   // A tap toggles playback. Drag the picture or press the timeline to seek.
   if (isMp4Tape) {
-    if (e.type?.startsWith("tape:mp4-") || e.is("tape:playback-progress")) {
+    if (e.type?.startsWith("tape:mp4-") || e.is("tape:playback-progress") || e.is("tape:info-reply")) {
       receive(e);
       return;
     }
@@ -1931,7 +1951,11 @@ function act({
     }
     const seek = (x, end = false) => {
       if (Number.isFinite(x)) {
-        mp4Progress = Math.max(0, Math.min(1, x / Math.max(1, screen.width - 1)));
+        const track = mp4Grab?.track;
+        const progress = track
+          ? (x - track.left) / (track.right - track.left)
+          : x / Math.max(1, screen.width - 1);
+        mp4Progress = Math.max(0, Math.min(1, progress));
       }
       send({
         type: "recorder:present:seek",
@@ -1940,9 +1964,10 @@ function act({
       triggerRender();
     };
     if (e.is("touch") && !mp4Grab) {
-      const onTimeline = Math.abs(e.y - (screen.height - CONTROL_RAIL_HEIGHT - 1)) <= 6;
-      mp4Grab = { pointer: e.pointer, startX: e.x, seeking: onTimeline };
-      if (onTimeline) seek(e.x);
+      const track = mp4Track && e.y >= mp4Track.top && e.x >= mp4Track.left - 3 &&
+        e.x <= mp4Track.right + 3 ? mp4Track : null;
+      mp4Grab = { pointer: e.pointer, startX: e.x, track, seeking: !!track };
+      if (track) seek(e.x);
     } else if (mp4Grab && e.is("ui:cancel-interactions")) {
       if (mp4Grab.seeking) seek(undefined, true);
       mp4Grab = null;
@@ -3970,6 +3995,7 @@ function leave({ send, rec }) {
   isMp4Tape = false;
   mp4BackBtn = null;
   mp4Grab = null;
+  mp4Track = null;
   synthAuto = false;
   autoScript = null;
   autoSeg = null;

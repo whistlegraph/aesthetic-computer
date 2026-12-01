@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { act, boot, leave, meta, receive } from "../system/public/aesthetic.computer/disks/video.mjs";
+import { act, boot, leave, meta, paint, receive } from "../system/public/aesthetic.computer/disks/video.mjs";
 import { parse } from "../system/public/aesthetic.computer/lib/parse.mjs";
 
 test("a late tape lookup cannot replace the tape that opened after it", async t => {
@@ -69,10 +69,16 @@ test("MP4 drags seek and taps toggle playback", t => {
     ["recorder:present:seek", 0.24, true],
   ]);
 
-  input("touch", 90, 71); // Pressing the timeline seeks immediately.
+  let track;
+  paint({
+    ...api, wipe() {},
+    ink: color => ({ box(x, y, w) { if (color === 100) track = { x, y, w }; } }),
+    ui: { TextButton: class { width = 25; height = 14; paint() {} reposition() {} act() {} } },
+  });
+  input("touch", track.x + (track.w - 1) / 2, track.y + 4); // The hit area extends past the ink.
   input("ui:cancel-interactions");
   assert.deepEqual(sent.splice(0).map(m => [m.content.progress, m.content.scrubEnd]), [
-    [0.9, false], [0.9, true],
+    [0.5, false], [0.5, true],
   ]);
   input("touch", 20, 30);
   input("draw", 21, 30);

@@ -13705,13 +13705,28 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         });
       };
 
-      video.ontimeupdate = () => {
+      const reportPosition = (seconds) => {
         if (mp4PlaybackVideo !== video || !video.duration) return;
-        currentTapePosition = video.currentTime / video.duration;
+        currentTapePosition = seconds / video.duration;
         send({
           type: "tape:playback-progress",
-          content: { progress: video.currentTime / video.duration },
+          content: { progress: currentTapePosition },
         });
+      };
+      if (video.requestVideoFrameCallback) {
+        let lastReport = -Infinity;
+        const onFrame = (now, frame) => {
+          if (mp4PlaybackVideo !== video || !video.isConnected) return;
+          if (now - lastReport >= 30 || video.paused) {
+            lastReport = now;
+            reportPosition(frame.mediaTime);
+          }
+          video.requestVideoFrameCallback(onFrame);
+        };
+        video.requestVideoFrameCallback(onFrame);
+      }
+      video.ontimeupdate = () => {
+        if (!video.requestVideoFrameCallback || video.paused) reportPosition(video.currentTime);
       };
 
       video.onerror = () => {
@@ -13740,6 +13755,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         }
       };
       let resumeAfterDrag = null;
+      let pendingDragTime = null;
+      video.onseeked = () => {
+        if (mp4PlaybackVideo !== video || pendingDragTime === null) return;
+        const target = pendingDragTime;
+        pendingDragTime = null;
+        if (video.currentTime !== target) video.currentTime = target;
+      };
       seekTapePlayback = (
         progress,
         { scrubbing = false, scrubEnd = false, speedScrub = false } = {},
@@ -13752,6 +13774,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         const clamped = Math.max(0, Math.min(1, progress));
         currentTapePosition = clamped;
         const t = clamped * video.duration;
+        // Let the decoder finish one preview, then jump to the latest pointer position.
+        // The release always seeks precisely, even with a preview in flight.
+        if (scrubbing && !scrubEnd && !speedScrub && video.seeking) {
+          pendingDragTime = t;
+          return;
+        }
+        pendingDragTime = null;
         if (
           speedScrub &&
           !scrubEnd &&
