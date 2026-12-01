@@ -1,6 +1,7 @@
 import { poolFloor, poolView } from './pool-view.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { createReleaseBadge, deploySteps } from './ac/lib/release-badge.mjs';
+import { ErrorCorrectLevel } from './qr.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
@@ -239,7 +240,7 @@ import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
 // The QR caption uses fixed glyphs. Only spacing, scale and ink vary per frame.
-const inviteCode = joinCode('https://rax.ac/');
+const inviteCode = joinCode('https://rax.ac/', ErrorCorrectLevel.L);
 // 📱 Signed out, the same corner holds the sign-in code instead (pairing.mjs), and says so (2026-11-30, @jeffrey: "scan to login", in place of the bottom-left code).
 const captionLines = (words, glyphSets) => words.map((word, line) => {
   const glyphs = glyphSets[line];
@@ -1878,7 +1879,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const overlayBounds = new WeakMap();
   let headsetRects = [];
   let wristHitBox = null;
-  let cornerRect = null; // The corner block, in buffer pixels from the top left.
+  let cornerRect = null; // The prompt label, in buffer pixels from the top left.
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
   let natural = null; // 🖥️ The picture's scale last frame before any zoom a camera asked for: what going in to a screen works its own zoom from (dock.mjs).
   let snow = null, snowAt = 0; // The room's falling snow.
@@ -2892,7 +2893,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     braincells = null,
     spending = false,
     served = null,
-    roomName = null,
+    roomName = null, worldPosition = null,
     outputVolume = null,
     consoleMode = false,
     commit = null, deployPhase = 0,
@@ -3025,7 +3026,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(deployPhase ? [{ stage: deployPhase, w: 47, gap: 6 }] : version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
-        ...(micLevel === null ? [] : [{ t: micHint || 'mic', c: 0xd0d4e0, gap: 2 }, { micLevel, w: 15, gap: 6 }]),
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...time.map(([t, c, gap]) => ({ t, c, gap })),
@@ -3040,8 +3040,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       captionText = captionText.slice(captionText.indexOf(' ') + 1);
     }
     while (captionText && smallWidth(captionText) > captionLimit) captionText = captionText.slice(1);
-    const captionBox = !face && clockBox && captionText ? hudPack.reserve('mic caption', 'tr',
-      Math.min(captionLimit, smallWidth(captionText) + 4) * hud.unit, 12 * hud.unit) : null;
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
     const triggerBox = trigger && !bare && !radial && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
@@ -4738,7 +4736,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const handleX = -layoutWidth / 2 + (grid ? paperLeft * orbit : 0) + 10 * hud.unit + bump;
     const handleY = -layoutHeight / 2 + (grid ? paperBottom * orbit : 0) + 19 * hud.unit + bump;
     handleRect = null;
-    let ownTag = null; // Where your own handle ends, for your world position beside it.
+    let ownTag = null; // End of the handle, where its status line starts.
     if (!xr && (members.length || connection || cells)) {
       const width = layoutWidth,
         height = layoutHeight,
@@ -4875,7 +4873,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
             left += (smallWidth(t) + gap) * unit;
           }
         };
-        // (Your own position is in the column beside the face cam.)
         // 🔋 On your own line, after your handle: the machine's battery where the browser tells it. (The time of day stood here too until 2026-11-28: it is with the place now, in the column beside the face cam. Where and when, together.)
         const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
         const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
@@ -5466,14 +5463,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 small(ch, cx, top, 0, unit, ink ?? ((r << 16) | (g << 8) | b), left, right);
               });
               pen += (part.w + part.gap) * unit;
-            } else if (part.micLevel !== undefined) {
-              for (let i = 0; i < 8; i++) {
-                const h = (2 + Math.floor(i / 2)) * unit, x = pen + 2 * i * unit;
-                const ink = i >= 7 ? 0xff8866 : i >= 5 ? 0xffe066 : 0x62d69b;
-                rect(x + unit, foot - unit, 0.000002, unit, h, INK);
-                rect(x, foot, 0, unit, h, i < part.micLevel ? ink : 0x687183);
-              }
-              pen += (part.w + part.gap) * unit;
             } else if (part.symbol) {
               // 🔋🇺🇸 (A symbol stands where the letters do: a letter's top row is the one over `top`, so the battery and the flag, drawn in their own top seven rows, are put one up, on the digits' middle and not one row under it: 2026-11-29, @jeffrey: "the battery up top should be more vertically centered".)
               const head = top + unit;
@@ -5499,61 +5488,59 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats) clockInk = hudBounds(m, W, H);
         projector.overlay(m, W, H);
       }
-      if (captionBox) {
-        const { unit } = hud, x = captionBox.x - W / 2, y = H / 2 - captionBox.y;
-        const mesh = model(({rect: worldRect, small}) => {
-          flip(worldRect)(x, y - captionBox.h, 0.000004, captionBox.w, captionBox.h, 0x181c23);
-          small(captionText, x + captionBox.w / 2, y - 2 * unit, 0, unit, PAPER);
-        });
-        projector.overlay(mesh, W, H);
-      }
       // 📨 Nobody else here: a code to hand someone, that brings them to this room.
       // 📱 Signed out, the corner is the sign-in code instead, whoever else is here: a phone signed in to AC scans it and this screen is theirs (pairing.mjs). It is the only code on the screen then; the face's place bottom left keeps the drone.
-      const login = pair && !face && !scheme ? joinCode(pair.url) : null;
+      const login = pair && !face && !scheme ? joinCode(pair.url, ErrorCorrectLevel.L) : null;
       if ((login || (!others.length && self)) && !scheme) {
-        // 🔬 Micro: where a unit is two of the picture's pixels or more (a large window, a high scale), the code and its words are drawn on a smaller one, six tenths of it, so the corner is a small thing in the corner and not a fifth of the screen. A code's squares are still three of the screen's pixels and up, which a phone reads.
-        // (The sign-in code's squares are larger, three quarters of a unit, to be read from across a room: 2026-11-30, @jeffrey. Where that will not fit, it takes the invite's size.)
-        const micro = hud.unit >= 2 ? Math.max(1, Math.ceil(hud.unit * 0.6)) : hud.unit, cells = login || inviteCode, n = cells?.length || 0;
-        const large = login && hud.unit >= 2 ? Math.max(micro, Math.ceil(hud.unit * 0.75)) : micro;
-        const fits = (u) => ((n + 4) * u) < W * 0.2 && ((n + 22) * u) < H * 0.33;
-        const unit = fits(large) ? large : micro, lines = login ? loginLines : inviteLines;
-        // 🌈 A colour off the wheel, never dark: the code's border and the letters of its word take theirs from it.
-        const wheel = (hue) => {
-          const a = (((hue % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
-          const [r, g, b] = [[1, f, 0], [q, 1, 0], [0, 1, f], [0, q, 1], [f, 0, 1], [1, 0, q]][Math.floor(a) % 6];
-          return (Math.round(70 + 185 * r) << 16) | (Math.round(70 + 185 * g) << 8) | Math.round(70 + 185 * b);
-        };
-        // 📐 (Only where there is room for it: a code a fifth of the screen wide or more, or a third of its height, is left out.)
-        const size = (n + 2) * unit, width = size + 2 * unit, height = size + 20 * unit;
-        if (n && width < W * 0.2 && height < H * 0.33) {
+        const cells = login || inviteCode, n = cells?.length || 0;
+        const unit = hud.unit, rim = 4 * unit, captionH = 23 * unit;
+        // Four white modules on every side. Scale the QR independently of the type.
+        const across = n + 8;
+        const module = Math.min(Math.max(2, Math.ceil(3 * pixel)),
+          Math.floor((W * 0.32 - 2 * rim) / across),
+          Math.floor((H * 0.48 - 2 * rim - captionH) / across));
+        if (n && module >= 1) {
+          const size = across * module, width = size + 2 * rim, height = width + captionH;
           const at = hudPack.reserve('invite', 'tr', width, height);
-          if (login) pairAt = { rect: at }; // (a button too: a click signs in here the ordinary way, pairHit)
+          if (login) pairAt = { rect: at };
           else inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const m = model(({ rect: worldRect }) => {
-            const rect = flip(worldRect), left = at.x + unit - W / 2, top = H / 2 - at.y - unit;
-            rect(left - unit, top - size - 2 * unit, 0.000004, width, size + 2 * unit, INK); // (the code's own shadow, a square down and across, as every letter has)
-            rect(left, top - size, 0.000002, size, size, 0xffffff);
-            cells.forEach((row, r) => row.forEach((dark, c) => dark && rect(left + (c + 1) * unit, top - (r + 2) * unit, 0.000001, unit, unit, 0x10131c)));
-            // 🌈 Round the code, a border of every colour, going round.
-            const side = n + 4, round = (side - 1) * 4;
-            for (let k = 0; k < round; k++) {
-              const e = Math.floor(k / (side - 1)), i = k % (side - 1);
-              const [c, r] = [[i, 0], [side - 1, i], [side - 1 - i, side - 1], [0, side - 1 - i]][e];
-              // 🎰 A sign's border, not a rainbow: every third square is a lamp, lit warm white, and the lamps run round; between them the squares are two colours of the room's own evening (a hot pink and an amber) that change places slowly.
-              const lamp = (k + Math.floor(now / 110)) % 3 === 0, swap = Math.floor(now / 900) % 2;
-              rect(left + (c - 1) * unit, top - r * unit, 0.000002, unit, unit, lamp ? 0xfff3c4 : (k + swap) % 2 ? 0xff2e88 : 0xffb300);
+            const rect = flip(worldRect), left = at.x - W / 2, bottom = H / 2 - at.y - height;
+            const box = (x, y, w, h, color, z) => rect(left + x, bottom + y, z, w, h, color);
+            // Stepped board corners, copper contacts and a recessed white scan field.
+            box(2 * unit, 0, width - 4 * unit, height, 0x336664, 0.000005);
+            box(0, 2 * unit, width, height - 4 * unit, 0x336664, 0.000005);
+            box(2 * unit, unit, width - 4 * unit, height - 2 * unit, 0x172b35, 0.000004);
+            box(unit, 3 * unit, width - 2 * unit, height - 6 * unit, 0x172b35, 0.000004);
+            const qrFoot = captionH + rim;
+            box(rim, qrFoot, size, size, 0xffffff, 0.000002);
+            cells.forEach((row, r) => {
+              for (let c = 0; c < n;) {
+                if (!row[c]) { c++; continue; }
+                const first = c++;
+                while (c < n && row[c]) c++;
+                box(rim + (first + 4) * module, qrFoot + (n + 3 - r) * module,
+                  (c - first) * module, module, 0x10131c, 0.000001);
+              }
+            });
+            for (const edge of [0, width - 2 * unit]) {
+              for (let i = 0; i < 3; i++) box(edge, (7 + i * 4) * unit, 2 * unit, 2 * unit, 0xe7b875, 0.000002);
             }
-            // Both lines span the bordered code on the same pixel grid.
-            const bottom = H / 2 - at.y - at.h;
-            rect(left - unit, bottom, 0.000003, width, 17 * unit, 0x2b1640);
-            for (const { letters, wordWidth, firstLine } of lines) {
-              const slack = width / unit - wordWidth;
-              letters.forEach((pixels, i) => {
-                const offset = Math.round(slack * i / (letters.length - 1));
-                const ink = firstLine ? 0xffe066 : i < 3 ? wheel(i / 3 - now / 1700) : 0xff9bd8;
-                for (const [x, y] of pixels) rect(left + (offset + x) * unit, bottom + y * unit, 0, unit, unit, ink);
-              });
+            // Route a contact on each side to a plated via beside the caption.
+            for (const side of [0, 1]) {
+              const pad = (x, y, w, h, ink) => box(side ? width - (x + w) * unit : x * unit,
+                y * unit, w * unit, h * unit, ink, 0.000001);
+              pad(2, 11, 3, 1, 0x527e79);
+              pad(5, 12, 1, 1, 0x527e79);
+              pad(6, 13, 2, 2, 0xe7b875);
+            }
+            box(rim, captionH, width - 2 * rim, unit, 0x397572, 0.000002);
+            for (const { letters, wordWidth, firstLine } of login ? loginLines : inviteLines) {
+              const x0 = Math.floor((width - wordWidth * unit) / 2) + unit;
+              const ink = firstLine ? 0xa5e5d7 : 0xffce91;
+              for (const letter of letters) for (const [x, y] of letter)
+                box(x0 + x * unit, (3 + y) * unit, unit, unit, ink, 0);
             }
           });
           projector.overlay(m, W, H);
@@ -5654,48 +5641,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('debug-chart', m, W, H);
 
     }
-    // The corner block: the prompt's own pink cursor block at the top left,
-    // where the system label sits on every AC piece (SCREEN.md). A tap on it
-    // goes back to the prompt.
+    // The piece name returns to the prompt. The two lines below locate the body or drone.
     cornerRect = null;
+    let cornerRows = 0;
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
       const { unit } = hud;
       const safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
-      const w = 6 * unit,
-        h = 10 * unit;
-      const left = -W / 2 + safeX,
-        bottom = H / 2 - safeY - h;
+      const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
       const label = [{ text: 'rax', color: THEME.text }];
-      const labelW = spanWidthOf(label, unit);
-      const labelOffset = w + 4 * unit;
-      const hintOffset = labelOffset + labelW + 4 * unit;
+      const labelW = spanWidthOf(label, unit), hintOffset = labelW + 4 * unit;
       const hint = input === 'touch' ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : locked ? '{esc} to use mouse' : '{esc} to prompt', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
       const showHint = hintW > 0 && safeX + hintOffset + hintW + 2 * unit <= (clockBox?.x ?? W - safeX);
-      const buttonW = showHint ? hintOffset + hintW : labelOffset + labelW;
+      const buttonW = showHint ? hintOffset + hintW : labelW, h = 10 * unit;
       cornerRect = input === 'touch'
         ? { x: safeX, y: safeY, w: Math.max(buttonW, 44 * pixel - safeX), h: Math.max(h, 44 * pixel - safeY) }
         : { x: safeX, y: safeY, w: buttonW, h };
+      cornerRows = 1 + Number(!!roomName) + Number(!!worldPosition);
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        const y = H / 2 - safeY - 2 * unit;
-        drawSpans({ rect, text }, label, left + labelOffset + labelW / 2, y, unit, { shadow: INK });
-        if (showHint) drawSpans({ rect, text, small }, hint, left + hintOffset + hintW / 2, y, unit, { shadow: INK, tiny: true });
-        // An outline like the curtain's caret (2026-11-03): its hue drifting
-        // around the edge, each pixel shadowed.
-        const ring = [];
-        const cw = w / unit, ch = h / unit;
-        for (let i = 0; i < cw; i++) ring.push([i, ch - 1]);
-        for (let j = ch - 2; j >= 0; j--) ring.push([cw - 1, j]);
-        for (let i = cw - 2; i >= 0; i--) ring.push([i, 0]);
-        for (let j = 1; j < ch - 1; j++) ring.push([0, j]);
-        ring.forEach(([i, j], k) => {
-          const hue = (k / ring.length + now / 2400) % 1, a = hue * 6, f = a - Math.floor(a), q = 1 - f;
-          const [r, g, b] = [[1, f, 0], [q, 1, 0], [0, 1, f], [0, q, 1], [f, 0, 1], [1, 0, q]][Math.floor(a) % 6];
-          const col = (Math.round(40 + 215 * r) << 16) | (Math.round(40 + 215 * g) << 8) | Math.round(40 + 215 * b);
-          rect(left + i * unit + unit, bottom + j * unit - unit, 0.000003, unit, unit, INK);
-          rect(left + i * unit, bottom + j * unit, 0.000002, unit, unit, col);
-        });
+        drawSpans({ rect, text }, label, left + labelW / 2, y, unit, { shadow: INK });
+        const line = (parts, top, offset = 0) => drawSpans({ rect, text, small }, parts,
+          left + offset + smallSpanWidth(parts, unit) / 2, top, unit, { shadow: INK, tiny: true });
+        if (showHint) line(hint, y, hintOffset);
+        if (roomName) line([{ text: roomName, color: THEME.dim }], y - 10 * unit);
+        if (worldPosition) {
+          const xyz = ['x', 'y', 'z'].map((axis, i) => ({
+            text: (i ? ' ' : '') + axis + ' ' + worldPosition[axis].toFixed(1), color: AXIS[axis],
+          }));
+          line(xyz, y - (roomName ? 19 : 10) * unit);
+        }
       });
       hudOverlay('prompt-button', m, W, H);
     }
@@ -5742,7 +5717,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(m, W, H);
     }
-    const occupiedRows = promptRows + buildLines.length + (cornerRect ? 1 : 0);
+    const occupiedRows = promptRows + buildLines.length + cornerRows;
     if (devLog.length) {
       // A live feed: each step types in a character at a time with a block
       // cursor, its code and commands as sublines beneath it; the stack eases
@@ -5857,7 +5832,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (call) callShown = { text: call, until: now + 450, since: callShown && now < callShown.until ? callShown.since : now };
     if (callShown && now < callShown.until && !bare && !xr && !prompt?.open) {
       const { unit } = hud, safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
-      const left = -W / 2 + safeX + unit, top = H / 2 - safeY - 28 * unit, open = !!call && Math.floor(now / 110) % 2 === 0;
+      const left = -W / 2 + safeX + unit, top = H / 2 - safeY - Math.max(28, cornerRows * 10 + 2) * unit, open = !!call && Math.floor(now / 110) % 2 === 0;
       const lines = callerLines(callShown.text), coming = Math.min(1, (now - callShown.since) / 160); // (it opens from a line, as a set switched on)
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect), S = CALLER_SIZE, shown = Math.max(1, Math.round(S * coming)), from = Math.floor((S - shown) / 2);
@@ -6642,13 +6617,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           row -= 10;
         }
-        let left = x0;
-        for (const [t, c] of !stats ? [] : [['x ' + (camera.x + (place?.x || 0)).toFixed(1), AXIS.x], ['y ' + (camera.y || 0).toFixed(1), AXIS.y], ['z ' + (camera.z + (place?.z || 0)).toFixed(1), AXIS.z]]) {
-          const cx = left + (smallWidth(t) / 2) * unit, cy = y0 + row * unit;
-          small(t, cx + unit, cy - unit, 0.000002, unit, INK);
-          small(t, cx, cy, 0, unit, c);
-          left += (smallWidth(t) + 6) * unit;
-        }
       });
       hudOverlay('drone-status', m, W, H);
     }
@@ -6686,13 +6654,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // starts the next column beside, so nothing here lies on anything
         // else whatever is shown (2026-11-27). A line is one 8-row box of
         // small() glyphs; `left` and `top` are in the cam's own pixels.
-        // (Two clear rows between lines and four clear columns between columns: three lines of eight in the cam's twenty-eight rows.)
-        // (With all four to show, the tiny figures among them, the column starts seven rows over the cam's top, so the fourth stands under the third and not beside it. A line may say it is shorter than eight rows: the figures are five.)
-        const lift = me && !stats && !clockBox && Number.isFinite(braincells) && Number.isFinite(deaths) ? 7 : 0;
-        const side = createPack(4096, 28 + lift, { safeX: 0, safeY: 0, gap: 2, reach: 1 });
-        const line = (id, width, draw, tall = 8) => {
-          const r = side.reserve(id, 'tl', Math.ceil(width) + 2, tall);
-          draw(29 + r.x, 26 + lift - r.y + (tall < 8 ? 2 : 0)); // (a short line's figures are drawn three rows under what it is handed, as the letters' are one: handed two higher, they stand in their own five rows. They were handed three lower, and lay on the line under them: 2026-11-28.)
+        const side = createPack(4096, 28, { safeX: 0, safeY: 0, gap: 2, reach: 1 });
+        const line = (id, width, draw) => {
+          const r = side.reserve(id, 'tl', Math.ceil(width) + 2, 8);
+          draw(29 + r.x, 26 - r.y);
         };
         const word = (t, left, top, color) => {
           const cx = x0 + (left + smallWidth(t) / 2) * unit, cy = y0 + top * unit;
@@ -6720,22 +6685,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
             word(ping, left + 13, top, pingColor);
             if (served) word(served, left + 13 + smallWidth(ping) + 5, top, 0x8b90a0);
           });
-        }
-        // 📍 (Under the connection's line, where the room's own place on the earth is said: where in the room you stand.)
-        if (me && !stats) {
-          const ROWS = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 7, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7], 6: [7, 4, 7, 5, 7], 7: [7, 1, 1, 1, 1], 8: [7, 5, 7, 5, 7], 9: [7, 5, 7, 1, 7], '-': [0, 0, 7, 0, 0], '.': [0, 0, 0, 0, 1] };
-          const wide = (t) => [...t].reduce((w, ch) => w + (ch === '.' ? 2 : 4), -1);
-          const parts = [[(me.x + (place?.x || 0)).toFixed(1), AXIS.x], [(me.y || 0).toFixed(1), AXIS.y], [(me.z + (place?.z || 0)).toFixed(1), AXIS.z]];
-          line('place', parts.reduce((w, [t]) => w + wide(t) + 4, -4), (left, top) => {
-            for (const [t, c] of parts) {
-              for (const ch of t) {
-                const rows = ROWS[ch] || ROWS['-'], w = ch === '.' ? 1 : 3;
-                rows.forEach((bits, r) => { for (let col = 0; col < w; col++) if (bits & (1 << (w - 1 - col))) { px(left + col + 1, top - 4 - r, 1, 1, INK, 0.000002); px(left + col, top - 3 - r, 1, 1, c); } }); // (each figure over its shadow, as the letters are)
-                left += w + 1;
-              }
-              left += 3;
-            }
-          }, 7); // (its five rows and two clear under them: the letters of the line below rise a row over their own box)
         }
         // Braincells: a pixel brain and the count, in purple; exact, with thousands separators.
         if (Number.isFinite(braincells)) {
@@ -6775,15 +6724,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           line('deaths', 9 + smallWidth(n), (left, top) => {
             icon(['.#.#.', '.###.', '#.#.#', '#####', '.###.'], left + 1, top, 0xe6e6ee); // (drawn foot first, as the brain is)
             word(n, left + 9, top, 0xe6e6ee);
-          });
-        }
-        // 📍 The space you are in and where you stand in it, in metres, each
-        // axis in its colour.
-        // (In full with the debugging layer only, since 2026-11-28: the lines stood over the gun in hand. Without it, where you stand is three numbers in the smallest figures there are, three pixels wide and five tall, each in its axis's colour and no letter beside it. The time of day is in the top right corner: clockFace.)
-        if (me && stats) {
-          const parts = [...(roomName ? [[roomName, 0xd0d4e0]] : []), ['x ' + (me.x + (place?.x || 0)).toFixed(1), AXIS.x], ['y ' + (me.y || 0).toFixed(1), AXIS.y], ['z ' + (me.z + (place?.z || 0)).toFixed(1), AXIS.z]];
-          line('place', parts.reduce((w, [t]) => w + smallWidth(t) + 6, -6), (left, top) => {
-            for (const [t, c] of parts) { word(t, left, top, c); left += smallWidth(t) + 6; }
           });
         }
         // The health bar under it, in health colours.
@@ -6838,17 +6778,34 @@ export async function createView(canvas, onSubmit, onRainHits) {
         px(0, -3, Math.max(0, Math.round((24 * hp) / 100)), 2, hc);
       });
       hudOverlay('avatar', m, W, H);
-      if (captionText) {
-        const bx = x0 - unit, by = y0 + S + 8 * unit, width = (smallWidth(captionText) + 8) * unit;
-        const bubble = model(({ rect: box, small }) => {
-          const rect = flip(box);
-          rect(bx - unit, by - unit, 0.000004, width + 2 * unit, 13 * unit, INK);
-          rect(bx, by, 0.000002, width, 11 * unit, 0xe1fbf7);
-          for (let i = 0; i < 3; i++) rect(bx + (6+i)*unit, by - (i+1)*unit, 0, (5-i)*unit, unit, 0xe1fbf7);
-          small(captionText, bx + width / 2, by + 9 * unit, 0, unit, INK);
-        });
-        hudOverlay('speech', bubble, W, H);
-      }
+    }
+    // Sound belongs to the local profile, in the same place for a body and a drone.
+    if (!bare && (micLevel !== null || captionText)) {
+      const { unit } = hud;
+      const left = handleX, portrait = face || (!scheme && camera && !me);
+      const foot = handleY + (portrait ? 37 : 8) * unit;
+      const mesh = model(({ rect: box, small }) => {
+        const rect = flip(box);
+        if (micLevel !== null) {
+          const label = micHint || 'mic', cx = left + smallWidth(label) * unit / 2;
+          small(label, cx + unit, foot + 5 * unit, 0.000002, unit, INK);
+          small(label, cx, foot + 6 * unit, 0, unit, 0xd0d4e0);
+          for (let i = 0; i < 8; i++) {
+            const h = (2 + Math.floor(i / 2)) * unit, x = left + (smallWidth(label) + 4 + 2 * i) * unit;
+            const ink = i >= 7 ? 0xff8866 : i >= 5 ? 0xffe066 : 0x62d69b;
+            rect(x + unit, foot - unit, 0.000002, unit, h, INK);
+            rect(x, foot, 0, unit, h, i < micLevel ? ink : 0x687183);
+          }
+        }
+        if (captionText) {
+          const bottom = foot + (micLevel === null ? 1 : 11) * unit, width = (smallWidth(captionText) + 8) * unit;
+          rect(left - unit, bottom - unit, 0.000004, width + 2 * unit, 13 * unit, INK);
+          rect(left, bottom, 0.000002, width, 11 * unit, 0xe1fbf7);
+          for (let i = 0; i < 3; i++) rect(left + (6+i)*unit, bottom - (i+1)*unit, 0, (5-i)*unit, unit, 0xe1fbf7);
+          small(captionText, left + width / 2, bottom + 9 * unit, 0, unit, INK);
+        }
+      });
+      hudOverlay('profile-mic', mesh, W, H);
     }
     // ❄️ Snow falling into the open room (2026-11-03): small camera-facing
     // flakes in a volume over and around the room, depth-tested against the

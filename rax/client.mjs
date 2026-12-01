@@ -39,7 +39,7 @@ import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, 
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam, FLOOR } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
-import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull } from './lattice.mjs';
+import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, bikeButtons, tapSteer } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
@@ -5542,6 +5542,11 @@ function step(now, xr) {
   }
   const outputVolume = volumeHud.frame(now);
   if (outputVolume?.tick && sheetOpen && !document.hidden) sfx.volumeTick(outputVolume.percent, outputVolume.tick);
+  const body = held || (seat >= 0 ? player : null);
+  const here = body ? displayed || body : freecam;
+  const roomCube = cubeFromKey(room);
+  const middle = roomCube && cubeMiddle(roomCube);
+  const scale = roomCube ? PER ** roomCube.level : 1;
   view.render({
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),
@@ -5656,7 +5661,12 @@ function step(now, xr) {
       ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0)
       : null,
     served: ws?.url ? servedFrom(new URL(ws.url)) : null, // 🏙️ the city (or host) this room's socket is on, beside the ping
-    roomName: room === HOME_ROOM ? cubeFull(ORIGIN) : room, // 📍 the space you are in, on the line under the braincells: a cube by its numbers (level:x,y,z), a room by its name
+    roomName: roomCube ? cubeFull(roomCube) : room === 'lobby' ? 'plaza' : room,
+    worldPosition: here && {
+      x: here.x * scale + (middle?.x ?? -(sky?.dx || 0)),
+      y: (here.y + (body ? lift : 0)) * scale + (middle?.y ?? -(sky?.dy || 0)),
+      z: here.z * scale + (middle?.z ?? -(sky?.dz || 0)),
+    },
     battery,
     outputVolume,
     micLevel: macMic ? macMic.read(now) : micLevel,

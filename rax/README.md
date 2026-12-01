@@ -27,7 +27,7 @@ In flight, an arc from your feet predicts up to one second with your current hea
 The landing ring and signed crosshair readout show the projected horizontal speed change since takeoff.
 Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera look, frame timing, and network latency use real time.
 
-On Mac, entering Rax shows an eight-bar mic meter beside the clock and requests the default
+On Mac, entering Rax shows an eight-bar mic meter above your avatar or drone portrait and requests the default
 system input. Allow microphone access to see live levels. **M** turns the meter input off or on.
 Leaving the world or hiding the page releases the mic.
 
@@ -57,7 +57,7 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 **Quest.** Open Rax from the prompt in Quest Browser. Tap the bottom-right pixel goggles marked **VR** for full immersion or **MR** for passthrough. Select or draw a Roomscale boundary on your Quest before entering MR. Rax uses the play area reported by the headset for both drone and character tracking. In MR, the sky opens onto your room and the world draws at 66% opacity. Buttons appear for the modes your browser offers. Allow hand tracking to touch and drag AC screens with your fingertips. Pinch your left thumb and middle finger together away from a screen to move where you’re looking, then release to stop. With Touch controllers, move with the left stick, snap-turn with the right, jump with A on foot, and point and squeeze the trigger to press a screen. End the session from the headset menu to return to Rax.
 
-**Touch.** Drag on the left to move. Drag on the right or turn your phone to look. If the browser asks for motion access after your first touch, allow it to use gyro look. Touch or drag directly on a screen. Each finger controls its own contact, so you can hold one note on a kiosk while sliding another. Tap the colored block at the upper left to return to the prompt.
+**Touch.** Drag on the left to move. Drag on the right or turn your phone to look. If the browser asks for motion access after your first touch, allow it to use gyro look. Touch or drag directly on a screen. Each finger controls its own contact, so you can hold one note on a kiosk while sliding another. Tap the rax label at the upper left to return to the prompt.
 
 The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
@@ -596,11 +596,11 @@ is silent until then.
 
 Hosted, the client says `rax:sheet:hello` when its script has run and
 `rax:sheet:leave` when the player goes back: Escape with nothing open and
-the mouse already free, or a tap on the corner block at the top left (the
+the mouse already free, or a tap on the rax label at the top left (the
 system's label on every AC piece, SCREEN.md). The host answers with
 `{ type: "rax:sheet", open }` as the paper moves. Back in the browser closes
 the world too; the open world is one history entry at `/rax/`. Standalone,
-the corner block goes to the homepage.
+the rax label goes to the homepage.
 
 ## Toward unirax
 

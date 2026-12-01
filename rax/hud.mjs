@@ -1,16 +1,17 @@
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 
 const codes = new Map();
-export function joinCode(url) {
+export function joinCode(url, correction = ErrorCorrectLevel.M) {
   if (!url) return null;
   try {
     const parsed = new URL(url);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
-    if (!codes.has(url)) {
+    const key = correction + ":" + url;
+    if (!codes.has(key)) {
       if (codes.size >= 8) codes.clear();
-      codes.set(url, qrcode(url, { errorCorrectLevel: ErrorCorrectLevel.M }).modules);
+      codes.set(key, qrcode(url, { errorCorrectLevel: correction }).modules);
     }
-    return codes.get(url);
+    return codes.get(key);
   } catch {
     return null;
   }
