@@ -25,6 +25,11 @@ export function directionalCruiseTarget(rate, motion = 0) {
   return signal < 0 ? -1 : 1;
 }
 
+// A 35 ms response keeps release momentum consistent across pointer sample rates.
+export function smoothScratchRate(previous, measured, elapsedSeconds) {
+  return easeRateToward(previous, measured, Math.exp(-elapsedSeconds / 0.035));
+}
+
 export function easeRateToward(rate, target, retention) {
   return target + (rate - target) * retention;
 }

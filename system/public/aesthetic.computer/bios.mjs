@@ -1758,6 +1758,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const AUDIO_RESUME_STUCK_MS = 1500;
   let dawAudioResumed = false; // Track if we've already auto-resumed AudioContext for DAW mode
   let tapeSyncPosition = null; // Position to sync tape audio to (0-1), set by video piece
+  let tapeVoiceSpeed = 1; // Signed playback speed of the shared tape voice.
   let currentTapePosition = 0; // Current tape playback position (0-1), updated by main loop
   
   // Make resume timestamps accessible globally
@@ -4341,7 +4342,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // 📼 If a tape is mid-presentation its soundtrack has been silent —
         // audio decode happens before the worklet exists (cold tape loads).
         // Start it now from the current playhead.
-        if (sfx["tape:audio"] && typeof seekTapePlayback === "function") {
+        if (sfx["tape:audio"] && typeof seekTapePlayback === "function" &&
+          (!mp4PlaybackVideo?.paused || mp4DrivenVideo === mp4PlaybackVideo)) {
           Object.keys(sfxPlaying).forEach((id) => {
             if (id.startsWith("tape:audio_")) {
               sfxPlaying[id]?.kill();
@@ -4349,6 +4351,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             }
           });
           startTapeAudioLoop(currentTapePosition || 0);
+          if (mp4PlaybackVideo) mp4PlaybackVideo.muted = true;
           console.log(
             "🎵 📼 Tape audio started on worklet-ready at",
             (currentTapePosition || 0).toFixed(3),
@@ -5281,7 +5284,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     const id = "tape:audio_" + performance.now();
     playSfx(id, "tape:audio", { loop: true }).then(() => {
       const pos = Math.max(0, Math.min(1, fromPosition || 0));
-      if (pos > 0) sfxPlaying[id]?.update({ samplePosition: pos });
+      sfxPlaying[id]?.update({ samplePosition: pos, sampleSpeed: tapeVoiceSpeed });
     });
     return id;
   }
@@ -5383,6 +5386,125 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return null;
     }
     return startTapeAudioLoop(position);
+  }
+
+  function bindVideoTapeTransport(video, send, present) {
+    let tapeAudioReady = false;
+    if (present) video.dataset.tapeTransport = "shared";
+    const reportPosition = (seconds) => {
+      if (mp4PlaybackVideo !== video || !video.duration) return;
+      currentTapePosition = seconds / video.duration;
+      send({
+        type: present ? "recorder:present-progress" : "tape:playback-progress",
+        content: present ? currentTapePosition : { progress: currentTapePosition },
+      });
+    };
+    if (video.requestVideoFrameCallback) {
+      let lastReport = -Infinity;
+      const onFrame = (now, frame) => {
+        if (mp4PlaybackVideo !== video || !video.isConnected) return;
+        if (now - lastReport >= 30 || video.paused) {
+          lastReport = now;
+          reportPosition(frame.mediaTime);
+        }
+        video.requestVideoFrameCallback(onFrame);
+      };
+      video.requestVideoFrameCallback(onFrame);
+    }
+    video.ontimeupdate = () => {
+      if (!video.requestVideoFrameCallback || video.paused) reportPosition(video.currentTime);
+    };
+
+    video.onplay = video.onpause = () => {
+      if (mp4PlaybackVideo === video && mp4DrivenVideo !== video) {
+        const playing = present ? "recorder:present-playing" : "tape:mp4-playing";
+        const paused = present ? "recorder:present-paused" : "tape:mp4-paused";
+        send({ type: video.paused ? paused : playing });
+      }
+    };
+
+    stopTapePlayback = () => {
+      mp4DrivenVideo = undefined;
+      stopTapeAudioLoops();
+      try { video.pause(); } catch {}
+    };
+    pauseTapePlayback = () => {
+      mp4DrivenVideo = undefined;
+      if (present && video.paused) send({ type: "recorder:present-paused" });
+      stopTapeAudioLoops();
+      video.pause();
+    };
+    resumeTapePlayback = () => {
+      mp4DrivenVideo = undefined;
+      video.playbackRate = 1;
+      const progress = video.duration > 0 ? video.currentTime / video.duration : 0;
+      video.play().catch(() => {});
+      if (tapeAudioReady && startPreparedTapeAudio(progress)) {
+        video.muted = true; // Web Audio owns the soundtrack from here.
+      }
+    };
+    let resumeAfterDrag = null;
+    let pendingDragTime = null;
+    video.onseeked = () => {
+      if (mp4PlaybackVideo !== video || pendingDragTime === null) return;
+      const target = pendingDragTime;
+      pendingDragTime = null;
+      if (video.currentTime !== target) video.currentTime = target;
+    };
+    seekTapePlayback = (
+      progress,
+      { scrubbing = false, scrubEnd = false, speedScrub = false } = {},
+    ) => {
+      if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+      if (present && speedScrub && mp4DrivenVideo !== video) {
+        mp4DrivenVideo = video;
+        // The shared transport now supplies each frame. Keep the worklet voice running.
+        video.pause();
+        if (tapeAudioReady && !Object.keys(sfxPlaying).some(id => id.startsWith("tape:audio_"))) {
+          startPreparedTapeAudio(progress);
+        }
+      }
+      if (scrubbing && !speedScrub && resumeAfterDrag === null) {
+        resumeAfterDrag = !video.paused;
+        pauseTapePlayback();
+      }
+      const clamped = Math.max(0, Math.min(1, progress));
+      currentTapePosition = clamped;
+      const t = clamped * video.duration;
+      // Let the decoder finish one preview, then jump to the latest pointer position.
+      // The release always seeks precisely, even with a preview in flight.
+      if ((scrubbing || speedScrub) && !scrubEnd && video.seeking) {
+        pendingDragTime = t;
+        return;
+      }
+      pendingDragTime = null;
+      if (Math.abs(video.currentTime - t) > 0.0001) video.currentTime = t;
+      if (scrubEnd && mp4DrivenVideo === video) {
+        resumeTapePlayback();
+        return;
+      }
+      if (scrubEnd && resumeAfterDrag !== null) {
+        if (resumeAfterDrag) resumeTapePlayback();
+        resumeAfterDrag = null;
+        return;
+      }
+      if (
+        !speedScrub &&
+        tapeAudioReady &&
+        !video.paused &&
+        (scrubEnd || !scrubbing)
+      ) {
+        if (startPreparedTapeAudio(clamped)) video.muted = true;
+      }
+    };
+
+    return function audioPrepared() {
+      tapeAudioReady = true;
+      if (mp4DrivenVideo === video || !video.paused) {
+        const progress = video.duration > 0 ? video.currentTime / video.duration : 0;
+        if (startPreparedTapeAudio(progress)) video.muted = true;
+      }
+    };
   }
 
   async function prepareMp4TapeAudio(video, source, label) {
@@ -6653,6 +6775,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   //  willReadFrequently: true,
   // });
   let tapeManager; // Multi-tape manager for smooth transitions (tv.mjs)
+  let mp4DrivenVideo; // The scrub solver supplies frames while this element is paused.
   let mp4PlaybackVideo; // DOM <video> for kind:"mp4" tape playback (camera-roll clips)
 
     async function reinitAudioSystem(options = {}) {
@@ -13660,7 +13783,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // the (transparent) AC canvas overlays it — same layering the camera uses.
     if (type === "tape:play-mp4") {
       console.log("📼 Playing MP4 tape:", content);
-      const { mp4Url } = content || {};
+      const { mp4Url, present = false } = content || {};
       if (!mp4Url) {
         send({ type: "tape:error", content: "No mp4Url for MP4 tape" });
         return;
@@ -13685,7 +13808,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // Play immediately off the streaming <video>; the scrub-audio decode
       // below re-downloads and decodes the whole file, which scales with
       // length and must never gate first playback.
-      let tapeAudioReady = false;
       video.muted = false; // Falls back to muted if unmuted autoplay is refused.
       video.controls = false;
       video.preload = "auto";
@@ -13705,106 +13827,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         });
       };
 
-      const reportPosition = (seconds) => {
-        if (mp4PlaybackVideo !== video || !video.duration) return;
-        currentTapePosition = seconds / video.duration;
-        send({
-          type: "tape:playback-progress",
-          content: { progress: currentTapePosition },
-        });
-      };
-      if (video.requestVideoFrameCallback) {
-        let lastReport = -Infinity;
-        const onFrame = (now, frame) => {
-          if (mp4PlaybackVideo !== video || !video.isConnected) return;
-          if (now - lastReport >= 30 || video.paused) {
-            lastReport = now;
-            reportPosition(frame.mediaTime);
-          }
-          video.requestVideoFrameCallback(onFrame);
-        };
-        video.requestVideoFrameCallback(onFrame);
-      }
-      video.ontimeupdate = () => {
-        if (!video.requestVideoFrameCallback || video.paused) reportPosition(video.currentTime);
-      };
-
+      const audioPrepared = bindVideoTapeTransport(video, send, present);
       video.onerror = () => {
         console.error("📼 MP4 tape failed to load:", mp4Url);
         send({ type: "tape:error", content: "MP4 tape failed to load" });
-      };
-      video.onplay = video.onpause = () => {
-        if (mp4PlaybackVideo === video) {
-          send({ type: video.paused ? "tape:mp4-paused" : "tape:mp4-playing" });
-        }
-      };
-
-      stopTapePlayback = () => {
-        stopTapeAudioLoops();
-        try { video.pause(); } catch {}
-      };
-      pauseTapePlayback = () => {
-        stopTapeAudioLoops();
-        video.pause();
-      };
-      resumeTapePlayback = () => {
-        const progress = video.duration > 0 ? video.currentTime / video.duration : 0;
-        video.play().catch(() => {});
-        if (tapeAudioReady && startPreparedTapeAudio(progress)) {
-          video.muted = true; // Web Audio owns the soundtrack from here.
-        }
-      };
-      let resumeAfterDrag = null;
-      let pendingDragTime = null;
-      video.onseeked = () => {
-        if (mp4PlaybackVideo !== video || pendingDragTime === null) return;
-        const target = pendingDragTime;
-        pendingDragTime = null;
-        if (video.currentTime !== target) video.currentTime = target;
-      };
-      seekTapePlayback = (
-        progress,
-        { scrubbing = false, scrubEnd = false, speedScrub = false } = {},
-      ) => {
-        if (!Number.isFinite(video.duration) || video.duration <= 0) return;
-        if (scrubbing && !speedScrub && resumeAfterDrag === null) {
-          resumeAfterDrag = !video.paused;
-          pauseTapePlayback();
-        }
-        const clamped = Math.max(0, Math.min(1, progress));
-        currentTapePosition = clamped;
-        const t = clamped * video.duration;
-        // Let the decoder finish one preview, then jump to the latest pointer position.
-        // The release always seeks precisely, even with a preview in flight.
-        if (scrubbing && !scrubEnd && !speedScrub && video.seeking) {
-          pendingDragTime = t;
-          return;
-        }
-        pendingDragTime = null;
-        if (
-          speedScrub &&
-          !scrubEnd &&
-          typeof video.fastSeek === "function"
-        ) {
-          // Mid-scrub: nearest-keyframe seek — constant-time no matter how
-          // long the tape is. The precise seek lands at scrub end.
-          video.fastSeek(t);
-        } else {
-          video.currentTime = t;
-        }
-        if (scrubEnd && resumeAfterDrag !== null) {
-          if (resumeAfterDrag) resumeTapePlayback();
-          resumeAfterDrag = null;
-          return;
-        }
-        if (
-          !speedScrub &&
-          tapeAudioReady &&
-          !video.paused &&
-          (scrubEnd || !scrubbing)
-        ) {
-          if (startPreparedTapeAudio(clamped)) video.muted = true;
-        }
       };
 
       // Background scrub-audio decode; hands the soundtrack to Web Audio
@@ -13812,7 +13838,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       prepareMp4TapeAudio(video, mp4Url, "posted MP4")
         .then((decoded) => {
           if (mp4PlaybackVideo !== video) return; // Superseded by a re-present.
-          tapeAudioReady = true;
+          audioPrepared();
           send({
             type: "tape:audio-context-state",
             content: {
@@ -13821,13 +13847,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               duration: decoded.duration,
             },
           });
-          if (!video.paused) {
-            const progress =
-              Number.isFinite(video.duration) && video.duration > 0
-                ? video.currentTime / video.duration
-                : 0;
-            if (startPreparedTapeAudio(progress)) video.muted = true;
-          }
         })
         .catch((error) => {
           console.warn("📼 Posted MP4 audio decode failed; using media element audio:", error);
@@ -13842,7 +13861,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         });
       });
 
-      send({ type: "tape:mp4-ready", content: { mp4Url, playing: !video.paused } });
+      if (present) {
+        send({ type: "recorder:presented" });
+        send({ type: video.paused ? "recorder:present-paused" : "recorder:present-playing" });
+      } else send({ type: "tape:mp4-ready", content: { mp4Url, playing: !video.paused } });
       return;
     }
 
@@ -13890,6 +13912,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     // 📼 Stop tape playback (when leaving video disk)
     if (type === "tape:stop") {
+      tapeVoiceSpeed = 1;
       console.log("📼 Stopping tape playback");
       stopTapePlayback?.();
       tapeManager?.cleanup();
@@ -14329,6 +14352,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "tape:audio-rate") {
+      tapeVoiceSpeed = Number.isFinite(content) ? content : 1;
       // Absolute playback rate for the tape audio — drift-proof, unlike
       // accumulating relative shifts against a piece-side estimate.
       const tapeAudioId = Object.keys(sfxPlaying).find((id) =>
@@ -14337,7 +14361,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (tapeAudioId && sfxPlaying[tapeAudioId]) {
         const rate = typeof content === "number" ? content : 1;
         sfxPlaying[tapeAudioId].update({ sampleSpeed: rate });
-      } else if (mp4PlaybackVideo) {
+      } else if (mp4PlaybackVideo && !mp4PlaybackVideo.dataset.tapeTransport) {
         const rate = typeof content === "number" ? content : 1;
         if (rate > 0) {
           mp4PlaybackVideo.preservesPitch = false;
@@ -17562,12 +17586,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         compactPlaybackUrl &&
         mp4PlaybackVideo.src === compactPlaybackUrl
       ) {
-        if (!content?.noplay && mp4PlaybackVideo.paused) {
+        if (!content?.noplay && mp4PlaybackVideo.paused && mp4DrivenVideo !== mp4PlaybackVideo) {
           mp4PlaybackVideo.play().catch(() => {});
         }
         send({ type: "recorder:presented" });
         send({
-          type: mp4PlaybackVideo.paused
+          type: mp4PlaybackVideo.paused && mp4DrivenVideo !== mp4PlaybackVideo
             ? "recorder:present-paused"
             : "recorder:present-playing",
         });
@@ -17578,7 +17602,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // Present instantly — audio decoding scales with tape length, so it
         // runs in the background below and must never gate first playback.
         // Until the decoded soundtrack lands, the media element carries audio.
-        let tapeAudioReady = false;
         stopTapePlayback?.();
         underlayFrame?.remove();
         underlayFrame = document.createElement("div");
@@ -17604,63 +17627,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             recordedVideoSource === "canvas" ? "pixelated" : "auto"
           };`;
 
-        let playbackFrame = 0;
-        const transmitProgress = () => {
-          if (mp4PlaybackVideo !== video || !video.isConnected) return;
-          if (Number.isFinite(video.duration) && video.duration > 0) {
-            currentTapePosition = video.currentTime / video.duration;
-            send({
-              type: "recorder:present-progress",
-              content: video.currentTime / video.duration,
-            });
-          }
-          playbackFrame = requestAnimationFrame(transmitProgress);
-        };
-
-        stopTapePlayback = () => {
-          cancelAnimationFrame(playbackFrame);
-          stopTapeAudioLoops();
-          try { video.pause(); } catch {}
-        };
-        pauseTapePlayback = () => {
-          stopTapeAudioLoops();
-          video.pause();
-        };
-        resumeTapePlayback = () => {
-          const progress = video.duration > 0 ? video.currentTime / video.duration : 0;
-          video.play().catch(() => {});
-          if (tapeAudioReady && startPreparedTapeAudio(progress)) {
-            video.muted = true; // Web Audio owns the soundtrack from here.
-          }
-        };
-        seekTapePlayback = (
-          progress,
-          { scrubbing = false, scrubEnd = false, speedScrub = false } = {},
-        ) => {
-          if (!Number.isFinite(video.duration) || video.duration <= 0) return;
-          const clamped = Math.max(0, Math.min(1, progress));
-          currentTapePosition = clamped;
-          const t = clamped * video.duration;
-          if (
-            (speedScrub || scrubbing) &&
-            !scrubEnd &&
-            typeof video.fastSeek === "function"
-          ) {
-            // Mid-scrub: nearest-keyframe seek — constant-time no matter how
-            // long the tape is. The precise seek lands at scrub end.
-            video.fastSeek(t);
-          } else {
-            video.currentTime = t;
-          }
-          if (
-            !speedScrub &&
-            tapeAudioReady &&
-            !video.paused &&
-            (scrubEnd || !scrubbing)
-          ) {
-            if (startPreparedTapeAudio(clamped)) video.muted = true;
-          }
-        };
+        const audioPrepared = bindVideoTapeTransport(video, send, true);
 
         video.onloadedmetadata = () => {
           const duration = Number.isFinite(video.duration)
@@ -17687,8 +17654,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             },
           });
         };
-        video.onplay = () => send({ type: "recorder:present-playing" });
-        video.onpause = () => send({ type: "recorder:present-paused" });
         video.onerror = () => {
           console.error("Compact video tape failed to load");
           send({ type: "recorder:presented:failure" });
@@ -17699,7 +17664,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         prepareMp4TapeAudio(video, recordedVideoBlob, "fresh compact tape")
           .then((decoded) => {
             if (mp4PlaybackVideo !== video) return; // Superseded by a re-present.
-            tapeAudioReady = true;
+            audioPrepared();
             send({
               type: "recorder:compact",
               content: {
@@ -17717,13 +17682,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 duration: decoded.duration,
               },
             });
-            if (!video.paused) {
-              const progress =
-                Number.isFinite(video.duration) && video.duration > 0
-                  ? video.currentTime / video.duration
-                  : 0;
-              if (startPreparedTapeAudio(progress)) video.muted = true;
-            }
           })
           .catch((error) => {
             console.warn(
@@ -17752,7 +17710,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         wrapper.style.background = "transparent";
 
         send({ type: "recorder:presented" });
-        playbackFrame = requestAnimationFrame(transmitProgress);
         if (!content?.noplay) {
           video.play().catch(() => {
             // Unmuted autoplay can be refused once the tap's gesture window

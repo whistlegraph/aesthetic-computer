@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { act, boot, leave, meta, paint, receive } from "../system/public/aesthetic.computer/disks/video.mjs";
+import { act, boot, leave, meta, paint, receive, sim } from "../system/public/aesthetic.computer/disks/video.mjs";
 import { parse } from "../system/public/aesthetic.computer/lib/parse.mjs";
 
 test("a late tape lookup cannot replace the tape that opened after it", async t => {
@@ -50,38 +50,72 @@ test("direct and prompt tape addresses put the code in the tab title", () => {
   assert.equal(meta(parse("video", location)), undefined);
 });
 
-test("MP4 drags seek and taps toggle playback", t => {
-  const sent = [];
-  const api = { screen: { width: 101, height: 100 }, rec: {}, sound: {}, send: m => sent.push(m) };
-  const event = (type, x, y, pointer = 1) => ({ type, x, y, pointer, is: name => type === name });
-  const input = (...args) => act({ ...api, event: event(...args) });
-  receive(event("tape:mp4-ready"));
-  t.after(() => leave(api));
-
-  input("touch", 20, 30);
-  input("draw", 75, 30);
-  input("lift", 10, 30, 2); // A second finger cannot end the drag.
-  input("draw", 25, 30);
-  input("lift", 24, 30);
-  assert.deepEqual(sent.splice(0).map(m => [m.type, m.content.progress, m.content.scrubEnd]), [
-    ["recorder:present:seek", 0.75, false],
-    ["recorder:present:seek", 0.25, false],
-    ["recorder:present:seek", 0.24, true],
-  ]);
-
-  let track;
-  paint({
-    ...api, wipe() {},
-    ink: color => ({ box(x, y, w) { if (color === 100) track = { x, y, w }; } }),
-    ui: { TextButton: class { width = 25; height = 14; paint() {} reposition() {} act() {} } },
+for (const params of [["!hso"], ["scrub", "sine"]]) {
+  test(`${params.join(" ")} uses relative picture scratching and an absolute timeline`, async t => {
+    const sent = [];
+    const rec = {
+      presenting: true, playing: true, presentProgress: 0.55,
+      pause() { this.playing = false; },
+      play() { this.playing = true; },
+    };
+    const ui = {
+      TextButton: class { width = 25; height = 14; paint() {} reposition() {} act() {} },
+      Button: class {
+        box = {};
+        act(event, handlers) {
+          if (event.is("touch")) { this.down = true; handlers.down(); }
+          if (event.is("draw") && this.down) handlers.scrub();
+          if (event.is("lift") && this.down) { this.down = false; handlers.up(); }
+        }
+      },
+    };
+    const api = {
+      params, rec, ui, screen: { width: 201, height: 100 }, sound: {},
+      gizmo: { EllipsisTicker: class { sim() {} } }, wipe() {}, send: m => sent.push(m),
+    };
+    const location = globalThis.location;
+    globalThis.location = new URL("https://aesthetic.computer");
+    t.after(() => {
+      leave(api);
+      if (location === undefined) delete globalThis.location;
+      else globalThis.location = location;
+    });
+    t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({ kind: "mp4" }) }));
+    boot(api);
+    await setImmediate();
+    receive({ is: name => name === "tape:info-reply", content: { totalDuration: 8 } });
+    let track;
+    paint({
+      ...api, api: { ui, text: { width: s => s.length * 5 } },
+      ink: color => ({ write() {}, box(x, y, width) { if (color === 100) track = { x, y, width }; } }),
+    });
+    const input = (type, x, y, pointer = 1) =>
+      act({ ...api, event: { type, x, y, pointer, is: name => type === name } });
+    const seeks = () => sent.filter(m => m.type === "recorder:present:seek").map(m => m.content);
+    input("touch", 90, 30);
+    for (const x of [160, 60]) {
+      input("draw", x, 30);
+      sim(api);
+      const last = seeks().at(-1);
+      assert.equal(last.speedScrub, true);
+      assert.ok(Math.abs(last.progress - (0.55 + (x - 90) / 201 * 1.75 / 8)) < 1e-9);
+    }
+    input("lift", 60, 30);
+    sent.length = 0;
+    const middle = track.x + (track.width - 1) / 2;
+    input("touch", middle, track.y + 4);
+    assert.equal(rec.playing, false);
+    input("lift", track.x, track.y, 2);
+    input("ui:cancel-interactions");
+    assert.deepEqual(seeks(), [
+      { progress: 0.5, scrubbing: true, scrubEnd: false },
+      { progress: 0.5, scrubbing: false, scrubEnd: true },
+    ]);
+    assert.equal(rec.playing, true);
+    rec.pause();
+    input("touch", middle, track.y);
+    input("lift", track.x, track.y);
+    assert.equal(seeks().at(-1).progress, 0);
+    assert.equal(rec.playing, false);
   });
-  input("touch", track.x + (track.w - 1) / 2, track.y + 4); // The hit area extends past the ink.
-  input("ui:cancel-interactions");
-  assert.deepEqual(sent.splice(0).map(m => [m.content.progress, m.content.scrubEnd]), [
-    [0.5, false], [0.5, true],
-  ]);
-  input("touch", 20, 30);
-  input("draw", 21, 30);
-  input("lift", 21, 30);
-  assert.deepEqual(sent, [{ type: "tape:toggle-play-mp4" }]);
-});
+}

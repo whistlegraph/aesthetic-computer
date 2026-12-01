@@ -5,11 +5,22 @@ import {
   easeRateToward,
   scratchProgressDelta,
   scratchRateFromMotion,
+  smoothScratchRate,
 } from "../system/public/aesthetic.computer/lib/scratch-physics.mjs";
 
 test("scratch travel represents a physical time span, not the whole tape", () => {
   assert.equal(scratchProgressDelta(200, 200, 10), 0.175);
   assert.equal(scratchProgressDelta(-200, 200, 10), -0.175);
+});
+
+test("equal flicks produce the same release speed at different input rates", () => {
+  function flick(hz) {
+    let rate = 0;
+    for (let i = 0; i < hz / 5; i++) rate = smoothScratchRate(rate, -4, 1 / hz);
+    return rate;
+  }
+  assert.ok(Math.abs(flick(30) - flick(120)) < 1e-9);
+  assert.ok(flick(60) < -3.9);
 });
 
 test("a released platter approaches signed cruise without crossing direction", () => {

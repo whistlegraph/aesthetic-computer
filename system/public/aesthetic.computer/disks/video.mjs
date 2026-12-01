@@ -6,6 +6,7 @@ import {
   easeRateToward,
   scratchProgressDelta,
   scratchRateFromMotion,
+  smoothScratchRate,
 } from "../lib/scratch-physics.mjs";
 
 /* #region ✏️ todo
@@ -77,11 +78,66 @@ let tapeLoadMessage = ""; // Status message
 // Video-backed tape (kind:"mp4") playback state. When true the clip plays via
 // a DOM <video> in the #underlay (managed by bios) rather than the frame path.
 let isMp4Tape = false;
-let mp4Playing = true; // best-effort autoplay starts playing
-let mp4Progress = 0; // 0-1, from bios tape:playback-progress
-let mp4BackBtn = null; // Back-to-chat/prompt button for MP4 tapes
-let mp4Grab = null;
-let mp4Track = null;
+let playbackBackBtn = null;
+let timelineGrab = null;
+let timeline = null;
+
+function scratchDriven() {
+  return isScrubbing || inertiaActive || brakeResume || wheelActive || sustained || tapDipTime >= 0;
+}
+
+function resetScratch(send) {
+  isScrubbing = false;
+  inertiaActive = false;
+  brakeHolding = false;
+  brakeResume = false;
+  wheelActive = false;
+  sustained = false;
+  slowParked = false;
+  scrollScrubbing = false;
+  tapDipTime = -1;
+  chopActive = 0;
+  scrubSpeed = 1;
+  scratchVelocity = 0;
+  driveDirection = 1;
+  stickyTargetProgress = null;
+  nudgeTapeAudioSpeed(send, 1, true);
+}
+
+function paintTimeline(api, ink, screen, rec, review) {
+  const progress = timelineGrab?.progress ?? (scratchDriven() ? scrubCurrentProgress : rec.presentProgress) ?? 0;
+  let left = 5;
+  let top = screen.height - CONTROL_RAIL_HEIGHT - 9;
+  let height = 9;
+  let right = screen.width - 6;
+  if (!review) {
+    const position = { left: 4, bottom: 3, screen };
+    playbackBackBtn ??= new api.ui.TextButton("Back", position);
+    playbackBackBtn.reposition(position, "Back");
+    height = playbackBackBtn.height + 6;
+    top = screen.height - height;
+    left = 10 + playbackBackBtn.width;
+    ink(16, 16, 18, 225).box(0, top, screen.width, height);
+    playbackBackBtn.paint(api);
+    const duration = tapeInfo?.totalDuration;
+    if (duration > 0) {
+      const total = tapeTime(duration);
+      const clockW = api.text.width(`${total} / ${total}`, "MatrixChunky8");
+      if (right - left - clockW > 88) {
+        ink(228).write(`${tapeTime(progress * duration)} / ${total}`,
+          { x: right - clockW, y: top + Math.floor(height / 2) - 4 }, false, undefined, false, "MatrixChunky8");
+        right -= clockW + 7;
+      }
+    }
+  }
+  right = Math.max(left + 1, right);
+  timeline = { left, right, top, bottom: top + height };
+  const y = top + Math.floor(height / 2);
+  const head = left + Math.round((right - left) * progress);
+  ink(100).box(left, y - 1, right - left + 1, 3);
+  ink(255, 51, 68).box(left, y - 1, head - left + 1, 3);
+  ink(255, 125, 135).box(head - 1, y - 4, 3, 9);
+}
 
 function tapeTime(seconds) {
   const whole = Math.floor(seconds);
@@ -105,9 +161,7 @@ let hasAudioContext = false;
 let isScrubbing = false;
 let scrubSpeed = 0; // Playback speed: 0=paused, 1=fwd, -1=rev (-4 to +4)
 let scrubCurrentProgress = 0; // Position during scrub (0-1)
-let wasPlayingBeforeScrub = false;
 let inertiaActive = false;
-let tapeWaveform = null; // Audio waveform data for visualization
 let scrubStripBtn = null; // STAMPLE-like sticky scrub area
 let scrubMoved = false; // Prevent tap toggle after a real scrub gesture
 let scrubAudioSpeed = 1; // Local estimate of tape audio sampleSpeed
@@ -127,7 +181,6 @@ const BRAKE_ENGAGE_TIME = 0.09; // Hold this long before braking
 // a brake hold instead anchors at 0×: swipe direction = playback direction,
 // and release glides on inertia.
 let elasticAnchorX = null;
-let elasticBase = 1; // 1 = stretching around play; 0 = thrown from a halt
 
 // 🖱️ Two-finger scroll drives the scrub too (no tap-drag needed); it eases
 // back to 1× when the wheel goes quiet.
@@ -163,15 +216,7 @@ let driveDirection = 1;
 const FLICK_THRESHOLD = 1.2; // Playback-rate magnitude that counts as a throw
 const FLICK_KICK = 0.2;
 
-// 📟 Steady-rate dial: dragging the top-right rate readout vertically sets
-// a held steady rate — friction leaves it alone until it's brought back to
-// 1× (or spacebar resets).
-
-// 🧭 Gesture vector debug: the grab anchor and current finger, so the
-// stretch reads as a drawn vector (direction + energy) on screen.
-let elasticAnchorY = null;
 let penX = null;
-let penY = null;
 
 // 🎛️ Deck keys (Pioneer-style): ← → beat-jump; holding ↑/↓ chop-repeats a
 // beat fraction. chopActive holds the slice length in beats (0 = off).
@@ -194,8 +239,6 @@ let isSynthTape = false;
 // by 1/√N so a band of panes never clips, and freshly-booted panes hold
 // silence ("armed") until every sibling is ready — then all drop in on
 // the same UTC bar. Timeouts cover a pane that never finishes loading.
-let mixVolume = 1; // The local fader, 0..1
-let volBtn = null; // Left-edge fader hit area
 let jamChannel = null;
 let jamId = null;
 let jamPeers = new Map(); // id -> { t, ready }
@@ -206,25 +249,12 @@ let jamStartAt = 0; // UTC ms of the agreed drop (0 = not yet agreed)
 let jamHeartbeat = null;
 let lastSentTapeVolume = -1;
 let jamScrubbing = false; // This pane is being performed (drives scrub focus)
-let pitchSemis = 0; // Varispeed pitch offset from the p-/p+ pads (semitones)
 let stickyGrabProgress = 0; // Where the finger grabbed the tape (sticky drag)
 let stickyTargetProgress = null; // Finger-pinned position while dragging
 let lastCursorScrub = false; // Tracks cursor mode swaps (precise ↔ active)
 
-// 🖥️ Platform-aware safe margins: frameless macOS/Electron panes have
-// rounded window corners that clip flush chrome, so every edge inset
-// widens on the desktop host. Tune per platform here — the AC desktop
-// app carries "Aesthetic" (and Electron) in its user agent.
-const DESKTOP_HOST =
-  typeof navigator !== "undefined" &&
-  /Aesthetic|Electron/i.test(navigator.userAgent || "");
-const SAFE_R = DESKTOP_HOST ? 20 : 6; // Right-edge inset for chrome
-const SAFE_T = DESKTOP_HOST ? 8 : 3; // Top inset (rounded corners bite here)
-const SAFE_B = DESKTOP_HOST ? 16 : 12; // Bottom inset for the pad cluster
 const CONTROL_RAIL_HEIGHT = 28;
-let audioDiag = { audioRate: 0, ctxRate: 0, latencyMs: 0 }; // From bios
 const JAM_ARM_TIMEOUT = 8000; // A never-loading sibling can't hold us hostage
-let legendBtns = null; // Tappable deck-key legend (bottom-right)
 let synthAuto = false;
 let autoScript = null; // Remaining autopilot segments
 let autoSeg = null; // Segment currently running
@@ -332,7 +362,7 @@ function ensureScrubStripButton(ui, screen, enabled) {
     scrubStripBtn = null;
     return;
   }
-  const h = Math.max(1, screen.height - CONTROL_RAIL_HEIGHT);
+  const h = Math.max(1, timeline?.top ?? screen.height - CONTROL_RAIL_HEIGHT);
   if (!scrubStripBtn) {
     scrubStripBtn = new ui.Button(0, 0, screen.width, h);
     scrubStripBtn.stickyScrubbing = true;
@@ -347,10 +377,9 @@ function ensureScrubStripButton(ui, screen, enabled) {
 function nudgeTapeAudioSpeed(send, targetSpeed, force = false) {
   // Absolute rate: the worklet is set to exactly this speed, so repeated
   // gestures can never accumulate drift the way relative shifts did.
-  // (Pitch is INDEPENDENT — the p-/p+ pads drive tape:audio-pitch, a
-  // tempo-preserving shifter in the worklet; speed stays honest.)
   const clampedTarget = Math.max(-24, Math.min(24, targetSpeed));
-  if (!force && Math.abs(clampedTarget - scrubAudioSpeed) < 0.0005) return;
+  if (!force && clampedTarget === scrubAudioSpeed) return;
+  if (!force && clampedTarget !== 0 && Math.abs(clampedTarget - scrubAudioSpeed) < 0.0005) return;
   send({ type: "tape:audio-rate", content: clampedTarget });
   scrubAudioSpeed = clampedTarget;
 }
@@ -477,16 +506,14 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
   dipBase = 1;
   scrubSpeed = 0;
   scrubCurrentProgress = 0;
-  wasPlayingBeforeScrub = false;
+  stickyTargetProgress = null;
   scrubStripBtn = null;
   scrubMoved = false;
   scrubAudioSpeed = 1;
   isMp4Tape = false;
-  mp4Playing = true;
-  mp4Progress = 0;
-  mp4Grab = null;
-  mp4Track = null;
-  mp4BackBtn = null;
+  timelineGrab = null;
+  timeline = null;
+  playbackBackBtn = null;
   isSynthTape = false;
   synthAuto = false;
   autoScript = null;
@@ -558,7 +585,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
           console.log("📼 Requesting MP4 tape playback from bios:", mp4Url);
           send({
             type: "tape:play-mp4",
-            content: { code: tapeCode, mp4Url, metadata },
+            content: { code: tapeCode, mp4Url, metadata, present: true },
           });
 
           isLoadingTape = false;
@@ -779,42 +806,10 @@ function paint({
   // Always start transparent — underlay video shows through every frame.
   wipe(0, 0, 0, 0);
 
-  // 📼 Video-backed tape (kind:"mp4"): the clip plays in the DOM <video>
-  // underlay, so here we just draw the lightweight overlay — a pause glyph
-  // when paused, a thin progress bar, and a Back button. No frame UI.
-  if (isMp4Tape) {
-    if (!mp4Playing && !mp4Grab?.seeking) {
-      ink(255, 200).write("||", { center: "xy" });
-      ink(255, 75).box(0, 0, screen.width, screen.height, "inline");
-    }
-    if (!mp4BackBtn) {
-      mp4BackBtn = new ui.TextButton("Back", { left: 4, bottom: 3, screen });
-    }
-    const railH = mp4BackBtn.height + 6;
-    const top = screen.height - railH;
-    const mid = top + Math.floor(railH / 2);
-    const left = 4 + mp4BackBtn.width + 6;
-    let right = screen.width - 6;
-    ink(16, 16, 18, 225).box(0, top, screen.width, railH);
-    const duration = tapeInfo?.totalDuration;
-    if (duration > 0) {
-      const total = tapeTime(duration);
-      const elapsed = tapeTime(mp4Progress * duration);
-      const clock = `${elapsed} / ${total}`;
-      // Reserve the full clock width for the whole visit so the track stays still.
-      const clockW = api.text.width(`${total} / ${total}`, "MatrixChunky8");
-      if (right - left - clockW > 88) {
-        ink(228).write(clock, { x: right - clockW, y: mid - 4 }, false, undefined, false, "MatrixChunky8");
-        right -= clockW + 7;
-      }
-    }
-    mp4Track = { left, right: Math.max(left + 1, right), top };
-    const head = Math.round(left + (mp4Track.right - left) * mp4Progress);
-    ink(100).box(left, mid - 1, mp4Track.right - left + 1, 3);
-    ink(255, 200, 0).box(left, mid - 1, head - left + 1, 3);
-    ink(255, 225, 90).box(head - 1, mid - 4, 3, 9);
-    mp4BackBtn.reposition({ left: 4, bottom: 3, screen });
-    mp4BackBtn.paint(api);
+  if (presenting && (isSynthTape || tapeRequest) && !isPrinting) {
+    if (!tapeInfo && !isMp4Tape) send({ type: "tape:get-info" });
+    if (!playing && !timelineGrab) ink(255, 200).write("||", { center: "xy" });
+    paintTimeline(api, ink, screen, rec, false);
     return true;
   }
 
@@ -1135,424 +1130,10 @@ function paint({
     ink(180, 0, 0).write("NO VIDEO", { center: "xy" });
   }
   
-  // 📟 Current playback rate, top-right, always visible on a tape.
   if (presenting && !isPrinting && !isLoadingTape) {
-    const scrubDriven =
-      isScrubbing ||
-      inertiaActive ||
-      brakeResume ||
-      wheelActive ||
-      sustained ||
-      tapDipTime >= 0;
-    const liveRate = scrubDriven ? scrubSpeed : playing ? 1 : 0;
-    // Right-anchored readout: the box hugs the value (no dead padding),
-    // and the right edge never moves — OCR and eyes anchor there.
-    const rateStr = `${liveRate.toFixed(2)}x`;
-    const rateW = rateStr.length * 5 + 8;
-    ink(60, 75, 95, 150).box(screen.width - SAFE_R - rateW, SAFE_T, rateW + 2, 11);
-    ink(110, 130, 160).box(screen.width - SAFE_R - rateW, SAFE_T, rateW + 2, 11, "outline");
-    ink(255, 255, 0).write(
-      rateStr,
-      { x: screen.width - SAFE_R - 2, y: SAFE_T + 3, right: true },
-      undefined,
-      undefined,
-      false,
-      "MatrixChunky8",
-    );
-
-    // 🔴 One playback timeline sits on the bottom edge, behind the
-    // Back/Done controls.
-    // position — drawn from live state so it never lies. It blinks white
-    // on every UTC bar boundary, a silent visual click for timing up.
-    const livePos = scrubDriven
-      ? scrubCurrentProgress
-      : (rec?.presentProgress ?? 0);
-    const nowBarMs = clock?.time?.()?.getTime?.() ?? Date.now();
-    const barFlash = nowBarMs % 2000 < 120; // First 120ms of each bar
-    // 🎧 Latency compensation: sound leaves the speaker latencyMs after
-    // the read head passes — the needle shows what you're HEARING.
-    const latComp =
-      (audioDiag.latencyMs || 0) / 1000 / (tapeInfo?.totalDuration || 8);
-    let needlePos = livePos - latComp;
-    needlePos = ((needlePos % 1) + 1) % 1;
-    const timelineY = screen.height - 2;
-    ink(255, 255, 255, 45).box(0, timelineY, screen.width, 2);
-    ink(255, 51, 68, 170).box(
-      0,
-      timelineY,
-      Math.max(1, Math.floor(needlePos * screen.width)),
-      2,
-    );
-    ink(barFlash ? [255, 255, 255] : [255, 51, 68]).box(
-      Math.floor(needlePos * (screen.width - 4)),
-      timelineY - (barFlash ? 2 : 1),
-      4,
-      barFlash ? 6 : 4,
-    );
-
-    // ✂️ Chop region: while a chop is held, show the exact in/out slice
-    // looping on the tape — split across the seam when it wraps.
-    if (chopActive > 0 && tapeInfo?.totalDuration) {
-      const len = (chopActive * BEAT_SEC) / tapeInfo.totalDuration;
-      const x0 = chopStart % 1;
-      const drawSeg = (a, b) => {
-        ink(0, 255, 120, 46).box(
-          Math.floor(a * screen.width),
-          0,
-          Math.max(1, Math.ceil((b - a) * screen.width)),
-          screen.height - 6,
-        );
-        ink(0, 255, 120, 140).box(
-          Math.floor(a * screen.width),
-          0,
-          Math.max(1, Math.ceil((b - a) * screen.width)),
-          screen.height - 6,
-          "outline",
-        );
-      };
-      if (x0 + len <= 1) drawSeg(x0, x0 + len);
-      else {
-        drawSeg(x0, 1);
-        drawSeg(0, (x0 + len) % 1);
-      }
-    }
-
-    // 🕰️ Net-time unison readout: phase offset vs the AC network clock's
-    // grid — green when locked, amber while converging.
-    if (tapeInfo?.totalDuration) {
-      const durMs = tapeInfo.totalDuration * 1000;
-      const nowMs = clock?.time?.()?.getTime?.() ?? Date.now();
-      // Lock is measured to the nearest UTC BEAT line in time space
-      // (matching the drive) — correct for any tape duration. The ±Nbt
-      // tag (a deliberately parked beat offset vs full-loop unison) only
-      // means something when the loop is a bar multiple, i.e. synthtapes.
-      const beatMsR = BEAT_SEC * 1000;
-      let beatResidR = (nowMs - livePos * durMs) % beatMsR;
-      if (beatResidR < 0) beatResidR += beatMsR;
-      if (beatResidR > beatMsR / 2) beatResidR -= beatMsR;
-      const errMs = Math.round(beatResidR);
-      let beatsOff = 0;
-      if (Math.abs(durMs % (beatMsR * 4)) < 25) {
-        let pf = (nowMs % durMs) / durMs - livePos;
-        if (pf > 0.5) pf -= 1;
-        else if (pf < -0.5) pf += 1;
-        beatsOff = Math.round((pf * durMs) / beatMsR);
-      }
-      const locked = Math.abs(errMs) < 60;
-      // Measured in bars too — 64ths are the finest musical slice worth
-      // naming; inside half a 64th the tape is simply "on grid". Both
-      // fields are fixed-width so the label never shifts as values move.
-      const barMs = BEAT_SEC * 4 * 1000;
-      const n64 = Math.round(errMs / (barMs / 64));
-      const msStr = `${errMs >= 0 ? "+" : "-"}${String(Math.min(9999, Math.abs(errMs))).padStart(4)}ms`;
-      const musical = (
-        beatsOff !== 0
-          ? `${beatsOff > 0 ? "+" : "-"}${Math.min(9, Math.abs(beatsOff))}bt`
-          : n64 === 0
-            ? "on grid"
-            : `${n64 > 0 ? "+" : "-"}${String(Math.min(99, Math.abs(n64))).padStart(2)}/64`
-      ).padStart(7);
-      // One clean boxed row — value and musical unit inside a single
-      // chip, fixed-width so nothing ever collides or shifts.
-      const syncStr = `${msStr} ${musical.trim()}`;
-      const syncW = syncStr.length * 5 + 8;
-      ink(60, 75, 95, 150).box(screen.width - SAFE_R - syncW, SAFE_T + 12, syncW + 2, 11);
-      ink(110, 130, 160).box(screen.width - SAFE_R - syncW, 15, syncW + 2, 11, "outline");
-      ink(locked ? [0, 255, 120] : [255, 170, 0]).write(
-        syncStr,
-        { x: screen.width - SAFE_R - 2, y: SAFE_T + 15, right: true },
-        undefined,
-        undefined,
-        false,
-        "MatrixChunky8",
-      );
-
-      // 🫀 Net-clock metronome blink: flashes on every 120 BPM beat of
-      // UTC, bright on the bar — identical in every window, so unison
-      // (or the lack of it) is visible at a glance across players.
-      const beatMs = 500; // 120 BPM
-      const beatPhase = (nowMs % beatMs) / beatMs;
-      const barBeat = Math.floor(nowMs / beatMs) % 4;
-      if (beatPhase < 0.3) {
-        ink(
-          barBeat === 0
-            ? [255, 255, 255]
-            : locked
-              ? [0, 255, 120]
-              : [255, 170, 0],
-        ).box(screen.width - SAFE_R - 5, SAFE_T + 27, 6, 6);
-      }
-
-      // 📡 Telemetry for the jam harness (bios stashes it on window) —
-      // throttled to ~5Hz. Lets a driver prove sync/rate numerically.
-      if (Number(paintCount) % 12 === 0) {
-        send({
-          type: "tape:telemetry",
-          content: {
-            rate: liveRate,
-            pos: livePos,
-            syncMs: errMs, // Residual to the nearest beat line
-            beats: beatsOff, // Deliberately parked beat offset (±N)
-            locked,
-            scrubbing: isScrubbing,
-            style: postedTapeCode || "synth",
-          },
-        });
-      }
-    }
-
-    // 🧭 Gesture vector: anchor → finger, with the horizontal component
-    // (the part that drives the rate) emphasized.
-    if (isScrubbing && elasticAnchorX !== null && penX !== null) {
-      const ay = elasticAnchorY ?? penY ?? 0;
-      ink(255, 255, 255, 70).line(elasticAnchorX, ay, penX, penY ?? ay);
-      const fwd = penX >= elasticAnchorX;
-      ink(fwd ? [0, 255, 120, 200] : [255, 80, 80, 200]).box(
-        Math.min(elasticAnchorX, penX),
-        (ay) - 1,
-        Math.max(1, Math.abs(penX - elasticAnchorX)),
-        3,
-      );
-      ink(255, 255, 255, 220).box(elasticAnchorX - 2, ay - 2, 5, 5);
-      ink(255, 255, 255).write(
-        `${scrubSpeed.toFixed(2)}x`,
-        { x: penX + 8, y: (penY ?? ay) - 4 },
-        undefined,
-        undefined,
-        false,
-        "MatrixChunky8",
-      );
-    }
-
-    // 🎚️ Volume wedge, top-right: a classic speaker triangle — thin left,
-    // tall right — filled to the current level. Slide it horizontally.
-    // The auto mixer (1/√windows) rides on top; the number shows what's
-    // actually sent to the speaker.
-    if (jamChannel) {
-      const vw = 44; // Wedge width
-      const vh = 14; // Wedge height at the tall end
-      const vx = screen.width - SAFE_R - vw;
-      const vy = SAFE_T + 49;
-      if (!volBtn) {
-        volBtn = new ui.Button(vx - 6, vy - 6, vw + 12, vh + 12);
-        volBtn.stickyScrubbing = true;
-        volBtn.noRolloverActivation = true;
-      }
-      volBtn.box.x = vx - 6;
-      volBtn.box.y = vy - 6;
-      volBtn.box.w = vw + 12;
-      volBtn.box.h = vh + 12;
-      // Hovering shows the true hit box — you can see what you can grab.
-      if (volBtn.over || volBtn.down) {
-        ink(volBtn.down ? [255, 255, 255] : [200, 220, 255]).box(
-          volBtn.box.x,
-          volBtn.box.y,
-          volBtn.box.w,
-          volBtn.box.h,
-          "outline",
-        );
-      }
-      // Six quantized color segments — tap one to snap the fader there.
-      // Fill shows the level actually SENT (fader × auto-mix × focus), so
-      // the auto-mixer is visible on the wedge; the handle is the fader.
-      const VOL_SEGS = [
-        [255, 80, 80],
-        [255, 160, 40],
-        [255, 220, 0],
-        [0, 220, 100],
-        [0, 200, 255],
-        [255, 100, 220],
-      ];
-      const sent = lastSentTapeVolume < 0 ? mixVolume : lastSentTapeVolume;
-      for (let i = 0; i < vw; i += 2) {
-        const frac = i / vw;
-        const colH = Math.max(1, Math.round(vh * frac));
-        const seg = Math.min(5, Math.floor(frac * 6));
-        const c = VOL_SEGS[seg];
-        const lit = frac <= sent;
-        ink(c[0], c[1], c[2], lit ? 255 : 60).box(vx + i, vy + vh - colH, 2, colH);
-      }
-      // Segment dividers so the six tap zones read as zones.
-      for (let s2 = 1; s2 < 6; s2++) {
-        const dx = vx + Math.round((vw * s2) / 6);
-        ink(0, 0, 0, 120).box(dx, vy - 1, 1, vh + 2);
-      }
-      // Grab handle at the FADER position (may differ from sent fill).
-      const hx = vx + Math.round(vw * mixVolume);
-      ink(255, 255, 255).box(hx - 1, vy - 3, 3, vh + 6);
-      const shown = Math.round((lastSentTapeVolume < 0 ? mixVolume : lastSentTapeVolume) * 100);
-      ink(255, 255, 255).write(
-        `${shown}`,
-        { x: screen.width - SAFE_R, y: vy + vh + 6, right: true },
-        undefined,
-        undefined,
-        false,
-        "MatrixChunky8",
-      );
-      // Band size, under the beat blink (display-only).
-      if (jamPeers.size > 0) {
-        ink(0, 255, 255).write(
-          `${jamPeers.size + 1}win`,
-          { x: screen.width - SAFE_R, y: SAFE_T + 37, right: true },
-          undefined,
-          undefined,
-          false,
-          "MatrixChunky8",
-        );
-      }
-      // ⏳ Armed: holding silence until the whole band is ready.
-      if (jamArmed) {
-        const ready = [...jamPeers.values()].filter((p) => p.ready).length + (jamReady ? 1 : 0);
-        ink(255, 255, 0).write(
-          `ARMED ${ready}/${jamPeers.size + 1}`,
-          { center: "x", y: screen.height / 2 - 20 },
-          undefined,
-          undefined,
-          false,
-          "MatrixChunky8",
-        );
-      }
-    }
-
-    // 🖲️ Deck buttons, arena-style (the arena.mjs mobile-controls idiom):
-    // color-coded fill + outline with distinct idle / hover / pressed
-    // states. Tap ‹ › to beat-jump, HOLD the chop pads, tap reset —
-    // keyboard drives the exact same moves.
-    // Color-coded per function (arena palette): jumps blue, pitch violet,
-    // 1/4 chop orange, 1/8 chop pink, reset green. Rollover activation is
-    // ON — glide across pads notepat-style to trigger them.
-    const DECK = [
-      [
-        { key: "pitchD", label: "p-", color: [150, 110, 200] },
-        { key: "pitchU", label: "p+", color: [150, 110, 200] },
-      ],
-      [
-        { key: "jumpL", label: "<", color: [90, 130, 200] },
-        { key: "jumpR", label: ">", color: [90, 130, 200] },
-      ],
-      [{ key: "chop4", label: "1/4 chop", color: [220, 150, 40] }],
-      [{ key: "chop8", label: "1/8 chop", color: [255, 120, 180] }],
-      [{ key: "reset", label: "reset", color: [50, 200, 100] }],
-    ];
-    if (!legendBtns) legendBtns = {};
-    const bw = 64; // Cluster width
-    const bh = 14; // Button height
-    const bgap = 2;
-    const bx0 = screen.width - SAFE_R - bw;
-    // In jam mode the volume group occupies through SAFE_T + 87, including
-    // its numeric readout. Keep the deck below that complete widget.
-    const deckTop = jamChannel ? SAFE_T + 91 : SAFE_T + 48;
-    let by = deckTop;
-    for (const row of DECK) {
-      const cw = Math.floor((bw - (row.length - 1) * bgap) / row.length);
-      row.forEach((cell, ci) => {
-        const bx = bx0 + ci * (cw + bgap);
-        if (!legendBtns[cell.key]) {
-          legendBtns[cell.key] = new ui.Button(bx, by, cw, bh);
-        }
-        const b = legendBtns[cell.key];
-        b.box.x = bx;
-        b.box.y = by;
-        b.box.w = cw;
-        b.box.h = bh;
-        const pressed = b.down;
-        const hover = b.over && !pressed;
-        const [r, g, bl] = cell.color;
-        const bg = pressed
-          ? [r + 40, g + 40, bl + 40, 230]
-          : hover
-            ? [r, g, bl, 200]
-            : [r - 30, g - 30, bl - 30, 150];
-        const border = pressed
-          ? [255, 255, 255]
-          : hover
-            ? [230, 240, 255]
-            : [r, g, bl];
-        ink(...bg).box(bx, by, cw, bh);
-        ink(...border).box(bx, by, cw, bh, "outline");
-        ink(pressed ? [255, 255, 255] : [240, 245, 250]).write(
-          cell.label,
-          { x: bx + (row.length > 1 ? Math.floor(cw / 2) - 4 : 5), y: by + 4 },
-          undefined,
-          undefined,
-          false,
-          "MatrixChunky8",
-        );
-      });
-      by += bh + bgap;
-    }
-    // Pitch offset readout beside the pitch row when engaged.
-    if (pitchSemis !== 0) {
-      ink(200, 160, 255).write(
-        `${pitchSemis > 0 ? "+" : ""}${pitchSemis}st`,
-        { y: deckTop + 4, right: screen.width - bx0 + 4 },
-        undefined,
-        undefined,
-        false,
-        "MatrixChunky8",
-      );
-    }
+    paintTimeline(api, ink, screen, rec, true);
   }
 
-  // Scrub overlay (STAMPLE-style speed-based)
-  if ((isScrubbing || inertiaActive || brakeResume || wheelActive) && rec?.presenting) {
-    // Waveform fetch (async, cached)
-    if (!tapeWaveform && sound.getSampleData) {
-      sound.getSampleData("tape:audio").then((data) => {
-        if (data?.length) tapeWaveform = data;
-      }).catch(() => {});
-    }
-
-    // Draw waveform background — only the SEGMENT around the playhead
-    // (a ±1s window, matching the ruler's visible span), not the whole tape.
-    let audioWaveform = tapeWaveform;
-    if (!audioWaveform && sound?.speaker?.waveforms?.left?.length > 0) {
-      audioWaveform = sound.speaker.waveforms.left;
-    }
-    if (audioWaveform?.length > 0 && sound?.paint?.waveform) {
-      const dur = tapeInfo?.totalDuration || 10;
-      const winFrac = Math.min(1, 2 / dur); // 2s of tape across the screen
-      const len = audioWaveform.length;
-      const segLen = Math.max(1, Math.floor(winFrac * len));
-      const segStart = Math.floor(
-        ((((scrubCurrentProgress - winFrac / 2) % 1) + 1) % 1) * len,
-      );
-      const segment = new Array(segLen);
-      for (let i = 0; i < segLen; i++) {
-        segment[i] = audioWaveform[(segStart + i) % len];
-      }
-      const skipN = Math.max(1, Math.floor(segment.length / 128));
-      const compressed = num.arrCompress(segment, skipN);
-      try {
-        sound.paint.waveform(
-          api, num.arrMax(compressed), compressed,
-          0, 0, screen.width, screen.height,
-          [255, 200, 0, 36], { direction: "left-to-right" },
-        );
-      } catch (_) {}
-    }
-
-    // (No overlay playhead line — the tape's own center needle and bottom
-    // position bar already show where you are; a third moving line reads
-    // as clutter.)
-    const c = isScrubbing ? [255, 255, 0, 255] : [100, 200, 255, 220];
-
-    // Speed indicator (stample-style)
-    const absSpeed = Math.abs(scrubSpeed);
-    const dir = scrubSpeed >= 0 ? "\u2192" : "\u2190"; // → or ←
-    const speedLabel = absSpeed < 0.08 ? "\u258c\u258c" : `${dir} ${absSpeed.toFixed(1)}\u00d7`;
-    ink(...c).write(speedLabel, { center: "xy" });
-
-    // Progress % at top-right, under the rate readout
-    ink(...c).write(
-      `${Math.floor(scrubCurrentProgress * 100)}%`,
-      { x: screen.width - 8, y: 20, right: true },
-    );
-
-    // Drive VHS tape progress bar from scrub position
-    rec.tapeProgress = scrubCurrentProgress;
-  }
-  
   // Show completion message if active
   if (completionMessage && completionMessageTimer > 0) {
     // Create a box for the completion message
@@ -1607,6 +1188,19 @@ function sim({ needsPaint, rec, send, clock, sound }) {
         if (nowU >= jamStartAt) jamArmed = false; // 🎉 The drop.
       }
     }
+    if (tapeInfo?.totalDuration && frameCount % 20 === 0) {
+      const pos = scratchDriven() ? scrubCurrentProgress : rec.presentProgress;
+      const duration = tapeInfo.totalDuration * 1000;
+      const now = clock?.time?.()?.getTime?.() ?? Date.now();
+      const beat = BEAT_SEC * 1000;
+      const phase = (now - pos * duration) / beat;
+      const syncMs = Math.round((phase - Math.round(phase)) * beat);
+      const laps = (now % duration) / duration - pos;
+      const beats = Math.abs(duration % (beat * 4)) < 25
+        ? Math.round((laps - Math.round(laps)) * duration / beat) : 0;
+      send({ type: "tape:telemetry", content: { pos, rate: scratchDriven() ? scrubSpeed : rec.playing ? 1 : 0,
+        syncMs, beats, locked: Math.abs(syncMs) < 60, scrubbing: isScrubbing, style: postedTapeCode || "synth" } });
+    }
     // 🎤 Scrub focus: the pane being performed rises toward full level and
     // its siblings duck — so an interaction is always unmistakably audible
     // over the band, like a DJ soloing the channel they're working.
@@ -1623,7 +1217,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     let focus = 1;
     if (jamScrubbing) focus = Math.min(1 / autoGain, 1.7); // Solo boost
     else if (peerScrubbing) focus = 0.35; // Duck under the soloist
-    const target = jamArmed ? 0 : Math.min(1, mixVolume * autoGain * focus);
+    const target = jamArmed ? 0 : Math.min(1, autoGain * focus);
     if (Math.abs(target - lastSentTapeVolume) > 0.004) {
       lastSentTapeVolume = target;
       send({ type: "tape:volume", content: target });
@@ -1668,10 +1262,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
       ((rec?.tapeProgress ?? 0) > 0 && (rec?.tapeProgress ?? 0) < 1) ||
       (postedTapeCode && !isMp4Tape)
     ) {
-      // Idle playback: the tape video draws on the bios underlay — the
-      // overlay chrome (marker, sync, beat blink) runs ~30Hz, cutting the
-      // full-screen buffer transfer that dominated many-window CPU while
-      // keeping the needle's bar-blink and motion smooth.
+      // The underlay plays independently. The timeline redraws on progress events.
       if (frameCount % 4 === 0) needsPaint();
     }
   }
@@ -1693,7 +1284,6 @@ function sim({ needsPaint, rec, send, clock, sound }) {
       brakeHolding = true;
       isScrubbing = true;
       scrubMoved = true; // A brake is a gesture, not a tap — no toggle on lift
-      wasPlayingBeforeScrub = true;
       // Brake from the current rate — the parked rate if one is set — and
       // remember it so the release spins back up to it.
       resumeTarget = sustained ? scrubSpeed : 1;
@@ -1726,12 +1316,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
 
   // Speed-based scrubbing physics (STAMPLE-style: drag velocity = playback speed)
   if (
-    (isScrubbing ||
-      inertiaActive ||
-      brakeResume ||
-      wheelActive ||
-      sustained ||
-      tapDipTime >= 0) &&
+    scratchDriven() &&
     rec?.presenting
   ) {
     const totalDuration = tapeInfo?.totalDuration || 10; // seconds
@@ -1763,22 +1348,20 @@ function sim({ needsPaint, rec, send, clock, sound }) {
 
     // The tape is a loop — wrap at the seam, so holding or scrubbing
     // through the ends keeps going instead of cutting.
-    if (scrubCurrentProgress < 0) scrubCurrentProgress += 1;
-    else if (scrubCurrentProgress >= 1) scrubCurrentProgress -= 1;
+    scrubCurrentProgress = ((scrubCurrentProgress % 1) + 1) % 1;
 
-    // Seek frame only — audio managed separately via tape:audio-shift
+    // Seek the picture and set the signed audio rate independently.
     send({
       type: "recorder:present:seek",
       content: { progress: scrubCurrentProgress, speedScrub: true },
     });
 
-    // Match tape audio speed to scrub speed (incremental shift like stample)
     nudgeTapeAudioSpeed(send, scrubSpeed);
 
     // 🖐️ Brake hold: speed sags toward 0 under the finger — deeeessshshvuueee.
     if (brakeHolding && isScrubbing) {
       scrubSpeed *= Math.pow(0.85, rate);
-      if (scrubSpeed < 0.02) scrubSpeed = 0;
+      if (Math.abs(scrubSpeed) < 0.02) scrubSpeed = 0;
     }
 
     // 🖱️ Scroll release: the wheel went quiet — a seamless park at the
@@ -1840,7 +1423,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
           nudgeTapeAudioSpeed(send, 1);
           send({
             type: "recorder:present:seek",
-            content: { progress: scrubCurrentProgress, speedScrub: true },
+            content: { progress: scrubCurrentProgress, scrubEnd: true },
           });
         }
       }
@@ -1931,55 +1514,34 @@ function act({
     return; // Exit early if a system message was handled
   }
 
-  // A tap toggles playback. Drag the picture or press the timeline to seek.
-  if (isMp4Tape) {
-    if (e.type?.startsWith("tape:mp4-") || e.is("tape:playback-progress") || e.is("tape:info-reply")) {
-      receive(e);
-      return;
+  if (e.is("tape:info-reply") || e.is("tape:audio-context-state")) {
+    receive(e);
+    return;
+  }
+  if (playbackBackBtn && !timelineGrab) {
+    let back = false;
+    playbackBackBtn.act(e, { push: () => { back = true; jump("prompt"); } });
+    if (back || playbackBackBtn.down) return;
+  }
+  if (timelineGrab || (rec.presenting && !isPrinting && e.is("touch") && timeline &&
+    e.y >= timeline.top && e.y <= timeline.bottom && e.x >= timeline.left - 3 && e.x <= timeline.right + 3)) {
+    if (!timelineGrab) {
+      timelineGrab = { pointer: e.pointer, track: timeline, resume: rec.playing, progress: rec.presentProgress };
+      resetScratch(send);
+      rec.pause();
     }
-    if (!mp4Grab && mp4BackBtn) {
-      let handledBack = false;
-      mp4BackBtn.act(e, {
-        push: () => {
-          handledBack = true;
-          send({ type: "tape:stop" });
-          jump("prompt");
-        },
-      });
-      if (handledBack) return;
-      if (mp4BackBtn.down) return; // Swallow the press that's on the button.
-    }
-    const seek = (x, end = false) => {
-      if (Number.isFinite(x)) {
-        const track = mp4Grab?.track;
-        const progress = track
-          ? (x - track.left) / (track.right - track.left)
-          : x / Math.max(1, screen.width - 1);
-        mp4Progress = Math.max(0, Math.min(1, progress));
+    const cancelled = e.is("ui:cancel-interactions");
+    if (!cancelled && e.pointer !== timelineGrab.pointer) return;
+    const end = cancelled || e.is("lift");
+    if (e.is("touch") || e.is("draw") || end) {
+      const { left, right } = timelineGrab.track;
+      if (!cancelled && Number.isFinite(e.x)) timelineGrab.progress = Math.max(0, Math.min(1, (e.x - left) / (right - left)));
+      send({ type: "recorder:present:seek", content: { progress: timelineGrab.progress, scrubbing: !end, scrubEnd: end } });
+      if (end) {
+        if (timelineGrab.resume) rec.play();
+        timelineGrab = null;
       }
-      send({
-        type: "recorder:present:seek",
-        content: { progress: mp4Progress, scrubbing: !end, scrubEnd: end },
-      });
       triggerRender();
-    };
-    if (e.is("touch") && !mp4Grab) {
-      const track = mp4Track && e.y >= mp4Track.top && e.x >= mp4Track.left - 3 &&
-        e.x <= mp4Track.right + 3 ? mp4Track : null;
-      mp4Grab = { pointer: e.pointer, startX: e.x, track, seeking: !!track };
-      if (track) seek(e.x);
-    } else if (mp4Grab && e.is("ui:cancel-interactions")) {
-      if (mp4Grab.seeking) seek(undefined, true);
-      mp4Grab = null;
-    } else if (mp4Grab && e.pointer === mp4Grab.pointer) {
-      if (e.is("draw") && (mp4Grab.seeking || Math.abs(e.x - mp4Grab.startX) > 2)) {
-        mp4Grab.seeking = true;
-        seek(e.x);
-      } else if (e.is("lift")) {
-        if (mp4Grab.seeking) seek(e.x, true);
-        else send({ type: "tape:toggle-play-mp4" });
-        mp4Grab = null;
-      }
     }
     return;
   }
@@ -2005,7 +1567,7 @@ function act({
     nudgeTapeAudioSpeed(send, 1);
   }
 
-  if (!rec.printing && !isPrinting) {
+  if (!rec.printing && !isPrinting && !tapeRequest && !isSynthTape) {
     const allowExport = exportAvailable && !isPostingTape;
 
     // 🔙 Back to cap so the user can immediately re-shoot.
@@ -2051,8 +1613,6 @@ function act({
         scrubMoved = false;
         scrubCurrentProgress = 0;
         scrubAudioSpeed = 1;
-        wasPlayingBeforeScrub = false;
-        tapeWaveform = null;
         scrubStripBtn = null;
         backBtn = undefined;
         postBtn = undefined;
@@ -2997,7 +2557,10 @@ function act({
     });
     */
 
-    const anyButtonDown = 
+  }
+
+  if (!rec.printing && !isPrinting) {
+    const anyButtonDown =
       postBtn?.down || 
       mp4Btn?.down || 
       gifBtn?.down || 
@@ -3006,59 +2569,12 @@ function act({
     // ⌨️ Spacebar is the only pause — touch never pauses, but a deliberate
     // keypress can still halt and resume the tape.
     // Reset clears performance state; only spacebar toggles pause.
-    const fullReset = (togglePlayback = false) => {
-      isScrubbing = false;
-      inertiaActive = false;
-      brakeHolding = false;
-      brakeResume = false;
-      wheelActive = false;
-      sustained = false;
-      slowParked = false;
-      scrollScrubbing = false;
-      tapDipTime = -1;
-      chopActive = 0;
-      scrubSpeed = 1;
-      scratchVelocity = 0;
-      driveDirection = 1;
-      nudgeTapeAudioSpeed(send, 1);
-      if (togglePlayback) {
-        if (rec.playing) rec.pause();
-        else rec.play();
-      } else if (!rec.playing) {
-        rec.play();
-      }
-      triggerRender();
-    };
     if (e.is("keyboard:down:space") && rec.presenting) {
-      fullReset(true);
+      resetScratch(send);
+      if (rec.playing) rec.pause();
+      else rec.play();
+      triggerRender();
       return;
-    }
-
-    // 🎚️ Volume wedge (top-right): tap a color segment to snap to that
-    // level; slide for continuous control.
-    if (volBtn && rec.presenting && !isPrinting && !isPostingTape) {
-      const wedgeX = () => {
-        const vw = 44;
-        const vx = screen.width - SAFE_R - vw;
-        return { vw, vx };
-      };
-      volBtn.act(e, {
-        down: () => {
-          if (e.x === undefined) return;
-          const { vw, vx } = wedgeX();
-          // Tap-snap: quantize to the tapped segment's level (k+1)/6.
-          const seg = Math.max(0, Math.min(5, Math.floor(((e.x - vx) / vw) * 6)));
-          mixVolume = (seg + 1) / 6;
-          triggerRender();
-        },
-        scrub: () => {
-          if (e.x === undefined) return;
-          const { vw, vx } = wedgeX();
-          mixVolume = Math.max(0, Math.min(1, (e.x - vx) / vw));
-          triggerRender();
-        },
-      });
-      if (volBtn.down) return; // The wedge owns this gesture
     }
 
     // 🎛️ Deck keys, Pioneer-style: ← → beat-jump the tape (audio included);
@@ -3100,38 +2616,6 @@ function act({
         chopActive = 0;
       }
 
-      // 🖲️ The legend rows are buttons too — identical moves by touch.
-      const chopUp = () => {
-        chopActive = 0;
-      };
-      legendBtns?.jumpL?.act(e, { down: () => beatJump(-1) });
-      legendBtns?.jumpR?.act(e, { down: () => beatJump(1) });
-      // 🎼 Pitch pads: ±2 semitones (a full tone) per tap — INDEPENDENT
-      // of speed; the worklet's two-tap shifter re-pitches the audio
-      // while the tempo, needle, and grid stay exactly where they are.
-      const nudgePitch = (d) => {
-        pitchSemis = Math.max(-12, Math.min(12, pitchSemis + d));
-        // The worklet's delay ratio runs opposite to musical semitones.
-        send({ type: "tape:audio-pitch", content: Math.pow(2, -pitchSemis / 12) });
-        triggerRender();
-      };
-      legendBtns?.pitchD?.act(e, { down: () => nudgePitch(-2) });
-      legendBtns?.pitchU?.act(e, { down: () => nudgePitch(2) });
-      legendBtns?.chop4?.act(e, { down: () => startChop(0.25), up: chopUp, cancel: chopUp });
-      legendBtns?.chop8?.act(e, { down: () => startChop(0.125), up: chopUp, cancel: chopUp });
-      legendBtns?.reset?.act(e, {
-        push: () => {
-          pitchSemis = 0;
-          send({ type: "tape:audio-pitch", content: 1 });
-          fullReset();
-        },
-      });
-      if (
-        legendBtns &&
-        Object.values(legendBtns).some((b) => b?.down)
-      ) {
-        return; // A deck button owns this gesture — not the scrub strip.
-      }
     }
 
     // 🖱️ Two-finger scroll scrubs directly — no tap-drag needed. Wheel
@@ -3149,7 +2633,6 @@ function act({
               rec.presentProgress || scrubCurrentProgress || 0;
           }
           sustained = false;
-          wasPlayingBeforeScrub = true;
           isScrubbing = true;
           scrollScrubbing = true;
           if (!rec.playing) rec.play();
@@ -3184,9 +2667,7 @@ function act({
           scratchVelocity = 0;
           lastScratchEventAt = performance.now();
           elasticAnchorX = e.x ?? null;
-          elasticAnchorY = e.y ?? null;
           penX = e.x ?? null;
-          penY = e.y ?? null;
           // 🅿️ A parked, spinning, or ramping rate survives a new touch:
           // the gesture starts FROM it — so you can grab a fast wheel and
           // drag it slower — and returns TO it.
@@ -3198,12 +2679,10 @@ function act({
           resumeTarget = carrying ? scrubSpeed : 1;
           // ✊ Grabbing the tape holds it — the drag is anchored at 0×, so
           // a still finger means a still tape and displacement is motion.
-          elasticBase = 0;
           if (!carrying) {
             scrubCurrentProgress = rec.presentProgress || 0;
             scrubSpeed = 0;
           }
-          wasPlayingBeforeScrub = rec.playing;
           scrubAudioSpeed = 1;
           stickyGrabProgress = scrubCurrentProgress; // Pin origin for sticky drag
           stickyTargetProgress = null;
@@ -3211,11 +2690,11 @@ function act({
         scrub: () => {
           if (e.x === undefined) return;
           if (brakeHolding) {
+            stickyGrabProgress = scrubCurrentProgress;
             // 🖐️→🪀 Swiping out of a brake hold throws the reel: the rate
             // anchors at 0×, so swipe direction is playback direction.
             brakeHolding = false;
-            elasticBase = 0;
-            elasticAnchorX = e.x;
+            elasticAnchorX = penX ?? e.x;
           }
           if (elasticAnchorX === null) elasticAnchorX = e.x;
           if (!isScrubbing) {
@@ -3223,13 +2702,14 @@ function act({
             sustained = false; // The finger owns the rate while it's down
             // STAMPLE-like: start a live source so drag can bend audio immediately.
             if (!rec.playing) rec.play();
+            send({ type: "tape:audio-pos", content: scrubCurrentProgress });
             send({
               type: "recorder:present:seek",
               content: { progress: scrubCurrentProgress, speedScrub: true, scrubbing: true },
             });
           }
           // ✊📌 The grabbed tape is PINNED to the hand: a full screen
-          // width of drag slides exactly one loop — pixel-sticky, no
+          // width of drag covers the same time on every tape — no
           // elastic slide. (Sim closes the gap each tick; release inertia
           // is where slip lives.)
           const dx = e.x - elasticAnchorX;
@@ -3237,18 +2717,17 @@ function act({
           const priorX = penX ?? e.x;
           const eventDt = Math.max(
             1 / 240,
-            Math.min(0.08, (eventAt - lastScratchEventAt) / 1000 || 1 / 60),
+            (eventAt - lastScratchEventAt) / 1000,
           );
           const instantVelocity = scratchRateFromMotion(
             e.x - priorX,
             eventDt,
             screen.width,
           );
-          scratchVelocity = scratchVelocity * 0.62 + instantVelocity * 0.38;
+          scratchVelocity = smoothScratchRate(scratchVelocity, instantVelocity, eventDt);
           flickVel = scratchVelocity;
           lastScratchEventAt = eventAt;
           penX = e.x;
-          penY = e.y ?? penY;
           if (Math.abs(dx) > 2) scrubMoved = true;
           let sp = stickyGrabProgress + scratchProgressDelta(
             dx,
@@ -3260,7 +2739,11 @@ function act({
           triggerRender();
         },
         up: () => {
-          stickyTargetProgress = null; // Unpin — inertia may now slip
+          if (stickyTargetProgress !== null) {
+            scrubCurrentProgress = stickyTargetProgress;
+            send({ type: "tape:audio-pos", content: scrubCurrentProgress });
+            stickyTargetProgress = null;
+          }
           if (!isScrubbing) return true;
           const releaseIdle = Math.max(
             0,
@@ -3270,10 +2753,9 @@ function act({
           scratchVelocity = flickVel;
           isScrubbing = false;
           elasticAnchorX = null;
-          elasticBase = 1;
           const thrown = Math.max(
             -24,
-            Math.min(24, scrubSpeed + flickVel * FLICK_KICK),
+            Math.min(24, flickVel * (1 + FLICK_KICK)),
           );
           if (brakeHolding) {
             // 🖐️ Brake release: spin back up to the pre-gesture rate.
@@ -3297,6 +2779,7 @@ function act({
             // exactly 1 — the scrub drive at 1.0 IS normal playback, so
             // there's no handoff and no jump, ever. 🐢 Below 1× the rate
             // HOLDS; above 1× the bearing glide brings it home to 1×.
+            if (releaseIdle > 0.08) scrubSpeed = 0;
             if (Math.abs(scrubSpeed - 1) < PARK_SNAP) scrubSpeed = 1;
             slowParked = Math.abs(scrubSpeed) < 1;
             driveDirection = directionalCruiseTarget(scrubSpeed);
@@ -3714,42 +3197,11 @@ function receive(e) {
     return true;
   }
 
-  // 📼 MP4-tape playback callbacks (kind:"mp4" video-backed tapes).
-  if (e.is("tape:mp4-ready")) {
-    isMp4Tape = true;
-    mp4Playing = e.content?.playing ?? true;
-    requestPaint();
-    return true;
-  }
-  if (e.is("tape:mp4-playing")) {
-    mp4Playing = true;
-    requestPaint();
-    return true;
-  }
-  if (e.is("tape:mp4-paused")) {
-    mp4Playing = false;
-    requestPaint();
-    return true;
-  }
-  if (e.is("tape:playback-progress") && isMp4Tape) {
-    const p = e.content?.progress;
-    if (typeof p === "number" && !mp4Grab?.seeking) {
-      mp4Progress = p;
-      requestPaint();
-    }
-    return true;
-  }
-
   // Handle AudioContext state updates from BIOS
   if (e.is("tape:audio-context-state")) {
     if (debug) console.log("🎵 ✅ Video piece received AudioContext state:", e.content);
     audioContextState = e.content?.state || "suspended";
     hasAudioContext = !!e.content?.hasAudio;
-    audioDiag = {
-      audioRate: e.content?.audioRate || audioDiag.audioRate || 0,
-      ctxRate: e.content?.ctxRate || audioDiag.ctxRate || 0,
-      latencyMs: e.content?.latencyMs ?? audioDiag.latencyMs ?? 0,
-    };
     if (debug) console.log(`🎵 ✅ AudioContext state updated: ${audioContextState}, hasAudio: ${hasAudioContext}`);
     return true;
   }
@@ -3938,24 +3390,12 @@ function receive(e) {
           tapeLoadPhase = "";
           tapeLoadProgress = 0;
           tapeLoadMessage = "";
-          
-          // Request waveform data from the loaded tape audio
-          apiSend({ type: "tape:get-waveform" });
-          
           requestPaint();
         }, 500); // Brief delay to show 100% completion
       }
       
       requestPaint();
     }
-    return true;
-  }
-  
-  // Handle waveform data response from tape audio
-  if (e.is("tape:waveform")) {
-    if (debug) console.log("🌊 Received tape waveform data:", e.content?.length, "samples");
-    tapeWaveform = e.content;
-    requestPaint();
     return true;
   }
   
@@ -3989,13 +3429,14 @@ function leave({ send, rec }) {
   driveDirection = 1;
   scrubSpeed = 0;
   scrubCurrentProgress = 0;
+  stickyTargetProgress = null;
   scrubStripBtn = null;
   scrubMoved = false;
   scrubAudioSpeed = 1;
   isMp4Tape = false;
-  mp4BackBtn = null;
-  mp4Grab = null;
-  mp4Track = null;
+  playbackBackBtn = null;
+  timelineGrab = null;
+  timeline = null;
   synthAuto = false;
   autoScript = null;
   autoSeg = null;
@@ -4097,7 +3538,6 @@ function autopilot(rec, send, simDt) {
         // flip autopilotProgress() returns the stale scrub position.
         scrubCurrentProgress = autoSegStartProgress;
         isScrubbing = true;
-        wasPlayingBeforeScrub = true; // Keep rolling after each release
         if (!rec.playing) rec.play();
         send({
           type: "recorder:present:seek",
@@ -4132,7 +3572,6 @@ function autopilot(rec, send, simDt) {
       isScrubbing = true;
       brakeHolding = true;
       scrubMoved = true;
-      wasPlayingBeforeScrub = true;
       scrubSpeed = 1;
       if (!rec.playing) rec.play();
       send({
