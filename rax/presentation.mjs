@@ -1,6 +1,8 @@
 import { clamp, HZ, INTERP_TICKS } from './world.mjs';
 
 const axes = ['x', 'y', 'z'];
+// Waiting for another player and active play both advance the same local body.
+export const predictsMovement = phase => phase === 'waiting' || phase === 'playing';
 export const AHEAD_TICKS = 12; // a fifth of a second of a walk carried on past the newest snapshot
 
 // Presentation alone runs between simulation ticks. Never feed these positions
@@ -143,6 +145,68 @@ export class RemoteEase {
     s.guessed = guessed;
     s.x = p.x + s.ex; s.z = p.z + s.ez;
     return s.ex || s.ez ? { ...p, x: s.x, z: s.z } : p;
+  }
+}
+
+// Enemies change on the room clock. Carry their last measured velocity for
+// up to two ticks between packets, then hold. Ease small prediction errors
+// from the pose already on screen. Spawns, deaths and stage changes are
+// visible on receipt. These rows are used only by the renderer and sound.
+const headTurn = (from, to) => to - from - 360 * Math.round((to - from) / 360);
+function sampleHead(track, now) {
+  const age = Math.max(0, now - track.at);
+  const ticks = Math.min(2, age * HZ / 1000), decay = Math.exp(-age / 40);
+  for (let i = 0; i < 4; i++) {
+    track.pose[i + 1] = track.row[i + 1] + track.velocity[i] * ticks + track.error[i] * decay;
+  }
+  if (track.row.length > 7) track.pose[7] = track.row[7] + ticks / HZ;
+}
+
+export class HeadPresentation {
+  constructor() {
+    this.tracks = new Map();
+    this.rows = [];
+  }
+  reset() {
+    this.tracks.clear();
+    this.rows.length = 0;
+    this.tick = undefined;
+  }
+  receive(rows, tick, now) {
+    if (this.tick !== undefined && tick <= this.tick) return;
+    const steps = tick - this.tick;
+    this.tick = tick;
+    this.rows.length = 0;
+    for (const row of rows || []) {
+      let track = this.tracks.get(row[0]);
+      if (!track) {
+        track = { pose: [], velocity: [0, 0, 0, 0], error: [0, 0, 0, 0] };
+        this.tracks.set(row[0], track);
+      } else {
+        sampleHead(track, now);
+        const near = steps <= 6 && Math.hypot(track.pose[1] - row[1], track.pose[2] - row[2], track.pose[3] - row[3]) < 1.5;
+        for (let i = 0; i < 4; i++) {
+          const previous = track.row[i + 1], shown = track.pose[i + 1], value = row[i + 1];
+          const delta = i === 3 ? headTurn(previous, value) : value - previous;
+          track.velocity[i] = near ? delta / steps : 0;
+          track.error[i] = near ? (i === 3 ? headTurn(value, shown) : shown - value) : 0;
+        }
+        // A head can face the other way on contact. Never extrapolate a
+        // one-tick facing change into a second full turn.
+        track.velocity[3] = clamp(track.velocity[3], -12, 12);
+      }
+      track.row = row;
+      track.tick = tick;
+      track.at = now;
+      track.pose.length = row.length;
+      for (let i = 0; i < row.length; i++) track.pose[i] = row[i];
+      this.rows.push(track.pose);
+    }
+    for (const [id, track] of this.tracks) if (track.tick !== tick) this.tracks.delete(id);
+  }
+  sample(now) {
+    for (const track of this.tracks.values()) sampleHead(track, now);
+    return this.rows;
   }
 }
 

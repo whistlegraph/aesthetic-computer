@@ -87,32 +87,32 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   var out: Painted;
   out.screen = vec4f(0.);
   let slope = vec2f(dpdx(in.tex.z), dpdy(in.tex.z)) / vec2f(dpdx(in.at.x), dpdy(in.at.y)); // ✨ (how 1/z runs across the picture: metallic's, taken here because a slope may not be asked for inside a branch)
+  // A shallow lit lip on broad facets. Subpixel triangles keep their material.
+  var bevel = 0.;
   if (layer.asleep > .5) {
-    let edge = in.edge / max(fwidth(in.edge), vec3f(.0001));
-    let distanceToEdge = min(edge.x, min(edge.y, edge.z));
-    let core = 1. - smoothstep(.2, 1., distanceToEdge);
-    let halo = 1. - smoothstep(.4, 3., distanceToEdge);
-    let pigment = c - 2. * floor(c * .5);
-    let seam = mix(vec3f(.12,.72,.82), vec3f(.79,.56,1.), smoothstep(.3,.8,pigment.r));
-    out.color = vec4f(mix(pigment * .52 + .12 * halo * seam, seam, core * .85), 1.);
-    return out;
+    let dx = dpdx(in.edge);
+    let dy = dpdy(in.edge);
+    let width = max(abs(dx) + abs(dy), vec3f(.0001));
+    let edge = in.edge / width;
+    let i = select(select(2, 1, edge.y < edge.z), 0, edge.x <= min(edge.y, edge.z));
+    let facing = (.45 * dx[i] + .55 * dy[i]) / width[i];
+    bevel = facing * (1. - smoothstep(.12, 1.35, edge[i])) * smoothstep(4., 12., 1. / width[i]);
   }
-  var tex = vec4f(1.);
-  var textured = c.b > 7.5;
+  let textured = c.b > 7.5;
   if (textured) { c.b -= 8.; }
   // ✏️ A blue over 3.5 (under the texture's 8) is a shape the lens rings: a 1 in the mask's third number, and round it the lens draws a line.
   if (c.b > 3.5) { c.b -= 4.; out.screen.b = 1.; }
   // 🔭 A blue over 1.5 (under the ring's 4): a thing the drone's scan leaves in its own colours: .4 in the mask's third number (1 is a ring).
   if (c.b > 1.5) { c.b -= 2.; if (out.screen.b < .5) { out.screen.b = .4; } }
-  let uv = in.tex.xy / max(in.tex.z, 1e-6);
-  let at = i32(in.tex.w + .5);
-  let s = scales.each[clamp(at, 0, ${TEXTURE_LAYERS - 1})].xy;
-  // (0 … 1 is the picture once, edges included; past it, it repeats.)
-  var t = uv;
-  if (any(uv < vec2f(-.001)) || any(uv > vec2f(1.001))) { t = fract(uv); }
-  t = clamp(t, vec2f(0.), vec2f(1.));
-  tex = textureSampleLevel(pictures, pixel, t * s, clamp(at, 0, ${TEXTURE_LAYERS - 1}), 0.);
   if (textured) {
+    let uv = in.tex.xy / max(in.tex.z, 1e-6);
+    let at = i32(in.tex.w + .5);
+    let s = scales.each[clamp(at, 0, ${TEXTURE_LAYERS - 1})].xy;
+    // (0 … 1 is the picture once, edges included; past it, it repeats.)
+    var t = uv;
+    if (any(uv < vec2f(-.001)) || any(uv > vec2f(1.001))) { t = fract(uv); }
+    t = clamp(t, vec2f(0.), vec2f(1.));
+    let tex = textureSampleLevel(pictures, pixel, t * s, clamp(at, 0, ${TEXTURE_LAYERS - 1}), 0.);
     if (tex.a < .5) { discard; }
     c = c * tex.rgb;
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
@@ -125,6 +125,9 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   out.screen.a = (nv - out.screen.g) * 255.;
   out.color = vec4f(c, 1.);
   if (c.r > 1.5) { let k = floor(c.r * .5 + .25); out.color = vec4f(c.r - 2. * k, c.gb, select((k - 1.) / 8., .42, k < 1.5)); }
+  if (out.screen.r < .5 && out.color.a >= .99) {
+    out.color = vec4f(out.color.rgb + bevel * (vec3f(.12, .20, .23) + .14 * out.color.rgb), out.color.a);
+  }
   return out;
 }
 // 🌑 Where a shadow falls the picture's fourth number is put out (it is 1 everywhere else); the lens darkens by it.
@@ -144,7 +147,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, ring: vec4f, slit: f32 }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, ring: vec4f, slit: f32, qualityLevel: f32, screenBounds: vec4f }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -158,23 +161,24 @@ fn lit(t: texture_2d<f32>, at: vec2f) -> f32 {
   return textureSampleLevel(t, shadowPoint, at, 0.).a;
 }
 fn look(at: vec2f, within: bool) -> vec3f {
-  return select(textureSampleLevel(picture, nearest, at, 0.), textureSampleLevel(middle, nearest, at, 0.), within).rgb;
+  if (within) { return textureSampleLevel(middle, nearest, at, 0.).rgb; }
+  return textureSampleLevel(picture, nearest, at, 0.).rgb;
 }
-fn ringed(at: vec2f, within: bool) -> f32 {
-  return select(textureSampleLevel(farMask, nearest, at, 0.).b, textureSampleLevel(middleMask, nearest, at, 0.).b, within);
+fn maskAt(at: vec2f, within: bool, filtering: sampler) -> vec4f {
+  if (within) { return textureSampleLevel(middleMask, filtering, at, 0.); }
+  return textureSampleLevel(farMask, filtering, at, 0.);
 }
-fn masked(at: vec2f, within: bool) -> f32 {
-  return select(textureSampleLevel(farMask, nearest, at, 0.).r, textureSampleLevel(middleMask, nearest, at, 0.).r, within);
-}
+fn ringed(at: vec2f, within: bool) -> f32 { return maskAt(at, within, nearest).b; }
+fn masked(at: vec2f, within: bool) -> f32 { return maskAt(at, within, nearest).r; }
 // 🌫️ What the eye has of a pixel: smeared along the way the camera turned this frame (u.blur, in the far picture's measure), and out of focus by how far its surface is from the one the eye is on (u.focus is 1 over that distance; u.dof how much of it there is). Nearness is beside the screens' mask.
 fn nearness(at: vec2f, within: bool) -> f32 {
-  let m = select(textureSampleLevel(farMask, nearest, at, 0.), textureSampleLevel(middleMask, nearest, at, 0.), within);
+  let m = maskAt(at, within, nearest);
   let g = m.g + m.a / 255.;
   return 2. * g * g;
 }
 // 🌫️ How much air is between the eye and a pixel's surface: none nearer than some forty metres, all of it by a kilometre, read straight off the stored root (whose steps are finest far off, where this is wanted). The cleared sky is all air. A screen has none, so it reads at any distance. (2026-11-29, @jeffrey: "i think distant elements could have some depth of field smoothing / atmospheric smoothing too")
 fn air(at: vec2f, within: bool) -> f32 {
-  let m = select(textureSampleLevel(farMask, atmosphere, at, 0.), textureSampleLevel(middleMask, atmosphere, at, 0.), within);
+  let m = maskAt(at, within, atmosphere);
   let g = m.g + m.a / 255.;
   let distance = .5 / max(g * g, .00001);
   return (1. - exp2(-max(distance - 25., 0.) / 160.)) * step(masked(at, within), .5) * u.mist;
@@ -183,15 +187,13 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
   var c = look(at, within);
   var n = 1.;
   let turn = u.blur * select(1., 1. / max(u.fovea, .0001), within);
-  if (dot(turn, turn) > 1e-9) {
-    for (var i = 0; i < 8; i++) { c += look(at + turn * (f32(i) - 3.5) / 7., within); }
-    n += 8.;
-  }
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
-  let off = max(0., abs(nearness(at, within) - u.focus) - .1);
+  let depth = nearness(at, within);
+  let travel = length(turn / max(px, vec2f(.00001)));
+  let off = max(0., abs(depth - u.focus) - .1);
   // 🌫️ (Far off, whatever the focus, the air softens a thing by up to a pixel and a half: in 1/z everything past the focus lies together, so the focus alone left the far world as hard as the near.)
   // (The cleared sky, and what is past the stored root's reach (the moon, the stars), is neither softened nor coloured itself: so it is not spread over what stands before it, a thing's own edge is softened into the sky from the thing's side, and the moon keeps its white.)
-  let mist = air(at, within) * step(1e-6, nearness(at, within));
+  let mist = air(at, within) * step(1e-6, depth);
   let blurred = mist * 1.5;
   let sharp = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
   let coc = min(5., (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
@@ -199,8 +201,8 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
   let share = blurred / max(sharp + blurred, 1e-4);
   // Luminance-only unsharp mask inside the focus band. Roll off near hard
   // outlines and while the shutter is smearing the image.
-  let acuity = u.dof * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., length(turn / max(px, vec2f(.00001)))));
-  if (acuity > .01 && mist < .3 && nearness(at, within) > .000001 && masked(at, within) < .5) {
+  let acuity = u.dof * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
+  if (u.qualityLevel < 2. && acuity > .01 && mist < .3 && depth > .000001 && masked(at, within) < .5) {
     let tap = select(1. / vec2f(textureDimensions(picture)), 1. / vec2f(textureDimensions(middle)), within);
     let low = .25 * (look(at + vec2f(tap.x, 0.), within) + look(at - vec2f(tap.x, 0.), within)
       + look(at + vec2f(0., tap.y), within) + look(at - vec2f(0., tap.y), within));
@@ -208,13 +210,24 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
     let gain = .68 * acuity * (1. - smoothstep(.09, .24, abs(high)));
     c += vec3f(clamp(high, -.055, .055) * gain) * n;
   }
-  if (coc > .4) {
-    for (var i = 0; i < 12; i++) {
-      let a = f32(i) * 2.399963; // (one name to a let: two on a line is not WGSL, and with it the whole lens was refused and the world drawn by WebGL 2, with no smear and no focus at all, from the day this was written until 2026-11-28)
-      let r = sqrt((f32(i) + .5) / 12.) * coc;
-      let p = at + vec2f(cos(a), sin(a)) * r * px;
-      let w = max(1. - share, air(p, within));
-      c += look(p, within) * w;
+  let aperture = coc * (1. - smoothstep(.5, 4., travel));
+  if (travel > .35 || aperture > .4) {
+    let taps = max(4, select(12, 8, travel > .35) - 2 * i32(u.qualityLevel));
+    for (var i = 0; i < taps; i++) {
+      let t = (f32(i) + .5) / f32(taps);
+      var sampleAt = at + turn * t;
+      if (aperture > .4) {
+        let a = f32(i) * 2.399963;
+        sampleAt += vec2f(cos(a), sin(a)) * sqrt(t) * aperture * px;
+      }
+      // Continue a trail across the high-resolution inset into the wide picture.
+      let useMiddle = within && all(sampleAt >= vec2f(.001)) && all(sampleAt <= vec2f(.999));
+      if (within && !useMiddle) {
+        sampleAt = .5 + (sampleAt - .5) * u.fovea + .5 * vec2f(u.detailCenter.x, -u.detailCenter.y);
+      }
+      var w = 1. - select(0., .65 * t, travel > .35);
+      if (share > 0. && aperture > .4) { w *= max(1. - share, air(sampleAt, useMiddle)); }
+      c += look(sampleAt, useMiddle) * w;
       n += w;
     }
   }
@@ -253,7 +266,8 @@ fn spill(at: vec2f, px: vec2f, within: bool) -> vec3f {
   for (var i = 0; i < 8; i++) {
     let angle = f32(i) * .785398 + .3;
     let d = vec2f(cos(angle), sin(angle)) * px * select(3., 6., i % 2 == 1);
-    sum += look(at + d, within) * masked(at + d, within);
+    let screen = masked(at + d, within);
+    if (screen > 0.) { sum += look(at + d, within) * screen; }
   }
   return sum / 8.;
 }
@@ -310,7 +324,10 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let at = select(farAt, sharpAt, within);
     // One screen pixel, in the picture's measure: taken from the far picture's place, which runs on smoothly where the middle's begins (the middle is 1 / fovea times larger).
     let px = fwidth(farAt) * select(1., 1. / max(u.fovea, .0001), within);
-    let screen = select(textureSampleLevel(farMask, nearest, farAt, 0.).r, textureSampleLevel(middleMask, nearest, sharpAt, 0.).r, within);
+    let pad = 16. * fwidth(farAt) + 2. / vec2f(textureDimensions(picture));
+    let nearScreen = all(ndc >= u.screenBounds.xy - pad) && all(ndc <= u.screenBounds.zw + pad);
+    var screen = 0.;
+    if (nearScreen) { screen = masked(at, within); }
     if (screen > .5) {
       rgb = mix(rgb, glazed(at, px, within, in.position.xy, rgb), u.glaze);
     } else {
@@ -318,7 +335,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
       rgb = mix(rgb, graded(rgb, in.at), u.glaze);
     }
     // The screens' light falls a little way out over what is round them.
-    rgb += spill(at, px, within) * .3 * u.glaze;
+    if (nearScreen && u.qualityLevel < 3.) { rgb += spill(at, px, within) * .3 * u.glaze; }
   } else {
     rgb *= mix(u.shade, vec3f(1.), light);
   }
@@ -373,6 +390,43 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
 
 // The flat picture's scale beside the screen's: under 1 (wider) so the
 // screen's corners find their places in it. sx, sy are the screen's.
+// Measure the active client's presentation clock separately from the room's
+// fixed tick. One slow frame cannot resize the targets, and a cheap renderer
+// on a refresh-capped display keeps its detail.
+export class FrameQuality {
+  level = 0;
+  last = null;
+  elapsed = 0;
+  frames = 0;
+  missed = 0;
+  busy = 0;
+  recovery = 0;
+
+  sample(now, active, workMs, gpuMs) {
+    const gap = now - (this.last ?? now);
+    this.last = active ? now : null;
+    if (!active || gap <= 0 || gap > 250) {
+      this.elapsed = this.frames = this.missed = this.busy = this.recovery = 0;
+      return;
+    }
+    this.elapsed += gap;
+    this.frames++;
+    if (gap > 19) this.missed++;
+    if (workMs >= 9 || gpuMs >= 13) this.busy++;
+    if (this.elapsed < 1100) return;
+    if (this.missed >= this.frames * .22 && this.busy >= this.frames * .2) {
+      this.level = Math.min(3, this.level + 1);
+      this.recovery = 0;
+    } else if (this.missed < this.frames * .06 && this.busy < this.frames * .25) {
+      if (++this.recovery >= 8) {
+        this.level = Math.max(0, this.level - 1);
+        this.recovery = 0;
+      }
+    } else this.recovery = 0;
+    this.elapsed = this.frames = this.missed = this.busy = 0;
+  }
+}
+
 export function lensWide(sx, sy, lens) {
   if (!(lens > 0)) return 1;
   const r = Math.hypot(1 / sx, 1 / sy);
@@ -437,7 +491,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
-    this.uniform = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     // Two pictures of the world: the whole of it, and its middle larger.
@@ -489,13 +543,14 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
     // The whole picture at half sharpness and the middle at all of it; or, with no fovea, the whole at all of it (and a middle of one pixel, unused).
     const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
-    this.room(fovea ? [over * 0.5 * gridScale, over * fovea] : [over * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1);
+    const wideScale = over * (l.worldScale || 1), detailScale = l.readingDisplay ? over : wideScale;
+    this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1);
     if (scene.triangleCount) {
       device.queue.writeBuffer(this.buffer, 0, scene.frameVertices());
       device.queue.writeBuffer(this.uvBuffer, 0, scene.uvs, 0, scene.triangleCount * 12);
     }
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
-    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, 0, ...(l.ring || [0, 0, 0, 0]), l.slit || 0, 0, 0, 0]));
+    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, 0, ...(l.ring || [0, 0, 0, 0]), l.slit || 0, l.qualityLevel || 0, 0, 0, ...(l.screenBounds || [-1, -1, 1, 1])]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep)]));

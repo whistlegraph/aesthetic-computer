@@ -78,16 +78,16 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
   return clamp(m, vec3(0.), vec3(1.));
 }
 void main() {
+  // A shallow lit lip on broad facets. Subpixel triangles keep their material.
+  float bevel = 0.;
   if (asleep) {
-    vec3 edge = vEdge / max(fwidth(vEdge), vec3(.0001));
-    float distanceToEdge = min(edge.x, min(edge.y, edge.z));
-    float core = 1. - smoothstep(.2, 1., distanceToEdge);
-    float halo = 1. - smoothstep(.4, 3., distanceToEdge);
-    vec3 pigment = vColor - 2. * floor(vColor * .5);
-    vec3 seam = mix(vec3(.12,.72,.82), vec3(.79,.56,1.), smoothstep(.3,.8,pigment.r));
-    outColor = vec4(mix(pigment * .52 + .12 * halo * seam, seam, core * .85), 1.);
-    outScreen = vec4(0.);
-    return;
+    vec3 dx = dFdx(vEdge);
+    vec3 dy = -dFdy(vEdge);
+    vec3 width = max(abs(dx) + abs(dy), vec3(.0001));
+    vec3 edge = vEdge / width;
+    int i = edge.x <= min(edge.y, edge.z) ? 0 : edge.y < edge.z ? 1 : 2;
+    float facing = (.45 * dx[i] + .55 * dy[i]) / width[i];
+    bevel = facing * (1. - smoothstep(.12, 1.35, edge[i])) * smoothstep(4., 12., 1. / width[i]);
   }
   vec3 c = vColor;
   float screen = 0.;
@@ -117,6 +117,8 @@ void main() {
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
   outColor = vec4(c, 1.);
   if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
+  if (screen < .5 && outColor.a >= .99)
+    outColor.rgb += bevel * (vec3(.12, .20, .23) + .14 * outColor.rgb);
 }`;
 // 🌑 The shade: where the stencil's count is not zero, the picture's fourth number is put out.
 const MARK_VERTEX = `#version 300 es
@@ -154,7 +156,9 @@ in vec2 at;
 uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan;
 uniform vec2 blur;
+uniform float qualityLevel;
 uniform float slit; // 🌀 the warp, 0 to 1
+uniform vec4 screenBounds;
 uniform vec4 ring; // ✏️ the line round a ringed shape: its colour, and how much of it (0: none)
 uniform vec3 shade, haze;
 uniform sampler2D picture;     // the whole picture, read as the screen wants it (smooth when it is drawn finer)
@@ -163,6 +167,7 @@ uniform sampler2D pictureLit;  // the same two, read one texel at a time for the
 uniform sampler2D middleLit;
 uniform sampler2D farMask;     // 📺 where the screens are
 uniform sampler2D middleMask;
+uniform sampler2D farAir, middleAir;
 out vec4 outColor;
 vec2 turned(vec2 p) { return vec2(p.x, 1. - p.y); } // a picture's first row is its bottom one here
 float lit(bool within, vec2 p) { return within ? textureLod(middleLit, turned(p), 0.).a : textureLod(pictureLit, turned(p), 0.).a; }
@@ -173,7 +178,8 @@ float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turne
 float rooted(vec2 p, bool within) { vec4 m = within ? textureLod(middleMask, turned(p), 0.) : textureLod(farMask, turned(p), 0.); return m.g + m.a / 255.; }
 float nearness(vec2 p, bool within) { float g = rooted(p, within); return 2. * g * g; }
 float air(vec2 p, bool within) {
-  float g = rooted(p, within);
+  vec4 m = within ? textureLod(middleAir, turned(p), 0.) : textureLod(farAir, turned(p), 0.);
+  float g = m.g + m.a / 255.;
   float distanceToEye = .5 / max(g * g, .00001);
   return (1. - exp2(-max(distanceToEye - 25., 0.) / 160.)) * step(masked(p, within), .5) * mist;
 }
@@ -181,20 +187,18 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim) {
   vec3 c = look(p, within);
   float n = 1.;
   vec2 turn = blur * (within ? 1. / max(fovea, .0001) : 1.);
-  if (dot(turn, turn) > 1e-9) {
-    for (int i = 0; i < 8; i++) c += look(p + turn * (float(i) - 3.5) / 7., within);
-    n += 8.;
-  }
-  float off = max(0., abs(nearness(p, within) - focus) - .1);
-  float fog = air(p, within) * step(1e-6, nearness(p, within));
+  float depth = nearness(p, within);
+  float travel = length(turn / max(px, vec2(.00001)));
+  float off = max(0., abs(depth - focus) - .1);
+  float fog = air(p, within) * step(1e-6, depth);
   float blurred = fog * 1.5;
   float sharpness = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
   float coc = min(5., (sharpness + blurred) * dof);
   float share = blurred / max(sharpness + blurred, 1e-4);
   // Luminance-only unsharp mask inside the focus band. Roll off near hard
   // outlines and while the shutter is smearing the image.
-  float acuity = dof * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., length(turn / max(px, vec2(.00001)))));
-  if (acuity > .01 && fog < .3 && nearness(p, within) > .000001 && masked(p, within) < .5) {
+  float acuity = dof * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
+  if (qualityLevel < 2. && acuity > .01 && fog < .3 && depth > .000001 && masked(p, within) < .5) {
     vec2 tap = within ? 1. / vec2(textureSize(middle, 0)) : 1. / vec2(textureSize(picture, 0));
     vec3 low = .25 * (look(p + vec2(tap.x, 0.), within) + look(p - vec2(tap.x, 0.), within)
       + look(p + vec2(0., tap.y), within) + look(p - vec2(0., tap.y), within));
@@ -202,13 +206,24 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim) {
     float gain = .68 * acuity * (1. - smoothstep(.09, .24, abs(high)));
     c += vec3(clamp(high, -.055, .055) * gain) * n;
   }
-  if (coc > .4) {
-    for (int i = 0; i < 12; i++) {
-      float a = float(i) * 2.399963;
-      float r = sqrt((float(i) + .5) / 12.) * coc;
-      vec2 q = p + vec2(cos(a), sin(a)) * r * px;
-      float w = max(1. - share, air(q, within));
-      c += look(q, within) * w;
+  float aperture = coc * (1. - smoothstep(.5, 4., travel));
+  if (travel > .35 || aperture > .4) {
+    int taps = max(4, (travel > .35 ? 8 : 12) - 2 * int(qualityLevel));
+    for (int i = 0; i < taps; i++) {
+      float t = (float(i) + .5) / float(taps);
+      vec2 sampleAt = p + turn * t;
+      if (aperture > .4) {
+        float a = float(i) * 2.399963;
+        sampleAt += vec2(cos(a), sin(a)) * sqrt(t) * aperture * px;
+      }
+      // Continue a trail across the high-resolution inset into the wide picture.
+      bool useMiddle = within && all(greaterThanEqual(sampleAt, vec2(.001))) && all(lessThanEqual(sampleAt, vec2(.999)));
+      if (within && !useMiddle) {
+        sampleAt = .5 + (sampleAt - .5) * fovea + .5 * vec2(detailCenter.x, -detailCenter.y);
+      }
+      float w = travel > .35 ? 1. - .65 * t : 1.;
+      if (share > 0. && aperture > .4) { w *= max(1. - share, air(sampleAt, useMiddle)); }
+      c += look(sampleAt, useMiddle) * w;
       n += w;
     }
   }
@@ -239,7 +254,8 @@ vec3 spill(vec2 p, vec2 px, bool within) {
   for (int i = 0; i < 8; i++) {
     float angle = float(i) * .785398 + .3;
     vec2 d = vec2(cos(angle), sin(angle)) * px * (i % 2 == 1 ? 6. : 3.);
-    sum += look(p + d, within) * masked(p + d, within);
+    float screen = masked(p + d, within);
+    if (screen > 0.) { sum += look(p + d, within) * screen; }
   }
   return sum / 8.;
 }
@@ -286,7 +302,9 @@ void main() {
     // 📺 The screens and the world, glazed apart.
     vec2 p = within ? sharpAt : farAt;
     vec2 px = farWidth * (within ? 1. / max(fovea, .0001) : 1.);
-    float screen = within ? textureLod(middleMask, turned(sharpAt), 0.).r : textureLod(farMask, turned(farAt), 0.).r;
+    vec2 pad = 16. * farWidth + 2. / vec2(textureSize(picture, 0));
+    bool nearScreen = all(greaterThanEqual(ndc, screenBounds.xy - pad)) && all(lessThanEqual(ndc, screenBounds.zw + pad));
+    float screen = nearScreen ? masked(p, within) : 0.;
     if (screen > .5) {
       rgb = mix(rgb, glazed(p, px, within, pos, rgb), glaze);
     } else {
@@ -294,7 +312,7 @@ void main() {
       rgb = mix(rgb, graded(rgb, at), glaze);
     }
     // The screens' light falls a little way out over what is round them.
-    rgb += spill(p, px, within) * .3 * glaze;
+    if (nearScreen && qualityLevel < 3.) rgb += spill(p, px, within) * .3 * glaze;
   } else {
     rgb *= mix(shade, vec3(1.), light);
   }
@@ -370,6 +388,7 @@ export class LensScene3DGL {
   constructor(canvas, gl, options = {}) {
     this.canvas = canvas;
     this.gl = gl;
+    this.indexedBlend = gl.getExtension('OES_draw_buffers_indexed');
     this.scene = new OskiewarScene3D(options);
     this.shadows = !!options.shadows;
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -378,8 +397,8 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'slit', 'time', 'glaze', 'height', 'shade',
-      'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask']);
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'screenBounds', 'qualityLevel', 'slit', 'time', 'glaze', 'height', 'shade',
+      'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.buffer = gl.createBuffer();
@@ -500,7 +519,8 @@ export class LensScene3DGL {
     const aa = Math.max(1, Math.min(3, Math.round(l.aa || 1)));
     const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
     const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
-    this.room(fovea ? [over * 0.5 * gridScale, over * fovea] : [over * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)]);
+    const wideScale = over * (l.worldScale || 1), detailScale = l.readingDisplay ? over : wideScale;
+    this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)]);
     if (scene.triangleCount) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.frameVertices());
@@ -533,6 +553,9 @@ export class LensScene3DGL {
       gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1, 0);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.STENCIL_TEST);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      // The second target holds packed depth and material bits. Its alpha is
+      // the low depth byte and must never blend the mask with the last surface.
+      this.indexedBlend?.disableiOES(gl.BLEND, 1);
       gl.useProgram(this.worldProgram.made);
       gl.uniform1f(this.worldProgram.at.zoom, zooms[n]);
       gl.uniform2fv(this.worldProgram.at.detailCenter, n && l.detailCenter || [0, 0]);
@@ -567,6 +590,8 @@ export class LensScene3DGL {
     gl.useProgram(this.lensProgram.made);
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
+    gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
+    gl.uniform4fv(u.screenBounds, l.screenBounds || [-1, -1, 1, 1]);
     gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.slit, l.slit || 0);
     gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
@@ -575,7 +600,8 @@ export class LensScene3DGL {
     gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
     const shown = aa > 1 ? this.smooth : this.sampler;
     [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, shown], [u.pictureLit, this.layers[0].picture, this.sampler],
-      [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, this.smooth], [u.middleMask, this.layers[1].mask, this.smooth]].forEach(([at, texture, sampler], unit) => {
+      [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, shown], [u.middleMask, this.layers[1].mask, shown],
+      [u.farAir, this.layers[0].mask, this.smooth], [u.middleAir, this.layers[1].mask, this.smooth]].forEach(([at, texture, sampler], unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.bindSampler(unit, sampler);
@@ -583,7 +609,7 @@ export class LensScene3DGL {
     });
     gl.bindVertexArray(this.noArray);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    for (let unit = 0; unit < 6; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
+    for (let unit = 0; unit < 8; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
     if (drawn) {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

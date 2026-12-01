@@ -1,7 +1,7 @@
 import { poolFloor, poolView } from './pool-view.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
-import { LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
+import { FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
 import { wearAll, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
@@ -63,11 +63,10 @@ const START_ROWS = ['[START] [D>] $ wrist', 'hold [START] prompt']; // (the same
 export const LEGEND = {
   // Lines stay under thirty columns so a phone or a narrow window shows them whole.
   // Keys and pad list the same actions, row for row (2026-11-08).
-  // 📜 Every row here is read by the code and laid down in INPUT.md (The Rax Input Decree, 2026-11-29: X and B destroy only when held, START and Tab are the $ wrist, the right button and Z are the lens, Shift walks, L3 sprints, G builds and Enter chats). A binding changed is changed there, here and in the tests together.
+  // 📜 Every row here is read by the code and laid down in INPUT.md (The Rax Input Decree, 2026-11-29: X and B destroy only when held, START and Tab are the $ wrist, the right button and Z are the lens, Shift crouches, L3 sprints, G builds and Enter chats). A binding changed is changed there, here and in the tests together.
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
-    [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' walk'],
-    [['ctrl', 'ControlLeft'], ' hold to crouch'],
+    [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'],
     [['v', 'KeyV'], ' camera / ', ['p', 'KeyP'], ' drone'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' lock or use / ', ['q', 'KeyQ'], ' drop'],
@@ -484,6 +483,7 @@ export async function createView(canvas, onSubmit) {
     pointerLayer.style.display = 'block';
   }
   const projector = new Projector(host.scene);
+  const screenBounds = projector.screenBounds = new Float32Array(4);
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const textures = createTextures({ host, layers: TEXTURE_LAYERS - 1, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
@@ -516,9 +516,18 @@ export async function createView(canvas, onSubmit) {
   const filmKey = keyOf('wrist-film'), filmLayer = TEXTURE_LAYERS - 1;
   let lastFilmFrame = null, filmQuad = null, filmAspect = 0;
   projector.textures = (key) => key === filmKey ? filmLayer : textures.resolve(key);
-  function recordedFace(frame) {
-    if (lastFilmFrame !== frame) {
-      host.texture(filmLayer, frame);
+  const filmDisplay = document.createElement('canvas');
+  const filmInk = filmDisplay.getContext('2d', { alpha: false });
+  let lastFilmZoom = 0;
+  function recordedFace(frame, zoom = 1) {
+    if (lastFilmFrame !== frame || lastFilmZoom !== zoom) {
+      if (filmDisplay.width !== frame.width) filmDisplay.width = frame.width;
+      if (filmDisplay.height !== frame.height) filmDisplay.height = frame.height;
+      const w = frame.width / zoom, h = frame.height / zoom;
+      filmInk.drawImage(frame.canvas, frame.x + (frame.width - w) / 2, frame.y + (frame.height - h) / 2,
+        w, h, 0, 0, frame.width, frame.height);
+      host.texture(filmLayer, filmDisplay);
+      lastFilmZoom = zoom;
       lastFilmFrame = frame;
     }
     const ratio = frame.width / frame.height;
@@ -1846,6 +1855,7 @@ export async function createView(canvas, onSubmit) {
   const SKY = (0.97 * FAR) / 2350; // the sky's dome, drawn this many times its own size: behind everything, however high or far the eye
   let cost = 0; // milliseconds a frame's drawing takes on this machine, eased
   let plain = 0;
+  const quality = new FrameQuality();
   let lensFull = 0; // how full of triangles the last frame was, 0 to 1: the lens halves edges less finely when it runs high
   let density = 0;
   try { density = Math.max(-5, Math.min(5, Math.round(Number(localStorage.getItem('rax-density')) || 0))); } catch {}
@@ -2785,6 +2795,9 @@ export async function createView(canvas, onSubmit) {
     insetKept.n = n; insetKept.at = clock; insetKept.tall = tall;
     }
     const end = scene.triangleCount;
+    if (projector.marks) {
+      for (const p of quad) projector.includeScreenPoint(p.x, p.y);
+    }
     scene.triangleCount = insetTriangles(scene.vertices, start, end, scene.maxTriangles, quad, { a: tapecam.range.a, b: tapecam.range.b, ground: sky ? sky.slice(0, 3) : rgb(PALETTES[paletteName].sky), lift: projector.marks ? 4 : 0 });
     // 🌫️ (The card is told how far off each shape is, for what is in focus: the tape is as far off as the face it is on.)
     if (scene.uvs) { const far = 1 / Math.max(1e-4, (spots[0].depth + spots[2].depth) / 2); for (let t = start; t < scene.triangleCount; t++) { const u = t * 12; scene.uvs[u + 2] = scene.uvs[u + 6] = scene.uvs[u + 10] = far; } }
@@ -3069,6 +3082,8 @@ export async function createView(canvas, onSubmit) {
       pendingGridSize = null;
     }
     host.beginFrame();
+    screenBounds[0] = screenBounds[1] = Infinity;
+    screenBounds[2] = screenBounds[3] = -Infinity;
     // 🌑 Shadows follow the sun itself, not the sky's three-second pictures.
     // (`sunAt`: a time of day to light by, 0 to 1, for looking at shadows; `shadows: false` casts none.)
     const sunNow = today ? skyAt(skyPhase).sun : null;
@@ -3086,7 +3101,7 @@ export async function createView(canvas, onSubmit) {
       const dir = direction(me.yaw, me.pitch),
         origin = hopping || { x: me.x, y: me.y, z: me.z };
       eye = origin;
-      camDt = Math.min(0.1, (now - (camAt || now)) / 1000); camAt = now;
+      camDt = Math.max(0, Math.min(0.1, (now - (camAt || now)) / 1000)); camAt = now;
       // 🚶 Through the body's own eye a walk is felt: the eye rises and falls twice a stride and sways once, more the faster it goes, and not at all in the air or on a bike.
       {
         const speed = Math.hypot(me.vx || 0, me.vz || 0), raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), stride = third || me.onGround === false || me.bike ? 0 : Math.min(1, speed / 6) * (1 - raised), side = direction(me.yaw - 90); // (the gun brought up to the eye is a still eye: the bob goes as the lens closes, and is gone with it shut)
@@ -3349,22 +3364,31 @@ export async function createView(canvas, onSubmit) {
     // Sample fine world edges at higher resolution as the lens closes. Keep
     // the HUD on its own grid and cap the existing GPU targets at 2×.
     const over = Math.min(2, Math.max(1 / projector.stretch, Math.round(zoom * 2) / 2));
-    // 🌫️ How far the camera has turned since the last frame, as a smear across the far picture (a little more than half the turn: the shutter is open that long), and where it is in focus. In play only: not looking on, not over the prompt.
-    let smear = null;
-    {
-      const f = projector.forward, r = projector.right, u = projector.up;
-      if (lastForward && me && !camera && orbit <= 0 && f && r && u) {
-        const d = [f[0] - lastForward[0], f[1] - lastForward[1], f[2] - lastForward[2]];
-        let bx = ((d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) * projector.sx * 0.5 * 0.9) / projector.stretch, by = (-(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) * projector.sy * 0.5 * 0.9) / projector.stretch; // (the smear of most of one frame's turn. It was never seen at any strength until 2026-11-28: the lens's shader did not compile, lens-host.mjs.)
-        const m = Math.hypot(bx, by), most = 0.06;
-        if (m > most) { bx *= most / m; by *= most / m; }
-        if (m > 0.0015) smear = [bx, by]; // (a still hand smears nothing)
-      }
-      lastForward = f ? [f[0], f[1], f[2]] : null;
-    }
+    // Project the previous sightline into the current wide texture. Sampling
+    // toward it leaves a trail behind moving scenery. Use a fixed shutter time
+    // so the same pan has the same exposure at different refresh rates.
     const inPlay = !!me && !camera && orbit <= 0;
+    const tracking = inPlay && !asleep && !xr && wristK < .01;
+    const f = projector.forward, right = projector.right, up = projector.up;
+    let smear = null;
+    if (tracking && lastForward && camDt > 0 && camDt < .1) {
+      const dotLast = axis => lastForward[0] * axis[0] + lastForward[1] * axis[1] + lastForward[2] * axis[2];
+      const ahead = dotLast(f);
+      if (ahead > .94) {
+        const scale = .5 * projector.stretch * Math.min(1, 1 / (75 * camDt)) / ahead;
+        const x = dotLast(right) * projector.sx * scale, y = -dotLast(up) * projector.sy * scale;
+        const pixels = Math.hypot(x * canvas.width, y * canvas.height) / projector.stretch;
+        if (pixels > .35) {
+          const cap = Math.min(1, 18 / pixels);
+          smear = [x * cap, y * cap];
+        }
+      }
+    }
+    lastForward = tracking ? [f[0], f[1], f[2]] : null;
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
-    lensNow = projector.card ? { asleep, slit: warp, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
+    const worldScale = [1, .85, .72, .6][qualityLevel];
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, slit: warp, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
@@ -4281,7 +4305,7 @@ export async function createView(canvas, onSubmit) {
             draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             const mine = !far && i === seat && !replaying;
             draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom * pose.scale, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
-            if (mine && wristShown?.picture && !xr) draw(recordedFace(wristShown.picture), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
+            if (mine && wristShown?.picture && !xr) draw(recordedFace(wristShown.picture, wristShown.zoom), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
           }
@@ -7262,7 +7286,7 @@ export async function createView(canvas, onSubmit) {
     if (casting && (casters.length || ballCasters.length || actorCasters.length)) {
       const first = host.scene.triangleCount;
       // What the shadows may take of the frame: a share of it, so they cost no more than a few milliseconds to work out.
-      const most = Math.min(first + SHADOW_MOST, host.scene.maxTriangles - 64);
+      const most = Math.min(first + Math.round(SHADOW_MOST * worldScale * worldScale), host.scene.maxTriangles - 64);
       const light = { x: -lamp.x, y: -lamp.y, z: -lamp.z };
       let n = 0;
       for (let i = 0; i < casters.length && n < castFar.length; i += 6) {
@@ -7342,7 +7366,7 @@ export async function createView(canvas, onSubmit) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else if (host.present({ clear: asleep ? [0.019, 0.029, 0.055, 1] : sky, shadow, lens: lensNow, metal: metalNow }) === false) return;
+    else if (host.present({ clear: sky, shadow, lens: lensNow, metal: metalNow }) === false) return;
     onSubmit?.();
     metalNow = null;
     if (!xr && host.device && gpu.queued < 64) {
@@ -7398,6 +7422,7 @@ export async function createView(canvas, onSubmit) {
         }),
       triangles: host.scene.triangleCount,
       drawCalls: 1,
+      qualityLevel, worldScale,
       cpuMs: (section(-1), performance.now() - start),
       gpu,
     };
@@ -7426,6 +7451,7 @@ export async function createView(canvas, onSubmit) {
     // The host's pixel grid: { pixel, left, top } (CSS pixels per buffer
     // pixel, and where the prompt's canvas starts); null to stand alone.
     density: setDensity,
+    sampleQuality(now, active, work, gpuMs) { quality.sample(now, active && backend !== 'canvas2d', work, gpuMs); },
     // The host's theme: true for dark, false for light, null to follow the system.
     // 🫳 How far off the look the gun bears this frame, in degrees: what a shot is turned by.
     sway() { return { yaw: swayYaw, pitch: swayPitch }; },

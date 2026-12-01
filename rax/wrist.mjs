@@ -350,39 +350,50 @@ export function tapeCamera(me, { orbit = 0, boom = 3.2 } = {}) {
 }
 // Two rotating strips keep the last death available while the next life records.
 export function wristFilm(makeCanvas) {
-  const capacity = 42, fps = 12;
-  let strip = [], spare = [], next = 0, count = 0, due = 0;
+  // Sixteen frames share one canvas context. Both strips are bounded even on
+  // a 144 Hz display; the previous life stays immutable until the next take.
+  const capacity = 210, tileW = 176, tileH = 100;
+  const bank = () => ({ pages: [], frames: [] });
+  let strip = bank(), spare = bank(), next = 0, count = 0, due = 0;
   return {
-    record(source, tick, now) {
-      if (now < due || !source.width || !source.height || !Number.isFinite(tick)) return;
-      due = now + 1000 / fps;
-      let cell = strip[next];
-      if (!cell) {
+    record(source, tick, now, fps = 60) {
+      if (now + .25 < due || !source.width || !source.height || !Number.isFinite(tick)) return;
+      const interval = 1000 / fps;
+      due = Math.max(due + interval, now + interval * .5);
+      const index = Math.floor(next / 16);
+      let page = strip.pages[index];
+      if (!page) {
         const canvas = makeCanvas();
-        cell = strip[next] = { canvas, ctx: canvas.getContext('2d', { alpha: false }), tick: 0 };
+        canvas.width = tileW * 4; canvas.height = tileH * 4;
+        page = strip.pages[index] = { canvas, ctx: canvas.getContext('2d', { alpha: false }) };
       }
-      const scale = Math.min(256 / source.width, 144 / source.height);
-      const w = Math.max(1, Math.round(source.width * scale)), h = Math.max(1, Math.round(source.height * scale));
-      if (cell.canvas.width !== w) cell.canvas.width = w;
-      if (cell.canvas.height !== h) cell.canvas.height = h;
-      cell.ctx.drawImage(source, 0, 0, w, h);
+      const cell = strip.frames[next] ||= { canvas: page.canvas, x: (next % 4) * tileW, y: (Math.floor(next / 4) % 4) * tileH };
+      const scale = Math.min(tileW / source.width, tileH / source.height);
+      cell.width = Math.max(1, Math.round(source.width * scale));
+      cell.height = Math.max(1, Math.round(source.height * scale));
+      page.ctx.drawImage(source, cell.x, cell.y, cell.width, cell.height);
       cell.tick = tick;
       next = (next + 1) % capacity;
       count = Math.min(count + 1, capacity);
     },
     take() {
-      const frames = Array.from({ length: count }, (_, i) => strip[(next - count + i + capacity) % capacity]);
+      const frames = Array.from({ length: count }, (_, i) => strip.frames[(next - count + i + capacity) % capacity]);
       [strip, spare] = [spare, strip];
       next = count = 0;
       return frames;
     },
-    clear() { strip = []; spare = []; next = count = due = 0; },
+    clear() { strip = bank(); spare = bank(); next = count = due = 0; },
   };
 }
 export function wristFilmAt(frames, tick) {
   if (!frames?.length || tick < frames[0].tick || tick > frames.at(-1).tick + 8) return null;
-  const frame = frames.findLast(frame => frame.tick <= tick);
-  return frame && tick - frame.tick <= 8 ? frame.canvas : null;
+  let lo = 0, hi = frames.length;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (frames[mid].tick <= tick) lo = mid;
+    else hi = mid;
+  }
+  return tick - frames[lo].tick <= 8 ? frames[lo] : null;
 }
 // The live wrist camera circles the wearer at chest height. Its bearing is
 // relative to the room so turning the body leaves the swing continuous.

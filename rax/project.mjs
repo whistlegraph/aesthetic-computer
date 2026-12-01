@@ -383,6 +383,11 @@ export class Projector {
     for (let j = 1; j + 1 < kept; j++) this.emit(q[0], q[1], q[2], q[j * 3], q[j * 3 + 1], q[j * 3 + 2], q[j * 3 + 3], q[j * 3 + 4], q[j * 3 + 5], qa[0], qa[j], qa[j + 1], shade);
   }
   // One triangle as it lies in the picture (x and y there, z how far ahead), written for the card.
+  includeScreenPoint(x, y) {
+    const bounds = this.screenBounds;
+    bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y);
+    bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y);
+  }
   emit(ax, ay, z0, bx, by, z1, cx, cy, z2, k0, k1, k2, shade = 1) {
     // Over budget: drop the rest of this frame's geometry, never throw
     // (a throw here stops the frame loop and freezes the game).
@@ -477,6 +482,9 @@ export class Projector {
     // perspective (u/z, v/z, 1/z, layer).
     // ✏️ A shape the lens rings (its outline, drawn in the picture round what is seen of it) has its blue lifted by 4 under the texture's 8.
     const lift = this.lift, tex = this.layer >= 0 && !this.immersive ? 8 : 0, blue = tex + (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0); // (🔭 2: a thing the drone's scan leaves its own colours, 2026-11-30)
+    if (lift && this.screenBounds) {
+      this.includeScreenPoint(ax, ay); this.includeScreenPoint(bx, by); this.includeScreenPoint(cx, cy);
+    }
     const tri = this.scene.triangleCount++, at = tri * 18;
     v[at] = ax; v[at + 1] = ay; v[at + 2] = d0; v[at + 3] = r0; v[at + 4] = g0 + lift; v[at + 5] = b0 + blue;
     v[at + 6] = bx; v[at + 7] = by; v[at + 8] = d1; v[at + 9] = r1; v[at + 10] = g1 + lift; v[at + 11] = b1 + blue;

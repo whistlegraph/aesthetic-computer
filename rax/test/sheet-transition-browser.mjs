@@ -21,7 +21,7 @@ try {
       ['/aesthetic.computer/bios.mjs', '../../system/public/aesthetic.computer/bios.mjs'],
       ['/aesthetic.computer/disks/prompt.mjs', '../../system/public/aesthetic.computer/disks/prompt.mjs'],
       ['/aesthetic.computer/lib/rax-sheet.mjs', '../../system/public/aesthetic.computer/lib/rax-sheet.mjs'],
-      ...['view', 'client', 'wrist', 'gait', 'sfx', 'lens-host'].map(name => ['/rax/' + name + '.mjs', '../' + name + '.mjs']),
+      ...['view', 'client', 'wrist', 'gait', 'sfx', 'lens-host', 'project'].map(name => ['/rax/' + name + '.mjs', '../' + name + '.mjs']),
     ]);
     await page.context().route(u => u.origin === url.origin && files.has(u.pathname), route => {
       const path = new URL(route.request().url()).pathname;
@@ -37,7 +37,7 @@ try {
     return window.acFrameGrid && guest?.contentDocument?.querySelector('canvas')?.raxStats &&
       !document.querySelector('canvas[title="rax is loading"]');
   }, null, { timeout: 90000 });
-  if (process.argv.includes('--worktree')) assert.equal(overlays.size, 9, 'all worktree modules must load');
+  if (process.argv.includes('--worktree')) assert.equal(overlays.size, 10, 'all worktree modules must load');
   const grid = await page.evaluate(() => window.acFrameGrid);
   const x = grid.left + (grid.width - 22) * grid.pixel;
   const y = grid.top + (grid.height - 22) * grid.pixel;
@@ -107,7 +107,10 @@ async function terrainPixels(frame) {
   for (let y = Math.max(0, cy - 24); y < Math.min(info.height, cy + 25); y++) {
     for (let x = Math.max(0, cx - 24); x < Math.min(info.width, cx + 25); x++) {
       const i = (y * info.width + x) * info.channels;
-      if (data[i] - data[i + 2] > 13 && data[i + 1] - data[i + 2] > 5 && data[i] > data[i + 1] - 4 && data[i] > 90 && data[i] < 245) count++;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const sand = r - b > 13 && g - b > 5 && r > g - 4;
+      const grass = g - r > 6 && g - b > 5 && r > b - 24;
+      if ((sand || grass) && r > 90 && r < 245) count++;
     }
   }
   return count;

@@ -158,7 +158,8 @@ try {
       // Sample the posts at eye height, clear of the ground and HUD.
       for (let x = 0; x < width; x++) {
         const i = 4 * (Math.floor(height / 2) * width + x);
-        if (data[i] === 79 && data[i + 1] === 240 && data[i + 2] === 255) pixels.push(x);
+        // The lens blends the narrow cyan posts with the sky.
+        if (data[i + 1] - data[i] > 55 && data[i + 2] - data[i] > 70) pixels.push(x);
       }
       return pixels;
     };
@@ -181,8 +182,13 @@ try {
     }
     assert.deepEqual(center(255, 255, 255, 32), center(0, 255, 255));
     const paintTargetFrame = async (floorAim) => {
-      await page.evaluate(floorAim => view.render({ ...state, input: 'touch', floorAim,
-        me: { ...state.me, x: 1, z: 0, yaw: 0, pitch: -55 } }), floorAim);
+      await page.evaluate(floorAim => {
+        performance.now = () => 1000;
+        try {
+          view.render({ ...state, input: 'touch', pointerSource: 'touch', floorAim, sunAt: .5,
+            me: { ...state.me, x: 1, z: 0, yaw: 0, pitch: -55 } });
+        } finally { delete performance.now; }
+      }, floorAim);
       return page.screenshot({ clip: { x: 480, y: 400, width: 320, height: 200 } });
     };
     const floor = await paintTargetFrame(null);
@@ -195,7 +201,9 @@ try {
         assert.deepEqual([...data.subarray(i, i + 3)], [color >> 16, color >> 8 & 255, color & 255]);
       }
     }
-    await page.evaluate(() => view.render(state));
+    // Compare from fresh camera history at the same animation phase.
+    await page.reload();
+    await page.waitForFunction(() => window.ready);
     images.push(
       PNG.sync.read(
         await page.screenshot({ path: new URL(`flat-${backend}-first.png`, shots).pathname }),

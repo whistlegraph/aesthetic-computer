@@ -127,7 +127,7 @@ Chords:
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| Shift | hold | Walk. On a bike: go down. |
+| Either Shift | hold | Crouch on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn the eye. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
@@ -159,7 +159,7 @@ Chords:
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.
 - As a drone: Q and R roll, E is fast, F locks on or fills the screen, B goes home, V shows the drone from behind.
-- After a death the body respawns automatically. The wrist then opens on the last replay.
+- After a death the body respawns automatically. The wrist then plays the last few seconds with game audio and a close-up of the impact. Click or tap once to return to play.
 - NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
 
 ## 7. Glass
@@ -225,7 +225,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Stick jog, to 0.84 of reach | 0.65 of full, 6.5 m/s | controller.mjs | `run: [0.84, 0.65]` |
 | Stick sprint, to the rim | 1.0 of full, 10 m/s | controller.mjs | `sprint: [1, 1]` |
 | Blend between two paces | 0.1 of reach | controller.mjs | `GAIT_JOIN = 0.1` |
-| Shift walk on the keys | 0.32 of full | client.mjs | `? GAIT.walk[1] : 1` |
+| Crouched pace on foot | 5 m/s | ../system/public/aesthetic.computer/lib/pmove.mjs | `walkSpeed: 5` |
 | Pace with a gun and a closed lens | 0.45 of pace | client.mjs | `AIM_PACE = 0.45` |
 | Zoom at which that pace is reached | 2.2x | client.mjs | `AIM_FULL = 2.2` |
 | Ground acceleration | 14 | world.mjs | `groundAccel: 14` |
@@ -234,7 +234,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Sprint from rest | 10 m/s in 7 ticks | test/gait.test.mjs | `a sprint is 10 m/s in seven ticks` |
 | Stop from a sprint | 0.81 m | test/gait.test.mjs | `stops in 0.81 m` |
 
-- The keys move at the full speed. Shift is the slower pace. NOTE: this keeps the speed that the keys had before this decree.
+- WASD moves at full speed while standing. Holding either Shift uses the crouched pace.
 - The latch of L3 gives the full speed in each direction of the stick.
 - The pace with a gun applies only when the item in hand is a gun.
 
@@ -299,7 +299,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 - R1. The core MUST agree with the genre. The core is this list:
   - Pad: the left stick moves, the right stick looks, LT aims, RT fires, A jumps.
-  - Keys: W A S D moves, Space jumps, Shift changes the pace, Escape goes back.
+  - Keys: W A S D moves, Space jumps, hold Shift to crouch, Escape goes back.
   - Mouse: the mouse looks, the left button fires, the right button aims.
 - R2. A bare press of X, B or START MUST NOT destroy, drop or leave. These buttons are reflexes in other games. The destructive action needs a hold with a meter.
 - R3. Each binding that a legend shows MUST be read by code. Each binding that code reads MUST be in this file.
@@ -348,8 +348,8 @@ Keys and mouse:
 | Fire | LMB | LMB | LMB | LMB | LMB | LMB | LMB | Same |
 | Aim | RMB | RMB | RMB | RMB | RMB | RMB | RMB, Z | Same |
 | Jump | Space | Space | Space | Space | Space | Space | Space | Same |
-| Shift | sprint | sprint | sprint | sprint | sprint | walk | walk | Same as CS2. The default pace is the top speed. |
-| Crouch | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | Left Ctrl | Same as Fortnite |
+| Shift | sprint | sprint | sprint | sprint | sprint | walk | crouch | Standing uses the top speed. |
+| Crouch | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | Shift or Left Ctrl | Hold to crouch. |
 | Reload | R | R | R | R | R | R | none. R is the wrist. | Different |
 | Interact | F | E | E | E | E | E | F, E | Same |
 | Melee | V | F | V | F | C | none | none | Reserved |
@@ -367,7 +367,7 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 
 | Action | Pad | Keys and mouse | Note |
 | --- | --- | --- | --- |
-| Slide | B | Left Ctrl | These controls already crouch on foot. |
+| Slide | B | Shift or Left Ctrl | These controls already crouch on foot. |
 | Reload | X tap, with a gun in hand | R, and the wrist moves to another key | X tap in hand is empty for this. |
 | Melee | R3 | Mouse button 4 | R3 alone is empty for this. |
 | Weapon change | DUP next, hold Y is not available | 1 to 5 | The wheel stays the lens. |

@@ -34,7 +34,7 @@ Leaving the world or hiding the page releases the mic.
 Every binding and every number that defines the feel is laid down in
 [INPUT.md](INPUT.md), The Rax Input Decree; the notes here are a summary of it.
 
-WASD moves at the full pace and Shift held is a careful walk. The mouse aims, the left button
+WASD moves at full speed. Hold either Shift to crouch and release it to stand. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. F or E locks on to what is aimed at, goes in to a
 screen, or uses the thing in hand when nothing is aimed at. Q drops, X paints the floor, G opens

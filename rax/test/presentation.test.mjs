@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LocalPresentation, SnapshotClock } from '../presentation.mjs';
+import { LocalPresentation, SnapshotClock, HeadPresentation, predictsMovement } from '../presentation.mjs';
 import { DT, HZ, HORIZON, INTERP_TICKS, OVERRUN, WORLD, move, spawn } from '../world.mjs';
 import { Match } from '../match.mjs';
 import { interpolate, reconcile, tapeFrame } from '../net.mjs';
@@ -244,4 +244,77 @@ test('one bracket serves every recorded seat with the same poses as live interpo
   assert.equal(tapeFrame(long, 2.5).players.length, 16);
   assert.ok(reads < 30, `read ${reads} ticks`);
   assert.equal(tapeFrame([], 0), null);
+});
+
+test('a flying head moves between batched room updates as the observer turns', t => {
+  const heads = new HeadPresentation(), hz = 120;
+  const delta = { raw: [], shown: [] };
+  let latest = 0, previous = null, maxError = 0;
+  for (let frame = 0; frame < 240; frame++) {
+    const now = frame * 1000 / hz, tick = Math.floor(frame / 2);
+    // Ordered WebSocket bursts of three server snapshots in one delivery.
+    if (frame % 6 === 0) {
+      for (let n = latest || 0; n <= tick; n++) {
+        heads.receive([['head-1', n / 10, 1, 10, (355 + n * 3) % 360]], n, now);
+      }
+      latest = tick;
+    }
+    const cameraYaw = frame % 40 < 20 ? frame * 3 : -frame * 3;
+    const viewAngle = x => Math.atan2(x, 10) - cameraYaw * Math.PI / 180;
+    const x = heads.sample(now)[0][1];
+    const ideal = viewAngle(frame / 20);
+    const error = { raw: viewAngle(latest / 10) - ideal, shown: viewAngle(x) - ideal };
+    if (frame > 25) {
+      for (const key of ['raw', 'shown']) delta[key].push(Math.abs(error[key] - previous[key]));
+      maxError = Math.max(maxError, Math.abs(x - frame / 20));
+    }
+    previous = error;
+  }
+  const sum = ds => ds.reduce((s, v) => s + v, 0);
+  const ratio = sum(delta.shown) / sum(delta.raw);
+  t.diagnostic(`variation in aiming angle error under 50 ms bursts: ${(ratio * 100).toFixed(1)}% of raw snapshots; maximum positional error ${maxError.toFixed(3)} m`);
+  assert.ok(ratio < .55 && maxError < .25);
+});
+
+test('heads turn across zero, coast briefly through silence and immediately reflect authoritative cuts', () => {
+  const heads = new HeadPresentation();
+  const row = (x, angle, stage = 0) => Object.freeze(['head-1', x, 2, 3, angle, 'molar', stage, .1]);
+  heads.receive([row(0, 359)], 4, 0);
+  heads.receive([row(.1, 1)], 5, 1000 / HZ);
+  const time = 1000 / HZ;
+  const pose = heads.sample(time)[0];
+  assert.ok(Math.abs(Math.sin(pose[4] * Math.PI / 180)) < .025, 'shortest yaw arc');
+  assert.equal(pose[1], 0, 'packet arrival is continuous');
+  const settled = [...heads.sample(1000)[0]];
+  assert.ok(Math.abs(settled[1] - .3) < 1e-9);
+  assert.ok(Math.abs(settled[4] - 5) < 1e-8);
+  heads.receive([row(30, 180, 1)], 20, 1001);
+  assert.deepEqual(heads.sample(1001)[0], row(30, 180, 1));
+  heads.receive([row(5, 180)], 19, 1002);
+  assert.equal(heads.sample(1002)[0][1], 30);
+  heads.receive([], 21, 1004);
+  assert.equal(heads.sample(1004).length, 0);
+  heads.reset();
+  heads.receive([row(-20, 5)], 1, 1005);
+  assert.deepEqual(heads.sample(1005)[0], row(-20, 5));
+});
+
+
+test('a second player joining and leaving preserves the first player’s fractional movement', () => {
+  const match = new Match(), seat = match.join(), body = new LocalPresentation();
+  body.reset(match.snapshot().players[seat]);
+  for (let i = 1; i <= 12; i++) {
+    match.input(seat, [{ ...command(i), yaw: i * 4 }]);
+    match.step();
+    body.step(match.snapshot().players[seat]);
+  }
+  const before = body.sample(.4, 0), previous = match.phase;
+  const guest = match.join(), joined = match.phase;
+  body.correct(match.snapshot().players[seat], predictsMovement(previous) !== predictsMovement(joined));
+  assert.deepEqual(body.sample(.4, 0), before);
+  match.leave(guest);
+  body.correct(match.snapshot().players[seat], predictsMovement(joined) !== predictsMovement(match.phase));
+  assert.deepEqual(body.sample(.4, 0), before);
+  assert.equal(predictsMovement('countdown'), false);
+  assert.equal(predictsMovement('finished'), false);
 });

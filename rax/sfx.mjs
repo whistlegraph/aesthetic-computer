@@ -104,13 +104,52 @@ export class StereoLimiter {
   }
 }
 
-async function protectOutput(audio, input, volume, report) {
+// The game mixer is the sole source. Four seconds of local stereo stay on
+// the audio thread; only the excerpt requested at death crosses to the page.
+export class ReplaySoundRing {
+  constructor(rate) {
+    this.channels = [new Float32Array(rate * 4), new Float32Array(rate * 4)];
+    this.size = this.channels[0].length;
+  }
+  write(input, frame) {
+    if (!input[0]?.length) return;
+    const at = frame % this.size;
+    for (let i = 0; i < 2; i++) {
+      const ch = input[i] || input[0], out = this.channels[i];
+      if (at + ch.length <= this.size) out.set(ch, at);
+      else {
+        const n = this.size - at;
+        out.set(ch.subarray(0, n), at); out.set(ch.subarray(n), 0);
+      }
+    }
+  }
+  read(start, end) {
+    const n = Math.min(this.size, Math.max(0, end - start)), at = ((start % this.size) + this.size) % this.size;
+    return this.channels.map(ch => {
+      const copy = new Float32Array(n), first = Math.min(n, this.size - at);
+      copy.set(ch.subarray(at, at + first)); copy.set(ch.subarray(0, n - first), first);
+      return copy;
+    });
+  }
+}
+
+async function protectOutput(audio, input, volume, report, game, clipReady) {
   let node;
   if (audio.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
-    const code = `const Limiter = ${StereoLimiter.toString()};
+    const code = `const Limiter = ${StereoLimiter.toString()}; const Ring = ${ReplaySoundRing.toString()};
     registerProcessor('rax-limiter', class extends AudioWorkletProcessor {
-      constructor() { super(); this.limiter = new Limiter(sampleRate); this.bad = 0; this.reportAt = 0; }
+      constructor() { super(); this.limiter = new Limiter(sampleRate); this.bad = 0; this.reportAt = 0;
+        this.ring = new Ring(sampleRate);
+        this.port.onmessage = e => { this.clip = e.data; };
+      }
       process(ins, outs) {
+        this.ring.write(ins[1], currentFrame);
+        if (this.clip && currentFrame >= this.clip.end) {
+          const { id, start, end } = this.clip;
+          const channels = this.ring.read(start, end);
+          this.port.postMessage({ id, channels }, channels.map(c => c.buffer));
+          this.clip = null;
+        }
         this.bad += this.limiter.process(ins[0], outs[0]);
         if (this.bad && currentTime >= this.reportAt) {
           this.port.postMessage(this.bad); this.bad = 0; this.reportAt = currentTime + 1;
@@ -121,8 +160,9 @@ async function protectOutput(audio, input, volume, report) {
     const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
     try {
       await audio.audioWorklet.addModule(url);
-      node = new AudioWorkletNode(audio, 'rax-limiter', { outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
-      node.port.onmessage = e => report(e.data);
+      node = new AudioWorkletNode(audio, 'rax-limiter', { numberOfInputs: 2, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+      game.connect(node, 0, 1);
+      node.port.onmessage = e => typeof e.data === 'number' ? report(e.data) : clipReady(e.data);
     } catch { /* Older and restricted browsers use the same DSP below. */ }
     finally { URL.revokeObjectURL(url); }
   }
@@ -161,7 +201,7 @@ export class Sfx {
       if (!this.audio) {
         const a = this.audio = new AudioContext();
         this.output = a.createGain();
-        this.output.gain.value = 0;
+        this.output.gain.value = 1;
         const volume = a.createGain();
         let level;
         try { level = window.parent !== window && window.parent.acGetVolume ? window.parent.acGetVolume() : localStorage.getItem('ac-volume'); } catch {}
@@ -170,7 +210,18 @@ export class Sfx {
           if (e.origin === location.origin && e.data?.type === 'ac:volume' && Number.isFinite(e.data.value))
             volume.gain.setTargetAtTime(unit(e.data.value), a.currentTime, 0.01);
         });
-        this.protected = protectOutput(a, this.output, volume, count => { this.stopped = (this.stopped || 0) + count; })
+        this.monitor = a.createGain();
+        this.mix = a.createGain();
+        this.mix.gain.value = 0;
+        this.output.connect(this.monitor).connect(this.mix);
+        this.protected = protectOutput(a, this.mix, volume, count => { this.stopped = (this.stopped || 0) + count; },
+          this.output, ({ id, channels }) => {
+            if (this.pendingClip?.id !== id) return;
+            const buffer = a.createBuffer(2, channels[0].length, a.sampleRate);
+            channels.forEach((ch, i) => buffer.copyToChannel(ch, i));
+            this.pendingClip.buffer = buffer;
+            this.pendingClip = null;
+          })
           .then(node => { this.limiter = node; })
           .catch(error => console.warn('RAX audio output unavailable', error));
         this.heal();
@@ -180,21 +231,50 @@ export class Sfx {
     } catch {}
     return Promise.resolve();
   }
+  captureClip(before, after) {
+    const a = this.audio;
+    if (!this.limiter?.port || a.state !== 'running') return null;
+    const id = (this.clipId || 0) + 1;
+    this.clipId = id;
+    const clip = this.pendingClip = { id, before };
+    this.limiter.port.postMessage({ id, start: Math.round((a.currentTime - before) * a.sampleRate),
+      end: Math.round((a.currentTime + after) * a.sampleRate) });
+    return clip;
+  }
+  playClip(clip, seconds, rate, key) {
+    const a = this.audio, offset = clip.before + seconds;
+    if (!this.audible() || !this.ready || offset < 0 || offset >= clip.buffer.duration) { this.stopClip(); return false; }
+    if (this.clipPlay?.key === key && Math.abs(this.clipPlay.offset + (a.currentTime - this.clipPlay.at) * rate - offset) < .12) return true;
+    this.stopClip();
+    const source = a.createBufferSource();
+    source.buffer = clip.buffer; source.playbackRate.value = rate;
+    source.connect(this.mix);
+    source.start(0, offset);
+    this.monitor.gain.setTargetAtTime(.18, a.currentTime, .025);
+    this.clipPlay = { key, source, offset, at: a.currentTime };
+    return true;
+  }
+  stopClip() {
+    if (!this.clipPlay) return;
+    this.clipPlay.source.stop(); this.clipPlay.source.disconnect(); this.clipPlay = null;
+    this.monitor.gain.setTargetAtTime(1, this.audio.currentTime, .015);
+  }
   // The audio clock releases the entire mix even if JS stops delivering frames.
   frame() {
     if (!this.ready || !this.output) return;
     const t = this.audio.currentTime;
     if (t < this.nextFrame) return;
     this.nextFrame = t + 0.12;
-    const g = this.output.gain;
+    const g = (this.mix || this.output).gain;
     holdGain(g, t);
     g.linearRampToValueAtTime(1, t + 0.015);
     g.setValueAtTime(1, t + 0.45);
     g.linearRampToValueAtTime(0, t + 0.52);
   }
   quiet() {
+    this.stopClip();
     if (!this.output) return;
-    const t = this.audio.currentTime, g = this.output.gain;
+    const t = this.audio.currentTime, g = (this.mix || this.output).gain;
     holdGain(g, t);
     g.linearRampToValueAtTime(0, t + 0.02);
     this.nextFrame = 0;
