@@ -74,3 +74,33 @@ export async function encodeDeathReel(tape, audio, hz, before, after) {
     for (const page of pages.values()) page.close();
   }
 }
+
+// 📼 A finished MP4 posted as an AC tape (2026-12-01, @jeffrey: "should just store it as an ac tape … it should be given a !tape code"): the same three steps the prompt takes for a camera-roll clip (bios.mjs `upload-video-tape`). A signed URL to put it at, the bytes put there, and `track-tape`, which files it and mints its `!code`. Signed in, it is the handle's own tape; signed out, a guest's.
+export const AC_ORIGIN = /(^|\.)aesthetic\.computer$/.test(location.hostname) ? '' : 'https://aesthetic.computer';
+
+// (The name a signed-in upload is kept under in its owner's folder: the time, dotted, with no '-', as the prompt's are.)
+export const tapeName = (at = new Date()) =>
+  at.toISOString().replace(/[-:]/g, '.').replace('T', '.').replace('Z', '').split('.').slice(0, 7).join('.') + '.mp4';
+
+// → { code, slug, url } of the posted tape.
+export async function postTape(file, { token = null, seconds = 0, source = 'rax', origin = AC_ORIGIN } = {}) {
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const ask = await fetch(`${origin}/presigned-upload-url/mp4${token ? `/${tapeName()}/user` : ''}`, { headers });
+  if (!ask.ok) throw new Error(`no place to put the tape (${ask.status})`);
+  const { uploadURL, slug: given, error } = await ask.json();
+  if (error || !uploadURL) throw new Error(error || 'no place to put the tape');
+  const name = new URL(uploadURL, location.origin).pathname.split('/').pop();
+  const slug = given ? given.replace(/\.[^.]+$/, '') : name.slice(0, name.lastIndexOf('.'));
+  const put = await fetch(uploadURL, {
+    method: 'PUT', body: file,
+    headers: { 'Content-Type': 'video/mp4', 'Content-Disposition': 'inline', 'x-amz-acl': 'public-read' },
+  });
+  if (!put.ok) throw new Error(`the tape did not upload (${put.status})`);
+  const track = await fetch(`${origin}/api/track-tape`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ slug, ext: 'mp4', metadata: { totalDuration: seconds, source } }),
+  });
+  const done = await track.json().catch(() => ({}));
+  if (!track.ok || !done.code) throw new Error(done.message || done.error || `no !code came back (${track.status})`);
+  return { code: done.code, slug: done.slug || slug, url: `https://aesthetic.computer/!${done.code}` };
+}

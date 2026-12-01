@@ -29,7 +29,7 @@ import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLift
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
-import { deathCuts, encodeDeathReel } from './death-reel.mjs';
+import { deathCuts, encodeDeathReel, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { accountToken, accountExpected, askAccount, sameOriginHost } from './account.mjs';
@@ -3880,32 +3880,29 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 const wristFootage = wristFilm(() => document.createElement('canvas'));
 let wristTab = 'front', wristPage = 0, matchStatus = '';
 let reelBusy = false;
-async function downloadReel(tape) {
+// 📼 A death's replay kept as an AC tape (death-reel.mjs postTape): encoded, posted, and given its !code, which the button then shows. Pressed again, the tape's address is copied. No share sheet: in the Mac and phone apps one coming up over the game was out of place (2026-12-01, @jeffrey).
+async function saveReelTape(tape) {
   if (reelBusy || !tape?.frames) return;
+  if (tape.posted) {
+    try { await navigator.clipboard.writeText(tape.posted.url); logNet(`copied ${tape.posted.url.replace('https://', '')}`); sfx.ringMove?.(0); }
+    catch { logNet(tape.posted.url.replace('https://', '')); }
+    return;
+  }
   reelBusy = true;
   try {
-    const existing = tape.mp4;
-    const file = existing || await encodeDeathReel(tape, sfx.audio, HZ, REPLAY_BACK, REPLAY_ON);
+    const file = tape.mp4 || await encodeDeathReel(tape, sfx.audio, HZ, REPLAY_BACK, REPLAY_ON);
     tape.mp4 = file;
-    if (lastTape?.frames === tape.frames) lastTape.mp4 = file;
-    if (AGENT === 'app' && navigator.canShare) {
-      const files = [new File([file], 'rax-death-' + tape.tick + '.mp4', { type: 'video/mp4' })];
-      if (navigator.canShare({ files })) {
-        if (existing || navigator.userActivation?.isActive) await navigator.share({ files });
-        return;
-      }
-    }
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(file); link.download = 'rax-death-' + tape.tick + '.mp4';
-    document.body.append(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-  } catch (e) { if (e.name !== 'AbortError') trouble(e.message || 'Replay download failed', { forMs: 3500 }); }
+    const token = accountExpected() ? await accountToken() : null;
+    tape.posted = await postTape(file, { token, seconds: Math.round(deathCuts(tape.frames, tape.tick, HZ, REPLAY_BACK, REPLAY_ON).reduce((n, c) => n + (c.end - c.start) / HZ / c.rate, 0) * 10) / 10, source: 'rax' });
+    if (lastTape?.frames === tape.frames) Object.assign(lastTape, { mp4: file, posted: tape.posted });
+    logNet(`tape !${tape.posted.code} saved`);
+  } catch (e) { trouble(e.message || 'The tape was not saved', { forMs: 3500 }); }
   finally { reelBusy = false; }
 }
 function wristButtons() {
   if (!deckOut()) return [];
   if (replay?.held) return [
-    ...(replay.frames?.length ? [{ id: 'download', label: reelBusy ? 'encoding...' : replay.mp4 ? 'save MP4' : 'download MP4' }] : []),
+    ...(replay.frames?.length ? [{ id: 'download', label: reelBusy ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
   return [{ id: 'front', label: 'front' }, { id: 'orbit', label: 'orbit' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : []), { id: 'history', label: 'builds' }];
@@ -3952,7 +3949,7 @@ function pressWrist() {
 function wristAction(id) {
   const hit = { id };
   sfx.ringBack?.();
-  if (id === 'download') { void downloadReel(replay); return true; }
+  if (id === 'download') { void saveReelTape(replay); return true; }
   if (id === 'back' && replay?.held && !replay.whole) { stowDeck(); return true; }
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
   else if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
