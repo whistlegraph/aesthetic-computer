@@ -1,6 +1,8 @@
 // The wrist and the file use the same two cuts and the same game ticks.
 import { createCanvasTapeRecorder } from './ac/lib/canvas-tape.mjs';
-import { wristFilmAt } from './wrist.mjs';
+import { demoCamera, REEL_WIDTH, REEL_HEIGHT } from './demo-camera.mjs';
+
+const REEL_FPS = 30;
 
 export function deathCuts(frames, death, hz, before, after) {
   if (!frames?.length) return [];
@@ -13,31 +15,35 @@ export function deathCuts(frames, death, hz, before, after) {
 
 // Ask for one portrait at a time so encoding an old death can run alongside
 // a new life. Static meshes cross to the worker only on their first use.
-async function renderDemo(tape, hz, describe, frames) {
-  const ids = new WeakMap();
+async function renderDemo(tape, hz, describe, cuts, duration) {
+  const ids = new WeakMap(), frames = [];
   let nextId = 0, worker, render;
   try {
     if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
       worker = new Worker(new URL('./demo-camera.mjs', import.meta.url), { type: 'module' });
       render = data => new Promise((resolve, reject) => {
-        worker.onmessage = event => resolve(event.data);
+        worker.onmessage = ({ data }) => data.error ? reject(Error(data.error)) : resolve(data);
         worker.onerror = event => reject(Error(event.message || 'Replay camera failed'));
         worker.onmessageerror = () => reject(Error('Unreadable replay frame'));
         worker.postMessage(data);
       });
     } else {
-      const { demoCamera } = await import('./demo-camera.mjs');
       const draw = demoCamera(document.createElement('canvas'));
       render = async data => {
         await new Promise(resolve => setTimeout(resolve, 0));
-        return createImageBitmap(draw(data));
+        const canvas = draw(data);
+        return new Promise((resolve, reject) => canvas.toBlob(
+          blob => blob ? resolve(blob) : reject(Error('Replay frame failed')), 'image/png'));
       };
     }
 
-    const { start, end } = tape.cuts[0];
-    const steps = Math.max(1, Math.ceil((end - start) * 30 / hz));
-    for (let i = 0; i <= steps; i++) {
-      const tick = start + (end - start) * i / steps, models = [], actors = [];
+    // Store lossless frames compressed. A few seconds of decoded HD frames
+    // would occupy over a gigabyte before the encoder could start.
+    for (let i = 0; i < Math.ceil(duration * REEL_FPS); i++) {
+      const at = i / REEL_FPS;
+      const cut = cuts.findLast(part => part.at <= at);
+      const tick = Math.min(cut.end, cut.start + (at - cut.at) * hz * cut.rate);
+      const models = [], actors = [];
       const command = (mesh, ...pose) => {
         let id = ids.get(mesh);
         if (id === undefined) { id = nextId++; ids.set(mesh, id); models.push([id, mesh]); }
@@ -45,27 +51,33 @@ async function renderDemo(tape, hz, describe, frames) {
       };
       const scenery = i === 0 ? tape.scenery.parts.map(part => command(...part)) : null;
       const shot = describe(tick, (...args) => actors.push(command(...args)));
-      const canvas = await render({ models, scenery, background: tape.scenery.sky, actors, shot });
-      frames.push({ canvas, tick, x: 0, y: 0, width: canvas.width, height: canvas.height });
+      frames.push(await render({ models, scenery, background: tape.scenery.sky, actors, shot, zoom: cut.zoom }));
     }
+    return frames;
   } finally { worker?.terminate(); }
 }
 
 export async function encodeDeathReel(tape, audio, hz, describe) {
   const buffer = tape.sound?.buffer;
   if (!buffer) throw Error('Replay audio unavailable');
-  const frames = [], sources = [], cuts = tape.cuts.map(cut => ({ ...cut }));
+  const sources = [], cuts = tape.cuts.map(cut => ({ ...cut }));
   if (!cuts.length) throw Error('Replay demo unavailable');
-  let stream, recorder, timer, watchdog;
+  let duration = 0;
+  for (const cut of cuts) {
+    cut.at = duration;
+    duration += (cut.end - cut.start) / (hz * cut.rate);
+  }
+  let stream, recorder, watchdog;
   try {
-    await renderDemo(tape, hz, describe, frames);
+    const frames = await renderDemo(tape, hz, describe, cuts, duration);
     await audio.resume();
     const canvas = document.createElement('canvas');
-    canvas.width = 540; canvas.height = 960;
+    canvas.width = REEL_WIDTH; canvas.height = REEL_HEIGHT;
     const ctx = canvas.getContext('2d', { alpha: false });
-    ctx.imageSmoothingEnabled = false;
+    const first = await createImageBitmap(frames[0]);
+    try { ctx.drawImage(first, 0, 0); } finally { first.close(); }
     stream = audio.createMediaStreamDestination();
-    recorder = createCanvasTapeRecorder(canvas, { fps: 60, audioTracks: stream.stream.getAudioTracks(), mp4Only: true, videoBitsPerSecond: 3500000 });
+    recorder = createCanvasTapeRecorder(canvas, { fps: REEL_FPS * 2, audioTracks: stream.stream.getAudioTracks(), mp4Only: true, videoBitsPerSecond: 12000000 });
     const chunks = [];
     const completed = new Promise((resolve, reject) => {
       recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
@@ -73,39 +85,40 @@ export async function encodeDeathReel(tape, audio, hz, describe) {
       recorder.onerror = () => reject(Error('Replay encoder failed'));
     });
     const start = audio.currentTime + .035;
-    let duration = 0;
     for (const cut of cuts) {
       const length = (cut.end - cut.start) / hz, offset = tape.sound.before + (cut.start - tape.tick) / hz;
       const source = audio.createBufferSource();
       source.buffer = buffer; source.playbackRate.value = cut.rate; source.connect(stream);
       const skip = Math.max(0, -offset);
-      if (length > skip && offset < buffer.duration) source.start(start + duration + skip / cut.rate, Math.max(0, offset), length - skip);
+      if (length > skip && offset < buffer.duration) source.start(start + cut.at + skip / cut.rate, Math.max(0, offset), length - skip);
       sources.push(source);
-      cut.at = duration; duration += length / cut.rate;
     }
-    function draw() {
-      const time = Math.max(0, audio.currentTime - start);
-      const cut = time >= cuts[1].at ? cuts[1] : cuts[0];
-      const tick = Math.min(cut.end, cut.start + (time - cut.at) * hz * cut.rate);
-      const f = wristFilmAt(frames, tick);
-      if (f) {
-        const w = f.width / cut.zoom, h = f.height / cut.zoom;
-        ctx.drawImage(f.canvas, f.x + (f.width-w)/2, f.y + (f.height-h)/2, w, h, 0, 0, canvas.width, canvas.height);
+    const waitUntil = time => new Promise(resolve => setTimeout(resolve, Math.max(0, (time - audio.currentTime) * 1000)));
+    async function playFrames() {
+      for (let i = 1; i < frames.length; i++) {
+        const image = await createImageBitmap(frames[i]);
+        try {
+          await waitUntil(start + i / REEL_FPS);
+          if (recorder.state !== 'recording') return completed;
+          ctx.drawImage(image, 0, 0);
+        } finally { image.close(); }
+        // If the tab missed a frame, pick up at the audio playhead.
+        i = Math.max(i, Math.floor((audio.currentTime - start) * REEL_FPS));
       }
-      if (time >= duration && recorder.state === 'recording') recorder.stop();
+      await waitUntil(start + duration);
+      if (recorder.state === 'recording') recorder.stop();
+      return completed;
     }
-    draw(); recorder.start(); timer = setInterval(draw, 1000 / 60);
+    recorder.start();
     const timedOut = new Promise((_, reject) => {
       watchdog = setTimeout(() => reject(Error('Replay encoding timed out')), duration * 1000 + 10000);
     });
-    return await Promise.race([completed, timedOut]);
+    return await Promise.race([completed, playFrames(), timedOut]);
   } finally {
-    clearInterval(timer);
     clearTimeout(watchdog);
     if (recorder?.state === 'recording') recorder.stop();
     for (const s of sources) { try { s.stop(); } catch {} s.disconnect(); }
     for (const track of stream?.stream.getTracks() || []) track.stop();
-    for (const frame of frames) frame.canvas.close();
   }
 }
 

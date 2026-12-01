@@ -26,6 +26,9 @@ try {
     const draw = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
       if (source.id === 'game') window.gameCopies++;
+      if (source instanceof ImageBitmap && this.canvas.width === 1080 && this.canvas.height === 1920) {
+        window.exportFrame = [source.width, source.height];
+      }
       return draw.call(this, source, ...args);
     };
   });
@@ -103,7 +106,8 @@ try {
     return { width: movie.videoWidth, height: movie.videoHeight,
       colors: new Set(new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size };
   }, video.toString('base64'));
-  assert.deepEqual([picture.width, picture.height], [540, 960]);
+  assert.deepEqual(await page.evaluate(() => window.exportFrame), [1080, 1920], 'the scene was rendered at export resolution');
+  assert.deepEqual([picture.width, picture.height], [1080, 1920]);
   assert.ok(picture.colors > 16, 'the exported camera shows the reconstructed scene');
   assert.equal(await page.evaluate(() => window.gameCopies), 0);
   await page.mouse.move(320, 200);
