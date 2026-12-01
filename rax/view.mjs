@@ -5604,7 +5604,7 @@ export async function createView(canvas) {
       });
       projector.overlay(mesh, W, H);
     }
-    if ((!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || (spectator && (lockCursor || screenCursor))) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
+    if ((!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) /* (🚁 a drone has its crosshair always, aimed down its sights or not: 2026-11-30, @jeffrey) */ && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).

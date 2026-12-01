@@ -1320,7 +1320,20 @@ function droneGunFocus(object) {
   if (seat >= 0 || object?.item !== 'shoot') return null;
   const item = snapshot?.items?.find(it => it.id === object.id);
   if (!item) return null;
-  const at = view.gunPose(object.id) || item;
+  const pose = view.gunPose(object.id), at = pose || item;
+  // 🎯 Its own parts, turned as it is drawn (pitch, then yaw: project.mjs draw), and the box round them a hand's breadth proud (2026-11-30, @jeffrey: "the $m6e feels like its bounding box is wrong"; it was a fixed 0.9 m block round where it lay).
+  const parts = object.geometry?.boxes || [];
+  if (parts.length) {
+    const yaw = pose?.yaw || 0, pitch = pose?.pitch || 0, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), pad = 0.06;
+    const box = { xMin: Infinity, xMax: -Infinity, yMin: Infinity, yMax: -Infinity, zMin: Infinity, zMax: -Infinity };
+    for (const b of parts) for (const ox of [-1, 1]) for (const oy of [-1, 1]) for (const oz of [-1, 1]) {
+      const lx = b.x + (ox * b.w) / 2, ly = b.y + (oy * b.h) / 2, lz = b.z + (oz * b.d) / 2;
+      const py = ly * cp - lz * sp, pz = ly * sp + lz * cp, x = lx * cy + pz * sy + at.x, y = py + at.y, z = -lx * sy + pz * cy + at.z;
+      box.xMin = Math.min(box.xMin, x); box.xMax = Math.max(box.xMax, x); box.yMin = Math.min(box.yMin, y); box.yMax = Math.max(box.yMax, y); box.zMin = Math.min(box.zMin, z); box.zMax = Math.max(box.zMax, z);
+    }
+    for (const k of ['x', 'y', 'z']) { box[`${k}Min`] -= pad; box[`${k}Max`] += pad; }
+    if (Number.isFinite(box.xMin)) return { ...object, box };
+  }
   return { ...object, box: {
     xMin: at.x - 0.45, xMax: at.x + 0.45, yMin: at.y - 0.18, yMax: at.y + 0.32,
     zMin: at.z - 0.45, zMax: at.z + 0.45,
