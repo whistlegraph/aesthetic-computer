@@ -61,11 +61,11 @@ export class Stalls {
     this.sent++;
   }
   // A snapshot arrived. A long silence before it is the network's stall.
-  heard() {
+  heard(extraTickMs = 0) {
     const t = this.now();
     const quiet = this.heardAt ? t - this.heardAt : 0;
     this.heardAt = t;
-    if (this.watched && this.quietWatched && quiet >= QUIET_MS)
+    if (this.watched && this.quietWatched && quiet >= QUIET_MS + extraTickMs)
       this.record({ gap: Math.round(quiet), ...this.context, cause: 'net' });
     this.quietWatched = this.watched;
   }

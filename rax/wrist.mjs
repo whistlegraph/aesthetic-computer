@@ -112,7 +112,7 @@ export function wristArrow(pressure, pixel) {
     if (cell !== '.') pixel(x, y, cell === '#' ? 0x10131c : y >= 9 - filled ? 0x22dcbc : 0xffffff);
   }));
 }
-// Raise the forearm into the upper-left prompt corner. Magnification expands it around the
+// Raise the forearm into the middle of the viewport. Magnification expands it around the
 // selected pixel so the pointer stays on the same control.
 export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, cursor = null) {
   const depth = 0.26;
@@ -132,10 +132,10 @@ export function wristPiece({ press = () => {} } = {}) {
   return {
     set(next) { data = { ...data, ...next }; if (next.items || next.rows) buttons = [...wristMenu(data.items), ...(data.rows || [])]; return this; },
     // The buttons as they are laid now, with the open one (`on`) and the one under the pointer (`over`).
-    get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab, over: !!wristHit([b], at) })); },
+    get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
@@ -166,6 +166,8 @@ export function wristPiece({ press = () => {} } = {}) {
         const dots = data.face?.kind === 'tape' ? data.face.dots || [] : [], top = 3 + 2 * lh, side = Math.max(4, foot - top - 3), cx = W - side / 2 - 6, cy = top + side / 2, r = Math.max(1, Math.round(W / 96));
         ink(...rgbOf(TRACK)).box(Math.floor(cx - side / 2), Math.floor(cy - side / 2), Math.floor(side), Math.floor(side), 'outline');
         for (const d of dots) ink(...rgbOf(d.ink ?? PALE)).box(Math.round(cx + (d.x * side) / 2 - (d.big ? 2 * r : r)), Math.round(cy - (d.y * side) / 2 - (d.big ? 2 * r : r)), (d.big ? 4 : 2) * r, (d.big ? 4 : 2) * r);
+      } else if (data.tab === 'time') {
+        title('time warp');
       } else if (data.tab === 'game') {
         title('last match');
         ink(...rgbOf(0x9aa0b0)).write(data.matchStatus || 'room recording', { x: 4, y: 3 + lh, size });
@@ -174,7 +176,7 @@ export function wristPiece({ press = () => {} } = {}) {
       if (data.playback) ink(...rgbOf(0xffe066)).write(data.playback, { x: 3, y: Math.floor(H * 0.55), size });
       // 📋 The tabs along the face's foot: the open one a brighter blue, the one under the pointer yellow, its word in the middle.
       for (const b of buttons) {
-        const x0 = Math.round(px(b.x0)), x1 = Math.round(px(b.x1)), y0 = Math.round(py(b.y1)), y1 = Math.round(py(b.y0)), over = wristHit([b], at), on = b.id === data.tab;
+        const x0 = Math.round(px(b.x0)), x1 = Math.round(px(b.x1)), y0 = Math.round(py(b.y1)), y1 = Math.round(py(b.y0)), over = wristHit([b], at), on = b.id === data.tab || b.selected;
         ink(...rgbOf(over ? (down === b.id ? 0xffb020 : 0xffe066) : on ? 0x3f6fd8 : TRACK)).box(x0, y0, x1 - x0, y1 - y0);
         let label = b.label;
         const scale = Math.max(1, Math.min(size + (W >= 320 ? 1 : 0),

@@ -32,7 +32,7 @@ import { stallRow } from './stalls.mjs';
 import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { createTapes } from './tapes.mjs';
-import { MAX_PLAYERS, HZ, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE } from './world.mjs';
+import { MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE } from './world.mjs';
 import { schemeFor } from './schemes.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
@@ -210,6 +210,7 @@ export function createRaxServer({
   deaths = null,
   diagnosticsEnabled = process.env.RAX_DIAGNOSTICS === '1',
   diagnosticWrite,
+  debugClock = false,
   devLogRooms = (process.env.RAX_DEV_LOG_ROOMS || 'studio').split(','),
   // 🪪 A body, a seat and a floor belong to a handle. Without one a visitor
   // flies over and looks (2026-11-17); RAX_GUESTS=1 seats anyone, for a
@@ -247,6 +248,7 @@ export function createRaxServer({
   const peers = new Set([homeHost, ...Object.values(roomHosts)].filter((h) => h && h !== selfHost));
   if ((prefix && !/^\/[a-z0-9-]+$/.test(prefix)) || (alias && (!prefix || !/^\/[a-z0-9-]+$/.test(alias))))
     throw new Error('Invalid mount path');
+  let simulationRate = 1;
   const rooms = new Map();
   const connections = new Set();
   const bodyPose = ({ x, y, z, yaw, pitch }) => ({ x, y, z, yaw, pitch });
@@ -1508,6 +1510,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       protocol: PROTOCOL,
       guests,
       diagnostics: diagnostics.enabled,
+      ...(debugClock && { simulationRate }),
       room: roomId,
       joinURL: publicURL ? (() => {
         const join = new URL(publicURL);
@@ -1568,6 +1571,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const count = (n) => (Number.isInteger(n) && n >= 0 && n < 256 ? n : 0);
         if (id && !waiting && !watching)
           walks.pad(key, member, { id, layout: String(data.layout || '').replace(/[^a-z0-9]/g, '').slice(0, 12), buttons: count(data.buttons), axes: count(data.axes), mapping: data.mapping === 'standard' ? 'standard' : '' });
+        return;
+      }
+      if (data?.type === 'debug-rate') {
+        if (debugClock && DEBUG_RATES.includes(data.rate) && data.rate !== simulationRate) {
+          simulationRate = data.rate;
+          for (const client of wss.clients) send(client, { type: 'debug-rate', rate: simulationRate });
+        }
         return;
       }
       if (data?.type === 'audience') {
@@ -2274,7 +2284,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     }
     // After a stall the world catches up (to half a second): ticks lost here
     // would leave every player's commands waiting behind the world's clock.
-    debt += Math.min(500, now - previous);
+    debt += Math.min(500, now - previous) * simulationRate;
     previous = now;
     while (debt >= 1000 / HZ) {
       debt -= 1000 / HZ;
@@ -2421,6 +2431,7 @@ if (
 ) {
   const app = createRaxServer({
     stateDir: stateHome(),
+    debugClock: process.env.RAX_DEBUG_CLOCK === '1',
     // On its own (a laptop, a private server) there is no AC session to
     // sign in with: anyone is seated unless RAX_GUESTS=0.
     guests: process.env.RAX_GUESTS !== '0',

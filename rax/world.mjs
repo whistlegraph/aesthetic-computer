@@ -8,6 +8,7 @@ import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.compute
 
 export const HZ = 60;
 export const DT = 1 / HZ;
+export const DEBUG_RATES = Object.freeze([1, 0.5, 0.25, 0.125]);
 export const INTERP_TICKS = 6;
 // 🏃 How far a body may run ahead of the server's word, in commands: four
 // seconds. The client predicts this many unanswered, and the server runs
@@ -279,8 +280,8 @@ export const CFG = Object.freeze({
   groundFriction: 8,
   playerRadius: 0.4,
   obstacles: WALLS,
-  // 🐇 Promode air (2026-11-28, @jeffrey: "quake3 promode style bunny hop"; lib/pmove.mjs): in the air, strafe alone accelerates hard toward a small speed (0.94 m/s is promode's 30 units of its 320), so strafing while the look turns the same way curves the flight and gains speed; forward alone steers a jump without changing its speed; pressing against the way it goes stops it; a second jump within 0.4 s goes 3 m/s higher. Jump held, it hops again the moment it lands and keeps what it had. (Until this, any direction in the air accelerated at 35 toward 1.5 m/s.)
-  promode: { airAccel: 1, airStop: 2.5, strafeAccel: 70, strafeWish: 0.94, airControl: 180, doubleJump: 3, doubleWindow: 0.4 },
+  // 🐇 Promode air (2026-11-28, @jeffrey: "quake3 promode style bunny hop"; lib/pmove.mjs): in the air, strafe alone accelerates hard toward a small speed (1.2 m/s in Rax), so strafing while the look turns the same way curves the flight and gains speed; forward alone steers a jump without changing its speed; pressing against the way it goes stops it; a second jump within 0.4 s goes 3 m/s higher. Jump held, it hops again the moment it lands and keeps what it had. (Until this, any direction in the air accelerated at 35 toward 1.5 m/s.)
+  promode: { airAccel: 1, airStop: 2.5, strafeAccel: 70, strafeWish: 1.2, airControl: 240, doubleJump: 3, doubleWindow: 0.4 },
 });
 export const eyeHeightOf = p => CFG.eyeHeight + (CFG.crouchEyeHeight - CFG.eyeHeight) * (p?.crouchT || 0);
 export const FIRE_COOLDOWN = 42;

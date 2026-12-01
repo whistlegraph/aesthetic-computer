@@ -105,7 +105,7 @@ test('analog fill preserves the cursor outline and a history row dispatches its 
   assert.deepEqual(pressed, ['restore:abc']);
 });
 
-test('the raised wrist occupies the upper-left prompt corner and magnifies about its pointer', async () => {
+test('the raised wrist stays centered in the viewport and magnifies about its pointer', async () => {
   const { WRIST, raisedWrist } = await import('../wrist.mjs');
   const eye = { x: 0, y: 1.7, z: 0 }, cursor = { x: 0.35, y: -0.2 };
   for (const [sx, sy] of [[0.7, 1.1], [1.1, 0.5], [0.45, 1.1]]) {
@@ -113,8 +113,11 @@ test('the raised wrist occupies the upper-left prompt corner and magnifies about
     const normal = raisedWrist(...args), enlarged = raisedWrist(...args, 1.6, cursor);
     const left = (normal.center[0] - normal.scale * WRIST.w / 2) * sx / normal.center[2];
     const top = (normal.center[1] - eye.y + normal.scale * WRIST.h / 2) * sy / normal.center[2];
-    assert.ok(Math.abs(left + 0.98) < 1e-9 && Math.abs(top - 0.98) < 1e-9);
-    assert.ok(Math.abs(normal.scale * WRIST.w * sx / (2 * normal.center[2])) <= 0.721);
+    assert.equal(normal.center[0], eye.x);
+    assert.equal(normal.center[1], eye.y);
+    const maxWidth = sx > sy ? 0.9 : 0.86;
+    assert.ok(-left <= maxWidth + 1e-9 && top <= 0.7 + 1e-9);
+    assert.ok(Math.abs(-left - maxWidth) < 1e-9 || Math.abs(top - 0.7) < 1e-9);
     for (const [i, d, c] of [[0, WRIST.w, cursor.x], [1, WRIST.h, cursor.y]]) {
       const pixel = p => p.center[i] + d * p.scale * c / 2;
       assert.ok(Math.abs(pixel(normal) - pixel(enlarged)) < 1e-9);

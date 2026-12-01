@@ -84,7 +84,7 @@ export class Projector {
     const a = this.wide() + Math.asin(r / far);
     return a < Math.PI && (wx * f[0] + wy * f[1] + wz * f[2]) / far < Math.cos(a);
   }
-  overlay(vertices, width, height) {
+  overlay(vertices, width, height, translucent = false) {
     if (this.immersive) return;
     for (let i = 0; i < vertices.length; i += 18) {
       if (this.scene.triangleCount >= this.scene.maxTriangles) return;
@@ -94,7 +94,9 @@ export class Projector {
         this.scene.vertices[at++] = (-vertices[k] * 2) / width;
         this.scene.vertices[at++] = (vertices[k + 1] * 2) / height;
         this.scene.vertices[at++] = 0.00001 + vertices[k + 2] - (this.under || 0); // (under: a whole unit nearer than the world, so the card knows the HUD from it)
-        for (let c = 3; c < 6; c++) this.scene.vertices[at++] = vertices[k + c];
+        this.scene.vertices[at++] = vertices[k + 3] + (translucent ? 2 : 0);
+        this.scene.vertices[at++] = vertices[k + 4];
+        this.scene.vertices[at++] = vertices[k + 5];
       }
     }
   }

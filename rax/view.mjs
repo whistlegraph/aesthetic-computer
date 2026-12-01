@@ -2661,7 +2661,7 @@ export async function createView(canvas) {
     input = 'keys',
     pointerSource = 'mouse', handlePoint = null,
     devLog = [],
-    stallNote = '',
+    stallNote = '', physicsDebug = null, debugRate = null,
     chat = null,
     tower = null, // 🏢 { count, top, here: { number, handle, colors }, lift } where a car stands
     skyline = null, // 🏢 the tower seen from this room: { top, dx, dy, dz } (dy is the plaza's height from here)
@@ -2755,7 +2755,7 @@ export async function createView(canvas) {
     cornerScale = 1, // The curtain crosshair's breadth (1 at rest); the room scales with it.
     netLog = [], // The connection's own story, newest last, shown while it is down.
     connected = true,
-    warp = 0, // 🌀 0 to 1 to 0 across a drone's warp (client.mjs stepWarp): the lens's slit-scan
+    asleep = false, warp = 0, // 🌀 0 to 1 to 0 across a drone's warp (client.mjs stepWarp): the lens's slit-scan
     decay = 0, // 📉 0 to 1: the server is gone and the picture is coming apart into blocks and bits
     chunk = 0, // 🧱 0 to 1: the room not yet spoken (a drop, a rejoin): coarse blocks, pieces still missing
     fuzz = 0, // 📶 0 to 1: the line is shoddy: bands of the picture tear sideways
@@ -2844,7 +2844,7 @@ export async function createView(canvas) {
     inviteRect = null;
     pairAt = null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
-    let sideRegions = []; // 📦 the packing inside the lines beside the face cam (drawn with the debugging layer)
+    let clockInk = null;
     const markers = [], markerObstacles = [];
     function hudBounds(mesh, width, height) {
       let bounds = overlayBounds.get(mesh);
@@ -3168,7 +3168,7 @@ export async function createView(canvas) {
     }
     const inPlay = !!me && !camera && orbit <= 0;
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
-    lensNow = projector.card ? { slit: warp, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    lensNow = projector.card ? { asleep, slit: warp, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
@@ -3546,25 +3546,6 @@ export async function createView(canvas) {
         );
       } else draw(cached.model, ox + object.x, oy, oz + object.z);
     };
-    // A single turn target in the movement debug view. qAccel gains the most
-    // speed when the velocity along the strafe leaves room for one full step.
-    if (stats && me?.alive && !me.bike && !xr && !replaying && !bare && !deckIn && !scheme) {
-      const speed = Math.hypot(me.vx || 0, me.vz || 0);
-      if (speed > 0.5) {
-        const angle = Math.atan2(me.vx, me.vz), look = me.yaw * Math.PI / 180;
-        const side = Math.sign(Math.sin(look - angle)) || 1, wish = CFG.promode.strafeWish;
-        const along = Math.max(0, wish * (1 - CFG.promode.strafeAccel / CFG.simHz));
-        const aim = angle + side * Math.asin(Math.min(1, along / speed));
-        const ahead = 3.5, x = me.x + Math.sin(aim) * ahead, z = me.z + Math.cos(aim) * ahead;
-        const ink = me.onGround ? 0x7dff7a : 0xffdf72, y = me.y - 0.6;
-        draw(model(({ box }) => {
-          box(-0.12, 0, 0, 0.055, 0.16, 0.05, ink, ink, ink);
-          box(0.12, 0, 0, 0.055, 0.16, 0.05, ink, ink, ink);
-          if (me.onGround) box(0, 0.09, 0, 0.24, 0.055, 0.05, ink, ink, ink);
-        }), x, y, z, aim);
-        draw(labelModel(me.onGround ? (input === 'pad' ? 'A: jump' : 'space: jump') : 'strafe + turn'), x, y + 0.13, z, aim + Math.PI, 0, 0.8);
-      }
-    }
     const gripOf = new Map();
     let muzzleGlint = null;
     const poses = new Map(items?.map(it => [it.id, it]));
@@ -5151,6 +5132,7 @@ export async function createView(canvas) {
             }
           }
         });
+        if (stats) clockInk = hudBounds(m, W, H);
         projector.overlay(m, W, H);
       }
       if (captionBox) {
@@ -5267,7 +5249,14 @@ export async function createView(canvas) {
     }
     if (stats) {
       const { unit } = hud, at = camera || me;
-      const rows = [{ label: 'tri', value: lensFull, text: `${Math.round(lensFull * 100)}%` }];
+      const rows = [];
+      if (debugRate !== null) rows.push(`sim ${debugRate}x`);
+      if (physicsDebug) {
+        const { grounded, speed, vy, hop } = physicsDebug;
+        rows.push(`${grounded ? 'ground' : 'air'} ${speed.toFixed(1)}m/s`, `vert ${vy.toFixed(1)}m/s`);
+        if (hop) rows.push(`hop ${hop.steps} ticks`, `gain ${hop.gain >= 0 ? '+' : ''}${hop.gain.toFixed(2)}m/s`);
+      }
+      rows.push({ label: 'tri', value: lensFull, text: `${Math.round(lensFull * 100)}%` });
       if (weather && at) {
         const air = airAt(weather, at.x + (place?.x || 0), at.y, at.z + (place?.z || 0), Date.now() / 1000, { day: sun(phase()) });
         const bearing = (Math.round(Math.atan2(air.x, air.z) / (Math.PI / 4)) + 8) % 8;
@@ -5299,10 +5288,31 @@ export async function createView(canvas) {
         }, rows, fit);
       });
       hudOverlay('debug-chart', m, W, H);
-      if (me?.alive && !deckIn) {
-        const speed = Math.hypot(me.vx || 0, me.vz || 0);
-        const hint = me.onGround ? (input === 'pad' ? 'A: jump' : 'space: jump') : 'turn with strafe';
-        const d = model(({ small }) => small(`${speed.toFixed(1)} m/s  ${hint}`, 0, -26 * unit, 0, unit, 0xffe066));
+      if (physicsDebug && me?.alive && !deckIn && !bare && !xr && !camera && !docked) {
+        // At the projected feet when visible. Looking level in first person puts
+        // the feet behind the near plane, so keep the compass at the lower edge.
+        const foot = projector.project(me.x, me.y - eyeHeightOf(me), me.z);
+        const roomX = Math.max(0, W / 2 - 34 * unit), roomY = Math.max(0, H / 2 - hud.safeY - 32 * unit);
+        const x = Math.round(foot ? clamp(foot.x * W / 2, -roomX, roomX) : 0);
+        const y = Math.round(foot ? clamp(foot.y * H / 2, -roomY, roomY) : -roomY);
+        const look = me.yaw * Math.PI / 180, speed = physicsDebug.speed;
+        const d = model(({ rect: worldRect, small }) => {
+          const rect = flip(worldRect);
+          const ray = (side, ahead, length, color) => {
+            const norm = Math.hypot(side, ahead);
+            if (norm < 0.01) return;
+            for (let i = 2; i <= length; i++) {
+              const dx = Math.round(side * i / norm), dy = Math.round(ahead * i / norm);
+              rect(x + (dx - 1) * unit, y + (dy - 1) * unit, 0.000003, 3 * unit, 3 * unit, INK);
+              rect(x + dx * unit, y + dy * unit, 0, unit, unit, color);
+            }
+          };
+          ray(physicsDebug.right, physicsDebug.fwd, 11, 0xffc65c);
+          ray(me.vx * Math.cos(look) - me.vz * Math.sin(look), me.vx * Math.sin(look) + me.vz * Math.cos(look), 17, 0x73e8ff);
+          rect(x - unit, y - unit, 0, 3 * unit, 3 * unit, physicsDebug.grounded ? 0x7dff7a : PAPER);
+          const label = physicsDebug.grounded ? 'ground' : `${speed.toFixed(1)} m/s`;
+          small(label, x, y - 19 * unit, 0, unit, PAPER);
+        });
         hudOverlay('debug-strafe', d, W, H);
       }
     }
@@ -6332,11 +6342,7 @@ export async function createView(canvas) {
         const line = (id, width, draw, tall = 8) => {
           const r = side.reserve(id, 'tl', Math.ceil(width) + 2, tall);
           draw(29 + r.x, 26 + lift - r.y + (tall < 8 ? 2 : 0)); // (a short line's figures are drawn three rows under what it is handed, as the letters' are one: handed two higher, they stand in their own five rows. They were handed three lower, and lay on the line under them: 2026-11-28.)
-          // (Kept for the debugging layer, in the screen's own pixels: each line's room, and the region they share.)
-          // (Drawn round the letters whole: a column clear of the first one, and down to the row under their feet. The small font's letters stand in rows 1 to 8 under the box's top, one lower than the eight rows asked for, so the outline used to cut their last row and lie on their first column.)
-          sideRegions.push({ id: `side:${id}`, x: W / 2 + x0 + (28 + r.x) * unit, y: H / 2 - y0 - (26 - r.y) * unit, w: (r.w + 1) * unit, h: (r.h + 2) * unit });
         };
-        sideRegions = [{ id: 'side', x: W / 2 + x0 + 27 * unit, y: H / 2 - y0 - 27 * unit, w: 0, h: 32 * unit }];
         const word = (t, left, top, color) => {
           const cx = x0 + (left + smallWidth(t) / 2) * unit, cy = y0 + top * unit;
           small(t, cx + unit, cy - unit, 0.000002, unit, INK);
@@ -6925,17 +6931,19 @@ export async function createView(canvas) {
     }
     previousRegions = hudPack.taken;
     if (stats) {
-      const guides = model(({ rect }) => {
-        // (The inner packing beside the face cam too: its region in pink, as wide as its lines reach, and each line's room in green.)
-        if (sideRegions.length > 1) sideRegions[0].w = Math.max(...sideRegions.slice(1).map((r) => r.x + r.w)) - sideRegions[0].x + hud.unit; // (a row clear of the lines all round)
-        for (const region of [...hudPack.taken, ...(screenFrame ? [{id:'screen', ...screenFrame}] : []), ...(sideRegions.length > 1 ? sideRegions : [])]) {
-          const {x,y,w,h} = region, ink = region.id === 'screen' ? 0xffdb67 : region.id === 'side' ? 0xff6ad5 : String(region.id).startsWith('side:') ? 0x7dff7a : 0x41c6ce;
-          for (const [l,t,a,b] of [[x,y,w,1],[x,y+h-1,w,1],[x,y,1,h],[x+w-1,y,1,h]]) {
-            if (a > 0 && b > 0) rect(W / 2 - l - a, H / 2 - t - b, -0.000005, a, b, ink);
-          }
+      // The text panels include actual glyphs and shadows. Reserved slots
+      // describe packing and can be smaller than the ink, especially the clock.
+      const boxes = hudPack.taken.filter(r => r.w && r.h && r.id !== 'clock');
+      if (clockInk) boxes.push(clockInk);
+      const panels = model(({ rect }) => {
+        for (const r of boxes) {
+          const pad = 2 * hud.unit;
+          rect(W / 2 - Math.ceil(r.x + r.w) - pad, H / 2 - Math.ceil(r.y + r.h) - pad,
+            0.09, Math.ceil(r.x + r.w) - Math.floor(r.x) + 2 * pad,
+            Math.ceil(r.y + r.h) - Math.floor(r.y) + 2 * pad, 0x172436);
         }
       });
-      projector.overlay(guides, W, H);
+      projector.overlay(panels, W, H, true);
     }
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).
     if (smokeShown.length) {
@@ -7038,7 +7046,7 @@ export async function createView(canvas) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else host.present({ clear: sky, shadow, lens: lensNow, metal: metalNow });
+    else host.present({ clear: asleep ? [0.019, 0.029, 0.055, 1] : sky, shadow, lens: lensNow, metal: metalNow });
     metalNow = null;
     if (!xr && host.device && gpu.queued < 64) {
       const handed = performance.now();

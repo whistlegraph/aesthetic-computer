@@ -28,11 +28,14 @@ uniform vec2 detailCenter;
 out vec3 vColor;
 out vec4 vTex;
 out vec2 vAt;
+out vec3 vEdge;
 void main() {
   gl_Position = vec4((position.xy - detailCenter) * zoom, position.z, 1.);
   if (position.z < -.5) gl_Position = vec4(2., 2., 2., 1.); // the HUD's: not in the world's picture
   vColor = color;
   vTex = tex;
+  int corner = gl_VertexID % 3;
+  vEdge = vec3(corner == 0, corner == 1, corner == 2);
   vAt = position.xy; // (the place in the whole picture, whichever of the two is being drawn)
 }`;
 // (The marks in a colour are lens-host.mjs's: red over 1.5 is seen through,
@@ -43,6 +46,8 @@ precision highp sampler2DArray;
 in vec3 vColor;
 in vec4 vTex;
 in vec2 vAt;
+in vec3 vEdge;
+uniform bool asleep;
 uniform sampler2DArray pictures;
 uniform vec2 scales[${TEXTURE_LAYERS}];
 uniform float metal; // ✨ the texture layer that is metal this frame (-1: none), and what it shines by (lens-host.mjs Layer)
@@ -73,6 +78,13 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
   return clamp(m, vec3(0.), vec3(1.));
 }
 void main() {
+  if (asleep) {
+    vec3 edge = vEdge / max(fwidth(vEdge), vec3(.0001));
+    float line = 1. - smoothstep(.15, 1., min(edge.x, min(edge.y, edge.z)));
+    outColor = vec4(mix(vec3(.022,.037,.067), vec3(.24,.37,.45), line), 1.);
+    outScreen = vec4(0.);
+    return;
+  }
   vec3 c = vColor;
   float screen = 0.;
   vec2 slope = vec2(dFdx(vTex.z), dFdy(vTex.z)) / vec2(dFdx(vAt.x), dFdy(vAt.y)); // ✨ (taken outside the branches, as the lens's are)
@@ -123,7 +135,7 @@ const HUD_FRAGMENT = `#version 300 es
 precision highp float;
 in vec3 vColor;
 out vec4 outColor;
-void main() { outColor = vec4(vColor.r, vColor.g > 3.5 ? vColor.g - 4. : vColor.g, vColor.b, 1.); }`;
+void main() { outColor = vec4(vColor.r > 1.5 ? vColor.r - 2. : vColor.r, vColor.g > 3.5 ? vColor.g - 4. : vColor.g, vColor.b, vColor.r > 1.5 ? .58 : 1.); }`;
 const LENS_VERTEX = `#version 300 es
 out vec2 at;
 void main() {
@@ -348,7 +360,7 @@ export class LensScene3DGL {
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'slit', 'time', 'glaze', 'height', 'shade',
@@ -491,6 +503,7 @@ export class LensScene3DGL {
     if (this.scalesDirty) { gl.uniform2fv(this.worldProgram.at.scales, this.scaleData); this.scalesDirty = false; }
     // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
     const m = lens && metal?.layer >= 0 ? metal : null, w = this.worldProgram.at;
+    gl.uniform1i(w.asleep, l.asleep ? 1 : 0);
     gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);
     gl.uniform3fv(w.up, m?.up || [0, 1, 0]); gl.uniform3fv(w.lamp, m?.lamp || [0, 1, 0]); gl.uniform4f(w.sky, clear[0], clear[1], clear[2], m?.power || 0);
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
@@ -558,9 +571,11 @@ export class LensScene3DGL {
     for (let unit = 0; unit < 6; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
     if (drawn) {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.hudProgram.made);
       gl.bindVertexArray(this.hudArray);
       gl.drawArrays(gl.TRIANGLES, 0, drawn * 3);
+      gl.disable(gl.BLEND);
     }
     gl.bindVertexArray(null);
   }

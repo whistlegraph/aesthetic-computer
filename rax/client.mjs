@@ -17,7 +17,7 @@ import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorSte
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, inOffice } from './world.mjs';
+import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, inOffice } from './world.mjs';
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, VolumeHud } from './presentation.mjs';
@@ -806,13 +806,22 @@ const chat = new Prompt();
 const CHAT_MAX = 140, CHAT_SHOWN_MS = 14000;
 let chatLog = []; // { at, handle, name, colors, text }
 const connection = new Connection();
+let simulationRate = 1, debugClock = false;
+let rateChangedAt = 0, simulationAtChange = 0, timeWarpAt = -Infinity;
+const simulationTime = now => simulationAtChange + (now - rateChangedAt) * simulationRate;
+function setSimulationRate(rate, now) {
+  simulationAtChange = simulationTime(now);
+  rateChangedAt = now;
+  simulationRate = rate;
+}
+let hop = null, wishRight = 0, wishFwd = 0;
 let selfMember = null;
 // 🪞 A drone signed in as someone who walks here on another screen follows that body and looks where it looks, from just behind it. Its own stick, keys or look take it back; let go for a few seconds, it follows again.
 const FOLLOW_AFTER_MS = 6000;
 let following = false, followSaid = null, followLook = null, flownAt = -Infinity, followFlight = null, eyeCarried = false;
 // ⏱️ Someone else's body as it is shown now: in its own steps when the server counts them (smooth whatever its link did), else on the snapshots' ticks.
 function shownBody(i, tick, now) {
-  const own = bodies.sample(i, now);
+  const own = bodies.sample(i, simulationTime(now));
   return own ? { p: interpolate(history, own.tick, i, own.ahead, true), guessed: own.ahead > 0 }
     : { p: interpolate(history, tick, i, playback.ahead || 0), guessed: (playback.ahead || 0) > 0 };
 }
@@ -1794,6 +1803,7 @@ if (query.has('debug'))
     forward: view.aimForward(),
     floorAim,
     corrections: { ...corrections },
+    simulationRate, hop, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
     focus: focusObject?.id || null,
@@ -2080,6 +2090,7 @@ function unseat(keepMotion = false) {
   sfx.quiet();
   replayLog = []; replay = null; lastTape = null; wristOut = false; wristEntry = null; wristTab = 'front';
   history = [];
+  hop = null;
   pending = [];
   player = null;
   snapshot = null;
@@ -2137,6 +2148,14 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     const messageAt = performance.now();
     const data = JSON.parse(e.data);
+    if (data.type === 'welcome') {
+      debugClock = DEBUG_RATES.includes(data.simulationRate);
+      setSimulationRate(debugClock ? data.simulationRate : 1, messageAt);
+    }
+    if (data.type === 'debug-rate' && debugClock && DEBUG_RATES.includes(data.rate) && data.rate !== simulationRate) {
+      setSimulationRate(data.rate, messageAt);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) timeWarpAt = messageAt;
+    }
     if (data.type === 'welcome' || data.type === 'role') {
       if (!appTold) { appTold = true; tellApp('boot:ready'); } // 🍎 in the room: the native app stops watching the load
       if (data.eye) myEye = data.eye;
@@ -2217,7 +2236,7 @@ function connect(adopt = null) {
     }
     if (data.type === 'balls-away') { balls = []; return; }
     if (data.type === 'ball') {
-      const at = performance.now();
+      const at = simulationTime(performance.now());
       balls = [data, ...(data.others || [])].map(b => ({ ...b, at }));
       return;
     }
@@ -2238,12 +2257,12 @@ function connect(adopt = null) {
     if (data.type === 'panels') { if (room === 'lobby') { yardKept = data.kept || {}; catchUp(); send({ type: 'notepat-watch' }); } return; }
     // 👀 Who walks the rooms around this one, in this room's metres.
     if (data.type === 'beyond') {
-      const now = performance.now(), next = new Map();
+      const now = performance.now(), simNow = simulationTime(now), next = new Map();
       // 🌐 Rounds flying in the rooms around (a shot carried on over a seam), flown on here between words.
-      farShots = (data.shots || []).map(([id, x, y, z, vx, vy, vz]) => ({ id: `far-${id}`, x, y, z, vx, vy, vz, at: now }));
+      farShots = (data.shots || []).map(([id, x, y, z, vx, vy, vz]) => ({ id: `far-${id}`, x, y, z, vx, vy, vz, at: simNow }));
       for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors] of data.people) {
-        const was = beyond.get(id), from = was ? beyondAt(was, now) : null;
-        next.set(id, { id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors, alive: true, from, at: now });
+        const was = beyond.get(id), from = was ? beyondAt(was, simNow) : null;
+        next.set(id, { id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors, alive: true, from, at: simNow });
       }
       beyond = next;
       // 🚁 And who looks on from the air, each a drone (your own is not drawn).
@@ -2412,7 +2431,7 @@ function connect(adopt = null) {
               `Object version ${data.version} ready. Enter to prompt Aesel.`,
       );
     }
-    if (data.type === 'snapshot') stalls.heard();
+    if (data.type === 'snapshot') stalls.heard((1 / simulationRate - 1) * 1000 / HZ);
     if (data.type === 'snapshot' && !document.hidden && sheetOpen) diagnostics.snapshot();
     if (data.type !== 'snapshot' || (snapshot && data.tick <= snapshot.tick)) {
       diagnostics.max('messageMaxMs', performance.now() - messageAt);
@@ -2468,22 +2487,23 @@ function connect(adopt = null) {
     if (data.waveCount > 0 && data.waveCount !== snapshot?.waveCount && sheetOpen && !document.hidden && seat >= 0 && own?.alive) sfx.waveDing(data.waveCount);
     snapshot = data;
     latestAt = performance.now();
+    const simAt = simulationTime(latestAt);
     // 📣 (The room is heard again after the moment it was to go: it is back, and the word that it is coming back is taken down. It stood for twenty seconds whatever happened, and said "coming back" to someone already standing in the new room.)
     if (restartAt && latestAt > restartAt + 1500) restartAt = 0;
-    rounds.heard(data.bullets, seat, latestAt);
-    connection.snapshot(data.tick, latestAt, HZ);
+    rounds.heard(data.bullets, seat, simAt);
+    connection.snapshot(data.tick, latestAt, HZ * simulationRate);
     history.push(data);
     history = history.slice(-64);
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
-    const tapeFrame = { ...data, members, objects, parts: view.replayParts(), balls: balls.filter(b => latestAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (latestAt - b.at) / 1000) })) };
+    const tapeFrame = { ...data, members, objects, parts: view.replayParts(), balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
     if (replayLog.length && data.tick <= replayLog.at(-1).tick) replayLog = [];
     replayLog.push(tapeFrame);
     if (replayLog.length > 380) replayLog.shift();
     // 🎞️ (The replay keeps its own: what the room said up to the death and a moment past it, and nothing after. The log goes on forgetting its oldest, and a replay read from it lost its beginning a little more each time round, then stopped being shown at all: 2026-11-28.)
     if (replay?.log && !replay.full) { replay.log.push(tapeFrame); if (data.tick >= replay.tick + REPLAY_ON * HZ + 2) replay.full = true; }
     if (Array.isArray(data.stains)) stains = data.stains;
-    playback.receive(data.tick, latestAt);
-    bodies.receive(data.moves, data.players, latestAt);
+    playback.receive(data.tick, simAt);
+    bodies.receive(data.moves, data.players, simAt);
     if (notice === 'CONNECTING') notice = '';
     for (const event of data.events) {
       if (event.id <= eventId) continue;
@@ -3428,6 +3448,11 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   // 🧰 ` anywhere else toggles the shared frame chart (not while typing).
+  if (e.code === 'Backslash' && debugClock && statsShown && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (!e.repeat) send({ type: 'debug-rate', rate: DEBUG_RATES[(DEBUG_RATES.indexOf(simulationRate) + 1) % DEBUG_RATES.length] });
+    e.preventDefault();
+    return;
+  }
   if (e.code === 'Backquote' && !e.repeat && !typing()) {
     toggleStats();
     e.preventDefault();
@@ -3771,7 +3796,7 @@ let wristTab = 'front', wristPage = 0, matchStatus = '';
 function wristButtons() {
   if (!deckOut()) return [];
   if (replay?.held) return [{ id: 'back', label: 'wrist menu' }];
-  return [{ id: 'front', label: 'front' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, { id: 'history', label: '$' }];
+  return [{ id: 'front', label: 'front' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : []), { id: 'history', label: '$' }];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0;
@@ -3790,6 +3815,13 @@ function wristMenuNow() {
     if (wristPage < last) rows.push({ id: 'next', label: 'next', x0: 0.05, x1: 0.92, y1: -0.09, y0: -0.43 });
   }
   if (tab === 'game' && !gameAsked) rows.push({ id: 'play-match', label: 'play last match', x0: -0.88, x1: 0.88, y0: -0.42, y1: 0 });
+  if (tab === 'time' && debugClock) {
+    for (const [i, rate] of DEBUG_RATES.entries()) {
+      const x0 = i % 2 ? 0.03 : -0.92, y1 = i < 2 ? 0.55 : 0.04;
+      rows.push({ id: 'rate:' + rate, label: rate === 1 ? '1x' : `1/${1 / rate}x`,
+        selected: rate === simulationRate, x0, x1: x0 + 0.89, y1, y0: y1 - 0.43 });
+    }
+  }
   wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus });
   wristPointer(wristMenuPiece, 'move', wristCursor);
   return wristMenuPiece;
@@ -3808,7 +3840,8 @@ function wristAction(id) {
   sfx.ringBack?.();
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
   else if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
-  else if (id === 'scores' || id === 'front') wristTab = id;
+  else if (id === 'scores' || id === 'front' || (debugClock && id === 'time')) wristTab = id;
+  else if (debugClock && id.startsWith('rate:')) send({ type: 'debug-rate', rate: Number(id.slice(5)) });
   else if (id === 'game') { wristTab = 'game'; matchStatus = ''; }
   else if (id === 'play-match') void watchGame(true);
   else if (id === 'history') { wristPage = 0; wristTab = 'history'; historyPending = !handleHistory.length; send({ type: 'handle-history' }); }
@@ -4296,6 +4329,8 @@ function frame(now, xr) {
     buildIds: jobs.map((j) => j.id) });
 }
 function step(now, xr) {
+  const simNow = simulationTime(now);
+  const asleep = !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
   stepLifts(Date.now() + (clockOffset || 0)); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
   const pads = readGamepads();
@@ -4694,7 +4729,7 @@ function step(now, xr) {
     whirr = heard;
   }
   if (elapsed > 0.25) presentation.reset(player);
-  debt += Math.min(0.1, elapsed);
+  debt += Math.min(0.1, elapsed) * simulationRate;
   last = now;
   if (seat >= 0 && (keys.size || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || pad.fwd || pad.right || pad.dx || pad.dy))
     activeSeconds += Math.min(0.1, elapsed);
@@ -4715,7 +4750,7 @@ function step(now, xr) {
     if (!followed?.alive) followFlight = null;
     const idle = sheetOpen && !dock && !lockOn && !nearing && !film && !held && !typing() && !radial.open && !following && !inHeadset && !warp && now - inputAt > IDLE_MS;
     if (idle && selfMember && !selfMember.handle) {
-      const inPlay = balls.filter(b => now - b.at < 4000 && Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0) > 0.3);
+      const inPlay = balls.filter(b => simNow - b.at < 4000 && Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0) > 0.3);
       spectatorShot = actionShot(snapshot, inPlay, canvas.width / Math.max(1, canvas.height));
     }
 
@@ -4845,7 +4880,7 @@ function step(now, xr) {
           up: 0,
           boost: boostPressure,
         },
-        elapsed,
+        elapsed * simulationRate,
         // 🌬️ The air where the eye is, in the world's metres at this moment.
         weather && freecam.y >= 0 ? airAt(weather, freecam.x + (placeOf(room)?.x || 0), freecam.y, freecam.z + (placeOf(room)?.z || 0), Date.now() / 1000, { day: sun(skyPhase()) }) : null, // (no wind inside the planet)
         // 🕳️ Under the land the planet is hollow (freecam.mjs); a floor of the tower, and a game's arena, are only floors.
@@ -4968,14 +5003,28 @@ function step(now, xr) {
     pending.push(c);
     // 🔫 A shot leaves the hand now, not a round trip from now (rounds.mjs).
     if (c.use && player && player.alive !== false && heldKind() === 'shoot') lastShotAt = performance.now();
-    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, undefined, heldMuzzle(), heldAuto() ? 90 : heldScatter() ? 800 : undefined);
+    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(), heldAuto() ? 90 : heldScatter() ? 800 : undefined);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
       presentation.step(held);
       continue;
     }
-    if (snapshot.phase === 'playing' || snapshot.phase === 'waiting')
+    if (snapshot.phase === 'playing' || snapshot.phase === 'waiting') {
+      wishRight = c.right; wishFwd = c.fwd;
+      const before = player;
       player = move(player, c, solids(), (snapshot.tick + pending.length) / HZ, fixedBoxes(), flat(), openEdges(), half());
+      if (!statsShown || !player.alive || player.bike || hop?.life !== player.life) hop = null;
+      if (statsShown && player.alive && !player.bike) {
+        const speed = Math.hypot(player.vx, player.vz);
+        if (before.onGround && !player.onGround && c.buttons && player.vy > 0)
+          hop = { life: player.life, start: Math.hypot(before.vx, before.vz), gain: 0, steps: 0, landed: false };
+        if (hop && !hop.landed) {
+          hop.steps++;
+          hop.gain = speed - hop.start;
+          hop.landed = player.onGround;
+        }
+      }
+    }
     presentation.step(player);
   }
   // Every command reaches the server once, in order, in batches of twelve
@@ -5021,7 +5070,7 @@ function step(now, xr) {
                   : '');
   // Animate objects on the smoothed playback clock, not the raw snapshot tick:
   // snapshots land unevenly, and snapping to each one made motion stutter.
-  const tick = playback.sample(now);
+  const tick = playback.sample(simNow);
   const worldTime = tick / HZ;
   focusObject = null;
   // Off (2026-11-03): the aim is the crosshair's normal, with pointer lock for
@@ -5331,10 +5380,10 @@ function step(now, xr) {
     eyes: [...(sheetOpen && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
       ...(chaseMix > 0.20 && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
-    beyond: sheetOpen && beyond.size ? [...beyond.values()].filter((b) => now - b.at < 1500).map((b) => beyondAt(b, now)) : [],
+    beyond: sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).
-    balls: balls.filter(b => now - b.at < 4000).map(b => {
-      const at = ballAt(b, (now - b.at) / 1000), own = lift && b.lift !== undefined && Math.abs((b.g || 0) - b.lift) < 0.01;
+    balls: balls.filter(b => simNow - b.at < 4000).map(b => {
+      const at = ballAt(b, (simNow - b.at) / 1000), own = lift && b.lift !== undefined && Math.abs((b.g || 0) - b.lift) < 0.01;
       return { ...b, ...at, y: own ? at.y - b.lift + lift : at.y };
     }),
     courtyard: sky,
@@ -5354,7 +5403,7 @@ function step(now, xr) {
       : ws?.readyState !== WebSocket.OPEN ? { text: /UNAVAILABLE/.test(notice) ? 'rax cannot be reached: retry' : /DISCONNECTED/.test(notice) ? 'rax is restarting: back in a moment' : 'connecting to rax', silent: true, symbol: 'plug', whole: true, color: 0x8fd3ff }
       : seat < 0 && authState === 'failed' ? { text: authTries < 2 ? 'sign-in did not go through: trying again' : 'sign-in failed: reload to try again', silent: true, symbol: 'lock', whole: true, color: 0xff6b6b }
       : signingIn() ? { text: authState === 'slow' ? 'still signing in: rax just restarted' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
-      : !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE ? { text: window.acFocusButton ? `hold ${window.acFocusButton} to play` : 'play', silent: true, symbol: 'click', pat: !window.acFocusButton, plain: true, ...(Array.from(readGamepads()).some((p) => p?.connected) ? { also: 'pad' } : {}), whole: true, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }
+      : asleep ? null
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', silent: true, whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
@@ -5420,9 +5469,9 @@ function step(now, xr) {
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
-    bullets: then ? (then.bullets || []).map((b) => { const t = (shown - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(now, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
-      ...farShots.map((b) => { const t = Math.min(0.12, (now - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],
-    since: (now - latestAt) / 1000,
+    bullets: then ? (then.bullets || []).map((b) => { const t = (shown - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
+      ...farShots.map((b) => { const t = Math.min(0.12, (simNow - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],
+    since: (now - latestAt) * simulationRate / 1000,
     holding: seat >= 0 ? objects.find((o) => snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)) || null : null,
     status: sheetOpen ? status : '',
     members: sheetOpen ? members : [],
@@ -5470,6 +5519,9 @@ function step(now, xr) {
     touch: touch.state(),
     touchButtons: shownButtons().map((b) => ({ ...b, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
     input: touch.active ? 'touch' : controller.id || padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
+    physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike
+      ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, right: wishRight, fwd: wishFwd, hop } : null,
+    debugRate: debugClock ? simulationRate : null,
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,
@@ -5521,7 +5573,8 @@ function step(now, xr) {
     connected: !down, // connecting counts; a dead or long-silent socket shows the log
     offline: sheetOpen && down,
     decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
-    warp: stepWarp(now), // 🌀 (the lens's slit-scan, not the decay's coming apart: 2026-11-30)
+    asleep,
+    warp: Math.max(stepWarp(now), now >= timeWarpAt && now < timeWarpAt + 400 ? 0.3 * Math.sin(Math.PI * (now - timeWarpAt) / 400) : 0), // 🌀 (the lens's slit-scan, not the decay's coming apart: 2026-11-30)
     chunk: chunkOf(now),
     // 📶 Not down but shoddy (late, uneven or slow word from the server): the picture tears and the line crackles.
     fuzz: (() => { const f = sheetOpen && !down && !document.hidden ? connection.shoddy(now) : 0; sfx.shoddy(f); return f; })(),

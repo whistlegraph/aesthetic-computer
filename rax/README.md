@@ -17,6 +17,15 @@ The second player starts the match where both stand: an arrival or a departure
 never moves or stops anyone. Death respawns after one second; a finished match
 resets after five, with a three-second countdown. Additional connections spectate with a free camera.
 
+For bunny-hop practice, start a standalone server with `RAX_DEBUG_CLOCK=1 npm run rax`.
+Press Tab on foot, choose **time** on the wrist, then select 1×, ½×, ¼×, or ⅛×.
+Backquote shows the physics overlay. With the overlay up, backslash also cycles the speed.
+Everyone connected to that server shares the speed. Physics still advances in 1/60-second steps.
+On foot, the chart shows ground contact, horizontal and vertical speed, ticks since takeoff through landing,
+and horizontal speed gained over the hop. The last hop stays up until the next takeoff.
+The compass at your feet shows your horizontal velocity in cyan and your movement input in amber.
+When your feet are out of view it sits low on the screen. Camera look, frame timing, and network latency use real time.
+
 Every binding and every number that defines the feel is laid down in
 [INPUT.md](INPUT.md), The Rax Input Decree; the notes here are a summary of it.
 

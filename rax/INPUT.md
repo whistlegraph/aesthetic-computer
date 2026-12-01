@@ -148,10 +148,11 @@ Chords:
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Get on or off the bike. |
 | T, Enter | press | Open chat. In the lift: ask for a floor (Enter). On a panel: press it (Enter). |
-| Tab, `$` | press | Toggle the wrist’s `$` tab. |
+| Tab, `$` | press | Toggle the wrist’s `$` tab. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | Backquote | press | Toggle the debug layer. |
+| Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | First press releases the mouse. Second press goes to the prompt. It also closes a menu, a ring and a screen. |
 
 - A press of F or E that locks MUST NOT fire. Only a press that was a use repeats an SMG.

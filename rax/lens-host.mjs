@@ -24,19 +24,21 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32 }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
 struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(3) var<uniform> scales: Scales;
-struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f }
-@vertex fn vertex(@location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
+struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f, @location(3) edge: vec3f }
+@vertex fn vertex(@builtin(vertex_index) id: u32, @location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
   var out: Vertex;
   out.position = vec4f((position.xy - layer.detailCenter) * layer.zoom, position.z * .5 + .5, 1.);
   if (position.z < -.5) { out.position = vec4f(2., 2., 2., 1.); } // the HUD's: not in the world's picture
   out.color = color;
   out.tex = tex;
+  let corner = id % 3u;
+  out.edge = vec3f(select(0.,1.,corner == 0u), select(0.,1.,corner == 1u), select(0.,1.,corner == 2u));
   out.at = position.xy; // (the place in the whole picture, whichever of the two is being drawn)
   return out;
 }
@@ -85,6 +87,12 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   var out: Painted;
   out.screen = vec4f(0.);
   let slope = vec2f(dpdx(in.tex.z), dpdy(in.tex.z)) / vec2f(dpdx(in.at.x), dpdy(in.at.y)); // ✨ (how 1/z runs across the picture: metallic's, taken here because a slope may not be asked for inside a branch)
+  if (layer.asleep > .5) {
+    let edge = in.edge / max(fwidth(in.edge), vec3f(.0001));
+    let line = 1. - smoothstep(.15, 1., min(edge.x, min(edge.y, edge.z)));
+    out.color = vec4f(mix(vec3f(.022,.037,.067), vec3f(.24,.37,.45), line), 1.);
+    return out;
+  }
   var tex = vec4f(1.);
   var textured = c.b > 7.5;
   if (textured) { c.b -= 8.; }
@@ -126,7 +134,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
   out.color = color;
   return out;
 }
-@fragment fn fragment(in: Vertex) -> @location(0) vec4f { return vec4f(in.color.r, select(in.color.g, in.color.g - 4., in.color.g > 3.5), in.color.b, 1.); }`;
+@fragment fn fragment(in: Vertex) -> @location(0) vec4f { return vec4f(select(in.color.r, in.color.r - 2., in.color.r > 1.5), select(in.color.g, in.color.g - 4., in.color.g > 3.5), in.color.b, select(1., .58, in.color.r > 1.5)); }`;
 // sx, sy: what one unit of tangent is on the screen (the lens's zoom in them);
 // wide: how much wider the texture's picture is than the screen's would be flat;
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
@@ -394,7 +402,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS });
     const made = [
       device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'vertex', buffers: worldBuffers }, fragment: { module: worldModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] }, primitive, depthStencil: depth }),
-      device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: hudModule, entryPoint: 'vertex', buffers }, fragment: { module: hudModule, entryPoint: 'fragment', targets: [{ format }] }, primitive, depthStencil: depth }),
+      device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: hudModule, entryPoint: 'vertex', buffers }, fragment: { module: hudModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive, depthStencil: depth }),
       device.createRenderPipelineAsync({
         layout: 'auto', vertex: { module: lensModule, entryPoint: 'vertex' }, fragment: { module: lensModule, entryPoint: 'fragment', targets: [{ format }] },
         primitive, depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'always' },
@@ -475,8 +483,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, 0, ...(l.ring || [0, 0, 0, 0]), l.slit || 0, 0, 0, 0]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0])]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep)]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep)]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const encoder = device.createCommandEncoder();
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
