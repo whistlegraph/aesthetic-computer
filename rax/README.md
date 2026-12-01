@@ -320,8 +320,11 @@ operations are not established by this scaffold.
 ## Compute model
 
 Input, prediction and camera placement share the display deadline. The
-server advances the world at 60 Hz. A wrist replay has its own 12 Hz camera,
-so the renderer can place its last picture on the moving wrist each frame.
+server advances the world at 60 Hz. For death replays the client keeps a
+rolling demo of snapshots, events and camera poses. After a death, the wrist
+reconstructs the scene at 12 Hz. Saving a tape renders a portrait MP4 from
+that demo with the recorded stereo audio. The live game canvas is never
+sampled for death replays.
 After a missed frame, input commands still travel in order. Prediction
 reconciles against the newest authority received. The wrist can skip straight
 to the current moment on the tape.

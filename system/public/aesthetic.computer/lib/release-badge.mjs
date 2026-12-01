@@ -17,15 +17,18 @@ const colors = {
 };
 
 export function createReleaseBadge() {
-  let previous, previousAge, previousHash, glyphs = [], length = 0, started = 0;
+  const pause = 1800, msPerPixel = 75;
+  let previousHash, scrolling = false, glyphs = [], length = 0, started = 0;
   return function paint(hash, commit, width, time, advance, draw, dark = true) {
     if (commit?.hash !== hash) commit = null;
-    const age = commit ? ageOf(commit.date, Date.now()) : "";
-    if (hash !== previousHash || commit !== previous || age !== previousAge) {
-      if (hash !== previousHash || Boolean(commit) !== Boolean(previous)) started = time;
+    const changed = hash !== previousHash || Boolean(commit) !== scrolling;
+    const lap = pause + length * msPerPixel;
+    if (changed || (scrolling && time - started >= lap)) {
+      // Refresh the age and message at the hash. Changing their widths while
+      // scrolling moves all the following letters under the reader's eye.
+      started = changed ? time : time - ((time - started) % lap);
       previousHash = hash;
-      previous = commit;
-      previousAge = age;
+      scrolling = Boolean(commit);
       glyphs = [];
       length = 0;
       const add = (run, role) => {
@@ -37,6 +40,7 @@ export function createReleaseBadge() {
       };
       add(hash, "hash");
       if (commit) {
+        const age = ageOf(commit.date, Date.now());
         const name = (commit.author || "").replace(/^https?:\/\//, "").replace(/^prompt\.ac\/(?=@)/, "");
         if (age) add("  " + age, "age");
         if (name) add(" " + (name === "Jeffrey Alan Scudder" ? "@jeffrey" : name), "author");
@@ -45,7 +49,6 @@ export function createReleaseBadge() {
       }
     }
     // Pause on the hash each lap. The next copy enters before the last leaves.
-    const pause = 1800, msPerPixel = 75;
     const t = (time - started) % (pause + length * msPerPixel);
     const offset = commit ? Math.max(0, Math.floor((t - pause) / msPerPixel)) : 0;
     for (const start of offset ? [-offset, length - offset] : [0]) {

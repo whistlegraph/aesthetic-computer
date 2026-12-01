@@ -1,7 +1,9 @@
 // Shared hardware encoder for AC's HD tapes and Whistlegraph story exports.
 // Only canvas pixels and explicitly supplied audio tracks enter the recording.
 export function createCanvasTapeRecorder(canvas, {fps = 30, audioTracks = [], videoBitsPerSecond = 8e6, mp4Only = false} = {}) {
-  const types = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', ...(!mp4Only ? ['video/webm;codecs=vp9,opus', 'video/webm'] : [])];
+  // For an MP4 export let the browser choose an encoder available on this device.
+  const avc = 'video/mp4;codecs=avc1.640028,mp4a.40.2';
+  const types = mp4Only ? ['video/mp4', avc] : [avc, 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
   const mimeType = types.find(type => MediaRecorder.isTypeSupported(type));
   if (!mimeType) throw Error('This device cannot encode an MP4 canvas tape.');
   const stream = canvas.captureStream(fps);

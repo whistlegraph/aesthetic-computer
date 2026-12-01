@@ -11,20 +11,54 @@ export function deathCuts(frames, death, hz, before, after) {
   return [{ start, end, rate: 1, zoom: 1 }, { start: close, end, rate: .75, zoom: 1.3 }];
 }
 
-export async function encodeDeathReel(tape, audio, hz, before, after) {
+// Ask for one portrait at a time so encoding an old death can run alongside
+// a new life. Static meshes cross to the worker only on their first use.
+async function renderDemo(tape, hz, describe, frames) {
+  const ids = new WeakMap();
+  let nextId = 0, worker, render;
+  try {
+    if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+      worker = new Worker(new URL('./demo-camera.mjs', import.meta.url), { type: 'module' });
+      render = data => new Promise((resolve, reject) => {
+        worker.onmessage = event => resolve(event.data);
+        worker.onerror = event => reject(Error(event.message || 'Replay camera failed'));
+        worker.onmessageerror = () => reject(Error('Unreadable replay frame'));
+        worker.postMessage(data);
+      });
+    } else {
+      const { demoCamera } = await import('./demo-camera.mjs');
+      const draw = demoCamera(document.createElement('canvas'));
+      render = async data => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return createImageBitmap(draw(data));
+      };
+    }
+
+    const { start, end } = tape.cuts[0];
+    const steps = Math.max(1, Math.ceil((end - start) * 30 / hz));
+    for (let i = 0; i <= steps; i++) {
+      const tick = start + (end - start) * i / steps, models = [], actors = [];
+      const command = (mesh, ...pose) => {
+        let id = ids.get(mesh);
+        if (id === undefined) { id = nextId++; ids.set(mesh, id); models.push([id, mesh]); }
+        return [id, ...pose];
+      };
+      const scenery = i === 0 ? tape.scenery.parts.map(part => command(...part)) : null;
+      const shot = describe(tick, (...args) => actors.push(command(...args)));
+      const canvas = await render({ models, scenery, background: tape.scenery.sky, actors, shot });
+      frames.push({ canvas, tick, x: 0, y: 0, width: canvas.width, height: canvas.height });
+    }
+  } finally { worker?.terminate(); }
+}
+
+export async function encodeDeathReel(tape, audio, hz, describe) {
   const buffer = tape.sound?.buffer;
   if (!buffer) throw Error('Replay audio unavailable');
-  const frames = tape.frames.map(f => ({ ...f }));
-  const cuts = deathCuts(frames, tape.tick, hz, before, after);
-  if (!cuts.length) throw Error('Replay footage unavailable');
-  // Snapshot the small atlases on demand. A later respawn may reuse the game banks.
-  const pages = new Map(), sources = [];
+  const frames = [], sources = [], cuts = tape.cuts.map(cut => ({ ...cut }));
+  if (!cuts.length) throw Error('Replay demo unavailable');
   let stream, recorder, timer, watchdog;
   try {
-    for (const f of frames) {
-      if (!pages.has(f.canvas)) pages.set(f.canvas, await createImageBitmap(f.canvas));
-      f.canvas = pages.get(f.canvas);
-    }
+    await renderDemo(tape, hz, describe, frames);
     await audio.resume();
     const canvas = document.createElement('canvas');
     canvas.width = 540; canvas.height = 960;
@@ -71,7 +105,7 @@ export async function encodeDeathReel(tape, audio, hz, before, after) {
     if (recorder?.state === 'recording') recorder.stop();
     for (const s of sources) { try { s.stop(); } catch {} s.disconnect(); }
     for (const track of stream?.stream.getTracks() || []) track.stop();
-    for (const page of pages.values()) page.close();
+    for (const frame of frames) frame.canvas.close();
   }
 }
 

@@ -52,7 +52,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristFilm, wristFilmAt } from './wrist.mjs';
+import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -1828,7 +1828,7 @@ if (query.has('debug'))
     forward: view.aimForward(),
     floorAim,
     corrections: { ...corrections },
-    simulationRate, hop, wristOpen: deckOut(), wristTab, wristPoint: wristCursor, wristFrames: replay?.frames?.length || 0, tick: snapshot?.tick,
+    simulationRate, hop, wristOpen: deckOut(), wristTab, wristPoint: wristCursor, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
     focus: focusObject?.id || null,
@@ -2112,7 +2112,7 @@ function tendWarm() {
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false) {
   sfx.quiet();
-  replayLog = []; replay = null; lastTape = null; wristFootage.clear(); stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
+  replayLog = []; replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
   history = [];
   hop = null;
   pending = [];
@@ -2527,7 +2527,9 @@ function connect(adopt = null) {
     history.push(data);
     history = history.slice(-64);
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
-    const tapeFrame = { ...data, members, objects, parts: view.replayParts(), balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
+    const eye = view.aimOrigin(), ray = view.aimForward();
+    const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, first: !third && !fixedCamera() && !!player?.alive } : null;
+    const tapeFrame = { ...data, pov, members, objects, parts: view.replayParts(), balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
     if (replayLog.length && data.tick <= replayLog.at(-1).tick) replayLog = [];
     replayLog.push(tapeFrame);
     if (replayLog.length > 380) replayLog.shift();
@@ -2563,7 +2565,7 @@ function connect(adopt = null) {
       }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
         wristOut = false; wristEntry = null;
-        replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.slice(), full: false };
+        replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.slice(), full: false };
       }
       if (currentDecals && !Array.isArray(data.stains) && event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot' && event.seat === seat && seat >= 0) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
@@ -2658,7 +2660,7 @@ function connect(adopt = null) {
     prediction = null;
     resetPrediction = false;
     pending = [];
-    replayLog = []; replay = null; lastTape = null; wristFootage.clear(); stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
+    replayLog = []; replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
     history = [];
     presentation.reset(null);
     playback.reset();
@@ -3859,25 +3861,16 @@ let clickCurve = [];
 const clickTooth = (now) => { clickCurve.push(Math.max(0, 1 - (now - lastShotAt) / 200)); if (clickCurve.length > 64) clickCurve.shift(); return clickCurve; };
 // 🎞️ The replay: `at` when this body went down and `tick` the room's tick then. REPLAY_WAIT after it, the REPLAY_BACK seconds before it are shown again, on to a little past the end, and round again while the body lies.
 const REPLAY_WAIT = 900, REPLAY_BACK = 2.6, REPLAY_ON = 0.35;
-// 🎬 It is shown more than once, as a broadcast shows a goal (2026-11-29, @jeffrey: "rly slow down the kill … repeat at different angles and speeds"): first as it went, from behind; then shorter and slower, from one side, from in front, and from further off. In every pass the last REPLAY_KILL seconds, the kill itself, go at REPLAY_SLOW of the pass's own speed. `orbit` is how far round the body the camera stands (degrees from behind it) and `boom` how far off (null: as the player keeps it).
-const REPLAY_KILL = 0.3, REPLAY_SLOW = 0.22;
-const REPLAY_PASSES = [
-  { back: REPLAY_BACK, rate: 1, orbit: 0, boom: null },
-  { back: 1.2, rate: 0.5, orbit: 115, boom: 5 },
-  { back: 0.9, rate: 0.3, orbit: -150, boom: 3.2 },
-  { back: 1.6, rate: 0.7, orbit: 55, boom: 8 },
-];
-const replayLength = (p) => (p.back - REPLAY_KILL) / p.rate + (REPLAY_KILL + REPLAY_ON) / (p.rate * REPLAY_SLOW);
 let replayPass = null, replayHeard = null; // (the pass now showing and its speed; the sounds already replayed in it)
 let replayLog = [], replay = null, stains = [], waveScore = null;
 // (A body in the replay is shown on its own steps, as it is live: the room takes a body's moves in bursts, several in one tick and none in the next, so by the room's ticks it stands and jumps, and a fall, a metre a tick, was seen to skip. Counted back from the step it died on, one step a tick, it goes as it went.)
-function replayBody(i, again) {
+function replayBody(i, again, tape = replay) {
   let end = null;
-  const log = replay.log || replayLog;
-  if (replay.whole) return interpolate(log, again, i);
-  for (let k = log.length - 1; k >= 0; k--) if (log[k].tick <= replay.tick) { end = log[k]; break; }
+  const log = tape.log;
+  if (tape.whole) return interpolate(log, again, i);
+  for (let k = log.length - 1; k >= 0; k--) if (log[k].tick <= tape.tick) { end = log[k]; break; }
   const last = end?.moves?.[i];
-  return Number.isFinite(last) ? interpolate(log, last + (again - replay.tick), i, 0, true, true) : interpolate(log, again, i, 0, false, true);
+  return Number.isFinite(last) ? interpolate(log, last + (again - tape.tick), i, 0, true, true) : interpolate(log, again, i, 0, false, true);
 }
 // Raising the wrist brings the display into the forward view. The world keeps
 // running while its face shows the front camera, menus or a recorded tape.
@@ -3886,12 +3879,11 @@ let lastTape = null, wristOut = false, wristEntry = null;
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
-const wristFootage = wristFilm(() => document.createElement('canvas'));
 let wristTab = 'front', wristPage = 0, matchStatus = '';
 let reelBusy = false;
 // 📼 A death's replay kept as an AC tape (death-reel.mjs postTape): encoded, posted, and given its !code, which the button then shows. Pressed again, the tape's address is copied. No share sheet: in the Mac and phone apps one coming up over the game was out of place (2026-12-01, @jeffrey).
 async function saveReelTape(tape) {
-  if (reelBusy || !tape?.frames) return;
+  if (reelBusy || !tape?.cuts?.length) return;
   if (tape.posted) {
     // (In the Mac and phone apps their own share opens on it: ApplePlatform.share. The link is copied as well, everywhere, so an app from before the share still does something.)
     const app = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit?.messageHandlers?.iOSApp;
@@ -3902,11 +3894,15 @@ async function saveReelTape(tape) {
   }
   reelBusy = true;
   try {
-    const file = tape.mp4 || await encodeDeathReel(tape, sfx.audio, HZ, REPLAY_BACK, REPLAY_ON);
+    const file = tape.mp4 || await encodeDeathReel(tape, sfx.audio, HZ, (tick, draw) => {
+      const live = wornTape(tick, tape, null)?.live;
+      if (!live?.me) throw Error('Replay camera unavailable');
+      return view.exportTapeScene(live, draw);
+    });
     tape.mp4 = file;
     const token = accountExpected() ? await accountToken() : null;
-    tape.posted = await postTape(file, { token, seconds: Math.round(deathCuts(tape.frames, tape.tick, HZ, REPLAY_BACK, REPLAY_ON).reduce((n, c) => n + (c.end - c.start) / HZ / c.rate, 0) * 10) / 10, source: 'rax' });
-    if (lastTape?.frames === tape.frames) Object.assign(lastTape, { mp4: file, posted: tape.posted });
+    tape.posted = await postTape(file, { token, seconds: Math.round(tape.cuts.reduce((n, c) => n + (c.end - c.start) / HZ / c.rate, 0) * 10) / 10, source: 'rax' });
+    if (lastTape?.log === tape.log) Object.assign(lastTape, { mp4: file, posted: tape.posted });
     logNet(`tape !${tape.posted.code} saved`);
   } catch (e) { trouble(e.message || 'The tape was not saved', { forMs: 3500 }); }
   finally { reelBusy = false; }
@@ -3914,7 +3910,7 @@ async function saveReelTape(tape) {
 function wristButtons() {
   if (!deckOut()) return [];
   if (replay?.held) return [
-    ...(replay.frames?.length ? [{ id: 'download', label: reelBusy ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
+    ...(!replay.whole && replay.cuts?.length ? [{ id: 'download', label: reelBusy ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
   return [{ id: 'front', label: 'front' }, { id: 'orbit', label: 'orbit' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : []), { id: 'history', label: 'builds' }];
@@ -4010,16 +4006,25 @@ function watchTape(source) {
 // ⌚ What this body's wrist shows while its tape is not being watched: the tape, over and over at half its speed, as a map from above with the place it fell in the middle (wrist.mjs tapeDots). Made about fifteen times a second, as fast as the finest wrist grid steps. With no tape: nothing, and the wrist shows the time.
 let wristFaceAt = -1, wristFaceKept = null;
 // 📼 A worn tape at the moment it has come to (`again`, replayTick's), for the view to draw on the wrist: everyone as they were then and the heads, whom its camera follows (this body; in a whole game whoever is alive), where that camera stands (the pass's, as a death's own tape has them), and the same moment as the map's dots for a face too far off to be drawn as the room.
-function wornTape(again) {
-  const picture = wristFilmAt(replay.frames, again);
-  if (picture) return { kind: 'tape', picture, zoom: replayPass?.n ? 1.3 : 1, rate: replayPass?.rate ?? 1 };
-  const log = replay.log || replayLog;
-  const frame = tapeFrame(log, again, !!replay.whole);
+function wornTape(again, tape = replay, pass = replayPass) {
+  const log = tape.log;
+  const recordedSeat = tape.seat ?? seat;
+  const frame = tapeFrame(log, again, !!tape.whole);
   if (!frame) return null;
   const { snap, next } = frame;
-  const players = frame.players || Array.from({ length: snap.players?.length || 0 }, (_, i) => replayBody(i, again));
-  const follow = replay.whole ? players.find((p) => p?.alive) : players[seat], first = replay.whole ? replay.from : replay.tick - REPLAY_BACK * HZ, last = replay.whole ? replay.tick : replay.tick + REPLAY_ON * HZ;
+  const players = frame.players || Array.from({ length: snap.players?.length || 0 }, (_, i) => replayBody(i, again, tape));
+  const follow = tape.whole ? players.find((p) => p?.alive) : players[recordedSeat], first = tape.whole ? tape.from : tape.tick - REPLAY_BACK * HZ, last = tape.whole ? tape.tick : tape.tick + REPLAY_ON * HZ;
   const fraction = next ? clamp((again - snap.tick) / Math.max(1, next.tick - snap.tick), 0, 1) : 0;
+  let shot = null;
+  if (snap.pov && !tape.whole) {
+    const a = snap.pov, b = next?.pov?.first === a.first ? next.pov : a;
+    const eye = {}, aim = {};
+    for (const k of ['x', 'y', 'z']) {
+      eye[k] = a.eye[k] + (b.eye[k] - a.eye[k]) * fraction;
+      aim[k] = eye[k] + a.ray[k] + (b.ray[k] - a.ray[k]) * fraction;
+    }
+    shot = { eye, aim };
+  }
   function moving(key) {
     const after = new Map((next?.[key] || []).map(o => [o.id, o]));
     return (snap[key] || []).map(o => {
@@ -4029,10 +4034,10 @@ function wornTape(again) {
     });
   }
   return { kind: 'tape', dots: tapeDots({ players, heads: snap.heads }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
-    live: { players, members: snap.members, time: again / HZ, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
+    live: { players, shot, forward: !!shot && snap.pov.first, zoom: pass?.zoom || 1, scenery: tape.scenery, members: snap.members, time: again / HZ, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
       rockets: moving('rockets'), bullets: moving('bullets'), balls: moving('balls'), bikes: snap.bikes || [], drones: snap.drones || [],
       effects: (snap.events || []).filter(e => e.at && e.tick <= again && again - e.tick < 0.18 * HZ).map(e => ({ ...e, age: (again-e.tick) / HZ })),
-      as: follow ? players.indexOf(follow) : -1, me: follow ? { ...follow, alive: true } : null, heads: snap.heads || [], orbit: replayPass?.orbit || 0, boom: replayPass?.boom ?? 3.2, rate: replayPass?.rate ?? 1, pass: replayPass?.n || 0, whole: !!replay.whole } };
+      as: follow ? players.indexOf(follow) : -1, me: follow ? { ...follow, alive: true } : null, heads: snap.heads || [], orbit: pass?.orbit || 0, boom: pass?.boom ?? 3.2, rate: pass?.rate ?? 1, pass: pass?.n || 0, whole: !!tape.whole } };
 }
 function wristTape(now) {
   if (!lastTape?.log?.length) return null;
@@ -4083,8 +4088,8 @@ function replayTick(now) {
   replayPass = null;
   const own = snapshot?.players?.[seat];
   if (replay && !replay.held && own?.alive && own.life !== replay.life && player?.life === own.life && player.alive) {
-    replay.frames = wristFootage.take();
-    const playable = replay.frames.length >= 2 || (replay.log.length >= 2 && replay.log[0].tick <= replay.tick - REPLAY_BACK * HZ + 30);
+    replay.cuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
+    const playable = replay.cuts.length > 0;
     lastTape = playable ? replay : null;
     wristTab = playable ? 'replay' : 'front';
     replay = playable ? { ...lastTape, at: now - REPLAY_WAIT, held: true, automatic: true } : null;
@@ -4105,27 +4110,13 @@ function replayTick(now) {
   }
   // A recorded death cuts from the player's view at full speed to a tighter
   // repeat of the impact. Both cuts follow the gameplay clock, including audio.
-  if (replay.frames?.length >= 2) {
-    const cuts = replay.cuts ||= deathCuts(replay.frames, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
-    if (cuts.length) {
-      const first = (cuts[0].end - cuts[0].start) / HZ;
-      const duration = first + (cuts[1].end - cuts[1].start) / (HZ * cuts[1].rate);
-      const t = (since / 1000) % duration, n = Number(t >= first), cut = cuts[n];
-      replayPass = { n, lap: Math.floor(since / 1000 / duration), rate: cut.rate };
-      return cut.start + (t - (n ? first : 0)) * cut.rate * HZ;
-    }
-  }
-  const first = replay.tick - REPLAY_BACK * HZ;
-  const log = replay.log || replayLog;
-  if (log.length < 2 || log[0].tick > first + 30) return null; // (not enough kept: it is not shown)
-  const whole = REPLAY_PASSES.reduce((sum, p) => sum + replayLength(p), 0), lap = Math.floor(since / 1000 / whole);
-  let left = since / 1000 - lap * whole, n = 0;
-  while (n < REPLAY_PASSES.length - 1 && left >= replayLength(REPLAY_PASSES[n])) left -= replayLength(REPLAY_PASSES[n++]);
-  const p = REPLAY_PASSES[n], lead = (p.back - REPLAY_KILL) / p.rate, killing = left >= lead;
-  const seconds = killing ? -REPLAY_KILL + (left - lead) * p.rate * REPLAY_SLOW : -p.back + left * p.rate;
-  // (Swung round the body, the camera goes on round a little as the pass runs, slowly.)
-  replayPass = { n, lap, rate: killing ? p.rate * REPLAY_SLOW : p.rate, orbit: p.orbit ? p.orbit + (left / replayLength(p) - 0.5) * 24 * Math.sign(p.orbit) : 0, boom: p.boom };
-  return replay.tick + Math.min(REPLAY_ON, seconds) * HZ;
+  const cuts = replay.cuts;
+  if (!cuts?.length) return null;
+  const first = (cuts[0].end - cuts[0].start) / HZ;
+  const duration = first + (cuts[1].end - cuts[1].start) / (HZ * cuts[1].rate);
+  const t = (since / 1000) % duration, n = Number(t >= first), cut = cuts[n];
+  replayPass = { n, lap: Math.floor(since / 1000 / duration), rate: cut.rate, zoom: cut.zoom };
+  return cut.start + (t - (n ? first : 0)) * cut.rate * HZ;
 }
 // 🐌 What was heard then is heard again, as slow as the pass (2026-11-29, @jeffrey: "replay sounds in slow motion that were playing"): each shot, hit, ricochet and kill the room told of is made again as the replay comes to its tick, lower and longer by the pass's speed (sfx.mjs `rate`).
 function replaySounds(again) {
@@ -5801,10 +5792,6 @@ function step(now, xr) {
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   });
-  if (seat >= 0 && sheetOpen && sheetShown && !xr && !film && !deckOut() && !typing() &&
-      (player?.alive || (replay && !replay.held && tick <= replay.tick + REPLAY_ON * HZ))) {
-    wristFootage.record(view.canvas, tick, now, canvas.raxStats?.qualityLevel > 0 ? 30 : 60);
-  }
   if (!xr) postProcess(elapsed);
   film?.frame(now);
 }

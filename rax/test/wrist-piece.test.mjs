@@ -143,25 +143,3 @@ test('hover sounds once on entry and again after leaving a control', () => {
   }
   assert.deepEqual(notes, [0, 1, 1]);
 });
-
-test('the local replay keeps sampled frames while the next life records', async () => {
-  const { wristFilm, wristFilmAt } = await import('../wrist.mjs');
-  let copies = 0, lastCrop;
-  const film = wristFilm(() => ({ getContext: () => ({ drawImage(source, ...rects) { copies++; lastCrop = rects; } }) }));
-  const src = { width: 1920, height: 1080 };
-  for (let i = 0; i < 250; i++) film.record(src, i, i * 1000 / 60);
-  film.record(src, 250, 249 * 1000 / 60 + 1);
-  const clip = film.take();
-  assert.equal(copies, 250);
-  assert.equal(clip.length, 210);
-  assert.equal(wristFilmAt(clip, 39), null);
-  assert.equal(wristFilmAt(clip, 55.5), clip[15]);
-  assert.deepEqual([clip[0].width, clip[0].height], [99, 176]);
-  assert.equal(lastCrop[2] / lastCrop[3], 9 / 16);
-  assert.equal(lastCrop[0] + lastCrop[2] / 2, src.width / 2);
-  assert.equal(new Set(clip.map(f => f.canvas)).size, 14);
-  for (let i = 0; i < 220; i++) film.record(src, 250+i, (250+i) * 1000 / 60);
-  assert.equal(clip[15].tick, 55);
-  film.clear();
-  assert.deepEqual(film.take(), []);
-});

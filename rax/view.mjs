@@ -498,7 +498,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const projector = new Projector(host.scene);
   const screenBounds = projector.screenBounds = new Float32Array(4);
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
-  const textures = createTextures({ host, layers: TEXTURE_LAYERS - 1, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const textures = createTextures({ host, layers: TEXTURE_LAYERS, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
   //   metal: brushed, streaks along it, a few scratches   cloth: a weave, two threads over two   flesh: mottled, with darker pores   bone: nearly plain, a fine grain
   {
@@ -526,40 +526,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
   const roofMaterial = keyOf('fn:roof:128');
-  const filmKey = keyOf('wrist-film'), filmLayer = TEXTURE_LAYERS - 1;
-  let lastFilmFrame = null, filmQuad = null, filmAspect = 0;
   let roofLayer = -1;
   projector.textures = (key) => {
-    if (key === filmKey) return filmLayer;
     const layer = textures.resolve(key);
     if (key === roofMaterial) roofLayer = layer;
     return layer;
   };
-  const filmDisplay = document.createElement('canvas');
-  const filmInk = filmDisplay.getContext('2d', { alpha: false });
-  let lastFilmZoom = 0;
-  function recordedFace(frame, zoom = 1) {
-    if (lastFilmFrame !== frame || lastFilmZoom !== zoom) {
-      if (filmDisplay.width !== frame.width) filmDisplay.width = frame.width;
-      if (filmDisplay.height !== frame.height) filmDisplay.height = frame.height;
-      const w = frame.width / zoom, h = frame.height / zoom;
-      filmInk.drawImage(frame.canvas, frame.x + (frame.width - w) / 2, frame.y + (frame.height - h) / 2,
-        w, h, 0, 0, frame.width, frame.height);
-      host.texture(filmLayer, filmDisplay);
-      lastFilmZoom = zoom;
-      lastFilmFrame = frame;
-    }
-    const ratio = frame.width / frame.height;
-    if (!filmQuad || ratio !== filmAspect) {
-      filmAspect = ratio;
-      const band = WRIST.h * 0.69, w = Math.min(WRIST.w, band * ratio), h = w / ratio;
-      const top = (WRIST.h - band + h) / 2, bottom = top - h, left = w / 2;
-      filmQuad = model(({quad}) => quad([left,bottom,-0.0004], [-left,bottom,-0.0004],
-        [-left,top,-0.0004], [left,top,-0.0004], 0xffffff,
-        { texture: filmKey, uv: [[0,1],[1,1],[1,0],[0,0]] }));
-    }
-    return filmQuad;
-  }
   // ✨ What the card makes metal shine by (lens-host.mjs `metallic`), taken where a weapon is drawn, so a frame with no weapon in it pays nothing: metal's layer, the world's up and the way to the lamp as the eye has them (right, up, ahead), and how strong the lamp is. (2026-11-29: a gun wore the brushed picture and was flat grey.)
   let metalNow = null;
   const shineOf = (lamp, power) => { const axes = [projector.right, projector.up, projector.forward], l = lamp || { x: 0.4, y: 0.8, z: 0.45 }; return { layer: textures.resolve(MATERIAL.metal), up: axes.map((a) => a[1]), lamp: axes.map((a) => a[0] * l.x + a[1] * l.y + a[2] * l.z), power, shift: [projector.shiftX || 0, projector.shiftY || 0] }; };
@@ -1352,7 +1324,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return out;
   };
   const tapecam = new Projector(host.scene), roomParts = [];
-  let roomRec = null;
+  let roomRec = null, deathScenery = null;
   const wristFaces = new Map();
   const LEG = LEG_BONES, ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
   // 🧸 Soft parts (2026-11-29, @jeffrey: "can we try a more tubular gumby like player model / mesh now? more calculated from like sdf like logic than just flat geometry"): each part of a body is a signed distance, less than nought inside it, made of balls, ovals and tubes run smoothly into one another; its skin is found by casting rays out from a line through it (round its start, square off it along its length, round its end) and stopping each where the distance comes to nought. Each corner is shaded by the way the skin faces there (the distance's slope), and the screen blends between corners, so a limb reads as a soft tube and not a bar. A part's rays are cast once, at start-up, and its rings are the same for every seat's colour.
@@ -1864,6 +1836,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     previewModels = new Map();
   let promptKey, promptModel;
   let presenceKey, presenceModel;
+  let clockSecond, clockText, clockTime, clockDate;
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
   let netSince = null; // When the connection went down, for the log's typing.
   // 🔭 The lens: how much of it (1: straight lines near the edge bow a good deal), and how much larger the middle is drawn under all of it. It is done to the finished picture on the card (lens-host.mjs): corner by corner it could not keep two things that lie on one another in order, and holes opened in them.
@@ -2695,8 +2668,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 📼 The tape, on the wrist's own face (2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... can we fix that once and for all and make it diagetic"). The room the tape was taken in is drawn a second time, from the tape's own camera and with everyone where the tape has them, into the end of the frame's triangles; those are then cut to that camera's picture and laid inside the four corners the face has in this one (wrist.mjs insetTriangles, as the face cam is cut into its square below). So the tape is a thing in the room, as large as the face is, with the room that is there now all round it at any distance; nothing is painted over the world for it, and the world is not changed for the tape's. `live` is what the page hands over: { players, me, heads, orbit, boom }.
   //   It is drawn only on a face of TAPE_COLS columns and up (the wrist raised to the eye, or gone in to): farther off the face shows the tape as its map, which costs nothing.
   //   A body in the tape is its trunk, head and eyes, leaned as it goes, on legs and arms that swing by its stride (not the stepping gait of a body in the room: a figure this small is read by its stride).
-  const tapeBody = (fd, p, i, now, f) => {
-    const yaw = (p.yaw * Math.PI) / 180, base = p.y - CFG.eyeHeight, rig = rigOf(`tape:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
+  const tapeBody = (fd, p, i, now, f, rigPrefix) => {
+    const yaw = (p.yaw * Math.PI) / 180, base = p.y - CFG.eyeHeight, rig = rigOf(`${rigPrefix}:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
     fd(f.torso, p.x, base, p.z, yaw, rig.lean, 1, rig.tilt);
     fd(f.head, p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
     fd(eyeFor(p, i, now, null), p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
@@ -2729,36 +2702,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const TAPE_FPS = 12;
   let orbitStarted = null, orbitBearing = 0;
   const insetKept = { at: -Infinity, n: 0, tall: 0, verts: null, uvs: null };
-  function wristTapeInset(pose, live, now, worldTime) {
-    const e = projector.eye, scene = host.scene, follow = live.me;
-    if (!follow || !e || (e.x - pose.x) * pose.n[0] + (e.y - pose.y) * pose.n[1] + (e.z - pose.z) * pose.n[2] <= 0.01) return; // (seen from behind, or edge on: its back)
-    const spots = wristCorners(pose).map(sceneSpot);
-    if (spots.some((c) => !c) || scene.triangleCount + 64 > scene.maxTriangles) return;
-    // (The layer the tape lies in, in front of the face: a centimetre deep, and deeper as the eye goes in to the wrist, when nothing can come between them.)
-    const deep = 0.012 + 0.12 * wristIn, range = projector.range;
-    const quad = spots.map((c) => ({ x: c.x, y: c.y, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
-    // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
-    const tall = live.forward || live.orbitAngle != null ? 0.70 : wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
-    if (tall < 1) { quad[3] = mix(quad[0], quad[3]); quad[2] = mix(quad[1], quad[2]); }
-    const start = scene.triangleCount, clock = performance.now();
-    const held = clock - insetKept.at < 1000 / TAPE_FPS && insetKept.n && insetKept.tall === tall && start + insetKept.n <= scene.maxTriangles;
-    if (held) {
-      scene.vertices.set(insetKept.verts.subarray(0, insetKept.n * 18), start * 18);
-      if (scene.uvs && insetKept.uvs) scene.uvs.set(insetKept.uvs.subarray(0, insetKept.n * 12), start * 12);
-      scene.triangleCount = start + insetKept.n;
-    } else {
-    const shot = live.forward
-      ? { eye: follow, aim: along(follow, direction(follow.yaw, follow.pitch), 10) }
+  function tapeShot(live) {
+    if (live.shot) return live.shot;
+    const follow = live.me;
+    return live.forward ? { eye: follow, aim: along(follow, direction(follow.yaw, follow.pitch), 10) }
       : live.orbitAngle != null ? wristOrbitCamera(follow, live.orbitAngle) : tapeCamera(follow, live);
-    tapecam.camera(shot.eye, shot.aim, WRIST.w / (WRIST.h * tall));
-    const fd = (...a) => tapecam.draw(...a);
-    now = (live.time ?? worldTime) * 1000;
-    worldTime = now / 1000;
+  }
+  function drawTapeActors(fd, live, worldTime, rigPrefix = 'tape') {
+    const now = worldTime * 1000, follow = live.me;
     (live.players || []).forEach((q, i) => {
       if (live.forward && i === live.as) return;
       const corpse = !q?.alive && live.parts?.some(g => g.seat === i);
       const p = i === live.as && !corpse ? follow : q;
-      if (p?.alive && Number.isFinite(p.x)) tapeBody(fd, p, i, now, fighterFor(i, live.members?.find(m => m.seat === i)?.colors));
+      if (p?.alive && Number.isFinite(p.x)) tapeBody(fd, p, i, now, fighterFor(i, live.members?.find(m => m.seat === i)?.colors), rigPrefix);
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
       const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
@@ -2805,22 +2761,45 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (e.type === 'blast') fd(blast, e.at.x, e.at.y, e.at.z, 0, 0, 0.2 + e.age * 8);
       if (e.type === 'shot' && e.age < 0.1) fd(muzzleFlare, e.at.x, e.at.y, e.at.z, 0, 0, 1 - e.age * 10);
     }
-    for (const part of roomParts) fd(...part); // (the room last: if the tape is more than is taken, it is some of the room that is left out, not who is in it)
-    // (This frame of the footage, kept as its camera drew it, before it is laid on the face.)
-    const n = scene.triangleCount - start;
-    if (!insetKept.verts || insetKept.verts.length < n * 18) insetKept.verts = new Float32Array(Math.ceil(n * 1.5) * 18 + 18);
-    insetKept.verts.set(scene.vertices.subarray(start * 18, scene.triangleCount * 18));
-    if (scene.uvs) {
-      if (!insetKept.uvs || insetKept.uvs.length < n * 12) insetKept.uvs = new Float32Array(Math.ceil(n * 1.5) * 12 + 12);
-      insetKept.uvs.set(scene.uvs.subarray(start * 12, scene.triangleCount * 12));
-    }
-    insetKept.n = n; insetKept.at = clock; insetKept.tall = tall;
+  }
+  function wristTapeInset(pose, live, worldTime) {
+    const e = projector.eye, scene = host.scene, follow = live.me;
+    if (!follow || !e || (e.x - pose.x) * pose.n[0] + (e.y - pose.y) * pose.n[1] + (e.z - pose.z) * pose.n[2] <= 0.01) return; // (seen from behind, or edge on: its back)
+    const spots = wristCorners(pose).map(sceneSpot);
+    if (spots.some((c) => !c) || scene.triangleCount + 64 > scene.maxTriangles) return;
+    // (The layer the tape lies in, in front of the face: a centimetre deep, and deeper as the eye goes in to the wrist, when nothing can come between them.)
+    const deep = 0.012 + 0.12 * wristIn, range = projector.range;
+    const quad = spots.map((c) => ({ x: c.x, y: c.y, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
+    // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
+    const tall = live.forward || live.orbitAngle != null ? 0.70 : wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
+    if (tall < 1) { quad[3] = mix(quad[0], quad[3]); quad[2] = mix(quad[1], quad[2]); }
+    const start = scene.triangleCount, clock = performance.now();
+    const held = clock - insetKept.at < 1000 / TAPE_FPS && insetKept.n && insetKept.tall === tall && start + insetKept.n <= scene.maxTriangles;
+    if (held) {
+      scene.vertices.set(insetKept.verts.subarray(0, insetKept.n * 18), start * 18);
+      if (scene.uvs && insetKept.uvs) scene.uvs.set(insetKept.uvs.subarray(0, insetKept.n * 12), start * 12);
+      scene.triangleCount = start + insetKept.n;
+    } else {
+      const shot = tapeShot(live);
+      tapecam.camera(shot.eye, shot.aim, WRIST.w / (WRIST.h * tall));
+      if (live.zoom) { tapecam.sx *= live.zoom; tapecam.sy *= live.zoom; }
+      drawTapeActors((...args) => tapecam.draw(...args), live, live.time ?? worldTime);
+      for (const part of live.scenery?.parts || roomParts) tapecam.draw(...part);
+      // (This frame of the footage, kept as its camera drew it, before it is laid on the face.)
+      const n = scene.triangleCount - start;
+      if (!insetKept.verts || insetKept.verts.length < n * 18) insetKept.verts = new Float32Array(Math.ceil(n * 1.5) * 18 + 18);
+      insetKept.verts.set(scene.vertices.subarray(start * 18, scene.triangleCount * 18));
+      if (scene.uvs) {
+        if (!insetKept.uvs || insetKept.uvs.length < n * 12) insetKept.uvs = new Float32Array(Math.ceil(n * 1.5) * 12 + 12);
+        insetKept.uvs.set(scene.uvs.subarray(start * 12, scene.triangleCount * 12));
+      }
+      insetKept.n = n; insetKept.at = clock; insetKept.tall = tall;
     }
     const end = scene.triangleCount;
     if (projector.marks) {
       for (const p of quad) projector.includeScreenPoint(p.x, p.y);
     }
-    scene.triangleCount = insetTriangles(scene.vertices, start, end, scene.maxTriangles, quad, { a: tapecam.range.a, b: tapecam.range.b, ground: sky ? sky.slice(0, 3) : rgb(PALETTES[paletteName].sky), lift: projector.marks ? 4 : 0 });
+    scene.triangleCount = insetTriangles(scene.vertices, start, end, scene.maxTriangles, quad, { a: tapecam.range.a, b: tapecam.range.b, ground: live.scenery?.sky || sky || rgb(PALETTES[paletteName].sky), lift: projector.marks ? 4 : 0 });
     // 🌫️ (The card is told how far off each shape is, for what is in focus: the tape is as far off as the face it is on.)
     if (scene.uvs) { const far = 1 / Math.max(1e-4, (spots[0].depth + spots[2].depth) / 2); for (let t = start; t < scene.triangleCount; t++) { const u = t * 12; scene.uvs[u + 2] = scene.uvs[u + 6] = scene.uvs[u + 10] = far; } }
   }
@@ -3023,10 +3002,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const hudPack = createPack(layoutWidth, layoutHeight, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
+    const second = Math.floor(Date.now() / 1000);
+    if (second !== clockSecond) {
+      clockSecond = second;
+      clockDate = new Date(second * 1000);
+      clockText = clockDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
+      const byDay = clockDate.getHours() >= 6 && clockDate.getHours() < 18;
+      const digits = clockText.match(/^(\d+):(\d+):(\d+)\s*(.*)$/);
+      clockTime = [{ t: clockText, c: 0xd0d4e0, gap: 0 }];
+      if (digits) {
+        const [, hour, minute, seconds, half] = digits;
+        clockTime = [
+          { t: hour, c: 0xffffff, gap: 1 }, { t: ':', c: 0x8b90a0, gap: 1 },
+          { t: minute, c: 0xd0d4e0, gap: 1 }, { t: ':', c: 0x8b90a0, gap: 1 },
+          { t: seconds, c: 0x8b90a0, gap: half ? 3 : 0 },
+        ];
+        if (half) clockTime.push({ t: half, c: byDay ? 0xffb86b : 0xb46bff, gap: 0 });
+      }
+    }
     const clockFace = (() => {
-      const d = new Date(), text = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
-      const byDay = d.getHours() >= 6 && d.getHours() < 18, [, hh = text, mm = '', ss = '', half = ''] = text.match(/^(\d+):(\d+):(\d+)\s*(.*)$/) || [];
-      const time = mm ? [[hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, 1], [':', 0x8b90a0, 1], [ss, 0x8b90a0, half ? 3 : 0], ...(half ? [[half, byDay ? 0xffb86b : 0xb46bff, 0]] : [])] : [[text, 0xd0d4e0, 0]];
       const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
@@ -3037,9 +3031,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
-        ...time.map(([t, c, gap]) => ({ t, c, gap })),
+        ...clockTime,
       ];
-      if (d.getMilliseconds() < 150) for (const part of line) if (part.t === ss) part.c = 0xffffff;
       return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
     const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
@@ -3300,7 +3293,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (wristPiece && seat >= 0 && !xr) {
       const own = self?.handle?.toLowerCase() || null, t = new Date();
       const scores = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === own), k: board[m.seat][0], d: board[m.seat][1], color: seatColor(m.seat) })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6);
-      const playback = wristTape?.picture ? '' : wristTape?.live ? `${wristTape.live.whole ? 'match' : 'replay'}  cam ${1 + (wristTape.live.pass || 0)}  ${Number((wristTape.live.rate ?? 1).toFixed(2))}x` : '';
+      const playback = wristTape?.live ? `${wristTape.live.whole ? 'match' : 'replay'}  cam ${1 + (wristTape.live.pass || 0)}  ${Number((wristTape.live.rate ?? 1).toFixed(2))}x` : '';
       wristMenuShown = wristPiece.set({ playback, overlayCursor: !!wristCursor, scores, face: wristTape, time: { h: t.getHours(), m: t.getMinutes() } });
     } else wristMenuShown = null;
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
@@ -3585,7 +3578,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 📼 (What the room is made of is kept while a tape is to be drawn on the wrist this frame: the tape is of this room.)
     roomParts.length = 0;
-    roomRec = wristShown?.live && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS ? roomParts : null;
+    roomRec = deathScenery?.parts || (wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS ? roomParts : null);
     if (realPlace) { for (const key of realPlace.keys) textures.hint(key, 0); draw(realPlace.model); } // (its pictures are the ground under the eye: always at their sharpest)
     else if (basement) draw(cellar);
     else if (ledges) draw(ledgesFor(ledges));
@@ -3624,6 +3617,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
+    if (deathScenery) { deathScenery.sky = sky.slice(); deathScenery = null; }
     roomRec = null;
     for (const m of staged) {
       const far = Math.hypot(m.x - eye.x, (m.y || 0) - eye.y, m.z - eye.z);
@@ -4031,15 +4025,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🕰️ The clock's hands and figures, by this screen's own time: an hour hand, a minute hand, a thin red second hand that steps, and under the face the time in figures, to the second.
     if (roof && orbit <= 0.02 && !PLAIN_ROOF) {
-      const c = CLOCK, t = new Date(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = (t.getHours() % 12) + m / 60;
+      const c = CLOCK, t = clockDate, s = t.getSeconds(), m = t.getMinutes() + s / 60, h = (t.getHours() % 12) + m / 60;
       const z = c.z - c.r - 1.2 - (PLAIN_ROOF ? 0.45 : 0.14), gap = PLAIN_ROOF ? 0.32 : 0.03;
       // (A hand is a bar a unit long from its foot, drawn its own length and turned about the face's middle. Seen from the roof, south of it, clockwise is to the right.)
       draw(clockHands[0], c.x, c.y, z, 0, 0, c.r * 0.5, (h / 12) * Math.PI * 2);
       draw(clockHands[1], c.x, c.y, z - gap, 0, 0, c.r * 0.78, (m / 60) * Math.PI * 2);
       draw(clockHands[2], c.x, c.y, z - 2 * gap, 0, 0, c.r * 0.84, (s / 60) * Math.PI * 2);
-      const said = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase();
       const k = c.r / 4.2; // (everything on the tower is as large as its face is)
-      draw(labelModel(said), c.x, c.y - c.r - 2.6 * k, z, 0, 0, 7 * k);
+      draw(labelModel(clockText), c.x, c.y - c.r - 2.6 * k, z, 0, 0, 7 * k);
       // 📋 The board, over the face and the wait's lamps, from under the tower's cap down (it stood under the time until the tower came down to eye level, 2026-11-28: under the time is now under the roof's edge): everyone with a body here, by handle, with their kills and their deaths, most kills first, six at the most. Large enough to be read from the roof through the zoom.
       {
         const rows = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', k: board[m.seat][0], d: board[m.seat][1] })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6);
@@ -4324,8 +4317,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             const mine = !far && i === seat && !replaying;
             draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom * pose.scale, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
-            if (mine && wristShown?.picture && !xr) draw(recordedFace(wristShown.picture, wristShown.zoom), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
-            if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, now, worldTime);
+            if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, worldTime);
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
             // 👆 Where your own watch is on the glass while it is worn, for a finger to tap it open (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person"): the face's corners, in the picture's -1..1.
             if (mine && !raised) { const c = wristCorners(pose).map(sceneSpot); wornSpots = c.every(Boolean) ? c : null; }
@@ -4870,10 +4862,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // bottom left, everyone else's over their head.
       const where = (p) => [['x ' + p.x.toFixed(1), AXIS.x], ['y ' + (p.y || 0).toFixed(1), AXIS.y], ['z ' + p.z.toFixed(1), AXIS.z]];
       const m = model(({ rect: worldRect, text, handleText, small }) => {
-        const place = (p, left, y, n = 0, beside = false, more = []) => {
+        const place = (p, left, y, n = 0, more = []) => {
           // 🍄 In the arena the count is the point; elsewhere it follows the position.
           const count = `${n} bop${n === 1 ? '' : 's'}`;
-          const parts = [...(ledges || beside || !stats ? [] : where(p)), ...(ledges || n ? [[count, THEME.dim]] : []), ...more]; // (metres are the debugging layer's)
+          const parts = [...(ledges || !p || !stats ? [] : where(p)), ...(ledges || n ? [[count, THEME.dim]] : []), ...more]; // (metres are the debugging layer's)
           for (const [t, c, gap = 6] of parts) { // (a part may say how far the next stands from it: the clock's own parts stand close)
             const cx = left + (smallWidth(t) / 2) * unit;
             small(t, cx + unit, y - unit, 0.000002, unit, INK);
@@ -4881,17 +4873,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             left += (smallWidth(t) + gap) * unit;
           }
         };
-        // 🔋 On your own line, after your handle: the machine's battery where the browser tells it. (The time of day stood here too until 2026-11-28: it is with the place now, in the column beside the face cam. Where and when, together.)
-        const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
         const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
-        // (Said in parts, each its colour: the hour, the colon, the minutes, am or pm. Before it the sun by day and the moon by night, as the hour here has them.)
-        const hour = new Date().getHours(), byDay = hour >= 6 && hour < 18, [, hh = clock, mm = '', half2 = ''] = clock.match(/^(\d+):(\d+)\s*(.*)$/) || [];
-        const clockParts = mm ? [[byDay ? 'day' : 'night', byDay ? 0xffe066 : 0x9db4ff, 4], [hh, 0xffffff, 1], [':', 0x8b90a0, 1], [mm, 0xd0d4e0, half2 ? 3 : 6], ...(half2 ? [[half2, byDay ? 0xffb86b : 0xb46bff]] : [])] : [[clock, 0xd0d4e0]];
         const system = [...(charge && !clockBox ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
         // 👥 Who else is here, small, after your handle: one by name, more by their number. (A list in the top corner until 2026-11-29: the foot of the screen is where you are, and who is with you.)
         const mineIs = self?.handle?.toLowerCase() || null, here = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mineIs : m.owner !== self?.owner));
         if (here.length) system.push([here.length === 1 ? `+ ${(here[0].handle ? `@${here[0].handle}` : here[0].name || 'guest').slice(0, 20)}` : `+ ${here.length} others`, THEME.dim]);
-        if (ownTag && !scheme) place(me || { x: 0, y: 0, z: 0 }, ownTag.x, ownTag.y, me ? bops[seat] || 0 : 0, !!face || !me, system);
+        if (ownTag && !scheme) place(null, ownTag.x, ownTag.y, me ? bops[seat] || 0 : 0, system);
         // 🎮 In a game the score is the headline: top centre, large. A
         // chain in the air reads under it as +points (and xN from the
         // second bop); on landing that flies up into the score, which
@@ -7482,6 +7469,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hostDark = typeof dark === 'boolean' ? dark : null;
     },
     replayParts() { return recordedParts; },
+    // Fill the static scene on the first world draw after a death.
+    keepDeathScenery() { return (deathScenery = { parts: [], sky: sky.slice() }); },
+    exportTapeScene(live, draw) {
+      drawTapeActors(draw, live, live.time, 'export');
+      return tapeShot(live);
+    },
     wristSpeaker() { return wristDrawn || wristSeen || null; },
     grid(g) {
       const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height } : null;

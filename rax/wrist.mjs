@@ -348,44 +348,6 @@ export function tapeCamera(me, { orbit = 0, boom = 3.2 } = {}) {
   const eye = { x: me.x + (back.x / l) * boom, y: Math.max(me.y - 1.2, me.y + (back.y / l) * boom), z: me.z + (back.z / l) * boom }, on = Math.max(0, 1 - Math.abs(orbit) / 45) * 6;
   return { eye, aim: { x: me.x + dir.x * on, y: me.y - 0.25 + dir.y * on, z: me.z + dir.z * on } };
 }
-// Two rotating strips keep the last death available while the next life records.
-export function wristFilm(makeCanvas) {
-  // Sixteen frames share one canvas context. Both strips are bounded even on
-  // a 144 Hz display; the previous life stays immutable until the next take.
-  const capacity = 210, tileW = 99, tileH = 176;
-  const bank = () => ({ pages: [], frames: [] });
-  let strip = bank(), spare = bank(), next = 0, count = 0, due = 0;
-  return {
-    record(source, tick, now, fps = 60) {
-      if (now + .25 < due || !source.width || !source.height || !Number.isFinite(tick)) return;
-      const interval = 1000 / fps;
-      due = Math.max(due + interval, now + interval * .5);
-      const index = Math.floor(next / 16);
-      let page = strip.pages[index];
-      if (!page) {
-        const canvas = makeCanvas();
-        canvas.width = tileW * 4; canvas.height = tileH * 4;
-        page = strip.pages[index] = { canvas, ctx: canvas.getContext('2d', { alpha: false }) };
-      }
-      const cell = strip.frames[next] ||= { canvas: page.canvas, x: (next % 4) * tileW, y: (Math.floor(next / 4) % 4) * tileH };
-      // Centre the aim point in a 9:16 crop. Same atlas memory budget as the landscape strip.
-      const scale = Math.min(source.width / tileW, source.height / tileH);
-      const sw = tileW * scale, sh = tileH * scale;
-      cell.width = tileW; cell.height = tileH;
-      page.ctx.drawImage(source, (source.width - sw) / 2, (source.height - sh) / 2, sw, sh, cell.x, cell.y, tileW, tileH);
-      cell.tick = tick;
-      next = (next + 1) % capacity;
-      count = Math.min(count + 1, capacity);
-    },
-    take() {
-      const frames = Array.from({ length: count }, (_, i) => strip.frames[(next - count + i + capacity) % capacity]);
-      [strip, spare] = [spare, strip];
-      next = count = 0;
-      return frames;
-    },
-    clear() { strip = bank(); spare = bank(); next = count = due = 0; },
-  };
-}
 export function wristFilmAt(frames, tick) {
   if (!frames?.length || tick < frames[0].tick || tick > frames.at(-1).tick + 8) return null;
   let lo = 0, hi = frames.length;

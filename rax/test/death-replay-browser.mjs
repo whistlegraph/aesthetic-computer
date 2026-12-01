@@ -15,7 +15,20 @@ await once(room.server, 'listening');
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu'] });
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
-  await page.addInitScript(() => { window.acTOKEN = 'wrist-test'; });
+  page.setDefaultTimeout(20000);
+  let exporters = 0;
+  page.on('worker', worker => { if (worker.url().includes('/demo-camera.mjs')) exporters++; });
+  await page.addInitScript(() => {
+    window.acTOKEN = 'wrist-test';
+    window.gameCopies = window.gpuReadbacks = 0;
+    const map = GPUBuffer.prototype.mapAsync;
+    GPUBuffer.prototype.mapAsync = function(...args) { window.gpuReadbacks++; return map.apply(this, args); };
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
+      if (source.id === 'game') window.gameCopies++;
+      return draw.call(this, source, ...args);
+    };
+  });
   await page.goto('http://127.0.0.1:' + room.server.address().port + '/?debug');
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('#game').dataset.engine === 'webgpu');
   await page.mouse.click(320, 200);
@@ -39,11 +52,14 @@ try {
   await page.waitForTimeout(3300);
   await page.evaluate(() => raxSfx.shot());
   const seat = await page.evaluate(() => raxDebug().seat);
+  assert.equal(await page.evaluate(() => window.gameCopies), 0);
+  assert.equal(await page.evaluate(() => window.gpuReadbacks), 0);
+  assert.equal(exporters, 0);
   room.rooms.get(STAGE).match.damage(seat, 1000, -1);
-  await page.waitForFunction(() => raxDebug().wristOpen && raxDebug().wristFrames > 15 && raxSfx.clipPlay?.source.buffer.duration > 2);
+  await page.waitForFunction(() => raxDebug().wristOpen && raxDebug().wristSnapshots > 15 && raxSfx.clipPlay?.source.buffer.duration > 2);
   const film = await page.evaluate(() => {
     const clip = raxSfx.clipPlay.source.buffer;
-    return { frames: raxDebug().wristFrames, level: document.querySelector('#game').raxStats.qualityLevel,
+    return { snapshots: raxDebug().wristSnapshots, level: document.querySelector('#game').raxStats.qualityLevel,
       channels: clip.numberOfChannels, audible: clip.getChannelData(0).some(v => Math.abs(v) > .005) };
   });
   assert.equal(film.channels, 2);
@@ -58,11 +74,38 @@ try {
     y -= Math.round((-.7 - at.y) * 400 * .22);
     await page.mouse.move(x, y);
   }
-  const downloaded = page.waitForEvent('download', { timeout: 20000 });
+  // Exercise save through the wrist, keeping the encoded file local to the test.
+  assert.equal(exporters, 0);
+  let video;
+  await page.route('**/presigned-upload-url/mp4**', route => route.fulfill({
+    json: { uploadURL: 'https://aesthetic.computer/test-death.mp4', slug: 'test-death' },
+  }));
+  await page.route('**/test-death.mp4', route => {
+    video = route.request().postDataBuffer();
+    return route.fulfill({ status: 200, body: '' });
+  });
+  await page.route('**/api/track-tape', route => route.fulfill({ json: { code: 'test-death' } }));
+  const posted = page.waitForResponse('**/api/track-tape', { timeout: 45000 });
   await page.mouse.click(x, y);
-  const file = await downloaded;
-  assert.match(file.suggestedFilename(), /rax-death-.*\.mp4$/);
-  assert.equal(await file.failure(), null);
+  await posted;
+  assert.equal(exporters, 1);
+  assert.equal(video.toString('ascii', 4, 8), 'ftyp');
+  const picture = await page.evaluate(async base64 => {
+    const movie = document.createElement('video');
+    movie.src = 'data:video/mp4;base64,' + base64;
+    await new Promise((resolve, reject) => { movie.onloadeddata = resolve; movie.onerror = reject; });
+    movie.currentTime = .3;
+    await new Promise(resolve => { movie.onseeked = resolve; });
+    const canvas = document.createElement('canvas');
+    canvas.width = 99; canvas.height = 176;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(movie, 0, 0, canvas.width, canvas.height);
+    return { width: movie.videoWidth, height: movie.videoHeight,
+      colors: new Set(new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size };
+  }, video.toString('base64'));
+  assert.deepEqual([picture.width, picture.height], [540, 960]);
+  assert.ok(picture.colors > 16, 'the exported camera shows the reconstructed scene');
+  assert.equal(await page.evaluate(() => window.gameCopies), 0);
   await page.mouse.move(320, 200);
   await page.mouse.click(320, 200);
   await page.waitForFunction(() => !raxDebug().wristOpen && !raxSfx.clipPlay);
