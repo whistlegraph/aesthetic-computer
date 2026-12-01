@@ -145,6 +145,14 @@ assert.equal((await letter()).nudge.status, "no_email");
 nudgeRows.clear();
 lookup = async () => undefined;
 assert.equal((await letter()).nudge.status, "no_email");
+// (f2) a reader who signs in with an Amail address would mail the nudge to
+// their own box, which files a letter, which nudges again: never send it.
+nudgeRows.clear();
+lookup = async () => ({ email: "akta@aesthetic.computer", email_verified: true });
+assert.equal((await letter()).nudge.status, "own_box");
+nudgeRows.clear();
+lookup = async () => ({ email: "akta@mail.aesthetic.computer", email_verified: true });
+assert.equal((await letter()).nudge.status, "own_box");
 lookup = async () => ({ email: "reader@example.invalid", email_verified: true });
 assert.equal(emails.length, 3);
 
@@ -179,6 +187,14 @@ assert.equal(emails.at(-1).subject, "Someone wrote you a letter on aesthetic.com
 assert.ok(!emails.at(-1).text.includes("example.invalid"));
 out = await backend.deliverFromOutside({ to: "reader", fromEmail: `${marker}@example.invalid`, text: marker, quiet: true }, database);
 assert.equal(out.nudge.status, "skipped");
+// An outside letter keeps its own HTML (for /amail) and says so; a giant one
+// keeps only its text.
+await backend.deliverFromOutside({ to: "reader", fromEmail: `${marker}@example.invalid`, text: marker, html: "<p>hi</p>", quiet: true }, database);
+assert.equal(stored.at(-1).html, "<p>hi</p>");
+assert.equal(stored.at(-1).hasHtml, true);
+await backend.deliverFromOutside({ to: "reader", fromEmail: `${marker}@example.invalid`, text: marker, html: "x".repeat(backend.MAX_HTML_LENGTH + 1), quiet: true }, database);
+assert.equal(stored.at(-1).html, undefined);
+assert.equal(stored.at(-1).hasHtml, undefined);
 assert.equal(emails.length, 5);
 
 // (g) nothing we mailed or logged carries the letter.
@@ -206,4 +222,4 @@ for (const api of ["mail", "tell"]) {
   privateFree(res.body);
 }
 privateFree(emails);
-console.log("mail nudge spec passed: entity decoding, nudge send/throttle/pushed/unsubscribed/no_email/failed, outside names, API echo");
+console.log("mail nudge spec passed: entity decoding, nudge send/throttle/pushed/unsubscribed/no_email/own_box/failed, outside HTML, outside names, API echo");

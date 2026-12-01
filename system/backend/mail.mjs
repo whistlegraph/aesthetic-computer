@@ -24,6 +24,9 @@ export const INBOUND_DOMAINS = [ROOT_DOMAIN, MAIL_DOMAIN];
 export const POST_OFFICE = "amail";
 export const MAX_TEXT_LENGTH = 500;
 export const OUTSIDE_TEXT_LENGTH = 2000; // an email runs longer than a tell
+// An outside letter also keeps its own HTML, so /amail can show it as it was
+// sent (in a sandboxed frame). Bigger than this and only the text is kept.
+export const MAX_HTML_LENGTH = 512 * 1024;
 export const MAX_SUBJECT_LENGTH = 80;
 export const NUDGE_EVERY = 6 * 60 * 60 * 1000; // one email nudge per reader per six hours
 
@@ -207,6 +210,11 @@ export async function nudgeReader({ to, toHandle, fromHandle, letterId }, databa
     const address = found?.email_verified ? (found.email || "").trim().toLowerCase() : "";
     if (!address) {
       status = "no_email";
+    } else if (INBOUND_DOMAINS.some((domain) => address.endsWith("@" + domain))) {
+      // A reader whose sign-in address is an Amail address (@akta's is
+      // akta@aesthetic.computer) would get the nudge back as a new letter,
+      // which nudges again, every few hours, forever.
+      status = "own_box";
     } else if (await database.db.collection("email-blast-unsubscribes").findOne({ email: address })) {
       status = "unsubscribed";
     } else {
@@ -246,7 +254,7 @@ export async function nudgeReader({ to, toHandle, fromHandle, letterId }, databa
 // letter twice — scoped to the box, so nobody can pre-empt another's letter.
 let dedupeIndexed = false;
 async function receiveOutside(
-  { to, fromEmail, fromName, subject, text, messageId, auth = null, quiet = false, attachments = [] },
+  { to, fromEmail, fromName, subject, text, html = null, messageId, auth = null, quiet = false, attachments = [] },
   database,
   event,
 ) {
@@ -276,6 +284,7 @@ async function receiveOutside(
       fromHandle,
       fromEmail,
       text,
+      ...(typeof html === "string" && html.trim() && html.length <= MAX_HTML_LENGTH ? { html, hasHtml: true } : {}),
       ...(subject ? { subject } : {}),
       ...(messageId ? { messageId } : {}),
       ...(auth ? { auth } : {}),

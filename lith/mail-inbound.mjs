@@ -401,6 +401,7 @@ async function main() {
           fromName: sender.name || "",
           subject: clean(reply ? `re: ${parsed.subject || ""}` : parsed.subject, MAX_SUBJECT_LENGTH),
           text: clean(letterText(parsed), OUTSIDE_TEXT_LENGTH) || "(an empty letter)",
+          html: typeof parsed.html === "string" ? parsed.html : null,
           messageId: parsed.messageId || null,
           auth,
           quiet,

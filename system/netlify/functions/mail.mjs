@@ -5,6 +5,7 @@
 // GET  /api/mail                       → inbox, sent, unread count, addresses
 // POST /api/mail { to, text }          → send
 // GET  /api/mail?with=@handle          → one conversation, both ways, oldest first
+// GET  /api/mail?id=<letter>&html      → that letter's own HTML, if it came with any
 // POST /api/mail { action: "read" }    → mark all read (or one, with `id`,
 //                                         or one conversation, with `with`)
 //   headers: Authorization: Bearer <Auth0 token>
@@ -51,7 +52,9 @@ async function conversation(me, address, database) {
   };
 }
 const respond = (status, body, headers = {}) => httpRespond(status, body, { "Cache-Control": "private, no-store", ...headers });
-const NO_FILES = { projection: { "attachments.data": 0 } };
+// Lists never carry attachment bytes or a letter's HTML; `?id=…&html` fetches
+// one letter's HTML on its own.
+const NO_FILES = { projection: { "attachments.data": 0, html: 0 } };
 
 export async function handler(event) {
   const context = { trace: mailTrace(), action: (event.httpMethod === "GET" ? (event.queryStringParameters?.attachment !== undefined ? "download" : event.queryStringParameters?.count !== undefined ? "count" : "inbox") : "send") };
@@ -114,6 +117,15 @@ async function handleMail(event, context) {
           isBase64Encoded: true,
         };
       }
+      if (query.html !== undefined) {
+        context.action = "html";
+        if (!/^[a-f\d]{24}$/i.test(query.id || "")) return respond(400, { message: "Invalid letter" });
+        const letter = await tells.findOne({
+          _id: new ObjectId(query.id), $or: [{ to: user.sub }, { from: user.sub }],
+        }, { projection: { html: 1 } });
+        if (!letter?.html) return respond(404, { message: "No HTML" });
+        return respond(200, { html: letter.html });
+      }
       if (query.with !== undefined) {
         context.action = "thread";
         const convo = await conversation(user.sub, query.with, database);
@@ -142,6 +154,7 @@ async function handleMail(event, context) {
               auth: mine ? null : m.auth || null,
               subject: m.subject || null,
               text: m.text,
+              html: m.hasHtml === true,
               when: m.when,
               read: mine || m.read === true,
               attachments: attachmentList(m.attachments),
@@ -185,6 +198,7 @@ async function handleMail(event, context) {
           auth: m.auth || null, // what Google's gate found out about that sender
           subject: m.subject || null,
           text: m.text,
+          html: m.hasHtml === true,
           when: m.when,
           read: m.read === true,
           attachments: attachmentList(m.attachments),

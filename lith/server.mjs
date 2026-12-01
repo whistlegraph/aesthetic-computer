@@ -1381,6 +1381,7 @@ app.all("/presigned-download-url/*rest", directFn("presigned-url"));
 app.all("/docs", directFn("docs"));
 app.all("/docs.json", directFn("docs"));
 app.all("/docs/*rest", directFn("docs"));
+app.all("/amail", directFn("amail-web"));
 app.all("/pop", directFn("pop"));
 app.all("/pop/*rest", directFn("pop"));
 app.all("/api-docs", directFn("api-docs"));
