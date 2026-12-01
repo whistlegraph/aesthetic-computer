@@ -26,9 +26,6 @@ try {
     const draw = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
       if (source.id === 'game') window.gameCopies++;
-      if (source instanceof ImageBitmap && this.canvas.width === 1080 && this.canvas.height === 1920) {
-        window.exportFrame = [source.width, source.height];
-      }
       return draw.call(this, source, ...args);
     };
   });
@@ -58,62 +55,47 @@ try {
   assert.equal(await page.evaluate(() => window.gameCopies), 0);
   assert.equal(await page.evaluate(() => window.gpuReadbacks), 0);
   assert.equal(exporters, 0);
-  room.rooms.get(STAGE).match.damage(seat, 1000, -1);
-  await page.waitForFunction(() => raxDebug().wristOpen && raxDebug().wristSnapshots > 15 && raxSfx.clipPlay?.source.buffer.duration > 2);
-  const film = await page.evaluate(() => {
-    const clip = raxSfx.clipPlay.source.buffer;
-    return { snapshots: raxDebug().wristSnapshots, level: document.querySelector('#game').raxStats.qualityLevel,
-      channels: clip.numberOfChannels, audible: clip.getChannelData(0).some(v => Math.abs(v) > .005) };
-  });
-  assert.equal(film.channels, 2);
-  assert.ok(film.audible);
-  await page.waitForFunction(() => raxSfx.clipPlay?.source.playbackRate.value === .75);
-  let x = 320, y = 200;
-  await page.mouse.move(x, y);
-  for (let i = 0; i < 6; i++) {
-    const at = await page.evaluate(() => raxDebug().wristPoint);
-    if (at.x < -.06 && at.x > -.9 && at.y < -.51 && at.y > -.91) break;
-    x += Math.round((-.45 - at.x) * 640 * .32);
-    y -= Math.round((-.7 - at.y) * 400 * .22);
-    await page.mouse.move(x, y);
-  }
-  // Exercise save through the wrist, keeping the encoded file local to the test.
-  assert.equal(exporters, 0);
-  let video;
-  await page.route('**/presigned-upload-url/mp4**', route => route.fulfill({
-    json: { uploadURL: 'https://aesthetic.computer/test-death.mp4', slug: 'test-death' },
+  // The first preview is local. Delay the upload to prove a death can be
+  // viewed before it has a public code, without publishing test footage.
+  await page.route('**/video~rax-preview', route => route.fulfill({ contentType: 'text/html', body: `
+    <script>
+    addEventListener('message', event => { if(event.data.type === 'rax:replay') window.preview = event.data.preview; });
+    parent.postMessage({type:'rax:replay-ready'}, '*');
+    </script>` }));
+  let uploaded, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/presigned-upload-url/zip/**', route => route.fulfill({
+    json: { uploadURL: 'https://aesthetic.computer/test-death.zip', slug: 'account:wrist-test/test-death.zip' },
   }));
-  await page.route('**/test-death.mp4', route => {
-    video = route.request().postDataBuffer();
-    return route.fulfill({ status: 200, body: '' });
+  await page.route('**/test-death.zip', async route => {
+    uploaded = route.request().postDataBuffer();
+    await gate;
+    await route.fulfill({ status: 200, body: '' });
   });
-  await page.route('**/api/track-tape', route => route.fulfill({ json: { code: 'test-death' } }));
-  const posted = page.waitForResponse('**/api/track-tape', { timeout: 45000 });
-  await page.mouse.click(x, y);
-  await posted;
+  let posts = 0;
+  await page.route('**/api/track-tape', route => {
+    posts++;
+    assert.equal(route.request().headers().authorization, 'Bearer wrist-test');
+    assert.equal(route.request().postDataJSON().metadata.source, 'rax-demo');
+    return route.fulfill({ json: { code: 'test-death' } });
+  });
+  room.rooms.get(STAGE).match.damage(seat, 1000, -1);
+  const player = page.frameLocator('iframe[title="Scrubbable death replay"]');
+  await player.locator('body').waitFor();
+  const embedded = page.frames().find(f => f.url().includes('video~rax-preview'));
+  await embedded.waitForFunction(() => window.preview?.size > 0);
+  assert.equal(posts, 0);
+  release();
+  const qr = page.getByRole('link', { name: 'Open tape !test-death' });
+  await qr.waitFor();
+  assert.equal(await qr.getAttribute('href'), 'https://aesthetic.computer/!test-death');
+  assert.equal(posts, 1);
   assert.equal(exporters, 1);
-  assert.equal(video.toString('ascii', 4, 8), 'ftyp');
-  const picture = await page.evaluate(async base64 => {
-    const movie = document.createElement('video');
-    movie.src = 'data:video/mp4;base64,' + base64;
-    await new Promise((resolve, reject) => { movie.onloadeddata = resolve; movie.onerror = reject; });
-    movie.currentTime = .3;
-    await new Promise(resolve => { movie.onseeked = resolve; });
-    const canvas = document.createElement('canvas');
-    canvas.width = 99; canvas.height = 176;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(movie, 0, 0, canvas.width, canvas.height);
-    return { width: movie.videoWidth, height: movie.videoHeight,
-      colors: new Set(new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size };
-  }, video.toString('base64'));
-  assert.deepEqual(await page.evaluate(() => window.exportFrame), [1080, 1920], 'the scene was rendered at export resolution');
-  assert.deepEqual([picture.width, picture.height], [1080, 1920]);
-  assert.ok(picture.colors > 16, 'the exported camera shows the reconstructed scene');
+  assert.equal(uploaded.toString('ascii', 0, 2), 'PK');
   assert.equal(await page.evaluate(() => window.gameCopies), 0);
-  await page.mouse.move(320, 200);
-  await page.mouse.click(320, 200);
-  await page.waitForFunction(() => !raxDebug().wristOpen && !raxSfx.clipPlay);
-  console.log('Adaptive quality, two replay cuts, recorded stereo and one-click return passed.', film);
+  await embedded.evaluate(() => parent.postMessage({type:'rax:replay-back'}, '*'));
+  await page.locator('iframe[title="Scrubbable death replay"]').waitFor({ state: 'detached' });
+  console.log('Death opened a local tape, posted once as its player and showed its QR.');
 } finally {
   await browser.close();
   await room.close();

@@ -1,7 +1,9 @@
 // Baker - Core tape processing logic
 // Adapted from system/backend/tape-to-mp4.mjs
 
-import { spawn } from 'child_process';
+import { spawn, execFile } from 'child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import https from 'https';
@@ -316,9 +318,7 @@ export async function bakeHandler(req, res) {
     code,
     zipUrl,
     callbackUrl,
-    hasSecret: !!callbackSecret,
-    secretPreview: callbackSecret ? callbackSecret.substring(0, 10) + '...' : 'none',
-    expectedSecretPreview: CALLBACK_SECRET ? CALLBACK_SECRET.substring(0, 10) + '...' : 'none'
+    hasSecret: !!callbackSecret
   });
 
   // Validate request
@@ -329,10 +329,8 @@ export async function bakeHandler(req, res) {
     });
   }
 
-  if (callbackSecret !== CALLBACK_SECRET) {
+  if (!CALLBACK_SECRET || callbackSecret !== CALLBACK_SECRET) {
     console.error('❌ Invalid callback secret');
-    console.error(`   Received: ${callbackSecret}`);
-    console.error(`   Expected: ${CALLBACK_SECRET}`);
     return res.status(401).json({ error: 'Invalid callback secret' });
   }
 
@@ -351,7 +349,7 @@ export async function bakeHandler(req, res) {
   });
 
   // Process asynchronously
-  processTape({ mongoId, slug, code, zipUrl, callbackUrl, metadata })
+  submitBake({ mongoId, slug, code, zipUrl, callbackUrl, metadata })
     .catch(err => {
       console.error(`❌ Bake failed for ${slug}:`, err);
     });
@@ -360,6 +358,43 @@ export async function bakeHandler(req, res) {
 /**
  * Process tape: download, convert, upload, callback
  */
+const runFile = promisify(execFile);
+let nextRaxRender = Promise.resolve();
+const queuedRax = new Map();
+function submitBake(job) {
+  if (job.metadata?.source !== 'rax-demo') return processTape(job);
+  if (queuedRax.has(job.code)) return queuedRax.get(job.code);
+  const result = nextRaxRender.then(() => processTape(job)).finally(() => queuedRax.delete(job.code));
+  nextRaxRender = result.catch(() => {});
+  queuedRax.set(job.code, result);
+  return result;
+}
+
+// The source upload and tape record survive the page, Oven restarts and a
+// missed dispatch. Only resume published Rax demos from their owner's bucket.
+async function recoverRaxBakes() {
+  const database = await connectMongo();
+  if (!database) return;
+  const pending = await database.collection('tapes').find({
+    source: 'rax-demo', mp4Status: 'pending', nuked: { $ne: true }, when: { $lt: new Date(Date.now() - 60000) }
+  }).sort({ when: 1 }).limit(100).toArray();
+  for (const tape of pending) {
+    if (!tape.user || !tape.slug.startsWith(tape.user + '/') || queuedRax.has(tape.code)) continue;
+    const job = { mongoId: tape._id.toString(), code: tape.code, slug: tape.slug,
+      zipUrl: 'https://user-aesthetic-computer.sfo3.digitaloceanspaces.com/' + tape.slug + '.zip',
+      callbackUrl: 'https://aesthetic.computer/api/oven-complete', metadata: { source: 'rax-demo' } };
+    startBake(tape.code, job);
+    submitBake(job).catch(err => console.error('Replay recovery:', err.message));
+  }
+}
+setInterval(() => recoverRaxBakes().catch(err => console.error('Replay queue:', err.message)), 60000).unref();
+
+async function bakeRaxDemo(workDir) {
+  await runFile(process.execPath, [fileURLToPath(new URL('./rax-render-worker.mjs', import.meta.url)), workDir],
+    { timeout: 180000, killSignal: 'SIGKILL', maxBuffer: 65536 });
+  return fs.readFile(join(workDir, 'output.mp4'));
+}
+
 async function processTape({ mongoId, slug, code, zipUrl, callbackUrl, metadata }) {
   const workDir = join(tmpdir(), `tape-${code}-${Date.now()}`);
   
@@ -367,13 +402,22 @@ async function processTape({ mongoId, slug, code, zipUrl, callbackUrl, metadata 
     updateBakeStatus(code, 'downloading');
     notifySubscribers();
     console.log(`📥 Downloading ZIP for ${code} (${slug})...`);
-    const zipBuffer = await downloadZip(zipUrl);
+    const zipBuffer = await downloadZip(zipUrl, metadata?.source === 'rax-demo' ? 64 * 1024 * 1024 : Infinity);
     
     updateBakeStatus(code, 'extracting');
     notifySubscribers();
     console.log(`📦 Extracting to ${workDir}...`);
     await fs.mkdir(workDir, { recursive: true });
-    await extractZip(zipBuffer, workDir);
+    const isRax = metadata?.source === 'rax-demo';
+    if (isRax) {
+      if (zipBuffer.length > 64 * 1024 * 1024) throw Error('Replay upload too large');
+      const zip = new AdmZip(zipBuffer);
+      for (const [name, limit] of [['rax-demo.json', 24e6], ['rax-models.bin', 48e6], ['rax-audio.pcm', 10e6], ['frame-00000.png', 1e6]]) {
+        const entry = zip.getEntry(name);
+        if (!entry || entry.header.size > limit) throw Error('Invalid replay entry ' + name);
+        await fs.writeFile(join(workDir, name), entry.getData());
+      }
+    } else await extractZip(zipBuffer, workDir);
     
     updateBakeStatus(code, 'processing');
     notifySubscribers();
@@ -384,7 +428,7 @@ async function processTape({ mongoId, slug, code, zipUrl, callbackUrl, metadata 
     const thumbnailBuffer = await generateThumbnail(workDir);
     
     console.log(`🎬 Converting to MP4...`);
-    const mp4Buffer = await framesToMp4(workDir, timing);
+    const mp4Buffer = isRax ? await bakeRaxDemo(workDir) : await framesToMp4(workDir, timing);
     
     updateBakeStatus(code, 'uploading');
     notifySubscribers();
@@ -433,7 +477,7 @@ async function processTape({ mongoId, slug, code, zipUrl, callbackUrl, metadata 
 /**
  * Download ZIP from URL (supports both http and https with self-signed certs)
  */
-async function downloadZip(zipUrl) {
+async function downloadZip(zipUrl, maxBytes = Infinity) {
   return new Promise((resolve, reject) => {
     const url = new URL(zipUrl);
     const isHttps = url.protocol === 'https:';
@@ -463,7 +507,7 @@ async function downloadZip(zipUrl) {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         console.log(`   Following redirect to: ${res.headers.location}`);
         clearTimeout(timeoutId);
-        downloadZip(res.headers.location).then(resolve).catch(reject);
+        downloadZip(res.headers.location, maxBytes).then(resolve).catch(reject);
         return;
       }
 
@@ -474,7 +518,10 @@ async function downloadZip(zipUrl) {
       }
 
       const chunks = [];
+      let received = 0;
       res.on('data', (chunk) => {
+        received += chunk.length;
+        if (received > maxBytes) { req.destroy(Error('Replay upload too large')); return; }
         chunks.push(chunk);
         // Reset timeout on each data chunk
         clearTimeout(timeoutId);

@@ -1226,6 +1226,7 @@ app.all("/media/*rest", async (req, res) => {
         const tape = JSON.parse(result.body);
         const bucket = tape.bucket || "art-aesthetic-computer";
         const ext = reqExt || (tape.kind === "mp4" ? "mp4" : "zip");
+        if (ext === "mp4" && tape.rendition) return res.redirect(302, tape.rendition);
         const slug = tape.slug;
         // Slug may already be fully-qualified (e.g. "auth0|.../TS" when the
         // upload pipeline returned the storage key as the slug). Only prepend

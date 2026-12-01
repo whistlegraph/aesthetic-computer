@@ -29,7 +29,8 @@ import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLift
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
-import { deathCuts, encodeDeathReel, postTape } from './death-reel.mjs';
+import { openReelPlayer } from './reel-player.mjs';
+import { deathCuts, prepareDeathTape, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { accountToken, accountExpected, askAccount, sameOriginHost } from './account.mjs';
@@ -2565,6 +2566,7 @@ function connect(adopt = null) {
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
         wristOut = false; wristEntry = null;
         replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.slice(), full: false };
+        showDeathTape(replay);
       }
       if (currentDecals && !Array.isArray(data.stains) && event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot' && event.seat === seat && seat >= 0) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
@@ -3879,37 +3881,45 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
 let wristTab = 'front', wristPage = 0, matchStatus = '';
-let reelBusy = false;
-// 📼 A death's replay kept as an AC tape (death-reel.mjs postTape): encoded, posted, and given its !code, which the button then shows. Pressed again, the tape's address is copied. No share sheet: in the Mac and phone apps one coming up over the game was out of place (2026-12-01, @jeffrey).
+let reelPanel, displayedTape;
+function closeReelPlayer() {
+  reelPanel?.close(); reelPanel = null;
+  if (displayedTape) displayedTape.dismissed = true;
+  displayedTape = null;
+  stowDeck();
+}
+function showDeathTape(tape) {
+  reelPanel?.close();
+  displayedTape = tape;
+  reelPanel = openReelPlayer(location.hostname.endsWith('aesthetic.computer') ? location.origin : 'https://aesthetic.computer', closeReelPlayer);
+  if (tape.preview) reelPanel.preview(tape.preview);
+  if (tape.posted) reelPanel.posted(tape.posted);
+}
 async function saveReelTape(tape) {
-  if (reelBusy || !tape?.cuts?.length) return;
-  if (tape.posted) {
-    // (In the Mac and phone apps their own share opens on it: ApplePlatform.share. The link is copied as well, everywhere, so an app from before the share still does something.)
-    const app = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit?.messageHandlers?.iOSApp;
-    try { app?.postMessage(JSON.stringify({ type: 'share', body: { url: tape.posted.url, title: `rax !${tape.posted.code}` } })); } catch {}
-    try { await navigator.clipboard.writeText(tape.posted.url); logNet(`copied ${tape.posted.url.replace('https://', '')}`); sfx.ringMove?.(0); }
-    catch { logNet(tape.posted.url.replace('https://', '')); }
-    return;
-  }
-  reelBusy = true;
+  if (tape.saving || tape.posted) return;
+  tape.saving = true;
+  const panel = () => displayedTape === tape ? reelPanel : null;
   try {
-    const file = tape.mp4 || await encodeDeathReel(tape, sfx.audio, HZ, (tick, draw) => {
+    const signedIn = accountExpected();
+    tape.file ||= await prepareDeathTape(tape, HZ, (tick, draw) => {
       const live = wornTape(tick, tape, null)?.live;
       if (!live?.me) throw Error('Replay camera unavailable');
       return view.exportTapeScene(live, draw);
-    });
-    tape.mp4 = file;
-    const token = accountExpected() ? await accountToken() : null;
-    tape.posted = await postTape(file, { token, seconds: Math.round(tape.cuts.reduce((n, c) => n + (c.end - c.start) / HZ / c.rate, 0) * 10) / 10, source: 'rax' });
-    if (lastTape?.log === tape.log) Object.assign(lastTape, { mp4: file, posted: tape.posted });
-    logNet(`tape !${tape.posted.code} saved`);
-  } catch (e) { trouble(e.message || 'The tape was not saved', { forMs: 3500 }); }
-  finally { reelBusy = false; }
+    }, bootRevision, blob => { tape.preview = blob; panel()?.preview(blob); }, signedIn);
+    if (!signedIn) { panel()?.status(''); return; }
+    panel()?.status('Posting tape…');
+    const token = await accountToken();
+    tape.posted = await postTape(tape, { token, seconds: tape.cuts.reduce((n, c) => n + (c.end - c.start) / HZ / c.rate, 0) });
+    tape.file = null;
+    panel()?.posted(tape.posted);
+  } catch (error) {
+    panel()?.retry(error.message || 'Could not post tape', () => void saveReelTape(tape));
+  } finally { tape.saving = false; }
 }
 function wristButtons() {
   if (!deckOut()) return [];
   if (replay?.held) return [
-    ...(!replay.whole && replay.cuts?.length ? [{ id: 'download', label: reelBusy ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
+    ...(!replay.whole && replay.cuts?.length ? [{ id: 'download', label: replay.saving ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
   return [{ id: 'front', label: 'front' }, { id: 'orbit', label: 'orbit' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : []), { id: 'history', label: 'builds' }];
@@ -3959,7 +3969,7 @@ function wristAction(id) {
   if (id === 'download') { void saveReelTape(replay); return true; }
   if (id === 'back' && replay?.held && !replay.whole) { stowDeck(); return true; }
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
-  else if (hit.id === 'replay') { wristOut = false; replay = { ...lastTape, at: performance.now() - REPLAY_WAIT, held: true }; }
+  else if (hit.id === 'replay' && lastTape) { wristOut = false; replay = lastTape; replay.held = true; showDeathTape(replay); if (!replay.posted && accountExpected()) void saveReelTape(replay); }
   else if (id === 'scores' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
   else if (debugClock && id.startsWith('rate:')) send({ type: 'debug-rate', rate: Number(id.slice(5)) });
   else if (id === 'game') { wristTab = 'game'; matchStatus = ''; }
@@ -4086,19 +4096,25 @@ const LEAVES_TAPE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 function replayTick(now) {
   replayPass = null;
   const own = snapshot?.players?.[seat];
-  if (replay && !replay.held && own?.alive && own.life !== replay.life && player?.life === own.life && player.alive) {
+  if (replay && !replay.whole && !replay.cuts && (replay.full || now - replay.at > 1200) &&
+      (replay.sound?.buffer || !replay.sound || now - replay.at > 1200)) {
     replay.cuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
+    if (replay.cuts.length) { lastTape = replay; void saveReelTape(replay); }
+  }
+  if (replay && !replay.held && own?.alive && own.life !== replay.life && player?.life === own.life && player.alive) {
+    if (!replay.cuts) return null;
     const playable = replay.cuts.length > 0;
     lastTape = playable ? replay : null;
     wristTab = playable ? 'replay' : 'front';
-    replay = playable ? { ...lastTape, at: now - REPLAY_WAIT, held: true, automatic: true } : null;
+    replay = playable && !lastTape.dismissed ? lastTape : null;
+    if (replay) { replay.held = true; replay.automatic = true; }
     wristOut = !playable;
   }
   if (replay && (seat < 0 || (replay.held && player?.alive === false))) replay = null;
   if (wristOut && (seat < 0 || player?.alive === false || dock)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
   // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
   if (deckOut() && seat >= 0 && now - deckSaid > 900) { deckSaid = now; send({ type: 'deck' }); }
-  if (!replay?.held || seat < 0) return null;
+  if (reelPanel || !replay?.held || seat < 0) return null;
   const since = now - replay.at - REPLAY_WAIT;
   if (since < 0) return null;
   // 📼 (A whole game goes straight through at its own speed, and round again, the camera going slowly round whoever it follows.)

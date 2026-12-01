@@ -49,9 +49,13 @@ rsync -avz --copy-links --progress --delete \
   --exclude='private-products' \
   --exclude='secrets' \
   --exclude='state' \
+  --exclude='rax-replay' \
   -e "ssh -i $SSH_KEY -o StrictHostKeyChecking=no" \
   "$SCRIPT_DIR/" \
   "root@$OVEN_HOST:$REMOTE_DIR/"
+
+bash "$SCRIPT_DIR/stage-rax-replay.sh" "$PRODUCT_STAGE/rax-replay"
+rsync -az -e "ssh -i $SSH_KEY -o StrictHostKeyChecking=no" "$PRODUCT_STAGE/rax-replay/" "root@$OVEN_HOST:$REMOTE_DIR/rax-replay/"
 
 END_SYNC=$(ms)
 SYNC_TIME=$((END_SYNC - START_TIME))

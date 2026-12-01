@@ -70,6 +70,7 @@ let isExportingAnimWebP = false;
 let isExportingAPNG = false;
 
 let isLoadingTape = false; // Loading a tape from !code
+let embeddedRax = false;
 let tapeRequest = null; // Owned by the current !code visit until leave().
 let tapeLoadPhase = ""; // download, frames, audio
 let tapeLoadProgress = 0; // 0-1
@@ -522,7 +523,14 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
   autoChecks = [];
 
   // Check if a tape code was passed (e.g., "video !abc")
-  if (params[0] && params[0].startsWith("!")) {
+  embeddedRax = params[0] === "rax-preview";
+  if (embeddedRax) {
+    tapeRequest = new AbortController();
+    isLoadingTape = true;
+    tapeLoadMessage = "REPLAY";
+    hud?.label("rax");
+    send({ type: "tape:rax-ready" });
+  } else if (params[0] && params[0].startsWith("!")) {
     const tapeCode = params[0].substring(1); // Remove the "!" prefix
     console.log("📼 Loading tape by code:", tapeCode);
 
@@ -1520,7 +1528,7 @@ function act({
   }
   if (playbackBackBtn && !timelineGrab) {
     let back = false;
-    playbackBackBtn.act(e, { push: () => { back = true; jump("prompt"); } });
+    playbackBackBtn.act(e, { push: () => { back = true; if (embeddedRax) send({ type: "tape:rax-back" }); else jump("prompt"); } });
     if (back || playbackBackBtn.down) return;
   }
   if (timelineGrab || (rec.presenting && !isPrinting && e.is("touch") && timeline &&

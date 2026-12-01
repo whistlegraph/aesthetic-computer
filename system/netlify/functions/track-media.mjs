@@ -8,6 +8,8 @@
   + [x] Merged track-tape into track-media for code reuse
 #endregion */
 
+import { createHash } from "node:crypto";
+import { ObjectId } from "mongodb";
 import { authorize, getHandleOrEmail } from "../../backend/authorization.mjs";
 import { connect } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
@@ -59,6 +61,12 @@ export async function handler(event, context) {
       console.log(`🔓 No authorization header, treating as guest upload`);
     }
 
+    const raxDemo = event.httpMethod === "POST" && body.ext === "zip" && body.metadata?.source === "rax-demo";
+    if (raxDemo && !user?.sub) return respond(401, { error: "Sign in to post a Rax replay" });
+    if (raxDemo && (typeof body.slug !== "string" || !body.slug.startsWith(user.sub + "/") ||
+        !/^[a-zA-Z0-9._-]+$/.test(body.slug.slice(user.sub.length + 1)))) {
+      return respond(400, { error: "Invalid replay upload" });
+    }
     let profileHandle = null;
     if (user?.sub) {
       try {
@@ -174,6 +182,7 @@ export async function handler(event, context) {
             record.mp4Status = "complete";
             record.source = body.metadata?.source || "ac-native";
           } else {
+            if (raxDemo) record.source = "rax-demo";
             record.mp4Status = "pending"; // Oven will convert the zip
           }
         }
@@ -183,7 +192,17 @@ export async function handler(event, context) {
           record.user = user.sub;
         }
         
-        const insertResult = await collection.insertOne(record);
+        if (raxDemo) {
+          // A lost acknowledgement or concurrent retry must resolve to one tape.
+          record._id = new ObjectId(createHash('sha256').update('rax-demo:' + slug).digest().subarray(0, 12));
+          const existing = await collection.updateOne({ _id: record._id }, { $setOnInsert: record }, { upsert: true });
+          if (!existing.upsertedCount) {
+            const tape = await collection.findOne({ _id: record._id, user: user.sub });
+            if (!tape) throw Error("Replay ownership mismatch");
+            return respond(200, { code: tape.code, slug, processing: "oven" });
+          }
+        }
+        const insertResult = (raxDemo ? { insertedId: record._id } : await collection.insertOne(record));
         
         const logType = user ? "user" : "guest";
         console.log(`✅ Created ${logType} ${type.slice(0, -1)}: slug=${slug}, code=${code}`);
@@ -347,6 +366,7 @@ export async function handler(event, context) {
               slug,
               code,
               zipUrl,
+              ...(raxDemo ? { metadata: { source: "rax-demo" } } : {}),
               callbackUrl,
               callbackSecret
             });
@@ -413,7 +433,7 @@ export async function handler(event, context) {
               { _id: new ObjectId(mediaId) },
               { 
                 $set: { 
-                  mp4Status: "oven-failed",
+                  mp4Status: raxDemo ? "pending" : "oven-failed",
                   mp4Error: ovenError.message,
                   mp4FailedAt: new Date()
                 } 

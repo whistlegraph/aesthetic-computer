@@ -5020,6 +5020,24 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     });
   }
 
+  let raxReplayHost = null, raxPreviewUrl = null;
+  const closeRaxReplay = () => {
+    if (raxReplayHost) window.parent.postMessage({ type: "rax:replay-back" }, raxReplayHost);
+  };
+  window.addEventListener("keydown", event => {
+    if (raxReplayHost && event.key === "Escape") {
+      event.preventDefault(); event.stopImmediatePropagation(); closeRaxReplay();
+    }
+  }, true);
+  window.addEventListener("message", event => {
+    if (!raxReplayHost || event.source !== window.parent || event.origin !== raxReplayHost ||
+        event.data?.type !== "rax:replay" || raxPreviewUrl) return;
+    const preview = event.data.preview;
+    if (!(preview instanceof Blob) || preview.size > 32 * 1024 * 1024) return;
+    raxPreviewUrl = URL.createObjectURL(preview);
+    void receivedChange({ data: { type: "tape:play", content: { code: "rax", zipUrl: raxPreviewUrl } } });
+  });
+
   // 🎯 Auto-density message handler - listen for density change requests from KidLisp
   window.addEventListener("message", (e) => {
     if (
@@ -12901,6 +12919,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     // 📼 Load and play tape from URL (for replay piece)
+    if (type === "tape:rax-ready" || type === "tape:rax-back") {
+      if (type === "tape:rax-back") { closeRaxReplay(); return; }
+      if (window.parent === window || !document.referrer) return;
+      const host = new URL(document.referrer);
+      if (host.origin !== location.origin && !["https://rax.ac", "https://aesthetic.computer"].includes(host.origin) &&
+          !["localhost", "127.0.0.1", "::1", "[::1]"].includes(host.hostname)) return;
+      raxReplayHost = host.origin;
+      window.parent.postMessage({ type: "rax:replay-ready" }, host.origin);
+      return;
+    }
     if (type === "tape:play") {
       console.log("📼 Loading and playing tape:", content);
       
@@ -12911,13 +12939,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // Fetch the ZIP file
           let knownTotalBytes;
           try {
-            const headResponse = await fetch(decodeURI(zipUrl), { method: "HEAD" });
-            if (headResponse?.ok) {
-              const headLength = headResponse.headers.get("content-length");
-              if (headLength) {
-                const parsedLength = Number(headLength);
-                if (Number.isFinite(parsedLength) && parsedLength > 0) {
-                  knownTotalBytes = parsedLength;
+            if (!zipUrl.startsWith("blob:")) {
+              const headResponse = await fetch(decodeURI(zipUrl), { method: "HEAD" });
+              if (headResponse?.ok) {
+                const headLength = headResponse.headers.get("content-length");
+                if (headLength) {
+                  const parsedLength = Number(headLength);
+                  if (Number.isFinite(parsedLength) && parsedLength > 0) {
+                    knownTotalBytes = parsedLength;
+                  }
                 }
               }
             }
@@ -13300,7 +13330,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // We'll use a setTimeout to allow the tape:loaded message to be processed first
           setTimeout(async () => {
             console.log("📼 Triggering presentation for loaded tape");
-            await receivedChange({ data: { type: "recorder:present", content: {} } });
+            await receivedChange({ data: { type: "recorder:present", content: { frameTape: true } } });
+            if (raxReplayHost) window.parent.postMessage({ type: "rax:replay-playing" }, raxReplayHost);
           }, 100);
         } catch (error) {
           console.error("📼 Error loading/playing tape:", error);
@@ -13912,6 +13943,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     // 📼 Stop tape playback (when leaving video disk)
     if (type === "tape:stop") {
+      raxReplayHost = null;
+      if (raxPreviewUrl) URL.revokeObjectURL(raxPreviewUrl);
+      raxPreviewUrl = null;
       tapeVoiceSpeed = 1;
       console.log("📼 Stopping tape playback");
       stopTapePlayback?.();
@@ -17562,7 +17596,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "recorder:present") {
       // Compact camera tapes are already playable media. Present the Blob
       // directly instead of rebuilding a timeline from retained ImageData.
-      if (!recordedVideoBlob) {
+      if (!content?.frameTape && !recordedVideoBlob) {
         try {
           const cachedTape = await Store.get("tape");
           if (cachedTape?.kind === "video" && cachedTape.blob) {
@@ -17580,7 +17614,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // auto-presents before the video piece finishes booting) — keep it
       // rolling instead of rebuilding and restarting the element.
       if (
-        recordedVideoBlob &&
+        !content?.frameTape && recordedVideoBlob &&
         mp4PlaybackVideo &&
         mp4PlaybackVideo.isConnected &&
         compactPlaybackUrl &&
@@ -17598,7 +17632,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         return;
       }
 
-      if (recordedVideoBlob) {
+      if (!content?.frameTape && recordedVideoBlob) {
         // Present instantly — audio decoding scales with tape length, so it
         // runs in the background below and must never gate first playback.
         // Until the decoded soundtrack lands, the media element carries audio.

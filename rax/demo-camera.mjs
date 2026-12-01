@@ -2,11 +2,11 @@
 import { CanvasScene } from './scene-canvas.mjs';
 import { Projector } from './project.mjs';
 
-export const REEL_WIDTH = 1080, REEL_HEIGHT = 1920;
+import { REEL_WIDTH, REEL_HEIGHT } from './reel-format.mjs';
 
-export function demoCamera(canvas) {
+export function demoCamera(canvas, width = REEL_WIDTH, height = REEL_HEIGHT) {
   const renderer = new CanvasScene(canvas, { maxTriangles: 32768 });
-  renderer.resize(REEL_WIDTH, REEL_HEIGHT);
+  renderer.resize(width, height);
   const camera = new Projector(renderer.scene), meshes = [];
   let room, sky;
   return function render({ models, scenery, background, actors, shot, zoom = 1 }) {
@@ -26,7 +26,7 @@ export function demoCamera(canvas) {
 }
 
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  const render = demoCamera(new OffscreenCanvas(REEL_WIDTH, REEL_HEIGHT));
+  const render = demoCamera(new OffscreenCanvas(144, 256), 144, 256);
   self.onmessage = async ({ data }) => {
     try {
       const frame = await render(data).convertToBlob({ type: 'image/png' });

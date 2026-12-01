@@ -98,7 +98,7 @@ const assets = new Map([
     'caller', // 📞 the speaker's picture and words, top left, while a line is said (view.mjs)
     'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
-    'death-reel', 'demo-camera',
+    'death-reel', 'demo-camera', 'reel-format', 'reel-player',
     'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'chunky-font',
     'kidlisp-wall',
@@ -151,6 +151,7 @@ const assets = new Map([
     `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
   ]),
   ['/system/public/aesthetic.computer/lib/note-colors.mjs', ['../system/public/aesthetic.computer/lib/note-colors.mjs', 'text/javascript']],
+  ['/jszip.js', ['../system/public/aesthetic.computer/dep/jszip.min.js', 'text/javascript']],
   ['/qr.mjs', ['../system/public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs', 'text/javascript']],
   ['/object-compiler.mjs', ['../xbox/live/object-lisp.mjs', 'text/javascript']],
   [
