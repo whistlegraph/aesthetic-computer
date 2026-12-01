@@ -1992,7 +1992,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         member.crashedAt = Date.now();
         const at = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, -50000, 50000), z: clamp(data.z, -4000, 4000) };
         room.match.emit('blast', { at, seat: -1 });
-        room.match.emit('downed', { eye: (member.eye ||= randomUUID().slice(0, 8)), attacker: -1, at, crash: true });
+        room.match.emit('downed', { eye: (member.eye ||= randomUUID().slice(0, 8)), attacker: -1, at, crash: true, solid: !!data.solid }); // (🧱 flown into something built: it chips, view.mjs)
         if (member.owner) void deaths?.countDrone?.(guestName(member.owner), 'crash');
         // 🧍 What it flew into takes the blow (2026-11-30, @jeffrey: "the drone impact should have ragdoll … and breakability"): a body within reach of the burst is knocked down, thrown back from it, and falls as a ragdoll (match.mjs damage → 'frag', client gore); a loose thing near it is thrown off the way the burst pushes.
         const m = room.match;

@@ -1209,7 +1209,7 @@ function droneHit(from, to) {
   let t = wallDistance(from, dir, reach, objects, time, half());
   if (slab || !worldPlace(room)) t = Math.min(reach, ...[slab, ...fixedBoxes()].filter(Boolean).map((b) => rayBox(from, dir, b, reach))); // (on a platform no walls stand round it: only its block and what is fixed on it)
   else t = Math.min(t, ...fixedBoxes().map((b) => rayBox(from, dir, b, reach)));
-  if (t > 1e-3 && t < reach) return along(from, dir, Math.max(0, t - DRONE_R)); // (0: it began inside, and is let fly out)
+  if (t > 1e-3 && t < reach) return { ...along(from, dir, Math.max(0, t - DRONE_R)), solid: true }; // (🧱 a thing built, a wall, the roof: what it hits chips) // (0: it began inside, and is let fly out)
   // (A body or a drone counts only flown into: a drone that begins at its own body, as a handle's does, is not wrecked on it.)
   const inBody = (q, p) => Math.hypot(q.x - p.x, q.z - p.z) < 0.45 + DRONE_R && q.y > p.y - 1.7 - DRONE_R && q.y < p.y + 0.25 + DRONE_R;
   for (const p of snapshot?.players || []) {
@@ -2473,7 +2473,7 @@ function connect(adopt = null) {
       if (event.type === 'blast' && !data.events.some((o) => o.type === 'downed' && o.at && event.at && Math.hypot(o.at.x - event.at.x, o.at.y - event.at.y, o.at.z - event.at.z) < 0.5)) sfx.blast();
       if (event.type === 'downed' && event.at) {
         const ear = seat < 0 ? freecam : player, far = ear ? Math.hypot(ear.x - event.at.x, ear.y - event.at.y, ear.z - event.at.z) : 20;
-        sfx.droneBurst(event.at, Math.max(0, 1 - far / 40));
+        sfx.droneBurst(event.at, Math.max(0, 1 - far / 40), !!event.solid);
       }
       if (event.type === 'frag') sfx.frag(event.attacker === seat);
       if (event.type === 'streak' && event.seat === seat && seat >= 0) {
@@ -4829,7 +4829,7 @@ function step(now, xr) {
         droneTrail = [];
         crashed = { at: now, ...hit };
         freecam = { ...freecam, x: hit.x, y: hit.y, z: hit.z, vx: 0, vy: 0, vz: 0 };
-        send({ type: 'crash', x: hit.x, y: hit.y, z: hit.z });
+        send({ type: 'crash', x: hit.x, y: hit.y, z: hit.z, solid: !!hit.solid });
         notice = 'CRASHED';
       }
       if (crashed && now - crashed.at > CRASH_MS) {

@@ -847,7 +847,9 @@ export class Sfx {
     this.smash()?.blast({ kg: 0.4, metres: 8 }); // 💥 a rocket's charge, heard across the room
   }
   // 💥 A drone going up (2026-11-30, @jeffrey: "sonification so its a nice explosion"): the charge's shock where it was, a crack of its shell, its rotors whining down as they fly off, and its pieces landing a moment later, steel and plastic, each its own ring.
-  droneBurst(at = null, near = 1) {
+  droneBurst(at = null, near = 1, solid = false) {
+    // 🧱 (Into something built: stone and brick come away with it, a dull crunch and the chips landing.)
+    if (solid && this.ready) { this.noise(0.18, { place: at, volume: 0.05, from: 900, to: 120 }); const s = this.smash(); if (s) for (let k = 0; k < 5; k++) setTimeout(() => s.shard({ material: k % 2 ? 'concrete' : 'brick', size: 0.06 + Math.random() * 0.1, speed: 2 + Math.random() * 4, seed: 40 + k }, at), 200 + k * 110 + Math.random() * 90); }
     if (!this.ready) return;
     this.duckEnvironment();
     const s = this.smash();

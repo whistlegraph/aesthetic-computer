@@ -1444,6 +1444,9 @@ export async function createView(canvas) {
     // 🚁 A drone's pieces, when it goes up (2026-11-30): an arm with its rotor, a plate of its shell, its eye.
     'gib-rotor': model(({ box }) => { box(0, 0, 0, 0.42, 0.04, 0.05, 0x8b90a0, 0x5a5f70, 0x8b90a0); box(0.19, 0.04, 0, 0.18, 0.012, 0.04, 0x7fd4ff, 0x4fa8d8, 0x7fd4ff); }),
     'gib-plate': model(({ box }) => box(0, 0, 0, 0.2, 0.03, 0.16, 0xd0d4e0, 0x8b90a0, 0xb8bccb)),
+    // 🧱 Chips of what a drone flew into: concrete, and the roof's sand-coloured stone.
+    'gib-chip': model(({ box }) => box(0, 0, 0, 0.13, 0.09, 0.11, 0x9a9890, 0x6c6a64, 0x86847c)),
+    'gib-stone': model(({ box }) => box(0, 0, 0, 0.18, 0.05, 0.14, 0xd8c8a4, 0xa89878, 0xc4b490)),
     'gib-eye': model(({ box }) => { box(0, 0, 0, 0.12, 0.12, 0.06, 0x10131c, 0x10131c, 0x10131c); box(0, 0, 0.035, 0.06, 0.06, 0.01, 0xff6b9d, 0xff6b9d, 0xff6b9d); }),
     // Splats: a pool and its droplets, flat on y = 0 (each a different throw).
     ...Object.fromEntries([0, 1, 2].map((k) => [`splat${k}`, model(({ box }) => {
@@ -2159,6 +2162,7 @@ export async function createView(canvas) {
       }
     }
     // 🚁 A drone shot down or flown into something comes apart: its arms, shell and eye thrown out, tumbling, landing where they land (gore.mjs).
+    if (e.type === 'downed' && e.at && e.solid) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 10, blood: 0, speed: 4.5, parts: ['chip', 'stone', 'chip', 'stone', 'chip'], seat: -1, sound: 0, dry: true }); // 🧱 (what it hit chips)
     if (e.type === 'downed' && e.at) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 9, blood: 0, speed: 6, parts: ['rotor', 'plate', 'rotor', 'plate', 'eye', 'rotor', 'plate', 'rotor', 'plate'], seat: -1, sound: 0, dry: true });
     if (e.type === 'blast') {
       if (effects.length >= 24) effects.shift();
