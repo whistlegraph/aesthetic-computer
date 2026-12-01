@@ -88,7 +88,7 @@ section.list { border-right: 1px solid var(--line); overflow-y: auto; background
 .clip { font-size: 12px; color: var(--muted); }
 .empty { padding: 40px 20px; text-align: center; color: var(--muted); }
 
-section.reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+section.reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
 .reader-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .reader-head h1 { font-size: 20px; margin: 0 0 8px; line-height: 1.25; overflow-wrap: anywhere; }
 .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: 13px; align-items: center; }
@@ -101,9 +101,10 @@ section.reader { display: flex; flex-direction: column; min-width: 0; min-height
 .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .back { display: none; }
 .notice { padding: 8px 20px; font-size: 13px; background: var(--hover); border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.body { flex: 1; min-height: 0; overflow: auto; background: var(--panel); }
+/* A short window still gives the letter real height; the pane scrolls instead. */
+.body { flex: 1 0 auto; min-height: max(360px, 60vh); overflow: auto; background: var(--panel); display: flex; flex-direction: column; }
 .body pre { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.body iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.body iframe { width: 100%; flex: 1; min-height: max(360px, 60vh); border: 0; display: block; background: #fff; }
 .files { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--panel); }
 .file { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-width: 200px; background: var(--bg); }
 .file img { max-width: 180px; max-height: 120px; border-radius: 4px; object-fit: contain; }
