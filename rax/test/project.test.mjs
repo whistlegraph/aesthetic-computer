@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Projector, LOOK_FOV, LOOK_LENS } from '../project.mjs';
+import { NEAR } from '../planet.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 
 const triangle = (a, b, c) => new Float32Array([a, b, c].flatMap((p) => [...p, 1, 0, 0]));
@@ -19,6 +20,13 @@ test('projection keeps rightward movement on the camera right and preserves dept
   p.draw(triangle([-1, 0, 4], [0, 1, 4], [0, 0, 4]));
   assert.ok(scene.vertices[20] > near);
   assert.ok(near > 0 && near < 1);
+});
+test('the wrist pointer projects onto glass inside the usual marker cutoff', () => {
+  const { p } = setup();
+  const depth = 0.0985;
+  assert.equal(p.project(0, 0, depth), null);
+  assert.deepEqual(p.project(0, 0, depth, NEAR), { x: 0, y: 0, depth });
+  assert.equal(p.project(0, 0, NEAR / 2, NEAR), null);
 });
 test('near-plane crossings clip to finite triangles instead of exploding across the screen', () => {
   const { scene, p } = setup();

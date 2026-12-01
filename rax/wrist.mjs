@@ -105,12 +105,20 @@ export const RAISED_MENU_COLS = 384;
 // The grid the page's pointer events are said on (any will do; this is the finest the face has).
 export const WRIST_EVENTS = { width: 256, height: 144 };
 const rgbOf = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-const ARROW = ['#.......', '##......', '#o#.....', '#oo#....', '#ooo#...', '#oooo#..', '#ooooo#.', '#oo####.', '#o#.....', '##......', '#.......'];
-export function wristArrow(pressure, pixel) {
-  const filled = Math.round(Math.max(0, Math.min(1, pressure)) * 8);
-  ARROW.forEach((row, y) => [...row].forEach((cell, x) => {
-    if (cell !== '.') pixel(x, y, cell === '#' ? 0x10131c : y >= 9 - filled ? 0x22dcbc : 0xffffff);
-  }));
+// The four round-ended cyan strokes and white hotspot of AC's precise.svg,
+// on the wrist's pixel grid. Each span is [left, top, width, height].
+const CURSOR_ARMS = [
+  [-1, -5, 3, 2], [0, -6, 1, 4], [-1, 4, 3, 2], [0, 3, 1, 4],
+  [-5, -1, 2, 3], [-6, 0, 4, 1], [4, -1, 2, 3], [3, 0, 4, 1],
+];
+const CURSOR_DOT = [[0, -1, 1, 1], [-1, 0, 3, 1], [0, 1, 1, 1]];
+export function wristCrosshair(pressure, rect) {
+  for (const spans of [CURSOR_ARMS, CURSOR_DOT]) {
+    for (const [x, y, w, h] of spans) rect(x + 1, y + 1, w, h, 0x10131c, true);
+  }
+  for (const [x, y, w, h] of CURSOR_ARMS) rect(x, y, w, h, 0x00ffff, false);
+  const fill = Math.round(Math.max(0, Math.min(1, pressure)) * 3);
+  for (const [x, y, w, h] of CURSOR_DOT) rect(x, y, w, h, y >= 2 - fill ? 0x22dcbc : 0xffffff, false);
 }
 // Raise the forearm into the middle of the viewport. Magnification expands it around the
 // selected pixel so the pointer stays on the same control.
@@ -188,10 +196,10 @@ export function wristPiece({ press = () => {} } = {}) {
         words(over ? 0x10131c : PALE, label, Math.round((x0 + x1 - text.width(label, scale)) / 2),
           Math.round((y0 + y1 - text.height(scale)) / 2), scale);
       }
-      // 🖱️ The pointer: AC's own arrow, a pixel of the face to each of its squares (more on a finer face, so it reads the same).
+      // Center the crosshair on the same face pixel the menu hit-tests.
       if (at && !data.overlayCursor) {
         const u = Math.max(1, Math.round(W / 160)), x = Math.round(px(at.x)), y = Math.round(py(at.y));
-        wristArrow(0, (c, r, color) => ink(...rgbOf(color)).box(x + c * u, y + r * u, u, u));
+        wristCrosshair(0, (c, r, w, h, color) => ink(...rgbOf(color)).box(x + c * u, y + r * u, w * u, h * u));
       }
     },
     act({ event: e, screen = WRIST_EVENTS }) {

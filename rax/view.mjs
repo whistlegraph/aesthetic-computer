@@ -232,7 +232,7 @@ import { padArt } from './pad-art.mjs';
 import { countdownPixels, inviteGlyphs } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, wristArrow, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -5053,7 +5053,7 @@ export async function createView(canvas, onSubmit) {
     goalBand = null;
     // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
     const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
-    const faceCorners = wristIn > 0.6 && wristDrawn && !xr ? wristCorners(wristDrawn).map(v => projector.project(...v)) : null;
+    const faceCorners = wristIn > 0.6 && wristDrawn && !xr ? wristCorners(wristDrawn).map(v => projector.project(...v, EYE_NEAR)) : null;
     if (readingDisplay && lensNow) {
       // The sharp pass runs before the wide-angle lens. Locate the glass
       // in that flat picture and quantize its size to avoid churning textures.
@@ -5683,13 +5683,14 @@ export async function createView(canvas, onSubmit) {
     if (wristCursor && (wristDrawn || wristSeen) && wristIn > 0.6 && !xr) {
       const [tl, tr, , bl] = wristCorners(wristDrawn || wristSeen);
       const across = (1 + wristCursor.x) / 2, down = (1 - wristCursor.y) / 2;
-      const hit = projector.project(...tl.map((v, i) => v + (tr[i] - v) * across + (bl[i] - v) * down));
+      const hit = projector.project(...tl.map((v, i) => v + (tr[i] - v) * across + (bl[i] - v) * down), EYE_NEAR);
       if (hit) {
         const u = 2 * hud.unit, x = Math.round(hit.x * W / 2), y = Math.round(hit.y * H / 2);
         const mesh = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
-          wristArrow(wristPressure, (c, r) => rect(x + (c + 1) * u, y - (r + 2) * u, 0.000002, u, u, INK));
-          wristArrow(wristPressure, (c, r, color) => rect(x + c * u, y - (r + 1) * u, 0, u, u, color));
+          wristCrosshair(wristPressure, (c, r, w, h, color, shadow) => {
+            rect(x + c * u - u / 2, y - (r + h) * u + u / 2, shadow ? 0.000002 : 0, w * u, h * u, color);
+          });
           if (wristPushHint) {
             const w = smallWidth(wristPushHint) * hud.unit;
             const cx = Math.max(-W / 2 + w / 2, Math.min(W / 2 - w / 2, x + 9 * u + w / 2));

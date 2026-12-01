@@ -162,7 +162,7 @@ export class Projector {
     return false;
   }
   // A world point to screen space: x right and y up in -1..1, or null behind.
-  project(x, y, z) {
+  project(x, y, z, near = 0.1) {
     const e = this.eye,
       dx = x - e.x,
       dy = y - e.y,
@@ -172,7 +172,7 @@ export class Projector {
     let wx = dx, wy = dy, wz = dz;
     if (this.planet) [wx, wy, wz] = bend(dx, y - this.ground, dz, this.planet, e.y - this.ground);
     const depth = wx * f[0] + wy * f[1] + wz * f[2];
-    if (depth < 0.1) return null;
+    if (depth < near) return null;
     const px = (wx * r[0] + wy * r[1] + wz * r[2]) / depth, py = (wx * u[0] + wy * u[1] + wz * u[2]) / depth, k = this.squeeze(px, py);
     return { x: px * k * this.sx + (this.shiftX || 0), y: py * k * this.sy + (this.shiftY || 0), depth };
   }

@@ -89,16 +89,24 @@ test('its picture is said to change when the pointer, the tab or the scores do',
   assert.equal(new Set([a, b, c, piece.sig()]).size, 4);
 });
 
-test('analog fill preserves the cursor outline and a history row dispatches its own restore action', async () => {
-  const { wristArrow } = await import('../wrist.mjs');
+test('analog pressure fills the white hotspot inside the four cyan cursor arms', async () => {
+  const { wristCrosshair } = await import('../wrist.mjs');
   const fills = [0, 0.5, 1].map(v => {
     const cells = [];
-    wristArrow(v, (x, y, color) => cells.push([x, y, color]));
+    wristCrosshair(v, (x, y, w, h, color) => {
+      for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) cells.push([x + dx, y + dy, color]);
+    });
     return cells;
   });
   assert.deepEqual(fills[0].map(p => p.slice(0, 2)), fills[2].map(p => p.slice(0, 2)));
   const count = cells => cells.filter(p => p[2] === 0x22dcbc).length;
   assert.ok(count(fills[0]) === 0 && count(fills[1]) > 0 && count(fills[2]) > count(fills[1]));
+  const inkAt = (x, y) => fills[0].findLast(p => p[0] === x && p[1] === y)?.[2];
+  assert.equal(inkAt(0, 0), 0xffffff);
+  for (const [x, y] of [[0, -5], [5, 0], [0, 5], [-5, 0]]) assert.equal(inkAt(x, y), 0x00ffff);
+});
+
+test('a history row dispatches its own restore action', () => {
   const { piece, pressed } = made();
   const row = { id: 'restore:abc', label: '$abc', x0: -0.9, x1: 0.9, y0: 0.4, y1: 0.8 };
   piece.set({ tab: 'history', rows: [row] }); click(piece, middle(row));
