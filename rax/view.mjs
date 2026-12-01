@@ -1196,6 +1196,23 @@ export async function createView(canvas) {
   const poseAt = (at, n) => { const l = Math.hypot(n[0], n[1], n[2]) || 1, u = [n[0] / l, n[1] / l, n[2] / l]; return { x: at[0], y: at[1], z: at[2], on: [at[0] - u[0] * WRIST.proud, at[1] - u[1] * WRIST.proud, at[2] - u[2] * WRIST.proud], n: u, yaw: Math.atan2(-u[0], -u[2]), pitch: Math.atan2(u[1], Math.hypot(u[0], u[2])) }; };
   const mixPose = (a, b, k) => poseAt([0, 1, 2].map((i) => [a.x, a.y, a.z][i] + ([b.x, b.y, b.z][i] - [a.x, a.y, a.z][i]) * k), [0, 1, 2].map((i) => a.n[i] + (b.n[i] - a.n[i]) * k));
   // 📼 The tape's own camera (wrist.mjs insetTriangles), and what the room is made of this frame, kept as it is drawn so the tape can draw the same room again from that camera (`roomRec` while it is being kept).
+  // ⏱️ What each part of a frame's drawing took, for measuring from outside (window.raxSections, read by rax/test/fight-perf-app.mjs): the time since the last mark goes to the part that mark began, eased over frames, with the longest since it was last read. Fixed arrays: no garbage.
+  const SECTIONS = ['world', 'things', 'shadows', 'heads', 'bodies+wrist', 'drones', 'rounds', 'hud+card'];
+  const sectionEase = new Float32Array(SECTIONS.length), sectionLong = new Float32Array(SECTIONS.length), sectionNow = new Float32Array(SECTIONS.length);
+  let sectionAt = 0, sectionOn = -1;
+  const section = (i) => {
+    const t = performance.now();
+    if (sectionOn >= 0) sectionNow[sectionOn] += t - sectionAt;
+    if (i === 0) sectionNow.fill(0);
+    if (i < 0) for (let k = 0; k < SECTIONS.length; k++) { sectionEase[k] += (sectionNow[k] - sectionEase[k]) * 0.1; if (sectionNow[k] > sectionLong[k]) sectionLong[k] = sectionNow[k]; }
+    sectionOn = i; sectionAt = t;
+  };
+  globalThis.raxSections = () => {
+    const out = {};
+    SECTIONS.forEach((name, k) => { out[name] = { ms: +sectionEase[k].toFixed(2), longest: +sectionLong[k].toFixed(1) }; });
+    sectionLong.fill(0);
+    return out;
+  };
   const tapecam = new Projector(host.scene), roomParts = [];
   let roomRec = null;
   const wristFaces = new Map();
@@ -2561,16 +2578,9 @@ export async function createView(canvas) {
     const px = (wx * r[0] + wy * r[1] + wz * r[2]) / depth, py = (wx * u[0] + wy * u[1] + wz * u[2]) / depth, k = projector.bend(px, py), wider = projector.card ? projector.stretch || 1 : 1;
     return { x: px * k * projector.sx * wider + (projector.shiftX || 0), y: py * k * projector.sy * wider + (projector.shiftY || 0), depth };
   };
-  // 📼 The tape on the wrist is the whole room drawn a second time, which halved the frame rate while the wrist was up (2026-11-30, @jeffrey: "only 30 fps when … wrist is up"). Where the face stands still on the screen, what was drawn is kept and laid down again, and the room is drawn anew only twenty times a second. Kept in one buffer, grown and never let go, so laying it down makes no garbage.
-  const INSET_REFRESH_MS = 50;
-  const insetKept = { at: -Infinity, n: 0, quad: null, verts: null, uvs: null };
-  const insetStill = (quad) => {
-    const was = insetKept.quad;
-    if (!was) return false;
-    const size = Math.hypot(quad[2].x - quad[0].x, quad[2].y - quad[0].y), give = size * 0.004;
-    for (let i = 0; i < 4; i++) if (Math.abs(quad[i].x - was[i].x) > give || Math.abs(quad[i].y - was[i].y) > give || Math.abs(quad[i].near - was[i].near) > 1e-4) return false;
-    return true;
-  };
+  // 📼 The tape on the wrist is the whole room drawn a second time, which halved the frame rate while it played (2026-11-30, @jeffrey: "only 30 fps when … wrist is up"). It is footage, so it is shown as footage (@jeffrey: "the replay can be more like frame based"): its own camera's picture is drawn twelve times a second and each frame held, while the wrist it is on moves at the full rate; each frame the held picture is laid on the face wherever it is. Held in one buffer, grown and never let go, so it makes no garbage.
+  const TAPE_FPS = 12;
+  const insetKept = { at: -Infinity, n: 0, tall: 0, verts: null, uvs: null };
   function wristTapeInset(pose, live, now, worldTime) {
     const e = projector.eye, scene = host.scene, follow = live.me;
     if (!follow || !e || (e.x - pose.x) * pose.n[0] + (e.y - pose.y) * pose.n[1] + (e.z - pose.z) * pose.n[2] <= 0.01) return; // (seen from behind, or edge on: its back)
@@ -2582,15 +2592,13 @@ export async function createView(canvas) {
     // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
     const tall = live.forward ? 0.70 : wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
     if (tall < 1) { quad[3] = mix(quad[0], quad[3]); quad[2] = mix(quad[1], quad[2]); }
-    const clock = performance.now();
-    if (clock - insetKept.at < INSET_REFRESH_MS && insetKept.n && scene.triangleCount + insetKept.n <= scene.maxTriangles && insetStill(quad)) {
-      const at = scene.triangleCount;
-      scene.vertices.set(insetKept.verts.subarray(0, insetKept.n * 18), at * 18);
-      if (scene.uvs && insetKept.uvs) scene.uvs.set(insetKept.uvs.subarray(0, insetKept.n * 12), at * 12);
-      scene.triangleCount += insetKept.n;
-      return;
-    }
-    const start = scene.triangleCount;
+    const start = scene.triangleCount, clock = performance.now();
+    const held = clock - insetKept.at < 1000 / TAPE_FPS && insetKept.n && insetKept.tall === tall && start + insetKept.n <= scene.maxTriangles;
+    if (held) {
+      scene.vertices.set(insetKept.verts.subarray(0, insetKept.n * 18), start * 18);
+      if (scene.uvs && insetKept.uvs) scene.uvs.set(insetKept.uvs.subarray(0, insetKept.n * 12), start * 12);
+      scene.triangleCount = start + insetKept.n;
+    } else {
     const shot = live.forward
       ? { eye: follow, aim: along(follow, direction(follow.yaw, follow.pitch), 10) }
       : tapeCamera(follow, live);
@@ -2650,11 +2658,7 @@ export async function createView(canvas) {
       if (e.type === 'shot' && e.age < 0.1) fd(muzzleFlare, e.at.x, e.at.y, e.at.z, 0, 0, 1 - e.age * 10);
     }
     for (const part of roomParts) fd(...part); // (the room last: if the tape is more than is taken, it is some of the room that is left out, not who is in it)
-    const end = scene.triangleCount;
-    scene.triangleCount = insetTriangles(scene.vertices, start, end, scene.maxTriangles, quad, { a: tapecam.range.a, b: tapecam.range.b, ground: sky ? sky.slice(0, 3) : rgb(PALETTES[paletteName].sky), lift: projector.marks ? 4 : 0 });
-    // 🌫️ (The card is told how far off each shape is, for what is in focus: the tape is as far off as the face it is on.)
-    if (scene.uvs) { const far = 1 / Math.max(1e-4, (spots[0].depth + spots[2].depth) / 2); for (let t = start; t < scene.triangleCount; t++) { const u = t * 12; scene.uvs[u + 2] = scene.uvs[u + 6] = scene.uvs[u + 10] = far; } }
-    // (Kept for the frames until the next drawing: the buffers grow by half again when too small, and are otherwise reused.)
+    // (This frame of the footage, kept as its camera drew it, before it is laid on the face.)
     const n = scene.triangleCount - start;
     if (!insetKept.verts || insetKept.verts.length < n * 18) insetKept.verts = new Float32Array(Math.ceil(n * 1.5) * 18 + 18);
     insetKept.verts.set(scene.vertices.subarray(start * 18, scene.triangleCount * 18));
@@ -2662,9 +2666,12 @@ export async function createView(canvas) {
       if (!insetKept.uvs || insetKept.uvs.length < n * 12) insetKept.uvs = new Float32Array(Math.ceil(n * 1.5) * 12 + 12);
       insetKept.uvs.set(scene.uvs.subarray(start * 12, scene.triangleCount * 12));
     }
-    if (!insetKept.quad) insetKept.quad = [{}, {}, {}, {}];
-    for (let i = 0; i < 4; i++) Object.assign(insetKept.quad[i], quad[i]);
-    insetKept.n = n; insetKept.at = clock;
+    insetKept.n = n; insetKept.at = clock; insetKept.tall = tall;
+    }
+    const end = scene.triangleCount;
+    scene.triangleCount = insetTriangles(scene.vertices, start, end, scene.maxTriangles, quad, { a: tapecam.range.a, b: tapecam.range.b, ground: sky ? sky.slice(0, 3) : rgb(PALETTES[paletteName].sky), lift: projector.marks ? 4 : 0 });
+    // 🌫️ (The card is told how far off each shape is, for what is in focus: the tape is as far off as the face it is on.)
+    if (scene.uvs) { const far = 1 / Math.max(1e-4, (spots[0].depth + spots[2].depth) / 2); for (let t = start; t < scene.triangleCount; t++) { const u = t * 12; scene.uvs[u + 2] = scene.uvs[u + 6] = scene.uvs[u + 10] = far; } }
   }
   // A white core and four tapered rays, rooted at the animated barrel tip.
   const muzzleFlare = model(({ tri }) => {
@@ -3241,6 +3248,7 @@ export async function createView(canvas) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
       if (canvas.style.filter !== grade) canvas.style.filter = grade;
     }
+    section(0);
     // 🌍 No planet (2026-11-30, @jeffrey: "lets make the planet not a thing anymore"): the world is flat at every height, as a real place needs its skyline to stand where it stands. Only the prompt's globe still bends it, as rax goes in to the prompt or comes out (orbit).
     projector.planet = orbit <= 0 ? 0 :
       TRY.planet ?? (curvature > 0 ? PLANET / curvature : 0);
@@ -3552,6 +3560,7 @@ export async function createView(canvas) {
       if (id !== 'here' && !id.startsWith('grounds ') && !around.some((b) => b.id === id)) {
         grounds.delete(id); tileSets.delete(id);
       }
+    section(1);
     // A thing standing on the ground, drawn where its block stands.
     const scenery = inspectScenery ? { objects: [], screens: [], panels: [] } : null;
     const stand = (object, ox, oz, oy = 0) => {
@@ -3868,6 +3877,7 @@ export async function createView(canvas) {
         rows.slice(0, 5).forEach((row, n) => draw(labelModel(`${row.name.slice(0, 14)}  ${row.k} k  ${row.d} d`), c.x, c.top - 1.4 - n * 1.5 * k, z, 0, 0, 5.5 * k));
       }
     }
+    section(2);
     // 🛵 The bikes nobody is in: parked, or left where someone got out (and falling, if that was in the air), each with its cabin as it is.
     bikes.forEach((b, n) => { if (b[5] < 0) drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, null, b[6]); });
     // Moving bodies cast from their current pose onto any surface below them.
@@ -3897,6 +3907,7 @@ export async function createView(canvas) {
       castBone(a, b);
       castBone(b, c);
     };
+    section(3);
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of heads) {
       const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
@@ -3981,6 +3992,7 @@ export async function createView(canvas) {
     } else wireKept = null;
     const cut = projector.cut; // People are never looked through: a body stays whole.
     projector.cut = null;
+    section(4);
     // 🩸 Ragdolls, gibs, blood and splats (gore.mjs), stepped to now.
     {
       const t = performance.now(), dt = goreAt ? (t - goreAt) / 1000 : 0;
@@ -4144,6 +4156,7 @@ export async function createView(canvas) {
         draw(fleshMade(flesh), flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, false);
       }
     }
+    section(5);
     // 🚁 Those looking on: a quadcopter each, hovering with a small bob,
     // leaning into the way it goes (nose down ahead, banked to the side),
     // its rotors a blur, a light at the front, its name over it.
@@ -4220,6 +4233,7 @@ export async function createView(canvas) {
         1 - k * k,
       );
     }
+    section(6);
     // Rounds: carried forward from the last update by their velocity, with a
     // trail of where they have been (bends at every ricochet) fading behind.
     const live = new Set();
@@ -4545,6 +4559,7 @@ export async function createView(canvas) {
       else if (legendAt) projector.overlay(promptModel, width, height);
       else hudOverlay('controls', promptModel, width, height);
     }
+    section(7);
     // Prompt's profile button has a six-pixel margin, four pixels of padding,
     // and a ten-row font. handleText places row zero one unit above its origin.
     // Match the paper only during its transition. In the room, use the visible viewport.
@@ -7194,7 +7209,7 @@ export async function createView(canvas) {
         }),
       triangles: host.scene.triangleCount,
       drawCalls: 1,
-      cpuMs: performance.now() - start,
+      cpuMs: (section(-1), performance.now() - start),
       gpu,
     };
   }

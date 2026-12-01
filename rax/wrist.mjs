@@ -330,8 +330,13 @@ export function tapeCamera(me, { orbit = 0, boom = 3.2 } = {}) {
 //   (the tape's sky). `lift`: added to each green, which tells the card these
 //   are a screen's pixels (project.mjs). `most`: how many triangles are
 //   taken; the rest are dropped.
+// (Its working room is kept between calls, grown and never let go, so a tape on the wrist makes no garbage frame after frame: 2026-11-30.)
+const inset = { src: new Float32Array(0), order: new Uint32Array(0), key: new Float32Array(0), P: new Float64Array(6 * 12), Q: new Float64Array(6 * 12) };
 export function insetTriangles(v, start, end, max, quad, { a = 1, b = 0.05, from = 0.6, to = 600, ground = null, lift = 0, most = 20000 } = {}) {
-  const n = Math.max(0, Math.min(end - start, most)), src = v.slice(start * 18, (start + n) * 18);
+  const n = Math.max(0, Math.min(end - start, most));
+  if (inset.src.length < n * 18) { inset.src = new Float32Array(Math.ceil(n * 1.5) * 18); inset.order = new Uint32Array(Math.ceil(n * 1.5)); inset.key = new Float32Array(Math.ceil(n * 1.5)); }
+  const src = inset.src;
+  src.set(v.subarray(start * 18, (start + n) * 18));
   const [TL, TR, BR, BL] = quad, A = to / (to - from), B = (to * from) / (to - from);
   let count = start;
   const corner = (x, y, depth, r, g, bl) => {
@@ -350,10 +355,10 @@ export function insetTriangles(v, start, end, max, quad, { a = 1, b = 0.05, from
     count++;
   }
   // Far ones first, by each triangle's farthest corner.
-  const order = new Uint32Array(n), key = new Float32Array(n);
+  const order = inset.order.subarray(0, n), key = inset.key;
   for (let i = 0; i < n; i++) { order[i] = i; key[i] = Math.max(src[i * 18 + 2], src[i * 18 + 8], src[i * 18 + 14]); }
   order.sort((p, q) => key[q] - key[p]);
-  let P = new Float64Array(6 * 12), Q = new Float64Array(6 * 12);
+  let P = inset.P, Q = inset.Q;
   for (let o = 0; o < n; o++) {
     const k = order[o] * 18;
     let m = 3, out = 0, all = true;
@@ -372,7 +377,7 @@ export function insetTriangles(v, start, end, max, quad, { a = 1, b = 0.05, from
         if (ca <= 1) { for (let c = 0; c < 6; c++) Q[q * 6 + c] = P[f + c]; q++; }
         if (ca <= 1 !== cb <= 1) { const t = (1 - ca) / (cb - ca); for (let c = 0; c < 6; c++) Q[q * 6 + c] = P[f + c] + (P[g + c] - P[f + c]) * t; q++; }
       }
-      [P, Q] = [Q, P]; m = q;
+      { const swap = P; P = Q; Q = swap; } m = q;
       if (m < 3) break;
     }
     for (let i = 1; i + 1 < m; i++) {
