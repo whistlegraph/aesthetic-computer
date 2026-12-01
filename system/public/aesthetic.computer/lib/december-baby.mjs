@@ -1,230 +1,134 @@
-// 👶 December Baby, a sign spinner for the prompt's curtain in winter.
-// The baby hops from one thing you can tap to the next: the line to type in,
-// "I'm new", the handle, notepat and the rest. At each one it spins a little
-// sign that names it, then holds it still, pointing. A visitor who is not
-// signed in is shown "I'm new" at every other stop.
+// 🧚 December Baby, the prompt block fairy, on the prompt's curtain in winter.
+// Its body is the curtain's caret: a block in a rainbow ring, with a face.
+// It flits from one thing you can tap to the next (the prompt, "I'm new", the
+// handle, MIMEs, rax, notepat…), taking that thing's shape as it lands: a
+// button, a crosshair, piano keys, an envelope. Its word for the thing drops
+// in loose above it, letter by letter, and a marching dotted line points the
+// way. A visitor who is not signed in is shown "I'm new" at every other stop.
 //
-// Each mood is a KidLisp program, run once into a 1× painting and pasted at
-// 1×, 2× or 3× by screen size. A frame is a few pastes, a sign and a handful
-// of particles. The baby also lights the prompt's glaze: a mood-tinted glow
-// on the glass where it stands, and a ring of light when it is an angel.
+// Faces are KidLisp, run once into 8 × 6 paintings and pasted at 1×, 2× or
+// 3× by screen size; everything else is a few dozen boxes a frame. The fairy
+// also lights the prompt's glaze: a glow of its mood's hue on the glass where
+// it is, and a ring of light when it is an angel.
 
-// 🎨 Pixel art: a 16 × 24 baby. Rows 0–1 are the curl, 2–17 the head, 17–23
-// the onesie. Arms are stubs; the right hand (13, 18) holds the stick.
-const W = 16, H = 24;
-const body = (onesie, trim) => `
-(ink 66 34 48)
-(box 3 2 10 3)
-(box 1 3 14 4)
-(box 0 5 16 10)
-(box 1 13 14 4)
-(box 3 15 10 3)
-(box 3 17 10 7)
-(box 1 17 3 4)
-(box 12 17 3 4)
-(ink 255 214 182)
-(box 4 3 8 1)
-(box 2 4 12 2)
-(box 1 6 14 8)
-(box 2 14 12 2)
-(box 4 16 8 1)
-(box 2 18 1 2)
-(box 13 18 1 2)
-(box 4 22 3 1)
-(box 9 22 3 1)
-(ink 128 78 46)
-(box 4 3 8 1)
-(box 2 4 12 1)
-(box 2 5 1 1)
-(box 13 5 1 1)
-(box 8 2 1 1)
-(box 9 1 1 1)
-(ink ${onesie})
-(box 4 17 8 5)
-(ink ${trim})
-(box 6 18 4 3)
-(box 4 17 8 1)`;
-
-const CHEEKS = (a) => `(ink 255 120 140 ${a})
-(box 2 10 2 2)
-(box 12 10 2 2)`;
-const SMILE = `(ink 120 40 50)
-(box 6 12 1 1)
-(box 7 13 2 1)
-(box 9 12 1 1)`;
-
-// Each mood: its face, the onesie and trim it wears, its hue on the glass.
+// 🙂 Faces, 8 × 6, light on the block's dark glass.
+const FACE_W = 8, FACE_H = 6;
 const MOODS = {
-  happy: { hue: 0.12, face: `(ink 40 26 34)
-(box 4 8 2 2)
-(box 10 8 2 2)
+  happy: { hue: 0.12, face: `(ink 255 255 255)
+(box 1 1 2 2)
+(box 5 1 2 2)
+(box 1 3 1 1)
+(box 6 3 1 1)
+(box 2 4 4 1)` },
+  love: { hue: 0.92, face: `(ink 255 60 160)
+(box 1 1 2 2)
+(box 5 1 2 2)
 (ink 255 255 255)
-(box 4 8 1 1)
-(box 10 8 1 1)
-${CHEEKS(160)}
-${SMILE}` },
-  love: { hue: 0.95, face: `${CHEEKS(190)}
-(ink 235 40 80)
-(box 2 7 2 1)
-(box 5 7 2 1)
-(box 2 8 5 1)
-(box 3 9 3 1)
-(box 4 10 1 1)
-(box 9 7 2 1)
-(box 12 7 2 1)
-(box 9 8 5 1)
-(box 10 9 3 1)
-(box 11 10 1 1)
-(ink 255 170 190)
-(box 2 7 1 1)
-(box 9 7 1 1)
-${SMILE}` },
-  giggle: { hue: 0.15, face: `(ink 40 26 34)
-(box 3 9 1 1)
-(box 4 8 2 1)
-(box 6 9 1 1)
-(box 9 9 1 1)
-(box 10 8 2 1)
-(box 12 9 1 1)
-${CHEEKS(170)}
-(ink 120 40 50)
-(box 6 11 4 3)
-(ink 255 150 160)
-(box 7 13 2 1)
+(box 1 1 1 1)
+(box 5 1 1 1)
+(box 2 4 4 1)` },
+  giggle: { hue: 0.15, face: `(ink 255 255 255)
+(box 0 2 1 1)
+(box 1 1 1 1)
+(box 2 2 1 1)
+(box 5 2 1 1)
+(box 6 1 1 1)
+(box 7 2 1 1)
+(box 2 4 4 2)
+(ink 255 90 150)
+(box 3 5 2 1)` },
+  wonder: { hue: 0.52, face: `(ink 255 255 255)
+(box 1 0 2 3)
+(box 5 0 2 3)
+(box 3 4 2 2)` },
+  shy: { hue: 0.88, face: `(ink 255 255 255)
+(box 2 2 1 1)
+(box 6 2 1 1)
+(box 3 5 2 1)
+(ink 255 90 150)
+(box 0 4 1 1)
+(box 7 4 1 1)` },
+  sleepy: { hue: 0.7, face: `(ink 255 255 255)
+(box 1 2 2 1)
+(box 5 2 2 1)
+(box 3 5 1 1)` },
+  grumpy: { hue: 0.02, face: `(ink 255 255 255)
+(box 0 0 2 1)
+(box 2 1 1 1)
+(box 6 0 2 1)
+(box 5 1 1 1)
+(box 1 2 2 1)
+(box 5 2 2 1)
+(box 2 4 4 1)
+(box 1 5 1 1)
+(box 6 5 1 1)` },
+  crying: { hue: 0.58, face: `(ink 255 255 255)
+(box 0 1 3 1)
+(box 5 1 3 1)
+(box 2 4 4 2)
+(ink 90 200 255)
+(box 1 2 1 3)
+(box 6 2 1 3)` },
+  angel: { hue: 0.5, angel: true, face: `(ink 140 235 255)
+(box 1 1 2 2)
+(box 5 1 2 2)
 (ink 255 255 255)
-(box 6 11 4 1)` },
-  wonder: { hue: 0.52, face: `(ink 40 26 34)
-(box 3 7 3 3)
-(box 10 7 3 3)
-(ink 255 255 255)
-(box 3 7 1 1)
-(box 10 7 1 1)
-(ink 128 78 46)
-(box 3 5 3 1)
-(box 10 5 3 1)
-(ink 120 40 50)
-(box 7 12 2 2)
-(ink 255 140 150)
-(box 7 13 2 1)` },
-  shy: { hue: 0.9, face: `(ink 40 26 34)
-(box 5 9 1 2)
-(box 11 9 1 2)
-(ink 255 100 130 210)
-(box 2 10 3 2)
-(box 11 10 3 2)
-(ink 120 40 50)
-(box 7 13 1 1)
-(box 8 12 1 1)` },
-  sleepy: { hue: 0.7, face: `(ink 40 26 34)
-(box 4 9 2 1)
-(box 10 9 2 1)
-${CHEEKS(110)}
-(ink 120 40 50)
-(box 7 13 2 1)` },
-  grumpy: { hue: 0.02, face: `(ink 128 78 46)
-(box 3 6 2 1)
-(box 5 7 1 1)
-(box 11 6 2 1)
-(box 10 7 1 1)
-(ink 40 26 34)
-(box 4 8 2 2)
-(box 10 8 2 2)
-(ink 255 90 90 130)
-(box 2 10 2 2)
-(box 12 10 2 2)
-(ink 120 40 50)
-(box 6 13 1 1)
-(box 7 12 2 1)
-(box 9 13 1 1)` },
-  crying: { hue: 0.58, face: `(ink 128 78 46)
-(box 3 6 1 1)
-(box 4 5 2 1)
-(box 12 6 1 1)
-(box 10 5 2 1)
-(ink 40 26 34)
-(box 3 8 3 1)
-(box 10 8 3 1)
-(ink 90 180 255)
-(box 4 9 1 4)
-(box 11 9 1 4)
-(ink 120 40 50)
-(box 6 11 4 3)
-(ink 255 150 160)
-(box 7 13 2 1)` },
-  angel: { hue: 0.13, angel: true, onesie: "250 250 255", trim: "255 220 110", face: `(ink 40 26 34)
-(box 4 8 2 1)
-(box 3 9 1 1)
-(box 6 9 1 1)
-(box 10 8 2 1)
-(box 9 9 1 1)
-(box 12 9 1 1)
-${CHEEKS(150)}
-${SMILE}` },
+(box 1 1 1 1)
+(box 5 1 1 1)
+(box 3 4 2 1)` },
 };
 const ORDER = ["love", "giggle", "wonder", "shy", "happy", "sleepy", "grumpy", "crying", "angel"];
 
-// A halo (10 × 3) and wings (36 × 10, up and down), all KidLisp too.
-const HALO = `(ink 255 214 90)
-(box 1 0 8 1)
-(box 0 1 1 1)
-(box 9 1 1 1)
-(box 1 2 8 1)
-(ink 255 250 210)
-(box 2 0 3 1)`;
-// One wing's rows, mirrored for the other; white above, pale blue below,
-// a few darker feather notches.
-const wing = (rows, notches) => {
-  const flip = (list) => list.map(([x, y, w, h]) => [36 - x - w, y, w, h]);
-  const boxes = (list) => list.concat(flip(list)).map((b) => `(box ${b.join(" ")})`).join("\n");
-  const split = rows[0][1] + 3;
-  return `(ink 255 255 255)\n${boxes(rows.filter((r) => r[1] < split))}\n(ink 214 230 255)\n${boxes(rows.filter((r) => r[1] >= split))}\n(ink 160 186 235)\n${boxes(notches)}`;
-};
-const WINGS = [
-  wing([[6, 0, 3, 1], [3, 1, 7, 1], [1, 2, 9, 1], [0, 3, 10, 1], [0, 4, 10, 1], [1, 5, 9, 1], [3, 6, 7, 1], [5, 7, 5, 1]],
-    [[2, 5, 1, 1], [4, 6, 1, 1], [6, 7, 1, 1]]),
-  wing([[6, 2, 4, 1], [3, 3, 7, 1], [1, 4, 9, 1], [0, 5, 10, 1], [0, 6, 9, 1], [1, 7, 7, 1], [3, 8, 4, 1]],
-    [[1, 7, 1, 1], [3, 8, 1, 1], [5, 8, 1, 1]]),
-];
-
-// 🧁 Bake each KidLisp program once into a painting.
+// 🧁 Bake each face once.
 const baked = new Map();
-function bake($, key, w, h, source) {
-  if (!baked.has(key)) {
+function face($, mood) {
+  if (!baked.has(mood)) {
     let picture = null;
-    try { picture = $.painting(w, h, (p) => { p.kidlisp(0, 0, w, h, source); }); } catch {}
-    baked.set(key, picture);
+    try { picture = $.painting(FACE_W, FACE_H, (p) => { p.kidlisp(0, 0, FACE_W, FACE_H, MOODS[mood].face); }); } catch {}
+    baked.set(mood, picture);
   }
-  return baked.get(key);
-}
-function sprite($, mood) {
-  const m = MOODS[mood];
-  return bake($, mood, W, H, body(m.onesie || "222 44 66", m.trim || "255 245 245") + "\n" + m.face);
+  return baked.get(mood);
 }
 
-// 🪧 The tour.
-const HOP = 700, SPIN = 900, HOLD = 2600; // ms
-const state = { at: null, from: null, to: null, target: null, mood: "love", stop: 0, tour: 0, since: 0 };
+// 🎨 The block's glass, tinted after what it is pointing at.
+const GLASS = { signup: [0, 96, 0], login: [0, 0, 128], rax: [0, 40, 60], mail: [60, 20, 40] };
+
+const rainbow = (h) => {
+  const a = (((h % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
+  const [r, g, b] = [[1, f, 0], [q, 1, 0], [0, 1, f], [0, q, 1], [f, 0, 1], [1, 0, q]][Math.floor(a) % 6];
+  return [Math.round(60 + 195 * r), Math.round(60 + 195 * g), Math.round(60 + 195 * b)];
+};
+
+// 🪄 The tour.
+const HOP = 750, SPELL = 700, HOLD = 2600; // ms: flight, the word dropping in, holding
+const state = { at: null, from: null, size: null, fromSize: null, target: null, mood: "love", stop: 0, tour: 0, since: 0 };
 let glowKey = "", lastPaint = 0;
-const labelWidths = new Map();
+const glyphs = new Map(); // a letter's width in MatrixChunky8
 
-function place(target, screen, s) {
-  const b = target.box, w = W * s, h = H * s, gap = 4;
+// The shape a target lends the block: its aspect, kept to about the same area.
+function shapeOf(target, u) {
+  const area = 13 * 15 * u * u;
+  const aspect = target.key === "prompt" ? 13 / 15 : Math.max(0.5, Math.min(3.2, target.box.w / Math.max(1, target.box.h)));
+  const w = Math.round(Math.min(40 * u, Math.sqrt(area * aspect)));
+  return { w, h: Math.max(10 * u, Math.round(area / w)) };
+}
+
+function place(target, screen, size, u) {
+  const b = target.box, gap = 10 * u;
   const centre = b.x + b.w / 2;
-  // Stand beside the target on its outer side (never between "Log in" and
-  // "I'm new"), feet on its baseline.
+  // Float beside the target on its outer side (never between "Log in" and
+  // "I'm new"), level with it.
   let left = centre < screen.width / 2;
-  let x = left ? b.x - w - gap : b.x + b.w + gap;
-  if (x < 2 || x + w > screen.width - 2) { left = !left; x = left ? b.x - w - gap : b.x + b.w + gap; }
-  let y = b.y + b.h - h;
-  if (x < 2 || x + w > screen.width - 2) {
-    // No room beside: stand above it (or below, near the top).
-    x = Math.round(centre - w / 2);
-    y = b.y - h - 14 > 24 ? b.y - h - 14 : b.y + b.h + 14;
+  let x = left ? b.x - size.w - gap : b.x + b.w + gap;
+  if (x < 4 || x + size.w > screen.width - 4) { left = !left; x = left ? b.x - size.w - gap : b.x + b.w + gap; }
+  let y = Math.round(b.y + b.h / 2 - size.h / 2);
+  if (x < 4 || x + size.w > screen.width - 4) {
+    x = Math.round(centre - size.w / 2); // no room beside: above it, or below
+    y = b.y - size.h - gap - 12 > 30 ? b.y - size.h - gap : b.y + b.h + gap + 12;
   }
-  x = Math.max(2, Math.min(screen.width - w - 2, x));
-  // Keep the sign above the head clear of the corner label (SCREEN.md).
-  y = Math.max(30 + 3 * s, Math.min(screen.height - h - 2, y));
-  return { x, y, point: centre < x + w / 2 ? -1 : 1 };
+  x = Math.max(4, Math.min(screen.width - size.w - 4, x));
+  y = Math.max(30, Math.min(screen.height - size.h - 4, y)); // clear of the corner label
+  return { x, y };
 }
 
 function pick(targets, signedOut) {
@@ -237,6 +141,7 @@ function pick(targets, signedOut) {
 }
 
 const ease = (t) => t * t * (3 - 2 * t);
+const lerp = (a, b, t) => a + (b - a) * t;
 
 export function paint($, targets, { signedOut = false } = {}) {
   const { screen, ink } = $;
@@ -244,113 +149,150 @@ export function paint($, targets, { signedOut = false } = {}) {
   lastPaint = now;
   targets = targets.filter((t) => t?.box && t.box.w > 0);
   if (!targets.length) return rest($);
-  const s = screen.height >= 420 && screen.width >= 360 ? 3 : screen.height >= 220 && screen.width >= 220 ? 2 : 1;
+  const u = screen.height >= 420 && screen.width >= 360 ? 3 : screen.height >= 220 && screen.width >= 220 ? 2 : 1;
 
   // Next stop.
-  const phase = now - state.since;
-  if (!state.target || phase > HOP + SPIN + HOLD || !targets.some((t) => t.key === state.target.key)) {
+  if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.key === state.target.key)) {
     const next = pick(targets.filter((t) => t.key !== state.target?.key || targets.length === 1), signedOut) || targets[0];
     state.stop += 1;
-    state.from = state.at || place(next, screen, s);
+    state.fromSize = state.size || shapeOf(next, u);
+    state.from = state.at || place(next, screen, state.fromSize, u);
     state.target = next;
     state.since = now;
     state.mood = next.key === "signup" ? (state.stop % 4 === 0 ? "angel" : "love") : ORDER[state.stop % ORDER.length];
   }
-  state.target = targets.find((t) => t.key === state.target.key) || state.target; // follow moving buttons
-  const to = place(state.target, screen, s);
-  const t = Math.min(1, (now - state.since) / HOP);
-  const dx = to.x - state.from.x, dy = to.y - state.from.y;
-  const dist = Math.hypot(dx, dy);
+  const target = (state.target = targets.find((t) => t.key === state.target.key) || state.target); // follow moving buttons
+  const size = shapeOf(target, u);
+  const to = place(target, screen, size, u);
+  const t = Math.min(1, (now - state.since) / HOP), e = ease(t);
+  const dist = Math.hypot(to.x - state.from.x, to.y - state.from.y);
   const flying = t < 1 && dist > screen.width * 0.4;
-  const lift = t < 1 ? Math.sin(Math.PI * t) * Math.min(28 * s, 10 + dist * 0.25) : 0;
-  const e = ease(t);
-  const mood = t < 1 && flying ? "angel" : state.mood;
+  const mood = flying ? "angel" : state.mood;
   const m = MOODS[mood];
-  const held = now - state.since - HOP; // ms into the sign's turn
-  const bob = t >= 1 ? Math.round(Math.abs(Math.sin(now / (mood === "sleepy" ? 600 : 180))) * (mood === "sleepy" ? 1 : s)) : 0;
-  const x = Math.round(state.from.x + dx * e);
-  const y = Math.round(state.from.y + dy * e - lift - bob);
-  state.at = { x: to.x, y: to.y };
-  if (t >= 1) state.from = to;
+  const w = Math.round(lerp(state.fromSize.w, size.w, e)), h = Math.round(lerp(state.fromSize.h, size.h, e));
+  const lift = Math.sin(Math.PI * t) * Math.min(30 * u, 12 + dist * 0.2);
+  const float = Math.round(Math.sin(now / 420) * 2 * u);
+  const x = Math.round(lerp(state.from.x, to.x, e));
+  const y = Math.round(lerp(state.from.y, to.y, e) - lift + float);
+  state.at = to;
+  state.size = size;
+  if (t >= 1) { state.from = to; state.fromSize = size; }
+  const landed = t >= 1;
 
-  // Wings and halo for the angel.
-  if (m.angel) {
-    const flap = Math.floor(now / (flying ? 90 : 260)) % 2;
-    const wings = bake($, "wings" + flap, 36, 10, WINGS[flap]);
-    if (wings) $.paste(wings, x - 10 * s, y + 12 * s, s);
-  }
-  const picture = sprite($, mood);
-  if (picture) $.paste(picture, x, y, s);
-  if (m.angel) {
-    const halo = bake($, "halo", 10, 3, HALO);
-    if (halo) $.paste(halo, x + 3 * s, y - 3 * s + Math.round(Math.sin(now / 300) * s), s);
-  }
-
-  // 🪧 The sign: up on a stick from the right hand, spun on arrival, then
-  // held, jabbing toward what it names.
-  if (t >= 1) {
-    const label = state.target.label;
-    let lw = labelWidths.get(label);
-    if (lw === undefined) {
-      lw = $.text.box(label, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width;
-      labelWidths.set(label, lw);
-    }
-    const pw = lw + 6, ph = 11;
-    const hx = x + 13 * s + Math.floor(s / 2), hy = y + 18 * s;
-    const top = y - ph - 3 - (m.angel ? 3 * s : 0);
-    ink(150, 104, 64).box(hx, top + ph, Math.max(1, s - 1), hy - top - ph); // stick
-    const spin = Math.max(0, 1 - held / SPIN);
-    const angle = ease(spin) * Math.PI * 4;
-    const face = Math.cos(angle);
-    const jab = spin === 0 ? Math.round(Math.max(0, Math.sin(now / 160)) * 2) * to.point : 0;
-    const cw = Math.max(1, Math.round(pw * Math.abs(face)));
-    let px = Math.round(hx - cw / 2) + jab;
-    px = Math.max(1, Math.min(screen.width - cw - 1, px));
-    const tint = hueRGB(m.hue);
-    if (face > 0) {
-      ink(40, 20, 30).box(px - 1, top - 1, cw + 2, ph + 2);
-      ink(...tint).box(px, top, cw, ph);
-      ink(255, 255, 255, 90).box(px, top, cw, 1);
-      // The arrow's tip, toward the target.
-      const tipX = to.point < 0 ? px - 3 : px + cw;
-      ink(...tint).box(tipX, top + 3, 3, ph - 6).box(to.point < 0 ? tipX - 1 : tipX + 3, top + 4, 1, ph - 8);
-      if (face > 0.8) ink(30, 14, 26).write(label, { x: px + 3, y: top + 2 }, undefined, undefined, false, "MatrixChunky8");
-    } else {
-      ink(40, 20, 30).box(px - 1, top - 1, cw + 2, ph + 2);
-      ink(...tint.map((v) => v * 0.6)).box(px, top, cw, ph);
+  // 🪽 Wings: two thin pairs of light, flapping, behind the block.
+  const flap = Math.abs(Math.sin(now / (flying ? 70 : 160)));
+  const span = (6 + 4 * flap) * u;
+  for (const side of [-1, 1]) {
+    const root = side < 0 ? x : x + w;
+    for (let i = 0; i < 4; i++) {
+      const len = Math.round(span * (1 - i / 4));
+      const wx = side < 0 ? root - len : root;
+      ink(140, 235, 255, 150 - i * 25).box(wx, y + Math.round(h * 0.3) - (i + 1) * u, len, u); // upper wing, swept up
+      if (i < 3) ink(255, 120, 200, 130 - i * 30).box(side < 0 ? root - Math.round(len * 0.7) : root, y + Math.round(h * 0.55) + i * u, Math.round(len * 0.7), u); // lower
     }
   }
 
-  particles($, mood, x, y, s, now);
-  glow($, x + (W * s) / 2, y + (H * s) / 2, m);
+  // ▮ The block: glass tinted after its target, a rainbow ring round it as
+  // the curtain caret wears, and inside, what it is pointing at.
+  const glass = landed && GLASS[target.key] || [18, 14, 36];
+  ink(...glass, 200).box(x, y, w, h);
+  if (landed) interior($, target.key, x, y, w, h, u, now);
+  const ring = 2 * (w + h), seg = 4;
+  const edge = (pos, len, draw) => {
+    for (let k = 0; k < seg; k++) {
+      const a = Math.round((len * k) / seg), b = Math.round((len * (k + 1)) / seg);
+      ink(...rainbow((pos + a) / ring + now / 2400), 235);
+      draw(a, b - a);
+    }
+  };
+  edge(0, w, (a, l) => $.box(x + a, y, l, u));
+  edge(w, h, (a, l) => $.box(x + w - u, y + a, u, l));
+  edge(w + h, w, (a, l) => $.box(x + w - a - l, y + h - u, l, u));
+  edge(2 * w + h, h, (a, l) => $.box(x, y + h - a - l, u, l));
+  const f = face($, mood);
+  if (f) $.paste(f, Math.round(x + w / 2 - (FACE_W * u) / 2), Math.round(y + h / 2 - (FACE_H * u) / 2), u);
+
+  // 😇 An angel wears a rainbow line for a halo.
+  if (m.angel) {
+    const hy = y - 4 * u + Math.round(Math.sin(now / 300) * u);
+    for (let k = 0; k < 6; k++) ink(...rainbow(k / 6 + now / 1200), 230).box(x + Math.round(w * 0.2) + Math.round((w * 0.6 * k) / 6), hy, Math.ceil((w * 0.6) / 6), u);
+  }
+
+  // ✨ Motes falling off the block, in the ring's colours.
+  for (let i = 0; i < 6; i++) {
+    const life = (now / 1600 + i / 6) % 1;
+    const mx = x + (((i * 37 + Math.floor(now / 1600 + i / 6) * 11) % 97) / 97) * w;
+    ink(...rainbow(i / 6 + now / 2400), Math.round(220 * (1 - life))).box(Math.round(mx), Math.round(y + h + life * 18 * u), u, u);
+  }
+
+  // 🔤 The word, loose: letters drop in one by one and bob on their own,
+  // above the block; a marching dotted line runs from the block to the target.
+  if (landed) {
+    const held = now - state.since - HOP;
+    const label = target.label;
+    let lw = 0;
+    const widths = [...label].map((ch) => {
+      let cw = glyphs.get(ch);
+      if (cw === undefined) {
+        cw = $.text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width;
+        glyphs.set(ch, cw);
+      }
+      lw += cw;
+      return cw;
+    });
+    let lx = Math.max(2, Math.min(screen.width - lw - 2, Math.round(x + w / 2 - lw / 2)));
+    const ly = y - 12 - (m.angel ? 5 * u : 2 * u);
+    [...label].forEach((ch, i) => {
+      const since = held - i * (SPELL / Math.max(4, label.length));
+      if (since > 0 && ch !== " ") {
+        const drop = Math.max(0, 1 - since / 180);
+        const bob = Math.round(Math.sin(now / 240 + i * 0.9) * 1.5 - drop * 6);
+        ink(...rainbow(i / 14 + now / 2000)).write(ch, { x: lx, y: ly + bob }, undefined, undefined, false, "MatrixChunky8");
+      }
+      lx += widths[i];
+    });
+    pointer($, x, y, w, h, target.box, now);
+  }
+
+  glow($, x + w / 2, y + h / 2, m);
   $.needsPaint?.();
 }
 
-// ✨ Up to six small marks a frame, by mood.
-function particles($, mood, x, y, s, now) {
+// What the block holds, after its target: keys, a crosshair, an envelope.
+function interior($, key, x, y, w, h, u, now) {
   const { ink } = $;
-  const cx = x + 8 * s;
-  for (let i = 0; i < 6; i++) {
-    const life = ((now / 1400 + i / 6) % 1);
-    const fade = Math.round(255 * (1 - life));
-    const sx = cx + Math.round(Math.sin(i * 2.4 + now / 500) * (6 + life * 10) * s / 2);
-    const rise = y - Math.round(life * 18 * s);
-    if (mood === "love" && i < 4) {
-      ink(255, 80, 120, fade).box(sx, rise, 1, 1).box(sx + 2, rise, 1, 1).box(sx, rise + 1, 3, 1).box(sx + 1, rise + 2, 1, 1);
-    } else if (mood === "sleepy" && i < 3) {
-      ink(200, 200, 255, fade).box(sx + 4 * s, rise, 3, 1).box(sx + 5 * s, rise + 1, 1, 1).box(sx + 4 * s, rise + 2, 3, 1);
-    } else if (mood === "crying" && i < 4) {
-      const fall = y + 12 * s + Math.round(life * 20 * s);
-      ink(90, 180, 255, fade).box(x + (i % 2 ? 11 : 4) * s - Math.round(life * 4 * (i % 2 ? -1 : 1)), fall, 1, 2);
-    } else if (mood === "grumpy" && i < 4) {
-      ink(200, 200, 210, Math.round(fade * 0.6)).box(x + (i % 2 ? 15 : 0) * s, y + 4 * s - Math.round(life * 10 * s), 2, 2);
-    } else if (mood === "wonder" && i === 0) {
-      const blink = Math.floor(now / 300) % 2;
-      if (blink) ink(255, 240, 120).box(x + 17 * s, y, 1, 3 * s).box(x + 17 * s, y + 4 * s, 1, 1);
-    } else if ((mood === "angel" || mood === "giggle" || mood === "happy") && i < 5) {
-      ink(255, 230, 140, fade).box(sx, rise, 1, 1);
-      if (life < 0.4) ink(255, 255, 220, fade).box(sx - 1, rise, 3, 1).box(sx, rise - 1, 1, 3);
+  if (key === "notepat") {
+    const n = Math.max(3, Math.floor(w / (4 * u)));
+    for (let k = 1; k < n; k++) ink(255, 255, 255, 70).box(x + Math.round((w * k) / n), y + u, 1, h - 2 * u);
+    for (let k = 1; k < n; k++) if (k % 3 !== 0) ink(0, 0, 0, 120).box(x + Math.round((w * k) / n) - u, y + u, 2 * u, Math.round(h * 0.45));
+  } else if (key === "rax") {
+    const c = [80, 220, 255, 150 + Math.round(60 * Math.sin(now / 200))];
+    ink(...c).box(x + Math.floor(w / 2), y + u, 1, h - 2 * u).box(x + u, y + Math.floor(h / 2), w - 2 * u, 1);
+  } else if (key === "mail") {
+    const steps = Math.floor(w / (2 * u));
+    for (let k = 0; k < steps; k++) {
+      const d = Math.round((k / steps) * (h / 2));
+      ink(255, 255, 255, 80).box(x + k * u, y + u + d, u, u).box(x + w - (k + 1) * u, y + u + d, u, u);
     }
+  } else if (key === "mimes") {
+    for (let k = 0; k < 5; k++) ink(...rainbow(k / 5 + now / 3000), 70).box(x + Math.round((w * (k + 0.2)) / 5), y + u * 2, Math.max(1, Math.round(w / 8)), h - 4 * u);
+  }
+}
+
+// A marching dotted line from the block's edge to the target's.
+function pointer($, x, y, w, h, b, now) {
+  const near = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const cx = x + w / 2, cy = y + h / 2;
+  const tx = near(cx, b.x, b.x + b.w), ty = near(cy, b.y, b.y + b.h);
+  const sx = near(tx, x, x + w), sy = near(ty, y, y + h);
+  const len = Math.hypot(tx - sx, ty - sy);
+  if (len < 4) return;
+  const step = 3, march = (now / 60) % step;
+  const n = Math.min(40, Math.floor(len / step));
+  for (let k = 0; k < n; k++) {
+    const d = k * step + march;
+    if (d >= len) break;
+    $.ink(255, 255, 255, 90 + Math.round(120 * (k / n))).box(Math.round(sx + ((tx - sx) * d) / len), Math.round(sy + ((ty - sy) * d) / len), 1, 1);
   }
 }
 
@@ -358,8 +300,7 @@ function particles($, mood, x, y, s, now) {
 // angel's (its ring). Sent only when it changes.
 function glow($, cx, cy, m) {
   const { width, height } = $.screen;
-  const r = Math.max(40, H * 3) / height;
-  const value = [cx / width, cy / height, r, (m.angel ? 1 : 0) + m.hue];
+  const value = [cx / width, cy / height, Math.max(40, 72) / height, (m.angel ? 1 : 0) + m.hue];
   const key = value.map((v) => v.toFixed(3)).join();
   if (key === glowKey) return;
   glowKey = key;
@@ -373,13 +314,7 @@ export function rest($) {
   $.send?.({ type: "glaze:glow", content: null });
 }
 
-// Call from sim: if the curtain stopped painting the baby, rest the glow.
+// Call from sim: if the curtain stopped painting the fairy, rest the glow.
 export function sim($) {
   if (glowKey && performance.now() - lastPaint > 300) rest($);
-}
-
-function hueRGB(h) {
-  const k = (n) => (n + h * 6) % 6;
-  const f = (n) => Math.round(255 * (1 - 0.5 * Math.max(0, Math.min(k(n), 4 - k(n), 1))));
-  return [f(5), f(3), f(1)];
 }
