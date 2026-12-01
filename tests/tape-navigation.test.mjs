@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { boot, leave, meta } from "../system/public/aesthetic.computer/disks/video.mjs";
+import { act, boot, leave, meta, receive } from "../system/public/aesthetic.computer/disks/video.mjs";
 import { parse } from "../system/public/aesthetic.computer/lib/parse.mjs";
 
 test("a late tape lookup cannot replace the tape that opened after it", async t => {
@@ -48,4 +48,34 @@ test("direct and prompt tape addresses put the code in the tab title", () => {
     assert.equal(meta(parse(slug, location)).title, "!hso");
   }
   assert.equal(meta(parse("video", location)), undefined);
+});
+
+test("MP4 drags seek and taps toggle playback", t => {
+  const sent = [];
+  const api = { screen: { width: 101, height: 100 }, rec: {}, sound: {}, send: m => sent.push(m) };
+  const event = (type, x, y, pointer = 1) => ({ type, x, y, pointer, is: name => type === name });
+  const input = (...args) => act({ ...api, event: event(...args) });
+  receive(event("tape:mp4-ready"));
+  t.after(() => leave(api));
+
+  input("touch", 20, 30);
+  input("draw", 75, 30);
+  input("lift", 10, 30, 2); // A second finger cannot end the drag.
+  input("draw", 25, 30);
+  input("lift", 24, 30);
+  assert.deepEqual(sent.splice(0).map(m => [m.type, m.content.progress, m.content.scrubEnd]), [
+    ["recorder:present:seek", 0.75, false],
+    ["recorder:present:seek", 0.25, false],
+    ["recorder:present:seek", 0.24, true],
+  ]);
+
+  input("touch", 90, 71); // Pressing the timeline seeks immediately.
+  input("ui:cancel-interactions");
+  assert.deepEqual(sent.splice(0).map(m => [m.content.progress, m.content.scrubEnd]), [
+    [0.9, false], [0.9, true],
+  ]);
+  input("touch", 20, 30);
+  input("draw", 21, 30);
+  input("lift", 21, 30);
+  assert.deepEqual(sent, [{ type: "tape:toggle-play-mp4" }]);
 });

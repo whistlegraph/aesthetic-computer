@@ -80,6 +80,7 @@ let isMp4Tape = false;
 let mp4Playing = true; // best-effort autoplay starts playing
 let mp4Progress = 0; // 0-1, from bios tape:playback-progress
 let mp4BackBtn = null; // Back-to-chat/prompt button for MP4 tapes
+let mp4Grab = null;
 
 // Tape info from bios
 let tapeInfo = null; // { frameCount, totalDuration, hasAudio }
@@ -477,6 +478,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
   isMp4Tape = false;
   mp4Playing = true;
   mp4Progress = 0;
+  mp4Grab = null;
   mp4BackBtn = null;
   isSynthTape = false;
   synthAuto = false;
@@ -774,7 +776,7 @@ function paint({
   // underlay, so here we just draw the lightweight overlay — a pause glyph
   // when paused, a thin progress bar, and a Back button. No frame UI.
   if (isMp4Tape) {
-    if (!mp4Playing) {
+    if (!mp4Playing && !mp4Grab?.seeking) {
       ink(255, 200).write("||", { center: "xy" });
       ink(255, 75).box(0, 0, screen.width, screen.height, "inline");
     }
@@ -783,6 +785,8 @@ function paint({
     const barY = screen.height - CONTROL_RAIL_HEIGHT - barH;
     ink(255, 40).box(0, barY, screen.width, barH);
     ink(255, 200, 0).box(0, barY, Math.floor(mp4Progress * screen.width), barH);
+    const headX = Math.round(mp4Progress * (screen.width - 3));
+    ink(255, 225, 90).box(headX, barY - 2, 3, barH + 4);
 
     if (!mp4BackBtn) {
       mp4BackBtn = new ui.TextButton("Back", { left: 6, bottom: 6, screen });
@@ -1907,11 +1911,13 @@ function act({
     return; // Exit early if a system message was handled
   }
 
-  // 📼 Video-backed tape (kind:"mp4") input: Back button exits, a tap
-  // anywhere else toggles the DOM <video> play/pause (also satisfies the
-  // user-gesture requirement if autoplay was blocked).
+  // A tap toggles playback. Drag the picture or press the timeline to seek.
   if (isMp4Tape) {
-    if (mp4BackBtn) {
+    if (e.type?.startsWith("tape:mp4-") || e.is("tape:playback-progress")) {
+      receive(e);
+      return;
+    }
+    if (!mp4Grab && mp4BackBtn) {
       let handledBack = false;
       mp4BackBtn.act(e, {
         push: () => {
@@ -1923,9 +1929,32 @@ function act({
       if (handledBack) return;
       if (mp4BackBtn.down) return; // Swallow the press that's on the button.
     }
-    if (e.is("touch")) {
-      send({ type: "tape:toggle-play-mp4" });
+    const seek = (x, end = false) => {
+      if (Number.isFinite(x)) {
+        mp4Progress = Math.max(0, Math.min(1, x / Math.max(1, screen.width - 1)));
+      }
+      send({
+        type: "recorder:present:seek",
+        content: { progress: mp4Progress, scrubbing: !end, scrubEnd: end },
+      });
       triggerRender();
+    };
+    if (e.is("touch") && !mp4Grab) {
+      const onTimeline = Math.abs(e.y - (screen.height - CONTROL_RAIL_HEIGHT - 1)) <= 6;
+      mp4Grab = { pointer: e.pointer, startX: e.x, seeking: onTimeline };
+      if (onTimeline) seek(e.x);
+    } else if (mp4Grab && e.is("ui:cancel-interactions")) {
+      if (mp4Grab.seeking) seek(undefined, true);
+      mp4Grab = null;
+    } else if (mp4Grab && e.pointer === mp4Grab.pointer) {
+      if (e.is("draw") && (mp4Grab.seeking || Math.abs(e.x - mp4Grab.startX) > 2)) {
+        mp4Grab.seeking = true;
+        seek(e.x);
+      } else if (e.is("lift")) {
+        if (mp4Grab.seeking) seek(e.x, true);
+        else send({ type: "tape:toggle-play-mp4" });
+        mp4Grab = null;
+      }
     }
     return;
   }
@@ -3663,7 +3692,7 @@ function receive(e) {
   // 📼 MP4-tape playback callbacks (kind:"mp4" video-backed tapes).
   if (e.is("tape:mp4-ready")) {
     isMp4Tape = true;
-    mp4Playing = true;
+    mp4Playing = e.content?.playing ?? true;
     requestPaint();
     return true;
   }
@@ -3679,7 +3708,7 @@ function receive(e) {
   }
   if (e.is("tape:playback-progress") && isMp4Tape) {
     const p = e.content?.progress;
-    if (typeof p === "number") {
+    if (typeof p === "number" && !mp4Grab?.seeking) {
       mp4Progress = p;
       requestPaint();
     }
@@ -3940,6 +3969,7 @@ function leave({ send, rec }) {
   scrubAudioSpeed = 1;
   isMp4Tape = false;
   mp4BackBtn = null;
+  mp4Grab = null;
   synthAuto = false;
   autoScript = null;
   autoSeg = null;

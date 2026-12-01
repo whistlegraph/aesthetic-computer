@@ -13706,7 +13706,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       };
 
       video.ontimeupdate = () => {
-        if (!video.duration) return;
+        if (mp4PlaybackVideo !== video || !video.duration) return;
         currentTapePosition = video.currentTime / video.duration;
         send({
           type: "tape:playback-progress",
@@ -13717,6 +13717,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       video.onerror = () => {
         console.error("📼 MP4 tape failed to load:", mp4Url);
         send({ type: "tape:error", content: "MP4 tape failed to load" });
+      };
+      video.onplay = video.onpause = () => {
+        if (mp4PlaybackVideo === video) {
+          send({ type: video.paused ? "tape:mp4-paused" : "tape:mp4-playing" });
+        }
       };
 
       stopTapePlayback = () => {
@@ -13734,16 +13739,21 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           video.muted = true; // Web Audio owns the soundtrack from here.
         }
       };
+      let resumeAfterDrag = null;
       seekTapePlayback = (
         progress,
         { scrubbing = false, scrubEnd = false, speedScrub = false } = {},
       ) => {
         if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+        if (scrubbing && !speedScrub && resumeAfterDrag === null) {
+          resumeAfterDrag = !video.paused;
+          pauseTapePlayback();
+        }
         const clamped = Math.max(0, Math.min(1, progress));
         currentTapePosition = clamped;
         const t = clamped * video.duration;
         if (
-          (speedScrub || scrubbing) &&
+          speedScrub &&
           !scrubEnd &&
           typeof video.fastSeek === "function"
         ) {
@@ -13752,6 +13762,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           video.fastSeek(t);
         } else {
           video.currentTime = t;
+        }
+        if (scrubEnd && resumeAfterDrag !== null) {
+          if (resumeAfterDrag) resumeTapePlayback();
+          resumeAfterDrag = null;
+          return;
         }
         if (
           !speedScrub &&
@@ -13798,7 +13813,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         });
       });
 
-      send({ type: "tape:mp4-ready", content: { mp4Url } });
+      send({ type: "tape:mp4-ready", content: { mp4Url, playing: !video.paused } });
       return;
     }
 
@@ -13808,10 +13823,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (!video) return;
       if (video.paused) {
         resumeTapePlayback?.();
-        send({ type: "tape:mp4-playing" });
       } else {
         pauseTapePlayback?.();
-        send({ type: "tape:mp4-paused" });
       }
       return;
     }
