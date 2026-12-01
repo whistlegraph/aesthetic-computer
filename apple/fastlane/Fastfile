@@ -113,7 +113,8 @@ platform :ios do
       export_method: "app-store",
       export_team_id: TEAM,
       xcargs: AUTH_XCARGS,
-      export_xcargs: AUTH_XCARGS,
+      # (No export_xcargs: fastlane 2.239 carries xcargs' -allowProvisioningUpdates and key flags into the export
+      # itself, and xcodebuild refuses -authenticationKeyPath given twice, 2026-12-01.)
       output_directory: File.dirname(IPA),
       output_name: File.basename(IPA, ".ipa"),
     )
