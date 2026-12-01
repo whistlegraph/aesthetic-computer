@@ -7196,13 +7196,16 @@ function paint($) {
     const isWinter = month === 11 || month === 0 || month === 1; // Dec, Jan, Feb
     if (isWinter && screen.height >= 120) {
       const live = (b) => b && !b.btn.disabled && b.btn.box;
-      const caret = $.system.prompt.input?.prompt?.pos?.(undefined, true);
       const targets = [];
       const add = (key, label, box) => box && targets.push({ key, label, box });
       add("signup", "sign up!", live(signup));
       add("login", "log in", live(login));
       add("profile", "your page", live(profile));
-      if (caret?.x !== undefined) add("type", "type here", { x: caret.x, y: caret.y, w: caret.w || 6, h: caret.h || 10 });
+      // The curtain's own caret: the prompt, where every word starts.
+      if (caretRect && performance.now() - caretRect.at < 500) add("prompt", "type a word", caretRect);
+      if (curtainIdle && mimeBox) add("mimes", "MIMEs", mimeBox);
+      if (raxBtn?.box) add("rax", "enter rax", raxBtn.box);
+      add("mail", "mail", mailBtn?.box);
       add("notepat", "play notes", live(notepatBtn));
       add("give", "support AC", live(subscribersBtn));
       add("commit", "what's new", live(commitBtn));
