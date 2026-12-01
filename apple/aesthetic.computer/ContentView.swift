@@ -335,7 +335,9 @@ final class BootStatus: ObservableObject {
                  decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
                  initiatedBy frame: WKFrameInfo,
                  type: WKMediaCaptureType) async -> WKPermissionDecision {
-        return origin.protocol == "https" && origin.host == "aesthetic.computer" ? .prompt : .deny
+        // 🎙️ AC's own pages are granted the mic and camera outright: macOS asks once, for the app, and
+        // WebKit never asks again on each load (2026-11-30, @jeffrey: "only ask for allow mic once").
+        return origin.protocol == "https" && ["aesthetic.computer", "rax.ac", "prompt.ac"].contains(origin.host) ? .grant : .deny
     }
 
     // MARK: navigation

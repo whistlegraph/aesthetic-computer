@@ -13,6 +13,7 @@
 //        to be finished, with `queued` more waiting behind it
 export const QUIET_MS = 160;
 export const STALL_MS = 50;
+export const FRAME_RING = 600; // (ten seconds at 60)
 const TYPES = new Set(['welcome', 'role', 'presence', 'handle-history', 'braincells', 'chalk', 'chalk-ops',
   'dev-log', 'pong', 'identity', 'objects', 'jobs', 'build-accepted', 'build-result', 'snapshot']);
 
@@ -43,6 +44,10 @@ export class Stalls {
     this.gpuWorst = 0; // The slowest frame of a slow run on the card, and when the run began.
     this.gpuQueued = 0;
     this.gpuAt = 0;
+    // 🎞️ Every frame, not only the stalls: the gap before it and what the frame before it cost, five numbers a frame in one fixed ring (no garbage), read by `frames()` for a slow stretch that never stalls (2026-11-30: thirty a second as the heads came).
+    this.ring = new Float32Array(FRAME_RING * 5);
+    this.ringAt = 0;
+    this.ringCount = 0;
   }
   // Count a row and queue it: a stall during a dead socket is still reported.
   record(row) {
@@ -110,6 +115,12 @@ export class Stalls {
       row.cause = cause(row);
       this.record(row);
     }
+    if (watching && this.watched && gap > 0) {
+      const i = (this.ringAt % FRAME_RING) * 5, r = this.ring;
+      r[i] = gap; r[i + 1] = this.work; r[i + 2] = this.render; r[i + 3] = this.predict; r[i + 4] = this.message;
+      this.ringAt++;
+      this.ringCount = Math.min(FRAME_RING, this.ringCount + 1);
+    }
     this.lastAt = at;
     this.watched = watching;
     if (!watching) this.quietWatched = false;
@@ -123,6 +134,19 @@ export class Stalls {
     this.work = work;
     this.render = render;
     this.predict = predict;
+  }
+  // 🎞️ The last `n` frames watched, summed up: how far apart they came, what they cost, and for those over `slow` ms what the time went to (as a stall's cause is found). Made only when asked.
+  frames(n = 300, slow = 25) {
+    const count = Math.min(n, this.ringCount), cols = [[], [], [], [], []], causes = {};
+    for (let k = 0; k < count; k++) {
+      const i = ((this.ringAt - 1 - k + FRAME_RING * 4) % FRAME_RING) * 5;
+      for (let c = 0; c < 5; c++) cols[c].push(this.ring[i + c]);
+      const gap = this.ring[i];
+      if (gap > slow) { const why = cause({ gap, work: this.ring[i + 1], render: this.ring[i + 2], message: this.ring[i + 4] }); causes[why] = (causes[why] || 0) + 1; }
+    }
+    const sum = (list) => { const s = [...list].sort((a, b) => a - b), at = (q) => +(s[Math.min(s.length - 1, Math.floor(s.length * q))] || 0).toFixed(1); return { p50: at(0.5), p95: at(0.95), max: at(1) }; };
+    const [gap, work, render, predict, message] = cols;
+    return { frames: count, fps: count ? +(1000 / (gap.reduce((a, b) => a + b, 0) / count)).toFixed(1) : 0, slow: gap.filter((g) => g > slow).length, gap: sum(gap), work: sum(work), render: sum(render), predict: sum(predict), message: sum(message), causes };
   }
   // One short line for the fps readout.
   note() {

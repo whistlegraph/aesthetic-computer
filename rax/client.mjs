@@ -4208,6 +4208,8 @@ const AGENT = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit
   : /chrome|chromium|crios/i.test(navigator.userAgent) ? 'chrome'
   : /safari/i.test(navigator.userAgent) ? 'safari' : 'other';
 const stalls = new Stalls({ send: (m) => send(m) });
+// 🎞️ The last few seconds of frames, summed (stalls.mjs frames): for measuring from outside, as a test or an agent does. Reading it costs only the call.
+window.raxFrames = (n, slow) => stalls.frames(n, slow);
 const corrections = { count: 0, sum: 0, max: 0 };
 function applyPrediction() {
   if (!prediction) return;
