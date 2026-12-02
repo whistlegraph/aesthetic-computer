@@ -1,3 +1,35 @@
+import { parseArgs } from "node:util";
+
+export const sendUsage = "usage: imsg send --to <name|handle> [--media <path>] [--link-preview <url>] [--decorated <style>] [--] [text]";
+
+export function parseSendArgs(args) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      help: { type: "boolean", short: "h" },
+      to: { type: "string", multiple: true },
+      media: { type: "string" },
+      "link-preview": { type: "string" },
+      decorated: { type: "string" },
+      "expected-title": { type: "string" },
+      "media-transport": { type: "string" },
+    },
+  });
+  if (values.help) return { help: true };
+  const to = values.to?.[0]?.trim();
+  if (values.to?.length !== 1 || !to || to.startsWith("-")) {
+    throw new Error("imsg send requires exactly one explicit --to <name|handle>");
+  }
+  const body = positionals.join(" ").trim();
+  const { media, decorated, "link-preview": linkPreview } = values;
+  if (!media && !linkPreview && !body) throw new Error(sendUsage);
+  if (decorated && (media || linkPreview)) {
+    throw new Error("--decorated applies to a text message only");
+  }
+  return { to, media, decorated, linkPreview, body };
+}
+
 export function chooseMessagesRoute(handles, latest = null) {
   const configured = (handles || []).map(String).filter(Boolean);
   if (!configured.length) throw new Error("recipient has no Messages handles");

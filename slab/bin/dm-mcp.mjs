@@ -407,6 +407,12 @@ async function toolSend({
     const { stdout: resolved } = await runImsg(["resolve", ...toArgs], machine, { timeoutMs: 30000 });
     const rcpt = JSON.parse(resolved);
     // A decorated message is typed into Messages.app and walked character by
+    // A remote Mac may still have the older parser. Never pass flag-like body
+    // text to that parser, which could consume it as a routing option.
+    if (hasDistinctText && message.startsWith("-") && !rcpt.literalSendText) {
+      throw new Error("Update the iMessage helper on the sending Mac to send text beginning with a dash");
+    }
+    const bodyArgs = rcpt.literalSendText ? ["--", message] : [message];
     // character with Format-menu text effects (imsg.mjs sendDecorated). The
     // preview shows exactly which decoration each character will get.
     let decor = null;
@@ -442,10 +448,10 @@ async function toolSend({
     // it; do not emit a duplicate plain bubble.
     if (hasDistinctText && decor) {
       // ~0.4 s per decorated character plus the app round-trip.
-      const { stdout } = await runImsg(["send", message, "--decorated", String(decorated), ...toArgs], machine, { timeoutMs: 180000 });
+      const { stdout } = await runImsg(["send", "--decorated", String(decorated), ...toArgs, ...bodyArgs], machine, { timeoutMs: 180000 });
       receipts.push(JSON.parse(stdout.trim()));
     } else if (hasDistinctText) {
-      const { stdout } = await runImsg(["send", message, ...toArgs], machine, { timeoutMs: 30000 });
+      const { stdout } = await runImsg(["send", ...toArgs, ...bodyArgs], machine, { timeoutMs: 30000 });
       receipts.push({ kind: "text", ...JSON.parse(stdout.trim()) });
     }
     for (const receipt of receipts) {

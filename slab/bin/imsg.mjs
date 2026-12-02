@@ -20,7 +20,7 @@
 //   imsg search <text> full-text search; optional --to and --limit
 //   imsg index         incrementally refresh the private local FTS index
 //   imsg use <name>    switch the notification/default contact safely
-//   imsg send <text>   send to an explicitly selected contact via Messages.app
+//   imsg send --to <name|handle> <text>   send to an explicitly selected contact via Messages.app
 //                      (--media <path> attaches a file, --link-preview <url>,
 //                      --decorated <style> animates the type — see `styles`)
 //   imsg styles [<style> <text>]  decorated styles; with text, the per-character plan
@@ -42,7 +42,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname, basename } from "node:path";
-import { chooseMessagesRoute, classifyMessagesDelivery, classifyMessagesAttachment } from "../lib/imessage-send-routing.mjs";
+import { parseSendArgs, sendUsage, chooseMessagesRoute, classifyMessagesDelivery, classifyMessagesAttachment } from "../lib/imessage-send-routing.mjs";
 
 const HOME = homedir();
 const CONFIG_PATH =
@@ -1349,45 +1349,18 @@ try {
       const ti = rest.indexOf("--to");
       const toArg = ti >= 0 ? rest[ti + 1] : rest[0];
       const rcpt = resolveRecipient(cfg, toArg);
-      print({ displayName: rcpt.displayName });
+      print({ displayName: rcpt.displayName, handle: rcpt.handles[0], literalSendText: true });
       break;
     }
     case "send": {
+      const parsed = parseSendArgs(rest);
+      if (parsed.help) {
+        console.log(sendUsage);
+        break;
+      }
+      const { to: toArg, media, linkPreview, decorated, body } = parsed;
       const cfg = loadConfig();
-      if (!cfg) {
-        console.error(`No contact configured. Edit ${CONFIG_PATH}`);
-        process.exit(1);
-      }
-      // Optional `--to <name|handle>` selects a contact; default otherwise.
-      // `--media <path>` sends a file, `--link-preview <url>` sends a URL for
-      // Messages to unfurl; anything left over is the plain text body.
-      const args = [...rest];
-      const take = (flag) => {
-        const i = args.indexOf(flag);
-        if (i < 0) return null;
-        const value = args[i + 1];
-        args.splice(i, 2);
-        return value ?? null;
-      };
-      const toArg = take("--to");
-      const media = take("--media");
-      const linkPreview = take("--link-preview");
-      const decorated = take("--decorated");
-      // dm-mcp.mjs guards the recipient before it calls us; the UI transport it
-      // once needed is gone, so the flag is accepted and ignored.
-      take("--expected-title");
-      take("--media-transport");
-      const body = args.join(" ").trim();
-      if (!media && !linkPreview && !body) {
-        console.error(
-          "usage: imsg send <text> [--to <name|handle>] [--media <path>] [--link-preview <url>] [--decorated <style>]",
-        );
-        process.exit(1);
-      }
-      if (decorated && (media || linkPreview)) {
-        console.error("--decorated applies to a text message only");
-        process.exit(1);
-      }
+      if (!cfg) throw new Error(`No contact configured. Edit ${CONFIG_PATH}`);
       // Every branch prints a JSON receipt — dm-mcp.mjs parses stdout, and an
       // empty one read as "Unexpected end of JSON input", i.e. a sent message
       // reported as a failure.
@@ -1462,7 +1435,7 @@ try {
       break;
     default:
       console.error(
-        "usage: imsg status|chats [N]|read [N] [--to <name|handle>]|search <text> [--to <name|handle>] [--limit N]|index [--all] [--rebuild]|use <contact>|ack|resolve [--to] <name|handle>|send <text> [--to <name|handle>] [--media <path>] [--link-preview <url>] [--decorated <style>]|styles [<style> <text>]|react <kind> --to <name|handle>|tail|open|config",
+        "usage: imsg status|chats [N]|read [N] [--to <name|handle>]|search <text> [--to <name|handle>] [--limit N]|index [--all] [--rebuild]|use <contact>|ack|resolve [--to] <name|handle>|send --to <name|handle> <text> [--media <path>] [--link-preview <url>] [--decorated <style>]|styles [<style> <text>]|react <kind> --to <name|handle>|tail|open|config",
       );
       process.exit(1);
   }

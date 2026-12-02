@@ -1385,8 +1385,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func replyImsg() {
         let alert = NSAlert()
-        alert.messageText = "Reply"
-        alert.informativeText = "Send an iMessage to your configured contact."
+        let target = ShellRunner.run(Paths.imsgHelper, args: ["resolve"], timeout: 3)
+        guard target.status == 0,
+              let contact = try? JSONSerialization.jsonObject(with: Data(target.output.utf8)) as? [String: Any],
+              let name = contact["displayName"] as? String,
+              let handle = contact["handle"] as? String, !handle.isEmpty else {
+            alert.messageText = "Couldn’t resolve the iMessage recipient."
+            alert.runModal()
+            return
+        }
+        alert.messageText = "Reply to \(name)"
+        alert.informativeText = handle
         alert.addButton(withTitle: "Send")
         alert.addButton(withTitle: "Cancel")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
@@ -1396,7 +1405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        ShellRunner.runAsync(Paths.imsgHelper, args: ["send", text])
+        ShellRunner.runAsync(Paths.imsgHelper, args: ["send", "--to", handle, "--", text])
     }
 
     @objc func openImsgConfig() {

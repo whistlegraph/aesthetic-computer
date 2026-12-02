@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
+  parseSendArgs,
   classifyMessagesAttachment,
   conversationTitleMatches,
   isMessagesComposerEmpty,
@@ -9,6 +12,44 @@ import {
   classifyMessagesDelivery,
   shouldRetryViaSms,
 } from "../lib/imessage-send-routing.mjs";
+
+test("the CLI handles send --help and missing recipients before loading a contact", () => {
+  const cli = fileURLToPath(new URL("../bin/imsg.mjs", import.meta.url));
+  // /dev/null is never a usable contact config, even if argument validation regresses.
+  const env = { ...process.env, SLAB_IMSG_CONFIG: "/dev/null" };
+  const run = (...args) => spawnSync(process.execPath, [cli, "send", ...args], { env, encoding: "utf8" });
+  const help = run("--help");
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /^usage: imsg send --to /);
+  const missingRecipient = run("hello");
+  assert.equal(missingRecipient.status, 1);
+  assert.match(missingRecipient.stderr, /explicit --to/);
+});
+
+test("send help never produces a delivery request", () => {
+  for (const args of [["--help"], ["-h"], ["--to", "test", "--help"]]) {
+    assert.deepEqual(parseSendArgs(args), { help: true });
+  }
+});
+
+test("every send requires one explicit recipient and recognized options", () => {
+  for (const args of [
+    ["hello"], ["--media", "photo.png"], ["--link-preview", "https://example.org"],
+    ["--decorated", "nod", "hi"], ["hello", "--to"], ["--to", " ", "hi"],
+    ["--to", "one", "--to", "two", "hi"], ["--to", "one", "--hlep"],
+    ["--to", "--media", "file"], ["--to=test"], ["--", "--help"],
+  ]) assert.throws(() => parseSendArgs(args), Error, JSON.stringify(args));
+});
+
+test("explicitly addressed sends preserve text, options and literal flag-like bodies", () => {
+  assert.equal(parseSendArgs(["one", "two", "--to", "test"]).body, "one two");
+  assert.deepEqual(parseSendArgs(["--decorated", "nod", "--to", "test", "--", "--to", "other"]), {
+    to: "test", media: undefined, linkPreview: undefined, decorated: "nod", body: "--to other",
+  });
+  assert.equal(parseSendArgs(["--to", "test", "--", "--help"]).body, "--help");
+  assert.equal(parseSendArgs(["--media", "a b.png", "--to", "test"]).media, "a b.png");
+  assert.equal(parseSendArgs(["--link-preview", "https://example.org", "--to", "test"]).linkPreview, "https://example.org");
+});
 
 test("routes an RCS conversation through the Messages RCS account", () => {
   assert.deepEqual(
