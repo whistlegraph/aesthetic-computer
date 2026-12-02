@@ -1276,13 +1276,12 @@ final class MenuBandPopoverViewController: NSViewController {
         instrumentPicker.widthAnchor.constraint(equalTo: stack.widthAnchor,
                                                 constant: -16).isActive = true
 
-        // Under-board row: [ABC][Air ……]  ·  [Juke][🎧][⏺]
-        underBoardRow.addArrangedSubview(abcCheckbox)
-#if !MAC_APP_STORE
+        // Under-board row: [Air ……]  ·  [Juke][🎧][⏺]. The ABC toggle left
+        // the popover 2026-12-01; the layer itself (abcLayerEnabled) stays.
+        // Air is noise on Menu Band's own engine, so the store build has it too.
         if let menuBand {
             underBoardRow.addArrangedSubview(MenuBandAirView(control: menuBand.ambientAir))
         }
-#endif
         let underBoardSpacer = NSView()
         underBoardSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         underBoardRow.addArrangedSubview(underBoardSpacer)
