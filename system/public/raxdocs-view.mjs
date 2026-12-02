@@ -149,3 +149,8 @@ inspect();
 refresh();
 setInterval(refresh, 30000);
 document.addEventListener("visibilitychange", refresh);
+
+// The manual is usable even while its map feed is offline.
+if (window === window.top) {
+  window.webkit?.messageHandlers?.iOSApp?.postMessage(JSON.stringify({ type: "boot:ready" }));
+}
