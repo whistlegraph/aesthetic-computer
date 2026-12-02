@@ -126,7 +126,7 @@ function place(target, screen, size, u) {
 const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function paint($, targets) {
+export function paint($, targets, home) {
   const { screen, ink } = $;
   const now = performance.now();
   lastPaint = now;
@@ -143,8 +143,8 @@ export function paint($, targets) {
     state.saying = lines[visit % lines.length];
     visits.set(next.key, visit + 1);
     state.stop += 1;
-    state.fromSize = state.size || shapeOf(next, u);
-    state.from = state.at || place(next, screen, state.fromSize, u);
+    state.fromSize = state.size || home || shapeOf(next, u);
+    state.from = state.at || home || place(next, screen, state.fromSize, u);
     state.target = next;
     state.since = now;
     state.mood = next.key === "signup" ? (state.stop % 4 === 0 ? "angel" : "love") : ORDER[state.stop % ORDER.length];
@@ -158,8 +158,8 @@ export function paint($, targets) {
   const mood = flying ? "angel" : state.mood;
   const m = MOODS[mood];
   const w = Math.round(lerp(state.fromSize.w, size.w, e)), h = Math.round(lerp(state.fromSize.h, size.h, e));
-  const lift = Math.sin(Math.PI * t) * Math.min(30 * u, 12 + dist * 0.2);
-  const float = Math.round(Math.sin(now / 420) * 2 * u);
+  const lift = Math.sin(Math.PI * t) * Math.min(state.from.y * 0.5, 30 * u, 12 + dist * 0.2);
+  const float = Math.round(Math.sin(now / 420) * 2 * u * e);
   const x = Math.round(lerp(state.from.x, to.x, e));
   const y = Math.round(lerp(state.from.y, to.y, e) - lift + float);
   state.at = to;
@@ -322,8 +322,8 @@ function glow($, cx, cy, m) {
 
 // The curtain is gone: turn the glass's glow off.
 export function rest($) {
-  if (!glowKey) return;
   state.at = state.size = state.target = null;
+  if (!glowKey) return;
   glowKey = "";
   $.send?.({ type: "glaze:glow", content: null });
 }

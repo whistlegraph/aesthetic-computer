@@ -55,8 +55,9 @@ try {
         if (!cursor || cursor !== window.entryReticle || cursor.hidden || getComputedStyle(cursor).opacity !== '1')
           throw Error('the sheet lost its original reticle during flight');
       }
-      const bounds = document.querySelector('#rax-sheet-reticle')?.getBoundingClientRect();
-      const center = bounds?.width ? [bounds.left + bounds.width / 2, bounds.top + bounds.height / 2] : [innerWidth / 2, innerHeight / 2];
+      const grid = window.acFrameGrid, weight = window.acRaxSheet.cornerWeight;
+      const center = [innerWidth / 2 + weight * (grid.left + (grid.width - 22) * grid.pixel - innerWidth / 2),
+        innerHeight / 2 + weight * (grid.top + (grid.height - 22) * grid.pixel - innerHeight / 2)];
       return { opacity, center, open: guest.style.pointerEvents === 'auto' };
     });
     const data = cdp ? (await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, fromSurface: true })).data
@@ -76,9 +77,9 @@ try {
     await page.clock.runFor(16);
     await sample(ms);
   }
-  assert.ok(frames[0].opacity > 0.99 && frames.at(-1).open && frames.at(-1).opacity === 0, 'reticle click must complete the handoff');
+  assert.ok(frames[0].opacity > 0.99 && frames.at(-1).open && frames.at(-1).opacity === 0, 'clicking the folded corner must open Rax');
   for (let i = 1; i < frames.length; i++) assert.ok(frames[i].opacity <= frames[i - 1].opacity, 'paper reappeared during entry');
-  assert.equal(await page.evaluate(() => window.transitionInputFocus), 0, 'crosshair click opened the Prompt editor');
+  assert.equal(await page.evaluate(() => window.transitionInputFocus), 0, 'clicking the fold opened the Prompt editor');
   await page.evaluate(() => history.back());
   const exitStart = frames.length;
   for (let i = 1; i <= 60; i++) {

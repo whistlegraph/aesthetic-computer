@@ -46,17 +46,65 @@ const stage = () => document.getElementById("aesthetic-computer");
 let mimeUp = false; // The mime feed is off its slot: the crosshair is the curtain's, not the feed's.
 addEventListener("ac:mime-sheet", (e) => { mimeUp = !!e.detail?.up; placeCursor(); });
 let cursor, entryVisible = false, near = false, gameAim = null, returnFrom = null, cursorInk = "";
+let fold, caretHome;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+function drawFold() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 192;
+  c.setAttribute("aria-hidden", "true");
+  Object.assign(c.style, { position: "fixed", zIndex: "1000", pointerEvents: "none", display: "none" });
+  const ctx = c.getContext("2d");
+  // The turned-back tip bows toward the paper. Light rolls across its underside.
+  ctx.beginPath();
+  ctx.moveTo(0, 192);
+  ctx.bezierCurveTo(39, 159, 85, 140, 100, 109);
+  ctx.bezierCurveTo(128, 69, 166, 36, 192, 0);
+  ctx.quadraticCurveTo(154, 22, 132, 37);
+  ctx.bezierCurveTo(104, 58, 89, 69, 65, 65);
+  ctx.bezierCurveTo(75, 103, 27, 156, 0, 192);
+  const roll = ctx.createLinearGradient(51, 52, 113, 114);
+  roll.addColorStop(0, "#777687");
+  roll.addColorStop(.23, "#b8b5bd");
+  roll.addColorStop(.47, "#fff9e9");
+  roll.addColorStop(.7, "#dfdbd1");
+  roll.addColorStop(1, "#787889");
+  ctx.fillStyle = roll;
+  ctx.shadowColor = "rgba(12,10,22,.65)";
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetX = 4;
+  ctx.shadowOffsetY = 5;
+  ctx.fill();
+  return c;
+}
+
+function placeFold(g, visible, t) {
+  const sheet = stage();
+  if (!fold || !sheet) return;
+  fold.style.display = visible ? "block" : "none";
+  if (!visible) { sheet.style.maskImage = ""; return; }
+  const box = sheet.getBoundingClientRect();
+  const rest = Math.min((near ? 76 : 59) * g.pixel, box.width * .42, box.height * .48);
+  const size = rest + (box.width + box.height - rest) * t;
+  const cut = (size / Math.SQRT2).toFixed(2) + "px";
+  sheet.style.maskImage = "linear-gradient(135deg, black calc(100% - " + cut + "), transparent calc(100% - " + cut + " + 1px))";
+  Object.assign(fold.style, { width: size + "px", height: size + "px", left: box.right - size + "px", top: box.bottom - size + "px", opacity: String(1 - t) });
+}
+
 function placeCursor() {
   const g = grid();
   if (!cursor || !g) return;
   const playing = state === "open";
   const visible = !away && said && (playing ? !!gameAim : !mimeUp && (state === "moving" || entryVisible));
-  cursor.style.display = visible ? "block" : "none";
-  cursor.hidden = !visible;
-  if (!visible) return;
   const t = Math.min(1, Math.max(0, y / Math.max(1, innerHeight)));
+  placeFold(g, visible && !playing, t);
+  const flying = visible && state === "moving" && !reducedMotion.matches;
+  cursor.hidden = !visible || (!playing && !flying);
+  cursor.style.display = cursor.hidden ? "none" : "block";
+  if (cursor.hidden) return;
   const px = playing ? gameAim.pixel : g.pixel;
-  const homeX = g.left + (g.width - 22) * g.pixel, homeY = g.top + (g.height - 22) * g.pixel;
+  const homeX = g.left + ((caretHome?.x ?? 6) + (caretHome?.w ?? 6) / 2) * g.pixel;
+  const homeY = g.top + ((caretHome?.y ?? 6) + (caretHome?.h ?? 9) / 2) * g.pixel;
   const centerX = returnFrom?.x ?? innerWidth / 2, centerY = returnFrom?.y ?? innerHeight / 2;
   const x = playing ? gameAim.x : homeX + (centerX - homeX) * t;
   const cy = playing ? gameAim.y : homeY + (centerY - homeY) * t;
@@ -64,12 +112,22 @@ function placeCursor() {
   const half = playing ? gameAim.half : hot ? 9 : 7;
   const ink = playing ? gameAim.color : hot ? 0xffdf66 : 0x00ffff;
   const side = 2 * (half + 2);
-  const key = half + "/" + ink;
+  const cabin = flying && t < .72;
+  const key = cabin ? "caret" : half + "/" + ink;
   if (key !== cursorInk) {
     cursorInk = key;
     cursor.width = cursor.height = side;
     const ctx = cursor.getContext("2d"), mid = side / 2;
-    for (const shadow of [1, 0]) {
+    if (cabin) {
+      const w = Math.min(side - 4, caretHome?.w || 6), h = Math.min(side - 4, caretHome?.h || 9);
+      const left = Math.floor(mid - w / 2), top = Math.floor(mid - h / 2);
+      ctx.fillStyle = "#211e35";
+      ctx.fillRect(left, top, w, h);
+      const edge = ctx.createLinearGradient(left, top, left + w, top + h);
+      edge.addColorStop(0, "#ff99dc"); edge.addColorStop(.5, "#a1eefd"); edge.addColorStop(1, "#ffc78d");
+      ctx.strokeStyle = edge; ctx.strokeRect(left + .5, top + .5, w - 1, h - 1);
+      ctx.fillStyle = "#fff"; ctx.fillRect(left + 1, top + 2, 1, 2); ctx.fillRect(left + w - 2, top + 2, 1, 2);
+    } else for (const shadow of [1, 0]) {
       ctx.fillStyle = shadow ? "#181818" : "#" + ink.toString(16).padStart(6, "0");
       for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
         const left = mid + (dx < 0 ? -half - 1 : half) + shadow;
@@ -111,7 +169,8 @@ function ensure() {
   cursor.hidden = true;
   cursor.setAttribute("aria-hidden", "true");
   Object.assign(cursor.style, { position: "fixed", left: "0", top: "0", zIndex: "1001", pointerEvents: "none", imageRendering: "pixelated" });
-  document.body.append(frame, cursor);
+  fold = drawFold();
+  document.body.append(frame, fold, cursor);
   state = "parked";
   return frame;
 }
@@ -548,6 +607,7 @@ export function raxSheet({ action, value } = {}) {
   else if (action === "hide") hide();
   else if (action === "theme") theme(value);
   // The crosshair's breadth as the pointer nears: the room scales with it.
+  else if (action === "caret") caretHome = value;
   else if (action === "entry") { entryVisible = !!value; placeCursor(); }
   else if (action === "near") { near = value > 1; placeCursor(); post({ type: "rax:sheet", near: value }); }
 }

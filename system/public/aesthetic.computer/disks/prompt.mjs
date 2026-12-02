@@ -295,6 +295,7 @@ let raxBtn;
 let raxEntryShown = false;
 // `room` drops into that room of rax rather than wherever it was.
 function openRax(send, room) {
+  if (caretRect) send({ type: "rax:sheet", content: { action: "caret", value: caretRect } });
   send({ type: "rax:sheet", content: { action: "show", value: room } });
 }
 
@@ -6088,6 +6089,9 @@ function paint($) {
   const nowCurtain = performance.now();
   if (!curtainIdle || !showLoginCurtain || nowCurtain - lastCurtainPaint > 1000) fairyIdleSince = nowCurtain;
   lastCurtainPaint = nowCurtain;
+  const month = new Date().getMonth();
+  const guideFlying = (month === 11 || month < 2) && curtainIdle && showLoginCurtain &&
+    flairEnabled && nowCurtain - fairyIdleSince >= 12000 && screen.height >= 120;
   if (curtainIdle !== mimeArmed) {
     mimeArmed = curtainIdle;
     $.send({ type: "mime:sheet", content: { action: "armed", on: curtainIdle } });
@@ -6197,6 +6201,9 @@ function paint($) {
       const cursorPos = input.prompt.pos(undefined, true);
 
       if (cursorPos && cursorPos.x !== undefined && cursorPos.y !== undefined) {
+        caretRect = { x: cursorPos.x, y: cursorPos.y, w: cursorPos.w, h: cursorPos.h, at: nowCurtain };
+      }
+      if (cursorPos && !guideFlying) {
         const isDark = $.dark;
         // Match the actual cursor color but with reduced opacity
         const isKidlisp = $.system?.prompt?.actualKidlisp;
@@ -6253,7 +6260,6 @@ function paint($) {
               }
             }
           }
-          caretRect = { x, y, w, h, at: now };
           // A candle's flicker, never out: the whole rect dips a little at
           // random, now and then a deeper dip.
           const flick = 0.78 + 0.22 * Math.random() * (Math.random() < 0.06 ? 0.3 : 1);
@@ -6822,10 +6828,10 @@ function paint($) {
     }
 
     if (showEntry) {
-      const x = screen.width - 42, y = screen.height - 42;
+      const x = screen.width - 44, y = screen.height - 44;
       if (!raxBtn || raxBtn.box.x !== x || raxBtn.box.y !== y) {
-        raxBtn ||= new $.ui.Button(x, y, 40, 40);
-        raxBtn.box = $.geo.Box.from({ x, y, w: 40, h: 40 });
+        raxBtn ||= new $.ui.Button(x, y, 44, 44);
+        raxBtn.box = $.geo.Box.from({ x, y, w: 44, h: 44 });
         raxBtn.publishToDom($, "rax-entry");
       }
       const hot = !!raxBtn.over;
@@ -7205,9 +7211,7 @@ function paint($) {
     motdBylineHandleHover = false;
 
     // The little block drone tours the curtain controls after a quiet moment.
-    const month = new Date().getMonth();
-    const isWinter = month === 11 || month === 0 || month === 1;
-    if (isWinter && curtainIdle && flairEnabled && nowCurtain - fairyIdleSince >= 12000 && screen.height >= 120) {
+    if (guideFlying && caretRect) {
       const live = (b) => b && !b.btn.disabled && b.btn.box;
       const targets = [];
       const add = (key, label, box) => box && targets.push({ key, label, box });
@@ -7223,7 +7227,7 @@ function paint($) {
       add("commit", ["want to see what changed?", "peek under the hood\nat the latest edits"], live(commitBtn));
       add("wallet", ["how much tez is aboard?", "your wallet's tucked in here"], live(walletBtn));
       add("signup", ["what should I call you?\npick a handle here", "save a spot\nfor your @handle"], live(signup));
-      decemberBaby.paint($, targets);
+      decemberBaby.paint($, targets, caretRect);
     }
   }
 
