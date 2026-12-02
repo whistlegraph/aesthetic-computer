@@ -3027,10 +3027,8 @@ const touchMode = () => (seat < 0 || down || radial.open ? null : chalkMode ? 'c
 // 👆 A tap on the play surface is an order, as in a game of units: a place on the ground, and the body walks there; a gun lying loose, and it walks on to it (which takes it up); a head, with a gun in hand, and it turns to the head and fires. A stick moved, or a second tap, replaces the order.
 let tapWalk = null, tapShot = null, railFocus = null, manualLookUntil = 0;
 // A selected enemy takes priority. Keep the current wave target until another is clearly closer.
-function railTarget(gunHeld) {
+function railTarget() {
   if (lockOn) return lockOn.aimTarget ? aimTargets.get(lockOn.id) : null;
-  const pickup = !gunHeld && goalGun();
-  if (pickup) return pickup;
   let best = null, distance = Infinity;
   for (const target of aimTargets.values()) {
     if (!target.id.startsWith('head:') && !target.id.startsWith('zombie:')) continue;
@@ -3048,7 +3046,7 @@ function railStep(target, elapsed) {
     pitch = clamp(pitch + tapTurn(turn.pitch, elapsed, 5, 35), -85, 85);
   }
   const dx = target.x - player.x, dz = target.z - player.z, distance = Math.hypot(dx, dz);
-  const gap = distance - (target.id ? 7 : 0.12);
+  const gap = distance - 7;
   if (gap <= 0 || Math.abs(turn.yaw) > 60 || !player.onGround) return null;
   const slab = platformSlab();
   if (!slab || player.y < 0 || slabEdge(slab, player.x + dx / distance, player.z + dz / distance) < 1) return null;
@@ -5296,9 +5294,9 @@ function step(now, xr) {
     }
   }
   let tapped = tapWalkStep(now, elapsed, manualMove || !playing);
-  if (!tapped && !tapShot && playing && touch.active && touch.scheme === 'tap' && room === STAGE &&
+  if (!tapped && !tapShot && playing && gunHeld && touch.active && touch.scheme === 'tap' && room === STAGE &&
       !fixedCamera() && !player.bike && !flat() && !riding && now >= manualLookUntil && document.hasFocus()) {
-    const target = railTarget(gunHeld);
+    const target = railTarget();
     if (target) tapped = railStep(target, elapsed);
   }
   // 🎯 The gun brought up is a slower walk (2026-11-29, @jeffrey: "when aiming down 'ads' can we not have bob / force a slower walk speed"): with the lens closed to AIM_FULL the body goes at AIM_PACE of its pace, eased in as the lens closes. A bike flies as it did, and a screen gone in to is not aiming. Nor is a lens closed over empty hands, or a thing that is not a gun: that is reading a far screen, and the walk is the walk (2026-11-29: any zoom slowed it).
@@ -5796,7 +5794,7 @@ function step(now, xr) {
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }
-      : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), beat: Math.max(0, Math.min(1, (tick - waveBeatTick) / HZ)), color: 0xffe066, tag: 'clock', edgeOnly: true } : null) : null),
+      : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), beat: Math.max(0, Math.min(1, (tick - waveBeatTick) / HZ)), color: 0xffe066, tag: 'clock', reducedMotion: reducedMotion.matches, edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, bikes: snapshot?.bikes || [],
     trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,

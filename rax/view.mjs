@@ -15,7 +15,7 @@ import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
 import { gainInk, hopFoot } from './hop-preview.mjs';
-import { still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
+import { targetBox, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, airColor, stars as fixedStars, STEPS, blend as blendInk } from './sky.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt } from './bike.mjs';
@@ -1841,6 +1841,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let snow = null, snowAt = 0; // The room's falling snow.
   let orbitAngle = 0, spinAt = null, flightTurn = null;
   let orbitWas = 0, wasHoming = false; // (which way the far view is going: home to the prompt's corner, or in)
+  let previewObject, previewBounds;
   let orbitZoom = 1; // The curtain view's picture scale (below 1 shrinks it).
   let motes = null, motesAt = 0; // the air's own motes
   const rainImpacts = new Float32Array(520 * 3);
@@ -2168,7 +2169,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pixelScale = 1,
     paperLeft = 0, paperRight = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
-  const orbitInset = 29; // Centre the rooftop in the exposed triangle of paper.
+  const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null;
@@ -3243,14 +3244,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // A late frame or a resumed tab should advance at most one visible step.
       if (spinAt !== null) orbitAngle += Math.min(50, Math.max(0, now - spinAt)) * (1 - landed) / 3200;
       const a = orbitAngle;
-      // Fit the entire planetary limb under the cursor, including a margin
-      // at maximum hover. Use its apparent radius from this camera height.
+      // Freeze the preview framing through the flight, even as the room's live items arrive.
+      if (orbit === 1 || orbitWas === 0) {
+        const prop = roof && (objects.find(o => o.item === 'shoot' && o.geometry?.boxes?.length &&
+          (!items || items.some(it => it.id === o.id && it.holder < 0))) || objects.find(o => !o.item && o.geometry?.boxes?.length));
+        if (prop !== previewObject) {
+          previewObject = prop;
+          previewBounds = prop ? targetBox(prop) : null;
+        }
+      }
+      const b = roof && previewBounds;
+      const radius = b ? Math.max(.15, (b.xMax - b.xMin) / 2, (b.yMax - b.yMin) / 2, (b.zMax - b.zMin) / 2) : half;
+      const height = roof ? radius * (b ? 1.6 : 2.4) : PLANET * 10, reach = roof ? radius * 3.5 : PLANET;
       const tan = aspect < 1 ? Math.min(Math.sqrt(3), 1 / aspect) : 1;
-      // The paper fold looks across the rooftop, so its surface turns visibly behind the paper.
-      const height = roof ? half * 2.4 : PLANET * 10, reach = roof ? half * 3 : PLANET;
-      const natural = (roof ? half / Math.hypot(height, reach) : PLANET / Math.sqrt(height * (height + 2 * PLANET))) * layoutHeight / (2 * tan);
-      orbitZoom = Math.pow(((roof ? 34 : 24) * cornerScale) / natural, 1 - landed);
-      const far = { x: Math.sin(a) * reach, y: ground + height, z: -Math.cos(a) * reach };
+      const natural = (roof ? radius / Math.hypot(height, reach) : PLANET / Math.sqrt(height * (height + 2 * PLANET))) * layoutHeight / (2 * tan);
+      orbitZoom = Math.pow((8 * cornerScale) / natural, 1 - landed);
+      const anchor = b ? { x: (b.xMin + b.xMax) / 2, y: (b.yMin + b.yMax) / 2, z: (b.zMin + b.zMax) / 2 } : { x: 0, y: ground, z: 0 };
+      const far = { x: anchor.x + Math.sin(a) * reach, y: anchor.y + height, z: anchor.z - Math.cos(a) * reach };
       const px = layoutWidth / Math.max(1, canvas.clientWidth);
       // The crosshair's centre sits 22 prompt pixels in from the corner; on
       // the host's grid a buffer pixel is a prompt pixel.
@@ -3262,7 +3272,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       wasHoming = homing;
       projector.shiftX = cornerX * (sheetCursor?.cornerWeight ?? toCorner);
       projector.shiftY = cornerY * (sheetCursor?.cornerWeight ?? toCorner);
-      const centre = roof ? { x: 0, y: ground, z: 0 } : { x: far.x * 0.98, y: ground - PLANET, z: far.z * 0.98 };
+      const centre = roof ? anchor : { x: far.x * 0.98, y: ground - PLANET, z: far.z * 0.98 };
       const me0 = me || flyTo || camera; // Before the seat is granted, fly toward the spawn.
       if (!me0 || orbit >= 1) {
         eye = far;
@@ -6270,17 +6280,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const rect0 = (x, y, z, w, h, color) => flat(x + ox, y + oy, z, w, h, color);
         const rect = lockCursor || screenCursor ? rect0 : (x, y, z, w, h, color) => rect0(x + cx0, y + cy0, z, w, h, color);
         if (countdown) {
-          const beat = goal.beat;
-          const lift = Math.round(2 * (1 - beat) ** 3) * unit;
           countdownPixels(goal.count, (column, row, ink) => {
-            const x = column * unit, y = row * unit + lift;
+            const x = column * unit, y = row * unit;
             rect(x + unit, y - unit, 0.000003, unit, unit, INK);
             rect(x, y, 0, unit, unit, ink);
-          });
-          const elapsed = (3 - Number(goal.count) + beat) / 3;
-          const filled = Math.round(12 * elapsed) * unit;
-          rect(-6 * unit, -11 * unit, 0.000003, 12 * unit, unit, INK);
-          if (filled) rect(-6 * unit, -11 * unit, 0, filled, unit, goal.color);
+          }, goal.beat, goal.reducedMotion);
           return;
         }
         const projectedGain = flight?.forecast?.landingGain;

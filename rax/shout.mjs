@@ -64,12 +64,28 @@ const digits = {
   ],
 };
 
-export function countdownPixels(count, pixel) {
+// Adjacent pixels break loose together. All positions follow the current server beat,
+// so the fall is the same at every frame rate and a new digit starts intact.
+export function countdownPixels(count, pixel, beat = 0, reducedMotion = false) {
   const rows = digits[count];
   if (!rows) return;
-  const left = -Math.floor(rows[0].length / 2);
+  const left = -Math.floor(rows[0].length / 2), color = digitColors[count];
   rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) if (row[x] === '#') pixel(left + x, 7 - y, digitColors[count]);
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] !== '#') continue;
+      const band = Math.floor(y / 3), segment = Math.floor(x / 3);
+      const seed = (band * 7 + segment * 11 + Number(count) * 3) % 13;
+      const release = .18 + band * .105 + seed * .003;
+      const age = Math.max(0, beat - release);
+      if (age > .25) continue;
+      const drain = Math.max(0, Math.min(1, (beat - release + .1) / .1));
+      const shade = Math.round(166 - 390 * age);
+      const channel = shift => Math.round(((color >> shift) & 255) * (1 - drain) + shade * drain);
+      const ink = drain ? (channel(16) << 16) | (channel(8) << 8) | channel(0) : color;
+      const drift = reducedMotion ? 0 : Math.round((seed - 6) * 2.1 * age);
+      const fall = reducedMotion ? 0 : Math.round(210 * age * age);
+      pixel(left + x + drift, 7 - y - fall, ink);
+    }
   });
 }
 

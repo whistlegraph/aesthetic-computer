@@ -6836,7 +6836,7 @@ function paint($) {
     }
 
     if (showEntry) {
-      const side = Math.min(58, Math.floor(screen.width * .33), Math.floor(screen.height * .36));
+      const side = Math.min(32, Math.floor(screen.width * .3), Math.floor(screen.height * .36));
       const x = screen.width - side, y = screen.height - side;
       if (!raxBtn || raxBtn.box.x !== x || raxBtn.box.y !== y || raxBtn.box.w !== side) {
         raxBtn ||= new $.ui.Button(x, y, side, side);

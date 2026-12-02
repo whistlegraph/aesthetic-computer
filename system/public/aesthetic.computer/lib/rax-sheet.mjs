@@ -100,8 +100,8 @@ function placeFold(g, visible, t) {
   }
   if (!foldLoop) animateFold(performance.now());
   const box = sheet.getBoundingClientRect();
-  const rest = Math.min((near ? 106 : 88) * g.pixel, box.width * .47, box.height * .52);
-  const size = rest + (box.width + box.height - rest) * t;
+  // At 32 grid pixels the exposed triangle has the same area as the MIMEs wordmark.
+  const size = Math.min(32 * g.pixel, box.width * .3, box.height * .36);
   if (!sheet.style.maskImage) {
     sheet.style.maskImage = foldMask;
     sheet.style.maskRepeat = "no-repeat";
