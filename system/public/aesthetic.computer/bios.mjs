@@ -15,7 +15,7 @@ import { Box } from "./lib/geo.mjs";
 import { Keyboard } from "./lib/keyboard.mjs";
 import { notepatHasEditor, focusNotepatSurface } from "./lib/notepat-focus.mjs";
 import { fastNotepatKey } from "./lib/notepat-latency.mjs";
-import { Gamepad, toStandard } from "./lib/gamepad.mjs";
+import { Gamepad } from "./lib/gamepad.mjs";
 import { createOutputWaveform } from "./lib/output-waveform.mjs";
 import { startCapturingMotion, stopCapturingMotion } from "./lib/motion.mjs";
 import { speak, speakAPI } from "./lib/speech.mjs";
@@ -1520,6 +1520,24 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     canvas.style.visibility = "visible";
     send({ type: "gpu-frame-unavailable" });
     renderer?.destroy();
+  }
+  let reelPreviewCanvas;
+  function presentReelPreview(content) {
+    const reveal = content.reelGpuReveal;
+    if (!reveal?.opacity) {
+      reelPreviewCanvas?.remove();
+      reelPreviewCanvas = undefined;
+      return;
+    }
+    if (reveal.pixels) {
+      reelPreviewCanvas ||= document.createElement("canvas");
+      reelPreviewCanvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;image-rendering:pixelated";
+      reelPreviewCanvas.width = content.width;
+      reelPreviewCanvas.height = content.height;
+      reelPreviewCanvas.getContext("2d").putImageData(new ImageData(reveal.pixels, content.width, content.height), 0, 0);
+      wrapper.append(reelPreviewCanvas);
+    }
+    if (reelPreviewCanvas) reelPreviewCanvas.style.opacity = reveal.opacity;
   }
   const gpuFrameMeshes = new Map();   // the 3D layer's mesh table, filled by the frames that carry new meshes
 
@@ -4916,27 +4934,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         source.start(a.currentTime + at);
       }
     } catch {}
-  }
-
-  // 🎮 Up and down on a pad's d-pad change the density too, on the paper as
-  // in rax. While rax has the screen it hears the pad itself (in its car the
-  // d-pad rides a floor) and hands the step up, so this side keeps quiet then.
-  {
-    const held = new Map(); // pad index → the d-pad button down last look
-    setInterval(() => {
-      if (document.hidden || window.acRaxSheet?.up) return void held.clear();
-      let pads = [];
-      try { pads = Array.from(navigator.getGamepads?.() || [], toStandard); } catch {} // (🎮 an 8BitDo with no standard mapping is read as one: lib/gamepad.mjs)
-      // While editing the prompt or reading mimes, the d-pad navigates.
-      const navigating = reelHosted || window.acMimeSheet?.up ||
-        (currentPiece?.endsWith("/disks/prompt") && document.activeElement === keyboard?.input);
-      for (const pad of pads) {
-        if (!pad) continue;
-        const now = pad.buttons[12]?.pressed ? 1 : pad.buttons[13]?.pressed ? -1 : 0;
-        if (now && held.get(pad.index) !== now && !navigating) changeDensity(now);
-        held.set(pad.index, now);
-      }
-    }, 50);
   }
 
   window.acDensity = () => density; // (lib/mime-sheet.mjs sizes the feed by it.)
@@ -15601,7 +15598,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // (its first tick reads every pad already connected).
       let padCursorStarted = false;
       const startPadCursor = () => {
-        if (padCursorStarted) return;
+        if (padCursorStarted || reelHosted) return;
         padCursorStarted = true;
         window.removeEventListener("gamepadconnected", startPadCursor);
         import("./lib/pad-cursor.mjs").then(({ padCursor }) => padCursor({ canvas, piece: () => currentPiece })).catch(() => {});
@@ -21312,6 +21309,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
     }
 
+    if (reelMode) presentReelPreview(content);
     pixelsDidChange = content.paintChanged || false;
     if (!content.gpuFrame && gpuFrameCanvas.style.display !== "none") gpuFrameCanvas.style.display = "none";
     if (window.acNativeWindowColor && content.windowColor) {
@@ -21818,7 +21816,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             try { frameRenderer.render(frame.buffer, frame.overlay ? { pixels: imageData.data, width: imageData.width, height: imageData.height } : null, gpuFrameMeshes); }
             catch (error) { console.warn("GPU frame render failed:", error?.message || error); disableFrameRenderer(); }
             skipImmediateOverlays = true;
-          } else if (content.webgpuEnabled) {
+          } else if (content.webgpuEnabled && (!content.reelFrame || content.reelGpuReveal)) {
             // Switch backend if piece requests a specific one
             if (content.gpuBackend && activeGPUBackend?.getName() !== content.gpuBackend) {
               log.gpu.debug?.(`Switching to requested backend: ${content.gpuBackend}`);

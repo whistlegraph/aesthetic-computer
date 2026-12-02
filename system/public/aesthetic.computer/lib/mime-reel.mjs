@@ -75,12 +75,13 @@ let lastStep = 0;
 let current = null; // { w, h, pixels }: the image standing in for this card.
 let loadSince = 0;
 let revealSince = 0;
+let gpuPreviewSent = false;
 let neighbors = null; // Fixed for one gesture, including its loading handoff.
 let restore = null; // Clean piece pixels to resume after a cancelled swipe.
 
 let frozen = false; // The next frame is captured as `current` before drawing.
 let firstCard = false; // The first card's reveal tells the host we're ready.
-let lastH = 0; // Screen height at the last drawn frame.
+let lastW = 0, lastH = 0; // Screen height at the last drawn frame.
 
 let gesture = null; // { mode: "pending" | "reel" | "piece" | "eat", ... }
 let wheel = null; // { travel, timer }
@@ -91,9 +92,8 @@ let pad = null; // { travel }: a pad's stick is pushing the reel.
 let pulling = false; // A downward drag on the first card went to the host.
 
 const frames = new Map(); // card key → { w, h, pixels }, the last frame seen
-const posters = new Map(); // card key → ImageBitmap | null (failed)
+const posters = new Map(); // card key → pending request or native-size pixels
 const warmed = new Set();
-const fitted = new Map(); // card key + size → pixels
 let blank = null; // { w, h, pixels } in MEDIA
 
 // 🚪 Called by disk once, when the runtime boots in reel mode.
@@ -160,8 +160,7 @@ function toCard(post) {
   let address, poster = null, label;
   if (media.kind === "kidlisp") {
     address = "$" + media.code;
-    poster = "https://oven.aesthetic.computer/grab/webp/512/512/" +
-      encodeURIComponent(address);
+    poster = encodeURIComponent(address);
     label = "$" + media.code;
   } else if (media.kind === "piece") {
     // A registered piece runs at its handle address, which rides in the URL.
@@ -218,11 +217,12 @@ export function loadStarted() {
 }
 
 function reveal(screen) {
-  if (current && screen?.pixels) {
+  if (screen?.pixels && sized(current, screen.width, screen.height)) {
     // Keep the exact displayed preview, including its AC caption.
     current = { w: screen.width, h: screen.height, pixels: new Uint8ClampedArray(screen.pixels) };
     phase = "reveal";
     revealSince = performance.now();
+    gpuPreviewSent = false;
   } else {
     phase = "idle";
     current = null;
@@ -250,35 +250,29 @@ function imageFor(card, w, h) {
   if (!card || !w || !h) return null;
   const frame = frames.get(card.key);
   if (frame && frame.w === w && frame.h === h) return frame;
-  const bitmap = posters.get(card.key);
-  if (bitmap) {
-    const id = card.key + ":" + w + "x" + h;
-    let pixels = fitted.get(id);
-    if (!pixels) {
-      pixels = cover(bitmap, w, h);
-      if (pixels) {
-        fitted.set(id, pixels);
-        while (fitted.size > FRAMES_KEPT * 2) fitted.delete(fitted.keys().next().value);
-      }
-    }
-    if (pixels) return { w, h, pixels, poster: true };
-  }
-  return null;
+  return sized(posters.get(card.key)?.image, w, h);
 }
 
-function cover(bitmap, w, h) {
-  if (typeof OffscreenCanvas === "undefined") return null;
-  try {
-    const canvas = new OffscreenCanvas(w, h);
-    const ctx = canvas.getContext("2d");
-    const s = Math.max(w / bitmap.width, h / bitmap.height);
-    const dw = bitmap.width * s, dh = bitmap.height * s;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(bitmap, (w - dw) / 2, (h - dh) / 2, dw, dh);
-    return ctx.getImageData(0, 0, w, h).data;
-  } catch {
-    return null;
-  }
+// Ask the oven for the same pixel grid the piece will run on. A square grab
+// scaled to cover this rectangle changes the camera at the loading handoff.
+function warmPoster(card) {
+  const w = lastW, h = lastH;
+  if (!card?.poster || posters.has(card.key) || objects.has(card.address) ||
+      typeof createImageBitmap !== "function" || Math.min(w, h) < 32 || Math.max(w, h) > 1000) return;
+  const request = {};
+  posters.set(card.key, request);
+  fetch(`https://oven.aesthetic.computer/grab/png/${w}/${h}/${card.poster}`)
+    .then(response => response.ok ? response.blob() : Promise.reject())
+    .then(blob => createImageBitmap(blob))
+    .then(bitmap => {
+      try {
+        if (posters.get(card.key) !== request || bitmap.width !== w || bitmap.height !== h) return;
+        const ctx = new OffscreenCanvas(w, h).getContext("2d");
+        ctx.drawImage(bitmap, 0, 0);
+        request.image = { w, h, pixels: ctx.getImageData(0, 0, w, h).data };
+      } finally { bitmap.close(); }
+    })
+    .catch(() => {});
 }
 
 function warm() {
@@ -298,25 +292,8 @@ function warm() {
   const addresses = new Set(cards.slice(Math.max(0, index - 2), index + 6).map(card => card.address));
   for (const address of objects.keys()) if (!addresses.has(address)) objects.delete(address);
   for (const key of hudFrames.keys()) if (!nearby.has(key)) hudFrames.delete(key);
-  for (const [key, bitmap] of posters) if (!nearby.has(key)) {
-    bitmap?.close();
-    posters.delete(key);
-  }
-  for (const i of [index, index - 1, index + 1, index + 2]) {
-    const card = cards[i];
-    if (!card?.poster || posters.has(card.key)) continue;
-    posters.set(card.key, null);
-    if (typeof createImageBitmap !== "function") continue;
-    fetch(card.poster)
-      .then((r) => (r.ok ? r.blob() : Promise.reject()))
-      .then((blob) => createImageBitmap(blob))
-      .then((bitmap) => {
-        if (!posters.has(card.key)) return bitmap.close();
-        posters.set(card.key, bitmap);
-        if (phase !== "idle") needsPaint();
-      })
-      .catch(() => {});
-  }
+  for (const key of posters.keys()) if (!nearby.has(key)) posters.delete(key);
+  for (const i of [index, index - 1, index + 1, index + 2]) warmPoster(cards[i]);
 }
 
 function blankFor(w, h) {
@@ -511,8 +488,7 @@ function endWheel(quiet = false) {
 
 // 🎮 A pad's stick pushes the reel as a finger that never lifts would: `dy` is
 // this tick's travel in screens (> 0 brings the next card up), `end` the stick
-// back at rest. Short of halfway the card springs back on release; past it the
-// card turns, and a stick still held starts on the one after once it lands.
+// back at rest. The nearest card settles on release. While held, the stick controls the whole trip.
 export function stick(content) {
   if (!open || index < 0) return;
   if (content?.end) {
@@ -527,8 +503,9 @@ export function stick(content) {
   if (phase === "settle" && toward) return; // A card is turning: let it land.
   if ((phase === "waiting" || phase === "jumping" || phase === "loading") && !canSwipePreview()) return;
   if (!pad) {
+    if (dy > 0 && index === cards.length - 1 && phase !== "settle") return;
     if (dy < 0 && index === 0 && phase !== "settle") {
-      if (hosted) post({ type: "mime:sheet:wheel", dy: -dy }); // Above the first card is the prompt.
+      if (hosted) post({ type: "mime:sheet:stick-home", dy: dy / h });
       return;
     }
     pad = { travel: phase === "settle" ? offset : 0 };
@@ -539,9 +516,17 @@ export function stick(content) {
     phase = "drag";
     toward = 0;
   }
-  pad.travel += dy;
+  const travel = pad.travel + dy;
+  if (hosted && index === 0 && travel < 0) {
+    pad = null;
+    follow(0);
+    settle(0);
+    post({ type: "mime:sheet:stick-home", dy: travel / h });
+    return;
+  }
+  pad.travel = Math.max(index === 0 ? 0 : -h, Math.min(index === cards.length - 1 ? 0 : h, travel));
   follow(pad.travel);
-  if (Math.abs(offset) >= h * COMMIT) {
+  if (Math.abs(offset) >= h) {
     pad = null;
     release(0);
   }
@@ -579,7 +564,16 @@ export function busy() {
   return phase !== "idle" || frozen;
 }
 
+function setSize(w, h) {
+  if (!w || !h || (w === lastW && h === lastH)) return;
+  lastW = w;
+  lastH = h;
+  posters.clear();
+  if (index >= 0) warm();
+}
+
 export function hold(pieceReady, screen) {
+  setSize(screen?.width, screen?.height);
   if (restore && screen?.pixels) {
     if (restore.w === screen.width && restore.h === screen.height) screen.pixels.set(restore.pixels);
     restore = null;
@@ -616,7 +610,7 @@ export function draw($, overlays = {}) {
   const { screen } = $;
   const w = screen.width, h = screen.height, px = screen.pixels;
   if (!px || !w || !h) return;
-  lastH = h;
+  setSize(w, h);
 
   if (phase === "reveal") {
     // Let the piece paint normally, then blend complete AC frames so its HUD
@@ -626,7 +620,14 @@ export function draw($, overlays = {}) {
     for (const overlay of Object.values(overlays)) composite(live, overlay);
     const t = Math.min(1, (performance.now() - revealSince) / REVEAL);
     const amount = t * t * (3 - 2 * t);
-    if (sized(current, w, h)) {
+    if (($.gpuFrame?.sent || $.webgpu?.enabled) && sized(current, w, h)) {
+      // The live picture is on a separate GPU canvas. Give BIOS the native
+      // preview once and let the display compositor fade it over that surface.
+      overlays.reelGpuReveal = { opacity: 1 - amount };
+      if (!gpuPreviewSent) overlays.reelGpuReveal.pixels = current.pixels;
+      gpuPreviewSent = true;
+    } else if (sized(current, w, h)) {
+      gpuPreviewSent = false;
       for (let i = 0; i < px.length; i++) px[i] = current.pixels[i] * (1 - amount) + px[i] * amount;
     }
     consume(overlays);
@@ -637,13 +638,17 @@ export function draw($, overlays = {}) {
 
   if (frozen) {
     frozen = false;
-    const backing = composed ? null : { w, h, pixels: new Uint8ClampedArray(px) };
-    current = { w, h, pixels: new Uint8ClampedArray(px), backing };
+    // A second flick can adopt a neighbor before the previous slide lands.
+    // The screen still contains strips of two cards; go() kept the complete one.
+    if (!(composed && arrival && sized(current, w, h))) {
+      const backing = composed ? null : { w, h, pixels: new Uint8ClampedArray(px) };
+      current = { w, h, pixels: new Uint8ClampedArray(px), backing };
+    }
     // BIOS normally paints these after the piece. Freeze them into the same
     // screen before moving it, then suppress the stationary copies below.
     if (!composed) for (const overlay of Object.values(overlays)) composite(current, overlay);
     composed = false;
-    remember(cards[index], { width: w, height: h, pixels: current.pixels });
+    if (!arrival) remember(cards[index], { width: w, height: h, pixels: current.pixels });
     neighbors = new Map([-1, 1].map(dir => [dir,
       liveFor($, cards[index + dir], w, h) || imageFor(cards[index + dir], w, h) || blankFor(w, h)]));
     warm();

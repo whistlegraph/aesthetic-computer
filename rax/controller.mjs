@@ -6,7 +6,8 @@
 //   X alone             X, on letting go (so a held X is never both)
 // 📜 What each button does is laid down in INPUT.md (The Rax Input Decree), and test/input-decree.test.mjs holds this file to it: BUTTON below is the standard mapping's indexes by name, and a change of binding changes that table, the decree, the legends (view.mjs) and the tests together (2026-11-29).
 // On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), X paints (held with a thing in hand: drops it), Y is the camera (held: a drone), LB toggles the wrist, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, Start + Select held toggles debugging, START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. Their individual releases are consumed after the chord.
-export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, START: 9, L3: 10, R3: 11, DUP: 12, DDOWN: 13, DLEFT: 14, DRIGHT: 15, HOME: 16 };
+import { BUTTON, ULTIMATE_2 } from '../system/public/aesthetic.computer/lib/gamepad.mjs';
+export { BUTTON, readGamepads } from '../system/public/aesthetic.computer/lib/gamepad.mjs';
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
 export const HOLD_MS = { wrist: 520, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600 };
 // 🔫 A gun's trigger: the shot goes as the pressure passes TRIGGER_BREAK, and none goes again until it has come back under TRIGGER_RESET. One pair for the single shot and for an SMG's repeat (2026-11-29: the repeat went on from 0.5, the browser's own "pressed", below where a shot could begin).
@@ -364,41 +365,5 @@ export class Controller {
     this.previous = buttons;
     this.focused = focused;
     return result;
-  }
-}
-
-
-// Linux Bluetooth GUID 05000000c82d00001260000001000000, SDL_GameControllerDB.
-const ULTIMATE_2 = /8bitdo ultimate 2 wireless.*vendor: 2dc8 product: 6012/i;
-const triggersMoved = new Map(); // pad index → [LT, RT] seen off their first 0
-globalThis.addEventListener?.('gamepaddisconnected', ({ gamepad }) => triggersMoved.delete(gamepad.index));
-function ultimate2ToStandard(pad) {
-  if (!pad || pad.mapping !== '' || !ULTIMATE_2.test(pad.id) ||
-      pad.buttons.length !== 24 || pad.axes.length !== 8) return pad;
-  const { axes, buttons: b } = pad;
-  const button = value => ({ value, pressed: value > 0.5, touched: value > 0 });
-  // 🎚️ A trigger reads 0 until it is first touched (Chrome on Linux: an axis has no value before its first event), and 0 on a trigger's -1…1 is half pulled: RT, boost, thrust a drone forward from the moment the page came up (2026-11-30, the FF1). So each trigger counts as let go until it has been seen off that 0.
-  const moved = triggersMoved.get(pad.index) || [false, false];
-  for (const [i, at] of [[0, 5], [1, 4]]) if (axes[at] !== 0) moved[i] = true;
-  triggersMoved.set(pad.index, moved);
-  const triggerButton = (axis, i) => button(moved[i] ? (axis + 1) / 2 : 0);
-  const buttons = [
-    b[0], b[1], b[3], b[4], b[6], b[7],
-    triggerButton(axes[5], 0), triggerButton(axes[4], 1),
-    b[10], b[11], b[13], b[14],
-    button(Number(axes[7] < -0.5)), button(Number(axes[7] > 0.5)),
-    button(Number(axes[6] < -0.5)), button(Number(axes[6] > 0.5)), b[12],
-  ];
-  return { id: pad.id, index: pad.index, connected: pad.connected, mapping: 'standard',
-    timestamp: pad.timestamp, axes: axes.slice(0, 4), buttons };
-}
-
-// Embedded artwork can run under a Permissions Policy that disables Gamepad.
-export function readGamepads(browser = globalThis.navigator) {
-  try {
-    return Array.from(browser?.getGamepads?.() ?? [], ultimate2ToStandard);
-  } catch (error) {
-    if (error.name === "SecurityError") return [];
-    throw error;
   }
 }

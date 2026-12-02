@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 async function reel(t, count = 20, deferPosters = false, objectSource = null, deferJumps = false) {
   let now = 0;
   t.mock.method(performance, 'now', () => now);
+  t.mock.method(Date, 'now', () => now);
   const posters = [];
   let releasePosters;
   const posterGate = new Promise(resolve => { releasePosters = resolve; });
@@ -267,4 +268,41 @@ test("a pad's stick peeks and springs back, turns a card past halfway, and held 
   assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2'], 'a held stick keeps turning cards');
   r.m.stick({end: true}); r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2'], 'and rests where it stopped');
+});
+
+test('the stick can reverse past halfway before release', async t => {
+  const r = await reel(t);
+  for (let i = 0; i < 16; i++) { r.m.stick({dy: 0.04}); r.step(); }
+  for (let i = 0; i < 10; i++) { r.m.stick({dy: -0.03}); r.step(); }
+  r.m.stick({end: true}); r.settle();
+  assert.deepEqual(r.jumps, ['$c0']);
+  for (let i = 0; i < 16; i++) { r.m.stick({dy: 0.04}); r.step(); }
+  r.m.stick({end: true}); r.settle();
+  assert.deepEqual(r.jumps, ['$c0', '$c1']);
+});
+
+test('a WebGPU frame receives one full-size preview for its compositor fade', async t => {
+  const r = await reel(t);
+  r.m.key({name: 'keyboard:down', key: 'PageDown'}); r.settle();
+  r.m.loadStarted(); r.m.hold(true, r.$.screen);
+  r.$.gpuFrame = {sent: true};
+  r.step(0);
+  const preview = r.overlays.reelGpuReveal;
+  assert.equal(preview.opacity, 1);
+  assert.equal(preview.pixels.length, r.$.screen.width * r.$.screen.height * 4);
+  r.step(90);
+  assert.deepEqual(r.overlays.reelGpuReveal, {opacity: 0.5});
+  r.step(90);
+  assert.deepEqual(r.overlays.reelGpuReveal, {opacity: 0});
+});
+
+test('a second flick during settling takes the whole incoming card', async t => {
+  const r = await reel(t);
+  r.$.screen.pixels.fill(197);
+  const pen = (name, y) => r.m.pen({name, x: 10, y, isPrimary: true}, () => {});
+  pen('touch', 90); pen('draw', 30); r.step(); pen('lift', 30); r.step();
+  assert.equal(r.$.screen.pixels[0], 197, 'some of the outgoing card is still on screen');
+  pen('touch', 90); pen('draw', 78); r.step();
+  assert.equal(r.jumps.at(-1), '$c1');
+  assert.deepEqual(Array.from(r.$.screen.pixels.slice(0, 4)), [23,21,38,255]);
 });

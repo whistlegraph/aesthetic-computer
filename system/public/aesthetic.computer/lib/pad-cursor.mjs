@@ -6,7 +6,7 @@
 //   A (0)        the mouse button: down on press, up on release (a drag is
 //                the stick moving while A is held)
 //   R3 (11)      toggle the frame chart
-//   View (8)     toggle fullscreen on the prompt
+//   View (8)     tap for fullscreen; hold with D-pad up/down for pixel density
 //   View+START   nothing here: on a Mac, Slab takes the pad for the pointer
 //   B (1)        close the keyboard or mime feed; otherwise Escape
 //   START (9)    off the prompt: back to it (Escape, as the keyboard has it).
@@ -54,16 +54,16 @@
 // `export const pad = true` (lib/disk.mjs passes it on as
 // `window.acPieceReadsPad`); PAD_PIECES names the ones from before that.
 
-import { connectedPads, padHasFocus } from "./gamepad.mjs";
+import { BUTTON, connectedPads, padHasFocus } from "./gamepad.mjs";
 import { padDeck } from "./pad-deck.mjs";
 import { aim, grammar, offer, more, SLICES, PETALS, SIGNS, FACE } from "./pad-ring.mjs";
 
-const { hypot, min, max, floor, abs, sign } = Math;
+const { hypot, min, max, floor, abs } = Math;
 
 const DEAD = 0.15; // The same dead zone lib/gamepad.mjs uses.
 const SWIPE = 2.2; // Screens a second the right stick pushes the mime feed, pressed all the way.
 const WHEEL = 1.6; // Screens a second the right stick scrolls a piece, pressed all the way.
-const BADGES = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, START: 9 }; // The buttons the deck lights while held.
+const BADGES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "START"]; // The buttons the deck lights while held.
 const SIZE = 3;
 
 // Pieces known to read the pad: START is theirs (a pause, a rematch).
@@ -77,6 +77,7 @@ export function padCursor({ canvas, piece }) {
   let raf = 0, last = 0;
   let mouse; // The real pointer's last place, to tell a move from a re-sent one.
   let was = []; // Each button last tick.
+  let viewUsed = false;
   let both = false; // View and START were down together in this hold.
   let hand = false; // The pad was the last thing touched: its hints are up.
   const again = []; // When a held button next repeats.
@@ -244,7 +245,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
   function tick(now) {
     raf = 0;
     const pads = connectedPads();
-    if (!pads.length) { was = []; hand = false; deck.hide(); return hide(); } // Woken again by `gamepadconnected`.
+    if (!pads.length) { was = []; both = viewUsed = hand = false; window.acMimeSheet?.stick(0); deck.hide(); return hide(); } // Woken again by `gamepadconnected`.
     raf = requestAnimationFrame(tick);
     const dt = min(0.05, (now - last) / 1000); // A stalled frame is not a leap.
     last = now;
@@ -264,13 +265,26 @@ html.pad-cursor #pad-cursor { display: block; }`;
     // them and takes the pad for the pointer. So each acts when it is let go,
     // and only if the other was never down with it.
     if (on[8] && on[9]) both = true;
-    const let8 = prev[8] && !on[8] && !both, let9 = prev[9] && !on[9] && !both;
+    const let8 = prev[8] && !on[8] && !both && !viewUsed, let9 = prev[9] && !on[9] && !both;
+    if (!on[8]) viewUsed = false;
     if (!on[8] && !on[9]) both = false;
     const edge = { r3: pushed(11), a: pushed(0), b: pushed(1), start: let9, up: !on[0] && prev[0] };
 
     // Rax has the screen and the pad while its sheet is up; a window nobody
     // is looking at moves nothing.
-    if (!padHasFocus() || window.acRaxSheet?.up) { deck.hide(); return hide(); }
+    if (!padHasFocus() || window.acRaxSheet?.up) {
+      if (on[BUTTON.VIEW]) viewUsed = true;
+      window.acMimeSheet?.stick(0);
+      deck.hide();
+      return hide();
+    }
+
+    const densityHeld = on[BUTTON.VIEW] && !both;
+    if (densityHeld && (on[BUTTON.DUP] || on[BUTTON.DDOWN])) {
+      viewUsed = true;
+      const step = Number(!!pushed(BUTTON.DUP)) - Number(!!pushed(BUTTON.DDOWN));
+      if (step) window.acChangeDensity?.(step);
+    }
 
     const name = piece() || "";
     const onPrompt = /(?:^|\/)prompt$/.test(name);
@@ -318,7 +332,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
     if (!onPrompt && !field()) {
       steer(left, dt);
       wheel(right, dt);
-      for (const [i, arrow] of [[12, "ArrowUp"], [13, "ArrowDown"], [14, "ArrowLeft"], [15, "ArrowRight"]]) if (held(i)) key(arrow);
+      for (const [i, arrow] of [[12, "ArrowUp"], [13, "ArrowDown"], [14, "ArrowLeft"], [15, "ArrowRight"]]) if (!(densityHeld && i < 14) && held(i)) key(arrow);
       if (edge.a) shown ? press() : show();
       if (edge.up) release();
       if (edge.start) escape();
@@ -346,10 +360,10 @@ html.pad-cursor #pad-cursor { display: block; }`;
     // next card and let it fall back); the d-pad turns a whole card. While
     // typing, the sticks point into the rings and the d-pad arrows.
     const push = mode !== "type" && right && abs(right.y) > abs(right.x) ? right.y : 0;
-    feed?.stick(sign(push) * push * push * SWIPE * dt);
-    const swipe = mode === "mimes" ? (pushed(13) ? 1 : pushed(12) ? -1 : 0) : 0;
+    feed?.stick(push * (0.35 + 0.65 * abs(push)) * SWIPE * dt);
+    const swipe = mode === "mimes" && !densityHeld ? (pushed(13) ? 1 : pushed(12) ? -1 : 0) : 0;
 
-    lit = new Set(Object.keys(BADGES).filter((b) => on[BADGES[b]]));
+    lit = new Set(BADGES.filter((b) => on[BUTTON[b]]));
     if (on[12] || on[13] || on[14] || on[15]) lit.add("D");
     if (push) lit.add("RS");
     let rings = null;
@@ -390,7 +404,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
       }
       if (pushed(7)) type("Enter");
       if (pushed(5)) type("Tab");
-      for (const [i, arrow] of [[12, "ArrowUp"], [13, "ArrowDown"], [14, "ArrowLeft"], [15, "ArrowRight"]]) if (held(i)) type(arrow);
+      for (const [i, arrow] of [[12, "ArrowUp"], [13, "ArrowDown"], [14, "ArrowLeft"], [15, "ArrowRight"]]) if (!(densityHeld && i < 14) && held(i)) type(arrow);
       rings = { words: up, word, partial, page, pages, loading: onPrompt && !words, petals, petal };
       return draw();
     }

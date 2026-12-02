@@ -21,7 +21,7 @@ const errors = [],
   report = [];
 const fixture = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;width:100%;height:100%;image-rendering:pixelated}</style>
-<canvas id="game"></canvas><script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/note-colors.mjs":"./note-colors.mjs"}}</script>
+<canvas id="game"></canvas><script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/gamepad.mjs":"./gamepad.mjs","/system/public/aesthetic.computer/lib/note-colors.mjs":"./note-colors.mjs"}}</script>
 <script type="module">
 import {createView} from './view.mjs';import {spawn} from './world.mjs';
 window.view=await createView(document.getElementById('game'));

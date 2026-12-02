@@ -16,7 +16,7 @@
 // once it is home again. The guest takes no seat until it is first opened,
 // so a visit to the homepage never puts a player in the world.
 
-import { connectedPads, padHasFocus } from "./gamepad.mjs";
+import { BUTTON, connectedPads, padHasFocus } from "./gamepad.mjs";
 
 // rax's own sky, behind a guest still loading: night under a dark prompt, day under a light one.
 const PAPER = { dark: "#0f1118", light: "#cfe3f5" };
@@ -580,9 +580,16 @@ addEventListener("keydown", (e) => {
 let startWas = false, withView = false, startAt = 0, startedOnPrompt = false;
 setInterval(() => {
   let down = false, view = false;
-  for (const pad of connectedPads()) {
-    if (pad.buttons[9]?.pressed) down = true;
-    if (pad.buttons[8]?.pressed) view = true;
+  const pads = connectedPads();
+  if (!pads.length || !padHasFocus() || window.acMimeSheet?.up) {
+    startWas = pads.some(pad => pad.buttons[BUTTON.START]?.pressed);
+    startedOnPrompt = withView = false;
+    startAt = 0;
+    return;
+  }
+  for (const pad of pads) {
+    if (pad.buttons[BUTTON.START]?.pressed) down = true;
+    if (pad.buttons[BUTTON.VIEW]?.pressed) view = true;
   }
   if (down && view) withView = true;
   // While the paper is down START is rax's own (2026-11-29, the Rax Input
@@ -591,10 +598,10 @@ setInterval(() => {
   // A guest that does not answer is still left: START held two seconds.
   if (down && !startWas) {
     startAt = performance.now();
-    startedOnPrompt = state === "parked" && !away && padHasFocus();
+    startedOnPrompt = state === "parked" && !away;
   }
   if (down && state === "open" && !withView && startAt && performance.now() - startAt > 2000) { startAt = 0; hide(); }
-  if (!down && startWas && startedOnPrompt && !withView && padHasFocus()) {
+  if (!down && startWas && startedOnPrompt && !withView) {
     if (state === "parked" && !away) show();
   }
   if (!down && !view) withView = false;

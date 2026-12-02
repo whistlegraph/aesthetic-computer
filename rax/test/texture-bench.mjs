@@ -44,7 +44,7 @@ await mkdir(out, { recursive: true });
 
 const fixture = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}</style>
-<canvas id="game"></canvas><script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs"}}</script>
+<canvas id="game"></canvas><script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/gamepad.mjs":"./gamepad.mjs"}}</script>
 <script type="module">
 import {createView} from './view.mjs';import {spawn} from './world.mjs';
 import {texturedCube, registerProcedures} from './texture-demo.mjs';

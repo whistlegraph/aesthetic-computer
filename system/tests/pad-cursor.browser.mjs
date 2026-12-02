@@ -13,7 +13,7 @@ try {
       pieces: { notepat: { sig: 'notepat' }, nopaint: { sig: 'nopaint' }, secret: { sig: 'secret', hidden: true } },
     }) });
     if (name === 'api/piece-hit') return route.fulfill({ contentType: 'application/json', body: '{"pieces":[]}' });
-    if (['pad-cursor.mjs', 'pad-deck.mjs', 'pad-ring.mjs', 'pixel-font-data.mjs'].includes(name)) {
+    if (['pad-cursor.mjs', 'pad-deck.mjs', 'gamepad.mjs', 'pad-ring.mjs', 'pixel-font-data.mjs'].includes(name)) {
       return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('../public/aesthetic.computer/lib/' + name, import.meta.url)) });
     }
     return route.fulfill({ contentType: 'text/html', body: '<style>*{margin:0}#piece{width:800px;height:600px}</style><canvas id="piece" width="200" height="150"></canvas>' });
@@ -81,13 +81,22 @@ try {
     const idle = face.style.transform;
     await step();
     const still = idle === face.style.transform;
-    const fullscreen = [];
+    const fullscreen = [], density = [];
+    window.acChangeDensity = step => density.push(step);
     window.webkit = { messageHandlers: { fullscreen: { postMessage: m => fullscreen.push(m.on) } } };
     pad.buttons[8] = { pressed: true };
     await step(); await step();
     pad.buttons[8].pressed = false;
     await step();
     pad.buttons[8].pressed = true;
+    await step();
+    await step();
+    pad.buttons[12].pressed = true;
+    await step(); await step();
+    pad.buttons[12].pressed = false;
+    pad.buttons[13].pressed = true;
+    await step();
+    pad.buttons[13].pressed = pad.buttons[8].pressed = false;
     await step();
     // Another piece gets the cursor too, unless it reads the pad itself.
     name = 'notepat';
@@ -112,7 +121,7 @@ try {
     await step();
     pad.buttons[11].pressed = true;
     await step();
-    return { left, inPiece, padPieceHidden, typed, cursorHidden, center, size: face.width, fullscreen, events, still, toggles, hidden: !face.getClientRects().length };
+    return { left, inPiece, padPieceHidden, typed, cursorHidden, center, size: face.width, density, fullscreen, events, still, toggles, hidden: !face.getClientRects().length };
   });
   assert.equal(result.left.moving, 24);
   assert.deepEqual(result.typed, ['', 'tape ', 'tape mic ', 'tape mic d', 'tape mic ']);
@@ -121,7 +130,8 @@ try {
   assert.ok(result.padPieceHidden);
   assert.equal(result.size, 3);
   assert.deepEqual(result.center, [255, 255, 255, 255]);
-  assert.deepEqual(result.fullscreen, [true, true]);
+  assert.deepEqual(result.fullscreen, [true]);
+  assert.deepEqual(result.density, [1, -1]);
   assert.deepEqual(result.events, ['pointerdown', 'pointerup', 'click', 'pointerdown', 'pointerup', 'click']);
   assert.ok(result.still && result.hidden);
   assert.deepEqual(result.toggles, [true, false]);
