@@ -3,6 +3,8 @@
 // 📖 wgr                 practice: draw and sing, nothing is kept
 //    wgr record [secs]   a take of `secs` (default 15), then `video` to post
 //    wgr record 30 still keep the camera where your hands leave it
+//    wgr replay          play the last take back from its score
+//    wgr !code           play a posted tape's score back
 
 /* #region 📚 Notes
   The score is the act events, kept in world space with times from the start
@@ -21,12 +23,13 @@
 #endregion */
 
 /* #region 🏁 todo
-  - [] `wgr replay` / `!code`: play score.json back with the reel camera.
+  - [] Replay with the tape's sound, and record a replay as a new reel.
   - [] Ink from the voice: pitch → hue, amplitude → spread (amplitude is in).
   - [] whistlegraph.org/sing serves this piece; `wgr` and that address alias.
 #endregion */
 
 import { GpuFrame, readFrame } from "../lib/gpu-frame.mjs";
+import { zipEntry } from "../lib/zip-entry.mjs";
 
 const { floor, max, min, hypot, random } = Math;
 
@@ -34,7 +37,7 @@ const THICKNESSES = [1, 2, 4, 8, 16];
 const REFRAME_EASE = 0.03; // Per sim tick, toward the framing.
 const REFRAME_FILL = 0.7; // The share of the short screen side a drawing fills.
 
-let mode = "practice"; // or "record"
+let mode = "practice"; // or "record", "replay"
 let duration = 15; // Seconds in a recorded take.
 let follow = true; // The reel camera reframes between strokes.
 
@@ -51,10 +54,18 @@ let cutting = false;
 let bop = false;
 let lastTwoTouch = null;
 let keys = { alt: false, shift: false, control: false, q: false, e: false };
+let replay = null; // { score, at, message } while playing a score back.
 
 // 🥾 Boot
-function boot({ params, num, help, rec, wipe, gpuFrame }) {
+function boot({ params, num, help, rec, wipe, gpuFrame, store, hud }) {
+  // A module can outlive a visit, so every visit starts clean.
+  mode = "practice"; duration = 15; follow = true;
+  startedAt = null; progress = 0; cutting = false; bop = false;
+  current = null; lastTwoTouch = null; replay = null; mic = undefined;
+  for (const key of Object.keys(keys)) keys[key] = false;
   if (params[0] === "record" || params[0] === "r") mode = "record";
+  const code = params.find((p) => p.startsWith("!"));
+  if (params[0] === "replay" || code) mode = "replay";
   if (mode === "record") duration = parseInt(params[1]) || duration;
   if (params.includes("still")) follow = false;
 
@@ -74,6 +85,7 @@ function boot({ params, num, help, rec, wipe, gpuFrame }) {
     camera: [],
   };
   if (mode === "practice") startedAt = performance.now();
+  if (mode === "replay") startReplay(code, store, hud);
   wipe(bg);
 }
 
@@ -88,11 +100,13 @@ function paint($) {
     return;
   }
   if (rec.recorded) return void wipe(bg);
+  if (mode === "replay" && !replay?.score)
+    return void wipe(bg).ink(160).write(replay?.message || "LOADING", { center: "xy" });
 
   frame.reset();
   frame.clear(...bg);
   drawStrokes(pen);
-  if (mode === "record") {
+  if (mode !== "practice") {
     frame.ink(0, 0, 0);
     frame.box(0, 0, screen.width, 3);
     frame.ink(255, 0, 0);
@@ -145,6 +159,7 @@ function drawStrokes(pen) {
 
 // 🧮 Sim
 function sim({ pen, pens, screen, rec, jump, send, store }) {
+  if (mode === "replay") return void stepReplay(screen);
   mic?.poll();
 
   // Keyboard navigation.
@@ -173,14 +188,15 @@ function sim({ pen, pens, screen, rec, jump, send, store }) {
   score.duration = duration;
   score.screen = { width: screen.width, height: screen.height };
   send({ type: "recorder:score", content: score });
-  store["wgr:score"] = score; // The latest take, for replay.
+  store["wgr:score"] = score; // The latest take, for `wgr replay`.
+  store.persist("wgr:score", "local:db");
   rec.cut(() => jump("video"));
 }
 
 // ✒ Act
 function act($) {
   const { event: e, pen, pens, rec, help, num } = $;
-  if (rec.printProgress > 0) return; // A video is rendering.
+  if (rec.printProgress > 0 || mode === "replay") return; // Rendering, or watching.
 
   if (e.is("microphone-connect:success")) rec.rolling("video");
   if (e.is("microphone-connect:failure")) console.warn("🎤 Microphone refused.");
@@ -243,6 +259,58 @@ function beat({ sound: { microphone, synth } }) {
 export { boot, paint, sim, act, beat };
 
 // 📚 Library
+
+// ⏯️ Replay: strokes appear when they were drawn and the camera moves as it
+// did, fitted to this screen. It loops, with a beat of rest at the end.
+function startReplay(code, store, hud) {
+  replay = { score: null, at: 0, message: "LOADING" };
+  const loaded = (s) => {
+    if (!s?.strokes) return void (replay.message = code ? `NO SCORE IN ${code}` : "NO TAKE YET");
+    replay.score = s;
+    bg = s.bg || bg;
+    replay.started = performance.now();
+  };
+  if (code) {
+    hud?.label?.(`wgr ${code}`);
+    fetch(`/media/tapes/${code.slice(1)}`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+      .then((zip) => zipEntry(zip, "score.json"))
+      .then((bytes) => loaded(bytes && JSON.parse(new TextDecoder().decode(bytes))))
+      .catch(() => (replay.message = `NO TAPE ${code}`));
+  } else if (store["wgr:score"]) loaded(store["wgr:score"]);
+  else store.retrieve("wgr:score", "local:db").then(loaded);
+}
+
+function stepReplay(screen) {
+  const s = replay?.score;
+  if (!s) return;
+  const length = (s.duration || 15) * 1000;
+  const t = (performance.now() - replay.started) % (length + 1000);
+
+  // Strokes so far, cut to the points drawn by `t`.
+  score = {
+    ...s,
+    strokes: s.strokes
+      .filter((k) => k.t <= t)
+      .map((k) => ({ ...k, points: k.points.filter((p) => p[0] <= t) })),
+  };
+  current = null;
+
+  // The camera as it was at `t`, then fitted from the take's screen to this one.
+  let cam = s.camera[0];
+  for (const c of s.camera) if (c[0] <= t) cam = c; else break;
+  const from = s.screen || screen;
+  const fit = min(screen.width / from.width, screen.height / from.height);
+  const [, px, py, scale, rotation, ax, ay] = cam || [0, 0, 0, 1, 0, from.width / 2, from.height / 2];
+  view.pan = { x: px, y: py };
+  view.scale = scale * fit;
+  view.rotation = rotation;
+  view.anchorPoint = {
+    x: (screen.width - from.width * fit) / 2 + ax * fit,
+    y: (screen.height - from.height * fit) / 2 + ay * fit,
+  };
+  progress = min(1, t / length);
+}
 
 function now() {
   return startedAt === null ? 0 : floor(performance.now() - startedAt);

@@ -475,6 +475,17 @@
         }
         # The public room lives at /chat; / stays the index. Claimed here so the
         # bare-code matcher below never reads "chat" as a whistlegraph code.
+        # Draw and sing: the tool is AC's `wgr`, and /sing is its address
+        # here. /sing records a take; /sing/!code replays a posted tape's score.
+        # Claimed before the bare-code matcher reads "sing" as a code.
+        @wgsing path /sing /sing/
+        handle @wgsing {
+            redir * https://aesthetic.computer/wgr~record 302
+        }
+        @wgsingtape path_regexp wgsingtape ^/sing/!?([A-Za-z0-9]+)/?$
+        handle @wgsingtape {
+            redir * https://aesthetic.computer/wgr~!{re.wgsingtape.1} 302
+        }
         @wgroom path /chat /chat/
         handle @wgroom {
             rewrite * /chat.html
