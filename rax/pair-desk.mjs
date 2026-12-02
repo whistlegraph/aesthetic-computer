@@ -39,3 +39,66 @@ export function createPairDesk() {
     },
   };
 }
+
+// The FF1 embeds the primary world. Its second view opens another world socket
+// in the same room, with its own player identity and one physical pad per view.
+export const ff1Player = Array.from(globalThis.location?.ancestorOrigins || []).includes('http://127.0.0.1:8080');
+const secondFrame = ff1Player ? window.frameElement?.closest('iframe[data-rax-second-pad]') : null;
+export const secondPlayer = !!secondFrame;
+let primary = null, second = null;
+
+export const splitActive = () => secondPlayer || !!second;
+
+export function playerPads(pads) {
+  if (secondPlayer) return Array.from(pads).filter(p => p?.index === Number(secondFrame.dataset.raxSecondPad));
+  if (second) return Array.from(pads).filter(p => p?.index === primary);
+  return pads;
+}
+
+// Both views read the same browser slots, including before the child gets focus.
+export const padBrowser = () => secondPlayer ? window.parent.navigator : globalThis.navigator;
+
+export function updateSplit(pads, room) {
+  if (!ff1Player || secondPlayer) return;
+  const present = Array.from(pads).filter(p => p?.connected && p.axes.length >= 2);
+  // Keep a surviving second player in their own world if player one turns off.
+  const previousSecond = second && present.find(p => p.index === Number(second.dataset.raxSecondPad));
+  if (!present.some(p => p.index === primary)) primary = present.find(p => p !== previousSecond)?.index ?? null;
+  const other = previousSecond || present.find(p => p.index !== primary);
+  if (!other) {
+    if (second) {
+      second.remove();
+      second = null;
+      document.documentElement.classList.remove('rax-split', 'rax-second-alone');
+    }
+    return;
+  }
+  if (second) {
+    document.documentElement.classList.toggle('rax-second-alone', primary === null);
+    if (Number(second.dataset.raxSecondPad) !== other.index) second.dataset.raxSecondPad = String(other.index);
+    return;
+  }
+  second = document.createElement('iframe');
+  second.dataset.raxSecondPad = String(other.index);
+  second.title = 'Rax player two';
+  second.allow = 'gamepad; autoplay';
+  const url = new URL(location.href);
+  url.searchParams.delete('embed');
+  // Enter the room the first player is in, including after an in-game crossing.
+  if (room) url.pathname = url.pathname.replace(/(?:~[^/]*)?$/, '~' + encodeURIComponent(room));
+  second.src = url.href;
+  document.documentElement.classList.add('rax-split');
+  document.body.append(second);
+}
+
+function playerStorage(store) {
+  const keyFor = key => secondPlayer && /^(rax|dool)[-:]/.test(key) ? 'rax:player2:' + key : key;
+  return {
+    getItem: key => window[store].getItem(keyFor(key)),
+    setItem: (key, value) => window[store].setItem(keyFor(key), value),
+    removeItem: key => window[store].removeItem(keyFor(key)),
+  };
+}
+
+export const playerLocal = playerStorage('localStorage');
+export const playerSession = playerStorage('sessionStorage');

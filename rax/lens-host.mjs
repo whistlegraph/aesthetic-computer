@@ -500,12 +500,6 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const worldBuffers = [...buffers, { arrayStride: 16, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x4' }] }];
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.uvBuffer = device.createBuffer({ size: this.scene.uvs.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-    this.pictures = device.createTexture({ size: [TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_LAYERS], format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-    this.picturesView = this.pictures.createView({ dimension: '2d-array' });
-    this.scaleData = new Float32Array(TEXTURE_LAYERS * 4).fill(1);
-    this.scaleBuffer = device.createBuffer({ size: this.scaleData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.scalesDirty = true;
     this.pixel = device.createSampler({ magFilter: 'nearest', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }); // (pixels stay pixels up close)
     const primitive = { topology: 'triangle-list', cullMode: 'none' };
     const depth = { format: this.depthFormat, depthWriteEnabled: true, depthCompare: 'less-equal' };
@@ -535,17 +529,40 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.uniform = device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
-    // Two pictures of the world: the whole of it, and its middle larger.
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, solidPipe, markPipe]) => {
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
-      for (const layer of this.layers) {
-        const pictured = [{ binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
-        layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
-        layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
-        layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
-      }
+      this.allocateCamera();
     });
+  }
+  allocateCamera() {
+    const { device, worldPipe, markPipe, solidPipe } = this;
+    this.pictures = device.createTexture({ size: [TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_LAYERS], format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+    this.picturesView = this.pictures.createView({ dimension: '2d-array' });
+    this.scaleData = new Float32Array(TEXTURE_LAYERS * 4).fill(1);
+    this.scaleBuffer = device.createBuffer({ size: this.scaleData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.scalesDirty = true;
+    // Two pictures of the world: the whole of it, and its middle larger.
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    for (const layer of this.layers) {
+      const pictured = [{ binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
+      layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
+      layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
+      layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
+    }
+  }
+  secondCamera(canvas) {
+    // Each player allocates texture IDs independently. Geometry uploads share the
+    // device queue and finish submitting before the other view begins its frame.
+    const camera = Object.create(LensScene3D.prototype);
+    for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'worldPipe', 'hudPipe',
+      'lensPipe', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
+      camera[key] = this[key];
+    camera.canvas = canvas;
+    camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
+    camera.scene.uvs = new Float32Array(this.scene.uvs.length);
+    camera.allocateCamera();
+    return camera;
   }
   // The textures the world is drawn into, each with its own depth: made again when a size changes.
   room(sizes, smooth = false) {
@@ -615,7 +632,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }
     // 2. Through the lens to the screen, then the HUD over it, straight.
     const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
+      colorAttachments: [{ view: this.outputView ?? this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
     });
     pass.setPipeline(this.lensPipe); pass.setBindGroup(0, this.bind); pass.draw(3);
@@ -643,10 +660,120 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }
     return width * height * 4;
   }
+  releaseCamera() {
+    this.pictures.destroy();
+    this.scaleBuffer.destroy();
+    for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }
+  }
   destroy() {
-    this.pictures?.destroy(); this.uvBuffer?.destroy(); this.scaleBuffer?.destroy();
-    for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom?.destroy(); }
-    this.uniform?.destroy();
+    this.releaseCamera();
+    this.uvBuffer.destroy();
+    this.uniform.destroy();
     super.destroy();
   }
+}
+
+// One FF1 swapchain. Each game session submits its camera and HUD to a texture.
+const splitShader = `
+@group(0) @binding(0) var leftEye: texture_2d<f32>;
+@group(0) @binding(1) var rightEye: texture_2d<f32>;
+@group(0) @binding(2) var pixel: sampler;
+@group(0) @binding(3) var<uniform> screen: vec4f; // width, height, divider, two views
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32((i << 1u) & 2u) * 2. - 1., f32(i & 2u) * 2. - 1., 0., 1.);
+}
+@fragment fn fragment(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let uv = p.xy / screen.xy;
+  if (screen.w == 0.) { return textureSampleLevel(leftEye, pixel, uv, 0.); }
+  let seam = screen.z;
+  let left = textureSampleLevel(leftEye, pixel, vec2f(uv.x / seam, uv.y), 0.);
+  let right = textureSampleLevel(rightEye, pixel, vec2f((uv.x - seam) / (1. - seam), uv.y), 0.);
+  let grain = fract(52.9829189 * fract(dot(floor(p.xy), vec2f(.06711056, .00583715))));
+  let blend = smoothstep(-2., 2., (uv.x - seam) * screen.x + grain * 2. - 1.);
+  return mix(left, right, blend);
+}`;
+
+export async function createSplitDisplay(layout, options) {
+  const surface = document.createElement('canvas');
+  surface.dataset.raxDisplay = '';
+  surface.setAttribute('aria-hidden', 'true');
+  const renderer = await LensScene3D.create(surface, options);
+  const { device, format, context } = renderer;
+  const module = device.createShaderModule({ code: splitShader });
+  let pipe;
+  try {
+    pipe = await device.createRenderPipelineAsync({ layout: 'auto',
+      vertex: { module, entryPoint: 'vertex' },
+      fragment: { module, entryPoint: 'fragment', targets: [{ format }] } });
+  } catch (error) { renderer.destroy(); throw error; }
+  layout.before(surface);
+  const uniform = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const cameras = [null, null];
+  let divider = .5, target = .5, last = 0, group, boundLeft, boundRight;
+
+  function compose(now) {
+    const first = document.documentElement.classList.contains('rax-second-alone') ? null : cameras[0];
+    const second = document.querySelector('iframe[data-rax-second-pad]') && cameras[1];
+    const left = first?.image || second?.image;
+    if (!left) return;
+    const right = second?.image || left;
+    const both = left !== right;
+    const next = both && first.alive !== second.alive ? (first.alive ? .64 : .36) : .5;
+    if (next !== target) {
+      target = next;
+      document.documentElement.style.setProperty('--rax-divider', (target * 100) + '%');
+    }
+    divider += (target - divider) * (1 - Math.exp(-Math.min(100, now - last) / 90));
+    last = now;
+    const height = Math.max(left.height, right.height);
+    const width = Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
+    if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
+    if (boundLeft !== left || boundRight !== right) {
+      group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: left.createView() }, { binding: 1, resource: right.createView() },
+        { binding: 2, resource: renderer.sampler }, { binding: 3, resource: { buffer: uniform } }] });
+      boundLeft = left; boundRight = right;
+    }
+    device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, divider, Number(both)]));
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(),
+      loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });
+    pass.setPipeline(pipe); pass.setBindGroup(0, group); pass.draw(3); pass.end();
+    device.queue.submit([encoder.finish()]);
+  }
+
+  function attach(canvas, index, onDeviceLost) {
+    const host = index ? renderer.secondCamera(canvas) : renderer;
+    host.canvas = canvas;
+    const camera = { alive: true, image: null };
+    cameras[index] = camera;
+    const present = host.present.bind(host);
+    host.present = (frame) => {
+      if (cameras[index] !== camera) return;
+      const { width, height } = canvas;
+      if (!camera.image || camera.image.width !== width || camera.image.height !== height) {
+        camera.image?.destroy();
+        camera.image = device.createTexture({ format, size: [width, height],
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+        host.outputView = camera.image.createView();
+      }
+      camera.alive = frame.splitAlive;
+      present(frame);
+      const now = performance.now();
+      if (index || !cameras[1]?.image || now - last > 24) compose(now);
+    };
+    if (index) {
+      const release = () => {
+        if (cameras[index] !== camera) return;
+        cameras[index] = null;
+        camera.image?.destroy(); host.depth?.destroy(); host.releaseCamera();
+        compose(performance.now());
+      };
+      device.lost.then(info => { if (cameras[index] === camera && info.reason !== 'destroyed') onDeviceLost?.(); });
+      host.destroy = release;
+      canvas.ownerDocument.defaultView.addEventListener('pagehide', release, { once: true });
+    }
+    return host;
+  }
+  return { attach };
 }

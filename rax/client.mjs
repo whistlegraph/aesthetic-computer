@@ -35,7 +35,6 @@ import { deathCuts, prepareDeathTape, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { accountToken, accountExpected, askAccount, sameOriginHost } from './account.mjs';
-import { createPairDesk } from './pair-desk.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { createBuilds } from './build-line.mjs';
@@ -47,6 +46,7 @@ import { TouchPad, touchButtons, bikeButtons, tapSteer, tapTurn, tapAngles } fro
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations } from './sfx.mjs';
 import { kick } from './rumble.mjs';
+import { createPairDesk, ff1Player, secondPlayer, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -89,7 +89,6 @@ bootMark('view');
 const canvas = view.canvas,
   keys = new Set();
 const query = new URLSearchParams(location.search);
-const ff1Player = Array.from(location.ancestorOrigins || []).includes('http://127.0.0.1:8080');
 const consoleMode = query.has('console') ? query.get('console') !== '0' : (window.raxConsole ?? ff1Player);
 // 🏷️ A room is asked for the way AC asks for anything: a word after `~`
 // (rax.ac/~studio, as aesthetic.computer/rax~studio). `?room=` is still read
@@ -394,7 +393,7 @@ let focusZoom = 1, wristMagnification = 1, readingLastFrame = false;
 const AIM_PACE = 0.45; // 🎯 how much of its pace a body keeps with the gun fully up
 const AIM_FULL = 2.2; // 🎯 the zoom at which the gun is fully up (the pace eases from 1 at no zoom to AIM_PACE here)
 // 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It stays where it is left (2026-11-29, @jeffrey: no timeout on the zoom): only the scroll back, or going behind the body, opens it, so the hand is free to tap and to look.
-let wheelZoom = 0, ltCancelled = false;
+let wheelZoom = 0, ltCancelled = false, zoomKickHeld = false, fastKickHeld = false;
 function releaseAim() {
   wheelZoom = wheelPast = 0;
   aimMouse = false;
@@ -422,6 +421,8 @@ function focusStep(elapsed) {
   const was = reading ? wristMagnification : focusZoom;
   const next = was + (want - was) * (1 - Math.exp(-Math.min(0.1, elapsed) * 9));
   const zoom = Math.abs(next - want) < 0.002 ? want : next;
+  if (active && pressure > 0.16 && !zoomKickHeld) { kick.zoom(); zoomKickHeld = true; }
+  if (!active || pressure < 0.06) zoomKickHeld = false;
   if (reading) wristMagnification = zoom;
   else focusZoom = zoom;
   return elapsed > 0 ? Math.min(1, Math.abs(Math.log2(zoom / was)) / Math.min(0.1, elapsed)) : 0;
@@ -1438,6 +1439,10 @@ function fullScreen() {
 // Lock-on: the view eases to keep this object centred, in third person;
 // null when free. The d-pad moves the lock around you.
 let keyboardLockEnabled = false;
+// 🎮 RB as caps lock (2026-12-02, @jeffrey: "the rb button on controller is the same functionality as capslock … auto locks lets you switch targets"): tapped, it turns auto-lock on or off for the pad.
+let padLockMode = false;
+try { padLockMode = localStorage.getItem('rax:pad-lock') === 'on'; } catch {}
+const autoLocking = () => (keyboardLockEnabled && !padRemembered && pointerSource !== 'touch') || (padLockMode && padRemembered);
 try { keyboardLockEnabled = localStorage.getItem('rax:caps-lock') === 'on'; } catch {}
 function readCapsLock(event) {
   if (!event.isTrusted || typeof event.getModifierState !== 'function') return;
@@ -1781,7 +1786,7 @@ function nearestSelectable() {
 }
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
 function cycleLock(dir, keyboard = false) {
-  if (keyboard && keyboardLockEnabled) capsHeldUntil = performance.now() + CAPS_HOLD_MS;
+  if ((keyboard && keyboardLockEnabled) || (padLockMode && padRemembered)) capsHeldUntil = performance.now() + CAPS_HOLD_MS; // (a step by hand is kept a while before the nearest takes it back)
   const from = player || (seat < 0 ? freecam : null);
   const current = dock || lockOn;
   if (!from || !current || dock?.way < 0) return;
@@ -2773,6 +2778,7 @@ function connect(adopt = null) {
         wristOut = false; wristEntry = null;
         replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.slice(), full: false };
         replay.held = true;
+        replay.autoClose = splitActive();
         replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
         wristTab = 'replay';
         pendingDeaths.add(replay);
@@ -4349,7 +4355,7 @@ function wristAction(id) {
   if (id === 'download') { void saveReelTape(replay); return true; }
   if (id === 'back' && replay?.held && !replay.whole) { stowDeck(); return true; }
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
-  else if (hit.id === 'replay' && lastTape) { wristOut = false; replay = lastTape; replay.held = true; if (!replay.posted && accountExpected()) void saveReelTape(replay); }
+  else if (hit.id === 'replay' && lastTape) { wristOut = false; replay = lastTape; replay.held = true; replay.autoClose = false; if (!replay.posted && accountExpected()) void saveReelTape(replay); }
   else if (id.startsWith('tune:')) {
     const station = wristStations.find(s => s.id === id.slice(5));
     if (!station) return false;
@@ -4612,7 +4618,7 @@ window.addEventListener('ac:caption', ({ detail }) => {
   const text = typeof detail?.text === 'string' ? detail.text.trim() : '';
   if (text) micCaption = { text, until: performance.now() + 6500 };
 });
-if (ff1Player) {
+if (ff1Player && !secondPlayer) {
   const changes = new EventSource('http://127.0.0.1:18789/volume/events');
   changes.onmessage = ({ data }) => {
     try { volumeHud.update(JSON.parse(data), performance.now()); } catch {}
@@ -4754,6 +4760,10 @@ function applyPrediction() {
   prediction = null;
   const carried = !player && !!held;
   const changedLife = !player || own.life !== player.life;
+  if (changedLife) {
+    fastKickHeld = false;
+    if (own.alive && replay?.held && replay.autoClose && own.life !== replay.life) stowDeck();
+  }
   const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes(), flat(), openEdges(), half());
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
@@ -4822,7 +4832,7 @@ function trouble(text, { reload = false, forMs = 0 } = {}) {
   if (reload) {
     troubleBar.onclick = () => location.reload();
     addEventListener('keydown', troubleKey, true);
-    troublePoll = setInterval(() => { for (const pad of readGamepads()) if (pad?.buttons[0]?.pressed) location.reload(); }, 100);
+    troublePoll = setInterval(() => { for (const pad of playerPads(readGamepads(padBrowser()))) if (pad?.buttons[0]?.pressed) location.reload(); }, 100);
   }
   if (forMs) troubleTimer = setTimeout(troubleDown, forMs);
 }
@@ -4852,7 +4862,7 @@ function frame(now, xr) {
   if (debugBoxes && Date.now() >= boxesUntil) debugBoxes = false;
   bootMark('frame');
   // 🧊 A gap since the last frame, while someone is in the room looking.
-  stalls.begin(now, !document.hidden && document.hasFocus() && (hosted ? sheetShown : true) && !resting && !away, {
+  stalls.begin(now, !document.hidden && (document.hasFocus() || (ff1Player && canvas.clientWidth > 1)) && (hosted ? sheetShown : true) && !resting && !away, {
     building: jobs.length, objects: objects.length, pending: pending.length,
     rtt: Number.isFinite(connection.rtt) ? connection.rtt : undefined,
     backend: canvas.raxStats?.backend, qualityLevel: canvas.raxStats?.qualityLevel, agent: AGENT, hosted,
@@ -4905,7 +4915,9 @@ function step(now, xr) {
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
   stepLifts(Date.now() + (clockOffset || 0)); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
-  const pads = readGamepads();
+  const connectedPads = readGamepads(padBrowser());
+  updateSplit(connectedPads, room);
+  const pads = playerPads(connectedPads);
   // A controller should just work: if it's touched while the game is in the
   // background, ask the rig to bring the game to the front.
   if (!document.hasFocus() && window.raxRig?.claimFocus && now - claimedAt > 1000) {
@@ -5011,7 +5023,8 @@ function step(now, xr) {
   const riding = seat >= 0 && hasCar() && inCar(player);
   if (gamepad.dright && !dock && !lockOn && !prompt.open && !radial.open) { toggleWristPage('history'); }
   // 🛵 Left on the d-pad: on or off the cabin bike (as B is on the keys). A held lifts it, B held lets it sink.
-  if (gamepad.dleft && seat >= 0 && !dock && !lockOn && !prompt.open && !radial.open) bikeQueued = true;
+  const bikeInReach = seat >= 0 && !!player && (!!player.bike || !!boardable(snapshot?.bikes, player)); // 🛵 (beside a bike, or on one, [D<] is the bike's, locked on or not)
+  if (gamepad.dleft && seat >= 0 && !dock && (!lockOn || bikeInReach) && !prompt.open && !radial.open) bikeQueued = true;
   // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
   if (gamepad.density && !prompt.open && !radial.open) {
     const step = gamepad.density;
@@ -5122,14 +5135,23 @@ function step(now, xr) {
       if (target) combatHeld = true;
     }
     if (!gamepad.focusHeld && combatHoldAt !== null) {
-      if (!combatHeld && padFocused) pressLock();
+      if (!combatHeld && padFocused) {
+        // 🎮 RB tapped: auto-lock on or off; on, and locked on to a screen, it goes in (as F does).
+        if (padLockMode && (dock || (lockOn && faceOf(lockOn.id)))) pressLock();
+        else {
+          padLockMode = !padLockMode;
+          try { localStorage.setItem('rax:pad-lock', padLockMode ? 'on' : 'off'); } catch {}
+          sfx.capsLock(padLockMode);
+          if (!padLockMode && lockOn) selectTarget(null);
+        }
+      }
       combatHoldAt = null;
     }
   } else {
     combatHoldAt = null;
     if (seat < 0 && gamepad.prompt && canLock && (dock || lockOn || focusObject)) pressLock();
   }
-  if ((lockOn || dock) && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
+  if ((lockOn || dock) && (gamepad.dright || (gamepad.dleft && !bikeInReach))) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
   // 🅱️ Locked on, in a body: B tapped lets the lock go, and B held for HOLD_MS.remove, with the meter, removes the thing (2026-11-29: a bare press removed it, and B is crouch under most thumbs). So B acts here as it is let go. On a bike B held is the way down, so there a press lets the lock go at once and nothing is removed; nor is a wall, which is never removed. (A build of yours being made is cancelled first, below.)
   {
     const lockedOn = !!lockOn && seat >= 0 && !prompt.open && !radial.open && !prompt.busy, removable = lockedOn && !lockOn.aimTarget && !lockOn.wall && !player?.bike;
@@ -5616,10 +5638,14 @@ function step(now, xr) {
       const worldTick = snapshot.tick + pending.length;
       const obstacles = solids(), fixed = fixedBoxes();
       player = move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half());
+      const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
+      if (player.alive && tookOff) kick.jump();
+      const speed = Math.hypot(player.vx, player.vz);
+      if (player.alive && speed >= 9 && !fastKickHeld) { kick.speed(); fastKickHeld = true; }
+      if (speed < 6.5 || !player.alive) fastKickHeld = false;
       if (!statsShown || !player.alive || player.bike || hop?.life !== player.life) hop = null;
       if (statsShown && player.alive && !player.bike) {
-        const speed = Math.hypot(player.vx, player.vz);
-        if (before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0)
+        if (tookOff)
           hop = { life: player.life, start: Math.hypot(before.vx, before.vz), gain: 0, steps: 0, landed: false, takeoff: hopFoot(before), forecast: null };
         if (hop && !hop.landed) {
           hop.steps++;
@@ -5781,7 +5807,7 @@ function step(now, xr) {
       }
     }
     // ⇪ Caps lock on, the lock is always on the nearest thing (2026-12-02, @jeffrey: "when caps lock is on it should always lock to the closest object"). It moves on only when another is clearly nearer (by CAPS_SWITCH metres), so two at about the same distance do not trade it back and forth; a step with [ or ] holds where it was put for CAPS_HOLD_MS.
-    if (keyboardLockEnabled && !padRemembered && pointerSource !== 'touch' && sheetOpen &&
+    if (autoLocking() && sheetOpen &&
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
         !chalkMode && !dock && (!lockOn || lockOn.keyboard) && performance.now() > capsHeldUntil) {
       const nearest = nearestSelectable(), current = lockOn && distanceTo(lockOn.id);
@@ -6029,6 +6055,7 @@ function step(now, xr) {
   const radio = link && ws?.readyState === WebSocket.OPEN && link.snapshotAge !== null && !down && !document.hidden ? link : null;
   sfx.shoddy(radio);
   view.render({
+    splitAlive: seat < 0 || player?.alive !== false,
     shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),
@@ -6099,7 +6126,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: keyboardLockEnabled, myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.

@@ -1,3 +1,4 @@
+import { secondPlayer } from './pair-desk.mjs';
 // Reuse the existing AC browser session. On aesthetic.computer there is no
 // sign-in UI or token persistence here; rax.ac signs in on its own (below).
 const CLIENT_ID = 'LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt';
@@ -30,6 +31,7 @@ const handed = () => {
 // holds the seat for the handle when this says yes, so a slow sign-in never
 // shows as a guest first.
 export function accountExpected() {
+  if (secondPlayer) return false; // Player two signs in through their own on-screen pairing code.
   const h = sameOriginHost();
   return !!(window.acTOKEN || h?.acTOKEN || h?.acUSER || stored() || handed() || returning());
 }
@@ -73,6 +75,7 @@ const land = () =>
     } catch {}
   })());
 export async function accountToken() {
+  if (secondPlayer) return null; // Player two signs in through their own on-screen pairing code.
   await land();
   try {
     if (window.acTOKEN) return window.acTOKEN;
@@ -114,6 +117,7 @@ export async function finishPairLogin(code) {
   if (!code || back?.appState?.pair !== code) throw Error('Pair transaction mismatch');
 }
 export function askAccount(needs = 'account') {
+  if (secondPlayer) return; // Player two signs in through their own on-screen pairing code.
   const h = sameOriginHost();
   if (needs === 'account' && typeof h?.acLOGIN === 'function') return void h.acLOGIN('signup');
   // On rax.ac the sign-in is this page's own.

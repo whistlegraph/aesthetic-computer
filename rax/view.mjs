@@ -3,7 +3,8 @@ import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './base
 import { createReleaseBadge, deploySteps } from './ac/lib/release-badge.mjs';
 import { ErrorCorrectLevel } from './qr.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
-import { FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
+import { ff1Player, secondPlayer } from './pair-desk.mjs';
+import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
 import { wearAll, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
@@ -385,7 +386,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const why = [];
   if (!wantGL) {
     try {
-      host = await LensScene3D.create(canvas, options);
+      if (ff1Player) {
+        const display = secondPlayer ? window.parent.raxSplitDisplay : await createSplitDisplay(canvas, options);
+        if (!display) throw new Error('FF1 shared display unavailable');
+        if (!secondPlayer) window.raxSplitDisplay = display;
+        host = display.attach(canvas, Number(secondPlayer), options.onDeviceLost);
+        document.documentElement.classList.add(secondPlayer ? 'rax-camera-two' : 'rax-camera-one');
+      } else host = await LensScene3D.create(canvas, options);
       backend = 'webgpu';
     } catch (error) {
       why.push(`WebGPU: ${error?.message || error}`);
@@ -2923,6 +2930,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   });
   function render({
+    splitAlive = true,
     xr = null, headset = false, headsetControls = null,
     players = [],
     me,
@@ -7818,7 +7826,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else if (host.present({ clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
+    else if (host.present({ splitAlive, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
     onSubmit?.();
     metalNow = null;
     roofLayer = -1;
