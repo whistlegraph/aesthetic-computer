@@ -5060,11 +5060,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // than leave an invisible popover holding focus.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak panel] in
             guard let self, let panel, self.popoverPanel === panel else { return }
-            self.closePopover()
+            self.closePopover(restoreFocus: true)
         }
     }
 
     private func closePopover(dismissFloatingPanel: Bool = true,
+                              restoreFocus: Bool = false,
                               caller: String = #function, line: Int = #line) {
         debugLog("closePopover from \(caller):\(line); shown=\(isPopoverPanelShown)")
         menuBand.closeInputInterface()
@@ -5072,6 +5073,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // fade can't re-trigger close.
         if let m = clickAwayMonitor { NSEvent.removeMonitor(m); clickAwayMonitor = nil }
         if let m = popoverEscMonitor { NSEvent.removeMonitor(m); popoverEscMonitor = nil }
+        // A plain dismissal (the note again, Escape) hands focus back to the
+        // app that was in front, unless the user already moved on. Closes
+        // that lead into another Menu Band window leave focus to it.
+        if restoreFocus, let previous = appBeforePopover, !previous.isTerminated,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier
+               == ProcessInfo.processInfo.processIdentifier {
+            previous.activate()
+        }
         appBeforePopover = nil
         let panelToFade = popoverPanel
         // Capture the CURRENT content view now. The fade's completion
@@ -6236,7 +6245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         popoverVC?.syncFromController()
         if isPopoverPanelShown {
-            closePopover()
+            closePopover(restoreFocus: true)   // the note clicked again
         } else {
             guard let vc = popoverVC else { return }
             // The popover's own FLUODDITY strip covers the TV's job while
@@ -6327,7 +6336,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appBeforePopover = frontmost?.bundleIdentifier == Bundle.main.bundleIdentifier
                 ? nil
                 : frontmost
+            #if MAC_APP_STORE
+            // Public NSTouch delivery needs a truly active app (see
+            // MenuBandPopoverPanel.windowStyle); focus goes back on close.
             NSApp.activate(ignoringOtherApps: true)
+            #endif
+            // Direct build: the panel is nonactivating, so it takes key for
+            // arrows and space without pulling the front app's focus away.
             panel.makeKeyAndOrderFront(nil)
             popoverPanel = panel
             debugLog("popover panel ordered front; visible=\(panel.isVisible) frame=\(panel.frame)")
@@ -6391,6 +6406,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // `statusClicked`. Closing now would make that click
                     // reopen the popover instead of toggling it shut.
                     guard let self, !self.mouseIsOverStatusItem else { return }
+                    // Out-of-process hosting can also report a press on the
+                    // popover itself as global; that is not a click away.
+                    if let frame = self.popoverPanel?.frame,
+                       frame.contains(NSEvent.mouseLocation) { return }
                     self.closePopover()
                 }
             }
@@ -6400,7 +6419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     matching: [.keyDown]
                 ) { [weak self] event in
                     if event.keyCode == 53 /* kVK_Escape */ {
-                        self?.closePopover()
+                        self?.closePopover(restoreFocus: true)
                         return nil
                     }
                     return event
