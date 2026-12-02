@@ -26,6 +26,7 @@ const GUEST = "/rax/?embed=prompt";
 let frame;
 let state = "cold"; // cold | parked | moving | open
 let pausedLoop = false;
+let awaitingCaret = 0, caretTrip = 0;
 let historyEntry = false; // We pushed a /rax/ entry for the open sheet.
 let swallowPop = false;
 let said = false; // The guest has run to the end of its script and said hello.
@@ -46,37 +47,39 @@ const stage = () => document.getElementById("aesthetic-computer");
 let mimeUp = false; // The mime feed is off its slot: the crosshair is the curtain's, not the feed's.
 addEventListener("ac:mime-sheet", (e) => { mimeUp = !!e.detail?.up; placeCursor(); });
 let cursor, entryVisible = false, near = false, gameAim = null, returnFrom = null, cursorInk = "";
-let fold, caretHome;
+let fold, caretHome, liftedInk;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
+let foldLoop = 0, foldStep = -1, foldTravel = 0;
 function drawFold() {
   const c = document.createElement("canvas");
   c.width = c.height = 36;
   c.setAttribute("aria-hidden", "true");
   Object.assign(c.style, { position: "fixed", zIndex: "1000", pointerEvents: "none", imageRendering: "pixelated", display: "none" });
-  const ctx = c.getContext("2d");
-  ctx.scale(c.width / 192, c.height / 192);
-  // The turned-back tip bows toward the paper. Light rolls across its underside.
-  ctx.beginPath();
-  ctx.moveTo(0, 192);
-  ctx.bezierCurveTo(39, 159, 85, 140, 100, 109);
-  ctx.bezierCurveTo(128, 69, 166, 36, 192, 0);
-  ctx.quadraticCurveTo(154, 22, 132, 37);
-  ctx.bezierCurveTo(104, 58, 89, 69, 65, 65);
-  ctx.bezierCurveTo(75, 103, 27, 156, 0, 192);
-  const roll = ctx.createLinearGradient(51, 52, 113, 114);
-  roll.addColorStop(0, "#777687");
-  roll.addColorStop(.23, "#b8b5bd");
-  roll.addColorStop(.47, "#fff9e9");
-  roll.addColorStop(.7, "#dfdbd1");
-  roll.addColorStop(1, "#787889");
-  ctx.fillStyle = roll;
-  ctx.shadowColor = "rgba(12,10,22,.65)";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetX = 1;
-  ctx.shadowOffsetY = 1;
-  ctx.fill();
   return c;
+}
+
+function animateFold(now) {
+  foldLoop = 0;
+  const breath = reducedMotion.matches ? 0 : (1 - Math.cos(now / 590)) / 2;
+  const lift = Math.round(4 + 4 * breath + (near ? 3 : 0) + 9 * Math.sin(Math.PI * foldTravel));
+  if (lift !== foldStep) {
+    foldStep = lift;
+    const ctx = fold.getContext("2d"), side = fold.width;
+    ctx.clearRect(0, 0, side, side);
+    // Two ends pinned to the crease. Only the third corner lifts.
+    const tipX = Math.round(side / 2 - lift / 2), tipY = side - lift - tipX;
+    for (let x = 0; x < side; x++) {
+      const creaseY = side - 1 - x;
+      const edgeY = Math.round(x <= tipX ? side + (tipY - side) * x / tipX : tipY * (side - x) / (side - tipX));
+      ctx.fillStyle = "#ddd9d2";
+      ctx.fillRect(x, edgeY, 1, Math.max(0, creaseY - edgeY));
+      ctx.fillStyle = "#fff9e9"; ctx.fillRect(x, edgeY, 1, 1);
+      ctx.fillStyle = "#696877"; ctx.fillRect(x, creaseY, 1, 1);
+    }
+  }
+  if (!reducedMotion.matches && fold.style.display !== "none" && !document.hidden)
+    foldLoop = requestAnimationFrame(animateFold);
 }
 
 // Keep the paper's hit surface intact underneath the visual mask.
@@ -89,7 +92,13 @@ function placeFold(g, visible, t) {
   const sheet = stage();
   if (!fold || !sheet) return;
   fold.style.display = visible ? "block" : "none";
-  if (!visible) { if (sheet.style.maskImage) sheet.style.mask = ""; return; }
+  foldTravel = t;
+  if (!visible) {
+    cancelAnimationFrame(foldLoop); foldLoop = 0;
+    if (sheet.style.maskImage) sheet.style.mask = "";
+    return;
+  }
+  if (!foldLoop) animateFold(performance.now());
   const box = sheet.getBoundingClientRect();
   const rest = Math.min((near ? 106 : 88) * g.pixel, box.width * .47, box.height * .52);
   const size = rest + (box.width + box.height - rest) * t;
@@ -110,7 +119,7 @@ function placeCursor() {
   const visible = !away && said && (playing ? !!gameAim : !mimeUp && (state === "moving" || entryVisible));
   const t = Math.min(1, Math.max(0, y / Math.max(1, innerHeight)));
   placeFold(g, visible && !playing, t);
-  const flying = visible && state === "moving" && !reducedMotion.matches;
+  const flying = visible && state === "moving" && !awaitingCaret && !reducedMotion.matches;
   cursor.hidden = !visible || (!playing && !flying);
   cursor.style.display = cursor.hidden ? "none" : "block";
   if (cursor.hidden) return;
@@ -135,14 +144,13 @@ function placeCursor() {
     const mix = (a, b) => Math.round(a + (b - a) * f);
     const edge = ctx.createLinearGradient(left, top, left + w, top + h);
     edge.addColorStop(0, "#ff99dc"); edge.addColorStop(.5, "#a1eefd"); edge.addColorStop(1, "#ffc78d");
-    if (step < 8) {
+    if (liftedInk && step < 8) {
       ctx.globalAlpha = 1 - step / 8;
-      ctx.fillStyle = "#211e35"; ctx.fillRect(left, top, w, h);
-      ctx.fillStyle = "#fff"; ctx.fillRect(left + 1, top + 2, 1, 2); ctx.fillRect(left + w - 2, top + 2, 1, 2);
+      ctx.drawImage(liftedInk, left, top, w, h);
       ctx.globalAlpha = 1;
     }
     for (const shadow of [1, 0]) {
-      if (shadow && !step) continue;
+      if (!step && (shadow || liftedInk)) continue;
       ctx.fillStyle = shadow ? "#181818" : "#" + ink.toString(16).padStart(6, "0");
       for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
         const x = mix(dx < 0 ? left : left + w - 1, mid + (dx < 0 ? -half - 1 : half)) + shadow;
@@ -398,14 +406,24 @@ function show(room) {
   returnFrom = null;
   gameAim = { x: innerWidth / 2, y: innerHeight / 2, half: 7, pixel: grid()?.pixel || 1, color: 0x00ffff };
   goal = innerHeight;
-  pausePrompt(); // The last frame fades away; the loop is back at home().
   const s = stage();
   if (s) s.style.willChange = "opacity";
+  const trip = ++caretTrip;
+  // Let the disk present one frame with its caret lifted before freezing the paper.
+  awaitingCaret = setTimeout(() => depart(trip), 450);
+  window.acSEND?.({ type: "piece:act-alert", content: { name: "rax:caret:lift", trip } });
+}
+
+function depart(trip) {
+  if (!awaitingCaret || trip !== caretTrip || toward !== "open") return;
+  clearTimeout(awaitingCaret); awaitingCaret = 0;
+  pausePrompt();
   run();
 }
 
 function hide() {
   if (!frame || state === "parked" || state === "cold" || toward === "home") return;
+  clearTimeout(awaitingCaret); awaitingCaret = 0;
   if (state === "open") returnFrom = gameAim;
   state = "moving";
   toward = "home";
@@ -472,6 +490,7 @@ function home() {
   document.body.style.cursor = "";
   nativeCursorHidden(false);
   resumePrompt();
+  window.acSEND?.({ type: "piece:act-alert", content: "rax:caret:home" });
   post({ type: "rax:sheet", open: false }); // Park the guest: no input, no sound.
   leaveHistory();
   window.focus();
@@ -633,6 +652,18 @@ export function raxSheet({ action, value } = {}) {
   else if (action === "theme") theme(value);
   // The crosshair's breadth as the pointer nears: the room scales with it.
   else if (action === "caret") caretHome = value;
+  else if (action === "caret-lifted" && value?.trip === caretTrip && awaitingCaret) {
+    if (value.rect) caretHome = value.rect;
+    liftedInk = null;
+    if (caretHome && value.pixels?.length === 4 * caretHome.w * caretHome.h) {
+      liftedInk = document.createElement("canvas");
+      liftedInk.width = caretHome.w; liftedInk.height = caretHome.h;
+      const pixels = new Uint8ClampedArray(value.pixels);
+      liftedInk.getContext("2d").putImageData(new ImageData(pixels, caretHome.w, caretHome.h), 0, 0);
+    }
+    cursorInk = "";
+    requestAnimationFrame(() => depart(value.trip));
+  }
   else if (action === "entry") { entryVisible = !!value; placeCursor(); }
   else if (action === "near") { near = value > 1; placeCursor(); post({ type: "rax:sheet", near: value }); }
 }

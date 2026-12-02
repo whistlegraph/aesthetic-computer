@@ -293,6 +293,7 @@ let mimeMarkTop = null; // Top of the mime wordmark this frame, or null when it 
 // curtain; a tap flies it to the centre, then bios drops the paper into rax.
 let raxBtn;
 let raxEntryShown = false;
+let caretAway = false, liftTrip = 0, liftPainted = false, caretPixels;
 // `room` drops into that room of rax rather than wherever it was.
 function openRax(send, room) {
   if (caretRect) send({ type: "rax:sheet", content: { action: "caret", value: caretRect } });
@@ -6090,7 +6091,7 @@ function paint($) {
   if (!curtainIdle || !showLoginCurtain || nowCurtain - lastCurtainPaint > 1000) fairyIdleSince = nowCurtain;
   lastCurtainPaint = nowCurtain;
   const month = new Date().getMonth();
-  const guideFlying = (month === 11 || month < 2) && curtainIdle && showLoginCurtain &&
+  const guideFlying = !caretAway && (month === 11 || month < 2) && curtainIdle && showLoginCurtain &&
     flairEnabled && nowCurtain - fairyIdleSince >= 12000 && screen.height >= 120;
   if (curtainIdle !== mimeArmed) {
     mimeArmed = curtainIdle;
@@ -6203,7 +6204,7 @@ function paint($) {
       if (cursorPos && cursorPos.x !== undefined && cursorPos.y !== undefined) {
         caretRect = { x: cursorPos.x, y: cursorPos.y, w: cursorPos.w, h: cursorPos.h, at: nowCurtain };
       }
-      if (cursorPos && !guideFlying) {
+      if (cursorPos && !guideFlying && !caretAway) {
         const isDark = $.dark;
         // Match the actual cursor color but with reduced opacity
         const isKidlisp = $.system?.prompt?.actualKidlisp;
@@ -6227,6 +6228,12 @@ function paint($) {
         const now = performance.now();
         {
           const { x, y, w, h } = cursorPos;
+          if (caretPixels?.length !== w * h * 4) caretPixels = new Uint8ClampedArray(w * h * 4);
+          else caretPixels.fill(0);
+          const dot = (px, py, r, g, b, alpha) => {
+            caretPixels.set([r, g, b, alpha], 4 * ((py - y) * w + px - x));
+            ink(r, g, b, alpha).plot(px, py);
+          };
           const ring = [];
           for (let i = 0; i < w; i++) ring.push([x + i, y]);
           for (let j = 1; j < h; j++) ring.push([x + w - 1, y + j]);
@@ -6270,7 +6277,7 @@ function paint($) {
             const d = Math.min((k - glint + ring.length) % ring.length, (glint - k + ring.length) % ring.length);
             const lift = Math.min(1, (d === 0 ? 1 : d === 1 ? 0.55 : 0) + caretFill * 0.5);
             const c = (v) => Math.round(40 + 215 * v + (255 - (40 + 215 * v)) * lift * 0.6); // saturated
-            ink(c(r), c(g), c(b), Math.round(240 * flick * (0.65 + 0.35 * (1 - caretPulse)) + 15 * caretPulse)).plot(px, py);
+            dot(px, py, c(r), c(g), c(b), Math.round(240 * flick * (0.65 + 0.35 * (1 - caretPulse)) + 15 * caretPulse));
           });
           // The interior, filling in a fixed scattered order with the fill.
           const iw = Math.max(0, w - 2), ih = Math.max(0, h - 2), cells = iw * ih;
@@ -6288,7 +6295,7 @@ function paint($) {
               const hue = ((ix + iy) / (iw + ih) + now / 2400) % 1;
               const a6 = hue * 6, f6 = a6 - Math.floor(a6), q6 = 1 - f6, sg = Math.floor(a6) % 6;
               const [r, g, b] = [[1, f6, 0], [q6, 1, 0], [0, 1, f6], [0, q6, 1], [f6, 0, 1], [1, 0, q6]][sg];
-              ink(Math.round(60 + 195 * r), Math.round(60 + 195 * g), Math.round(60 + 195 * b), Math.round(200 * flick)).plot(x + 1 + ix, y + 1 + iy);
+              dot(x + 1 + ix, y + 1 + iy, Math.round(60 + 195 * r), Math.round(60 + 195 * g), Math.round(60 + 195 * b), Math.round(200 * flick));
             }
           }
           // Drips: now and then a bead leaves the bottom edge in that spot's
@@ -6429,6 +6436,7 @@ function paint($) {
     } else caretBurstAt = 0;
   }
 
+  if (caretAway && liftTrip) liftPainted = true;
   const showEntry = showLoginCurtain && curtainIdle;
   if (showEntry !== raxEntryShown) {
     raxEntryShown = showEntry;
@@ -7874,6 +7882,10 @@ function softGlow($, box, color, strength = 1, R = 9) {
 
 // 🧮 Sim
 function sim($) {
+  if (liftTrip && liftPainted) {
+    $.send({ type: "rax:sheet", content: { action: "caret-lifted", value: { trip: liftTrip, rect: caretRect, pixels: caretPixels } } });
+    liftTrip = 0;
+  }
   decemberBaby.sim($); // The glass stops glowing once the baby is gone.
   // The curtain caret animates every frame while it is on screen.
   if (curtainAnimating) {
@@ -8056,6 +8068,15 @@ function act({
   notice,
   ui,
 }) {
+  if (e.is("rax:caret:lift") || e.is("rax:caret:home")) {
+    caretAway = e.is("rax:caret:lift");
+    liftTrip = caretAway ? e.trip : 0;
+    liftPainted = false;
+    fairyIdleSince = performance.now();
+    decemberBaby.rest({ send });
+    needsPaint();
+    return;
+  }
   if (e.is("move") || e.is("touch") || e.is("draw") || e.is("lift") || e.is("scroll") || e.is("keyboard:down") || e.is("gamepad:down")) {
     fairyIdleSince = performance.now();
     decemberBaby.rest({ send });
