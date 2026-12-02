@@ -6669,7 +6669,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('drone-status', m, W, H);
     }
-    let profileBounds;
+    let portraitBounds, statsBounds;
     if (face && !bare) {
       // A face cam, bottom left above your handle: its frame, health bar and lines. The picture in it is the camera on your own head (📷 above); only with no body in the world is it the pixel portrait drawn here, in the player's own look.
       const { unit } = hud;
@@ -6830,16 +6830,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       });
       if (stats.length) hudOverlay('profile-stats', stats, W, H);
-      if (wristOpen) profileBounds = hudBounds(stats.length ? stats : m, W, H);
+      if (wristOpen) {
+        portraitBounds = hudBounds(m, W, H);
+        if (stats.length) statsBounds = hudBounds(stats, W, H);
+      }
     }
     // Sound belongs to the local profile, in the same place for a body and a drone.
     if (!bare && (micLevel !== null || captionText)) {
       const { unit } = hud;
       const portrait = face || (!scheme && camera && !me);
-      const after = profileBounds && Math.max(profileBounds.x + profileBounds.w, handleRect ? handleRect.x + handleRect.w : 0) + 5 * unit;
-      const micWidth = Math.max(smallWidth(captionText) + 10, smallWidth(micHint || 'mic') + 23) * unit;
-      const beside = after && after + micWidth < W - 72 * hud.unit;
-      const left = beside ? after - W / 2 : profileLeft, foot = handleY + (beside || !portrait ? 8 : 37) * unit;
+      let left = profileLeft, foot = handleY + (portrait ? 37 : 8) * unit;
+      if (wristOpen && portraitBounds) {
+        const occupied = [portraitBounds, statsBounds, handleRect].filter(Boolean);
+        const beside = Math.max(...occupied.map(r => r.x + r.w)) + 5 * unit;
+        if (wristRect) occupied.push(wristRect);
+        if (promptModel?.length) occupied.push(hudBounds(promptModel, W, H));
+        const width = Math.max(captionText ? smallWidth(captionText) + 10 : 0,
+          micLevel !== null ? smallWidth(micHint || 'mic') + 23 : 0) * unit;
+        const rise = (captionText ? (micLevel === null ? 13 : 23) : 9) * unit;
+        const block = placeMarker(W, H, { x: beside, y: H / 2 - handleY - 8 * unit - rise,
+          w: width, h: rise + 4 * unit }, occupied, 3 * unit);
+        if (block) { left = block.x - W / 2 + unit; foot = H / 2 - block.y - rise; }
+      }
       const mesh = model(({ rect: box, small }) => {
         const rect = flip(box);
         if (micLevel !== null) {
