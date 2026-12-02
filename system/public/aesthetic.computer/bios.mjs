@@ -5021,6 +5021,61 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   }
 
   let raxReplayHost = null, raxPreviewUrl = null;
+  let raxRendition, raxCheck, raxHD, raxPosition = 0, raxRequestedTime = -1;
+  function stopRaxRendition() {
+    raxRendition?.abort(); raxRendition = null;
+    clearTimeout(raxCheck);
+    if (raxHD) { raxHD.remove(); raxHD.removeAttribute("src"); raxHD.load(); raxHD = null; }
+  }
+  function showRaxPosition(progress) {
+    raxPosition = Math.max(0, Math.min(1, progress));
+    if (!raxHD || raxHD.seeking || !Number.isFinite(raxHD.duration)) return;
+    const time = raxPosition * raxHD.duration;
+    if (Math.abs(raxRequestedTime - time) < 1 / 120) return;
+    raxRequestedTime = time;
+    if (Math.abs(raxHD.currentTime - time) > 1 / 120) raxHD.currentTime = time;
+  }
+  function watchRaxRendition(code) {
+    if (typeof code !== "string" || !/^[a-z0-9]{1,12}$/i.test(code) || raxRendition) return;
+    raxPosition = currentTapePosition || 0;
+    raxRendition = new AbortController();
+    const { signal } = raxRendition;
+    async function check() {
+      try {
+        const res = await fetch("/api/get-tape?code=" + code, { signal, cache: "no-store" });
+        if (res.ok) {
+          const tape = await res.json();
+          if (signal.aborted || tape.nuked || tape.mp4Status === "oven-failed") return;
+          if (tape.rendition && underlayFrame?.querySelector("canvas")) {
+            // Upgrade just the picture. The frame tape keeps its exact clock,
+            // stereo voice, scratch momentum and pause state during the swap.
+            const video = raxHD = document.createElement("video");
+            raxRequestedTime = -1;
+            video.muted = true; video.playsInline = true; video.preload = "auto";
+            video.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:black;visibility:hidden";
+            video.onloadeddata = () => {
+              if (signal.aborted) return;
+              showRaxPosition(raxPosition);
+              if (!video.seeking) video.style.visibility = "visible";
+            };
+            video.onseeked = () => {
+              if (signal.aborted) return;
+              video.style.visibility = "visible"; showRaxPosition(raxPosition);
+            };
+            video.onerror = () => {
+              if (signal.aborted || raxHD !== video) return;
+              video.remove(); raxHD = null; raxCheck = setTimeout(check, 5000);
+            };
+            video.src = "/media/tapes/" + code + ".mp4";
+            underlayFrame.appendChild(video);
+            return;
+          }
+        }
+      } catch { /* A transient network failure leaves the preview playable. */ }
+      if (!signal.aborted) raxCheck = setTimeout(check, 3500);
+    }
+    void check();
+  }
   const closeRaxReplay = () => {
     if (raxReplayHost) window.parent.postMessage({ type: "rax:replay-back" }, raxReplayHost);
   };
@@ -5030,8 +5085,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
   }, true);
   window.addEventListener("message", event => {
-    if (!raxReplayHost || event.source !== window.parent || event.origin !== raxReplayHost ||
-        event.data?.type !== "rax:replay" || raxPreviewUrl) return;
+    if (!raxReplayHost || event.source !== window.parent || event.origin !== raxReplayHost) return;
+    if (event.data?.type === "rax:replay-posted") { watchRaxRendition(event.data.code); return; }
+    if (event.data?.type !== "rax:replay" || raxPreviewUrl) return;
     const preview = event.data.preview;
     if (!(preview instanceof Blob) || preview.size > 32 * 1024 * 1024) return;
     raxPreviewUrl = URL.createObjectURL(preview);
@@ -13330,7 +13386,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // We'll use a setTimeout to allow the tape:loaded message to be processed first
           setTimeout(async () => {
             console.log("📼 Triggering presentation for loaded tape");
-            await receivedChange({ data: { type: "recorder:present", content: { frameTape: true } } });
+            await receivedChange({ data: { type: "recorder:present", content: { frameTape: true, portrait: !!raxReplayHost || tapeMeta?.source === "rax-demo" } } });
+            if (tapeMeta?.source === "rax-demo") watchRaxRendition(code);
             if (raxReplayHost) window.parent.postMessage({ type: "rax:replay-playing" }, raxReplayHost);
           }, 100);
         } catch (error) {
@@ -13943,6 +14000,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     // 📼 Stop tape playback (when leaving video disk)
     if (type === "tape:stop") {
+      stopRaxRendition();
       raxReplayHost = null;
       if (raxPreviewUrl) URL.revokeObjectURL(raxPreviewUrl);
       raxPreviewUrl = null;
@@ -17880,6 +17938,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
         const frameCan = document.createElement("canvas");
         const fctx = frameCan.getContext("2d");
+        if (content?.portrait) frameCan.style.cssText = "object-fit:contain;background:black";
 
         if (recordedFrames.length > 0) {
           frameCan.width = recordedFrames[0][1].width;
@@ -17948,6 +18007,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           };
 
           resumeTapePlayback = () => {
+            speedDriven = false;
             if (stopped) {
               send({ type: "recorder:present-playing" });
               return startTapePlayback(true);
@@ -17986,7 +18046,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
           // Track scrubbing state to avoid constant audio restarts
           let isScrubbing = false;
-          let lastSeekProgress = 0;
+          let lastSeekProgress = 0, speedDriven = false;
           
           seekTapePlayback = (progress, { scrubbing = false, scrubEnd = false, speedScrub = false } = {}) => {
             // Seek to a specific position in the tape (0.0 to 1.0)
@@ -18005,6 +18065,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             playbackProgress = progress;
             pausedAtPosition = progress;
             lastSeekProgress = progress;
+            speedDriven = speedScrub;
+            if (raxRendition) showRaxPosition(progress);
             
             // Adjust playback start time to match new position
             const currentTime = performance.now();
@@ -18425,6 +18487,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               
               // Store global progress for overlay breathing pattern
               window.currentTapeProgress = currentProgress;
+              if (raxRendition && !isScrubbing && !speedDriven) showRaxPosition(currentProgress);
               
               // Enhanced debugging for hang detection
               if (render) {

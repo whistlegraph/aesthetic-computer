@@ -43,6 +43,7 @@ export async function handler(event, context) {
       user: tape.user,
       nuked: tape.nuked || false,
       kind: tape.source === "rax-demo" && tape.mp4Status === "complete" && tape.mp4Url ? "mp4" : tape.kind || "zip",
+      ...(tape.source === "rax-demo" ? { source: tape.source } : {}),
       ...(tape.source === "rax-demo" && tape.mp4Url ? { rendition: tape.mp4Url } : {}),
       mp4Status: tape.mp4Status,
     });

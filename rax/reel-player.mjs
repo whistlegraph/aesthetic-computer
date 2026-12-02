@@ -19,11 +19,12 @@ export function openReelPlayer(origin, onClose) {
   back.type = 'button'; back.textContent = 'Back'; back.onclick = onClose;
   back.style.cssText = 'position:absolute;left:6px;bottom:6px;background:#111;color:#fff;border:1px solid white;padding:5px 9px';
   panel.append(frame, status, note, back);
-  let ready = false, preview, sent = false;
+  let ready = false, preview, postedCode, sent = false;
   const deliver = () => {
     if (!ready || !preview || sent) return;
     sent = true;
     frame.contentWindow.postMessage({ type: 'rax:replay', preview }, origin);
+    if (postedCode) frame.contentWindow.postMessage({ type: 'rax:replay-posted', code: postedCode }, origin);
   };
   const message = event => {
     if (event.source !== frame.contentWindow || event.origin !== origin) return;
@@ -45,6 +46,8 @@ export function openReelPlayer(origin, onClose) {
       status.replaceChildren(text + ' ', button);
     },
     posted(tape) {
+      postedCode = tape.code;
+      if (sent) frame.contentWindow.postMessage({ type: 'rax:replay-posted', code: postedCode }, origin);
       const cells = joinCode(tape.url);
       if (!cells) return;
       const link = document.createElement('a'), qr = document.createElement('canvas');
