@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.9cc1ab0e1e79.mjs",
-  "sha256": "9cc1ab0e1e79490a9411069789e2d16f2e4f5263c6f1558e06867a41f47c492f",
-  "bytes": 2009152,
-  "sourceSha256": "2807736bf622113269f47637d95f924468062a4a1927f8272a81bb9beb71fb04",
+  "filename": "disk.worker.3714dd802ee9.mjs",
+  "sha256": "3714dd802ee9b8a2e5c16af80f587428eca9e823a7e5dd352c57c5dbad3bfb78",
+  "bytes": 2019737,
+  "sourceSha256": "f5333decb6d2feb9468bc525b822b6300ed01c948632422066e2e24f1f8092ab",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",
@@ -62,6 +62,7 @@
     "public/aesthetic.computer/lib/params.mjs",
     "public/aesthetic.computer/lib/parse.mjs",
     "public/aesthetic.computer/lib/piece-permissions.mjs",
+    "public/aesthetic.computer/lib/pixel-sample.mjs",
     "public/aesthetic.computer/lib/platform.mjs",
     "public/aesthetic.computer/lib/playback-clock.mjs",
     "public/aesthetic.computer/lib/pmove.mjs",

@@ -196,7 +196,7 @@ Both **double quotes** and **single quotes** work for string literals:
 | `width` / `w` | `(width)` | Canvas width |
 | `height` / `h` | `(height)` | Canvas height |
 | `frame` / `f` | `(frame)` | Current frame number |
-| `clock` | `(clock)` | UTC timestamp |
+| `clock` | `(clock "{sing:8:curious}3ce" "{sample:0.3}4a_")` | Play a clock score. Quoted tracks play together. `>` starts the next section, `_` rests and `.` subdivides. `{sing:glyph[:mood]}` sings the following pitches (C2–B6). `{sample}` uses the local stample recording and `{#code}` uses a painting. A cold sample or sung note sounds a short dud on its beat and warms for later hits. With no arguments, `(clock)` returns the synced UTC timestamp. |
 | `fps` | `(fps rate)` | Set/get frame rate |
 
 ### **Data Manipulation**

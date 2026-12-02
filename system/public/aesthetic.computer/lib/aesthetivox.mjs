@@ -43,16 +43,23 @@ function synthesize(message) {
   });
 }
 
+export function sungKey(api, label, midi, milliseconds) {
+  return JSON.stringify([label, midi, milliseconds, api.audioContext.sampleRate]);
+}
+
+export function readySungLabel(api, key) {
+  if (!rendered.has(key) || !api.sfx[key]) return null;
+  rendered.delete(key);
+  rendered.set(key, true);
+  return key;
+}
+
 export async function sungLabel(api, label, midi, milliseconds) {
   if (!Number.isInteger(midi) || midi < 36 || midi > 95 ||
       !Number.isInteger(milliseconds) || milliseconds < 250 || milliseconds > 4000)
     throw Error("Invalid sung note");
-  const key = JSON.stringify([label, midi, milliseconds]);
-  if (rendered.has(key) && api.sfx[key]) {
-    rendered.delete(key);
-    rendered.set(key, true);
-    return key;
-  }
+  const key = sungKey(api, label, midi, milliseconds);
+  if (readySungLabel(api, key)) return key;
   if (pending.has(key)) return pending.get(key);
   if (pending.size >= 8) throw Error("Singing queue full");
   const sample = api.sfx[label];

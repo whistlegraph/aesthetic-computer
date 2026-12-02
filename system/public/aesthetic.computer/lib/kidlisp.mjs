@@ -75,7 +75,8 @@ import {
 // Chaos mode provides visual output for invalid/random input instead of error spam.
 // This makes the system more welcoming - any input produces something interesting.
 
-import { voiceMoods, glyphName } from "./voice-moods.mjs";
+import { loadPaintingAsAudio } from "./pixel-sample.mjs";
+import { voiceMoods, glyphName, soundClockGlyph } from "./voice-moods.mjs";
 
 // Known KidLisp function names (canonical list for chaos detection)
 const KIDLISP_FUNCTIONS = new Set([
@@ -1253,6 +1254,7 @@ class KidLisp {
     this.cachedOwnerSub = null; // Track which sub we cached the handle for
 
     // Melody state tracking
+    this.clockSamples = new Map();
     this.melodies = new Map(); // Track active melodies
     this.melodyByString = new Map(); // melodyString -> melodyState (for source highlighting)
     this.melodyTimers = new Map(); // Track timing for each melody
@@ -2114,6 +2116,7 @@ class KidLisp {
     this.cachedOwnerSub = null;
 
     // Reset melody state
+    this.clockSamples.clear();
     this.melodies.clear();
     this.melodyTimers.clear();
 
@@ -5340,7 +5343,7 @@ class KidLisp {
   }
 
   // Pick the note for the absolute time `now` and trigger the synth on change.
-  _selectNote(api, ms, st, notes, now) {
+  _selectNote(api, ms, st, notes, now, origin = 0) {
     if (!notes || notes.length === 0) return;
     this._timeline(st, notes);
     if (st._loopMs <= 0) return;
@@ -5350,14 +5353,17 @@ class KidLisp {
       if (st._starts[i] <= pos) idx = i;
       else break;
     }
-    if (st._lastIdx === idx) return;
+    const start = origin + now - pos + st._starts[idx];
+    if (st._lastStart === start) return;
+    st._lastStart = start;
     st._lastIdx = idx;
     ms.isPlaying = true;
     // Preserve the highlighter's (index-1) playhead contract.
     const playhead = (idx + 1) % notes.length;
     if (st === ms) ms.index = playhead;
     else st.noteIndex = playhead;
-    this._playNote(api, ms, notes[idx], st.trackIndex || 0);
+    this._playNote(api, notes[idx]);
+    if (notes.length > 1) this._playNote(api, notes[playhead], true);
   }
 
   // Sequential `>`: a global timeline over all sequences (each loopCount×loopMs);
@@ -5393,30 +5399,79 @@ class KidLisp {
     const seq = ms.currentSequenceState;
     if (!seq) return;
     if (seq.type === "parallel") {
-      for (const ts of seq.trackStates) this._selectNote(api, ms, ts, ts.track, localNow);
+      for (const ts of seq.trackStates) this._selectNote(api, ms, ts, ts.track, localNow, now - localNow);
     } else {
-      this._selectNote(api, ms, seq, seq.notes, localNow);
+      this._selectNote(api, ms, seq, seq.notes, localNow, now - localNow);
     }
   }
 
-  // Play a single note with full per-note timbre. Rests are silent but still
-  // occupy their slot in the timeline.
-  _playNote(api, ms, noteData, trackIndex) {
+  // A pending lookup only prepares the sample for a future beat.
+  _clockSample(api, code) {
+    const key = code || "";
+    let entry = this.clockSamples.get(key);
+    if (entry && (!entry.retryAt || Date.now() < entry.retryAt)) return entry;
+    entry = {};
+    this.clockSamples.set(key, entry);
+    const load = async () => {
+      if (code) {
+        const result = await loadPaintingAsAudio("#" + code, {
+          preload: api.net?.preload, sound: api.sound, get: api.get, sampleId: "stample:" + code,
+        });
+        if (result) return { id: result.sampleId, frames: result.sampleData.length };
+      } else {
+        const saved = api.store?.["stample:sample"] || await api.store?.retrieve?.("stample:sample", "local:db");
+        if (saved?.data?.length) {
+          const id = saved.id || "stample";
+          api.sound.registerSample(id, saved.data, saved.sampleRate);
+          return { id, frames: saved.data.length };
+        }
+      }
+    };
+    load().then(sample => {
+      if (sample) Object.assign(entry, sample);
+      else entry.retryAt = Date.now() + 5000;
+    }).catch(() => { entry.retryAt = Date.now() + 5000; });
+    return entry;
+  }
+
+  _playNote(api, noteData, preloadOnly = false) {
     const note = noteData.note;
     if (!note || note === "rest" || !api.sound?.synth) return;
+    const type = noteData.waveType || "sine";
+    const glyph = type.startsWith("sing:");
+    const sample = type === "sample" || type === "stample";
+    if (preloadOnly && !glyph && !sample) return;
     const tone = this.noteToTone(note, noteData.octave);
     const sonicMs =
       (noteData.sonicDuration != null
         ? noteData.sonicDuration
         : noteData.duration || 1) * MELODY_BASE_MS;
+    const volume = noteData.volume ?? 0.8;
+    if (glyph || sample) {
+      if (!api.sound.enabled?.()) return;
+      const hz = api.sound.freq(tone) + (typeof noteData.toneShift === "number" ? noteData.toneShift : 0);
+      if (glyph) {
+        soundClockGlyph(api.speak, type, hz, sonicMs, volume, preloadOnly);
+      } else {
+        const entry = this._clockSample(api, noteData.stampleCode);
+        if (preloadOnly) return;
+        if (entry.id) {
+          const frames = sonicMs / 1000 * api.sound.sampleRate * hz / 440;
+          api.sound.play(entry.id, { pitch: hz, volume, to: Math.min(1, frames / entry.frames) });
+        } else {
+          api.sound.synth({ type: "sine", tone: 120, duration: 0.035, attack: 0.002, decay: 1, volume: 0.23 * volume });
+        }
+      }
+      return;
+    }
     const struck = !!noteData.struck;
     const opts = {
-      type: noteData.waveType || "sine",
+      type,
       tone,
       duration: (sonicMs / 1000) * 0.98,
       attack: struck ? 0.005 : 0.01,
       decay: struck ? 0.9 : 0.99,
-      volume: noteData.volume != null ? noteData.volume : 0.8,
+      volume,
     };
     if (typeof noteData.toneShift === "number" && noteData.toneShift !== 0) {
       opts.toneShift = noteData.toneShift;
@@ -11487,6 +11542,10 @@ class KidLisp {
       }
       // console.log("🤖 Attempting JavaScript expression evaluation:", expression);
     }
+
+    // A quoted value returned by a form (e.g. an if branch) is literal.
+    // In particular, clock instrument names inside braces are not variables.
+    if (expression.startsWith('"') && expression.endsWith('"')) return unquoteString(expression);
 
     // Auto-handle painting short-code atoms (e.g., `#qkm`) as implicit stamps
     // so that bare `#qkm` in a KidLisp body is equivalent to (stamp #qkm).

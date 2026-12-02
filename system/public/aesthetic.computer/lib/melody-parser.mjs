@@ -1,3 +1,4 @@
+import { voiceMoods, glyphName } from "./voice-moods.mjs";
 // Melody Parser, 2025.6.28.05.20
 // A shared melody parser for Aesthetic Computer that can parse melody strings
 // and return structured note data. Used by both kidlisp.mjs and clock.mjs.
@@ -252,6 +253,14 @@ export function parseMelody(melodyString, startingOctave = 4) {
           currentStampleCode = paintingCode;
           currentSayText = null; // Clear say text when switching
           console.log(`🎵 Parsed painting code stample: #${paintingCode}${volumeStr ? `:${volumeStr}` : ''}`);
+        }
+        else if (contentLower.startsWith('sing:')) {
+          const [, glyph, mood = 'plain', ...extra] = contentLower.split(':');
+          if (glyphName(glyph) && Object.hasOwn(voiceMoods, mood) && !extra.length) {
+            currentWaveType = `sing:${glyph.toUpperCase()}:${mood}`;
+            currentStampleCode = null;
+            currentSayText = null;
+          }
         }
         // Check for Hz shift syntax like {100hz} or {-50hz} or {50hz&} for cumulative
         else if (contentLower.endsWith('hz&') || contentLower.endsWith('hz')) {

@@ -143,6 +143,7 @@ import {
 import { convertNotepatNotation } from "../lib/notepat-convert.mjs";
 import { getNoteColor } from "../lib/note-colors.mjs";
 import { buildColoredMelodyString, computeCurrentNoteIndex } from "../lib/melody-highlighter.mjs";
+import { soundClockGlyph } from "../lib/voice-moods.mjs";
 import { loadPaintingAsAudio } from "../lib/pixel-sample.mjs";
 
 // Utility function for padding numbers with zeros
@@ -552,7 +553,6 @@ let isLeavingPiece = false; // Flag to prevent new sounds from being created aft
 let stampleSampleId = null;
 let stampleSampleData = null;
 let stampleSampleRate = null;
-let fallbackSfx = null; // Fallback sound if no stample recorded
 
 // Stample code cache for {#code} painting references
 // Maps painting code -> { sampleId, data, sampleRate, loaded, loading, error }
@@ -812,16 +812,6 @@ async function boot({ ui, clock, params, colon, hud, screen, typeface, api, spea
     // Store speak and num references for say waveform caching
     speakRef = speak;
     numRef = num;
-
-    // Preload fallback sound for stample mode (like toss and notepat do)
-    if (net?.preload) {
-      net.preload("startup")
-        .then((sfx) => {
-          fallbackSfx = sfx;
-          console.log("🎵 Clock: Loaded fallback sfx:", sfx);
-        })
-        .catch((err) => console.warn("🎵 Clock: Failed to load fallback sfx:", err));
-    }
 
     // Load stample sample from store (like toss and notepat do)
     stampleSampleId = null;
@@ -3692,6 +3682,11 @@ function createManagedSound(
     return null;
   }
 
+  if (waveType?.startsWith("sing:")) {
+    soundClockGlyph(speakRef, waveType, sound.freq(tone) + (toneShift || 0), duration, volume);
+    return null;
+  }
+
   // Add a proportional gap that scales inversely with duration - MINIMAL gaps for tight timing
   // EXCEPTION: No gap for the last note in a sequence to prevent loop timing issues
   let gapRatio = 0;
@@ -3800,25 +3795,13 @@ function createManagedSound(
       if (cached?.loaded) {
         sampleId = cached.sampleId;
         console.log(`🎤 STAMPLE: Using cached painting #${stampleCode}`);
-      } else if (cached?.loading) {
-        // Sample is loading - stay silent until loaded
-        console.log(`🎤 STAMPLE: #${stampleCode} still loading (silent)`);
-        return null; // Don't play anything while loading
       } else if (!cached && netPreload && soundRef) {
-        // Trigger lazy load for next time, stay silent for now
         loadStampleCode(stampleCode, { preload: netPreload, sound: soundRef });
-        console.log(`🎤 STAMPLE: Started loading #${stampleCode} (silent until loaded)`);
-        return null; // Don't play anything while loading
-      } else if (cached?.error) {
-        // Loading failed - use fallback
-        console.log(`🎤 STAMPLE: #${stampleCode} failed to load, using fallback`);
-        sampleId = stampleSampleId || fallbackSfx;
       }
     } else {
-      // No painting code specified - use default stample
-      sampleId = stampleSampleId || fallbackSfx;
+      sampleId = stampleSampleId;
     }
-    
+
     if (sampleId) {
       // Get frequency for pitch adjustment
       const baseFreq = sound.freq(tone);
@@ -3833,17 +3816,8 @@ function createManagedSound(
       const codeInfo = stampleCode ? ` #${stampleCode}` : '';
       console.log(`🎤 STAMPLE${codeInfo}: ${tone} (${Math.round(finalFreq)}Hz) vol:${volume.toFixed(2)} ${struck ? 'struck' : 'held'}`);
     } else {
-      // Fallback to sine if no sample available
-      console.log(`🎤 STAMPLE: No sample available, falling back to sine for ${tone}`);
-      synthInstance = sound.synth({
-        type: "sine",
-        tone: tone,
-        duration: synthDuration,
-        attack: struck ? 0.0 : 0.01,
-        decay: struck ? 1 : 0.1,
-        volume: volume,
-        toneShift: toneShift,
-      });
+      sound.synth({ type: "sine", tone: 120, duration: 0.035, attack: 0.002, decay: 1, volume: 0.23 * volume });
+      return null;
     }
   } else if (waveType === "say" && sayText) {
     // Handle say waveform type - plays cached speech at the note's pitch

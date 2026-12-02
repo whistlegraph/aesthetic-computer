@@ -1,3 +1,4 @@
+import { sungKey, readySungLabel, sungLabel } from "./aesthetivox.mjs";
 import { speechCaption } from "./speech-caption.mjs";
 // Speech, 23.08.09.15.50
 // A thin API over the web speech synthesis API,
@@ -9,6 +10,25 @@ const speakAPI = {}; // Will get `audioContext` and `playSfx`;
 
 // Track in-flight fetches to prevent duplicate requests
 const pendingFetches = new Map(); // label -> Promise
+
+const warmingNotes = new Map();
+let nextNoteId = 0;
+
+function playDud(opts) {
+  const rate = speakAPI.audioContext.sampleRate;
+  const label = "clock:dud:" + rate;
+  if (!speakAPI.sfx[label]) {
+    const buffer = speakAPI.audioContext.createBuffer(1, Math.ceil(rate * 0.035), rate);
+    const pcm = buffer.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) {
+      const t = i / rate;
+      pcm[i] = 0.23 * Math.sin(2 * Math.PI * 120 * t) * Math.min(1, t / 0.002) * (1 - i / pcm.length) ** 3;
+    }
+    speakAPI.sfx[label] = buffer;
+  }
+  speakAPI.playSfx?.(label + "_" + nextNoteId++, label, { volume: opts.volume ?? 1, pan: opts.pan },
+    () => { if (!opts.skipCompleted) window.acSEND?.({ type: "speech:completed" }); });
+}
 
 let voices = [];
 
@@ -128,7 +148,7 @@ function speak(words, voice, mode = "local", opts = {}) {
     const preloadPromise = opts.preloadOnly ? new Promise(resolve => { preloadResolve = resolve; }) : null;
 
     // Trigger speech playback.
-    async function play() {
+    function play(playbackLabel = label) {
       // If preload-only, just resolve the promise without playing
       if (opts.preloadOnly) {
         if (preloadResolve) preloadResolve(label);
@@ -136,18 +156,7 @@ function speak(words, voice, mode = "local", opts = {}) {
       }
       
       console.log("🗣️ SPEECH play() called for:", label);
-      let playbackLabel = label;
-      if (opts.singMidi !== undefined) {
-        try {
-          const { sungLabel } = await import("./aesthetivox.mjs");
-          playbackLabel = await sungLabel(speakAPI, label, opts.singMidi, opts.singMilliseconds);
-        } catch (error) {
-          window.acSEND?.({type:"speech:error", content:{provider:"aesthetivox", message:error.message}});
-          console.error("AesthetiVox:", error.message);
-          return;
-        }
-      }
-      const id = playbackLabel + "_" + performance.now(); // An id for this sample.
+      const id = playbackLabel + "_" + nextNoteId++; // An id for this sample.
       
       // Calculate speed from pitch if provided (frequency in Hz)
       // For musical pitch shifting, we use C4 (261.63Hz) as the base pitch
@@ -179,6 +188,7 @@ function speak(words, voice, mode = "local", opts = {}) {
           pan: opts.pan, 
           volume: vol, 
           loop: opts.loop,
+          to: opts.singGate,
           targetDuration: opts.targetDuration, // Time stretch to target duration, then pitch shift
         },
         () => {
@@ -186,6 +196,33 @@ function speak(words, voice, mode = "local", opts = {}) {
           if (!opts.skipCompleted) window.acSEND({ type: "speech:completed" });
         },
       );
+    }
+
+    // A beat consumes only ready audio. Fetching and rendering never enqueue playback.
+    if (opts.singMidi !== undefined) {
+      if (!speakAPI.audioContext || !speakAPI.sfx) return;
+      const key = sungKey(speakAPI, label, opts.singMidi, opts.singMilliseconds);
+      if (readySungLabel(speakAPI, key)) {
+        if (opts.preloadOnly) return Promise.resolve(key);
+        play(key);
+        return;
+      }
+      if (!opts.preloadOnly) playDud(opts);
+      if (!warmingNotes.has(key) && warmingNotes.size < 8) {
+        const prepare = async () => {
+          if (!speakAPI.sfx[label]) {
+            const base = await speak(words, voice, mode, { ...opts, singMidi: undefined, preloadOnly: true });
+            if (!base) return null;
+          }
+          return sungLabel(speakAPI, label, opts.singMidi, opts.singMilliseconds);
+        };
+        warmingNotes.set(key, prepare().catch(error => {
+          window.acSEND?.({ type: "speech:error", content: { provider: "aesthetivox", message: error.message } });
+          return null;
+        }).finally(() => warmingNotes.delete(key)));
+      }
+      if (opts.preloadOnly) return warmingNotes.get(key);
+      return;
     }
 
     // Clear a specific cache entry (useful for corrupted samples)
