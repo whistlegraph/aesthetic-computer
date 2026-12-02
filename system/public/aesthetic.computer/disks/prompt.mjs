@@ -6828,10 +6828,11 @@ function paint($) {
     }
 
     if (showEntry) {
-      const x = screen.width - 44, y = screen.height - 44;
-      if (!raxBtn || raxBtn.box.x !== x || raxBtn.box.y !== y) {
-        raxBtn ||= new $.ui.Button(x, y, 44, 44);
-        raxBtn.box = $.geo.Box.from({ x, y, w: 44, h: 44 });
+      const side = Math.min(58, Math.floor(screen.width * .33), Math.floor(screen.height * .36));
+      const x = screen.width - side, y = screen.height - side;
+      if (!raxBtn || raxBtn.box.x !== x || raxBtn.box.y !== y || raxBtn.box.w !== side) {
+        raxBtn ||= new $.ui.Button(x, y, side, side);
+        raxBtn.box = $.geo.Box.from({ x, y, w: side, h: side });
         raxBtn.publishToDom($, "rax-entry");
       }
       const hot = !!raxBtn.over;

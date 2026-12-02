@@ -2168,7 +2168,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pixelScale = 1,
     paperLeft = 0, paperRight = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
-  const orbitInset = 22; // Prompt pixels from the paper edge to the reticle center.
+  const orbitInset = 29; // Centre the rooftop in the exposed triangle of paper.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null;
@@ -3249,7 +3249,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // The paper fold looks across the rooftop, so its surface turns visibly behind the paper.
       const height = roof ? half * 2.4 : PLANET * 10, reach = roof ? half * 3 : PLANET;
       const natural = (roof ? half / Math.hypot(height, reach) : PLANET / Math.sqrt(height * (height + 2 * PLANET))) * layoutHeight / (2 * tan);
-      orbitZoom = Math.pow(((roof ? 27 : 18) * cornerScale) / natural, 1 - landed);
+      orbitZoom = Math.pow(((roof ? 34 : 24) * cornerScale) / natural, 1 - landed);
       const far = { x: Math.sin(a) * reach, y: ground + height, z: -Math.cos(a) * reach };
       const px = layoutWidth / Math.max(1, canvas.clientWidth);
       // The crosshair's centre sits 22 prompt pixels in from the corner; on
@@ -3290,7 +3290,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // Keep looking down at the globe until it fills the corner. Blend
         // directions so a spectator aiming 100 m ahead takes the same arc
         // as a player looking at something close.
-        const pitch = farPitch + (nearPitch - farPitch) * e ** 4;
+        const pitch = farPitch + (nearPitch - farPitch) * (roof ? e * e * (3 - 2 * e) : e ** 4);
         aim = { x: eye.x + Math.sin(heading) * Math.cos(pitch), y: eye.y + Math.sin(pitch), z: eye.z + Math.cos(heading) * Math.cos(pitch) };
       }
     }
@@ -3619,8 +3619,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02)));
       draw(arenas.get(kind));
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
+      const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
+      if (roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
       if (!scheme && !(orbit > 0.02)) {
-        const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
         if (!over) {
           const far = Math.hypot(eye.x, eye.z) > 70;

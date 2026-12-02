@@ -51,10 +51,11 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 function drawFold() {
   const c = document.createElement("canvas");
-  c.width = c.height = 192;
+  c.width = c.height = 36;
   c.setAttribute("aria-hidden", "true");
-  Object.assign(c.style, { position: "fixed", zIndex: "1000", pointerEvents: "none", display: "none" });
+  Object.assign(c.style, { position: "fixed", zIndex: "1000", pointerEvents: "none", imageRendering: "pixelated", display: "none" });
   const ctx = c.getContext("2d");
+  ctx.scale(c.width / 192, c.height / 192);
   // The turned-back tip bows toward the paper. Light rolls across its underside.
   ctx.beginPath();
   ctx.moveTo(0, 192);
@@ -71,23 +72,34 @@ function drawFold() {
   roll.addColorStop(1, "#787889");
   ctx.fillStyle = roll;
   ctx.shadowColor = "rgba(12,10,22,.65)";
-  ctx.shadowBlur = 7;
-  ctx.shadowOffsetX = 4;
-  ctx.shadowOffsetY = 5;
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 1;
+  ctx.shadowOffsetY = 1;
   ctx.fill();
   return c;
 }
+
+// Keep the paper's hit surface intact underneath the visual mask.
+const foldSteps = Array.from({ length: 36 }, (_, i) => `H${35 - i}v1`).join("");
+const foldMask = 'url("data:image/svg+xml,' + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" shape-rendering="crispEdges"><path d="M0 0H36${foldSteps}H0Z"/></svg>`
+) + '"), linear-gradient(black,black), linear-gradient(black,black)';
 
 function placeFold(g, visible, t) {
   const sheet = stage();
   if (!fold || !sheet) return;
   fold.style.display = visible ? "block" : "none";
-  if (!visible) { sheet.style.maskImage = ""; return; }
+  if (!visible) { if (sheet.style.maskImage) sheet.style.mask = ""; return; }
   const box = sheet.getBoundingClientRect();
-  const rest = Math.min((near ? 76 : 59) * g.pixel, box.width * .42, box.height * .48);
+  const rest = Math.min((near ? 106 : 88) * g.pixel, box.width * .47, box.height * .52);
   const size = rest + (box.width + box.height - rest) * t;
-  const cut = (size / Math.SQRT2).toFixed(2) + "px";
-  sheet.style.maskImage = "linear-gradient(135deg, black calc(100% - " + cut + "), transparent calc(100% - " + cut + " + 1px))";
+  if (!sheet.style.maskImage) {
+    sheet.style.maskImage = foldMask;
+    sheet.style.maskRepeat = "no-repeat";
+    sheet.style.maskPosition = "right bottom, left top, left top";
+  }
+  const span = size.toFixed(2) + "px", restOfSheet = `max(0px, calc(100% - ${span}))`;
+  sheet.style.maskSize = `${span} ${span}, ${restOfSheet} 100%, 100% ${restOfSheet}`;
   Object.assign(fold.style, { width: size + "px", height: size + "px", left: box.right - size + "px", top: box.bottom - size + "px", opacity: String(1 - t) });
 }
 
@@ -108,34 +120,47 @@ function placeCursor() {
   const centerX = returnFrom?.x ?? innerWidth / 2, centerY = returnFrom?.y ?? innerHeight / 2;
   const x = playing ? gameAim.x : homeX + (centerX - homeX) * t;
   const cy = playing ? gameAim.y : homeY + (centerY - homeY) * t;
-  const hot = near && state === "parked";
-  const half = playing ? gameAim.half : hot ? 9 : 7;
-  const ink = playing ? gameAim.color : hot ? 0xffdf66 : 0x00ffff;
+  const half = playing ? gameAim.half : (returnFrom?.half ?? gameAim?.half ?? 7);
+  const ink = playing ? gameAim.color : (returnFrom?.color ?? gameAim?.color ?? 0x00ffff);
   const side = 2 * (half + 2);
-  const cabin = flying && t < .72;
-  const key = cabin ? "caret" : half + "/" + ink;
+  const phase = playing ? 1 : Math.min(1, Math.max(0, (t - .12) / .78));
+  const step = Math.round(phase * 16);
+  const w = Math.min(side - 2, caretHome?.w || 6), h = Math.min(side - 2, caretHome?.h || 9);
+  const key = [half, ink, step, w, h].join("/");
   if (key !== cursorInk) {
     cursorInk = key;
     cursor.width = cursor.height = side;
-    const ctx = cursor.getContext("2d"), mid = side / 2;
-    if (cabin) {
-      const w = Math.min(side - 4, caretHome?.w || 6), h = Math.min(side - 4, caretHome?.h || 9);
-      const left = Math.floor(mid - w / 2), top = Math.floor(mid - h / 2);
-      ctx.fillStyle = "#211e35";
-      ctx.fillRect(left, top, w, h);
-      const edge = ctx.createLinearGradient(left, top, left + w, top + h);
-      edge.addColorStop(0, "#ff99dc"); edge.addColorStop(.5, "#a1eefd"); edge.addColorStop(1, "#ffc78d");
-      ctx.strokeStyle = edge; ctx.strokeRect(left + .5, top + .5, w - 1, h - 1);
+    const ctx = cursor.getContext("2d"), mid = side / 2, f = step / 16;
+    const left = Math.floor(mid - w / 2), top = Math.floor(mid - h / 2);
+    const mix = (a, b) => Math.round(a + (b - a) * f);
+    const edge = ctx.createLinearGradient(left, top, left + w, top + h);
+    edge.addColorStop(0, "#ff99dc"); edge.addColorStop(.5, "#a1eefd"); edge.addColorStop(1, "#ffc78d");
+    if (step < 8) {
+      ctx.globalAlpha = 1 - step / 8;
+      ctx.fillStyle = "#211e35"; ctx.fillRect(left, top, w, h);
       ctx.fillStyle = "#fff"; ctx.fillRect(left + 1, top + 2, 1, 2); ctx.fillRect(left + w - 2, top + 2, 1, 2);
-    } else for (const shadow of [1, 0]) {
+      ctx.globalAlpha = 1;
+    }
+    for (const shadow of [1, 0]) {
+      if (shadow && !step) continue;
       ctx.fillStyle = shadow ? "#181818" : "#" + ink.toString(16).padStart(6, "0");
       for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
-        const left = mid + (dx < 0 ? -half - 1 : half) + shadow;
-        const top = mid + (dy < 0 ? -half - 1 : half) + shadow;
-        ctx.fillRect(left - (dx > 0 ? 3 : 0), top, 4, 1);
-        ctx.fillRect(left, top - (dy > 0 ? 3 : 0), 1, 4);
+        const x = mix(dx < 0 ? left : left + w - 1, mid + (dx < 0 ? -half - 1 : half)) + shadow;
+        const y = mix(dy < 0 ? top : top + h - 1, mid + (dy < 0 ? -half - 1 : half)) + shadow;
+        const armX = mix(Math.ceil(w / 2), 4), armY = mix(Math.ceil(h / 2), 4);
+        const corner = () => {
+          ctx.fillRect(x - (dx > 0 ? armX - 1 : 0), y, armX, 1);
+          ctx.fillRect(x, y - (dy > 0 ? armY - 1 : 0), 1, armY);
+        };
+        corner();
+        if (!shadow && step < 16) {
+          ctx.save(); ctx.fillStyle = edge; ctx.globalAlpha = 1 - f; corner(); ctx.restore();
+        }
       }
-      ctx.fillRect(mid - 1 + shadow, mid - 1 + shadow, 2, 2);
+      if (step >= 6) {
+        const dot = step < 12 ? 1 : 2;
+        ctx.fillRect(mid - Math.floor(dot / 2) + shadow, mid - Math.floor(dot / 2) + shadow, dot, dot);
+      }
     }
   }
   cursor.style.width = cursor.style.height = side * px + "px";
@@ -298,7 +323,7 @@ function popstate(e) {
 let y = 0;
 let goal = 0;
 let toward = null; // A move in flight: "open" or "home".
-const BEAT = 360; // ms, the whole move: the crosshair's flight takes the same
+const BEAT = 820; // The paper and caret uncover the approach to the roof together.
 // 🏠 The way home takes longer: the eye has the whole room to back out of, and at the drop's beat it was flung (2026-11-20). The prompt's crosshair (disks/prompt.mjs `back`) and the guest's far view and reticle (rax/client.mjs) fly home on this same beat: change one, change all three.
 const HOME_BEAT = 640;
 let loop = 0;
