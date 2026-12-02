@@ -648,17 +648,26 @@ export class Sfx {
     for (const sample of radio.samples) energy += sample * sample;
     return Math.min(1, 5 * Math.sqrt(energy / radio.samples.length));
   }
-  // 〰️ The tower's waveform as it plays: `n` points from -1 to 1, each the strongest sample in its stretch (so the shape survives being made small). Nothing playing, null.
-  towerWave(n = 48) {
+  // 〰️ The tower's waveform as it plays (2026-12-02, @jeffrey: "a more accurate visualization to the audio im hearing"): `n` points, a pair to
+  // each column of the window, the column's highest sample then its lowest, so the drawn line covers every sample and none is dropped.
+  // The window starts where the signal crosses zero rising (it stands still on a held note instead of sliding), and the level is scaled
+  // by the loudest the station has been lately, not boosted into a clip. Nothing playing, null.
+  towerWave(n = 192) {
     const radio = this.radios?.get('tower');
     if (!radio?.playing) return null;
     radio.meter.getFloatTimeDomainData(radio.samples);
-    const s = radio.samples, out = new Float32Array(n), step = s.length / n;
-    for (let i = 0; i < n; i++) {
-      let peak = 0;
-      for (let j = Math.floor(i * step), end = Math.floor((i + 1) * step); j < end; j++)
-        if (Math.abs(s[j]) > Math.abs(peak)) peak = s[j];
-      out[i] = Math.max(-1, Math.min(1, peak * 3));
+    const s = radio.samples, span = s.length >> 1, cols = n >> 1, out = new Float32Array(cols * 2);
+    let from = 0;
+    for (let i = 1; i < s.length - span; i++) if (s[i - 1] < 0 && s[i] >= 0) { from = i; break; }
+    let loud = 0;
+    for (let i = from; i < from + span; i++) loud = Math.max(loud, Math.abs(s[i]));
+    radio.peak = Math.max(loud, (radio.peak || 0) * 0.985);
+    const gain = 0.9 / Math.max(0.06, radio.peak), step = span / cols;
+    for (let c = 0; c < cols; c++) {
+      let hi = -Infinity, lo = Infinity;
+      for (let j = from + Math.floor(c * step), end = from + Math.floor((c + 1) * step); j < end; j++) { if (s[j] > hi) hi = s[j]; if (s[j] < lo) lo = s[j]; }
+      out[2 * c] = Math.max(-1, Math.min(1, hi * gain));
+      out[2 * c + 1] = Math.max(-1, Math.min(1, lo * gain));
     }
     return out;
   }
@@ -693,7 +702,7 @@ export class Sfx {
     const radio = { channel, pan, level, abort: new AbortController(), sources: new Set(), playing: false };
     if (speaker === 'tower') {
       radio.meter = a.createAnalyser();
-      radio.meter.fftSize = 1024;
+      radio.meter.fftSize = 2048; // (a window twice what is drawn: room to find where it crosses zero)
       radio.samples = new Float32Array(radio.meter.fftSize);
       level.connect(radio.meter);
     }

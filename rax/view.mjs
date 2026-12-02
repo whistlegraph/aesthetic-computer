@@ -3762,7 +3762,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (!far) drawWindowFigures(eye, me, half);
         }
         draw(city('street')); if (!PLAIN_ROOF) draw(city('clock'));
-        if (PLAIN_ROOF && half === STAGE_HALF) draw(city('lab')); // 🤖 (drawn from over the roof too: the apron and the stair show past its edge)
+        if (PLAIN_ROOF && half === STAGE_HALF && (eye.y < 0 || Math.hypot(eye.x, eye.z) > half - 3)) draw(city('lab')); // 🤖 (only where it can be seen: under the roof's level, or near enough its edge to see the apron and the stair past it)
         if (!PLAIN_ROOF) { draw(city('board')); draw(city('annex')); }
         // 🛗 The lift, where the clock has it: its pad, four posts and a lid, and on its far side a screen that says which way it goes next and in how many seconds.
         if (!PLAIN_ROOF) {
@@ -3954,26 +3954,43 @@ export async function createView(canvas, onSubmit, onRainHits) {
         stationWaves.push({ start: now, reach: 2.5 + stationLevel * 4, wave: stationWave && Array.from(stationWave) });
         waveAt = now;
       }
-      // In, live from the sky (2026-12-02, @jeffrey: "coming in from the top of the tower … not on like a little screen … live from the sky"): each slice of what the station is playing starts high over the needle and falls into its tip, narrowing and turning as it comes, so the column reads as one signal spiralling down.
-      const SKY = 11, FALL_MS = 1300, STEP = 2;
+      // In, from outer space (2026-12-02, @jeffrey: "the wave should come from outer space … look more like horizontal … high contrast lines / different colored lines so it makes out no matter what the background is"):
+      // each trace is the station's real waveform at one moment (sfx.mjs towerWave: every sample, as each column's high and low), laid out level
+      // and square to the eye, starting SPACE metres over the needle and falling into its tip. One mesh a frame for all of them: a dark band
+      // under each line and the line over it, its colour by how loud that stretch is, so it reads against sky, cloud and night alike.
+      const SPACE = 220, FALL_MS = 2600, EVERY = 260;
       while (skySlices.length && now - skySlices[0].at >= FALL_MS) skySlices.shift();
-      if (stationWave && now - sliceAt >= 90) { skySlices.push({ at: now, wave: Array.from(stationWave) }); sliceAt = now; }
-      for (const slice of skySlices) {
-        const age = (now - slice.at) / FALL_MS, n = slice.wave.length;
-        const y = needleTip + SKY * (1 - age) ** 1.4, half = .12 + 1.5 * (1 - age), turn = age * Math.PI * 1.5, c = Math.cos(turn), s = Math.sin(turn);
-        for (let i = 0; i < n; i += STEP) {
-          const v = slice.wave[i];
-          if (!Number.isFinite(v)) continue;
-          const u = half * (2 * i / (n - 1) - 1);
-          draw(age > .85 ? waveHot : waveBit, sx + c * u, y + v * .5 * (1 - age * .5), sz + s * u, 0, 0, 1 + 2 * (1 - age), 0, false);
-        }
+      if (stationWave && now - sliceAt >= EVERY) { skySlices.push({ at: now, wave: Float32Array.from(stationWave) }); sliceAt = now; }
+      if (skySlices.length) {
+        const fx = sx - eye.x, fz = sz - eye.z, flat = Math.hypot(fx, fz) || 1, hx = -fz / flat, hz = fx / flat; // (level, square to the eye)
+        draw(model(({ quad }) => {
+          for (const slice of skySlices) {
+            const age = (now - slice.at) / FALL_MS, w = slice.wave, n = w.length;
+            const cy = needleTip + SPACE * (1 - age) ** 2.2, half = 0.25 + 26 * (1 - age) ** 1.5, tall = half * 0.34;
+            const pts = new Array(n);
+            for (let i = 0; i < n; i++) { const u = half * (2 * i / (n - 1) - 1); pts[i] = [sx + hx * u, cy + w[i] * tall, sz + hz * u]; }
+            for (let i = 0; i < n - 1; i++) {
+              const a = pts[i], b = pts[i + 1], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, mz = (a[2] + b[2]) / 2;
+              const ex = mx - eye.x, ey = my - eye.y, ez = mz - eye.z, far = Math.hypot(ex, ey, ez) || 1;
+              // (Across the segment, square to it and to the eye's line: a ribbon seen flat from wherever the eye is.)
+              const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+              let cx = dy * ez - dz * ey, cy2 = dz * ex - dx * ez, cz = dx * ey - dy * ex; const cl = Math.hypot(cx, cy2, cz) || 1; cx /= cl; cy2 /= cl; cz /= cl;
+              const loud = Math.max(Math.abs(w[i]), Math.abs(w[i + 1])), ink = loud > 0.8 ? 0xff3df2 : loud > 0.45 ? 0xffe14a : 0x3ff0ff;
+              const back = 0.006 * far, ex1 = ex / far * back, ey1 = ey / far * back, ez1 = ez / far * back; // (the dark band a little behind the line)
+              for (const [t, colour, push] of [[0.011 * far, 0x07080d, 1], [0.005 * far, ink, 0]]) { // (wide enough to stay a line, not dots, at rax's pixel size)
+                const ox = cx * t, oy = cy2 * t, oz = cz * t, px = ex1 * push, py = ey1 * push, pz = ez1 * push;
+                quad([a[0] - ox + px, a[1] - oy + py, a[2] - oz + pz], [b[0] - ox + px, b[1] - oy + py, b[2] - oz + pz], [b[0] + ox + px, b[1] + oy + py, b[2] + oz + pz], [a[0] + ox + px, a[1] + oy + py, a[2] + oz + pz], colour);
+              }
+            }
+          }
+        }), 0, 0, 0, 0, 0, 1, 0, false);
       }
       // Out: each ring spreads from the needle with the waveform it was sent with, flattening as it goes.
       for (const pulse of stationWaves) {
         const age = (now - pulse.start) / WAVE_MS, r = .3 + pulse.reach * age, lift = .5 * (1 - age);
         if (!pulse.wave) { draw(wavefront, sx, needleTip + lift, sz, .35, .18, .06 + r, 0, false); continue; }
         const n = pulse.wave.length, scale = 1 - age * .6;
-        for (let i = 0; i < n; i++) {
+        for (let i = 0; i < n; i += 4) { // (one point in four: a ring is a rough shape, and towerWave is 192 long)
           const a = i / n * Math.PI * 2, v = pulse.wave[i];
           if (!Number.isFinite(v)) continue;
           draw(waveBit, sx + Math.cos(a) * r, needleTip + lift + v * .45 * (1 - age), sz + Math.sin(a) * r, 0, 0, scale, 0, false);
