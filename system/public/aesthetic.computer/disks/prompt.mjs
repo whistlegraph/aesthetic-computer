@@ -89,13 +89,13 @@ import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs";
-import * as decemberBaby from "../lib/december-baby.mjs";
+import * as decemberBaby from "../lib/december-baby.mjs?v=31ea8765ac9a";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
 import { signed as shop } from "../lib/shop.mjs";
 import { ordfish } from "./ordfish.mjs";
 import { whistlegraphs as legacyWhistlegraphs } from "./whistlegraphs.mjs";
-import { createHandleAutocomplete } from "../lib/autocomplete.mjs";
+import { createHandleAutocomplete } from "../lib/autocomplete.mjs?v=4b95cf3ab347";
 import {
   isPromptInKidlispMode,
   isActualKidLisp,
