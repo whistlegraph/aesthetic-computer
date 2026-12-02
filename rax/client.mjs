@@ -3123,18 +3123,18 @@ const visibleHeight = () => {
   return v ? Math.min(canvas.clientHeight, v.height + v.offsetTop) : canvas.clientHeight;
 };
 const ringCap = { name: 'ring', color: 0x9be7a0, act: () => { softKeys.blur(); openRadial(); } };
-const shownButtons = () => {
-  const mode = touch.active && (touchMode() || (freeCursor ? 'play' : null));
+const activeTouchMode = () => touch.active && (touchMode() || (freeCursor ? 'play' : null));
+const showMouseLookShortcut = () => freeCursor && activeTouchMode() === 'play' && !radial.open && !down && !deckOut();
+const shownButtons = (includeShortcut = true) => {
+  const mode = activeTouchMode();
   if (!mode) return [];
   const keyboardUp = mode === 'typing';
   const caps = touchButtons(mode, canvas.clientWidth, keyboardUp ? visibleHeight() : canvas.clientHeight, {
     context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : mode === 'play' ? bikeButtons(!!player?.bike) : [],
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
-  if (mode === 'play' && freeCursor && !radial.open && !down && !deckOut()) {
-    caps.push({ name: 'use [wasd]', mouseLook: true, color: 0x9ebcff,
-      x: canvas.clientWidth - 65, y: (caps.length ? caps[0].y : canvas.clientHeight - bottomInset()) - 22, w: 60, h: 17 });
-  }
+  const shortcut = includeShortcut && showMouseLookShortcut() && view.mouseLookBounds();
+  if (shortcut) caps.push({ name: 'use [wasd]', mouseLook: true, ...shortcut });
   return caps;
 };
 const softKeys = Object.assign(document.createElement('input'), {
@@ -5901,7 +5901,8 @@ function step(now, xr) {
         }
       : null,
     touch: touch.state(),
-    touchButtons: shownButtons().map((b) => ({ ...b, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
+    showMouseLookShortcut: showMouseLookShortcut(),
+    touchButtons: shownButtons(false).map((b) => ({ ...b, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
     input: touch.active ? 'touch' : padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,

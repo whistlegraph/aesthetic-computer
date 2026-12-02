@@ -17,6 +17,25 @@ export function joinCode(url, correction = ErrorCorrectLevel.M) {
   }
 }
 
+// Include the four white modules on each edge in both the mesh and its hit box.
+export function compactQr(cells, cssPerUnit, deviceScale = 1) {
+  const pitch = Math.max(1, Math.ceil(Math.max(1, 3 / deviceScale) / cssPerUnit));
+  return { module: pitch, size: (cells.length + 8) * pitch };
+}
+
+export function drawQr(rect, cells, left, top, { module, size }) {
+  rect(left, top - size, 0.000002, size, size, 0xffffff);
+  cells.forEach((row, y) => {
+    for (let col = 0; col < row.length;) {
+      if (!row[col]) { col++; continue; }
+      const start = col++;
+      while (col < row.length && row[col]) col++;
+      rect(left + (start + 4) * module, top - (y + 5) * module,
+        0, (col - start) * module, module, 0x000000);
+    }
+  });
+}
+
 // 📐 The safe zone: how far in from the screen's edges anything on the HUD stands, on every side alike. A share of the picture's width and of its height, and never less than `least` pixels. Change it here and every corner moves.
 export const SAFE_ZONE = { x: 0.02, y: 0.03, least: 6 };
 export function hudLayout(width, height, cells, scale = 1, fixedUnit = 0) {
@@ -26,19 +45,9 @@ export function hudLayout(width, height, cells, scale = 1, fixedUnit = 0) {
   // A host that lays us on its own pixel grid fixes the unit (1 under the
   // prompt: its font_1 and ours are then the same letters, pixel for pixel).
   const unit = fixedUnit > 0 ? fixedUnit : 1;
-  // A corner badge about a fifth of the width (a quarter of the height), and
-  // at least three screen pixels per module so a phone reads it from arm's length.
-  const module = cells
-    ? Math.max(
-        1,
-        Math.min(
-          Math.max(Math.ceil(3 / Math.max(0.5, scale)), Math.floor(Math.min(width * 0.2, height * 0.26) / (cells.length + 8))),
-          // Never more than half the short side, whatever the floor asks.
-          Math.floor(Math.min(width, height) / 2 / (cells.length + 8)),
-        ),
-      )
-    : 0;
-  const qrSize = cells ? (cells.length + 8) * module : 0;
+  const across = cells ? cells.length + 8 : 0;
+  const module = cells ? Math.min(compactQr(cells, scale).module, Math.max(1, Math.floor(Math.min(width, height) / (2 * across)))) : 0;
+  const qrSize = across * module;
   return { safeX, safeY, unit, module, qrSize };
 }
 
@@ -143,16 +152,7 @@ export function drawJoinCode(rect, text, cells, width, height, layout) {
   const { safeX, safeY, module, qrSize, unit } = layout;
   const x = width / 2 - safeX - qrSize;
   const top = height / 2 - safeY;
-  rect(x, top - qrSize, 0.000002, qrSize, qrSize, 0xffffff);
-  cells.forEach((row, y) => {
-    for (let col = 0; col < row.length;) {
-      if (!row[col]) { col++; continue; }
-      const start = col++;
-      while (col < row.length && row[col]) col++;
-      rect(x + (start + 4) * module, top - (y + 5) * module,
-        0, (col - start) * module, module, 0x000000);
-    }
-  });
+  drawQr(rect, cells, x, top, { module, size: qrSize });
   rect(x, top - qrSize - 12 * unit, 0.000002, qrSize, 12 * unit, 0xffffff);
   text('JOIN', x + qrSize / 2, top - qrSize - 3 * unit, 0, unit, 0x181818);
 }

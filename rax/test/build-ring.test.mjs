@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { Radial, THINGS, CATEGORIES, CHANGES, radialSlots } from '../radial.mjs';
 import { devEntries, redact } from '../dev-log.mjs';
 import { TouchPad, touchButtons, HOLD_MS } from '../touch.mjs';
-import { hudLayout, joinCode } from '../hud.mjs';
+import { compactQr, drawQr, hudLayout, joinCode } from '../hud.mjs';
 
 test('the ring composes a new object from a thing and its traits', () => {
   const r = new Radial();
@@ -126,6 +126,23 @@ test('the join code is a corner badge that a phone can read', () => {
   assert.equal(two.unit, 1, `2x: unit ${two.unit}`);
   // The sizes stay a corner badge, not a panel, on a big 1x buffer.
   assert.ok(hudLayout(1024, 600, cells, 1).qrSize <= 600 * 0.3);
+});
+
+test('compact HUD codes use the smallest whole grid module and keep four white modules on every side', () => {
+  const cells = joinCode('https://rax.ac/');
+  for (const [css, dpr, pitch] of [[1, 1, 3], [1, 2, 2], [1.83, 2, 1], [3, 1, 1], [0.5, 2, 3]]) {
+    const metrics = compactQr(cells, css, dpr);
+    assert.equal(metrics.module, pitch);
+    assert.equal(metrics.size, (cells.length + 8) * pitch);
+    const boxes = [];
+    drawQr((...args) => boxes.push(args), cells, 0, metrics.size, metrics);
+    const [, , , w, h, white] = boxes.shift();
+    assert.deepEqual([w, h, white], [metrics.size, metrics.size, 0xffffff]);
+    for (const [x, y, , width, height] of boxes) {
+      assert.ok(x >= 4 * pitch && y >= 4 * pitch);
+      assert.ok(x + width <= w - 4 * pitch && y + height <= h - 4 * pitch);
+    }
+  }
 });
 
 test('a tap is a finger down and up in one place; a drag or a long hold is not', async () => {
