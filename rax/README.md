@@ -325,8 +325,7 @@ rolling demo of snapshots, events and camera poses. On death the 3D wrist
 hosts AC’s `video` disk. Its playhead drives the demo camera and recorded
 stereo audio, including reverse playback. The same wrist stays open through
 respawn. For a signed-in player, Rax uploads a portrait preview and scene
-data in the background. The posted tape’s QR appears on the wrist. Oven
-renders the public 1080 × 1920 rendition from the scene and audio.
+data in the background. Its `!code` appears at the upper left of the wrist. Tap the film to pause or resume. Drag the film to scratch or the red rail to seek. The wrist and the uploaded preview target 30 fps. Oven renders the public 1080 × 1920 rendition from the same scene and audio.
 
 After a missed frame, input commands still travel in order. Prediction
 reconciles against the newest authority received. The wrist can skip straight

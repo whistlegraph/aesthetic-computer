@@ -153,7 +153,7 @@ try {
     return route.fulfill({ json: { code: 'test-death' } });
   });
   // Switch from captured mouse to the touch surface before the death replay.
-  await page.keyboard.press('Escape');
+  if (!await page.evaluate(() => raxDebug().freeCursor)) await page.keyboard.press('Escape');
   await page.waitForFunction(() => raxDebug().freeCursor && !raxDebug().locked);
   room.rooms.get(STAGE).match.damage(seat, 1000, -1);
   await page.waitForFunction(() => !raxDebug().alive && raxDebug().wristBounds && raxDebug().wristVideo?.frame && window.raxReplayAt);
@@ -189,8 +189,13 @@ try {
   assert.equal(uploaded.toString('ascii', 0, 2), 'PK');
   assert.equal(await page.evaluate(() => window.gameCopies), 0);
   if (process.env.RAX_WRIST_SCREENSHOT) await page.screenshot({ path: process.env.RAX_WRIST_SCREENSHOT });
-  await finger('touchStart', .065, .915);
+  await finger('touchStart', .5, .45);
   await finger('touchEnd');
+  await page.waitForFunction(() => raxDebug().wristVideo?.rate === 0);
+  await finger('touchStart', .5, .45);
+  await finger('touchEnd');
+  await page.waitForFunction(() => raxDebug().wristVideo?.rate > 0);
+  await page.keyboard.press('Escape');
   await page.waitForFunction(() => !raxDebug().wristOpen);
   // A standalone Rax root serves the game. Escape from cursor mode must exit that origin.
   await page.route('https://aesthetic.computer/prompt', route => route.fulfill({ contentType: 'text/html', body: '<title>prompt</title>' }));

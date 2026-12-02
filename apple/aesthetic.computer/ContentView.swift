@@ -710,7 +710,7 @@ struct WebView: ACWebViewRepresentable {
         // this Mac → Aesthetic Computer): Timelines, Graphics and Layers for
         // the real WKWebView, which has no CDP (2026-11-08).
         if #available(macOS 13.3, *) { webView.isInspectable = true }
-        ClaudeIn.shared.attach(webView)
+        ClaudeIn.shared.start()
         context.coordinator.observePiece(in: webView)
         if let rgb = navigation.pageColor {
             webView.underPageBackgroundColor = NSColor(srgbRed: rgb[0] / 255,
@@ -993,6 +993,69 @@ struct ContentView_Previews: PreviewProvider {
 import CryptoKit
 import IOKit.ps
 
+// Appears on the particular window being observed or operated through an agent tool.
+@MainActor private final class AgentActivity: NSView {
+    private var pending = 0
+    private var hide: DispatchWorkItem?
+    private static let tone: NSSound? = {
+        let hz = 24000, count = 3600
+        var wav = Data()
+        func tag(_ s: String) { wav.append(contentsOf: s.utf8) }
+        func word<T: FixedWidthInteger>(_ value: T) {
+            var little = value.littleEndian
+            withUnsafeBytes(of: &little) { wav.append(contentsOf: $0) }
+        }
+        tag("RIFF"); word(UInt32(36 + count * 2)); tag("WAVEfmt "); word(UInt32(16))
+        word(UInt16(1)); word(UInt16(1)); word(UInt32(hz)); word(UInt32(hz * 2))
+        word(UInt16(2)); word(UInt16(16)); tag("data"); word(UInt32(count * 2))
+        for i in 0..<count {
+            let t = Double(i) / Double(hz)
+            let fade = min(1, t / 0.007) * exp(-t * 33) * min(1, Double(count - i) / 120)
+            let phase = 2 * Double.pi * (580 * t + 920 * t * t)
+            word(Int16(2800 * fade * sin(phase)))
+        }
+        return NSSound(data: wav)
+    }()
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    static func begin(in web: WKWebView) -> () -> Void {
+        let cue: AgentActivity
+        if let existing = web.subviews.compactMap({ $0 as? AgentActivity }).first {
+            cue = existing
+        } else {
+            cue = AgentActivity(frame: web.bounds)
+            cue.autoresizingMask = [.width, .height]
+            cue.wantsLayer = true
+            cue.layer?.borderWidth = 2
+            cue.layer?.borderColor = NSColor.systemCyan.cgColor
+            let icon = NSImageView(image: NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "Agent active") ?? NSImage())
+            icon.contentTintColor = .white
+            icon.wantsLayer = true
+            icon.layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.9).cgColor
+            icon.layer?.cornerRadius = 4
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            cue.addSubview(icon)
+            NSLayoutConstraint.activate([
+                icon.topAnchor.constraint(equalTo: cue.topAnchor, constant: 2),
+                icon.centerXAnchor.constraint(equalTo: cue.centerXAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 24), icon.heightAnchor.constraint(equalToConstant: 18)
+            ])
+            web.addSubview(cue, positioned: .above, relativeTo: nil)
+            _ = tone?.play()
+        }
+        cue.hide?.cancel()
+        cue.pending += 1
+        return {
+            cue.pending -= 1
+            guard cue.pending == 0 else { return }
+            let hide = DispatchWorkItem { [weak cue] in cue?.removeFromSuperview() }
+            cue.hide = hide
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: hide)
+        }
+    }
+}
+
 // MARK: - 🪪 The shared AC login
 //
 // The AC suite (ac-login, the desktop app, the MCP servers, slab) shares one
@@ -1096,22 +1159,34 @@ enum SharedSession {
 // shared login fresh while the app runs.
 final class ClaudeIn {
     static let shared = ClaudeIn()
-    private weak var webView: WKWebView?
+    @MainActor private var webView: WKWebView? { AppNavigation.active?.webView }
     private var listener: NWListener?
     private var timer: Timer?
+    private var observesFrame = false
     private var batteryTimer: Timer?
     private let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
     private var card: String { "\(SharedSession.home)/.ac-claude-in.json" }
 
-    func attach(_ webView: WKWebView) {
-        self.webView = webView
+    @MainActor func start() {
+        if !observesFrame {
+            observesFrame = true
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                Unmanaged.passUnretained(self).toOpaque(), { _, _, _, _, _ in
+                    Task { @MainActor in
+                        guard NSApp.isActive, let web = ClaudeIn.shared.webView, web.window?.isKeyWindow == true else { return }
+                        AgentActivity.begin(in: web)()
+                    }
+                }, "computer.aesthetic.frame-agent" as CFString, nil, .deliverImmediately)
+        }
         if listener == nil { listen() }
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.keepSession() }
             keepSession()
         }
         if batteryTimer == nil {
-            batteryTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.tellBattery() }
+            batteryTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.tellBattery() }
+            }
             tellBattery()
         }
     }
@@ -1121,7 +1196,7 @@ final class ClaudeIn {
     /// ten seconds (a page loaded since is told within that), as
     /// window.acBattery = { level, charging } and an `ac:battery` event.
     /// A Mac with no battery tells nothing.
-    private func tellBattery() {
+    @MainActor private func tellBattery() {
         guard let webView, let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return }
         for source in list {
@@ -1188,7 +1263,9 @@ final class ClaudeIn {
                 return done || error != nil ? connection.cancel() : self.read(connection, data)
             }
             let request = (head.first ?? "").split(separator: " ").map(String.init)
-            self.answer(connection, method: request.first ?? "", path: request.count > 1 ? request[1] : "", headers: headers, body: Data(body))
+            DispatchQueue.main.async {
+                self.answer(connection, method: request.first ?? "", path: request.count > 1 ? request[1] : "", headers: headers, body: Data(body))
+            }
         }
     }
 
@@ -1201,19 +1278,18 @@ final class ClaudeIn {
         send(connection, status, "application/json", data)
     }
 
-    private func answer(_ connection: NWConnection, method: String, path: String, headers: [String: String], body: Data) {
+    @MainActor private func answer(_ connection: NWConnection, method: String, path: String, headers: [String: String], body: Data) {
         let given = Data((headers["authorization"] ?? "").utf8), wanted = Data("Bearer \(secret)".utf8)
         guard headers["origin"] == nil, given.count == wanted.count,
               zip(given, wanted).reduce(UInt8(0), { $0 | ($1.0 ^ $1.1) }) == 0 else {
             return json(connection, "403 Forbidden", ["ok": false, "error": "refused"])
         }
-        // (No page: its window was closed while the app ran on. A window is opened again, so the next knock finds a page; this one is told so. 2026-11-29: a click on the close button mid-reload left the app with no window, and the door answered `no page` until the app was quit.)
         guard let webView else {
-            Task { @MainActor in AppDelegate.shared?.openPromptWindow?() }
-            return json(connection, "503 Service Unavailable", ["ok": false, "error": "no page: the window was closed; opening one again"])
+            return json(connection, "503 Service Unavailable", ["ok": false, "error": "no page"])
         }
         switch (method, path) {
         case ("GET", "/info"):
+            AgentActivity.begin(in: webView)()
             json(connection, "200 OK", [
                 "ok": true, "app": Bundle.main.bundleIdentifier ?? "",
                 "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
@@ -1221,8 +1297,10 @@ final class ClaudeIn {
                 "width": Int(webView.bounds.width), "height": Int(webView.bounds.height),
             ])
         case ("POST", "/eval"):
+            let finish = AgentActivity.begin(in: webView)
             // The body is the inside of an async function: `return` what is wanted.
             webView.callAsyncJavaScript(String(decoding: body, as: UTF8.self), arguments: [:], in: nil, in: .page) { [weak self] result in
+                defer { finish() }
                 switch result {
                 case .success(let value):
                     let plain = JSONSerialization.isValidJSONObject([value]) ? value : String(describing: value)
@@ -1233,7 +1311,9 @@ final class ClaudeIn {
                 }
             }
         case ("GET", "/shot"):
+            let finish = AgentActivity.begin(in: webView)
             webView.takeSnapshot(with: nil) { [weak self] image, _ in
+                defer { finish() }
                 guard let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
                       let png = bitmap.representation(using: .png, properties: [:]) else {
                     self?.json(connection, "500 Internal Server Error", ["ok": false, "error": "no picture"]); return

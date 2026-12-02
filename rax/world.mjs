@@ -124,12 +124,13 @@ export const WALLS = wallsOf(WORLD);
 // It rides among a room's fixed boxes, marked `slab`; move() takes it from there.
 // 🏙️ (2026-11-27: the platform is the roof of a skyscraper. TOWER_DROP metres down is the street, and a body that falls that far has hit it: FALL_Y, the eye's height over the street.)
 export const TOWER_DROP = 120;
+const SHAFT_INSET = 0.6; // Distance from the roof rim to the tower facade.
 // (The roof is a slab forty centimetres thick now, not two metres: under it is a storey to walk in. 2026-11-28.)
 export const PLATFORM_DEPTH = 0.4, FALL_Y = -TOWER_DROP + 1.6;
 const ABYSS = -1e4;
 const slabs = new Map();
 export function slabOf(half = WORLD) {
-  if (!slabs.has(half)) slabs.set(half, { ...box(-half, half, -PLATFORM_DEPTH, 0, -half, half), slab: true, ...(PLAIN_ROOF && half === STAGE_HALF ? { round: half } : {}) });
+  if (!slabs.has(half)) slabs.set(half, { ...box(-half, half, -PLATFORM_DEPTH, 0, -half, half), slab: true, ...(PLAIN_ROOF ? { shaftInset: SHAFT_INSET } : {}), ...(PLAIN_ROOF && half === STAGE_HALF ? { round: half } : {}) });
   return slabs.get(half);
 }
 // ⭕ A platform's block is a disc when it is marked `round` (its radius, about its own middle): its box is the square the disc sits in, and these say what of that square is the roof.
@@ -192,7 +193,7 @@ export function stepLifts(ms) {
 const cities = new Map();
 export function cityBoxes(half = WORLD) {
   if (!cities.has(half)) {
-    const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * half - 1.2;
+    const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * (half - SHAFT_INSET);
     cities.set(half, [
       box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2),
       ...(PLAIN_ROOF ? [] : [
@@ -289,6 +290,48 @@ const DIVE = 30; // extra fall, m/s², while ducking in the air
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 // 🧗 How far over the feet a ledge's top may be to be climbed, and how near its side the body must be.
 export const LEDGE_REACH = 1.5, LEDGE_NEAR = 0.85;
+
+// The body follows the facade around the overhanging lip during the last arm's
+// length of a climb. A round tower has a radial normal, a square one a face normal.
+function climbFacade(slab, player, next, cmd, feet) {
+  if (feet >= 0 || player.y <= FALL_Y) return;
+  const radius = slab.xMax - slab.shaftInset * clamp(-feet / LEDGE_REACH, 0, 1);
+  const distance = slab.round ? Math.hypot(next.x, next.z) : Math.max(Math.abs(next.x), Math.abs(next.z));
+  const gap = distance - radius;
+  if (gap > CFG.playerRadius + 0.24) return;
+  const xFace = Math.abs(next.x) >= Math.abs(next.z);
+  const nx = slab.round && distance ? next.x / distance : xFace ? Math.sign(next.x) || 1 : 0;
+  const nz = slab.round && distance ? next.z / distance : xFace ? 0 : Math.sign(next.z);
+
+  // Keep the capsule outside the wall and preserve its velocity along it.
+  if (gap < CFG.playerRadius) {
+    next.x += nx * (CFG.playerRadius - gap);
+    next.z += nz * (CFG.playerRadius - gap);
+    const inward = Math.min(0, next.vx * nx + next.vz * nz);
+    next.vx -= inward * nx;
+    next.vz -= inward * nz;
+  }
+  const facing = direction(next.yaw), forward = cmd.fwd || 0, right = cmd.right || 0;
+  const magnitude = Math.max(1, Math.hypot(forward, right));
+  const wx = (forward * facing.x - right * facing.z) / magnitude;
+  const wz = (forward * facing.z + right * facing.x) / magnitude;
+  const pressure = -(wx * nx + wz * nz);
+  if (pressure < 0.22 || player.frozen || (cmd.buttons & 2)) return;
+
+  next.climbYaw = Math.atan2(-nx, -nz) * 180 / Math.PI;
+  const traverse = 2.4 * (-nz * wx + nx * wz);
+  next.vx = -nz * traverse;
+  next.vz = nx * traverse;
+  next.vy = 3.6 * pressure;
+  next.y = player.y + next.vy * DT;
+  next.onGround = false;
+  if (next.y >= eyeHeightOf(next)) {
+    // Push over the lip so the normal ground step can catch the feet.
+    next.vx -= 3 * nx;
+    next.vz -= 3 * nz;
+    next.vy = 3;
+  }
+}
 
 // Stand back from the middle along the seat's yaw, so every spawn faces in.
 // Seats past the first eight take an inner ring, turned half a step.
@@ -392,10 +435,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const cfg = {
     ...CFG,
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
-    groundY: support?.yMax ?? dome ?? groundAt(player),
+    groundY: support?.yMax ?? dome ?? (slab?.shaftInset && feet < 0 ? ABYSS : groundAt(player)),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
-    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...solid, ...boxes.filter((b) => b.yMax > feet + step),
+    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...solid, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
   const next = pmove(
@@ -403,10 +446,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     { ...cmd, right: -(cmd.right || 0), dt: DT },
     STEP_GRIP && grounded && !afloat ? gripped(player, cfg) : cfg,
   );
+  if (next.climbYaw !== undefined) delete next.climbYaw;
+  if (slab?.shaftInset && !grounded && !flat && !afloat)
+    climbFacade(slab, player, next, cmd, feet);
   if (STEP_GRIP && !afloat) next.stride = strode(player, next);
   if (player.shut > 0) next.shut = player.shut - 1;
   // 🧗 A ledge is climbed (2026-11-28, asked for by @dreamdealer, who jumped down to the office and could not get back): in the air beside something whose top is above the feet and within an arm's reach (LEDGE_REACH), facing it with jump held or pressed again, the body goes up its side and over the top: a second hop off the wall, just enough to clear it, leaning in. So a jump (1.8 m) and a climb takes the roof from the fire escape, and nothing much higher.
-  if (cmd.buttons & 1 && !grounded && !afloat && !flat && !duck) {
+  if (cmd.buttons & 1 && next.climbYaw === undefined && !grounded && !afloat && !flat && !duck) {
     const face = direction(cmd.yaw ?? player.yaw ?? 0), at = next.y - eyeHeightOf(next);
     for (const b of [...(slab ? [slab] : []), ...boxes, ...solid]) {
       const up = b.yMax - at;

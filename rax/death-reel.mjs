@@ -62,10 +62,9 @@ export async function prepareDeathTape(tape, hz, describe, revision) {
         (...args) => actors.push(command(...args)));
       const frame = { actors, shot, zoom: cut.zoom };
       demo.frames.push(frame);
-      if (i % 2) continue;
       const picture = await render({ ...frame, models: pendingModels.splice(0), scenery: i ? null : demo.scenery, background: demo.sky });
       zip.file('frame-' + String(timing.length).padStart(5, '0') + '.png', picture);
-      timing.push({ timestamp: at * 1000, duration: Math.min(2 / REEL_FPS, duration - at) * 1000 });
+      timing.push({ timestamp: at * 1000, duration: Math.min(1 / REEL_FPS, duration - at) * 1000 });
     }
   } finally { worker?.terminate(); }
   zip.file('timing.json', JSON.stringify(timing));

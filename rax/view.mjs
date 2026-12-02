@@ -2699,8 +2699,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const px = (wx * r[0] + wy * r[1] + wz * r[2]) / depth, py = (wx * u[0] + wy * u[1] + wz * u[2]) / depth, k = projector.bend(px, py), wider = projector.card ? projector.stretch || 1 : 1;
     return { x: px * k * projector.sx * wider + (projector.shiftX || 0), y: py * k * projector.sy * wider + (projector.shiftY || 0), depth };
   };
-  // 📼 The tape on the wrist is the whole room drawn a second time, which halved the frame rate while it played (2026-11-30, @jeffrey: "only 30 fps when … wrist is up"). It is footage, so it is shown as footage (@jeffrey: "the replay can be more like frame based"): its own camera's picture is drawn twelve times a second and each frame held, while the wrist it is on moves at the full rate; each frame the held picture is laid on the face wherever it is. Held in one buffer, grown and never let go, so it makes no garbage.
-  const TAPE_FPS = 12;
+  // Cache by film frame so a paused picture takes no second scene draw.
+  const TAPE_FPS = 30;
   let orbitStarted = null, orbitBearing = 0;
   const insetKept = { at: -Infinity, n: 0, tall: 0, verts: null, uvs: null };
   function tapeShot(live) {
@@ -2709,8 +2709,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return live.forward ? { eye: follow, aim: along(follow, direction(follow.yaw, follow.pitch), 10) }
       : live.orbitAngle != null ? wristOrbitCamera(follow, live.orbitAngle) : tapeCamera(follow, live);
   }
+  const reelRain = model(({ box }) => box(0, 0, 0, 0.018, 0.25, 0.018, 0x9ebcda));
+  const reelSnow = model(({ box }) => box(0, 0, 0, 0.055, 0.055, 0.055, 0xe2edf4));
+  // Wrap a fixed field around the recorded eye. Rewinding returns every drop to its place.
+  function tapeWeather(draw, live, t) {
+    const weather = live.scenery?.weather;
+    if (!weather || !(weather.rain || weather.snow)) return;
+    const eye = tapeShot(live).eye, wind = heading(weather);
+    const wrap = (v, span) => ((v % span) + span) % span;
+    for (const snow of [false, true]) {
+      const wet = snow ? weather.snow : weather.rain;
+      if (!(wet > 0)) continue;
+      const count = Math.ceil(80 * Math.min(1, 0.15 + wet)), drift = (weather.wind || 0) * (snow ? 0.24 : 0.12);
+      for (let i = 0; i < count; i++) {
+        const sway = snow ? Math.sin(t * 1.3 + i) * 0.45 : 0;
+        const x = eye.x - 9 + wrap(i * 7.417 + t * drift * wind.x + sway - eye.x, 18);
+        const z = eye.z - 9 + wrap(i * 5.891 + t * drift * wind.z - eye.z, 18);
+        const y = eye.y - 3 + wrap(i * 2.937 - t * (snow ? 1.2 : 10 + i % 4) - eye.y, 10);
+        if (y > 0) draw(snow ? reelSnow : reelRain, x, y, z, 0, snow ? 0 : -wind.z * drift * 0.07, 1, wind.x * drift * 0.07);
+      }
+    }
+  }
   function drawTapeActors(fd, live, worldTime, rigPrefix = 'tape') {
     const now = worldTime * 1000, follow = live.me;
+    tapeWeather(fd, live, worldTime);
     (live.players || []).forEach((q, i) => {
       if (live.forward && i === live.as) return;
       const corpse = !q?.alive && live.parts?.some(g => g.seat === i);
@@ -2776,17 +2798,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const tall = picture?.height ?? (live.forward || live.orbitAngle != null ? 0.70 : wristMenuShown ? 0.53 : 1);
     const wide = picture?.width ?? 1;
     const mix = (a, b, t) => ({ x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t, near: a.near + (b.near-a.near)*t, far: a.far + (b.far-a.far)*t });
+    const top = picture?.top || 0;
+    const topLeft = mix(quad[0], quad[3], top), topRight = mix(quad[1], quad[2], top);
     if (tall < 1) { quad[3] = mix(quad[0], quad[3], tall); quad[2] = mix(quad[1], quad[2], tall); }
+    quad[0] = topLeft; quad[1] = topRight;
     if (wide < 1) { quad[1] = mix(quad[0], quad[1], wide); quad[2] = mix(quad[3], quad[2], wide); }
-    const start = scene.triangleCount, clock = performance.now();
-    const held = clock - insetKept.at < 1000 / TAPE_FPS && insetKept.n && insetKept.tall === tall && insetKept.wide === wide && start + insetKept.n <= scene.maxTriangles;
+    const start = scene.triangleCount, filmFrame = Math.floor((live.time ?? worldTime) * TAPE_FPS);
+    const held = insetKept.at === filmFrame && insetKept.scenery === live.scenery && insetKept.zoom === live.zoom && insetKept.top === top && insetKept.orbit === live.orbitAngle && insetKept.n && insetKept.tall === tall && insetKept.wide === wide && start + insetKept.n <= scene.maxTriangles;
     if (held) {
       scene.vertices.set(insetKept.verts.subarray(0, insetKept.n * 18), start * 18);
       if (scene.uvs && insetKept.uvs) scene.uvs.set(insetKept.uvs.subarray(0, insetKept.n * 12), start * 12);
       scene.triangleCount = start + insetKept.n;
     } else {
       const shot = tapeShot(live);
-      tapecam.camera(shot.eye, shot.aim, WRIST.w * wide / (WRIST.h * tall));
+      tapecam.camera(shot.eye, shot.aim, WRIST.w * wide / (WRIST.h * (tall - top)));
       if (live.zoom) { tapecam.sx *= live.zoom; tapecam.sy *= live.zoom; }
       drawTapeActors((...args) => tapecam.draw(...args), live, live.time ?? worldTime);
       for (const part of live.scenery?.parts || roomParts) tapecam.draw(...part);
@@ -2798,7 +2823,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!insetKept.uvs || insetKept.uvs.length < n * 12) insetKept.uvs = new Float32Array(Math.ceil(n * 1.5) * 12 + 12);
         insetKept.uvs.set(scene.uvs.subarray(start * 12, scene.triangleCount * 12));
       }
-      insetKept.n = n; insetKept.at = clock; insetKept.tall = tall; insetKept.wide = wide;
+      insetKept.n = n; insetKept.at = filmFrame; insetKept.scenery = live.scenery; insetKept.zoom = live.zoom; insetKept.top = top; insetKept.orbit = live.orbitAngle; insetKept.tall = tall; insetKept.wide = wide;
     }
     const end = scene.triangleCount;
     if (projector.marks) {
@@ -4239,7 +4264,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
         const flail = roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
-        const stand = standOf(rig, p, base, now, i, !!p.bike || flail, floorY);
+        const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
+        const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY);
         base = stand.base;
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
@@ -4271,6 +4297,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
         for (const side of [-1, 1]) {
           // (An arm swings by the stride's own count, against its own side's leg; going backwards it swings the other way round.)
+          // Opposite hand and foot reach together, phased by metres climbed so tapes keep the motion.
+          const reachBeat = wall ? side * Math.sin(p.y * 4.4) : 0;
           const swing = Math.sin(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
           const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 : swing * stride * 0.85 - (rig.ground ? 0 : 0.35);
           const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
@@ -4284,6 +4312,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
             const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + (flail ? 0.2 : 0)), p.z + hipRight.z * 0.125 * side + go.z * reach];
+            if (wall) {
+              want[0] += wall.x * 0.33;
+              want[1] = floorY + 0.29 - 0.16 * reachBeat;
+              want[2] += wall.z * 0.33;
+            }
             const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
             posedLimb(flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
             drawActor(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
@@ -4299,6 +4332,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const shoulder = onTrunk(0.27 * side, 1.27), S = [shoulder.x, shoulder.y, shoulder.z], hang = ARM[0] + ARM[1] - 0.05;
           const to = [S[0] - Math.sin(trunkYaw) * Math.sin(armPitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(armPitch) * hang, S[2] - Math.cos(trunkYaw) * Math.sin(armPitch) * hang + right.z * 0.04 * side];
           const pole = flail ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side];
+          if (wall) {
+            to[0] = S[0] + wall.x * 0.35;
+            to[1] = S[1] + 0.19 + 0.26 * reachBeat;
+            to[2] = S[2] + wall.z * 0.35;
+          }
           // ⌚ The left arm comes up to be read (2026-11-29): with its deck out (the room says whose: `decks`; this body's own as soon as it is asked for, and for as long as the eye is in at it) the forearm is brought across in front of the chest, the elbow out and low, the screen on it turned up to the wearer's own eye. It comes up and goes down over a fifth of a second or so.
           let up = 0;
           if (side === -1 && !flail) {
@@ -4310,7 +4348,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // 🙌 Out of its own eye, a body's empty hands are held up where it sees them: low at the left and the right of the picture, the elbows down and out, riding its step a little (2026-11-29, @jeffrey: "if no gun is held then hands still appear … on left and right of screen … in fps pov"). They go where the eye looks, as a held thing does. The left one gives way to the wrist as that comes up.
           let ready = 0;
-          if (!whole && !far && i === seat && !flail && !xr && me && me.alive !== false) {
+          if (!whole && !far && i === seat && !flail && !wall && !xr && me && me.alive !== false) {
             // 🖥️ (In at a screen they go down out of the picture, as the gun does, and come back up as the eye leaves it: 2026-11-30, @jeffrey: the arm was drawn over the screen.)
             rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((docked ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (docked ? 14 : 7));
             ready *= 1 - up;
@@ -5134,15 +5172,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             h = b.h * pixel,
             sink = b.held ? unit : 0;
           if (b.mouseLook) {
-            const u = Math.min(unit, w / (smallWidth(b.name) + 4), h / 11);
-            const face = b.held ? PAPER : b.color;
-            const key = (dx, dy, z, color) => {
-              rect(x + dx + u, top + dy - h, z, w - 2*u, h, color);
-              rect(x + dx, top + dy - h + u, z, w, h - 2*u, color);
-            };
-            key(u, -u, 0.000004, INK);
-            key(sink, -sink, 0.000003, face);
-            small(b.name, x + w / 2 + sink, top - h / 2 + 4*u - sink, 0.000001, u, INK);
+            const row = colourRow(hintSpans('use {w}{a}{s}{d}', THEME.text));
+            const u = Math.min(unit, w / smallSpanWidth(row, 1), h / 12);
+            drawSpans({ rect, text, small }, row, x + w - smallSpanWidth(row, u) / 2, top - h / 2 + 4 * u, u, { shadow: INK, tiny: true });
             continue;
           }
           rect(x + unit, top - h - unit, 0.000004, w, h, INK);
@@ -7587,7 +7619,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     },
     replayParts() { return recordedParts; },
     // Fill the static scene on the first world draw after a death.
-    keepDeathScenery() { return (deathScenery = { parts: [], sky: sky.slice() }); },
+    keepDeathScenery(weather) { return (deathScenery = { parts: [], sky: sky.slice(), weather: weather && { ...weather } }); },
     exportTapeScene(live, draw) {
       drawTapeActors(draw, live, live.time, 'export');
       return tapeShot(live);

@@ -159,7 +159,7 @@ Chords:
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.
 - As a drone: Q and R roll, E is fast, F locks on or fills the screen, B goes home, V shows the drone from behind.
-- After a death the body respawns automatically. The wrist then plays the last few seconds with game audio and a close-up of the impact. Click or tap once to return to play.
+- After a death the body respawns automatically. The wrist then plays the last few seconds with game audio and a close-up of the impact. Tap the film to pause or play, drag to scratch, or seek on the bottom rail. Escape closes the wrist.
 - NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
 
 ## 7. Glass
@@ -273,6 +273,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Reach of a jump from a sprint | 7 m | test/gait.test.mjs | `a running jump carries 7 m` |
 
 - A jump is a press. A held button MUST NOT jump again when the body lands.
+- After a jump off the home roof, steer into the building wall to catch it. Keep pressing inward to climb and pull over the rim. Add sideways movement to traverse. Release or steer away to drop.
 - A held jump counts in the air, where it climbs a ledge, and on a bike.
 - NOTE: the height of one jump is 10² / (2 x 28) = 1.79 m. This value is calculated, not measured.
 

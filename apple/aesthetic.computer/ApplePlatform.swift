@@ -216,9 +216,10 @@ final class ACNativeWebView: WKWebView {
                 Task { @MainActor in self?.applyWindowAppearance() }
             }
         }
-        if let pending = AppNavigation.pendingURL {
+        AppDelegate.shared?.promptWindowAttached()
+        if let pending = AppNavigation.pendingURL, let navigation {
             AppNavigation.pendingURL = nil
-            navigation?.open(pending)
+            navigation.open(pending)
         }
         // ⌘R / ⇧⌘R act here, before WebKit hands the key to the page and waits
         // for its answer: a page busy painting or collecting can't delay them.
@@ -526,7 +527,11 @@ extension Image {
             for child in view?.subviews ?? [] { if let found = find(in: child) { return found } }
             return nil
         }
-        return find(in: (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView)
+        for window in [NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 }) + NSApp.orderedWindows
+            where window.isVisible || window.isMiniaturized {
+            if let navigation = find(in: window.contentView) { return navigation }
+        }
+        return nil
     }
     #endif
     weak var webView: WKWebView?

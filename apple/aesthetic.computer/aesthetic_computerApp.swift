@@ -505,6 +505,22 @@ class AppDelegate: NSObject, ACApplicationDelegate {
     weak var appWebView: WKWebView?
     #if os(macOS)
     var openPromptWindow: (() -> Void)?
+    private var awaitingPromptWindow = false
+
+    func promptWindowAttached() { awaitingPromptWindow = false }
+
+    private func showPromptWindow() {
+        if let window = AppNavigation.active?.webView?.window ?? NSApp.orderedWindows.first(where: {
+            $0.canBecomeMain && !($0 is NSPanel) && ($0.isVisible || $0.isMiniaturized)
+        }) {
+            window.deminiaturize(nil)
+            window.makeKeyAndOrderFront(nil)
+        } else if !awaitingPromptWindow, let openPromptWindow {
+            awaitingPromptWindow = true
+            openPromptWindow()
+        }
+    }
+
     private var dockIcon: RunningDockIcon?
     #endif
     private let webViews = NSHashTable<WKWebView>.weakObjects()
@@ -563,11 +579,7 @@ class AppDelegate: NSObject, ACApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if let window = sender.keyWindow ?? sender.mainWindow ?? sender.windows.first(where: { $0.canBecomeMain }) {
-            window.deminiaturize(nil)
-            window.makeKeyAndOrderFront(nil)
-        }
-        else { openPromptWindow?() }
+        showPromptWindow()
         return false
     }
 
@@ -598,7 +610,7 @@ class AppDelegate: NSObject, ACApplicationDelegate {
         if let navigation = AppNavigation.active { navigation.open(url) }
         else if AppRoute.destination(for: url) != nil {
             AppNavigation.pendingURL = url
-            openPromptWindow?()
+            showPromptWindow()
         }
         #else
         AppNavigation.shared.open(url)

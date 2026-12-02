@@ -152,6 +152,7 @@ emit() {
 }
 while IFS= read -r mode; do
   [ -z "$mode" ] && mode=window
+  /usr/bin/notifyutil -p computer.aesthetic.frame-agent
   rm -f "$d/frame.done"; printf '%s' "$mode" > "$d/frame.req"
   for i in $(seq 1 400); do [ -f "$d/frame.done" ] && break; sleep 0.01; done
   emit
@@ -387,7 +388,7 @@ function directFrame(name, machines, mode, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     const remote =
       `d="$HOME/.local/share/slab/state"; mkdir -p "$d"; rm -f "$d/frame.done"; ` +
-      `printf '%s' '${mode}' > "$d/frame.req"; ` +
+      `/usr/bin/notifyutil -p computer.aesthetic.frame-agent; printf '%s' '${mode}' > "$d/frame.req"; ` +
       `for i in $(seq 1 400); do [ -f "$d/frame.done" ] && break; sleep 0.01; done; ` +
       `j="$d/frame.out.json"; p="$d/frame.out.jpg"; ` +
       `jl=$(wc -c < "$j" 2>/dev/null | tr -d ' '); pl=$(wc -c < "$p" 2>/dev/null | tr -d ' '); ` +

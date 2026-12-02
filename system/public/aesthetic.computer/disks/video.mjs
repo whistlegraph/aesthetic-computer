@@ -110,7 +110,10 @@ function paintTimeline(api, ink, screen, rec, review) {
   let top = screen.height - CONTROL_RAIL_HEIGHT - 9;
   let height = 9;
   let right = screen.width - 6;
-  if (!review) {
+  if (rec.playbackSource?.controls === "wrist") {
+    height = 14;
+    top = screen.height - height;
+  } else if (!review) {
     const position = { left: 4, bottom: 3, screen };
     playbackBackBtn ??= new api.ui.TextButton("Back", position);
     playbackBackBtn.reposition(position, "Back");
@@ -816,7 +819,7 @@ function paint({
 
   if (presenting && (rec.playbackSource || isSynthTape || tapeRequest) && !isPrinting) {
     if (!tapeInfo && !isMp4Tape) send({ type: "tape:get-info" });
-    if (!playing && !timelineGrab) ink(255, 200).write("||", { center: "xy" });
+    if (!playing && !timelineGrab && rec.playbackSource?.controls !== "wrist") ink(255, 200).write("||", { center: "xy" });
     paintTimeline(api, ink, screen, rec, false);
     return true;
   }
@@ -2818,6 +2821,14 @@ function act({
         },
         push: () => {
           if (scrubMoved || isScrubbing || inertiaActive || wheelActive) return;
+          if (rec.playbackSource?.controls === "wrist") {
+            resetScratch(send);
+            send({ type: "recorder:present:seek", content: { progress: rec.presentProgress, scrubEnd: true } });
+            if (rec.playing) rec.pause();
+            else rec.play();
+            triggerRender();
+            return;
+          }
           if (hasAudioContext && audioContextState === "suspended") {
             handleAudioContextAndPlay(sound, rec, triggerRender);
             return;

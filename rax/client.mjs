@@ -2630,7 +2630,7 @@ function connect(adopt = null) {
       }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
         wristOut = false; wristEntry = null;
-        replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.slice(), full: false };
+        replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.slice(), full: false };
         replay.held = true;
         replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
         wristTab = 'replay';
@@ -4039,7 +4039,7 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
 let wristTab = 'front', wristPage = 0, matchStatus = '';
 const pendingDeaths = new Set();
-const reel = wristVideo(sfx, () => stowDeck(), tape => void saveReelTape(tape));
+const reel = wristVideo(sfx);
 const watchingDeath = () => !!replay?.held && !replay.whole;
 let reelPointer = null;
 function endReelPointer(name = 'lift') {
@@ -4067,6 +4067,7 @@ async function saveReelTape(tape) {
 }
 function wristButtons() {
   if (!deckOut()) return [];
+  if (watchingDeath()) return [];
   if (replay?.held) return [
     ...(!replay.whole && replay.cuts?.length ? [{ id: 'download', label: replay.saving ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
@@ -4192,11 +4193,20 @@ function wornTape(again, tape = replay, pass = replayPass) {
       return { ...o, x: o.x + (n.x-o.x)*fraction, y: o.y + (n.y-o.y)*fraction, z: o.z + (n.z-o.z)*fraction };
     });
   }
+  const nextHeads = new Map((next?.heads || []).map(h => [h[0], h]));
+  const heads = (snap.heads || []).map(h => {
+    const n = nextHeads.get(h[0]);
+    if (!n || n[5] !== h[5]) return h;
+    const pose = h.slice();
+    for (let i = 1; i <= 3; i++) pose[i] += (n[i] - h[i]) * fraction;
+    pose[4] += ((n[4] - h[4] + 540) % 360 - 180) * fraction;
+    return pose;
+  });
   return { kind: 'tape', dots: tapeDots({ players, heads: snap.heads }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
     live: { players, shot, forward: !!shot && snap.pov.first, zoom: pass?.zoom || 1, scenery: tape.scenery, members: snap.members, time: again / HZ, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
       rockets: moving('rockets'), bullets: moving('bullets'), balls: moving('balls'), bikes: snap.bikes || [], drones: snap.drones || [],
       effects: (snap.events || []).filter(e => e.at && e.tick <= again && again - e.tick < 0.18 * HZ).map(e => ({ ...e, age: (again-e.tick) / HZ })),
-      as: follow ? players.indexOf(follow) : -1, me: follow ? { ...follow, alive: true } : null, heads: snap.heads || [], orbit: pass?.orbit || 0, boom: pass?.boom ?? 3.2, rate: pass?.rate ?? 1, pass: pass?.n || 0, whole: !!tape.whole } };
+      as: follow ? players.indexOf(follow) : -1, me: follow ? { ...follow, alive: true } : null, heads, orbit: pass?.orbit || 0, boom: pass?.boom ?? 3.2, rate: pass?.rate ?? 1, pass: pass?.n || 0, whole: !!tape.whole } };
 }
 function wristTape(now) {
   if (!lastTape?.log?.length) return null;
