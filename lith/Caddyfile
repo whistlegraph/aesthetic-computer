@@ -130,6 +130,13 @@
 }
 
 (lith_proxy) {
+	@rax_guest_radio path_regexp wristfeed ^/(rax|dool)/(kpbj|r8dio)[.]mp3$
+	route @rax_guest_radio {
+		rewrite * /api/radio-live/{re.wristfeed.2}
+		reverse_proxy 127.0.0.1:8777 {
+			flush_interval -1
+		}
+	}
 	@ac_station {
 		host aesthetic.computer www.aesthetic.computer
 		path /rax-radio /rax-radio/* /ac-radio/* /api/rax-radio-now-playing /api/ac-radio-now-playing /api/radio-live/rax /api/radio-live/ac /api/radio-live/kpbj /api/radio-live/r8dio
