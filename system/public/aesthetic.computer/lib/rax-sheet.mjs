@@ -62,17 +62,17 @@ function drawFold() {
 function animateFold(now) {
   foldLoop = 0;
   const breath = reducedMotion.matches ? 0 : (1 - Math.cos(now / 590)) / 2;
-  const lift = Math.round(4 + 4 * breath + (near ? 3 : 0) + 9 * Math.sin(Math.PI * foldTravel));
+  const lift = Math.round(27 + 3 * breath + (near ? 2 : 0) - 10 * foldTravel);
   if (lift !== foldStep) {
     foldStep = lift;
     const ctx = fold.getContext("2d"), side = fold.width;
     ctx.clearRect(0, 0, side, side);
-    // Two ends pinned to the crease. Only the third corner lifts.
+    // Fold the missing corner across its diagonal. The free tip sits near the opposite corner.
     const tipX = Math.round(side / 2 - lift / 2), tipY = side - lift - tipX;
     for (let x = 0; x < side; x++) {
       const creaseY = side - 1 - x;
       const edgeY = Math.round(x <= tipX ? side + (tipY - side) * x / tipX : tipY * (side - x) / (side - tipX));
-      ctx.fillStyle = "#ddd9d2";
+      ctx.fillStyle = "#bab8b5";
       ctx.fillRect(x, edgeY, 1, Math.max(0, creaseY - edgeY));
       ctx.fillStyle = "#fff9e9"; ctx.fillRect(x, edgeY, 1, 1);
       ctx.fillStyle = "#696877"; ctx.fillRect(x, creaseY, 1, 1);
@@ -96,12 +96,20 @@ function placeFold(g, visible, t) {
   if (!visible) {
     cancelAnimationFrame(foldLoop); foldLoop = 0;
     if (sheet.style.maskImage) sheet.style.mask = "";
+    const clip = state === "open" ? "" : "inset(50%)";
+    if (frame.style.clipPath !== clip) frame.style.clipPath = clip;
     return;
   }
   if (!foldLoop) animateFold(performance.now());
   const box = sheet.getBoundingClientRect();
   // At 32 grid pixels the exposed triangle has the same area as the MIMEs wordmark.
   const size = Math.min(32 * g.pixel, box.width * .3, box.height * .36);
+  // The paper contains transparent pixels. Clip the live guest itself so weather
+  // can only be seen through the corner, including before the first paper frame.
+  const right = box.right + (innerWidth - box.right) * t;
+  const bottom = box.bottom + (innerHeight - box.bottom) * t;
+  const opening = size + (innerWidth + innerHeight - size) * t;
+  frame.style.clipPath = `polygon(${right}px ${bottom}px, ${right - opening}px ${bottom}px, ${right}px ${bottom - opening}px)`;
   if (!sheet.style.maskImage) {
     sheet.style.maskImage = foldMask;
     sheet.style.maskRepeat = "no-repeat";
@@ -194,6 +202,7 @@ function ensure() {
     border: "0",
     zIndex: "-1", // An underlay: beneath the stage, over the page's backdrop.
     background: paper(),
+    clipPath: "inset(50%)",
     colorScheme: "normal",
     pointerEvents: "none",
   });
