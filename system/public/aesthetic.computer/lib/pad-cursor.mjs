@@ -54,6 +54,7 @@
 // `export const pad = true` (lib/disk.mjs passes it on as
 // `window.acPieceReadsPad`); PAD_PIECES names the ones from before that.
 
+import { connectedPads, padHasFocus } from "./gamepad.mjs";
 import { padDeck } from "./pad-deck.mjs";
 import { aim, grammar, offer, more, SLICES, PETALS, SIGNS, FACE } from "./pad-ring.mjs";
 
@@ -242,8 +243,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
 
   function tick(now) {
     raf = 0;
-    let pads = [];
-    try { pads = Array.from(navigator.getGamepads?.() || []).filter((p) => p?.connected); } catch {}
+    const pads = connectedPads();
     if (!pads.length) { was = []; hand = false; deck.hide(); return hide(); } // Woken again by `gamepadconnected`.
     raf = requestAnimationFrame(tick);
     const dt = min(0.05, (now - last) / 1000); // A stalled frame is not a leap.
@@ -270,7 +270,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
 
     // Rax has the screen and the pad while its sheet is up; a window nobody
     // is looking at moves nothing.
-    if (document.hidden || !document.hasFocus() || window.acRaxSheet?.up) { deck.hide(); return hide(); }
+    if (!padHasFocus() || window.acRaxSheet?.up) { deck.hide(); return hide(); }
 
     const name = piece() || "";
     const onPrompt = /(?:^|\/)prompt$/.test(name);

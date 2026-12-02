@@ -25,6 +25,17 @@ export function toStandard(pad) {
   return { id: pad.id, index: pad.index, connected: pad.connected, mapping: "standard", timestamp: pad.timestamp, axes: axes.slice(0, 4), buttons };
 }
 
+// Chromium can leave keyboard focus in the FF1 playlist while its visible artwork owns the pad.
+export function padHasFocus() {
+  return !document.hidden && (document.hasFocus() ||
+    Array.from(location.ancestorOrigins || []).includes("http://127.0.0.1:8080"));
+}
+
+export function connectedPads() {
+  try { return Array.from(navigator.getGamepads?.() || []).filter(p => p?.connected).map(toStandard); }
+  catch { return []; }
+}
+
 export class Gamepad {
   events = [];           // All events (backwards compatible)
   eventsByGamepad = [];  // Events separated by gamepad index
@@ -40,7 +51,7 @@ export class Gamepad {
       if (!timer) timer = setInterval(poll, 8);
     };
     const stopPollingIfNone = () => {
-      if (timer && !Array.from(navigator.getGamepads?.() || []).some(Boolean)) {
+      if (timer && !connectedPads().length) {
         clearInterval(timer);
         timer = 0;
       }
@@ -48,21 +59,20 @@ export class Gamepad {
 
     window.addEventListener("gamepadconnected", (event) => {
       // console.log("🎮 Gamepad connected:", event.gamepad);
-      this.deviceData[event.gamepad.index] = event.gamepad;
+      delete this.deviceData[event.gamepad.index];
       startPolling();
     });
 
     window.addEventListener("gamepaddisconnected", (event) => {
       // console.log("🎮 Gamepad disconnected:", event.gamepad);
       delete this.deviceData[event.gamepad.index];
+      triggersMoved.delete(event.gamepad.index);
       stopPollingIfNone();
     });
 
     const poll = () => {
-      const gamepads = navigator.getGamepads();
-      gamepads.forEach((raw, gi) => {
-        if (!raw) return;
-        const gamepad = toStandard(raw);
+      connectedPads().forEach((gamepad) => {
+        const gi = gamepad.index;
 
         gamepad.buttons.forEach((button, bi) => {
           const prevButton = this.deviceData[gi]?.buttons[bi] || {
@@ -145,7 +155,7 @@ export class Gamepad {
       });
     }; // Polled every 8 ms (~120 FPS) while a pad is connected.
 
-    if (Array.from(navigator.getGamepads?.() || []).some(Boolean)) startPolling();
+    if (connectedPads().length) startPolling();
   }
 
   // Clear all events (both unified and per-gamepad arrays)

@@ -16,6 +16,8 @@
 // once it is home again. The guest takes no seat until it is first opened,
 // so a visit to the homepage never puts a player in the world.
 
+import { connectedPads, padHasFocus } from "./gamepad.mjs";
+
 // rax's own sky, behind a guest still loading: night under a dark prompt, day under a light one.
 const PAPER = { dark: "#0f1118", light: "#cfe3f5" };
 const systemDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches !== false;
@@ -527,24 +529,24 @@ addEventListener("keydown", (e) => {
 // at /rax/, 2026-11-22). There START goes home (lib/pad-cursor.mjs).
 // START acts when it is let go, and not if View was held with it: the two
 // together are Slab's, which takes the pad for the Mac's pointer.
-let startWas = false, withView = false, startAt = 0;
+let startWas = false, withView = false, startAt = 0, startedOnPrompt = false;
 setInterval(() => {
   let down = false, view = false;
-  try {
-    for (const pad of navigator.getGamepads?.() || []) {
-      if (!pad?.connected) continue;
-      if (pad.buttons[9]?.pressed) down = true;
-      if (pad.buttons[8]?.pressed) view = true;
-    }
-  } catch {}
+  for (const pad of connectedPads()) {
+    if (pad.buttons[9]?.pressed) down = true;
+    if (pad.buttons[8]?.pressed) view = true;
+  }
   if (down && view) withView = true;
   // While the paper is down START is rax's own (2026-11-29, the Rax Input
   // Decree): tapped it is rax's $ menu, held it leaves, and rax says so
   // (`rax:sheet:leave`). Here it only lifts the paper from the prompt's side.
   // A guest that does not answer is still left: START held two seconds.
-  if (down && !startWas) startAt = performance.now();
+  if (down && !startWas) {
+    startAt = performance.now();
+    startedOnPrompt = state === "parked" && !away && padHasFocus();
+  }
   if (down && state === "open" && !withView && startAt && performance.now() - startAt > 2000) { startAt = 0; hide(); }
-  if (!down && startWas && !withView && document.hasFocus()) {
+  if (!down && startWas && startedOnPrompt && !withView && padHasFocus()) {
     if (state === "parked" && !away) show();
   }
   if (!down && !view) withView = false;

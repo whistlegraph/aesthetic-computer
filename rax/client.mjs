@@ -4674,7 +4674,8 @@ function frame(now, xr) {
 }
 function step(now, xr) {
   const simNow = simulationTime(now);
-  const asleep = !document.hasFocus() && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
+  const padFocused = !document.hidden && (document.hasFocus() || ff1Player);
+  const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
   stepLifts(Date.now() + (clockOffset || 0)); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
   const pads = readGamepads();
@@ -4702,7 +4703,7 @@ function step(now, xr) {
   sampleAudience(pads, xr);
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = seat >= 0 && !third && !dock && !player?.bike && !flat() && !typing();
-  gamepad = controller.sample(down || xr ? [] : pads, document.hasFocus());
+  gamepad = controller.sample(down || xr || !sheetOpen ? [] : pads, padFocused);
   // 🔀 With the wrist up (LB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
   if (deckOut() && !xr) { const { fwd, right, lookX, lookY } = gamepad; Object.assign(gamepad, { fwd: -(lookY || 0), right: lookX || 0, lookX: right || 0, lookY: -(fwd || 0) }); }
   holdMeter = null; holdBusy = false;
@@ -4806,7 +4807,7 @@ function step(now, xr) {
   debugStep = nextDebugStep;
   if (gamepad.debug) toggleStats();
   if (wristEntry) {
-    if (down || xr || dock || radial.open || typing() || !player?.alive || player.bike || !sheetOpen || !document.hasFocus()) wristEntry = null;
+    if (down || xr || dock || radial.open || typing() || !player?.alive || player.bike || !sheetOpen || !padFocused) wristEntry = null;
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
     else if (now - wristEntry.at >= HOLD_MS.wrist) finishWristHold(now);
   }
