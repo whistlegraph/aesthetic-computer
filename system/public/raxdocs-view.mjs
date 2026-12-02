@@ -2,7 +2,7 @@ import { raxAddress } from "/aesthetic.computer/lib/rax-address.mjs";
 import { at } from "/rax/lattice.mjs";
 
 const byId = id => document.getElementById(id);
-const chartInk = "#aff4cd", accent = "#ffbf85", grid = "#53707c";
+const chartInk = "#5ccd9b", accent = "#cd5c9b", grid = "#353b4f";
 const number = new Intl.NumberFormat("en");
 
 function mark(parent, kind, attrs, label) {
@@ -40,14 +40,14 @@ function drawAtlas(blocks, edge) {
   for (const b of blocks) {
     const fill = b.role === "plaza" ? accent : chartInk;
     const width = (b.x1 - b.x0) * scale, height = (b.z1 - b.z0) * scale;
-    const rect = mark(svg, "rect", { x: x(b.x0), y: z(b.z1), width, height, fill, stroke: "#1c303b", "stroke-width": 2 });
+    const rect = mark(svg, "rect", { x: x(b.x0), y: z(b.z1), width, height, fill, stroke: "#141720", "stroke-width": 2 });
     mark(rect, "title", {}, b.id);
     if (width >= b.id.length * 8 + 6 && height > 18)
-      caption(svg, x((b.x0 + b.x1) / 2), z((b.z0 + b.z1) / 2) + 4, b.id, "#192b31", "middle");
+      caption(svg, x((b.x0 + b.x1) / 2), z((b.z0 + b.z1) / 2) + 4, b.id, "#141720", "middle");
   }
   const description = mark(svg, "desc", {id:"block-names"}, blocks.map(b => b.id).join(", "));
   svg.setAttribute("aria-describedby", description.id);
-  byId("atlas-caption").textContent = "Amber marks the plaza. Each square spans " + edge + " metres.";
+  byId("atlas-caption").textContent = "Pink is the plaza. Each square is " + edge + " metres.";
 }
 
 function drawSection(stage) {
@@ -56,6 +56,7 @@ function drawSection(stage) {
   const roof = stage?.shapes?.find(s => s.role === "roof");
   const street = stage?.shapes?.find(s => s.role === "street");
   const tower = stage?.shapes?.find(s => s.role === "tower");
+  const roofInk = "#ffe37a";
   if (!roof || !street || !tower || !(roof.y1 > street.y1)) {
     byId("section-caption").textContent = "No rooftop section in this map.";
     return;
@@ -65,9 +66,9 @@ function drawSection(stage) {
   const x = v => 176 + (v - (roof.x1 + roof.x0) / 2) * scale;
   const y = v => 26 + (roof.y1 - v) * scale;
   mark(svg, "rect", {x: x(tower.x0), y: y(tower.y1), width: (tower.x1-tower.x0)*scale, height:(tower.y1-tower.y0)*scale, fill:grid});
-  mark(svg, "line", {x1:x(roof.x0), x2:x(roof.x1), y1:y(roof.y1), y2:y(roof.y1), stroke:accent, "stroke-width":4});
+  mark(svg, "line", {x1:x(roof.x0), x2:x(roof.x1), y1:y(roof.y1), y2:y(roof.y1), stroke:roofInk, "stroke-width":4});
   mark(svg, "line", {x1:12, x2:428, y1:y(street.y1), y2:y(street.y1), stroke:chartInk});
-  caption(svg, 272, y(roof.y1)+4, "roof  " + roof.y1 + " m", accent);
+  caption(svg, 272, y(roof.y1)+4, "roof  " + roof.y1 + " m", roofInk);
   caption(svg, 272, y(street.y1)-6, "street  " + street.y1 + " m");
   byId("section-caption").textContent = width + " m across the roof · " + drop + " m down to the street.";
 }

@@ -4,71 +4,236 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#1c303b">
+<meta name="theme-color" content="#141720" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#cfe3f5" media="(prefers-color-scheme: light)">
+<link rel="icon" href="/icon/128x128/prompt.png" type="image/png">
 <title>raxdocs · Aesthetic Computer</title>
-<script>
-try {
-  const saved = localStorage.getItem("raxdocs.theme");
-  if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
-} catch {}
-</script>
 <style>
+/* Rax night and rax sky (rax/index.html), AC docs pink and green (docs.js). */
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#f4f1e7, #141e23);
-  --ink: light-dark(#192b31, #e5eee5);
-  --line: light-dark(#adb8ab, #4c6066);
-  --blue: light-dark(#12565d, #a1dfd5);
-  --note: light-dark(#445951, #b6c9c3);
-  --field: light-dark(#fffdf5, #213139);
-  --track: light-dark(#d5ded3, #394b52);
-  --error: light-dark(#8a3824, #ffb89b);
-  --chart: #1c303b;
-  font-family: ui-sans-serif,system-ui,sans-serif;
-  color: var(--ink);
-  background: var(--paper);
+  --bg: #141720;
+  --ink: rgba(255,255,255,.86);
+  --dim: rgba(255,255,255,.55);
+  --line: rgba(255,255,255,.2);
+  --grid: rgba(255,255,255,.035);
+  --pink: rgb(205,92,155);
+  --green: rgb(92,205,155);
+  --link: rgb(225,120,180);
+  --field: rgba(0,0,0,.3);
+  --coral: #ff9b84; --coral-bg: rgba(110,40,28,.28);
+  --mint:  #9ff2d4; --mint-bg:  rgba(16,74,56,.28);
+  --sun:   #ffe37a; --sun-bg:   rgba(90,75,0,.26);
+  --sky:   #9bddff; --sky-bg:   rgba(26,60,86,.32);
+  --rose:  #f3b3d3; --rose-bg:  rgba(78,24,63,.3);
+  --error: #ffb89b;
 }
-:root[data-theme="dark"] { color-scheme: dark; }
-:root[data-theme="light"] { color-scheme: light; }
-.theme-picker { display:inline-flex; align-items:center; gap:5px; font-size:14px; margin:0; }
-.theme-picker select { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:3px; padding:3px; }
-:focus-visible { outline:2px solid var(--blue); outline-offset:3px; }
-*{box-sizing:border-box}body{margin:0}main{max-width:1040px;margin:auto;padding:clamp(14px,3.5vw,44px)}a{color:var(--blue);text-underline-offset:3px}header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:2px solid var(--ink)}h1,h2,p,figure{margin:0}h1{font: bold clamp(32px,6vw,62px)/1 ui-monospace,monospace;letter-spacing:-.09em}h2{font-size:clamp(21px,3.3vw,34px);line-height:1.12;letter-spacing:-.045em}h3{margin:0 0 10px;font-size:17px}nav{display:flex;gap:16px;align-items:center;font-size:14px}section{padding:22px 0;border-bottom:1px solid var(--line)}.heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:14px}small,figcaption,.note{font-size:14px;color:var(--note);line-height:1.4}.spread{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(16px,4vw,42px)}p{line-height:1.55}figure svg{display:block;width:100%;height:auto;background:var(--chart);border-radius:4px}figcaption{margin-top:6px}dl{display:grid;grid-template-columns:1fr auto;margin:0}dt,dd{border-bottom:1px dotted var(--line);padding:5px 0}dd{margin:0;text-align:right;font:600 16px/1.4 ui-monospace,monospace}#bars{margin:9px 0 6px;padding:0;list-style:none}.bar-row{display:grid;grid-template-columns:minmax(4em,auto) 1fr 3ch;gap:10px;align-items:center;margin:8px 0;font:14px ui-monospace,monospace}.bar-row b{text-align:right}.track{height:8px;background:var(--track)}.fill{height:100%;background:var(--blue)}.counts{margin-top:20px}.examples{margin:0;padding:0;list-style:none}.examples li{display:grid;grid-template-columns:minmax(140px,.55fr) 1fr;gap:12px;padding:8px 0;border-bottom:1px dotted var(--line)}code,output,input{font-family:ui-monospace,monospace}form{margin-top:14px}label{display:block;margin-bottom:5px}input{padding:9px;font-size:16px;border:1px solid var(--blue);border-radius:3px;max-width:100%;width:22ch;color:var(--ink);background:var(--field)}output{display:block;min-height:2em;margin-top:7px;font-size:14px;color:var(--blue)}footer{padding:16px 0}svg text{font-family:ui-monospace,monospace}#status[data-error]{color:var(--error)}
-@media(max-width:580px){.spread{grid-template-columns:1fr}nav{gap:10px}section{padding:18px 0}.examples li{grid-template-columns:1fr;gap:3px}}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #cfe3f5;
+    --ink: #141720;
+    --dim: rgba(20,23,32,.62);
+    --line: rgba(20,23,32,.22);
+    --grid: rgba(20,23,32,.05);
+    --link: rgb(160,40,105);
+    --green: #18704c;
+    --field: rgba(255,255,255,.7);
+    --coral: #9a3420; --coral-bg: rgba(255,220,206,.75);
+    --mint:  #18704c; --mint-bg:  rgba(214,247,233,.75);
+    --sun:   #7a5f00; --sun-bg:   rgba(255,247,190,.75);
+    --sky:   #145a80; --sky-bg:   rgba(222,242,255,.8);
+    --rose:  #7d2b53; --rose-bg:  rgba(255,222,239,.78);
+    --error: #8a3824;
+  }
+}
+* { box-sizing: border-box; }
+::-webkit-scrollbar { display: none; }
+html { cursor: url("/aesthetic.computer/cursors/precise.svg") 12 12, auto; }
+body {
+  margin: 0;
+  font: 20px/1.45 monospace;
+  -webkit-text-size-adjust: none;
+  color: var(--ink);
+  /* One square per proposed 16 m world cell. */
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--bg);
+  overflow-x: hidden;
+}
+a { color: var(--link); text-underline-offset: 3px; cursor: inherit; }
+a:hover { color: var(--pink); }
+:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
+h1, h2, h3, p, figure { margin: 0; }
+h1, h2, h3 { font-weight: normal; }
+
+header {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  padding: 12px 16px 26px;
+  background: linear-gradient(to bottom, var(--bg) 62%, transparent);
+}
+h1 { font-size: 22px; }
+h1 a, h1 a:visited { color: inherit; text-decoration: none; }
+h1 a:hover { color: var(--pink); }
+#title { position: relative; }
+#title:after {
+  content: "_"; position: absolute; top: 2px; right: -15px; width: 11px; line-height: 22px;
+  color: var(--pink); background: var(--pink);
+}
+nav { display: flex; gap: 14px; font-size: 16px; }
+nav a { text-decoration: none; color: var(--green); }
+
+main { max-width: 1000px; margin: 0 auto; padding: 64px 16px 24px; display: grid; gap: 16px; }
+.card { border: 1px solid; border-radius: 8px; padding: 14px 16px 16px; scroll-margin-top: 60px; }
+.card > h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 12px; }
+.coral { border-color: color-mix(in srgb, var(--coral) 55%, transparent); background: var(--coral-bg); }
+.mint  { border-color: color-mix(in srgb, var(--mint) 55%, transparent);  background: var(--mint-bg); }
+.sun   { border-color: color-mix(in srgb, var(--sun) 55%, transparent);   background: var(--sun-bg); }
+.sky   { border-color: color-mix(in srgb, var(--sky) 55%, transparent);   background: var(--sky-bg); }
+.rose  { border-color: color-mix(in srgb, var(--rose) 55%, transparent);  background: var(--rose-bg); }
+.coral > h2 { color: var(--coral); } .mint > h2 { color: var(--mint); } .sun > h2 { color: var(--sun); }
+.sky > h2 { color: var(--sky); } .rose > h2 { color: var(--rose); }
+
+.lede { font-size: clamp(22px, 3.4vw, 30px); line-height: 1.3; margin-bottom: 16px; }
+.lede b { color: var(--coral); font-weight: normal; }
+.steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.steps li { border-top: 1px solid var(--line); padding-top: 8px; }
+.steps b { display: block; color: var(--coral); font-weight: normal; }
+.soon { margin-top: 14px; color: var(--dim); font-size: 16px; }
+
+kbd {
+  font: inherit; font-size: .85em; padding: 0 5px;
+  border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 3px;
+}
+.keys { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 16px; font-size: 17px; }
+.keys div { display: flex; gap: 10px; align-items: baseline; }
+.keys dd { margin: 0; }
+
+.spread { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; }
+figure svg { display: block; width: 100%; height: auto; background: #141720; shape-rendering: crispEdges; }
+figcaption, .note, small { font-size: 15px; color: var(--dim); }
+figcaption { margin-top: 6px; }
+svg text { font-family: monospace; }
+dl.stats { display: grid; grid-template-columns: 1fr auto; margin: 0; font-size: 17px; }
+dl.stats dt, dl.stats dd { border-bottom: 1px dotted var(--line); padding: 4px 0; }
+dl.stats dd { margin: 0; text-align: right; color: var(--mint); }
+.sky dl.stats dd { color: var(--sky); }
+h3 { font-size: 15px; margin: 16px 0 6px; color: var(--dim); }
+#bars { margin: 0 0 6px; padding: 0; list-style: none; }
+.bar-row { display: grid; grid-template-columns: minmax(4em, auto) 1fr 3ch; gap: 10px; align-items: center; margin: 6px 0; font-size: 15px; }
+.bar-row b { text-align: right; font-weight: normal; }
+.track { height: 8px; background: var(--line); }
+.fill { height: 100%; background: var(--mint); }
+.head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.head h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; color: var(--mint); }
+#status[data-error] { color: var(--error); }
+
+.examples { margin: 12px 0 0; padding: 0; list-style: none; }
+.examples li { display: grid; grid-template-columns: minmax(150px, .5fr) 1fr; gap: 12px; padding: 7px 0; border-top: 1px dotted var(--line); font-size: 17px; }
+.examples code { color: var(--sky); }
+form { margin: 4px 0 10px; }
+label { display: block; font-size: 16px; margin-bottom: 6px; }
+input {
+  font: inherit; width: 16ch; max-width: 100%; padding: 6px 8px;
+  color: var(--ink); background: var(--field); border: 1px solid var(--rose); border-radius: 3px;
+}
+output { display: block; min-height: 1.6em; margin-top: 8px; color: var(--rose); }
+footer { padding: 4px 0 20px; display: flex; gap: 20px; flex-wrap: wrap; }
+.enter { color: var(--green); text-decoration: none; font-size: 22px; }
+
+@media (max-width: 620px) {
+  body { font-size: 17px; }
+  .spread { grid-template-columns: 1fr; }
+  .examples li { grid-template-columns: 1fr; gap: 2px; }
+  nav { gap: 10px; font-size: 14px; }
+  .card { padding: 12px 12px 14px; }
+}
 </style>
 </head>
-<body><main>
-<header><h1>raxdocs</h1><nav aria-label="Page navigation"><a href="#atlas">Atlas</a><a href="#addresses">Addresses</a><a href="/prompt">AC prompt ↗</a></nav><label class="theme-picker">Theme <select id="theme"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label></header>
-<section id="atlas"><div class="heading"><h2>The plaza atlas</h2><small id="status" role="status">Reading the Rax map…</small></div>
-<div class="spread"><figure><svg id="atlas-map" viewBox="0 0 440 204" role="img" aria-labelledby="atlas-caption"></svg><figcaption id="atlas-caption">Plaza and adjoining blocks, viewed from above.</figcaption></figure>
-<div><dl><dt>Mapped blocks, including plaza</dt><dd id="blocks">—</dd><dt>Block edge</dt><dd id="edge">—</dd><dt>Tower floor records</dt><dd id="floors">—</dd></dl>
-<h3 class="counts">Mapped content by shape</h3><ul id="bars" aria-label="Shape counts"></ul><p class="note">One build can contribute several shapes.</p></div></div></section>
-<section><div class="heading"><h2>The rooftop at origin</h2></div><div class="spread"><figure><svg id="section-map" viewBox="0 0 440 184" role="img" aria-labelledby="section-caption"></svg><figcaption id="section-caption">Vertical section through the stage tower.</figcaption></figure><div><p>The roof is the zero-height surface in the origin room. The street sits below it. The plaza uses a separate room and coordinate origin.</p><p class="note" style="margin-top:12px">Both drawings and the shape counts refresh from the <a href="/rax/map">public map</a> every 30 seconds while this page is visible.</p></div></div></section>
-<section id="addresses"><div class="heading"><h2>Reading a Rax address</h2><small>Random Access XYZ</small></div>
-<p>X increases east, Y up, and Z north. Enter a metre address at the AC prompt.</p>
-<ul class="examples"><li><code>12,4,-8</code><span>12 m east, 4 m up and 8 m south of origin.</span></li><li><code>studio@12,4,-8</code><span>The same offset from the studio’s origin.</span></li><li><code>plaza</code><span>The named entrance to the plaza.</span></li></ul></section>
-<section><div class="heading"><h2>The proposed world grid</h2></div><div class="spread"><div><p>One fixed world would give every place its own volume. A closed partition would keep its address. Today, rooms can reuse the same coordinates.</p><dl><dt>East–west and north–south spans</dt><dd>2²⁰ m each</dd><dt>Vertical span</dt><dd>2¹⁶ m</dd><dt>Cell edge</dt><dd>16 m</dd></dl></div>
-<div><form id="inspector"><label for="point">Find the proposed cell for a metre address</label><input id="point" value="12,4,-8" autocomplete="off" spellcheck="false" aria-describedby="result"><output id="result" for="point" aria-live="polite"></output></form><p class="note">Cell zero starts at −8 m and ends just before +8 m on each axis. At +8 m the next cell begins.</p></div></div></section>
-<footer><a href="/rax/">Enter Rax ↗</a></footer>
+<body>
+<header>
+  <h1><a href="/prompt" id="title">raxdocs</a></h1>
+  <nav aria-label="Page sections"><a href="#what">what</a><a href="#atlas">map</a><a href="#addresses">addresses</a></nav>
+</header>
+<main>
+
+<section class="card coral" id="what">
+  <h2>What is rax?</h2>
+  <p class="lede">Rax is a <b>place inside the computer</b> where people meet, walk around and make things together.</p>
+  <ul class="steps">
+    <li><b>1. You show up</b>Type <code>rax</code> at the prompt. You arrive in the plaza with whoever else is there.</li>
+    <li><b>2. You walk around</b>Run, jump, look around. Other people show up as bodies with their names floating above.</li>
+    <li><b>3. You ask for things</b>Press <kbd>G</kbd> and say what you want, like “a red chair”. Aesel builds it in front of you.</li>
+    <li><b>4. Everyone sees it</b>What you build is there for everyone in the room. A visitor’s build lasts a minute; the keeper’s stays.</li>
+    <li><b>5. Screens are instruments</b>Walk up to a screen and press <kbd>F</kbd> to step into it. The courtyard Notepat plays for the whole room.</li>
+    <li><b>6. Every spot has an address</b>Every place is three numbers in metres: how far east, how far up and how far north.</li>
+  </ul>
+  <p class="soon">Built but closed for now: a tower with a floor for every handle, a basement sea with rowboats, and two little planets, pinch and brume, that you reach by bike. Today everyone shares the plaza.</p>
+</section>
+
+<section class="card rose" aria-labelledby="keys-heading">
+  <h2 id="keys-heading">Hands on the keys</h2>
+  <dl class="keys">
+    <div><dt><kbd>WASD</kbd></dt><dd>walk</dd></div>
+    <div><dt><kbd>mouse</kbd></dt><dd>look</dd></div>
+    <div><dt><kbd>Space</kbd></dt><dd>jump</dd></div>
+    <div><dt><kbd>G</kbd></dt><dd>build</dd></div>
+    <div><dt><kbd>F</kbd></dt><dd>use a screen</dd></div>
+    <div><dt><kbd>T</kbd></dt><dd>chat</dd></div>
+    <div><dt><kbd>V</kbd></dt><dd>switch camera</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>tap controls</dd></div>
+  </dl>
+  <p class="note" style="margin-top:10px">On a phone, tap where to walk and drag to look. Controllers and Quest headsets work too.</p>
+</section>
+
+<section class="card mint" id="atlas">
+  <div class="head"><h2>The plaza from above</h2><small id="status" role="status">Reading the rax map…</small></div>
+  <div class="spread">
+    <figure><svg id="atlas-map" viewBox="0 0 440 204" role="img" aria-labelledby="atlas-caption"></svg><figcaption id="atlas-caption">Plaza and the blocks around it.</figcaption></figure>
+    <div>
+      <dl class="stats"><dt>Blocks, with the plaza</dt><dd id="blocks">—</dd><dt>Block edge</dt><dd id="edge">—</dd><dt>Tower floors</dt><dd id="floors">—</dd></dl>
+      <h3>Things in the world, by shape</h3>
+      <ul id="bars" aria-label="Shape counts"></ul>
+      <p class="note">One build can make several shapes. Live from the <a href="/rax/map">public map</a>, every 30 s.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card sun" aria-labelledby="roof-heading">
+  <h2 id="roof-heading">The roof is zero</h2>
+  <div class="spread">
+    <figure><svg id="section-map" viewBox="0 0 440 184" role="img" aria-labelledby="section-caption"></svg><figcaption id="section-caption">Side view through the stage tower.</figcaption></figure>
+    <p>In the origin room, height 0 is the rooftop. The street is below it, so its height is a negative number. The plaza counts from its own zero.</p>
+  </div>
+</section>
+
+<section class="card sky" id="addresses">
+  <h2>Reading an address</h2>
+  <p>X goes east, Y goes up, Z goes north. Type an address at the AC prompt to go there.</p>
+  <ul class="examples">
+    <li><code>12,4,-8</code><span>12 m east, 4 m up, 8 m south of the start.</span></li>
+    <li><code>studio@12,4,-8</code><span>The same spot, counted from the studio’s start.</span></li>
+    <li><code>plaza</code><span>The plaza’s front door.</span></li>
+  </ul>
+</section>
+
+<section class="card rose" aria-labelledby="grid-heading">
+  <h2 id="grid-heading">One big grid (proposed)</h2>
+  <div class="spread">
+    <div>
+      <p>Today two rooms can both have a <code>0,0,0</code>. The plan is one world where every place has its own box of space and keeps its address forever.</p>
+      <dl class="stats" style="margin-top:12px"><dt>East–west, north–south</dt><dd>2²⁰ m</dd><dt>Up–down</dt><dd>2¹⁶ m</dd><dt>One cell</dt><dd>16 m</dd></dl>
+    </div>
+    <div>
+      <form id="inspector"><label for="point">Which cell is this address in?</label><input id="point" value="12,4,-8" autocomplete="off" spellcheck="false" aria-describedby="result"><output id="result" for="point" aria-live="polite"></output></form>
+      <p class="note">Cell 0 runs from −8 m up to just under +8 m. The faint squares behind this page are those cells.</p>
+    </div>
+  </div>
+</section>
+
+<footer><a class="enter" href="/rax/">enter rax →</a><a href="/prompt">prompt</a></footer>
 </main>
-<script>
-{
-  const root = document.documentElement;
-  const picker = document.getElementById("theme");
-  const browserColor = document.querySelector('meta[name="theme-color"]');
-  const syncBrowserColor = () => { browserColor.content = getComputedStyle(root).backgroundColor; };
-  picker.value = root.dataset.theme || "system";
-  picker.addEventListener("change", () => {
-    if (picker.value === "system") delete root.dataset.theme;
-    else root.dataset.theme = picker.value;
-    try {
-      if (picker.value === "system") localStorage.removeItem("raxdocs.theme");
-      else localStorage.setItem("raxdocs.theme", picker.value);
-    } catch {}
-    syncBrowserColor();
-  });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncBrowserColor);
-  syncBrowserColor();
-}
-</script>
-<script type="module" src="/raxdocs-view.mjs"></script></body></html>
+<script type="module" src="/raxdocs-view.mjs"></script>
+</body>
+</html>
