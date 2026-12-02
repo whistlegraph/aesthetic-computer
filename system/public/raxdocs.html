@@ -18,13 +18,12 @@ a, summary { color: var(--link); }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 h2 { margin: 16px 0 6px; padding: 2px 7px; font-size: 17px; background: color-mix(in srgb, var(--link) 15%, var(--bg)); border-bottom: 1px solid var(--link); }
 code, input, output, kbd { font: .9em/1.4 ui-monospace, Menlo, monospace; }
-.spaces, .counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.spaces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .space img { display: block; width: 100%; height: auto; }
 .space svg { border-top: 2px solid var(--bg); }
 .space-title { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
 .space-title a { font-size: 14px; }
 .space h3 { font-size: 17px; margin: 0 0 3px; }
-.counts { margin: 8px 0 4px; }
 svg { display: block; width: 100%; height: auto; background: #141720; }
 svg text { font-family: ui-monospace, Menlo, monospace; }
 figcaption, small, footer { font-size: 14px; }
@@ -32,9 +31,10 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 2px 4px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); }
 th { text-align: left; font-weight: normal; } td { text-align: right; font-variant-numeric: tabular-nums; }
 h3 { font-size: 15px; margin: 8px 0 2px; }
-#bars { list-style: none; padding: 0; margin: 0; }
-.bar-row { display: grid; grid-template-columns: 4em 1fr auto; align-items: center; gap: 6px; font-size: 14px; }
-.fill { height: 5px; background: var(--link); }
+#players thead th { font-weight: bold; text-align: right; }
+#players thead th:first-child { text-align: left; }
+#players tbody th { overflow-wrap: anywhere; }
+#players caption { text-align: left; margin: 6px 0 2px; }
 summary { cursor: pointer; text-decoration: underline; }
 details { margin: 8px 0; } details svg { max-width: 24rem; }
 input { width: 14ch; max-width: 100%; padding: 2px 4px; }
@@ -49,6 +49,16 @@ footer { margin-top: 18px; }
   <nav aria-label="Rax links"><b><a href="/rax/">Play Rax</a></b> · <a href="#controls">Controls</a> · <a href="#addresses">Addresses</a></nav>
 </header>
 <main>
+<section id="players">
+  <h2>Players</h2>
+  <p id="rooftop">Checking the rooftop…</p>
+  <table id="record-table" hidden>
+    <caption id="sample"></caption>
+    <thead><tr><th scope="col">Player</th><th scope="col">Tapes</th><th scope="col">Best wave</th><th scope="col">Longest tape</th></tr></thead>
+    <tbody id="records"></tbody>
+  </table>
+  <small><a href="/rax/tapes">Tape archive</a> · <span id="tape-status">Loading…</span></small>
+</section>
 <section id="atlas">
   <h2>Spaces</h2>
   <div class="spaces">
@@ -65,16 +75,6 @@ footer { margin-top: 18px; }
         <figcaption id="section-caption">Roof plan and tower elevation.</figcaption></figure>
     </article>
   </div>
-  <details><summary>World statistics</summary>
-    <div class="counts">
-      <table aria-label="World statistics">
-        <tr><th scope="row">Blocks</th><td id="blocks">—</td></tr>
-        <tr><th scope="row">Block width</th><td id="edge">—</td></tr>
-        <tr><th scope="row">Tower floors</th><td id="floors">—</td></tr>
-      </table>
-      <div><b>Mapped shapes</b><ul id="bars" aria-label="Shape counts"></ul></div>
-    </div>
-  </details>
   <small><a href="/rax/map">Map data</a> · <span id="status" role="status">Loading…</span></small>
 </section>
 <section id="controls">
@@ -93,6 +93,6 @@ footer { margin-top: 18px; }
 </section>
 </main>
 <footer><a href="/prompt">AC prompt</a></footer>
-<script type="module" src="/raxdocs-view.mjs?v=0b251e1b55"></script>
+<script type="module" src="/raxdocs-view.mjs?v=b81cd84809"></script>
 </body>
 </html>

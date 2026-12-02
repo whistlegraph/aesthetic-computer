@@ -5,7 +5,7 @@ import { at } from "/rax/lattice.mjs";
 
 const byId = id => document.getElementById(id);
 const chartInk = "#5ccd9b", accent = "#cd5c9b", grid = "#353b4f";
-const number = new Intl.NumberFormat("en");
+const localDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 let weather, nextWeatherCheck = 0, fetchingWeather = false;
 function paintWeather() {
@@ -120,29 +120,54 @@ function drawSection(stage) {
   byId("section-caption").textContent = drop + " m from rooftop to street.";
 }
 
-function drawCounts(content) {
-  const bars = byId("bars");
-  const counts = new Map();
-  for (const {role} of content) counts.set(role, (counts.get(role) || 0) + 1);
-  bars.replaceChildren();
-  const maximum = Math.max(...counts.values(), 1);
-  for (const [role, count] of [...counts].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]))) {
-    const row = document.createElement("li"), track = document.createElement("div");
-    const fill = document.createElement("div"), value = document.createElement("b");
-    row.className = "bar-row";
-    track.className = "track";
-    track.setAttribute("aria-hidden", "true");
-    fill.className = "fill";
-    fill.style.width = (100 * count / maximum) + "%";
-    value.textContent = number.format(count);
-    track.append(fill);
-    row.append(role, track, value);
-    bars.append(row);
+function drawPlayerRecords(tapes) {
+  const players = new Map();
+  for (const tape of tapes) {
+    const handles = (tape.players || []).filter(name => typeof name === "string" && name.startsWith("@"));
+    for (const handle of new Set(handles.map(name => name.toLowerCase()))) {
+      const record = players.get(handle) || { handle, tapes: 0, wave: null, longest: null };
+      record.tapes++;
+      if (Number.isInteger(tape.wave)) record.wave = Math.max(record.wave ?? 0, tape.wave);
+      if (Number.isFinite(tape.seconds)) record.longest = Math.max(record.longest ?? 0, Math.round(tape.seconds));
+      players.set(handle, record);
+    }
   }
-  if (!counts.size) {
-    const item = document.createElement("li");
-    item.textContent = "0 mapped content shapes";
-    bars.append(item);
+  const rows = [];
+  for (const record of [...players.values()].sort((a, b) => b.tapes - a.tapes || a.handle.localeCompare(b.handle))) {
+    const row = document.createElement("tr");
+    const name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = record.handle;
+    row.append(name);
+    const seconds = record.longest;
+    const duration = seconds === null ? "—" : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+    for (const value of [record.tapes, record.wave ?? "—", duration]) row.insertCell().textContent = value;
+    rows.push(row);
+  }
+  byId("records").replaceChildren(...rows);
+  byId("record-table").hidden = !rows.length;
+  byId("sample").textContent = "Signed-in players in the latest " + tapes.length + (tapes.length === 1 ? " tape" : " tapes");
+  if (!tapes.length) return "No finished tapes yet.";
+  if (!rows.length) return "No signed-in players in the latest tapes.";
+  const latest = Math.max(...tapes.map(tape => Number.isFinite(tape.ended) ? tape.ended : 0));
+  return latest ? "Last tape ended " + localDate.format(latest) : "Latest finished tapes";
+}
+
+let readingTapes = false, lastTapeRead;
+async function refreshTapes() {
+  if (document.hidden || readingTapes) return;
+  readingTapes = true;
+  try {
+    const response = await fetch("/rax/tapes", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw Error("Tape archive unavailable");
+    const { tapes } = await response.json();
+    if (!Array.isArray(tapes)) throw Error("Missing tapes");
+    byId("tape-status").textContent = drawPlayerRecords(tapes);
+    lastTapeRead = new Date().toLocaleTimeString();
+  } catch {
+    byId("tape-status").textContent = lastTapeRead ? "Archive offline · last checked " + lastTapeRead : "Archive unavailable";
+  } finally {
+    readingTapes = false;
   }
 }
 
@@ -159,14 +184,19 @@ async function refresh() {
     const blocks = map.structure.filter(b => b.role === "block" || b.role === "plaza");
     drawAtlas(blocks, map.content.filter(s => s.role === "screen"), map.block);
     drawSection(map.stage);
-    drawCounts(map.content);
-    byId("blocks").textContent = number.format(blocks.length);
-    byId("edge").textContent = map.block + " m";
-    byId("floors").textContent = Number.isInteger(map.tower?.floors) ? number.format(map.tower.floors) : "—";
     lastRead = new Date().toLocaleTimeString();
+    const bodies = map.stage?.bodies;
+    if (Array.isArray(bodies)) {
+      const names = bodies.map(body => body.handle && "@" + body.handle).filter(Boolean);
+      byId("rooftop").textContent = bodies.length + (bodies.length === 1 ? " player" : " players") + " alive on the rooftop"
+        + (names.length ? " · " + names.join(", ") : "") + " · " + lastRead;
+    } else {
+      byId("rooftop").textContent = "Rooftop count unavailable.";
+    }
     status.textContent = "Map read at " + lastRead;
     status.removeAttribute("data-error");
   } catch {
+    byId("rooftop").textContent = "Rooftop count unavailable.";
     status.dataset.error = "";
     status.textContent = lastRead ? "Map offline · showing " + lastRead : "Map unavailable · retrying every 30 s";
   } finally {
@@ -197,9 +227,13 @@ inspect();
 refreshWeather();
 setInterval(refreshWeather, 60_000);
 document.addEventListener("visibilitychange", refreshWeather);
-refresh();
-setInterval(refresh, 30000);
-document.addEventListener("visibilitychange", refresh);
+function refreshData() {
+  refresh();
+  refreshTapes();
+}
+refreshData();
+setInterval(refreshData, 30000);
+document.addEventListener("visibilitychange", refreshData);
 
 // The manual is usable even while its map feed is offline.
 if (window === window.top) {
