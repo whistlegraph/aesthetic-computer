@@ -589,6 +589,10 @@ class SpeakerProcessor extends AudioWorkletProcessor {
           // }
 
           if (msg.data.probe) sound.inputLatencyProbe = msg.data.probe;
+          // ⏱️ A sound sent ahead with `at` (context seconds) stays silent
+          // until its own frame, so a scored note lands on the sample however
+          // the frames that sent it fell.
+          if (Number.isFinite(msg.data.at)) sound.startFrame = Math.round(msg.data.at * sampleRate);
           this.#queue.push(sound);
           if (msg.data.probe) {
             this.#report("audio:probe", {
@@ -827,6 +831,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
 
       // Loop through every instrument in the queue and add it to the output.
       for (const instrument of this.#queue) {
+        if (instrument.startFrame > currentFrame + s) continue; // Not yet.
         // For now, all sounds are maxed out and mixing happens by dividing by the total length.
         const amplitude = instrument.next(s); // this.#queue.length;
         if (instrument.inputLatencyProbe && Number.isFinite(amplitude) && Math.abs(amplitude) > 0.00001) {

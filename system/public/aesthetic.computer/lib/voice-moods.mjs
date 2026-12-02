@@ -16,7 +16,7 @@ export function glyphName(value) {
     : ["ay", "bee", "see", "dee", "ee", "eff", "gee", "aitch", "eye", "jay", "kay", "el", "em", "en", "oh", "pee", "cue", "ar", "ess", "tee", "you", "vee", "double you", "ex", "why", "zee"][glyph.toUpperCase().charCodeAt(0) - 65];
 }
 
-export function soundClockGlyph(speak, waveType, hz, milliseconds, volume, preloadOnly = false, deadline = Date.now() + Math.min(80, milliseconds / 2)) {
+export function soundClockGlyph(speak, waveType, hz, milliseconds, volume, preloadOnly = false, deadline = Date.now() + Math.min(80, milliseconds / 2), at) {
   const [, glyph, mood] = waveType.split(":");
   const midi = Math.round(69 + 12 * Math.log2(hz / 440));
   if (!(midi >= 36 && midi <= 95)) return;
@@ -24,6 +24,6 @@ export function soundClockGlyph(speak, waveType, hz, milliseconds, volume, prelo
   speak?.(glyph, "neutral:0", "cloud", {
     provider: "jeffrey", mood, tag: "clock", glyph: true, singMidi: midi,
     singMilliseconds: length, singGate: Math.min(1, milliseconds / length),
-    volume, skipCompleted: true, preloadOnly, deadline,
+    volume, skipCompleted: true, preloadOnly, deadline, at,
   });
 }

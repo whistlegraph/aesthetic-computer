@@ -3234,6 +3234,7 @@ let baseTime = Date.now(); // Virtual clock base
 let baseReal = Date.now(); // Real time at last baseTime
 let clockFetching = false;
 let lastServerTime = undefined;
+const clockReadings = []; // Recent { rtt, offset } readings from /api/clock.
 let clockOffset = 0; // Smoothed offset from server
 const playbackClock = createPlaybackClock(() => baseTime + (Date.now() - baseReal));
 
@@ -3356,9 +3357,13 @@ const $commonApi = {
             const approxClientMidpoint = t0 + rtt / 2;
             const targetOffset = serverTime - approxClientMidpoint;
 
-            // Blend the clock offset gradually (e.g. 10% of the way each resync)
-            const blendFactor = 0.25;
-            clockOffset += (targetOffset - clockOffset) * blendFactor;
+            // A reading is only as good as its round trip — the server's time
+            // fell somewhere inside it — so use the recent one with the
+            // shortest. Blending every reading in made each clock wobble, and
+            // the first fetch, queued behind boot, put clocks ~2 s off.
+            clockReadings.push({ rtt, offset: targetOffset });
+            if (clockReadings.length > 8) clockReadings.shift();
+            clockOffset = clockReadings.reduce((a, b) => (b.rtt < a.rtt ? b : a)).offset;
 
             // Recompute base time to keep virtual time in sync
             baseTime = Date.now() + clockOffset;
@@ -14034,6 +14039,7 @@ async function makeFrame({ data: { type, content } }) {
       pan = 0,
       immediate = false, // Bypass the next frame batch for latency-critical input.
       probe = null, // Opt-in main-thread → AudioWorklet profiling metadata.
+      at, // Wall-clock ms (Date.now) to be heard at; sent ahead, it lands on the sample.
       generator = null, // Custom waveform generator function for type "custom"
       // 🐦 Expression — all optional; see lib/sound/synth.mjs `_express`.
       slide, // hz or note to glide to (exponentially) over slideDuration
@@ -14055,6 +14061,7 @@ async function makeFrame({ data: { type, content } }) {
       // console.log("⛈️ Tone:", tone);
       // Add generator to sound data for custom type
       const soundData = { id, type, tone, beats, attack, decay, volume, pan, probe };
+      if (Number.isFinite(at)) soundData.at = at;
       // `tone` stays top-level (bios telemetry reads it); the expression
       // rides in `options`, which is what the worklet hands to Synth.
       const options = { tone };

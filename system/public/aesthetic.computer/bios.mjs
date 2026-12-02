@@ -4332,6 +4332,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         };
 
         triggerSound = function (sound) {
+          // ⏱️ `at` arrives as a wall-clock ms (Date.now) the note should be
+          // HEARD at; the worklet wants the context second that reaches the
+          // speaker then. One that is already past plays at once.
+          if (Number.isFinite(sound.at)) sound = { ...sound, at: audioTimeAt(sound.at) };
           // 🔬 Telemetry: Record this sound trigger for latency testing
           const triggerTime = performance.now();
           soundTelemetry.triggerCount++;
@@ -5211,6 +5215,18 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   //          in terms of creating a sampler and asynchronously
   //          decoding all the sounds after an initial tap.
 
+  // ⏱️ The context second heard at wall-clock `epochMs`. The output timestamp
+  // pairs the sample at the speaker with its performance time, so output
+  // latency is counted; without one, it is estimated from the context.
+  function audioTimeAt(epochMs) {
+    const perfMs = epochMs - performance.timeOrigin;
+    const out = audioContext.getOutputTimestamp?.();
+    if (out?.performanceTime > 0 && out.contextTime > 0)
+      return out.contextTime + (perfMs - out.performanceTime) / 1000;
+    const latency = (audioContext.baseLatency || 0) + (audioContext.outputLatency || 0);
+    return audioContext.currentTime + (perfMs - performance.now()) / 1000 - latency;
+  }
+
   async function playSfx(id, soundData, options, completed) {
     // console.log("🎵 BIOS playSfx called:", { id: id?.substring?.(0, 50), soundData: soundData?.substring?.(0, 50), options, hasAudioContext: !!audioContext });
     
@@ -5351,6 +5367,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         },
         volume: isFinite(options?.volume) ? options.volume : 1,
         pan: isFinite(options?.pan) ? options.pan : 0,
+        at: options?.at,
         // options: { buffer: sample },
         // ⏰ TODO: If duration / 'not specified then use speed.
         // beats: undefined, // ((sample.length / sample.sampleRate) * sound.bpm / 60),

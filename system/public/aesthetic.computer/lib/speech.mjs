@@ -1,4 +1,4 @@
-import { sungKey, readySungLabel, sungLabel } from "./aesthetivox.mjs";
+import { sungKey, readySungLabel, sungLabel, sungShape } from "./aesthetivox.mjs";
 import { speechCaption } from "./speech-caption.mjs";
 // Speech, 23.08.09.15.50
 // A thin API over the web speech synthesis API,
@@ -26,7 +26,7 @@ function playDud(opts) {
     }
     speakAPI.sfx[label] = buffer;
   }
-  speakAPI.playSfx?.(label + "_" + nextNoteId++, label, { volume: opts.volume ?? 1, pan: opts.pan, deadline: opts.deadline },
+  speakAPI.playSfx?.(label + "_" + nextNoteId++, label, { volume: opts.volume ?? 1, pan: opts.pan, deadline: opts.deadline, at: opts.at },
     () => { if (!opts.skipCompleted) window.acSEND?.({ type: "speech:completed" }); });
 }
 
@@ -148,7 +148,7 @@ function speak(words, voice, mode = "local", opts = {}) {
     const preloadPromise = opts.preloadOnly ? new Promise(resolve => { preloadResolve = resolve; }) : null;
 
     // Trigger speech playback.
-    function play(playbackLabel = label) {
+    function play(playbackLabel = label, timing = {}) {
       // If preload-only, just resolve the promise without playing
       if (opts.preloadOnly) {
         if (preloadResolve) preloadResolve(label);
@@ -188,8 +188,9 @@ function speak(words, voice, mode = "local", opts = {}) {
           pan: opts.pan, 
           volume: vol, 
           loop: opts.loop,
-          to: opts.singGate,
+          to: timing.to ?? opts.singGate,
           deadline: opts.deadline,
+          at: timing.at ?? opts.at,
           targetDuration: opts.targetDuration, // Time stretch to target duration, then pitch shift
         },
         () => {
@@ -206,11 +207,17 @@ function speak(words, voice, mode = "local", opts = {}) {
       const warmOnly = opts.preloadOnly || Date.now() > opts.deadline;
       if (readySungLabel(speakAPI, key)) {
         if (warmOnly) return Promise.resolve(key);
-        play(key);
+        // The vowel goes on the beat; the consonant before it starts early,
+        // and the gate still closes where the note's slot says.
+        const shape = sungShape(key);
+        if (shape && Number.isFinite(opts.at)) {
+          const gateMs = (opts.singGate ?? 1) * opts.singMilliseconds;
+          play(key, { at: opts.at - shape.lead, to: Math.min(1, (shape.lead + gateMs) / shape.ms) });
+        } else play(key);
         return;
       }
       if (!warmOnly) playDud(opts);
-      if (!warmingNotes.has(key) && warmingNotes.size < 8) {
+      if (!warmingNotes.has(key) && warmingNotes.size < 64) {
         const prepare = async () => {
           if (!speakAPI.sfx[label]) {
             const base = await speak(words, voice, mode, { ...opts, singMidi: undefined, preloadOnly: true });

@@ -25,6 +25,9 @@ import { KidLispExecution } from "./kidlisp-execution.mjs";
 // Melody scheduling + Ns timers all derive from the synced AC clock, so a beat,
 // a second, and a plain note are the same thing and stay musically locked.
 const MELODY_BASE_MS = 500;
+// How far ahead clock onsets are sent: a frame or two, plus the lead a sung
+// glyph's consonant takes before its vowel lands on the beat.
+const MELODY_LOOKAHEAD_MS = 350;
 import { qrcode as qr } from "../dep/@akamfoad/qr/qr.mjs";
 import { cssColors, rainbow, zebra, resetZebraCache, resetRainbowCache, staticColorMap } from "./num.mjs";
 import { setFadeAlpha, clearFadeAlpha } from "./fade-state.mjs";
@@ -4414,6 +4417,9 @@ class KidLisp {
             this.renderPerformanceHUD($);
           }
 
+          // 🎤 Sung clock tracks show their glyphs, lit as they are heard.
+          this.paintSingAlong($);
+
         } catch (err) {
           console.error("⛔ Evaluation failure:", err);
         }
@@ -5292,7 +5298,27 @@ class KidLisp {
       }
       const t = c.time();
       if (t && typeof t.getTime === "function") {
-        this._clockOffset = t.getTime() - Date.now();
+        // The authority's offset moves in steps (a quarter of each 2 s fetch's
+        // round-trip estimate), and every step shifted the beat grid — an
+        // audible wobble, and a slide over the first ~20 s as it converged.
+        // In the first 10 s (the authority's first fetch lands then) a jump
+        // over 50 ms is taken whole. After that one slow round-trip must not
+        // move the beat: follow at 2 ms per second, a tempo change no one can
+        // hear, rising to 1% only while far behind; only a jump over a second
+        // is taken whole.
+        const target = t.getTime() - local;
+        const last = this._clockSlewAt;
+        this._clockSlewAt = local;
+        this._clockSince ??= local;
+        const d = target - (this._clockOffset || 0);
+        const settling = local - this._clockSince < 10000;
+        if (last === undefined || Math.abs(d) > (settling ? 50 : 1000)) {
+          this._clockOffset = target;
+        } else {
+          const rate = Math.min(0.01, Math.max(0.002, Math.abs(d) / 5000));
+          const step = Math.max(0.05, (local - last) * rate);
+          this._clockOffset = (this._clockOffset || 0) + Math.max(-step, Math.min(step, d));
+        }
       }
     } catch {}
   }
@@ -5345,37 +5371,116 @@ class KidLisp {
     st._loopMs = acc;
   }
 
-  // Pick the note for the absolute time `now` and trigger the synth on change.
-  _selectNote(api, ms, st, notes, now, origin = 0) {
+  // Pick the note sounding at `now` (for the highlighter), and send every onset
+  // from it up to `horizon` ahead with its own time, so the worklet starts each
+  // on its sample whenever the frame that sent it fell. Times are absolute
+  // synced ms; `origin + now` is this track's absolute now. Onsets at or past
+  // `limit` belong to the next chunk of a `>` sequence and are left to it.
+  _selectNote(api, ms, st, notes, now, origin = 0, limit = Infinity, horizon = origin + now + this._lookahead(), current = true) {
     if (!notes || notes.length === 0) return;
     this._timeline(st, notes);
     if (st._loopMs <= 0) return;
+    this._warm(api, st, notes);
     const pos = ((now % st._loopMs) + st._loopMs) % st._loopMs;
     let idx = 0;
     for (let i = 0; i < st._starts.length; i++) {
       if (st._starts[i] <= pos) idx = i;
       else break;
     }
-    const start = origin + now - pos + st._starts[idx];
-    if (st._lastStart === start) return;
-    st._lastStart = start;
-    st._lastIdx = idx;
     ms.isPlaying = true;
     // Preserve the highlighter's (index-1) playhead contract.
     const playhead = (idx + 1) % notes.length;
-    if (st === ms) ms.index = playhead;
-    else st.noteIndex = playhead;
-    // On resume the current slot may be almost over. Warm that sample and
-    // let the next onset sound, even if the worker or UI missed several ticks.
-    const slotMs = (notes[idx].duration || 1) * MELODY_BASE_MS;
-    const ageMs = Math.max(0, pos - st._starts[idx]);
-    const deadline = Date.now() - ageMs + Math.min(80, slotMs / 2);
-    this._playNote(api, notes[idx], false, deadline);
-    if (notes.length > 1) this._playNote(api, notes[playhead], true);
+    if (current && st === ms) ms.index = playhead;
+    else if (current) st.noteIndex = playhead;
+    if (current) {
+      st._nowIdx = idx; // what is heard now (onsets ahead of it are only sent)
+      st._nowPos = pos;
+    }
+    const offset = this.execution ? 0 : this._clockOffset || 0;
+    let k = idx;
+    let base = origin + now - pos;
+    for (let n = 0; n <= notes.length; n++) {
+      const start = base + st._starts[k];
+      if (start >= limit || start > horizon) break;
+      if (!(start <= st._lastStart)) {
+        st._lastStart = start;
+        st._lastIdx = k;
+        // A late onset (a resumed tab, a stalled frame) still sounds unless
+        // it is well into its slot; `at` is the local wall-clock to be heard at.
+        const slotMs = (notes[k].duration || 1) * MELODY_BASE_MS;
+        const local = start - offset;
+        this._playNote(api, notes[k], false, local + Math.min(80, slotMs / 2), this.execution ? undefined : local);
+      }
+      if (++k === notes.length) {
+        k = 0;
+        base += st._loopMs;
+      }
+    }
   }
 
   // Sequential `>`: a global timeline over all sequences (each loopCount×loopMs);
-  // map the absolute time into the active sequence, then select within it.
+  // map the absolute time into the active chunk (one loop of one sequence) and
+  // schedule it. Near a chunk's end the next chunk is scheduled too, so its
+  // first onset is sent ahead like any other.
+  // 🎤 A strip of each sung track's glyphs across the top, below the corner
+  // label: the one being heard lit, with a bar filling across its note, the
+  // sung ones dim and the ones to come bright — enough to sing along to.
+  paintSingAlong($) {
+    if (!this.melodies?.size || !$.screen) return;
+    const rows = [];
+    const add = (st, notes) => {
+      if (!notes || st?._nowIdx === undefined) return;
+      const cells = [];
+      notes.forEach((n, i) => {
+        if (n.note && n.note !== "rest" && n.waveType?.startsWith("sing:")) cells.push(i);
+      });
+      if (cells.length) rows.push({ st, notes, cells });
+    };
+    for (const ms of this.melodies.values()) {
+      const seq = ms.type === "sequential" ? ms.currentSequenceState : ms;
+      if (!seq) continue;
+      if (seq.type === "parallel") for (const ts of seq.trackStates || []) add(ts, ts.track);
+      else add(seq, seq.notes);
+    }
+    if (!rows.length) return;
+    const w = $.screen.width;
+    for (let size = w >= 260 ? 2 : 1, y = 22, r = 0; r < rows.length; r++) {
+      const { st, notes, cells } = rows[r];
+      const cw = 6 * size, ch = 10 * size, gap = 3 * size;
+      let cur = -1;
+      for (let c = 0; c < cells.length; c++) if (cells[c] <= st._nowIdx) cur = c;
+      const from = cur >= 0 ? st._starts[cells[cur]] : 0;
+      const to = cur >= 0 && cur + 1 < cells.length ? st._starts[cells[cur + 1]] : st._loopMs;
+      const frac = cur >= 0 ? Math.max(0, Math.min(1, (st._nowPos - from) / Math.max(1, to - from))) : 0;
+      let x = Math.floor((w - (cells.length * (cw + gap) - gap)) / 2);
+      for (let c = 0; c < cells.length; c++) {
+        const glyph = notes[cells[c]].waveType.split(":")[1] || "?";
+        if (c === cur) {
+          $.ink(255, 223, 145).box(x - size, y - size, cw + 2 * size, ch + 2 * size);
+          $.ink(14, 22, 34).write(glyph, { x, y, size });
+          $.ink(255, 223, 145).box(x - size, y + ch + 2 * size, Math.max(1, Math.round((cw + 2 * size) * frac)), size);
+        } else {
+          $.ink(...(c < cur ? [110, 120, 140, 160] : [235, 240, 250, 230])).write(glyph, { x, y, size });
+        }
+        x += cw + gap;
+      }
+      y += ch + 6 * size;
+    }
+  }
+
+  // Offline renders have no audio clock to send ahead to.
+  _lookahead() {
+    return this.execution ? 0 : MELODY_LOOKAHEAD_MS;
+  }
+
+  // Sung glyphs and samples render once, ahead, rather than a beat late.
+  // Retried each frame until sound is on (a warm before then does nothing).
+  _warm(api, st, notes) {
+    if (st._warmed || !api.sound?.enabled?.()) return;
+    st._warmed = true;
+    for (const n of notes) this._playNote(api, n, true);
+  }
+
   _advanceSequential(api, ms, now) {
     const seqs = ms.sequences || [];
     if (seqs.length === 0) return;
@@ -5390,8 +5495,16 @@ class KidLisp {
       }
       ms._seqTimeline = segs;
       ms._seqTotalMs = acc;
+      ms._seqStates = [];
     }
     if (ms._seqTotalMs <= 0) return;
+    const stateFor = (i) => (ms._seqStates[i] ||= buildSequenceState(seqs[i]));
+    for (let i = 0; i < seqs.length; i++) {
+      const seq = stateFor(i);
+      if (!seq) continue;
+      if (seq.type === "parallel") for (const ts of seq.trackStates) this._warm(api, ts, ts.track);
+      else this._warm(api, seq, seq.notes);
+    }
     const pos = ((now % ms._seqTotalMs) + ms._seqTotalMs) % ms._seqTotalMs;
     let si = 0;
     for (let i = 0; i < ms._seqTimeline.length; i++) {
@@ -5400,16 +5513,28 @@ class KidLisp {
     }
     if (ms.currentSequence !== si || !ms.currentSequenceState) {
       ms.currentSequence = si;
-      ms.currentSequenceState = buildSequenceState(seqs[si]);
+      ms.currentSequenceState = stateFor(si);
     }
     const seg = ms._seqTimeline[si];
-    const localNow = seg.loopMs > 0 ? (pos - seg.start) % seg.loopMs : 0;
-    const seq = ms.currentSequenceState;
-    if (!seq) return;
-    if (seq.type === "parallel") {
-      for (const ts of seq.trackStates) this._selectNote(api, ms, ts, ts.track, localNow, now - localNow);
-    } else {
-      this._selectNote(api, ms, seq, seq.notes, localNow, now - localNow);
+    if (seg.loopMs <= 0) return;
+    const horizon = now + this._lookahead();
+    const play = (seq, local, chunkStart, loopMs, current = true) => {
+      if (!seq) return;
+      const limit = chunkStart + loopMs;
+      if (seq.type === "parallel") {
+        for (const ts of seq.trackStates) this._selectNote(api, ms, ts, ts.track, local, chunkStart, limit, horizon, current);
+      } else {
+        this._selectNote(api, ms, seq, seq.notes, local, chunkStart, limit, horizon, current);
+      }
+    };
+    const inSeg = pos - seg.start;
+    const local = inSeg % seg.loopMs;
+    const chunkStart = now - local;
+    const chunkEnd = chunkStart + seg.loopMs;
+    play(ms.currentSequenceState, local, chunkStart, seg.loopMs);
+    if (chunkEnd - now < this._lookahead()) {
+      const ni = inSeg - local + seg.loopMs < seg.segMs ? si : (si + 1) % seqs.length;
+      play(stateFor(ni), 0, chunkEnd, ms._seqTimeline[ni].loopMs, false);
     }
   }
 
@@ -5442,7 +5567,7 @@ class KidLisp {
     return entry;
   }
 
-  _playNote(api, noteData, preloadOnly = false, deadline) {
+  _playNote(api, noteData, preloadOnly = false, deadline, at) {
     const note = noteData.note;
     if (!note || note === "rest" || !api.sound?.synth) return;
     const type = noteData.waveType || "sine";
@@ -5460,15 +5585,15 @@ class KidLisp {
       if (deadline !== undefined && Date.now() > deadline) preloadOnly = true;
       const hz = api.sound.freq(tone) + (typeof noteData.toneShift === "number" ? noteData.toneShift : 0);
       if (glyph) {
-        soundClockGlyph(api.speak, type, hz, sonicMs, volume, preloadOnly, deadline);
+        soundClockGlyph(api.speak, type, hz, sonicMs, volume, preloadOnly, deadline, at);
       } else {
         const entry = this._clockSample(api, noteData.stampleCode);
         if (preloadOnly) return;
         if (entry.id) {
           const frames = sonicMs / 1000 * api.sound.sampleRate * hz / 440;
-          api.sound.play(entry.id, { pitch: hz, volume, deadline, to: Math.min(1, frames / entry.frames) });
+          api.sound.play(entry.id, { pitch: hz, volume, deadline, at, to: Math.min(1, frames / entry.frames) });
         } else {
-          api.sound.synth({ type: "sine", tone: 120, duration: 0.035, attack: 0.002, decay: 1, volume: 0.23 * volume });
+          api.sound.synth({ type: "sine", tone: 120, duration: 0.035, attack: 0.002, decay: 1, volume: 0.23 * volume, at });
         }
       }
       return;
@@ -5481,6 +5606,7 @@ class KidLisp {
       attack: struck ? 0.005 : 0.01,
       decay: struck ? 0.9 : 0.99,
       volume,
+      at,
     };
     if (typeof noteData.toneShift === "number" && noteData.toneShift !== 0) {
       opts.toneShift = noteData.toneShift;
