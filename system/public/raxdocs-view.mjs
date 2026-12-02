@@ -1,9 +1,46 @@
 import { raxAddress } from "/aesthetic.computer/lib/rax-address.mjs";
+import { weatherPaper } from "/aesthetic.computer/lib/weather-paper.mjs";
+import { phase, skyAt, sunTimes } from "/rax/sky.mjs";
 import { at } from "/rax/lattice.mjs";
 
 const byId = id => document.getElementById(id);
 const chartInk = "#5ccd9b", accent = "#cd5c9b", grid = "#353b4f";
 const number = new Intl.NumberFormat("en");
+
+let weather, nextWeatherCheck = 0, fetchingWeather = false;
+function paintWeather() {
+  const day = skyAt(phase()).day;
+  const paper = weatherPaper(weather);
+  const background = `rgb(${(day ? paper.day : paper.night).join(", ")})`;
+  const root = document.documentElement;
+  root.toggleAttribute("data-daylight", day);
+  root.style.setProperty("--bg", background);
+  const accent = day ? paper.accent.map(c => Math.round(c * .45)) : paper.accent;
+  root.style.setProperty("--link", `rgb(${accent.join(", ")})`);
+  document.querySelector('meta[name="theme-color"]').content = background;
+}
+
+async function refreshWeather() {
+  if (document.hidden) return;
+  paintWeather(); // The LA clock keeps turning between reports and while offline.
+  const now = Date.now();
+  if (fetchingWeather || now < nextWeatherCheck) return;
+  fetchingWeather = true;
+  nextWeatherCheck = now + 5 * 60_000;
+  try {
+    const response = await fetch("/rax/weather", { credentials: "omit", signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return;
+    const w = await response.json();
+    if (!Number.isFinite(w.rain) || !Number.isFinite(w.cloud) || !Number.isFinite(w.at)) return;
+    weather = w;
+    sunTimes(w.rise, w.set);
+    paintWeather();
+  } catch {
+    // Keep the last observation; weatherPaper uses clear colors once it expires.
+  } finally {
+    fetchingWeather = false;
+  }
+}
 
 function mark(parent, kind, attrs, label) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", kind);
@@ -147,6 +184,9 @@ function inspect() {
 byId("point").addEventListener("input", inspect);
 byId("inspector").addEventListener("submit", event => { event.preventDefault(); inspect(); });
 inspect();
+refreshWeather();
+setInterval(refreshWeather, 60_000);
+document.addEventListener("visibilitychange", refreshWeather);
 refresh();
 setInterval(refresh, 30000);
 document.addEventListener("visibilitychange", refresh);

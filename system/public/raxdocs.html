@@ -3,15 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#141720" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#cfe3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141720">
 <link rel="icon" href="/icon/128x128/prompt.png" type="image/png">
 <title>raxdocs · Aesthetic Computer</title>
 <style>
 /* Rax night and rax sky (rax/index.html), AC docs pink and green (docs.js). */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --bg: #141720;
   --ink: rgba(255,255,255,.86);
   --dim: rgba(255,255,255,.55);
@@ -28,23 +26,22 @@
   --rose:  #f3b3d3; --rose-bg:  rgba(78,24,63,.3);
   --error: #ffb89b;
 }
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #cfe3f5;
-    --ink: #141720;
-    --dim: rgba(20,23,32,.62);
-    --line: rgba(20,23,32,.22);
-    --grid: rgba(20,23,32,.05);
-    --link: rgb(160,40,105);
-    --green: #18704c;
-    --field: rgba(255,255,255,.7);
-    --coral: #9a3420; --coral-bg: rgba(255,220,206,.75);
-    --mint:  #18704c; --mint-bg:  rgba(214,247,233,.75);
-    --sun:   #7a5f00; --sun-bg:   rgba(255,247,190,.75);
-    --sky:   #145a80; --sky-bg:   rgba(222,242,255,.8);
-    --rose:  #7d2b53; --rose-bg:  rgba(255,222,239,.78);
-    --error: #8a3824;
-  }
+:root[data-daylight] {
+  color-scheme: light;
+  --bg: #cfe3f5;
+  --ink: #141720;
+  --dim: rgba(20,23,32,.62);
+  --line: rgba(20,23,32,.22);
+  --grid: rgba(20,23,32,.05);
+  --link: rgb(160,40,105);
+  --green: #18704c;
+  --field: rgba(255,255,255,.7);
+  --coral: #9a3420; --coral-bg: rgba(255,220,206,.75);
+  --mint:  #18704c; --mint-bg:  rgba(214,247,233,.75);
+  --sun:   #7a5f00; --sun-bg:   rgba(255,247,190,.75);
+  --sky:   #145a80; --sky-bg:   rgba(222,242,255,.8);
+  --rose:  #7d2b53; --rose-bg:  rgba(255,222,239,.78);
+  --error: #8a3824;
 }
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { display: none; }
