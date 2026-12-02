@@ -5590,21 +5590,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (login || (!codeAt && !others.length && self && !scheme)) {
         const matrix = login || inviteCode;
         const metrics = compactQr(matrix, pixelScale, devicePixelRatio);
-        const caption = login ? (pair.userCode || (pair.needsHandle ? 'claim @handle' : pair.number) || 'sign in') : 'rax.ac';
-        const unit = hud.unit, captionH = 10 * unit;
-        const width = Math.max(metrics.size, (smallWidth(String(caption)) + 2) * unit);
+        const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
+        const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
+        const unit = hud.unit, captionH = (check && check !== caption ? 19 : 10) * unit;
+        const width = Math.max(metrics.size, (Math.max(smallWidth(caption), check ? smallWidth(check) : 0) + 2) * unit);
         const height = metrics.size + captionH;
         const slot = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: chartTop, w, h }, hudPack.taken, 2 * unit);
         const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
-        const label = fits ? String(caption) : login ? 'sign in' : 'play now at rax.ac';
+        const label = fits || login ? caption : 'play now at rax.ac';
         const at = fits ? qrSlot : slot((smallWidth(label) + 2) * unit, captionH);
         if (at) {
           hudPack.claim(login ? 'pair' : fits ? 'invite' : 'invite-link', at);
           if (login) pairAt = { rect: at };
           else inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
-          const key = [login ? pair.url : 'invite', label, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
+          const key = [login ? pair.url : 'invite', label, check, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
             const mesh = model(({ rect, small }) => {
@@ -5612,6 +5613,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const cx = left + at.w / 2, y = top - (fits ? metrics.size : 0) - 2 * unit;
               small(label, cx + unit, y - unit, 0.000002, unit, INK);
               small(label, cx, y, 0, unit, PAPER);
+              if (check && check !== label) {
+                small(check, cx + unit, y - 10 * unit, 0.000002, unit, INK);
+                small(check, cx, y - 9 * unit, 0, unit, PAPER);
+              }
             });
             inviteMesh = { key, mesh };
           }

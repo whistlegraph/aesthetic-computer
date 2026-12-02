@@ -27,6 +27,7 @@ try {
     }
     assert.equal(url.origin, base);
     if (req.method() === 'POST') {
+      if (url.pathname === '/pair/locate') return route.fulfill({ json: req.postDataJSON().check === '1234' ? { code: 'testQR7' } : { check: true } });
       if (url.pathname === '/pair/device') return route.fulfill({ json: mode === 'device'
         ? { url: hi + '/activate?user_code=ABCD-EFGH' } : { mode } });
       if (url.pathname === '/pair') approvals++;
@@ -41,9 +42,11 @@ try {
   });
 
   await page.goto(base + '/pair');
-  await page.getByText('Scan the QR code', { exact: false }).waitFor();
+  await page.getByText('Open the current address', { exact: false }).waitFor();
   assert.equal(await page.locator('button:visible').count(), 0);
-  await page.goto(base + '/pair#testQR7');
+  await page.goto(base + '/pair#9411');
+  await page.getByLabel('Code on your Rax screen').fill('1234');
+  await page.getByRole('button', { name: 'Continue' }).click();
   // Hash-only navigation on an already open page should also accept a rescan.
   await page.waitForURL(hi + '/authorize**');
   assert.equal(authorization.get('code_challenge_method'), 'S256');

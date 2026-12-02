@@ -17,10 +17,10 @@ export function joinCode(url, correction = ErrorCorrectLevel.M) {
   }
 }
 
-// Include the four white modules on each edge in both the mesh and its hit box.
+const QR_MARGIN = 2; // modules, included in drawing and hit testing
 export function compactQr(cells, cssPerUnit, deviceScale = 1) {
   const pitch = Math.max(1, Math.ceil(Math.max(1, 3 / deviceScale) / cssPerUnit));
-  return { module: pitch, size: (cells.length + 8) * pitch };
+  return { module: pitch, size: (cells.length + 2 * QR_MARGIN) * pitch };
 }
 
 export function drawQr(rect, cells, left, top, { module, size }) {
@@ -30,7 +30,7 @@ export function drawQr(rect, cells, left, top, { module, size }) {
       if (!row[col]) { col++; continue; }
       const start = col++;
       while (col < row.length && row[col]) col++;
-      rect(left + (start + 4) * module, top - (y + 5) * module,
+      rect(left + (start + QR_MARGIN) * module, top - (y + QR_MARGIN + 1) * module,
         0, (col - start) * module, module, 0x000000);
     }
   });
@@ -45,7 +45,7 @@ export function hudLayout(width, height, cells, scale = 1, fixedUnit = 0) {
   // A host that lays us on its own pixel grid fixes the unit (1 under the
   // prompt: its font_1 and ours are then the same letters, pixel for pixel).
   const unit = fixedUnit > 0 ? fixedUnit : 1;
-  const across = cells ? cells.length + 8 : 0;
+  const across = cells ? cells.length + 2 * QR_MARGIN : 0;
   const module = cells ? Math.min(compactQr(cells, scale).module, Math.max(1, Math.floor(Math.min(width, height) / (2 * across)))) : 0;
   const qrSize = across * module;
   return { safeX, safeY, unit, module, qrSize };

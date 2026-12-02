@@ -565,7 +565,7 @@ Set `RAX_FF1_DEVICE` if you use a different name.
 
 ### Signing a screen in from a phone
 
-Scan the QR in the Rax account panel with your phone. Opening
+Type the four-digit address shown on the game screen (for example, `rax.ac/9411`) in a browser, or scan the QR. On the typed route, enter the separate confirmation code shown on the game screen. Opening
 `https://rax.ac/pair#<code>` starts pairing in the same tab. Clicking the QR
 in the game opens login on that device.
 

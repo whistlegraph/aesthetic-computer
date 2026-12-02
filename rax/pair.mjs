@@ -5,8 +5,10 @@ import { CODE, pairNumber } from './pair-number.mjs';
 const status = document.getElementById('say');
 const number = document.getElementById('number');
 const button = document.getElementById('pair');
+const check = document.getElementById('check');
+const retry = 'Open the current address on your Rax screen or scan its QR.';
 const why = {
-  gone: 'This code expired or was used. Scan the screen again.',
+  gone: 'This code expired or was used. ' + retry,
   slow: 'Too many tries. Wait a minute, then scan again.',
   handle: 'Create a handle at aesthetic.computer, then scan the screen again.',
 };
@@ -25,6 +27,7 @@ function forget() {
 }
 function finish(message) {
   forget();
+  check.hidden = true;
   button.hidden = number.hidden = true;
   status.textContent = message;
 }
@@ -44,7 +47,41 @@ async function start() {
     history.replaceState(null, '', location.pathname);
     code = fragment || sessionStorage.getItem('rax-pair');
   }
-  if (!code || !CODE.test(code)) return finish('Scan the QR code on the screen where you want to play.');
+  if (!callback && /^\d{4}$/.test(code || '')) {
+    const address = code;
+    const locate = value => post('./pair/locate', { address, check: value });
+    let result = await locate();
+    if (result.url) {
+      const url = new URL(result.url);
+      if (url.origin !== 'https://hi.aesthetic.computer' || url.pathname !== '/activate') throw Error('Invalid activation URL');
+      forget();
+      location.replace(url.href);
+      return;
+    }
+    if (!result.check) return finish(why[result.error] || retry);
+    status.textContent = 'Confirm this screen to continue to login.';
+    const input = check.querySelector('input');
+    check.hidden = button.hidden = false;
+    button.textContent = 'Continue';
+    input.focus();
+    for (;;) {
+      await new Promise(resolve => {
+        button.onclick = () => { if (/^\d{4}$/.test(input.value)) resolve(); };
+        input.onkeydown = e => { if (e.key === 'Enter') button.click(); };
+      });
+      button.disabled = true;
+      result = await locate(input.value);
+      button.disabled = false;
+      if (result.error !== 'check') break;
+      status.textContent = 'Read the confirmation code from your Rax screen.';
+      input.select();
+    }
+    check.hidden = button.hidden = true;
+    button.textContent = 'Pair this screen';
+    if (!result.code) return finish(why[result.error] || retry);
+    code = result.code;
+  }
+  if (!code || !CODE.test(code)) return finish(retry);
   sessionStorage.setItem('rax-pair', code);
 
   if (!callback) {

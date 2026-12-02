@@ -8,7 +8,7 @@
 // A code is 42 random bits, lives two minutes, works once, and is kept in
 // memory only, with the socket that asked for it. Codes and tokens are never
 // logged.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { pairNumber, CODE } from './pair-number.mjs';
 
 // At most `max` in any `windowMs`, per key (an IP, a socket).
@@ -39,12 +39,16 @@ export const PAIR_LIMITS = {
 export function createPairing({ verify, handleOf = (a) => a?.handle || null, now = Date.now, limits = {}, authorizeDevice, showDeviceCode } = {}) {
   const L = { ...PAIR_LIMITS, ...limits };
   const codes = new Map(); // code → { socket, approve, until, fails }
+  const addresses = new Map(); // Four-digit screen locators. Approval still requires proof from the screen.
+  const lookups = limiter(...L.approvePerIp, now);
   const made = limiter(...L.createPerSocket, now), madeFrom = limiter(...L.createPerIp, now);
   const tried = limiter(...L.approvePerIp, now), triedOn = limiter(...L.approvePerSocket, now);
   const started = limiter(...L.approvePerIp, now);
   const asked = limiter(...L.whoPerIp, now);
   const discard = (code) => {
-    codes.get(code)?.controller?.abort();
+    const entry = codes.get(code);
+    if (entry) addresses.delete(entry.address);
+    entry?.controller?.abort();
     codes.delete(code);
   };
   const sweep = () => { for (const [code, e] of codes) if (e.until <= now()) discard(code); };
@@ -75,23 +79,67 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
       if (!made(socket) || !madeFrom(ip || 'unknown')) return { error: 'slow' };
       sweep();
       const mine = [...codes].filter(([, e]) => e.socket === socket);
-      const pending = mine.find(([, e]) => e.device);
+      const pending = mine.find(([, e]) => e.device || e.checking);
       if (pending) {
         const [code, e] = pending;
-        return { code, number: await pairNumber(code), userCode: e.userCode, ttl: e.until - now() };
+        return { code, number: e.number, address: e.address, checking: e.checking, userCode: e.userCode, ttl: e.until - now() };
       }
       if (codes.size >= L.codes) return { error: 'busy' };
       for (const [code] of mine.slice(0, Math.max(0, mine.length - L.live + 1))) discard(code);
       // (Seven URL-safe letters, 42 bits: short enough that its address is a small QR (2026-11-30, @jeffrey). A guess is worth little: a code lives two minutes, five wrong tries throw it away, an address gets ten tries a minute, and one that lands only seats the guesser on someone's screen.)
-      const code = randomBytes(6).toString('base64url').slice(0, 7);
-      codes.set(code, { socket, approve, until: now() + L.ttl, fails: 0 });
-      return { code, number: await pairNumber(code), ttl: L.ttl };
+      let code;
+      do { code = randomBytes(6).toString('base64url').slice(0, 7); } while (codes.has(code));
+      let address;
+      do { address = String(randomInt(10000)).padStart(4, '0'); } while (addresses.has(address));
+      // Reserve synchronously so simultaneous sockets cannot receive the same address.
+      const entry = { socket, approve, address, until: now() + L.ttl, fails: 0 };
+      codes.set(code, entry);
+      addresses.set(address, code);
+      entry.number = await pairNumber(code);
+      if (codes.get(code) !== entry) return { error: 'gone' };
+      // A locator must never disclose the separate confirmation number.
+      if (entry.number === address) {
+        addresses.delete(address);
+        do { address = String(randomInt(10000)).padStart(4, '0'); } while (addresses.has(address) || address === entry.number);
+        entry.address = address;
+        addresses.set(address, code);
+      }
+      return { code, number: entry.number, address, ttl: L.ttl };
+    },
+    async locate(address, check, ip) {
+      if (!lookups(ip || 'unknown')) return { status: 429, error: 'slow' };
+      const code = addresses.get(address), entry = live(code);
+      if (!entry) return { status: 410, error: 'gone' };
+      if (authorizeDevice) {
+        const result = await this.device(code, ip);
+        if (result.url) return { status: 200, url: new URL('/activate', result.url).href };
+        return result;
+      }
+      if (check != null) {
+        if (!entry.checking || !entry.number || check !== entry.number) {
+          if (++entry.fails >= L.fails) discard(code);
+          return { status: 403, error: 'check' };
+        }
+        return { status: 200, code };
+      }
+      if (!entry.checking) {
+        for (const [other, e] of codes) if (other !== code && e.socket === entry.socket) discard(other);
+        entry.checking = true;
+        showDeviceCode?.(entry.socket, { code, number: entry.number, address, checking: true, ttl: entry.until - now() });
+      }
+      return { status: 200, check: true };
     },
     async device(code, ip) {
       if (!started(ip || 'unknown')) return { status: 429, error: 'slow' };
       const entry = live(code);
       if (!entry) return { status: 410, error: 'gone' };
-      if (!authorizeDevice) return { status: 200, mode: 'browser' };
+      if (!authorizeDevice) {
+        if (!entry.checking) {
+          entry.checking = true;
+          showDeviceCode?.(entry.socket, { code, number: entry.number, address: entry.address, checking: true, ttl: entry.until - now() });
+        }
+        return { status: 200, mode: 'browser' };
+      }
       if (!triedOn(entry.socket)) return { status: 429, error: 'slow' };
       if (!entry.device) {
         // Only one pending grant per screen, including across QR rotations.
@@ -102,7 +150,7 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
           const grant = await authorizeDevice(signal);
           if (signal.aborted || live(code) !== entry) throw Error('Pair expired');
           entry.userCode = grant.userCode;
-          showDeviceCode(entry.socket, { code, number: await pairNumber(code), userCode: grant.userCode, ttl: entry.until - now() });
+          showDeviceCode(entry.socket, { code, number: entry.number, address: entry.address, userCode: grant.userCode, ttl: entry.until - now() });
           void grant.token().then(token => seat(code, entry, token))
             .catch(() => ({ error: 'ended' })).then(result => {
               if (codes.get(code) !== entry) return;

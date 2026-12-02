@@ -111,7 +111,7 @@ test('the play surface takes gestures all the way to the bottom corners; editor 
 
 test('the join code is a corner badge that a phone can read', () => {
   const cells = joinCode('https://lake-tea-journal-bureau.trycloudflare.com/?room=studio');
-  const span = cells.length + 8;
+  const span = cells.length + 4;
   // A 1x buffer (a narrow browser window, a phone): three screen pixels per
   // module and at least two per HUD unit, never past half the short side.
   for (const [w, h] of [[700, 757], [960, 540], [390, 844], [480, 270]]) {
@@ -128,19 +128,19 @@ test('the join code is a corner badge that a phone can read', () => {
   assert.ok(hudLayout(1024, 600, cells, 1).qrSize <= 600 * 0.3);
 });
 
-test('compact HUD codes use the smallest whole grid module and keep four white modules on every side', () => {
+test('compact HUD codes use the smallest whole grid module and keep two white modules on every side', () => {
   const cells = joinCode('https://rax.ac/');
   for (const [css, dpr, pitch] of [[1, 1, 3], [1, 2, 2], [1.83, 2, 1], [3, 1, 1], [0.5, 2, 3]]) {
     const metrics = compactQr(cells, css, dpr);
     assert.equal(metrics.module, pitch);
-    assert.equal(metrics.size, (cells.length + 8) * pitch);
+    assert.equal(metrics.size, (cells.length + 4) * pitch);
     const boxes = [];
     drawQr((...args) => boxes.push(args), cells, 0, metrics.size, metrics);
     const [, , , w, h, white] = boxes.shift();
     assert.deepEqual([w, h, white], [metrics.size, metrics.size, 0xffffff]);
     for (const [x, y, , width, height] of boxes) {
-      assert.ok(x >= 4 * pitch && y >= 4 * pitch);
-      assert.ok(x + width <= w - 4 * pitch && y + height <= h - 4 * pitch);
+      assert.ok(x >= 2 * pitch && y >= 2 * pitch);
+      assert.ok(x + width <= w - 2 * pitch && y + height <= h - 2 * pitch);
     }
   }
 });

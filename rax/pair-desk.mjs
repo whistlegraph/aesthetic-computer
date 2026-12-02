@@ -23,7 +23,7 @@ export function createPairDesk() {
       if (typeof data.code !== 'string' || !/^\d{4}$/.test(data.number || '')) return;
       const userCode = /^[A-Z0-9]{4}-?[A-Z0-9]{4}$/.test(data.userCode) ? data.userCode : null;
       if (userCode) needsHandle = false;
-      pair = { url: PAIR_URL + data.code, number: data.number, userCode, needsHandle, until: now + (data.ttl || 0) };
+      pair = { url: PAIR_URL + data.code, number: data.number, address: /^\d{4}$/.test(data.address) ? data.address : null, checking: !!data.checking, userCode, needsHandle, until: now + (data.ttl || 0) };
     },
     // Called every frame: what to draw (or null), asking the socket as needed.
     want(ws, wanted, now = performance.now()) {

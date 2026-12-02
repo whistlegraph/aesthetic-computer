@@ -272,3 +272,15 @@ test('a paired screen keeps its handle through the elevator: the passage carries
     await app.close();
   }
 });
+
+test('typed screen addresses require a second code and expire with the socket', async () => {
+  const { pairing, screen } = desk();
+  const tv = screen(), entry = await pairing.create(tv, 'tv', tv.approve);
+  assert.match(entry.address, /^\d{4}$/);
+  assert.notEqual(entry.address, entry.number);
+  assert.deepEqual(await pairing.locate(entry.address, null, 'phone'), { status: 200, check: true });
+  assert.equal((await pairing.locate(entry.address, entry.address, 'phone')).status, 403);
+  assert.equal((await pairing.locate(entry.address, entry.number, 'phone')).code, entry.code);
+  assert.equal((await pairing.approve(entry.code, 'phone-token', 'phone')).ok, true);
+  assert.equal((await pairing.locate(entry.address, entry.number, 'phone')).status, 410);
+});

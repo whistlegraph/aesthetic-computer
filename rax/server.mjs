@@ -515,6 +515,10 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    if (req.method === 'GET' && /^\/\d{4}$/.test(path)) {
+      res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
+      return;
+    }
     if (path === '/health' && req.method === 'GET') {
       const revision = await readFile(
         resolve(here, '../system/public/.commit-ref'),
@@ -796,11 +800,12 @@ export function createRaxServer({
     // 📱 A phone approves a pairing: the code it scanned and its own token
     // (pairing.mjs). Only from our own page; neither is ever logged.
     // (/pair/who: the same token alone, answered with its handle.)
-    if (['/pair', '/pair/who', '/pair/device'].includes(path) && req.method === 'POST') {
+    if (['/pair', '/pair/who', '/pair/device', '/pair/locate'].includes(path) && req.method === 'POST') {
       let foreign = false;
       try { foreign = !!req.headers.origin && new URL(req.headers.origin).host !== req.headers.host; } catch { foreign = true; }
       const body = foreign ? null : await jsonBody(req);
       const { status, ...said } = foreign ? { status: 403, error: 'bad' }
+        : path === '/pair/locate' ? await pairing.locate(body?.address, body?.check, ipOf(req))
         : path === '/pair/device' ? await pairing.device(body?.code, ipOf(req))
         : path === '/pair' ? await pairing.approve(body?.code, body?.accessToken, ipOf(req))
         : await pairing.who(body?.accessToken, ipOf(req));

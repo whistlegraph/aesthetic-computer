@@ -48,12 +48,13 @@ for (const disconnect of [false, true]) {
       showDeviceCode: (_, data) => shown.push(data),
     });
     const approve = account => { seated.push(account.handle); return true; };
-    const { code } = await pairing.create(ws, 'screen', approve);
+    const { code, address } = await pairing.create(ws, 'screen', approve);
     const results = await Promise.all([pairing.device(code, 'phone'), pairing.device(code, 'phone')]);
     assert.deepEqual(results, Array(2).fill({ status: 200, url }));
+    assert.deepEqual(await pairing.locate(address, null, 'phone'), { status: 200, url: 'https://hi.aesthetic.computer/activate' });
     assert.equal(starts, 1);
     assert.equal(shown.length, 1);
-    assert.deepEqual(Object.keys(shown[0]).sort(), ['code', 'number', 'ttl', 'userCode']);
+    assert.deepEqual(Object.keys(shown[0]).sort(), ['address', 'code', 'number', 'ttl', 'userCode']);
     assert.equal((await pairing.create(ws, 'screen', approve)).userCode, grant.user_code);
     assert.deepEqual(seated, []);
     if (disconnect) pairing.drop(ws);
