@@ -100,7 +100,7 @@ const KIDLISP_FUNCTIONS = new Set([
   // Logic
   "choose", "?", "...", "..", "if", "cond", "and", "or", "not", "no", "yes",
   // Audio
-  "overtone", "mic", "amplitude", "melody", "speaker", "speak", "sing", "tone", "beep", "sound",
+  "overtone", "mic", "amplitude", "melody", "tempo", "speaker", "speak", "sing", "tone", "beep", "sound",
   // Display
   "resolution", "scroll", "flip", "spin", "resetSpin", "smoothspin", "zoom", "blur", "contrast", "pan", "unpan",
   "mask", "unmask", "steal", "putback", "fill", "outline", "stroke", "nofill", "nostroke",
@@ -2121,6 +2121,8 @@ class KidLisp {
     // Reset melody state
     this.clockSamples.clear();
     this.melodies.clear();
+    this.tempoCurve = null;
+    this._tempoKey = undefined;
     this.melodyTimers.clear();
 
     // Reset resolution state
@@ -5327,6 +5329,34 @@ class KidLisp {
     return this.execution ? this.execution.timeMs : Date.now() + (this._clockOffset || 0);
   }
 
+  // ── Tempo: musical time as a function of synced time ───────────────────────
+  // `(tempo r)` plays everything r times as fast; `(tempo lo hi seconds)` sways
+  // the rate between lo and hi once every `seconds`, by itself. The rate is a
+  // sine of the synced clock, m + a·sin(2πt/P), so musical time is its closed
+  // integral and every client is at the same place in the music without
+  // keeping any state: τ(t) = m·t − a·P/2π·cos(2πt/P).
+  _rate(t) {
+    const c = this.tempoCurve;
+    if (!c) return 1;
+    const m = (c.lo + c.hi) / 2, a = (c.hi - c.lo) / 2;
+    return c.period > 0 ? m + a * Math.sin((2 * Math.PI * t) / c.period) : m;
+  }
+  _musicTime(t) {
+    const c = this.tempoCurve;
+    if (!c) return t;
+    const m = (c.lo + c.hi) / 2, a = (c.hi - c.lo) / 2;
+    if (!(c.period > 0) || a === 0) return m * t;
+    return m * t - ((a * c.period) / (2 * Math.PI)) * Math.cos((2 * Math.PI * t) / c.period);
+  }
+  // The synced time at which musical time reaches `tau` (Newton, from now).
+  _wallAt(tau) {
+    if (!this.tempoCurve) return tau;
+    const now = this._now();
+    let t = now + (tau - this._musicTime(now)) / this._rate(now);
+    for (let i = 0; i < 3; i++) t -= (this._musicTime(t) - tau) / this._rate(t);
+    return t;
+  }
+
   // ── Multi-track melody scheduler (absolute UTC time) ──────────────────────
   // Each channel/track derives its CURRENT note from the global synced clock
   // (this._now()), so all clients are phase-locked and notes align with Ns timers
@@ -5334,7 +5364,9 @@ class KidLisp {
   // resumes at the correct absolute note. Called once per frame from sim().
   updateMelodies(api) {
     this._syncClock(api); // refresh synced-time offset from the AC authority
-    const now = this._now();
+    const wall = this._now();
+    this._rateNow = this._rate(wall);
+    const now = this._musicTime(wall); // melodies run on musical time (tempo)
     for (const [, ms] of this.melodies) this._advanceMelody(api, ms, now);
   }
 
@@ -5376,10 +5408,14 @@ class KidLisp {
   // on its sample whenever the frame that sent it fell. Times are absolute
   // synced ms; `origin + now` is this track's absolute now. Onsets at or past
   // `limit` belong to the next chunk of a `>` sequence and are left to it.
-  _selectNote(api, ms, st, notes, now, origin = 0, limit = Infinity, horizon = origin + now + this._lookahead(), current = true) {
+  _selectNote(api, ms, st, notes, now, origin = 0, limit = Infinity, horizon = origin + now + this._lookahead() * (this._rateNow || 1), current = true) {
     if (!notes || notes.length === 0) return;
     this._timeline(st, notes);
     if (st._loopMs <= 0) return;
+    if (st._tempoEpoch !== this._tempoEpoch) {
+      st._tempoEpoch = this._tempoEpoch;
+      st._lastStart = undefined;
+    }
     this._warm(api, st, notes);
     const pos = ((now % st._loopMs) + st._loopMs) % st._loopMs;
     let idx = 0;
@@ -5408,7 +5444,7 @@ class KidLisp {
         // A late onset (a resumed tab, a stalled frame) still sounds unless
         // it is well into its slot; `at` is the local wall-clock to be heard at.
         const slotMs = (notes[k].duration || 1) * MELODY_BASE_MS;
-        const local = start - offset;
+        const local = this._wallAt(start) - offset;
         this._playNote(api, notes[k], false, local + Math.min(80, slotMs / 2), this.execution ? undefined : local);
       }
       if (++k === notes.length) {
@@ -5517,7 +5553,7 @@ class KidLisp {
     }
     const seg = ms._seqTimeline[si];
     if (seg.loopMs <= 0) return;
-    const horizon = now + this._lookahead();
+    const horizon = now + this._lookahead() * (this._rateNow || 1);
     const play = (seq, local, chunkStart, loopMs, current = true) => {
       if (!seq) return;
       const limit = chunkStart + loopMs;
@@ -5532,7 +5568,7 @@ class KidLisp {
     const chunkStart = now - local;
     const chunkEnd = chunkStart + seg.loopMs;
     play(ms.currentSequenceState, local, chunkStart, seg.loopMs);
-    if (chunkEnd - now < this._lookahead()) {
+    if (chunkEnd - now < this._lookahead() * (this._rateNow || 1)) {
       const ni = inSeg - local + seg.loopMs < seg.segMs ? si : (si + 1) % seqs.length;
       play(stateFor(ni), 0, chunkEnd, ms._seqTimeline[ni].loopMs, false);
     }
@@ -5575,10 +5611,14 @@ class KidLisp {
     const sample = type === "sample" || type === "stample";
     if (preloadOnly && !glyph && !sample) return;
     const tone = this.noteToTone(note, noteData.octave);
-    const sonicMs =
-      (noteData.sonicDuration != null
+    // A faster tempo shortens each note. A sung glyph is rendered per length,
+    // so its length moves in 50 ms steps rather than every frame.
+    const rate = this.tempoCurve ? this._rateNow || 1 : 1;
+    let sonicMs =
+      ((noteData.sonicDuration != null
         ? noteData.sonicDuration
-        : noteData.duration || 1) * MELODY_BASE_MS;
+        : noteData.duration || 1) * MELODY_BASE_MS) / rate;
+    if (rate !== 1 && glyph) sonicMs = Math.max(50, Math.round(sonicMs / 50) * 50);
     const volume = noteData.volume ?? 0.8;
     if (glyph || sample) {
       if (!api.sound.enabled?.()) return;
@@ -8334,7 +8374,28 @@ class KidLisp {
         // `(clock)` returns the synced AC-authority UTC ms.
         if (args.length > 0) return this.runMelody(api, args);
         this._syncClock(api);
-        return this._now();
+        return this._musicTime(this._now()); // (with `tempo`, the music's own time)
+      },
+      // 🎚️ `(tempo r)`: r times as fast. `(tempo lo hi seconds)`: the rate sways
+      // between lo and hi once every `seconds`, by itself. It moves the clock
+      // melodies and `(clock)` together, the same on every screen.
+      tempo: (api, args = [], env) => {
+        const n = args.map((a) => numArg(api, env, a, NaN));
+        const clamp = (v) => Math.max(0.1, Math.min(8, v));
+        let curve = null;
+        if (n.length === 0 || !Number.isFinite(n[0])) curve = null;
+        else if (n.length >= 3 && Number.isFinite(n[1]) && n[2] > 0) {
+          curve = { lo: clamp(Math.min(n[0], n[1])), hi: clamp(Math.max(n[0], n[1])), period: n[2] * 1000 };
+        } else curve = { lo: clamp(n[0]), hi: clamp(n[0]), period: 0 };
+        const key = JSON.stringify(curve);
+        if (key !== this._tempoKey) {
+          // Musical time jumps when the curve changes; every track starts
+          // counting its onsets afresh from there.
+          this._tempoKey = key;
+          this._tempoEpoch = (this._tempoEpoch || 0) + 1;
+          this.tempoCurve = curve;
+        }
+        return this._rate(this._now());
       },
       // 🎯 Performance monitoring functions (singleton behavior)
       perf: (api, args = []) => {
