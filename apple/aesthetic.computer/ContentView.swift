@@ -993,8 +993,8 @@ struct ContentView_Previews: PreviewProvider {
 import CryptoKit
 import IOKit.ps
 
-// Appears on the particular window being observed or operated through an agent tool.
-@MainActor private final class AgentActivity: NSView {
+// One native title-bar accessory and one chime per burst of remote activity.
+@MainActor private final class AgentActivity: NSTitlebarAccessoryViewController {
     private var pending = 0
     private var hide: DispatchWorkItem?
     private static let tone: NSSound? = {
@@ -1017,31 +1017,25 @@ import IOKit.ps
         return NSSound(data: wav)
     }()
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func loadView() {
+        let icon = NSImageView(frame: NSRect(x: 0, y: 0, width: 30, height: 20))
+        icon.image = NSApp.applicationIconImage
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.toolTip = "Remote activity"
+        icon.setAccessibilityElement(true)
+        icon.setAccessibilityLabel("Remote activity in Aesthetic Computer")
+        view = icon
+    }
 
     static func begin(in web: WKWebView) -> () -> Void {
+        guard let window = web.window else { return {} }
         let cue: AgentActivity
-        if let existing = web.subviews.compactMap({ $0 as? AgentActivity }).first {
+        if let existing = window.titlebarAccessoryViewControllers.compactMap({ $0 as? AgentActivity }).first {
             cue = existing
         } else {
-            cue = AgentActivity(frame: web.bounds)
-            cue.autoresizingMask = [.width, .height]
-            cue.wantsLayer = true
-            cue.layer?.borderWidth = 2
-            cue.layer?.borderColor = NSColor.systemCyan.cgColor
-            let icon = NSImageView(image: NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "Agent active") ?? NSImage())
-            icon.contentTintColor = .white
-            icon.wantsLayer = true
-            icon.layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.9).cgColor
-            icon.layer?.cornerRadius = 4
-            icon.translatesAutoresizingMaskIntoConstraints = false
-            cue.addSubview(icon)
-            NSLayoutConstraint.activate([
-                icon.topAnchor.constraint(equalTo: cue.topAnchor, constant: 2),
-                icon.centerXAnchor.constraint(equalTo: cue.centerXAnchor),
-                icon.widthAnchor.constraint(equalToConstant: 24), icon.heightAnchor.constraint(equalToConstant: 18)
-            ])
-            web.addSubview(cue, positioned: .above, relativeTo: nil)
+            cue = AgentActivity()
+            cue.layoutAttribute = .right
+            window.addTitlebarAccessoryViewController(cue)
             _ = tone?.play()
         }
         cue.hide?.cancel()
@@ -1049,7 +1043,11 @@ import IOKit.ps
         return {
             cue.pending -= 1
             guard cue.pending == 0 else { return }
-            let hide = DispatchWorkItem { [weak cue] in cue?.removeFromSuperview() }
+            let hide = DispatchWorkItem { [weak window, weak cue] in
+                guard let window, let cue,
+                      let index = window.titlebarAccessoryViewControllers.firstIndex(where: { $0 === cue }) else { return }
+                window.removeTitlebarAccessoryViewController(at: index)
+            }
             cue.hide = hide
             DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: hide)
         }
