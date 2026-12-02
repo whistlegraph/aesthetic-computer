@@ -21,7 +21,8 @@ async function reel(t, count = 20, deferPosters = false, objectSource = null, de
   });
   const m = await import(`../public/aesthetic.computer/lib/mime-reel.mjs?test=${Math.random()}`);
   const jumps = [], warmed = [], callbacks = [];
-  m.start({send() {}, needsPaint() {}, preload: async address => { warmed.push(address); return objectSource; },
+  const turns = [];
+  m.start({send(message) { if (message.content?.type === "mime:sheet:turn") turns.push(message.content.direction); }, needsPaint() {}, preload: async address => { warmed.push(address); return objectSource; },
     jump(address, ready) { jumps.push(address); callbacks.push(ready); if (!deferJumps || jumps.length === 1) ready(); }});
   const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
@@ -33,7 +34,7 @@ async function reel(t, count = 20, deferPosters = false, objectSource = null, de
   m.draw($); loaded(); writes.length = 0;
   const step = (ms = 16) => { now += ms; if (m.busy()) m.draw($, overlays); };
   const settle = () => { for (let i = 0; i < 60; i++) step(); };
-  return {m, jumps, callbacks, warmed, posters, loaded, step, settle, flush, $, overlays, writes, releasePosters};
+  return {m, jumps, turns, callbacks, warmed, posters, loaded, step, settle, flush, $, overlays, writes, releasePosters};
 }
 
 // Node may not expose this browser API.
@@ -65,6 +66,26 @@ test('trackpad momentum settles one card and a fresh gesture advances again', as
   r.step(160);
   r.m.scroll({y: 60}); r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2']);
+});
+
+test('a short trackpad flick turns once, and only a committed turn requests a sound', async t => {
+  const r = await reel(t);
+  assert.deepEqual(r.turns, []);
+  r.m.scroll({ y: 8 });
+  r.step(12);
+  r.m.scroll({ y: 10 });
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0', '$c1']);
+  r.loaded();
+  r.m.pen({ name: 'touch', x: 4, y: 40, isPrimary: true }, () => {});
+  r.m.pen({ name: 'draw', x: 4, y: 52, isPrimary: true }, () => {});
+  r.step(150);
+  r.m.pen({ name: 'lift', x: 4, y: 52, isPrimary: true }, () => {});
+  r.settle();
+  assert.deepEqual(r.turns, [1]);
+  r.m.key({ name: 'keyboard:down', key: 'PageUp' });
+  r.settle();
+  assert.deepEqual(r.turns, [1, -1]);
 });
 
 test('a short drag cancels and a subsequent flick advances', async t => {

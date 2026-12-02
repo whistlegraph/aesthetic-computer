@@ -1521,6 +1521,29 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     send({ type: "gpu-frame-unavailable" });
     renderer?.destroy();
   }
+  let reelMeterCanvas;
+  function presentReelMeter({ reelMeter: meter, width, height }) {
+    if (!fpsHud.on) {
+      reelMeterCanvas?.remove();
+      reelMeterCanvas = undefined;
+      return;
+    }
+    if (!meter || !width || !height) return; // Keep the last sample during a card load.
+    if (!reelMeterCanvas) {
+      reelMeterCanvas = document.createElement("canvas");
+      reelMeterCanvas.dataset.type = "reel-meter";
+      reelMeterCanvas.style.cssText = "position:absolute;pointer-events:none;image-rendering:pixelated;z-index:20";
+    }
+    if (reelMeterCanvas.parentNode !== wrapper) wrapper.append(reelMeterCanvas);
+    const c = reelMeterCanvas;
+    if (c.width !== meter.width) c.width = meter.width;
+    if (c.height !== meter.height) c.height = meter.height;
+    c.style.left = (100 * meter.left / width) + "%";
+    c.style.top = (100 * meter.top / height) + "%";
+    c.style.width = (100 * meter.width / width) + "%";
+    c.style.height = (100 * meter.height / height) + "%";
+    c.getContext("2d").putImageData(new ImageData(meter.pixels, meter.width, meter.height), 0, 0);
+  }
   let reelPreviewCanvas;
   function presentReelPreview(content) {
     const reveal = content.reelGpuReveal;
@@ -4971,6 +4994,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   let reelOpen = !reelHosted;
   let reelPlaying = !reelHosted;
   let reelReady = false;
+  if (reelMode) {
+    // AppKit uses this same AC cursor. Keep a single pointer as cards change.
+    const style = document.createElement("style");
+    style.textContent = '@media (any-pointer:fine) { html, body, body * { cursor:url("/aesthetic.computer/cursors/precise.svg") 12 12,crosshair !important } }';
+    document.head.append(style);
+  }
   let reelDownY = null;
   let reelPull = null;
   const toSheet = (message) => {
@@ -5005,6 +5034,23 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (message.type === "mime:sheet:ready") {
       reelReady = true;
       reelPlayback();
+    }
+    if (message.type === "mime:sheet:turn") {
+      if (!reelPlaying || !masterVolume || audioContext?.state !== "running" || !speakerGain) return;
+      const now = audioContext.currentTime;
+      const tone = audioContext.createOscillator(), gain = audioContext.createGain();
+      const forward = message.direction > 0;
+      tone.type = "sine";
+      tone.frequency.setValueAtTime(forward ? 420 : 590, now);
+      tone.frequency.exponentialRampToValueAtTime(forward ? 590 : 420, now + 0.042);
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(0.055 * masterVolume, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+      tone.connect(gain).connect(speakerGain);
+      tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+      tone.start(now);
+      tone.stop(now + 0.06);
+      return;
     }
     if (message.type === "mime:sheet:pull") return reelStartPull();
     if (message.type === "mime:sheet:wheel")
@@ -21351,7 +21397,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
     }
 
-    if (reelMode) presentReelPreview(content);
+    if (reelMode) {
+      presentReelPreview(content);
+      presentReelMeter(content);
+    }
     pixelsDidChange = content.paintChanged || false;
     if (!content.gpuFrame && gpuFrameCanvas.style.display !== "none") gpuFrameCanvas.style.display = "none";
     if (window.acNativeWindowColor && content.windowColor) {
@@ -22489,7 +22538,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         hadVectorOverlay = false;
       }
 
-      pen?.render(uiCtx, canvasRect); // ️ 🐭 Draw the cursor.
+      if (!reelMode || pen?.pointers[1]?.device !== "mouse") pen?.render(uiCtx, canvasRect); // ️ 🐭 Draw the cursor.
 
       // Show the spinner on any piece other than the first, and never
       // on the prompt.

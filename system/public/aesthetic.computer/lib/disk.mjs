@@ -2755,7 +2755,7 @@ let videoSwitching = false;
 let preloadPromises = {};
 let inFocus;
 const frameChart = createFrameChart();
-const fpsHud = { on: false, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
+const fpsHud = { on: false, reelPaintAt: -Infinity, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
 
 // ⏱️ Where the worker's time goes, for the fps HUD: each second, how much of
 // it the worker was busy (every message, timed where it arrives) and how long
@@ -11253,7 +11253,7 @@ async function makeFrame({ data: { type, content } }) {
     globalThis.MIME_MODE = content.mime === true && content.noauth === true;
     // 🎞️ The mime feed as one runtime: cards are pieces, swiped between here.
     if (globalThis.MIME_MODE && content.reel === true && !reel) {
-      import("./mime-reel.mjs?v=live-6").then((module) => {
+      import("./mime-reel.mjs?v=live-7").then((module) => {
         reel = module;
         const reelJump = (to, jumped) => {
           // The feed can arrive before the initial slot has booted. Starting
@@ -15199,6 +15199,7 @@ async function makeFrame({ data: { type, content } }) {
       // Note: Always marked false on a disk's first frame.
 
       let painted = false;
+      let reelMeter;
       let dirtyBox;
 
       // Render a thumbnail instead of the piece.
@@ -15504,11 +15505,22 @@ async function makeFrame({ data: { type, content } }) {
             fpsHud.box = box.join();
             send({ type: "fps:hud:box", content: box });
           }
-          const color = (value, alpha = 1) => ink(value >> 16, (value >> 8) & 255, value & 255, Math.round(alpha * 255));
-          frameChart.draw({
-            box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(left + x, top + y, w, h),
-            text: (value, x, y, c) => color(c).write(value, { x: left + x, y: top + y }, undefined, undefined, false, "MatrixChunky8"),
-          }, fit.rows, fit);
+          const drawChart = (paintInk, x0, y0) => {
+            const color = (value, alpha = 1) => paintInk(value >> 16, (value >> 8) & 255, value & 255, Math.round(alpha * 255));
+            frameChart.draw({
+              box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(x0 + x, y0 + y, w, h),
+              text: (value, x, y, c) => color(c).write(value, { x: x0 + x, y: y0 + y }, undefined, undefined, false, "MatrixChunky8"),
+            }, fit.rows, fit);
+          };
+          if (reel) {
+            // The meter belongs to the viewport. Keep its pixels out of card snapshots.
+            const now = performance.now();
+            if (now - fpsHud.reelPaintAt >= 100) {
+              const image = $api.painting(fit.width, fit.height, p => drawChart(p.ink, 0, 0));
+              reelMeter = { left, top, width: fit.width, height: fit.height, pixels: image.pixels };
+              fpsHud.reelPaintAt = now;
+            }
+          } else drawChart(ink, left, top);
         }
 
         // const piece = $api.slug?.split("~")[0];
@@ -16419,6 +16431,7 @@ async function makeFrame({ data: { type, content } }) {
 
       // Return frame data back to the main thread.
       let sendData = { width: screen.width, height: screen.height };
+      if (reelMeter) sendData.reelMeter = reelMeter;
       if (inputLatencySequence !== undefined) sendData.inputLatencySequence = inputLatencySequence;
       if (platform.Aesthetic && platform.MacOS) {
         sendData.windowColor = nativeWindowWipe && nativeWindowWipe.slug === $commonApi.slug

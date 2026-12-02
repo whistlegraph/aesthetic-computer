@@ -43,7 +43,7 @@ export function observe(overlays, screen) {
 const MEDIA = [23, 21, 38, 255]; // mime's dark media colour
 const SLOP = 10; // px of movement before a press says what it is
 const HOLD = 180; // ms a still press waits before it belongs to the piece
-const COMMIT = 0.5; // of the screen: past halfway the trip finishes
+const COMMIT = 0.38; // screens of deliberate travel to commit a card
 const FLICK = 0.0009; // screens per ms that also finish a trip...
 const FLICK_MIN = 0.06; // ...once it has gone at least this far
 const REVEAL = 180; // ms to blend a preview into its first live frames
@@ -187,6 +187,7 @@ function toCard(post) {
 function go(i, first = false, preview = null) {
   const card = cards[i];
   if (!card) return;
+  if (!first && open && i !== index) post({ type: "mime:sheet:turn", direction: Math.sign(i - index) });
   index = i;
   offset = goal = 0;
   toward = 0;
@@ -439,6 +440,7 @@ export function scroll(content) {
   if (Math.abs(dx) > Math.abs(dy) || !dy) return false;
   const now = performance.now();
   const mag = Math.abs(dy), sign = Math.sign(dy);
+  const elapsed = now - lastWheelAt;
   if (now - lastWheelAt > WHEEL_REST) wheelCommitted = false;
   // 🤏 A fresh flick inside the last one's momentum: a tail only ever fades,
   // so a move well above the one before it, or one that turns round, is the
@@ -468,9 +470,14 @@ export function scroll(content) {
   wheel.travel += dy;
   follow(wheel.travel);
   clearTimeout(wheel.timer);
-  if (Math.abs(offset) >= (lastH || 1) * COMMIT) {
+  const fraction = offset / (lastH || 1);
+  const fast = elapsed > 0 && elapsed < 64 && Math.abs(fraction) >= 0.16 &&
+    sign === Math.sign(fraction) && mag / Math.max(8, elapsed) / (lastH || 1) > FLICK;
+  if (Math.abs(fraction) >= COMMIT || fast) {
     wheelCommitted = true;
-    endWheel();
+    clearTimeout(wheel.timer);
+    wheel = null;
+    release(fast ? dy / Math.max(8, elapsed) : 0);
     return true;
   }
   wheel.timer = setTimeout(() => endWheel(), WHEEL_REST);
