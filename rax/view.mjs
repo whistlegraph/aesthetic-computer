@@ -1775,11 +1775,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       quad(rim(a, 1), rim(b, 1), rim(b, .91), rim(a, .91), 0x81d9e4);
     }
   });
-  // 〰️ The tower's own waveform (2026-12-02, @jeffrey: "can the raxradio tower show actual waveforms … entering the tower … then get transmitted out from speaker"): a scope on the radio's face, the same trace climbing the mast, and each ring that leaves the needle carrying the shape it left with.
+  // 〰️ The tower's own waveform (2026-12-02, @jeffrey: "can the raxradio tower show actual waveforms … entering the tower … then get transmitted out from speaker"): the live trace falls from the sky into the needle (below), and each ring that leaves the needle carries the shape it left with.
   const waveBit = model(({ box }) => box(0, 0, 0, .045, .045, .045, 0x81d9e4, 0x81d9e4, 0x81d9e4));
   const waveHot = model(({ box }) => box(0, 0, 0, .045, .045, .045, 0xffd485, 0xffd485, 0xffd485));
   const stationWaves = [];
   let waveAt = -Infinity;
+  const skySlices = []; // (the live waveform on its way down to the needle)
+  let sliceAt = -Infinity;
   const rackDoor = model(({ box }) => box(0, 0, 0, .84, .06, 1.36, 0x798599, 0x485363, 0x556676));
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
@@ -3902,14 +3904,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         stationWaves.push({ start: now, reach: 2.5 + stationLevel * 4, wave: stationWave && Array.from(stationWave) });
         waveAt = now;
       }
-      if (stationWave) {
-        const n = stationWave.length;
-        // In: the scope across the radio's face, then up the mast to the needle.
-        for (let i = 0; i < n; i++) {
-          const v = stationWave[i];
+      // In, live from the sky (2026-12-02, @jeffrey: "coming in from the top of the tower … not on like a little screen … live from the sky"): each slice of what the station is playing starts high over the needle and falls into its tip, narrowing and turning as it comes, so the column reads as one signal spiralling down.
+      const SKY = 11, FALL_MS = 1300, STEP = 2;
+      while (skySlices.length && now - skySlices[0].at >= FALL_MS) skySlices.shift();
+      if (stationWave && now - sliceAt >= 90) { skySlices.push({ at: now, wave: Array.from(stationWave) }); sliceAt = now; }
+      for (const slice of skySlices) {
+        const age = (now - slice.at) / FALL_MS, n = slice.wave.length;
+        const y = needleTip + SKY * (1 - age) ** 1.4, half = .12 + 1.5 * (1 - age), turn = age * Math.PI * 1.5, c = Math.cos(turn), s = Math.sin(turn);
+        for (let i = 0; i < n; i += STEP) {
+          const v = slice.wave[i];
           if (!Number.isFinite(v)) continue;
-          draw(waveHot, sx - .38 + .76 * i / (n - 1), sy - .05 + v * .2, sz - .25, 0, 0, 1, 0, false);
-          draw(waveBit, sx + v * .35, sy + .35 + (needleTip - sy - .35) * i / (n - 1), sz, 0, 0, 1, 0, false);
+          const u = half * (2 * i / (n - 1) - 1);
+          draw(age > .85 ? waveHot : waveBit, sx + c * u, y + v * .5 * (1 - age * .5), sz + s * u, 0, 0, 1 + 2 * (1 - age), 0, false);
         }
       }
       // Out: each ring spreads from the needle with the waveform it was sent with, flattening as it goes.
@@ -3926,8 +3932,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const rack = items?.find(it => it.rack != null)?.rack ?? 1;
       const open = Math.max(0, Math.min(1, rack / .22, (1 - rack) / .16));
       for (const side of [-1, 1]) draw(rackDoor, side * (.43 + .83 * open), .085, 0);
-    } else if (stationWaves.length) {
+    } else if (stationWaves.length || skySlices.length) {
       stationWaves.length = 0;
+      skySlices.length = 0;
       waveAt = -Infinity;
     }
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
