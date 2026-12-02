@@ -2219,7 +2219,8 @@ function connect(adopt = null) {
   const account = accountExpected() ? accountToken() : null;
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(account && (droneWanted || addressVisit) ? { drone: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
   unseat();
-  flightStarted = sheetOpen && !held ? performance.now() : null;
+  // Entering from the paper already has a camera flight into the roof.
+  flightStarted = sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
   flightLanded = null;
   notice = held ? '' : 'CONNECTING';
   // 🚶 Walking over a seam you are still you and the line is still the line:
@@ -5994,7 +5995,7 @@ function step(now, xr) {
     flash: escFlash,
     shotFlashes: now - (shotFlashes.at(-1)?.at ?? -Infinity) < 300 ? shotFlashes : [],
     legend: sheetOpen && sheetShown && seat >= 0 && legendShown(),
-    corner: sheetOpen && !down && !film,
+    corner: sheetOpen && sheetShown && !down && !film,
     screens: sceneScreens,
     screenPrograms,
     notepatVoices: notepatScreen.voices,
