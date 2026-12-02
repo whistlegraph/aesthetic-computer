@@ -15,7 +15,8 @@ await once(room.server, 'listening');
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu'] });
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(25000);
+  page.on('pageerror', e => console.error(e.message));
   let exporters = 0;
   page.on('worker', worker => { if (worker.url().includes('/demo-camera.mjs')) exporters++; });
   await page.addInitScript(() => {
@@ -55,13 +56,6 @@ try {
   assert.equal(await page.evaluate(() => window.gameCopies), 0);
   assert.equal(await page.evaluate(() => window.gpuReadbacks), 0);
   assert.equal(exporters, 0);
-  // The first preview is local. Delay the upload to prove a death can be
-  // viewed before it has a public code, without publishing test footage.
-  await page.route('**/video~rax-preview', route => route.fulfill({ contentType: 'text/html', body: `
-    <script>
-    addEventListener('message', event => { if(event.data.type === 'rax:replay') window.preview = event.data.preview; });
-    parent.postMessage({type:'rax:replay-ready'}, '*');
-    </script>` }));
   let uploaded, release;
   const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/presigned-upload-url/zip/**', route => route.fulfill({
@@ -80,22 +74,42 @@ try {
     return route.fulfill({ json: { code: 'test-death' } });
   });
   room.rooms.get(STAGE).match.damage(seat, 1000, -1);
-  const player = page.frameLocator('iframe[title="Scrubbable death replay"]');
-  await player.locator('body').waitFor();
-  const embedded = page.frames().find(f => f.url().includes('video~rax-preview'));
-  await embedded.waitForFunction(() => window.preview?.size > 0);
+  await page.waitForFunction(() => !raxDebug().alive && raxDebug().wristBounds && raxDebug().wristVideo?.frame && window.raxReplayAt);
+  assert.equal(await page.locator('iframe[title="Scrubbable death replay"], [aria-label="Death replay"]').count(), 0);
+  assert.equal(posts, 0);
+  await page.keyboard.press('Space');
+  const paused = await page.evaluate(() => raxDebug().wristVideo.progress);
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => raxDebug().wristVideo.progress), paused);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(p => raxDebug().wristVideo.progress !== p, paused);
+  const touch = await page.context().newCDPSession(page);
+  const finger = async (type, x, y) => {
+    const r = await page.evaluate(() => raxDebug().wristBounds);
+    await touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: r.x + x*r.w, y: r.y + y*r.h }] });
+  };
+  await page.waitForFunction(() => raxDebug().alive && raxDebug().wristBounds);
+  await finger('touchStart', .35, .925);
+  await finger('touchMove', .59, .925);
+  await page.waitForFunction(() => raxDebug().wristVideo.rate === 0 && raxDebug().wristVideo.progress > .52);
+  await finger('touchEnd');
+  await finger('touchStart', .8, .45);
+  await finger('touchMove', .4, .45);
+  await finger('touchMove', .16, .45);
+  await finger('touchEnd');
+  await page.waitForFunction(() => raxDebug().wristVideo.rate < -.05 && raxSfx.clipPlay?.rate < 0);
   assert.equal(posts, 0);
   release();
-  const qr = page.getByRole('link', { name: 'Open tape !test-death' });
-  await qr.waitFor();
-  assert.equal(await qr.getAttribute('href'), 'https://aesthetic.computer/!test-death');
+  await page.waitForFunction(() => raxDebug().wristVideo?.code === 'test-death');
   assert.equal(posts, 1);
   assert.equal(exporters, 1);
   assert.equal(uploaded.toString('ascii', 0, 2), 'PK');
   assert.equal(await page.evaluate(() => window.gameCopies), 0);
-  await embedded.evaluate(() => parent.postMessage({type:'rax:replay-back'}, '*'));
-  await page.locator('iframe[title="Scrubbable death replay"]').waitFor({ state: 'detached' });
-  console.log('Death opened a local tape, posted once as its player and showed its QR.');
+  if (process.env.RAX_WRIST_SCREENSHOT) await page.screenshot({ path: process.env.RAX_WRIST_SCREENSHOT });
+  await finger('touchStart', .065, .915);
+  await finger('touchEnd');
+  await page.waitForFunction(() => !raxDebug().wristOpen);
+  console.log('Death stayed in 3D. The wrist video paused, sought, scratched in reverse, posted once and returned to play.');
 } finally {
   await browser.close();
   await room.close();

@@ -261,14 +261,32 @@ export class Sfx {
   playClip(clip, seconds, rate, key) {
     const a = this.audio, offset = clip.before + seconds;
     if (!this.audible() || !this.ready || offset < 0 || offset >= clip.buffer.duration) { this.stopClip(); return false; }
-    if (this.clipPlay?.key === key && Math.abs(this.clipPlay.offset + (a.currentTime - this.clipPlay.at) * rate - offset) < .12) return true;
+    if (Math.abs(rate) < .015) { this.stopClip(); return true; }
+    const playing = this.clipPlay;
+    if (playing?.key === key && Math.sign(playing.rate) === Math.sign(rate)) {
+      const heard = playing.offset + (a.currentTime - playing.at) * playing.rate;
+      if (Math.abs(heard - offset) < .075) {
+        playing.source.playbackRate.value = Math.abs(rate);
+        Object.assign(playing, { offset: heard, at: a.currentTime, rate });
+        return true;
+      }
+    }
     this.stopClip();
+    if (rate < 0 && !clip.reversed) {
+      const b = clip.buffer;
+      clip.reversed = a.createBuffer(b.numberOfChannels, b.length, b.sampleRate);
+      for (let ch = 0; ch < b.numberOfChannels; ch++) {
+        const dest = clip.reversed.getChannelData(ch);
+        dest.set(b.getChannelData(ch)); dest.reverse();
+      }
+    }
     const source = a.createBufferSource();
-    source.buffer = clip.buffer; source.playbackRate.value = rate;
+    source.buffer = rate < 0 ? clip.reversed : clip.buffer;
+    source.playbackRate.value = Math.abs(rate);
     source.connect(this.mix);
-    source.start(0, offset);
+    source.start(0, rate < 0 ? Math.max(0, clip.buffer.duration - offset - 1 / clip.buffer.sampleRate) : offset);
     this.monitor.gain.setTargetAtTime(.18, a.currentTime, .025);
-    this.clipPlay = { key, source, offset, at: a.currentTime };
+    this.clipPlay = { key, source, offset, at: a.currentTime, rate };
     return true;
   }
   stopClip() {

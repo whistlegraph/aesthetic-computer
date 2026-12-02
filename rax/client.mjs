@@ -29,7 +29,7 @@ import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLift
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
-import { openReelPlayer } from './reel-player.mjs';
+import { wristVideo } from './reel-player.mjs';
 import { deathCuts, prepareDeathTape, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
@@ -1829,6 +1829,7 @@ if (query.has('debug'))
     forward: view.aimForward(),
     floorAim,
     corrections: { ...corrections },
+    wristBounds: view.wristBounds(), wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPoint: wristCursor, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
@@ -2113,7 +2114,7 @@ function tendWarm() {
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false) {
   sfx.quiet();
-  replayLog = []; replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
+  replayLog = []; pendingDeaths.clear(); replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
   history = [];
   hop = null;
   pending = [];
@@ -2534,7 +2535,10 @@ function connect(adopt = null) {
     replayLog.push(tapeFrame);
     if (replayLog.length > 380) replayLog.shift();
     // 🎞️ (The replay keeps its own: what the room said up to the death and a moment past it, and nothing after. The log goes on forgetting its oldest, and a replay read from it lost its beginning a little more each time round, then stopped being shown at all: 2026-11-28.)
-    if (replay?.log && !replay.full) { replay.log.push(tapeFrame); if (data.tick >= replay.tick + REPLAY_ON * HZ + 2) replay.full = true; }
+    for (const tape of pendingDeaths) {
+      if (!tape.full) tape.log.push(tapeFrame);
+      if (data.tick >= tape.tick + REPLAY_ON * HZ + 2) tape.full = true;
+    }
     if (Array.isArray(data.stains)) stains = data.stains;
     creatures.receive(data.heads, data.tick, simAt);
     playback.receive(data.tick, simAt);
@@ -2566,7 +2570,10 @@ function connect(adopt = null) {
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
         wristOut = false; wristEntry = null;
         replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.slice(), full: false };
-        showDeathTape(replay);
+        replay.held = true;
+        replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
+        wristTab = 'replay';
+        pendingDeaths.add(replay);
       }
       if (currentDecals && !Array.isArray(data.stains) && event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot' && event.seat === seat && seat >= 0) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
@@ -2661,7 +2668,7 @@ function connect(adopt = null) {
     prediction = null;
     resetPrediction = false;
     pending = [];
-    replayLog = []; replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
+    replayLog = []; pendingDeaths.clear(); replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
     history = [];
     presentation.reset(null);
     playback.reset();
@@ -3174,7 +3181,13 @@ canvas.addEventListener('pointerdown', (e) => {
   if ((replay?.held && !replay.whole) || (deckOut() && touch.scheme === 'tap')) {
     e.preventDefault();
     const point = view.wristPoint(e.offsetX, e.offsetY);
-    if (point) { wristCursor = point; pressWrist(); } else stowDeck();
+    if (reelPointer !== null) return;
+    if (!point) { stowDeck(); return; }
+    wristCursor = point;
+    if (watchingDeath()) {
+      reelPointer = e.pointerId; canvas.setPointerCapture(e.pointerId);
+      reel.pointer('touch', point);
+    } else pressWrist();
     return;
   }
   if (downed() && !typing()) { e.preventDefault(); return; }
@@ -3208,6 +3221,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId === reelPointer) {
+    wristCursor = view.wristPoint(e.offsetX, e.offsetY, true) || wristCursor;
+    reel.pointer('draw', wristCursor); return;
+  }
   if (touchy(e) && !trackScreenFinger(e)) touch.move(e, canvas.clientWidth, canvas.clientHeight);
 });
 // The prompt and its room share an origin. Subscribe in the visible top-level page on phones.
@@ -3228,6 +3245,7 @@ function enablePhoneLook() {
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
+  if (e.pointerId === reelPointer) { endReelPointer(); return; }
   if (headsetTap?.id === e.pointerId) {
     const { mode } = headsetTap;
     headsetTap = null; headsetTappedAt = performance.now();
@@ -3243,6 +3261,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
+  if (e.pointerId === reelPointer) { endReelPointer('ui:cancel-interactions'); return; }
   if (headsetTap?.id === e.pointerId) headsetTap = null;
   if (!touchy(e)) return;
   endScreenFinger(e.pointerId, null);
@@ -3252,8 +3271,9 @@ canvas.addEventListener('pointercancel', (e) => {
   fingerSound(had);
   if (held && !held.act) pressKey('keyup', held.code, held.key);
 });
-canvas.addEventListener('lostpointercapture', e => endScreenFinger(e.pointerId, null));
+canvas.addEventListener('lostpointercapture', e => { if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  endReelPointer('ui:cancel-interactions');
   headsetTap = null;
   releaseXRContacts();
   for (const id of screenFingers.keys()) endScreenFinger(id, null);
@@ -3298,18 +3318,22 @@ function moveWristPointer(dx, dy, width, height) {
     x: clamp(wristCursor.x + dx * gain / (width * 0.32), -1, 1),
     y: clamp(wristCursor.y - dy * gain / (height * 0.22), -1, 1),
   };
+  if (reelPointer === 'mouse') reel.pointer('draw', wristCursor);
 }
 document.addEventListener('mousemove', (e) => {
   if (e.movementX || e.movementY) inputAt = performance.now(); // (a hand on the mouse: not idle)
   if (!locked()) {
     // A free mouse: remember where it is; the aim ray goes through it.
     const r = canvas.getBoundingClientRect();
-    if (deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
+    if (watchingDeath()) {
+      const point = view.wristPoint(e.clientX - r.left, e.clientY - r.top, reelPointer === 'mouse');
+      if (point) { wristCursor = point; if (reelPointer === 'mouse') reel.pointer('draw', point); }
+    } else if (deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
     mouseAt = { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() };
     return;
   }
   if (prompt.open) return;
-  if (downed()) return;
+  if (downed() && !deckOut()) return;
   if (performance.now() - mouseTakenAt < 120 || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
   if (deckOut()) { moveWristPointer(e.movementX, e.movementY, canvas.clientWidth, canvas.clientHeight); return; }
   // 🎯 The lens closed, the mouse turns the eye as much less as the stick does (2026-11-29: it did not, so at 2.5x a mouse was two and a half times as quick as the picture). Not at a screen gone in to, where the mouse is that screen's pointer.
@@ -3346,6 +3370,10 @@ document.addEventListener('keydown', (e) => {
     // 🗣️ M is push to talk and nothing else (2026-11-30, @jeffrey: "m wouldnt have any other use"): held, the Mac app listens for words, from the press so the first is not lost; let go (below), it stops. The meter itself is always up with the paper.
     if (!e.repeat) { micTalkAt = performance.now(); macMic.talk(true); }
     return;
+  }
+  if (watchingDeath() && e.code === 'Space' && !typing()) {
+    if (!e.repeat) reel.key(e);
+    e.preventDefault(); return;
   }
   if (!typing() && !e.repeat && ['Space', 'Enter', 'KeyF', 'KeyE'].includes(e.code) && downed()) { e.preventDefault(); return; }
   if (!typing() && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'KeyV' || e.code === 'KeyM')) {
@@ -3643,7 +3671,14 @@ document.addEventListener('keyup', (e) => {
 });
 document.addEventListener('mousedown', (e) => {
   if (wristControls()) {
-    if (e.button === 0 && deckOut() && !pressWrist()) stowDeck();
+    if (e.button === 0 && watchingDeath()) {
+      if (!locked()) {
+        const r = canvas.getBoundingClientRect(), point = view.wristPoint(e.clientX-r.left, e.clientY-r.top);
+        if (!point) { stowDeck(); return; }
+        wristCursor = point;
+      }
+      reelPointer = 'mouse'; reel.pointer('touch', wristCursor);
+    } else if (e.button === 0 && deckOut() && !pressWrist()) stowDeck();
     e.preventDefault();
     return;
   } // 📋 (on a wrist button it is that button) // 📟 (a click puts the deck away, and is not a shot)
@@ -3663,6 +3698,7 @@ document.addEventListener('mousedown', (e) => {
   // or the pad's build button, does.
 });
 document.addEventListener('mouseup', (e) => {
+  if (e.button === 0 && reelPointer === 'mouse') { endReelPointer(); return; }
   if (e.button === 0 && !panels.pinned) panels.release();
   if (e.button === 2) aimMouse = false;
 });
@@ -3860,8 +3896,8 @@ function shotDynamics() {
 // 🫳 A click or a key has no travel, but the gun's picture shows one all the same (2026-11-29, @jeffrey: "even when tap firing can we show the pressure curve … sawtooth"): each shot is drawn as a tooth, straight up to the full and down again over a fifth of a second, so the line is there to be seen and a pad's squeeze is known to exist.
 let clickCurve = [];
 const clickTooth = (now) => { clickCurve.push(Math.max(0, 1 - (now - lastShotAt) / 200)); if (clickCurve.length > 64) clickCurve.shift(); return clickCurve; };
-// 🎞️ The replay: `at` when this body went down and `tick` the room's tick then. REPLAY_WAIT after it, the REPLAY_BACK seconds before it are shown again, on to a little past the end, and round again while the body lies.
-const REPLAY_WAIT = 900, REPLAY_BACK = 2.6, REPLAY_ON = 0.35;
+// Recorded seconds on either side of a death.
+const REPLAY_BACK = 2.6, REPLAY_ON = 0.35;
 let replayPass = null, replayHeard = null; // (the pass now showing and its speed; the sounds already replayed in it)
 let replayLog = [], replay = null, stains = [], waveScore = null;
 // (A body in the replay is shown on its own steps, as it is live: the room takes a body's moves in bursts, several in one tick and none in the next, so by the room's ticks it stands and jumps, and a fall, a metre a tick, was seen to skip. Counted back from the step it died on, one step a tick, it goes as it went.)
@@ -3881,39 +3917,31 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
 let wristTab = 'front', wristPage = 0, matchStatus = '';
-let reelPanel, displayedTape;
-function closeReelPlayer() {
-  reelPanel?.close(); reelPanel = null;
-  if (displayedTape) displayedTape.dismissed = true;
-  displayedTape = null;
-  stowDeck();
-}
-function showDeathTape(tape) {
-  reelPanel?.close();
-  displayedTape = tape;
-  reelPanel = openReelPlayer(location.hostname.endsWith('aesthetic.computer') ? location.origin : 'https://aesthetic.computer', closeReelPlayer);
-  if (tape.preview) reelPanel.preview(tape.preview);
-  if (tape.posted) reelPanel.posted(tape.posted);
+const pendingDeaths = new Set();
+const reel = wristVideo(sfx, () => stowDeck(), tape => void saveReelTape(tape));
+const watchingDeath = () => !!replay?.held && !replay.whole;
+let reelPointer = null;
+function endReelPointer(name = 'lift') {
+  if (reelPointer === null) return;
+  reelPointer = null;
+  reel.pointer(name, wristCursor);
 }
 async function saveReelTape(tape) {
-  if (tape.saving || tape.posted) return;
+  if (!accountExpected() || tape.saving || tape.posted) return;
   tape.saving = true;
-  const panel = () => displayedTape === tape ? reelPanel : null;
+  tape.postError = null;
   try {
-    const signedIn = accountExpected();
     tape.file ||= await prepareDeathTape(tape, HZ, (tick, draw) => {
       const live = wornTape(tick, tape, null)?.live;
       if (!live?.me) throw Error('Replay camera unavailable');
       return view.exportTapeScene(live, draw);
-    }, bootRevision, blob => { tape.preview = blob; panel()?.preview(blob); }, signedIn);
-    if (!signedIn) { panel()?.status(''); return; }
-    panel()?.status('Posting tape…');
+    }, bootRevision);
     const token = await accountToken();
     tape.posted = await postTape(tape, { token, seconds: tape.cuts.reduce((n, c) => n + (c.end - c.start) / HZ / c.rate, 0) });
     tape.file = null;
-    panel()?.posted(tape.posted);
   } catch (error) {
-    panel()?.retry(error.message || 'Could not post tape', () => void saveReelTape(tape));
+    tape.postError = error.message || 'Could not post tape';
+    console.warn('Rax replay upload:', tape.postError);
   } finally { tape.saving = false; }
 }
 function wristButtons() {
@@ -3930,6 +3958,7 @@ const wristMenuPiece = wristPiece({ hover: slot => sfx.ringMove(slot), press: (i
 wristMenuPiece.boot();
 // What it shows now, and where the pointer is on it. → the piece, for the view
 function wristMenuNow() {
+  if (watchingDeath() && reel.active) return reel;
   const tab = replay?.held ? null : wristTab;
   const rows = [], history = tab === 'history' ? menuItems() : [];
   if (history.length) {
@@ -3954,12 +3983,11 @@ function wristMenuNow() {
 }
 // A button pressed (a click, or the use button on a pad): it does its thing and says it did. → true when the pointer was on one.
 function pressWrist() {
-  const death = replay?.held && !replay.whole;
+  if (watchingDeath()) { reel.pointer('touch', wristCursor); reel.pointer('lift', wristCursor); return true; }
   const was = wristPresses;
   wristMenuNow();
   wristPointer(wristMenuPiece, 'touch', wristCursor);
   wristPointer(wristMenuPiece, 'lift', wristCursor);
-  if (death && wristPresses === was) { stowDeck(); return true; }
   return wristPresses !== was;
 }
 // What a button of it does, by its id (the piece says which was pressed).
@@ -3969,7 +3997,7 @@ function wristAction(id) {
   if (id === 'download') { void saveReelTape(replay); return true; }
   if (id === 'back' && replay?.held && !replay.whole) { stowDeck(); return true; }
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
-  else if (hit.id === 'replay' && lastTape) { wristOut = false; replay = lastTape; replay.held = true; showDeathTape(replay); if (!replay.posted && accountExpected()) void saveReelTape(replay); }
+  else if (hit.id === 'replay' && lastTape) { wristOut = false; replay = lastTape; replay.held = true; if (!replay.posted && accountExpected()) void saveReelTape(replay); }
   else if (id === 'scores' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
   else if (debugClock && id.startsWith('rate:')) send({ type: 'debug-rate', rate: Number(id.slice(5)) });
   else if (id === 'game') { wristTab = 'game'; matchStatus = ''; }
@@ -3989,7 +4017,7 @@ const wristControls = () => !!wristEntry || deckOut();
 let wristXr = false; // (this frame is a headset's: step says)
 let wristHintUntil = 0;
 let deckStowedAt = -Infinity; // ⎋ (when Escape last put the deck away: that press is not Escape again)
-function stowDeck(byEscape = false) { sfx.stopClip(); wristEntry = null; if (replay?.held) replay = null; wristOut = false; wristHintUntil = 0; if (byEscape) deckStowedAt = performance.now(); }
+function stowDeck(byEscape = false) { endReelPointer('ui:cancel-interactions'); sfx.stopClip(); wristEntry = null; if (replay?.held) replay = null; wristOut = false; wristHintUntil = 0; if (byEscape) deckStowedAt = performance.now(); }
 function finishWristHold(now) {
   if (!wristEntry) return;
   if (now - wristEntry.at >= HOLD_MS.wrist) wristOut = true;
@@ -4088,63 +4116,52 @@ async function watchGame(fromWrist = false) {
     if (log.length < 30 || replay || seat < 0 || player?.alive === false) { if (log.length < 30) { matchStatus = 'match too short'; sfx.refuse(); } return; }
     if (fromWrist && (!wristOut || wristTab !== 'game')) return;
     wristOut = false;
-    replay = { at: performance.now() - REPLAY_WAIT, tick: log.at(-1).tick, log, full: true, held: true, whole: true, from: log[0].tick };
+    replay = { at: performance.now(), tick: log.at(-1).tick, log, full: true, held: true, whole: true, from: log[0].tick };
   } catch (e) { matchStatus = 'could not load match'; console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
 let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
 const LEAVES_TAPE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']); // (🚶 not the walking keys, since 2026-11-29, @jeffrey: "we should still be able to walk / move laterally with wasd / left stick … that way we could grab pickups": the wrist stays up while the body walks, as a watch is read on the move) // (Escape too, by its own line: it is spent on it)
 function replayTick(now) {
   replayPass = null;
-  const own = snapshot?.players?.[seat];
-  if (replay && !replay.whole && !replay.cuts && (replay.full || now - replay.at > 1200) &&
-      (replay.sound?.buffer || !replay.sound || now - replay.at > 1200)) {
-    replay.cuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
-    if (replay.cuts.length) { lastTape = replay; void saveReelTape(replay); }
+  for (const tape of pendingDeaths) {
+    if ((!tape.full || (tape.sound && !tape.sound.buffer)) && now - tape.at <= 1200) continue;
+    pendingDeaths.delete(tape);
+    tape.cuts = deathCuts(tape.log, tape.tick, HZ, REPLAY_BACK, REPLAY_ON);
+    if (tape.cuts.length) { lastTape = tape; void saveReelTape(tape); }
+    else if (replay === tape) stowDeck();
   }
-  if (replay && !replay.held && own?.alive && own.life !== replay.life && player?.life === own.life && player.alive) {
-    if (!replay.cuts) return null;
-    const playable = replay.cuts.length > 0;
-    lastTape = playable ? replay : null;
-    wristTab = playable ? 'replay' : 'front';
-    replay = playable && !lastTape.dismissed ? lastTape : null;
-    if (replay) { replay.held = true; replay.automatic = true; }
-    wristOut = !playable;
-  }
-  if (replay && (seat < 0 || (replay.held && player?.alive === false))) replay = null;
+  if (seat < 0) replay = null;
+  if (!watchingDeath() && reel.active) { endReelPointer('ui:cancel-interactions'); reel.stop(); }
   if (wristOut && (seat < 0 || player?.alive === false || dock)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
   // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
   if (deckOut() && seat >= 0 && now - deckSaid > 900) { deckSaid = now; send({ type: 'deck' }); }
-  if (reelPanel || !replay?.held || seat < 0) return null;
-  const since = now - replay.at - REPLAY_WAIT;
-  if (since < 0) return null;
-  // 📼 (A whole game goes straight through at its own speed, and round again, the camera going slowly round whoever it follows.)
-  if (replay.whole) {
-    const length = Math.max(1, replay.tick - replay.from), ticks = (since / 1000) * HZ;
-    replayPass = { n: 0, lap: Math.floor(ticks / length), rate: 1, orbit: 35 * Math.sin(since / 9000), boom: 7 };
-    return replay.from + (ticks % length);
+  if (!replay?.held || seat < 0) return null;
+  if (!replay.whole) {
+    const cuts = replay.cuts || replay.initialCuts;
+    if (!cuts?.length) return null;
+    replayPass = reel.sample(replay, cuts, HZ, now);
+    return replayPass.tick;
   }
-  // A recorded death cuts from the player's view at full speed to a tighter
-  // repeat of the impact. Both cuts follow the gameplay clock, including audio.
-  const cuts = replay.cuts;
-  if (!cuts?.length) return null;
-  const first = (cuts[0].end - cuts[0].start) / HZ;
-  const duration = first + (cuts[1].end - cuts[1].start) / (HZ * cuts[1].rate);
-  const t = (since / 1000) % duration, n = Number(t >= first), cut = cuts[n];
-  replayPass = { n, lap: Math.floor(since / 1000 / duration), rate: cut.rate, zoom: cut.zoom };
-  return cut.start + (t - (n ? first : 0)) * cut.rate * HZ;
+  const since = now - replay.at;
+  // 📼 (A whole game goes straight through at its own speed, and round again, the camera going slowly round whoever it follows.)
+  const length = Math.max(1, replay.tick - replay.from), ticks = (since / 1000) * HZ;
+  replayPass = { n: 0, lap: Math.floor(ticks / length), rate: 1, orbit: 35 * Math.sin(since / 9000), boom: 7 };
+  return replay.from + (ticks % length);
 }
 // 🐌 What was heard then is heard again, as slow as the pass (2026-11-29, @jeffrey: "replay sounds in slow motion that were playing"): each shot, hit, ricochet and kill the room told of is made again as the replay comes to its tick, lower and longer by the pass's speed (sfx.mjs `rate`).
 function replaySounds(again) {
   if (again === null || !replayPass || !replay) { replayHeard = null; sfx.stopClip(); return; }
   const key = `${replay.at}:${replayPass.lap}:${replayPass.n}`;
   if (replay.sound?.buffer && sfx.playClip(replay.sound, (again - replay.tick) / HZ, replayPass.rate, key)) return;
-  if (replayHeard?.key !== key) {
+  if (replayPass.rate <= 0) { replayHeard = null; return; }
+  if (replayHeard?.key !== key || again < replayHeard.tick) {
     const events = new Map();
     for (const s of replay.log || replayLog) for (const e of s.events || []) {
       if (e.tick >= again) events.set(e.id, e);
     }
     replayHeard = { key, index: 0, events: [...events.values()].sort((a, b) => a.tick - b.tick) };
   }
+  replayHeard.tick = again;
   sfx.rate = Math.max(0.12, replayPass.rate);
   while (replayHeard.index < replayHeard.events.length && replayHeard.events[replayHeard.index].tick <= again) {
     const e = replayHeard.events[replayHeard.index++];
@@ -4258,6 +4275,7 @@ addEventListener('wheel', (e) => {
   if (!sheetOpen) return;
   e.preventDefault(); // The page never scrolls or zooms under the world.
   if (typing()) return;
+  if (watchingDeath() && !e.ctrlKey) { reel.scroll(e.deltaX, e.deltaY); return; }
   const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   // (One push of the fingers is one gesture: its events come less than 150 ms apart, a trackpad's coasting among them.)
   const at = performance.now(), push = Math.max(-120, Math.min(120, lines));
@@ -4649,7 +4667,11 @@ function step(now, xr) {
   const wristInput = deckOut() && !xr && !radial.open && !typing();
   if (wristInput) {
     if (gamepad.jump) wristHintUntil = now + 1250;
-    if (gamepad.jump || gamepad.use) { if (gamepad.use) wristHintUntil = 0; pressWrist(); }
+    if (watchingDeath()) {
+      if ((gamepad.jump || gamepad.use) && reelPointer === null) {
+        reelPointer = 'pad'; reel.pointer('touch', wristCursor);
+      } else if (reelPointer === 'pad' && !gamepad.hold && !gamepad.triggerHeld) endReelPointer();
+    } else if (gamepad.jump || gamepad.use) { if (gamepad.use) wristHintUntil = 0; pressWrist(); }
     gamepad = { ...gamepad, select: false, jump: false, hold: false, use: false };
   }
   // A and RT both hold a panel at its cursor until the last button lifts.
@@ -4828,7 +4850,11 @@ function step(now, xr) {
       boomOrbit *= Math.exp(-Math.min(0.1, elapsed) * 7);
       if (Math.abs(boomOrbit) < 0.2) boomOrbit = 0;
     }
-    if (deckOut()) { const dt = Math.min(0.1, elapsed); wristCursor = { x: clamp(wristCursor.x + gamepad.lookX * 1.6 * dt, -1, 1), y: clamp(wristCursor.y - gamepad.lookY * 1.6 * dt, -1, 1) }; } // 🖱️ (the stick moves the wrist's pointer as a speed: let go, it stays)
+    if (deckOut()) {
+      const dt = Math.min(0.1, elapsed);
+      wristCursor = { x: clamp(wristCursor.x + gamepad.lookX * 1.6 * dt, -1, 1), y: clamp(wristCursor.y - gamepad.lookY * 1.6 * dt, -1, 1) };
+      if (reelPointer === 'pad' && (gamepad.lookX || gamepad.lookY)) reel.pointer('draw', wristCursor);
+    }
     else if (!dock && !lockOn && !booming) {
       const dt = Math.min(0.1, elapsed) / focusZoom;
       // 🎯 Turning far: with the stick held hard across (past TURN_RIM) the turn grows over a quarter of a second to twice, and falls back the moment the stick comes in. Inside the rim nothing is added or smoothed: the stick's place is the turn's speed, at once. Up and down are slower than across, and never boosted.
@@ -5414,10 +5440,8 @@ function step(now, xr) {
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
   wristXr = !!xr;
   const again = replayTick(now);
-  // ⌚ A tape taken out by hand is worn: it plays on the wrist's own face, in the room as it is now (wrist.mjs; 2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... make it diagetic"). The room, the bodies in it, the camera and the sounds stay the room's own; what the tape has is handed to the view beside them (`wornTape`). Only a death's own tape, with no arm to look at, still takes the whole picture (`shown`).
-  // (2026-11-30: a death's own tape too, wrist.mjs tapePlan. It was the one that still put the room away and stood in the dark, and the first anyone saw. `shown`, the moment of a tape that takes the picture, is never anything now.)
   const plan = tapePlan(again, !!replay?.held, wristOut), worn = plan.worn, shown = null;
-  const playingTape = worn && seat >= 0 && !downed() ? wornTape(again) : null;
+  const playingTape = worn && seat >= 0 ? wornTape(again) : null;
   if (raxDebug) {
     const p = playingTape?.live ? playingTape.live.players[seat] : replay && again !== null ? replayBody(seat, again) : null;
     window.raxReplayAt = p ? [again, p.x, p.y, p.z] : null;
@@ -5640,7 +5664,7 @@ function step(now, xr) {
     boomOrbit: replayPass && !worn ? replayPass.orbit : boomOrbit, // ⌚ (a worn tape's camera is the tape's own, on the wrist: the room's stays where it is)
     replayRate: replayPass?.rate ?? 1,
     replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
-    wristTape: seat >= 0 && !downed() ? (worn ? playingTape : wristTape(now)) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
+    wristTape: worn ? playingTape : seat >= 0 && !downed() ? wristTape(now) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
     wristPreview: wristEntry ? clamp((now - wristEntry.at) / HOLD_MS.wrist, 0.02, 1) : 0,
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,

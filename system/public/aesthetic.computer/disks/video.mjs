@@ -70,7 +70,6 @@ let isExportingAnimWebP = false;
 let isExportingAPNG = false;
 
 let isLoadingTape = false; // Loading a tape from !code
-let embeddedRax = false;
 let tapeRequest = null; // Owned by the current !code visit until leave().
 let tapeLoadPhase = ""; // download, frames, audio
 let tapeLoadProgress = 0; // 0-1
@@ -522,15 +521,16 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
   autoTimer = 0;
   autoChecks = [];
 
+  // An AC panel can provide its own recorder timeline and media surface.
+  // The disk owns the controls and physics for this source as for a posted tape.
+  if (rec.playbackSource) {
+    tapeInfo = rec.playbackSource;
+    scrubLastSimTime = 0;
+    return;
+  }
+
   // Check if a tape code was passed (e.g., "video !abc")
-  embeddedRax = params[0] === "rax-preview";
-  if (embeddedRax) {
-    tapeRequest = new AbortController();
-    isLoadingTape = true;
-    tapeLoadMessage = "REPLAY";
-    hud?.label("rax");
-    send({ type: "tape:rax-ready" });
-  } else if (params[0] && params[0].startsWith("!")) {
+  if (params[0] && params[0].startsWith("!")) {
     const tapeCode = params[0].substring(1); // Remove the "!" prefix
     console.log("📼 Loading tape by code:", tapeCode);
 
@@ -814,7 +814,7 @@ function paint({
   // Always start transparent — underlay video shows through every frame.
   wipe(0, 0, 0, 0);
 
-  if (presenting && (isSynthTape || tapeRequest) && !isPrinting) {
+  if (presenting && (rec.playbackSource || isSynthTape || tapeRequest) && !isPrinting) {
     if (!tapeInfo && !isMp4Tape) send({ type: "tape:get-info" });
     if (!playing && !timelineGrab) ink(255, 200).write("||", { center: "xy" });
     paintTimeline(api, ink, screen, rec, false);
@@ -1528,7 +1528,7 @@ function act({
   }
   if (playbackBackBtn && !timelineGrab) {
     let back = false;
-    playbackBackBtn.act(e, { push: () => { back = true; if (embeddedRax) send({ type: "tape:rax-back" }); else jump("prompt"); } });
+    playbackBackBtn.act(e, { push: () => { back = true; jump("prompt"); } });
     if (back || playbackBackBtn.down) return;
   }
   if (timelineGrab || (rec.presenting && !isPrinting && e.is("touch") && timeline &&
@@ -1575,7 +1575,7 @@ function act({
     nudgeTapeAudioSpeed(send, 1);
   }
 
-  if (!rec.printing && !isPrinting && !tapeRequest && !isSynthTape) {
+  if (!rec.printing && !isPrinting && !rec.playbackSource && !tapeRequest && !isSynthTape) {
     const allowExport = exportAvailable && !isPostingTape;
 
     // 🔙 Back to cap so the user can immediately re-shoot.

@@ -13,7 +13,7 @@ export function deathCuts(frames, death, hz, before, after) {
 
 // Only the small immediate preview is rasterized here. The uploaded scene
 // contains the full geometry, including the close-up, for Oven to render.
-export async function prepareDeathTape(tape, hz, describe, revision, onPreview, publish) {
+export async function prepareDeathTape(tape, hz, describe, revision) {
   await import('./jszip.js');
   const zip = new window.JSZip(), ids = new WeakMap(), models = [], sizes = [];
   const buffer = tape.sound?.buffer, sampleRate = buffer?.sampleRate || 48000;
@@ -70,8 +70,6 @@ export async function prepareDeathTape(tape, hz, describe, revision, onPreview, 
   } finally { worker?.terminate(); }
   zip.file('timing.json', JSON.stringify(timing));
   zip.file('soundtrack.wav', reelSoundtrack(demo, pcm));
-  onPreview(await zip.generateAsync({ type: 'blob' }));
-  if (!publish) return null;
   zip.file('rax-demo.json', JSON.stringify(demo));
   zip.file('rax-models.bin', await new Blob(models).arrayBuffer());
   zip.file('rax-audio.pcm', pcm.buffer);

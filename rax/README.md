@@ -321,10 +321,13 @@ operations are not established by this scaffold.
 
 Input, prediction and camera placement share the display deadline. The
 server advances the world at 60 Hz. For death replays the client keeps a
-rolling demo of snapshots, events and camera poses. After a death, the wrist
-reconstructs the scene at 12 Hz. Saving a tape renders a portrait MP4 from
-that demo with the recorded stereo audio. The live game canvas is never
-sampled for death replays.
+rolling demo of snapshots, events and camera poses. On death the 3D wrist
+hosts AC’s `video` disk. Its playhead drives the demo camera and recorded
+stereo audio, including reverse playback. The same wrist stays open through
+respawn. For a signed-in player, Rax uploads a portrait preview and scene
+data in the background. The posted tape’s QR appears on the wrist. Oven
+renders the public 1080 × 1920 rendition from the scene and audio.
+
 After a missed frame, input commands still travel in order. Prediction
 reconciles against the newest authority received. The wrist can skip straight
 to the current moment on the tape.

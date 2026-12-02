@@ -5020,7 +5020,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     });
   }
 
-  let raxReplayHost = null, raxPreviewUrl = null;
   let raxRendition, raxCheck, raxHD, raxPosition = 0, raxRequestedTime = -1;
   function stopRaxRendition() {
     raxRendition?.abort(); raxRendition = null;
@@ -5076,24 +5075,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
     void check();
   }
-  const closeRaxReplay = () => {
-    if (raxReplayHost) window.parent.postMessage({ type: "rax:replay-back" }, raxReplayHost);
-  };
-  window.addEventListener("keydown", event => {
-    if (raxReplayHost && event.key === "Escape") {
-      event.preventDefault(); event.stopImmediatePropagation(); closeRaxReplay();
-    }
-  }, true);
-  window.addEventListener("message", event => {
-    if (!raxReplayHost || event.source !== window.parent || event.origin !== raxReplayHost) return;
-    if (event.data?.type === "rax:replay-posted") { watchRaxRendition(event.data.code); return; }
-    if (event.data?.type !== "rax:replay" || raxPreviewUrl) return;
-    const preview = event.data.preview;
-    if (!(preview instanceof Blob) || preview.size > 32 * 1024 * 1024) return;
-    raxPreviewUrl = URL.createObjectURL(preview);
-    void receivedChange({ data: { type: "tape:play", content: { code: "rax", zipUrl: raxPreviewUrl } } });
-  });
-
   // 🎯 Auto-density message handler - listen for density change requests from KidLisp
   window.addEventListener("message", (e) => {
     if (
@@ -12975,16 +12956,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     // 📼 Load and play tape from URL (for replay piece)
-    if (type === "tape:rax-ready" || type === "tape:rax-back") {
-      if (type === "tape:rax-back") { closeRaxReplay(); return; }
-      if (window.parent === window || !document.referrer) return;
-      const host = new URL(document.referrer);
-      if (host.origin !== location.origin && !["https://rax.ac", "https://aesthetic.computer"].includes(host.origin) &&
-          !["localhost", "127.0.0.1", "::1", "[::1]"].includes(host.hostname)) return;
-      raxReplayHost = host.origin;
-      window.parent.postMessage({ type: "rax:replay-ready" }, host.origin);
-      return;
-    }
     if (type === "tape:play") {
       console.log("📼 Loading and playing tape:", content);
       
@@ -13386,9 +13357,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // We'll use a setTimeout to allow the tape:loaded message to be processed first
           setTimeout(async () => {
             console.log("📼 Triggering presentation for loaded tape");
-            await receivedChange({ data: { type: "recorder:present", content: { frameTape: true, portrait: !!raxReplayHost || tapeMeta?.source === "rax-demo" } } });
+            await receivedChange({ data: { type: "recorder:present", content: { frameTape: true, portrait: tapeMeta?.source === "rax-demo" } } });
             if (tapeMeta?.source === "rax-demo") watchRaxRendition(code);
-            if (raxReplayHost) window.parent.postMessage({ type: "rax:replay-playing" }, raxReplayHost);
           }, 100);
         } catch (error) {
           console.error("📼 Error loading/playing tape:", error);
@@ -14001,9 +13971,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // 📼 Stop tape playback (when leaving video disk)
     if (type === "tape:stop") {
       stopRaxRendition();
-      raxReplayHost = null;
-      if (raxPreviewUrl) URL.revokeObjectURL(raxPreviewUrl);
-      raxPreviewUrl = null;
       tapeVoiceSpeed = 1;
       console.log("📼 Stopping tape playback");
       stopTapePlayback?.();

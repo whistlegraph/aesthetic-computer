@@ -2633,14 +2633,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
   function wristFace(mine, out, far, zoom, now) {
     const blink = Math.floor(now / 500) % 2 === 0, tape = mine && wristShown?.kind === 'tape' ? wristShown : null;
     const own = mine ? wristFaces.get('me') : null, detail = mine && wristMenuShown && readingDisplay
-      ? { cols: RAISED_MENU_COLS, hz: 30 } : wristDetail(far, zoom, own?.cols || 0), key = mine ? 'me' : `${detail.cols}${out ? '/out' : ''}`;
+      ? { cols: wristMenuShown.surface?.cols || RAISED_MENU_COLS, hz: 30 } : wristDetail(far, zoom, own?.cols || 0), key = mine ? 'me' : `${detail.cols}${out ? '/out' : ''}`;
     let kept = wristFaces.get(key);
     if (!kept) wristFaces.set(key, (kept = { cols: 0, at: -Infinity, sig: '' }));
     // 🧩 Up at the eye, this body's own face is the menu's piece, painted on the face's own grid (wrist.mjs wristPiece): made again when what it shows changes, as often as its tier steps.
     if (mine && wristMenuShown && detail.cols >= WRIST_MENU_COLS) {
       const sig = `menu:${wristMenuShown.sig()}`;
       if (kept.model && kept.cols === detail.cols && (kept.sig === sig || now - kept.at < 1000 / (detail.hz || 20))) return kept.model;
-      const { cols, rows, pixels } = wristPiecePixels(wristMenuShown, detail.cols);
+      const { cols, rows, pixels } = wristMenuShown.surface || wristPiecePixels(wristMenuShown, detail.cols);
       Object.assign(kept, { cols, at: now, sig, model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) });
       return kept.model;
     }
@@ -2771,17 +2771,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const deep = 0.012 + 0.12 * wristIn, range = projector.range;
     const quad = spots.map((c) => ({ x: c.x, y: c.y, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
     // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
-    const tall = live.forward || live.orbitAngle != null ? 0.70 : wristMenuShown ? 0.53 : 1, mix = (a, b) => ({ x: a.x + (b.x - a.x) * tall, y: a.y + (b.y - a.y) * tall, near: a.near + (b.near - a.near) * tall, far: a.far + (b.far - a.far) * tall });
-    if (tall < 1) { quad[3] = mix(quad[0], quad[3]); quad[2] = mix(quad[1], quad[2]); }
+    const picture = wristMenuShown?.picture;
+    const tall = picture?.height ?? (live.forward || live.orbitAngle != null ? 0.70 : wristMenuShown ? 0.53 : 1);
+    const wide = picture?.width ?? 1;
+    const mix = (a, b, t) => ({ x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t, near: a.near + (b.near-a.near)*t, far: a.far + (b.far-a.far)*t });
+    if (tall < 1) { quad[3] = mix(quad[0], quad[3], tall); quad[2] = mix(quad[1], quad[2], tall); }
+    if (wide < 1) { quad[1] = mix(quad[0], quad[1], wide); quad[2] = mix(quad[3], quad[2], wide); }
     const start = scene.triangleCount, clock = performance.now();
-    const held = clock - insetKept.at < 1000 / TAPE_FPS && insetKept.n && insetKept.tall === tall && start + insetKept.n <= scene.maxTriangles;
+    const held = clock - insetKept.at < 1000 / TAPE_FPS && insetKept.n && insetKept.tall === tall && insetKept.wide === wide && start + insetKept.n <= scene.maxTriangles;
     if (held) {
       scene.vertices.set(insetKept.verts.subarray(0, insetKept.n * 18), start * 18);
       if (scene.uvs && insetKept.uvs) scene.uvs.set(insetKept.uvs.subarray(0, insetKept.n * 12), start * 12);
       scene.triangleCount = start + insetKept.n;
     } else {
       const shot = tapeShot(live);
-      tapecam.camera(shot.eye, shot.aim, WRIST.w / (WRIST.h * tall));
+      tapecam.camera(shot.eye, shot.aim, WRIST.w * wide / (WRIST.h * tall));
       if (live.zoom) { tapecam.sx *= live.zoom; tapecam.sy *= live.zoom; }
       drawTapeActors((...args) => tapecam.draw(...args), live, live.time ?? worldTime);
       for (const part of live.scenery?.parts || roomParts) tapecam.draw(...part);
@@ -2793,7 +2797,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!insetKept.uvs || insetKept.uvs.length < n * 12) insetKept.uvs = new Float32Array(Math.ceil(n * 1.5) * 12 + 12);
         insetKept.uvs.set(scene.uvs.subarray(start * 12, scene.triangleCount * 12));
       }
-      insetKept.n = n; insetKept.at = clock; insetKept.tall = tall;
+      insetKept.n = n; insetKept.at = clock; insetKept.tall = tall; insetKept.wide = wide;
     }
     const end = scene.triangleCount;
     if (projector.marks) {
@@ -2972,7 +2976,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     bare = false, // Behind the prompt's curtain: no panel, hint or legend.
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
-    const reading = !!((docked || (deckIn && me?.alive)) && !xr && !bare);
+    const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
+    const reading = !!((docked || (deckIn && me?.alive) || fallenWrist) && !xr && !bare);
     if (reading !== readingDisplay) { readingDisplay = reading; resize(); }
     setPadLayout(padLayout);
     if (lost) {
@@ -2993,7 +2998,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The corner join code is retired for now: rax is joining the AC homepage.
     const cells = null;
     const hud = hudLayout(layoutWidth, layoutHeight, cells, pixelScale, grid ? 1 : 0);
-    const wristOpen = deckIn && reading && me?.alive;
+    const wristOpen = deckIn && reading;
     const profileUnit = wristOpen ? hud.unit * Math.max(0.64, Math.min(0.9, layoutHeight / 320)) : hud.unit;
     // Leave side rails for direction icons and a footer for the profile and controls.
     const wristSide = Math.min(layoutWidth * 0.12, 24 * hud.unit);
@@ -4177,6 +4182,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // (Where each seat's held thing is: the hand's place, as the things themselves are drawn there, above.)
 
+    // The death camera still has a first-person forearm. Keep the same
+    // glass, controls and hit projection through the change of player life.
+    function drawWatch(pose, mine, out) {
+      const args = [pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale];
+      draw(wristSlab, ...args);
+      draw(wristFace(mine, out, Math.hypot(pose.x-eye.x, pose.y-eye.y, pose.z-eye.z), zoom * pose.scale, now), ...args);
+      if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, worldTime);
+    }
+    if (fallenWrist) {
+      const fw = projector.forward;
+      const arm = raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor, wristFrame);
+      wristDrawn = { ...poseAt(arm.center, fw.map(v => -v)), scale: arm.scale };
+      const hand = wristHand(arm), figure = fighterFor(seat, self?.colors);
+      draw(wristBand, ...arm.elbow, Math.atan2(projector.right[0], projector.right[2]));
+      draw(figure.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
+      drawWatch(wristDrawn, true, true);
+    }
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
     for (let n = 0; n < inRoom + beyond.length; n++) {
@@ -4322,10 +4344,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             bone(wristBand, worn.on, elbow);
-            draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
             const mine = !far && i === seat && !replaying;
-            draw(wristFace(mine, !far && decks.includes(i), Math.hypot(pose.x - eye.x, pose.y - eye.y, pose.z - eye.z), zoom * pose.scale, now), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale);
-            if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, worldTime);
+            drawWatch(pose, mine, !far && decks.includes(i));
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
             // 👆 Where your own watch is on the glass while it is worn, for a finger to tap it open (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person"): the face's corners, in the picture's -1..1.
             if (mine && !raised) { const c = wristCorners(pose).map(sceneSpot); wornSpots = c.every(Boolean) ? c : null; }
@@ -5274,7 +5294,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const rimY = faceBounds ? (faceBounds.top - faceBounds.bottom) * 0.007 / WRIST.h + 2 * hud.unit : 0;
     const wristRect = faceBounds && { x: W / 2 + faceBounds.left - rimX, y: H / 2 - faceBounds.top - rimY,
       w: faceBounds.right - faceBounds.left + 2 * rimX, h: faceBounds.top - faceBounds.bottom + 2 * rimY };
-    wristHitBox = faceBounds && wristIn > .9 ? { x: W/2 + faceBounds.left, y: H/2 - faceBounds.top,
+    wristHitBox = faceBounds && (fallenWrist || wristIn > .9) ? { x: W/2 + faceBounds.left, y: H/2 - faceBounds.top,
       w: faceBounds.right - faceBounds.left, h: faceBounds.top - faceBounds.bottom } : null;
     // (A fingertip is broad and the worn watch small: its box is grown to at least twenty-two of the picture's pixels in each direction from its middle, and a little past its own edges.)
     wornHitBox = null;
@@ -7592,12 +7612,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight, r = wornHitBox;
       return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     },
-    wristPoint(cssX, cssY) {
+    wristBounds() {
+      const r = wristHitBox;
+      return r && { x: r.x * canvas.clientWidth / layoutWidth, y: r.y * canvas.clientHeight / layoutHeight,
+        w: r.w * canvas.clientWidth / layoutWidth, h: r.h * canvas.clientHeight / layoutHeight };
+    },
+    wristPoint(cssX, cssY, captured = false) {
       if (!wristHitBox) return null;
       const r = wristHitBox;
       const x = (cssX * layoutWidth / canvas.clientWidth - r.x) / r.w;
       const y = (cssY * layoutHeight / canvas.clientHeight - r.y) / r.h;
-      return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x: 2*x-1, y: 1-2*y } : null;
+      return captured || (x >= 0 && x <= 1 && y >= 0 && y <= 1) ? { x: Math.max(-1, Math.min(1, 2*x-1)), y: Math.max(-1, Math.min(1, 1-2*y)) } : null;
     },
     cornerHit(cssX, cssY) {
       if (!cornerRect) return false;
