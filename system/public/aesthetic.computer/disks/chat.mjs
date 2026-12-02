@@ -4912,7 +4912,7 @@ function act(
       send({ type: "keyboard:open" });
     }
 
-    if (e.is("keyboard:down:escape") || e.is("keyboard:down:`")) jump("prompt");
+    if (e.is("keyboard:down:escape")) jump("prompt");
 
     // Backspace back to `prompt`.
     if (e.is("keyboard:down:backspace")) {
@@ -4969,8 +4969,7 @@ function act(
 
   if (
     input.canType &&
-    (e.is("keyboard:down:`") ||
-      e.is("keyboard:down:escape") ||
+    (e.is("keyboard:down:escape") ||
       (input.text.trim().length === 0 &&
         e.is("keyboard:down:enter") &&
         !e.shift))

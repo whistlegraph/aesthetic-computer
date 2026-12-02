@@ -13306,13 +13306,18 @@ async function makeFrame({ data: { type, content } }) {
           });
         }
 
+        // 📊 ` toggles the FPS / performance overlay in every piece, the
+        // prompt included. It no longer leaves for the prompt (2026-12-02).
+        if (data.key === "`" && !data.repeat && !getPackMode()) {
+          send({ type: "fps:hud", content: { toggle: true } });
+        }
+
         // ⛈️ Jump back to the `prompt` from anywhere..
         if (
           !getPackMode() && // Disable navigation keys in OBJKT mode
           !SOLO_MODE && // Disable navigation keys in solo mode
           !globalThis.MIME_MODE && // MIME owns navigation; the piece still receives these keys
-          (data.key === "`" ||
-            data.key === "Enter" ||
+          (data.key === "Enter" ||
             data.key === "Backspace" ||
             data.key === "Escape") &&
           system !== "prompt" &&
@@ -13328,7 +13333,7 @@ async function makeFrame({ data: { type, content } }) {
           currentText !== "jas" &&
           currentText !== "nopaint" && // owns Enter/Escape and locks input while saving
           // numrank keeps Backspace/Enter for gameplay, and aesel for its
-          // typing line (Enter sends, Backspace deletes); ` and Escape still leave.
+          // typing line (Enter sends, Backspace deletes); Escape still leaves.
           !(
             (currentText === "numrank" || /^aesel(?:[:~]|$)/.test(currentText || "")) &&
             (data.key === "Backspace" || data.key === "Enter")
@@ -13394,7 +13399,7 @@ async function makeFrame({ data: { type, content } }) {
 
           send({ type: "keyboard:unlock" });
 
-          // 🌐 Branded domain: Escape/backtick/Enter navigates to aesthetic.computer
+          // 🌐 Branded domain: Escape/Enter navigates to aesthetic.computer
           if (data.key !== "Backspace" && redirectIfBrandedDomain()) return;
 
           const promptSlug = "prompt";

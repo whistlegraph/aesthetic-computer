@@ -514,7 +514,7 @@ function act({ event: e, jump, system, store }) {
   if (e.is("keyboard:down:end")) step(maxScroll());
 
   // Back to a focused prompt.
-  if (e.is("keyboard:down:escape") || e.is("keyboard:down:`") || e.is("keyboard:down:backspace")) {
+  if (e.is("keyboard:down:escape") || e.is("keyboard:down:backspace")) {
     jump("prompt");
   }
 }

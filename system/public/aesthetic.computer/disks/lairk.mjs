@@ -234,7 +234,7 @@ function act($) {
     // Escape with nothing being typed goes back to the world, where chat.mjs
     // alone would leave for the prompt.
     const leaving =
-      (!typing && (e.is("keyboard:down:escape") || e.is("keyboard:down:`"))) ||
+      (!typing && e.is("keyboard:down:escape")) ||
       (e.is("touch") && hit(closeBox));
     if (leaving) {
       if (typing) send({ type: "keyboard:close" });
@@ -256,7 +256,7 @@ function act($) {
     return;
   }
 
-  if (e.is("keyboard:down:escape") || e.is("keyboard:down:`")) {
+  if (e.is("keyboard:down:escape")) {
     jump("prompt");
     return;
   }

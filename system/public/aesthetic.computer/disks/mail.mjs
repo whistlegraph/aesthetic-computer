@@ -713,7 +713,7 @@ function act(api) {
     convo ? write(api, convo.address, convoSubject()) : write(api);
     return void needsPaint();
   }
-  if (e.is("keyboard:down:escape") || e.is("keyboard:down:backspace") || e.is("keyboard:down:`")) {
+  if (e.is("keyboard:down:escape") || e.is("keyboard:down:backspace")) {
     return void (convo ? leaveConvo(api) : api.jump("prompt"));
   }
 

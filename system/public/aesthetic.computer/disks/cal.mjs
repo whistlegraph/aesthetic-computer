@@ -723,7 +723,6 @@ function act({ event: e, screen, jump, ui }) {
 
   if (
     e.is("keyboard:down:escape") ||
-    e.is("keyboard:down:`") ||
     e.is("keyboard:down:backspace")
   ) {
     jump("prompt");

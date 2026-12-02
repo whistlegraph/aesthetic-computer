@@ -221,7 +221,7 @@ function act({ event: e, jump, video, cameras, sound, notice, leaving, hud }) {
     }
   }
 
-  if (e.is("keyboard:down:escape") || e.is("keyboard:down:`")) {
+  if (e.is("keyboard:down:escape")) {
     jump("prompt");
   }
 

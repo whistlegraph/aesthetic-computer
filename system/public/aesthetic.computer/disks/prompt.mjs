@@ -1628,7 +1628,9 @@ function makingPreview(body) {
 // corpus row either way), or false when it never reached the server.
 async function sketch($, text) {
   const word = text?.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!/^[a-z][a-z' -]{1,30}$/.test(word) || word.split(" ").length > 3) return false;
+  // `curious number 8` is a glyph word; the server decides which moods count.
+  const glyph = /^\w+ (letter [a-z]|number \d)$/.test(word);
+  if (!glyph && (!/^[a-z][a-z' -]{1,30}$/.test(word) || word.split(" ").length > 3)) return false;
   const input = $.system.prompt.input;
   const typed = input?.text;
   // This visit to the prompt: a drawing that finishes after the prompt was
@@ -8955,10 +8957,6 @@ function act({
   }
 
   if (e.is("textinput:shift-right:empty")) autocompleteChar();
-
-  // 📊 Toggle the FPS meter with backtick: bios draws it over everything
-  // (prompt, typing, rax, mime) and remembers it (2026-11-08).
-  if (e.is("keyboard:down:`")) send({ type: "fps:hud", content: { toggle: true } });
 
   // if (e.is("keyboard:down") && e.key !== "Enter") {
   // console.log("down key...");
