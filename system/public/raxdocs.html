@@ -3,16 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#1c2630">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1c303b">
 <title>raxdocs · Aesthetic Computer</title>
+<script>
+try {
+  const saved = localStorage.getItem("raxdocs.theme");
+  if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+} catch {}
+</script>
 <style>
-:root{color-scheme:light;--paper:#f4f1e7;--ink:#192b31;--line:#adb8ab;--blue:#12565d;--chart:#1c303b;--mint:#aff4cd;--orange:#ffbf85;font-family:ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:var(--paper)}
-*{box-sizing:border-box}body{margin:0}main{max-width:1040px;margin:auto;padding:clamp(14px,3.5vw,44px)}a{color:var(--blue);text-underline-offset:3px}header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:2px solid var(--ink)}h1,h2,p,figure{margin:0}h1{font: bold clamp(32px,6vw,62px)/1 ui-monospace,monospace;letter-spacing:-.09em}h2{font-size:clamp(21px,3.3vw,34px);line-height:1.12;letter-spacing:-.045em}h3{margin:0 0 10px;font-size:17px}nav{display:flex;gap:16px;align-items:center;font-size:14px}section{padding:22px 0;border-bottom:1px solid var(--line)}.heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:14px}small,figcaption,.note{font-size:14px;color:#445951;line-height:1.4}.spread{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(16px,4vw,42px)}p{line-height:1.55}figure svg{display:block;width:100%;height:auto;background:var(--chart);border-radius:4px}figcaption{margin-top:6px}dl{display:grid;grid-template-columns:1fr auto;margin:0}dt,dd{border-bottom:1px dotted var(--line);padding:5px 0}dd{margin:0;text-align:right;font:600 16px/1.4 ui-monospace,monospace}#bars{margin:9px 0 6px;padding:0;list-style:none}.bar-row{display:grid;grid-template-columns:minmax(4em,auto) 1fr 3ch;gap:10px;align-items:center;margin:8px 0;font:14px ui-monospace,monospace}.bar-row b{text-align:right}.track{height:8px;background:#d5ded3}.fill{height:100%;background:var(--blue)}.counts{margin-top:20px}.examples{margin:0;padding:0;list-style:none}.examples li{display:grid;grid-template-columns:minmax(140px,.55fr) 1fr;gap:12px;padding:8px 0;border-bottom:1px dotted var(--line)}code,output,input{font-family:ui-monospace,monospace}form{margin-top:14px}label{display:block;margin-bottom:5px}input{padding:9px;font-size:16px;border:1px solid var(--blue);border-radius:3px;max-width:100%;width:22ch;color:var(--ink);background:#fffdf5}output{display:block;min-height:2em;margin-top:7px;font-size:14px;color:var(--blue)}footer{padding:16px 0}svg text{font-family:ui-monospace,monospace}#status[data-error]{color:#8a3824}
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f4f1e7, #141e23);
+  --ink: light-dark(#192b31, #e5eee5);
+  --line: light-dark(#adb8ab, #4c6066);
+  --blue: light-dark(#12565d, #a1dfd5);
+  --note: light-dark(#445951, #b6c9c3);
+  --field: light-dark(#fffdf5, #213139);
+  --track: light-dark(#d5ded3, #394b52);
+  --error: light-dark(#8a3824, #ffb89b);
+  --chart: #1c303b;
+  font-family: ui-sans-serif,system-ui,sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+.theme-picker { display:inline-flex; align-items:center; gap:5px; font-size:14px; margin:0; }
+.theme-picker select { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:3px; padding:3px; }
+:focus-visible { outline:2px solid var(--blue); outline-offset:3px; }
+*{box-sizing:border-box}body{margin:0}main{max-width:1040px;margin:auto;padding:clamp(14px,3.5vw,44px)}a{color:var(--blue);text-underline-offset:3px}header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:2px solid var(--ink)}h1,h2,p,figure{margin:0}h1{font: bold clamp(32px,6vw,62px)/1 ui-monospace,monospace;letter-spacing:-.09em}h2{font-size:clamp(21px,3.3vw,34px);line-height:1.12;letter-spacing:-.045em}h3{margin:0 0 10px;font-size:17px}nav{display:flex;gap:16px;align-items:center;font-size:14px}section{padding:22px 0;border-bottom:1px solid var(--line)}.heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:14px}small,figcaption,.note{font-size:14px;color:var(--note);line-height:1.4}.spread{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(16px,4vw,42px)}p{line-height:1.55}figure svg{display:block;width:100%;height:auto;background:var(--chart);border-radius:4px}figcaption{margin-top:6px}dl{display:grid;grid-template-columns:1fr auto;margin:0}dt,dd{border-bottom:1px dotted var(--line);padding:5px 0}dd{margin:0;text-align:right;font:600 16px/1.4 ui-monospace,monospace}#bars{margin:9px 0 6px;padding:0;list-style:none}.bar-row{display:grid;grid-template-columns:minmax(4em,auto) 1fr 3ch;gap:10px;align-items:center;margin:8px 0;font:14px ui-monospace,monospace}.bar-row b{text-align:right}.track{height:8px;background:var(--track)}.fill{height:100%;background:var(--blue)}.counts{margin-top:20px}.examples{margin:0;padding:0;list-style:none}.examples li{display:grid;grid-template-columns:minmax(140px,.55fr) 1fr;gap:12px;padding:8px 0;border-bottom:1px dotted var(--line)}code,output,input{font-family:ui-monospace,monospace}form{margin-top:14px}label{display:block;margin-bottom:5px}input{padding:9px;font-size:16px;border:1px solid var(--blue);border-radius:3px;max-width:100%;width:22ch;color:var(--ink);background:var(--field)}output{display:block;min-height:2em;margin-top:7px;font-size:14px;color:var(--blue)}footer{padding:16px 0}svg text{font-family:ui-monospace,monospace}#status[data-error]{color:var(--error)}
 @media(max-width:580px){.spread{grid-template-columns:1fr}nav{gap:10px}section{padding:18px 0}.examples li{grid-template-columns:1fr;gap:3px}}
 </style>
 </head>
 <body><main>
-<header><h1>raxdocs</h1><nav aria-label="Page navigation"><a href="#atlas">Atlas</a><a href="#addresses">Addresses</a><a href="/prompt">AC prompt ↗</a></nav></header>
+<header><h1>raxdocs</h1><nav aria-label="Page navigation"><a href="#atlas">Atlas</a><a href="#addresses">Addresses</a><a href="/prompt">AC prompt ↗</a></nav><label class="theme-picker">Theme <select id="theme"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label></header>
 <section id="atlas"><div class="heading"><h2>The plaza atlas</h2><small id="status" role="status">Reading the Rax map…</small></div>
 <div class="spread"><figure><svg id="atlas-map" viewBox="0 0 440 204" role="img" aria-labelledby="atlas-caption"></svg><figcaption id="atlas-caption">Plaza and adjoining blocks, viewed from above.</figcaption></figure>
 <div><dl><dt>Mapped blocks, including plaza</dt><dd id="blocks">—</dd><dt>Block edge</dt><dd id="edge">—</dd><dt>Tower floor records</dt><dd id="floors">—</dd></dl>
@@ -24,4 +50,25 @@
 <section><div class="heading"><h2>The proposed world grid</h2></div><div class="spread"><div><p>One fixed world would give every place its own volume. A closed partition would keep its address. Today, rooms can reuse the same coordinates.</p><dl><dt>East–west and north–south spans</dt><dd>2²⁰ m each</dd><dt>Vertical span</dt><dd>2¹⁶ m</dd><dt>Cell edge</dt><dd>16 m</dd></dl></div>
 <div><form id="inspector"><label for="point">Find the proposed cell for a metre address</label><input id="point" value="12,4,-8" autocomplete="off" spellcheck="false" aria-describedby="result"><output id="result" for="point" aria-live="polite"></output></form><p class="note">Cell zero starts at −8 m and ends just before +8 m on each axis. At +8 m the next cell begins.</p></div></div></section>
 <footer><a href="/rax/">Enter Rax ↗</a></footer>
-</main><script type="module" src="/raxdocs-view.mjs"></script></body></html>
+</main>
+<script>
+{
+  const root = document.documentElement;
+  const picker = document.getElementById("theme");
+  const browserColor = document.querySelector('meta[name="theme-color"]');
+  const syncBrowserColor = () => { browserColor.content = getComputedStyle(root).backgroundColor; };
+  picker.value = root.dataset.theme || "system";
+  picker.addEventListener("change", () => {
+    if (picker.value === "system") delete root.dataset.theme;
+    else root.dataset.theme = picker.value;
+    try {
+      if (picker.value === "system") localStorage.removeItem("raxdocs.theme");
+      else localStorage.setItem("raxdocs.theme", picker.value);
+    } catch {}
+    syncBrowserColor();
+  });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncBrowserColor);
+  syncBrowserColor();
+}
+</script>
+<script type="module" src="/raxdocs-view.mjs"></script></body></html>
