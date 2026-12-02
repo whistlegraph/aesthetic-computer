@@ -27,6 +27,9 @@ test("a pending sample sounds once per slot and completing the lookup plays noth
   resolve({ id: "mic", data: new Float32Array(48000), sampleRate: 48000 });
   await new Promise(done => setImmediate(done));
   assert.deepEqual(events.slice(2), [["register", "mic"]]);
+  time = 3490; // Waking up near the end of a slot must not crowd the next hit.
+  player.updateMelodies(api);
+  assert.deepEqual(events.slice(3), []);
   time = 3500;
   player.updateMelodies(api);
   assert.deepEqual(events.slice(3), [["sample", "mic", 0.5]]);

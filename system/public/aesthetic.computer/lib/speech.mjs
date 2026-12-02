@@ -26,7 +26,7 @@ function playDud(opts) {
     }
     speakAPI.sfx[label] = buffer;
   }
-  speakAPI.playSfx?.(label + "_" + nextNoteId++, label, { volume: opts.volume ?? 1, pan: opts.pan },
+  speakAPI.playSfx?.(label + "_" + nextNoteId++, label, { volume: opts.volume ?? 1, pan: opts.pan, deadline: opts.deadline },
     () => { if (!opts.skipCompleted) window.acSEND?.({ type: "speech:completed" }); });
 }
 
@@ -189,6 +189,7 @@ function speak(words, voice, mode = "local", opts = {}) {
           volume: vol, 
           loop: opts.loop,
           to: opts.singGate,
+          deadline: opts.deadline,
           targetDuration: opts.targetDuration, // Time stretch to target duration, then pitch shift
         },
         () => {
@@ -202,12 +203,13 @@ function speak(words, voice, mode = "local", opts = {}) {
     if (opts.singMidi !== undefined) {
       if (!speakAPI.audioContext || !speakAPI.sfx) return;
       const key = sungKey(speakAPI, label, opts.singMidi, opts.singMilliseconds);
+      const warmOnly = opts.preloadOnly || Date.now() > opts.deadline;
       if (readySungLabel(speakAPI, key)) {
-        if (opts.preloadOnly) return Promise.resolve(key);
+        if (warmOnly) return Promise.resolve(key);
         play(key);
         return;
       }
-      if (!opts.preloadOnly) playDud(opts);
+      if (!warmOnly) playDud(opts);
       if (!warmingNotes.has(key) && warmingNotes.size < 8) {
         const prepare = async () => {
           if (!speakAPI.sfx[label]) {

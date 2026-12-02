@@ -5365,7 +5365,12 @@ class KidLisp {
     const playhead = (idx + 1) % notes.length;
     if (st === ms) ms.index = playhead;
     else st.noteIndex = playhead;
-    this._playNote(api, notes[idx]);
+    // On resume the current slot may be almost over. Warm that sample and
+    // let the next onset sound, even if the worker or UI missed several ticks.
+    const slotMs = (notes[idx].duration || 1) * MELODY_BASE_MS;
+    const ageMs = Math.max(0, pos - st._starts[idx]);
+    const deadline = Date.now() - ageMs + Math.min(80, slotMs / 2);
+    this._playNote(api, notes[idx], false, deadline);
     if (notes.length > 1) this._playNote(api, notes[playhead], true);
   }
 
@@ -5425,7 +5430,7 @@ class KidLisp {
         const saved = api.store?.["stample:sample"] || await api.store?.retrieve?.("stample:sample", "local:db");
         if (saved?.data?.length) {
           const id = saved.id || "stample";
-          api.sound.registerSample(id, saved.data, saved.sampleRate);
+          api.sound.registerSample(id, Array.isArray(saved.data) ? saved.data : Array.from(saved.data), saved.sampleRate);
           return { id, frames: saved.data.length };
         }
       }
@@ -5437,7 +5442,7 @@ class KidLisp {
     return entry;
   }
 
-  _playNote(api, noteData, preloadOnly = false) {
+  _playNote(api, noteData, preloadOnly = false, deadline) {
     const note = noteData.note;
     if (!note || note === "rest" || !api.sound?.synth) return;
     const type = noteData.waveType || "sine";
@@ -5452,15 +5457,16 @@ class KidLisp {
     const volume = noteData.volume ?? 0.8;
     if (glyph || sample) {
       if (!api.sound.enabled?.()) return;
+      if (deadline !== undefined && Date.now() > deadline) preloadOnly = true;
       const hz = api.sound.freq(tone) + (typeof noteData.toneShift === "number" ? noteData.toneShift : 0);
       if (glyph) {
-        soundClockGlyph(api.speak, type, hz, sonicMs, volume, preloadOnly);
+        soundClockGlyph(api.speak, type, hz, sonicMs, volume, preloadOnly, deadline);
       } else {
         const entry = this._clockSample(api, noteData.stampleCode);
         if (preloadOnly) return;
         if (entry.id) {
           const frames = sonicMs / 1000 * api.sound.sampleRate * hz / 440;
-          api.sound.play(entry.id, { pitch: hz, volume, to: Math.min(1, frames / entry.frames) });
+          api.sound.play(entry.id, { pitch: hz, volume, deadline, to: Math.min(1, frames / entry.frames) });
         } else {
           api.sound.synth({ type: "sine", tone: 120, duration: 0.035, attack: 0.002, decay: 1, volume: 0.23 * volume });
         }

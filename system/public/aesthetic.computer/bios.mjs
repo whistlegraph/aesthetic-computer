@@ -5237,6 +5237,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // Instantly decode the audio before playback if it hasn't been already.
       // console.log("🎵 BIOS attempting to decode sfx:", soundData?.substring?.(0, 50), "current type:", typeof sfx[soundData]);
       await decodeSfx(soundData);
+      if (Date.now() > options?.deadline) {
+        completed?.();
+        return;
+      }
       // console.log("🎵 BIOS decode complete, sfx type now:", typeof sfx[soundData], "isAudioBuffer:", sfx[soundData] instanceof AudioBuffer);
 
       if (sfx[soundData] instanceof ArrayBuffer) {
