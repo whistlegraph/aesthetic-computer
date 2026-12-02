@@ -49,7 +49,7 @@ const stage = () => document.getElementById("aesthetic-computer");
 let mimeUp = false; // The mime feed is off its slot: the crosshair is the curtain's, not the feed's.
 addEventListener("ac:mime-sheet", (e) => { mimeUp = !!e.detail?.up; placeCursor(); });
 let cursor, entryVisible = false, near = false, gameAim = null, returnFrom = null, cursorInk = "";
-let fold, caretHome, liftedInk;
+let fold, underside, caretHome, liftedInk;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 let foldLoop = 0, foldStep = -1, foldTravel = 0;
@@ -84,6 +84,33 @@ function animateFold(now) {
     foldLoop = requestAnimationFrame(animateFold);
 }
 
+// Freeze the painted layers once at lift-off, at the same pixel density as the front.
+function printUnderside() {
+  const sheet = stage(), g = grid();
+  if (!sheet || !g) return;
+  const box = sheet.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  underside.width = Math.max(1, Math.round(box.width / g.pixel));
+  underside.height = Math.max(1, Math.round(box.height / g.pixel));
+  const ctx = underside.getContext("2d");
+  ctx.fillStyle = paper();
+  ctx.fillRect(0, 0, underside.width, underside.height);
+  ctx.imageSmoothingEnabled = false;
+  const layers = Array.from(sheet.querySelectorAll(":scope > canvas"), canvas => ({
+    canvas, style: getComputedStyle(canvas), rect: canvas.getBoundingClientRect(),
+  })).sort((a, b) => (parseInt(a.style.zIndex) || 0) - (parseInt(b.style.zIndex) || 0));
+  for (const { canvas, style, rect } of layers) {
+    if (!rect.width || !rect.height || style.visibility === "hidden" || !canvas.width || !canvas.height) continue;
+    ctx.globalAlpha = Number(style.opacity);
+    ctx.drawImage(canvas, (rect.left - box.left) / g.pixel, (rect.top - box.top) / g.pixel,
+      rect.width / g.pixel, rect.height / g.pixel);
+  }
+  ctx.globalAlpha = .23;
+  ctx.fillStyle = "#efe9d8";
+  ctx.fillRect(0, 0, underside.width, underside.height);
+  ctx.globalAlpha = 1;
+}
+
 // Keep the paper's hit surface intact underneath the visual mask.
 const foldSteps = Array.from({ length: 36 }, (_, i) => `H${35 - i}v1`).join("");
 const foldMask = 'url("data:image/svg+xml,' + encodeURIComponent(
@@ -93,7 +120,9 @@ const foldMask = 'url("data:image/svg+xml,' + encodeURIComponent(
 function placeFold(g, visible, t) {
   const sheet = stage();
   if (!fold || !sheet) return;
-  fold.style.display = visible ? "block" : "none";
+  const turning = visible && t > 0 && t < 1;
+  underside.style.display = turning ? "block" : "none";
+  fold.style.display = visible && !turning ? "block" : "none";
   foldTravel = t;
   if (!visible) {
     cancelAnimationFrame(foldLoop); foldLoop = 0;
@@ -102,7 +131,7 @@ function placeFold(g, visible, t) {
     if (frame.style.clipPath !== clip) frame.style.clipPath = clip;
     return;
   }
-  if (!foldLoop) animateFold(performance.now());
+  if (!turning && !foldLoop) animateFold(performance.now());
   const box = sheet.getBoundingClientRect();
   // At 32 grid pixels the exposed triangle has the same area as the MIMEs wordmark.
   const size = Math.min(32 * g.pixel, box.width * .3, box.height * .36);
@@ -112,7 +141,20 @@ function placeFold(g, visible, t) {
   const bottom = box.bottom + (innerHeight - box.bottom) * t;
   const opening = size + (innerWidth + innerHeight - size) * t;
   frame.style.clipPath = `polygon(${right}px ${bottom}px, ${right - opening}px ${bottom}px, ${right}px ${bottom - opening}px)`;
-  if (!sheet.style.maskImage) {
+  if (turning) {
+    // Reflect across x + y = hinge. Clip the original rectangle before reflecting
+    // so its far edges leave the viewport naturally on both halves of the turn.
+    const hinge = right + bottom - opening - box.left - box.top;
+    const edge = hinge / Math.SQRT2;
+    sheet.style.mask = `linear-gradient(135deg, black ${edge}px, transparent ${edge}px)`;
+    Object.assign(underside.style, {
+      width: box.width + "px", height: box.height + "px", left: box.left + "px", top: box.top + "px",
+      clipPath: `polygon(100% 100%, ${hinge - box.height}px 100%, 100% ${hinge - box.width}px)`,
+      transform: `matrix(0,-1,-1,0,${hinge},${hinge})`,
+    });
+    return;
+  }
+  if (!sheet.style.maskImage.includes("data:image/svg+xml")) {
     sheet.style.maskImage = foldMask;
     sheet.style.maskRepeat = "no-repeat";
     sheet.style.maskPosition = "right bottom, left top, left top";
@@ -214,7 +256,12 @@ function ensure() {
   cursor.setAttribute("aria-hidden", "true");
   Object.assign(cursor.style, { position: "fixed", left: "0", top: "0", zIndex: "1001", pointerEvents: "none", imageRendering: "pixelated" });
   fold = drawFold();
-  document.body.append(frame, fold, cursor);
+  underside = document.createElement("canvas");
+  underside.id = "rax-sheet-underside";
+  underside.setAttribute("aria-hidden", "true");
+  Object.assign(underside.style, { position: "fixed", pointerEvents: "none", zIndex: "999",
+    display: "none", transformOrigin: "0 0", imageRendering: "pixelated" });
+  document.body.append(frame, fold, underside, cursor);
   state = "parked";
   return frame;
 }
@@ -359,7 +406,7 @@ let firstDrop = true, straight = false;
 function write() {
   placeCursor();
   const s = stage();
-  if (s) s.style.opacity = y <= 0 ? "" : String(Math.max(0, 1 - y / innerHeight));
+  if (s) s.style.opacity = state === "open" ? "0" : "";
   window.acMeterPaint?.(); // A slide frame is a painted frame to the frame meter.
 }
 
@@ -418,7 +465,7 @@ function show(room) {
   gameAim = { x: innerWidth / 2, y: innerHeight / 2, half: 7, pixel: grid()?.pixel || 1, color: 0x00ffff };
   goal = innerHeight;
   const s = stage();
-  if (s) s.style.willChange = "opacity";
+  if (s) s.style.willChange = "mask-image";
   const trip = ++caretTrip;
   // Let the disk present one frame with its caret lifted before freezing the paper.
   awaitingCaret = setTimeout(() => depart(trip), 450);
@@ -428,6 +475,7 @@ function show(room) {
 function depart(trip) {
   if (!awaitingCaret || trip !== caretTrip || toward !== "open") return;
   clearTimeout(awaitingCaret); awaitingCaret = 0;
+  printUnderside();
   pausePrompt();
   run();
 }

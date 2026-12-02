@@ -16,7 +16,7 @@ const widget = `<main><section class="_prompt-box-outer"><header id="screen-head
 // Auth0 resolves the Liquid branch before delivering HTML. Exercise the
 // taller Rax variant here, including its heading inside the measured stage.
 const rendered = template.replace(/{%- assign rax_pair = false -%}[\s\S]*?{%- endif -%}/, '')
-  .replace(/{% if rax_pair %}([\s\S]*?){% endif %}/g, '$1');
+  .replace(/{% if rax_pair or prompt.name == 'device-flow' %}([\s\S]*?){% endif %}/g, '$1');
 const html = rendered.replace('{%- auth0:head -%}', `<style>
 body{margin:0}main{display:flex;justify-content:center}.\_prompt-box-outer{box-sizing:border-box;padding:40px;background:white}
 form,label{display:block}input,button{box-sizing:border-box;width:100%;margin:10px 0}button{height:56px}p{text-align:center}
@@ -52,6 +52,13 @@ try {
   assert.equal(await page.locator('input').inputValue(), 'test@example.invalid');
   await page.locator('button[data-action-button-primary]').focus();
   assert.equal(await page.evaluate(() => document.activeElement.hasAttribute('data-action-button-primary')), true);
+  for (const title of ['Confirm your device', "You’re all set"]) {
+    await page.setContent(html.replace(widget, '<main><section class="_prompt-box-outer"><header id="screen-header"><h1>' + title + '</h1></header><button>Continue</button></section></main>'));
+    await page.waitForFunction(() => {
+      const r=document.querySelector('._prompt-box-outer').getBoundingClientRect();
+      return document.body.classList.contains('ac-device') && Math.abs(r.top+r.height/2-innerHeight/2)<2 && Math.abs(r.left+r.width/2-innerWidth/2)<2;
+    });
+  }
   // User zoom takes precedence over fitting, restoring the scrollable layout.
   await page.evaluate(() => { Object.defineProperty(window, 'devicePixelRatio', { value: 2 }); window.dispatchEvent(new Event('resize')); });
   await page.waitForFunction(() => !document.documentElement.classList.contains('ac-fit-ready'));

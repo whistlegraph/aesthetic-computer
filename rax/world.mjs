@@ -554,6 +554,43 @@ export function rayBox(origin, dir, box, max = 1000) {
   return near;
 }
 
+// Sweep a drone with the same horizontal clearance as a body. Ignore solids
+// it starts inside so a device restored against a wall can fly clear.
+export function droneSolidHit(from, to, boxes, radius = CFG.playerRadius) {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return null;
+  const dir = { x: dx / len, y: dy / len, z: dz / len };
+  let first = Infinity;
+  for (const b of boxes) {
+    if (b.ball || b.round) {
+      const sphere = !!b.ball, x = from.x - (b.x || 0), y = sphere ? from.y - b.y : 0, z = from.z - (b.z || 0);
+      const r = (sphere ? b.r : b.round) + radius;
+      const a = dir.x**2 + dir.z**2 + (sphere ? dir.y**2 : 0);
+      const projection = x*dir.x + y*dir.y + z*dir.z, c = x*x+y*y+z*z-r*r;
+      const disc = projection**2 - a*c;
+      if (disc < 0 || (!a && c > 0)) continue;
+      let enter = a ? (-projection-Math.sqrt(disc))/a : -Infinity;
+      let exit = a ? (-projection+Math.sqrt(disc))/a : Infinity;
+      if (!sphere) {
+        const lo=b.yMin-0.12, hi=b.yMax+0.12;
+        if (!dir.y && (from.y<lo || from.y>hi)) continue;
+        if (dir.y) {
+          const t0=(lo-from.y)/dir.y, t1=(hi-from.y)/dir.y;
+          enter=Math.max(enter,Math.min(t0,t1)); exit=Math.min(exit,Math.max(t0,t1));
+        }
+      }
+      if (enter > 0 && enter <= len && enter <= exit) first = Math.min(first,enter);
+      continue;
+    }
+    const t = rayBox(from, dir, { xMin: b.xMin-radius, xMax: b.xMax+radius, yMin: b.yMin-0.12,
+      yMax: b.yMax+0.12, zMin: b.zMin-radius, zMax: b.zMax+radius }, len);
+    if (t > 0 && t < first) first = t;
+  }
+  return Number.isFinite(first) ? along(from, dir, first) : null;
+}
+export const DRONE_RESPAWN_MS = 5000;
+
 export function wallDistance(origin, dir, max = 1000, objects = [], time = 0, half = WORLD) {
   let hit = max;
   for (const wall of [...wallsOf(half), ...objectBoxes(objects, time)])

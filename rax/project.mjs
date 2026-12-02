@@ -543,6 +543,16 @@ export class Projector {
         a[j * 3 + 1] = wx * u[0] + wy * u[1] + wz * u[2];
         a[j * 3 + 2] = wx * f[0] + wy * f[1] + wz * f[2];
       }
+      if (this.warpStrength) {
+        // Each real face separates around its own centroid and streams along the view ray.
+        const cx = (a[0] + a[3] + a[6]) / 3, cy = (a[1] + a[4] + a[7]) / 3, cz = (a[2] + a[5] + a[8]) / 3;
+        const amount = this.warpStrength, shrink = 1 - amount * 0.72;
+        for (let k = 0; k < 9; k += 3) {
+          a[k] = (a[k] - cx) * shrink + cx * (1 + amount * 0.44);
+          a[k+1] = (a[k+1] - cy) * shrink + cy * (1 + amount * 0.44);
+          a[k+2] = (a[k+2] - cz) * shrink + cz * (1 - amount * 0.28);
+        }
+      }
       if (this.cut && this.veils(a)) continue;
       // Only triangles that straddle the plane need a clipping polygon.
       if (whole || (a[2] >= near && a[5] >= near && a[8] >= near)) {

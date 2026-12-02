@@ -8,7 +8,7 @@ import { Match } from '../match.mjs';
 import { HZ } from '../world.mjs';
 import { rackFor, RACK_RETURN_SECONDS } from '../armory.mjs';
 
-test('house racks supply pistols in the lobby and east range', async () => {
+test('house racks supply all three pickups in the lobby and east range', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-armory-'));
   try {
     const s = new ObjectStore(dir);
@@ -16,7 +16,8 @@ test('house racks supply pistols in the lobby and east range', async () => {
     const guns = s.objects('lobby').filter((o) => o.house && o.item);
     for (const rack of [guns, rackFor('east').filter(o => o.item)]) {
       assert.equal(rack.length, 3);
-      assert.ok(rack.every(g => g.item === 'shoot' && g.geometry.name === 'Pistol' && !g.auto && !g.scatter));
+      assert.deepEqual(rack.map(g => [g.geometry.name, !!g.auto, !!g.scatter]),
+        [['Pistol', false, false], ['SMG', true, false], ['Shotgun', false, true]]);
     }
     assert.equal(s.stored('lobby').length, 0, 'not counted as built things');
     assert.equal(s.objects('e1n1').filter((o) => o.house).length, 0);
@@ -140,9 +141,9 @@ test('aimed down its sights, no house gun cuts into the middle of the view', asy
     return Math.hypot(ax + dx * t, ay + dy * t);
   };
   const guns = rackFor(STAGE);
-  assert.deepEqual(guns.map((g) => g.geometry.name).sort(), ['Pistol']);
+  assert.deepEqual(guns.map((g) => g.geometry.name).sort(), ['Pistol', 'SMG', 'Shotgun']);
   for (const gun of guns) {
-    assert.equal(gun.version, 2);
+    assert.ok(gun.version >= 2);
     let ears = 0;
     for (const [yaw, pitch] of [[0, 0], [37, 20], [200, -60], [-90, 84]]) for (let time = 0; time < 3.3; time += 0.07) {
       const v = sourceFrame(gun.geometry, time).vertices;

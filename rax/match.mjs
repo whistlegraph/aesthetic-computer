@@ -25,7 +25,7 @@ import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bossFor, waveOf } from './enemies.mjs';
 import { BIKE, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
-import { PICKUP, BITE, biteReach, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
+import { PICKUP, BITE, biteReach, gunAim, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
 // Input from a real network arrives late and in bursts. A batch carries the
 // newest commands again so a dropped message costs nothing; the queue holds
@@ -364,7 +364,7 @@ export class Match {
       if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
       const h = muzzleAt(p, it.muzzle); // (out of the barrel's end, where the model shows its hole)
       // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
-      const g = this.aimFrom(p, f, h);
+      const g = (c.lock && this.lockAim(c.lock, p, f, h)) || this.aimFrom(p, f, h);
       // Visible, dodgeable rounds; at most 24 in the air.
       // (A shotgun throws SCATTER of them at once: the first where the aim is, the rest round it, each a little off across and up or down.)
       const tally = { n: 0 }; // 🔥 (the kills this pull makes: streak)
@@ -413,16 +413,27 @@ export class Match {
   }
 
   // The way from the barrel's end `h` to the head the eye at `p`, looking along `f`, has in its crosshair; with no head there, `f` as it always was (level with the aim, from the hand: what the room's other shooting is tuned to).
-  aimFrom(p, f, h) {
-    let reach = Infinity;
-    for (const z of this.heads) {
-      const d = rayBox(p, f, cube(z, HEAD.r), 80);
-      if (d < reach) reach = d;
+  lockAim(lock, eye, facing, muzzle) {
+    const [kind, id] = lock.split(':');
+    let target;
+    if (kind === 'head') target = this.heads.find(p => String(p.id) === id);
+    if (kind === 'eye') target = this.watchers.find(p => p.eye === id);
+    if (kind === 'bot') {
+      const bot = this.drones.find(p => p.alive && String(p.id) === id);
+      if (bot) target = { x: bot.x, y: bot.y + DRONE.tall/2, z: 0 };
     }
-    if (!(reach < 80)) return f;
-    reach += 0.05; // (to the very point of the head's face the crosshair is on, a hair in: where it is struck is the shooter's doing)
-    const dx = p.x + f.x * reach - h.x, dy = p.y + f.y * reach - h.y, dz = p.z + f.z * reach - h.z, n = Math.hypot(dx, dy, dz);
-    return n > 0.2 ? { x: dx / n, y: dy / n, z: dz / n } : f;
+    if (kind === 'zombie') {
+      const zombie = this.zombies.find(p => String(p.id) === id);
+      if (zombie) target = { ...zombie, y: (zombie.box.yMax + zombie.box.yMin)/2 };
+    }
+    if (!target) return null;
+    const ex=target.x-eye.x, ey=target.y-eye.y, ez=target.z-eye.z;
+    if (ex*facing.x + ey*facing.y + ez*facing.z < Math.hypot(ex,ey,ez)*0.92) return null;
+    const dx=target.x-muzzle.x, dy=target.y-muzzle.y, dz=target.z-muzzle.z, len=Math.hypot(dx,dy,dz);
+    return len > 0.1 ? { x: dx/len, y: dy/len, z: dz/len } : null;
+  }
+  aimFrom(p, f, h) {
+    return gunAim(p, f, h, this.heads);
   }
 
   // 🩸 Blood come down on the floor at (x, z), thrown on a little the way `dir` went: a main stain and a few small ones round it. Only where there is floor (the roof, in a roof room).
@@ -916,6 +927,7 @@ export class Match {
   }
 
   emit(type, fields) {
+    if (type === 'downed') this.droneDown?.(fields);
     this.events.push({ id: ++this.eventId, tick: this.tick, type, ...fields });
     this.events = this.events.slice(-32);
   }

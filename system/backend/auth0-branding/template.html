@@ -120,15 +120,24 @@ main.af-custom-form:not(:has(.af-step)) .af-custom-form-container::after {
 .ac-handle-print .ac-handle-at { color: #ff3fa4; }
 main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-out .15s ease-out forwards; }
 
-body.rax-pair {
-  background: #f6f7f3 !important;
-  --box-border-color: #336664;
-  --primary-color: #214f4c;
-  --base-focus-color: #214f4c;
-  --border-radius-outer: 8px;
-  --shadow-component-outer: none;
+/* Use the handle form's Processing type for device confirmation and completion. */
+@font-face {
+  font-family: ac-device-processing;
+  src: url("https://assets.aesthetic.computer/type%2Fwebfonts%2Fywft-processing-bold.woff") format("woff");
+  font-display: swap;
 }
-.rax-pair-title { margin: 0; padding: 12px; text-align: center; font: bold 22px/1.2 system-ui, sans-serif; color: #182c30; }
+body.ac-device { margin: 0; }
+.ac-device #ac-login-fit { min-height: 100svh; display: grid; place-items: center; }
+.ac-device #ac-login-stage { width: min(440px, 100%); }
+.ac-device #ac-login-stage main {
+  min-height: 0 !important; height: auto !important; width: 100%;
+  margin: 0 !important; padding: 12px !important; box-sizing: border-box;
+}
+.ac-device #ac-login-stage #screen-header { text-align: center; }
+.ac-device #ac-login-stage :is(h1, h2, p, label, button, input) {
+  font-family: ac-device-processing, ulp-font, system-ui, sans-serif !important;
+}
+.ac-device #screen-header h1 { font-size: 1.55rem; line-height: 1.2; }
   </style>
 </head>
 {%- assign rax_pair = false -%}
@@ -137,9 +146,8 @@ body.rax-pair {
 {%- elsif application.id == 'LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt' and transaction.params.ext-rax == 'pair' -%}
   {%- assign rax_pair = true -%}
 {%- endif -%}
-<body class="_widget-auto-layout{% if rax_pair %} rax-pair{% endif %}">
+<body class="_widget-auto-layout{% if rax_pair or prompt.name == 'device-flow' %} ac-device{% endif %}">
   <div id="ac-login-fit"><div id="ac-login-stage">
-    {% if rax_pair %}<p class="rax-pair-title">Pair your Rax screen</p>{% endif %}
     {%- auth0:widget -%}
   </div></div>
   <script id="ac-login-fit-script">

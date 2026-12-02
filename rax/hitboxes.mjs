@@ -9,7 +9,7 @@
 // near one bites, how near a thing is picked up, how big someone looking on
 // is to a round) live here, and match.mjs reads them from here, so the
 // picture and the room cannot come apart.
-import { CFG, SIDES, bodyBox, wallsOf, cityBoxes } from './world.mjs';
+import { CFG, SIDES, bodyBox, rayBox, wallsOf, cityBoxes } from './world.mjs';
 import { objectBoxes } from './objects.mjs';
 import { ENEMIES } from './enemies.mjs';
 
@@ -25,6 +25,17 @@ export const biteReach = (h) => (h.boss ? h.r + BITE.boss : Math.max(BITE.least,
 export const cube = (p, r) => ({ xMin: p.x - r, xMax: p.x + r, yMin: p.y - r, yMax: p.y + r, zMin: p.z - r, zMax: p.z + r });
 export const watcherBox = (w) => ({ xMin: w.x - WATCHER.half, xMax: w.x + WATCHER.half, yMin: w.y - WATCHER.tall, yMax: w.y + WATCHER.tall, zMin: w.z - WATCHER.half, zMax: w.z + WATCHER.half });
 // How big a head is, from what a snapshot says of it (its kind and stage; a plain red head says neither): the record's own size, a boss's by its stage (enemies.mjs). The room keeps the same number on the head itself (`r`).
+// The authoritative round leaves the muzzle parallel to the sightline unless
+// the eye ray meets a head. Third-person projection uses the same convergence.
+export function gunAim(origin, forward, muzzle, heads) {
+  let near = Infinity;
+  for (const head of heads) near = Math.min(near, rayBox(origin, forward, cube(head, ENEMIES.head.r), 80));
+  if (!(near < 80)) return forward;
+  const t = near + 0.05;
+  const dx = origin.x + forward.x*t - muzzle.x, dy = origin.y + forward.y*t - muzzle.y, dz = origin.z + forward.z*t - muzzle.z;
+  const len = Math.hypot(dx,dy,dz);
+  return len > 0.2 ? { x: dx/len, y: dy/len, z: dz/len } : forward;
+}
 export const headRadius = (kind, stage = 0) => { const rec = ENEMIES[kind || 'head'] || ENEMIES.head; return rec.stages?.[stage]?.r ?? rec.r ?? ENEMIES.head.r; };
 // One box round all of a target's parts: what a round, a poke or a throw meets (match.mjs setObjects). null for a thing with no parts.
 export function targetBox(o) {

@@ -1,6 +1,6 @@
 // A scan starts authentication. Confirming the matching screen authorizes it.
 import { accountToken, finishPairLogin, signInToPair } from './account.mjs';
-import { CODE, pairNumber } from './pair-number.mjs';
+import { CODE } from './pair-number.mjs';
 
 const status = document.getElementById('say');
 const number = document.getElementById('number');
@@ -84,18 +84,8 @@ async function start() {
   if (!code || !CODE.test(code)) return finish(retry);
   sessionStorage.setItem('rax-pair', code);
 
-  if (!callback) {
-    const device = await post('./pair/device', { code });
-    if (device.url) {
-      const url = new URL(device.url);
-      if (url.origin !== 'https://hi.aesthetic.computer') throw Error('Invalid activation URL');
-      forget();
-      location.replace(url.href);
-      return;
-    }
-    if (device.mode !== 'browser') return finish(why[device.error] || 'Pairing is unavailable. Scan the screen again.');
-  }
-
+  const scan = await post('./pair/scan', { code });
+  if (!scan.screen) return finish(why[scan.error] || retry);
   const login = async () => {
     if (callback) return finish('Sign-in ended. Scan the screen again.');
     status.textContent = 'Opening Aesthetic Computer login…';
@@ -110,9 +100,8 @@ async function start() {
   if (me.error === 'account') return login();
   if (!me.ok) return finish(why[me.error] || 'Couldn’t check your account. Scan the screen again.');
 
-  number.textContent = await pairNumber(code);
-  status.textContent = 'Pair as @' + me.handle + ' if this number matches your Rax screen.';
-  number.hidden = button.hidden = false;
+  status.textContent = 'Pair @' + me.handle + ' with ' + scan.screen + '?';
+  button.hidden = false;
   button.onclick = async () => {
     button.disabled = true;
     try {

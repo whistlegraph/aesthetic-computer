@@ -1,3 +1,4 @@
+import { DRONE_RESPAWN_MS } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
 import { commitInfo, deployPhase } from '../lith/release-info.mjs';
@@ -40,6 +41,7 @@ import { nativeLive } from './native-live.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
+import { validReticle } from './reticle.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
 import { createCommunalNotepat } from './communal-notepat.mjs';
 import { createKiosks } from './kiosks.mjs';
@@ -66,6 +68,7 @@ const assets = new Map([
   ...[
     'pair',
     'pair-number',
+    'reticle',
     'pair-desk',
     'pair-view',
     'client',
@@ -258,6 +261,10 @@ export function createRaxServer({
     throw new Error('Invalid mount path');
   let simulationRate = 1;
   const rooms = new Map();
+  let roundResetAt = 0;
+  const runningScheme = () => Array.from(rooms).some(([key, room]) =>
+    (schemeFor(key) && room.match.count > 0) || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
+
   const connections = new Set();
   const bodyPose = ({ x, y, z, yaw, pitch }) => ({ x, y, z, yaw, pitch });
   const diagnostics = createDiagnostics({ enabled: diagnosticsEnabled, write: diagnosticWrite });
@@ -517,6 +524,26 @@ export function createRaxServer({
     const path = url.pathname.slice(prefix.length);
     if (req.method === 'GET' && /^\/\d{4}$/.test(path)) {
       res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
+      return;
+    }
+    if (path === '/incoming' && req.method === 'GET') {
+      // An operator can update the public release board independently of the game process.
+      const file = stateDir && resolve(stateDir, 'incoming.json');
+      try {
+        const board = JSON.parse(await (file ? readFile(file, 'utf8').catch(e => {
+          if (e.code !== 'ENOENT') throw e;
+          return readFile(resolve(here, 'incoming.json'), 'utf8');
+        }) : readFile(resolve(here, 'incoming.json'), 'utf8')));
+        const items = board.filter(item => item && typeof item.title === 'string' &&
+          ['building', 'testing', 'ready', 'shipped'].includes(item.stage)).slice(0, 32)
+          .map(({ title, stage }) => ({ title: title.slice(0, 48), stage }));
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(items));
+      } catch { res.writeHead(503).end(); }
+      return;
+    }
+    if (path === '/release-window' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+        .end(JSON.stringify({ reset: roundResetAt, active: runningScheme() }));
       return;
     }
     if (path === '/health' && req.method === 'GET') {
@@ -800,11 +827,12 @@ export function createRaxServer({
     // 📱 A phone approves a pairing: the code it scanned and its own token
     // (pairing.mjs). Only from our own page; neither is ever logged.
     // (/pair/who: the same token alone, answered with its handle.)
-    if (['/pair', '/pair/who', '/pair/device', '/pair/locate'].includes(path) && req.method === 'POST') {
+    if (['/pair', '/pair/who', '/pair/device', '/pair/scan', '/pair/locate'].includes(path) && req.method === 'POST') {
       let foreign = false;
       try { foreign = !!req.headers.origin && new URL(req.headers.origin).host !== req.headers.host; } catch { foreign = true; }
       const body = foreign ? null : await jsonBody(req);
       const { status, ...said } = foreign ? { status: 403, error: 'bad' }
+        : path === '/pair/scan' ? pairing.scan(body?.code, ipOf(req))
         : path === '/pair/locate' ? await pairing.locate(body?.address, body?.check, ipOf(req))
         : path === '/pair/device' ? await pairing.device(body?.code, ipOf(req))
         : path === '/pair' ? await pairing.approve(body?.code, body?.accessToken, ipOf(req))
@@ -1222,7 +1250,17 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (rooms.has(key)) return rooms.get(key);
       if (rooms.size >= 96) return null;
       rooms.set(key, new Room(send, { guests, connections }));
-      rooms.get(key).key = key;
+      const opened = rooms.get(key);
+      opened.key = key;
+      opened.match.droneDown = event => {
+        const m = [...opened.sessions.values()].find(m => m.eye === event.eye);
+        if (!m) return;
+        const now = Date.now();
+        m.respawnAt = now + DRONE_RESPAWN_MS;
+        event.path = (m.flightPath || []).filter(p => now - p.t < 3000);
+        event.path.push({ ...event.at, yaw: m.look?.yaw || 0, pitch: m.look?.pitch || 0, t: now });
+        m.flightPath = []; m.look = null;
+      };
       { const made = rooms.get(key); made.match.nameOf = (seat) => { const m = made.members?.[seat]; return m ? (m.handle ? `@${m.handle}` : m.name || null) : null; }; }
       rooms.get(key).match.half = halfOf(key);
       rooms.get(key).match.waves = key === STAGE; // 👹 heads fly in at the stage (match.mjs stepHeads)
@@ -1251,6 +1289,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const nativeAccount = authorization?.startsWith('Bearer ');
     ws.diagnosticSession = randomUUID();
     ws.diagnosticJobs = new Map();
+    let reticleAt = -Infinity;
     let diagnosticAt = -Infinity, stallAt = -Infinity, paceAt = -Infinity, saidAt = -Infinity;
     const stallSession = randomUUID().slice(0, 6); // One visit, not a person.
     const creditRefreshes = new Set();
@@ -1631,6 +1670,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
       // 🎮 A pad touched, as it names itself: kept with the visit (walks.mjs).
+      if (data?.type === 'reticle') {
+        if (member.seat < 0 || room.clients.get(ws) !== member.seat || !member.ready ||
+            now - reticleAt < 100 || !validReticle(data.stamp)) return;
+        reticleAt = now;
+        member.reticle = data.stamp;
+        for (const [viewer, seat] of room.clients) if (seat < 0)
+          send(viewer, { type: 'reticle', seat: member.seat, stamp: data.stamp });
+        return;
+      }
       if (data?.type === 'pad') {
         const id = String(data.id || '').replace(/[^\x20-\x7e]/g, '').slice(0, 120);
         const count = (n) => (Number.isInteger(n) && n >= 0 && n < 256 ? n : 0);
@@ -1756,16 +1804,30 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'account-none') seatGuest();
       // 📱 Looking on with nobody signed in: a code a phone can sign this
       // socket in with (pairing.mjs). A reload is a new socket: scan again.
+      if (member.ff1 && owner && !satellite && !waiting && !watching && !guests) {
+        if (data?.type === 'resume-tv' && !member.handle) {
+          const account = store.rememberedTV(owner, data.grant);
+          if (account) signIn(account, null, true);
+          else send(ws, { type: 'forget-tv' });
+        }
+        if (data?.type === 'forget-tv') {
+          void store.forgetTV(owner, data.grant).then(() => send(ws, { type: 'forget-tv', reload: true })).catch(() => {});
+        }
+      }
       if (data?.type === 'pair') {
         if (guests || watching || waiting || member.handle) return;
         const approve = (account, phoneToken) => {
           let ok = false;
           try { ok = !member.handle && signIn(account, null, true); } catch { return false; }
           // 🧠 (A paired screen holds no token of its own, so its braincells are read once now with the phone's, which is then let go: it said the guest allowance, five, for @jeffrey. 2026-11-30.)
+          if (ok && member.ff1 && owner && !satellite && account.sub)
+            void store.rememberTV(owner, { sub: account.sub, handle: member.handle }).then(grant => {
+              if (ws.readyState === WebSocket.OPEN) send(ws, { type: 'remember-tv', grant });
+            }).catch(() => {});
           if (ok && phoneToken) void braincellsWith(phoneToken).then((b) => b && send(ws, { type: 'braincells', ...b }));
           return ok;
         };
-        void pairing.create(ws, ws.ip, approve).then((made) => send(ws, { type: 'pair', ...made }));
+        void pairing.create(ws, ws.ip, approve, [member.ff1 ? 'FF1' : 'Rax', member.droneName || key].join(' · ')).then((made) => send(ws, { type: 'pair', ...made }));
         return;
       }
       // 💬 Room chat: a seated player's line goes to everyone in the room.
@@ -2068,14 +2130,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         }
       }
       // 👀 Where someone looking on has their eye, kept for the map alone.
-      if (data?.type === 'look' && member.seat < 0 && [data.x, data.y, data.z, data.yaw].every(Number.isFinite)) {
-        member.look = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, 0, 50000), z: clamp(data.z, -4000, 4000), yaw: data.yaw, at: Date.now() };
+      if (data?.type === 'look' && member.seat < 0 && !(member.respawnAt > Date.now()) && [data.x, data.y, data.z, data.yaw].every(Number.isFinite)) {
+        member.look = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, -50000, 50000), z: clamp(data.z, -4000, 4000), yaw: data.yaw % 360, pitch: clamp(Number(data.pitch) || 0, -90, 90), at: Date.now() };
+        const path = member.flightPath ||= [];
+        if (!path.length || member.look.at - path.at(-1).t >= 90) {
+          path.push({ x: member.look.x, y: member.look.y, z: member.look.z, yaw: member.look.yaw, pitch: member.look.pitch, t: member.look.at });
+          if (path.length > 34) path.shift();
+        }
         // 🧍 (Back at the page: a drone whose person's idle body went while they were away has it stood again.)
         const who = member.handle?.toLowerCase();
         if (who && member.ready && member.drone && !room.counterpart(who, member, true) && ![...rooms.values()].some((r) => r.parked.has(who)) && room.stand(member)) room.assign(member.handle);
       }
       // 💥 A drone that flew into something goes up as one shot down does (match.mjs 'downed'): a burst everyone sees, and its own eye set back at the perch. The death is counted under its drone's name (deaths.mjs countDrone), a handle's drone and a guest's alike. (Once in a second and a half at most: a client says it, and is not believed faster.) 2026-11-30, @jeffrey.
-      if (data?.type === 'crash' && member.seat < 0 && [data.x, data.y, data.z].every(Number.isFinite) && Date.now() - (member.crashedAt || 0) > 1500) {
+      if (data?.type === 'crash' && member.seat < 0 && !(member.respawnAt > Date.now()) && [data.x, data.y, data.z].every(Number.isFinite) && Date.now() - (member.crashedAt || 0) > 1500) {
         member.crashedAt = Date.now();
         const at = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, -50000, 50000), z: clamp(data.z, -4000, 4000) };
         room.match.emit('blast', { at, seat: -1 });
@@ -2394,7 +2461,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           .map((m) => ({ eye: m.eye, x: m.look.x, y: m.look.y, z: m.look.z }));
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
         if (horde) room.match.zombies = horde.inRoom(key); // 🧟 for rounds to meet
+        const wasRun = room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null);
+        const wasFinished = room.match.phase === 'finished';
         room.match.step();
+        if ((wasRun && !room.match.wave && room.match.openingWaveAt === null) ||
+            (wasFinished && room.match.phase === 'countdown')) roundResetAt = Date.now();
         if (horde && room.match.zombieKills.length) for (const id of room.match.zombieKills.splice(0)) horde.kill(id);
         walks.tick(key, room);
         if (!oneRoom && (key === GROUND || key === BASEMENT)) for (const m of room.sessions.values()) m.crossStairs?.();
@@ -2455,6 +2526,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           else builders.broadcast(was.origin);
         }
     }
+    if (roundResetAt && runningScheme()) roundResetAt = 0;
     if (diagnostics.enabled) {
       tickMaxMs = Math.max(tickMaxMs, performance.now() - now);
       if (now - diagnosticStart >= 5000) {

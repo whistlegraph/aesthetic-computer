@@ -89,7 +89,9 @@ const SHOTGUN = `; Shotgun
 
 // (The three programs as they are written here, for whoever publishes them: each is in AC's KidLisp store under its own $code.)
 export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN };
-let geometry = null;
+let geometry = null, burst = null, pump = null;
+const shotgun = () => (pump ||= sourceGeometry({ name: 'Shotgun', source: fitItemSource(SHOTGUN) }));
+const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
 const pistol = () => (geometry ||= sourceGeometry({ name: 'Pistol', source: fitItemSource(PISTOL) }));
 
 // Hand contacts in the animated handle's local frame, relative to its center.
@@ -154,13 +156,20 @@ const RANGE_TARGETS = [-6.7, -1.3].map((z, i) => ({ id: `house-target-${i + 1}`,
 export function rackFor(room) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
+  const auto = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', auto: true, effect: null, house: true,
+    version: 3, code: '754', geometry: smg(), first: '$754' }); // (published as @jeffrey's $lxy, 2026-11-28; with sights it is $754, a version of it, 2026-11-29)
+  const scatter = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', scatter: true, effect: null, house: true,
+    version: 3, code: 'wvj', geometry: shotgun(), first: '$wvj' }); // (published as @jeffrey's $2mk, 2026-11-28; with sights it is $wvj, a version of it, 2026-11-29)
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
     target: true, effect: null, house: true, version: 0, code: null, geometry, first });
-  if (room === RACK_ROOM) return [...LOBBY.map(gun), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
+  if (room === RACK_ROOM) return [gun(LOBBY[0]), auto(LOBBY[1]), scatter(LOBBY[2]), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...RANGE_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
-  if (room === 'east') return [...EAST.map(gun), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
+  if (room === 'east') return [gun(EAST[0]), auto(EAST[1]), scatter(EAST[2]), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
-  if (room === STAGE) return [gun({ id: 'house-gun-stage', x: 0, z: 0 })];
+  if (room === STAGE) {
+    const three = [gun({ id: 'house-gun-stage', x: 0, z: 0 }), auto({ id: 'house-smg-stage', x: 0, z: 0 }), scatter({ id: 'house-shotgun-stage', x: 0, z: 0 })];
+    return three.map((o) => ({ ...o, twin: three.filter((t) => t !== o).map((t) => t.id) }));
+  }
   return [];
 }
 export const isHouse = (id) => typeof id === 'string' && id.startsWith('house-');

@@ -126,6 +126,7 @@ export class Room {
       seat: r.seat,
       role: r.seat < 0 ? 'spectator' : 'player',
       handle: r.handle,
+      ...(r.seat >= 0 && r.reticle !== undefined && { reticle: r.reticle }),
       ...(r.ff1 && { surface: 'ff1' }),
       name: r.droneName, // 🚁 (a handle's drone has its own name too, 2026-11-30: its deaths are counted under it)
       colors: r.colors,

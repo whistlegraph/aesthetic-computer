@@ -113,6 +113,26 @@ export class ObjectStore {
     this.queue = task.catch(() => {});
     return task;
   }
+  async rememberTV(owner, account) {
+    const token = randomBytes(32).toString('hex');
+    await this.transact(data => {
+      const grants = data.tvGrants ||= {};
+      for (const [id, g] of Object.entries(grants)) if (g.until <= Date.now()) delete grants[id];
+      grants[owner] = { hash: digest(token), sub: account.sub, handle: account.handle, until: Date.now() + 30 * 86400000 };
+    });
+    return token;
+  }
+  rememberedTV(owner, token) {
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return null;
+    const g = this.data.tvGrants?.[owner];
+    return g && g.until > Date.now() && g.hash === digest(token) ? { sub: g.sub, handle: g.handle } : null;
+  }
+  forgetTV(owner, token) {
+    return this.transact(data => {
+      const g = data.tvGrants?.[owner];
+      if (g && typeof token === 'string' && token.length === 64 && g.hash === digest(token)) delete data.tvGrants[owner];
+    });
+  }
   // Home issues names for the whole world, including satellite rooms. Both
   // the reservation and the owner token are committed by the same transaction.
   identity(token, freshToken) {

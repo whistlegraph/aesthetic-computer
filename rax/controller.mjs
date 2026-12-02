@@ -98,7 +98,7 @@ export const neutralPad = () => ({
   hold: false,
   select: false,
   wrist: false,
-  focus: false,
+  focus: false, focusHeld: false, densityHeld: false,
   zoomClick: false,
   zoomHeld: false,
   zoomRelease: false,
@@ -319,10 +319,12 @@ export class Controller {
       result.select = edge(0);
       result.wrist = edge(BUTTON.LB);
       result.focus = edge(5);
+      result.focusHeld = !!buttons[5] && !changed && this.focused;
       result.use = edge(7);
       result.triggerHeld = !!buttons[7] && !changed && this.focused;
       // 🔬 View held, the d-pad's up and down are the picture's density (2026-11-29: they were that bare, where a shooter has its ping and its inventory, and a stray press coarsened the picture). Bare, they select a floor in the car. A View that was used so does not fill the screen when let go.
       const viewHeld = !!buttons[8] && !this.both && !buttons[9] && !changed && this.focused;
+      result.densityHeld = viewHeld;
       result.density = viewHeld ? Number(edge(12)) - Number(edge(13)) : 0;
       if (viewHeld && (buttons[12] || buttons[13])) this.viewUsed = true;
       result.dup = !viewHeld && edge(12);

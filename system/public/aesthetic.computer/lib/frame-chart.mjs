@@ -93,5 +93,15 @@ export function createFrameChart() {
       if (row.text) text(row.text, width - numberW, ry, words);
     });
   }
-  return { sample, reset, layout, draw, width: WIDE };
+  return { sample, reset, layout, draw, width: WIDE,
+    get fps() { return elapsed > 0 ? Math.round(count * 1000 / elapsed) : 0; },
+    get ink() { return count ? frameInk(elapsed / count) : dim; },
+    spark(columns, drawColumn) {
+      const n = Math.min(count, columns);
+      for (let i = 0; i < n; i++) {
+        const gap = gaps[(head + MAX_COLUMNS - n + i) % MAX_COLUMNS];
+        drawColumn(columns - n + i, gap, frameInk(gap));
+      }
+    },
+  };
 }

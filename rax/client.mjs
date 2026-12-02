@@ -26,7 +26,7 @@ import { hopFoot, projectHop } from './hop-preview.mjs';
 import { MicMeter } from './mic-meter.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
-import { bodyBox, direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
+import { bodyBox, direction, rayBox, wallDistance, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
@@ -582,8 +582,11 @@ let beyond = new Map(), drones = new Map(), myEye = null, droneView = false; // 
 let droneBoom = 1.6;
 function droneBack(mix) {
   const d = direction(yaw, pitch), boom = droneBoom * mix;
-  const y = freecam.y - d.y * boom + mix * Math.min(0.35, droneBoom * 0.22);
-  return { x: freecam.x - d.x * boom, y: freecam.y < 0 ? Math.min(-0.2, y) : Math.max(0.2, y), z: freecam.z - d.z * boom }; // (the eye keeps to the drone's side of the land: over it, or under it inside the planet)
+  const up = direction(yaw, pitch + 90), right = direction(yaw - 90);
+  const rise = mix * Math.min(0.35, droneBoom * 0.22);
+  const off = axis => (up[axis] * Math.cos(droneRoll) - right[axis] * Math.sin(droneRoll)) * rise;
+  const y = freecam.y - d.y * boom + off('y');
+  return { x: freecam.x - d.x * boom + off('x'), y: freecam.y < 0 ? Math.min(-0.2, y) : Math.max(0.2, y), z: freecam.z - d.z * boom + off('z') };
 }
 function droneAt(d, now) {
   const k = Math.min(1, (now - d.at) / 110), f = d.from;
@@ -916,25 +919,74 @@ function joinFlight(now) {
 }
 let statsShown = false;
 const chartKey = 'ac:fps-hud';
-try {
-  const saved = localStorage.getItem(chartKey);
-  statsShown = (saved ?? localStorage.getItem('rax-stats')) === '1';
-  if (saved === null && statsShown) localStorage.setItem(chartKey, '1');
-} catch {}
-addEventListener('storage', event => {
-  if (event.key === chartKey || event.key === null) statsShown = event.newValue === '1';
-});
-function toggleStats() {
-  statsShown = !statsShown;
-  try { localStorage.setItem(chartKey, statsShown ? '1' : '0'); } catch {}
+const debugLifetime = 60000;
+const deadlineKey = 'rax:debug-until';
+let debugUntil = 0, boxesUntil = 0;
+function readStats() {
+  try {
+    statsShown = (localStorage.getItem(chartKey) ?? localStorage.getItem('rax-stats')) === '1';
+    const until = Number(localStorage.getItem(deadlineKey));
+    debugUntil = until || Date.now() + debugLifetime;
+    if (statsShown && !until) localStorage.setItem(deadlineKey, String(debugUntil));
+  } catch {}
 }
+function setStats(on) {
+  statsShown = on;
+  debugUntil = on ? Date.now() + debugLifetime : 0;
+  try {
+    if (on) localStorage.setItem(deadlineKey, String(debugUntil));
+    else localStorage.removeItem(deadlineKey);
+    localStorage.setItem(chartKey, on ? '1' : '0');
+  } catch {}
+}
+readStats();
+addEventListener('storage', event => {
+  if (event.key === chartKey || event.key === null) readStats();
+});
+function toggleStats() { setStats(!statsShown); }
 let padSaid = null; // 🎮 { text, until }: the pad just touched, named for a few seconds
 const padsTold = new Set(); // 🎮 the pads the server has been told of, each once a page
 // 🔄 New code reaches a page that is up over the room (parked) too: it asks
 // the server's revision every half minute and loads again, unseen, when
 // that is not the one it started with. (In the room, the socket's fall
 // does it: watchHealth.)
+// An available release waits for a server-observed reset with every scheme stopped.
+let releasePending = false;
+async function queueReload() {
+  if (releasePending) return;
+  releasePending = true;
+  let baseline;
+  async function check() {
+    try {
+      const res = await fetch(new URL('./release-window', import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+      if (res.ok) {
+        const play = await res.json();
+        if (Number.isFinite(play.reset)) {
+          baseline ??= play.reset;
+          if ((play.reset > baseline || (play.reset > 0 && Date.now() - play.reset < 5000)) && play.active === false && !(sheetOpen && scheme())) {
+            location.reload();
+            return;
+          }
+        }
+      }
+    } catch {}
+    setTimeout(check, 800);
+  }
+  await check();
+}
 let bootRevision = null;
+let incoming = [];
+async function readIncoming() {
+  if (document.hidden) return;
+  try {
+    const res = await fetch(new URL('./incoming', import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    if (!res.ok) throw Error();
+    const rows = await res.json();
+    incoming = Array.isArray(rows) ? rows : [];
+  } catch { incoming = []; }
+}
+void readIncoming();
+setInterval(readIncoming, 30000);
 const askRevision = () => fetch(new URL('./health', import.meta.url), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((h) => h?.revision || null).catch(() => null);
 void askRevision().then((r) => { bootRevision = r; });
 // 🏷️ Which build is served, said on the top line (server.mjs /health `version`), asked again every half minute so a deploy shows there.
@@ -955,9 +1007,9 @@ void pollRelease();
 setInterval(async () => {
   if (!hosted || sheetOpen || !bootRevision) return;
   const now = await askRevision();
-  if (now && now !== bootRevision && !sheetOpen) location.reload();
+  if (now && now !== bootRevision && !sheetOpen) void queueReload();
 }, 30000);
-// 🔄 A console follows new code by itself (2026-11-30, @jeffrey: "pick up deploys!!!!"): every few seconds it reads the page's import map, whose modules carry the stamps of the files served, and when one has changed (a deploy of rax's pages, which restarts nothing and so drops no socket; or a LAN development server's working-tree edit) it loads again, at a moment the pad has been let alone for a second and a half.
+// 🔄 A console follows new code by itself (2026-11-30, @jeffrey: "pick up deploys!!!!"): every few seconds it reads the page's import map, whose modules carry the stamps of the files served, and when one has changed (a deploy of rax's pages, which restarts nothing and so drops no socket; or a LAN development server's working-tree edit) it loads again, at a round reset when every scheme is stopped.
 // (…and a page with ?follow in its address, on a machine being developed at: 2026-11-30, @jeffrey "lets switch development to here".)
 if (consoleMode || query.has('follow')) {
   const selector = 'script[type="importmap"]';
@@ -968,12 +1020,11 @@ if (consoleMode || query.has('follow')) {
       if (response.ok) {
         const html = new DOMParser().parseFromString(await response.text(), 'text/html');
         const currentMap = html.querySelector(selector)?.textContent;
-        if (bootMap && currentMap && currentMap !== bootMap) return reloadWhenQuiet();
+        if (bootMap && currentMap && currentMap !== bootMap) return queueReload();
       }
     } catch {}
     setTimeout(watchDevelopment, 3000);
   }
-  const reloadWhenQuiet = () => (performance.now() - inputAt > 1500 ? location.reload() : setTimeout(reloadWhenQuiet, 250));
   setTimeout(watchDevelopment, 3000);
 }
 let parked = false; // The client closed the room's socket itself (back on the curtain).
@@ -1012,11 +1063,7 @@ function watchHealth(hadSnapshot) {
       if (r.ok) {
         const h = await r.json().catch(() => ({}));
         logNet(`server up: ${String(h.revision || '').slice(0, 10)}, building ${h.building ?? '?'}`, { good: true });
-        if (hadSnapshot) {
-          logNet('reloading to rejoin');
-          try { sessionStorage.setItem('rax-rebooted', String(h.revision || '').slice(0, 10)); } catch {}
-          return window.raxRig?.restart ? window.raxRig.restart() : location.reload();
-        }
+        if (hadSnapshot && bootRevision && h.revision && h.revision !== bootRevision) void queueReload();
         connect();
         return;
       }
@@ -1231,9 +1278,6 @@ const WARP_MS = 700;
 let warp = null; // { at, moved } while one is under way
 // 🛰️ Orbit (2026-11-30, @jeffrey: "after locking on can we have a 'orbit' button"): locked on, a drone's A (O on keys) circles what it is locked on to, at the distance and height it has now, looking at it the while. A stick touched, the lock let go, or A again, and it flies as it was.
 let orbiting = null; // { id, angle, radius, height, at }
-// 🌀 A barrel roll (2026-11-30, @jeffrey: "a should be more for a barrel roll … a and direction"): A tapped, not locked on, rolls the drone once round the way the stick leans (right with none), in half a second, and throws it a few metres that way as it goes.
-const BARREL_MS = 520;
-let barrel = null; // { at, dir, base }
 function toggleOrbit() {
   if (orbiting || seat >= 0 || !lockOn) return void (orbiting = null);
   const c = spotOf(lockOn.id);
@@ -1241,7 +1285,7 @@ function toggleOrbit() {
   orbiting = { id: lockOn.id, angle: Math.atan2(freecam.x - c.x, freecam.z - c.z), radius: Math.max(1.5, Math.hypot(freecam.x - c.x, freecam.z - c.z)), height: freecam.y - c.y, at: performance.now() };
 }
 function startWarp() {
-  if (seat >= 0 || warp || scheme()) return;
+  if (seat >= 0 || warp || crashed || scheme()) return;
   warp = { at: performance.now(), moved: false };
   sfx.warp();
 }
@@ -1259,21 +1303,20 @@ function stepWarp(now) {
   return 0.9 * Math.sin(Math.PI * t);
 }
 // 💥 A drone that flies into something goes up (2026-11-30, @jeffrey: "if the drone contacts objects it explodes … and counts as a death"): the land, a building's or a room's solid, a thing lying about, a body or another drone. The room is told (server.mjs 'crash'): it bursts for everyone, is counted under the drone's name, and the eye waits where it hit for two seconds before it is warped home.
-const CRASH_MS = 2000, DRONE_R = 0.35; // (the drone's own reach: its rotors)
+const CRASH_MS = DRONE_RESPAWN_MS, DRONE_R = 0.35; // (the drone's own reach: its rotors)
 let crashed = null; // { at, x, y, z } while a drone lies wrecked
-let droneTrail = [], crashTape = null; // 📼 the drone's recent flight, and a crash's replay of it ({ path, hit, at })
 function droneHit(from, to) {
   const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, len = Math.hypot(dx, dy, dz);
   if (len < 1e-4) return null;
   // (The land, or a floor of the tower: the eye coming down on to it.)
   const land = platformSlab() ? -TOWER_DROP + 0.15 : FLOOR + 0.01; // (round a roof the land is the street, far down; elsewhere the floor)
   if (from.y > land && to.y <= land) return to;
-  const dir = { x: dx / len, y: dy / len, z: dz / len }, reach = len + DRONE_R, time = (snapshot?.tick || 0) / HZ;
-  const slab = platformSlab();
-  let t = wallDistance(from, dir, reach, objects, time, half());
-  if (slab || !worldPlace(room)) t = Math.min(reach, ...[slab, ...fixedBoxes()].filter(Boolean).map((b) => rayBox(from, dir, b, reach))); // (on a platform no walls stand round it: only its block and what is fixed on it)
-  else t = Math.min(t, ...fixedBoxes().map((b) => rayBox(from, dir, b, reach)));
-  if (t > 1e-3 && t < reach) return { ...along(from, dir, Math.max(0, t - DRONE_R)), solid: true }; // (🧱 a thing built, a wall, the roof: what it hits chips) // (0: it began inside, and is let fly out)
+  const slab = platformSlab(), time = (snapshot?.tick || 0) / HZ;
+  const boxes = [...fixedBoxes(), ...objectBoxes(solids(), time)];
+  if (slab) boxes.push(...cityBoxes(half()));
+  else boxes.push(...wallsOf(half()).filter((_,i) => !openEdges()?.includes(SIDES[i])));
+  const hit = droneSolidHit(from, to, boxes);
+  if (hit) return { ...hit, solid: true };
   const now = performance.now();
   for (const d of drones.values()) {
     if (now - d.at > 1500) continue;
@@ -1604,6 +1647,18 @@ function pointScreen(name) {
   }
 }
 // RB on foot, X in a drone, or Z on the keyboard.
+let combatHoldAt = null, combatHeld = false;
+function nearestEnemy() {
+  let best = null, nearest = Infinity;
+  for (const t of aimTargets.values()) {
+    if (!/^(head|bot|zombie):/.test(t.id)) continue;
+    const dx=t.x-player.x, dy=t.y-player.y, dz=t.z-player.z, d=Math.hypot(dx,dy,dz);
+    if (d > 0 && d < nearest && airFrom(player,{x:dx/d,y:dy/d,z:dz/d},d) >= d-0.01) {
+      best = t; nearest = d;
+    }
+  }
+  return best;
+}
 function pressLock() {
   if (dock) comeOut();
   else selectTarget(lockOn ? null : focusObject?.id || null);
@@ -1738,6 +1793,12 @@ const CONTROL_KEYS = [
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
 ];
+let lastStamp, stampAt = -Infinity;
+// The renderer samples its own ink at most eight times a second. Send only changes.
+function shareReticle(stamp) {
+  const key = [room, seat, player?.life, stamp].join(':');
+  if (key !== lastStamp && send({ type: 'reticle', in: room, stamp })) lastStamp = key;
+}
 let activeSeconds = 0; // Seconds of play this visit.
 // The controls stay up whenever you are in the room, pad or keys
 // (2026-11-08: jeffrey wants every action always in view; no hide key).
@@ -2072,6 +2133,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   passage = receipt;
   beyond = new Map(); // (the next room tells them in its own metres)
   drones = new Map();
+  crashed = null; warp = null;
   park = null;
   walkAt = walk ? 0 : performance.now() + 1000;
   objects = [];
@@ -2259,6 +2321,7 @@ function connect(adopt = null) {
       if (!reducedMotion.matches) timeWarpAt = messageAt;
     }
     if (data.type === 'welcome' || data.type === 'role') {
+      lastStamp = undefined;
       if (!appTold) { appTold = true; tellApp('boot:ready'); } // 🍎 in the room: the native app stops watching the load
       if (data.eye) myEye = data.eye;
       const old = player;
@@ -2417,6 +2480,10 @@ function connect(adopt = null) {
       roamed = true;
       if (data.room !== room) travel(data.room, false);
     }
+    if (data.type === 'reticle') {
+      const member = members.find(m => m.seat === data.seat);
+      if (member) member.reticle = data.stamp;
+    }
     if (data.type === 'presence') {
       members = data.members;
       selfMember = data.self || null;
@@ -2470,7 +2537,19 @@ function connect(adopt = null) {
         colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
       sfx.ringMove(data.seat === seat ? 5 : 8);
     }
+    const tvSocket = ff1Player && socket === ws && socket.url.startsWith('wss://') &&
+      ['rax.ac', 'aesthetic.computer'].includes(new URL(socket.url).hostname);
+    if (tvSocket && data.type === 'remember-tv' && /^[a-f0-9]{64}$/.test(data.grant))
+      try { localStorage.setItem('rax:tv-grant', data.grant); } catch {}
+    if (tvSocket && data.type === 'forget-tv') {
+      try { localStorage.removeItem('rax:tv-grant'); } catch {}
+      if (data.reload) location.reload();
+    }
     if (data.type === 'identity') {
+      if (tvSocket) try {
+        const grant = localStorage.getItem('rax:tv-grant');
+        if (grant) send({ type: 'resume-tv', grant });
+      } catch {}
       socket.audienceIdentified = true;
       owner = data.owner;
       prompt.busy = seat >= 0 && jobs.filter((j) => j.owner === owner).length >= 3;
@@ -2631,6 +2710,7 @@ function connect(adopt = null) {
       eventId = event.id;
       if (data.tick - event.tick > 15) continue;
       const currentDecals = event.id > (data.decalStartId || 0);
+      if (event.type === 'downed') drones.delete(event.eye);
       if (currentDecals) view.effect(event);
       if (currentDecals && event.type === 'wave') waveScore = event;
       if (event.type === 'safety' && event.seat === seat) safetyClick(performance.now());
@@ -2693,11 +2773,11 @@ function connect(adopt = null) {
       if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
-      if (event.type === 'downed' && event.eye === myEye && seat < 0 && event.crash) {} // (💥 a crash of its own: the eye waits where it hit, above, then warps home; its burst is heard above)
+      if (event.type === 'downed' && event.eye === myEye && seat < 0 && crashed) {} // (💥 a crash of its own: the eye waits where it hit, above, then warps home; its burst is heard above)
       else if (event.type === 'downed' && event.eye === myEye && seat < 0) {
-        freecam = { ...freecam, x: DRONE_HOME.x, y: DRONE_HOME.y, z: DRONE_HOME.z, vx: 0, vy: 0, vz: 0 };
-        notice = 'SHOT DOWN';
-        setTimeout(() => { if (notice === 'SHOT DOWN') notice = ''; }, 2000);
+        crashed = { ...event.at, at: performance.now() };
+        freecam = { ...freecam, ...event.at, vx: 0, vy: 0, vz: 0 };
+        notice = event.crash ? 'CRASHED' : 'SHOT DOWN';
       }
       if (event.type === 'bop') {
         sfx.bop(event.attacker === seat, event.combo);
@@ -2842,8 +2922,8 @@ function droneCard() {
   const target = lockOn && objects.find((o) => o.id === lockOn.id); // (only once locked on: aiming over a thing is the crosshair's to say, 2026-11-30)
   if (!target || (target.item !== 'shoot' && !target.code)) return null;
   const it = target.item === 'shoot' ? snapshot?.items?.find((i) => i.id === target.id) : null;
-  return { unusable: true, safetyAt: -Infinity, curve: [], value: 0, breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: false, firedAt: -Infinity, shotAt: -Infinity, cool: 300,
-    kind: target.item !== 'shoot' ? 'none' : it?.scatter ? 'shotgun' : it?.auto ? 'smg' : 'pistol', code: target.code || null };
+  return { scan: true, geometry: target.geometry, code: target.code,
+    kind: target.item !== 'shoot' ? 'none' : (it?.scatter || target.scatter) ? 'shotgun' : (it?.auto || target.auto) ? 'smg' : 'pistol' };
 }
 function heldKind() {
   return (seat >= 0 && snapshot?.items?.find((it) => it.holder === seat)?.kind) || null;
@@ -2876,6 +2956,14 @@ function goalGunCode() {
   return code ? `$${code}` : 'gun';
 }
 function submitPrompt(gesture = true) {
+  if (ff1Player && prompt.text.trim().toLowerCase() === 'forget tv') {
+    const grant = localStorage.getItem('rax:tv-grant');
+    if (grant && ws?.readyState === WebSocket.OPEN && ['rax.ac', 'aesthetic.computer'].includes(new URL(ws.url).hostname)) {
+      send({ type: 'forget-tv', grant });
+      prompt.text = '';
+      return true;
+    }
+  }
   if (!buildBodyReady() || !prompt.text.trim()) return false;
   if (prompt.busy) {
     refuseBuild(prompt.text, builds.live >= 3 ? 'aesel is already making three things for you' : 'still waiting for word of the last one');
@@ -3675,6 +3763,7 @@ document.addEventListener('keydown', (e) => {
   // 🔲 ` in a game shows its hitboxes, whether or not the keys are engaged.
   if (scheme() && e.code === 'Backquote' && !e.repeat) {
     debugBoxes = !debugBoxes;
+    boxesUntil = Date.now() + debugLifetime;
     e.preventDefault();
     return;
   }
@@ -3715,7 +3804,6 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) startWarp(); // 🌀 (as B does on a pad)
   if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
-  if (seat < 0 && !lockOn && e.code === 'Space' && !e.repeat && !barrel && !typing() && !e.metaKey && !e.ctrlKey) barrel = { at: performance.now(), dir: keys.has('KeyA') ? -1 : 1, base: droneRoll }; // 🌀 (as A does on a pad)
   // 🚁 Looking on, V steps back to see your own drone.
   if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeBody();
   else if (seat >= 0 && selfMember?.handle && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
@@ -4497,6 +4585,8 @@ let lastBody = null; // { room, x, y, z, yaw, pitch }: where this page's body la
 // once the paper drops, and back out as it returns.
 let orbitMix = hosted ? 1 : 0, orbitAt = performance.now();
 function orbitStep(now) {
+  const paper = hosted && sameOriginHost()?.acRaxSheet?.cornerWeight;
+  if (Number.isFinite(paper)) return (orbitMix = paper);
   const want = hosted && (!sheetOpen || closingAt) ? 1 : 0;
   const dt = Math.min(0.1, (now - orbitAt) / 1000);
   orbitAt = now;
@@ -4623,6 +4713,8 @@ const frames = frameGuard({
   clear: troubleDown,
 });
 function frame(now, xr) {
+  if (statsShown && Date.now() >= debugUntil) setStats(false);
+  if (debugBoxes && Date.now() >= boxesUntil) debugBoxes = false;
   bootMark('frame');
   // 🧊 A gap since the last frame, while someone is in the room looking.
   stalls.begin(now, !document.hidden && document.hasFocus() && (hosted ? sheetShown : true) && !resting && !away, {
@@ -4874,7 +4966,6 @@ function step(now, xr) {
     sfx.ringBack();
   }
   if (seat < 0 && lockOn && gamepad.jump && !radial.open && !prompt.open && !chalkMode) { toggleOrbit(); gamepad.jump = false; } // 🛰️
-  if (seat < 0 && !lockOn && gamepad.jump && !barrel && !wristOut && !radial.open && !prompt.open && !chalkMode && !dock) { barrel = { at: performance.now(), dir: (gamepad.right || 0) < -0.2 ? -1 : 1, base: droneRoll }; gamepad.jump = false; sfx.boostPulse(); } // 🌀
   if (seat < 0 && gamepad.cancel && !radial.open && !prompt.open && !chalkMode) {
     if (lockOn) selectTarget(null);
     else { startWarp(); gamepad.cancel = false; } // 🌀 with nothing to let go, B warps it home
@@ -4882,7 +4973,27 @@ function step(now, xr) {
   // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
   if (deckOut() && gamepad.cancel) { stowDeck(true); releaseAim(); sfx.ringBack(); gamepad.cancel = false; }
   // 🚶 (With the wrist up the sticks are swapped where they are read: the right walks, the left is the wrist's pointer.)
-  if ((seat >= 0 ? gamepad.focus : gamepad.prompt) && !typing() && !radial.open && !wristControls() && (seat < 0 || dock || lockOn || focusObject)) pressLock();
+  const canLock = !typing() && !radial.open && !wristControls();
+  if (seat >= 0 && player?.alive && canLock) {
+    if (gamepad.focus) { combatHoldAt = now; combatHeld = false; }
+    if (gamepad.focusHeld && combatHoldAt !== null && now - combatHoldAt >= 180 && !dock) {
+      const target = nearestEnemy();
+      if (target && lockOn?.id !== target.id) {
+        selectTarget(target.id);
+        const dx = target.x-player.x, dy = target.y-player.y, dz = target.z-player.z;
+        yaw = (Math.atan2(dx,dz)*180/Math.PI + 360) % 360;
+        pitch = clamp(Math.atan2(dy,Math.hypot(dx,dz))*180/Math.PI,-85,85);
+      }
+      if (target) combatHeld = true;
+    }
+    if (!gamepad.focusHeld && combatHoldAt !== null) {
+      if (!combatHeld && padFocused) pressLock();
+      combatHoldAt = null;
+    }
+  } else {
+    combatHoldAt = null;
+    if (seat < 0 && gamepad.prompt && canLock && (dock || lockOn || focusObject)) pressLock();
+  }
   if ((lockOn || dock) && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
   // 🅱️ Locked on, in a body: B tapped lets the lock go, and B held for HOLD_MS.remove, with the meter, removes the thing (2026-11-29: a bare press removed it, and B is crouch under most thumbs). So B acts here as it is let go. On a bike B held is the way down, so there a press lets the lock go at once and nothing is removed; nor is a wall, which is never removed. (A build of yours being made is cancelled first, below.)
   {
@@ -5053,7 +5164,7 @@ function step(now, xr) {
       const wantYaw = (Math.atan2(dx, dz) * 180) / Math.PI;
       const wantPitch = (Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
       const dyaw = ((wantYaw - yaw + 540) % 360) - 180;
-      const k = 1 - Math.exp(-elapsed * 8);
+      const k = 1 - Math.exp(-elapsed * (lockOn.aimTarget && combatHeld ? 32 : 8));
       const glass = touch.active && touch.scheme === 'tap';
       yaw = (yaw + (glass ? tapTurn(dyaw, elapsed) : dyaw * k) + 360) % 360;
       pitch = clamp(pitch + (glass ? tapTurn(wantPitch - pitch, elapsed) : (wantPitch - pitch) * k), -85, 85);
@@ -5189,12 +5300,7 @@ function step(now, xr) {
         // (Held where it was left for two seconds, then brought level slowly.)
         if (!turn && now - rolledAt > 2000) { droneRoll -= Math.round(droneRoll / (2 * Math.PI)) * 2 * Math.PI; droneRoll *= Math.exp(-Math.min(0.1, elapsed) * 1.2); }
         if (turn) rolledAt = now;
-        if (barrel) {
-          const k = Math.min(1, (now - barrel.at) / BARREL_MS), e = k * k * (3 - 2 * k);
-          droneRoll = barrel.base - barrel.dir * 2 * Math.PI * e;
-          if (!barrel.thrown) { barrel.thrown = true; const r = direction(yaw - 90); freecam = { ...freecam, vx: (freecam.vx || 0) + r.x * barrel.dir * 9, vz: (freecam.vz || 0) + r.z * barrel.dir * 9 }; }
-          if (k >= 1) { droneRoll = barrel.base; barrel = null; rolledAt = now; }
-        }
+
       }
       // 🦾 Looking on, the words-and-calls surface flies the drone as it would walk a body (agent.mjs).
       const flown = seat < 0 ? agentSurface.drive(freecam, now, room) : null;
@@ -5235,21 +5341,13 @@ function step(now, xr) {
       }
       // 💥 (Only a drone flown: not on its way home, docked, warping, in a headset or a game's own screen.)
       const hit = !crashed && !warp && !dock && !xr && !scheme() && connected && droneHit(was, freecam);
-      // 📼 The drone's last three seconds, for the crash's replay (view.mjs crashTape).
-      if (!crashed && (!droneTrail.length || now - droneTrail.at(-1).t > 50)) { droneTrail.push({ x: freecam.x, y: freecam.y, z: freecam.z, t: now }); while (droneTrail.length && now - droneTrail[0].t > 3000) droneTrail.shift(); }
       if (hit) {
-        crashTape = { path: [...droneTrail, { ...hit, t: now }], hit: { ...hit }, at: now };
-        droneTrail = [];
         crashed = { at: now, ...hit };
         freecam = { ...freecam, x: hit.x, y: hit.y, z: hit.z, vx: 0, vy: 0, vz: 0 };
         send({ type: 'crash', x: hit.x, y: hit.y, z: hit.z, solid: !!hit.solid });
         notice = 'CRASHED';
       }
-      if (crashed && now - crashed.at > CRASH_MS) {
-        crashed = null;
-        if (notice === 'CRASHED') notice = '';
-        startWarp();
-      }
+
     }
   }
   if (!manualRoll) { rollVelocity = 0; boostPressure = 0; }
@@ -5257,7 +5355,7 @@ function step(now, xr) {
   boostWasDown = droneThrust > 0;
   // 👀 Someone looking on tells the room where their eye is, a few times a
   // second and only when it has moved, so maps can show who is overhead.
-  if (seat < 0 && connected && !joining() && sheetOpen && !inHeadset && now - lookAt > 100) { // (👻 a headset says no eye: it is its hands, not a drone) // (ten times a second: the room draws it as a drone)
+  if (seat < 0 && !crashed && !(warp && !warp.moved) && connected && !joining() && sheetOpen && !inHeadset && now - lookAt > 100) { // (👻 a headset says no eye: it is its hands, not a drone) // (ten times a second: the room draws it as a drone)
     // 🥽 In a headset the eye is the head: where it has moved to from the drone's own place (immersive.mjs offset), not the place alone.
     const eyeAt = xr?.offset ? { x: freecam.x + xr.offset[0], y: freecam.y + xr.offset[1], z: freecam.z + xr.offset[2] } : freecam;
     const said = `${eyeAt.x.toFixed(1)} ${eyeAt.y.toFixed(1)} ${eyeAt.z.toFixed(1)} ${Math.round(yaw / 5)}`;
@@ -5265,7 +5363,7 @@ function step(now, xr) {
     if (said !== lookSaid || now - lookAt > 1000) {
       lookSaid = said;
       lookAt = now;
-      send({ type: 'look', x: eyeAt.x, y: eyeAt.y, z: eyeAt.z, yaw });
+      send({ type: 'look', x: eyeAt.x, y: eyeAt.y, z: eyeAt.z, yaw, pitch });
       try { sessionStorage.setItem('rax-eye', JSON.stringify({ room, x: freecam.x, y: freecam.y, z: freecam.z, yaw, pitch, at: Date.now() })); } catch {}
     }
   }
@@ -5337,6 +5435,7 @@ function step(now, xr) {
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || player?.onGround === false)) ? 1 : 0,
       use: useQueued && !safety && !screenHasControls,
+      ...(useQueued && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
       drop: dropQueued,
       chalk: (() => {
         const at = chalkPoint();
@@ -5748,13 +5847,27 @@ function step(now, xr) {
   }
   const outputVolume = volumeHud.frame(now);
   if (outputVolume?.tick && sheetOpen && !document.hidden) sfx.volumeTick(outputVolume.percent, outputVolume.tick);
-  const flight = Math.max(joinFlight(now), stepWarp(now), now >= timeWarpAt && now < timeWarpAt + 400 ? 0.3 * Math.sin(Math.PI * (now - timeWarpAt) / 400) : 0);
+  if (crashed && now - crashed.at >= CRASH_MS) {
+    crashed = null;
+    if (notice === 'CRASHED' || notice === 'SHOT DOWN') notice = '';
+    startWarp();
+  }
+  const deadEye = crashed && along(crashed, direction(yaw), -2.1);
+  if (deadEye) {
+    deadEye.y += 0.9;
+    deadEye.yaw = yaw; deadEye.pitch = -18; deadEye.roll = 0;
+  }
+  const warpStrength = stepWarp(now);
+  const flight = Math.max(joinFlight(now), now >= timeWarpAt && now < timeWarpAt + 400 ? 0.3 * Math.sin(Math.PI * (now - timeWarpAt) / 400) : 0);
   const body = held || (seat >= 0 ? player : null);
   const here = body ? displayed || body : freecam;
   const roomCube = cubeFromKey(room);
   const middle = roomCube && cubeMiddle(roomCube);
   const scale = roomCube ? PER ** roomCube.level : 1;
+  const sampleStamp = seat >= 0 && connected && sheetOpen && !plan.replaying && now - stampAt >= 125;
+  if (sampleStamp) stampAt = now;
   view.render({
+    shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),
     basement: room === BASEMENT,
@@ -5762,7 +5875,7 @@ function step(now, xr) {
     seam: { crossing: !!held || now - crossedAt < 400, shown: statsShown && query.get('seams') === '1' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=1 opts in
     weather,
     eyes: [...(sheetOpen && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
-      ...(chaseMix > 0.20 && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
+      ...(!crashed && !(warp && !warp.moved) && (chaseMix > 0.20 || pitch > 8) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
     beyond: sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).
@@ -5814,7 +5927,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: xr ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll * (1 - 1.6 * chaseMix) /* (🚁 from behind, the camera leans the way the drone does, six tenths of it, so the drone is seen leaning a little against a leaning world: the drone is drawn rolled against the eye's own roll, and the two had added up, 2026-11-30) */, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
+    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}), ...(deadEye || {}) } : null),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
@@ -5824,7 +5937,8 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents,
+    agents: agentLink.agents, incoming, roomKey: room,
+    heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotFixed: fixedBoxes(), shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
     gauge: seat < 0 && !held && sheetOpen && snapshot ? (() => {
       const v = Math.hypot(freecam.vx || 0, freecam.vy || 0, freecam.vz || 0);
@@ -5847,10 +5961,10 @@ function step(now, xr) {
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
-    debugHold,
+    debugHold, densityHeld: gamepad.densityHeld,
+    gunLock: lockOn?.aimTarget && seat >= 0 ? aimTargets.get(lockOn.id) : null,
     deaths: deathCount,
     arrival: arrivalShown(performance.now()),
-    crashTape: crashTape && performance.now() - crashTape.at < CRASH_MS + 1600 ? { ...crashTape, t: (performance.now() - crashTape.at) / 1000 } : (crashTape = null),
     realPlace: realPlaceHere(),
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
@@ -5968,6 +6082,7 @@ function step(now, xr) {
     offline: sheetOpen && down,
     decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
     asleep,
+    warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
     // 📶 Not down but shoddy (late, uneven or slow word from the server): the picture tears and the line crackles.
     fuzz: (() => { const f = sheetOpen && !down && !document.hidden ? connection.shoddy(now) : 0; sfx.shoddy(f); return f; })(),

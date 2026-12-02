@@ -27,7 +27,8 @@ try {
     }
     assert.equal(url.origin, base);
     if (req.method() === 'POST') {
-      if (url.pathname === '/pair/locate') return route.fulfill({ json: req.postDataJSON().check === '1234' ? { code: 'testQR7' } : { check: true } });
+      if (url.pathname === '/pair/locate') return route.fulfill({ json: mode === 'device' ? { url: hi + '/activate' } : req.postDataJSON().check === '1234' ? { code: 'testQR7' } : { check: true } });
+      if (url.pathname === '/pair/scan') return route.fulfill({ json: { screen: 'FF1 · nori' } });
       if (url.pathname === '/pair/device') return route.fulfill({ json: mode === 'device'
         ? { url: hi + '/activate?user_code=ABCD-EFGH' } : { mode } });
       if (url.pathname === '/pair') approvals++;
@@ -63,13 +64,14 @@ try {
   const button = page.getByRole('button', { name: 'Pair this screen' });
   await button.waitFor();
   assert.equal(page.url(), base + '/pair');
-  assert.match(await page.locator('#number').innerText(), /^\d{4}$/);
+  assert.equal(await page.locator('#number').isVisible(), false);
+  await page.getByText('Pair @jo with FF1 · nori?').waitFor();
   assert.equal(approvals, 0);
   await button.click();
   await page.getByText('Paired as @jo.', { exact: false }).waitFor();
   assert.equal(approvals, 1);
   mode = 'device';
-  await page.goto(base + '/pair#testQR8');
+  await page.goto(base + '/pair#9411');
   await page.waitForURL(hi + '/activate**');
   assert.equal(approvals, 1);
   assert.deepEqual(errors, []);

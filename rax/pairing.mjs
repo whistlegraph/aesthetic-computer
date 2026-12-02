@@ -75,7 +75,7 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
     drop,
     // A new code for this socket. `approve(account)` is the socket's own
     // sign-in: it answers whether the socket took it.
-    async create(socket, ip, approve) {
+    async create(socket, ip, approve, screen = 'Rax screen') {
       if (!made(socket) || !madeFrom(ip || 'unknown')) return { error: 'slow' };
       sweep();
       const mine = [...codes].filter(([, e]) => e.socket === socket);
@@ -92,7 +92,7 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
       let address;
       do { address = String(randomInt(10000)).padStart(4, '0'); } while (addresses.has(address));
       // Reserve synchronously so simultaneous sockets cannot receive the same address.
-      const entry = { socket, approve, address, until: now() + L.ttl, fails: 0 };
+      const entry = { socket, approve, address, screen, until: now() + L.ttl, fails: 0 };
       codes.set(code, entry);
       addresses.set(address, code);
       entry.number = await pairNumber(code);
@@ -105,6 +105,11 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
         addresses.set(address, code);
       }
       return { code, number: entry.number, address, ttl: L.ttl };
+    },
+    scan(code, ip) {
+      if (!started(ip || 'unknown')) return { status: 429, error: 'slow' };
+      const entry = live(code);
+      return entry ? { status: 200, screen: entry.screen } : { status: 410, error: 'gone' };
     },
     async locate(address, check, ip) {
       if (!lookups(ip || 'unknown')) return { status: 429, error: 'slow' };

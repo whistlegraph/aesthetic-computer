@@ -1,0 +1,38 @@
+[
+  {
+    "title": "Device confirmation screens",
+    "stage": "testing"
+  },
+  {
+    "title": "FF1 restart sign-in check",
+    "stage": "testing"
+  },
+  {
+    "title": "SMG and shotgun",
+    "stage": "shipped"
+  },
+  {
+    "title": "Prompt peel and player sights",
+    "stage": "shipped"
+  },
+  {
+    "title": "Drone scan and rotor view",
+    "stage": "shipped"
+  },
+  {
+    "title": "Flaming wreck and death tape",
+    "stage": "shipped"
+  },
+  {
+    "title": "World geometry warp",
+    "stage": "shipped"
+  },
+  {
+    "title": "Hearts and frame pacing",
+    "stage": "shipped"
+  },
+  {
+    "title": "Remember this FF1",
+    "stage": "shipped"
+  }
+]

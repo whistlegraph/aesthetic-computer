@@ -324,6 +324,18 @@ if not ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "umask 077 && cp '$REMOTE_DIR
 end
 echo -e "$GREEN-> Rollback snapshot: $PRODUCT_REMOTE_STAGE ($PREVIOUS_HEAD)$NC"
 
+# Rax modules are served directly from the checkout. Gate both the swap and the process restart.
+set rax_reset ""
+if not git -C $REPO_ROOT diff --quiet $PREVIOUS_HEAD $ORIGIN_HEAD -- rax system/public/aesthetic.computer/lib/rax-sheet.mjs
+    set rax_reset (node $REPO_ROOT/rax/bin/wait-for-round.mjs "https://$TARGET_HOST/rax/" "$RAX_RELEASE_RESET")
+    or exit 1
+    git -C $REPO_ROOT fetch origin $TARGET_BRANCH --quiet; or exit 1
+    if test (git -C $REPO_ROOT rev-parse origin/$TARGET_BRANCH) != "$ORIGIN_HEAD"
+        echo "Release moved while waiting for a reset. Rerun with the current revision."
+        exit 1
+    end
+end
+
 if not ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "\
 echo 2 > '$DEPLOY_NOTICE' && cd $REMOTE_DIR && \
 git fetch origin $TARGET_BRANCH --quiet && \
@@ -492,6 +504,9 @@ fi && \
 systemctl daemon-reload && \
 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile"
 
+if test -n "$rax_reset"
+    node $REPO_ROOT/rax/bin/wait-for-round.mjs "https://$TARGET_HOST/rax/" "$rax_reset"; or exit 1
+end
 # Restart lith service, and the Amail SMTP door beside it
 echo -e "$GREEN-> Restarting lith + lith-mail...$NC"
 ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "systemctl restart lith lith-mail rax-builder"

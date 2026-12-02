@@ -140,7 +140,9 @@ test('the legends say what the decree says: no button named that it does not bin
   const view = readFileSync(here('view.mjs'), 'utf8'), bop = readFileSync(here('bop.mjs'), 'utf8');
   const legend = view.slice(view.indexOf('export const LEGEND'), view.indexOf('// Each action has its own colour'));
   for (const gone of ["'[RT] use / [X] drop'", "[RB] lock or go in / [B] remove", "' prompt'],", "'[START] prompt / [D>] $ menu / [DV] density'"]) assert.ok(!legend.includes(gone), `the legend no longer says ${gone}`);
-  for (const said of ['hold [X] drop', 'hold [B] remove', '[L3] sprint', 'hold [BACK]: [DV] density', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
+  for (const said of ['hold [X] drop', 'hold [B] remove', '[L3] sprint', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
+  assert.ok(!legend.includes('[DV] density'), 'density is only offered while View is held');
+  assert.match(view, /if \(densityHeld[^\n]*\)\s*rows\.push\([^\n]*\[DV\] density/);
   assert.ok(!bop.includes("'[LS] move / [LT] jump'") && bop.includes('[A] or up: jump'), 'bop says A jumps, not LT');
   assert.ok(!/\[R3\]/.test(legend), 'R3 alone is not in a legend');
 });
