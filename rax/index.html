@@ -12,7 +12,8 @@
   canvas { display: block; width: 100%; height: 100%; outline: none; image-rendering: pixelated; touch-action: none; cursor: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   canvas[data-rax-display] { position: absolute; inset: 0; pointer-events: none; }
   html.rax-camera-one #game { position: relative; }
-  html.rax-camera-two, html.rax-camera-two body { background: transparent; }
+  /* The room palette sets an inline body background. The second camera is drawn underneath this frame. */
+  html.rax-camera-two, html.rax-camera-two body { background: transparent !important; }
   html.rax-split #game { width: var(--rax-divider, 50%); }
   html.rax-second-alone #game { visibility: hidden; width: 1px; }
   html.rax-second-alone iframe[data-rax-second-pad] { left: 0; width: 100%; }

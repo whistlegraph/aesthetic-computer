@@ -59,6 +59,8 @@ try {
   assert.equal(await first.evaluate(() => window.gpuContexts), 1);
   assert.equal(await second.evaluate(() => window.gpuContexts), 0);
   assert.equal(await first.locator('[data-rax-display]').count(), 1);
+  await second.waitForFunction(() => document.body.style.background && document.querySelector('#game').raxStats?.backend);
+  assert.equal(await second.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)');
   for (const [frame, index] of [[first, 1], [second, 0]]) {
     for (const [action, duration] of [['shot', 85], ['zoom', 40], ['jump', 95], ['speed', 145]]) {
       assert.deepEqual(await frame.evaluate(kind => window.rax.rumble(kind), action), { ok: true });
