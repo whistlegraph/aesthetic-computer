@@ -79,13 +79,16 @@ final class InstrumentListView: NSView {
     static let stationRowH: CGFloat = midiOutH
     /// Height of the Fluoddity row below the radio strip — the evolvable
     /// particle-swarm voice plus its 🎲 (new species) and 🧬 (mutate) cells.
-    static let fluodRowH: CGFloat = midiOutH
+    /// Retired from the board 2026-12-01: the row is gone, the voice code
+    /// and its distributed-notification hook stay.
+    static let showsFluoddity = false
+    static let fluodRowH: CGFloat = showsFluoddity ? midiOutH : 0
 
     static let preferredWidth:  CGFloat = cellW * CGFloat(cols)    // 224
     static let preferredHeight: CGFloat = midiOutH + midiOutGap    // top MIDI row
         + cellH * CGFloat(rows)                                    // patch grid
         + midiOutGap + stationRowH                                 // bottom radio row
-        + midiOutGap + fluodRowH                                   // fluoddity row
+        + (showsFluoddity ? midiOutGap + fluodRowH : 0)           // fluoddity row
 
     var selectedProgram: UInt8 = 0 { didSet { if selectedProgram != oldValue { needsDisplay = true } } }
     private(set) var hoveredProgram: UInt8?
@@ -356,7 +359,8 @@ final class InstrumentListView: NSView {
         stationRowY + stationRowH + midiOutGap
     }
     private var fluodMainRect: NSRect {
-        NSRect(x: 0, y: Self.fluodRowY,
+        guard Self.showsFluoddity else { return .zero }
+        return NSRect(x: 0, y: Self.fluodRowY,
                width: bounds.width, height: Self.fluodRowH)
     }
 
@@ -434,8 +438,8 @@ final class InstrumentListView: NSView {
     private var sampleCellW: CGFloat { min(86, bounds.width * 0.32) }
     /// Custom-instrument cells between MIDI OUT and SAMPLE, labelled by the
     /// command that picks them (` then digits) — compact, the grid is 224 pt.
-    private var acPianoCellW: CGFloat { 34 }
-    private var whistleCellW: CGFloat { 40 }
+    private var acPianoCellW: CGFloat { 0 }
+    private var whistleCellW: CGFloat { 0 }
 
     /// Width of the MIC cell carved off the LEFT end of the top row. Zero
     /// (absent) unless squawk is enabled, so the top row keeps its old
@@ -453,21 +457,23 @@ final class InstrumentListView: NSView {
                height: Self.midiOutH)
     }
 
-    /// `79 cell — the AC whistle, between `1 and SAMPLE.
-    private var whistleRect: NSRect {
-        NSRect(x: bounds.width - sampleCellW - whistleCellW, y: 0,
-               width: whistleCellW, height: Self.midiOutH)
+    /// The AC voices live as a backtick tab on the left edge of the GM cell
+    /// they shadow — `1 on cell 1 (piano), `79 on cell 79 (whistle) — the
+    /// same ` then number you type. The rest of the cell picks the GM voice.
+    static let backtickTabW: CGFloat = 8
+    private func backtickTab(program p: Int) -> NSRect {
+        let r = cellRect(program: p)
+        return NSRect(x: r.minX, y: r.minY, width: Self.backtickTabW, height: r.height)
     }
+    /// `79 — the AC whistle, a tab on GM cell 79.
+    private var whistleRect: NSRect { backtickTab(program: 78) }
 
     private func isWhistleHit(_ point: NSPoint) -> Bool {
         whistleRect.contains(point)
     }
 
     /// `1 PIANO cell — the AC grand piano, between MIDI OUT and SAMPLE.
-    private var acPianoRect: NSRect {
-        NSRect(x: bounds.width - sampleCellW - whistleCellW - acPianoCellW, y: 0,
-               width: acPianoCellW, height: Self.midiOutH)
-    }
+    private var acPianoRect: NSRect { backtickTab(program: 0) }
 
     private func isACPianoHit(_ point: NSPoint) -> Bool {
         acPianoRect.contains(point)
@@ -678,60 +684,6 @@ final class InstrumentListView: NSView {
                                  y: sampleR.midY - size.height / 2))
         }
 
-        // `1 PIANO cell — between MIDI OUT and SAMPLE. The AC grand piano,
-        // the first custom instrument. Warm amber so it reads as a sampled
-        // acoustic beside the red sampler and the accent MIDI cell.
-        let pianoR = acPianoRect
-        if pianoR.intersects(dirtyRect) {
-            let tint = NSColor(srgbRed: 196/255, green: 132/255, blue: 40/255, alpha: 1)
-            let hovered = hoveredTarget == .acPiano
-            let cap = NSBezierPath(roundedRect: pianoR.insetBy(dx: 1.75, dy: 1.5),
-                                   xRadius: 3, yRadius: 3)
-            if acPianoActive {
-                tint.withAlphaComponent(hovered ? 0.98 : 0.85).setFill(); cap.fill()
-                tint.setStroke(); cap.lineWidth = 1.4; cap.stroke()
-            } else {
-                tint.withAlphaComponent(hovered ? 0.48 : 0.30).setFill(); cap.fill()
-                tint.withAlphaComponent(hovered ? 1.0 : 0.85).setStroke()
-                cap.lineWidth = hovered ? 1.4 : 1.0; cap.stroke()
-            }
-            let labelColor: NSColor = acPianoActive ? .white : .labelColor
-            let str = NSAttributedString(string: "`1", attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
-                .foregroundColor: labelColor,
-                .kern: 0.4,
-            ])
-            let size = str.size()
-            str.draw(at: NSPoint(x: pianoR.midX - size.width / 2,
-                                 y: pianoR.midY - size.height / 2))
-        }
-
-        // `79 cell — the AC whistle. Sky blue: air.
-        let whistleR = whistleRect
-        if whistleR.intersects(dirtyRect) {
-            let tint = NSColor(srgbRed: 72/255, green: 150/255, blue: 210/255, alpha: 1)
-            let hovered = hoveredTarget == .whistle
-            let cap = NSBezierPath(roundedRect: whistleR.insetBy(dx: 1.75, dy: 1.5),
-                                   xRadius: 3, yRadius: 3)
-            if whistleActive {
-                tint.withAlphaComponent(hovered ? 0.98 : 0.85).setFill(); cap.fill()
-                tint.setStroke(); cap.lineWidth = 1.4; cap.stroke()
-            } else {
-                tint.withAlphaComponent(hovered ? 0.48 : 0.30).setFill(); cap.fill()
-                tint.withAlphaComponent(hovered ? 1.0 : 0.85).setStroke()
-                cap.lineWidth = hovered ? 1.4 : 1.0; cap.stroke()
-            }
-            let labelColor: NSColor = whistleActive ? .white : .labelColor
-            let str = NSAttributedString(string: "`79", attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
-                .foregroundColor: labelColor,
-                .kern: 0.4,
-            ])
-            let size = str.size()
-            str.draw(at: NSPoint(x: whistleR.midX - size.width / 2,
-                                 y: whistleR.midY - size.height / 2))
-        }
-
         // Radio-station cells in the full-width strip at the BOTTOM, below
         // the patch grid. Teal (vs. the MIDI cell's accent) so the radio
         // strip reads distinctly; the tuned station fills solid while the
@@ -794,7 +746,7 @@ final class InstrumentListView: NSView {
         // Idle it reads like SAMPLE/SPOTIFY; active, the cell becomes a live
         // picture of the most recent note's trail field — the same swarm the
         // ear is hearing, one pixel per field cell.
-        if fluodMainRect.intersects(dirtyRect) {
+        if Self.showsFluoddity, fluodMainRect.intersects(dirtyRect) {
             let rr = fluodMainRect
             let fluodTint = NSColor.systemIndigo
             let hovered = hoveredTarget == .fluoddity
@@ -934,10 +886,35 @@ final class InstrumentListView: NSView {
             // the grid); patches occupy 1-128.
             let str = NSAttributedString(string: String(p + 1), attributes: attrs)
             let size = str.size()
-            str.draw(at: NSPoint(x: r.midX - size.width / 2,
+            // Cells 1 and 79 carry a ` tab on their left edge; center the
+            // number in what's left of the cell.
+            let tabShift: CGFloat = (p == 0 || p == 78) ? Self.backtickTabW / 2 - 1 : 0
+            str.draw(at: NSPoint(x: r.midX + tabShift - size.width / 2,
                                  y: r.midY - size.height / 2))
             }
         }
+        drawBacktickTab(acPianoRect, active: acPianoActive, hovered: hoveredTarget == .acPiano,
+                        tint: NSColor(srgbRed: 196/255, green: 132/255, blue: 40/255, alpha: 1),
+                        dirtyRect: dirtyRect)
+        drawBacktickTab(whistleRect, active: whistleActive, hovered: hoveredTarget == .whistle,
+                        tint: NSColor(srgbRed: 72/255, green: 150/255, blue: 210/255, alpha: 1),
+                        dirtyRect: dirtyRect)
+    }
+
+    /// A ` mark on the left edge of a GM cell: amber for the AC piano, sky
+    /// for the whistle; filled while that AC voice is playing.
+    private func drawBacktickTab(_ r: NSRect, active: Bool, hovered: Bool,
+                                 tint: NSColor, dirtyRect: NSRect) {
+        guard r.intersects(dirtyRect) else { return }
+        let cap = NSBezierPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), xRadius: 2, yRadius: 2)
+        tint.withAlphaComponent(active ? 0.95 : (hovered ? 0.6 : 0.32)).setFill(); cap.fill()
+        if active || hovered { tint.setStroke(); cap.lineWidth = 1; cap.stroke() }
+        let str = NSAttributedString(string: "`", attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .heavy),
+            .foregroundColor: active ? NSColor.white : NSColor.labelColor,
+        ])
+        let size = str.size()
+        str.draw(at: NSPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2 + 1.5))
     }
 
     // MARK: - Mouse

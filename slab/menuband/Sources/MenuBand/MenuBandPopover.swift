@@ -1260,6 +1260,10 @@ final class MenuBandPopoverViewController: NSViewController {
         instrumentPicker.controlSize = .small
         instrumentPicker.segmentDistribution = .fillEqually
         instrumentPicker.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        for (i, instrument) in MenuBandInstrument.allCases.enumerated() {
+            instrumentPicker.setImage(InstrumentGlyphs.image(for: instrument), forSegment: i)
+            instrumentPicker.setImageScaling(.scaleNone, forSegment: i)
+        }
         instrumentPicker.toolTip = "Instrument — what the menu bar draws and which keys play. The voice is separate."
         instrumentPicker.translatesAutoresizingMaskIntoConstraints = false
         instrumentSegment = instrumentPicker
