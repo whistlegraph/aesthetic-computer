@@ -6,7 +6,7 @@ import AppKit
 /// mouthpiece and five holes. Resolution-independent (drawn per backing
 /// scale), so they stay sharp in the popover and in captures.
 enum InstrumentGlyphs {
-    static let size = NSSize(width: 30, height: 13)
+    static let size = NSSize(width: 38, height: 16)
 
     static func image(for instrument: MenuBandInstrument) -> NSImage {
         let img = NSImage(size: size, flipped: true) { rect in

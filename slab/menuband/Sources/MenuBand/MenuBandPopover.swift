@@ -1257,9 +1257,9 @@ final class MenuBandPopoverViewController: NSViewController {
             trackingMode: .selectOne,
             target: self,
             action: #selector(instrumentChanged(_:)))
-        instrumentPicker.controlSize = .small
+        instrumentPicker.controlSize = .large
         instrumentPicker.segmentDistribution = .fillEqually
-        instrumentPicker.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        instrumentPicker.font = NSFont.systemFont(ofSize: 13, weight: .medium)
         for (i, instrument) in MenuBandInstrument.allCases.enumerated() {
             instrumentPicker.setImage(InstrumentGlyphs.image(for: instrument), forSegment: i)
             instrumentPicker.setImageScaling(.scaleNone, forSegment: i)
