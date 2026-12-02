@@ -5212,18 +5212,19 @@ class KidLisp {
       key += ":" + midi + ":" + opts.singMilliseconds;
     }
     // A held paint call sounds once. A timer or a change of note can retrigger it.
+    const paint = api.paintCount ?? this.frameCount;
     const last = this.speechFrames.get(key);
     if (this.speechFrames.size > 256) {
-      for (const [entry, frame] of this.speechFrames) if (this.frameCount - frame > 1) this.speechFrames.delete(entry);
+      for (const [entry, frame] of this.speechFrames) if (paint - frame > 1) this.speechFrames.delete(entry);
     }
-    if (last !== undefined && this.frameCount - last <= 1) {
-      this.speechFrames.set(key, this.frameCount);
+    if (last !== undefined && paint - last <= 1) {
+      this.speechFrames.set(key, paint);
       return;
     }
     const now = performance.now();
     if (now - this.lastSpeechTime < 200) return;
     this.lastSpeechTime = now;
-    this.speechFrames.set(key, this.frameCount);
+    this.speechFrames.set(key, paint);
     api.speak(glyph, "neutral:0", "cloud", opts);
   }
 

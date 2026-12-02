@@ -56,3 +56,17 @@ test("both sung forms pass the same note and leave provider identity intact", ()
   assert.equal(calls.length, 2);
   assert.equal(safe('(sing "8" "C4")'), false);
 });
+
+test("a held note fires once per pitch across skipped simulation frames", () => {
+  const kl = new KidLisp(), notes = [];
+  const api = { paintCount: 0, sound: { enabled: () => true }, speak: (...args) => notes.push(args[3].singMidi) };
+  const score = kl.parse('(sing "8" (2s... "C4" "E4" "G4" "C5") 1.25 "curious")');
+  for (let t = 0; t < 16000; t += 250) {
+    kl.getSimulationTime = () => t;
+    kl.lastSpeechTime = -Infinity;
+    kl.frameCount += 4;
+    api.paintCount++;
+    kl.evaluate(score, api);
+  }
+  assert.deepEqual(notes, [60, 64, 67, 72, 60, 64, 67, 72]);
+});
