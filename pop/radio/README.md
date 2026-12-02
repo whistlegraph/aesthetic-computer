@@ -9,7 +9,7 @@ node pop/radio/station.mjs serve
 
 Open [the mixer](http://127.0.0.1:8777/rax-radio/) or tune an MP3 player to [the live stream](http://127.0.0.1:8777/live.mp3). All listeners join the same point in the playlist. Each channel has volume, pan, bass, mid and treble. The guest crossfader blends KPBJ into r8Dio over the selected fade time. Replay plays the 12-second Jeffrey transition on the AC deck and returns it to live if it was playing.
 
-Edit `playlist.json` with track slugs from the public Pop release catalog and short `dj` lines. Preparing a new line uses the existing Jeffrey ElevenLabs voice. Repeated lines and tracks reuse the local cache. Run `prepare` again and restart `serve` to switch programs. An alternate playlist can be passed to `prepare`.
+Edit `playlist.json` with track slugs from the public Pop release catalog and short `dj` lines. Jeffrey delivers new station IDs as excited shouts using the existing ElevenLabs voice. Repeated lines and tracks reuse the local cache. Run `prepare` again and restart `serve` to switch programs. An alternate playlist can be passed to `prepare`.
 
 A track’s optional `mix` object sets its incoming transition. `fade` is the overlap length in seconds (0.25–6). `duckDb` lowers the music under a DJ (−24 to 0 dB). `bassDb` and `midDb` cut the music’s bass and speech frequencies during the transition. `voiceDb` adjusts the DJ level (−12 to +6 dB). `bedStart` selects the second of the incoming track to use under the voice. The resulting edit is on the broadcast itself, including for ordinary MP3 and world-space listeners.
 

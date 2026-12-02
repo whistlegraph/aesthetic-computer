@@ -19,7 +19,7 @@ async function prepare() {
   const playlist = JSON.parse(readFileSync(process.argv[3] || here("./playlist.json"), "utf8"));
   const catalog = JSON.parse(readFileSync(here("../../system/public/pop.aesthetic.computer/releases/catalog.json"), "utf8"));
   if (!Array.isArray(playlist) || !playlist.length) throw new Error("Playlist is empty");
-  const program = playlist.map(({ track, dj, mix, delivery }) => {
+  const program = playlist.map(({ track, dj, mix, delivery = "shout" }) => {
     if (typeof dj === "string" && dj.trim() && !track) {
       if (delivery && delivery !== "shout") throw Error("Unknown DJ delivery: " + delivery);
       return { title: "Jeffrey · Station ID", dj, delivery };
