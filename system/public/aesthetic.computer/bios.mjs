@@ -1196,6 +1196,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   let mediaRecorder;
   let recordedFrames = [];
   let recordedPieceChanges = []; // Track piece changes during recording
+  let recordedScore = null; // A piece's event score for this take (wgr), saved in the tape as score.json
   const mediaRecorderChunks = [];
   let mediaRecorderDuration = 0,
     mediaRecorderStartTime,
@@ -10570,6 +10571,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         console.log(`🎬 📍 Piece changes included in metadata: ${metadata.pieceChanges.length} changes`);
         
         zip.file("metadata.json", JSON.stringify(metadata, null, 2));
+        if (recordedScore) zip.file("score.json", JSON.stringify(recordedScore));
 
         // Add audio file if available - convert raw audio to WAV
         try {
@@ -10883,6 +10885,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         console.log(`🎬 📍 Piece changes included in metadata: ${metadata.pieceChanges.length} changes`);
         
         zip.file("metadata.json", JSON.stringify(metadata, null, 2));
+        if (recordedScore) zip.file("score.json", JSON.stringify(recordedScore));
 
         // Add audio file if available - convert raw audio to WAV
         if (content.rawAudio && content.rawAudio.left && content.rawAudio.right) {
@@ -19712,6 +19715,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
 
+    // A piece hands over the events behind its take, so the tape can be replayed or rendered again.
+    if (type === "recorder:score") {
+      recordedScore = content;
+      return;
+    }
+
     if (type === "recorder:slate") {
       recorderGeneration += 1;
       stopTapePlayback?.();
@@ -19726,6 +19735,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       mediaRecorderChunks.length = 0;
       recordedFrames.length = 0;
       recordedPieceChanges.length = 0;
+      recordedScore = null;
       clearRawAudioCapture();
       clearCompactRecorderStream();
       recordedVideoBlob = null;
@@ -22235,6 +22245,21 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             capCtx.imageSmoothingEnabled = true;
             capCtx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
             capCtx.drawImage(hdStreamCanvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
+            capCtx.drawImage(overlayCan, 0, 0);
+            frameDataWithHUD = capCtx.getImageData(
+              0,
+              0,
+              ctx.canvas.width,
+              ctx.canvas.height,
+            );
+          } else if (gpuFrameCanvas.style.display !== "none") {
+            // 🧊 A GPU-frame piece: its pixels live on the WebGPU canvas, not the CPU one.
+            const capCtx = ensureCaptureCompositeCanvas(
+              ctx.canvas.width,
+              ctx.canvas.height,
+            );
+            capCtx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            capCtx.drawImage(gpuFrameCanvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
             capCtx.drawImage(overlayCan, 0, 0);
             frameDataWithHUD = capCtx.getImageData(
               0,
