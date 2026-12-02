@@ -82,6 +82,7 @@ const BARE_KIDLISP_CODE = /^[0-9A-Za-z]{3,64}$/;
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
 import { createReleaseBadge, deploySteps } from "../lib/release-badge.mjs";
 const drawReleaseBadge = createReleaseBadge();
+let rolloutBtn = null; // The deploy badge ("preparing", "copying"…) flips to commits too.
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 import { validateHandle } from "../lib/text.mjs";
@@ -7416,6 +7417,8 @@ function paint($) {
     const label = deploySteps[phase - 1] || "deploying";
     const width = 48, x = screen.width - width - 6;
     curtain?.claim("deploy", { x, y: 5, w: width, h: 14 }, "a new version is landing");
+    if (!rolloutBtn) rolloutBtn = new $.ui.Button(x, 5, width, 14);
+    else rolloutBtn.box = $.geo.Box.from({ x, y: 5, w: width, h: 14 });
     $.ink(25, 19, 32).box(x, 5, width, 14);
     $.ink(255, 212, 99).write(label, { x: x + 2, y: 6 }, undefined, undefined, false, "MatrixChunky8");
     const pulse = Math.round(150 + 80 * Math.sin(performance.now() / 240));
@@ -7424,7 +7427,7 @@ function paint($) {
       $.ink(...color).box(x + 2 + i * 9, 15, 8, 2);
     });
     $.needsPaint();
-  }
+  } else rolloutBtn = null;
 
   if (curtain && debugChart) {
     for (const { x, y, w, h } of curtain.taken) {
@@ -8573,6 +8576,7 @@ function act({
       (signup?.btn.disabled === false && signup?.btn.box.contains(e)) ||
       (profile?.btn.disabled === false && profile?.btn.box.contains(e)) ||
       (commitBtn?.btn.disabled === false && commitBtn?.btn.box.contains(e)) ||
+      rolloutBtn?.box.contains(e) ||
       (subscribersBtn?.btn.disabled === false && subscribersBtn?.btn.box.contains(e)) ||
       (notepatBtn?.btn.disabled === false && notepatBtn?.btn.box.contains(e)) ||
       (clearBtn?.disabled === false && clearBtn?.box.contains(e)) ||
@@ -8587,6 +8591,7 @@ function act({
     ((login?.btn.disabled === false && login?.btn.box.contains(e)) ||
       (signup?.btn.disabled === false && signup?.btn.box.contains(e)) ||
       (commitBtn?.btn.disabled === false && commitBtn?.btn.box.contains(e)) ||
+      rolloutBtn?.box.contains(e) ||
       (notepatBtn?.btn.disabled === false && notepatBtn?.btn.box.contains(e)) ||
       (clearBtn?.disabled === false && clearBtn?.box.contains(e)) ||
       (subscribersBtn?.btn.disabled === false && subscribersBtn?.btn.box.contains(e)) ||
@@ -8698,6 +8703,15 @@ function act({
       cancel: () => cancelSound(),
     });
   }
+
+  rolloutBtn?.act(e, {
+    down: () => downSound(),
+    push: () => {
+      pushSound();
+      jump("commits");
+    },
+    cancel: () => cancelSound(),
+  });
 
   // 🎹 Notepat button - quick jump to notepat
   if (notepatBtn && !notepatBtn.btn.disabled) {

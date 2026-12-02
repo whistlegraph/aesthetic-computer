@@ -1,235 +1,436 @@
 // commits, 2025.1.14
-// Live Tangled commit feed for aesthetic.computer/core.
+// Live commit feed for aesthetic.computer/core, one line per commit.
 // Source: https://tangled.org/aesthetic.computer/core (via /api/commits)
 
-const { max, min, floor, sin } = Math;
+const { max, min, floor, abs, sin, log2 } = Math;
 
-const TANGLED_REPO_URL = "https://tangled.org/aesthetic.computer/core";
-const POLL_INTERVAL = 30000; // 30 seconds
-const COMMITS_PER_PAGE = 30;
+const TANGLED_URL = "https://tangled.org/aesthetic.computer/core";
+const GITHUB_URL = "https://github.com/whistlegraph/aesthetic-computer";
+const POLL_INTERVAL = 30000;
+const PER_PAGE = 40;
+const FONT = "MatrixChunky8";
+const ROW = 12; // One commit per row.
+const MARK = 11; // A day divider.
+const TICK_PAUSE = 2400; // ms a long message rests before sliding.
+const TICK_MS = 28; // ms per pixel of slide.
+const PULL = 28; // Overscroll at the top that refreshes on lift.
+
+// Chat's scroll feel: drag, fling, and spring back at the edges.
+const FRICTION = 0.92;
+const MIN_VELOCITY = 0.5;
+const STIFFNESS = 0.15;
+const DAMPING = 0.7;
+const MAX_OVERSCROLL = 60;
+
+const C = {
+  bg: [10, 12, 18],
+  stripe: [16, 18, 26],
+  rule: [40, 45, 60],
+  time: [90, 100, 125],
+  message: [196, 198, 216],
+  piece: [140, 230, 110],
+  quote: [110, 210, 230],
+  add: [100, 220, 130],
+  del: [255, 115, 115],
+  day: [130, 140, 170],
+  status: [90, 96, 120],
+};
+
+// Plain English words that happen to be pieces are only highlighted
+// inside quotes or as the message's scope prefix.
+const COMMON = new Set(
+  ("about new line box play sign list word words help back home hello top " +
+    "bottom left right done gone text time wipe ink paint now one two three " +
+    "four five six seven eight nine ten zero all and the then some more less " +
+    "out off over under open close find show hide make made keep stop start " +
+    "end tap test run go up down map key keys pad pen mood moods log " +
+    "type face name names day week year month gate dark light bright blur " +
+    "color colors shape shapes field world room wall walls door spin clock " +
+    "song sing note notes beat drum bass loop live fade form share view")
+    .split(" "),
+);
 
 let commits = [];
+let pieces = null; // Set of piece names from /docs.json.
+let handleColors = {}; // handle → [{r,g,b}] (null when unset).
 let scroll = 0;
-let totalScrollHeight = 0;
-let chatHeight = 0;
+let velocity = 0;
+let flinging = false;
+let dragging = false;
+let pressAt = null;
+let contentHeight = 0;
+let viewHeight = 0;
+let top = 20;
+const bottom = 12;
+let rows = []; // { y, commit } for taps, rebuilt each paint.
 let loading = true;
 let loadingMore = false;
+let refreshing = false;
 let error = null;
 let lastFetch = 0;
 let pollTimer = null;
-let rowHeight = 10;
-let topMargin = 18;
-let bottomMargin = 22;
-let hue = 0;
-let pulsePhase = 0;
-let needsLayout = true;
-let autoScroll = false;
-let autoScrollDelay = 2000;
-let loadTime = 0;
-let autoScrollSpeed = 0.25;
-let currentPage = 1;
-let hasMoreCommits = true;
-let showDetailedView = true;
-let frameCount = 0;
+let page = 1;
+let hasMore = true;
+let freshSha = null; // The newest commit glows for a moment when it lands.
+let freshAt = 0;
+let frame = 0;
 
-// UI buttons (created in boot, painted in paint, handled in act).
-let tangledBtn = null;
-let detailBtn = null;
-let playBtn = null;
-let refreshBtn = null;
-let hashBtn = null; // The prompt's commit badge, turned around: tap to flip back.
+let tangledBtn, githubBtn, hashBtn;
+const widths = new Map();
 
-const FONT = "MatrixChunky8";
-const COLORS = {
-  bg: [10, 12, 18],
-  line: [35, 40, 55],
-  sha: [255, 180, 100],
-  shaNew: [150, 255, 150],
-  author: [180, 150, 255],
-  message: [200, 200, 220],
-  time: [90, 100, 120],
-  additions: [100, 220, 130],
-  deletions: [255, 120, 120],
-  files: [140, 180, 220],
-  year: [255, 200, 100],
-  month: [180, 160, 220],
-  week: [140, 180, 140],
-  day: [120, 140, 160],
-};
+// 🧮 Helpers
 
-// Parse relative time.
-function timeAgo(dateStr) {
-  const now = new Date();
-  const past = new Date(dateStr);
-  const seconds = Math.floor((now - past) / 1000);
-  const units = [
-    { name: "y", seconds: 31536000 },
-    { name: "mo", seconds: 2592000 },
-    { name: "w", seconds: 604800 },
-    { name: "d", seconds: 86400 },
-    { name: "h", seconds: 3600 },
-    { name: "m", seconds: 60 },
-    { name: "s", seconds: 1 },
-  ];
-  for (const unit of units) {
-    const count = Math.floor(seconds / unit.seconds);
-    if (count >= 1) return `${count}${unit.name}`;
-  }
-  return "now";
+function timeAgo(date) {
+  const s = floor((Date.now() - Date.parse(date)) / 1000);
+  if (!Number.isFinite(s)) return "";
+  if (s < 60) return "now";
+  if (s < 3600) return floor(s / 60) + "m";
+  if (s < 86400) return floor(s / 3600) + "h";
+  if (s < 604800) return floor(s / 86400) + "d";
+  if (s < 31536000) return floor(s / 604800) + "w";
+  return floor(s / 31536000) + "y";
 }
 
-function formatNum(n) {
+function short(n) {
+  if (n >= 10000) return floor(n / 1000) + "k";
   if (n >= 1000) return (n / 1000).toFixed(1) + "k";
   return String(n);
 }
 
-// Extract a handle-like label from git author names. Tangled commits are
-// authored as e.g. "prompt.ac/@jeffrey" — we want the `@jeffrey` part.
-function formatAuthor(name) {
+// "prompt.ac/@jeffrey" → "@jeffrey".
+function handleOf(name) {
   if (!name) return "@?";
-  const atMatch = name.match(/@([A-Za-z0-9._-]+)/);
-  if (atMatch) return "@" + atMatch[1];
-  const first = name.split(/\s+/)[0].toLowerCase();
-  return "@" + first;
+  const at = name.match(/@([A-Za-z0-9._-]+)/);
+  if (at) return "@" + at[1];
+  if (name === "Jeffrey Alan Scudder") return "@jeffrey";
+  return "@" + name.split(/\s+/)[0].toLowerCase();
 }
 
-function statsBar(add, del, maxWidth = 30) {
-  const total = add + del;
-  if (total === 0) return { addW: 0, delW: 0 };
-  const scale = min(1, total / 200);
-  const w = floor(maxWidth * scale);
-  const addW = total > 0 ? max(1, floor((add / total) * w)) : 0;
-  const delW = total > 0 ? max(1, floor((del / total) * w)) : 0;
-  return { addW, delW };
+// The hash's own first six hex digits pick its hue, as on the prompt's badge.
+function hashColor(sha) {
+  const hex = (sha || "").padEnd(6, "8").slice(0, 6);
+  const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0);
+  const peak = max(...rgb, 1);
+  return rgb.map((v) => 120 + floor((v / peak) * 120));
 }
 
-function boundScroll() {
-  if (scroll < 0) scroll = 0;
-  if (scroll > totalScrollHeight - chatHeight + 5) {
-    scroll = totalScrollHeight - chatHeight + 5;
-  }
-}
-
-function getTimelineMarker(dateStr, prevDateStr) {
-  const d = new Date(dateStr);
-  const prev = prevDateStr ? new Date(prevDateStr) : null;
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-  if (!prev || d.getFullYear() !== prev.getFullYear()) {
-    return { type: "year", label: `◆ ${d.getFullYear()} ◆`, color: COLORS.year };
-  }
-  if (d.getMonth() !== prev.getMonth()) {
-    return { type: "month", label: `── ${months[d.getMonth()]} ──`, color: COLORS.month };
-  }
-  const weekOfYear = (date) => {
-    const start = new Date(date.getFullYear(), 0, 1);
-    return Math.ceil(((date - start) / 86400000 + start.getDay() + 1) / 7);
+// A handle's colors from its owner, or a soft rainbow seeded by the name.
+function handleInk(handle, i) {
+  const set = handleColors[handle.slice(1)];
+  if (set?.[i]) return [set[i].r, set[i].g, set[i].b];
+  let seed = 0;
+  for (const ch of handle) seed = (seed * 31 + ch.charCodeAt(0)) % 360;
+  const hue = (seed + i * 22) % 360;
+  const f = (n) => {
+    const k = (n + hue / 30) % 12;
+    return floor(255 * (0.72 - 0.28 * max(-1, min(k - 3, 9 - k, 1))));
   };
-  if (weekOfYear(d) !== weekOfYear(prev)) {
-    return { type: "week", label: `· Week ${weekOfYear(d)} ·`, color: COLORS.week };
-  }
-  if (d.getDate() !== prev.getDate()) {
-    return { type: "day", label: `${days[d.getDay()]} ${d.getDate()}`, color: COLORS.day };
-  }
-  return null;
+  return [f(0), f(8), f(4)];
 }
 
-async function fetchCommits(page = 1, append = false) {
+// Split a message into colored runs: scope prefix, 'quotes', piece names.
+function runs(message) {
+  const out = [];
+  let rest = message;
+  const scope = rest.match(/^([a-z0-9$@~._\-/ +,]{2,40}):\s/i);
+  if (scope && scope[1].split(/\s*[+,]\s*|\s+/).length <= 4) {
+    for (const part of scope[1].split(/(\s*[+,]\s*)/)) {
+      if (part) out.push([part, /^[\s+,]+$/.test(part) ? C.time : C.piece]);
+    }
+    out.push([":", C.time]);
+    rest = rest.slice(scope[1].length + 1);
+  }
+  for (const token of rest.split(/('[^'\s][^']*'|`[^`]+`|[A-Za-z0-9$_\-]+)/)) {
+    if (!token) continue;
+    const word = token.toLowerCase();
+    if (/^['`].+['`]$/.test(token)) out.push([token, C.quote]);
+    else if (word.length >= 3 && pieces?.has(word) && !COMMON.has(word)) out.push([token, C.piece]);
+    else out.push([token, C.message]);
+  }
+  return out;
+}
+
+function handleWidth(handle, width) {
+  let w = 0;
+  for (const ch of handle) w += width(ch);
+  return w;
+}
+
+function dayLabel(date) {
+  const d = new Date(date);
+  const today = new Date();
+  const days = floor((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (days === 0) return "today";
+  if (days === 1) return "yesterday";
+  const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const label = `${weekdays[d.getDay()]} ${months[d.getMonth()]} ${d.getDate()}`;
+  return d.getFullYear() === today.getFullYear() ? label : `${label} ${d.getFullYear()}`;
+}
+
+function maxScroll() {
+  return max(0, contentHeight - viewHeight);
+}
+
+function boundSoft() {
+  scroll = max(-MAX_OVERSCROLL, min(maxScroll() + MAX_OVERSCROLL, scroll));
+}
+
+// 📡 Data
+
+async function fetchCommits(want, store) {
+  const append = want > 1;
+  if (append) loadingMore = true;
+  else refreshing = commits.length > 0;
   try {
-    if (page === 1) loading = commits.length === 0;
-    else loadingMore = true;
-
-    const response = await fetch(`/api/commits?page=${page}&per_page=${COMMITS_PER_PAGE}`);
-    if (!response.ok) throw new Error(`commits API error: ${response.status}`);
-    const data = await response.json();
+    const res = await fetch(`/api/commits?page=${want}&per_page=${PER_PAGE}`);
+    if (!res.ok) throw new Error(`commits ${res.status}`);
+    const data = await res.json();
     if (data.error) throw new Error(data.error);
-
-    hasMoreCommits = !!data.hasMore;
-
-    const newCommits = (data.commits || []).map((c) => ({
+    const fresh = (data.commits || []).map((c) => ({
       sha: c.shortSha,
       fullSha: c.sha,
       message: (c.message || "").split("\n")[0],
-      fullMessage: c.message || "",
-      author: c.author,
-      email: c.email,
+      handle: handleOf(c.author),
       date: c.date,
-      parents: c.parents || 0,
+      merge: (c.parents || 0) > 1,
       additions: c.additions || 0,
       deletions: c.deletions || 0,
-      files: c.files || 0,
     }));
-
     if (append) {
-      const existing = new Set(commits.map((c) => c.fullSha));
-      commits = [...commits, ...newCommits.filter((c) => !existing.has(c.fullSha))];
+      const seen = new Set(commits.map((c) => c.fullSha));
+      commits = commits.concat(fresh.filter((c) => !seen.has(c.fullSha)));
+      page = want;
+      hasMore = !!data.hasMore;
     } else {
-      const hadCommits = commits.length > 0;
-      const oldFirstSha = commits[0]?.fullSha;
-      commits = newCommits;
-      if (hadCommits && commits[0]?.fullSha !== oldFirstSha) {
-        hue = 120;
+      if (commits.length && fresh[0] && fresh[0].fullSha !== commits[0].fullSha) {
+        freshSha = fresh[0].fullSha;
+        freshAt = Date.now();
       }
+      // Keep the pages already read; only the head changes.
+      const seen = new Set(fresh.map((c) => c.fullSha));
+      commits = fresh.concat(commits.filter((c) => !seen.has(c.fullSha)));
+      if (page === 1) hasMore = !!data.hasMore;
     }
-
-    lastFetch = Date.now();
-    loading = false;
-    loadingMore = false;
+    for (const h of new Set(commits.map((c) => c.handle))) fetchHandleColors(h.slice(1), store);
+    store["commits:cache"] = { commits, page, hasMore };
     error = null;
-    needsLayout = true;
-    currentPage = page;
-
-    if (page === 1 && !append && loadTime === 0) loadTime = Date.now();
+    lastFetch = Date.now();
   } catch (err) {
     error = err.message;
+    console.error("commits:", err);
+  }
+  loading = loadingMore = refreshing = false;
+}
+
+async function fetchHandleColors(handle, store) {
+  if (!handle || handle in handleColors) return;
+  handleColors[handle] = null;
+  try {
+    const res = await fetch(`/.netlify/functions/handle-colors?handle=${encodeURIComponent(handle)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.colors) && data.colors.length) handleColors[handle] = data.colors;
+    store["commits:handles"] = handleColors;
+  } catch {}
+}
+
+async function fetchPieces(store) {
+  try {
+    const data = await (await fetch("/docs.json")).json();
+    pieces = new Set(Object.keys(data.pieces || {}).map((k) => k.toLowerCase()));
+    store["commits:pieces"] = pieces;
+  } catch {}
+}
+
+// 🥾
+
+function boot({ ui, screen, hud, store }) {
+  hud?.label(); // The hash badge is the way back.
+  frame = 0;
+  scroll = velocity = 0;
+  flinging = dragging = false;
+  pressAt = null;
+  // Open on what was read last time; refresh behind it.
+  const cache = store["commits:cache"];
+  if (cache?.commits?.length) {
+    ({ commits, page, hasMore } = cache);
     loading = false;
-    loadingMore = false;
-    console.error("Failed to fetch commits:", err);
   }
-}
-
-async function loadMoreIfNeeded() {
-  if (loadingMore || !hasMoreCommits) return;
-  if (scroll > totalScrollHeight - chatHeight - 200) {
-    await fetchCommits(currentPage + 1, true);
-  }
-}
-
-function buildButtons({ ui, screen }) {
+  handleColors = store["commits:handles"] || {};
+  pieces = store["commits:pieces"] || null;
+  if (!pieces) fetchPieces(store);
+  fetchCommits(1, store);
+  pollTimer = setInterval(() => fetchCommits(1, store), POLL_INTERVAL);
   tangledBtn = new ui.TextButton("tangled", { left: 4, top: 4, screen });
-  detailBtn = new ui.TextButton(showDetailedView ? "compact" : "detail", {
-    left: 4,
-    bottom: 4,
-    screen,
-  });
-  playBtn = new ui.TextButton(autoScroll ? "pause" : "play", {
-    left: 4 + detailBtn.width + 4,
-    bottom: 4,
-    screen,
-  });
-  refreshBtn = new ui.TextButton("refresh", { right: 4, bottom: 4, screen });
+  githubBtn = new ui.TextButton("github", { left: 4 + tangledBtn.width + 3, top: 4, screen });
 }
 
-function syncButtons({ screen }) {
-  if (!tangledBtn) return;
-  // Labels track state.
-  detailBtn.replaceLabel(showDetailedView ? "compact" : "detail");
-  playBtn.replaceLabel(autoScroll ? "pause" : "play");
-  // Reposition (widths change with label).
+// 🎨
+
+const TANGLED = [[24, 18, 40], [110, 80, 170], [200, 170, 255]];
+const TANGLED_HOT = [[44, 32, 72], [170, 130, 255], [240, 225, 255]];
+const GITHUB = [[22, 24, 30], [90, 96, 110], [215, 220, 230]];
+const GITHUB_HOT = [[40, 44, 54], [170, 176, 190], [255, 255, 255]];
+
+function paint($) {
+  const { wipe, ink, screen, text, mask, unmask, needsPaint } = $;
+  const { width: w, height: h } = screen;
+  frame += 1;
+  wipe(...C.bg);
+
   tangledBtn.reposition({ left: 4, top: 4, screen });
-  refreshBtn.reposition({ right: 4, bottom: 4, screen });
-  detailBtn.reposition({ left: 4, bottom: 4, screen });
-  playBtn.reposition({ left: 4 + detailBtn.width + 4, bottom: 4, screen });
+  githubBtn.reposition({ left: 4 + tangledBtn.width + 3, top: 4, screen });
+  top = 4 + tangledBtn.height + 4;
+  viewHeight = h - top - bottom;
+
+  const width = (s) => {
+    let v = widths.get(s);
+    if (v === undefined) {
+      v = text.box(s, undefined, undefined, undefined, undefined, FONT).box.width;
+      widths.set(s, v);
+    }
+    return v;
+  };
+  const write = (s, x, y, color) => {
+    ink(...color).write(s, { x, y }, undefined, undefined, false, FONT);
+    return x + width(s);
+  };
+
+  if (loading && !commits.length) {
+    write("loading" + ".".repeat(floor(frame / 10) % 4), 4, top + 4, C.time);
+    paintChrome($, w, h, write);
+    return needsPaint();
+  }
+  if (error && !commits.length) {
+    write(error.slice(0, 48), 4, top + 4, C.del);
+    paintChrome($, w, h, write);
+    return;
+  }
+
+  const view = { x: 0, y: top, width: w, height: viewHeight };
+  mask(view);
+
+  // Pull to refresh.
+  if (scroll < 0) {
+    const ready = scroll <= -PULL;
+    const label = refreshing ? "refreshing" : ready ? "let go to refresh" : "pull to refresh";
+    write(label, floor(w / 2 - width(label) / 2), top + floor(-scroll / 2) - 4, ready ? C.add : C.time);
+  }
+
+  // Columns line up: time and handle take the widest visible width.
+  const timeW = width("00m");
+  let handleW = 0;
+  for (const c of commits) handleW = max(handleW, handleWidth(c.handle, width));
+  const addW = width("+8.8k");
+  const delW = width("-8.8k");
+  const statW = addW + 3 + delW;
+  const now = performance.now();
+  const glowing = freshSha && Date.now() - freshAt < 6000;
+  let y = top - scroll;
+  let prevDay = null;
+  rows = [];
+
+  for (let i = 0; i < commits.length; i++) {
+    const c = commits[i];
+    const day = new Date(c.date).toDateString();
+    if (day !== prevDay) {
+      if (y + MARK > top && y < h) {
+        const lx = write(dayLabel(c.date), 4, y + 2, C.day) + 4;
+        ink(...C.rule).line(lx, y + 6, w - 4, y + 6);
+      }
+      y += MARK;
+      prevDay = day;
+    }
+    if (y + ROW > top && y < h - bottom) {
+      rows.push({ y, commit: c });
+      if (i % 2 === 0) ink(...C.stripe).box(0, y, w, ROW);
+      if (glowing && c.fullSha === freshSha) ink(120, 255, 140, 40 + 30 * sin(frame * 0.2)).box(0, y, w, ROW);
+      const ty = y + 2;
+      let x = write(c.sha, 4, ty, hashColor(c.sha)) + 4;
+      if (c.merge) x = write("⊕", x, ty, [190, 150, 220]) + 3;
+      const ago = timeAgo(c.date);
+      write(ago, x + timeW - width(ago), ty, C.time);
+      x += timeW + 4;
+      // Each letter of the handle in its own color.
+      let hx = x;
+      for (let k = 0; k < c.handle.length; k++) hx = write(c.handle[k], hx, ty, handleInk(c.handle, k));
+      x += handleW + 5;
+
+      // Changes: right-aligned "+12 -3" over a split bar that grows with the log of the change.
+      const showStats = w >= 160;
+      const right = w - 6;
+      const msgEnd = showStats ? right - statW - 4 : right;
+      if (showStats) {
+        const add = "+" + short(c.additions);
+        const del = "-" + short(c.deletions);
+        write(del, right - width(del), ty, c.deletions ? C.del : C.time);
+        write(add, right - delW - 3 - width(add), ty, c.additions ? C.add : C.time);
+        const total = c.additions + c.deletions;
+        if (total) {
+          const len = min(statW, max(2, floor(log2(total + 1) * 2.4)));
+          const gw = Math.round(len * (c.additions / total));
+          ink(...C.add, 170).box(right - len, y + ROW - 1, gw, 1);
+          ink(...C.del, 170).box(right - len + gw, y + ROW - 1, len - gw, 1);
+        }
+      }
+
+      // The message, ticking sideways when it's longer than its room.
+      const room = msgEnd - x;
+      if (room > 8) {
+        const parts = runs(c.message);
+        const full = parts.reduce((sum, [s]) => sum + width(s), 0);
+        let offset = 0;
+        let copies = [0];
+        if (full > room) {
+          // Rest on the start, then slide one lap, like the prompt's badge.
+          const lap = full + 24;
+          const t = now % (TICK_PAUSE + lap * TICK_MS);
+          offset = max(0, floor((t - TICK_PAUSE) / TICK_MS));
+          copies = [0, lap];
+        }
+        const my = max(top, y);
+        mask({ x, y: my, width: room, height: min(y + ROW, top + viewHeight) - my });
+        for (const start of copies) {
+          let cx = x + start - offset;
+          for (const [s, color] of parts) {
+            const sw = width(s);
+            if (cx > x + room) break;
+            if (cx + sw > x && s.trim()) write(s, cx, ty, color);
+            cx += sw;
+          }
+        }
+        mask(view);
+      }
+    }
+    y += ROW;
+  }
+
+  contentHeight = y + scroll - top + (loadingMore ? ROW : 0);
+  if (loadingMore) write("loading more" + ".".repeat(floor(frame / 10) % 4), 4, y + 2, C.time);
+
+  unmask();
+
+  // Scroll thumb.
+  if (contentHeight > viewHeight) {
+    const thumb = max(8, floor((viewHeight / contentHeight) * viewHeight));
+    const ratio = min(1, max(0, scroll / max(1, maxScroll())));
+    ink(140, 120, 220, 160).box(w - 2, top + floor(ratio * (viewHeight - thumb)), 2, thumb);
+  }
+
+  paintChrome($, w, h, write);
+  needsPaint(); // Tickers and times keep moving.
 }
 
-// Color schemes: [fill, outline, text] / [hover fill, hover outline, hover text]
-const BTN_SCHEME = [[20, 24, 34], [80, 90, 120], [180, 190, 220]];
-const BTN_HOVER = [[30, 35, 50], [140, 160, 210], [220, 230, 255]];
-const LINK_SCHEME = [[0, 0, 0, 0], [40, 60, 110], [130, 170, 255]];
-const LINK_HOVER = [[20, 30, 60], [140, 180, 255], [220, 235, 255]];
-const PLAY_SCHEME = [[14, 28, 20], [60, 160, 100], [140, 230, 170]];
-const PLAY_HOVER = [[20, 40, 30], [110, 220, 150], [200, 255, 220]];
+function paintChrome($, w, h, write) {
+  $.ink(...C.rule).line(0, top - 1, w, top - 1);
+  tangledBtn.paint($, TANGLED, TANGLED_HOT);
+  githubBtn.paint($, GITHUB, GITHUB_HOT);
+  paintHash($);
+  const since = lastFetch ? floor((Date.now() - lastFetch) / 1000) : 0;
+  const when = refreshing ? "checking" : `${since}s ago`;
+  write(`${commits.length}${hasMore ? "+" : ""} commits · ${when}`, 4, h - bottom + 2, C.status);
+}
 
 // Same badge as the prompt's top-right, so the two pieces flip back and forth.
 function paintHash($) {
@@ -249,7 +450,7 @@ function paintHash($) {
 
   const stale = system.update.ready;
   const hot = hashBtn.btn.over || hashBtn.btn.down;
-  const blink = stale ? 0.5 + 0.5 * sin(frameCount * 0.18) : 0;
+  const blink = stale ? 0.5 + 0.5 * sin(frame * 0.18) : 0;
   const fill = stale
     ? [80 + 40 * blink, 45 + 20 * blink, 10, hot ? 210 : 180]
     : hot ? [35, 42, 50, 160] : [20, 25, 30, 128];
@@ -258,385 +459,108 @@ function paintHash($) {
     : hot ? [70, 84, 100, 180] : [40, 50, 60, 128];
   const scheme = [fill, outline, stale ? min(255, 200 + 60 * blink) : 255, fill];
   hashBtn.paint($, scheme, scheme, scheme, scheme);
-  if (stale) $.needsPaint();
 }
 
-function boot({ ui, screen, hud }) {
-  hud?.label(); // The hash badge is the way back.
-  fetchCommits();
-  pollTimer = setInterval(() => fetchCommits(1, false), POLL_INTERVAL);
-  scroll = 0;
-  autoScroll = false;
-  loadTime = 0;
-  frameCount = 0;
-  buildButtons({ ui, screen });
-  topMargin = 4 + (tangledBtn?.height || 18) + 4;
-  bottomMargin = 4 + (detailBtn?.height || 18) + 4;
-}
+// 🎪
 
-function paint($) {
-  const { wipe, ink, screen, line, text, box, needsPaint, mask, unmask, ui } = $;
-  const { width: w, height: h } = screen;
-  frameCount++;
-  pulsePhase += 0.05;
-
-  const bgPulse = sin(pulsePhase * 0.3) * 2;
-  wipe(COLORS.bg[0] + bgPulse, COLORS.bg[1] + bgPulse, COLORS.bg[2] + bgPulse);
-
-  // Ensure buttons exist (in case of hot-reload) and keep them in sync.
-  if (!tangledBtn) buildButtons({ ui, screen });
-  syncButtons({ screen });
-  topMargin = 4 + tangledBtn.height + 4;
-  bottomMargin = 4 + detailBtn.height + 4;
-
-  // Top divider line with gradient effect
-  const topLineY = topMargin - 1;
-  for (let i = 0; i < w; i++) {
-    const alpha = 40 + sin(i * 0.02 + pulsePhase) * 15;
-    ink(50, 55, 75, alpha).box(i, topLineY, 1, 1);
-  }
-
-  // Bottom divider line
-  const botLineY = h - bottomMargin;
-  for (let i = 0; i < w; i++) {
-    const alpha = 40 + sin(i * 0.02 - pulsePhase) * 15;
-    ink(50, 55, 75, alpha).box(i, botLineY, 1, 1);
-  }
-
-  if (loading && commits.length === 0) {
-    const dots = ".".repeat((floor(frameCount / 10) % 4));
-    ink(150, 150, 180).write(
-      `Loading commits${dots}`,
-      { center: "xy", x: w / 2, y: h / 2 },
-      false,
-      undefined,
-      false,
-      FONT,
-    );
-    paintButtons($);
-    needsPaint();
-    return;
-  }
-
-  if (error && commits.length === 0) {
-    ink(255, 100, 100).write(
-      "Error: " + error.slice(0, 40),
-      { center: "xy", x: w / 2, y: h / 2 },
-      false,
-      undefined,
-      false,
-      FONT,
-    );
-    paintButtons($);
-    return;
-  }
-
-  chatHeight = h - topMargin - bottomMargin;
-  const baseCommitHeight = rowHeight + 2;
-  const expandedCommitHeight = rowHeight * 4 + 4;
-  const commitHeight = showDetailedView ? expandedCommitHeight : baseCommitHeight;
-  const yearMarkerHeight = 18;
-  const monthMarkerHeight = 14;
-  const smallMarkerHeight = rowHeight + 4;
-
-  if (needsLayout) {
-    let height = 0;
-    for (let i = 0; i < commits.length; i++) {
-      const prevDate = i > 0 ? commits[i - 1].date : null;
-      const marker = getTimelineMarker(commits[i].date, prevDate);
-      if (marker) {
-        if (marker.type === "year") height += yearMarkerHeight;
-        else if (marker.type === "month") height += monthMarkerHeight;
-        else height += smallMarkerHeight;
-      }
-      height += commitHeight;
-    }
-    totalScrollHeight = height;
-    needsLayout = false;
-  }
-
-  mask({ x: 0, y: topMargin, width: w, height: chatHeight });
-
-  let y = topMargin - scroll;
-
-  for (let i = 0; i < commits.length; i++) {
-    const commit = commits[i];
-    const prevDate = i > 0 ? commits[i - 1].date : null;
-    const marker = getTimelineMarker(commit.date, prevDate);
-
-    if (marker) {
-      let markerH = smallMarkerHeight;
-      if (marker.type === "year") markerH = yearMarkerHeight;
-      else if (marker.type === "month") markerH = monthMarkerHeight;
-
-      if (y + markerH >= topMargin - markerH && y < h - bottomMargin + markerH) {
-        const bgAlpha = marker.type === "year" ? 220 : marker.type === "month" ? 180 : 100;
-        ink(30, 28, 45, bgAlpha).box(0, y, w, markerH);
-        const textY = y + Math.floor((markerH - 8) / 2);
-
-        if (marker.type === "year") {
-          const yearGlow = 180 + sin(pulsePhase * 2) * 40;
-          ink(marker.color[0], marker.color[1], marker.color[2], yearGlow).write(
-            marker.label,
-            { center: "x", x: w / 2, y: textY },
-            false,
-            undefined,
-            false,
-            FONT,
-          );
-        } else if (marker.type === "month") {
-          ink(...marker.color).write(marker.label, { x: 4, y: textY }, false, undefined, false, FONT);
-          const labelW = text.width(marker.label, FONT) + 8;
-          ink(marker.color[0], marker.color[1], marker.color[2], 60).line(
-            labelW,
-            y + markerH / 2,
-            w - 4,
-            y + markerH / 2,
-          );
-        } else {
-          ink(marker.color[0], marker.color[1], marker.color[2], 180).write(
-            marker.label,
-            { x: 4, y: textY },
-            false,
-            undefined,
-            false,
-            FONT,
-          );
-        }
-      }
-      y += markerH;
-    }
-
-    if (y + commitHeight < topMargin - 20) {
-      y += commitHeight;
-      continue;
-    }
-    if (y > h - bottomMargin + 20) {
-      y += commitHeight;
-      continue;
-    }
-
-    if (showDetailedView) {
-      const rowPadding = 3;
-      if (i % 2 === 0) {
-        ink(18, 20, 28, 100).box(0, y + rowPadding, w, commitHeight - rowPadding * 2);
-      }
-      ink(40, 45, 60, 40).line(4, y + commitHeight - 1, w - 4, y + commitHeight - 1);
-    } else if (i % 2 === 0) {
-      ink(18, 20, 28, 60).box(0, y, w, commitHeight);
-    }
-
-    const contentY = y + (showDetailedView ? 4 : 1);
-    const isNew = i === 0 && hue > 60;
-    const shaPulse = isNew ? 200 + sin(pulsePhase * 4) * 55 : 0;
-    const shaColor = isNew ? [150 + shaPulse * 0.4, 255, 150 + shaPulse * 0.2] : COLORS.sha;
-
-    ink(30, 32, 42).box(2, contentY, 34, rowHeight);
-    ink(...shaColor).write(commit.sha, { x: 4, y: contentY + 1 }, false, undefined, false, FONT);
-
-    let xOffset = 38;
-    if (commit.parents > 1) {
-      ink(180, 140, 200).write("⊕", { x: xOffset, y: contentY + 1 }, false, undefined, false, FONT);
-      xOffset += 10;
-    }
-
-    const ago = timeAgo(commit.date);
-    ink(...COLORS.time).write(ago, { x: xOffset, y: contentY + 1 }, false, undefined, false, FONT);
-    xOffset += text.width(ago + "  ", FONT);
-
-    const author = formatAuthor(commit.author);
-    ink(...COLORS.author).write(author, { x: xOffset, y: contentY + 1 }, false, undefined, false, FONT);
-    const authorEndX = xOffset + text.width(author, FONT);
-    const charWidth = 4;
-
-    if (!showDetailedView) {
-      const msgX = authorEndX + 6;
-      const availableChars = Math.floor((w - msgX - 8) / charWidth);
-      const msg = commit.message;
-      if (msg.length <= availableChars) {
-        ink(...COLORS.message).write(msg, { x: msgX, y: contentY + 1 }, false, undefined, false, FONT);
-      } else {
-        const separator = "   ·   ";
-        const fullTicker = msg + separator;
-        const tickerLen = fullTicker.length;
-        const speed = 0.06;
-        const offset = Math.floor(frameCount * speed) % tickerLen;
-        const doubled = fullTicker + fullTicker;
-        const visible = doubled.slice(offset, offset + availableChars);
-        ink(...COLORS.message).write(visible, { x: msgX, y: contentY + 1 }, false, undefined, false, FONT);
-      }
-    }
-
-    if (showDetailedView) {
-      const msgY = contentY + rowHeight + 2;
-      const maxChars = Math.floor((w - 8) / charWidth);
-      const msg = commit.message.slice(0, maxChars);
-      ink(...COLORS.message).write(msg, { x: 4, y: msgY }, false, undefined, false, FONT);
-
-      const statsY = contentY + rowHeight * 2 + 4;
-      let sx = 4;
-
-      const addText = `+${formatNum(commit.additions)}`;
-      ink(...COLORS.additions).write(addText, { x: sx, y: statsY }, false, undefined, false, FONT);
-      sx += text.width(addText + " ", FONT);
-
-      const delText = `-${formatNum(commit.deletions)}`;
-      ink(...COLORS.deletions).write(delText, { x: sx, y: statsY }, false, undefined, false, FONT);
-      sx += text.width(delText + " ", FONT);
-
-      const filesText = `${commit.files}f`;
-      ink(...COLORS.files).write(filesText, { x: sx, y: statsY }, false, undefined, false, FONT);
-      sx += text.width(filesText + " ", FONT);
-
-      const { addW, delW } = statsBar(commit.additions, commit.deletions, 35);
-      if (addW > 0) ink(...COLORS.additions, 180).box(sx, statsY + 2, addW, 4);
-      if (delW > 0) ink(...COLORS.deletions, 180).box(sx + addW, statsY + 2, delW, 4);
-
-      const sepY = y + commitHeight - 1;
-      for (let sxp = 4; sxp < w - 4; sxp++) {
-        const alpha = 20 + sin(sxp * 0.1) * 10;
-        ink(35, 38, 50, alpha).box(sxp, sepY, 1, 1);
-      }
-    }
-
-    y += commitHeight;
-  }
-
-  if (loadingMore) {
-    const loadDots = ".".repeat((floor(frameCount / 10) % 4));
-    ink(150, 150, 180).write(
-      `Loading more${loadDots}`,
-      { x: 4, y: h - bottomMargin - rowHeight - 4 },
-      false,
-      undefined,
-      false,
-      FONT,
-    );
-  }
-
-  unmask();
-
-  // 📜 Scroll bar
-  if (totalScrollHeight > chatHeight) {
-    ink(25, 28, 35).box(w - 4, topMargin, 3, chatHeight);
-    ink(40, 45, 55).line(w - 5, topMargin, w - 5, topMargin + chatHeight);
-    ink(40, 45, 55).line(w - 1, topMargin, w - 1, topMargin + chatHeight);
-    const segHeight = max(8, floor((chatHeight / totalScrollHeight) * chatHeight));
-    const scrollRatio = scroll / max(1, totalScrollHeight - chatHeight);
-    const boxY = topMargin + floor(scrollRatio * (chatHeight - segHeight));
-    const thumbColor = autoScroll ? COLORS.additions : [200, 150, 255];
-    const thumbGlow = 50 + sin(pulsePhase * 2) * 30;
-    ink(thumbColor[0], thumbColor[1], thumbColor[2], thumbGlow).box(w - 6, boxY - 1, 7, segHeight + 2);
-    ink(...thumbColor).box(w - 4, boxY, 3, segHeight);
-  }
-
-  paintButtons($);
-  paintHash($);
-
-  // Status between buttons (commit count + next-poll countdown).
-  const sinceLastFetch = Date.now() - lastFetch;
-  const nextPoll = Math.max(0, Math.ceil((POLL_INTERVAL - sinceLastFetch) / 1000));
-  const countText = hasMoreCommits ? `${commits.length}+ · ${nextPoll}s` : `${commits.length} · ${nextPoll}s`;
-  const countX = Math.floor(w / 2 - text.width(countText, FONT) / 2);
-  ink(100, 105, 130).write(
-    countText,
-    { x: countX, y: h - bottomMargin + 7 },
-    false,
-    undefined,
-    false,
-    FONT,
-  );
-
-  const sinceLoad = Date.now() - loadTime;
-  const waitingToScroll =
-    loadTime > 0 && !autoScroll && sinceLoad < autoScrollDelay;
-
-  if (autoScroll || waitingToScroll) needsPaint();
-}
-
-function paintButtons($) {
-  if (!tangledBtn) return;
-  tangledBtn.paint($, LINK_SCHEME, LINK_HOVER);
-  detailBtn.paint($, BTN_SCHEME, BTN_HOVER);
-  playBtn.paint($, PLAY_SCHEME, PLAY_HOVER);
-  refreshBtn.paint($, BTN_SCHEME, BTN_HOVER);
-}
-
-function act({ event: e, screen, jump, ui, net, system, store }) {
-  if (!tangledBtn) buildButtons({ ui, screen });
-
-  // Flip back to the prompt; a stale build reloads here first.
+function act({ event: e, jump, system, store }) {
+  // Flip back to the prompt's curtain; a stale build reloads here first.
   hashBtn?.btn.act(e, () => {
     if (system?.update?.ready) system.update.reload();
     else {
-      store["prompt:splash"] = true; // Land on the curtain, not the typing line.
+      store["prompt:splash"] = true;
       jump("prompt");
     }
   });
+  tangledBtn?.act(e, () => jump(`out:${TANGLED_URL}`));
+  githubBtn?.act(e, () => jump(`out:${GITHUB_URL}`));
 
-  // Buttons.
-  tangledBtn.act(e, () => {
-    jump(`out:${TANGLED_REPO_URL}`);
-  });
+  if (e.is("touch") && e.y >= top && e.y < top + viewHeight) {
+    flinging = false;
+    velocity = 0;
+    dragging = false;
+    pressAt = { x: e.x, y: e.y };
+  }
 
-  detailBtn.act(e, () => {
-    showDetailedView = !showDetailedView;
-    needsLayout = true;
-  });
-
-  playBtn.act(e, () => {
-    autoScroll = !autoScroll;
-    if (autoScroll) scroll = 0;
-  });
-
-  refreshBtn.act(e, () => {
-    fetchCommits(1, false);
-  });
-
-  // Scroll via drag — disables auto-scroll.
-  if (e.is("draw")) {
-    autoScroll = false;
+  if (e.is("draw") && pressAt) {
+    if (abs(e.x - pressAt.x) > 4 || abs(e.y - pressAt.y) > 4) dragging = true;
+    velocity = velocity * 0.4 - e.delta.y * 0.6;
     scroll -= e.delta.y;
-    boundScroll();
-    loadMoreIfNeeded();
+    boundSoft();
   }
 
-  if (e.is("reframed")) {
-    syncButtons({ screen });
+  if (e.is("lift") && pressAt) {
+    if (scroll <= -PULL && !refreshing) fetchCommits(1, store);
+    if (dragging || scroll < 0 || scroll > maxScroll()) flinging = true;
+    else {
+      // A tap on a row opens that commit on Tangled.
+      const row = rows.find((r) => e.y >= r.y && e.y < r.y + ROW);
+      if (row) jump(`out:${TANGLED_URL}/commit/${row.commit.fullSha}`);
+    }
+    pressAt = null;
+    dragging = false;
   }
 
-  // Back to prompt (standard AC convention).
-  if (e.is("keyboard:down:escape") || e.is("keyboard:down:`")) jump("prompt");
-  if (e.is("keyboard:down:backspace")) jump("prompt");
+  const step = (n) => {
+    flinging = false;
+    scroll = max(0, min(maxScroll(), scroll + n));
+  };
+  if (e.is("scroll")) step(e.y);
+  if (e.is("keyboard:down:arrowdown")) step(ROW);
+  if (e.is("keyboard:down:arrowup")) step(-ROW);
+  if (e.is("keyboard:down:pagedown") || e.is("keyboard:down:space")) step(viewHeight - ROW);
+  if (e.is("keyboard:down:pageup")) step(-(viewHeight - ROW));
+  if (e.is("keyboard:down:home")) step(-scroll);
+  if (e.is("keyboard:down:end")) step(maxScroll());
+
+  // Back to a focused prompt.
+  if (e.is("keyboard:down:escape") || e.is("keyboard:down:`") || e.is("keyboard:down:backspace")) {
+    jump("prompt");
+  }
 }
 
-function sim() {
-  if (hue > 0) hue = Math.max(0, hue - 0.5);
+// 🧮
 
-  const sinceLoad = Date.now() - loadTime;
-  if (loadTime > 0 && !autoScroll && sinceLoad >= autoScrollDelay && scroll === 0) {
-    autoScroll = true;
+function sim({ store }) {
+  if (flinging) {
+    const edge = maxScroll();
+    if (scroll < 0 || scroll > edge) {
+      // Spring back to the edge, landing on it rather than crossing.
+      const target = scroll < 0 ? 0 : edge;
+      const displacement = scroll - target;
+      velocity -= displacement * STIFFNESS;
+      velocity *= DAMPING;
+      scroll += velocity;
+      const crossed = Math.sign(scroll - target) !== Math.sign(displacement);
+      if (crossed || (abs(displacement) < 0.5 && abs(velocity) < MIN_VELOCITY)) {
+        scroll = target;
+        velocity = 0;
+        flinging = false;
+      }
+    } else {
+      velocity *= FRICTION;
+      scroll += velocity;
+      if (scroll < 0 || scroll > edge) velocity *= 0.5;
+      if (abs(velocity) < MIN_VELOCITY) {
+        velocity = 0;
+        flinging = false;
+      }
+    }
   }
-
-  if (autoScroll && totalScrollHeight > chatHeight) {
-    scroll += autoScrollSpeed;
-    boundScroll();
-    if (scroll >= totalScrollHeight - chatHeight) scroll = 0;
-    loadMoreIfNeeded();
+  if (hasMore && !loadingMore && !error && commits.length && scroll > maxScroll() - viewHeight) {
+    fetchCommits(page + 1, store);
   }
 }
 
 function leave() {
-  if (pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
-  }
+  clearInterval(pollTimer);
+  pollTimer = null;
 }
 
 function meta() {
   return {
     title: "Commits",
-    desc: "Live Tangled commit feed for aesthetic.computer/core.",
+    desc: "Live commit feed for aesthetic.computer/core.",
   };
 }
 
