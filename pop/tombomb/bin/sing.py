@@ -62,16 +62,18 @@ def prepare(slug):
 
 
 def sing(job):
-    slug = f"tombomb-{job.get('lyric', 'quake')}-{job['cadence']}"; A = prepare(slug)
+    # a job may name any take in the phrase library (imab's hitbaker sings its line through here)
+    slug = job.get("slug") or f"tombomb-{job.get('lyric', 'quake')}-{job['cadence']}"; A = prepare(slug)
     count = len(job["starts"])                      # the take may say more than is sung: only the first words are used
-    v, n, on, quiet = A["v"], A["n"], A["on"][:count], A["quiet"]
+    first = job.get("first", 0)                      # … or, from "first", the next `count` of them
+    v, n, on, quiet = A["v"], A["n"], A["on"][first:first + count], A["quiet"]
     rng = np.random.default_rng(len(job["key"]))
-    last_end = min(n, A["syl"][count - 1][1] + 6)
+    last_end = min(n, A["syl"][first + count - 1][1] + 6)
     pos, f0 = [], []
     # "vowels": no words. Each syllable gives only the middle of its vowel (past the glide in, short of the
     # dying and the close), held for the whole of its notes; no consonant is sung or laid back.
     vow = bool(job.get("vowels"))
-    pre = [] if vow else [f for f in range(max(0, A["syl"][0][0] - 2), on[0]) if not quiet[f]]
+    pre = [] if vow else [f for f in range(max(0, A["syl"][first][0] - 2), on[0]) if not quiet[f]]
     pos += pre; f0 += [0.0] * len(pre)
     slots = [job["starts"][i + 1] - job["starts"][i] for i in range(len(on) - 1)] + [job["end_hold"]]
     prev = job["notes"][0][0][1] - 0.4
@@ -127,6 +129,9 @@ def sing(job):
     lo = np.floor(pos).astype(int); hi = np.minimum(lo + 1, n - 1); w = (pos - lo)[:, None]
     sp = np.exp(np.log(A["sp"][lo] + 1e-16) * (1 - w) + np.log(A["sp"][hi] + 1e-16) * w); ap = A["ap"][lo] * (1 - w) + A["ap"][hi] * w
     ls = np.log(sp + 1e-16); sm = ls.copy(); sm[1:-1] = (ls[:-2] + ls[1:-1] + ls[2:]) / 3
+    # "ap" (default 1) scales the breath in the voiced frames: under 1 the held vowels are clearer (imab's
+    # hitbaker sings at 0.55; at 1 its long vowels read as wheezing)
+    ap = np.where((f0 > 0)[:, None], ap * job.get("ap", 1.0), ap)
     sp = np.ascontiguousarray(np.maximum(np.exp(np.where((f0 > 0)[:, None], sm, ls)), 1e-12)); ap = np.ascontiguousarray(np.clip(ap, 0, 1))
     y = pw.synthesize(f0, sp, ap, PFS, FP)
     halo = job.get("halo", 0.16)

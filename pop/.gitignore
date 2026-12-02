@@ -70,3 +70,6 @@ sailor-song/cover/*.png
 
 # afternoon-study: master, stems, WORLD cache (sources stay on the Shelf)
 afternoon-study/out/
+
+# imab hitbaker engine (built by pop/imab/c/build.sh)
+imab/c/hitbaker
