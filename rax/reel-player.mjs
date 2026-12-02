@@ -11,14 +11,10 @@ export function openReelPlayer(origin, onClose) {
   frame.src = origin + '/video~rax-preview';
   status.style.cssText = 'position:absolute;top:8px;right:8px;color:white;background:#171717;padding:4px';
   status.textContent = 'Replay';
-  const note = document.createElement('a');
-  note.href = 'https://notepat.com/'; note.target = '_blank'; note.rel = 'noopener';
-  note.textContent = 'notepat.com';
-  note.style.cssText = 'position:absolute;right:8px;bottom:48px;color:white;background:#171717;padding:3px 5px;text-decoration:none';
   const back = document.createElement('button');
   back.type = 'button'; back.textContent = 'Back'; back.onclick = onClose;
   back.style.cssText = 'position:absolute;left:6px;bottom:6px;background:#111;color:#fff;border:1px solid white;padding:5px 9px';
-  panel.append(frame, status, note, back);
+  panel.append(frame, status, back);
   let ready = false, preview, postedCode, sent = false;
   const deliver = () => {
     if (!ready || !preview || sent) return;
