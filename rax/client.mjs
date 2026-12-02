@@ -1828,8 +1828,17 @@ function tone(frequency, duration, volume = 0.04) {
   sfx.voice(frequency, duration, { volume });
 }
 
+function resumeKeyboard() {
+  setFreeCursor(false);
+  keyboardMode = true;
+  touch.active = false;
+  keepHands('keys');
+}
+
 async function capture(fromTapButton = false) {
-  if (locked() || prompt.open) return;
+  if (prompt.open) return;
+  if (fromTapButton) resumeKeyboard();
+  if (locked()) return;
   const resumeAudio = sfx.wake();
   if (!ws || ws.readyState === WebSocket.CLOSED) connect();
   if (touch.active && !fromTapButton) {
@@ -3423,12 +3432,7 @@ let mouseTakenAt = -1e9;
 document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
   if (locked()) {
-    if (freeCursor) {
-      setFreeCursor(false);
-      keyboardMode = true;
-      touch.active = false;
-      keepHands('keys');
-    }
+    if (freeCursor) resumeKeyboard();
     mouseTakenAt = performance.now();
   }
   // ⎋ (Gone in to the wrist with the mouse held, Escape is the wrist's: wrist.mjs escapeStep. A browser ends the lock on Escape by itself and nothing can stop it, and some never hand the key over: so a lock that ends with the deck out puts the deck away, and that is all the press did. The lock is asked for again at once; where the browser will not give it back without a click, the next click takes it as any click does.)
