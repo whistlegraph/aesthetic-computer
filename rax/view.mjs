@@ -2196,7 +2196,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const orbitInset = 22; // Prompt pixels from the paper edge to the reticle center.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  let readingDisplay = false, layoutWidth = 1, layoutHeight = 1;
+  let dockedDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null;
   function resizeGrid(cols, rows, cssWidth) {
     pointerBox = canvas.getBoundingClientRect();
@@ -2204,7 +2204,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     layoutHeight = rows;
     // The final composite can resolve a small screen more finely. World targets,
     // HUD geometry and hit testing retain the room's original pixel grid.
-    const density = readingDisplay && backend !== 'canvas2d'
+    const density = dockedDisplay && backend !== 'canvas2d'
       ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : 1;
     const size = [Math.round(cols * density), Math.round(rows * density)];
     // The parked world may draw slowly behind the transparent prompt.
@@ -2632,7 +2632,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let wristShown = null, wristMenuShown = null; // (🧩 wristMenuShown: the menu's piece, while this body's wrist is up: wrist.mjs wristPiece)
   function wristFace(mine, out, far, zoom, now) {
     const blink = Math.floor(now / 500) % 2 === 0, tape = mine && wristShown?.kind === 'tape' ? wristShown : null;
-    const own = mine ? wristFaces.get('me') : null, detail = mine && wristMenuShown && readingDisplay
+    const own = mine ? wristFaces.get('me') : null, detail = mine && wristMenuShown && wristOpen
       ? { cols: wristMenuShown.surface?.cols || RAISED_MENU_COLS, hz: 30 } : wristDetail(far, zoom, own?.cols || 0), key = mine ? 'me' : `${detail.cols}${out ? '/out' : ''}`;
     let kept = wristFaces.get(key);
     if (!kept) wristFaces.set(key, (kept = { cols: 0, at: -Infinity, sig: '' }));
@@ -2977,8 +2977,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
-    const reading = !!((docked || (deckIn && me?.alive) || fallenWrist) && !xr && !bare);
-    if (reading !== readingDisplay) { readingDisplay = reading; resize(); }
+    wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && !bare);
+    const readingDock = !!(docked && !xr && !bare);
+    if (readingDock !== dockedDisplay) { dockedDisplay = readingDock; resize(); }
     setPadLayout(padLayout);
     if (lost) {
       location.reload();
@@ -2998,12 +2999,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The corner join code is retired for now: rax is joining the AC homepage.
     const cells = null;
     const hud = hudLayout(layoutWidth, layoutHeight, cells, pixelScale, grid ? 1 : 0);
-    const wristOpen = deckIn && reading;
-    const profileUnit = wristOpen ? hud.unit * Math.max(0.64, Math.min(0.9, layoutHeight / 320)) : hud.unit;
     // Leave side rails for direction icons and a footer for the profile and controls.
     const wristSide = Math.min(layoutWidth * 0.12, 24 * hud.unit);
     const wristTop = Math.min(layoutHeight * 0.2, 22 * hud.unit);
-    const wristFoot = Math.min(layoutHeight * 0.42, Math.max(32 * hud.unit, (micCaption ? 78 : 64) * profileUnit));
+    const wristFoot = Math.min(layoutHeight * 0.42, (micCaption ? 78 : 64) * hud.unit);
     const wristFrame = wristOpen ? { x: 0, y: (wristFoot - wristTop) / layoutHeight,
       w: 2 - 4 * wristSide / layoutWidth, h: 2 - 2 * (wristFoot + wristTop) / layoutHeight } : null;
     const flashAge = flash ? (now - flash.at) / 360 : 1;
@@ -3413,7 +3412,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay: dockedDisplay, screenBounds, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
@@ -5272,7 +5271,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
     const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
     const faceCorners = deckIn && wristDrawn && !xr ? wristCorners(wristDrawn, 0).map(v => projector.project(...v, EYE_NEAR)) : null;
-    if (readingDisplay && lensNow) {
+    if ((wristOpen || dockedDisplay) && lensNow) {
       // The sharp pass runs before the wide-angle lens. Locate the glass
       // in that flat picture and quantize its size to avoid churning textures.
       const corners = wristK && wristDrawn && wristCorners(wristDrawn).map(sceneSpot);
@@ -6532,7 +6531,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('build-notices', m, W, H);
     }
     if (face && me && !bare) {
-      const unit = profileUnit;
+      const { unit } = hud;
       const floor = handleY;
       const listTop = floor + 4 * unit;
       const S = 24 * unit, x0 = handleX + unit, y0 = listTop + 4 * unit; // (on the frame's own left edge, which is the handle's: it stood at the screen's edge plus two, so the picture and its frame came apart as the pixels grew, 2026-11-29)
@@ -6672,7 +6671,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let profileBounds;
     if (face && !bare) {
       // A face cam, bottom left above your handle: its frame, health bar and lines. The picture in it is the camera on your own head (📷 above); only with no body in the world is it the pixel portrait drawn here, in the player's own look.
-      const unit = profileUnit;
+      const { unit } = hud;
       const floor = handleY;
       const listTop = floor + 4 * unit;
       // (The cam's frame stands on the same left edge as the handle under it, 2026-11-27.)
@@ -6832,7 +6831,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Sound belongs to the local profile, in the same place for a body and a drone.
     if (!bare && (micLevel !== null || captionText)) {
-      const unit = profileUnit;
+      const { unit } = hud;
       const portrait = face || (!scheme && camera && !me);
       const after = profileBounds && profileBounds.x + profileBounds.w + 5 * unit;
       const micWidth = Math.max(smallWidth(captionText) + 10, smallWidth(micHint || 'mic') + 23) * unit;

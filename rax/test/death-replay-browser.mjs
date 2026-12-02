@@ -14,12 +14,13 @@ room.server.listen(0, '127.0.0.1');
 await once(room.server, 'listening');
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
+  const page = await browser.newPage({ viewport: { width: 640, height: 400 }, deviceScaleFactor: 2 });
   page.setDefaultTimeout(25000);
   page.on('pageerror', e => console.error(e.message));
   let exporters = 0;
   page.on('worker', worker => { if (worker.url().includes('/demo-camera.mjs')) exporters++; });
   await page.addInitScript(() => {
+    localStorage.setItem('rax-stats', '1');
     window.acTOKEN = 'wrist-test';
     window.gameCopies = window.gpuReadbacks = 0;
     const map = GPUBuffer.prototype.mapAsync;
@@ -33,6 +34,24 @@ try {
   await page.goto('http://127.0.0.1:' + room.server.address().port + '/?debug');
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('#game').dataset.engine === 'webgpu');
   await page.mouse.click(320, 200);
+  const layout = () => page.evaluate(() => {
+    const canvas = document.querySelector('#game');
+    const avatar = canvas.raxStats.hudRegions.find(r => r.id === 'avatar');
+    return { grid: [canvas.width, canvas.height], size: [avatar.w, avatar.h], position: [avatar.x, avatar.y] };
+  });
+  await page.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'avatar'));
+  const lowered = await layout();
+  await page.keyboard.down('r');
+  await page.waitForFunction(() => raxDebug().wristBounds);
+  await page.keyboard.up('r');
+  const raised = await layout();
+  assert.deepEqual(raised.grid, lowered.grid, 'raising the wrist preserves the selected display density');
+  assert.deepEqual(raised.size, lowered.size, 'the profile keeps its dimensions');
+  assert.notDeepEqual(raised.position, lowered.position, 'the profile moves to make room for the wrist');
+  await page.keyboard.press('r');
+  await page.waitForFunction(() => !raxDebug().wristOpen && !raxDebug().wristBounds);
+  assert.deepEqual(await layout(), lowered);
+  await page.keyboard.press('Backquote');
   const levels = await page.evaluate(async () => {
     const { FrameQuality } = await import('./lens-host.mjs');
     const q = new FrameQuality(), levels = [];
@@ -75,6 +94,7 @@ try {
   });
   room.rooms.get(STAGE).match.damage(seat, 1000, -1);
   await page.waitForFunction(() => !raxDebug().alive && raxDebug().wristBounds && raxDebug().wristVideo?.frame && window.raxReplayAt);
+  assert.deepEqual(await page.evaluate(() => [raxDebug().canvas.w, raxDebug().canvas.h]), lowered.grid);
   assert.equal(await page.locator('iframe[title="Scrubbable death replay"], [aria-label="Death replay"]').count(), 0);
   assert.equal(posts, 0);
   await page.keyboard.press('Space');
