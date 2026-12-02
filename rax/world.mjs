@@ -196,7 +196,7 @@ export function cityBoxes(half = WORLD) {
   if (!cities.has(half)) {
     const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * (half - SHAFT_INSET);
     cities.set(half, [
-      box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2),
+      box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? (half === STAGE_HALF ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2), // (🤖 under the round roof, up to the lab's floor)
       ...(PLAIN_ROOF ? [] : [
         box(c.x - wide / 2, c.x + wide / 2, -drop, c.top, c.z - wide / 2, c.z + wide / 2),
         box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + TOWER_TOP.cap, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
@@ -209,9 +209,51 @@ export function cityBoxes(half = WORLD) {
   }
   return cities.get(half);
 }
+// 🤖 The lab (2026-12-02, BOTS.md): the penthouse, the top storey of the round tower under the home roof, triple height, where bots are built
+// round the bike. Its floor is LAB.floor under the roof; its wall is the tower's own, with a hangar mouth open full height on the south
+// (MOUTH radians either side of it). Outside the mouth an apron, and from the apron's east end a stair round the outside of the tower up
+// to the roof's edge. Only under the round roof (STAGE_HALF); `labBoxes` are the solids, view.mjs buildCity 'lab' draws them.
+export const LAB = Object.freeze({ floor: -8.4, radius: STAGE_HALF - SHAFT_INSET, wall: 0.8, mouth: 0.45, pillars: 96, steps: 32, stairIn: STAGE_HALF + 0.1, stairOut: STAGE_HALF + 1.4, stairFrom: Math.PI - 0.5, stairRun: 0.64, apron: { x0: -7, x1: 7.8, z0: -16.6, z1: -12 } });
+// Where each of the floor's socket bays is: a row of bike-sized rectangles across the north half, facing the mouth.
+export const LAB_BAYS = Object.freeze([-7.5, -2.5, 2.5, 7.5].map((x) => Object.freeze({ x, z: 5.5, w: 3.2, d: 5 })));
+export const inLab = (p) => !!p && PLAIN_ROOF && p.y < -PLATFORM_DEPTH && p.y > LAB.floor - 0.5 && Math.hypot(p.x, p.z) < LAB.radius;
+// The angle of a point round the tower: 0 north (+z), π south, as view.mjs's rim has it.
+const aroundOf = (x, z) => (Math.atan2(x, z) + 2 * Math.PI) % (2 * Math.PI);
+export const inMouth = (x, z) => Math.abs(aroundOf(x, z) - Math.PI) < LAB.mouth;
+export function labStair() {
+  const rise = -LAB.floor / LAB.steps, mid = (LAB.stairIn + LAB.stairOut) / 2, da = LAB.stairRun / mid;
+  return Array.from({ length: LAB.steps }, (_, k) => ({ k, a0: LAB.stairFrom - k * da, a1: LAB.stairFrom - (k + 1) * da, tread: LAB.floor + (k + 1) * rise }));
+}
+let labSolids = null;
+export function labBoxes() {
+  if (labSolids) return labSolids;
+  const R = LAB.radius, F = LAB.floor, list = [];
+  // The floor: strips a metre deep across the disc, each as wide as the disc is at its nearer edge to the middle.
+  for (let z0 = -R; z0 < R; z0 += 1) {
+    const z1 = Math.min(R, z0 + 1), near = z0 < 0 && z1 > 0 ? 0 : Math.min(Math.abs(z0), Math.abs(z1)), w = Math.sqrt(Math.max(0, R * R - near * near));
+    list.push({ ...box(-w, w, F - 0.2, F, z0, z1), platform: true, lab: 'floor' });
+  }
+  // The wall: pillars round the rim from the floor to the roof's underside, none in the mouth.
+  const s = (Math.PI * 2 * R) / LAB.pillars / 2 + 0.02; // (each square's outer face at the rim, its inner a wall's thickness in)
+  for (let k = 0; k < LAB.pillars; k++) {
+    const a = ((k + 0.5) / LAB.pillars) * 2 * Math.PI;
+    if (Math.abs(a - Math.PI) < LAB.mouth) continue;
+    const x = Math.sin(a) * (R - s), z = Math.cos(a) * (R - s);
+    list.push({ ...box(x - s, x + s, F, -PLATFORM_DEPTH, z - s, z + s), lab: 'wall' });
+  }
+  const A = LAB.apron;
+  list.push({ ...box(A.x0, A.x1, F - 0.2, F, A.z0, A.z1), platform: true, lab: 'apron' });
+  // The stair: each step a block from the apron's level up to its tread, round the outside of the tower, the last level with the roof.
+  for (const { a0, a1, tread } of labStair()) {
+    const xs = [], zs = [];
+    for (const a of [a0, a1]) for (const r of [LAB.stairIn, LAB.stairOut]) { xs.push(Math.sin(a) * r); zs.push(Math.cos(a) * r); }
+    list.push({ ...box(Math.min(...xs), Math.max(...xs), F, tread, Math.min(...zs), Math.max(...zs)), stair: true, lab: 'step' });
+  }
+  return (labSolids = list);
+}
 const roofs = new Map();
 export function roofBoxes(half = WORLD) {
-  if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half)]); // (the block, and nothing round it)
+  if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
   if (!roofs.has(half)) {
     const out = half + ESCAPE_WIDE, top = -ESCAPE_DROP, list = [slabOf(half)];
     const landing = (xMin, xMax, zMin, zMax) => list.push({ ...box(xMin, xMax, top - 0.2, top, zMin, zMax), platform: true, escape: 'landing' });

@@ -181,12 +181,12 @@ test('the stage is on the map: every box a body or a head is stopped by there, u
   assert.deepEqual(worldMap({ geography, tower }).stage, { ...stage, wave: 0, left: 0, bodies: [], heads: [] });
 });
 
-test('a plain roof (as the server runs) is the block, its shaft and the street, and nothing else', () => {
+test('a plain roof (as the server runs) is the block, the lab under it, its shaft and the street, and nothing else', () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT; delete env.RAX_FULL_ROOF;
   const out = execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`], { env, encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(out), ['roof', 'tower', 'street']);
+  assert.deepEqual(JSON.parse(out), ['roof', 'lab', 'tower', 'street']);
 });
 
 test('who is on the stage and what is over it: bodies by their feet, heads and a boss where they fly, the wave', () => {

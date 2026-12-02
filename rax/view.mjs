@@ -357,7 +357,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice,
+  slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -548,7 +548,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   function drawWindowFigures(eye, me, half) {
     const radius = half - 0.6, disc = PLAIN_ROOF && half === STAGE_HALF;
-    const top = (PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22) - 2;
+    const top = (PLAIN_ROOF ? (disc ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22) - 2; // (🤖 under the round roof the figures start below the lab, as the shaft's panes do)
     const nearFloor = Math.round((top - eye.y) / 3.4);
     const angle = Math.atan2(eye.x, eye.z);
     const window = (x, y, z, yaw, floor, pane) => {
@@ -582,7 +582,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🏙️ (`shaftFar`: the same tower seen from far off, 2026-11-30: its panes one even colour between a lit room's and the sky's, so a pane a pixel wide does not flicker lit and unlit as the eye moves.)
       if (part === 'shaft' || part === 'shaftFar') {
         const evenPane = part === 'shaftFar' ? blendInk(p.sky, 0xffe9a8, 0.38) : null;
-        const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? -PLATFORM_DEPTH - 0.06 : -ESCAPE_DROP - 0.22; // (from under the office's floor down; on a plain roof, from under the roof's own block)
+        const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? (W === STAGE_HALF ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22; // (🤖 under the round roof, from under the lab's floor: buildCity 'lab' draws the storey over it) // (from under the office's floor down; on a plain roof, from under the roof's own block)
         // ⭕ (Under a round roof the tower is round: thirty-two sides from the street up, each as light as it faces the light, and a pane to a side on every storey.)
         const disc = PLAIN_ROOF && W === STAGE_HALF, N = 32, rim = (k, radius) => [Math.sin((k / N) * 2 * Math.PI) * radius, Math.cos((k / N) * 2 * Math.PI) * radius];
         if (disc) for (let k = 0; k < N; k++) {
@@ -613,6 +613,55 @@ export async function createView(canvas, onSubmit, onRainHits) {
               else quad([face, y0, at - w], [face, y0, at + w], [face, y1, at + w], [face, y1, at - w], c);
             }
           }
+        }
+      }
+      // 🤖 The lab (world.mjs LAB, BOTS.md): the penthouse under the round roof. A concrete floor with four socket bays marked on it, a pale
+      // ceiling with rings of light, the tower's wall in segments (sill, a band of glass, the head) inside and out, none across the mouth,
+      // whose two jambs are striped; the apron out of the mouth, and the stair round the outside up to the roof's edge.
+      if (part === 'lab') {
+        const R = LAB.radius, F = LAB.floor, under = -PLATFORM_DEPTH - 0.02, inner = R - LAB.wall, N = 32, at = (k, r) => [Math.sin((k / N) * 2 * Math.PI) * r, Math.cos((k / N) * 2 * Math.PI) * r];
+        const concrete = 0x5b6170, ceiling = 0xe4e1d8, wallInk = 0xd3cfc4, shade = 0xa9a59b, glass = 0x7fb6d6, stripe = 0xffd23f, iron = 0x3a3f4d, dark = 0x262a35, mark = 0xffd23f, socket = 0x5fd6ff;
+        for (let k = 0; k < N; k++) { // the floor and the ceiling, a fan each
+          const [x0, z0] = at(k, R), [x1, z1] = at(k + 1, R);
+          quad([0, F, 0], [x0, F, z0], [x1, F, z1], [0, F, 0], tint(concrete, k % 2 ? 1 : 0.94));
+          quad([0, under, 0], [x1, under, z1], [x0, under, z0], [0, under, 0], ceiling);
+        }
+        for (const ring of [4, 8, 11]) for (let k = 0; k < N; k++) { // rings of strip light
+          const [x0, z0] = at(k + 0.15, ring), [x1, z1] = at(k + 0.85, ring), [x2, z2] = at(k + 0.85, ring - 0.25), [x3, z3] = at(k + 0.15, ring - 0.25);
+          quad([x0, under - 0.03, z0], [x1, under - 0.03, z1], [x2, under - 0.03, z2], [x3, under - 0.03, z3], 0xfff6d8);
+        }
+        const mouthHalf = (LAB.mouth / (2 * Math.PI)) * N;
+        for (let k = 0; k < N; k++) { // the wall, outside face and inside face, in three courses
+          const middle = k + 0.5, off = Math.abs(middle - N / 2);
+          if (off < mouthHalf) continue;
+          const k0 = Math.abs(k - N / 2) < mouthHalf ? N / 2 + Math.sign(k - N / 2 || 1) * mouthHalf : k, k1 = Math.abs(k + 1 - N / 2) < mouthHalf ? N / 2 - mouthHalf : k + 1;
+          for (const [r, c] of [[R + 0.01, 1], [inner, 0.92]]) {
+            const [x0, z0] = at(k0, r), [x1, z1] = at(k1, r), face = (y0, y1, ink) => quad([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], tint(ink, c * (0.8 + 0.2 * Math.cos(((k + 0.5) / N) * 2 * Math.PI - 2.4))));
+            face(F, F + 1.1, wallInk); face(F + 1.1, under - 1.4, glass); face(under - 1.4, under, wallInk);
+          }
+          const [ox, oz] = at(k0, R), [ix, iz] = at(k0, inner); // a mullion where each segment starts
+          quad([ix, F, iz], [ox, F, oz], [ox, under, oz], [ix, under, iz], shade);
+        }
+        for (const side of [-1, 1]) { // the mouth's jambs, striped
+          const a = Math.PI + side * LAB.mouth, x = Math.sin(a) * (R - LAB.wall / 2), z = Math.cos(a) * (R - LAB.wall / 2), band = (under - F) / 8;
+          for (let i = 0; i < 8; i++) box(x, F + (i + 0.5) * band, z, 0.5, band, 0.5, i % 2 ? dark : stripe, i % 2 ? dark : stripe, i % 2 ? dark : stripe);
+        }
+        box(0, under - 0.3, -R + LAB.wall / 2, 2 * Math.sin(LAB.mouth) * R + 0.6, 0.6, LAB.wall, stripe, dark, stripe); // the mouth's head under the roof
+        for (const b of LAB_BAYS) { // each socket bay: a yellow frame on the floor and, in it, the bike's footprint in blue
+          const y = F + 0.02, edge = 0.12;
+          box(b.x, y, b.z - b.d / 2, b.w, 0.04, edge, mark, mark, mark); box(b.x, y, b.z + b.d / 2, b.w, 0.04, edge, mark, mark, mark);
+          box(b.x - b.w / 2, y, b.z, edge, 0.04, b.d, mark, mark, mark); box(b.x + b.w / 2, y, b.z, edge, 0.04, b.d, mark, mark, mark);
+          box(b.x, y + 0.01, b.z, 1.2, 0.03, 2.2, socket, socket, socket);
+        }
+        const A = LAB.apron; // the apron, a little paler than the floor, with a stripe at its edge
+        box((A.x0 + A.x1) / 2, F - 0.1, (A.z0 + A.z1) / 2, A.x1 - A.x0, 0.2, A.z1 - A.z0, tint(concrete, 1.12), dark, dark);
+        box((A.x0 + A.x1) / 2, F + 0.01, A.z0 + 0.1, A.x1 - A.x0, 0.02, 0.2, stripe, stripe, stripe);
+        for (const { k, a0, a1, tread } of labStair()) { // the stair: each step a block from the apron's level to its tread
+          const [qx, qz] = [Math.sin(a0) * LAB.stairIn, Math.cos(a0) * LAB.stairIn], [rx, rz] = [Math.sin(a1) * LAB.stairIn, Math.cos(a1) * LAB.stairIn];
+          const [sx, sz] = [Math.sin(a1) * LAB.stairOut, Math.cos(a1) * LAB.stairOut], [tx, tz] = [Math.sin(a0) * LAB.stairOut, Math.cos(a0) * LAB.stairOut];
+          quad([qx, tread, qz], [rx, tread, rz], [sx, tread, sz], [tx, tread, tz], k % 2 ? 0x4a5061 : iron); // the tread
+          quad([tx, F, tz], [sx, F, sz], [sx, tread, sz], [tx, tread, tz], dark); // its outer face, down to the apron's level
+          quad([qx, F, qz], [tx, F, tz], [tx, tread, tz], [qx, tread, qz], dark); // its riser
         }
       }
       if (part === 'street') {
@@ -3713,6 +3762,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (!far) drawWindowFigures(eye, me, half);
         }
         draw(city('street')); if (!PLAIN_ROOF) draw(city('clock'));
+        if (PLAIN_ROOF && half === STAGE_HALF) draw(city('lab')); // 🤖 (drawn from over the roof too: the apron and the stair show past its edge)
         if (!PLAIN_ROOF) { draw(city('board')); draw(city('annex')); }
         // 🛗 The lift, where the clock has it: its pad, four posts and a lid, and on its far side a screen that says which way it goes next and in how many seconds.
         if (!PLAIN_ROOF) {

@@ -17,7 +17,7 @@
 // A shape may carry a `color` (0xrrggbb) and a `label`.
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
-import { TILE_COLORS, WORLD, STAGE, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor } from './world.mjs';
+import { TILE_COLORS, WORLD, STAGE, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { BASEMENT, DEPTH } from './basement.mjs';
 import { PLANET } from './planet.mjs';
@@ -103,7 +103,8 @@ export function contentShapes(block, room = {}) {
 // clock's `face` is a panel on the side that looks at the roof.
 export function stageShapes(half = halfOf(STAGE)) {
   const c = CLOCK, over = (b, x, z) => b.xMin <= x && b.xMax >= x && b.zMin <= z && b.zMax >= z;
-  const out = roofBoxes(half).map((b) => solid(b.slab ? 'roof' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture', b));
+  const out = roofBoxes(half).filter((b) => !b.lab).map((b) => solid(b.slab ? 'roof' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture', b));
+  if (roofBoxes(half).some((b) => b.lab)) out.push(solid('lab', { type: 'box', xMin: -LAB.radius, xMax: LAB.radius, yMin: LAB.floor, yMax: -PLATFORM_DEPTH, zMin: -LAB.radius, zMax: LAB.radius })); // 🤖 (the penthouse, one shape: its floor, wall and stair are the room's to walk, not the map's to list)
   for (const b of cityBoxes(half)) {
     const role = b.rim ? 'spire' : b.yMax <= -TOWER_DROP ? 'street'
       : over(b, c.x, c.z) ? (b.yMin < c.top ? 'clock' : b.xMax - b.xMin > 2 * c.r ? 'cap' : 'spire')
