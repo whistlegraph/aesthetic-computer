@@ -6143,8 +6143,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         arm = 4 * unit,
         t = unit;
       const countdown = goal?.tag === 'clock' && !deckIn && !screenCursor && !lockCursor && !prompt?.open && !afraid;
-      const digitUnit = countdown && Number(goal.count) <= 3 ? 2 * unit : unit;
-      if (countdown) half = Math.max(half, Math.ceil(goal.count.length * 4 * digitUnit) + 2 * unit, 8 * digitUnit + 2 * unit);
+      if (countdown) half = 11 * unit;
       // ⚡ A shot of this body's own: for a tenth of a second the corners jump out and go white.
       const shotFlash = !!trigger && now - trigger.firedAt < 100;
       if (shotFlash && !lockedOn && threat === null) half += 3 * unit;
@@ -6270,12 +6269,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const rect0 = (x, y, z, w, h, color) => flat(x + ox, y + oy, z, w, h, color);
         const rect = lockCursor || screenCursor ? rect0 : (x, y, z, w, h, color) => rect0(x + cx0, y + cy0, z, w, h, color);
         if (countdown) {
-          const digits = goal.count, k = digitUnit;
-          countdownPixels(digits, (column, row, ink) => {
-            const x = column * k, y = row * k;
-            rect(x + k, y - k, 0.000003, k, k, INK);
-            rect(x, y, 0, k, k, ink);
+          const beat = goal.beat;
+          const lift = Math.round(2 * (1 - beat) ** 3) * unit;
+          countdownPixels(goal.count, (column, row, ink) => {
+            const x = column * unit, y = row * unit + lift;
+            rect(x + unit, y - unit, 0.000003, unit, unit, INK);
+            rect(x, y, 0, unit, unit, ink);
           });
+          const elapsed = (3 - Number(goal.count) + beat) / 3;
+          const filled = Math.round(12 * elapsed) * unit;
+          rect(-6 * unit, -11 * unit, 0.000003, 12 * unit, unit, INK);
+          if (filled) rect(-6 * unit, -11 * unit, 0, filled, unit, goal.color);
           return;
         }
         const projectedGain = flight?.forecast?.landingGain;
