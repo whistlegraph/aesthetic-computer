@@ -22,6 +22,7 @@ try {
   await page.addInitScript(() => {
     localStorage.setItem('rax-stats', '1');
     window.acTOKEN = 'wrist-test';
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Test microphone', 'NotAllowedError'); };
     window.gameCopies = window.gpuReadbacks = 0;
     const map = GPUBuffer.prototype.mapAsync;
     GPUBuffer.prototype.mapAsync = function(...args) { window.gpuReadbacks++; return map.apply(this, args); };
@@ -34,20 +35,26 @@ try {
   await page.goto('http://127.0.0.1:' + room.server.address().port + '/?debug');
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('#game').dataset.engine === 'webgpu');
   await page.mouse.click(320, 200);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('ac:caption', { detail: { text: 'mic check' } })));
   const layout = () => page.evaluate(() => {
     const canvas = document.querySelector('#game');
-    const avatar = canvas.raxStats.hudRegions.find(r => r.id === 'avatar');
-    return { grid: [canvas.width, canvas.height], size: [avatar.w, avatar.h], position: [avatar.x, avatar.y] };
+    const region = id => canvas.raxStats.hudRegions.find(r => r.id === id);
+    return { grid: [canvas.width, canvas.height], portrait: region('avatar'), handle: region('handle'), stats: region('profile-stats'), mic: region('profile-mic') };
   });
-  await page.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'avatar'));
+  await page.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'profile-mic') && document.querySelector('#game').raxStats.hudRegions.some(r => r.id === 'profile-stats'));
   const lowered = await layout();
   await page.keyboard.down('r');
   await page.waitForFunction(() => raxDebug().wristBounds);
   await page.keyboard.up('r');
   const raised = await layout();
   assert.deepEqual(raised.grid, lowered.grid, 'raising the wrist preserves the selected display density');
-  assert.deepEqual(raised.size, lowered.size, 'the profile keeps its dimensions');
-  assert.notDeepEqual(raised.position, lowered.position, 'the profile moves to make room for the wrist');
+  for (const block of ['portrait', 'handle', 'stats', 'mic']) {
+    assert.deepEqual([raised[block].w, raised[block].h], [lowered[block].w, lowered[block].h], block + ' keeps its dimensions');
+  }
+  assert.ok(lowered.handle.y >= lowered.portrait.y + lowered.portrait.h);
+  assert.ok(raised.handle.x >= raised.portrait.x + raised.portrait.w);
+  assert.ok(raised.stats.y + raised.stats.h <= raised.handle.y);
+  assert.ok(raised.mic.x >= raised.handle.x + raised.handle.w);
   await page.keyboard.press('r');
   await page.waitForFunction(() => !raxDebug().wristOpen && !raxDebug().wristBounds);
   assert.deepEqual(await layout(), lowered);

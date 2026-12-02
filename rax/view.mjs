@@ -4760,15 +4760,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Prompt's profile button has a six-pixel margin, four pixels of padding,
     // and a ten-row font. handleText places row zero one unit above its origin.
     // Match the paper only during its transition. In the room, use the visible viewport.
-    const handleX = -layoutWidth / 2 + (grid ? paperLeft * orbit : 0) + (wristOpen ? 6 : 10) * hud.unit + bump;
+    const profileLeft = -layoutWidth / 2 + (grid ? paperLeft * orbit : 0) + (wristOpen ? 6 : 10) * hud.unit + bump;
     const handleY = -layoutHeight / 2 + (grid ? paperBottom * orbit : 0) + (wristOpen ? 12 : 19) * hud.unit + bump;
+    const portraitX = profileLeft + hud.unit;
+    const portraitY = handleY + (wristOpen ? -3 : 8) * hud.unit;
+    const handleX = wristOpen && face ? profileLeft + 30 * hud.unit : profileLeft;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
     if (!xr && (members.length || connection || cells)) {
       const width = layoutWidth,
         height = layoutHeight,
         { unit, safeX, safeY, qrSize } = hud;
-      const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - (wristOpen ? 32 * unit : Math.max(qrSize, 90)) - 18 * unit) / (6 * unit)));
+      const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
       const labels = (self ? [self] : members.filter((m) => seat >= 0 ? m.seat === seat : owner && m.owner === owner).slice(0, 1)).map((m) => ({
         seat: m.seat,
         label: (m.handle ? (m.seat < 0 && m.name ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
@@ -6532,9 +6535,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (face && me && !bare) {
       const { unit } = hud;
-      const floor = handleY;
-      const listTop = floor + 4 * unit;
-      const S = 24 * unit, x0 = handleX + unit, y0 = listTop + 4 * unit; // (on the frame's own left edge, which is the handle's: it stood at the screen's edge plus two, so the picture and its frame came apart as the pixels grew, 2026-11-29)
+      const S = 24 * unit, x0 = portraitX, y0 = portraitY;
       // 📷 A real camera on your own head (2026-11-29, @jeffrey: "can we make the avatar in bottom left actually the face / more of a real camera on the face … less of an abstraction"). It stands a metre off, a little above the eyes and a quarter turn to one side, so the head's side and its brain show and it reads as a thing and not a flat card. It is a hand-held camera: it comes round after the head, so a turn is seen as the head turning in it before the camera catches up, and a hit shakes it.
       const base = me.y - CFG.eyeHeight,
         yawR = (me.yaw * Math.PI) / 180;
@@ -6672,12 +6673,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (face && !bare) {
       // A face cam, bottom left above your handle: its frame, health bar and lines. The picture in it is the camera on your own head (📷 above); only with no body in the world is it the pixel portrait drawn here, in the player's own look.
       const { unit } = hud;
-      const floor = handleY;
-      const listTop = floor + 4 * unit;
-      // (The cam's frame stands on the same left edge as the handle under it, 2026-11-27.)
-      const S = 24 * unit,
-        x0 = handleX + unit,
-        y0 = listTop + 4 * unit; // bottom edge of the frame
+      const x0 = portraitX, y0 = portraitY;
       const hurt = (now - face.hurtAt) / 1000,
         grin = (now - face.grinAt) / 1000;
       const blink = now % 4200 < 130;
@@ -6686,7 +6682,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Looking up or down lifts or lowers the face by a pixel (pitch < 0 is down).
       const tilt = Math.max(-1, Math.min(1, Math.round((face.pitch || 0) / 35)));
       const bob = Math.round(Math.sin(now / 700) * 0.6) * unit;
-      const m = model(({ rect: worldRect, small }) => {
+      const m = model(({ rect: worldRect }) => {
         const rect = flip(worldRect);
         const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
         // Frame around the cam: slate, flashing red when hurt.
@@ -6695,6 +6691,63 @@ export async function createView(canvas, onSubmit, onRainHits) {
         px(-1, 24, 26, 1, edge);
         px(-1, 0, 1, 24, edge);
         px(24, 0, 1, 24, edge);
+        // The health bar under it, in health colours.
+        const hpc = hp > 60 ? 0x3fb950 : hp > 30 ? 0xffe066 : 0xff6b6b;
+        px(0, -3, 24, 2, 0x2c3040, 0.000001);
+        px(0, -3, Math.max(0, Math.round((24 * hp) / 100)), 2, hpc);
+        if (me) return;
+        px(0, 0, 24, 24, 0x15171e, 0.000003);
+        // Shoulders in the seat colour.
+        px(3, 0, 18, 5, face.seat >= 0 ? seatColor(face.seat) : 0xc0c0c0, 0.000002);
+        // Head: the player's white block with a shaded side.
+        const hx = 6, hy = 5 + bob / unit;
+        px(hx, hy, 12, 13, 0xf2f2f2, 0.000002);
+        px(hx + 10, hy, 2, 13, 0xc0c0c0, 0.000001);
+        if (!face.alive) {
+          // X eyes.
+          for (const ex of [hx + 2, hx + 7])
+            for (let k = 0; k < 3; k++) {
+              px(ex + k, hy + 9 - k, 1, 1, INK);
+              px(ex + 2 - k, hy + 9 - k, 1, 1, INK);
+            }
+          px(hx + 4, hy + 3, 4, 1, INK);
+          return;
+        }
+        // Bruises as health drops.
+        if (hp < 60) px(hx + 1, hy + 4, 2, 2, 0x8a6aa8, 0.000001);
+        if (hp < 35) px(hx + 8, hy + 10, 2, 2, 0x8a6aa8, 0.000001);
+        if (hp < 20) px(hx + 5, hy + 11, 1, 2, 0xb33a3a, 0.000001);
+        // Eyes: squint when hurt, closed on a blink, else looking left/right.
+        const ex = [hx + 2 + look, hx + 7 + look], ey = hy + tilt;
+        for (const x of ex) {
+          if (hurt < 0.6) px(x, ey + 8, 3, 1, INK);
+          else if (blink) px(x, ey + 8, 3, 1, INK);
+          else px(x, ey + 7, 2, 3, INK);
+        }
+        // Mouth: grin, grimace, frown when low, else a line.
+        if (grin < 1.2) {
+          px(hx + 3, hy + 3, 6, 1, INK);
+          px(hx + 2, hy + 4, 1, 1, INK);
+          px(hx + 9, hy + 4, 1, 1, INK);
+        } else if (hurt < 0.6) {
+          px(hx + 3, hy + 3, 6, 2, INK);
+          px(hx + 4, hy + 3, 4, 1, 0xf2f2f2);
+        } else if (hp < 35) {
+          px(hx + 4, hy + 4, 4, 1, INK);
+          px(hx + 3, hy + 3, 1, 1, INK);
+          px(hx + 8, hy + 3, 1, 1, INK);
+        } else px(hx + 4, hy + 3, 4, 1, INK);
+        // A health bar under the portrait, in health colours.
+        const hc = hp > 60 ? 0x3fb950 : hp > 30 ? 0xffe066 : 0xff6b6b;
+        px(0, -3, 24, 2, 0x2c3040, 0.000001);
+        px(0, -3, Math.max(0, Math.round((24 * hp) / 100)), 2, hc);
+      });
+      hudOverlay('avatar', m, W, H);
+      // Keep the stats above the handle when it moves alongside the portrait.
+      const stats = model(({ rect: worldRect, small }) => {
+        const x0 = portraitX, y0 = handleY + 8 * unit;
+        const rect = flip(worldRect);
+        const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
         // 📦 The small lines beside the cam (the connection, your braincells,
         // your deaths, where you stand) are packed, as the screen's edges are
         // (hud.mjs createPack), in a region of their own: the cam's height,
@@ -6775,68 +6828,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             word(n, left + 9, top, 0xe6e6ee);
           });
         }
-        // The health bar under it, in health colours.
-        const hpc = hp > 60 ? 0x3fb950 : hp > 30 ? 0xffe066 : 0xff6b6b;
-        px(0, -3, 24, 2, 0x2c3040, 0.000001);
-        px(0, -3, Math.max(0, Math.round((24 * hp) / 100)), 2, hpc);
-        if (me) return;
-        px(0, 0, 24, 24, 0x15171e, 0.000003);
-        // Shoulders in the seat colour.
-        px(3, 0, 18, 5, face.seat >= 0 ? seatColor(face.seat) : 0xc0c0c0, 0.000002);
-        // Head: the player's white block with a shaded side.
-        const hx = 6, hy = 5 + bob / unit;
-        px(hx, hy, 12, 13, 0xf2f2f2, 0.000002);
-        px(hx + 10, hy, 2, 13, 0xc0c0c0, 0.000001);
-        if (!face.alive) {
-          // X eyes.
-          for (const ex of [hx + 2, hx + 7])
-            for (let k = 0; k < 3; k++) {
-              px(ex + k, hy + 9 - k, 1, 1, INK);
-              px(ex + 2 - k, hy + 9 - k, 1, 1, INK);
-            }
-          px(hx + 4, hy + 3, 4, 1, INK);
-          return;
-        }
-        // Bruises as health drops.
-        if (hp < 60) px(hx + 1, hy + 4, 2, 2, 0x8a6aa8, 0.000001);
-        if (hp < 35) px(hx + 8, hy + 10, 2, 2, 0x8a6aa8, 0.000001);
-        if (hp < 20) px(hx + 5, hy + 11, 1, 2, 0xb33a3a, 0.000001);
-        // Eyes: squint when hurt, closed on a blink, else looking left/right.
-        const ex = [hx + 2 + look, hx + 7 + look], ey = hy + tilt;
-        for (const x of ex) {
-          if (hurt < 0.6) px(x, ey + 8, 3, 1, INK);
-          else if (blink) px(x, ey + 8, 3, 1, INK);
-          else px(x, ey + 7, 2, 3, INK);
-        }
-        // Mouth: grin, grimace, frown when low, else a line.
-        if (grin < 1.2) {
-          px(hx + 3, hy + 3, 6, 1, INK);
-          px(hx + 2, hy + 4, 1, 1, INK);
-          px(hx + 9, hy + 4, 1, 1, INK);
-        } else if (hurt < 0.6) {
-          px(hx + 3, hy + 3, 6, 2, INK);
-          px(hx + 4, hy + 3, 4, 1, 0xf2f2f2);
-        } else if (hp < 35) {
-          px(hx + 4, hy + 4, 4, 1, INK);
-          px(hx + 3, hy + 3, 1, 1, INK);
-          px(hx + 8, hy + 3, 1, 1, INK);
-        } else px(hx + 4, hy + 3, 4, 1, INK);
-        // A health bar under the portrait, in health colours.
-        const hc = hp > 60 ? 0x3fb950 : hp > 30 ? 0xffe066 : 0xff6b6b;
-        px(0, -3, 24, 2, 0x2c3040, 0.000001);
-        px(0, -3, Math.max(0, Math.round((24 * hp) / 100)), 2, hc);
       });
-      if (wristOpen) profileBounds = hudBounds(m, W, H);
-      hudOverlay('avatar', m, W, H);
+      if (stats.length) hudOverlay('profile-stats', stats, W, H);
+      if (wristOpen) profileBounds = hudBounds(stats.length ? stats : m, W, H);
     }
     // Sound belongs to the local profile, in the same place for a body and a drone.
     if (!bare && (micLevel !== null || captionText)) {
       const { unit } = hud;
       const portrait = face || (!scheme && camera && !me);
-      const after = profileBounds && profileBounds.x + profileBounds.w + 5 * unit;
+      const after = profileBounds && Math.max(profileBounds.x + profileBounds.w, handleRect ? handleRect.x + handleRect.w : 0) + 5 * unit;
       const micWidth = Math.max(smallWidth(captionText) + 10, smallWidth(micHint || 'mic') + 23) * unit;
       const beside = after && after + micWidth < W - 72 * hud.unit;
-      const left = beside ? after - W / 2 : handleX, foot = handleY + (beside || !portrait ? 8 : 37) * unit;
+      const left = beside ? after - W / 2 : profileLeft, foot = handleY + (beside || !portrait ? 8 : 37) * unit;
       const mesh = model(({ rect: box, small }) => {
         const rect = flip(box);
         if (micLevel !== null) {
