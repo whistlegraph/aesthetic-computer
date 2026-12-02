@@ -18,7 +18,11 @@ a, summary { color: var(--link); }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 h2 { margin: 16px 0 6px; padding: 2px 7px; font-size: 17px; background: color-mix(in srgb, var(--link) 15%, var(--bg)); border-bottom: 1px solid var(--link); }
 code, input, output, kbd { font: .9em/1.4 ui-monospace, Menlo, monospace; }
-.atlas { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(10rem, 1fr); gap: 16px; align-items: start; }
+.spaces, .counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.space img { display: block; width: 100%; height: auto; }
+.space svg { border-top: 2px solid var(--bg); }
+.space h3 { font-size: 17px; margin: 0 0 3px; }
+.counts { margin: 8px 0 4px; }
 svg { display: block; width: 100%; height: auto; background: #141720; }
 svg text { font-family: ui-monospace, Menlo, monospace; }
 figcaption, small, footer { font-size: 14px; }
@@ -33,7 +37,7 @@ summary { cursor: pointer; text-decoration: underline; }
 details { margin: 8px 0; } details svg { max-width: 24rem; }
 input { width: 14ch; max-width: 100%; padding: 2px 4px; }
 footer { margin-top: 18px; }
-@media (max-width: 490px) { body { padding: 8px 10px 18px; } .atlas { grid-template-columns: 1fr; gap: 2px; } }
+@media (max-width: 490px) { body { padding: 8px 10px 18px; } .spaces { grid-template-columns: 1fr; gap: 10px; } }
 </style>
 </head>
 <body>
@@ -44,26 +48,32 @@ footer { margin-top: 18px; }
 </header>
 <main>
 <section id="atlas">
-  <h2>Plaza map</h2>
-  <div class="atlas">
-    <figure>
-      <svg id="atlas-map" viewBox="0 0 440 204" role="img" aria-labelledby="atlas-caption"></svg>
-      <figcaption id="atlas-caption">Plaza and nearby blocks.</figcaption>
-    </figure>
-    <div>
+  <h2>Spaces</h2>
+  <div class="spaces">
+    <article class="space">
+      <h3>Plaza</h3>
+      <img src="/raxdocs-art/plaza.webp" width="768" height="512" alt="An open courtyard beneath a tower on stilts, with planters and computer screens.">
+      <figure><svg id="atlas-map" viewBox="0 0 300 154" role="img" aria-labelledby="atlas-caption"></svg>
+        <figcaption id="atlas-caption">Plaza and nearby blocks, from above.</figcaption></figure>
+    </article>
+    <article class="space">
+      <h3>Origin rooftop</h3>
+      <img src="/raxdocs-art/origin.webp" width="768" height="512" alt="A drone hovers at the rim of a round roof high above the street.">
+      <figure><svg id="section-map" viewBox="0 0 300 154" role="img" aria-labelledby="section-caption"></svg>
+        <figcaption id="section-caption">Roof plan and tower elevation.</figcaption></figure>
+    </article>
+  </div>
+  <details><summary>World statistics</summary>
+    <div class="counts">
       <table aria-label="World statistics">
         <tr><th scope="row">Blocks</th><td id="blocks">—</td></tr>
         <tr><th scope="row">Block width</th><td id="edge">—</td></tr>
         <tr><th scope="row">Tower floors</th><td id="floors">—</td></tr>
       </table>
-      <h3>Mapped shapes</h3>
-      <ul id="bars" aria-label="Shape counts"></ul>
+      <div><b>Mapped shapes</b><ul id="bars" aria-label="Shape counts"></ul></div>
     </div>
-  </div>
-  <small><a href="/rax/map">Map data</a> · <span id="status" role="status">Loading…</span></small>
-  <details><summary>Rooftop section</summary>
-    <figure><svg id="section-map" viewBox="0 0 440 184" role="img" aria-labelledby="section-caption"></svg><figcaption id="section-caption">Roof and street at origin.</figcaption></figure>
   </details>
+  <small><a href="/rax/map">Map data</a> · <span id="status" role="status">Loading…</span></small>
 </section>
 <section id="controls">
   <h2>Controls</h2>
@@ -81,6 +91,6 @@ footer { margin-top: 18px; }
 </section>
 </main>
 <footer><a href="/prompt">AC prompt</a></footer>
-<script type="module" src="/raxdocs-view.mjs?v=1e33ca29a7"></script>
+<script type="module" src="/raxdocs-view.mjs?v=0b251e1b55"></script>
 </body>
 </html>
