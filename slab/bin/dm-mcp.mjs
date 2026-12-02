@@ -44,6 +44,7 @@ import { describeVoiceMemo, renderVoiceMemo, VOICES, VOICE_MEMO_MAX_CHARS } from
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SIGNAL = join(HERE, "signal.mjs");
 const IMSG = join(HERE, "imsg.mjs");
+const FINDMY = join(HERE, "findmy.mjs");
 const VISUAL_EVIDENCE = join(HERE, "visual-evidence.mjs");
 const PUPPET_JSON = join(homedir(), ".config", "slab", "puppet.json");
 
@@ -406,13 +407,13 @@ async function toolSend({
     const toArgs = ["--to", String(to)];
     const { stdout: resolved } = await runImsg(["resolve", ...toArgs], machine, { timeoutMs: 30000 });
     const rcpt = JSON.parse(resolved);
-    // A decorated message is typed into Messages.app and walked character by
     // A remote Mac may still have the older parser. Never pass flag-like body
     // text to that parser, which could consume it as a routing option.
     if (hasDistinctText && message.startsWith("-") && !rcpt.literalSendText) {
       throw new Error("Update the iMessage helper on the sending Mac to send text beginning with a dash");
     }
     const bodyArgs = rcpt.literalSendText ? ["--", message] : [message];
+    // A decorated message is typed into Messages.app and walked character by
     // character with Format-menu text effects (imsg.mjs sendDecorated). The
     // preview shows exactly which decoration each character will get.
     let decor = null;
@@ -512,6 +513,14 @@ async function toolReact({ to, reaction, confirm, machine } = {}) {
   const { stdout } = await runBridge(IMSG, ["react", requested, ...toArgs], machine, { timeoutMs: 30000 });
   const result = JSON.parse(stdout);
   return text(`✅ added ${result.reaction} Tapback to ${result.displayName}'s most recent incoming message`);
+}
+
+// Where people who share their location with this Apple ID are, read from
+// Find My (kept hidden) by findmy.mjs. Naming someone also returns the map
+// center after selecting them: approximate coordinates of their pin.
+async function toolLocation({ name, machine } = {}) {
+  const { stdout } = await runBridge(FINDMY, ["people", ...(name ? [String(name)] : [])], machine, { timeoutMs: 90000 });
+  return text(stdout.trim());
 }
 
 const TOOLS = [
@@ -649,6 +658,17 @@ const TOOLS = [
       required: ["to", "reaction"],
     },
   },
+  {
+    name: "dm_location",
+    description: "Where people who share their location with you (Find My → People) are: name, distance, place, how long ago. Reads Find My while keeping it hidden. Pass `name` to also get approximate coordinates and a Maps link for that person.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Optional person, matched against the start of their Find My name (e.g. \"fía\")." },
+        machine: { type: "string", description: "Machine (default local; Find My is read on this Mac)." },
+      },
+    },
+  },
 ];
 
 async function callTool(name, args, context) {
@@ -663,6 +683,7 @@ async function callTool(name, args, context) {
     case "dm_send": return toolSend(args || {}, context);
     case "dm_visual_capture": return toolVisualCapture(args || {});
     case "dm_react": return toolReact(args || {});
+    case "dm_location": return toolLocation(args || {});
     default: throw new Error(`Unknown tool: ${name}`);
   }
 }
@@ -704,4 +725,4 @@ async function handleMessage(message, context) {
 
 const port = httpPort(process.argv, 7771);
 if (port) serveHttp({ handleMessage, port, banner: "✉️  dm-mcp shared daemon" });
-else serveStdio({ handleMessage, banner: "✉️  dm-mcp server started (dm_inbox, dm_chats, dm_read, dm_search, dm_groups, dm_attachments, dm_contacts, dm_send, dm_visual_capture, dm_react)" });
+else serveStdio({ handleMessage, banner: "✉️  dm-mcp server started (dm_inbox, dm_chats, dm_read, dm_search, dm_groups, dm_attachments, dm_contacts, dm_send, dm_visual_capture, dm_react, dm_location)" });
