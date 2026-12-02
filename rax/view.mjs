@@ -91,13 +91,38 @@ export const LEGEND = {
     'hold [Y] drone',
     '[RT] use / hold [X] drop',
     '[X] paint',
-    '[RB] lock or go in',
+    '[RB] auto-lock on/off / go in',
     '[B] crouch / stand',
+    'locked: [D<][D>] switch',
     'locked: tap [B] release',
     'locked: hold [B] remove',
     'tap [LB] wrist / [B] back',
     ...START_ROWS,
     ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
+  ],
+  touch: [],
+};
+// 🤖 In the lab, where the owned bikes are (world.mjs LAB_BAYS): the bike's row comes back, which the plain roof leaves out.
+const LAB_LEGEND = {
+  keys: LEGEND.keys.map((row) => (row[0]?.[0] === 'del' ? [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'] : row)),
+  pad: [...LEGEND.pad.filter((row) => !row.startsWith('[D<] bike')), '[D<] bike'],
+  touch: [],
+};
+// 🛵 On a bike (2026-12-02, @jeffrey: "on the bikes … the controls dont have buttons like aim … its kinda janky"): what flies it, row for row.
+const BIKE_LEGEND = {
+  keys: [
+    [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' fly / mouse aim'],
+    [['space', 'Space'], ' up / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' down'],
+    [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['z', 'KeyZ'], ' zoom'],
+    [['caps', 'CapsLock'], ' lock on / ', ['[', 'BracketLeft'], [']', 'BracketRight'], ' switch'],
+    [['b', 'KeyB'], ' get off / ', ['v', 'KeyV'], ' camera'],
+  ],
+  pad: [
+    '[LS] fly / [RS] aim',
+    '[A] up / hold [B] down',
+    '[RT] use / [LT] zoom',
+    '[RB] auto-lock / [D>] switch',
+    '[D<] get off / [Y] camera',
   ],
   touch: [],
 };
@@ -661,8 +686,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           box(b.x, y + 0.01, b.z, 1.2, 0.03, 2.2, socket, socket, socket);
         }
         const A = LAB.apron; // the apron, a little paler than the floor, with a stripe at its edge
-        box((A.x0 + A.x1) / 2, F - 0.1, (A.z0 + A.z1) / 2, A.x1 - A.x0, 0.2, A.z1 - A.z0, tint(concrete, 1.12), dark, dark);
-        box((A.x0 + A.x1) / 2, F + 0.01, A.z0 + 0.1, A.x1 - A.x0, 0.02, 0.2, stripe, stripe, stripe);
+        box((A.x0 + A.x1) / 2, F - 0.12, (A.z0 + A.z1) / 2, A.x1 - A.x0, 0.2, A.z1 - A.z0, tint(concrete, 1.12), dark, dark); // (its top 2 cm under the floor's: where the two overlap at the mouth the floor is seen, not both flickering)
+        box((A.x0 + A.x1) / 2, F - 0.01, A.z0 + 0.1, A.x1 - A.x0, 0.02, 0.2, stripe, stripe, stripe);
         for (const { k, a0, a1, tread } of labStair()) { // the stair: each step a block from the apron's level to its tread
           const [qx, qz] = [Math.sin(a0) * LAB.stairIn, Math.cos(a0) * LAB.stairIn], [rx, rz] = [Math.sin(a1) * LAB.stairIn, Math.cos(a1) * LAB.stairIn];
           const [sx, sz] = [Math.sin(a1) * LAB.stairOut, Math.cos(a1) * LAB.stairOut], [tx, tz] = [Math.sin(a0) * LAB.stairOut, Math.cos(a0) * LAB.stairOut];
@@ -4322,7 +4347,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (b[5] >= 0) return;
       const ownedBy = typeof b[0] === 'string' && b[0].startsWith('bike-@') ? b[0].slice(6) : null;
       drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
-      if (ownedBy) tags.push({ label: `@${ownedBy}'s bike${myHandle?.toLowerCase() === ownedBy ? ' · b to ride' : ''}`, color: 0xffd23f, x: b[1], y: b[2] + 0.9, z: b[3], at: { x: b[1], y: b[2], z: b[3] } });
+      const ride = input === 'pad' ? '[D<] to ride' : input === 'touch' ? 'tap to ride' : 'b to ride';
+      if (ownedBy) tags.push({ label: `@${ownedBy}'s bike${myHandle?.toLowerCase() === ownedBy ? ` · ${ride}` : ''}`, color: 0xffd23f, x: b[1], y: b[2] + 0.9, z: b[3], at: { x: b[1], y: b[2], z: b[3] } });
     });
     // 🤖 The lab's bays, tagged from inside it: whose each is, and to its builders where to build (world.mjs LAB_BAYS).
     if (PLAIN_ROOF && roomKey === STAGE && inLab(eye)) for (const b of LAB_BAYS) {
@@ -4976,7 +5002,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []), // ⌚ (always shown while in at the wrist: it is a different way of holding the controls)
-              ...(showLegend && !(wristIn > 0.6 && !xr) ? legendRows(input, held, scheme?.legend || LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(showLegend && !(wristIn > 0.6 && !xr) ? legendRows(input, held, scheme?.legend || (me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND)).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
               ...(spectator
                 ? [
                     // Looking on. (No way in is offered here: signing up

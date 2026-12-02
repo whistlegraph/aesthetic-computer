@@ -69,7 +69,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
 | Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
-| RB | 5 | focus | press | Lock on, or go into a screen, or release. |
+| RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Auto-lock on and locked on to a screen: tap goes in. Hold: lock on to the nearest enemy. |
 | LT | 6 | lt | analog | Hold to aim. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Use the item in hand. Fire a gun. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
@@ -78,7 +78,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | R3 | 11 | none | none | Nothing. Reserved (section 11). |
 | DUP | 12 | dup | press | Nothing. Reserved (section 11). |
 | DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
-| DLEFT | 14 | dleft | press | Get on or off the bike. With a lock: previous object. |
+| DLEFT | 14 | dleft | press | Get on or off the bike. With a lock: previous object, unless a bike is in reach or ridden, when it is the bike's. |
 | DRIGHT | 15 | dright | press | Open the wrist’s `$` tab. With a lock: next object. |
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 
@@ -97,6 +97,7 @@ Chords:
 | --- | --- | --- | --- |
 | X, item in hand | nothing | drop the item | `HOLD_MS.drop` |
 | B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
+| RB | auto-lock on or off | lock on to the nearest enemy | 180 ms |
 | START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
 | Y | change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 
