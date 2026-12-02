@@ -4890,7 +4890,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               : focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : 'caps lock off'] : pad
               ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [X] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
-                : ['hold [B] remove', '[RS] cursor / [DH] next', '[B] [RB] unlock']
+                : ['hold [B] remove', '[RS] cursor / [DH] next', capsMode ? '[RB] unlock' : '[B] [RB] unlock']
               : focusObject.wall
                 ? ['caps lock off']
                 : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / caps lock off']),
@@ -4907,7 +4907,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             ? `${named(focusObject)}${focusObject.wall || focusObject.aimTarget ? '' : ` v${focusObject.version}`}\n${whose(focusObject)}`
             : null);
       const localOffer = focusObject && !docked && !deckIn && !freeCursor && !radial && !prompt.open && !saying
-        ? confirming || (lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null;
+        ? confirming || (lockedOn && capsMode && pad ? '[RB] unlock' : lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null; // (🎮 on a pad with auto-lock on, RB tapped lets it go)
       objectHintSpans = localOffer ? hintSpans(localOffer, THEME.text) : null;
       // In the car the floor comes first: before paint, and on touch too.
       const waterHint = basement && me && (me.boat ? 'move to row / jump to swim'

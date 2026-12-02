@@ -5320,14 +5320,17 @@ function step(now, xr) {
   if (lockOn && (player || seat < 0)) {
     const target = spotOf(lockOn.id), from = player || freecam; // (a drone turns its eye to it)
     if (!target) selectTarget(null);
-    else if (!deckOut() && !tapShot) {
-      const dx = target.x - from.x, dz = target.z - from.z, dy = target.y - from.y;
+    // 🎮 (2026-12-02, @jeffrey: "rb sort of goes wild … when no enemies are on screen … spinning in air"): an auto-lock (Caps Lock, or RB on
+    // a pad) does not turn the eye of someone on a bike, who flies where they look; and no lock turns it round a thing nearly straight
+    // under or over them, whose bearing swings right round at every small move.
+    else if (!deckOut() && !tapShot && !(lockOn.keyboard && player?.bike)) {
+      const dx = target.x - from.x, dz = target.z - from.z, dy = target.y - from.y, level = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 0.6) / 2.4));
       const wantYaw = (Math.atan2(dx, dz) * 180) / Math.PI;
       const wantPitch = (Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
       const dyaw = ((wantYaw - yaw + 540) % 360) - 180;
       const k = 1 - Math.exp(-elapsed * (lockOn.aimTarget && combatHeld ? 32 : 8));
       const glass = touch.active && touch.scheme === 'tap';
-      yaw = (yaw + (glass ? tapTurn(dyaw, elapsed) : dyaw * k) + 360) % 360;
+      yaw = (yaw + (glass ? tapTurn(dyaw, elapsed) : dyaw * k) * level + 360) % 360;
       pitch = clamp(pitch + (glass ? tapTurn(wantPitch - pitch, elapsed) : (wantPitch - pitch) * k), -85, 85);
     }
   }
