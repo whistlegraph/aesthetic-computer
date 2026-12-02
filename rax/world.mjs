@@ -43,6 +43,7 @@ export const PLAZA = 'lobby', PLAZA_WORD = 'plaza';
 // heads fly in from outside in waves (match.mjs stepHeads). What stood
 // there was taken out once (server.mjs, kept by the store) and its AC windows stand in the studio.
 export const STAGE = HOME_ROOM;
+export const STAGE_SPEAKER = Object.freeze({ x: 0, y: 3.1, z: 0 });
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
 // stands this long and is gone (the keeper's stays: the room is theirs to furnish).
 export const CONJURE_MS = 60_000;

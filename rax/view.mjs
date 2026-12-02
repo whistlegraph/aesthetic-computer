@@ -356,7 +356,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, eyeHeightOf, STAGE_HALF, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice,
+  slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -1568,6 +1568,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     'gib-meat': model(({ box }) => { box(0, 0, 0, 0.14, 0.11, 0.12, RED, DARK, 0xd4303c); box(0.04, 0.05, 0, 0.06, 0.05, 0.06, 0xf0e6d8, 0xc8b8a0, 0xf0e6d8); }),
     drop: model(({ box }) => box(0, 0, 0, 0.045, 0.045, 0.045, RED, DARK, 0xd02030)),
     // 🚁 A drone's pieces, when it goes up (2026-11-30): an arm with its rotor, a plate of its shell, its eye.
+    'gib-barrel': model(({ box }) => box(0, 0, 0, .07, .07, .32, 0x777783, 0x40404c, 0x555561)),
+    'gib-grip': model(({ box }) => box(0, 0, 0, .08, .18, .1, 0x5c443d, 0x302824, 0x413632)),
     'gib-rotor': model(({ box }) => { box(0, 0, 0, 0.42, 0.04, 0.05, 0x8b90a0, 0x5a5f70, 0x8b90a0); box(0.19, 0.04, 0, 0.18, 0.012, 0.04, 0x7fd4ff, 0x4fa8d8, 0x7fd4ff); }),
     'gib-plate': model(({ box }) => box(0, 0, 0, 0.2, 0.03, 0.16, 0xd0d4e0, 0x8b90a0, 0xb8bccb)),
     // 🧱 Chips of what a drone flew into: concrete, and the roof's sand-coloured stone.
@@ -1748,6 +1750,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_BITS = [0xb3202a, 0x7d141c, 0xb3202a, 0xf2f2f2, 0x10131c, 0xfff3c4].map((c) => model(({ box }) => box(0, 0, 0, 0.13, 0.13, 0.13, c, c, c)));
   // (They fly as gore's pieces: gib-bit0 … gib-bit5.)
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
+  const towerRadio = model(({ box, small }) => {
+    const { y } = STAGE_SPEAKER;
+    for (const side of [-1, 1]) {
+      box(side * 1.12, y / 2, 0, .09, y, .09, 0x78839b, 0x4c5467, 0x8993a4);
+    }
+    box(0, y, 0, 2.32, .13, .13, 0x8792a4, 0x464e60, 0x65758a);
+    box(0, y, 0, .88, .55, .46, 0x59616f, 0x20242d, 0x393e4a);
+    for (const side of [-1, 1]) for (let i = -2; i <= 2; i++)
+      box(0, y + i * .075, side * .237, .71, .025, .014, 0x939eb4, 0x415062, 0x606d7f);
+    small('kpbj', 0, y + .44, -.24, .032, 0xffd485);
+    box(0, y + 1.16, 0, .04, 1.96, .04, 0xffd485, 0xa87342, 0xc99352);
+    for (let i = 0; i < 3; i++) box(0, y + .75 + .4 * i, 0, 1.14 - .25 * i, .034, .034, 0xbfc9dc, 0x667386, 0x909bae);
+    box(0, .025, 0, 1.78, .05, 1.46, 0x18202b, 0x383e4b, 0x383e4b);
+  });
+  const rackDoor = model(({ box }) => box(0, 0, 0, .84, .06, 1.36, 0x798599, 0x485363, 0x556676));
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
@@ -2311,6 +2328,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       wrecks.push({ at: e.at, path: e.path, born: performance.now(), room: lastRoom });
     }
     if (e.type === 'downed' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, flameChips);
+    if (e.type === 'blast' && e.item && e.at) {
+      gore.firework(e.at, { count: 7, blood: 0, speed: 4, parts: ['barrel', 'grip', 'plate', 'chip'], seat: -1, sound: 0, dry: true });
+      burstColor(e.at.x, e.at.y, e.at.z, 8, flameChips);
+    }
     if (e.type === 'blast') {
       if (effects.length >= 24) effects.shift();
       effects.push({ at: e.at, born: performance.now() });
@@ -3852,6 +3873,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const gripOf = new Map();
     let muzzleGlint = null, gunSight = null;
     const poses = new Map(items?.map(it => [it.id, it]));
+    if (roomKey === STAGE) {
+      draw(towerRadio);
+      const rack = items?.find(it => it.rack != null)?.rack ?? 1;
+      const open = Math.max(0, Math.min(1, rack / .22, (1 - rack) / .16));
+      for (const side of [-1, 1]) draw(rackDoor, side * (.43 + .83 * open), .085, 0);
+    }
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
     projector.kept = !!scanner; // 🔭 (the room's things keep their own colours in a drone's scan: lens-host.mjs)
     for (const object of objects) {
@@ -3859,7 +3886,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const it = poses.get(object.id) || (!items && { x: object.x, y: object.y || 0, z: object.z, holder: -1 });
         if (!it) continue;
         // In hand: follow the holder's aim; loose: tumble with its spin.
-        let at = it, yaw = (now / 1000) * (it.spin || 0), pitch = 0;
+        const onRack = roomKey === STAGE && it.holder < 0 && object.house && object.item === 'shoot' && it.x === 0 && it.z === 0 && it.y > -2 && !it.spin;
+        let at = onRack ? { ...it, y: it.y + .22 + .023 * Math.sin(worldTime * 2.8) } : it, yaw = (now / 1000) * (it.spin || 0), pitch = 0;
         const holder = it.holder >= 0 ? (it.holder === seat && me ? me : players[it.holder]) : null;
         // The wearer lowers the weapon as the wrist comes up. Other players
         // still see the item in hand.

@@ -300,8 +300,8 @@ export class Match {
     all.sort((a, b) => (a.scatter ? 2 : a.auto ? 1 : 0) - (b.scatter ? 2 : b.auto ? 1 : 0)); // (the pistol, the SMG, the shotgun)
     const out = all[Math.min(all.length - 1, Math.floor(this.random() * all.length))];
     const rest = { vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, lyingSince: 0, spent: false, dealt: true };
-    for (const bench of all) if (bench !== out) Object.assign(bench, rest, { x: bench.home.x, y: -50, z: bench.home.z, awayUntil: Infinity });
-    Object.assign(out, rest, { x: out.home.x, y: wait ? -50 : 0, z: out.home.z, awayUntil: wait ? this.tick + wait : 0, ammo: clipOf(out) });
+    for (const bench of all) if (bench !== out) Object.assign(bench, rest, { x: bench.home.x, y: -50, z: bench.home.z, awayUntil: Infinity, rackAt: null });
+    Object.assign(out, rest, { x: out.home.x, y: -1, z: out.home.z, rackAt: this.tick + wait, awayUntil: wait ? this.tick + wait : 0, ammo: clipOf(out) });
   }
 
   held(seat) {
@@ -320,9 +320,8 @@ export class Match {
     };
   }
 
-  release(it, p, speed, lift) {
-    const f = direction(p.yaw, p.pitch),
-      h = this.hand(p);
+  release(it, p, speed, lift, f = direction(p.yaw, p.pitch)) {
+    const h = this.hand(p);
     Object.assign(it, {
       holder: -1,
       x: h.x, y: Math.max(0.05, h.y), z: h.z,
@@ -379,11 +378,12 @@ export class Match {
       }
       while (this.bullets.length > 36) this.bullets.shift();
       this.emit('shot', { seat: p.seat, at: h, ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
-      // 🔫 The last round: the gun leaves the hand, and breaks where it lands (stepItems).
+      // 🔫 The last round: the gun leaves the hand, and bursts on first contact (stepItems).
       if (--it.ammo <= 0) {
         it.spent = true;
-        this.release(it, p, 1.5, 1);
-        this.emit('drop', { seat: p.seat, item: it.id });
+        this.release(it, p, 17, 2, g);
+        it.thrownBy = p.seat;
+        this.emit('throw', { seat: p.seat, item: it.id });
       }
     } else if (it.kind === 'throw') {
       this.release(it, p, 17, 3.5);
@@ -517,12 +517,102 @@ export class Match {
     Object.assign(it, { x: it.home.x, y: -50, z: it.home.z });
   }
 
+  projectileContact(from, dir, travel, time, ignoreSeat) {
+    let body = null, target = null, at = travel;
+    for (const s of this.seats.filter(Boolean)) {
+      const q = s.player;
+      if (!q.alive || (q.seat === ignoreSeat)) continue;
+      const d = rayBox(from, dir, bodyBox(q), travel);
+      if (d < at) {
+        at = d;
+        body = q;
+      }
+    }
+    for (const t of this.targets) {
+      const d = rayBox(from, dir, t.box, travel);
+      if (d < at) {
+        at = d;
+        body = null;
+        target = t;
+      }
+    }
+    let watcher = null;
+    for (const w of this.watchers) {
+      const d = rayBox(from, dir, watcherBox(w), travel);
+      if (d < at) {
+        at = d;
+        body = null;
+        target = null;
+        watcher = w;
+      }
+    }
+    let zombie = null;
+    for (const z of this.zombies) {
+      const d = rayBox(from, dir, z.box, travel);
+      if (d < at) {
+        at = d;
+        body = null;
+        target = null;
+        watcher = null;
+        zombie = z;
+      }
+    }
+    const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab);
+    return { body, target, watcher, zombie, surface, at };
+  }
+
+  hitCreature(zombie, b, dir) {
+    // 🦷 A boss is not ended by a round: it takes it (one off this stage's count), and the round stops there.
+    if (zombie?.boss) { this.hurtBoss(zombie, b, dir); return true; }
+    // 🪜 …and what takes more than one round (a tough one, an elite) takes this one, and the round stops in it; its last round ends it as any head's does.
+    else if (zombie && (zombie.shots || 1) > 1) { zombie.shots--; this.emit('bosshit', { at: { x: b.x, y: b.y, z: b.z }, hp: zombie.shots }); return true; }
+    if (zombie) {
+      // 🧟 Any round ends a zombie: it comes down or comes apart like a body (seat 3's green).
+      this.zombies = this.zombies.filter((z) => z !== zombie);
+      this.zombieKills.push(zombie.id);
+      this.streak(b);
+      if (this.seats[b.owner]) this.seats[b.owner].kills = (this.seats[b.owner].kills || 0) + 1;
+      // (👹 A flying head has no body to come apart as: it bursts where it is.)
+      // (`off`: where on the head the round struck, from its middle, each way -1 to 1: its bits are thrown from that side.)
+      if (zombie.head) this.stain(zombie.x, zombie.z, 0.9, dir);
+      if (zombie.head) this.emit('headpop', { at: { x: zombie.x, y: zombie.y, z: zombie.z }, attacker: b.owner, dir: { x: dir.x, y: dir.y, z: dir.z }, yaw: zombie.yaw || 0,
+        off: { x: Math.max(-1, Math.min(1, (b.x - zombie.x) / HEAD.r)), y: Math.max(-1, Math.min(1, (b.y - zombie.y) / HEAD.r)), z: Math.max(-1, Math.min(1, (b.z - zombie.z) / HEAD.r)) } });
+      else this.emit('gib', { seat: 3, zombie: true, attacker: b.owner, kind: 'shot', zone: hitZone(zombie, b),
+        at: { x: zombie.x, y: zombie.y - 0.8, z: zombie.z }, hit: { x: b.x, y: b.y, z: b.z }, dir: { x: dir.x, y: dir.y, z: dir.z } });
+      // (The round goes on through it, to whatever is behind: it was stopped here until 2026-11-28.)
+    }
+    return false;
+  }
+
+  breakGun(it, contact, dir) {
+    const owner = it.thrownBy, at = { x: it.x, y: it.y, z: it.z };
+    if (contact) {
+      if (contact.zombie) this.hitCreature(contact.zombie, { ...at, owner }, dir);
+      if (contact.watcher) {
+        this.emit('downed', { eye: contact.watcher.eye, attacker: owner, at });
+        this.watchers = this.watchers.filter(w => w !== contact.watcher);
+      }
+      this.explode({ ...at, owner, item: it.id }, contact.body?.seat ?? -1);
+    }
+    Object.assign(it, { spent: false, ammo: clipOf(it), vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0, x: it.home.x, y: -50, z: it.home.z });
+    if (it.house) it.awayUntil = this.tick + 3 * HZ;
+    else { it.awayUntil = this.tick + 600 * HZ; this.broken.push(it.id); } // (out of sight until the server has taken it out)
+    if (it.twin) this.deal(it, 3 * HZ);
+  }
+
   stepItems() {
     const G = 22, time = this.tick / HZ;
     for (const it of this.items.values()) {
       if (it.awayUntil) {
         if (this.tick < it.awayUntil) continue;
         Object.assign(it, { awayUntil: 0, y: 0 });
+      }
+      if (it.rackAt != null) {
+        const progress = Math.min(1, (this.tick - it.rackAt) / (HZ * .8));
+        const lift = Math.max(0, Math.min(1, (progress - .22) / .62));
+        it.y = -1 + lift * lift * (3 - 2 * lift);
+        if (progress < 1) continue;
+        it.rackAt = null;
       }
       if (it.fuseAt && this.tick >= it.fuseAt) {
         this.detonate(it);
@@ -562,6 +652,17 @@ export class Match {
       // Ballistics: gravity, walls and solid objects, a bouncy floor.
       it.vy -= G * DT;
       const speed = Math.hypot(it.vx, it.vy, it.vz);
+      if (it.spent) {
+        const dir = speed ? { x: it.vx / speed, y: it.vy / speed, z: it.vz / speed } : { x: 0, y: -1, z: 0 };
+        const contact = this.projectileContact(it, dir, speed * DT, time, it.thrownBy);
+        const wall = contact.surface;
+        const wallFirst = wall && wall.t < contact.at - .01;
+        Object.assign(it, along(it, dir, wall ? Math.min(wall.t, contact.at) : contact.at));
+        if (wall || contact.body || contact.target || contact.watcher || contact.zombie)
+          this.breakGun(it, wallFirst ? {} : contact, dir);
+        else if (it.y < -100) this.breakGun(it, null, dir);
+        continue;
+      }
       if (speed > 0.01) {
         // Sub-stepped swept motion; each contact reflects about the face it
         // met, keeping part of the bounce and most of the slide.
@@ -580,16 +681,6 @@ export class Match {
             if (sp > 3) this.emit('bounce', { item: it.id, at: { x: it.x, y: it.y, z: it.z } });
           } else Object.assign(it, along(it, dir, travel));
         }
-      }
-      if (it.spent && it.y < 0.06) { // (the floor holds a falling thing a hair over it)
-        // 🔫 Empty, it breaks on the ground. A house gun is back on its rack, loaded, in a moment; anything else is gone from the room, to be made or put back again.
-        this.emit('removed', { at: { x: it.x, y: 0.3, z: it.z } });
-        this.emit('dust', { at: { x: it.x, y: 0.1, z: it.z } });
-        Object.assign(it, { spent: false, ammo: clipOf(it), vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0, x: it.home.x, y: -50, z: it.home.z });
-        if (it.house) it.awayUntil = this.tick + 3 * HZ;
-        else { it.awayUntil = this.tick + 600 * HZ; this.broken.push(it.id); } // (out of sight until the server has taken it out)
-        if (it.twin) this.deal(it, 3 * HZ);
-        continue;
       }
       if (it.y <= 0) {
         it.y = 0;
@@ -667,46 +758,7 @@ export class Match {
       for (let k = 0; k < steps && !b.dead; k++) {
         const dir = { x: b.vx / speed, y: b.vy / speed, z: b.vz / speed },
           travel = (speed * DT) / steps;
-        let body = null, target = null, at = travel;
-        for (const s of this.seats.filter(Boolean)) {
-          const q = s.player;
-          if (!q.alive || (q.seat === b.owner && this.tick < b.safeUntil)) continue;
-          const d = rayBox(b, dir, bodyBox(q), travel);
-          if (d < at) {
-            at = d;
-            body = q;
-          }
-        }
-        for (const t of this.targets) {
-          const d = rayBox(b, dir, t.box, travel);
-          if (d < at) {
-            at = d;
-            body = null;
-            target = t;
-          }
-        }
-        let watcher = null;
-        for (const w of this.watchers) {
-          const d = rayBox(b, dir, watcherBox(w), travel);
-          if (d < at) {
-            at = d;
-            body = null;
-            target = null;
-            watcher = w;
-          }
-        }
-        let zombie = null;
-        for (const z of this.zombies) {
-          const d = rayBox(b, dir, z.box, travel);
-          if (d < at) {
-            at = d;
-            body = null;
-            target = null;
-            watcher = null;
-            zombie = z;
-          }
-        }
-        const surface = surfaceHit(b, dir, at, this.objects, time, this.half, this.open, this.slab);
+        const { body, target, watcher, surface, at, zombie } = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null);
         // (A target is solid too: met at the same spot, the target takes the round.)
         if (surface && (target || watcher || zombie ? surface.t < at - 0.01 : surface.t <= at)) {
           Object.assign(b, along(b, dir, Math.max(0, surface.t - 0.02)));
@@ -724,25 +776,7 @@ export class Match {
           this.strike(target, b.owner, head ? 100 : 34, b);
           b.dead = true;
         }
-        // 🦷 A boss is not ended by a round: it takes it (one off this stage's count), and the round stops there.
-        if (zombie?.boss) { this.hurtBoss(zombie, b, dir); b.dead = true; zombie = null; }
-        // 🪜 …and what takes more than one round (a tough one, an elite) takes this one, and the round stops in it; its last round ends it as any head's does.
-        else if (zombie && (zombie.shots || 1) > 1) { zombie.shots--; this.emit('bosshit', { at: { x: b.x, y: b.y, z: b.z }, hp: zombie.shots }); b.dead = true; zombie = null; }
-        if (zombie) {
-          // 🧟 Any round ends a zombie: it comes down or comes apart like a body (seat 3's green).
-          this.zombies = this.zombies.filter((z) => z !== zombie);
-          this.zombieKills.push(zombie.id);
-          this.streak(b);
-          if (this.seats[b.owner]) this.seats[b.owner].kills = (this.seats[b.owner].kills || 0) + 1;
-          // (👹 A flying head has no body to come apart as: it bursts where it is.)
-          // (`off`: where on the head the round struck, from its middle, each way -1 to 1: its bits are thrown from that side.)
-          if (zombie.head) this.stain(zombie.x, zombie.z, 0.9, dir);
-          if (zombie.head) this.emit('headpop', { at: { x: zombie.x, y: zombie.y, z: zombie.z }, attacker: b.owner, dir: { x: dir.x, y: dir.y, z: dir.z }, yaw: zombie.yaw || 0,
-            off: { x: Math.max(-1, Math.min(1, (b.x - zombie.x) / HEAD.r)), y: Math.max(-1, Math.min(1, (b.y - zombie.y) / HEAD.r)), z: Math.max(-1, Math.min(1, (b.z - zombie.z) / HEAD.r)) } });
-          else this.emit('gib', { seat: 3, zombie: true, attacker: b.owner, kind: 'shot', zone: hitZone(zombie, b),
-            at: { x: zombie.x, y: zombie.y - 0.8, z: zombie.z }, hit: { x: b.x, y: b.y, z: b.z }, dir: { x: dir.x, y: dir.y, z: dir.z } });
-          // (The round goes on through it, to whatever is behind: it was stopped here until 2026-11-28.)
-        }
+        if (zombie && this.hitCreature(zombie, b, dir)) b.dead = true;
         if (watcher) {
           // 🚁 A drone a round meets goes up in a burst; its watcher is set down again (client.mjs 'downed').
           this.emit('blast', { at: { x: watcher.x, y: watcher.y, z: watcher.z }, seat: b.owner });
@@ -1301,7 +1335,7 @@ export class Match {
   }
 
   explode(r, direct) {
-    this.emit('blast', { at: { x: r.x, y: r.y, z: r.z }, seat: r.owner });
+    this.emit('blast', { at: { x: r.x, y: r.y, z: r.z }, seat: r.owner, ...(r.item ? { item: r.item } : {}) });
     for (const s of this.seats.filter(Boolean)) {
       const p = s.player;
       if (!p.alive) continue;
@@ -1375,7 +1409,7 @@ export class Match {
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
       bullets: this.bullets.map((b) => ({ x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces })),
       items: loose.map((it) => ({ id: it.id, x: it.x, y: it.y, z: it.z, vx: it.vx, vy: it.vy, vz: it.vz, spin: it.spin,
-        fuse: it.fuseAt ? Math.max(1, it.fuseAt - this.tick) : 0 })),
+        ...(it.spent ? { spent: true } : {}), fuse: it.fuseAt ? Math.max(1, it.fuseAt - this.tick) : 0 })),
     };
   }
   resume(kept) {
@@ -1389,9 +1423,14 @@ export class Match {
           bounces: b.bounces || 0, id: ++this.eventId });
     for (const k of kept?.items || []) {
       const it = this.items.get(k.id);
-      if (it && real(k, ['x', 'y', 'z', 'vx', 'vy', 'vz']))
+      if (it && real(k, ['x', 'y', 'z', 'vx', 'vy', 'vz'])) {
+        if (it.twin) for (const id of [].concat(it.twin)) {
+          const other = this.items.get(id);
+          if (other) Object.assign(other, { awayUntil: Infinity, rackAt: null, y: -50 });
+        }
         Object.assign(it, { x: k.x, y: k.y, z: k.z, vx: k.vx, vy: k.vy, vz: k.vz, spin: k.spin || 0, holder: -1, thrownBy: -1,
-          fuseAt: k.fuse ? this.tick + k.fuse : 0 });
+          awayUntil: 0, rackAt: null, spent: k.spent === true, ...(k.spent ? { ammo: 0 } : {}), fuseAt: k.fuse ? this.tick + k.fuse : 0 });
+      }
     }
   }
 
@@ -1422,7 +1461,8 @@ export class Match {
       drones: this.drones.filter((d) => d.alive).map((d) => ({ id: d.id, x: Math.round(d.x * 1000) / 1000, y: d.y, dir: d.dir })),
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
-        id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
+        id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin,
+        ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
       })),
       bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz })),
       events: this.events.map((e) => ({ ...e })),

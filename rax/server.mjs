@@ -1,6 +1,7 @@
 import { DRONE_RESPAWN_MS } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
+import https from 'node:https';
 import { commitInfo, deployPhase } from '../lith/release-info.mjs';
 import { stateHome } from './env.mjs'; // first: it reads the old DOOL_* names
 import { tailDevLog } from './dev-log.mjs';
@@ -266,6 +267,45 @@ export function createRaxServer({
     (schemeFor(key) && room.match.count > 0) || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
 
   const connections = new Set();
+  // One station connection serves every listener on this host. Slow clients rejoin live.
+  const listeners = new Set();
+  let broadcast = null;
+  function closeStation() {
+    const request = broadcast;
+    broadcast = null;
+    request?.destroy();
+    for (const res of listeners) {
+      if (!res.headersSent) res.writeHead(503);
+      res.end();
+    }
+    listeners.clear();
+  }
+  function listenToStation(res) {
+    listeners.add(res);
+    res.on('close', () => {
+      listeners.delete(res);
+      if (!listeners.size) closeStation();
+    });
+    if (broadcast) return;
+    const request = broadcast = https.get('https://stream.kpbj.fm/', upstream => {
+      if (broadcast !== request || upstream.statusCode !== 200) {
+        upstream.destroy();
+        if (broadcast === request) closeStation();
+        return;
+      }
+      upstream.on('data', chunk => {
+        for (const out of listeners) {
+          if (out.writableLength > 128 * 1024) { out.destroy(); continue; }
+          if (!out.headersSent) out.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'Accept-Ranges': 'none' });
+          out.write(chunk);
+        }
+      });
+      upstream.on('close', () => { if (broadcast === request) closeStation(); });
+      upstream.on('error', () => { if (broadcast === request) closeStation(); });
+    });
+    request.setTimeout(12000, () => request.destroy());
+    request.on('error', () => { if (broadcast === request) closeStation(); });
+  }
   const bodyPose = ({ x, y, z, yaw, pitch }) => ({ x, y, z, yaw, pitch });
   const diagnostics = createDiagnostics({ enabled: diagnosticsEnabled, write: diagnosticWrite });
   // AC's profanity filter, loaded on first use (a static import of a module
@@ -524,6 +564,10 @@ export function createRaxServer({
     const path = url.pathname.slice(prefix.length);
     if (req.method === 'GET' && /^\/\d{4}$/.test(path)) {
       res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
+      return;
+    }
+    if (path === '/kpbj.mp3' && req.method === 'GET') {
+      listenToStation(res);
       return;
     }
     if (path === '/incoming' && req.method === 'GET') {
@@ -2511,7 +2555,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           });
         }
       else for (const room of rooms.values()) room.match.deaths.length = 0;
-      // 🔫 A gun that fired its last round and broke on the ground is taken out of its room (kept among what was removed, to put back).
+      // 🔫 A gun that fired its last round and broke on impact is taken out of its room (kept among what was removed, to put back).
       for (const [key, room] of [...rooms])
         for (const id of room.match.broken.splice(0))
           void store.removeObject(key, id, 'spent').then((gone) => { if (gone) builders.broadcast(key); });
@@ -2555,6 +2599,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     pairing,
     ready,
     async close() {
+      closeStation();
       linking = false;
       for (const ws of links.keys()) ws.terminate();
       builders.close();

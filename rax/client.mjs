@@ -18,7 +18,7 @@ import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorSte
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, inOffice } from './world.mjs';
+import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, inOffice } from './world.mjs';
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -5688,6 +5688,9 @@ function step(now, xr) {
   // The listener is wherever the camera is, facing where it looks.
   {
     const at = view.aimOrigin() || (seat < 0 ? freecam : displayed || player);
+    const hearStation = at && room === STAGE && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden &&
+      Math.hypot(at.x - STAGE_SPEAKER.x, at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.station ? 35 : 30);
+    sfx.towerStation(hearStation ? STAGE_SPEAKER : null);
     if (at) {
       const f = view.aimForward() || direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));

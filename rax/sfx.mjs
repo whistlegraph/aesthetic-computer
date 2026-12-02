@@ -307,6 +307,7 @@ export class Sfx {
     g.linearRampToValueAtTime(0, t + 0.52);
   }
   quiet() {
+    this.towerStation(null);
     this.stopClip();
     if (!this.output) return;
     const t = this.audio.currentTime, g = (this.mix || this.output).gain;
@@ -581,6 +582,35 @@ export class Sfx {
   fist(side, closed) {
     const pan = side === 'left' ? -0.9 : 0.9, base = side === 'left' ? 196 : 294;
     this.voice(closed ? base : base * 1.5, closed ? 0.09 : 0.06, { volume: closed ? 0.045 : 0.02, type: closed ? 'triangle' : 'sine', slide: closed ? 0.7 : 1.2, pan });
+  }
+  towerStation(at) {
+    if (!at || !this.ready) {
+      const old = this.station;
+      if (!old) return;
+      this.station = null;
+      old.media.onerror = old.media.onended = null;
+      old.media.pause();
+      old.media.removeAttribute('src');
+      old.media.load();
+      for (const node of [old.source, old.level, old.pan]) node.disconnect();
+      return;
+    }
+    if (this.station || performance.now() < (this.stationRetry || 0)) return;
+    const a = this.audio, media = new Audio(), source = a.createMediaElementSource(media);
+    const level = a.createGain(), pan = a.createPanner();
+    Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1.5, rolloffFactor: 1.4 });
+    pan.setPosition(at.x, at.y, at.z);
+    level.gain.value = .18;
+    source.connect(level).connect(pan).connect(this.monitor);
+    this.station = { media, source, level, pan };
+    const failed = () => {
+      if (this.station?.media !== media) return;
+      this.stationRetry = performance.now() + 10000;
+      this.towerStation(null);
+    };
+    media.onerror = media.onended = failed;
+    media.src = new URL('./kpbj.mp3', import.meta.url).href;
+    media.play().catch(failed);
   }
   positionedOutput(at, refDistance = 2) {
     const a = this.audio;
@@ -894,8 +924,7 @@ export class Sfx {
     f.chopGain.gain.setTargetAtTime(g ? 0.012 * g * MASTER : 0, t, 0.08);
     f.hissGain.gain.setTargetAtTime(g ? 0.03 * Math.sin(Math.PI * Math.min(1, g * 1.2)) * MASTER : 0, t, 0.1);
   }
-  // 📶 A shoddy line (0 to 1): a crackle of held-sample hiss that comes in
-  // gusts, thicker as the line gets worse; nothing on a good line.
+  // Delay sounds the root. Uneven delivery brings up the fifth and crackle.
   shoddy(link) {
     if (!this.ready) return;
     const delay = link?.delay || 0, uneven = link?.uneven || 0, bad = Math.max(delay, uneven);

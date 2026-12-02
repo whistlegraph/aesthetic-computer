@@ -52,7 +52,7 @@ test('a round goes where the crosshair is: aimed at the middle of a head it meet
   }
 });
 
-test('a gun holds a clip: the last round fired it is dropped, breaks on the ground, and a made gun is taken out of the room', () => {
+test('a gun holds a clip: the last round fires and throws it, it breaks on impact, and a made gun is taken out of the room', () => {
   for (const house of [true, false]) {
     const { m, seat, it } = armed(house);
     assert.equal(it.ammo, CLIP);
@@ -62,6 +62,8 @@ test('a gun holds a clip: the last round fired it is dropped, breaks on the grou
     assert.ok(m.seats[seat].player.alive);
     assert.equal(it.holder, -1, 'out of the hand');
     assert.ok(it.spent || it.awayUntil, 'empty');
+    assert.ok(m.events.some(e => e.type === 'shot') && m.events.some(e => e.type === 'throw' && e.item === it.id));
+    if (it.spent) assert.ok(Math.hypot(it.vx, it.vy, it.vz) > 12, 'thrown clear of the hand');
     Object.assign(m.seats[seat].player, { x: -7, z: -7 }); // (stand clear: nothing empty is picked up anyway)
     for (let k = 0; k < HZ * 2; k++) m.step();
     assert.ok(it.awayUntil > 0 && !it.spent, 'broke where it fell');
@@ -159,4 +161,41 @@ test('pistol handoffs start at the displayed pose, including a reversed pickup',
   const done = carryPose(released, ground, -1, 400);
   assert.deepEqual(done.pose, ground);
   assert.equal(done.reach, 0);
+});
+
+test('an empty gun bursts at its first wall and a saved empty throw stays spent', () => {
+  const { m, seat, it } = armed(false);
+  const p = m.seats[seat].player;
+  Object.assign(p, { x: 0, z: 0, pitch: 0, yaw: 0 });
+  m.setObjects([...m.tapeObjects, { id: 'barrier', x: 0, z: 2,
+    geometry: { boxes: [{ x: 0, y: 1, z: 0, w: 2, h: 2, d: .12 }] } }]);
+  it.ammo = 1;
+  m.useItem(m.seats[seat], { use: true });
+  assert.equal(m.bullets.length, 1);
+  assert.equal(m.held(seat), null);
+  const saved = m.flight(), fresh = armed(false);
+  fresh.m.resume(saved);
+  assert.equal(fresh.it.spent, true);
+  assert.equal(fresh.it.ammo, 0);
+  for (let n = 0; n < HZ; n++) { m.tick++; m.stepItems(); }
+  const hits = m.events.filter(e => e.type === 'blast' && e.item === it.id);
+  assert.equal(hits.length, 1);
+  assert.ok(hits[0].at.y > .5 && Math.abs(hits[0].at.z - 1.94) < .02);
+  assert.equal(hits[0].seat, seat);
+  assert.deepEqual(m.broken, [it.id]);
+});
+
+test('the center shaft opens with one rising gun and releases it only after the lift', () => {
+  const m = new Match(), seat = m.join();
+  Object.assign(m.seats[seat].player, { x: 0, z: 0 });
+  m.setObjects(rackFor('origin'));
+  const active = () => m.snapshot().items.filter(it => it.rack != null);
+  assert.equal(active().length, 1);
+  assert.equal(active()[0].y, -1);
+  for (let n = 0; n < HZ * .4; n++) m.step();
+  assert.ok(active()[0].y > -1 && active()[0].y < 0);
+  assert.equal(m.held(seat), null);
+  for (let n = 0; n < HZ * .5; n++) m.step();
+  assert.ok(m.held(seat));
+  assert.equal(active().length, 0);
 });
