@@ -88,6 +88,7 @@ import { validateHandle } from "../lib/text.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
+import { createPack, placeMarker } from "../lib/hud-pack.mjs";
 import * as decemberBaby from "../lib/december-baby.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
@@ -5599,6 +5600,8 @@ function paint($) {
   $.layer(1); // 🅱️ And above it...
 
   const { screen, ink, history, net, help } = $;
+  const curtain = curtainClear ? createPack(screen.width, screen.height) : null;
+  curtain?.claim("performance", $.hud?.frameChartBounds?.(), "how fast this window draws");
 
   // Make prompt text semi-transparent when curtain is up (default theme only)
   const showLoginCurtain = theme === "default" && ((!login?.btn.disabled && !profile) || (!login && !profile?.btn.disabled));
@@ -6056,6 +6059,7 @@ function paint($) {
     const notepatColors = nHover
       ? [[50, 30, 55, 180], [50, 30, 55, 180], 235, [50, 30, 55, 180]]
       : [[28, 20, 34, 150], [28, 20, 34, 150], 220, [28, 20, 34, 150]];
+    curtain?.claim("notepat", nBox, ["tap out a little tune", "your keys can sing\ntry notepat"]);
     notepatBtn.paint($, notepatColors);
     // 11×7 piano icon (3 white keys, 2 black keys), frameless.
     const ix = nBox.x + 3;
@@ -6077,6 +6081,7 @@ function paint($) {
     if (!subscribersBtn) subscribersBtn = new $.ui.TextButtonSmall(label, position);
     else subscribersBtn.reposition(position, label);
     subscribersBtn.btn.disabled = false;
+    curtain?.claim("give", subscribersBtn.btn.box, ["help keep this thing flying", "a little fuel\nfor the computer"]);
     subscribersBtn.paint($,
       [[50, 25, 45], [160, 80, 130], 255, [50, 25, 45]],
       [[90, 35, 70], [255, 145, 200], 255, [90, 35, 70]],
@@ -6196,6 +6201,7 @@ function paint($) {
       }
     }
     mimeMarkTop = baseY - 2 * s - 1 - 5 * s - 3 * s; // the chevron's highest row
+    curtain?.claim("mimes", { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w + 2, h: mimeBox.y + mimeBox.h - mimeMarkTop + 2 }, "browse all media");
   }
 
   if (showLoginCurtain && flairEnabled) {
@@ -6209,6 +6215,7 @@ function paint($) {
         caretRect = { x: cursorPos.x, y: cursorPos.y, w: cursorPos.w, h: cursorPos.h, at: nowCurtain };
         // Both the waiting caret and its flying fairy need the next sim to repaint.
         curtainAnimating = !caretAway;
+        if (!caretAway) curtain?.claim("prompt", caretRect, ["try typing 'notepat'\nthen hit enter", "type 'laklok' here\nif you feel like a chat"]);
       }
       if (cursorPos && !guideFlying && !caretAway) {
         const isDark = $.dark;
@@ -6780,6 +6787,7 @@ function paint($) {
       const hit = { x: ex - 6, y: ey - 6, w: cluster + 12, h: h + 12 };
       mailBtn = mailBtn || new $.ui.Button(hit.x, hit.y, hit.w, hit.h);
       mailBtn.box = $.geo.Box.from(hit);
+      curtain?.claim("mail", { x: ex, y: ey, w: cluster, h }, ["let's peek in the inbox", "you've got a mailbox\nin here"]);
 
       const lit = unread > 0;
       const hot = mailBtn.over && !mailBtn.down;
@@ -6841,6 +6849,7 @@ function paint($) {
         raxBtn.box = $.geo.Box.from({ x, y, w: side, h: side });
         raxBtn.publishToDom($, "rax-entry");
       }
+      curtain?.claim("rax", raxBtn.box, ["there's a world\nunder this paper", "meet me downstairs\nin rax"]);
       const hot = !!raxBtn.over;
       if (hot !== !!raxHover) {
         if (hot) {
@@ -6873,7 +6882,11 @@ function paint($) {
       commitBtn.btn.box.w = commitTextWidth + 4; // padL + padR
       commitBtn.btn.box.x = screen.width - commitBtn.btn.box.w - 6;
       const cBox = commitBtn.btn.box;
-      if (cBox) {
+      const slot = curtain ? placeMarker(screen.width, screen.height, cBox, curtain.taken) : cBox;
+      commitBtn.btn.disabled = !slot;
+      if (slot) {
+        cBox.x = slot.x;
+        cBox.y = slot.y;
         const isHover = commitBtn.btn.over && !commitBtn.btn.down;
 
         // Blink the update-ready button so it's hard to miss.
@@ -6928,7 +6941,9 @@ function paint($) {
         // The hash's letters are drawn here instead, metallic: a hue taken
         // from the hash's own first six hex digits, a bright sheen sweeping
         // across them (2026-11-03).
-        commitBtn.paint($, [colors[0], colors[1], [0, 0, 0, 0], colors[3]]);
+        curtain?.claim("commit", cBox, ["want to see what changed?", "peek under the hood\nat the latest edits"]);
+        // The marquee owns the lettering in every button state.
+        $.ink(colors[0]).box(cBox, "fill").ink(colors[1]).box(cBox, "outline");
         {
           const hex = (commitText || "").replace(/[^0-9a-f]/gi, "").padEnd(6, "8").slice(0, 6);
           const r0 = parseInt(hex.slice(0, 2), 16), g0 = parseInt(hex.slice(2, 4), 16), b0 = parseInt(hex.slice(4, 6), 16);
@@ -7217,25 +7232,7 @@ function paint($) {
     motdBylineHandleBox = null;
     motdBylineHandleHover = false;
 
-    // The little block drone tours the curtain controls after a quiet moment.
-    if (guideFlying && caretRect) {
-      const live = (b) => b && !b.btn.disabled && b.btn.box;
-      const targets = [];
-      const add = (key, label, box) => box && targets.push({ key, label, box });
-      if (profileAction === "profile") add("profile", ["your @handle is an address", "this one's your corner\nof the computer"], live(profile));
-      if (caretRect && performance.now() - caretRect.at < 500) {
-        add("prompt", ["try typing 'notepat'\nthen hit enter", "type 'laklok' here\nif you feel like a chat"], caretRect);
-      }
-      if (mimeBox) add("mimes", "browse all media", mimeBox);
-      if (raxBtn?.box) add("rax", ["there's a world\nunder this paper", "meet me downstairs\nin rax"], raxBtn.box);
-      add("mail", ["let's peek in the inbox", "you've got a mailbox\nin here"], mailBtn?.box);
-      add("notepat", ["tap out a little tune", "your keys can sing\ntry notepat"], live(notepatBtn));
-      add("give", ["help keep this thing flying", "a little fuel\nfor the computer"], live(subscribersBtn));
-      add("commit", ["want to see what changed?", "peek under the hood\nat the latest edits"], live(commitBtn));
-      add("wallet", ["how much tez is aboard?", "your wallet's tucked in here"], live(walletBtn));
-      add("signup", ["what should I call you?\npick a handle here", "save a spot\nfor your @handle"], live(signup));
-      decemberBaby.paint($, targets, caretRect);
-    }
+
   }
 
   // 🎹 Non-default theme unfocused visual cues (serious / neo)
@@ -7309,6 +7306,7 @@ function paint($) {
         }
       }
 
+      curtain?.claim("login", login.btn.box, "log in to your handle");
       login.paint(
         $,
         $.dark ? scheme.dark.login : scheme.light.login,
@@ -7346,6 +7344,7 @@ function paint($) {
         }
       }
 
+      curtain?.claim("signup", signup.btn.box, ["what should I call you?\npick a handle here", "save a spot\nfor your @handle"]);
       signup.paint(
         $,
         $.dark ? scheme.dark.signup : scheme.light.signup,
@@ -7393,6 +7392,10 @@ function paint($) {
         ? "Email verified!"
         : "Awaiting email verification" + ellipsisTicker.text(help.repeat);
 
+      if (curtain) {
+        const size = $.text.box(message, undefined, screen.width - 16).box;
+        curtain.claim("verification", { x: Math.floor((screen.width - size.width) / 2), y: Math.floor(screen.height / 2 - 48), w: size.width + 1, h: size.height + 1 });
+      }
       ink("black", 128).write(
         message,
         {
@@ -7457,11 +7460,16 @@ function paint($) {
       );
     }
 
+    const profileGuide = profileAction === "profile" ? ["your @handle is an address", "this one's your corner\nof the computer"]
+      : profileAction === "set-handle" ? "pick your handle" : "check your email";
+    curtain?.claim("profile", profile.btn.box, profileGuide);
     // 🤖 An agent linked to this handle stands after it, in the prompt's own pixels (lib/agent-mark.mjs).
     agentsLinked = linkAgents(profile && profileAction === "profile" ? $.handle?.() : null);
     if (profile && agentsLinked) {
       const at = profile.btn.box;
-      drawAgentMark($, at.x + at.w + 2, at.y + Math.max(0, Math.floor((at.h - AGENT_MARK.h) / 2)));
+      const x = at.x + at.w + 2, y = at.y + Math.max(0, Math.floor((at.h - AGENT_MARK.h) / 2));
+      drawAgentMark($, x, y);
+      curtain?.claim("agents", { x, y, ...AGENT_MARK }, "an agent is linked to your handle");
     }
 
     // ꜩ Tezos wallet button (positioned to the right of handle button)
@@ -7491,29 +7499,31 @@ function paint($) {
       // Calculate combined width and center both buttons together
       const walletWidth = walletBtn.btn.box.w;
       const profileWidth = profileBox.w;
-      const totalWidth = profileWidth + gap + walletWidth;
-      const startX = profileBox.x; // Anchored in the corner with the handle.
+      const preferred = { x: profileBox.x + profileWidth + gap, y: walletBtnY, w: walletWidth, h: walletBtn.height };
+      const slot = curtain ? placeMarker(screen.width, screen.height, preferred, curtain.taken) : preferred;
+      walletBtn.btn.disabled = !slot;
+      if (slot) {
+        walletBtn.btn.box.x = slot.x;
+        walletBtn.btn.box.y = slot.y;
 
-      // Reposition both buttons to be centered together
-      profile.btn.box.x = startX;
-      walletBtn.btn.box.x = startX + profileWidth + gap;
+        // Color schemes: [fill, outline, text, textBackground]
+        const normalFill = [20, 50, 70];
+        const hoverFill = [30, 80, 100];
 
-      // Color schemes: [fill, outline, text, textBackground]
-      const normalFill = [20, 50, 70];
-      const hoverFill = [30, 80, 100];
+        // Paint the wallet button with cyan theme
+        curtain?.claim("wallet", walletBtn.btn.box, ["how much tez is aboard?", "your wallet's tucked in here"]);
+        walletBtn?.paint($,
+          [normalFill, [0, 150, 200], [0, 200, 255], normalFill],  // normal: textBg matches fill
+          [hoverFill, [0, 200, 255], [255, 255, 255], hoverFill]   // hover: textBg matches fill
+        );
 
-      // Paint the wallet button with cyan theme
-      walletBtn?.paint($,
-        [normalFill, [0, 150, 200], [0, 200, 255], normalFill],  // normal: textBg matches fill
-        [hoverFill, [0, 200, 255], [255, 255, 255], hoverFill]   // hover: textBg matches fill
-      );
-
-      // Draw ꜩ symbol using unifont on top of button (aligned with button text)
-      const tezSymbolX = walletBtn.btn.box.x + 3; // Inside button padding (left 1px)
-      const tezSymbolY = walletBtn.btn.box.y + 3; // Align with button text (down 1px)
-      const tezColor = walletBtn.btn.down ? [255, 255, 255] : [0, 200, 255];
-      const tezBg = walletBtn.btn.down ? hoverFill : normalFill;
-      ink(...tezColor).write("ꜩ", { x: tezSymbolX, y: tezSymbolY + TEZ_Y_ADJUST, bg: tezBg }, undefined, undefined, false, "unifont");
+        // Draw ꜩ symbol using unifont on top of button (aligned with button text)
+        const tezSymbolX = walletBtn.btn.box.x + 3; // Inside button padding (left 1px)
+        const tezSymbolY = walletBtn.btn.box.y + 3; // Align with button text (down 1px)
+        const tezColor = walletBtn.btn.down ? [255, 255, 255] : [0, 200, 255];
+        const tezBg = walletBtn.btn.down ? hoverFill : normalFill;
+        ink(...tezColor).write("ꜩ", { x: tezSymbolX, y: tezSymbolY + TEZ_Y_ADJUST, bg: tezBg }, undefined, undefined, false, "unifont");
+      }
     } else if (!tezosWalletAddress) {
       walletBtn = null; // Clear button when disconnected
     }
@@ -7524,6 +7534,7 @@ function paint($) {
     const phase = versionInfo.phase || 1;
     const label = deploySteps[phase - 1] || "deploying";
     const width = 48, x = screen.width - width - 6;
+    curtain?.claim("deploy", { x, y: 5, w: width, h: 14 }, "a new version is landing");
     $.ink(25, 19, 32).box(x, 5, width, 14);
     $.ink(255, 212, 99).write(label, { x: x + 2, y: 6 }, undefined, undefined, false, "MatrixChunky8");
     const pulse = Math.round(150 + 80 * Math.sin(performance.now() / 240));
@@ -7532,6 +7543,13 @@ function paint($) {
       $.ink(...color).box(x + 2 + i * 9, 15, 8, 2);
     });
     $.needsPaint();
+  }
+
+  if (curtain) {
+    for (const { x, y, w, h } of curtain.taken) {
+      $.ink(85, 195, 205, 100).box(x, y, w, h, "outline");
+    }
+    if (guideFlying && caretRect) decemberBaby.paint($, curtain.taken, caretRect);
   }
 
   // 📏 Paint a measurement line in the center of the display.

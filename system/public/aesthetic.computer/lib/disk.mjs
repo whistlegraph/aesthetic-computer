@@ -4036,6 +4036,7 @@ const $commonApi = {
     // Whether the corner label is hidden (nolabel, a pack, the shell's own
     // overlay, the Tab toggle): a piece need not prepare a label nobody sees.
     hidden: () => hideLabel || hideLabelForFrame || hideLabelViaTab,
+    frameChartBounds: () => fpsHud.bounds && { ...fpsHud.bounds },
     sourceless: () => hideSource,
     label: (text, color, offset, plainTextOverride) => {
       currentHUDTxt = text;
@@ -15261,7 +15262,15 @@ async function makeFrame({ data: { type, content } }) {
         (noPaint === false || Scream.busy() || fairies.length > 0 || (system === "nopaint" && nopaintPerf)) &&
         booted
       ) {
-        let paintOut;
+        let paintOut, chart;
+        fpsHud.bounds = null;
+        if (fpsHud.on) {
+          frameChart.sample(performance.now());
+          workTimeRoll();
+          const rows = [...fpsHudMeters(), ...(HEAT_MODE ? heatRows() : [])];
+          chart = frameChart.layout(rows, { screenW: screen.width, screenH: screen.height, top: 21 });
+          fpsHud.bounds = { x: chart.left, y: chart.top, w: chart.width, h: chart.height };
+        }
         Scream.lift(screen); // 😱 The piece paints on its own pixels, not the takeover's.
 
         // Restore kidlisp's accumulated pan state from previous frame
@@ -15486,11 +15495,8 @@ async function makeFrame({ data: { type, content } }) {
 
         layer(1000); // Always make sure this stuff draws on top.
 
-        if (fpsHud.on) {
-          frameChart.sample(performance.now());
-          workTimeRoll();
-          const rows = [...fpsHudMeters(), ...(HEAT_MODE ? heatRows() : [])];
-          const fit = frameChart.layout(rows, { screenW: screen.width, screenH: screen.height, top: 21 });
+        if (chart) {
+          const fit = chart;
           const { left, top } = fit;
           // The glaze leaves this box out of its screen simulation.
           const box = [left / screen.width, top / screen.height, fit.width / screen.width, fit.height / screen.height];
@@ -15502,7 +15508,7 @@ async function makeFrame({ data: { type, content } }) {
           frameChart.draw({
             box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(left + x, top + y, w, h),
             text: (value, x, y, c) => color(c).write(value, { x: left + x, y: top + y }, undefined, undefined, false, "MatrixChunky8"),
-          }, rows, fit);
+          }, fit.rows, fit);
         }
 
         // const piece = $api.slug?.split("~")[0];

@@ -151,7 +151,7 @@ const assets = new Map([
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
   ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
-  ...['gamepad', 'note-colors', 'rax-audience', 'visit-model'].map(name => [
+  ...['gamepad', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack'].map(name => [
     `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
   ]),
   ['/system/public/aesthetic.computer/lib/gamepad.mjs', ['../system/public/aesthetic.computer/lib/gamepad.mjs', 'text/javascript']],

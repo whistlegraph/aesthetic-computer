@@ -1,3 +1,5 @@
+import { placeMarker } from "./hud-pack.mjs";
+
 // The winter prompt guide is a rotorcraft with the curtain caret for a cabin.
 // Each KidLisp face is baked once. The rotors, skids and letters share the pixel grid.
 
@@ -99,13 +101,13 @@ const glyphs = new Map(); // a letter's width in MatrixChunky8
 // The shape a target lends the block: its aspect, kept to about the same area.
 function shapeOf(target, u) {
   const area = 10 * 11 * u * u;
-  const aspect = target.key === "prompt" ? 13 / 15 : Math.max(0.5, Math.min(3.2, target.box.w / Math.max(1, target.box.h)));
+  const aspect = target.id === "prompt" ? 13 / 15 : Math.max(0.5, Math.min(3.2, target.w / Math.max(1, target.h)));
   const w = Math.max(10 * u, Math.round(Math.sqrt(area * aspect)));
   return { w, h: Math.max(8 * u, Math.round(area / w)) };
 }
 
 function place(target, screen, size, u) {
-  const b = target.box, gap = 10 * u;
+  const b = target, gap = 10 * u;
   const centre = b.x + b.w / 2;
   // Float beside the target on its outer side (never between "Log in" and
   // "I'm new"), level with it.
@@ -126,32 +128,38 @@ function place(target, screen, size, u) {
 const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function paint($, targets, home) {
+export function paint($, regions, home) {
   const { screen, ink } = $;
   const now = performance.now();
   lastPaint = now;
-  targets = targets.filter((t) => t?.box && t.box.w > 0);
+  const targets = regions.filter(r => r.guide && r.w > 0 && r.h > 0);
   if (!targets.length) return rest($);
   const u = screen.height >= 560 && screen.width >= 480 ? 2 : 1;
 
   // Next stop.
-  if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.key === state.target.key)) {
-    const last = targets.findIndex(t => t.key === state.target?.key);
+  if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.id === state.target.id)) {
+    const last = targets.findIndex(t => t.id === state.target?.id);
     const next = targets[(last + 1) % targets.length];
-    const lines = Array.isArray(next.label) ? next.label : [next.label];
-    const visit = visits.get(next.key) || 0;
+    const lines = Array.isArray(next.guide) ? next.guide : [next.guide];
+    const visit = visits.get(next.id) || 0;
     state.saying = lines[visit % lines.length];
-    visits.set(next.key, visit + 1);
+    visits.set(next.id, visit + 1);
     state.stop += 1;
     state.fromSize = state.size || home || shapeOf(next, u);
     state.from = state.at || home || place(next, screen, state.fromSize, u);
     state.target = next;
     state.since = now;
-    state.mood = next.key === "signup" ? (state.stop % 4 === 0 ? "angel" : "love") : ORDER[state.stop % ORDER.length];
+    state.mood = next.id === "signup" ? (state.stop % 4 === 0 ? "angel" : "love") : ORDER[state.stop % ORDER.length];
   }
-  const target = (state.target = targets.find((t) => t.key === state.target.key) || state.target); // follow moving buttons
+  const target = (state.target = targets.find((t) => t.id === state.target.id) || state.target); // follow moving buttons
   const size = shapeOf(target, u);
-  const to = place(target, screen, size, u);
+  const preferred = place(target, screen, size, u);
+  // Leave room for the rotors, skids and bobbing at the landing site.
+  const landing = placeMarker(screen.width, screen.height, {
+    x: preferred.x - 10 * u, y: preferred.y - 4 * u, w: size.w + 20 * u, h: size.h + 10 * u,
+  }, regions);
+  if (!landing) return rest($);
+  const to = { x: landing.x + 10 * u, y: landing.y + 4 * u };
   const t = Math.min(1, (now - state.since) / HOP), e = ease(t);
   const dist = Math.hypot(to.x - state.from.x, to.y - state.from.y);
   const flying = t < 1 && dist > screen.width * 0.4;
@@ -166,6 +174,7 @@ export function paint($, targets, home) {
   state.size = size;
   if (t >= 1) { state.from = to; state.fromSize = size; }
   const landed = t >= 1;
+  ink(137, 236, 243, landed ? 215 : 155).box(target.x, target.y, target.w, target.h, "outline");
 
   // Rotor discs change apparent width as the blades turn. The motor pods,
   // offset arms and landing gear stay legible even at one pixel per unit.
@@ -187,9 +196,9 @@ export function paint($, targets, home) {
 
   // ▮ The block: glass tinted after its target, a rainbow ring round it as
   // the curtain caret wears, and inside, what it is pointing at.
-  const glass = landed && GLASS[target.key] || [18, 14, 36];
+  const glass = landed && GLASS[target.id] || [18, 14, 36];
   ink(...glass, 200).box(x, y, w, h);
-  if (landed) interior($, target.key, x, y, w, h, u, now);
+  if (landed) interior($, target.id, x, y, w, h, u, now);
   const ring = 2 * (w + h), seg = 4;
   const edge = (pos, len, draw) => {
     for (let k = 0; k < seg; k++) {
@@ -206,7 +215,7 @@ export function paint($, targets, home) {
   if (f) $.paste(f, Math.round(x + w / 2 - (FACE_W * u) / 2), Math.round(y + h / 2 - (FACE_H * u) / 2), u);
 
   if (landed) {
-    pointer($, x, y, w, h, target.box, now);
+    pointer($, x, y, w, h, target, now);
     const held = now - state.since - HOP;
     const width = (ch) => {
       let cw = glyphs.get(ch);
@@ -216,38 +225,13 @@ export function paint($, targets, home) {
       }
       return cw;
     };
-    // Wrap long words too. Keep the entire caption, its padding and shadow on the paper.
-    const maxWidth = Math.min(screen.width - 8, 144);
-    const lines = [];
-    let line = "", used = 0;
-    const finish = () => { if (line) lines.push({ text: line, width: used }); line = ""; used = 0; };
-    for (const paragraph of state.saying.split("\n")) {
-      for (const word of paragraph.split(/\s+/)) {
-        const wordWidth = [...word].reduce((n, ch) => n + width(ch), 0);
-        if (line && used + width(" ") + wordWidth > maxWidth) finish();
-        if (line) { line += " "; used += width(" "); }
-        for (const ch of word) {
-          if (used + width(ch) > maxWidth) finish();
-          if (width(ch) <= maxWidth) { line += ch; used += width(ch); }
-        }
-      }
-      finish();
-    }
-    const rows = Math.max(1, Math.floor((screen.height - 10) / 10));
-    const pages = Math.max(1, Math.ceil(lines.length / rows));
-    const pageTime = (SPELL + HOLD) / pages;
-    const start = Math.min(pages - 1, Math.floor(held / pageTime)) * rows;
-    const page = lines.slice(start, start + rows);
-    if (page.length) {
-      const bw = Math.max(...page.map(l => l.width)), bh = page.length * 10;
-      const bx = Math.max(1, Math.min(screen.width - bw - 2, Math.round(x + (w - bw) / 2)));
-      const above = y - bh - 4 * u;
-      const by = Math.max(1, Math.min(screen.height - bh - 2, above >= 1 ? above : y + h + 4 * u));
+    const layout = captionLayout(screen, state.saying, width, landing, regions, held);
+    if (layout) {
+      const { page, bx, by, pageTime, elapsed } = layout;
       const mouthX = Math.round(x + w / 2), mouthY = Math.round(y + h / 2 + 2 * u);
       const count = page.reduce((n, l) => n + [...l.text].length, 0);
       const flight = Math.min(220, pageTime * 0.2);
       const stagger = Math.min(38, (Math.min(SPELL, pageTime * 0.65) - flight) / Math.max(1, count - 1));
-      const elapsed = held - (start / rows) * pageTime;
       let index = 0;
       page.forEach((l, row) => {
         let lx = bx;
@@ -258,8 +242,12 @@ export function paint($, targets, home) {
             const travel = Math.min(1, age / flight), settle = 1 - (1 - travel) ** 2;
             const px = Math.round(lerp(mouthX - cw / 2, lx, settle));
             const py = Math.round(lerp(mouthY - 4, by + row * 10, settle) - 2 * Math.sin(Math.PI * travel));
-            ink(9, 13, 23).write(ch, { x: px + 1, y: py + 1 }, undefined, undefined, false, "MatrixChunky8");
-            ink(248, 248, 235).write(ch, { x: px, y: py }, undefined, undefined, false, "MatrixChunky8");
+            // Moving glyphs can cross a control on the way to a clear caption.
+            if (travel === 1 || !regions.some(r => px < r.x + r.w && px + cw + 1 > r.x &&
+                py < r.y + r.h && py + 9 > r.y)) {
+              ink(9, 13, 23).write(ch, { x: px + 1, y: py + 1 }, undefined, undefined, false, "MatrixChunky8");
+              ink(248, 248, 235).write(ch, { x: px, y: py }, undefined, undefined, false, "MatrixChunky8");
+            }
           }
           lx += cw;
         }
@@ -269,6 +257,47 @@ export function paint($, targets, home) {
 
   glow($, x + w / 2, y + h / 2, m);
   $.needsPaint?.();
+}
+
+function captionLayout(screen, message, width, landing, regions, held) {
+  const occupied = [...regions, landing];
+  const maxWidth = Math.min(screen.width - 6, 144);
+  for (const wrap of [maxWidth, Math.floor(maxWidth * 0.67), Math.floor(maxWidth * 0.45)]) {
+    const lines = wrapCaption(message, width, wrap);
+    if (!lines.length) continue;
+    const w = Math.max(...lines.map(line => line.width)) + 1; // includes the shadow
+    for (let rows = lines.length; rows > 0; rows--) {
+      const h = rows * 10;
+      const spot = placeMarker(screen.width, screen.height, {
+        x: Math.round(landing.x + (landing.w - w) / 2), y: landing.y - h - 3, w, h,
+      }, occupied);
+      if (!spot) continue;
+      const pageTime = (SPELL + HOLD) / Math.ceil(lines.length / rows);
+      const index = Math.min(Math.ceil(lines.length / rows) - 1, Math.floor(held / pageTime));
+      return { page: lines.slice(index * rows, (index + 1) * rows), bx: spot.x, by: spot.y,
+        pageTime, elapsed: held - index * pageTime };
+    }
+  }
+  return null;
+}
+
+function wrapCaption(message, width, maxWidth) {
+  const lines = [];
+  let line = "", used = 0;
+  const finish = () => { if (line) lines.push({ text: line, width: used }); line = ""; used = 0; };
+  for (const paragraph of message.split("\n")) {
+    for (const word of paragraph.split(/\s+/)) {
+      const wordWidth = [...word].reduce((n, ch) => n + width(ch), 0);
+      if (line && used + width(" ") + wordWidth > maxWidth) finish();
+      if (line) { line += " "; used += width(" "); }
+      for (const ch of word) {
+        if (used + width(ch) > maxWidth) finish();
+        if (width(ch) <= maxWidth) { line += ch; used += width(ch); }
+      }
+    }
+    finish();
+  }
+  return lines;
 }
 
 // What the block holds, after its target: keys, a crosshair, an envelope.
