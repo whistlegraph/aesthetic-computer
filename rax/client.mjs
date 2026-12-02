@@ -3956,6 +3956,42 @@ document.addEventListener('mousedown', (e) => {
   if (e.button === 2 && locked()) aimMouse = true;
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// 🖲️ Trackpad fingers (the AC Mac app only): each finger on the pad shows as
+// a dot at the same place in the window, the pad's edges being the window's.
+// Only shown for now; the fingers do nothing else.
+{
+  const bridge = window.webkit?.messageHandlers?.acTrackpad;
+  if (bridge) {
+    const layer = document.createElement('div');
+    layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483000;overflow:hidden';
+    document.body.append(layer);
+    const dots = new Map();
+    window.__acTrackpadFingers = (fingers) => {
+      const seen = new Set();
+      for (const { id, x, y, resting } of fingers) {
+        seen.add(id);
+        let dot = dots.get(id);
+        if (!dot) {
+          dot = document.createElement('div');
+          // A fingertip's pad: an oval lit from the upper left, shaded at its rim.
+          dot.style.cssText = 'position:absolute;width:30px;height:36px;margin:-18px 0 0 -15px;border-radius:50%;' +
+            'background:radial-gradient(ellipse 70% 65% at 38% 32%,rgba(255,244,236,.9) 0%,' +
+            'rgba(236,205,190,.7) 38%,rgba(176,136,124,.5) 72%,rgba(110,80,78,.35) 100%);' +
+            'box-shadow:inset -3px -5px 8px rgba(70,40,40,.3),inset 2px 3px 5px rgba(255,255,255,.4),' +
+            '0 3px 8px rgba(0,0,0,.2);transition:opacity .12s,transform .08s';
+          layer.append(dot);
+          dots.set(id, dot);
+        }
+        dot.style.left = `${x * 100}%`;
+        dot.style.top = `${y * 100}%`;
+        dot.style.opacity = resting ? '0.3' : '0.65'; // semi-transparent: the scene stays first
+        dot.style.transform = resting ? 'scale(.85)' : 'scale(1)'; // a resting finger sits lighter
+      }
+      for (const [id, dot] of dots) if (!seen.has(id)) { dot.remove(); dots.delete(id); }
+    };
+    bridge.postMessage({ on: true });
+  }
+}
 // 🎥 In third person the wheel (or two fingers on a trackpad) moves the camera
 // in and out along its boom: up is closer. The distance is kept for next time.
 const BOOM_MIN = 1.5, BOOM_MAX = 14, BOOM_NEAR = 0.45; // (BOOM_NEAR: the nearest a scroll brings it, just behind the head: a pad's steps and what is kept for next time stop at BOOM_MIN)

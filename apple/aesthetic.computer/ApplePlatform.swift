@@ -333,6 +333,12 @@ final class ACNativeWebView: WKWebView {
     }
     override func mouseEntered(with event: NSEvent) { restoreACCursor() }
 
+    // 🖲️ Trackpad fingers, for a page that asked to see them (TrackpadFingers).
+    override func touchesBegan(with event: NSEvent) { super.touchesBegan(with: event); TrackpadFingers.touches(event, in: self) }
+    override func touchesMoved(with event: NSEvent) { super.touchesMoved(with: event); TrackpadFingers.touches(event, in: self) }
+    override func touchesEnded(with event: NSEvent) { super.touchesEnded(with: event); TrackpadFingers.touches(event, in: self) }
+    override func touchesCancelled(with event: NSEvent) { super.touchesCancelled(with: event); TrackpadFingers.touches(event, in: self) }
+
     override func resetCursorRects() {
         super.resetCursorRects()
         if !pageHidesCursor { addCursorRect(bounds, cursor: acCursor) }

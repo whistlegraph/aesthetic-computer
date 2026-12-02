@@ -1001,4 +1001,72 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         }
     }
 }
+
+// 🖲️ Trackpad fingers. A frame (rax) asks with
+// `webkit.messageHandlers.acTrackpad.postMessage({on: true})` and is then
+// sent every finger on the trackpad, resting ones included, as
+// `window.__acTrackpadFingers([{id, x, y, resting}])`: x and y run 0–1 across
+// and down the pad, so the pad's edges are the window's. A page cannot see
+// these itself. Fingers reach the app only while it is in front and the
+// pointer is over its window.
+@MainActor enum TrackpadFingers {
+    private static weak var webView: WKWebView?
+    private static var frame: WKFrameInfo?
+    private static var ids: [NSObject] = [] // a finger's id is its index here, kept while it touches
+    private static var fingers: [[String: Any]] = []
+    private static var flushing = false
+
+    static func handle(_ message: WKScriptMessage) {
+        guard message.frameInfo.securityOrigin.protocol == "https",
+              message.frameInfo.securityOrigin.host == "aesthetic.computer",
+              let body = message.body as? [String: Any], let on = body["on"] as? Bool else { return }
+        if on, let view = message.webView {
+            webView = view
+            frame = message.frameInfo
+            view.allowedTouchTypes = [.indirect]
+            view.wantsRestingTouches = true
+        } else if !on {
+            stop()
+        }
+    }
+
+    private static func stop() {
+        webView?.allowedTouchTypes = []
+        webView = nil
+        frame = nil
+        ids = []
+        fingers = []
+    }
+
+    static func touches(_ event: NSEvent, in view: NSView) {
+        guard view === webView else { return }
+        let touching = event.touches(matching: .touching, in: view)
+        let present = touching.compactMap { $0.identity as? NSObject }
+        ids = ids.map { id in present.contains(where: { $0.isEqual(id) }) ? id : NSNull() }
+        fingers = touching.compactMap { touch in
+            guard let identity = touch.identity as? NSObject else { return nil }
+            var index = ids.firstIndex(where: { $0.isEqual(identity) })
+            if index == nil {
+                index = ids.firstIndex(where: { $0 is NSNull }) ?? ids.count
+                if index == ids.count { ids.append(identity) } else { ids[index!] = identity }
+            }
+            let p = touch.normalizedPosition
+            return ["id": index!, "x": Double(p.x), "y": Double(1 - p.y), "resting": touch.isResting]
+        }
+        guard !flushing else { return }
+        flushing = true
+        DispatchQueue.main.async { flush() } // one message per run-loop pass
+    }
+
+    private static func flush() {
+        flushing = false
+        guard let webView, let frame,
+              let data = try? JSONSerialization.data(withJSONObject: fingers),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.__acTrackpadFingers?.(\(json))", in: frame, in: .page) { result in
+            // The frame went away: stop sending.
+            if case .failure = result { Task { @MainActor in stop() } }
+        }
+    }
+}
 #endif

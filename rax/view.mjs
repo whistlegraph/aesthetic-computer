@@ -1857,8 +1857,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let plain = 0;
   const quality = new FrameQuality();
   let lensFull = 0; // how full of triangles the last frame was, 0 to 1: the lens halves edges less finely when it runs high
-  let density = 0;
-  try { density = Math.max(-5, Math.min(5, Math.round(Number(localStorage.getItem('rax-density')) || 0))); } catch {}
+  // 🔬 Standing alone, a rax pixel is as many CSS pixels as an AC pixel: the
+  // AC page's own density (`ac-density`, the prompt's ⌘± and the Mac app's),
+  // else its default, 1.875 on a desktop and 2 on a phone or tablet
+  // (bios.mjs). Under the prompt the page lays the grid itself.
+  const acDensity = () => {
+    let saved;
+    try { saved = parseFloat(localStorage.getItem('ac-density')); } catch {}
+    if (Number.isFinite(saved) && saved > 0) return saved;
+    return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1.875;
+  };
   const frameChart = createFrameChart();
   let lastChartFrame = null;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
@@ -2259,14 +2267,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const width = Math.max(1, canvas.clientWidth),
       height = Math.max(1, canvas.clientHeight);
-    // Whole steps keep the buffer at least 640x360; on a HiDPI screen each
-    // step is three quarters of a CSS pixel, so the HUD's letters read at
-    // 10.5 CSS pixels (the size 75% browser zoom gave) and the world gains
-    // detail. A 1x screen keeps whole CSS pixels.
-    const step = Math.max(1, Math.floor(Math.min(width / 640, height / 360)));
-    // (Standing alone, a controller's L4 and R4 make it chunkier or sharper: density below.)
-    const baseScale = tablet ? 2 : step * (devicePixelRatio >= 1.5 ? 0.75 : 1);
-    const scale = Math.max(0.5, softwareScale(width, height), Math.min(8, baseScale * 0.8 ** density));
+    // (Standing alone, a controller's L4 and R4 make it chunkier or sharper: setDensity below.)
+    const scale = Math.max(0.5, softwareScale(width, height), Math.min(8, acDensity()));
     resizeGrid(Math.ceil(width / scale), Math.ceil(height / scale), width);
     aspect = width / height;
     pixelScale = scale;
@@ -2274,12 +2276,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const observer = new ResizeObserver(resize);
   // 🔬 The picture's own density when no prompt lays the grid: each step up is
   // a quarter more pixels across, each step down a fifth fewer; 0 is as it came.
+  // Steps are the AC page's: half a CSS pixel; up is sharper (smaller pixels).
   function setDensity(by) {
-    density = by === 0 ? 0 : Math.max(-5, Math.min(5, density + Math.sign(by)));
-    try { localStorage.setItem('rax-density', String(density)); } catch {}
+    const next = by === 0 ? null : Math.max(0.5, Math.min(8, Math.round((acDensity() - 0.5 * Math.sign(by)) * 2) / 2));
+    try {
+      if (next === null) localStorage.removeItem('ac-density');
+      else localStorage.setItem('ac-density', String(next));
+    } catch {}
     resize();
-    return density;
+    return acDensity();
   }
+  // An AC page in another tab or window changed it: follow.
+  addEventListener('storage', (e) => { if (e.key === 'ac-density' && grid === null) resize(); });
   observer.observe(canvas);
   addEventListener('resize', () => grid && resize());
   resize();

@@ -446,6 +446,10 @@ final class BootStatus: ObservableObject {
             PointerLock.handle(message)
             return
         }
+        if message.name == "acTrackpad" {
+            TrackpadFingers.handle(message)
+            return
+        }
         if message.name == "acRumble" {
             Rumble.shared.handle(message)
             return
@@ -664,6 +668,8 @@ struct WebView: ACWebViewRepresentable {
         config.userContentController.add(context.coordinator, name: "fullscreen")
         // 🫨 …and rumble, which rax asks of the app's controllers (Rumble).
         config.userContentController.add(context.coordinator, name: "acRumble")
+        // 🖲️ …and the trackpad's fingers, which rax shows where they rest (TrackpadFingers).
+        config.userContentController.add(context.coordinator, name: "acTrackpad")
         // 🗣️ …and the words the mic hears, for the meter (Captions).
         config.userContentController.add(context.coordinator, name: "acCaptions")
         config.userContentController.addUserScript(WKUserScript(
