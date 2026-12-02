@@ -5311,7 +5311,7 @@ function step(now, xr) {
         droneThrust = pressure ** 1.35;
       }
       if (droneThrust > 0 && !boostWasDown) sfx.boostPulse();
-      const demand = keys.has('KeyE') ? 1 : droneThrust; // (A rolls now: RT is the pad's boost)
+      const demand = keys.has('KeyE') ? 1 : droneThrust; // RT is the drone boost.
       boostPressure += (demand - boostPressure) * (1 - Math.exp(-Math.min(0.1, elapsed) * (demand > boostPressure ? 9 : 5)));
       const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + gamepad.fwd + pad.fwd + (flown?.fwd || 0);
       const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + gamepad.right + pad.right + (flown?.right || 0);
@@ -5393,7 +5393,7 @@ function step(now, xr) {
     }
   }
   let tapped = tapWalkStep(now, elapsed, manualMove || !playing);
-  if (!tapped && !tapShot && playing && gunHeld && touch.active && touch.scheme === 'tap' && room === STAGE &&
+  if (!tapped && !tapShot && playing && gunHeld && pointerSource !== 'pad' && touch.active && touch.scheme === 'tap' && room === STAGE &&
       !fixedCamera() && !player.bike && !flat() && !riding && now >= manualLookUntil && document.hasFocus()) {
     const target = railTarget();
     if (target) tapped = railStep(target, elapsed);

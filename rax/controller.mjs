@@ -197,6 +197,15 @@ export class Controller {
     const rests = this.rests.get(p.index), out = [0, 0, 0, 0];
     for (let s = 0; s < 2; s++) {
       const r = rests[s], x = p.axes[2 * s] || 0, y = p.axes[2 * s + 1] || 0;
+      // The FF1 Ultimate 2 returns to hardware zero. Learning a held partial push
+      // as its resting point makes a released stick steer the other way.
+      if (ULTIMATE_2.test(p.id)) {
+        r.known = true;
+        r.noise = .02;
+        out[2 * s] = x;
+        out[2 * s + 1] = y;
+        continue;
+      }
       r.still = Math.hypot(x, y) < REST_REACH && Math.hypot(x - r.px, y - r.py) < REST_STEP ? r.still + 1 : 0;
       r.px = x; r.py = y;
       if (r.still >= REST_FRAMES) {
@@ -362,6 +371,7 @@ export class Controller {
 // Linux Bluetooth GUID 05000000c82d00001260000001000000, SDL_GameControllerDB.
 const ULTIMATE_2 = /8bitdo ultimate 2 wireless.*vendor: 2dc8 product: 6012/i;
 const triggersMoved = new Map(); // pad index → [LT, RT] seen off their first 0
+globalThis.addEventListener?.('gamepaddisconnected', ({ gamepad }) => triggersMoved.delete(gamepad.index));
 function ultimate2ToStandard(pad) {
   if (!pad || pad.mapping !== '' || !ULTIMATE_2.test(pad.id) ||
       pad.buttons.length !== 24 || pad.axes.length !== 8) return pad;

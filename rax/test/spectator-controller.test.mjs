@@ -199,3 +199,19 @@ test('Ultimate 2 raw Bluetooth layout keeps bumpers, analog triggers and hat ind
   pad.mapping = 'standard';
   assert.equal(readGamepads(browser)[0], pad);
 });
+
+test('FF1 releases to zero even after a partial stick push held past calibration', () => {
+  const c = new Controller();
+  const p = { id: '8BitDo Ultimate 2 Wireless (Vendor: 2dc8 Product: 6012)', index: 0, connected: true,
+    mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed: false, value: 0})) };
+  for (let i = 0; i < 120; i++) c.sample([p]);
+  for (const amount of [.2, -.2, 1, -1]) {
+    p.axes[1] = amount;
+    for (let i = 0; i < 240; i++) c.sample([p]);
+    assert.ok(c.sample([p]).fwd * amount < 0);
+    p.axes[1] = .02;
+    assert.ok(c.sample([p]).fwd === 0);
+    p.axes[1] = 0;
+    assert.ok(c.sample([p]).fwd === 0);
+  }
+});
