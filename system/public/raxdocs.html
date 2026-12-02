@@ -21,6 +21,8 @@ code, input, output, kbd { font: .9em/1.4 ui-monospace, Menlo, monospace; }
 .spaces, .counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .space img { display: block; width: 100%; height: auto; }
 .space svg { border-top: 2px solid var(--bg); }
+.space-title { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.space-title a { font-size: 14px; }
 .space h3 { font-size: 17px; margin: 0 0 3px; }
 .counts { margin: 8px 0 4px; }
 svg { display: block; width: 100%; height: auto; background: #141720; }
@@ -51,14 +53,14 @@ footer { margin-top: 18px; }
   <h2>Spaces</h2>
   <div class="spaces">
     <article class="space">
-      <h3>Plaza</h3>
-      <img src="/raxdocs-art/plaza.webp" width="768" height="512" alt="An open courtyard beneath a tower on stilts, with planters and computer screens.">
+      <div class="space-title"><h3>Plaza</h3><a href="/raxdocs-art/plaza-render.png" aria-label="Game render of the plaza">Game render</a></div>
+      <img src="/raxdocs-art/plaza.webp?v=c279a383c2" width="768" height="512" alt="Open frames and floating slabs rise above a plaza with screens, blocky trees and a pool.">
       <figure><svg id="atlas-map" viewBox="0 0 300 154" role="img" aria-labelledby="atlas-caption"></svg>
         <figcaption id="atlas-caption">Plaza and nearby blocks, from above.</figcaption></figure>
     </article>
     <article class="space">
-      <h3>Origin rooftop</h3>
-      <img src="/raxdocs-art/origin.webp" width="768" height="512" alt="A drone hovers at the rim of a round roof high above the street.">
+      <div class="space-title"><h3>Origin rooftop</h3><a href="/raxdocs-art/origin-render.png" aria-label="Game render of the origin rooftop">Game render</a></div>
+      <img src="/raxdocs-art/origin.webp?v=72af312b60" width="768" height="512" alt="A tan circular roof caps a dark tower lined with rows of bright windows.">
       <figure><svg id="section-map" viewBox="0 0 300 154" role="img" aria-labelledby="section-caption"></svg>
         <figcaption id="section-caption">Roof plan and tower elevation.</figcaption></figure>
     </article>
