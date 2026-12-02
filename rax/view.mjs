@@ -73,7 +73,8 @@ export const LEGEND = {
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'],
     [['v', 'KeyV'], ' camera / ', ['p', 'KeyP'], ' drone'],
     [['z', 'KeyZ'], ' or right button: zoom'],
-    [['f', 'KeyF'], ['e', 'KeyE'], ' lock or use / ', ['q', 'KeyQ'], ' drop'],
+    [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['q', 'KeyQ'], ' drop'],
+    [['caps', 'CapsLock'], ' lock on'],
     [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
     ['hold ', ['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
@@ -119,7 +120,7 @@ const DRONE_LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move'],
     [['q', 'KeyQ'], ['r', 'KeyR'], ' roll / ', ['e', 'KeyE'], ' fast / ', ['v', 'KeyV'], ' drone'],
-    [['f', 'KeyF'], ' focus, full screen / ', ['b', 'KeyB'], ' warp'],
+    [['caps', 'CapsLock'], ' lock / ', ['f', 'KeyF'], ' full screen / ', ['b', 'KeyB'], ' warp'],
   ],
   pad: [
     '[LS] move / [RS] look / [LB][RB] roll',
@@ -130,7 +131,7 @@ const DRONE_LEGEND = {
 };
 const CONSOLE_DRONE_LEGEND = {
   ...DRONE_LEGEND,
-  keys: [...DRONE_LEGEND.keys.slice(0, 2), [['f', 'KeyF'], ' lock on / ', ['b', 'KeyB'], ' warp']],
+  keys: [...DRONE_LEGEND.keys.slice(0, 2), [['caps', 'CapsLock'], ' lock on / ', ['b', 'KeyB'], ' warp']],
   pad: [...DRONE_LEGEND.pad.slice(0, 2), '[X] lock on / [B] warp'],
 };
 // 🎮 A pad with no sticks (controller.mjs PROFILES) has rows of its own, in the buttons it has and no others: the d-pad walks and turns, L and R step aside, and X held is the other half.
@@ -1750,6 +1751,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_BITS = [0xb3202a, 0x7d141c, 0xb3202a, 0xf2f2f2, 0x10131c, 0xfff3c4].map((c) => model(({ box }) => box(0, 0, 0, 0.13, 0.13, 0.13, c, c, c)));
   // (They fly as gore's pieces: gib-bit0 … gib-bit5.)
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
+  const needleHeight = 4;
+  const needleTip = STAGE_SPEAKER.y + .18 + needleHeight;
   const towerRadio = model(({ box, small }) => {
     const { y } = STAGE_SPEAKER;
     for (const side of [-1, 1]) {
@@ -1760,10 +1763,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const side of [-1, 1]) for (let i = -2; i <= 2; i++)
       box(0, y + i * .075, side * .237, .71, .025, .014, 0x939eb4, 0x415062, 0x606d7f);
     small('rax radio', 0, y + .44, -.24, .032, 0xffd485);
-    box(0, y + 1.16, 0, .04, 1.96, .04, 0xffd485, 0xa87342, 0xc99352);
-    for (let i = 0; i < 3; i++) box(0, y + .75 + .4 * i, 0, 1.14 - .25 * i, .034, .034, 0xbfc9dc, 0x667386, 0x909bae);
+    box(0, needleTip - needleHeight / 2, 0, .065, needleHeight, .065, 0xffd485, 0xa87342, 0xc99352);
+    for (let i = 0; i < 4; i++) box(0, y + .8 + .82 * i, 0, 1.14 - .25 * i, .034, .034, 0xbfc9dc, 0x667386, 0x909bae);
     box(0, .025, 0, 1.78, .05, 1.46, 0x18202b, 0x383e4b, 0x383e4b);
   });
+  const wavefront = model(({ quad }) => {
+    const rim = (angle, radius) => [Math.cos(angle) * radius, (1 - radius) * .45, Math.sin(angle) * radius];
+    for (let i = 0; i < 24; i++) {
+      if (i % 8 >= 5) continue;
+      const a = i * Math.PI / 12, b = (i + 1) * Math.PI / 12;
+      quad(rim(a, 1), rim(b, 1), rim(b, .91), rim(a, .91), 0x81d9e4);
+    }
+  });
+  const stationWaves = [];
+  let waveAt = -Infinity;
   const rackDoor = model(({ box }) => box(0, 0, 0, .84, .06, 1.36, 0x798599, 0x485363, 0x556676));
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
@@ -2956,7 +2969,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    heldMuzzle = null, shotFixed = [], shotSlab = null, shotOpen = null, roomKey = null,
+    heldMuzzle = null, shotFixed = [], shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -3875,9 +3888,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const poses = new Map(items?.map(it => [it.id, it]));
     if (roomKey === STAGE) {
       draw(towerRadio);
+      while (stationWaves.length && now - stationWaves[0].start >= 780) stationWaves.shift();
+      if (stationLevel > .025 && now - waveAt > 520 - stationLevel * 260) {
+        stationWaves.push({ start: now, reach: 1.25 + stationLevel * 2.5 });
+        waveAt = now;
+      }
+      for (const pulse of stationWaves) {
+        const left = 1 - (now - pulse.start) / 780;
+        draw(wavefront, STAGE_SPEAKER.x, needleTip + .5 * left, STAGE_SPEAKER.z, .35, .18, .06 + pulse.reach * left, 0, false);
+      }
       const rack = items?.find(it => it.rack != null)?.rack ?? 1;
       const open = Math.max(0, Math.min(1, rack / .22, (1 - rack) / .16));
       for (const side of [-1, 1]) draw(rackDoor, side * (.43 + .83 * open), .085, 0);
+    } else if (stationWaves.length) {
+      stationWaves.length = 0;
+      waveAt = -Infinity;
     }
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
     projector.kept = !!scanner; // 🔭 (the room's things keep their own colours in a drone's scan: lens-host.mjs)
@@ -4650,13 +4675,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : `chalk ${chalkMode.text}: hold c / enter build / esc cancel`
         : null;
       const whose = (o) =>
-        o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : '{f} lock on' : o.panel || o.screen
+        o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : 'caps lock' : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
         : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
           ? pad ? `${spectator ? '[X]' : '[RB]'} ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
-          : spectator ? pad ? '[X] lock on' : '{f} lock on' : o.owner === owner
-            ? pad ? '[RB] lock on' : '{g} change / {f} lock on'
-            : pad ? '[RB] lock on' : '{f} lock on';
+          : spectator ? pad ? '[X] lock on' : 'caps lock' : o.owner === owner
+            ? pad ? '[RB] lock on' : '{g} change / caps lock'
+            : pad ? '[RB] lock on' : 'caps lock';
       const paintHint = !stage && !focusObject && floorAim && !holding && input !== 'touch' ? (pad ? '[X] paint the floor' : '{x} paints the floor') : null;
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
       // Locked on, the top-right controls become the lock's own, row for
@@ -4673,13 +4698,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lockHint = lockedOn && focusObject
         ? [
             `${named(focusObject)} locked`,
-            ...(focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : '{f} unlock'] : pad
+            ...(focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : 'caps lock off'] : pad
               ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [X] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
                 : ['hold [B] remove', '[RS] cursor / [DH] next', '[B] [RB] unlock']
               : focusObject.wall
-                ? ['{f} unlock']
-                : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / {f} unlock']),
+                ? ['caps lock off']
+                : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / caps lock off']),
           ].join('\n')
         : null;
       // What the highlighted object offers ([B] remove, [RB] unlock, its

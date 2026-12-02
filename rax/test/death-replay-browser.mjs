@@ -103,7 +103,15 @@ try {
   try {
     publish();
     await page.waitForFunction(() => raxDebug().focus === 'eye:test-eye');
-    await page.keyboard.press('f');
+    // Chromium automation sends a trusted key but does not maintain an OS Caps Lock LED.
+    await page.evaluate(() => {
+      const read = KeyboardEvent.prototype.getModifierState;
+      window.testCaps = true;
+      KeyboardEvent.prototype.getModifierState = function (key) {
+        return key === 'CapsLock' ? window.testCaps : read.call(this, key);
+      };
+    });
+    await page.keyboard.press('CapsLock');
     await page.waitForFunction(() => raxDebug().lock === 'eye:test-eye');
     const pitch = await page.evaluate(() => raxDebug().pitch);
     drone[3] += 1.2;
@@ -111,6 +119,9 @@ try {
   } finally { clearInterval(broadcast); }
   observer.send(JSON.stringify({ type: 'beyond', people: [], drones: [] }));
   await page.waitForFunction(() => !raxDebug().lock);
+  await page.evaluate(() => { window.testCaps = false; });
+  await page.keyboard.press('CapsLock');
+  await page.waitForFunction(() => !raxDebug().keyboardLockEnabled);
   await page.keyboard.press('Backquote');
   const levels = await page.evaluate(async () => {
     const { FrameQuality } = await import('./lens-host.mjs');

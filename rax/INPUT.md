@@ -136,7 +136,8 @@ Chords:
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |
 | Wheel, third person | analog | Move the camera in and out. |
-| F, E | press | Lock on, or go into a screen, or release. With no object: use the item in hand. |
+| Caps Lock | on / off | On acquires an aimed target. Off releases the keyboard lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
+| F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | Q | press | Drop the item in hand. |
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
 | Left Ctrl | hold | Crouch on foot. Release to stand. |
@@ -155,10 +156,10 @@ Chords:
 | Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | During play the first press gives the mouse the touch controls. Select `use [wasd]` at bottom right to restore mouse look and expand the keymap, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
 
-- A press of F or E that locks MUST NOT fire. Only a press that was a use repeats an SMG.
+- Acquiring a target with Caps Lock MUST NOT fire. Only a use press repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.
-- As a drone: Q and R roll, E is fast, F locks on or fills the screen, B goes home, V shows the drone from behind.
+- As a drone: Q and R roll, E is fast, Caps Lock targets, F enters a screen or fills the window, B goes home, V shows the drone from behind.
 - After a death the body respawns automatically. The wrist then plays the last few seconds with game audio and a close-up of the impact. Tap the film to pause or play, drag to scratch, or seek on the bottom rail. Escape closes the wrist.
 - NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
 

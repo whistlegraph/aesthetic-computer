@@ -36,8 +36,8 @@ Every binding and every number that defines the feel is laid down in
 
 WASD moves at full speed. Hold either Shift to crouch and release it to stand. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
-zooms and stays). Space jumps, once a press. F or E locks on to what is aimed at, goes in to a
-screen, or uses the thing in hand when nothing is aimed at. Q drops, X paints the floor, G opens
+zooms and stays). Space jumps, once a press. Caps Lock tracks the aimed target until switched off. F or E
+enters a screen or uses the item in hand. Q drops, X paints the floor, G opens
 the build prompt, T or Enter opens chat, Tab opens the wrist on Front, $ opens build history, V switches
 first/third person. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing

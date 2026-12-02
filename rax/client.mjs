@@ -1437,6 +1437,21 @@ function fullScreen() {
   }
 // Lock-on: the view eases to keep this object centred, in third person;
 // null when free. The d-pad moves the lock around you.
+let keyboardLockEnabled = false;
+try { keyboardLockEnabled = localStorage.getItem('rax:caps-lock') === 'on'; } catch {}
+function readCapsLock(event) {
+  if (!event.isTrusted || typeof event.getModifierState !== 'function') return;
+  const enabled = event.getModifierState('CapsLock');
+  if (event.code === 'CapsLock' && !typing() && !keyPanel()) {
+    keepHands('keys');
+    pointerSource = 'mouse';
+  }
+  if (enabled === keyboardLockEnabled) return;
+  keyboardLockEnabled = enabled;
+  try { localStorage.setItem('rax:caps-lock', enabled ? 'on' : 'off'); } catch {}
+  if (!enabled && lockOn?.keyboard) selectTarget(null);
+}
+for (const type of ['keydown', 'keyup']) window.addEventListener(type, readCapsLock, true);
 let lockOn = null,
   thirdBeforeLock = false;
 // The same moving box supplies aim, lock tracking and the on-screen brackets.
@@ -1543,7 +1558,7 @@ const farThings = new Map();
 function selectables() {
   return [...aimTargets.keys(), ...objects.map((o) => o.id), ...walls.map((w) => `wall:${w.code}`), ...screens.map((s) => `screen:${s.id}`), ...panels.list.filter((p) => !p.hidden && p.label).map((p) => `panel:${p.id}`)];
 }
-function selectTarget(id) {
+function selectTarget(id, keyboard = false) {
   if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
   const face = id && faceOf(id);
   if (face && !goIn(id, face)) return;
@@ -1553,7 +1568,7 @@ function selectTarget(id) {
     if (seat >= 0 && !aimTargets.has(id)) third = true;
   }
   if ((!id || face) && lockOn) third = thirdBeforeLock;
-  lockOn = id && !face ? { id, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
+  lockOn = id && !face ? { id, keyboard, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
   lockedAt = performance.now();
   nearing = lockOn && seat < 0 ? approach(id) : null;
 }
@@ -1743,7 +1758,7 @@ function carry(elapsed, now, turned) {
   return heard;
 }
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
-function cycleLock(dir) {
+function cycleLock(dir, keyboard = false) {
   const from = player || (seat < 0 ? freecam : null);
   const current = dock || lockOn;
   if (!from || !current || dock?.way < 0) return;
@@ -1754,12 +1769,13 @@ function cycleLock(dir) {
     return p ? (((Math.atan2(p.x - from.x, p.z - from.z) * 180) / Math.PI - head + 540) % 360) - 180 : null;
   };
   const list = selectables()
+    .filter(id => !keyboard || keyboardLockEnabled || faceOf(id))
     .map((id) => ({ id, b: bearing(id) }))
     .filter((x) => x.b !== null)
     .sort((a, b) => a.b - b.b);
   const at = list.findIndex((x) => x.id === current.id);
   if (list.length < 2 || at < 0) return;
-  selectTarget(list[(at - dir + list.length) % list.length].id);
+  selectTarget(list[(at - dir + list.length) % list.length].id, keyboard);
   sfx.ringMove(at);
 }
 // Removing takes two presses: the first arms it for two seconds.
@@ -1968,6 +1984,7 @@ if (query.has('debug'))
     rtt: connection.rtt,
     focus: focusObject?.id || null,
     lock: lockOn?.id || null,
+    keyboardLockEnabled,
     lockCursor: lockOn?.cursor || null,
     dock: dock ? { id: dock.id, pixel: screenInstances.get(room + '/' + dock.id.slice(7))?.program?.pixels?.slice(0, 3), t: dock.t, way: dock.way, cursor: dock.cursor, to: dock.to, hot: panels.hot ? { id: panels.hot.panel.id, x: panels.hot.x, y: panels.hot.y } : null } : null,
     fov: (dock?.eye.zoom || 1) * focusZoom,
@@ -3799,8 +3816,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (seat >= 0 && e.code === 'KeyV' && !e.repeat) third = !third;
   // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and Escape lets a lock go (as B does).
-  // (F is the focus key: with a thing to lock on to, or a lock to let go, it does that; with neither it fills the screen.)
-  if (seat < 0 && e.code === 'KeyF' && !e.repeat && !typing()) { if (lockOn || dock || focusObject) pressLock(); else fullScreen(); }
+  if (seat < 0 && e.code === 'KeyF' && !e.repeat && !typing()) { if (dock || (focusObject && faceOf(focusObject.id))) pressLock(); else fullScreen(); }
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) startWarp(); // 🌀 (as B does on a pad)
   if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
@@ -3808,19 +3824,12 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeBody();
   else if (seat >= 0 && selfMember?.handle && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
   if (seat < 0 && e.code === 'KeyV' && !e.repeat && !typing()) droneView = !droneView;
-  // 🎯 F is the lock key, beside WASD (2026-11-27; it was Z, which no longer
-  // is): aimed at a thing it locks on, at a screen it goes in, and locked on
-  // or gone in it lets go. Aimed at a KidLisp wall it opens the wall's ring;
-  // at nothing it is `use`, as before. Inside a piece that hears the keyboard
-  // F is the piece's own key (a note, on the Notepat) and never reaches here:
-  // Escape comes out of those.
-  // (E is F as well, 2026-11-29: it is the interact key of most of what is played beside this. A piece that hears the keyboard has its E before this is reached, as it has its F; looking on, E is the drone's speed.)
-  // 🔫 One rule with a gun in hand as without: the press that locks does not fire. Only a press that was a use (aimed at nothing) holds an SMG firing (keyFiring), so F on a thing is the lock alone; the mouse's button and the trigger are always the gun's.
+  // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
     if (wristControls()) { if (deckOut()) pressWrist(); }
-    else if (dock || lockOn || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
+    else if (dock || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
-    else if (focusObject) pressLock();
+    else if (focusObject && faceOf(focusObject.id)) pressLock();
     else useQueued = keyFiring = true;
   }
   if (seat >= 0 && e.code === 'KeyQ' && !e.repeat) dropQueued = true;
@@ -3831,7 +3840,7 @@ document.addEventListener('keydown', (e) => {
   // confirmation, as B on the pad).
   // (the arrows step it too: a lock holds the eye, so they have no turning to do; gone in to a screen they move its mouse)
   // (In at a screen the arrows are its mouse; the brackets still step.)
-  if ((lockOn || dock) && !deckOut() && !e.repeat && !typing() && (dock ? ['BracketLeft', 'BracketRight'] : ['BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight']).includes(e.code)) cycleLock(e.code === 'BracketRight' || e.code === 'ArrowRight' ? 1 : -1);
+  if ((lockOn || dock) && !deckOut() && !e.repeat && !typing() && (dock ? ['BracketLeft', 'BracketRight'] : ['BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight']).includes(e.code)) cycleLock(e.code === 'BracketRight' || e.code === 'ArrowRight' ? 1 : -1, true);
   if (seat >= 0 && (e.code === 'Delete' || e.code === 'Backspace') && !e.repeat) {
     if (lockOn && !lockOn.aimTarget && !lockOn.wall) {
       send({ type: 'remove', objectId: lockOn.id });
@@ -5074,7 +5083,7 @@ function step(now, xr) {
     const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     const depth = Math.min(1, -player.y / TOWER_DROP);
-    if (!sfx.fallScream(depth) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
+    if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else { screamStep = -1; sfx.fallScream(null); }
   sfx.otherFalls(sheetOpen && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
@@ -5658,6 +5667,12 @@ function step(now, xr) {
         if (i >= 0 && i < 18 && j >= 0 && j < 18 && inside(i) && inside(j)) floorAim = { i, j };
       }
     }
+    if (keyboardLockEnabled && !padRemembered && pointerSource !== 'touch' && sheetOpen &&
+        connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
+        !chalkMode && !dock && !lockOn && focusObject && !faceOf(focusObject.id)) {
+      selectTarget(focusObject.id, true);
+      sfx.ringOpen();
+    }
     if (dock || lockOn) {
       const id = (dock || lockOn).id;
       const panel = panelOf(id);
@@ -5966,7 +5981,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, incoming, roomKey: room,
+    agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(),
     heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotFixed: fixedBoxes(), shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
     gauge: seat < 0 && !held && sheetOpen && snapshot ? (() => {

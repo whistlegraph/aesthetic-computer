@@ -493,35 +493,57 @@ export class Sfx {
     }
     for (let i = 0; i < (players?.length || 0); i++) {
       const p = players[i];
-      if (i !== ownSeat && p?.alive && p.y < -2.6 && p.vy < -8) this.fallScream(Math.min(1, -p.y / drop), i, p);
+      if (i !== ownSeat && p?.alive && p.y < -2.6 && p.vy < -8) this.fallScream(Math.min(1, -p.y / drop), i, p, -p.vy);
     }
   }
-  fallScream(depth, key = 'own', at = null) {
+  fallScream(depth, key = 'own', at = null, speed = 8) {
     if (!this.ready) return false;
     const a = this.audio, t = a.currentTime;
     if (depth === null) {
       this.stopScream(key);
+      if (key === 'own') this.fallbackCry = null;
       return false;
     }
     this.loadScream();
-    if (!this.screamBuffer) return false;
+    if (!this.screamBuffer) {
+      if (key === 'own') this.fallbackCry ??= { transpose: Math.random() * 9 - 4, phase: Math.floor(Math.random() * 8) };
+      return false;
+    }
     this.screams ||= new Map();
     let voice = this.screams.get(key);
     if (!voice) {
       const src = a.createBufferSource(), gain = a.createGain(), shake = a.createOscillator(), amount = a.createGain();
-      src.buffer = this.screamBuffer; src.loop = true; src.loopStart = 0.6; src.loopEnd = Math.max(1.2, this.screamBuffer.duration - 1); // (round the held part of it: its last second dies away)
-      shake.frequency.value = 7; amount.gain.value = 0.03; shake.connect(amount).connect(src.playbackRate);
-      gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(0.5 * MASTER, t + 0.015);
+      // Each fall gets a contour once. Alternate a rising yelp, a breaking cry and a long wail.
+      const contour = this.lastCry == null ? Math.floor(Math.random() * 3) : (this.lastCry + 1 + Math.floor(Math.random() * 2)) % 3;
+      this.lastCry = contour;
+      const pitch = .88 + Math.random() * .34;
+      const attack = [.025, .055, .14][contour];
+      src.buffer = this.screamBuffer;
+      src.loop = true;
+      src.loopStart = .48 + Math.random() * .38;
+      src.loopEnd = Math.max(src.loopStart + .1, src.buffer.duration - .65 - Math.random() * .55);
+      shake.frequency.value = 4.8 + Math.random() * 4.6;
+      amount.gain.value = .015 + Math.random() * .035;
+      shake.connect(amount).connect(src.playbackRate);
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.exponentialRampToValueAtTime(.28 * MASTER, t + attack);
       const out = this.positionedOutput(at, 8);
       src.connect(gain).connect(out);
       src.onended = () => { shake.stop(); shake.disconnect(); amount.disconnect(); gain.disconnect(); if (out !== this.output) out.disconnect(); };
-      src.start(t, 0.08); shake.start(t);
-      voice = { src, gain, out }; this.screams.set(key, voice);
+      src.start(t, .04 + Math.random() * .38); shake.start(t);
+      voice = { src, gain, out, pitch, contour, started: t, attack }; this.screams.set(key, voice);
     }
     if (at && voice.out.positionX) {
       voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
     }
-    voice.src.playbackRate.setTargetAtTime(1.18 - 0.5 * Math.min(1, Math.max(0, depth)), t, 0.08);
+    const age = t - voice.started, d = unit(depth), rush = unit((speed - 8) / 32);
+    const bend = voice.contour === 0 ? .30 * Math.sin(Math.min(age * 3, Math.PI)) :
+      voice.contour === 1 ? .15 * Math.sin(age * 11) * Math.exp(-age * .7) : -.22 * Math.exp(-age * 3);
+    voice.src.playbackRate.setTargetAtTime(voice.pitch * (1.06 + bend - .40 * d + .07 * rush), t, .065);
+    if (age >= voice.attack) {
+      const breakInVoice = voice.contour === 1 ? 1 - .42 * Math.max(0, Math.sin(age * 10)) ** 4 : 1;
+      voice.gain.gain.setTargetAtTime(MASTER * (.28 + .13 * rush + .07 * d) * breakInVoice, t, .045);
+    }
     return true;
   }
   // 🐇 A jump's own sound, the other way up from a fall's: a short voiced "hup" that goes up as the body does. The same throat as the scream (a saw through formants), but a closed, round vowel, a third of an octave upward in a tenth of a second, and no shake on it.
@@ -546,7 +568,7 @@ export class Sfx {
   scream(step, depth = 0) {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime, ARP = [24, 19, 15, 12, 10, 7, 3, 0];
-    const semis = ARP[((step % ARP.length) + ARP.length) % ARP.length] - depth * 12, f = 330 * 2 ** (semis / 12);
+    const semis = ARP[((step + (this.fallbackCry?.phase || 0)) % ARP.length + ARP.length) % ARP.length] + (this.fallbackCry?.transpose || 0) - depth * 12, f = 330 * 2 ** (semis / 12);
     const o = a.createOscillator(), shake = a.createOscillator(), amount = a.createGain(), g = a.createGain();
     o.type = 'sawtooth';
     o.frequency.setValueAtTime(f * 1.06, t);
@@ -590,12 +612,21 @@ export class Sfx {
     const pan = side === 'left' ? -0.9 : 0.9, base = side === 'left' ? 196 : 294;
     this.voice(closed ? base : base * 1.5, closed ? 0.09 : 0.06, { volume: closed ? 0.045 : 0.02, type: closed ? 'triangle' : 'sine', slide: closed ? 0.7 : 1.2, pan });
   }
+  towerLevel() {
+    const radio = this.radios?.get('tower');
+    if (!radio?.playing) return 0;
+    radio.meter.getFloatTimeDomainData(radio.samples);
+    let energy = 0;
+    for (const sample of radio.samples) energy += sample * sample;
+    return Math.min(1, 5 * Math.sqrt(energy / radio.samples.length));
+  }
   stopRadio(speaker = 'wrist') {
     const radio = this.radios?.get(speaker);
     if (!radio) return;
     this.radios.delete(speaker);
     radio.abort.abort();
     for (const source of radio.sources) { source.stop(); source.disconnect(); }
+    radio.meter?.disconnect();
     radio.level.disconnect();
     radio.pan.disconnect();
   }
@@ -618,6 +649,12 @@ export class Sfx {
     level.gain.value = speaker === 'tower' ? .62 : .42;
     level.connect(pan).connect(this.monitor);
     const radio = { channel, pan, level, abort: new AbortController(), sources: new Set(), playing: false };
+    if (speaker === 'tower') {
+      radio.meter = a.createAnalyser();
+      radio.meter.fftSize = 256;
+      radio.samples = new Float32Array(radio.meter.fftSize);
+      level.connect(radio.meter);
+    }
     this.radios.set(speaker, radio);
     let next = 0;
     import('./radio-stream.mjs').then(({ mixMP3 }) =>
