@@ -164,11 +164,33 @@ function placeFold(g, visible, t) {
   Object.assign(fold.style, { width: size + "px", height: size + "px", left: box.right - size + "px", top: box.bottom - size + "px", opacity: String(1 - t) });
 }
 
+// The fold is a DOM overlay. Hide it in the focus event, before WebKit
+// resizes the viewport and before the worker paints the editing UI.
+const promptInputId = "software-keyboard-input";
+let keyboardViewport = null;
+function keyboardCoversCorner() {
+  if (document.activeElement?.id === promptInputId) return true;
+  if (!keyboardViewport) return false;
+  const viewport = window.visualViewport;
+  if (viewport && Math.abs(viewport.width - keyboardViewport.width) < 2 &&
+      viewport.height < keyboardViewport.height - 2) return true;
+  keyboardViewport = null;
+  return false;
+}
+addEventListener("focusin", e => {
+  if (e.target.id !== promptInputId) return;
+  const viewport = window.visualViewport;
+  if (viewport && !keyboardViewport) keyboardViewport = { width: viewport.width, height: viewport.height };
+  placeCursor();
+});
+addEventListener("focusout", e => { if (e.target.id === promptInputId) placeCursor(); });
+window.visualViewport?.addEventListener("resize", () => { if (keyboardViewport) placeCursor(); });
+
 function placeCursor() {
   const g = grid();
   if (!cursor || !g) return;
   const playing = state === "open";
-  const visible = !away && said && (playing ? !!gameAim : !mimeUp && (state === "moving" || entryVisible));
+  const visible = !away && said && (playing ? !!gameAim : !mimeUp && (state === "moving" || (entryVisible && !keyboardCoversCorner())));
   const t = Math.min(1, Math.max(0, y / Math.max(1, innerHeight)));
   placeFold(g, visible && !playing, t);
   const flying = visible && state === "moving" && !awaitingCaret && !reducedMotion.matches;

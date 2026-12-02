@@ -15264,6 +15264,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         const form = document.createElement("form");
         form.id = "software-keyboard-input-form";
         form.style.opacity = 0;
+        const touchKeyboard = iOS || AestheticIOSApp || ipadAsMac;
+        if (touchKeyboard) {
+          // A textarea after the canvas can make WebKit scroll the whole stage
+          // to its insertion point as the native keyboard comes up.
+          Object.assign(form.style, { position: "fixed", top: "0", left: "0", pointerEvents: "none" });
+          input.style.fontSize = "16px";
+        }
         input.style.position = "absolute";
         input.id = "software-keyboard-input";
         input.autocapitalize = "none";
@@ -15279,8 +15286,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           input.setAttribute("writingsuggestions", "false");
         }
         input.style.opacity = 0;
-        input.style.width = 0 + "px";
-        input.style.height = 0 + "px";
+        input.style.width = touchKeyboard ? "1px" : "0";
+        input.style.height = touchKeyboard ? "1px" : "0";
         // input.setAttribute("readonly", true);
         // input.enterkeyhint = "go"; // Why doesn't this work?
 
@@ -15543,7 +15550,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           input.blur();
         });
 
+        let keyboardPress;
         window.addEventListener("pointerdown", (e) => {
+          if (touchKeyboard && e.isPrimary) keyboardPress = { id: e.pointerId, open: keyboardOpen };
           if (currentPieceHasKeyboard) {
             e.preventDefault();
           }
@@ -15551,6 +15560,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         });
 
         window.addEventListener("pointerup", (e) => {
+          const closeOnLift = keyboardPress?.id === e.pointerId ? keyboardPress.open : keyboardOpen;
+          keyboardPress = undefined;
           if (/(?:^|\/)notepat(?:[.:~]|$)/.test(currentPiece||"") && !notepatHasEditor(e.target,input)) {
             focusNotepatKeyboard();
             return;
@@ -15578,7 +15589,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             !keyboardFocusLock &&
             !keyboardSoftLock
           ) {
-            if (keyboardOpen) {
+            if (closeOnLift) {
               // console.log("Target:", e.target);
               if (MetaBrowser && e.target !== window) {
                 // Skip dragging the finger outside of the Meta Browser.
@@ -15590,40 +15601,25 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               keyboardOpenMethod = "pointer";
               // input.removeAttribute("readonly");
               console.log("⌨️🟢 [bios pointerup] calling input.focus() | keyboardOpen:", keyboardOpen);
-              window.focus();
-              input.focus();
+              if (!touchKeyboard) window.focus();
+              input.focus({ preventScroll: true });
             }
           }
         });
 
-        input.addEventListener("focus", (e) => {
-          console.log("⌨️🟢 [input focus event] keyboardOpen was:", keyboardOpen, "method:", keyboardOpenMethod);
+        input.addEventListener("focus", () => {
           if (keyboardOpen) return;
-          // input.removeAttribute("readonly");
           keyboardOpen = true;
-          keyboard.events.push({
-            name: "keyboard:open",
-            method: keyboardOpenMethod,
-          });
+          keyboard.events.push({ name: "keyboard:open", method: keyboardOpenMethod });
           keyboardOpenMethod = undefined;
-          console.log("⌨️🟢 [input focus event] pushed keyboard:open event");
+          requestPromptRender();
         });
 
-        input.addEventListener("blur", (e) => {
-          console.log("⌨️🔴 [input blur event] keyboardOpen was:", keyboardOpen, new Error().stack);
-          // input.setAttribute("readonly", true);
-          // const temp = input.value;
-          // input.value = "";
-          // input.value = temp;
+        input.addEventListener("blur", () => {
+          if (!keyboardOpen) return;
           keyboardOpen = false;
-          keyboard.events.push({ name: "keyboard:close" });
-          console.log("⌨️🔴 [input blur event] pushed keyboard:close event");
-        });
-
-        window.addEventListener("blur", (e) => {
-          // console.log("blurred window...");
-          // keyboardOpen = false;
-          // keyboard.events.push({ name: "keyboard:close" });
+          keyboard.events.push({ name: "keyboard:close", method: touchKeyboard ? "software" : undefined });
+          requestPromptRender();
         });
       }
 

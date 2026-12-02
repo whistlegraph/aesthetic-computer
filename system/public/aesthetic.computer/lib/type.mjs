@@ -14,7 +14,7 @@ import { KidLisp, tokenize } from "./kidlisp.mjs";
 import { cssColors } from "./num.mjs";
 import { log } from "./logs.mjs";
 import { openDB } from "../dep/idb.js";
-import { Aesthetic, Desktop, AestheticIOSApp } from "./platform.mjs";
+import { Aesthetic, Desktop, AestheticIOSApp, iOS } from "./platform.mjs";
 
 // 🗄️ Global Glyph Cache System (IndexedDB-backed)
 // Provides fast glyph loading on subsequent visits
@@ -2793,7 +2793,7 @@ class TextInput {
       }
       
       // Increase the threshold for manual activation to 500ms to account for command execution time
-      if ((!this.#manuallyDeactivated || timeSinceManualDeactivation > 100) && (!this.#manuallyActivated || timeSinceManualActivation > 500)) {
+      if (e.method === "software" || ((!this.#manuallyDeactivated || timeSinceManualDeactivation > 100) && (!this.#manuallyActivated || timeSinceManualActivation > 500))) {
         deactivate(this);
       }
     }
@@ -2976,8 +2976,12 @@ class TextInput {
         $.send({ type: "keyboard:unlock" });
       }
       
-      // Process activation for inactive TextInput
-      if (!this.canType) {
+      // A mobile prompt's hidden textarea owns software keyboard gestures.
+      // Its actual focus/blur events can arrive on either side of this lift.
+      const softwarePrompt = (iOS || AestheticIOSApp) && $.system?.prompt?.input === this;
+      if (softwarePrompt) {
+        this.#activatingPress = false;
+      } else if (!this.canType) {
         // Only process lift if we had an activating press (prevents orphaned lifts)
         if (this.#activatingPress) {
           // Check if we should activate BEFORE setting activatingPress to false
@@ -2991,7 +2995,9 @@ class TextInput {
           this.#activatingPress = false;
         }
         // Don't reset #edgeCancelled here - let it persist to prevent keyboard events from activating
-      } else if (!shouldPreventActivation) {
+      } else if (this.#deactivatingPress && !shouldPreventActivation) {
+        // Only the press that began on an active backdrop may close it.
+        // WebKit can deliver focus between the touch and lift of an opening tap.
         // Handle deactivation for active TextInput
         // Skip if backdropTouchOff was set (e.g. scrubbing a ticker button)
         // Don't deactivate if lift is over Enter button and button is down (push is about to occur)
@@ -3012,11 +3018,8 @@ class TextInput {
           if (!isOverInteractive && !this.#recentlyShifting) {
             this.#manuallyDeactivated = true;
             this.#manualDeactivationTime = Date.now();
-            // Send keyboard:close for VSCode where hidden input never blurs
-            if (this.#deactivatingPress) {
-              $.send({ type: "keyboard:lock" });
-              $.send({ type: "keyboard:close" });
-            }
+            $.send({ type: "keyboard:lock" });
+            $.send({ type: "keyboard:close" });
             deactivate(this);
           }
         }
