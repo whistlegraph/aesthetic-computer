@@ -6128,10 +6128,10 @@ function paint($) {
     const step = Math.min(1, Math.max(0, deltaTime) / 0.2);
     mimeReveal += Math.sign(target - mimeReveal) * Math.min(step, Math.abs(target - mimeReveal));
     const rise = mimeReveal * mimeReveal * (3 - 2 * mimeReveal);
-    const palette = darkPaper
+    const palette = $.dark
       ? [[255, 145, 197], [175, 220, 182], [125, 227, 215], [255, 150, 154]]
       : [[147, 34, 95], [37, 123, 85], [0, 107, 114], [189, 56, 81]];
-    const shadow = darkPaper ? [23, 21, 38] : [245, 242, 248];
+    const shadow = $.dark ? [23, 21, 38] : [245, 242, 248];
     const arrowY = bottom - 2 - Math.round(rise * 3);
     for (let k = 0; k < 24; k++) {
       const life = (t * (0.35 + k % 4 * 0.06) + k * 0.38197) % 1;
