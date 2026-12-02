@@ -195,7 +195,7 @@ function sim({ pen, pens, screen, rec, jump, send, store }) {
 
 // ✒ Act
 function act($) {
-  const { event: e, pen, pens, rec, help, num } = $;
+  const { event: e, pen, pens, rec, num } = $;
   if (rec.printProgress > 0 || mode === "replay") return; // Rendering, or watching.
 
   if (e.is("microphone-connect:success")) rec.rolling("video");
@@ -233,7 +233,7 @@ function act($) {
 
   // ✏️ One finger draws.
   if (e.is("touch:1") && !lastTwoTouch) {
-    const thickness = help.choose(...THICKNESSES);
+    const thickness = THICKNESSES[floor(random() * THICKNESSES.length)];
     const color = num.randIntArr(255, 3);
     current = { t: now(), thickness, color, points: [] };
     score.strokes.push(current);
