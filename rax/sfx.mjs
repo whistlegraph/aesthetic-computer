@@ -133,8 +133,22 @@ export class ReplaySoundRing {
   }
 }
 
-async function protectOutput(audio, input, volume, report, game, clipReady) {
+async function protectOutput(audio, input, volume, report, game, clipReady, swapped = () => {}) {
   let node;
+  // 🩹 A worklet processor that throws goes silent for good while the context still says `running`; heal() never sees it (2026-12-02, rax silent in the Mac app while AC played). A fresh node takes its place on the same mix.
+  const fresh = () => {
+    const n = new AudioWorkletNode(audio, 'rax-limiter', { numberOfInputs: 2, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+    input.connect(n);
+    game.connect(n, 0, 1);
+    n.connect(volume);
+    n.port.onmessage = e => typeof e.data === 'number' ? report(e.data) : clipReady(e.data);
+    n.onprocessorerror = () => {
+      try { input.disconnect(n); game.disconnect(n); n.disconnect(); } catch {}
+      if (node !== n) return;
+      swapped(node = fresh(), 'limiter processor failed');
+    };
+    return n;
+  };
   if (audio.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
     const code = `const Limiter = ${StereoLimiter.toString()}; const Ring = ${ReplaySoundRing.toString()};
     registerProcessor('rax-limiter', class extends AudioWorkletProcessor {
@@ -160,9 +174,7 @@ async function protectOutput(audio, input, volume, report, game, clipReady) {
     const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
     try {
       await audio.audioWorklet.addModule(url);
-      node = new AudioWorkletNode(audio, 'rax-limiter', { numberOfInputs: 2, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
-      game.connect(node, 0, 1);
-      node.port.onmessage = e => typeof e.data === 'number' ? report(e.data) : clipReady(e.data);
+      node = fresh();
     } catch { /* Older and restricted browsers use the same DSP below. */ }
     finally { URL.revokeObjectURL(url); }
   }
@@ -189,8 +201,8 @@ async function protectOutput(audio, input, volume, report, game, clipReady) {
       if (bad) report(bad);
     };
   }
-  if (!node.requestClip) input.connect(node);
-  node.connect(volume).connect(audio.destination);
+  if (node.requestClip) node.connect(volume); // (the worklet's fresh() wires its own)
+  volume.connect(audio.destination);
   return node;
 }
 
@@ -243,7 +255,7 @@ export class Sfx {
             channels.forEach((ch, i) => buffer.copyToChannel(ch, i));
             this.pendingClip.buffer = buffer;
             this.pendingClip = null;
-          })
+          }, (node, why) => { this.limiter = node; this.recovered(why); })
           .then(node => { this.limiter = node; })
           .catch(error => console.warn('RAX audio output unavailable', error));
         this.heal();
@@ -335,7 +347,22 @@ export class Sfx {
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.quiet(); else again(); });
     addEventListener('pagehide', () => this.quiet());
     navigator.mediaDevices?.addEventListener?.('devicechange', () => setTimeout(again, 300));
-    setInterval(again, 2000);
+    // 🧊 A context can say `running` with its clock stopped (a WebKit audio-thread timeout, coreaudiod ClientTimeout, 2026-12-02): resume() is a no-op then, so a suspend first restarts the render.
+    let clock = -1;
+    const watch = () => {
+      again();
+      const frozen = a.state === 'running' && a.currentTime === clock && this.audible() && !document.hidden;
+      clock = a.currentTime;
+      if (frozen) a.suspend().then(() => a.resume()).then(() => this.recovered('clock frozen'), () => {});
+    };
+    setInterval(watch, 2000);
+    // (`raxAudio()` in the console or through acin_app: is the mixer alive, and what has it had to fix.)
+    try { window.raxAudio = () => ({ state: a.state, time: a.currentTime, limiter: this.limiter?.constructor?.name || null, stopped: this.stopped || 0, recoveries: this.recoveries || [] }); } catch {}
+  }
+  recovered(why) {
+    (this.recoveries ||= []).push({ why, at: new Date().toISOString() });
+    if (this.recoveries.length > 20) this.recoveries.shift();
+    console.warn('RAX audio recovered:', why);
   }
   get ready() {
     return this.audio?.state === 'running' && this.audible();
