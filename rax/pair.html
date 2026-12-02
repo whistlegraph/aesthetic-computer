@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>Pair a screen · Rax</title>
+<title>Pair a screen · RAX</title>
 <style>
   /* One trip with hi.aesthetic.computer: the same KidLisp backdrop and card
      (system/backend/auth0-branding/login.css), topped with raxdocs' dark band
@@ -24,7 +24,23 @@
     width: min(100%, 440px); overflow: hidden; text-align: center; background: white;
     border: 4px solid var(--pink); border-radius: 20px; box-shadow: 0 18px 50px rgba(20, 10, 30, .45);
   }
-  h1 { margin: 0 calc(-1 * var(--pad)); padding: 14px 16px 10px; background: var(--rax); color: var(--rax-ink); font: normal 56px/1 Pixel, monospace; }
+  /* RA drifts through the rainbow. The X is an axis gizmo seen in perspective:
+     a conic gradient gives each arm a quadrant — Y green up-right, X red
+     down-right, Z blue down-left, the negative axes dim up-left. */
+  @keyframes rax-hue { to { background-position: 200% 0; } }
+  .ra {
+    background: linear-gradient(90deg, #ff4f4f, #ffb84f, #fff24f, #5dff5d, #4ff0ff, #6f7bff, #ff5ff0, #ff4f4f) 0 0 / 200% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: rax-hue 3s linear infinite;
+  }
+  .gizmo {
+    background: conic-gradient(at 50% 52%, #46ff46 0 90deg, #ff3a3a 90deg 180deg, #3a7bff 180deg 270deg, #5d6474 270deg 360deg);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .x-axis { color: #ff3a3a; } .y-axis { color: #46ff46; } .z-axis { color: #5b8cff; }
+  @media (prefers-reduced-motion: reduce) { .ra { animation: none; } }
+  h1 { margin: 0 calc(-1 * var(--pad)); padding: 16px 16px 12px; background: var(--rax); color: var(--rax-ink); font: normal 64px/1 Pixel, monospace; letter-spacing: .04em; }
+  h1 small { display: block; margin-top: 8px; font: normal 18px/1 Processing, system-ui, sans-serif; letter-spacing: .02em; }
   p { margin: 24px 0 0; font-size: 1.15rem; overflow-wrap: anywhere; }
   #number { font: normal 3.3rem/1.2 Pixel, monospace; letter-spacing: .08em; }
   label { display: block; margin-top: 20px; text-align: left; font-size: 1rem; }
@@ -44,7 +60,7 @@
   @media (max-width: 480px) { body { padding: 16px; } main { --pad: 20px; } }
 </style>
 <main>
-  <h1>Rax</h1>
+  <h1 aria-label="RAX, Random Access XYZ"><span class="ra">RA</span><span class="gizmo">X</span><small aria-hidden="true">Random Access <span class="x-axis">X</span><span class="y-axis">Y</span><span class="z-axis">Z</span></small></h1>
   <div role="status"><p id="say">Opening pairing…</p><p id="number" hidden></p></div>
   <label id="check" hidden>Code on your Rax screen
     <input inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}">
