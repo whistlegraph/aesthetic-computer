@@ -5072,12 +5072,12 @@ function step(now, xr) {
     // (A look given by hand, mouse or finger, shows as a turn the follow did not make.)
     if (moving || (followLook && (Math.abs(yaw - followLook.yaw) > 0.01 || Math.abs(pitch - followLook.pitch) > 0.01))) flownAt = now;
     followLook = null;
-    following = !!selfMember?.canTakeBody && !dock && !lockOn && !nearing && !query.has('film') && !held && !warp && now - flownAt > FOLLOW_AFTER_MS;
+    following = !addressVisit && !!selfMember?.canTakeBody && !dock && !lockOn && !nearing && !query.has('film') && !held && !warp && now - flownAt > FOLLOW_AFTER_MS;
     // The room is told, so the drone is brought along when the body goes to another room (server.mjs `follow`).
     if (followSaid?.ws !== ws || followSaid.on !== following) { followSaid = { ws, on: following }; send({ type: 'follow', on: following }); }
     const followed = following ? shownBody(ownBodySeat(), playback.tick ?? snapshot.tick, now).p : null;
     if (!followed?.alive) followFlight = null;
-    const idle = sheetOpen && !dock && !lockOn && !nearing && !film && !held && !typing() && !radial.open && !following && !inHeadset && !warp && now - inputAt > IDLE_MS;
+    const idle = !addressVisit && sheetOpen && !dock && !lockOn && !nearing && !film && !held && !typing() && !radial.open && !following && !inHeadset && !warp && now - inputAt > IDLE_MS;
     if (idle && selfMember && !selfMember.handle) {
       const inPlay = balls.filter(b => simNow - b.at < 4000 && Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0) > 0.3);
       spectatorShot = actionShot(snapshot, inPlay, canvas.width / Math.max(1, canvas.height));
@@ -5212,7 +5212,7 @@ function step(now, xr) {
         },
         elapsed * simulationRate,
         // 🌬️ The air where the eye is, in the world's metres at this moment.
-        weather && freecam.y >= 0 ? airAt(weather, freecam.x + (placeOf(room)?.x || 0), freecam.y, freecam.z + (placeOf(room)?.z || 0), Date.now() / 1000, { day: sun(skyPhase()) }) : null, // (no wind inside the planet)
+        !addressVisit && weather && freecam.y >= 0 ? airAt(weather, freecam.x + (placeOf(room)?.x || 0), freecam.y, freecam.z + (placeOf(room)?.z || 0), Date.now() / 1000, { day: sun(skyPhase()) }) : null, // (no wind inside the planet)
         // 🕳️ Under the land the planet is hollow (freecam.mjs); a floor of the tower, and a game's arena, are only floors.
         !aloft(room) && !scheme(),
       );

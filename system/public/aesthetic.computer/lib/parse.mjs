@@ -5,6 +5,7 @@
 import { isKidlispSource, decodeKidlispFromUrl } from "./kidlisp-url.mjs";
 import { checkPackMode } from "./pack-mode.mjs";
 import { entryMetadata } from "./site-metadata.mjs";
+import { raxAddress } from "./rax-address.mjs";
 import { legitimate } from "./params.mjs";
 
 // Legitimate query parameters: every name the ledger knows (lib/params.mjs).
@@ -112,6 +113,14 @@ function parse(text, location = self?.location) {
   // Whistlegraph codes retain their stable identity when opened from the prompt or URL.
   if (/^(?:wg|ww)[a-z]{5,12}$/i.test(text)) text = "ww~" + text;
   
+  // A printed world address can also be opened directly, including its AC view flags.
+  if (text.includes(",") && !text.startsWith("prompt~")) {
+    const q = text.indexOf("?");
+    const line = (q < 0 ? text : text.slice(0, q)).replace(/~/g, " ").replace(/%40/ig, "@").replace(/%2c/ig, ",");
+    const pin = raxAddress(line.replace(/^rax /, ""));
+    if (pin?.point) text = "prompt~" + pin.room + "@" + [pin.point.x, pin.point.y, pin.point.z].join(",") + "~!autorun" + (q < 0 ? "" : text.slice(q));
+  }
+
   // 🚨 Special case for prompt~ slugs - ALWAYS route to prompt piece
   // This prevents prompt~(wipe blue) from being treated as kidlisp function call
   if (text.startsWith("prompt~")) {
