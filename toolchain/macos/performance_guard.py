@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Local macOS pressure sampling and admission. Standard library only."""
+import contextlib
 import datetime
 import fcntl
 import json
@@ -20,7 +21,15 @@ STATE = Path.home() / ".local/share/slab/performance"
 FLOOR = 20 * 1024**3
 INTERVAL = 30
 MAX_LOG = 5 * 1024**2
-VERSION = "2026-11-06.1"
+VERSION = "2026-12-02.1"
+# Menu Band stamps every note and drum hit here (MenuBandBeatBus, ~2 Hz).
+BEAT = Path.home() / ".local/share/slab/wallpaper/beat.json"
+# A pause longer than this between hits counts as stopped, not playing.
+PLAY_IDLE = 60
+# Agents deferred here get an inbox tap when their reason clears.
+WAITING = "waiting.json"
+WAIT_TTL = 6 * 3600
+SESSION_SHAPE = re.compile(r"[A-Za-z0-9._-]{1,180}")
 
 
 def run(args, timeout=2):
@@ -108,19 +117,129 @@ def playback_active(rows=None):
     if rows is None:
         result = subprocess.run(["/bin/ps", "-A", "-o", "comm="],
                                 capture_output=True, text=True, timeout=2, check=True)
-        return any(Path(line.strip()).name == "MenuBand" for line in result.stdout.splitlines())
-    return any(Path(row["executable"]).name == "MenuBand" for row in rows)
+        running = any(Path(line.strip()).name == "MenuBand" for line in result.stdout.splitlines())
+    else:
+        running = any(Path(row["executable"]).name == "MenuBand" for row in rows)
+    return running and menu_band_sounding()
+
+
+def menu_band_sounding(now=None):
+    """An open but silent Menu Band is paused, not playing. Without a beat
+    stamp (a sandboxed build cannot write one) keep protecting."""
+    at = read_json(BEAT).get("beatAt")
+    if not isinstance(at, (int, float)) or not math.isfinite(at):
+        return True
+    return (time.time() if now is None else now) - at < PLAY_IDLE
+
+
+def waiter_id(env=None):
+    env = os.environ if env is None else env
+    for key in ("AC_GUARD_NOTIFY_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+        value = env.get(key, "")
+        if SESSION_SHAPE.fullmatch(value):
+            return value
+    return None
+
+
+@contextlib.contextmanager
+def waiting_lock():
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "waiting.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def remember_waiter(operation, reasons):
+    """Note which agent session was turned away, and why, so the sampler can
+    tap it when that reason clears instead of the agent polling or asking."""
+    session = waiter_id()
+    if not session:
+        return
+    try:
+        with waiting_lock():
+            waiting = read_json(STATE / WAITING)
+            waiting[session] = {"operation": str(operation)[:200], "cwd": os.getcwd(),
+                                "reasons": list(reasons), "since": time.time()}
+            atomic(STATE / WAITING, json.dumps(waiting) + "\n")
+    except OSError:
+        pass
+
+
+def node_binary():
+    found = shutil.which("node")
+    if found:
+        return found
+    for candidate in (Path.home() / ".local/share/fnm/aliases/default/bin/node",
+                      Path("/opt/homebrew/bin/node"), Path("/usr/local/bin/node")):
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def repo_root():
+    marker = HERE / "repo-path"
+    if marker.exists():
+        return Path(marker.read_text().strip())
+    return HERE.parent.parent
+
+
+def deliver_tap(session, text):
+    node, script = node_binary(), repo_root() / "slab/bin/prox-inbox.mjs"
+    if not node or not script.exists():
+        return False
+    host = os.uname().nodename.split(".")[0].lower()
+    try:
+        result = subprocess.run([node, str(script), "deliver", session, "--from", f"{host}:performance-guard",
+                                 "--text", text], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def tap_waiters(current, now=None):
+    """Tap each deferred agent once the reason it was turned away for is gone.
+    Whatever still stands is named, so it can tell the user instead of retrying blind."""
+    if not (STATE / WAITING).exists():
+        return
+    now = time.time() if now is None else now
+    with waiting_lock():
+        waiting, keep = read_json(STATE / WAITING), {}
+        for session, entry in waiting.items():
+            if not isinstance(entry, dict) or not SESSION_SHAPE.fullmatch(session):
+                continue
+            since = entry.get("since", 0)
+            if not isinstance(since, (int, float)) or now - since > WAIT_TTL:
+                continue
+            reasons = [r for r in entry.get("reasons", []) if isinstance(r, str)]
+            if any(r in current for r in reasons):
+                keep[session] = entry
+                continue
+            cleared = "Menu Band stopped playing" if reasons == ["playback"] else \
+                f"{'+'.join(reasons) or 'pressure'} cleared"
+            text = (f"AC performance guard: {cleared}. You can retry `{entry.get('operation', 'work')}`"
+                    f" in {entry.get('cwd', '?')}.")
+            if current:
+                text += f" Still standing: {'+'.join(current)}; the guard will defer that again."
+            if not deliver_tap(session, text):
+                keep[session] = entry
+        if keep:
+            atomic(STATE / WAITING, json.dumps(keep) + "\n")
+        else:
+            (STATE / WAITING).unlink(missing_ok=True)
 
 
 def admit(operation, destination=None):
     # Pressure overrides must not silently disable the user's playback policy.
     # Menu Band's own updater is the exception: the user asked for the update,
     # and it restarts Menu Band anyway, so protecting its playback is moot.
+    tap = " This session gets an inbox message when it clears." if waiter_id() else ""
     try:
         if playback_active() and os.environ.get("MENUBAND_UPDATE") != "1":
-            print(f"AC performance guard: deferred {operation}: Menu Band playback protection. "
+            remember_waiter(operation, ["playback"])
+            print(f"AC performance guard: deferred {operation}: Menu Band playback protection "
+                  f"(a hit in the last {PLAY_IDLE} s). "
                   "Use ac-render for a fleet FFmpeg job, or a suitable remote build/compute host. "
-                  "Exit 75; nothing launched.", file=sys.stderr)
+                  f"Exit 75; nothing launched.{tap}", file=sys.stderr)
             return 75
     except (OSError, subprocess.SubprocessError):
         print("AC performance guard: cannot verify playback state; nothing launched.", file=sys.stderr)
@@ -140,12 +259,14 @@ def admit(operation, destination=None):
                         if r not in ("disk", "load", "memory", "playback") and r not in reasons]
         if not reasons:
             return 0
+        remember_waiter(operation, reasons)
         detail = (f"{'+'.join(reasons)} pressure; {m['disk_free_bytes']/1024**3:.1f} GiB free "
                   f"(20 GiB reserve), memory available {m['free_pct']}%, load {m['load1']:.2f}")
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         detail = f"cannot verify host headroom ({error})"
+        remember_waiter(operation, ["measurement"])
     print(f"AC performance guard: deferred {operation}: {detail}. "
-          "Wait for recovery or use a compute host. Exit 75; nothing launched.", file=sys.stderr)
+          f"Wait for recovery or use a compute host. Exit 75; nothing launched.{tap}", file=sys.stderr)
     return 75
 
 
@@ -365,6 +486,10 @@ def sample(repair=False):
         else:
             (STATE / "pressure-active").unlink(missing_ok=True)
         atomic(STATE / "latest.json", json.dumps(m) + "\n")
+        try:
+            tap_waiters(reasons)
+        except (OSError, ValueError) as error:
+            print(f"AC performance guard: waiter tap failed: {error}", file=sys.stderr)
         keys = ("version", "revision", "timestamp", "load1", "cores", "free_pct", "disk_free_bytes", "processes", "codex", "node",
                 "swift_builds", "caddy", "caddy_repaired", "swapout_pages_delta", "playback", "pressure", "reason")
         text = "\n".join(f"{k}={m[k]}" for k in keys)

@@ -23,6 +23,13 @@ class GuardTests(unittest.TestCase):
         self.patcher = patch.object(guard, "STATE", self.state)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        beat = patch.object(guard, "BEAT", self.state / "beat.json")
+        beat.start()
+        self.addCleanup(beat.stop)
+        # Never tap a real inbox from a test, and never inherit this shell's session.
+        env = patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": "", "AC_GUARD_NOTIFY_SESSION": ""})
+        env.start()
+        self.addCleanup(env.stop)
         self.healthy = dict(cores=6, free_pct=60, load1=2, disk_free_bytes=40 * 1024**3,
                             disk_floor_bytes=guard.FLOOR, boot="boot-1", swapusage="0")
 
@@ -51,6 +58,48 @@ class GuardTests(unittest.TestCase):
         guard.atomic(self.state / "latest.json", json.dumps(dict(epoch=time.time(), boot="boot-1", reasons=["playback"])))
         with patch.object(guard.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "/bin/zsh\n")):
             self.assertEqual(self.check(), 0)
+
+    def test_open_but_silent_menu_band_is_paused(self):
+        guard.atomic(self.state / "playback.json", '{"mode":"auto"}')
+        menu_band = [{"executable": "/Applications/Menu Band.app/Contents/MacOS/MenuBand"}]
+        guard.atomic(self.state / "beat.json", json.dumps({"beatAt": time.time() - 5}))
+        self.assertTrue(guard.playback_active(menu_band))
+        guard.atomic(self.state / "beat.json", json.dumps({"beatAt": time.time() - guard.PLAY_IDLE - 1}))
+        self.assertFalse(guard.playback_active(menu_band))
+        guard.atomic(self.state / "beat.json", '{"beatAt": "soon"}')
+        self.assertTrue(guard.playback_active(menu_band), "an unreadable stamp keeps protecting")
+
+    def test_deferred_session_is_tapped_once_its_reason_clears(self):
+        guard.atomic(self.state / "playback.json", '{"mode":"on"}')
+        with patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "abc-123"}):
+            self.assertEqual(self.check(), 75)
+        waiting = json.loads((self.state / "waiting.json").read_text())
+        self.assertEqual(waiting["abc-123"]["reasons"], ["playback"])
+        with patch.object(guard, "deliver_tap", return_value=True) as tap:
+            guard.tap_waiters(["playback", "disk"])
+            tap.assert_not_called()
+            guard.tap_waiters(["disk"])
+            tap.assert_called_once()
+            session, text = tap.call_args.args
+            self.assertEqual(session, "abc-123")
+            self.assertIn("Menu Band stopped playing", text)
+            self.assertIn("Still standing: disk", text)
+        self.assertFalse((self.state / "waiting.json").exists())
+
+    def test_failed_tap_retries_and_stale_waiters_expire(self):
+        guard.atomic(self.state / "waiting.json", json.dumps({
+            "fresh": {"operation": "swift build", "cwd": "/x", "reasons": ["disk"], "since": time.time()},
+            "old": {"operation": "swift build", "cwd": "/x", "reasons": ["disk"], "since": time.time() - guard.WAIT_TTL - 1},
+            "../escape": {"reasons": [], "since": time.time()}}))
+        with patch.object(guard, "deliver_tap", return_value=False) as tap:
+            guard.tap_waiters([])
+            self.assertEqual([c.args[0] for c in tap.call_args_list], ["fresh"])
+        self.assertEqual(list(json.loads((self.state / "waiting.json").read_text())), ["fresh"])
+
+    def test_no_session_id_records_nothing(self):
+        guard.atomic(self.state / "playback.json", '{"mode":"on"}')
+        self.assertEqual(self.check(), 75)
+        self.assertFalse((self.state / "waiting.json").exists())
 
     def test_playback_probe_failure_defers(self):
         guard.atomic(self.state / "playback.json", '{"mode":"auto"}')

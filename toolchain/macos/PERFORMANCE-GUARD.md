@@ -26,12 +26,22 @@ ac-render --input src=/path/source.wav --output /path/result.wav -- \
   -i @input:src -ar 48000 -c:a pcm_s16le @output
 ```
 
-`auto` protects whenever the MenuBand process is running, including between
-notes; it does not inspect microphone input or collect playing activity. `on`
+`auto` protects while the MenuBand process is running and has struck a note or
+drum in the last 60 s, read from the `beatAt` stamp Menu Band already writes to
+`~/.local/share/slab/wallpaper/beat.json`. Open but silent counts as paused.
+Without a readable stamp (a sandboxed build) it protects whenever MenuBand
+runs. It does not inspect microphone input. `on`
 protects unconditionally; `off` restores ordinary pressure checks. The default
 on other hosts is `off`. Each admission checks fresh process state. The sampler
 also publishes `playback` pressure to stop local fleet workers accepting jobs.
 Playback alone creates no incident log or pressure notification.
+
+A deferred agent session (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, or an
+explicit `AC_GUARD_NOTIFY_SESSION`) is noted in `waiting.json` with its reasons.
+When the sampler finds those reasons gone, it queues one prox inbox message to
+that session (`slab/bin/prox-inbox.mjs deliver`) naming the operation and any
+pressure still standing. Undelivered taps retry each sample; entries expire
+after six hours.
 
 The optional installer preserves existing `ffmpeg` and `demucs` entrypoints as
 `*.before-ac-guard`. Their PATH shims refuse local jobs during playback, exiting
