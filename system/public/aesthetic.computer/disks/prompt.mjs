@@ -7855,8 +7855,7 @@ function sim($) {
 
   // 🔍 Sync autocomplete skipHistory and skipEnter flags with TextInput.
   // Arrows always drive the dropdown when it's open. Enter is only hijacked
-  // for explicit triggers (@ / $ / # / !) or once the user has arrowed into
-  // a universal-search result — so typing a command + Enter still RUNS it.
+  // once the user has arrowed into a row — typing + Enter still RUNS it.
   promptSound = $.sound;
   // Keep the dropdown's dots moving while results are still on their way.
   // Rows on their way in are told their beat here and painted as they draw.
@@ -7868,8 +7867,8 @@ function sim($) {
     const filter = inFilterMode($); // partial query → filter list owns arrows
     const acVisible = !!(ac?.visible && ac.items.length > 0);
     const acActive = filter && acVisible; // list is shown + captures arrows
-    const lockEnter =
-      acActive && (ac.activeTrigger !== "" || ac.navigated);
+    // Enter runs what's typed; only an arrowed-into row takes it over.
+    const lockEnter = acActive && ac.navigated;
     // In filter mode the arrows drive the list, never history; when empty or on
     // an exact history match, history takes them back.
     $.system.prompt.input.skipHistory = filter;
@@ -8833,15 +8832,12 @@ function act({
       needsPaint();
       return; // Consume event
     }
-    // Tab or Enter to complete. Tab always completes the top result. Enter
-    // completes for explicit triggers (@ $ # !) or after the user arrowed
-    // into universal results — otherwise Enter falls through and RUNS the
-    // typed command (the prompt stays a command line first).
-    const universalNoNav =
-      handleAutocomplete.activeTrigger === "" && !handleAutocomplete.navigated;
+    // Tab completes the top result. Enter only completes a row the user
+    // arrowed into; otherwise it falls through and RUNS exactly what's typed,
+    // so short commands and prefixes ($co, @je, pai) never get autofilled.
     const completeKey =
       e.is("keyboard:down:tab") ||
-      (e.is("keyboard:down:enter") && !universalNoNav);
+      (e.is("keyboard:down:enter") && handleAutocomplete.navigated);
     if (completeKey && handleAutocomplete.selected) {
       // Message rows (chat/mood) open full screen instead of completing text.
       if (openMessageFromSelection(api, handleAutocomplete.selected)) {
