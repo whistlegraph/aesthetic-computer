@@ -1,9 +1,7 @@
-Press Shift+6 for the jam wall: a full-screen lava-lamp visualizer with melody on the left and drums on the right. Escape brings the menu bar back.
+Ocarina: switch the instrument from Piano to Ocarina and the menu bar holds a blue vessel flute with five buttons, L R A Y X. The switch now shows a picture of each.
 
-Drums now duck the other voices like a sidechain, on keyboard kicks and on TrackDrum strikes alike. Space holds a mode while pressed: reverse by default, or a hammer that re-strikes held notes, with the left and right arrows switching between them mid-hold.
+A cleaner instrument panel: the AC Grand Piano and AC Whistle sit on cells 1 and 79 as a small ` tab, the same backtick you type to reach them.
 
-New instruments: the AC Whistle (program 79) breathes as one voice across held notes, and the backtick and tilde prefixes reach Menu Band's own instruments, from the AC Grand Piano to Fluoddity and the Composite shimmer. A cc drum kit and an Electro kit join the sampled kits, and the TrackDrum kit is laid out for the hand.
+Recording: a red mic beside REC shows the mic is on the take, headsets with separate mic and earcups record the voice properly, and the monitored voice comes through fuller with a gentle leveler.
 
-The singer keeps prepared takes across stops and relaunches, shows one-word captions, and sings a chord-aware choir under every line. Takes back themselves up to your handle, and a collection .mbscore opens to its track list.
-
-Audio stays up when an interface resets or its clock faults: the engine rebuilds once, buffers resize with output stopped, and the microphone is an explicit toggle that is never switched on for you. The pitch wheel reaches two octaves either way on every voice, and opening the app from Finder now shows it.
+The popover closes cleanly on macOS 27, keys respond faster, and settings are grouped into sections.
