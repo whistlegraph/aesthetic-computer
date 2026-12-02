@@ -2615,10 +2615,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let original = Paths.terminalBirthOriginalFile
         let script: String, key: String
         if state.themeByStatus {
-            let p = Self.statusDecor(for: .blank, dark: effectiveDark()).palette.readable
+            let dark = effectiveDark()
+            let p = Self.statusDecor(for: .blank, dark: dark).palette.readable
             guard let bg = p.bg, let text = p.text, let bold = p.bold, let cursor = p.cursor,
                   let url = try? TerminalReadability.writeProfile(in:
-                      URL(fileURLWithPath: "\(Paths.slabHome)/terminal")) else { return }
+                      URL(fileURLWithPath: "\(Paths.slabHome)/terminal"), dark: dark) else { return }
             key = "\(bg)|\(text)|\(bold)|\(cursor)"
             script = TerminalReadability.birthScript(profileURL: url, bg: bg, text: text, bold: bold, cursor: cursor)
         } else {
@@ -2897,7 +2898,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let readableURL: URL
         do {
             readableURL = try TerminalReadability.writeProfile(in:
-                URL(fileURLWithPath: "\(Paths.slabHome)/terminal"))
+                URL(fileURLWithPath: "\(Paths.slabHome)/terminal"), dark: effectiveDark())
         } catch {
             lastTerminalDecor.removeAll()
             NSLog("Slab readable profile failed: %@", error.localizedDescription)
@@ -2938,7 +2939,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let escTty = esc(a.tty)
             tm.append("          if ttyName ends with \"\(escTty)\" then")
             tm.append("            set _slabMigrated to false")
-            tm.append("            if name of current settings of t is not \"\(TerminalReadability.profileName)\" then")
+            tm.append("            if name of current settings of t does not start with \"\(TerminalReadability.profileFamily)\" then")
             tm.append("              set _slabOldFont to font name of current settings of t")
             tm.append("              set _slabOldSize to font size of current settings of t")
             tm.append("              set current settings of t to slabSS")
@@ -2995,7 +2996,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? tmScript.write(toFile: "/tmp/slab-decor-terminal.scpt",
                                 atomically: true, encoding: .utf8)
             dlog("wrote /tmp/slab-decor-*.scpt iterm=\(itermInstalled) "
-                + "readable=\(TerminalReadability.profileName)")
+                + "readable=\(readableURL.lastPathComponent)")
         }
         // Terminal profile assignment can mutate font and character rows. Run
         // it on the same serial queue as tile font normalization so a heartbeat

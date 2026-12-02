@@ -145,6 +145,22 @@ precondition(profile["CursorType"] as? Int == 2)
 _ = try TerminalReadability.writeProfile(in: directory)
 let repeatedData = try Data(contentsOf: url)
 precondition(repeatedData == data)
+// The stored palette is what a window shows before Slab paints its tab:
+// Claude Code's message bar (BrightBlack / White) must read on each birth page.
+for dark in [false, true] {
+    let u = try TerminalReadability.writeProfile(in: directory, dark: dark)
+    precondition(u.lastPathComponent == TerminalReadability.profileName(dark: dark) + ".terminal")
+    let p = try PropertyListSerialization.propertyList(from: Data(contentsOf: u), format: nil) as! [String: Any]
+    func color(_ k: String) -> TerminalReadability.RGB {
+        let c = try! NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: p[k] as! Data)!.usingColorSpace(.genericRGB)!
+        return (Int((c.redComponent*65535).rounded()), Int((c.greenComponent*65535).rounded()), Int((c.blueComponent*65535).rounded()))
+    }
+    let bar = color(dark ? "ANSIBrightBlackColor" : "ANSIWhiteColor")
+    for ink in ["TextColor", dark ? "ANSIWhiteColor" : "ANSIBlackColor"] {
+        precondition(TerminalReadability.contrast(color(ink), bar) >= 4.3, "Birth profile dark=\(dark): \(ink) unreadable on the message bar")
+    }
+}
+print("PASS birth profiles: message bar text readable on dark and light pages")
 let script = "tell application \"Terminal\"\n" + TerminalReadability.bootstrapScript(profileURL: url) + "\nend tell"
 try script.write(to: directory.appendingPathComponent("bootstrap.applescript"), atomically: true, encoding: .utf8)
 print("PASS \(checks) palettes: text ≥7:1, bold/ANSI ink ≥4.5:1, text on ANSI bars ≥4.3:1 (worst \(String(format: "%.2f", worstBar))), cursor ≥3:1; seven distinct rainbow hues")

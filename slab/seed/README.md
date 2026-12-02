@@ -11,8 +11,9 @@ The extended 256-color cube and truecolor remain app-owned: Terminal has no
 per-character contrast floor for them or faint text. iTerm2 uses its native
 per-character minimum contrast.
 
-The menubar imports `Slab-Rainbow-v2` once and applies colors independently to
-each tab. It closes only the import's own temporary window; running sessions
+The menubar imports `Slab-Rainbow-v3-dark` or `-light` once, matching the
+seat, so a window opens with ANSI swatches made for its page. It then applies
+colors independently to each tab. It closes only the import's own temporary window; running sessions
 are preserved. Reinstalling the menubar updates live tabs without reseeding or
 quitting Terminal.
 

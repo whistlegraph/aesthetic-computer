@@ -4,7 +4,13 @@ import AppKit
 /// truecolor text remains app-owned (and must use the right light/dark theme).
 enum TerminalReadability {
     typealias RGB = (Int, Int, Int)
-    static let profileName = "Slab-Rainbow-v2"
+    /// One profile per appearance. A window is born on it before Slab can
+    /// send the tab its OSC 4 palette, so its stored swatches must already
+    /// suit the page it opens on: a white-page palette on a black birth page
+    /// set Claude Code's message bars and their words in the same grey.
+    static let profileFamily = "Slab-Rainbow"
+    static func profileName(dark: Bool) -> String { "\(profileFamily)-v3-\(dark ? "dark" : "light")" }
+    static func birthBackground(dark: Bool) -> RGB { dark ? (0, 0, 0) : (65535, 65535, 65535) }
 
     /// Codex caches its input/history backgrounds at startup. Keep the page
     /// and ink in that appearance as status hues change, even if the seat flips.
@@ -148,18 +154,21 @@ enum TerminalReadability {
         return blend(high)
     }
 
-    static func writeProfile(in directory: URL) throws -> URL {
+    static func writeProfile(in directory: URL, dark: Bool = false) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent("\(profileName).terminal")
+        let name = profileName(dark: dark), page = birthBackground(dark: dark)
+        let url = directory.appendingPathComponent("\(name).terminal")
         var profile: [String: Any] = [
-            "name": profileName, "type": "Window Settings", "ProfileCurrentVersion": 2.09,
+            "name": name, "type": "Window Settings", "ProfileCurrentVersion": 2.09,
             "DisableANSIColor": false, "UseBoldFonts": true, "UseBrightBold": false,
             "FontAntialias": true, "CursorType": 2, "warnOnShellCloseAction": 2,
             "ShowActiveProcessInTitle": false, "ShowRepresentedURLInTitle": false,
             "ShowDimensionsInTitle": false, "ShowShellCommandInTitle": false,
             "ShowTTYNameInTitle": false, "ShowWindowSettingsNameInTitle": false,
         ]
-        for (name, color) in zip(ansiNames, ansi(on: (65535, 65535, 65535))) {
+        profile["BackgroundColor"] = try archive(page)
+        profile["TextColor"] = try archive(birthBackground(dark: !dark))
+        for (name, color) in zip(ansiNames, ansi(on: page)) {
             profile["ANSI\(name)Color"] = try archive(color)
         }
         let data = try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
@@ -171,6 +180,7 @@ enum TerminalReadability {
     /// Terminal opens a shell when importing; close only that owned window.
     /// Each real tab then gets its own color overrides, independent of its peers.
     static func bootstrapScript(profileURL: URL) -> String {
+        let profileName = profileURL.deletingPathExtension().lastPathComponent
         let path = profileURL.path.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return """
@@ -218,6 +228,7 @@ enum TerminalReadability {
     /// (default, startup; one per line) or nothing when it already held both.
     static func birthScript(profileURL: URL, bg: RGB, text: RGB, bold: RGB, cursor: RGB) -> String {
         func rgb(_ c: RGB) -> String { "{\(c.0), \(c.1), \(c.2)}" }
+        let profileName = profileURL.deletingPathExtension().lastPathComponent
         return """
         if application "Terminal" is not running then return "absent"
         tell application "Terminal"
