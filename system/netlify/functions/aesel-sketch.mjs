@@ -16,7 +16,7 @@ import { respond } from "../../backend/http.mjs";
 import { handler as storeKidlisp } from "./store-kidlisp.mjs";
 import { logPrompt } from "./prompt-log.mjs";
 import { freshenFeed } from "../../backend/mime-feed-engine.mjs";
-import { safe, musical, tuned, share, streamFrom } from "./sketch-lib.mjs";
+import { safe, musical, tuned, share, streamFrom, glyphAction } from "./sketch-lib.mjs";
 import { drawSketch } from "../../backend/aesel-sketch.mjs";
 import { checkBudget, recordUsage } from "../../backend/ai-budget.mjs";
 import { usageBraincells } from "../../backend/easel-paid-credits.mjs";
@@ -96,7 +96,7 @@ async function settle(db, word, { program, skip }) {
     [r, g, b, a !== undefined ? (a <= 1 ? Math.round(a * 255) : a) : null].filter((v) => v !== null).join(" "));
   program = tuned(word, program); // never silent: a missing tune is the word's own
   let code = null;
-  const source = `; ${word}\n${program}`;
+  const source = `; ${word}\n${program}${glyphAction(word)}`;
   if (program && safe(program)) {
     const stored = await storeKidlisp({ httpMethod: "POST", headers: {}, body: JSON.stringify({ source }) });
     const body = typeof stored.body === "string" ? JSON.parse(stored.body) : stored.body;
@@ -152,7 +152,7 @@ export async function handler(event) {
 
   const query = event.queryStringParameters || {};
   const word = (query.word || "").trim().toLowerCase().replace(/\s+/g, " ");
-  if (!/^[a-z][a-z' -]{1,30}$/.test(word) || word.split(" ").length > 3) return respond(200, { skip: true });
+  if (!glyphAction(word) && (!/^[a-z][a-z' -]{1,30}$/.test(word) || word.split(" ").length > 3)) return respond(200, { skip: true });
 
   let database;
   try {
@@ -171,11 +171,13 @@ export async function handler(event) {
       const source =
         cached.source ||
         (await db.collection("kidlisp").findOne({ code: cached.code }, { projection: { source: 1 } }))?.source;
-      const program = source?.replace(/^;.*\n/, "");
+      const action = glyphAction(word);
+      const hasAction = !action || !!source?.endsWith(action);
+      const program = (action && hasAction ? source.slice(0, -action.length) : source)?.replace(/^;.*\n/, "");
       // Older drawings meet today's rules or get drawn again.
       if (!source || safe(program)) {
         if (musical(program || "")) {
-          if ((cached.v || 1) >= DRAWN) return answer({ code: cached.code, source });
+          if (hasAction && (cached.v || 1) >= DRAWN) return answer({ code: cached.code, source });
           old = { code: cached.code, source };
         } else silent = program || null;
       }

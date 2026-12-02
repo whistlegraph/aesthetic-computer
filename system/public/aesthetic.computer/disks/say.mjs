@@ -25,6 +25,9 @@
   to get just Jeffrey's archive.
 #endregion */
 
+import { voiceMoods } from "../lib/voice-moods.mjs";
+
+let mood;
 let text = "";
 let lastSpoken = "";
 let status = "idle"; // idle, speaking, error
@@ -45,7 +48,8 @@ function boot({ params, colon }) {
   if (colon) {
     const parts = Array.isArray(colon) ? colon : [colon];
     for (const part of parts) {
-      if (part === "google") provider = "google";
+      if (Object.hasOwn(voiceMoods, part) && part !== "scream") mood = part;
+      else if (part === "google") provider = "google";
       else if (part === "openai") provider = "openai";
       else if (part === "eleven") provider = "eleven";
       else if (part === "jeffrey") provider = "jeffrey";
@@ -119,6 +123,7 @@ function act({ event: e, speak }) {
     speak(text, voice, "cloud", {
       volume: 1,
       provider,
+      ...(provider === "jeffrey" && (mood || scream) ? { mood: scream ? "scream" : mood, tag: "say" } : {}),
       instructions,
       scream,
     });

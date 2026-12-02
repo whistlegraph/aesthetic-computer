@@ -5,8 +5,20 @@
 
 // Generated code runs in visitors' browsers: drawing and a tune, no
 // navigation, no mic, no links.
+import { voiceMoods } from "../../public/aesthetic.computer/lib/voice-moods.mjs";
+
+// Only this fixed tap action is added to a generated drawing. Model output
+// itself still goes through the drawing-only validator.
+export function glyphAction(word) {
+  const match = /^(\w+) (letter|number) ([a-z0-9])$/.exec(word);
+  if (!match || !Object.hasOwn(voiceMoods, match[1])) return "";
+  const [, mood, kind, glyph] = match;
+  if ((kind === "number") !== /^\d$/.test(glyph)) return "";
+  return '\n(tap (speak "' + glyph.toUpperCase() + '" "' + mood + '" "' + kind + '"))';
+}
+
 export const DENY = new Set(("hop jump embed paste stamp painting steal putback source cache mic amplitude speaker " +
-  "overtone tap delay debug log label bake die write say sample stample").split(" "));
+  "overtone tap delay debug log label bake die write say speak sample stample").split(" "));
 
 // A tune is a `melody` (or `clock`) line. Both play on the synced AC clock:
 // one plain note is one second of UTC, and the loop position is the absolute

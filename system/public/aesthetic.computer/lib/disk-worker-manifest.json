@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.72de9fbac73d.mjs",
-  "sha256": "72de9fbac73db0c799529fe758c0c66ae5860e04742d68416fcb807d8931b48e",
-  "bytes": 2005670,
-  "sourceSha256": "02102e9bc4a4775775777b2f1d08b229ff21b96f4550f5b5b946b25dbc24aa34",
+  "filename": "disk.worker.1fe968c904ad.mjs",
+  "sha256": "1fe968c904adb7dc768557e7339da840cefa82fc93e1370d0bd292e06474b2ea",
+  "bytes": 2007718,
+  "sourceSha256": "4be475d75c089853b42c0a5665ce0de7f77f612f4d6e4fd7616e22882898b804",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",
@@ -81,6 +81,7 @@
     "public/aesthetic.computer/lib/ticker.mjs",
     "public/aesthetic.computer/lib/type.mjs",
     "public/aesthetic.computer/lib/ui.mjs",
+    "public/aesthetic.computer/lib/voice-moods.mjs",
     "public/aesthetic.computer/systems/nopaint.mjs",
     "public/aesthetic.computer/systems/prompt-system.mjs",
     "public/aesthetic.computer/systems/world.mjs"

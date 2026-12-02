@@ -411,7 +411,7 @@ let youtubeModalVideoId = null; // Current video in modal
 // marketing/klokkentales/SCORE.md). One message plays at a time; the word
 // being spoken lights up. Word i in the server's timing table is displayed
 // token i, so the highlight is an index lookup, not a text match.
-const VOX_HANDLE = "prutti";
+const VOX_HANDLES = new Set(["prutti", "jeffrey"]);
 const VOX_CHIP_GAP = 4;
 const VOX_ICON_W = 8; // Cone in cols 0–3, then two waves at cols 5 and 7.
 const VOX_HIT_PAD = 2; // Grab room around the glyph — it is a touch target.
@@ -431,7 +431,7 @@ function voxable(message) {
   return (
     !message.deleted &&
     message.id &&
-    (message.from || "").replace(/^@/, "").toLowerCase() === VOX_HANDLE
+    VOX_HANDLES.has((message.from || "").replace(/^@/, "").toLowerCase())
   );
 }
 

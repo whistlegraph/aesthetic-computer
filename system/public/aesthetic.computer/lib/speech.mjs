@@ -118,7 +118,10 @@ function speak(words, voice, mode = "local", opts = {}) {
     synth.speak(utterance);
   } else if (mode === "cloud") {
     const instTag = opts.instructions ? `:${opts.instructions.slice(0, 32)}` : "";
-    const label = `speech:${voice}:${opts.provider || "openai"}${instTag} - ${words}`;
+    const sampleMode = opts.mood !== undefined || opts.tag !== undefined || opts.glyph === true;
+    const provider = opts.provider || (sampleMode ? "jeffrey" : "openai");
+    const delivery = sampleMode ? JSON.stringify([opts.mood ?? "plain", !!opts.glyph]) : opts.scream ? ":scream" : "";
+    const label = `speech:${voice}:${provider}${instTag}${delivery} - ${words}`;
 
     // For preload-only mode, return a promise that resolves when cached
     let preloadResolve = null;
@@ -240,7 +243,7 @@ function speak(words, voice, mode = "local", opts = {}) {
         return existingPromise;
       }
       // Wait for existing fetch to complete, then play
-      existingPromise.then(() => play());
+      existingPromise.then(result => { if (result) play(); });
       return;
     }
 
@@ -248,10 +251,15 @@ function speak(words, voice, mode = "local", opts = {}) {
     const payload = {
       from: words,
       voice: voice,
-      provider: opts.provider || "openai", // "openai" (default) or "google"
+      provider, // "openai" (default) or "google"
       bust: needsBust, // Force regenerate on server if marked
     };
 
+    if (sampleMode) {
+      payload.mood = opts.mood ?? "plain";
+      payload.tag = opts.tag ?? "say";
+      payload.glyph = opts.glyph === true;
+    }
     if (opts.instructions) payload.instructions = opts.instructions;
     if (opts.scream) payload.scream = true;
     if (opts.requestId) payload.requestId = opts.requestId;
@@ -265,7 +273,7 @@ function speak(words, voice, mode = "local", opts = {}) {
 
     async function fetchSpeech(retryCount = 0) {
       const controller = new AbortController();
-      const timeoutMs = opts.provider === "prutti" ? 120000 : 15000;
+      const timeoutMs = opts.provider === "prutti" || sampleMode ? 120000 : 15000;
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
       const host = ``; //window.acDEBUG
       // ? `` // Just use current host, via `netlify.toml`.
@@ -312,7 +320,8 @@ function speak(words, voice, mode = "local", opts = {}) {
             } else {
               console.error("🗣️ Max retries reached for:", label);
               pendingFetches.delete(label);
-              fetchResolve(null); // Resolve with null on failure
+              fetchResolve(null);
+            preloadResolve?.(null); // Resolve with null on failure
               window.acSEND({
                 type: "speech:error",
                 content: { status: res.status, provider: opts.provider || "openai" },
@@ -330,7 +339,8 @@ function speak(words, voice, mode = "local", opts = {}) {
           } else {
             console.error("🗣️ Giving up on:", label, "after", retryCount, "retries");
             pendingFetches.delete(label);
-            fetchResolve(null); // Resolve with null on failure
+            fetchResolve(null);
+            preloadResolve?.(null); // Resolve with null on failure
             window.acSEND({
               type: "speech:error",
               content: { status: 0, provider: opts.provider || "openai" },

@@ -22,6 +22,8 @@ KidLisp essentials:
 - Motion: \`(spin 1)\` rotates, \`(scroll dx dy)\` shifts, \`(zoom 1.01)\`; these leave trails. \`(repeat 5 i expr...)\` loops with i = 0..4.
 - Size everything from \`(min w h)\` and inline it in every call, so the drawing fits any screen. Never \`def\` a size: def binds once and freezes.
 
+For a request like "whisper letter s" or "curious number 8", draw the actual requested glyph large, using strokes and shapes. Give its movement the named mood. AC adds the spoken sample on tap.
+
 The tune:
 - Exactly one \`(melody "...")\` line. It plays on the shared UTC clock: one plain note lasts one second, and the loop runs from absolute time, so everyone who types the word hears the same note at the same moment. \`1s\`, \`2s...\` and \`0.5s\` visual timers run on the same clock, so cycle colours or shapes with those and the picture moves on the beat.
 - Notes are letters \`c d e f g a b\`, \`#\` sharpens, a leading digit sets the octave and sticks: \`5cdeg\`. \`.\` before a note makes it and the following notes half as long, \`,\` twice as long; \`_\` is a rest. A space starts a second part that plays at the same time: \`"ceg dfa"\`. \`>\` chains sections: \`"cdef > gabc"\`.

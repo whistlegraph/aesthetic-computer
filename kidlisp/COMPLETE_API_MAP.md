@@ -152,6 +152,7 @@ Both **double quotes** and **single quotes** work for string literals:
 ### **Music Generation**
 | Function | Usage | Description |
 |----------|-------|-------------|
+| `speak` | `(tap (speak "A" "whisper" "letter"))` | Speak one English letter or digit in Jeffrey’s synthetic voice on the web runtime. The optional mood is `plain`, `whisper`, `scream`, `curious` or `sleepy`. The optional tag labels the server receipt and defaults to `kidlisp`. |
 | `melody` | `(melody notes)` | Play musical sequence |
 | `overtone` | `(overtone freq)` | Generate harmonic tones |
 | `noise` | `(noise)` | Generate noise |

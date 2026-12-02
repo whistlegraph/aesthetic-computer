@@ -392,7 +392,28 @@ exports.handler = async (event) => {
       body: JSON.stringify({ message: "Success!" }),
     };
   } else if (method === "POST") {
-    const body = JSON.parse(event.body);
+    let body;
+    try { body = JSON.parse(event.body); } catch {}
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return { statusCode: 400, headers, body: JSON.stringify({ message: "Expected a JSON object." }) };
+    }
+    if (body.mood !== undefined || body.tag !== undefined || body.glyph === true) {
+      if ((body.provider && body.provider !== "jeffrey") || body.bust || body.withTimestamps || body.with_timestamps) {
+        return { statusCode: 400, headers, body: JSON.stringify({ message: "Mood samples use the cached Jeffrey voice. Request format: sample for timings." }) };
+      }
+      let database;
+      try {
+        const { cachedVoiceSample, sampleRequest } = await import("../../backend/voice-sample.mjs");
+        const spec = sampleRequest({ text: body.from, mood: body.mood, glyph: body.glyph === true, tag: body.tag });
+        const { connect } = await import("../../backend/database.mjs");
+        database = await connect();
+        const sample = await cachedVoiceSample(database.db, spec);
+        if (body.format === "sample") return { statusCode: 200, headers, body: JSON.stringify({ ...sample, tag: spec.tag }) };
+        return { statusCode: 302, headers: { ...headers, Location: sample.audio }, body: "" };
+      } catch (error) {
+        return { statusCode: error.statusCode || 503, headers, body: JSON.stringify({ message: error.statusCode ? error.message : "Speech cache unavailable." }) };
+      } finally { await database?.disconnect(); }
+    }
 
     const utterance = body.from || "aesthetic.computer";
     const set = parseInt(body.voice?.split(":")[1]) || 0;

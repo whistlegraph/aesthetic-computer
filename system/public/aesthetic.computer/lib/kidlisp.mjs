@@ -75,6 +75,8 @@ import {
 // Chaos mode provides visual output for invalid/random input instead of error spam.
 // This makes the system more welcoming - any input produces something interesting.
 
+import { voiceMoods, glyphName } from "./voice-moods.mjs";
+
 // Known KidLisp function names (canonical list for chaos detection)
 const KIDLISP_FUNCTIONS = new Set([
   // Core drawing
@@ -94,7 +96,7 @@ const KIDLISP_FUNCTIONS = new Set([
   // Logic
   "choose", "?", "...", "..", "if", "cond", "and", "or", "not", "no", "yes",
   // Audio
-  "overtone", "mic", "amplitude", "melody", "speaker", "tone", "beep", "sound",
+  "overtone", "mic", "amplitude", "melody", "speaker", "speak", "tone", "beep", "sound",
   // Display
   "resolution", "scroll", "flip", "spin", "resetSpin", "smoothspin", "zoom", "blur", "contrast", "pan", "unpan",
   "mask", "unmask", "steal", "putback", "fill", "outline", "stroke", "nofill", "nostroke",
@@ -1138,6 +1140,8 @@ class KidLisp {
     this.localEnvStore = [{}];
     this.localEnv = this.localEnvStore[0];
     this.localEnvLevel = 0;
+    this.speechFrames = new Map();
+    this.lastSpeechTime = -Infinity;
     this.tapper = null;
     this.hushAll();
     this.drawer = null;
@@ -2038,6 +2042,8 @@ class KidLisp {
     this.drawer = null;
     this.lifter = null;
     this.frameCount = 0;
+    this.speechFrames.clear();
+    this.lastSpeechTime = -Infinity;
 
     // Keep first-line color state during reset (preserve for resize/reframe)
     // this.firstLineColor = null; // Don't reset - keep for background persistence
@@ -8867,6 +8873,21 @@ class KidLisp {
         }
 
         return amplitudeValue;
+      },
+      // A continuous paint call sounds once. A later tap or a re-entered
+      // timer can play the same cached glyph again.
+      speak: (api, args = []) => {
+        const [glyph, mood = "plain", tag = "kidlisp"] = args.map(arg => unquoteString(String(arg)));
+        if (!glyphName(glyph) || !Object.hasOwn(voiceMoods, mood) || !/^[a-z][a-z0-9_-]{0,31}$/.test(tag)) return;
+        if (!api.speak || !api.sound?.enabled?.()) return;
+        const key = glyph.toUpperCase() + ":" + mood;
+        const last = this.speechFrames.get(key);
+        this.speechFrames.set(key, this.frameCount);
+        if (last !== undefined && this.frameCount - last <= 1) return;
+        const now = performance.now();
+        if (now - this.lastSpeechTime < 200) return;
+        this.lastSpeechTime = now;
+        api.speak(glyph, "neutral:0", "cloud", { provider: "jeffrey", mood, tag, glyph: true });
       },
       // 🎵 Melody - plays a sequence of notes in a loop
       melody: (api, args = []) => this.runMelody(api, args),
