@@ -6,15 +6,42 @@
 <meta name="robots" content="noindex">
 <title>Pair a screen · Rax</title>
 <style>
+  /* One trip with hi.aesthetic.computer: the same KidLisp backdrop and card
+     (system/backend/auth0-branding/login.css), topped with raxdocs' dark band
+     and pixel type (system/public/raxdocs.html). */
+  @font-face { font-family: Pixel; src: url("https://aesthetic.computer/aesel/pixel.woff") format("woff"); font-display: swap; }
+  @font-face { font-family: Processing; src: url("https://assets.aesthetic.computer/type%2Fwebfonts%2Fywft-processing-bold.woff") format("woff"); font-display: swap; }
+  :root { --ink: #202019; --pink: #ff3fa4; --focus: #a32770; --rax: #141720; --rax-ink: #e7bedf; }
   * { box-sizing: border-box; }
-  html { background: #f6f7f3; color: #182c30; font: 18px/1.5 system-ui, sans-serif; }
-  body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 1.25rem; }
-  main { width: min(100%, 23rem); padding: clamp(1.5rem, 6vw, 2.5rem); background: white; border-top: .45rem solid #336664; }
-  h1 { font-size: clamp(2.4rem, 9vw, 4rem); line-height: 1; letter-spacing: -.065em; margin: 0; }
-  p { margin: 1rem 0 0; overflow-wrap: anywhere; }
-  #number { font: bold 3.3rem/1.2 ui-monospace, monospace; letter-spacing: .08em; }
-  button { margin-top: 1.25rem; width: 100%; min-height: 3rem; font: inherit; font-weight: 650; background: #214f4c; color: white; border: 0; border-radius: .3rem; }
-  button:focus-visible { outline: 3px solid #182c30; outline-offset: 4px; }
+  [hidden] { display: none !important; }
+  html { color: var(--ink); font: 18px/1.4 Processing, system-ui, sans-serif; }
+  body {
+    margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 32px 16px;
+    background: #50465a url(https://oven.aesthetic.computer/kidlisp-backdrop.webp) center / cover no-repeat fixed;
+  }
+  main {
+    --pad: 28px; padding: 0 var(--pad) var(--pad);
+    width: min(100%, 440px); overflow: hidden; text-align: center; background: white;
+    border: 4px solid var(--pink); border-radius: 20px; box-shadow: 0 18px 50px rgba(20, 10, 30, .45);
+  }
+  h1 { margin: 0 calc(-1 * var(--pad)); padding: 14px 16px 10px; background: var(--rax); color: var(--rax-ink); font: normal 56px/1 Pixel, monospace; }
+  p { margin: 24px 0 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+  #number { font: normal 3.3rem/1.2 Pixel, monospace; letter-spacing: .08em; }
+  label { display: block; margin-top: 20px; text-align: left; font-size: 1rem; }
+  input {
+    display: block; width: 100%; min-height: 56px; margin-top: 6px; padding: 4px 12px;
+    border: 1px solid #76736e; border-radius: 8px; background: white; color: var(--ink);
+    font: normal 40px/1 Pixel, monospace; letter-spacing: .3em; text-align: center;
+  }
+  button {
+    display: block; width: 100%; min-height: 56px; margin-top: 20px; border: 0; border-radius: 8px;
+    background: var(--ink); color: white; font: inherit; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: progress; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  input:focus-visible { outline-offset: 0; border-color: var(--focus); }
+  noscript { display: block; margin-top: 16px; }
+  @media (max-width: 480px) { body { padding: 16px; } main { --pad: 20px; } }
 </style>
 <main>
   <h1>Rax</h1>
