@@ -1,4 +1,4 @@
-import { HOSTED_MODEL_INFO, OPEN_MODEL_INFO } from './open-models.mjs';
+import { HOSTED_MODEL_INFO, OPEN_MODEL_INFO, OPENAI_MODEL_INFO } from './open-models.mjs';
 import { curation } from './curation.mjs';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -41,6 +41,7 @@ export function pickerModels(p) {
   if(p.backend==='ac'&&menu)return openChoices(HOSTED_MODEL_INFO).filter(c=>menu.models.includes(c.id)).map(c=>c.id===menu.default?{...c,detail:`${c.detail}  curated${menu.by?` by ${menu.by}`:''}`}:c);
   if(p.backend==='ac')return [{id:'',label:'Automatic',detail:'aesthetic.computer default'},...openChoices(HOSTED_MODEL_INFO)];
   const choices=p.backend==='open'?openChoices()
+    :p.backend==='openai'?Object.values(OPENAI_MODEL_INFO).map(m=>({id:m.id,label:m.label,detail:m.note}))
     // The CLI resolves a family alias to a dated id; a resolved id selects its family row instead of growing a "custom" row.
     // Claude: the catalog the Models API answered with, when one has been
     // fetched (model-catalog.mjs); a family alias the CLI resolves ('opus')
@@ -68,7 +69,7 @@ export function normalizeSettings(patch,previous) {
   return next;
 }
 export function pickerEfforts(p) {
-  if(p.backend==='ac'||p.backend==='open')return [''];
+  if(p.backend==='ac'||p.backend==='open'||p.backend==='openai')return [''];
   if(p.backend==='claude')return ['', 'low','medium','high','xhigh','max'];
   const selected=p.catalog?.find(x=>p.model?x.model===p.model:x.isDefault);
   return ['',...(selected?.supportedReasoningEfforts||[]).map(x=>x.reasoningEffort)];
@@ -80,7 +81,7 @@ export function pickerKey(p,key) {
   if(!['\x1b[C','\x1b[D',' '].includes(key)||p.row===3)return p;
   const direction=key==='\x1b[D'?-1:1;
   const cycle=(values,value)=>values[(Math.max(0,values.indexOf(value))+direction+values.length)%values.length];
-  if(p.row===0){const backend=cycle(['ac','claude','codex','open'],p.backend);return {...p,backend,model:BACKENDS[backend].defaultModel,effort:''};}
+  if(p.row===0){const backend=cycle(['ac','claude','codex','open','openai'],p.backend);return {...p,backend,model:BACKENDS[backend].defaultModel,effort:''};}
   if(p.row===1)return {...p,model:cycle(pickerModels(p).map(x=>x.id),p.model),effort:''};
   return {...p,effort:cycle(pickerEfforts(p),p.effort)};
 }

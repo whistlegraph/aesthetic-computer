@@ -31,3 +31,15 @@ export const HOSTED_MODEL_INFO = {
   opus: { id: "anthropic/claude-opus-5.5", label: "Claude Opus 5.5", smart: 5, cost: 5 },
 };
 export const HOSTED_MODELS = Object.fromEntries(Object.entries(HOSTED_MODEL_INFO).map(([name, info]) => [name, info.id]));
+
+// OpenAI's own models, on the person's own OpenAI key (openai-server.mjs).
+// Checked against GET /v1/models on 2026-12-01; the notes are OpenAI's own
+// descriptions from the Codex catalog that day. Sol is Codex's default.
+export const OPENAI_MODEL_INFO = {
+  sol: { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", note: "go-to for coding" },
+  astra: { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", note: "most capable, complex work" },
+  terra: { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", note: "visual understanding, computer use" },
+  luna: { id: "gpt-6-luna", label: "GPT-6 Luna", note: "fast and affordable" },
+};
+export const OPENAI_MODELS = Object.fromEntries(Object.entries(OPENAI_MODEL_INFO).map(([name, info]) => [name, info.id]));
+export const DEFAULT_OPENAI_MODEL = OPENAI_MODELS.sol;

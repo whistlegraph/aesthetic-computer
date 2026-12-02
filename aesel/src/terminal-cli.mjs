@@ -86,7 +86,7 @@ if(['--help','-h','help'].includes(args[0])){
   if(values.genre==='nopaint'&&values.runtime&&!['mjs','js'].includes(values.runtime))fail('nopaint brushes use the javascript runtime');
   const wanted=values.backend||setting('BACKEND');
   const backend=Object.hasOwn(BACKEND_ALIASES,wanted)?BACKEND_ALIASES[wanted]:wanted;
-  if(backend&&!Object.hasOwn(BACKENDS,backend))fail(`unknown backend: ${wanted} (claude, codex, ac, open)`);
+  if(backend&&!Object.hasOwn(BACKENDS,backend))fail(`unknown backend: ${wanted} (claude, codex, ac, open, openai)`);
   directory ||= process.cwd();
   try{if(!statSync(directory).isDirectory())throw Error();directory=realpathSync(directory);}catch{fail(`directory does not exist: ${directory}`);}
   if(!pro&&!values.piece&&!values.genre)pro='on';

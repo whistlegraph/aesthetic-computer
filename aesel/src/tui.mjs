@@ -62,7 +62,7 @@ import { cachedCatalog, loadCatalog, newestModel, preferNewer } from "./model-ca
 import { providerLabel, fishPath } from "./render.mjs";
 import { backendFor, backendMenu, DEFAULT_BACKEND, hostedModel } from "./backends.mjs";
 import {HOSTED_MODEL_INFO} from './open-models.mjs';
-import {openRouterKey} from './open-key.mjs';
+import {ownKeyBackends} from './open-key.mjs';
 import { GENRES, genreFor } from "./genres.mjs";
 import { Inbox } from "./inbox.mjs";
 import { LivePiece, pieceDirectory } from "./live.mjs";
@@ -839,7 +839,7 @@ let reifyPending=false, reifyTimer=null;
 const harnessSettings=createSettingsController({
  read:()=>({provider:backend.id,model:state.model||model,selectedModel:model,effort,autopublish:autopublish.enabled,
   medium:state.medium,busy:state.busy,account:session.handle?`@${session.handle}`:null,
-  providers:['ac','claude','codex','open'].map(id=>({id,models:pickerModels({backend:id,model:id===backend.id?model:backendFor(id).defaultModel,catalog:catalogFor(id)})})),
+  providers:['ac','claude','codex','open','openai'].map(id=>({id,models:pickerModels({backend:id,model:id===backend.id?model:backendFor(id).defaultModel,catalog:catalogFor(id)})})),
   reifyPending, version:currentVersion(), update:state.update?.version||null, supported:['provider','model','effort','autopublish','reify','upgrade','retry']}),
  normalize:(patch,pending)=>{
   const previous=pending||{provider:backend.id,model,effort,autopublish:autopublish.enabled};
@@ -923,11 +923,11 @@ function ensureCatalog(id, { force = false } = {}) {
 // the engine there; a pick under the current one just changes the model.
 // The picker is two steps: a provider, then that provider's models. The
 // hosted one comes first because it needs nothing but a handle; OpenRouter
-// shows only when there is a key to pay it with.
-const PROVIDERS = ["ac", ...(openRouterKey() ? ["open"] : []), "claude", "codex"];
+// and OpenAI show only when there is a key to pay them with.
+const PROVIDERS = ["ac", ...ownKeyBackends(), "claude", "codex"];
 // Providers whose models are a fixed list rather than a catalog to fetch.
-const fixedModels = (id) => id === "ac" || id === "open";
-const providerNote = (id) => id === "ac" ? "hosted · braincells on your @handle" : id === "open" ? "your OpenRouter key" : `your ${id} account`;
+const fixedModels = (id) => id === "ac" || id === "open" || id === "openai";
+const providerNote = (id) => id === "ac" ? "hosted · braincells on your @handle" : id === "open" ? "your OpenRouter key" : id === "openai" ? "your OpenAI key" : `your ${id} account`;
 function openDropdown() {
   state.dropdown = { kind: "model", level: "provider", provider: backend.id, items: [], index: 0, loading: false };
   fillModelDropdown();

@@ -10,7 +10,7 @@
 // did; the two differ mainly in where the model name comes from, which is why
 // each one carries its own answer for `/model`.
 import {AC_MODELS,DEFAULT_CLAUDE_MODEL} from './provider-defaults.mjs';
-import {DEFAULT_OPEN_MODEL,HOSTED_MODELS,OPEN_MODELS} from './open-models.mjs';
+import {DEFAULT_OPEN_MODEL,DEFAULT_OPENAI_MODEL,HOSTED_MODELS,OPEN_MODELS,OPENAI_MODELS} from './open-models.mjs';
 import {deferredEngine} from './deferred-engine.mjs';
 
 export const BACKENDS = {
@@ -65,6 +65,17 @@ export const BACKENDS = {
     models: OPEN_MODELS,
     Engine: deferredEngine(async()=> (await import('./open-server.mjs')).OpenServer),
   },
+  // The same loop on OpenAI's Responses API with the person's own OpenAI key:
+  // the alternative to `open` for someone who holds an OpenAI key instead.
+  openai: {
+    id: "openai",
+    label: "openai",
+    command: "",
+    defaultModel: DEFAULT_OPENAI_MODEL,
+    modelSource: "OpenAI",
+    models: OPENAI_MODELS,
+    Engine: deferredEngine(async()=> (await import('./openai-server.mjs')).OpenAIServer),
+  },
 };
 
 // The names people reach for for the same two bridges.
@@ -74,7 +85,6 @@ export const BACKEND_ALIASES = {
   free: "ac",
   anthropic: "claude",
   fable: "claude",
-  openai: "codex",
   gpt: "codex",
   openrouter: "open",
 };

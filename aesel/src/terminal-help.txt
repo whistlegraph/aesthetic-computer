@@ -1,7 +1,7 @@
 Usage: a [directory] [--runtime mjs|lisp|p5|l5]
                       [--piece FILE] [--resume THREAD_ID]
                       [--genre piece|nopaint]
-                      [--backend claude|codex|ac|open] [--model NAME]
+                      [--backend claude|codex|ac|open|openai] [--model NAME]
                       [--autopublish | --no-autopublish]
                       [--pro] [--private]
        aesthetic [directory]
@@ -51,8 +51,11 @@ choice at launch; --runtime picks an AC piece's language.
 --backend picks the engine bridge. ac (the default) runs on Aesthetic
 Computer's own account, metered in braincells against your @handle, and
 needs no subscription. claude (on claude-opus-5) and codex each drive that
-vendor's CLI and need a subscription to it. --model names the model on
-that bridge, and /backend and /model change either one mid-session.
+vendor's CLI and need a subscription to it. open and openai run Aesel's
+own loop on your own key: open on OpenRouter (OPENROUTER_API_KEY), openai
+on OpenAI (OPENAI_API_KEY, or ~/.config/aesthetic-computer/openai.env).
+--model names the model on that bridge, and /backend and /model change
+either one mid-session.
 
 Command lines run directly, not through the model, and spend no
 braincells: `!anything` runs that line in the workspace's shell, and a bare

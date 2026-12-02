@@ -11,13 +11,13 @@ export function desktopSnapshot({ cwd, backend, model, effort = "", live, state,
     live: { file: live.file, runtime: live.runtime?.id || live.runtime, channel: live.fallbackChannel || live.channel, genre: live.genre?.id || "piece" },
     ui: Object.fromEntries(["entries", "input", "cursor", "history", "historyIndex", "queued", "medium", "livePaused", "showQr", "autoAllow", "scrollOffset", "pieceSlug", "media", "mediaRecent", "subject", "spend"].map((key) => [key, state[key]]).filter(([, value]) => value !== undefined)),
     options: { autopublish: options.autopublish, mouseEnabled: options.mouseEnabled },
-    engine: { threadId: engine.threadId || "", ...(backend === "relay" ? {relayCursor: engine.cursor || 0} : {}), ...(Number.isSafeInteger(engine.turns) ? {turns: engine.turns} : {}), ...(["ac", "open"].includes(backend) ? { messages: engine.messages || [], turns: engine.turns || 0 } : {}) }, handoff, archivedConversation });
+    engine: { threadId: engine.threadId || "", ...(backend === "relay" ? {relayCursor: engine.cursor || 0} : {}), ...(Number.isSafeInteger(engine.turns) ? {turns: engine.turns} : {}), ...(["ac", "open", "openai"].includes(backend) ? { messages: engine.messages || [], turns: engine.turns || 0 } : {}) }, handoff, archivedConversation });
 }
 // Against the runtime table, so a new runtime survives a desktop restore (a
 // hand-kept list here once dropped p5), and a saved "lua" still reads as L5.
 const knownRuntime = (id) => { try { return Boolean(runtimeFor(id)); } catch { return false; } };
 export function validateDesktopSession(snapshot, cwd) {
-  if (snapshot?.schema !== 1 || snapshot.cwd !== resolve(cwd) || !["ac", "claude", "codex", "open", "relay"].includes(snapshot.backend)) throw new Error("Invalid desktop session or workspace mismatch.");
+  if (snapshot?.schema !== 1 || snapshot.cwd !== resolve(cwd) || !["ac", "claude", "codex", "open", "openai", "relay"].includes(snapshot.backend)) throw new Error("Invalid desktop session or workspace mismatch.");
   if (typeof snapshot.model !== "string" || typeof snapshot.live?.file !== "string" || !knownRuntime(snapshot.live.runtime)) throw new Error("Invalid desktop piece or model.");
   if (snapshot.live.genre !== undefined && (!["piece", "nopaint"].includes(snapshot.live.genre) || (snapshot.live.genre === "nopaint" && snapshot.live.runtime !== "mjs"))) throw new Error("Invalid desktop piece genre.");
   if (snapshot.artifactId !== undefined && (!/^[a-f0-9-]{36}$/.test(snapshot.artifactId) || !Number.isSafeInteger(snapshot.artifactVersion) || snapshot.artifactVersion < 1)) throw new Error("Invalid saved artifact reference.");
@@ -62,7 +62,7 @@ export function restoreDesktopEngine(engine, snapshot) {
   engine.threadId = snapshot.engine.threadId;
   if (snapshot.backend === "relay") engine.cursor = snapshot.engine.relayCursor || 0;
   if (Number.isSafeInteger(snapshot.engine.turns)) engine.turns = snapshot.engine.turns;
-  if (["ac", "open"].includes(snapshot.backend)) { engine.messages = clone(snapshot.engine.messages || []); engine.turns = snapshot.engine.turns || 0; }
+  if (["ac", "open", "openai"].includes(snapshot.backend)) { engine.messages = clone(snapshot.engine.messages || []); engine.turns = snapshot.engine.turns || 0; }
 }
 export async function writeDesktopControl({ sessionPath, controlPath, snapshot, action }) {
   if (!sessionPath || !controlPath || !["restart", "update", "home"].includes(action)) throw new Error("Desktop restart/update is not configured.");
