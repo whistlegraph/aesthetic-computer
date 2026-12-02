@@ -179,6 +179,7 @@ try {
   if (kept && /^[a-z0-9-]{1,32}$/.test(kept.room)) home = { room: kept.room, floor: kept.floor };
 } catch {}
 let roamed = !!requestedRoom;
+let addressVisit = null;
 // (🏠 One room, world.mjs ONE_ROOM: any place in the world is the one room; a game or a named room is still itself.)
 let room = placeFor(
   requestedRoom && /^[a-z0-9-]{1,32}$/.test(requestedRoom)
@@ -1288,7 +1289,7 @@ let joiningUntil = 0;
 // 🔐 Signing in is a state of its own, not seven seconds on a clock: from the socket opening until the room gives this page its seat, shows it the gate, or says the check failed (`auth`). The room says when the check is slow (it has just restarted and knows nobody yet). Until one of those the page is neither a body nor a drone, and says which it is waiting for (the goal, below).
 let authState = null, authTries = 0, joinAt = 0;
 const signingIn = () => seat < 0 && !gate && authState !== 'failed' && accountExpected() && !droneWanted && !selfMember?.canTakeBody && !query.has('film') && ws?.readyState === WebSocket.OPEN && performance.now() - joinAt < 40000;
-const joining = () => seat < 0 && (performance.now() < joiningUntil || signingIn());
+const joining = () => !addressVisit && seat < 0 && (performance.now() < joiningUntil || signingIn());
 // 🪪 What the seat waits for: 'account' (nobody is signed in) or 'handle'
 // (signed in, no handle yet). Until then the visitor flies over and looks.
 let gate = null;
@@ -2206,7 +2207,7 @@ function connect(adopt = null) {
   // 🔐 Signed in on this page: fetch the token while the socket opens, and
   // ask the server to keep the seat for the handle (no guest name first).
   const account = accountExpected() ? accountToken() : null;
-  url.search = new URLSearchParams({ room, protocol: PROTOCOL, stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(account && droneWanted ? { drone: '1' } : {}), ...(query.has('film') ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
+  url.search = new URLSearchParams({ room, protocol: PROTOCOL, stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(account && (droneWanted || addressVisit) ? { drone: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
   unseat();
   flightStarted = sheetOpen && !held ? performance.now() : null;
   flightLanded = null;
@@ -2261,7 +2262,7 @@ function connect(adopt = null) {
           : freecam;
         yaw = freecam.yaw;
         pitch = freecam.pitch;
-        freecamPlaced = eyeCarried;
+        freecamPlaced = eyeCarried || !!addressVisit?.placed;
         eyeCarried = false;
         followLook = null;
       }
@@ -2528,6 +2529,12 @@ function connect(adopt = null) {
       return;
     }
     const own = data.players[seat];
+    if (addressVisit && seat < 0 && !addressVisit.placed && sheetOpen) {
+      const sky = plazaFrom(), point = addressVisit.point;
+      freecam = { x: point.x + (sky?.dx || 0), y: point.y + (sky?.dy || 0), z: point.z + (sky?.dz || 0), yaw, pitch, vx: 0, vy: 0, vz: 0 };
+      freecamPlaced = addressVisit.placed = true;
+      inputAt = flownAt = performance.now();
+    }
     // 📍 A page loaded again (a restart of the server, a reload) puts a drone back where it was, looking where it looked.
     if (seat < 0 && !freecamPlaced && !held) {
       try {
@@ -4352,6 +4359,7 @@ function takeDrone() {
 }
 function takeBody() {
   if (inHeadset && !xrBody) return; // (👻 a headset holds no body, but at its stop `in your body`)
+  addressVisit = null;
   keepDrone(false);
   send({ type: 'take-body' });
 }
@@ -5798,7 +5806,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: xr ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: {w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh}, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll * (1 - 1.6 * chaseMix) /* (🚁 from behind, the camera leans the way the drone does, six tenths of it, so the drone is seen leaning a little against a leaning world: the drone is drawn rolled against the eye's own roll, and the two had added up, 2026-11-30) */, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
+    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll * (1 - 1.6 * chaseMix) /* (🚁 from behind, the camera leans the way the drone does, six tenths of it, so the drone is seen leaning a little against a leaning world: the drone is drawn rolled against the eye's own roll, and the two had added up, 2026-11-30) */, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
@@ -6006,7 +6014,15 @@ if (hosted) {
     // And its theme: a light prompt sits over the day room, a dark one over the night.
     if ('dark' in e.data) view.theme(e.data.dark);
     // A room asked for by address (aesthetic.computer/botbop, rax~room).
-    if (typeof e.data.room === 'string') travel(e.data.room);
+    const destination = e.data.room;
+    if (typeof destination === 'string') { addressVisit = null; roamed = true; travel(destination); }
+    else if (destination?.point && /^[a-z0-9-]{1,32}$/.test(destination.room) &&
+      ['x', 'y', 'z'].every(axis => Number.isFinite(destination.point[axis]))) {
+      addressVisit = { point: destination.point, placed: false };
+      roamed = true;
+      if (placeFor(destination.room) !== room) travel(destination.room);
+      else if (sheetOpen && ws && !ws.left) { ws.close(); connect(); }
+    }
     if ('rest' in e.data && resting !== (e.data.rest === true)) {
       resting = e.data.rest === true;
       if (!resting) {
@@ -6027,6 +6043,7 @@ if (hosted) {
     // (The room no longer scales with the crosshair's hover blink.)
     if (e.data.phase === 'opened') sheetShown = true;
     if (e.data.phase === 'closing') {
+      addressVisit = null;
       setFreeCursor(false);
       sheetShown = false;
       closingAt = performance.now();

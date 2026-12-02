@@ -233,7 +233,7 @@ import { padArt } from './pad-art.mjs';
 import { countdownPixels, inviteGlyphs } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, TINY_DIGITS, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -5341,7 +5341,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (readingDisplay && lensNow) {
       // The sharp pass runs before the wide-angle lens. Locate the glass
       // in that flat picture and quantize its size to avoid churning textures.
-      const corners = wristOpen && wristDrawn && wristCorners(wristDrawn).map(sceneSpot);
+      let corners = wristOpen && wristDrawn && wristCorners(wristDrawn, 0).map(sceneSpot);
+      if (!wristOpen && camera?.face) {
+        const f = camera.face, right = direction((f.yaw || 0) + 90);
+        corners = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) =>
+          sceneSpot([f.x + right.x * x * f.w / 2, f.y + y * f.h / 2, f.z + right.z * x * f.w / 2]));
+      }
       if (corners && corners.every(Boolean)) {
         const xs = corners.map(c => c.x), ys = corners.map(c => c.y);
         const left = Math.max(-1, Math.min(...xs)), right = Math.min(1, Math.max(...xs));
@@ -5349,8 +5354,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         lensNow.glassBounds = [left, bottom, right, top];
         lensNow.detailCenter = [(left + right) / 2, (top + bottom) / 2];
         lensNow.fovea = Math.min(0.99, Math.max(0.125, Math.ceil(Math.max(right-left, top-bottom) * 4 + 0.25) / 8));
-      } else if (docked) {
-        lensNow.fovea = 0.75;
+      } else {
+        lensNow.glassBounds = [1, 1, -1, -1];
       }
     }
     const faceBounds = faceCorners?.every(Boolean) ? (() => {
@@ -5613,9 +5618,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const module = Math.min(Math.max(2, Math.ceil(3 * pixel)),
           Math.floor((W * 0.32 - 2 * rim) / across),
           Math.floor((H * 0.48 - 2 * rim - captionH) / across));
-        if (n && module >= 1) {
-          const size = across * module, width = size + 2 * rim, height = width + captionH;
-          const at = hudPack.reserve('invite', 'tr', width, height);
+        const size = across * module, width = size + 2 * rim, height = width + captionH;
+        const slot = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: chartTop, w, h },
+          hudPack.taken, 2 * unit);
+        const qrSlot = module >= 2 && slot(width, height);
+        const fits = qrSlot && qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65;
+        if (!login && !fits) {
+          const label = 'play now at rax.ac', w = (smallWidth(label) + 2) * unit;
+          const at = slot(w, 9 * unit);
+          if (at) {
+            inviteRect = hudPack.claim('invite-link', at);
+            const cx = at.x + w / 2 - W / 2, top = H / 2 - at.y - unit;
+            projector.overlay(model(({ small }) => {
+              small(label, cx + unit, top - unit, 0.000002, unit, INK);
+              small(label, cx, top, 0, unit, PAPER);
+            }), W, H);
+          }
+        } else if (n && module >= 1) {
+          const at = login ? hudPack.reserve('pair', 'tr', width, height) : hudPack.claim('invite', qrSlot);
           if (login) pairAt = { rect: at };
           else inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
@@ -5755,48 +5775,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('debug-chart', m, W, H);
 
     }
-    // The piece name returns to the prompt. The two lines below locate the body or drone.
+    // The address locates the body or drone and returns to the prompt when tapped.
     cornerRect = null;
     let cornerRows = 0;
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
       const { unit } = hud;
       const safeX = promptX, safeY = promptY;
       const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
-      const label = [{ text: 'rax', color: THEME.text }];
-      const labelW = spanWidthOf(label, unit), hintOffset = labelW + 4 * unit;
+      const label = [{ text: roomName || 'origin', color: THEME.text, gap: 0 }];
+      if (worldPosition) {
+        label.push({ text: '@', color: THEME.dim, gap: 0 });
+        for (const axis of ['x', 'y', 'z']) {
+          if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
+          label.push({ text: worldPosition[axis].toFixed(1), color: AXIS[axis], gap: 0 });
+        }
+      }
+      const labelW = smallSpanWidth(label, unit), hintOffset = labelW + 4 * unit;
       const hint = input === 'touch' && !freeCursor ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : freeCursor ? '{esc} to prompt' : '{esc} to tap', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
-      const showHint = hintW > 0 && safeX + hintOffset + hintW + 2 * unit <= (clockBox?.x ?? W - safeX);
-      const buttonW = showHint ? hintOffset + hintW : labelW, h = 10 * unit;
-      cornerRect = input === 'touch'
-        ? { x: safeX, y: safeY, w: Math.max(buttonW, 44 * pixel - safeX), h: Math.max(h, 44 * pixel - safeY) }
-        : { x: safeX, y: safeY, w: buttonW, h };
-      cornerRows = 1 + Number(!!(roomName || worldPosition));
+      const sameLine = safeX + hintOffset + hintW + 2 * unit <= (clockBox?.x ?? W - safeX);
+      cornerRows = hintW && !sameLine ? 2 : 1;
+      const buttonW = sameLine && hintW ? hintOffset + hintW : Math.max(labelW, hintW);
+      const h = 10 * unit * cornerRows;
+      cornerRect = { x: safeX, y: safeY, w: input === 'touch' ? Math.max(buttonW, 44 * pixel - safeX) : buttonW,
+        h: input === 'touch' ? Math.max(h, 44 * pixel - safeY) : h };
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        drawSpans({ rect, text }, label, left + labelW / 2, y, unit, { shadow: INK });
         const line = (parts, top, offset = 0) => drawSpans({ rect, text, small }, parts,
           left + offset + smallSpanWidth(parts, unit) / 2, top, unit, { shadow: INK, tiny: true });
-        if (showHint) line(hint, y, hintOffset);
-        const roomLabel = roomName ? [{ text: roomName, color: THEME.dim }] : [];
-        if (roomName) line(roomLabel, y - 10 * unit);
-        if (worldPosition) {
-          let pen = left + (roomName ? smallSpanWidth(roomLabel, unit) + 4 * unit : 0);
-          const top = y - 12 * unit;
-          for (const axis of ['x', 'y', 'z']) {
-            for (const ch of worldPosition[axis].toFixed(1)) {
-              const rows = ch === '-' ? [0, 0, 7] : ch === '.' ? [0, 0, 0, 0, 4] : TINY_DIGITS[ch];
-              for (let row = 0; row < rows.length; row++) for (let col = 0; col < 3; col++) {
-                if (!(rows[row] & (4 >> col))) continue;
-                const x = pen + col * unit, base = top - row * unit;
-                rect(x + unit, base - unit, 0.000002, unit, unit, INK);
-                rect(x, base, 0, unit, unit, AXIS[axis]);
-              }
-              pen += (ch === '.' ? 2 : 4) * unit;
-            }
-            pen += 2 * unit;
-          }
-        }
+        line(label, y);
+        if (hintW) line(hint, sameLine ? y : y - 10 * unit, sameLine ? hintOffset : 0);
       });
       hudOverlay('prompt-button', m, W, H);
     }

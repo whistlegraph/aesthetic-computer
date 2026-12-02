@@ -85,6 +85,7 @@ const drawReleaseBadge = createReleaseBadge();
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 import { validateHandle } from "../lib/text.mjs";
+import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import * as decemberBaby from "../lib/december-baby.mjs";
@@ -2190,6 +2191,11 @@ async function route($, text) {
   }
 
   // 🕸️ Custom URL routing.
+  const destination = raxAddress(text);
+  if (destination) {
+    openRax(send, destination);
+    return true;
+  }
   if (slug.startsWith("/")) {
     jump(`${siteBase}${slug}`);
     return true;
@@ -2248,7 +2254,7 @@ async function route($, text) {
   } else if (slug === "rax" || slug === "dool") { // (dool: its name until 2026-11-18)
     // `rax <room>` (aesthetic.computer/rax~room) drops into that room.
     const room = /^[a-z0-9-]{1,32}$/.test(params[0] || "") ? params[0] : undefined;
-    openRax(send, room);
+    openRax(send, raxAddress(params.join(" ")) || room);
     return true;
   } else if (slug === "botbop") {
     // 🤖 rax's side-on arena (rax/bop.mjs); `botbop <name>`

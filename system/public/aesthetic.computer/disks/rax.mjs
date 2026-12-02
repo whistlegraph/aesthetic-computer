@@ -4,7 +4,7 @@
 
 export function boot({ params, jump }) {
   // Everything after `prompt~` is one prompt line: its words take spaces.
-  jump(`prompt~${["rax", ...params.slice(0, 1)].join(" ")}~!autorun`);
+  jump(`prompt~${["rax", ...params].join(" ")}~!autorun`);
 }
 
 export function meta() {
