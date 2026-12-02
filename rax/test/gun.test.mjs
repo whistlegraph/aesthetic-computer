@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, CLIP } from '../match.mjs';
-import { HZ, WORLD, slabOf, muzzleOf, muzzleAt, surfaceHit, spawn } from '../world.mjs';
+import { HZ, WORLD, along, direction, slabOf, muzzleOf, muzzleAt, surfaceHit, spawn } from '../world.mjs';
+import { cube, shotContact, shotDirection, shotPixel } from '../hitboxes.mjs';
+import { Rounds, ROUND_SPEED } from '../rounds.mjs';
+import { Projector } from '../project.mjs';
 import { rackFor } from '../armory.mjs';
 
 // One body alone in a room (waiting), holding a gun: house or its own.
@@ -206,4 +209,62 @@ test('the center shaft opens with one rising gun and releases it only after the 
   for (let n = 0; n < HZ * .5; n++) m.step();
   assert.ok(m.held(seat));
   assert.equal(active().length, 0);
+});
+
+test('chase sight and local round agree with a Match shot across the continuous zoom range', () => {
+  for (const scenario of ['head', 'lock', 'covered lock', 'floor']) {
+    const { m, seat, it } = armed();
+    const shooter = m.seats[seat], p = shooter.player;
+    Object.assign(p, { x: 0, y: 2, z: 0, yaw: 0, pitch: scenario === 'floor' ? -26 : 0 });
+    const head = { id: 17, x: scenario.includes('lock') ? 1.5 : 0, y: 2, z: 8 };
+    head.box = cube(head, 0.55);
+    m.heads = [head];
+    m.zombies = [head];
+    if (scenario === 'covered lock') {
+      m.objects = [{ x: 0, z: 3, geometry: { boxes: [{ x: 0, y: 1, z: 0, w: 5, h: 4, d: 0.2 }] } }];
+    }
+    const lock = scenario.includes('lock') ? head : null;
+    m.useItem(shooter, { use: true, ...(lock && { lock: 'head:17' }) });
+    const bullet = m.bullets[0];
+    assert.ok(bullet);
+    const authoritative = { x: bullet.vx / ROUND_SPEED, y: bullet.vy / ROUND_SPEED, z: bullet.vz / ROUND_SPEED };
+    const rounds = new Rounds();
+    rounds.fire(p, 1, it.muzzle, 300, [head], lock);
+    for (const axis of ['x', 'y', 'z']) {
+      assert.equal(rounds.mine[0][axis], bullet[axis]);
+      assert.equal(rounds.mine[0]['v' + axis], bullet['v' + axis]);
+    }
+    const muzzle = muzzleAt(p, it.muzzle), dir = shotDirection(p, direction(p.yaw, p.pitch), muzzle, [head], lock);
+    const contact = shotContact(muzzle, dir, { objects: m.objects, half: m.half, time: m.tick / HZ,
+      open: m.open, slab: m.slab, actors: [{ ...head, id: 'head:17' }], players: [p], seat });
+    const result = m.projectileContact(bullet, authoritative, 1000, m.tick / HZ, seat);
+    const hit = along(bullet, authoritative, Math.min(result.at, result.surface?.t ?? Infinity));
+    if (scenario === 'covered lock') assert.ok(hit.z < head.z - 1);
+    assert.deepEqual(contact, hit);
+    for (const [width, height] of [[480, 270], [269, 479]]) {
+      const camera = new Projector({});
+      for (let step = 0; step <= 60; step++) {
+        const boom = 0.45 + (14 - 0.45) * step / 60;
+        for (const shoulder of [-1, 1]) {
+          camera.camera({ x: shoulder * Math.min(1.1, boom * 0.26), y: 2 + boom * 0.22, z: -boom },
+            { x: 0, y: 2, z: 20 }, width / height);
+          const pixel = shotPixel(camera, contact, dir, width, height), projected = camera.project(hit.x, hit.y, hit.z);
+          assert.ok(Math.abs(pixel.x + (width % 2) / 2 - projected.x * width / 2) <= 0.5);
+          assert.ok(Math.abs(pixel.y + (height % 2) / 2 - projected.y * height / 2) <= 0.5);
+        }
+      }
+    }
+  }
+});
+
+test('an open shot uses the camera vanishing point and hides behind the camera', () => {
+  const dir = direction(0, 0), camera = new Projector({});
+  const contact = shotContact({ x: 1, y: 4, z: 0 }, dir, { objects: [], actors: [], players: [],
+    half: 10, open: ['north'], time: 0, seat: 0 });
+  assert.equal(contact, null);
+  for (const x of [-4, 0, 3]) {
+    camera.camera({ x, y: 2, z: -6 }, { x, y: 2, z: 9 }, 1);
+    assert.deepEqual(shotPixel(camera, contact, dir, 240, 240), { x: 0, y: 0 });
+    assert.equal(shotPixel(camera, null, { x: 0, y: 0, z: -1 }, 240, 240), null);
+  }
 });

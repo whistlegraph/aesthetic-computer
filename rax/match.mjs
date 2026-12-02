@@ -25,7 +25,7 @@ import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bossFor, waveOf } from './enemies.mjs';
 import { BIKE, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
-import { PICKUP, BITE, biteReach, gunAim, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
+import { PICKUP, BITE, biteReach, gunAim, lockDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
 // Input from a real network arrives late and in bursts. A batch carries the
 // newest commands again so a dropped message costs nothing; the queue holds
@@ -428,11 +428,7 @@ export class Match {
       const zombie = this.zombies.find(p => String(p.id) === id);
       if (zombie) target = { ...zombie, y: (zombie.box.yMax + zombie.box.yMin)/2 };
     }
-    if (!target) return null;
-    const ex=target.x-eye.x, ey=target.y-eye.y, ez=target.z-eye.z;
-    if (ex*facing.x + ey*facing.y + ez*facing.z < Math.hypot(ex,ey,ez)*0.92) return null;
-    const dx=target.x-muzzle.x, dy=target.y-muzzle.y, dz=target.z-muzzle.z, len=Math.hypot(dx,dy,dz);
-    return len > 0.1 ? { x: dx/len, y: dy/len, z: dz/len } : null;
+    return lockDirection(target, eye, facing, muzzle);
   }
   aimFrom(p, f, h) {
     return gunAim(p, f, h, this.heads);

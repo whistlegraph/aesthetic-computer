@@ -15,7 +15,7 @@ import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
 import { gainInk, hopFoot } from './hop-preview.mjs';
-import { targetBox, gunAim, cube as headHitbox, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
+import { targetBox, shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, airColor, stars as fixedStars, STEPS, blend as blendInk } from './sky.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt } from './bike.mjs';
@@ -351,7 +351,7 @@ import {
   TILE_COLORS,
   CFG,
   direction,
-  muzzleOf, muzzleAt, bodyBox, rayBox,
+  muzzleOf, muzzleAt,
   wallDistance,
   along,
   clamp,
@@ -2969,7 +2969,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    heldMuzzle = null, shotFixed = [], shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0,
+    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -3182,7 +3182,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     casting = !!shade;
     let eye = { x: 15, y: 19, z: -22 },
       aim = { x: 0, y: 0, z: 0 };
-    let shotTarget = null;
+    let shotTarget = null, flightDirection = null;
     objectHintSpans = null;
     let through = false; // The third-person camera, looking through what hides you.
     if (me) {
@@ -3259,18 +3259,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const enemy = ENEMIES[kind], radius = enemy?.stages?.[stage || 0]?.r ?? enemy?.r ?? 0.55;
         if (Math.hypot(hx - origin.x - dir.x * t, hy - origin.y - dir.y * t, hz - origin.z - dir.z * t) < radius) sight = t;
       }
-      if (third && !camera && !boomOrbit && !docked && !deckIn && me.alive !== false) {
+      if (third && !camera && !docked && !deckIn && me.alive !== false) {
         const gun = items?.find(it => it.holder === seat && it.kind === 'shoot');
-        if (gun) {
-          const muzzle = muzzleAt(me, heldMuzzle), targets = heads.map(([,x,y,z]) => ({x,y,z}));
-          const shot = gunAim(me, dir, muzzle, targets);
-          let t = surfaceHit(muzzle, shot, 160, solidObjects, worldTime, half, shotOpen, shotSlab)?.t ?? 160;
-          for (const b of shotFixed) t = Math.min(t, rayBox(muzzle, shot, b, t));
-          for (const h of targets) t = Math.min(t, rayBox(muzzle, shot, headHitbox(h, ENEMIES.head.r), t));
-          players.forEach((p, i) => { if (p?.alive && i !== seat) t = Math.min(t,rayBox(muzzle,shot,bodyBox(p),t)); });
-          shotTarget = along(muzzle, shot, t);
-        } else shotTarget = along(origin, dir, sight);
-        if (gunLock) shotTarget = gunLock;
+        if (gun && shotPose) {
+          const muzzle = muzzleAt(shotPose, heldMuzzle);
+          flightDirection = shotDirection(shotPose, direction(shotPose.yaw, shotPose.pitch), muzzle, shotHeads, gunLock);
+          shotTarget = shotContact(muzzle, flightDirection, { objects: solidObjects, time: worldTime,
+            half, open: shotOpen, slab: shotSlab, actors: shotActors, players, seat });
+        } else if (!boomOrbit) shotTarget = along(origin, dir, sight);
       }
       const focalDistance = Math.max(0.8, Math.min(60, sight + (third ? boom : 0)));
       focusFar = 1 / (1 / focusFar + (1 / focalDistance - 1 / focusFar) * (1 - Math.exp(-camDt * 7)));
@@ -6419,9 +6415,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🫳 (And the walk's wander: the crosshair stands where the gun bears, off the middle by the same angles the shot is.)
       let wanderX = 0, wanderY = 0;
       if ((swayYaw || swayPitch) && me && !third) { const d = direction(me.yaw + swayYaw, (me.pitch || 0) + swayPitch), at = projector.project(eye.x + d.x * 60, eye.y + d.y * 60, eye.z + d.z * 60), d0 = direction(me.yaw, me.pitch || 0), at0 = projector.project(eye.x + d0.x * 60, eye.y + d0.y * 60, eye.z + d0.z * 60); if (at && at0) { wanderX = Math.round(((at.x - at0.x) * W) / 2); wanderY = Math.round(((at.y - at0.y) * H) / 2); } }
-      const sightSpot = shotTarget && !box && !shifted && !reticleShift && !sheetFlying ? projector.project(shotTarget.x, shotTarget.y, shotTarget.z) : null;
-      const cx0 = sightSpot ? Math.round(sightSpot.x*W/2) : wanderX + (shifted ? Math.round((projector.shiftX * W) / 2) : reticleShift ? reticleShift.x : cursor && !box ? Math.round(cursor.x * pxc - W / 2) : 0),
-        cy0 = sightSpot ? Math.round(sightSpot.y*H/2) : wanderY + (shifted ? Math.round((projector.shiftY * H) / 2) : reticleShift ? reticleShift.y : cursor && !box ? Math.round(H / 2 - cursor.y * pxc) : 0);
+      const aimingGun = flightDirection && !reticleShift && !sheetFlying && !screenCursor && (!lockCursor || gunLock);
+      const impact = aimingGun ? shotPixel(projector, shotTarget, flightDirection, W, H) : null;
+      const sightSpot = !flightDirection && shotTarget && !box && !shifted && !reticleShift && !sheetFlying ? projector.project(shotTarget.x, shotTarget.y, shotTarget.z) : null;
+      const cx0 = impact && !box ? impact.x : sightSpot ? Math.round(sightSpot.x*W/2) : wanderX + (shifted ? Math.round((projector.shiftX * W) / 2) : reticleShift ? reticleShift.x : cursor && !box ? Math.round(cursor.x * pxc - W / 2) : 0),
+        cy0 = impact && !box ? impact.y : sightSpot ? Math.round(sightSpot.y*H/2) : wanderY + (shifted ? Math.round((projector.shiftY * H) / 2) : reticleShift ? reticleShift.y : cursor && !box ? Math.round(H / 2 - cursor.y * pxc) : 0);
       let cursorX, cursorY;
       if (screenCursor) {
         const { face, cursor } = screenCursor;
@@ -6479,13 +6477,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const sight = !third && orbit <= 0 && (nearZoom - 1) / 1.2 > 0.12 && !box && !screenCursor && !lockCursor && !afraid && !noCross;
         if (stamp && symbolPoint) symbolSquares(goal.symbol, goal.color, (x, y, ink) => stamp.push([
           cx0 + (x - 4) * unit, cy0 + (3 - y) * unit, unit, unit, ink]));
-        if (sheetCursor?.aim && pointerSource === 'mouse' && !sight && !noCross && !afraid && !countdown && !waiting && !threatK && !box && !lockCursor && !screenCursor) {
+        if ((!aimingGun || impact) && sheetCursor?.aim && pointerSource === 'mouse' && !sight && !noCross && !afraid && !countdown && !waiting && !threatK && !box && !lockCursor && !screenCursor) {
           const px = canvas.clientWidth / W;
-          sheetAim = { x: pointerBox.left + (W / 2 + (orbit ? 0 : cx0)) * px,
-            y: pointerBox.top + (H / 2 - (orbit ? 0 : cy0)) * px, pixel: unit * px, half: Math.round(half / unit), color: shotFlash ? 0xffffff : color };
+          const x = impact ? impact.x + ox : orbit ? 0 : cx0;
+          const y = impact ? impact.y + oy : orbit ? 0 : cy0;
+          sheetAim = { x: pointerBox.left + (W / 2 + x) * px,
+            y: pointerBox.top + (H / 2 - y) * canvas.clientHeight / H, pixel: unit * px, half: Math.round(half / unit), color: shotFlash ? 0xffffff : color };
           if (!stamp) return;
         }
-        if (!sight && !noCross && !screenCursor && (box || pointerSource !== 'touch')) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
+        if (!sight && !noCross && !screenCursor && (box || (pointerSource !== 'touch' && (!aimingGun || impact)))) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
           for (const sy of [-1, 1]) {
             // The corner's outer pixel, then arms running inward.
             const x = box ? (sx < 0 ? box.left - t : box.right) : sx < 0 ? -half - t : half,
@@ -6502,6 +6502,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         };
         // (Over a head the bracket goes round the head, and the point stays where the aim truly is, inside it: a round strikes the very spot the point is on, so a shot is placed, not only landed. Empty-handed the point is the face, above.)
         if (afraid) { /* the face */ }
+        else if (aimingGun) {
+          // Brackets and lock cursors animate independently of the projected hit.
+          if (impact) {
+            rect0(impact.x - 2 * t, impact.y - 2 * t, 0.000002, 4 * t, 4 * t, INK);
+            rect0(impact.x - t, impact.y - t, 0, 2 * t, 2 * t, threat !== null ? 0xff3b3b : 0xffffff);
+          }
+        }
         else if (threat !== null || (threatK > 0 && threatCore)) { const px = Math.round(restAt.x * (1 - eased)), py = Math.round(restAt.y * (1 - eased)); rect0(px - 2 * t, py - 2 * t, 0.000002, 4 * t, 4 * t, INK); rect0(px - t, py - t, 0, 2 * t, 2 * t, threat !== null && eased >= 1 ? (Math.floor(now / 110) % 2 ? 0xff3b3b : 0xffffff) : color); } // (the point goes from where it rested to the true aim as the bracket opens, and blinks only once it is there)
         else if (sight) { rect(-2 * t, -2 * t, 0.000002, 4 * t, 4 * t, INK); rect(-t, -t, 0, 2 * t, 2 * t, 0xff2020); }
         else if (symbolPoint && (!Number.isFinite(cursorX) || (Math.abs(cursorX) < 6 * t && Math.abs(cursorY) < 6 * t))) { /* the symbol is the point */ }

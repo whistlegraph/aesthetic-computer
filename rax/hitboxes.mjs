@@ -9,7 +9,7 @@
 // near one bites, how near a thing is picked up, how big someone looking on
 // is to a round) live here, and match.mjs reads them from here, so the
 // picture and the room cannot come apart.
-import { CFG, SIDES, bodyBox, rayBox, wallsOf, cityBoxes } from './world.mjs';
+import { CFG, SIDES, along, bodyBox, rayBox, surfaceHit, wallsOf, cityBoxes } from './world.mjs';
 import { objectBoxes } from './objects.mjs';
 import { ENEMIES } from './enemies.mjs';
 
@@ -36,6 +36,41 @@ export function gunAim(origin, forward, muzzle, heads) {
   const len = Math.hypot(dx,dy,dz);
   return len > 0.2 ? { x: dx/len, y: dy/len, z: dz/len } : forward;
 }
+export function lockDirection(target, eye, facing, muzzle) {
+  if (!target) return null;
+  const ex = target.x - eye.x, ey = target.y - eye.y, ez = target.z - eye.z;
+  if (ex * facing.x + ey * facing.y + ez * facing.z < Math.hypot(ex, ey, ez) * 0.92) return null;
+  const dx = target.x - muzzle.x, dy = target.y - muzzle.y, dz = target.z - muzzle.z;
+  const length = Math.hypot(dx, dy, dz);
+  return length > 0.1 ? { x: dx / length, y: dy / length, z: dz / length } : null;
+}
+
+export function shotDirection(eye, facing, muzzle, heads, lock) {
+  return lockDirection(lock, eye, facing, muzzle) || gunAim(eye, facing, muzzle, heads);
+}
+
+// First contact in the current room. An unobstructed ray has a vanishing
+// point in the chase camera, independent of where the shoulder camera sits.
+export function shotContact(origin, dir, { objects, time, half, open, slab, actors, players, seat }) {
+  let distance = surfaceHit(origin, dir, Infinity, objects, time, half, open, slab)?.t ?? Infinity;
+  const clip = box => { if (box) distance = Math.min(distance, rayBox(origin, dir, box, distance)); };
+  for (const actor of actors) {
+    if (!actor.id.startsWith('bot:')) clip(actor.box);
+  }
+  for (const object of objects) if (object.target) clip(targetBox(object));
+  players.forEach((player, i) => { if (player?.alive && i !== seat) clip(bodyBox(player)); });
+  return Number.isFinite(distance) ? along(origin, dir, distance) : null;
+}
+
+export function shotPixel(projector, contact, dir, width, height) {
+  const point = contact || along(projector.eye, dir, 1);
+  const p = projector.project(point.x, point.y, point.z, contact ? 0.1 : Number.EPSILON);
+  if (!p) return null;
+  // Reticle rectangles snap to the nearest pixel boundary, including odd grids.
+  return { x: Math.round(p.x * width / 2 - (width % 2) / 2),
+    y: Math.round(p.y * height / 2 - (height % 2) / 2) };
+}
+
 export const headRadius = (kind, stage = 0) => { const rec = ENEMIES[kind || 'head'] || ENEMIES.head; return rec.stages?.[stage]?.r ?? rec.r ?? ENEMIES.head.r; };
 // One box round all of a target's parts: what a round, a poke or a throw meets (match.mjs setObjects). null for a thing with no parts.
 export function targetBox(o) {

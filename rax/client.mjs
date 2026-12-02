@@ -5184,6 +5184,8 @@ function step(now, xr) {
   if (screenPress) pointScreen('draw');
   const yawBefore = yaw, pitchBefore = pitch;
   updateAimTargets(now, simNow);
+  const shotActors = gunHeld ? [...aimTargets.values()] : [];
+  const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:'));
   if (lockOn && (player || seat < 0)) {
     const target = spotOf(lockOn.id), from = player || freecam; // (a drone turns its eye to it)
     if (!target) selectTarget(null);
@@ -5495,9 +5497,6 @@ function step(now, xr) {
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
     pending.push(c);
-    // 🔫 A shot leaves the hand now, not a round trip from now (rounds.mjs).
-    if (c.use && !emptyGun && player && player.alive !== false && gunHeld) lastShotAt = performance.now();
-    if (c.use && !emptyGun && player && player.alive !== false && gunHeld) rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(), heldAuto() ? 90 : heldScatter() ? 800 : undefined);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
       presentation.step(held);
@@ -5524,6 +5523,11 @@ function step(now, xr) {
           }
         }
       }
+    }
+    if (c.use && !emptyGun && player?.alive && gunHeld) {
+      lastShotAt = performance.now();
+      rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
+        heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock));
     }
     presentation.step(player);
   }
@@ -5982,7 +5986,8 @@ function step(now, xr) {
     padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
     agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(),
-    heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotFixed: fixedBoxes(), shotSlab: platformSlab(), shotOpen: openEdges(),
+    shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
+    shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
     gauge: seat < 0 && !held && sheetOpen && snapshot ? (() => {
       const v = Math.hypot(freecam.vx || 0, freecam.vy || 0, freecam.vz || 0);
