@@ -6,9 +6,9 @@ const base = new URL(process.argv[2]);
 // lith's SSH name is private. Its public Rax route is served on aesthetic.computer.
 if (base.hostname === 'lith.aesthetic.computer') base.hostname = 'aesthetic.computer';
 const previous = process.argv[3];
-const recentReset = Number(previous);
-let baseline, priorWave, legacyReset = Number.isSafeInteger(recentReset) && recentReset <= Date.now() &&
-  Date.now() - recentReset < 15000 ? recentReset : 0;
+const observedReset = Number(previous);
+// Release preparation can outlast a quiet window estimate. Recheck live activity on every handoff.
+let baseline, priorWave, legacyReset = Number.isSafeInteger(observedReset) && observedReset > 0 && observedReset <= Date.now() ? observedReset : 0;
 async function read(path) {
   const r = await fetch(new URL(path, base), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
   if (r.status === 404 && path === 'release-window') return null;
@@ -36,6 +36,6 @@ for (;;) {
       console.log(state.reset);
       break;
     }
-  } catch { priorWave = undefined; legacyReset = 0; }
+  } catch { priorWave = undefined; }
   await delay(500);
 }
