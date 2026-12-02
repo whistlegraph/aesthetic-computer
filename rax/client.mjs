@@ -3551,11 +3551,16 @@ function releaseInput({ keepKeys = false } = {}) {
 // The first moves after taking it can carry the cursor's whole jump to the
 // centre, so the view stays put for a moment instead of snapping round.
 let mouseTakenAt = -1e9;
+// ⎋ A browser says how to let the mouse go when it takes it; the Mac app does
+// not, so the first hold there shows it for a few seconds.
+const appHoldsMouse = /\bAestheticMac\b/.test(navigator.userAgent);
+let escHintUntil = 0, escHinted = false;
 document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
   if (locked()) {
     if (freeCursor) resumeKeyboard();
     mouseTakenAt = performance.now();
+    if (appHoldsMouse && !escHinted) { escHinted = true; escHintUntil = mouseTakenAt + 4000; }
   }
   // ⎋ (Gone in to the wrist with the mouse held, Escape is the wrist's: wrist.mjs escapeStep. A browser ends the lock on Escape by itself and nothing can stop it, and some never hand the key over: so a lock that ends with the deck out puts the deck away, and that is all the press did. The lock is asked for again at once; where the browser will not give it back without a click, the next click takes it as any click does.)
   if (!locked() && deckOut() && document.hasFocus()) {
@@ -3956,39 +3961,80 @@ document.addEventListener('mousedown', (e) => {
   if (e.button === 2 && locked()) aimMouse = true;
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-// 🖲️ Trackpad fingers (the AC Mac app only): each finger on the pad shows as
-// a dot at the same place in the window, the pad's edges being the window's.
-// Only shown for now; the fingers do nothing else.
+// 🖲️ Trackpad fingers (the AC Mac app only): each finger on the pad is a
+// soft shadow at the same place in the window, the pad's edges being the
+// window's. Drawn each frame: a shadow glides after its finger, swells in as
+// it lands and fades after it lifts, smears along its motion with a short
+// wake, and breathes in a slow violet. Multiplied into the picture, so it
+// darkens the world rather than sitting on it. Only while the mouse looks
+// (the pointer is held), and only shown for now.
 {
   const bridge = window.webkit?.messageHandlers?.acTrackpad;
   if (bridge) {
-    const layer = document.createElement('div');
-    layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483000;overflow:hidden';
-    document.body.append(layer);
-    const dots = new Map();
-    window.__acTrackpadFingers = (fingers) => {
+    const shade = document.createElement('canvas');
+    shade.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483000;mix-blend-mode:multiply';
+    document.body.append(shade);
+    const ctx = shade.getContext('2d');
+    const fingers = new Map(); // id → { x, y, tx, ty, on, resting, show, wake: [] }
+    let drawing = false;
+    window.__acTrackpadFingers = (list) => {
       const seen = new Set();
-      for (const { id, x, y, resting } of fingers) {
+      for (const { id, x, y, resting } of list) {
         seen.add(id);
-        let dot = dots.get(id);
-        if (!dot) {
-          dot = document.createElement('div');
-          // A fingertip's pad: an oval lit from the upper left, shaded at its rim.
-          dot.style.cssText = 'position:absolute;width:30px;height:36px;margin:-18px 0 0 -15px;border-radius:50%;' +
-            'background:radial-gradient(ellipse 70% 65% at 38% 32%,rgba(255,244,236,.9) 0%,' +
-            'rgba(236,205,190,.7) 38%,rgba(176,136,124,.5) 72%,rgba(110,80,78,.35) 100%);' +
-            'box-shadow:inset -3px -5px 8px rgba(70,40,40,.3),inset 2px 3px 5px rgba(255,255,255,.4),' +
-            '0 3px 8px rgba(0,0,0,.2);transition:opacity .12s,transform .08s';
-          layer.append(dot);
-          dots.set(id, dot);
-        }
-        dot.style.left = `${x * 100}%`;
-        dot.style.top = `${y * 100}%`;
-        dot.style.opacity = resting ? '0.3' : '0.65'; // semi-transparent: the scene stays first
-        dot.style.transform = resting ? 'scale(.85)' : 'scale(1)'; // a resting finger sits lighter
+        const f = fingers.get(id);
+        if (f && f.on) Object.assign(f, { tx: x, ty: y, resting });
+        else fingers.set(id, { x, y, tx: x, ty: y, on: true, resting, show: 0, wake: [] });
       }
-      for (const [id, dot] of dots) if (!seen.has(id)) { dot.remove(); dots.delete(id); }
+      for (const [id, f] of fingers) if (!seen.has(id)) f.on = false;
+      if (!drawing) { drawing = true; requestAnimationFrame(draw); }
     };
+    function draw(time) {
+      const dpr = devicePixelRatio || 1, w = innerWidth, h = innerHeight;
+      if (shade.width !== Math.round(w * dpr) || shade.height !== Math.round(h * dpr)) {
+        shade.width = Math.round(w * dpr);
+        shade.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const blot = (x, y, r, stretch, angle, alpha, hue) => {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.scale(stretch, 1 / Math.sqrt(stretch));
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+        g.addColorStop(0, `hsla(${hue},45%,18%,${alpha})`);
+        g.addColorStop(0.5, `hsla(${hue + 12},40%,30%,${alpha * 0.45})`);
+        g.addColorStop(1, `hsla(${hue + 20},40%,40%,0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+      const looking = locked();
+      for (const [id, f] of fingers) {
+        const want = f.on && looking ? (f.resting ? 0.45 : 1) : 0;
+        f.show += (want - f.show) * (want > f.show ? 0.25 : 0.12);
+        const px = f.x, py = f.y;
+        f.x += (f.tx - f.x) * 0.45;
+        f.y += (f.ty - f.y) * 0.45;
+        const vx = (f.x - px) * w, vy = (f.y - py) * h, speed = Math.hypot(vx, vy);
+        f.wake.unshift([f.x * w, f.y * h]);
+        f.wake.length = Math.min(f.wake.length, 7);
+        if (!f.on && f.show < 0.01) { fingers.delete(id); continue; }
+        if (f.show < 0.01) continue;
+        const breathe = 1 + 0.06 * Math.sin(time / 420 + id * 1.7);
+        const hue = 265 + 15 * Math.sin(time / 1300 + id);
+        const r = 13 * breathe * (0.6 + 0.4 * f.show) * (f.resting ? 0.85 : 1);
+        for (let i = f.wake.length - 1; i > 0; i--) {
+          const [wx, wy] = f.wake[i], k = 1 - i / f.wake.length;
+          blot(wx, wy, r * (0.5 + 0.4 * k), 1, 0, 0.16 * f.show * k, hue);
+        }
+        blot(f.x * w, f.y * h, r, 1 + Math.min(1.2, speed / 30), Math.atan2(vy, vx), 0.42 * f.show, hue);
+      }
+      if (fingers.size) requestAnimationFrame(draw);
+      else { drawing = false; ctx.clearRect(0, 0, w, h); }
+    }
     bridge.postMessage({ on: true });
   }
 }
@@ -6130,6 +6176,7 @@ function step(now, xr) {
       : null,
     touch: touch.state(),
     showMouseLookShortcut: showMouseLookShortcut(),
+    escFreesMouse: locked() && performance.now() < escHintUntil,
     touchButtons: shownButtons(false).map((b) => ({ ...b, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
     input: touch.active ? 'touch' : padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike

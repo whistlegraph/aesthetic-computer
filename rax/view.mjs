@@ -2911,6 +2911,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     touch = null,
     touchButtons = [],
     showMouseLookShortcut = false,
+    escFreesMouse = false,
     input = 'keys',
     pointerSource = 'mouse', handlePoint = null, shareReticle = null,
     devLog = [],
@@ -4790,7 +4791,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const returnToKeys = showMouseLookShortcut && !bare && !prompt.open && !saying;
       const rows = bare
         ? []
-        : returnToKeys ? [[{ cap: 'lock mouse', lit: true }]] // (a button, bottom right: 2026-12-02, @jeffrey: "use wasd should be more of a button on bottom right … or it should say 'lock mouse'")
+        : returnToKeys ? [[{ cap: 'click to look', lit: true }]] // (a button, bottom right. 'lock mouse' named the mechanism; the call names what the click gives, as a browser game's "click to play" does. 2026-12-02, @jeffrey)
+        : escFreesMouse && !saying ? [colourRow(hintSpans('{esc} frees the mouse', THEME.text))] // (the Mac app's first hold: a browser says so itself, the app does not)
         : saying
         ? wrap(said).map(bubbleSpans)
         : wallCode
