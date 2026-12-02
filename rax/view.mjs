@@ -3955,37 +3955,71 @@ export async function createView(canvas, onSubmit, onRainHits) {
         stationWaves.push({ start: now, reach: 2.5 + stationLevel * 4, wave: stationWave && Array.from(stationWave) });
         waveAt = now;
       }
-      // In, from outer space, as one line (2026-12-02, @jeffrey: "it should be one stretched waveform line … straight down"): the station's
-      // waveform as a single trace hanging from SPACE metres over the needle down into its tip, time running down it and loudness across it.
-      // Each frame adds the newest stretch of sound at the top (its highest and lowest sample, sfx.mjs towerWave) and the whole line falls
-      // steadily, FALL_MS from the top to the tip. Drawn as one mesh square to the eye: a dark band under a line coloured by loudness.
+      // In, from outer space, as one line (2026-12-02, @jeffrey: "it should be one stretched waveform line … straight down … like lightning
+      // striking the antenna … could be more dramatic"): the station's waveform as one bolt hanging from SPACE metres over the needle into its
+      // tip, time running down it and loudness across it. Each frame adds six real samples of the newest sound at the top (sfx.mjs towerWave)
+      // and the whole bolt falls, FALL_MS from the top to the tip. Where the sound is loud a fork breaks off it and falls with it; when a loud
+      // stretch reaches the tip, the needle flashes, a star as big as that moment is loud. One mesh, square to the eye: a dark band, a line
+      // coloured by loudness and a white core, so it reads on any sky.
       const SPACE = 220, FALL_MS = 1600;
       while (skySlices.length && now - skySlices[0].at >= FALL_MS) skySlices.shift();
-      if (stationWave && now - sliceAt >= 12) { // (six of its real samples, evenly through the window: the bolt's jags are the waveform's own)
+      if (stationWave && now - sliceAt >= 12) {
         const n = stationWave.length, vals = [];
         for (let j = 0; j < 6; j++) vals.push(stationWave[Math.min(n - 1, Math.floor(((j + 0.5) / 6) * n))]);
-        skySlices.push({ at: now, span: Math.min(40, now - sliceAt), vals }); sliceAt = now;
+        const loud = Math.max(...vals.map(Math.abs));
+        // (A fork: from one of its samples, out and down in a few jagged steps, metres along and below, kept as drawn while it falls.)
+        let fork = null;
+        if (loud > 0.55 && Math.random() < 0.28) {
+          const side = Math.random() < 0.5 ? -1 : 1, steps = [];
+          for (let k = 0, u = 0, d = 0, n = 3 + Math.floor(Math.random() * 4); k < n; k++) steps.push([(u += side * (0.5 + Math.random() * 1.4)), (d += 1.2 + Math.random() * 2.6)]);
+          fork = { j: Math.floor(Math.random() * 6), steps };
+        }
+        skySlices.push({ at: now, span: Math.min(40, now - sliceAt), vals, loud, fork }); sliceAt = now;
       }
       if (skySlices.length > 1) {
         const fx = sx - eye.x, fz = sz - eye.z, flat = Math.hypot(fx, fz) || 1, hx = -fz / flat, hz = fx / flat; // (across: level, square to the eye)
-        const pts = [], louds = [];
-        for (const sl of skySlices) for (let j = 0; j < sl.vals.length; j++) { // (top first, down to the tip: the newest stretch is highest)
-          const age = (now - sl.at + ((sl.vals.length - 1 - j) / sl.vals.length) * sl.span) / FALL_MS;
-          if (age > 1) continue;
-          const v = sl.vals[j], y = needleTip + SPACE * (1 - age), wide = 0.5 + 9 * (1 - age); // (wider up high, where it is far off)
-          pts.unshift([sx + hx * v * wide, y, sz + hz * v * wide]); louds.unshift(Math.abs(v));
+        const at = (u, y) => [sx + hx * u, y, sz + hz * u];
+        const pts = [], louds = [], forks = [];
+        let tipLoud = 0;
+        for (const sl of skySlices) {
+          const sliceAge = (now - sl.at) / FALL_MS;
+          if (sliceAge > 0.93) tipLoud = Math.max(tipLoud, sl.loud);
+          for (let j = 0; j < sl.vals.length; j++) { // (top first, down to the tip: the newest stretch is highest)
+            const age = (now - sl.at + ((sl.vals.length - 1 - j) / sl.vals.length) * sl.span) / FALL_MS;
+            if (age > 1) continue;
+            const v = sl.vals[j], y = needleTip + SPACE * (1 - age), wide = 0.8 + 14 * (1 - age); // (wider up high, where it is far off)
+            pts.unshift(at(v * wide, y)); louds.unshift(Math.abs(v));
+            if (sl.fork?.j === j) { const k = 1 + 2.2 * (1 - age); let from = at(v * wide, y); for (const [du, dv] of sl.fork.steps) { const to = at(v * wide + du * k, Math.max(needleTip, y - dv * k)); forks.push([from, to]); from = to; } }
+          }
         }
         draw(model(({ quad }) => {
-          for (let i = 0; i < pts.length - 1; i++) {
-            const a = pts[i], b = pts[i + 1], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, mz = (a[2] + b[2]) / 2;
+          // A stroke from a to b, `scale` thick: a dark band behind, a coloured line, and a white core before it.
+          const stroke = (a, b, ink, scale = 1) => {
+            const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, mz = (a[2] + b[2]) / 2;
             const ex = mx - eye.x, ey = my - eye.y, ez = mz - eye.z, far = Math.hypot(ex, ey, ez) || 1;
             const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
             let cx = dy * ez - dz * ey, cy2 = dz * ex - dx * ez, cz = dx * ey - dy * ex; const cl = Math.hypot(cx, cy2, cz) || 1; cx /= cl; cy2 /= cl; cz /= cl;
-            const loud = louds[i], ink = loud > 0.8 ? 0xff3df2 : loud > 0.45 ? 0xffe14a : 0x3ff0ff;
-            const back = 0.006 * far, px0 = ex / far * back, py0 = ey / far * back, pz0 = ez / far * back;
-            for (const [t, colour, push] of [[0.009 * far, 0x07080d, 1], [0.004 * far, ink, 0]]) {
+            const step = 0.005 * far, px0 = ex / far * step, py0 = ey / far * step, pz0 = ez / far * step;
+            for (const [t, colour, push] of [[0.011 * far * scale, 0x07080d, 1], [0.0055 * far * scale, ink, 0], [0.0018 * far * scale, 0xffffff, -1]]) {
               const ox = cx * t, oy = cy2 * t, oz = cz * t, px = px0 * push, py = py0 * push, pz = pz0 * push;
               quad([a[0] - ox + px, a[1] - oy + py, a[2] - oz + pz], [b[0] - ox + px, b[1] - oy + py, b[2] - oz + pz], [b[0] + ox + px, b[1] + oy + py, b[2] + oz + pz], [a[0] + ox + px, a[1] + oy + py, a[2] + oz + pz], colour);
+            }
+          };
+          const inkOf = (loud) => (loud > 0.8 ? 0xff3df2 : loud > 0.45 ? 0xffe14a : 0x3ff0ff);
+          for (let i = 0; i < pts.length - 1; i++) stroke(pts[i], pts[i + 1], inkOf(louds[i]), 1 + louds[i] * 0.8);
+          for (const [a, b] of forks) stroke(a, b, 0xffe14a, 0.6);
+          // The strike: a star from the needle's tip, jagged afresh each frame, as big as the stretch arriving there is loud.
+          if (tipLoud > 0.5) {
+            const reach = 1.2 + (tipLoud - 0.5) * 9;
+            for (let r = 0; r < 9; r++) {
+              const th = (r / 9) * Math.PI * 2 + Math.random() * 0.3, cu = Math.cos(th), cv = Math.sin(th);
+              let from = at(0, needleTip);
+              for (let k = 1; k <= 3; k++) {
+                const len = (reach * k) / 3, jag = (Math.random() - 0.5) * reach * 0.25;
+                const to = at(cu * len - cv * jag, needleTip + cv * len + cu * jag);
+                stroke(from, to, k === 1 ? 0xffffff : 0xffe14a, 1.1 - k * 0.2);
+                from = to;
+              }
             }
           }
         }), 0, 0, 0, 0, 0, 1, 0, false);
