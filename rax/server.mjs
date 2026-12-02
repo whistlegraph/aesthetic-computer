@@ -34,7 +34,7 @@ import { framePaceRow, stallRow } from './stalls.mjs';
 import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { createTapes } from './tapes.mjs';
-import { MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE } from './world.mjs';
+import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE } from './world.mjs';
 import { schemeFor } from './schemes.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
@@ -1306,6 +1306,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       rooms.set(key, new Room(send, { guests, connections }));
       const opened = rooms.get(key);
       opened.key = key;
+      // 🤖 Whose body is in a seat, for the lab's owned bikes (match.mjs parkLabBikes): only its owner gets in.
+      opened.match.mayBoard = (seat, owner) => [...opened.sessions.values()].some((m) => m.seat === seat && m.handle?.toLowerCase() === owner);
       opened.match.droneDown = event => {
         const m = [...opened.sessions.values()].find(m => m.eye === event.eye);
         if (!m) return;
@@ -2068,7 +2070,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       // 🚧 Nothing is built in the origin for now (2026-11-29, @jeffrey: "we should also disable building in origin right now"): a build, a removal, a wall's KidLisp, a screen, paint or chalk asked for there is refused, for everyone, the keeper too, with a line that says so. Turn it on again with RAX_ORIGIN_BUILD=1.
-      if (key === HOME_ROOM && process.env.RAX_ORIGIN_BUILD !== '1' && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
+      // 🤖 The lab (world.mjs LAB, BOTS.md): its builders build on its bays, standing in it, and what they build stays. A new build goes to
+      // the bay they aimed at (the page says which, or the one nearest them); a change to one of their bay builds, or taking it out, is theirs too.
+      const labPose = room.match.seats[member.seat]?.player;
+      const labTarget = typeof data?.objectId === 'string' ? store.objects(key).find((o) => o.id === data.objectId) : null;
+      const labWork = key === HOME_ROOM && labBuilder(member.handle) && inLab(labPose) && (
+        (data?.type === 'prompt' && (!labTarget || (labTarget.y ?? 0) < -1)) || (data?.type === 'remove' && labTarget && (labTarget.y ?? 0) < -1 && labTarget.owner === owner));
+      const labBay = labWork && data?.type === 'prompt' && !labTarget ? (Number.isInteger(data.bay) && LAB_BAYS[data.bay]) || bayAt(labPose.x, labPose.z, 99) : null;
+      if (key === HOME_ROOM && !labWork && process.env.RAX_ORIGIN_BUILD !== '1' && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
         send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'building is off in the origin for now' });
         if (data.type === 'paint') builders.broadcast(key);
         return;
@@ -2113,7 +2122,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // conjuring: it stands for `conjureMs` and is gone (the sweep below).
       // The keeper's stays, and only the keeper takes things out, clears the
       // room or changes its walls: the room is theirs to furnish.
-      const conjuring = oneRoom && key === HOME_ROOM && member.handle?.toLowerCase() !== keeper;
+      const conjuring = oneRoom && key === HOME_ROOM && member.handle?.toLowerCase() !== keeper && !labWork;
       const fades = conjuring ? conjureMs : 0;
       // (🧭 Home is `origin`, which is no block of the old park: the same word is said here. A visitor conjures; only the keeper takes things out, clears the room or changes its walls.)
       // 🌱 2026-11-29: a `kidlisp-mod` that names a $code changes no wall. It
@@ -2142,7 +2151,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         for (const c of data.commands) if (c && c.chalk) c.chalk = null;
       if (data?.type === 'prompt') {
         if (member.seat >= 0) {
-          const accepted = builders.request(ws, key, owner, member.seat, data, { guest: !member.token, keeper: keeping, fades: keeping ? 0 : fades });
+          const accepted = builders.request(ws, key, owner, member.seat, data, { guest: !member.token, keeper: keeping, fades: keeping ? 0 : fades, bay: labBay || null });
           void refreshBraincells(ws, member);
           if (accepted) for (const ms of [20000, 90000, 180000]) {
             const timer = setTimeout(() => {

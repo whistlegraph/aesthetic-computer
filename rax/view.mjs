@@ -357,7 +357,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab,
+  slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -3032,7 +3032,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0, stationWave = null, capsMode = false,
+    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0, stationWave = null, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -3885,6 +3885,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // A thing standing on the ground, drawn where its block stands.
     const scenery = inspectScenery ? { objects: [], screens: [], panels: [] } : null;
     const stand = (object, ox, oz, oy = 0) => {
+      oy += object.y || 0; // 🤖 (a build on a lab bay stands on the lab's floor)
       const distance = Math.hypot(ox + object.x - eye.x, oy - eye.y, oz + object.z - eye.z) / zoom;
       // Grow the distant silhouette within the detailed model before retiring
       // the details. Both tiers are available well before a block handoff.
@@ -4270,7 +4271,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     section(2);
     // 🛵 The bikes nobody is in: parked, or left where someone got out (and falling, if that was in the air), each with its cabin as it is.
-    bikes.forEach((b, n) => { if (b[5] < 0) drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, null, b[6]); });
+    // 🤖 (A lab bike, `bike-@handle` (match.mjs parkLabBikes), is drawn in its owner's own look and tagged as theirs.)
+    bikes.forEach((b, n) => {
+      if (b[5] >= 0) return;
+      const ownedBy = typeof b[0] === 'string' && b[0].startsWith('bike-@') ? b[0].slice(6) : null;
+      drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
+      if (ownedBy) tags.push({ label: `@${ownedBy}'s bike${myHandle?.toLowerCase() === ownedBy ? ' · b to ride' : ''}`, color: 0xffd23f, x: b[1], y: b[2] + 0.9, z: b[3], at: { x: b[1], y: b[2], z: b[3] } });
+    });
+    // 🤖 The lab's bays, tagged from inside it: whose each is, and to its builders where to build (world.mjs LAB_BAYS).
+    if (PLAIN_ROOF && roomKey === STAGE && inLab(eye)) for (const b of LAB_BAYS) {
+      const label = `bay ${b.k + 1}${b.owner ? ` · @${b.owner}` : ' · open'}${labBuilder(myHandle) ? ' · aim + g to build' : ''}`;
+      tags.push({ label, color: 0x5fd6ff, x: b.x, y: LAB.floor + 3.2, z: b.z - b.d / 2, at: { x: b.x, y: LAB.floor + 3.2, z: b.z - b.d / 2 } });
+    }
     // Moving bodies cast from their current pose onto any surface below them.
     const castActor = (boxes, x, y, z, yaw, pitch = 0, scale = 1, roll = 0) => {
       if (!casting || !boxes || Math.hypot(x - eye.x, z - eye.z) > shadowReach * zoom) return;
@@ -4774,8 +4786,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           ? `chalk ${chalkMode.text}: hold [RT] draw / [X] build / [B] cancel`
           : `chalk ${chalkMode.text}: hold c / enter build / esc cancel`
         : null;
+      // 🤖 A lab bay says what can be done there, to whoever is looking: its builders are told how to prompt, anyone else whose it is.
+      const bayOffer = (o) => labBuilder(myHandle)
+        ? input === 'touch' ? 'tap the ring to build here' : pad ? '[RB] lock on / then build' : '{g} build a bot here'
+        : `only @${LAB_BUILDERS.join(' and @')} build here`;
       const whose = (o) =>
-        o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : 'caps lock' : o.panel || o.screen
+        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : 'caps lock' : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
         : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
           ? pad ? `${spectator ? '[X]' : '[RB]'} ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
@@ -4798,7 +4814,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lockHint = lockedOn && focusObject
         ? [
             `${named(focusObject)} locked`,
-            ...(focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : 'caps lock off'] : pad
+            ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : 'caps lock off']
+              : focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : 'caps lock off'] : pad
               ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [X] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
                 : ['hold [B] remove', '[RS] cursor / [DH] next', '[B] [RB] unlock']

@@ -18,7 +18,7 @@ import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorSte
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, inOffice } from './world.mjs';
+import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -1489,6 +1489,11 @@ function updateAimTargets(now, simNow) {
   for (const [id, x, y, z, , kind, stage] of snapshot?.heads || []) {
     const at = { x, y, z };
     add('head:' + id, kind || 'head', at, actorBox(at, headRadius(kind, stage)));
+  }
+  // 🤖 The lab's bays (world.mjs LAB_BAYS), from in the lab: locked on to, they say whose they are and, to its builders, how to build there.
+  if (room === HOME_ROOM && platformSlab() && player && inLab(player)) for (const b of LAB_BAYS) {
+    const box = { xMin: b.x - b.w / 2, xMax: b.x + b.w / 2, yMin: LAB.floor, yMax: LAB.floor + 0.5, zMin: b.z - b.d / 2, zMax: b.z + b.d / 2 };
+    aimTargets.set('bay:' + b.k, { id: 'bay:' + b.k, aimTarget: true, bay: b.k, bayOwner: b.owner, geometry: { name: `bay ${b.k + 1}${b.owner ? ` · @${b.owner}` : ''}` }, x: b.x, y: LAB.floor + 0.25, z: b.z, box });
   }
   for (const bot of snapshot?.drones || []) {
     const at = { x: bot.x, y: bot.y + DRONE.tall / 2, z: 0 };
@@ -3059,6 +3064,7 @@ function submitPrompt(gesture = true) {
     prompt: prompt.text,
     objectId: prompt.target?.id,
     baseVersion: prompt.target?.version,
+    ...(!prompt.target && buildBay !== null ? { bay: buildBay } : {}), // 🤖 (a new build, on the lab bay it was asked at)
     item,
     chalk,
   }, prompt.text, room);
@@ -3071,6 +3077,7 @@ function buildBodyReady() {
   return seat >= 0 && player?.alive && snapshot?.players?.[seat]?.alive !== false &&
     !(player.onGround === false && player.vy < -0.1 && !player.bike && !player.swimming);
 }
+let buildBay = null; // 🤖 the lab bay the build ring was opened at (world.mjs LAB_BAYS), or null
 function openRadial(wall = null) {
   if (!buildBodyReady() || radial.open) return;
   if (prompt.busy) {
@@ -3079,6 +3086,7 @@ function openRadial(wall = null) {
     return;
   }
   const target = wallOf(wall) || (focusObject?.owner === owner && !focusObject?.wall ? focusObject : null);
+  buildBay = focusObject?.bay !== undefined ? focusObject.bay : null; // 🤖 (aimed at a lab bay: the build goes on it)
   releaseInput();
   document.exitPointerLock();
   canvas.focus();
@@ -3721,7 +3729,7 @@ document.addEventListener('keydown', (e) => {
   }
   // 🧱 G is the build prompt (2026-11-29: it was Enter, which is chat in most of what is played beside this; INPUT.md): aimed at a thing of yours it changes that thing, else it asks for a new one. Not at the stage, where nothing is built.
   if (e.code === 'KeyG' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
-    !prompt.open && !radial.open && !chalkMode && !snapshot?.heads) {
+    !prompt.open && !radial.open && !chalkMode && (!snapshot?.heads || (player && inLab(player)))) { // (🤖 in the lab a wave outside does not stop its builders)
     e.preventDefault();
     beginBuild();
     return;
@@ -4560,6 +4568,7 @@ function beginBuild() {
   document.exitPointerLock();
   canvas.focus();
   prompt.begin(focusObject?.owner === owner && !focusObject.wall ? focusObject : null); // (a thing of yours seen in the room beside this one is not changed from here: a new thing is asked for)
+  buildBay = focusObject?.bay !== undefined ? focusObject.bay : null; // 🤖 (aimed at a lab bay: the build goes on it)
 }
 let deathCount = null;
 function holdOn(label, since, ms, now = performance.now()) {
@@ -6090,7 +6099,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: keyboardLockEnabled,
+    agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: keyboardLockEnabled, myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.

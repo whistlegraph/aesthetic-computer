@@ -18,7 +18,7 @@ import {
   annexOf, PLAIN_ROOF,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab } from './world.mjs';
+ HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS } from './world.mjs';
 import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
@@ -851,6 +851,7 @@ export class Match {
 
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
   parkBikes() {
+    if (this.walls.some((b) => b.lab)) this.parkLabBikes();
     if (this.arena || !rideable(this.walls, false)) return;
     if (PLAIN_ROOF && this.walls.some((b) => b.slab)) return; // (a plain roof has no bikes: @jeffrey, 2026-11-28, with their tower gone)
     while (this.bikes.length < Math.min(4, this.count)) {
@@ -859,6 +860,16 @@ export class Match {
       const home = A ? { x: A.bikes.x + n * A.bikes.gap, y: A.bikes.y + CFG.eyeHeight + BIKE.hover + BIKE.seat, z: A.bikes.z, yaw: 0 }
         : { x: at.x + 2.6 + n * 1.7, y: at.y + BIKE.hover + BIKE.seat, z: at.z - 1.2, yaw: 0 };
       this.bikes.push({ id: `bike-${++this.bikeId}`, ...home, rider: -1, vy: 0, lidAt: -999, home });
+    }
+  }
+  // 🤖 The lab's own bikes (world.mjs LAB_BAYS, 2026-12-02, @jeffrey: "put @dreamdealer and @jeffrey's cabin bikes in the hangar … and tag them as such"):
+  // each owned bay has its owner's bike parked on its socket, nose to the mouth, kept there whoever else is about. Only its owner gets in
+  // (`mayBoard`, set by the server, which knows whose body is in each seat); a page tags it by its id, `bike-@handle`.
+  parkLabBikes() {
+    for (const bay of LAB_BAYS) {
+      if (!bay.owner || this.bikes.some((b) => b.owner === bay.owner)) continue;
+      const home = { x: bay.x, y: LAB.floor + BIKE.hover + BIKE.seat + CFG.eyeHeight, z: bay.z, yaw: 180 };
+      this.bikes.push({ id: `bike-@${bay.owner}`, ...home, rider: -1, vy: 0, lidAt: -999, home, owner: bay.owner });
     }
   }
   // 🛵 Each tick: a ridden bike is where its rider is (and one whose rider has gone is let go); a bike left in the air falls to what is under it; one that fell off a roof to the street is stood back where it was parked.
@@ -1021,7 +1032,7 @@ export class Match {
         let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, buttons: 0 };
         // 🛵 B, on foot: only beside a free bike, and it is that bike that is got in to. Riding: the bike is left where it is.
         let board = null;
-        if (input.bike && !p.bike) { board = boardable(this.bikes, p); if (!board) input = { ...input, bike: false }; }
+        if (input.bike && !p.bike) { board = boardable(this.bikes.filter((k) => !k.owner || this.mayBoard?.(p.seat, k.owner)), p); if (!board) input = { ...input, bike: false }; } // (🤖 an owned bike only for its owner)
         else if (input.bike && p.bike) { const b = this.bikes.find((k) => k.rider === p.seat); if (b) Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, rider: -1, vy: 0, lidAt: this.tick }); }
         s.moves = (s.moves || 0) + 1; // ⏱️ the body's own time: one for each step it has lived (snapshot `moves`)
         // Waiting is a movement warmup; the match countdown locks both spawns.

@@ -213,7 +213,7 @@ export class ObjectStore {
     if (this.mirror.has(room)) return this.mirror.get(room);
     return (this.data.rooms[room] || []).map((o) => {
       const v = o.versions.at(-1);
-      return { id: o.id, owner: o.owner, x: o.x, z: o.z, item: o.item || itemOfObject(o.versions[0]?.prompt, v.geometry?.name), target: !o.item && targetOfObject(o.versions[0]?.prompt, v.geometry?.name), auto: autoOfObject(o.versions[0]?.prompt, v.geometry?.name), scatter: scatterOfObject(o.versions[0]?.prompt, v.geometry?.name), effect: o.effect || null, version: v.version, code: v.code || null, geometry: v.geometry, first: o.versions[0]?.prompt || '' };
+      return { id: o.id, owner: o.owner, x: o.x, z: o.z, ...(o.y !== undefined ? { y: o.y } : {}), item: o.item || itemOfObject(o.versions[0]?.prompt, v.geometry?.name), target: !o.item && targetOfObject(o.versions[0]?.prompt, v.geometry?.name), auto: autoOfObject(o.versions[0]?.prompt, v.geometry?.name), scatter: scatterOfObject(o.versions[0]?.prompt, v.geometry?.name), effect: o.effect || null, version: v.version, code: v.code || null, geometry: v.geometry, first: o.versions[0]?.prompt || '' };
     });
   }
   // Record a version's KidLisp $code once the store has issued it, and
@@ -419,12 +419,13 @@ export class ObjectStore {
         if (object.versions.length >= MAX_VERSIONS) throw Error('Version limit reached');
         object.x = job.x;
         object.z = job.z;
+        if (job.y !== undefined) object.y = job.y; // 🤖 (a bay build in the lab keeps the lab floor's height)
         // (A plain object that its first prompt names as an item becomes one now.)
         if (job.item && !object.item) Object.assign(object, { item: job.item, effect: job.effect || null });
       } else {
         if (job.baseVersion !== -1 || objects.length >= MAX_OBJECTS)
           throw Error('Object capacity reached');
-        object = { id: job.objectId, owner: job.owner, x: job.x, z: job.z, item: job.item || null, effect: job.effect || null, versions: [] };
+        object = { id: job.objectId, owner: job.owner, x: job.x, z: job.z, ...(job.y !== undefined ? { y: job.y } : {}), item: job.item || null, effect: job.effect || null, versions: [] };
         objects.push(object);
       }
       // ✨ A conjuring (server.mjs, the one room): it stands until `fades` and is gone (fade below). Said again, it stands that long again.
@@ -441,6 +442,7 @@ export class ObjectStore {
         owner: object.owner,
         x: object.x,
         z: object.z,
+        ...(object.y !== undefined ? { y: object.y } : {}),
         version: object.versions.at(-1).version,
         geometry: shape,
         ...(object.fades ? { fades: object.fades } : {}),

@@ -6,7 +6,7 @@ import {
   MAX_OBJECTS,
   MAX_VERSIONS,
 } from './objects.mjs';
-import { wallsOf, halfOf, bodyBox, WORLD } from './world.mjs';
+import { wallsOf, halfOf, bodyBox, WORLD, LAB } from './world.mjs';
 import { OBJECT_FORMAT, fitItemSource, sourceGeometry } from './object-language.mjs';
 // Builds a guest identity may start per day.
 export const GUEST_BUILDS = 5;
@@ -477,7 +477,7 @@ export class Builders {
   // stays its maker's; the new version is signed and published by the keeper.
   // (`player`/`member`: the asker's body and sign-in when they stand in a room
   // another host keeps, server.mjs builds for it over the link.)
-  request(client, room, owner, seat, input, { guest = false, keeper = false, player: pose = null, member = null, fades = 0 } = {}) {
+  request(client, room, owner, seat, input, { guest = false, keeper = false, player: pose = null, member = null, fades = 0, bay = null } = {}) {
     const requestId = randomUUID(), startedAt = Date.now(), rid = Builders.rid(input);
     try {
       if (!owner) throw Error('Identity is not ready');
@@ -564,8 +564,10 @@ export class Builders {
         baseVersion: existing?.version ?? -1,
         // A new build stands on the floor square the builder is looking at
         // (the one the page highlights); looking at no floor, 6 m ahead.
-        x: existing?.x ?? sketch?.x ?? aimed?.x ?? Math.round(player.x + Math.sin(yaw) * 6),
-        z: existing?.z ?? sketch?.z ?? aimed?.z ?? Math.round(player.z + Math.cos(yaw) * 6),
+        x: existing?.x ?? bay?.x ?? sketch?.x ?? aimed?.x ?? Math.round(player.x + Math.sin(yaw) * 6),
+        z: existing?.z ?? bay?.z ?? sketch?.z ?? aimed?.z ?? Math.round(player.z + Math.cos(yaw) * 6),
+        // 🤖 A build on one of the lab's bays (server.mjs, world.mjs LAB_BAYS) stands on the lab's floor, on the bay; a change keeps its height.
+        ...(existing?.y !== undefined ? { y: existing.y } : bay ? { y: LAB.floor, bay: bay.k } : {}),
         sketch: sketch?.text || null,
         client,
         worker,
@@ -622,8 +624,8 @@ export class Builders {
     }
   }
   static meta(job) {
-    const { id, objectId, owner, asker, room, prompt, item, effect, baseVersion, x, z, yaw, sketch, startedAt, kind, face, code, parent, rid } = job;
-    return { id, objectId, owner, asker, room, prompt, item, effect, baseVersion, x, z, yaw, sketch, startedAt, kind, face, code, parent, rid };
+    const { id, objectId, owner, asker, room, prompt, item, effect, baseVersion, x, y, z, bay, yaw, sketch, startedAt, kind, face, code, parent, rid } = job;
+    return { id, objectId, owner, asker, room, prompt, item, effect, baseVersion, x, y, z, bay, yaw, sketch, startedAt, kind, face, code, parent, rid };
   }
   // A stored $code's source (nothing when the store has no such code).
   async source(code) {
@@ -728,6 +730,7 @@ export class Builders {
     return moved;
   }
   place(job, shape) {
+    if (job.bay !== undefined || job.y !== undefined) return shape; // 🤖 (on a bay it stands where it was asked: the lab's floor is not the roof's court)
     const players =
       this.rooms
         .get(job.room)
