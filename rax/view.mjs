@@ -3083,7 +3083,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     while (captionText && smallWidth(captionText) > captionLimit) captionText = captionText.slice(1);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
-    const triggerBox = trigger && !bare && !radial && !xr ? hudPack.reserve('trigger', 'bc', 52 * hud.unit, 46 * hud.unit) : null;
+    const triggerBox = trigger && !bare && !radial && !xr ? hudPack.claim('trigger', { x: Math.min(layoutWidth / 2 + 16 * hud.unit, layoutWidth - 52 * hud.unit), y: layoutHeight - hud.safeY - 46 * hud.unit, w: 52 * hud.unit, h: 46 * hud.unit }) : null;
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const zoomBox = (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
@@ -4817,11 +4817,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Prompt's profile button has a six-pixel margin, four pixels of padding,
     // and a ten-row font. handleText places row zero one unit above its origin.
     // Match the paper only during its transition. In the room, use the visible viewport.
-    const profileLeft = -layoutWidth / 2 + (grid ? paperLeft * orbit : 0) + (wristOpen ? 6 : 10) * hud.unit + bump;
-    const handleY = -layoutHeight / 2 + (grid ? paperBottom * orbit : 0) + (wristOpen ? 12 : 19) * hud.unit + bump;
-    const portraitX = profileLeft + hud.unit;
-    const portraitY = handleY + (wristOpen ? -3 : 8) * hud.unit;
-    const handleX = wristOpen && face ? profileLeft + 30 * hud.unit : profileLeft;
+    const profileLeft = -layoutWidth / 2 + (grid ? paperLeft : 0) + 10 * hud.unit;
+    const handleY = -layoutHeight / 2 + (grid ? paperBottom : 0) + 19 * hud.unit;
+    const handleX = profileLeft;
+    const portraitX = -12 * hud.unit, portraitY = -layoutHeight / 2 + 8 * hud.unit;
+    const vitalsTop = handleY + 10 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
     if (!xr && (members.length || connection || cells)) {
@@ -5346,6 +5346,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const xs = corners.map(c => c.x), ys = corners.map(c => c.y);
         const left = Math.max(-1, Math.min(...xs)), right = Math.min(1, Math.max(...xs));
         const top = Math.min(1, Math.max(...ys)), bottom = Math.max(-1, Math.min(...ys));
+        lensNow.glassBounds = [left, bottom, right, top];
         lensNow.detailCenter = [(left + right) / 2, (top + bottom) / 2];
         lensNow.fovea = Math.min(0.99, Math.max(0.125, Math.ceil(Math.max(right-left, top-bottom) * 4 + 0.25) / 8));
       } else if (docked) {
@@ -6701,7 +6702,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!face && !bare && !scheme && camera && !me) {
       const { unit } = hud;
       // 🛸 The frame your picture stands in, with a drone in it: you are one. The lines stand beside it, as they do beside the picture.
-      const fx = handleX + unit, fy = handleY + 8 * unit;
+      const fx = portraitX, fy = portraitY;
       const x0 = fx + 29 * unit, y0 = fy + 4 * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
@@ -6743,7 +6744,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('drone-status', m, W, H);
     }
-    let portraitBounds, statsBounds;
+    // Four short meter bars and the microphone share the vitals baseline.
+    const micWidth = 15 + (micHint ? smallWidth(micHint.replace(/^mic /, '')) + 3 : 0);
     if (face && !bare) {
       // A face cam, bottom left above your handle: its frame, health bar and lines. The picture in it is the camera on your own head (📷 above); only with no body in the world is it the pixel portrait drawn here, in the player's own look.
       const { unit } = hud;
@@ -6817,14 +6819,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         px(0, -3, Math.max(0, Math.round((24 * hp) / 100)), 2, hc);
       });
       hudOverlay('avatar', m, W, H);
-      // Keep the stats above the handle when it moves alongside the portrait.
+      // The readings share the prompt handle’s left edge.
       const stats = model(({ rect: worldRect, small }) => {
-        const x0 = portraitX, y0 = handleY + 8 * unit;
+        const x0 = profileLeft, y0 = vitalsTop;
         const rect = flip(worldRect);
         const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
-        let nextX = 29;
+        let nextX = micLevel === null ? 0 : micWidth + 3;
         const line = (width, draw) => {
-          draw(nextX, wristOpen ? 10 : 16);
+          draw(nextX, 0);
           nextX += Math.ceil(width) + 4;
         };
         const word = (t, left, top, color) => {
@@ -6896,39 +6898,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       });
       if (stats.length) hudOverlay('profile-stats', stats, W, H);
-      if (wristOpen) {
-        portraitBounds = hudBounds(m, W, H);
-        if (stats.length) statsBounds = hudBounds(stats, W, H);
-      }
     }
-    // Sound belongs to the local profile, in the same place for a body and a drone.
     if (!bare && (micLevel !== null || captionText)) {
-      const { unit } = hud;
-      const portrait = face || (!scheme && camera && !me);
-      let left = profileLeft, foot = handleY + (portrait ? 37 : 8) * unit;
-      if (wristOpen && portraitBounds) {
-        const occupied = [portraitBounds, statsBounds, handleRect].filter(Boolean);
-        const beside = Math.max(...occupied.map(r => r.x + r.w)) + 5 * unit;
-        if (wristRect) occupied.push(wristRect);
-        if (promptModel?.length) occupied.push(hudBounds(promptModel, W, H));
-        const width = Math.max(captionText ? smallWidth(captionText) + 10 : 0,
-          micLevel !== null ? smallWidth(micHint || 'mic') + 23 : 0) * unit;
-        const rise = (captionText ? (micLevel === null ? 13 : 23) : 9) * unit;
-        const block = placeMarker(W, H, { x: beside, y: H / 2 - handleY - 8 * unit - rise,
-          w: width, h: rise + 4 * unit }, occupied, 3 * unit);
-        if (block) { left = block.x - W / 2 + unit; foot = H / 2 - block.y - rise; }
-      }
+      const { unit } = hud, left = profileLeft, foot = vitalsTop - 7 * unit;
       const mesh = model(({ rect: box, small }) => {
         const rect = flip(box);
         if (micLevel !== null) {
-          const label = micHint || 'mic', cx = left + smallWidth(label) * unit / 2;
-          small(label, cx + unit, foot + 5 * unit, 0.000002, unit, INK);
-          small(label, cx, foot + 6 * unit, 0, unit, 0xd0d4e0);
-          for (let i = 0; i < 8; i++) {
-            const h = (2 + Math.floor(i / 2)) * unit, x = left + (smallWidth(label) + 4 + 2 * i) * unit;
-            const ink = i >= 7 ? 0xff8866 : i >= 5 ? 0xffe066 : 0x62d69b;
-            rect(x + unit, foot - unit, 0.000002, unit, h, INK);
-            rect(x, foot, 0, unit, h, i < micLevel ? ink : 0x687183);
+          const live = micLevel > 0 ? 0x78dfc2 : 0x9ba6b4;
+          const dot = (x, y, w, h, ink) => rect(left + x * unit, foot + y * unit, 0, w * unit, h * unit, ink);
+          dot(2, 3, 2, 4, live);
+          dot(0, 3, 1, 2, live); dot(5, 3, 1, 2, live);
+          dot(1, 2, 4, 1, live); dot(2, 0, 2, 2, live);
+          for (let i = 0; i < 4; i++) dot(8 + 2*i, 1, 1, i + 1, micLevel > 2*i ? live : 0x626b78);
+          if (micHint) {
+            const hint = micHint.replace(/^mic /, '');
+            small(hint, left + (18 + smallWidth(hint) / 2) * unit, vitalsTop, 0, unit, live);
           }
         }
         if (captionText) {

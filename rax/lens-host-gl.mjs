@@ -160,7 +160,8 @@ uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focu
 uniform vec2 blur;
 uniform float qualityLevel;
 uniform float flight; // 🌀 the warp, 0 to 1
-uniform vec4 screenBounds;
+uniform vec4 screenBounds, glassBounds;
+uniform float reading;
 uniform vec4 ring; // ✏️ the line round a ringed shape: its colour, and how much of it (0: none)
 uniform vec3 shade, haze;
 uniform sampler2D picture;     // the whole picture, read as the screen wants it (smooth when it is drawn finer)
@@ -328,10 +329,17 @@ void main() {
   vec2 sharpAt = clamp(vec2(inner.x * .5 + .5, .5 - inner.y * .5), vec2(0.), vec2(1.));
   vec4 sharp = textureLod(middle, turned(sharpAt), 0.);
   bool within = fovea > 0. && max(abs(inner.x), abs(inner.y)) < .985;
+  vec2 farWidth = fwidth(farAt);
+  float detail = 1.;
+  if (reading > .5) {
+    vec2 edge = min(ndc - glassBounds.xy, glassBounds.zw - ndc) / max(2. * farWidth, vec2(.000001));
+    detail = smoothstep(0., 3., min(edge.x, edge.y)) * masked(sharpAt, true);
+    within = within && detail > 0.;
+  }
   float light = lit(within, within ? sharpAt : farAt);
   // (Taken outside the branches: a slope asked for inside one is not promised to be right.)
-  vec2 farWidth = fwidth(farAt);
   vec3 rgb = soft(within ? sharpAt : farAt, farWidth * (within ? 1. / max(fovea, .0001) : 1.), within, length(at));
+  if (within && detail < 1.) rgb = mix(soft(farAt, farWidth, false, length(at)), rgb, detail);
   if (glaze > 0.) {
     // 📺 The screens and the world, glazed apart.
     vec2 p = within ? sharpAt : farAt;
@@ -423,7 +431,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'screenBounds', 'qualityLevel', 'flight', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -618,6 +626,8 @@ export class LensScene3DGL {
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
+    gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
+    gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);
     gl.uniform4fv(u.screenBounds, l.screenBounds || [-1, -1, 1, 1]);
     gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.flight, l.flight || 0);
     gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);

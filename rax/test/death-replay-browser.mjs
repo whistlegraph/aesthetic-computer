@@ -65,10 +65,9 @@ try {
   for (const block of ['portrait', 'handle', 'stats', 'mic']) {
     assert.deepEqual([raised[block].w, raised[block].h], [lowered[block].w, lowered[block].h], block + ' keeps its dimensions');
   }
-  assert.ok(lowered.handle.y >= lowered.portrait.y + lowered.portrait.h);
-  assert.ok(raised.handle.x >= raised.portrait.x + raised.portrait.w);
+  assert.deepEqual(raised.handle, lowered.handle, 'the handle stays at the prompt anchor');
+  assert.ok(Math.abs((raised.portrait.x + raised.portrait.w / 2) - raised.grid.width / 2) < 2);
   assert.ok(raised.stats.y + raised.stats.h <= raised.handle.y);
-  assert.ok(raised.mic.x >= raised.handle.x + raised.handle.w);
   await page.keyboard.press('r');
   await page.waitForFunction(() => !raxDebug().wristOpen && !raxDebug().wristBounds);
   assert.deepEqual(await layout(), lowered);
