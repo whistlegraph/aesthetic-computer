@@ -48,3 +48,50 @@ test("nothing but http, https and mailto becomes a link, and markup cannot injec
   assert.ok(!/href="[^"]*"onmouseover/.test(html));
   assert.ok(html.includes('href="https://a.b/&quot;onmouseover=1"'));
 });
+
+test("coloured text and badges render, and read as plain words in text", () => {
+  const html = textToHtml("a {pink|pink word} and {{green|4.19M listeners}}");
+  assert.match(html, /<span style="color:#B44887;">pink word<\/span>/);
+  assert.match(html, /border-radius:10px;[^>]*>.*<strong>4\.19M<\/strong> listeners<\/span>/);
+  assert.equal(markupToText("a {pink|pink word} and {{green|4.19M listeners}}"), "a pink word and 4.19M listeners");
+});
+
+test("hex colours are allowed, other colour strings are not", () => {
+  assert.match(textToHtml("{#ff0088|hot}"), /color:#ff0088;/);
+  const bad = textToHtml('{red;background:url(x)|nope}');
+  assert.ok(!bad.includes("<span"));
+});
+
+test("favicon links carry the site icon and keep the address in text", () => {
+  const html = textToHtml("@[nin.com](https://www.nin.com/)");
+  assert.match(html, /<a href="https:\/\/www\.nin\.com\/" style="white-space:nowrap;"><img src="https:\/\/www\.google\.com\/s2\/favicons\?domain=www\.nin\.com&amp;sz=32"[^>]*>nin\.com<\/a>/);
+  assert.equal(markupToText("@[nin.com](https://www.nin.com/)"), "nin.com (https://www.nin.com/)");
+});
+
+test("tables, headings, rules and callouts", () => {
+  const html = textToHtml("## Steps\n\n| When | What |\n|---|---|\n| Dec | build |\n\n---\n\n!> note this");
+  assert.match(html, /<h3[^>]*>Steps<\/h3>/);
+  assert.match(html, /<table[^>]*><tr><th[^>]*>When<\/th><th[^>]*>What<\/th><\/tr><tr><td[^>]*>Dec<\/td><td[^>]*>build<\/td><\/tr><\/table>/);
+  assert.match(html, /<hr /);
+  assert.match(html, /<div style="[^"]*border-left:4px solid #B44887[^"]*">note this<\/div>/);
+  const text = markupToText("## Steps\n| When | What |\n|---|---|\n| Dec | build |\n!> note this");
+  assert.equal(text, "Steps\n| When | What |\n| Dec | build |\nnote this");
+});
+
+test("colour markup inside a table cell is not split on its pipe", () => {
+  const html = textToHtml("| # | What |\n|---|---|\n| 1 | {red|**Kit**} |");
+  assert.match(html, /<td[^>]*>1<\/td><td[^>]*><span style="color:#C8323C;"><strong>Kit<\/strong><\/span><\/td><\/tr>/);
+});
+
+test("a +++ line moves the rest below the sign-off", async () => {
+  const { textToHtml, wrapHtml, splitAfterSignature, markupToText } = await import("./compose.mjs");
+  const body = "Hello.\n\n+++\n\n## Documents\n\n| **Quote** | one page |";
+  const html = wrapHtml(textToHtml(body), { html: "<p>SIG</p>", darkCss: "" });
+  const sig = html.indexOf("SIG"), docs = html.indexOf("Documents"), hello = html.indexOf("Hello.");
+  assert.ok(hello < sig && sig < docs, "body, then signature, then the after part");
+  assert.ok(!html.includes("after-signature"));
+  const [main, after] = splitAfterSignature(body);
+  assert.equal(main.trim(), "Hello.");
+  assert.match(after, /Documents/);
+  assert.ok(!markupToText(body).includes("+++"));
+});

@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
   buildMessage, handleColors, newDraftId, planReply, previewHeight, previewPage,
-  markupToText, sha256, signatureHtml, textToHtml, wrapHtml,
+  markupToText, sha256, signatureHtml, splitAfterSignature, textToHtml, wrapHtml,
 } from "./compose.mjs";
 
 const execFile = promisify(execFileCb);
@@ -184,7 +184,12 @@ function applyEmailStyle({ subject, body, preserveCase, signature }, style) {
     if (bodyNoSig.toLowerCase().endsWith(finalSignature.toLowerCase())) {
       bodyNoSig = bodyNoSig.slice(0, -finalSignature.length).trimEnd();
     }
-    nextBody = `${bodyNoSig}\n\n${finalSignature}`;
+    // A "+++" line puts what follows below the sign-off; the text part
+    // mirrors that order. bodyNoSig keeps the marker so the HTML can split.
+    const [main, after] = splitAfterSignature(bodyNoSig);
+    nextBody = after.trim()
+      ? `${main.trimEnd()}\n\n${finalSignature}\n\n${after.trim()}`
+      : `${bodyNoSig}\n\n${finalSignature}`;
   }
 
   return { subject: nextSubject, body: nextBody, bodyNoSig, signature: signed };
@@ -198,7 +203,22 @@ async function ensureMuIndex() {
     try {
       await run(MU, ["info"], { timeout: 15_000 });
       return;
-    } catch {
+    } catch (infoErr) {
+      // `mu init` wipes the database, so it may only run when the index is
+      // provably absent. A timeout or a write lock (a sync's `mu index` holding
+      // it) used to land here too and wipe a healthy 100k-message index
+      // (1 Dec 2026). Ask the host directly whether the xapian directory exists;
+      // anything short of "No such file" is a busy index, not a missing one.
+      let missing = false;
+      try {
+        await run("ls", [".cache/mu/xapian"], { timeout: 15_000 });
+      } catch (lsErr) {
+        missing = /no such file/i.test(`${lsErr?.stderr ?? ""} ${lsErr?.message ?? ""}`);
+      }
+      if (!missing) {
+        const why = `${infoErr?.stderr ?? infoErr?.message ?? infoErr}`.trim().split("\n")[0];
+        throw new Error(`Mail index is busy (a sync may be indexing); try again in a minute. (${why})`);
+      }
       await run(MU, ["init", `--maildir=${MAILDIR}`], { timeout: 30_000 });
       await run(MU, ["index"], { timeout: 300_000 });
       return;
