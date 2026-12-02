@@ -326,7 +326,7 @@ echo -e "$GREEN-> Rollback snapshot: $PRODUCT_REMOTE_STAGE ($PREVIOUS_HEAD)$NC"
 
 # Rax modules are served directly from the checkout. Gate both the swap and the process restart.
 set rax_reset ""
-if not git -C $REPO_ROOT diff --quiet $PREVIOUS_HEAD $ORIGIN_HEAD -- rax system/public/aesthetic.computer/lib/rax-sheet.mjs
+if test -n "$RAX_RELEASE_RESET"; or not git -C $REPO_ROOT diff --quiet $PREVIOUS_HEAD $ORIGIN_HEAD -- rax system/public/aesthetic.computer/lib/rax-sheet.mjs
     set rax_reset (node $REPO_ROOT/rax/bin/wait-for-round.mjs "https://$TARGET_HOST/rax/" "$RAX_RELEASE_RESET")
     or exit 1
     git -C $REPO_ROOT fetch origin $TARGET_BRANCH --quiet; or exit 1
