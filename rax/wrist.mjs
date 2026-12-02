@@ -129,7 +129,7 @@ export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, 
   // 🎯 In the middle of the view, as large as it fits (2026-11-30, @jeffrey: "center it on viewport so its more visible … rather than the top left"): up to nine tenths of the width and seven tenths of the height, so it is always whole on the screen.
   const base = Math.min((sx > sy ? 0.9 : 0.86) * 2 * depth / (sx * WRIST.w), 0.7 * 2 * depth / (sy * WRIST.h));
   const maxScale = frame ? Math.min(frame.w * depth / (sx * (WRIST.w + 0.014)), frame.h * depth / (sy * (WRIST.h + 0.014))) : Infinity;
-  const scale = Math.min(base, maxScale * 0.90);
+  const scale = frame ? maxScale * 0.98 : base;
   const mag = Math.min(Math.max(1, Math.min(2.2, magnification)), maxScale / scale);
   let dx = -(cursor?.x || 0) * (mag - 1) * scale * WRIST.w / 2;
   let dy = -(cursor?.y || 0) * (mag - 1) * scale * WRIST.h / 2;

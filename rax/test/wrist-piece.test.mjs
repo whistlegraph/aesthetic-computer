@@ -151,6 +151,8 @@ test('zooming toward any corner keeps the raised casing inside its HUD frame', a
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
       const sx = 1 / aspect, sy = 1;
       const { center: [cx, cy, depth], scale } = raisedWrist({ x: 0, y: 0, z: 0 }, [0,0,1], [1,0,0], [0,1,0], sx, sy, zoom, { x, y }, frame);
+      const fill = Math.max((WRIST.w + 0.014) * scale * sx / (depth * frame.w), (WRIST.h + 0.014) * scale * sy / (depth * frame.h));
+      assert.ok(fill >= 0.98 - 1e-9, 'the casing fills the limiting dimension');
       assert.ok(Math.abs(cx * sx / depth - frame.x) + (WRIST.w + 0.014) * scale * sx / (2 * depth) <= frame.w / 2 + 1e-9);
       assert.ok(Math.abs(cy * sy / depth - frame.y) + (WRIST.h + 0.014) * scale * sy / (2 * depth) <= frame.h / 2 + 1e-9);
     }

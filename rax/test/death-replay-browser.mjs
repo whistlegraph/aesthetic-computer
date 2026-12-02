@@ -40,7 +40,7 @@ try {
   const layout = () => page.evaluate(() => {
     const canvas = document.querySelector('#game');
     const region = id => canvas.raxStats.hudRegions.find(r => r.id === id);
-    return { grid: [canvas.width, canvas.height], portrait: region('avatar'), handle: region('handle'), stats: region('profile-stats'), mic: region('profile-mic') };
+    return { grid: canvas.raxStats.grid, backing: [canvas.width, canvas.height], portrait: region('avatar'), handle: region('handle'), stats: region('profile-stats'), mic: region('profile-mic') };
   });
   await page.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'profile-mic') && document.querySelector('#game').raxStats.hudRegions.some(r => r.id === 'profile-stats'));
   const lowered = await layout();
@@ -61,6 +61,7 @@ try {
   await page.keyboard.up('ArrowUp');
   const raised = await layout();
   assert.deepEqual(raised.grid, lowered.grid, 'raising the wrist preserves the selected display density');
+  assert.ok(raised.backing[0] > lowered.backing[0], 'the GPU resolves the wrist more finely');
   for (const block of ['portrait', 'handle', 'stats', 'mic']) {
     assert.deepEqual([raised[block].w, raised[block].h], [lowered[block].w, lowered[block].h], block + ' keeps its dimensions');
   }
@@ -157,7 +158,7 @@ try {
   await page.waitForFunction(() => raxDebug().freeCursor && !raxDebug().locked);
   room.rooms.get(STAGE).match.damage(seat, 1000, -1);
   await page.waitForFunction(() => !raxDebug().alive && raxDebug().wristBounds && raxDebug().wristVideo?.frame && window.raxReplayAt);
-  assert.deepEqual(await page.evaluate(() => [raxDebug().canvas.w, raxDebug().canvas.h]), lowered.grid);
+  assert.deepEqual(await page.evaluate(() => [raxDebug().canvas.w, raxDebug().canvas.h]), raised.backing);
   assert.equal(await page.locator('iframe[title="Scrubbable death replay"], [aria-label="Death replay"]').count(), 0);
   assert.equal(posts, 0);
   await page.keyboard.press('Space');

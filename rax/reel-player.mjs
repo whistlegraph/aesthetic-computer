@@ -4,7 +4,7 @@ import { acPiece } from './ac-piece.mjs';
 import { createPanel } from './panel.mjs';
 
 const cols = 224, rows = 126;
-const railTop = rows - 14;
+const railTop = rows - 14, codeBand = 20;
 
 export function wristVideo(sound) {
   let disk, panel, tape, cuts, duration, driven, rate, previous;
@@ -28,7 +28,7 @@ export function wristVideo(sound) {
   const host = {
     stop,
     get active() { return !!panel; },
-    get picture() { return { top: tape?.posted?.code ? 12 / rows : 0, width: 1, height: railTop / rows }; },
+    get picture() { return { top: tape?.posted?.code ? codeBand / rows : 0, width: 1, height: railTop / rows }; },
     get state() { return panel && { progress: rec.presentProgress, rate: rec.playing ? rate : 0, code: tape.posted?.code, frame: panel.frame }; },
     get surface() { return panel; },
     set() { return host; },
@@ -53,7 +53,12 @@ export function wristVideo(sound) {
       if (!panel && disk) {
         const piece = { ...disk.piece, paint(api) {
           disk.piece.paint(api);
-          if (tape.posted?.code) api.ink(255).write('!' + tape.posted.code, { x: 3, y: 2 });
+          if (tape.posted?.code) {
+            const label = '!' + tape.posted.code;
+            const size = api.text.width(label, 2) <= cols - 6 ? 2 : 1;
+            api.ink(18, 21, 28).box(0, 0, cols, codeBand);
+            api.ink(255).write(label, { x: 3, y: 2, size });
+          }
         } };
         panel = createPanel({ id: 'wrist-video', piece, cols, rows, host: { ...disk.host, rec, send } });
       }
