@@ -44,23 +44,6 @@ const MOODS = {
 (box 1 2 2 1)
 (box 5 2 2 1)
 (box 3 5 1 1)` },
-  grumpy: { hue: 0.02, face: `(ink 255 255 255)
-(box 0 0 2 1)
-(box 2 1 1 1)
-(box 6 0 2 1)
-(box 5 1 1 1)
-(box 1 2 2 1)
-(box 5 2 2 1)
-(box 2 4 4 1)
-(box 1 5 1 1)
-(box 6 5 1 1)` },
-  crying: { hue: 0.58, face: `(ink 255 255 255)
-(box 0 1 3 1)
-(box 5 1 3 1)
-(box 2 4 4 2)
-(ink 90 200 255)
-(box 1 2 1 3)
-(box 6 2 1 3)` },
   angel: { hue: 0.5, angel: true, face: `(ink 140 235 255)
 (box 1 1 2 2)
 (box 5 1 2 2)
@@ -177,7 +160,6 @@ export function paint($, regions, home) {
   state.size = size;
   if (t >= 1) { state.from = to; state.fromSize = size; }
   const landed = t >= 1;
-  ink(137, 236, 243, landed ? 215 : 155).box(target.x, target.y, target.w, target.h, "outline");
 
   pose = { x, y, w, h };
   drawFairy($, pose, u, now, mood, flying, landed ? target.id : null);
@@ -196,6 +178,7 @@ export function paint($, regions, home) {
     const layout = captionLayout(screen, state.saying, width, landing, regions, held);
     if (layout) {
       const { page, bx, by, pageTime, elapsed } = layout;
+      drawBubble($, layout.spot, landing);
       const mouthX = Math.round(x + w / 2), mouthY = Math.round(y + h / 2 + 2 * u);
       const count = page.reduce((n, l) => n + [...l.text].length, 0);
       const flight = Math.min(220, pageTime * 0.2);
@@ -211,8 +194,8 @@ export function paint($, regions, home) {
             const px = Math.round(lerp(mouthX - cw / 2, lx, settle));
             const py = Math.round(lerp(mouthY - 4, by + row * 10, settle) - 2 * Math.sin(Math.PI * travel));
             // Moving glyphs can cross a control on the way to a clear caption.
-            if (travel === 1 || !regions.some(r => px < r.x + r.w && px + cw + 1 > r.x &&
-                py < r.y + r.h && py + 9 > r.y)) {
+            if (travel === 1 || !regions.some(r => px < r.x + r.w + 4 && px + cw + 1 > r.x - 4 &&
+                py < r.y + r.h + 4 && py + 9 > r.y - 4)) {
               ink(9, 13, 23).write(ch, { x: px + 1, y: py + 1 }, undefined, undefined, false, "MatrixChunky8");
               ink(248, 248, 235).write(ch, { x: px, y: py }, undefined, undefined, false, "MatrixChunky8");
             }
@@ -225,6 +208,7 @@ export function paint($, regions, home) {
 
   glow($, x + w / 2, y + h / 2, m);
   $.needsPaint?.();
+  return landed ? target.id : null;
 }
 
 // The block stays recessed until the fairy reaches the live insertion point.
@@ -310,22 +294,48 @@ function drawFairy($, { x, y, w, h }, u, now, mood, flying, targetId, wings = 1)
   if (f && w >= FACE_W * u && h >= FACE_H * u && wings > 0.15) $.paste(f, Math.round(x + w / 2 - (FACE_W * u) / 2), Math.round(y + h / 2 - (FACE_H * u) / 2), u);
 }
 
+// Keep the tail inside the same packed rectangle as the body and lettering.
+function drawBubble($, spot, landing) {
+  const x = spot.x + 3, y = spot.y + 3, w = spot.w - 6, h = spot.h - 6;
+  const paper = [22, 25, 46, 247], edge = [155, 223, 233];
+  $.ink(...paper).box(x, y, w, h);
+  $.ink(...edge).box(x, y, w, h, "outline");
+  const tx = landing.x + landing.w / 2, ty = landing.y + landing.h / 2;
+  const dx = tx - x - w / 2, dy = ty - y - h / 2;
+  const vertical = Math.abs(dy) * w >= Math.abs(dx) * h;
+  const along = vertical
+    ? Math.max(x + 3, Math.min(x + w - 4, Math.round(tx)))
+    : Math.max(y + 3, Math.min(y + h - 4, Math.round(ty)));
+  const side = Math.sign(vertical ? dy : dx) || 1;
+  const base = vertical ? (side > 0 ? y + h - 1 : y) : (side > 0 ? x + w - 1 : x);
+  for (let i = 0; i < 3; i++) {
+    const radius = 2 - i, at = base + i * side;
+    const strip = (color, r) => vertical
+      ? $.ink(...color).box(along - r, at, 2 * r + 1, 1)
+      : $.ink(...color).box(at, along - r, 1, 2 * r + 1);
+    strip(edge, radius);
+    if (radius) strip(paper, radius - 1);
+  }
+}
+
 function captionLayout(screen, message, width, landing, regions, held) {
   const occupied = [...regions, landing];
-  const maxWidth = Math.min(screen.width - 6, 144);
+  const inset = 6; // Three pixels for the tail and three for the border and text padding.
+  const gap = 5;
+  const maxWidth = Math.min(screen.width - 2 * (inset + gap) - 1, 144);
   for (const wrap of [maxWidth, Math.floor(maxWidth * 0.67), Math.floor(maxWidth * 0.45)]) {
     const lines = wrapCaption(message, width, wrap);
     if (!lines.length) continue;
-    const w = Math.max(...lines.map(line => line.width)) + 1; // includes the shadow
+    const w = Math.max(...lines.map(line => line.width)) + 1 + 2 * inset; // includes the shadow
     for (let rows = lines.length; rows > 0; rows--) {
-      const h = rows * 10;
+      const h = rows * 10 + 2 * inset;
       const spot = placeMarker(screen.width, screen.height, {
         x: Math.round(landing.x + (landing.w - w) / 2), y: landing.y - h - 3, w, h,
-      }, occupied);
+      }, occupied, gap);
       if (!spot) continue;
       const pageTime = (SPELL + HOLD) / Math.ceil(lines.length / rows);
       const index = Math.min(Math.ceil(lines.length / rows) - 1, Math.floor(held / pageTime));
-      return { page: lines.slice(index * rows, (index + 1) * rows), bx: spot.x, by: spot.y,
+      return { page: lines.slice(index * rows, (index + 1) * rows), spot, bx: spot.x + inset, by: spot.y + inset,
         pageTime, elapsed: held - index * pageTime };
     }
   }

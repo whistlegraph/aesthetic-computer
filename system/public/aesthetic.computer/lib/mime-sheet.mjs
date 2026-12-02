@@ -502,6 +502,12 @@ window.acMimeSheet = {
 export function mimeSheet({ action, y: at, of, on } = {}) {
   if (action === "warm") warm();
   else if (action === "armed") armed = !!on;
+  else if (action === "bump") {
+    if (armed && (state === "cold" || state === "parked") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      stage()?.animate([{ translate: "0 0" }, { translate: "0 -4px", offset: 0.35 },
+        { translate: "0 1px", offset: 0.7 }, { translate: "0 0" }], { duration: 260, easing: "ease-out" });
+    }
+  }
   else if (action === "grab") grab(of ? (at * innerHeight) / of : innerHeight);
   else if (action === "show") {
     entryMethod = "prompt_key";

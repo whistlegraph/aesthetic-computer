@@ -14,7 +14,7 @@ test("the angel follows current guide tags and keeps its moving letters and shad
     pack.claim("meter", { x: width - 54, y: 20, w: 50, h: 53 });
     pack.claim("fold", { x: width - 32, y: height - 32, w: 32, h: 32 });
     pack.claim("profile", { x: 4, y: height - 22, w: 62, h: 16 }, "your handle");
-    let text = "";
+    let text = "", bubble;
     const pen = {
       box() { return pen; },
       write(ch, { x, y }) {
@@ -27,7 +27,24 @@ test("the angel follows current guide tags and keeps its moving letters and shad
     };
     const api = { screen: { width, height }, ink: () => pen, box() {}, send() {},
       text: { box: () => ({ box: { width: 4 } }) } };
-    function frame() { text = ""; angel.paint(api, pack.taken, badge); }
+    api.ink = (...color) => {
+      if (color.join() === "22,25,46,247") return {
+        box(x, y, w, h) { if (w > 5 && h > 5) bubble = { x, y, w, h }; return pen; },
+      };
+      return pen;
+    };
+    function frame() {
+      text = ""; bubble = null;
+      angel.paint(api, pack.taken, badge);
+      if (text) {
+        assert.ok(bubble, "spoken text has a bubble");
+        for (const r of pack.taken) {
+          // Its reserved tail adds three pixels outside the body and the HUD gap adds five.
+          assert.ok(bubble.x + bubble.w + 8 <= r.x || r.x + r.w + 8 <= bubble.x ||
+            bubble.y + bubble.h + 8 <= r.y || r.y + r.h + 8 <= bubble.y, r.id);
+        }
+      }
+    }
     angel.rest(api);
     frame();
     for (let step = 0; step < 25; step++) { now += 100; frame(); }

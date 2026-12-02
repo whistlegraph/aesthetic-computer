@@ -14,6 +14,7 @@
 
 import { promises as fs } from "fs";
 import path from "path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "url";
 
 const ROOT = fileURLToPath(new URL("../public/aesthetic.computer/", import.meta.url));
@@ -73,8 +74,14 @@ export async function builtinPieceUrl(slug) {
   if (pieceUrlCache.has(slug)) return pieceUrlCache.get(slug);
   let url = null;
   try {
-    await fs.access(path.join(ROOT, "disks", `${slug}.mjs`));
-    url = `/aesthetic.computer/disks/${slug}.mjs`;
+    const file = path.join(ROOT, "disks", `${slug}.mjs`);
+    if (slug === "prompt") {
+      const hash = createHash("sha256").update(await fs.readFile(file)).digest("hex").slice(0, 12);
+      url = `/aesthetic.computer/disks/prompt.mjs?v=${hash}`;
+    } else {
+      await fs.access(file);
+      url = `/aesthetic.computer/disks/${slug}.mjs`;
+    }
   } catch {}
   pieceUrlCache.set(slug, url);
   return url;

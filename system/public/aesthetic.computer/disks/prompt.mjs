@@ -89,7 +89,7 @@ import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs";
-import * as decemberBaby from "../lib/december-baby.mjs?v=31ea8765ac9a";
+import * as decemberBaby from "../lib/december-baby.mjs?v=67def8def5ce";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
 import { signed as shop } from "../lib/shop.mjs";
@@ -288,6 +288,7 @@ let histScrub = null;
 let mimeSwipe = null;
 let promptGlazeEnabled = true, promptGlazeType;
 let mimeArmed = false; // Last curtain state sent to bios's mime sheet.
+let mimeReveal = 0, fairyAtMimes = false;
 let mimeMarkTop = null; // Top of the mime wordmark this frame, or null when it isn't drawn.
 
 // 🎯 Rax: the world under the paper. A crosshair waits bottom-right of the
@@ -5601,7 +5602,8 @@ function paint($) {
 
   const { screen, ink, history, net, help } = $;
   const curtain = curtainClear ? createPack(screen.width, screen.height) : null;
-  curtain?.claim("performance", $.hud?.frameChartBounds?.(), "how fast this window draws");
+  const debugChart = $.hud?.frameChartBounds?.();
+  curtain?.claim("performance", debugChart, "how fast this window draws");
 
   // Make prompt text semi-transparent when curtain is up (default theme only)
   const showLoginCurtain = theme === "default" && ((!login?.btn.disabled && !profile) || (!login && !profile?.btn.disabled));
@@ -6110,101 +6112,54 @@ function paint($) {
     $.send({ type: "mime:sheet", content: { action: "armed", on: curtainIdle } });
   }
 
-  // 🎭 mime waits under the bottom edge: the wordmark's extruded slab letters,
-  // each floating on its own clock through mime's palette, a chevron lifting
-  // the way the sheet will, and motes drifting up off the edge. The mail
-  // envelope reads `mimeMarkTop` to sit a clear row above all of it.
+  mimeBox = null;
   mimeMarkTop = null;
   if (curtainIdle) {
-    const t = motdFrame / 60; // seconds
-    const dark = $.dark;
-    const palette = dark
-      ? [[255, 145, 197], [175, 220, 182], [125, 227, 215], [255, 150, 154]] // mime by night: pink, mint, teal, coral
-      : [[147, 34, 95], [37, 123, 85], [0, 107, 114], [189, 56, 81]]; // mime by day: wine, green, teal, rose
-    const side = dark ? [23, 21, 38] : [245, 242, 248]; // the slab's side: mime's paper, night or day
-    const s = 1; // glyphs are 6×10: the mark stays tiny on every screen (2026-11-03)
-    const word = "MIMEs"; // the format's name in capitals, plural in small
-    const cw = 7 * s; // the font's advance plus a pixel of tracking
-    const gh = 10 * s, depth = 2 * s;
-    const x0 = Math.floor((screen.width - (word.length * cw - s)) / 2);
-    // The slab's foot sits on the same bottom margin as the handle and rax's crosshair.
-    const baseY = screen.height - gh - depth - WELCOME_MARGIN;
-    mimeBox = { x: x0 - 1, y: baseY - 3, w: word.length * cw + 2, h: gh + depth + 4 };
+    const t = nowCurtain / 1000;
     const cx = Math.floor(screen.width / 2);
-    const letters = word.split("").map((ch, i) => ({
-      ch,
-      x: x0 + i * cw,
-      y: baseY + Math.round(sin(t * 2.6 + i * 1.3) * s * 1.5),
-      c: palette[(i + Math.floor(t * 0.5)) % palette.length],
-    }));
-
-    // (The breathing glow along the bottom edge is gone, 2026-11-03.)
-
-    // Motes rising off the edge, each on its own loop.
-    for (let k = 0; k < 9; k++) {
-      const speed = 0.3 + (k % 3) * 0.11;
-      const life = (t * speed + k * 0.37) % 1; // 0 at the edge, 1 gone
-      const mx = cx + Math.round(sin(k * 2.1 + t * 0.4) * (12 + k * 3) * s);
-      const my = screen.height - 1 - Math.round(life * 26 * s);
-      const c = palette[k % palette.length];
-      ink(c[0], c[1], c[2], Math.round(210 * (1 - life))).box(mx, my, s, s, "fill");
+    const bottom = screen.height - 2;
+    // The arrow keeps its touch target while the letters rise and settle.
+    mimeBox = { x: cx - 22, y: bottom - 27, w: 45, h: 29 };
+    const pen = $.pen;
+    const hover = pen && pen.x >= mimeBox.x && pen.x < mimeBox.x + mimeBox.w &&
+      pen.y >= mimeBox.y && pen.y < mimeBox.y + mimeBox.h;
+    const visiting = guideFlying && fairyAtMimes;
+    const target = hover || visiting ? 1 : 0;
+    const step = Math.min(1, Math.max(0, deltaTime) / 0.2);
+    mimeReveal += Math.sign(target - mimeReveal) * Math.min(step, Math.abs(target - mimeReveal));
+    const rise = mimeReveal * mimeReveal * (3 - 2 * mimeReveal);
+    const palette = darkPaper
+      ? [[255, 145, 197], [175, 220, 182], [125, 227, 215], [255, 150, 154]]
+      : [[147, 34, 95], [37, 123, 85], [0, 107, 114], [189, 56, 81]];
+    const shadow = darkPaper ? [23, 21, 38] : [245, 242, 248];
+    const arrowY = bottom - 2 - Math.round(rise * 3);
+    for (let k = 0; k < 24; k++) {
+      const life = (t * (0.35 + k % 4 * 0.06) + k * 0.38197) % 1;
+      const x = cx + Math.round(sin(k * 2.4 + t + life) * (6 + 13 * life));
+      const y = bottom - 2 - Math.round(life * 17 + rise * 2);
+      const alpha = Math.round(190 * sin(Math.PI * life) * (1 - 0.65 * rise));
+      ink(...palette[k % 4], alpha).box(x, y, 1, 1);
     }
-
-    // Near the pointer a glow rises from under and behind the word, drawn
-    // before the letters so they stand in front of it (2026-11-03).
-    {
-      const pg = $.pen;
-      const gNear = pg && pg.x !== undefined
-        ? Math.max(0, 1 - Math.hypot(Math.max(x0 - pg.x, 0, pg.x - (x0 + word.length * cw)), Math.max(baseY - pg.y, 0, pg.y - (baseY + gh))) / 48)
-        : 0;
-      if (gNear > 0) {
-        const gx = x0 + (word.length * cw) / 2, gy = baseY + gh + depth, rx = word.length * cw * 0.85, ry = gh * 1.6;
-        const pink = palette[0];
-        for (let y = Math.floor(gy - ry); y <= Math.ceil(gy + 4); y++)
-          for (let x = Math.floor(gx - rx); x <= Math.ceil(gx + rx); x++) {
-            const r = Math.hypot((x - gx) / rx, (y - gy) / ry);
-            if (r >= 1) continue;
-            const a = Math.round(120 * gNear * (1 - r) * (1 - r) * (0.85 + 0.15 * sin(t * 3)));
-            if (a > 1) ink(pink[0], pink[1], pink[2], a).plot(x, y);
-          }
+    if (rise > 0) {
+      const word = "MIMEs", alpha = Math.round(255 * rise);
+      const base = bottom - 13 - Math.round(9 * rise);
+      for (let i = 0; i < word.length; i++) {
+        const x = cx - 17 + i * 7, y = base + Math.round(sin(t * 2 + i) * rise);
+        ink(...shadow, alpha).write(word[i], { x: x + 1, y: y + 1 });
+        ink(...palette[i % 4], alpha).write(word[i], { x, y });
       }
     }
-    // Every slab's side first, so no letter's depth lands on a neighbour's face.
-    for (let d = depth; d >= 1; d--) {
-      letters.forEach(({ ch, x, y }) =>
-        ink(side[0], side[1], side[2], 240).write(ch, { x: x + d, y: y + d, size: s }));
+    for (let i = -3; i <= 3; i++) {
+      const y = arrowY - Math.abs(i);
+      ink(...shadow, 210).box(cx + i + 1, y + 1, 1, 1);
+      ink(...palette[0], 245).box(cx + i, y, 1, 1);
     }
-    // Near the pointer the letters shake, each on its own, harder the
-    // nearer (2026-11-03: in place of an outer glow).
-    const pm = $.pen;
-    const mNear = pm && pm.x !== undefined
-      ? Math.max(0, 1 - Math.hypot(Math.max(x0 - pm.x, 0, pm.x - (x0 + word.length * cw)), Math.max(baseY - pm.y, 0, pm.y - (baseY + gh))) / 48)
-      : 0;
-    if (mNear > 0) $.needsPaint?.();
-    letters.forEach(({ ch, x, y, c }) => {
-      // A gentle tremble: a single pixel now and then, more often nearer.
-      const jx = mNear > 0 && Math.random() < 0.25 * mNear ? (Math.random() < 0.5 ? -1 : 1) : 0;
-      const jy = mNear > 0 && Math.random() < 0.15 * mNear ? (Math.random() < 0.5 ? -1 : 1) : 0;
-      ink(Math.round(c[0] * 0.55), Math.round(c[1] * 0.55), Math.round(c[2] * 0.55)).write(ch, { x: x + 1 + jx, y: y + 1 + jy, size: s });
-      ink(c[0], c[1], c[2]).write(ch, { x: x + jx, y: y + jy, size: s });
-    });
-    // A chevron pointing down at the letters, settling and fading over and
-    // over, drawn pixel by pixel (2026-11-03): a 7-wide V, one pixel per
-    // step, its apex a row above the word at rest and starting 5 rows higher.
-    const drop = (t * 0.9) % 1;
-    const apexY = baseY - 2 * s - 1 - Math.round((1 - drop) * 5 * s);
-    const ca = Math.round(230 * (1 - drop));
-    const pink = palette[0];
-    // Its drop shadow first, a pixel down and right in the slab's side colour.
-    for (const [dx, dy, col, a] of [[s, s, side, Math.round(ca * 0.9)], [0, 0, pink, ca]]) {
-      for (let i = 0; i <= 3; i++) {
-        const y = apexY - (3 - i) * s + dy;
-        ink(col[0], col[1], col[2], a).box(cx - 3 * s + i * s + dx, y, s, s, "fill");
-        if (i < 3) ink(col[0], col[1], col[2], a).box(cx + 3 * s - i * s + dx, y, s, s, "fill");
-      }
-    }
-    mimeMarkTop = baseY - 2 * s - 1 - 5 * s - 3 * s; // the chevron's highest row
-    curtain?.claim("mimes", { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w + 2, h: mimeBox.y + mimeBox.h - mimeMarkTop + 2 }, "browse all media");
+    mimeMarkTop = Math.min(bottom - 20, bottom - 14 - Math.ceil(10 * rise));
+    curtain?.claim("mimes", { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w, h: bottom - mimeMarkTop + 1 }, "browse all media");
+    curtainAnimating = true;
+  } else {
+    mimeReveal = 0;
+    fairyAtMimes = false;
   }
 
   if (showLoginCurtain && flairEnabled) {
@@ -7549,16 +7504,19 @@ function paint($) {
     $.needsPaint();
   }
 
-  if (curtain) {
+  if (curtain && debugChart) {
     for (const { x, y, w, h } of curtain.taken) {
       $.ink(85, 195, 205, 100).box(x, y, w, h, "outline");
     }
   }
+  if (!guideFlying) fairyAtMimes = false;
   if (fairyEnabled && fairyHome) {
     $.layer(3);
     if (guideFlying) {
       decemberBaby.socket($, fairyHome);
-      decemberBaby.paint($, curtain.taken, fairyHome);
+      const arrived = decemberBaby.paint($, curtain.taken, fairyHome) === "mimes";
+      if (arrived && !fairyAtMimes) $.send({ type: "mime:sheet", content: { action: "bump" } });
+      fairyAtMimes = arrived;
     } else {
       // Leave an existing character legible if the cursor is moved back mid-flight.
       const input = $.system.prompt.input;
@@ -8340,7 +8298,7 @@ function act({
       mimeSwipe = { x: e.x, y: e.y, engaged: false };
       // A press on the MIMEs mark is a click on it, not on the curtain.
       const mb = mimeBox;
-      if (mb && e.x >= mb.x - 4 && e.x <= mb.x + mb.w + 4 && e.y >= mb.y - 14 && e.y <= mb.y + mb.h + 4) {
+      if (mb && e.x >= mb.x && e.x < mb.x + mb.w && e.y >= mb.y && e.y < mb.y + mb.h) {
         mimeSwipe.onMark = true;
         inp.backdropTouchOff = true; // So the lift won't lift the curtain.
       }
@@ -9217,6 +9175,8 @@ function leave(api) {
   // it on the way out, or a scroll in the next piece pulls it up.
   api?.send?.({ type: "mime:sheet", content: { action: "armed", on: false } });
   mimeArmed = false;
+  fairyAtMimes = false;
+  mimeReveal = 0;
 }
 
 export const nohud = true;
