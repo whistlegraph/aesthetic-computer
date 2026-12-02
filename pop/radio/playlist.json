@@ -19,5 +19,11 @@
   },
   {
     "track": "wannadash"
+  },
+  {
+    "track": "momabobasheep",
+    "mix": {
+      "fade": 6
+    }
   }
 ]
