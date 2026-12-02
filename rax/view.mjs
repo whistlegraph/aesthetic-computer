@@ -2968,7 +2968,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     connected = true,
     asleep = false, flight: hyperspace = 0, warpStrength = 0,
     decay = 0, // 📉 0 to 1: the server is gone and the picture is coming apart into blocks and bits
-    fuzz = 0, // 📶 0 to 1: the line is shoddy: bands of the picture tear sideways
+    radio = null,
     wire = null, // 📟 { text, color }: one line of the connection's story, top left, while the room is still up (the server quiet, or just back on new code; a pad's name is not said here but bottom right, padSaid)
     offline = false, // The sheet is open and the connection is down: the log panel, nothing else.
     jobs = [],
@@ -3058,7 +3058,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
-        ...(ping ? [{ bars, ink, w: 11, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
+        ...(ping ? [{ link: topConnection, w: 12, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...clockTime,
       ];
@@ -3403,7 +3403,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Ease in the planet as the camera leaves the ground.
     const curvature = eye.y < ground || basement ? 1 : viewCurvature(eye.y - ground, orbit);
     projector.decay = decay;
-    projector.fuzz = fuzz;
     projector.decayAt = now;
     projector.card = !xr && backend !== 'canvas2d';
     projector.under = xr ? 0 : 1;
@@ -3471,7 +3470,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, radio, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
@@ -5649,11 +5648,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 if (part.charging) symbolSquares('charge', 0xffffff, (c, r) => rect(pen + (1 + c) * unit, head - (r + 2) * unit, 0, unit, unit, 0xffffff));
               }
               pen += (part.w + part.gap) * unit;
-            } else {
-              for (let i = 0; i < 4; i++) {
-                const h = 2 + i * 2, lit = i < part.bars;
-                rect(pen + (i * 3 + 1) * unit, foot - unit, 0.000002, 2 * unit, h * unit, INK);
-                rect(pen + i * 3 * unit, foot, 0.000001, 2 * unit, h * unit, lit ? part.ink : 0x2c3040);
+            } else if (part.link) {
+              const link = part.link;
+              rect(pen, foot, 0.000003, part.w * unit, 6 * unit, INK);
+              for (const [row, impairment] of [link.delay, link.uneven].entries()) {
+                const count = link.measured ? Math.round((1 - impairment) * part.w) : 0;
+                const y = foot + (4 - row * 3) * unit;
+                rect(pen, y, 0.000002, part.w * unit, 2 * unit, 0x343943);
+                if (count) rect(pen, y, 0, count * unit, 2 * unit,
+                  impairment < .1 ? 0x75d3a9 : row ? 0x70bdea : 0xffbd73);
               }
               pen += (part.w + part.gap) * unit;
             }
@@ -5734,6 +5737,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (stats) {
       const { unit } = hud, at = camera || me;
       const rows = [`under 60: ${Math.floor(below60Ms / 1000)}s`, `quality: ${Math.round(worldScale * 100)}%`];
+      if (topConnection?.snapshotAge != null) {
+        rows.push(`echo jitter ${Math.round(topConnection.jitter)}ms`, `update jitter ${Math.round(topConnection.arrivalJitter)}ms`,
+          `last update ${Math.round(topConnection.snapshotAge)}ms`, `queued ${topConnection.queued}B`);
+      }
       if (debugRate !== null) rows.push(`sim ${debugRate}x`);
       if (physicsDebug) {
         const { grounded, speed, vy, hop } = physicsDebug;

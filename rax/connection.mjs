@@ -5,6 +5,7 @@ export class Connection {
   }
   reset() {
     this.next = 0;
+    this.firstProbe = null;
     this.pending = new Map();
     this.rtt = null;
     this.jitter = 0;
@@ -18,6 +19,7 @@ export class Connection {
     for (const [id, at] of this.pending)
       if (now - at > 5000) this.pending.delete(id);
     if (!canSend || now < this.next) return null;
+    this.firstProbe ??= now;
     this.next = now + 1000;
     this.pending.set(now, now);
     return { type: 'ping', at: now };
@@ -50,33 +52,19 @@ export class Connection {
     this.lastSnapshot = now;
     this.lastTick = tick;
   }
-  // 📶 How shoddy the line is, 0 to 1: the room's word late, arriving
-  // unevenly, or the echo slow or wobbling. 0 until the room has spoken.
-  shoddy(now) {
-    if (this.lastSnapshot === null) return 0;
-    const clamp = (n) => (n < 0 ? 0 : n > 1 ? 1 : n);
-    const late = clamp((now - this.lastSnapshot - 120) / 1500);
-    const uneven = clamp((this.arrivalJitter - 12) / 60);
-    const slow = this.rtt === null ? 0 : clamp((this.rtt - 180) / 400);
-    const wobble = clamp((this.jitter - 30) / 150);
-    return Math.max(late, 0.6 * uneven, 0.4 * slow, 0.5 * wobble);
-  }
   state(now, open, queued = 0) {
-    const stale = this.lastSnapshot !== null && now - this.lastSnapshot > 1000;
-    const noEcho = this.lastReply !== null && now - this.lastReply > 3500;
-    const stalled = stale || noEcho || queued >= 8192;
-    const bars =
-      !open || stalled || this.rtt === null
-        ? 0
-        : this.rtt < 50
-          ? 4
-          : this.rtt < 100
-            ? 3
-            : this.rtt < 170
-              ? 2
-              : 1;
+    const scaled = (value, floor, span) => Math.max(0, Math.min(1, (value - floor) / span));
+    const snapshotAge = this.lastSnapshot === null ? null : Math.max(0, now - this.lastSnapshot);
+    const echoAt = this.lastReply ?? this.firstProbe;
+    const echoAge = echoAt === null ? null : Math.max(0, now - echoAt);
+    const stalled = snapshotAge > 1000 || echoAge > 3500 || queued >= 8192;
+    const delay = Math.max(scaled(this.rtt, 60, 460) * .85, scaled(snapshotAge, 120, 1500),
+      scaled(echoAge, 1400, 2100), scaled(queued, 256, 7936));
+    const uneven = Math.max(scaled(this.arrivalJitter, 8, 64), scaled(this.jitter, 12, 125));
+    const measured = open && this.rtt !== null;
+    const bars = measured && !stalled ? Math.max(1, Math.round(4 * (1 - Math.max(delay, uneven)))) : 0;
     return {
-      bars,
+      bars, measured, delay, uneven, snapshotAge, echoAge,
       label: !open
         ? 'OFFLINE'
         : stalled
@@ -91,5 +79,10 @@ export class Connection {
       queued,
       stalled,
     };
+  }
+  shoddy(now) {
+    if (this.lastSnapshot === null) return 0;
+    const { delay, uneven } = this.state(now, true);
+    return Math.max(delay, uneven);
   }
 }

@@ -446,15 +446,6 @@ export class Projector {
         this.dotting = false;
         return;
       }
-    } else {
-      // 📶 A shoddy line: bands across the picture tear sideways, a few
-      // at a time, fresh every 50 ms; a rare one crosses its colours.
-      if (this.fuzz > 0) {
-        const f = this.fuzz, tick = Math.floor((this.decayAt || 0) / 50), band = Math.floor((ay + 1) * 14);
-        const h = (Math.imul(band + 7, 2654435761) ^ Math.imul(tick + 3, 40503)) >>> 0;
-        if ((h % 1000) / 1000 < f * 0.45) { const s = ((((h >>> 10) % 1000) / 1000) - 0.5) * 0.14 * f; ax += s; bx += s; cx += s; }
-        if (((h >>> 20) % 1000) / 1000 < f * 0.12) { let t = r0; r0 = b0; b0 = g0; g0 = t; t = r1; r1 = b1; b1 = g1; g1 = t; t = r2; r2 = b2; b2 = g2; g2 = t; }
-      }
     }
     // Depth (planet.mjs depthAt): all one part, or the eye's own few metres and then the far.
     const a = range.a, b = range.b;

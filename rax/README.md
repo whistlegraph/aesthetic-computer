@@ -490,11 +490,13 @@ session to the game WebSocket handshake, restricted to loopback or aesthetic.com
 tokens never enter renderer JavaScript or room state. The public browser entry can
 reuse an existing AC browser login. Unsigned players display as GUEST 1 / GUEST 2.
 
-The upper-right bars measure connection health, not physical Wi-Fi signal strength.
-The number is a local-clock echo round trip to the game server, sampled once per
-second and smoothed; J appears for jitter of at least 10 ms. Missing snapshots,
-missing echoes or an outbound backlog show STALLED. Disconnect shows OFFLINE.
-A real zero-millisecond sample is distinct from no measurement.
+Beside ping, two twelve-pixel rows show the measured link to the game server.
+The upper row shortens with round-trip delay, stale updates, overdue echoes or a
+send backlog. The lower row shortens with uneven echo or world-update timing.
+Debug shows both jitter readings, the age of the latest update and queued bytes.
+Delay adds sparse amber lines and a quiet low G. Uneven delivery adds blue
+speckles, crackle and a fluttering fifth. A healthy link is quiet. STALLED and
+OFFLINE distinguish an unresponsive link from a closed socket.
 
 Oskiewar's inspected combat lane uses delayed-input rollback, redundant pad history,
 and echoed timestamp measurements. Rax retains its authoritative server and

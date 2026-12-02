@@ -161,6 +161,7 @@ uniform vec2 blur;
 uniform float qualityLevel;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec4 screenBounds, glassBounds;
+uniform vec2 radio;
 uniform float reading;
 uniform vec4 ring; // ✏️ the line round a ringed shape: its colour, and how much of it (0: none)
 uniform vec3 shade, haze;
@@ -393,6 +394,16 @@ void main() {
     float thing = step(.2, ringed(within ? sharpAt : farAt, within));
     rgb = mix(rgb, camera * vignette + vec3(.17, .46, .36) * edge * .6 + vec3(.01, .06, .05) * sweep * .6, scan * .55 * (1. - thing));
   }
+  if (max(radio.x, radio.y) > .02 && masked(within ? sharpAt : farAt, within) < .5) {
+    vec2 pixel = floor(pos);
+    float beat = floor(time * 10.);
+    float grain = hash(pixel + vec2(29., 13.) * beat);
+    float row = hash(vec2(floor(pixel.y / 2.), beat));
+    float amber = .23 * radio.x * step(.94 - .06 * radio.x, row);
+    float blue = .37 * radio.y * step(.997 - .09 * radio.y, grain);
+    rgb = mix(rgb, vec3(.96, .64, .29), amber);
+    rgb = mix(rgb, vec3(.38, .79, .96), blue);
+  }
   outColor = vec4(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * dither), 1.);
 }`;
 
@@ -431,7 +442,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -625,6 +636,7 @@ export class LensScene3DGL {
     gl.useProgram(this.lensProgram.made);
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
+    gl.uniform2f(u.radio, l.radio?.delay || 0, l.radio?.uneven || 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);

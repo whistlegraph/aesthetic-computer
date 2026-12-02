@@ -18,3 +18,30 @@ test('a good line is not shoddy; a late, uneven or slow one is', () => {
   s.rtt = 600;
   assert.ok(s.shoddy(0) >= 0.4, 'a slow echo');
 });
+
+test('radio separates latency, queued sends and stale updates from irregular timing', () => {
+  const c = new Connection();
+  c.probe(0);
+  assert.equal(c.state(50, true).measured, false);
+  c.reply(0, 40);
+  c.snapshot(60, 1000);
+  const read = (now, queued = 0) => c.state(now, true, queued);
+  assert.equal(read(1000).delay, 0);
+  assert.equal(read(1000).uneven, 0);
+  assert.ok(read(1000, 4096).delay > .4);
+  assert.equal(read(1000, 4096).uneven, 0);
+  assert.equal(read(2200).snapshotAge, 1200);
+  assert.equal(read(2200).label, 'STALLED');
+  c.rtt = 290;
+  assert.ok(read(1000).delay > .4);
+  c.rtt = 40;
+  c.snapshot(61, 1500);
+  assert.ok(read(1500).uneven > .5);
+  assert.equal(read(1500).snapshotAge, 0);
+  assert.equal(c.state(1500, false).measured, false);
+  c.reset();
+  c.probe(0);
+  assert.equal(read(4000).label, 'STALLED', 'a first echo that never returns');
+  c.reset();
+  assert.equal(read(5000).label, '...');
+});

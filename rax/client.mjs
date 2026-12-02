@@ -5866,6 +5866,9 @@ function step(now, xr) {
   const scale = roomCube ? PER ** roomCube.level : 1;
   const sampleStamp = seat >= 0 && connected && sheetOpen && !plan.replaying && now - stampAt >= 125;
   if (sampleStamp) stampAt = now;
+  const link = sheetOpen ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0) : null;
+  const radio = link && ws?.readyState === WebSocket.OPEN && link.snapshotAge !== null && !down && !document.hidden ? link : null;
+  sfx.shoddy(radio);
   view.render({
     shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
@@ -5978,9 +5981,7 @@ function step(now, xr) {
     members: sheetOpen ? members : [],
     self: sheetOpen ? selfMember : null,
     joinURL,
-    connection: sheetOpen
-      ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0)
-      : null,
+    connection: link,
     served: ws?.url ? servedFrom(new URL(ws.url)) : null, // 🏙️ the city (or host) this room's socket is on, beside the ping
     roomName: roomCube ? cubeFull(roomCube) : room === 'lobby' ? 'plaza' : room,
     worldPosition: here && {
@@ -6084,8 +6085,7 @@ function step(now, xr) {
     asleep,
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
-    // 📶 Not down but shoddy (late, uneven or slow word from the server): the picture tears and the line crackles.
-    fuzz: (() => { const f = sheetOpen && !down && !document.hidden ? connection.shoddy(now) : 0; sfx.shoddy(f); return f; })(),
+    radio,
     // 📟 The server quiet for a moment (not yet an outage), or the page just back on new code.
     wire: !sheetOpen || down ? null
       : ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held

@@ -896,8 +896,9 @@ export class Sfx {
   }
   // 📶 A shoddy line (0 to 1): a crackle of held-sample hiss that comes in
   // gusts, thicker as the line gets worse; nothing on a good line.
-  shoddy(bad) {
+  shoddy(link) {
     if (!this.ready) return;
+    const delay = link?.delay || 0, uneven = link?.uneven || 0, bad = Math.max(delay, uneven);
     const a = this.audio, t = a.currentTime;
     if (!this.crackle) {
       if (bad <= 0.05) return;
@@ -913,11 +914,26 @@ export class Sfx {
       gain.gain.value = 0;
       src.connect(band).connect(gain).connect(this.output);
       src.start();
-      this.crackle = { gain, band };
+      const harmonics = [196, 294].map(hz => {
+        const tone = a.createOscillator(), level = a.createGain();
+        tone.frequency.value = hz;
+        level.gain.value = 0;
+        tone.connect(level).connect(this.output);
+        tone.start();
+        return { tone, level };
+      });
+      this.crackle = { gain, band, harmonics, silent: false };
     }
-    const g = bad > 0.05 ? Math.min(1, bad) : 0, gust = g ? 0.4 + 0.6 * Math.random() : 0;
-    this.crackle.gain.gain.setTargetAtTime(0.035 * g * gust * MASTER, t, 0.03);
-    this.crackle.band.frequency.setTargetAtTime(3200 - 1800 * g, t, 0.1);
+    const voice = this.crackle, silent = bad <= .05;
+    if (voice.silent && silent) return;
+    voice.silent = silent;
+    const flutter = .65 + .35 * Math.sin(t * (18 + 23 * uneven));
+    voice.gain.gain.setTargetAtTime(silent ? 0 : (.006 * delay + .022 * uneven * flutter) * MASTER, t, .08);
+    voice.band.frequency.setTargetAtTime(1500 + 1700 * uneven, t, .12);
+    const [root, fifth] = voice.harmonics;
+    root.level.gain.setTargetAtTime(silent ? 0 : .006 * delay * MASTER, t, .14);
+    fifth.level.gain.setTargetAtTime(silent ? 0 : .005 * uneven * flutter * MASTER, t, .14);
+    fifth.tone.detune.setTargetAtTime(8 * uneven, t, .14);
   }
   lift(speed) {
     if (!this.ready) return;
