@@ -220,7 +220,7 @@ export async function nudgeReader({ to, toHandle, fromHandle, letterId }, databa
     } else {
       const { email } = await import("./email.mjs"); // lazy: no SMTP in local dev is a quiet "failed"
       const who = (fromHandle || "").replace(/[\r\n]+/g, " ").trim().slice(0, 60);
-      const writer = who ? `${who} wrote you a letter` : "Someone wrote you a letter";
+      const writer = who ? `${who} sent you an amail` : "Someone sent you an amail";
       const sent = await email({
         from: `${ROOT_DOMAIN} <mail@${ROOT_DOMAIN}>`,
         to: address,
@@ -228,7 +228,7 @@ export async function nudgeReader({ to, toHandle, fromHandle, letterId }, databa
         text: [
           `${writer} on ${ROOT_DOMAIN}${toHandle ? ` — it's waiting for ${toHandle}` : ""}.`,
           "",
-          `Read it at https://${ROOT_DOMAIN}/mail`,
+          `Read it at https://${ROOT_DOMAIN}/amail`,
           "",
           "You'll get at most one of these notes every few hours, and only when no device of yours could be buzzed.",
         ].join("\n"),

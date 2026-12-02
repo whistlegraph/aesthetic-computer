@@ -7,24 +7,33 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/aesthetic.computer/favicon.png">
 <!--
-  amail — webmail for aesthetic.computer, served at /amail by
-  system/netlify/functions/amail-web.mjs. It shares the prompt's Auth0 session
-  (same origin, same localStorage cache) and only talks to /api/mail.
+  Amail — webmail for aesthetic.computer, served at /amail by
+  system/netlify/functions/amail-web.mjs. `mail` and `amail` at the prompt land
+  here (the canvas piece stays at `mail:piece`). It shares the prompt's Auth0
+  session (same origin, same localStorage cache) and only talks to /api/mail.
   A letter's own HTML is shown in a frame with no scripts, no forms and no
   same-origin access; remote images and fonts load only when asked.
+  Plain letters are set in mono and highlighted: @handles, emails, links,
+  $kidlisp, #paintings, !tapes and quoted replies each get a colour.
+  Hash routes: #letter=<id> opens a letter, #with=<address> filters to someone.
 -->
 <style>
 :root {
-  --bg: #f6f5f2; --panel: #ffffff; --line: #e4e1da; --text: #1d1b17; --muted: #6f6a60;
-  --accent: #c2367a; --accent-text: #ffffff; --hover: #f1eee8; --selected: #fbe7f0;
-  --unread: #1d1b17; --ok: #2f7d4f; --warn: #a15c00; --shadow: 0 8px 30px rgba(0,0,0,.12);
+  --bg: #f4f3f0; --panel: #ffffff; --line: #e6e3dc; --text: #1d1b17; --muted: #77716a;
+  --accent: #c2367a; --accent-text: #ffffff; --hover: #f2efe9; --selected: #fbe5ef;
+  --ok: #2f7d4f; --warn: #a15c00; --shadow: 0 8px 30px rgba(0,0,0,.14);
+  --hl-handle: #c2367a; --hl-email: #0b7a8a; --hl-url: #2557c7; --hl-kidlisp: #2f7d4f;
+  --hl-painting: #b85c00; --hl-tape: #8a56c4; --hl-quote: #8d877d;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #15141a; --panel: #1d1c23; --line: #2e2c36; --text: #ece9f1; --muted: #9a95a6;
-    --accent: #ff5fa2; --accent-text: #1a0a12; --hover: #25232d; --selected: #3a1f2e;
-    --unread: #ffffff; --ok: #6fcf97; --warn: #f2b45a; --shadow: 0 8px 30px rgba(0,0,0,.5);
+    --bg: #131217; --panel: #1b1a20; --line: #2b2933; --text: #e9e6ee; --muted: #8f8a9a;
+    --accent: #ff5fa2; --accent-text: #1a0a12; --hover: #232129; --selected: #351c2a;
+    --ok: #6fcf97; --warn: #f2b45a; --shadow: 0 8px 30px rgba(0,0,0,.55);
+    --hl-handle: #ff7ab4; --hl-email: #5fd0de; --hl-url: #82a8ff; --hl-kidlisp: #7ee0a1;
+    --hl-painting: #ffb067; --hl-tape: #c9a2ff; --hl-quote: #78737f;
     color-scheme: dark;
   }
 }
@@ -33,131 +42,151 @@
 html, body { height: 100%; margin: 0; }
 body {
   background: var(--bg); color: var(--text);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   display: flex; flex-direction: column; overflow: hidden;
 }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-a { color: var(--accent); }
+a { color: var(--hl-url); }
 
 header.top {
-  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
-  border-bottom: 1px solid var(--line); background: var(--panel);
+  display: flex; align-items: center; gap: 10px; padding: 6px 10px; height: 40px;
+  border-bottom: 1px solid var(--line); background: var(--panel); flex: none;
 }
-.brand { font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+.brand { font: 700 14px/1 var(--mono); white-space: nowrap; }
 .brand span { color: var(--accent); }
-.search { flex: 1; max-width: 560px; }
+.search { flex: 1; max-width: 520px; }
 .search input {
-  width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
-  background: var(--bg); outline: none;
+  width: 100%; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); outline: none; height: 27px;
 }
 .search input:focus { border-color: var(--accent); }
-.me { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me { margin-left: auto; color: var(--muted); font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-main { flex: 1; display: grid; grid-template-columns: 200px minmax(280px, 380px) 1fr; min-height: 0; }
+main { flex: 1; display: grid; grid-template-columns: 148px minmax(340px, 44%) 1fr; min-height: 0; }
 
-nav.folders { padding: 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+nav.folders { padding: 8px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 1px; min-height: 0; }
 .compose-btn {
-  background: var(--accent); color: var(--accent-text); border: 0; border-radius: 10px;
-  padding: 10px 14px; font-weight: 600; margin-bottom: 10px;
+  background: var(--accent); color: var(--accent-text); border: 0; border-radius: 6px;
+  padding: 6px 10px; font-weight: 600; margin-bottom: 6px;
 }
 .folder {
   display: flex; justify-content: space-between; align-items: center; border: 0; background: none;
-  padding: 8px 10px; border-radius: 8px; text-align: left;
+  padding: 4px 8px; border-radius: 5px; text-align: left;
 }
 .folder:hover { background: var(--hover); }
 .folder[aria-current="true"] { background: var(--selected); font-weight: 600; }
-.count { font-size: 12px; color: var(--muted); }
-.addresses { margin-top: auto; font-size: 12px; color: var(--muted); word-break: break-all; }
-.addresses b { display: block; color: var(--text); font-weight: 600; margin-bottom: 2px; }
+.count { font: 11px var(--mono); color: var(--muted); }
+.folder[aria-current="true"] .count { color: var(--accent); }
+.addresses { margin-top: auto; font: 11px/1.4 var(--mono); color: var(--muted); word-break: break-all; }
+.addresses b { display: block; color: var(--text); font: 600 11px system-ui, sans-serif; margin-bottom: 2px; }
+.keys { font: 10.5px/1.5 var(--mono); color: var(--muted); margin-top: 8px; }
 
-section.list { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
+section.list { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); min-height: 0; }
+.listbar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; padding: 4px 10px; font: 11px var(--mono); color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line); }
 .row {
-  display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line);
-  background: none; padding: 10px 14px;
+  display: grid; grid-template-columns: 8px minmax(70px, 128px) 1fr auto; align-items: center; gap: 6px;
+  width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line);
+  background: none; padding: 4px 10px 4px 6px; height: 28px;
 }
 .row:hover { background: var(--hover); }
-.row[aria-selected="true"] { background: var(--selected); }
-.row .line1 { display: flex; justify-content: space-between; gap: 8px; }
+.row[aria-selected="true"] { background: var(--selected); box-shadow: inset 2px 0 0 var(--accent); }
+.row .dot { width: 6px; height: 6px; border-radius: 50%; }
+.row.unread .dot { background: var(--accent); }
 .row .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .when { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.row .subject { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .snippet { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row.unread .who, .row.unread .subject { font-weight: 700; color: var(--unread); }
-.row.unread .who::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: middle; }
-.clip { font-size: 12px; color: var(--muted); }
-.empty { padding: 40px 20px; text-align: center; color: var(--muted); }
+.row .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.row .snippet { color: var(--muted); }
+.row .when { color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
+.row.unread .who, .row.unread .subject { font-weight: 700; }
+.row .clip { color: var(--muted); margin-right: 3px; }
+.empty { padding: 30px 16px; text-align: center; color: var(--muted); }
 
 section.reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
-.reader-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.reader-head h1 { font-size: 20px; margin: 0 0 8px; line-height: 1.25; overflow-wrap: anywhere; }
-.meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: 13px; align-items: center; }
-.meta .from { color: var(--text); font-weight: 600; }
-.badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; }
+.reader-head { padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.reader-title { display: flex; align-items: flex-start; gap: 8px; }
+.reader-head h1 { flex: 1; font-size: 15px; margin: 0; line-height: 1.3; overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font: 11.5px var(--mono); align-items: center; margin-top: 3px; }
+.meta .from { color: var(--text); }
+.badge { font: 10px system-ui, sans-serif; padding: 0 6px; border-radius: 999px; border: 1px solid currentColor; line-height: 15px; }
 .badge.ok { color: var(--ok); } .badge.warn { color: var(--warn); }
-.actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: 2px 9px; font-size: 12px; white-space: nowrap; }
 .btn:hover { background: var(--hover); }
 .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .back { display: none; }
-.notice { padding: 8px 20px; font-size: 13px; background: var(--hover); border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-/* A short window still gives the letter real height; the pane scrolls instead. */
-.body { flex: 1 0 auto; min-height: max(360px, 60vh); overflow: auto; background: var(--panel); display: flex; flex-direction: column; }
-.body pre { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.body iframe { width: 100%; flex: 1; min-height: max(360px, 60vh); border: 0; display: block; background: #fff; }
-.files { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--panel); }
-.file { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-width: 200px; background: var(--bg); }
-.file img { max-width: 180px; max-height: 120px; border-radius: 4px; object-fit: contain; }
-.file .name { font-size: 12px; overflow-wrap: anywhere; }
-.placeholder { flex: 1; display: grid; place-items: center; color: var(--muted); padding: 20px; text-align: center; }
+.notice { padding: 4px 14px; font-size: 12px; color: var(--muted); background: var(--hover); border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.body { flex: 1 0 auto; min-height: max(300px, 55vh); background: var(--panel); display: flex; flex-direction: column; }
+.body pre {
+  margin: 0; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 12.5px/1.55 var(--mono); tab-size: 2;
+}
+.body iframe { width: 100%; flex: 1; min-height: max(300px, 55vh); border: 0; display: block; background: #fff; }
+.files { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+.file { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px 3px 3px; background: var(--bg); max-width: 260px; }
+.file img { width: 40px; height: 30px; border-radius: 3px; object-fit: cover; }
+.file .name { font: 11px var(--mono); overflow-wrap: anywhere; }
+.placeholder { flex: 1; display: grid; place-items: center; color: var(--muted); padding: 20px; text-align: center; font: 12px var(--mono); }
+
+/* 🎨 Letter syntax */
+.hl-handle { color: var(--hl-handle); font-weight: 600; }
+.hl-email { color: var(--hl-email); }
+.hl-url { color: var(--hl-url); }
+.hl-kidlisp { color: var(--hl-kidlisp); font-weight: 600; }
+.hl-painting { color: var(--hl-painting); font-weight: 600; }
+.hl-tape { color: var(--hl-tape); font-weight: 600; }
+.hl-quote { color: var(--hl-quote); font-style: italic; }
+.hl-quote .hl-handle, .hl-quote .hl-email, .hl-quote .hl-url { opacity: .75; }
+.hl-attrib { color: var(--hl-quote); }
+.hl-sig { color: var(--muted); }
 
 .compose {
-  position: fixed; right: 20px; bottom: 20px; width: min(560px, calc(100vw - 32px));
-  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  position: fixed; right: 14px; bottom: 14px; width: min(540px, calc(100vw - 28px));
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
   display: none; flex-direction: column; overflow: hidden; z-index: 10;
 }
 .compose.open { display: flex; }
-.compose .bar { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: var(--hover); font-weight: 600; }
-.compose .bar button { border: 0; background: none; font-size: 18px; line-height: 1; }
+.compose .bar { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--hover); font-weight: 600; }
+.compose .bar button { border: 0; background: none; font-size: 16px; line-height: 1; }
 .compose input, .compose textarea {
-  border: 0; border-bottom: 1px solid var(--line); background: none; padding: 10px 14px; outline: none; width: 100%;
+  border: 0; border-bottom: 1px solid var(--line); background: none; padding: 6px 10px; outline: none; width: 100%;
 }
-.compose textarea { min-height: 220px; resize: vertical; border-bottom: 0; }
-.compose .foot { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); gap: 10px; }
-.status { font-size: 13px; color: var(--muted); }
+.compose input { font-family: var(--mono); font-size: 12.5px; }
+.compose textarea { min-height: 200px; resize: vertical; border-bottom: 0; font: 12.5px/1.5 var(--mono); }
+.compose .foot { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); gap: 8px; }
+.status { font-size: 12px; color: var(--muted); }
 .status.error { color: var(--warn); }
 
-.gate { flex: 1; display: grid; place-items: center; padding: 20px; }
-.gate .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px; max-width: 380px; text-align: center; box-shadow: var(--shadow); }
-.gate h2 { margin: 0 0 8px; }
-.gate p { color: var(--muted); margin: 0 0 18px; }
+.gate { flex: 1; display: grid; place-items: center; padding: 16px; }
+.gate .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; max-width: 340px; text-align: center; box-shadow: var(--shadow); }
+.gate h2 { margin: 0 0 6px; font: 700 16px var(--mono); }
+.gate p { color: var(--muted); margin: 0 0 14px; }
+
+.mobile-folders { display: none; gap: 4px; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--panel); overflow-x: auto; position: sticky; top: 0; z-index: 2; }
+.mobile-folders .folder { padding: 3px 9px; white-space: nowrap; }
+.mobile-folders .folder.compose-btn { background: var(--accent); color: var(--accent-text); font-weight: 600; margin: 0; }
 
 @media (max-width: 860px) {
   main { grid-template-columns: 1fr; }
-  nav.folders { display: none; }
+  nav.folders, .listbar { display: none; }
   section.list, section.reader { grid-column: 1; grid-row: 1; }
   body.reading section.list { display: none; }
   body:not(.reading) section.reader { display: none; }
   .back { display: inline-block; }
   .me { display: none; }
-  header.top { padding: 10px 16px; }
-  .mobile-folders { display: flex !important; }
+  .mobile-folders { display: flex; }
+  .row { grid-template-columns: 8px minmax(60px, 96px) 1fr auto; }
 }
-.mobile-folders { display: none; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); overflow-x: auto; }
-.mobile-folders .folder { padding: 6px 10px; white-space: nowrap; }
-.mobile-folders .folder.compose-btn { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 </style>
 </head>
 <body>
 <header class="top">
   <div class="brand">a<span>mail</span></div>
-  <div class="search"><input id="search" type="search" placeholder="Search mail" autocomplete="off" aria-label="Search mail"></div>
+  <div class="search"><input id="search" type="search" placeholder="Search  ( / )" autocomplete="off" aria-label="Search mail"></div>
   <div class="me" id="me"></div>
 </header>
 
 <div class="gate" id="gate">
   <div class="card">
-    <h2>Amail</h2>
+    <h2>amail</h2>
     <p id="gate-text">Checking your aesthetic.computer login…</p>
     <button class="btn primary" id="login" hidden>Log in</button>
   </div>
@@ -167,35 +196,37 @@ section.reader { display: flex; flex-direction: column; min-width: 0; min-height
   <nav class="folders" aria-label="Folders">
     <button class="compose-btn" data-compose>Compose</button>
     <button class="folder" data-folder="inbox" aria-current="true">Inbox <span class="count" id="unread"></span></button>
-    <button class="folder" data-folder="sent">Sent</button>
+    <button class="folder" data-folder="sent">Sent <span class="count" id="sentcount"></span></button>
     <div class="addresses" id="addresses"></div>
+    <div class="keys">c compose · / search<br>j k move · r reply<br>u back · esc close</div>
   </nav>
   <section class="list" aria-label="Messages">
     <div class="mobile-folders">
-      <button class="folder compose-btn" data-compose style="margin:0">Compose</button>
+      <button class="folder compose-btn" data-compose>Compose</button>
       <button class="folder" data-folder="inbox" aria-current="true">Inbox</button>
       <button class="folder" data-folder="sent">Sent</button>
     </div>
+    <div class="listbar"><span id="listname">inbox</span><span id="listcount"></span></div>
     <div id="rows"></div>
   </section>
   <section class="reader" id="reader" aria-label="Message">
-    <div class="placeholder">Select a letter to read it.</div>
+    <div class="placeholder">select a letter · j / k to move</div>
   </section>
 </main>
 
-<div class="compose" id="compose" role="dialog" aria-label="New letter">
-  <div class="bar"><span id="compose-title">New letter</span><button id="compose-close" aria-label="Close">×</button></div>
-  <input id="to" placeholder="To: @handle or email" autocomplete="off">
-  <input id="subject" placeholder="Subject" autocomplete="off">
-  <textarea id="text" placeholder="Write your letter…"></textarea>
-  <div class="foot"><span class="status" id="compose-status"></span><button class="btn primary" id="send">Send</button></div>
+<div class="compose" id="compose" role="dialog" aria-label="New amail">
+  <div class="bar"><span id="compose-title">New amail</span><button id="compose-close" aria-label="Close">×</button></div>
+  <input id="to" placeholder="to: @handle or email" autocomplete="off">
+  <input id="subject" placeholder="subject" autocomplete="off">
+  <textarea id="text" placeholder="write…"></textarea>
+  <div class="foot"><span class="status" id="compose-status">⌘↩ to send</span><button class="btn primary" id="send">Send</button></div>
 </div>
 
 <script src="/aesthetic.computer/dep/auth0-spa-js.production.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { folder: "inbox", data: null, selected: null, query: "", images: new Set() };
+const state = { folder: "inbox", data: null, selected: null, query: "", images: new Set(), routed: false };
 let auth0Client = null;
 
 // 🔐 The prompt's session: same Auth0 app, same localStorage cache.
@@ -228,9 +259,10 @@ function showGate(text, canLogin) {
 
 async function start() {
   try { await setupAuth(); } catch { return showGate("Login is unavailable right now. Try again later.", false); }
-  try { await token(); } catch { return showGate("Log in with your aesthetic.computer account to read your mail.", true); }
+  try { await token(); } catch { return showGate("Log in with your aesthetic.computer account to read your amail.", true); }
   $("gate").hidden = true; $("app").hidden = false;
   await refresh();
+  route();
   setInterval(() => { if (!document.hidden) refresh(true); }, 60000);
 }
 
@@ -238,27 +270,47 @@ $("login").addEventListener("click", async () => {
   try {
     await auth0Client.loginWithPopup({ authorizationParams: { prompt: "login" } });
     start();
-  } catch (err) {
+  } catch {
     showGate("Login didn't finish. Allow pop-ups for aesthetic.computer and try again.", true);
   }
 });
+
+// 🧭 #letter=<id> (a notification) and #with=<address> (`mail~@handle`).
+function route() {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const letter = hash.get("letter"), withWho = hash.get("with");
+  if (letter) {
+    for (const folder of ["inbox", "sent"]) {
+      if ((state.data?.[folder] || []).some((m) => m.id === letter)) { setFolder(folder); open(letter); break; }
+    }
+  } else if (withWho) {
+    const bare = withWho.replace(/^@/, "");
+    $("search").value = bare; state.query = bare; renderList();
+    const list = letters().filter(matches);
+    if (list.length) open(list[0].id);
+    else compose({ to: withWho });
+  }
+  if (letter || withWho) history.replaceState(null, "", location.pathname);
+}
 
 // 📬 Data
 async function refresh(quiet) {
   try {
     state.data = await api("");
     const user = await auth0Client.getUser().catch(() => null);
-    $("me").textContent = (state.data.addresses || [])[1] || (state.data.addresses || [])[0] || user?.email || "";
-    $("unread").textContent = state.data.unread ? state.data.unread : "";
+    const addresses = state.data.addresses || [];
+    $("me").textContent = addresses[1] || addresses[0] || user?.email || "";
+    $("unread").textContent = state.data.unread || "";
+    $("sentcount").textContent = (state.data.sent || []).length || "";
     $("addresses").innerHTML = "";
-    if ((state.data.addresses || []).length) {
+    if (addresses.length) {
       const b = document.createElement("b"); b.textContent = "Your addresses"; $("addresses").append(b);
-      for (const a of state.data.addresses) { const d = document.createElement("div"); d.textContent = a; $("addresses").append(d); }
+      for (const a of addresses) { const d = document.createElement("div"); d.textContent = a; $("addresses").append(d); }
     }
     document.title = state.data.unread ? `Amail (${state.data.unread})` : "Amail";
     renderList();
   } catch (err) {
-    if (!quiet) $("rows").innerHTML = `<div class="empty">Couldn't load mail: ${escapeHtml(err.message)}</div>`;
+    if (!quiet) $("rows").innerHTML = `<div class="empty">Couldn't load amail: ${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -271,7 +323,7 @@ function matches(m) {
 }
 
 function who(m) {
-  if (state.folder === "sent") return m.toEmail || (m.to ? m.to : "");
+  if (state.folder === "sent") return m.toEmail || m.to || "";
   return m.from || m.fromEmail || "someone";
 }
 
@@ -279,22 +331,29 @@ function when(iso) {
   const d = new Date(iso), now = new Date();
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString([], { month: "short", day: "numeric" });
-  return d.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+  return d.toLocaleDateString([], { year: "2-digit", month: "numeric", day: "numeric" });
 }
 
 function renderList() {
   const rows = $("rows"); rows.innerHTML = "";
-  const list = letters().filter(matches);
+  const all = letters(), list = all.filter(matches);
+  $("listname").textContent = state.query ? `${state.folder} · “${state.query}”` : state.folder;
+  $("listcount").textContent = state.query ? `${list.length} / ${all.length}` : `${all.length}`;
   if (!list.length) { rows.innerHTML = `<div class="empty">${state.query ? "No letters match." : state.folder === "sent" ? "Nothing sent yet." : "Your inbox is empty."}</div>`; return; }
   for (const m of list) {
     const row = document.createElement("button");
     row.className = "row" + (state.folder === "inbox" && !m.read ? " unread" : "");
     row.setAttribute("aria-selected", String(state.selected === m.id));
-    row.innerHTML = `<div class="line1"><span class="who"></span><span class="when"></span></div><div class="subject"></div><div class="snippet"></div>`;
-    row.querySelector(".who").textContent = who(m);
+    row.dataset.id = m.id;
+    row.innerHTML = `<span class="dot"></span><span class="who"></span><span class="line"></span><span class="when"></span>`;
+    const w = row.querySelector(".who"); w.innerHTML = highlight(who(m), false);
     row.querySelector(".when").textContent = when(m.when);
-    row.querySelector(".subject").textContent = (m.subject || "(no subject)") + (m.attachments?.length ? "  📎" : "");
-    row.querySelector(".snippet").textContent = (m.text || "").replace(/\s+/g, " ").slice(0, 140);
+    const line = row.querySelector(".line");
+    if (m.attachments?.length) line.insertAdjacentHTML("beforeend", `<span class="clip">📎</span>`);
+    const subject = document.createElement("span"); subject.className = "subject"; subject.textContent = m.subject || "(no subject)";
+    const snippet = document.createElement("span"); snippet.className = "snippet"; snippet.textContent = " — " + (m.text || "").replace(/\s+/g, " ").slice(0, 160);
+    line.append(subject, snippet);
+    row.title = `${who(m)} · ${m.subject || "(no subject)"} · ${new Date(m.when).toLocaleString()}`;
     row.addEventListener("click", () => open(m.id));
     rows.append(row);
   }
@@ -304,43 +363,42 @@ function renderList() {
 async function open(id) {
   const m = letters().find((x) => x.id === id); if (!m) return;
   state.selected = id; document.body.classList.add("reading"); renderList();
+  document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
   const reader = $("reader"); reader.innerHTML = "";
 
   const head = document.createElement("div"); head.className = "reader-head";
-  head.innerHTML = `<button class="btn back" id="back">← Back</button><h1></h1><div class="meta"></div><div class="actions"></div>`;
+  head.innerHTML = `<div class="reader-title"><button class="btn back" id="back">←</button><h1></h1><span class="actions"></span></div><div class="meta"></div>`;
   head.querySelector("h1").textContent = m.subject || "(no subject)";
   const meta = head.querySelector(".meta");
   const from = document.createElement("span"); from.className = "from";
-  if (state.folder === "sent") from.textContent = "To " + who(m);
-  else from.textContent = m.from && m.fromEmail && m.from !== m.fromEmail ? `${m.from} <${m.fromEmail}>` : (m.from || m.fromEmail || "someone");
+  if (state.folder === "sent") from.innerHTML = "to " + highlight(who(m));
+  else from.innerHTML = highlight(m.from && m.fromEmail && m.from !== m.fromEmail ? `${m.from} <${m.fromEmail}>` : (m.from || m.fromEmail || "someone"));
   meta.append(from);
   if (m.auth) {
     const b = document.createElement("span");
     b.className = "badge " + (m.auth.verified ? "ok" : "warn");
-    b.textContent = m.auth.verified ? "verified sender" : "unverified sender";
+    b.textContent = m.auth.verified ? "verified" : "unverified";
+    b.title = m.auth.verified ? "SPF/DKIM/DMARC checked out" : "The sending domain didn't vouch for this letter";
     meta.append(b);
   }
   const t = document.createElement("span"); t.textContent = new Date(m.when).toLocaleString(); meta.append(t);
+  if (m.html) { const h = document.createElement("span"); h.textContent = "html"; h.className = "badge"; meta.append(h); }
 
   const actions = head.querySelector(".actions");
-  const reply = document.createElement("button"); reply.className = "btn primary"; reply.textContent = state.folder === "sent" ? "Write again" : "Reply";
-  reply.addEventListener("click", () => compose({
-    to: state.folder === "sent" ? (m.toEmail || m.to) : (m.fromEmail || m.from),
-    subject: m.subject ? (/^re:/i.test(m.subject) ? m.subject : "re: " + m.subject) : "",
-    quote: m.text, who: who(m), when: m.when,
-  }));
+  const reply = document.createElement("button"); reply.className = "btn primary"; reply.textContent = state.folder === "sent" ? "Again" : "Reply";
+  reply.title = "r";
+  reply.addEventListener("click", () => replyTo(m));
   actions.append(reply);
   reader.append(head);
-  head.querySelector("#back").addEventListener("click", () => { document.body.classList.remove("reading"); state.selected = null; renderList(); });
+  head.querySelector("#back").addEventListener("click", back);
 
   const body = document.createElement("div"); body.className = "body";
   if (m.html) {
     const notice = document.createElement("div"); notice.className = "notice";
-    reader.append(notice);
-    reader.append(body);
+    reader.append(notice, body);
     await showHtml(m, body, notice);
   } else {
-    const pre = document.createElement("pre"); pre.innerHTML = linkify(m.text || ""); body.append(pre);
+    body.append(plain(m.text));
     reader.append(body);
   }
 
@@ -354,12 +412,27 @@ async function open(id) {
   }
 }
 
+function back() {
+  document.body.classList.remove("reading"); state.selected = null; renderList();
+  $("reader").innerHTML = `<div class="placeholder">select a letter · j / k to move</div>`;
+}
+
+function replyTo(m) {
+  compose({
+    to: state.folder === "sent" ? (m.toEmail || m.to) : (m.fromEmail || m.from),
+    subject: m.subject ? (/^re:/i.test(m.subject) ? m.subject : "re: " + m.subject) : "",
+    quote: m.text, who: who(m), when: m.when,
+  });
+}
+
+function plain(text) { const pre = document.createElement("pre"); pre.innerHTML = highlightLetter(text || ""); return pre; }
+
 // The sender's HTML, in a frame that can't run scripts, submit forms, or reach
 // this page. Remote images and fonts stay off until the reader asks.
 async function showHtml(m, body, notice) {
   let html;
   try { html = (await api("?html&id=" + encodeURIComponent(m.id))).html; }
-  catch { const pre = document.createElement("pre"); pre.innerHTML = linkify(m.text || ""); body.append(pre); notice.remove(); return; }
+  catch { body.append(plain(m.text)); notice.remove(); return; }
   const remote = state.images.has(m.id);
   const csp = remote
     ? "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline' https:; font-src data: https:; media-src data: https:"
@@ -368,87 +441,140 @@ async function showHtml(m, body, notice) {
   frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
   frame.setAttribute("referrerpolicy", "no-referrer");
   frame.title = "Letter";
-  frame.srcdoc = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"><style>body{margin:16px;font:14px/1.45 system-ui,sans-serif;color:#1d1b17;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style></head><body>${html}</body></html>`;
+  frame.srcdoc = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"><style>body{margin:12px 14px;font:13px/1.45 system-ui,sans-serif;color:#1d1b17;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style></head><body>${html}</body></html>`;
   body.append(frame);
-  if (remote) { notice.remove(); return; }
-  notice.innerHTML = `<span>Remote images are hidden to protect your privacy.</span>`;
-  const show = document.createElement("button"); show.className = "btn"; show.textContent = "Show images";
-  show.addEventListener("click", () => { state.images.add(m.id); open(m.id); });
+  notice.innerHTML = remote ? `<span>remote images shown</span>` : `<span>remote images hidden</span>`;
+  if (!remote) {
+    const show = document.createElement("button"); show.className = "btn"; show.textContent = "Show images";
+    show.addEventListener("click", () => { state.images.add(m.id); open(m.id); });
+    notice.append(show);
+  }
   const text = document.createElement("button"); text.className = "btn"; text.textContent = "Plain text";
-  text.addEventListener("click", () => { body.innerHTML = ""; const pre = document.createElement("pre"); pre.innerHTML = linkify(m.text || ""); body.append(pre); notice.remove(); });
-  notice.append(show, text);
+  text.addEventListener("click", () => { body.innerHTML = ""; body.append(plain(m.text)); notice.remove(); });
+  notice.append(text);
 }
 
 function filesFor(m) {
   const wrap = document.createElement("div"); wrap.className = "files";
   for (const f of m.attachments) {
-    const box = document.createElement("div"); box.className = "file";
+    const box = document.createElement("button"); box.className = "file"; box.title = "Download";
     if (f.image) {
-      const img = document.createElement("img"); img.alt = f.name || "image";
+      const img = document.createElement("img"); img.alt = "";
       api(`?id=${m.id}&attachment=${f.index}&preview=1`).then((p) => { img.src = `data:${p.type};base64,${p.data}`; }).catch(() => img.remove());
       box.append(img);
     }
-    const name = document.createElement("div"); name.className = "name"; name.textContent = `${f.name || "file"}${f.size ? " · " + size(f.size) : ""}`;
-    const dl = document.createElement("button"); dl.className = "btn"; dl.textContent = "Download";
-    dl.addEventListener("click", () => download(m.id, f));
-    box.append(name, dl); wrap.append(box);
+    const name = document.createElement("span"); name.className = "name"; name.textContent = `${f.name || "file"}${f.size ? " · " + size(f.size) : ""}`;
+    box.append(name);
+    box.addEventListener("click", () => download(m.id, f));
+    wrap.append(box);
   }
   return wrap;
 }
 
 async function download(id, f) {
   const res = await fetch(`/api/mail?id=${id}&attachment=${f.index}`, { headers: { Authorization: "Bearer " + (await token()) } });
-  if (!res.ok) return alertStatus("Couldn't download that file.");
+  if (!res.ok) return;
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a"); a.href = url; a.download = f.name || "file"; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-function alertStatus(text) { const s = $("compose-status"); s.textContent = text; }
 function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
-function linkify(text) {
-  return escapeHtml(text).replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+
+// 🎨 Syntax: one pass over the raw text, so a token is matched before it is
+// escaped and nothing inside a link gets coloured twice.
+const TOKENS = new RegExp([
+  "(https?:\\/\\/[^\\s<>\"']+[^\\s<>\"'.,;:!?)\\]])",                   // 1 url
+  "([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})",                   // 2 email
+  "((?:^|(?<=[\\s(\\[,;]))@[A-Za-z0-9][A-Za-z0-9._-]{0,31})",             // 3 @handle
+  "((?:^|(?<=[\\s(\\[,;]))\\$[A-Za-z0-9]{2,})",                            // 4 $kidlisp
+  "((?:^|(?<=[\\s(\\[,;]))#[A-Za-z0-9]{3,})",                              // 5 #painting
+  "((?:^|(?<=[\\s(\\[,;]))![A-Za-z0-9]{3,})",                              // 6 !tape
+].join("|"), "g");
+
+function highlight(text, links = true) {
+  let out = "", last = 0;
+  String(text).replace(TOKENS, (match, url, email, handle, kidlisp, painting, tape, offset) => {
+    out += escapeHtml(text.slice(last, offset));
+    const e = escapeHtml(match);
+    const kind = url ? "url" : email ? "email" : handle ? "handle" : kidlisp ? "kidlisp" : painting ? "painting" : "tape";
+    if (!links) out += `<span class="hl-${kind}">${e}</span>`;
+    else if (url) out += `<a class="hl-url" href="${e}" target="_blank" rel="noopener noreferrer">${e}</a>`;
+    else if (email) out += `<span class="hl-email">${e}</span>`;
+    else if (handle) out += `<a class="hl-handle" href="/${encodeURIComponent(match)}" target="_blank" rel="noopener">${e}</a>`;
+    else if (kidlisp) out += `<a class="hl-kidlisp" href="/${encodeURIComponent(match)}" target="_blank" rel="noopener">${e}</a>`;
+    else if (painting) out += `<a class="hl-painting" href="/${encodeURIComponent(match)}" target="_blank" rel="noopener">${e}</a>`;
+    else if (tape) out += `<a class="hl-tape" href="/${encodeURIComponent(match)}" target="_blank" rel="noopener">${e}</a>`;
+    last = offset + match.length;
+    return match;
+  });
+  return out + escapeHtml(String(text).slice(last));
+}
+
+// Per line: quoted replies and "— someone, date:" attributions dim; a
+// trailing "-- " signature block goes muted.
+function highlightLetter(text) {
+  let inSig = false;
+  return text.split("\n").map((line) => {
+    if (/^-- ?$/.test(line)) inSig = true;
+    const body = highlight(line);
+    if (inSig) return `<span class="hl-sig">${body}</span>`;
+    if (/^\s*>/.test(line)) return `<span class="hl-quote">${body}</span>`;
+    if (/^(— |On .+wrote:\s*$)/.test(line)) return `<span class="hl-attrib">${body}</span>`;
+    return body;
+  }).join("\n");
 }
 
 // ✍️ Compose
 function compose({ to = "", subject = "", quote = "", who: w = "", when: at = null } = {}) {
   $("to").value = to; $("subject").value = subject;
   $("text").value = quote ? `\n\n— ${w}${at ? ", " + new Date(at).toLocaleString() : ""}:\n` + quote.split("\n").map((l) => "> " + l).join("\n") : "";
-  $("compose-title").textContent = to ? "Reply" : "New letter";
-  $("compose-status").textContent = ""; $("compose-status").className = "status";
+  $("compose-title").textContent = quote ? "Reply" : "New amail";
+  $("compose-status").textContent = "⌘↩ to send"; $("compose-status").className = "status";
   $("compose").classList.add("open");
   (to ? $("text") : $("to")).focus();
   if (to) $("text").setSelectionRange(0, 0);
 }
+function closeCompose() { $("compose").classList.remove("open"); }
 document.querySelectorAll("[data-compose]").forEach((b) => b.addEventListener("click", () => compose()));
-$("compose-close").addEventListener("click", () => $("compose").classList.remove("open"));
-$("send").addEventListener("click", async () => {
+$("compose-close").addEventListener("click", closeCompose);
+async function send() {
   const to = $("to").value.trim(), subject = $("subject").value.trim(), text = $("text").value.trim();
   const status = $("compose-status");
   if (!to || !text) { status.textContent = "Add a recipient and a message."; status.className = "status error"; return; }
   $("send").disabled = true; status.textContent = "Sending…"; status.className = "status";
   try {
     await api("", { method: "POST", body: JSON.stringify({ to, subject, text }) });
-    status.textContent = "Sent."; setTimeout(() => $("compose").classList.remove("open"), 700);
+    status.textContent = "Sent."; setTimeout(closeCompose, 600);
     refresh(true);
   } catch (err) { status.textContent = err.message; status.className = "status error"; }
   finally { $("send").disabled = false; }
+}
+$("send").addEventListener("click", send);
+$("compose").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
+  if (e.key === "Escape") closeCompose();
 });
 
-// 🗂️ Folders and search
-document.querySelectorAll("[data-folder]").forEach((b) => b.addEventListener("click", () => {
-  state.folder = b.dataset.folder; state.selected = null; document.body.classList.remove("reading");
+// 🗂️ Folders, search and keys
+function setFolder(folder) {
+  state.folder = folder; state.selected = null; document.body.classList.remove("reading");
   document.querySelectorAll("[data-folder]").forEach((x) => x.setAttribute("aria-current", String(x.dataset.folder === state.folder)));
-  $("reader").innerHTML = `<div class="placeholder">Select a letter to read it.</div>`;
+  $("reader").innerHTML = `<div class="placeholder">select a letter · j / k to move</div>`;
   renderList();
-}));
+}
+document.querySelectorAll("[data-folder]").forEach((b) => b.addEventListener("click", () => setFolder(b.dataset.folder)));
 $("search").addEventListener("input", (e) => { state.query = e.target.value.trim(); renderList(); });
+$("search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; state.query = ""; renderList(); e.target.blur(); } });
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest("input, textarea")) return;
+  if (e.target.closest("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const current = letters().find((m) => m.id === state.selected);
   if (e.key === "c") { e.preventDefault(); compose(); }
-  if (e.key === "/") { e.preventDefault(); $("search").focus(); }
-  if (e.key === "j" || e.key === "k") {
+  else if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+  else if (e.key === "r" && current) { e.preventDefault(); replyTo(current); }
+  else if (e.key === "u" || e.key === "Escape") { if ($("compose").classList.contains("open")) closeCompose(); else back(); }
+  else if (e.key === "j" || e.key === "k") {
     const list = letters().filter(matches); if (!list.length) return;
     const i = list.findIndex((m) => m.id === state.selected);
     const next = list[Math.min(list.length - 1, Math.max(0, i + (e.key === "j" ? 1 : -1)))];

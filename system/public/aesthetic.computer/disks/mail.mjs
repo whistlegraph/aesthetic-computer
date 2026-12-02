@@ -1,4 +1,5 @@
 // Mail, 2026.2.12 → 2026.11.24 (`amail` and `dm` alias here)
+// Since 2026.12.01 it hands off to the /amail webmail; `mail:piece` stays here.
 // The post of aesthetic.computer, and its direct messages: a letter between
 // two handles is a DM. `mail @handle words...` sends from the prompt; `mail`
 // lands on one row per person, newest first, between two bars: the top one
@@ -151,8 +152,22 @@ function makeFields(api) {
 }
 
 // 🥾 Boot
+let handedOff = false; // boot sent the browser to /amail; draw nothing
+
 async function boot(api) {
   const { user, gizmo, store, colon, params } = api;
+  // 📮 Amail lives at /amail now — a full webmail page. `mail`, `amail`,
+  // `mail~@handle` and a notification's `?letter=` all go there; `mail:piece`
+  // keeps this canvas version.
+  if (!(colon || []).includes("piece") && typeof api.net?.web === "function") {
+    const letter = typeof api.query?.letter === "string" && /^[a-f0-9]{24}$/i.test(api.query.letter)
+      ? api.query.letter.toLowerCase() : null;
+    const withWho = (params || [])[0];
+    const hash = letter ? `#letter=${letter}` : withWho ? `#with=${encodeURIComponent(withWho)}` : "";
+    handedOff = true;
+    api.net.web("/amail" + hash);
+    return;
+  }
   hud = api.hud;
   hud.label("mail");
   ellipsisTicker = new gizmo.EllipsisTicker();
@@ -397,6 +412,7 @@ async function markAllRead(api) {
 
 // 🧮 Sim
 function sim(api) {
+  if (handedOff) return;
   ellipsisTicker?.update(api.clock.time());
   if (composing) fields.sim(api);
   if (status === "noauth" && api.user) {
@@ -440,6 +456,7 @@ function chip(api, x, y, text, action, opts) {
 
 // 🎨 Paint
 function paint(api) {
+  if (handedOff) return false;
   const { wipe, ink, screen, text, help, mask, unmask } = api;
   const t = T();
   const c = t.chat;
@@ -663,6 +680,7 @@ function measureConvo(api, { wide, face, cw, lh, compact }) {
 
 // 🎪 Act
 function act(api) {
+  if (handedOff) return;
   const { event: e, net, needsPaint } = api;
   const hit = (b) => b && e.x >= b.x && e.x < b.x + b.w && e.y >= b.y && e.y < b.y + b.h;
 

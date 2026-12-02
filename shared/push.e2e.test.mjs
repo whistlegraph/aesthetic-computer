@@ -241,7 +241,7 @@ const deliveredLetter = apnsRequests[beforeMail];
 check("amail reaches the tablet token", deliveredLetter?.headers[":path"] === `/3/device/${"ef".repeat(32)}`);
 const letterPayload = JSON.parse(deliveredLetter?.body || "{}");
 check("amail notification carries its private inbox route", letterPayload.kind === "tell" && letterPayload.piece === "mail" && letterPayload.tellId === letterId);
-check("amail notification does not preview private content", letterPayload.aps?.alert?.body === "You have a new letter");
+check("amail notification does not preview private content", letterPayload.aps?.alert?.body === "You have a new amail");
 const missing = await sendToUser(recipientDb, "reader", letterNotification(letterId), { device: "other-phone" });
 check("another account's device cannot be targeted", missing.attempted === 0 && apnsRequests.length === beforeMail + 1);
 

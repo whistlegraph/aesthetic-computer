@@ -10,7 +10,7 @@ export function mailErrorCode(error) {
 }
 
 // A letter from a handle names who sent it, never what it says: "@amelia" /
-// "sent you a message" on a lock screen tells you whether to open it while
+// "sent you an amail" on a lock screen tells you whether to open it while
 // the words stay on the wall. Letters from outside email stay anonymous — a
 // sender's email address or display name is theirs, not the lock screen's.
 const HANDLE = /^@[A-Za-z0-9._-]{1,40}$|^ac\d\d[a-z]{5}$/;
@@ -18,11 +18,11 @@ const HANDLE = /^@[A-Za-z0-9._-]{1,40}$|^ac\d\d[a-z]{5}$/;
 export function letterNotification(id, fromHandle) {
   const from = typeof fromHandle === "string" && HANDLE.test(fromHandle) ? fromHandle : null;
   return {
-    title: from || "Letters",
-    body: from ? "sent you a message" : "You have a new letter",
-    data: { kind: "tell", tellId: id.toString(), piece: "mail" },
+    title: from || "Amail",
+    body: from ? "sent you an amail" : "You have a new amail",
+    data: { kind: "tell", tellId: id.toString(), piece: "amail" },
     // One notification stack per conversation on the lock screen.
-    ...(from ? { thread: `mail:${from}` } : {}),
+    ...(from ? { thread: `amail:${from}` } : {}),
   };
 }
 
