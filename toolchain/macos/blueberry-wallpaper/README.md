@@ -7,14 +7,16 @@ Meshy v6 AC Pals model recovered for the Xbox native app:
 The app bundles the original GLB and a SceneKit-readable USD conversion of the
 same mesh. An `SCNRenderer` draws that geometry into a Metal layer the app owns,
 one frame per display-link tick: a whole number of refreshes per frame, never
-under 60 fps (144 Hz → 72, 120 → 60). Varied-size Pals marks rotate
+under 60 fps (144 Hz → 72, 120 → 60; `--fps <n>` or `$BLUEBERRY_WALLPAPER_FPS`,
+where 30 halves the GPU). It pauses while the screens sleep or windows cover the whole
+desktop. Varied-size Pals marks rotate
 independently while buoyant acceleration and a gentle sway carry them upward.
 Every instance uses shared live mesh data rather than a bitmap sprite. One
 imported prototype and its geometry/materials are shared across displays and
 appearance rebuilds. Imported texture maps are discarded; the field uses a
 single opaque accent material.
 
-Antialiasing is full-scene: 4× MSAA everywhere, and on 1× displays the scene
+Antialiasing is full-scene: 2× MSAA everywhere, and on 1× displays the scene
 renders at twice the backing resolution and is averaged down. The multisample
 targets are memoryless, so they cost no RAM. `--supersample <1–3>` and
 `--msaa <1|2|4>` (or `$BLUEBERRY_WALLPAPER_SUPERSAMPLE`, `$BLUEBERRY_WALLPAPER_MSAA`)

@@ -75,12 +75,19 @@ private enum Emblem {
 
 /// Frame pacing and antialiasing.
 private enum Quality {
-    /// A whole number of refreshes per frame, never under 60 fps when the
-    /// display can do it: 144 Hz → 72, 120 → 60, 60 → 60. Asking a 144 Hz
-    /// display for 60 alternates two- and three-refresh frames, which judders.
+    /// A whole number of refreshes per frame, never under the wanted rate
+    /// when the display can do it: 144 Hz → 72, 120 → 60, 60 → 60. Asking a
+    /// 144 Hz display for 60 exactly mixes two- and three-refresh frames,
+    /// which judders. `--fps <n>` or `$BLUEBERRY_WALLPAPER_FPS` (30 halves the GPU).
+    static let wantedFPS: Int = {
+        if let raw = option("--fps", "BLUEBERRY_WALLPAPER_FPS"),
+           let value = Int(raw), value >= 10, value <= 240 { return value }
+        return 60
+    }()
+
     static func framesPerSecond(for screen: NSScreen?) -> Int {
         let refresh = max(screen?.maximumFramesPerSecond ?? 60, 1)
-        return refresh / max(1, refresh / 60)
+        return refresh / max(1, refresh / wantedFPS)
     }
 
     /// Full-scene antialiasing on 1× displays: render at twice the backing
@@ -91,7 +98,7 @@ private enum Quality {
     /// `$BLUEBERRY_WALLPAPER_SUPERSAMPLE` overrides; 1 turns it off.
     static func supersample(scale: CGFloat, size: CGSize) -> CGFloat {
         if let raw = option("--supersample", "BLUEBERRY_WALLPAPER_SUPERSAMPLE"),
-           let value = Double(raw), value >= 1, value <= 3 { return CGFloat(value) }
+           let value = Double(raw), value >= 0.5, value <= 3 { return CGFloat(value) }
         // Past ~16 MP (a 1× 4K panel doubled) the render target outweighs it.
         let doubled = size.width * scale * 2 * size.height * scale * 2
         return scale < 1.5 && doubled <= 16_000_000 ? 2 : 1
@@ -102,7 +109,7 @@ private enum Quality {
     static let sampleCount: Int = {
         if let raw = option("--msaa", "BLUEBERRY_WALLPAPER_MSAA"),
            let value = Int(raw), [1, 2, 4].contains(value) { return value }
-        return 4
+        return 2
     }()
 }
 
@@ -401,6 +408,13 @@ private final class PalsWallpaperView: NSView, SCNSceneRendererDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(
+            self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(occlusionChanged(_:)),
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
         // Tick on the display's own refresh instead of a free-running timer,
         // so every frame of motion lands on a vsync — no judder.
         targetFPS = Quality.framesPerSecond(for: window?.screen)
@@ -817,16 +831,33 @@ private final class PalsWallpaperView: NSView, SCNSceneRendererDelegate {
         oven.retire()
     }
 
-    func pauseAnimations() {
-        link?.isPaused = true
-        scene.isPaused = true
+    /// Paused while the screens sleep or while windows cover the whole
+    /// desktop (a full-screen app, a maximised window): nothing would show.
+    private var asleep = false
+    private var covered = false
+    private var paused = false
+
+    func pauseAnimations() { asleep = true; applyPause() }
+    func resumeAnimations() { asleep = false; applyPause() }
+
+    @objc private func occlusionChanged(_ note: Notification) {
+        covered = !(window?.occlusionState.contains(.visible) ?? true)
+        applyPause()
     }
 
-    func resumeAnimations() {
-        lastTick = nil
-        meter.rest()
-        scene.isPaused = false
-        link?.isPaused = false
+    private func applyPause() {
+        let stop = asleep || covered
+        guard stop != paused else { return }
+        paused = stop
+        if stop {
+            link?.isPaused = true
+            scene.isPaused = true
+        } else {
+            lastTick = nil
+            meter.rest()
+            scene.isPaused = false
+            link?.isPaused = false
+        }
     }
 
     private func loadModel() {
