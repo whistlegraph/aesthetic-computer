@@ -33,3 +33,26 @@ test("KidLisp evaluates a spoken letter once across consecutive paints", () => {
   kl.evaluate(expression, api);
   assert.deepEqual(calls, [["A", "neutral:0", "cloud", { provider: "jeffrey", mood: "whisper", tag: "letter", glyph: true }]]);
 });
+
+test("both sung forms pass the same note and leave provider identity intact", () => {
+  const kl = new KidLisp(), calls = [];
+  const api = { speak: (...args) => calls.push(args), sound: { enabled: () => true } };
+  for (const form of ['(sing "8" "Gb3" (/ 3 4) "curious" "number")',
+    '(speak "8" "curious" "number" "F#3" 0.75)']) {
+    kl.frameCount += 2;
+    kl.lastSpeechTime = -Infinity;
+    kl.evaluate(kl.parse(form), api);
+    kl.frameCount++;
+    kl.evaluate(kl.parse(form), api);
+  }
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], calls[1]);
+  assert.deepEqual(calls[0][3], { provider: "jeffrey", mood: "curious", tag: "number", glyph: true, singMidi: 54, singMilliseconds: 750 });
+  for (const form of ['(sing "8" "H7")', '(sing "8")', '(sing "8" "C4" 100)']) {
+    kl.frameCount += 2;
+    kl.lastSpeechTime = -Infinity;
+    kl.evaluate(kl.parse(form), api);
+  }
+  assert.equal(calls.length, 2);
+  assert.equal(safe('(sing "8" "C4")'), false);
+});

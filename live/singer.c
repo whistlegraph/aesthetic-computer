@@ -922,3 +922,27 @@ void singer_audio_block(singer *s, float *out, int frames) {
   }
   s->pos = pos + frames;
 }
+
+// Render one cached utterance inside its complete note slot, including the
+// lead consonant (score mode normally places that before the downbeat).
+double *singer_render_glyph(singer *s, int midi, int milliseconds, int *length) {
+  *length = 0;
+  int end = s->analyzed - 1;
+  if (end < 2 || midi < 36 || midi > 95 || milliseconds < 250 || milliseconds > 4000)
+    return NULL;
+  int vs, ve;
+  nucleus(s, 0, end, &vs, &ve);
+  singer_word word = {.a = 0, .b = end, .vs = vs, .ve = ve, .fixed = 1};
+  singer_set_words(s, &word, 1);
+  s->p.mode = SINGER_SCORE;
+  s->p.bpm = 150; // one sixteenth is 100 ms
+  s->p.lock = 1.0;
+  s->p.vib_cents = 9.0;
+  s->p.consonant_balance = 1.0;
+  double slot = milliseconds / 100.0;
+  double onset = fmin(vs * SINGER_FP_MS / 100.0, slot * 0.4);
+  singer_note note = {.midi = midi, .at16 = onset, .dur16 = slot - onset};
+  singer_set_score(s, &note, 1);
+  int used;
+  return singer_render_score(s, 0, slot, length, &used);
+}

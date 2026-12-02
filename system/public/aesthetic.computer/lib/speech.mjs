@@ -128,7 +128,7 @@ function speak(words, voice, mode = "local", opts = {}) {
     const preloadPromise = opts.preloadOnly ? new Promise(resolve => { preloadResolve = resolve; }) : null;
 
     // Trigger speech playback.
-    function play() {
+    async function play() {
       // If preload-only, just resolve the promise without playing
       if (opts.preloadOnly) {
         if (preloadResolve) preloadResolve(label);
@@ -136,7 +136,18 @@ function speak(words, voice, mode = "local", opts = {}) {
       }
       
       console.log("🗣️ SPEECH play() called for:", label);
-      const id = label + "_" + performance.now(); // An id for this sample.
+      let playbackLabel = label;
+      if (opts.singMidi !== undefined) {
+        try {
+          const { sungLabel } = await import("./aesthetivox.mjs");
+          playbackLabel = await sungLabel(speakAPI, label, opts.singMidi, opts.singMilliseconds);
+        } catch (error) {
+          window.acSEND?.({type:"speech:error", content:{provider:"aesthetivox", message:error.message}});
+          console.error("AesthetiVox:", error.message);
+          return;
+        }
+      }
+      const id = playbackLabel + "_" + performance.now(); // An id for this sample.
       
       // Calculate speed from pitch if provided (frequency in Hz)
       // For musical pitch shifting, we use C4 (261.63Hz) as the base pitch
@@ -162,7 +173,7 @@ function speak(words, voice, mode = "local", opts = {}) {
       window.acSEND?.({type:"speech:started",content:{text:words,voice,mode}});
       speakAPI.playSfx(
         id,
-        label,
+        playbackLabel,
         { 
           speed, 
           pan: opts.pan, 

@@ -96,7 +96,7 @@ const KIDLISP_FUNCTIONS = new Set([
   // Logic
   "choose", "?", "...", "..", "if", "cond", "and", "or", "not", "no", "yes",
   // Audio
-  "overtone", "mic", "amplitude", "melody", "speaker", "speak", "tone", "beep", "sound",
+  "overtone", "mic", "amplitude", "melody", "speaker", "speak", "sing", "tone", "beep", "sound",
   // Display
   "resolution", "scroll", "flip", "spin", "resetSpin", "smoothspin", "zoom", "blur", "contrast", "pan", "unpan",
   "mask", "unmask", "steal", "putback", "fill", "outline", "stroke", "nofill", "nostroke",
@@ -5192,6 +5192,41 @@ class KidLisp {
     this.hums?.clear?.();
   }
 
+  voiceGlyph(api, env, glyphArg, moodArg = "plain", tagArg = "kidlisp", noteArg, durationArg = 1) {
+    if (!api.speak || !api.sound?.enabled?.()) return;
+    const value = arg => Array.isArray(arg) ? this.evaluate(arg, api, env || this.localEnv) : arg;
+    const word = arg => unquoteString(String(value(arg)));
+    const glyph = word(glyphArg), mood = word(moodArg), tag = word(tagArg);
+    if (!glyphName(glyph) || !Object.hasOwn(voiceMoods, mood) || !/^[a-z][a-z0-9_-]{0,31}$/.test(tag)) return;
+    const opts = { provider: "jeffrey", mood, tag, glyph: true };
+    let key = glyph.toUpperCase() + ":" + mood;
+    if (noteArg !== undefined) {
+      const match = /^([a-g])([#b]?)([2-6])$/i.exec(word(noteArg));
+      const seconds = Number(word(durationArg));
+      if (!match || !Number.isFinite(seconds) || seconds < 0.25 || seconds > 4) return;
+      const pitchClass = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[match[1].toLowerCase()];
+      const midi = (Number(match[3]) + 1) * 12 + pitchClass + (match[2] === "#" ? 1 : match[2] ? -1 : 0);
+      if (midi < 36 || midi > 95) return;
+      opts.singMidi = midi;
+      opts.singMilliseconds = Math.round(seconds * 1000);
+      key += ":" + midi + ":" + opts.singMilliseconds;
+    }
+    // A held paint call sounds once. A timer or a change of note can retrigger it.
+    const last = this.speechFrames.get(key);
+    if (this.speechFrames.size > 256) {
+      for (const [entry, frame] of this.speechFrames) if (this.frameCount - frame > 1) this.speechFrames.delete(entry);
+    }
+    if (last !== undefined && this.frameCount - last <= 1) {
+      this.speechFrames.set(key, this.frameCount);
+      return;
+    }
+    const now = performance.now();
+    if (now - this.lastSpeechTime < 200) return;
+    this.lastSpeechTime = now;
+    this.speechFrames.set(key, this.frameCount);
+    api.speak(glyph, "neutral:0", "cloud", opts);
+  }
+
   runMelody(api, args = []) {
     if (args.length === 0) return;
 
@@ -8874,20 +8909,13 @@ class KidLisp {
 
         return amplitudeValue;
       },
-      // A continuous paint call sounds once. A later tap or a re-entered
-      // timer can play the same cached glyph again.
-      speak: (api, args = []) => {
-        const [glyph, mood = "plain", tag = "kidlisp"] = args.map(arg => unquoteString(String(arg)));
-        if (!glyphName(glyph) || !Object.hasOwn(voiceMoods, mood) || !/^[a-z][a-z0-9_-]{0,31}$/.test(tag)) return;
-        if (!api.speak || !api.sound?.enabled?.()) return;
-        const key = glyph.toUpperCase() + ":" + mood;
-        const last = this.speechFrames.get(key);
-        this.speechFrames.set(key, this.frameCount);
-        if (last !== undefined && this.frameCount - last <= 1) return;
-        const now = performance.now();
-        if (now - this.lastSpeechTime < 200) return;
-        this.lastSpeechTime = now;
-        api.speak(glyph, "neutral:0", "cloud", { provider: "jeffrey", mood, tag, glyph: true });
+      speak: (api, args = [], env) => {
+        const [glyph, mood, tag, note, seconds] = args;
+        return this.voiceGlyph(api, env, glyph, mood, tag, note, seconds);
+      },
+      sing: (api, args = [], env) => {
+        const [glyph, note, seconds, mood, tag] = args;
+        if (note !== undefined) return this.voiceGlyph(api, env, glyph, mood, tag, note, seconds);
       },
       // 🎵 Melody - plays a sequence of notes in a loop
       melody: (api, args = []) => this.runMelody(api, args),

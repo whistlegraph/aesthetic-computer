@@ -3598,6 +3598,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   const sfxCancel = [];
   speakAPI.sfx = sfx;
+  speakAPI.releaseSample = label => {
+    speakerProcessorNode?.port.postMessage({ type: "cache:clear", label });
+    delete sfxLoaded[label];
+    delete sfx[label];
+  };
   // TODO: Some of these need to be kept (like system ones) and others need to
   // be destroyed after pieces change.
 

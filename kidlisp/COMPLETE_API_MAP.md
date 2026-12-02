@@ -153,6 +153,7 @@ Both **double quotes** and **single quotes** work for string literals:
 | Function | Usage | Description |
 |----------|-------|-------------|
 | `speak` | `(tap (speak "A" "whisper" "letter"))` | Speak one English letter or digit in Jeffrey’s synthetic voice on the web runtime. The optional mood is `plain`, `whisper`, `scream`, `curious` or `sleepy`. The optional tag labels the server receipt and defaults to `kidlisp`. |
+| `sing` | `(sing "8" "G3" 0.75 "curious" "number")` | Sing a letter or digit in Jeffrey’s voice. Give a note from C2 to B6 (sharps and flats work), then optional seconds (0.25–4, default 1), mood and tag. The web player uses AesthetiVox locally on the cached utterance. A changing note or a later timer can play it again. `(speak "8" "curious" "number" "G3" 0.75)` plays the same note. |
 | `melody` | `(melody notes)` | Play musical sequence |
 | `overtone` | `(overtone freq)` | Generate harmonic tones |
 | `noise` | `(noise)` | Generate noise |

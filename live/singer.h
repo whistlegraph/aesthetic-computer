@@ -152,6 +152,9 @@ void singer_set_harmony(singer *s, const singer_harmony *h, int count);
 double *singer_render_score(singer *s, double from16, double to16,
                             int *out_len, int *notes_used);
 
+// Single analyzed glyph, MIDI C2–B6, 250–4000 ms. Caller owns the result.
+double *singer_render_glyph(singer *s, int midi, int milliseconds, int *length);
+
 // ── audio (AUDIO thread — realtime-safe) ───────────────────────────────
 // Hand it a rendered phrase; it takes ownership and plays it on the next bar.
 void singer_queue_phrase(singer *s, double *buf, int len);

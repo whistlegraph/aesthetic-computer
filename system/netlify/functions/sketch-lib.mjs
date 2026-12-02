@@ -18,7 +18,7 @@ export function glyphAction(word) {
 }
 
 export const DENY = new Set(("hop jump embed paste stamp painting steal putback source cache mic amplitude speaker " +
-  "overtone tap delay debug log label bake die write say speak sample stample").split(" "));
+  "overtone tap delay debug log label bake die write say speak sing sample stample").split(" "));
 
 // A tune is a `melody` (or `clock`) line. Both play on the synced AC clock:
 // one plain note is one second of UTC, and the loop position is the absolute
