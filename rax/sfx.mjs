@@ -661,7 +661,7 @@ export class Sfx {
     for (let i = 1; i < s.length - span; i++) if (s[i - 1] < 0 && s[i] >= 0) { from = i; break; }
     let loud = 0;
     for (let i = from; i < from + span; i++) loud = Math.max(loud, Math.abs(s[i]));
-    radio.peak = Math.max(loud, (radio.peak || 0) * 0.985);
+    radio.peak = Math.max(loud, (radio.peak || 0) * 0.997); // (slow to come back up: a quiet stretch draws thin)
     const gain = 0.9 / Math.max(0.06, radio.peak), step = span / cols;
     for (let c = 0; c < cols; c++) {
       let hi = -Infinity, lo = Infinity;
