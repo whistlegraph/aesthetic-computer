@@ -421,7 +421,8 @@ async function releaseRax(sha) {
     const tar = execFileSync("git", ["-C", ROOT, "archive", "--format=tar", sha, "--", ...files], { maxBuffer: 256 << 20 });
     // (…and its commit, for the page to say which build it is: rax/server.mjs /health `version`.)
     const record = Buffer.from(git("show", "-s", "--format=%H%n%cI%n%an%n%s", sha)).toString("base64");
-    if (!there) await runAsync(process.execPath, [join(ROOT, "rax/bin/wait-for-round.mjs"), `https://${host}/rax/`]);
+    // `--now`: skip the wait for a fresh round reset (an empty room never makes one). Only when the operator says nobody is playing.
+    if (!there && !process.argv.includes("--now")) await runAsync(process.execPath, [join(ROOT, "rax/bin/wait-for-round.mjs"), `https://${host}/rax/`]);
     const put = there ? { status: 0 } : ssh(`tar -xmf - -C /opt/ac && cd /opt/ac/rax && f=$(mktemp .served.XXXXXXXX) && printf %s '${record}' | base64 -d > "$f" && chmod 644 "$f" && mv "$f" .served`, tar);
     if (put.status !== 0) fail("could not put the pages on lith");
     if (!there) say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${elapsed()}`);
