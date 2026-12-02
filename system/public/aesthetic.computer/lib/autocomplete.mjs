@@ -577,12 +577,16 @@ class Autocomplete {
         // A typed icon leads each row (2026-11-03): a 5x5 pixel mark for the
         // row's kind in its own colour, then the text, then the age of a
         // message or mood at the right edge.
-        const icon = KIND_ICONS[item.kind] || KIND_ICONS.command;
-        const iconColor = isSelected ? [255, 255, 255] : baseColor;
-        icon.forEach((row, r) => {
-          for (let col = 0; col < 5; col++)
-            if (row[col] === "#") ink(...iconColor).box(dropX + col, itemY + 3 + r, 1, 1);
-        });
+        if (isSelected && position.paintSelectedIcon) {
+          position.paintSelectedIcon(ink, dropX, itemY + 2);
+        } else {
+          const icon = KIND_ICONS[item.kind] || KIND_ICONS.command;
+          const iconColor = isSelected ? [255, 255, 255] : baseColor;
+          icon.forEach((row, r) => {
+            for (let col = 0; col < 5; col++)
+              if (row[col] === "#") ink(...iconColor).box(dropX + col, itemY + 3 + r, 1, 1);
+          });
+        }
         const age = item.when && shown >= 1 ? ago(item.when) : "";
         let cx = dropX + 9;
         let room = Math.max(0, Math.floor((maxWidth - 9 - (age ? age.length * charW + 6 : 0)) / charW));

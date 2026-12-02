@@ -95,7 +95,10 @@ const rainbow = (h) => {
 const HOP = 750, SPELL = 1050, HOLD = 2600;
 const state = { at: null, from: null, size: null, fromSize: null, target: null, mood: "love", stop: 0, since: 0, saying: "" };
 const visits = new Map();
-let glowKey = "", lastPaint = 0;
+let glowKey = "";
+let pose = null, returnFlight = null;
+
+export function isAway() { return pose !== null; }
 const glyphs = new Map(); // a letter's width in MatrixChunky8
 
 // The shape a target lends the block: its aspect, kept to about the same area.
@@ -131,7 +134,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 export function paint($, regions, home) {
   const { screen, ink } = $;
   const now = performance.now();
-  lastPaint = now;
+  if (returnFlight) { recall($, home); return; }
   const targets = regions.filter(r => r.guide && r.w > 0 && r.h > 0);
   if (!targets.length) return rest($);
   const u = screen.height >= 560 && screen.width >= 480 ? 2 : 1;
@@ -176,43 +179,8 @@ export function paint($, regions, home) {
   const landed = t >= 1;
   ink(137, 236, 243, landed ? 215 : 155).box(target.x, target.y, target.w, target.h, "outline");
 
-  // Rotor discs change apparent width as the blades turn. The motor pods,
-  // offset arms and landing gear stay legible even at one pixel per unit.
-  const spin = now / (flying ? 55 : 85);
-  for (const side of [-1, 1]) {
-    const root = side < 0 ? x : x + w - u;
-    const hub = root + side * 5 * u;
-    const armY = y + 2 * u, rotorY = y - 2 * u;
-    ink(70, 96, 114).box(Math.min(root, hub), armY, 6 * u, 2 * u);
-    ink(181, 214, 219).box(hub - u, rotorY + u, 3 * u, 3 * u);
-    const blade = (2 + Math.round(2 * Math.abs(Math.cos(spin + side)))) * u;
-    ink(35, 51, 68).box(hub - blade, rotorY + u, 2 * blade + u, u);
-    ink(178, 244, 252).box(hub - blade, rotorY, 2 * blade + u, u);
-    ink(...(side < 0 ? [255, 110, 132] : [120, 255, 181])).box(hub, rotorY, u, u);
-    const leg = side < 0 ? x + u : x + w - 2 * u;
-    ink(102, 136, 157).box(leg, y + h, u, 2 * u);
-    ink(208, 223, 226).box(leg - u, y + h + 2 * u, 3 * u, u);
-  }
-
-  // ▮ The block: glass tinted after its target, a rainbow ring round it as
-  // the curtain caret wears, and inside, what it is pointing at.
-  const glass = landed && GLASS[target.id] || [18, 14, 36];
-  ink(...glass, 200).box(x, y, w, h);
-  if (landed) interior($, target.id, x, y, w, h, u, now);
-  const ring = 2 * (w + h), seg = 4;
-  const edge = (pos, len, draw) => {
-    for (let k = 0; k < seg; k++) {
-      const a = Math.round((len * k) / seg), b = Math.round((len * (k + 1)) / seg);
-      ink(...rainbow((pos + a) / ring + now / 2400), 235);
-      draw(a, b - a);
-    }
-  };
-  edge(0, w, (a, l) => $.box(x + a, y, l, u));
-  edge(w, h, (a, l) => $.box(x + w - u, y + a, u, l));
-  edge(w + h, w, (a, l) => $.box(x + w - a - l, y + h - u, l, u));
-  edge(2 * w + h, h, (a, l) => $.box(x, y + h - a - l, u, l));
-  const f = face($, mood);
-  if (f) $.paste(f, Math.round(x + w / 2 - (FACE_W * u) / 2), Math.round(y + h / 2 - (FACE_H * u) / 2), u);
+  pose = { x, y, w, h };
+  drawFairy($, pose, u, now, mood, flying, landed ? target.id : null);
 
   if (landed) {
     pointer($, x, y, w, h, target, now);
@@ -257,6 +225,89 @@ export function paint($, regions, home) {
 
   glow($, x + w / 2, y + h / 2, m);
   $.needsPaint?.();
+}
+
+// The block stays recessed until the fairy reaches the live insertion point.
+export function socket($, { x, y, w, h }, occupied = false) {
+  if (!occupied) $.ink(9, 10, 24).box(x, y, w, h);
+  $.ink(31, 32, 56).box(x, y, w, 1).box(x, y, 1, h);
+  $.ink(77, 86, 119).box(x, y + h - 1, w, 1).box(x + w - 1, y, 1, h);
+}
+
+// Begin at the last painted pose, even when interrupted between two stops.
+// The destination follows the caret if someone types or resizes during the zip.
+export function recall($, home, occupied = false) {
+  if (!pose || !home) return false;
+  const now = performance.now();
+  returnFlight ??= { from: pose, since: now };
+  const { from, since } = returnFlight;
+  const t = Math.min(1, (now - since) / 320);
+  if (t >= 1) {
+    rest($);
+    return false;
+  }
+  const e = ease(t);
+  pose = {
+    x: Math.round(lerp(from.x, home.x, e)),
+    y: Math.round(lerp(from.y, home.y, e)),
+    w: Math.round(lerp(from.w, home.w, e)),
+    h: Math.round(lerp(from.h, home.h, e)),
+  };
+  const u = $.screen.height >= 560 && $.screen.width >= 480 ? 2 : 1;
+  socket($, home, occupied);
+  drawFairy($, pose, u, now, "angel", true, null, 1 - e);
+  glow($, pose.x + pose.w / 2, pose.y + pose.h / 2, MOODS.angel);
+  return true;
+}
+
+// Fits the existing inline result icon slot so its hit area and label stay put.
+export function paintSelection(ink, x, y) {
+  ink(39, 36, 64).box(x, y, 7, 7);
+  ink(122, 221, 237).box(x, y, 7, 7, "outline");
+  ink(252, 170, 220).box(x + 2, y + 2, 1, 2).box(x + 4, y + 2, 1, 2);
+  ink(247, 245, 239).box(x + 3, y + 4, 1, 1);
+}
+
+function drawFairy($, { x, y, w, h }, u, now, mood, flying, targetId, wings = 1) {
+  const { ink } = $;
+  // Rotor discs change apparent width as the blades turn. The motor pods,
+  // offset arms and landing gear stay legible even at one pixel per unit.
+  const spin = now / (flying ? 55 : 85);
+  for (const side of [-1, 1]) {
+    const root = side < 0 ? x : x + w - u;
+    const reach = Math.round(5 * u * wings);
+    const hub = root + side * reach;
+    const armY = y + 2 * u, rotorY = y - 2 * u;
+    ink(70, 96, 114).box(Math.min(root, hub), armY, reach + u, 2 * u);
+    ink(181, 214, 219).box(hub - u, rotorY + u, 3 * u, 3 * u);
+    const blade = Math.round((2 + 2 * Math.abs(Math.cos(spin + side))) * u * wings);
+    ink(35, 51, 68).box(hub - blade, rotorY + u, 2 * blade + u, u);
+    ink(178, 244, 252).box(hub - blade, rotorY, 2 * blade + u, u);
+    ink(...(side < 0 ? [255, 110, 132] : [120, 255, 181])).box(hub, rotorY, u, u);
+    const leg = side < 0 ? x + u : x + w - 2 * u;
+    ink(102, 136, 157).box(leg, y + h, u, 2 * u);
+    ink(208, 223, 226).box(leg - u, y + h + 2 * u, 3 * u, u);
+  }
+
+  // ▮ The block: glass tinted after its target, a rainbow ring round it as
+  // the curtain caret wears, and inside, what it is pointing at.
+  const glass = GLASS[targetId] || [18, 14, 36];
+  ink(...glass, 200).box(x, y, w, h);
+  if (targetId) interior($, targetId, x, y, w, h, u, now);
+  const ring = 2 * (w + h), seg = 4;
+  const edge = (pos, len, draw) => {
+    for (let k = 0; k < seg; k++) {
+      const a = Math.round((len * k) / seg), b = Math.round((len * (k + 1)) / seg);
+      ink(...rainbow((pos + a) / ring + now / 2400), 235);
+      draw(a, b - a);
+    }
+  };
+  edge(0, w, (a, l) => $.box(x + a, y, l, u));
+  edge(w, h, (a, l) => $.box(x + w - u, y + a, u, l));
+  edge(w + h, w, (a, l) => $.box(x + w - a - l, y + h - u, l, u));
+  edge(2 * w + h, h, (a, l) => $.box(x, y + h - a - l, u, l));
+  const f = face($, mood);
+  if (f && w >= FACE_W * u && h >= FACE_H * u && wings > 0.15) $.paste(f, Math.round(x + w / 2 - (FACE_W * u) / 2), Math.round(y + h / 2 - (FACE_H * u) / 2), u);
 }
 
 function captionLayout(screen, message, width, landing, regions, held) {
@@ -351,13 +402,13 @@ function glow($, cx, cy, m) {
 
 // The curtain is gone: turn the glass's glow off.
 export function rest($) {
+  pose = returnFlight = null;
   state.at = state.size = state.target = null;
   if (!glowKey) return;
   glowKey = "";
   $.send?.({ type: "glaze:glow", content: null });
 }
 
-// Call from sim: if the curtain stopped painting the fairy, rest the glow.
 export function sim($) {
-  if (glowKey && performance.now() - lastPaint > 300) rest($);
+  if (returnFlight) $.needsPaint?.();
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createPack, placeMarker } from "../public/aesthetic.computer/lib/hud-pack.mjs";
+import { Autocomplete } from "../public/aesthetic.computer/lib/autocomplete.mjs";
 import * as angel from "../public/aesthetic.computer/lib/december-baby.mjs";
 
 test("the angel follows current guide tags and keeps its moving letters and shadows clear", t => {
@@ -38,4 +39,65 @@ test("the angel follows current guide tags and keeps its moving letters and shad
     assert.equal(text, "yyoouurrhhaannddllee");
     assert.ok(placeMarker(width, height, { ...badge, y: height - 12 }, pack.taken));
   }
+});
+
+test("refocusing interrupts a hop at its painted position and docks at a moving caret", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const glows = [], fills = [];
+  const pen = { box() { return pen; } };
+  const api = { screen: { width: 240, height: 200 }, box() {},
+    ink(...color) { return { box(...box) { fills.push({ color, box }); return pen; } }; },
+    send({ content }) { glows.push(content); } };
+  const home = { x: 6, y: 6, w: 7, h: 11 };
+  const target = { id: "fold", x: 200, y: 160, w: 24, h: 24, guide: "enter rax" };
+  angel.rest(api);
+  angel.paint(api, [target], home);
+  now = 380;
+  angel.paint(api, [target], home);
+  const midHop = glows.at(-1).slice(0, 2);
+  now += 5000; // A suspended window resumes with the last rendered pose.
+  assert.ok(angel.recall(api, home));
+  assert.deepEqual(glows.at(-1).slice(0, 2), midHop);
+  assert.ok(fills.some(({ color, box }) => color.join() === "9,10,24" && box.join() === "6,6,7,11"));
+  now += 160;
+  const liveCaret = { ...home, x: 30, y: 22 };
+  fills.length = 0;
+  assert.ok(angel.recall(api, liveCaret, true));
+  assert.ok(fills.every(({ color }) => color.join() !== "9,10,24"));
+  const dock = [(liveCaret.x + home.w / 2) / 240, (liveCaret.y + home.h / 2) / 200];
+  for (let axis = 0; axis < 2; axis++) {
+    assert.ok(Math.abs(glows.at(-1)[axis] - (dock[axis] + midHop[axis]) / 2) < 0.01);
+  }
+  now += 158;
+  angel.recall(api, liveCaret);
+  assert.deepEqual(glows.at(-1).slice(0, 2), dock);
+  now += 2;
+  assert.equal(angel.recall(api, liveCaret), false);
+  assert.equal(angel.isAway(), false);
+  assert.equal(glows.at(-1), null);
+  angel.paint(api, [target], home);
+  assert.ok(angel.isAway());
+  angel.rest(api);
+});
+
+test("the docked fairy marks only the selected autocomplete result and follows navigation", () => {
+  const ac = new Autocomplete();
+  ac.visible = true;
+  ac.items = [{ text: "rax" }, { text: "rain" }];
+  const marks = [];
+  const pen = { box() { return pen; }, write() { return pen; } };
+  const api = { screen: { width: 240, height: 200 }, ink: () => pen };
+  const placement = { inline: true, x: 6, y: 20, paintSelectedIcon(ink, x, y) {
+    marks.push([x, y]);
+    angel.paintSelection(ink, x, y);
+  } };
+  ac.paint(api, placement);
+  ac.act({ is: name => name === "keyboard:down:arrowdown" });
+  ac.paint(api, placement);
+  assert.deepEqual(marks, [[6, 22], [6, 34]]);
+  assert.equal(ac.selected.text, "rain");
+  ac.hide();
+  ac.paint(api, placement);
+  assert.equal(marks.length, 2);
 });

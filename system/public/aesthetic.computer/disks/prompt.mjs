@@ -6100,8 +6100,11 @@ function paint($) {
   if (!curtainIdle || !showLoginCurtain) fairyIdleSince = null;
   else fairyIdleSince ??= nowCurtain;
   const month = new Date().getMonth();
-  const guideFlying = !caretAway && (month === 11 || month < 2) && curtainIdle && showLoginCurtain &&
-    flairEnabled && nowCurtain - fairyIdleSince >= 12000 && screen.height >= 120;
+  const fairyEnabled = !caretAway && theme === "default" && flairEnabled &&
+    (month === 11 || month < 2) && screen.height >= 120;
+  const guideFlying = fairyEnabled && curtainIdle && curtain && nowCurtain - fairyIdleSince >= 12000;
+  const fairyAway = decemberBaby.isAway();
+  const fairyHome = (guideFlying || fairyAway) && $.system.prompt.input?.prompt?.pos?.(undefined, true);
   if (curtainIdle !== mimeArmed) {
     mimeArmed = curtainIdle;
     $.send({ type: "mime:sheet", content: { action: "armed", on: curtainIdle } });
@@ -6217,7 +6220,7 @@ function paint($) {
         curtainAnimating = !caretAway;
         if (!caretAway) curtain?.claim("prompt", caretRect, ["try typing 'notepat'\nthen hit enter", "type 'laklok' here\nif you feel like a chat"]);
       }
-      if (cursorPos && !guideFlying && !caretAway) {
+      if (cursorPos && !guideFlying && !fairyAway && !caretAway) {
         const isDark = $.dark;
         // Match the actual cursor color but with reduced opacity
         const isKidlisp = $.system?.prompt?.actualKidlisp;
@@ -6341,6 +6344,7 @@ function paint($) {
   {
     const now = performance.now();
     const typing = $.system.prompt.input?.canType;
+    if (typing && fairyAway) caretRect = null;
     if (typing && caretRect && now - caretRect.at < 250) {
       const { x, y, w, h } = caretRect;
       for (let i = 0; i < 46; i++) {
@@ -7549,8 +7553,20 @@ function paint($) {
     for (const { x, y, w, h } of curtain.taken) {
       $.ink(85, 195, 205, 100).box(x, y, w, h, "outline");
     }
-    if (guideFlying && caretRect) decemberBaby.paint($, curtain.taken, caretRect);
   }
+  if (fairyEnabled && fairyHome) {
+    $.layer(3);
+    if (guideFlying) {
+      decemberBaby.socket($, fairyHome);
+      decemberBaby.paint($, curtain.taken, fairyHome);
+    } else {
+      // Leave an existing character legible if the cursor is moved back mid-flight.
+      const input = $.system.prompt.input;
+      const occupied = !!input.text?.[input.prompt.textPos()];
+      if (!decemberBaby.recall($, fairyHome, occupied)) curtainAnimating = true; // Reveal the docked caret.
+    }
+    $.layer(1);
+  } else if (fairyAway) decemberBaby.rest($);
 
   // 📏 Paint a measurement line in the center of the display.
   if (ruler) {
@@ -7629,6 +7645,7 @@ function paint($) {
         // The tooltip's line sits right under the caret; the list goes below it.
         y: (caret?.y ?? 10) + (tooltipLineShown ? 22 : 14),
         inline: true,
+        paintSelectedIcon: fairyEnabled && !decemberBaby.isAway() ? decemberBaby.paintSelection : undefined,
       },
     );
   }
@@ -7902,7 +7919,7 @@ function sim($) {
     $.send({ type: "rax:sheet", content: { action: "caret-lifted", value: { trip: liftTrip, rect: caretRect, pixels: caretPixels } } });
     liftTrip = 0;
   }
-  decemberBaby.sim($); // The glass stops glowing once the baby is gone.
+  decemberBaby.sim($);
   // The curtain caret animates every frame while it is on screen.
   if (curtainAnimating) {
     curtainAnimating = false; // Set again by the next paint that draws it.
@@ -8093,9 +8110,9 @@ function act({
     needsPaint();
     return;
   }
-  if (e.is("move") || e.is("touch") || e.is("draw") || e.is("lift") || e.is("scroll") || e.is("keyboard:down") || e.is("gamepad:down")) {
+  if (e.is("focus") || e.is("aesthetic-parent:focused") || e.is("move") || e.is("touch") || e.is("draw") || e.is("lift") || e.is("scroll") || e.is("keyboard:down") || e.is("gamepad:down")) {
     fairyIdleSince = performance.now();
-    decemberBaby.rest({ send });
+    if (decemberBaby.isAway()) needsPaint();
   }
   if (e.is("dark-mode") || e.is("light-mode"))
     glaze({ on: promptGlazeEnabled, day: !api.dark, type: promptGlazeType });
