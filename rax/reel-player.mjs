@@ -4,7 +4,9 @@ import { acPiece } from './ac-piece.mjs';
 import { createPanel } from './panel.mjs';
 import { joinCode } from './hud.mjs';
 
-const cols = 192, rows = 108;
+const cols = 224, rows = 126;
+const railTop = rows - 17;
+const qrSize = cells => (cells.length + 8) * 2;
 
 export function wristVideo(sound, back, retry) {
   let disk, panel, tape, cuts, duration, driven, rate, previous, code, qr;
@@ -28,7 +30,7 @@ export function wristVideo(sound, back, retry) {
   const host = {
     stop,
     get active() { return !!panel; },
-    get picture() { return { width: qr ? (cols - (qr.length + 8) * 2 - 4) / cols : tape?.postError ? .72 : 1, height: (rows - 17) / rows }; },
+    get picture() { return { width: qr ? (cols - qrSize(qr) - 4) / cols : tape?.postError ? .72 : 1, height: railTop / rows }; },
     get state() { return panel && { progress: rec.presentProgress, rate: rec.playing ? rate : 0, code, frame: panel.frame }; },
     get surface() { return panel; },
     set() { return host; },
@@ -37,7 +39,7 @@ export function wristVideo(sound, back, retry) {
       if (!panel) return;
       const x = Math.min(cols - 1, Math.floor((1 + at.x) * cols / 2));
       const y = Math.min(rows - 1, Math.floor((1 - at.y) * rows / 2));
-      if (tape.postError && x >= cols * .72 && y < rows - 17 && name === 'touch') { retry(tape); return; }
+      if (tape.postError && x >= cols * .72 && y < railTop && name === 'touch') { retry(tape); return; }
       panel.act(name, x, y, 'mouse');
     },
     scroll(x, y) { panel?.act('scroll', x, y, 'trackpad'); },
@@ -56,10 +58,12 @@ export function wristVideo(sound, back, retry) {
           disk.piece.paint(api);
           if (code !== tape.posted?.code) { code = tape.posted?.code; qr = code && joinCode(tape.posted.url); }
           if (qr) {
-            const size = (qr.length + 8) * 2, x = cols - size - 2;
+            const size = qrSize(qr), x = cols - size - 2;
             api.ink(255).box(x, 2, size, size);
             api.ink(0);
-            qr.forEach((row, j) => row.forEach((on, i) => { if (on) api.box(x + 8 + i * 2, 10 + j * 2, 2, 2); }));
+            qr.forEach((row, j) => row.forEach((on, i) => {
+              if (on) api.box(x + 8 + i * 2, 10 + j * 2, 2, 2);
+            }));
             api.ink(255).write('!' + code, { x, y: size + 4 });
           } else if (tape.postError) api.ink(255).write('Retry post', { x: Math.ceil(cols * .72), y: 4 });
         } };
