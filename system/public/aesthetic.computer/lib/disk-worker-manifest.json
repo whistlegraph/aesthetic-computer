@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.eb5c7910132b.mjs",
-  "sha256": "eb5c7910132bc15421d346bf9400f374a3c056603f9c76b405af6666fc232a4c",
-  "bytes": 2003256,
-  "sourceSha256": "627505657c823e1e8c1da6bdfab4f0dcef5a51d37c19164d3b6c3c68cd5617a7",
+  "filename": "disk.worker.7ffbb6ee8a95.mjs",
+  "sha256": "7ffbb6ee8a9597a7ea9e3aa9efa8c8faae07a374b2276f402abe7e0398affbd4",
+  "bytes": 2004160,
+  "sourceSha256": "feab6df0798ec34136dc2edfb9a6a5275f0f0275af3c26c26237b88ed6aed25e",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",
@@ -67,6 +67,7 @@
     "public/aesthetic.computer/lib/pmove.mjs",
     "public/aesthetic.computer/lib/preview-evidence.mjs",
     "public/aesthetic.computer/lib/prompt-layout.mjs",
+    "public/aesthetic.computer/lib/rax-address.mjs",
     "public/aesthetic.computer/lib/redact.mjs",
     "public/aesthetic.computer/lib/restricted-api.mjs",
     "public/aesthetic.computer/lib/rich-text.mjs",
