@@ -3683,6 +3683,7 @@ function createManagedSound(
   }
 
   if (waveType?.startsWith("sing:")) {
+    hasFirstSynthFired = true;
     soundClockGlyph(speakRef, waveType, sound.freq(tone) + (toneShift || 0), duration, volume);
     return null;
   }

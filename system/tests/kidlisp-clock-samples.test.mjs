@@ -34,6 +34,7 @@ test("a pending sample sounds once per slot and completing the lookup plays noth
 
 test("a nested score, parallel parts and section changes share the clock timeline", () => {
   const player = new KidLisp();
+  const piece = player.module('(clock "{sing:A}4a.")');
   let time = 0;
   player._now = () => time;
   const heard = [];
@@ -42,6 +43,6 @@ test("a nested score, parallel parts and section changes share the clock timelin
     speak(glyph, voice, mode, opts) { if (!opts.preloadOnly) heard.push([glyph, opts.mood, opts.singMidi, opts.singMilliseconds]); },
   };
   player.evaluate(player.parse('(clock (if 1 "{sing:8:curious}4a." else "c") "4c." ">" "{sing:A}4a." "4d.")'), api);
-  for (time of [100, 500, 990, 1000]) player.updateMelodies(api);
+  for (time of [100, 500, 990, 1000]) piece.sim(api);
   assert.deepEqual(heard, [["8", "curious", 69, 500], ["A", "plain", 69, 500], ["8", "curious", 69, 500]]);
 });

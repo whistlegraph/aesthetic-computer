@@ -4469,7 +4469,8 @@ class KidLisp {
         // 🎯 End performance frame tracking
         this.endFrame();
       },
-      sim: ({ sound }) => {
+      sim: (api) => {
+        const { sound } = api;
         // 🕐 Handle timing updates in sim (runs at consistent 120fps)
         this.frameCount++; // Increment frame counter for timing functions
         resetRainbowCache(); // Reset rainbow cache for new frame to ensure color cycling
@@ -4531,7 +4532,7 @@ class KidLisp {
         }
 
         // Update melody playback
-        this.updateMelodies({ sound });
+        this.updateMelodies(api);
       },
       act: ({ event: e, api }) => {
         if (this.richFlowActive && this.richFlow?.act(e, api)) return;
@@ -5224,9 +5225,11 @@ class KidLisp {
       this.speechFrames.set(key, paint);
       return;
     }
-    const now = performance.now();
-    if (now - this.lastSpeechTime < 200) return;
-    this.lastSpeechTime = now;
+    if (opts.singMidi === undefined) {
+      const now = performance.now();
+      if (now - this.lastSpeechTime < 200) return;
+      this.lastSpeechTime = now;
+    }
     this.speechFrames.set(key, paint);
     api.speak(glyph, "neutral:0", "cloud", opts);
   }
