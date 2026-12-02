@@ -1,12 +1,13 @@
-const { abs } = Math;
+export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, START: 9, L3: 10, R3: 11, DUP: 12, DDOWN: 13, DLEFT: 14, DRIGHT: 15, HOME: 16 };
 
 // 🎮 An 8BitDo Ultimate 2 over Bluetooth on Linux (the FF1) has no standard
 // mapping: 24 raw buttons and 8 axes, its triggers and d-pad among the axes.
-// Read as a standard pad, as rax reads it (rax/controller.mjs ultimate2ToStandard;
-// SDL_GameControllerDB 05000000c82d00001260000001000000), so A is button 0 here
-// too. A trigger reads 0 until first touched: let go until it has moved. 2026-11-30.
-const ULTIMATE_2 = /8bitdo ultimate 2 wireless.*vendor: 2dc8 product: 6012/i;
+// AC and Rax use SDL_GameControllerDB layout 05000000c82d00001260000001000000.
+// A trigger reports zero until touched. Until then it is at rest.
+export const ULTIMATE_2 = /8bitdo ultimate 2 wireless.*vendor: 2dc8 product: 6012/i;
 const triggersMoved = new Map();
+globalThis.addEventListener?.("gamepaddisconnected", ({ gamepad }) => triggersMoved.delete(gamepad.index));
+
 export function toStandard(pad) {
   if (!pad || pad.mapping !== "" || !ULTIMATE_2.test(pad.id) || pad.buttons.length !== 24 || pad.axes.length !== 8) return pad;
   const { axes, buttons: b } = pad;
@@ -31,8 +32,18 @@ export function padHasFocus() {
     Array.from(location.ancestorOrigins || []).includes("http://127.0.0.1:8080"));
 }
 
+// Preserve browser slots for callers that address a controller by index.
+export function readGamepads(browser = globalThis.navigator) {
+  try {
+    return Array.from(browser?.getGamepads?.() ?? [], toStandard);
+  } catch (error) {
+    if (error.name === "SecurityError") return [];
+    throw error;
+  }
+}
+
 export function connectedPads() {
-  try { return Array.from(navigator.getGamepads?.() || []).filter(p => p?.connected).map(toStandard); }
+  try { return readGamepads().filter(p => p?.connected); }
   catch { return []; }
 }
 
@@ -66,7 +77,6 @@ export class Gamepad {
     window.addEventListener("gamepaddisconnected", (event) => {
       // console.log("🎮 Gamepad disconnected:", event.gamepad);
       delete this.deviceData[event.gamepad.index];
-      triggersMoved.delete(event.gamepad.index);
       stopPollingIfNone();
     });
 

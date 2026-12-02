@@ -222,6 +222,7 @@ function begin() {
 
 // Glide to 0 (open) or innerHeight (home) from wherever the sheet is now.
 function settle(target) {
+  stickTrip = false;
   const f = ensure();
   if (state === "parked" && target === 0) begin();
   else if (state === "open" && target === innerHeight) begin();
@@ -394,6 +395,12 @@ addEventListener("message", (e) => {
       }
       follow(d.dy);
     }
+  } else if (d.type === "mime:sheet:stick-home") {
+    if (state === "open" && stickDirection < 0 && Number.isFinite(d.dy) && d.dy < 0) {
+      begin();
+      stickTrip = true;
+      slideStick(d.dy);
+    }
   } else if (d.type === "mime:sheet:wheel") {
     if (wheel?.from === "open" || (!wheel && state === "open")) wheelStep("open", d.dy, d.mode);
   } else if (d.type === "mime:sheet:back") {
@@ -431,31 +438,51 @@ function padStep(dir) {
 // 🎮 A pad's right stick (lib/pad-cursor.mjs), as a finger that never lifts:
 // `f` is this tick's travel in screens, > 0 down the feed, 0 once at rest.
 // From the armed curtain it pulls the sheet up; over the feed it pushes the
-// reel's cards, whose first card hands an upward push back here as a wheel.
-// The sheet's own trip wants a fresh push after it: holding the stick down on
-// the curtain opens the feed and stops there.
-let stickLatch = false; // Held through a trip: nothing more until it rests.
-let stickSent = false; // The guest has stick travel it hasn't been told is over.
+// reel's cards, whose first card hands an upward push back to the sheet.
+// A held stick controls both halves of the slide. Releasing between cards
+// settles to the nearest one; crossing the edge carries on into the reel.
+let stickTrip = false;
+let stickDirection = 0;
+let stickSent = false;
+
+function slideStick(f) {
+  still();
+  y = goal = Math.max(0, Math.min(innerHeight, y - f * innerHeight));
+  write(); // The caller already runs on the display's animation frame.
+  if (y > 0 && y < innerHeight) return;
+  stickTrip = false;
+  if (y === 0) opened();
+  else home();
+}
+
 function stick(f) {
+  stickDirection = Math.sign(f);
   if (!f) {
-    stickLatch = false;
     if (stickSent) post({ type: "mime:sheet:stick", end: true });
     stickSent = false;
+    if (stickTrip) {
+      stickTrip = false;
+      settle(y <= innerHeight * COMMIT ? 0 : innerHeight);
+    }
     return;
   }
-  if (wheel) {
-    stickLatch = true;
-    return wheelStep(wheel.from, (wheel.from === "home" ? f : -f) * innerHeight, 0);
+  if (wheel || pull) return;
+  if (stickTrip && state !== "moving") stickTrip = false;
+  if (!stickTrip) {
+    if (state === "open") {
+      stickSent = true;
+      post({ type: "mime:sheet:stick", dy: f });
+      return;
+    }
+    if (state === "moving" && toward !== null) {
+      begin(); // Pick up a settling sheet at its displayed position.
+    } else if (armed && f > 0 && (state === "parked" || state === "cold")) {
+      entryMethod = "prompt_key";
+      begin();
+    } else return;
+    stickTrip = true;
   }
-  if (stickLatch) return;
-  if (state === "open") {
-    stickSent = true;
-    post({ type: "mime:sheet:stick", dy: f });
-  } else if (f > 0 && armed && (state === "parked" || state === "cold" || (state === "moving" && toward === innerHeight))) {
-    stickLatch = true;
-    wheelStep("home", f * innerHeight, 0);
-    entryMethod = "prompt_key";
-  }
+  slideStick(f);
 }
 window.acMimeSheet = {
   popstate,
@@ -463,7 +490,7 @@ window.acMimeSheet = {
   stick,
   // The prompt's density changed: the parked feed follows at once.
   resize() { if (frame && (state === "parked" || state === "open")) sheet({ open: state === "open", playing: state === "open" }); },
-  home() { if (state === "open") settle(innerHeight); },
+  home() { if (state === "open" || state === "moving") settle(innerHeight); },
   get up() { return state === "open" || state === "moving"; }, // (`up`: the feed has the screen)
 };
 
