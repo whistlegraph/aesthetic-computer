@@ -220,7 +220,16 @@
     header @core Cache-Control "no-cache"
 
     # Static assets: long cache (1h fresh, serve stale for 24h while revalidating)
-    @cacheable path *.woff2 *.woff *.ttf *.png *.jpg *.jpeg *.svg *.gif *.webp *.ico *.mp3 *.wav *.mp4 *.json
+    # Live radio mounts end in .mp3 but never end: cached, Cloudflare stores
+    # half an hour of stream and blasts it at line speed, and Web Audio plays
+    # slivers from all over the program (2026-12-02, "raxradio keeps switching
+    # tracks rly fast").
+    @cacheable {
+        path *.woff2 *.woff *.ttf *.png *.jpg *.jpeg *.svg *.gif *.webp *.ico *.mp3 *.wav *.mp4 *.json
+        not path_regexp ^/(rax|dool)/(rax-radio|ac-radio|kpbj|r8dio)[.]mp3$
+    }
+    @liveRadio path_regexp ^/(rax|dool)/(rax-radio|ac-radio|kpbj|r8dio)[.]mp3$
+    header @liveRadio Cache-Control "no-store"
     header @cacheable Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
     header @cacheable ?Access-Control-Allow-Origin * # set-if-absent — see @code note
 
