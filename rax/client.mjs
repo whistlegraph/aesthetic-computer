@@ -1449,6 +1449,7 @@ function readCapsLock(event) {
   if (enabled === keyboardLockEnabled) return;
   keyboardLockEnabled = enabled;
   try { localStorage.setItem('rax:caps-lock', enabled ? 'on' : 'off'); } catch {}
+  if (event.code === 'CapsLock') sfx.capsLock(enabled); // (only the key itself: a state first read off another key is not a change you made)
   if (!enabled && lockOn?.keyboard) selectTarget(null);
 }
 for (const type of ['keydown', 'keyup']) window.addEventListener(type, readCapsLock, true);
@@ -1757,8 +1758,25 @@ function carry(elapsed, now, turned) {
   if (!dock && lockOn && now - lockedAt < 1500 && dt) heard.turn = Math.max(heard.turn, Math.min(1, turned / dt / 120));
   return heard;
 }
+// ⇪ (Caps lock's nearest-thing lock: how much nearer another must be to take it, and how long a step by hand holds.)
+const CAPS_SWITCH = 0.75, CAPS_HOLD_MS = 4000;
+let capsHeldUntil = 0;
+function distanceTo(id) {
+  const from = player || (seat < 0 ? freecam : null), p = from && spotOf(id);
+  return p ? Math.hypot(p.x - from.x, (p.y ?? from.y) - from.y, p.z - from.z) : null;
+}
+function nearestSelectable() {
+  let best = null;
+  for (const id of selectables()) {
+    if (faceOf(id)) continue;
+    const d = distanceTo(id);
+    if (d != null && Number.isFinite(d) && (!best || d < best.d)) best = { id, d };
+  }
+  return best;
+}
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
 function cycleLock(dir, keyboard = false) {
+  if (keyboard && keyboardLockEnabled) capsHeldUntil = performance.now() + CAPS_HOLD_MS;
   const from = player || (seat < 0 ? freecam : null);
   const current = dock || lockOn;
   if (!from || !current || dock?.way < 0) return;
@@ -5671,11 +5689,16 @@ function step(now, xr) {
         if (i >= 0 && i < 18 && j >= 0 && j < 18 && inside(i) && inside(j)) floorAim = { i, j };
       }
     }
+    // ⇪ Caps lock on, the lock is always on the nearest thing (2026-12-02, @jeffrey: "when caps lock is on it should always lock to the closest object"). It moves on only when another is clearly nearer (by CAPS_SWITCH metres), so two at about the same distance do not trade it back and forth; a step with [ or ] holds where it was put for CAPS_HOLD_MS.
     if (keyboardLockEnabled && !padRemembered && pointerSource !== 'touch' && sheetOpen &&
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
-        !chalkMode && !dock && !lockOn && focusObject && !faceOf(focusObject.id)) {
-      selectTarget(focusObject.id, true);
-      sfx.ringOpen();
+        !chalkMode && !dock && (!lockOn || lockOn.keyboard) && performance.now() > capsHeldUntil) {
+      const nearest = nearestSelectable(), current = lockOn && distanceTo(lockOn.id);
+      if (nearest && nearest.id !== lockOn?.id && (current == null || nearest.d < current - CAPS_SWITCH)) {
+        const was = !!lockOn;
+        selectTarget(nearest.id, true);
+        if (was) sfx.ringMove(0); else sfx.ringOpen();
+      }
     }
     if (dock || lockOn) {
       const id = (dock || lockOn).id;
@@ -5985,7 +6008,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(),
+    agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: keyboardLockEnabled,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.

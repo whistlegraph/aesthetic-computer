@@ -620,6 +620,20 @@ export class Sfx {
     for (const sample of radio.samples) energy += sample * sample;
     return Math.min(1, 5 * Math.sqrt(energy / radio.samples.length));
   }
+  // 〰️ The tower's waveform as it plays: `n` points from -1 to 1, each the strongest sample in its stretch (so the shape survives being made small). Nothing playing, null.
+  towerWave(n = 48) {
+    const radio = this.radios?.get('tower');
+    if (!radio?.playing) return null;
+    radio.meter.getFloatTimeDomainData(radio.samples);
+    const s = radio.samples, out = new Float32Array(n), step = s.length / n;
+    for (let i = 0; i < n; i++) {
+      let peak = 0;
+      for (let j = Math.floor(i * step), end = Math.floor((i + 1) * step); j < end; j++)
+        if (Math.abs(s[j]) > Math.abs(peak)) peak = s[j];
+      out[i] = Math.max(-1, Math.min(1, peak * 3));
+    }
+    return out;
+  }
   stopRadio(speaker = 'wrist') {
     const radio = this.radios?.get(speaker);
     if (!radio) return;
@@ -651,7 +665,7 @@ export class Sfx {
     const radio = { channel, pan, level, abort: new AbortController(), sources: new Set(), playing: false };
     if (speaker === 'tower') {
       radio.meter = a.createAnalyser();
-      radio.meter.fftSize = 256;
+      radio.meter.fftSize = 1024;
       radio.samples = new Float32Array(radio.meter.fftSize);
       level.connect(radio.meter);
     }
@@ -1112,6 +1126,13 @@ export class Sfx {
   }
 
   // Items.
+  // ⇪ Caps lock: lock-on's mode comes on with a click and two notes climbing, and goes off with them falling.
+  capsLock(on) {
+    this.noise(0.014, { volume: 0.05, from: 3400, to: 1200 });
+    const [a, b] = on ? [440, 660] : [660, 440];
+    this.voice(a, 0.07, { volume: 0.035, type: 'square' });
+    this.voice(b, 0.1, { volume: 0.035, type: 'square', at: 0.065 });
+  }
   safetyClick() {
     this.noise(0.016, { volume: 0.065, from: 3100, to: 950 });
   }

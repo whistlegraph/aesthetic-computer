@@ -1775,6 +1775,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       quad(rim(a, 1), rim(b, 1), rim(b, .91), rim(a, .91), 0x81d9e4);
     }
   });
+  // 〰️ The tower's own waveform (2026-12-02, @jeffrey: "can the raxradio tower show actual waveforms … entering the tower … then get transmitted out from speaker"): a scope on the radio's face, the same trace climbing the mast, and each ring that leaves the needle carrying the shape it left with.
+  const waveBit = model(({ box }) => box(0, 0, 0, .045, .045, .045, 0x81d9e4, 0x81d9e4, 0x81d9e4));
+  const waveHot = model(({ box }) => box(0, 0, 0, .045, .045, .045, 0xffd485, 0xffd485, 0xffd485));
   const stationWaves = [];
   let waveAt = -Infinity;
   const rackDoor = model(({ box }) => box(0, 0, 0, .84, .06, 1.36, 0x798599, 0x485363, 0x556676));
@@ -2969,7 +2972,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0,
+    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0, stationWave = null, capsMode = false,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -3884,14 +3887,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const poses = new Map(items?.map(it => [it.id, it]));
     if (roomKey === STAGE) {
       draw(towerRadio);
-      while (stationWaves.length && now - stationWaves[0].start >= 780) stationWaves.shift();
+      const WAVE_MS = 1400, { x: sx, y: sy, z: sz } = STAGE_SPEAKER;
+      while (stationWaves.length && now - stationWaves[0].start >= WAVE_MS) stationWaves.shift();
       if (stationLevel > .025 && now - waveAt > 520 - stationLevel * 260) {
-        stationWaves.push({ start: now, reach: 1.25 + stationLevel * 2.5 });
+        stationWaves.push({ start: now, reach: 2.5 + stationLevel * 4, wave: stationWave && Array.from(stationWave) });
         waveAt = now;
       }
+      if (stationWave) {
+        const n = stationWave.length;
+        // In: the scope across the radio's face, then up the mast to the needle.
+        for (let i = 0; i < n; i++) {
+          const v = stationWave[i];
+          if (!Number.isFinite(v)) continue;
+          draw(waveHot, sx - .38 + .76 * i / (n - 1), sy - .05 + v * .2, sz - .25, 0, 0, 1, 0, false);
+          draw(waveBit, sx + v * .35, sy + .35 + (needleTip - sy - .35) * i / (n - 1), sz, 0, 0, 1, 0, false);
+        }
+      }
+      // Out: each ring spreads from the needle with the waveform it was sent with, flattening as it goes.
       for (const pulse of stationWaves) {
-        const left = 1 - (now - pulse.start) / 780;
-        draw(wavefront, STAGE_SPEAKER.x, needleTip + .5 * left, STAGE_SPEAKER.z, .35, .18, .06 + pulse.reach * left, 0, false);
+        const age = (now - pulse.start) / WAVE_MS, r = .3 + pulse.reach * age, lift = .5 * (1 - age);
+        if (!pulse.wave) { draw(wavefront, sx, needleTip + lift, sz, .35, .18, .06 + r, 0, false); continue; }
+        const n = pulse.wave.length, scale = 1 - age * .6;
+        for (let i = 0; i < n; i++) {
+          const a = i / n * Math.PI * 2, v = pulse.wave[i];
+          if (!Number.isFinite(v)) continue;
+          draw(waveBit, sx + Math.cos(a) * r, needleTip + lift + v * .45 * (1 - age), sz + Math.sin(a) * r, 0, 0, scale, 0, false);
+        }
       }
       const rack = items?.find(it => it.rack != null)?.rack ?? 1;
       const open = Math.max(0, Math.min(1, rack / .22, (1 - rack) / .16));
@@ -4714,7 +4735,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             ? `${named(focusObject)}${focusObject.wall || focusObject.aimTarget ? '' : ` v${focusObject.version}`}\n${whose(focusObject)}`
             : null);
       const localOffer = focusObject && !docked && !deckIn && !freeCursor && !radial && !prompt.open && !saying
-        ? confirming || (lockedOn ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null;
+        ? confirming || (lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null;
       objectHintSpans = localOffer ? hintSpans(localOffer, THEME.text) : null;
       // In the car the floor comes first: before paint, and on touch too.
       const waterHint = basement && me && (me.boat ? 'move to row / jump to swim'
@@ -4761,7 +4782,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const returnToKeys = showMouseLookShortcut && !bare && !prompt.open && !saying;
       const rows = bare
         ? []
-        : returnToKeys ? [colourRow(hintSpans('use {w}{a}{s}{d}', THEME.text))]
+        : returnToKeys ? [[{ cap: 'lock mouse', lit: true }]] // (a button, bottom right: 2026-12-02, @jeffrey: "use wasd should be more of a button on bottom right … or it should say 'lock mouse'")
         : saying
         ? wrap(said).map(bubbleSpans)
         : wallCode
@@ -4947,6 +4968,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (labels.length && !bare) {
         handleRect = { x: width / 2 + handleX - 4 * unit, y: height / 2 - handleY - 4 * unit,
           w: (labels[0].label.length * 6 + 22) * unit, h: 20 * unit };
+        // 🚁 The name bottom left (a drone's, looking on) holds its place, so a code put in that corner after it (the sign-in QR, the invite) stands clear of it (2026-12-02, @jeffrey: "the rax.ac qr code is overlapping the drone name … lets make sure that can't happen").
+        hudPack.claim('handle', handleRect);
       }
       const hoverX = handlePoint && handlePoint.x * width / canvas.clientWidth;
       const hoverY = handlePoint && handlePoint.y * height / canvas.clientHeight;
@@ -6679,6 +6702,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hudPack.claim('sight-control', box);
         projector.overlay(model(({rect,small,text}) => drawSpans({rect:flip(rect),small,text},spans,box.x-W/2+w/2,H/2-box.y,unit,{tiny:true,shadow:INK})),W,H);
       }
+    }
+    // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
+    if (capsMode && input === 'keys' && !bare && !xr && !prompt.open) {
+      const { unit } = hud, spans = [{ cap: 'caps', lit: true }, { text: ' lock on', color: 0xffd485 }];
+      const w = Math.ceil(smallSpanWidth(spans, unit)), h = 10 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
+      projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - 8 * unit, unit, { tiny: true, shadow: INK })), W, H);
     }
     if (zoomBox && !gunSight) {
       const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)

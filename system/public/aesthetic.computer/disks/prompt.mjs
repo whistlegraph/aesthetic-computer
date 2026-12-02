@@ -7240,31 +7240,6 @@ function paint($) {
   // currently gives an error, I think because of paint (works fine with ink)
   if (!net.sandboxed) {
     if (login && !login.btn.disabled) {
-      // Draw waveform visualization behind login button
-      if ($.sound.speaker?.waveforms?.left && $.sound.speaker?.amplitudes?.left !== undefined) {
-        const hasSignal = $.sound.speaker.amplitudes.left > 0.001;
-
-        if (hasSignal) {
-          const waveX = login.btn.box.x;
-          const waveY = login.btn.box.y;
-          const waveW = login.btn.box.w;
-          const waveH = login.btn.box.h;
-
-          // Draw waveform with subtle transparency
-          $.sound.paint.waveform(
-            $,
-            $.sound.speaker.amplitudes.left,
-            $.sound.speaker.waveforms.left,
-            waveX,
-            waveY,
-            waveW,
-            waveH,
-            $.dark ? [0, 255, 200, 32] : [255, 100, 200, 32], // Cyan in dark mode, pink in light mode
-            { center: true }
-          );
-        }
-      }
-
       curtain?.claim("login", login.btn.box, "log in to your handle");
       login.paint(
         $,
@@ -7278,31 +7253,6 @@ function paint($) {
 
   if (!net.iframe) {
     if (signup && !signup.btn.disabled) {
-      // Draw waveform visualization behind signup button too
-      if ($.sound.speaker?.waveforms?.left && $.sound.speaker?.amplitudes?.left !== undefined) {
-        const hasSignal = $.sound.speaker.amplitudes.left > 0.001;
-
-        if (hasSignal) {
-          const waveX = signup.btn.box.x;
-          const waveY = signup.btn.box.y;
-          const waveW = signup.btn.box.w;
-          const waveH = signup.btn.box.h;
-
-          // Draw waveform with subtle transparency
-          $.sound.paint.waveform(
-            $,
-            $.sound.speaker.amplitudes.left,
-            $.sound.speaker.waveforms.left,
-            waveX,
-            waveY,
-            waveW,
-            waveH,
-            $.dark ? [255, 150, 0, 32] : [255, 200, 0, 32], // Orange tones
-            { center: true }
-          );
-        }
-      }
-
       curtain?.claim("signup", signup.btn.box, ["what should I call you?\npick a handle here", "save a spot\nfor your @handle"]);
       signup.paint(
         $,
@@ -7314,34 +7264,6 @@ function paint($) {
     }
   }
   if (profile && !profile.btn.disabled) {
-    // Draw full-width waveform visualization behind profile button
-    if ($.sound.speaker?.waveforms?.left && $.sound.speaker?.amplitudes?.left !== undefined) {
-      const hasSignal = $.sound.speaker.amplitudes.left > 0.001;
-
-      if (hasSignal) {
-        // Full screen width, positioned at button's Y location
-        const waveX = 0;
-        const waveY = profile.btn.box.y;
-        const waveW = $.screen.width;
-        const waveH = profile.btn.box.h;
-
-        // console.log(`🎵 Drawing full-width waveform behind @${$.handle()} button - amplitude: ${$.sound.speaker.amplitudes.left.toFixed(3)}`);
-
-        // Draw waveform with subtle transparency
-        $.sound.paint.waveform(
-          $,
-          $.sound.speaker.amplitudes.left,
-          $.sound.speaker.waveforms.left,
-          waveX,
-          waveY,
-          waveW,
-          waveH,
-          $.dark ? [0, 255, 200, 32] : [255, 100, 200, 32], // Cyan in dark mode, pink in light mode
-          { center: true }
-        );
-      }
-    }
-
     if (
       profileAction === "resend-verification" ||
       profileAction === "set-handle"
@@ -7976,10 +7898,6 @@ function sim($) {
     }
   }
 
-  // Poll audio speaker for waveform visualization
-  if ($.sound.speaker) {
-    $.sound.speaker.poll();
-  }
 
   // ✨ Starfield sim, while the curtain shows it. The curtain's own snow
   // rests while the world under it carries the snow (CURTAIN_WORLD_SNOW), and
