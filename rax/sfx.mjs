@@ -203,11 +203,11 @@ function holdGain(param, time) {
   }
 }
 
-// `?live` (2026-12-02): Cloudflare once cached /rax/rax-radio.mp3 under public max-age + stale-while-revalidate; an endless stream never finishes revalidating, so that key served 30 minutes of program at line speed for up to a day and the radio flipped tracks every half second. A query is a fresh cache key.
+// Live mounts (2026-12-02): Cloudflare's "cache static assets" rule matched every .mp3 with an edge TTL that overrides origin, so it stored 30 minutes of stream and the radio flipped tracks every half second. The zone rule now excludes these paths; a stream key it already caches never finishes revalidating and cannot be purged, so never add a query to dodge one.
 export const wristStations = [
-  { id: 'ac', label: 'RAX RADIO', url: new URL('./rax-radio.mp3?live', import.meta.url).href },
-  { id: 'kpbj', label: 'KPBJ', url: new URL('./kpbj.mp3?live', import.meta.url).href },
-  { id: 'r8dio', label: 'r8Dio', url: new URL('./r8dio.mp3?live', import.meta.url).href },
+  { id: 'ac', label: 'RAX RADIO', url: new URL('./rax-radio.mp3', import.meta.url).href },
+  { id: 'kpbj', label: 'KPBJ', url: new URL('./kpbj.mp3', import.meta.url).href },
+  { id: 'r8dio', label: 'r8Dio', url: new URL('./r8dio.mp3', import.meta.url).href },
 ];
 
 export class Sfx {
