@@ -266,7 +266,7 @@ final class ACNativeWebView: WKWebView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             window.titlebarAppearsTransparent = true
-            window.titlebarSeparatorStyle = .automatic
+            window.titlebarSeparatorStyle = .none // ContentView draws one physical pixel below the transparent title bar.
             window.backgroundColor = NSColor.windowBackgroundColor.blended(
                 withFraction: dark ? 0.16 : 0.08, of: .controlAccentColor) ?? .windowBackgroundColor
             window.standardWindowButton(.closeButton)?.superview?.appearance = nil
@@ -573,7 +573,7 @@ extension Image {
     /// one if its process ended and it no longer says. Never the bundled
     /// offline page, which is not a place to come back to.
     private var currentPage: String? {
-        if let url = webView?.url { return url.scheme == "https" ? url.absoluteString : nil }
+        if let url = webView?.url, url.scheme == "https" { return url.absoluteString }
         return lastPage
     }
 

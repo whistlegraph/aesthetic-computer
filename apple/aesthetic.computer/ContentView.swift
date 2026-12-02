@@ -293,6 +293,58 @@ final class BootStatus: ObservableObject {
     }
 }
 
+#if os(macOS)
+/// WebKit requires a new file. Stage it privately so Save As can also replace a
+/// user-selected file, and a failed or cancelled transfer leaves that file intact.
+@MainActor private final class MacFileExport: NSObject, WKDownloadDelegate {
+    static let shared = MacFileExport()
+    private struct Pending {
+        let staging: URL
+        let destination: URL
+    }
+    private var pending: [ObjectIdentifier: Pending] = [:]
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        guard let window = download.webView?.window else { completionHandler(nil); return }
+        let panel = NSSavePanel()
+        let name = (suggestedFilename as NSString).lastPathComponent
+        panel.nameFieldStringValue = name.isEmpty ? "Export" : name
+        panel.beginSheetModal(for: window) { result in
+            guard result == .OK, let destination = panel.url else { completionHandler(nil); return }
+            let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            self.pending[ObjectIdentifier(download)] = Pending(staging: staging, destination: destination)
+            completionHandler(staging)
+        }
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let job = pending.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        defer { try? FileManager.default.removeItem(at: job.staging) }
+        do {
+            // Foundation writes through a sibling temporary file before replacing the destination.
+            try Data(contentsOf: job.staging, options: .mappedIfSafe).write(to: job.destination, options: .atomic)
+        } catch { report(error, in: download.webView?.window) }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if let job = pending.removeValue(forKey: ObjectIdentifier(download)) {
+            try? FileManager.default.removeItem(at: job.staging)
+        }
+        let cause = error as NSError
+        if cause.domain == NSURLErrorDomain && cause.code == NSURLErrorCancelled { return }
+        report(error, in: download.webView?.window)
+    }
+
+    private func report(_ error: Error, in window: NSWindow?) {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t save the file"
+        alert.informativeText = error.localizedDescription
+        if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+    }
+}
+#endif
+
 // MARK: - Coordinator
 //
 // Owns: WKScriptMessageHandler (JS bridge), WKNavigationDelegate (load
@@ -343,6 +395,12 @@ final class BootStatus: ObservableObject {
     // MARK: navigation
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        #if os(macOS)
+        if action.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
+        #endif
         guard let url = action.request.url, url.scheme?.lowercased() == "mime" else {
             decisionHandler(.allow)
             return
@@ -356,6 +414,25 @@ final class BootStatus: ObservableObject {
         }
         decisionHandler(.cancel)
     }
+
+    #if os(macOS)
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        // A top-level image blob would replace the piece with a still frame.
+        // Embedded images and ordinary document navigations stay in the page.
+        let imageExport = response.isForMainFrame && response.response.url?.scheme == "blob"
+            && response.response.mimeType?.hasPrefix("image/") == true
+        decisionHandler(imageExport ? .download : .allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = MacFileExport.shared
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = MacFileExport.shared
+    }
+    #endif
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         #if os(macOS)
@@ -791,6 +868,7 @@ struct WebView: ACWebViewRepresentable {
 struct ContentView: View {
     #if os(macOS)
     @StateObject private var navigation = AppNavigation()
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.openWindow) private var openWindow
     #else
     @ObservedObject private var navigation = AppNavigation.shared
@@ -854,11 +932,33 @@ struct ContentView: View {
                 // The offline page says its own piece; the wear is for the rest.
                 if let trouble = bootStatus.trouble, monitor.isOnline != false {
                     RecoveryWear(trouble: trouble)
+                        #if os(macOS)
+                        .overlay(alignment: .bottomLeading) {
+                            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                                if trouble.shows(at: tick.date) {
+                                    Text(trouble.line(at: tick.date))
+                                        .font(.callout)
+                                        .padding(8)
+                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                                        .padding(8)
+                                }
+                            }
+                            .allowsHitTesting(false)
+                        }
+                        #endif
                 }
             }
             .padding(.bottom, geometry.safeAreaInsets.bottom > 0 ? 24 : 0)
             .background(backdrop)
             #if os(macOS)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor))
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .frame(height: 1 / displayScale)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .navigationTitle(navigation.windowTitle)
             .focusedSceneObject(navigation)
             .onAppear { AppDelegate.shared?.openPromptWindow = { openWindow(id: "prompt") } }
@@ -959,8 +1059,8 @@ struct ContentView: View {
 //
 // While the page is being brought back, or could not be, what is left of its
 // picture wears: bands of it turn to their negatives, more of them the longer
-// it takes, and they are gone the moment the page says `boot:ready`. No words
-// on screen (the log has them: "AC recovery: …"), and it takes no clicks or
+// it takes, and they are gone the moment the page says `boot:ready`. On Mac the status also names the cause and retry time.
+// Recovery takes no clicks or
 // keys. The page does the same to itself when its picture goes quiet
 // (lib/decay.mjs). A recovery over in 1.5 s shows nothing.
 struct RecoveryWear: View {
