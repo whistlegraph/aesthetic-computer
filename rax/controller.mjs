@@ -9,7 +9,7 @@
 import { BUTTON, ULTIMATE_2 } from '../system/public/aesthetic.computer/lib/gamepad.mjs';
 export { BUTTON, readGamepads } from '../system/public/aesthetic.computer/lib/gamepad.mjs';
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
-export const HOLD_MS = { wrist: 520, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600 };
+export const HOLD_MS = { wrist: 520, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 };
 // 🔫 A gun's trigger: the shot goes as the pressure passes TRIGGER_BREAK, and none goes again until it has come back under TRIGGER_RESET. One pair for the single shot and for an SMG's repeat (2026-11-29: the repeat went on from 0.5, the browser's own "pressed", below where a shot could begin).
 export const TRIGGER_BREAK = 0.62, TRIGGER_RESET = 0.3;
 // `state.down` is whether the trigger is past its break and not yet back under its reset; `fired` is the frame it broke.
@@ -111,6 +111,7 @@ export const neutralPad = () => ({
   dright: false,
   debug: false,
   debugProgress: null,
+  fullProgress: null,
   camera: false,
   cancel: false,
   backHeld: false,
@@ -190,6 +191,8 @@ export class Controller {
     this.both = false;
     this.debugHoldAt = null;
     this.debugDone = false;
+    this.fullHoldAt = null;
+    this.fullDone = false;
     this.viewUsed = false; // View was held and the d-pad pressed with it: letting View go does not fill the screen
   }
   // One pad's four axes with each stick's learned resting point taken away.
@@ -275,6 +278,9 @@ export class Controller {
       this.sprint = this.both = this.viewUsed = false;
       this.debugHoldAt = null;
       this.debugDone = false;
+      this.fullHoldAt = null;
+      this.fullDone = false;
+      this.faceChord = false;
       this.layout = 'standard';
       this.name = null;
       return result;
@@ -302,6 +308,19 @@ export class Controller {
       this.sticksDown = false;
       this.debugHoldAt = null;
       this.debugDone = false;
+    }
+    // 🖥️ A, B, X and Y held together fill the screen, or give it back (2026-12-02, @jeffrey): a chord no hand makes by chance, for the pad that has no reach to View. Once all four are down none of them is its own hold (B's remove, X's drag, Y's drone) until they are all let go.
+    const face = [0, 1, 2, 3];
+    const allFace = face.every((i) => buttons[i]);
+    this.faceChord = allFace || (this.faceChord && face.some((i) => buttons[i]));
+    if (allFace && focused && this.focused && !changed) {
+      this.fullHoldAt ??= now;
+      if (!this.fullDone) result.fullProgress = Math.min(1, (now - this.fullHoldAt) / HOLD_MS.full);
+      if (result.fullProgress === 1) result.swap = this.fullDone = true;
+      if (this.fullDone) result.fullProgress = 1;
+    } else {
+      this.fullHoldAt = null;
+      if (!this.faceChord) this.fullDone = false;
     }
     if (focused) {
       // Each stick's deadzone: the widest any connected pad still needs.
@@ -353,7 +372,11 @@ export class Controller {
       const letGo = (i) => !buttons[i] && !!this.previous[i] && !this.both && !changed && this.focused;
       result.start = letGo(9); // (let go: the client makes a tap of it, or a hold: holdTap)
       result.startHeld = !!buttons[9] && !buttons[8] && !this.both && !changed && this.focused;
-      result.swap = letGo(8) && !this.viewUsed;
+      result.swap ||= letGo(8) && !this.viewUsed;
+      if (this.faceChord) {
+        result.hold = result.backHeld = result.paintHeld = result.cameraHeld = false;
+        result.jump = result.select = result.cancel = result.prompt = result.camera = false;
+      }
       if (!buttons[8]) this.viewUsed = false;
 
       result.roll = Number(!!buttons[4]) - Number(!!buttons[5]);

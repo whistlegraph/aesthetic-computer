@@ -88,6 +88,7 @@ Sticks:
 
 Chords:
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
+- Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none of them is its own hold (B's remove, X's drag, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
 - L3 held + right stick, in third person, moves the camera in and out and around the body.
 
@@ -305,6 +306,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
 | Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
 | Hold Y for a drone | 700 ms | controller.mjs | `drone: 700` |
+| Hold A + B + X + Y for full screen | 600 ms | controller.mjs | `full: 600` |
 | Shortest hold that shows the meter | 110 ms | client.mjs | `now - since < 110` |
 | Tap on glass, longest time | 280 ms | touch.mjs | `TAP_MS = 280` |
 | Tap on glass, longest travel | 12 px | touch.mjs | `TAP_PX = 12` |

@@ -575,7 +575,7 @@ function nearestOnTour(t, at) {
   return best;
 }
 let rolledAt = -Infinity;
-let boostWasDown = false, debugStep = -1, debugLabel = '';
+let boostWasDown = false, debugStep = -1, debugLabel = '', fullLabel = '';
 let rollVelocity = 0, boostPressure = 0, chaseMix = 0;
 let droneRoll = 0; // radians your own drone is rolled over
 let beyond = new Map(), drones = new Map(), myEye = null, droneView = false; // droneView: looking on, from behind your own drone
@@ -5040,9 +5040,10 @@ function step(now, xr) {
   if (gamepad.swap) fullScreen();
   // 🧰 Start and Select held together show and hide the debugging layer, as ` does (the right stick alone is nothing: controller.mjs): the frame meter, where you stand in metres, the hitboxes (hitboxes.mjs), and the fences on the lines between rooms.
   if (debugStep < 0) debugLabel = statsShown ? 'hide debug' : 'show debug';
-  const debugHold = gamepad.debugProgress == null ? null : {
-    label: debugLabel, progress: gamepad.debugProgress,
-  };
+  // 🖥️ A + B + X + Y held is full screen (controller.mjs), on the same meter and clicks.
+  if (debugStep < 0) fullLabel = document.fullscreenElement || document.webkitFullscreenElement ? 'leave full screen' : 'full screen';
+  const debugHold = gamepad.debugProgress != null ? { label: debugLabel, progress: gamepad.debugProgress }
+    : gamepad.fullProgress != null ? { label: fullLabel, progress: gamepad.fullProgress } : null;
   const nextDebugStep = debugHold ? Math.floor(debugHold.progress * 5) : -1;
   if (nextDebugStep !== debugStep && nextDebugStep >= 0) {
     if (nextDebugStep === 0 && !sfx.ready) void sfx.wake();

@@ -49,7 +49,7 @@ test('every number the decree gives is in the file it names', () => {
   }
   assert.ok(seen > 40, `${seen} numbers were looked for`);
   // (And the ones this file can hold in its hand.)
-  assert.deepEqual(HOLD_MS, { wrist: 520, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600 });
+  assert.deepEqual(HOLD_MS, { wrist: 520, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 });
   assert.deepEqual([TRIGGER_BREAK, TRIGGER_RESET], [0.62, 0.3]);
   assert.deepEqual([GAIT.walk[1], GAIT.run[1], GAIT.sprint[1]], [0.32, 0.65, 1]);
 });
