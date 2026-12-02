@@ -233,7 +233,7 @@ import { padArt } from './pad-art.mjs';
 import { countdownPixels, inviteGlyphs } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
-import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, TINY_DIGITS, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
 import { Gore } from './gore.mjs';
@@ -1862,6 +1862,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const overlayBounds = new WeakMap();
   let headsetRects = [];
   let wristHitBox = null;
+  let tapControlsVisible = false, keymapOpenedAt = -Infinity;
   let cornerRect = null; // The prompt label, in buffer pixels from the top left.
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
   let natural = null; // 🖥️ The picture's scale last frame before any zoom a camera asked for: what going in to a screen works its own zoom from (dock.mjs).
@@ -3002,9 +3003,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Leave side rails for direction icons and a footer for the profile and controls.
     const wristSide = Math.min(layoutWidth * 0.12, 24 * hud.unit);
     const wristTop = Math.min(layoutHeight * 0.2, 22 * hud.unit);
-    const wristFoot = Math.min(layoutHeight * 0.42, (micCaption ? 78 : 64) * hud.unit);
-    const wristFrame = wristOpen ? { x: 0, y: (wristFoot - wristTop) / layoutHeight,
-      w: 2 - 4 * wristSide / layoutWidth, h: 2 - 2 * (wristFoot + wristTop) / layoutHeight } : null;
+    const wristFoot = Math.min(layoutHeight * 0.42, 78 * hud.unit);
+    const wristFrame = { x: 0, y: (wristFoot - wristTop) / layoutHeight,
+      w: 2 - 4 * wristSide / layoutWidth, h: 2 - 2 * (wristFoot + wristTop) / layoutHeight };
     const flashAge = flash ? (now - flash.at) / 360 : 1;
     const bump = flashAge >= 0 && flashAge < 1 ? Math.round(7 * (1 - flashAge) ** 2) * hud.unit : 0;
     hud.safeX += bump;
@@ -3088,6 +3089,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
     let chartTop = modeBox && !idleCamera ? modeBox.y + modeBox.h + 2 * hud.unit : clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
+    const mouseLookCap = touchButtons.find(b => b.mouseLook);
+    if (mouseLookCap) {
+      const scale = layoutWidth / canvas.clientWidth;
+      hudPack.claim('tap-controls', { x: mouseLookCap.x * scale, y: mouseLookCap.y * scale, w: mouseLookCap.w * scale, h: mouseLookCap.h * scale });
+    }
+    if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
+    tapControlsVisible = !!mouseLookCap;
     const promptX = grid ? 6 + bump : hud.safeX, promptY = grid ? 6 + bump : hud.safeY;
     const columns = Math.max(1, Math.floor((layoutWidth - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
@@ -3310,7 +3318,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     } else wristMenuShown = null;
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
     const wristTarget = me?.alive && wristSeen && !xr && !bare && orbit <= 0 ? (deckIn ? 1 : wristPreview) : 0;
-    const wristStep = (camDt || 0.016) * (wristTarget < wristIn ? 7 : 4.5);
+    const wristStep = (camDt || 0.016) * (wristTarget < wristIn ? 2.2 : 4.5);
     wristIn += Math.max(-wristStep, Math.min(wristStep, wristTarget - wristIn));
     if (wristIn < 0.003) wristIn = 0;
     const wristK = wristSeen && !replaying && !xr ? wristIn : 0;
@@ -4320,9 +4328,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
           const fw = projector.forward;
           const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor, wristFrame) : null;
-          if (raised) for (let k = 0; k < 3; k++) {
-            elbow[k] += (raised.elbow[k] - elbow[k]) * lockK;
-            wrist[k] += (raised.wrist[k] - wrist[k]) * lockK;
+          if (raised) {
+            // Roll the forearm through the turn, settling square to the eye.
+            const twist = 0.48 * Math.sin(Math.PI * lockK);
+            for (let k = 0; k < 3; k++) {
+              const arc = projector.up[k] * twist;
+              elbow[k] += (raised.elbow[k] - elbow[k]) * lockK - arc * 0.12;
+              wrist[k] += (raised.wrist[k] - wrist[k]) * lockK + arc * 0.05;
+            }
           }
           const attached = grip?.socket && grip.reach === 1;
           // Aim can extend beyond the resting arm length. End the sleeve at
@@ -4339,7 +4352,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
           if (side === -1) {
-            const pose = raised ? mixPose(worn, poseAt(raised.center, fw.map(v => -v)), lockK) : worn;
+            const turn = 0.62 * Math.sin(Math.PI * lockK);
+            const normal = raised && fw.map((v, k) => -v * Math.cos(turn) + projector.right[k] * Math.sin(turn));
+            const pose = raised ? mixPose(worn, poseAt(raised.center, normal), lockK) : worn;
             pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             bone(wristBand, worn.on, elbow);
@@ -4514,7 +4529,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : `chalk ${chalkMode.text}: hold c / enter build / esc cancel`
         : null;
       const whose = (o) =>
-        o.panel || o.screen
+        o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : '{f} lock on' : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
         : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
           ? pad ? `${spectator ? '[X]' : '[RB]'} ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
@@ -4537,7 +4552,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lockHint = lockedOn && focusObject
         ? [
             `${named(focusObject)} locked`,
-            ...(pad
+            ...(focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : '{f} unlock'] : pad
               ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [X] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
                 : ['hold [B] remove', '[RS] cursor / [DH] next', '[B] [RB] unlock']
@@ -4554,7 +4569,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : confirming
           ? confirming
           : focusObject
-            ? `${named(focusObject)}${focusObject.wall ? '' : ` v${focusObject.version}`}\n${whose(focusObject)}`
+            ? `${named(focusObject)}${focusObject.wall || focusObject.aimTarget ? '' : ` v${focusObject.version}`}\n${whose(focusObject)}`
             : null);
       objectHintSpans = null; // The lock-on shows only its bracket; its offers read in the corner.
       // In the car the floor comes first: before paint, and on touch too.
@@ -4683,6 +4698,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 📐 The controls give way to a small screen (a narrow window, a page zoomed in): while they are wider than two fifths of it, or taller than a third, the top rows go, down to the last (the hint for what is aimed at). They come back as the screen grows.
       if (!prompt.open && !saying)
         while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * 0.4 || visible.length * 14 * unit > height / 3)) visible = visible.slice(1);
+      if (input === 'keys' && !prompt.open && !saying && showLegend && now - keymapOpenedAt < 200)
+        visible = visible.slice(-Math.max(1, Math.ceil(visible.length * (now - keymapOpenedAt) / 200)));
       promptRows = prompt.open || saying ? visible.length : 0;
       // A phone has send and cancel as caps; the key hints are for keys.
       const typing = (saying || (prompt.open && !radial && !prompt.busy)) && input !== 'touch';
@@ -5092,8 +5109,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // ☝️ What a hand on the glass is missing, in words: 'drag to move' while no finger walks, '2nd finger looks' while one walks and none looks. Gone with both down, which is how it is played.
     // (The tap scheme says what is not yet done, in turn: 'tap to go', 'drag to look', 'pinch to zoom', and is quiet once all three have been, or while a finger is down.)
-    const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch ? touch.untaught : null;
-    if (touch && input === 'touch' && me && !bare && !radial && !prompt?.open && (touch.scheme === 'tap' ? !!tapSay : !(touch.stick && touch.look))) {
+    const tapSay = freeCursor && touch?.untaught === 'pinch to zoom' ? null : touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch ? touch.untaught : null;
+    if (touch && input === 'touch' && me && !wristIn && !deckIn && !bare && !radial && !prompt?.open && (touch.scheme === 'tap' ? !!tapSay : !(touch.stick && touch.look))) {
       const { unit } = hud, say = tapSay || (touch.stick ? '2nd finger looks' : 'drag to move');
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect), spans = [{ text: say, color: Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff }];
@@ -5106,7 +5123,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (touch?.stick || touchButtons.length) {
       // Pixel squares, like everything else: a ring for the anchor, a knob for the thumb.
       const { unit } = hud;
-      const m = model(({ rect: worldRect, text }) => {
+      const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
         const at = (x, y) => [x * pixel - W / 2, H / 2 - y * pixel];
         // The phone's buttons: a cap in the action's colour, pressed in while held.
@@ -5116,6 +5133,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             w = b.w * pixel,
             h = b.h * pixel,
             sink = b.held ? unit : 0;
+          if (b.mouseLook) {
+            const u = Math.min(unit, w / (smallWidth(b.name) + 4), h / 11);
+            const face = b.held ? PAPER : b.color;
+            const key = (dx, dy, z, color) => {
+              rect(x + dx + u, top + dy - h, z, w - 2*u, h, color);
+              rect(x + dx, top + dy - h + u, z, w, h - 2*u, color);
+            };
+            key(u, -u, 0.000004, INK);
+            key(sink, -sink, 0.000003, face);
+            small(b.name, x + w / 2 + sink, top - h / 2 + 4*u - sink, 0.000001, u, INK);
+            continue;
+          }
           rect(x + unit, top - h - unit, 0.000004, w, h, INK);
           rect(x + sink, top - h - sink, 0.000003, w, h, b.held ? 0xffffff : b.color);
           text(b.name, x + w / 2 + sink, top - h / 2 + 3 * unit - sink, 0.000001, unit, INK);
@@ -5144,6 +5173,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // sticks as rings with the knob where the thumb has it (left moves the
     // eye, right, in cyan, turns it), and everything on it that can be
     // pressed as a dark square that lights while held.
+    if (!hold && !deckIn && wristIn > 0) hold = { label: 'wrist', progress: wristIn };
     if (hold && !xr) {
       const { unit } = hud, w = 40 * unit, h = 3 * unit, y = -Math.round(H * 0.14);
       const m = model(({ rect: worldRect, small }) => {
@@ -5697,30 +5727,42 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let cornerRows = 0;
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
       const { unit } = hud;
-      const safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
+      const safeX = promptX, safeY = promptY;
       const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
       const label = [{ text: 'rax', color: THEME.text }];
       const labelW = spanWidthOf(label, unit), hintOffset = labelW + 4 * unit;
-      const hint = input === 'touch' ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : locked ? '{esc} to use mouse' : '{esc} to prompt', THEME.dim);
+      const hint = input === 'touch' && !freeCursor ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : freeCursor ? '{esc} to prompt' : '{esc} to tap', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
       const showHint = hintW > 0 && safeX + hintOffset + hintW + 2 * unit <= (clockBox?.x ?? W - safeX);
       const buttonW = showHint ? hintOffset + hintW : labelW, h = 10 * unit;
       cornerRect = input === 'touch'
         ? { x: safeX, y: safeY, w: Math.max(buttonW, 44 * pixel - safeX), h: Math.max(h, 44 * pixel - safeY) }
         : { x: safeX, y: safeY, w: buttonW, h };
-      cornerRows = 1 + Number(!!roomName) + Number(!!worldPosition);
+      cornerRows = 1 + Number(!!(roomName || worldPosition));
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
         drawSpans({ rect, text }, label, left + labelW / 2, y, unit, { shadow: INK });
         const line = (parts, top, offset = 0) => drawSpans({ rect, text, small }, parts,
           left + offset + smallSpanWidth(parts, unit) / 2, top, unit, { shadow: INK, tiny: true });
         if (showHint) line(hint, y, hintOffset);
-        if (roomName) line([{ text: roomName, color: THEME.dim }], y - 10 * unit);
+        const roomLabel = roomName ? [{ text: roomName, color: THEME.dim }] : [];
+        if (roomName) line(roomLabel, y - 10 * unit);
         if (worldPosition) {
-          const xyz = ['x', 'y', 'z'].map((axis, i) => ({
-            text: (i ? ' ' : '') + axis + ' ' + worldPosition[axis].toFixed(1), color: AXIS[axis],
-          }));
-          line(xyz, y - (roomName ? 19 : 10) * unit);
+          let pen = left + (roomName ? smallSpanWidth(roomLabel, unit) + 4 * unit : 0);
+          const top = y - 12 * unit;
+          for (const axis of ['x', 'y', 'z']) {
+            for (const ch of worldPosition[axis].toFixed(1)) {
+              const rows = ch === '-' ? [0, 0, 7] : ch === '.' ? [0, 0, 0, 0, 4] : TINY_DIGITS[ch];
+              for (let row = 0; row < rows.length; row++) for (let col = 0; col < 3; col++) {
+                if (!(rows[row] & (4 >> col))) continue;
+                const x = pen + col * unit, base = top - row * unit;
+                rect(x + unit, base - unit, 0.000002, unit, unit, INK);
+                rect(x, base, 0, unit, unit, AXIS[axis]);
+              }
+              pen += (ch === '.' ? 2 : 4) * unit;
+            }
+            pen += 2 * unit;
+          }
         }
       });
       hudOverlay('prompt-button', m, W, H);

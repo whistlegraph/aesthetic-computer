@@ -268,7 +268,7 @@ export function wristDetail(distance, zoom = 1, cols = 0) {
 }
 
 // Digits three squares wide and five tall, a row a number, the left square its high bit.
-const DIGITS = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 1, 1, 1], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
+export const TINY_DIGITS = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 1, 1, 1], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
 const GROUND = 0x10203a, TRACK = 0x24365a, PALE = 0xdff3ff, RED = 0xff3b3b;
 // The face's pixels, RGBA, on a grid `cols` by `rows`. Everything is placed
 // by its share of the face and not by a count of pixels, so the same face is
@@ -298,7 +298,7 @@ export function paintWrist(pixels, cols, rows, face = {}) {
     // Four digits and the two dots between: seventeen squares across (3 1 3 1 1 1 3 1 3), five down.
     const cells = [[0, Math.floor(h / 10)], [4, h % 10], [10, Math.floor(m / 10)], [14, m % 10]], U0 = 0.1, UW = 0.8 / 17, V0 = 0.16, VH = 0.56 / 5;
     for (const [at, digit] of cells) for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++)
-      if ((DIGITS[digit][r] >> (2 - c)) & 1) block(U0 + (at + c) * UW, V0 + r * VH, U0 + (at + c + 1) * UW, V0 + (r + 1) * VH, ink);
+      if ((TINY_DIGITS[digit][r] >> (2 - c)) & 1) block(U0 + (at + c) * UW, V0 + r * VH, U0 + (at + c + 1) * UW, V0 + (r + 1) * VH, ink);
     if (face.colon !== false) for (const r of [1, 3]) block(U0 + 8 * UW, V0 + r * VH, U0 + 9 * UW, V0 + (r + 1) * VH, ink);
     bar((face.s || 0) / 60, 0x7dff7a);
   }

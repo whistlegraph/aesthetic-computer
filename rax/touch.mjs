@@ -17,6 +17,19 @@ export function tapSteer(from, yaw, to) {
   const turn = Math.atan2(to.x - from.x, to.z - from.z) - (yaw * Math.PI) / 180;
   return { fwd: Math.cos(turn), right: -Math.sin(turn) };
 }
+// Follow the shortest arc. A dead zone lets the action move within the frame.
+export function tapTurn(error, elapsed, deadZone = 0, speed = 60) {
+  const outside = Math.max(0, Math.abs(error) - deadZone);
+  const dt = Math.min(0.1, elapsed);
+  return Math.sign(error) * Math.min(speed * dt, outside * -Math.expm1(-3 * dt));
+}
+export function tapAngles(from, to, yaw, pitch) {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  return {
+    yaw: (Math.atan2(dx, dz) * 180 / Math.PI - yaw + 540) % 360 - 180,
+    pitch: Math.atan2(to.y - from.y, Math.hypot(dx, dz)) * 180 / Math.PI - pitch,
+  };
+}
 export function touchButtons(mode, width, height, { context = [], inset = 0 } = {}) {
   if (!buttons[mode]) return [];
   return [...buttons[mode], ...context].map((b, i) => ({
@@ -47,10 +60,13 @@ export class TouchPad {
   radius(width, height) {
     return Math.max(36, Math.min(width, height) * 0.12);
   }
+  buttonAt(buttons, x, y) {
+    return buttons.find(b => x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 3 && y <= b.y + b.h + 3);
+  }
   // Returns the button the touch landed on, if any.
   down({ pointerId: id, clientX: x, clientY: y }, width, height, now, menu = false, buttons = []) {
     this.active = true;
-    const hit = buttons.find((b) => x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 3 && y <= b.y + b.h + 3);
+    const hit = this.buttonAt(buttons, x, y);
     if (hit) {
       this.pressed.set(id, hit);
       return hit;
@@ -148,9 +164,9 @@ export class TouchPad {
     return held;
   }
   // Once per frame: stick vector, look delta in CSS pixels, pinch, the held finger, ring taps.
-  sample(width, height, now) {
+  sample(width, height, now, allowRun = true) {
     // (tap scheme) A look finger that has stayed put for HOLD_MS becomes the run finger.
-    if (this.scheme === 'tap' && this.look && !this.run && this.look.far <= TAP_PX && now - this.look.at >= HOLD_MS) {
+    if (allowRun && this.scheme === 'tap' && this.look && !this.run && this.look.far <= TAP_PX && now - this.look.at >= HOLD_MS) {
       const { id, x, y } = this.look;
       this.run = { id, x, y };
       this.look = null;

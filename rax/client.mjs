@@ -8,7 +8,8 @@ import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable } from './bike.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
-import { NAME as BOP_NAME } from './bop.mjs';
+import { cube as actorBox, watcherBox, headRadius } from './hitboxes.mjs';
+import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
@@ -25,7 +26,7 @@ import { hopFoot, projectHop } from './hop-preview.mjs';
 import { MicMeter } from './mic-meter.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
-import { direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
+import { bodyBox, direction, rayBox, wallDistance, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
@@ -42,7 +43,7 @@ import { moveFreecam, FLOOR } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
-import { TouchPad, touchButtons, bikeButtons, tapSteer } from './touch.mjs';
+import { TouchPad, touchButtons, bikeButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones } from './sfx.mjs';
 import { kick } from './rumble.mjs';
@@ -115,18 +116,26 @@ let gridAwaited = hosted;
 const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
 if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 3000); }
 let sheetOpen = !hosted;
+let touchBeforeCursor = false;
 let freeCursor = false, nativeUnlockAt = -Infinity;
 function setFreeCursor(on) {
   if (freeCursor === on) return;
   freeCursor = on;
   document.documentElement.classList.toggle('free-cursor', on);
   if (on) {
+    touchBeforeCursor = touch.active;
+    touch.active = true;
     keyboardMode = false;
     mouseFiring = aimMouse = false;
     releaseInput();
     escFlash = { color: 0xffe066, at: performance.now() };
     sfx.escStep(1);
-  } else nativeUnlockAt = -Infinity;
+  } else {
+    touch.active = touchBeforeCursor;
+    touch.reset();
+    tapWalk = tapShot = null;
+    nativeUnlockAt = -Infinity;
+  }
 }
 // (A prompt page loaded before the rename to rax listens for the old names
 // until it reloads, so each message goes up under both.)
@@ -146,10 +155,13 @@ function leave() {
     if (locked()) document.exitPointerLock();
     toHost({ type: 'rax:sheet:leave' });
   } else {
-    const to = /(^|\.)rax\.ac$/.test(location.hostname) ? 'https://aesthetic.computer/' : '/'; // (rax.ac is rax at its root: the prompt is aesthetic.computer's)
+    const origin = ['aesthetic.computer', 'prompt.ac'].includes(location.hostname)
+      ? location.origin : 'https://aesthetic.computer';
+    const to = new URL('/prompt', origin);
     // 📺 On a console the prompt comes up at rax's own grain (screen pixels to a picture's pixel: six on the FF1's television, where AC's own would be three), so pressing START is not a change of density (2026-11-30, @jeffrey). Only there: AC keeps a density it is given, and a browser's own is its owner's.
     const density = consoleMode && canvas.width ? Math.round((canvas.clientWidth * devicePixelRatio) / canvas.width) : 0;
-    location.href = density > 0 ? `${to}?density=${density}` : to;
+    if (density > 0) to.searchParams.set('density', density);
+    location.assign(to.href);
   }
 }
 // 🌍 rax is one persistent world: you come back where you last stood. This
@@ -1406,7 +1418,55 @@ function droneGunFocus(object) {
     zMin: at.z - 0.45, zMax: at.z + 0.45,
   } };
 }
+// Namespaced separately from player builds. Positions follow the latest room snapshot.
+const aimTargets = new Map();
+function updateAimTargets(now, simNow) {
+  aimTargets.clear();
+  const add = (id, name, point, box) => aimTargets.set(id, {
+    id, aimTarget: true, geometry: { name }, ...point, box,
+  });
+  for (const [id, x, y, z, , kind, stage] of snapshot?.heads || []) {
+    const at = { x, y, z };
+    add('head:' + id, kind || 'head', at, actorBox(at, headRadius(kind, stage)));
+  }
+  for (const bot of snapshot?.drones || []) {
+    const at = { x: bot.x, y: bot.y + DRONE.tall / 2, z: 0 };
+    add('bot:' + bot.id, 'drone', at, actorBox(at, DRONE.tall / 2));
+  }
+  for (const zombie of beyond.values()) {
+    if (!/^z[0-9]+$/.test(zombie.id) || simNow - zombie.at >= 1500) continue;
+    const box = bodyBox(beyondAt(zombie, simNow));
+    add('zombie:' + zombie.id, 'zombie', boxMiddle(box), box);
+  }
+  for (const drone of drones.values()) {
+    if (now - drone.at >= 1500) continue;
+    const { x, y, z } = droneAt(drone, now);
+    add('eye:' + drone.id, drone.name || 'drone', { x, y, z }, watcherBox({ x, y, z }));
+  }
+}
+function aimedActor(from, ray, reach, minCosine = 0.9986) {
+  let best = null, closestAim = minCosine;
+  for (const target of aimTargets.values()) {
+    const hit = rayBox(from, ray, target.box, reach);
+    if (hit < reach && airFrom(from, ray, hit) >= hit) {
+      best = { target, distance: hit, direct: true };
+      reach = hit;
+      continue;
+    }
+    if (best?.direct) continue;
+    const dx = target.x - from.x, dy = target.y - from.y, dz = target.z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (!distance || distance >= reach) continue;
+    const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
+    const cosine = ray.x * dir.x + ray.y * dir.y + ray.z * dir.z;
+    if (cosine <= closestAim || airFrom(from, dir, distance) < distance) continue;
+    best = { target, distance, direct: false };
+    closestAim = cosine;
+  }
+  return best;
+}
 function spotOf(id) {
+  if (aimTargets.has(id)) return aimTargets.get(id);
   const o = objects.find((x) => x.id === id);
   if (o) {
     if (seat < 0 && o.item === 'shoot') {
@@ -1436,7 +1496,7 @@ const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, versi
 // 🔭 Things that stand in the rooms around (another block, a floor of the tower): where each is in this room's metres, as last aimed at.
 const farThings = new Map();
 function selectables() {
-  return [...objects.map((o) => o.id), ...walls.map((w) => `wall:${w.code}`), ...screens.map((s) => `screen:${s.id}`), ...panels.list.filter((p) => !p.hidden && p.label).map((p) => `panel:${p.id}`)];
+  return [...aimTargets.keys(), ...objects.map((o) => o.id), ...walls.map((w) => `wall:${w.code}`), ...screens.map((s) => `screen:${s.id}`), ...panels.list.filter((p) => !p.hidden && p.label).map((p) => `panel:${p.id}`)];
 }
 function selectTarget(id) {
   if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
@@ -1445,10 +1505,10 @@ function selectTarget(id) {
   if (!face) dock = null;
   if (id && !face && !lockOn) {
     thirdBeforeLock = third;
-    if (seat >= 0) third = true;
+    if (seat >= 0 && !aimTargets.has(id)) third = true;
   }
   if ((!id || face) && lockOn) third = thirdBeforeLock;
-  lockOn = id && !face ? { id, wall: farThings.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
+  lockOn = id && !face ? { id, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
   lockedAt = performance.now();
   nearing = lockOn && seat < 0 ? approach(id) : null;
 }
@@ -1648,7 +1708,7 @@ function cycleLock(dir) {
 // Removing takes two presses: the first arms it for two seconds.
 let removeArmed = null;
 function removeAimed() {
-  if (!focusObject || focusObject.wall) return;
+  if (!focusObject || focusObject.aimTarget || focusObject.wall) return;
   const now = performance.now();
   if (removeArmed?.id === focusObject.id && now - removeArmed.at < 2000) {
     send({ type: 'remove', objectId: focusObject.id });
@@ -1766,11 +1826,11 @@ function tone(frequency, duration, volume = 0.04) {
   sfx.voice(frequency, duration, { volume });
 }
 
-async function capture() {
+async function capture(fromTapButton = false) {
   if (locked() || prompt.open) return;
   const resumeAudio = sfx.wake();
   if (!ws || ws.readyState === WebSocket.CLOSED) connect();
-  if (touch.active) {
+  if (touch.active && !fromTapButton) {
     await resumeAudio.catch(() => {});
     notice = '';
     return;
@@ -1825,6 +1885,7 @@ if (query.has('debug'))
     yaw,
     pitch,
     locked: locked(),
+    freeCursor, touchButtons: shownButtons().map(({ name, x, y, w, h }) => ({ name, x, y, w, h })),
     origin: view.aimOrigin(),
     forward: view.aimForward(),
     floorAim,
@@ -2685,16 +2746,20 @@ function connect(adopt = null) {
 let headsetTap = null, headsetTappedAt = -Infinity;
 canvas.addEventListener('click', (e) => {
   if (performance.now() - headsetTappedAt < 450) return;
+  if (freeCursor && touch.buttonAt(shownButtons(), e.offsetX, e.offsetY)?.mouseLook) {
+    canvas.focus();
+    return void capture(true);
+  }
   const mode = !locked() && view.headsetHit(e.offsetX, e.offsetY);
   if (mode) return void headset.enter(mode);
   if (!locked() && view.cornerHit(e.offsetX, e.offsetY)) return leave();
-  if (e.pointerType !== 'touch' && !locked() && selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
+  if (!touchy(e) && !locked() && selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   // The invite and object code each open their own destination.
   const link = !locked() && view.linkAt(e.offsetX, e.offsetY);
   if (link) return void window.open(link, '_blank', 'noopener');
   // 📱 The sign-in code is a button as well: sign in here, the ordinary way.
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return askAccount('account');
-  void capture();
+  if (!freeCursor) void capture();
 });
 canvas.addEventListener('paste', (e) => {
   if (chat.open) {
@@ -2916,7 +2981,12 @@ function touchRing() {
   const { cy, r } = ringGeometry(width, height);
   return { cx: width / 2, cy: height / 2 - cy, r };
 }
-const touchy = (e) => e.pointerType === 'touch' || e.pointerType === 'pen';
+const touchy = (e) => e.pointerType === 'touch' || e.pointerType === 'pen' ||
+  (freeCursor && e.pointerType === 'mouse');
+function captureFinger(id) {
+  // Touch already has implicit capture while the mouse owns pointer lock.
+  if (!locked()) canvas.setPointerCapture(id);
+}
 // 📱 The phone's buttons (touch.mjs) press the keys: one path for every
 // action, and a held button is a held key. A hidden field raises the phone's
 // keyboard for the build prompt and chat; what it types arrives as keys too.
@@ -2934,30 +3004,61 @@ const sampleAudience = startRaxAudience(window, {
 });
 const touchMode = () => (seat < 0 || down || radial.open ? null : chalkMode ? 'chalk' : typing() ? 'typing' : canBike() ? 'play' : null);
 // 👆 A tap on the play surface is an order, as in a game of units: a place on the ground, and the body walks there; a gun lying loose, and it walks on to it (which takes it up); a head, with a gun in hand, and it turns to the head and fires. A stick moved, or a second tap, replaces the order.
-let tapWalk = null, tapFireAt = 0;
+let tapWalk = null, tapShot = null, railFocus = null, manualLookUntil = 0;
+// A selected enemy takes priority. Keep the current wave target until another is clearly closer.
+function railTarget(gunHeld) {
+  if (lockOn) return lockOn.aimTarget ? aimTargets.get(lockOn.id) : null;
+  const pickup = !gunHeld && goalGun();
+  if (pickup) return pickup;
+  let best = null, distance = Infinity;
+  for (const target of aimTargets.values()) {
+    if (!target.id.startsWith('head:') && !target.id.startsWith('zombie:')) continue;
+    const d = Math.hypot(target.x - player.x, target.y - player.y, target.z - player.z);
+    const score = target.id === railFocus ? d * 0.75 : d;
+    if (score < distance) { best = target; distance = score; }
+  }
+  railFocus = best?.id;
+  return best;
+}
+function railStep(target, elapsed) {
+  const turn = tapAngles(player, target, yaw, pitch);
+  if (!lockOn) {
+    yaw = (yaw + tapTurn(turn.yaw, elapsed, 8) + 360) % 360;
+    pitch = clamp(pitch + tapTurn(turn.pitch, elapsed, 5, 35), -85, 85);
+  }
+  const dx = target.x - player.x, dz = target.z - player.z, distance = Math.hypot(dx, dz);
+  const gap = distance - (target.id ? 7 : 0.12);
+  if (gap <= 0 || Math.abs(turn.yaw) > 60 || !player.onGround) return null;
+  const slab = platformSlab();
+  if (!slab || player.y < 0 || slabEdge(slab, player.x + dx / distance, player.z + dz / distance) < 1) return null;
+  const direction = tapSteer(player, yaw, target), pace = Math.min(0.42, gap);
+  return { fwd: direction.fwd * pace, right: direction.right * pace };
+}
 function tapOrder(x, y, now) {
-  if (seat < 0 || !player || down || dock || typing() || chalkMode) return;
+  if (down || dock || typing() || chalkMode) return;
   const ray = view.aimRay(x, y), from = view.aimOrigin() || player;
-  if (!ray) return;
+  if (!ray || !from) return;
   const near = (to) => { const d = [to.x - from.x, to.y - from.y, to.z - from.z], n = Math.hypot(...d) || 1; return (d[0] * ray.x + d[1] * ray.y + d[2] * ray.z) / n; }; // (the cosine of how far off the tap a thing is)
-  if (heldKind() === 'shoot') {
-    let best = null, most = 0.992;
-    for (const [, hx, hy, hz] of snapshot?.heads || []) { const c = near({ x: hx, y: hy, z: hz }); if (c > most) { most = c; best = { x: hx, y: hy, z: hz }; } }
-    if (best) {
-      const dx = best.x - player.x, dy = best.y - player.y, dz = best.z - player.z;
-      yaw = ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;
-      pitch = clamp((Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI, -85, 85);
-      tapFireAt = now + 90; tapWalk = null; inputAt = now; // (a moment for the camera to come round on it, so the shot goes where the crosshair then is)
-      return;
+  tapShot = null;
+  const actor = aimedActor(from, ray, 60, 0.992)?.target;
+  if (actor) {
+    if (lockOn?.id !== actor.id) selectTarget(actor.id);
+    if (seat >= 0 && player && heldKind() === 'shoot') {
+      tapShot = { id: actor.id, until: now + 2300 };
     }
+    tapWalk = null;
+    inputAt = now;
+    return;
+  }
+  if (lockOn?.aimTarget) selectTarget(null);
+  if (seat < 0 || !player) return;
+  if (heldKind() === 'shoot') {
     // 🔫 No head there, and the tap above the ground (or on it far off): a shot where it was tapped (2026-12-01, @jeffrey: "tap anywhere in space to shoot"). The ground near the body is still a walk.
     const groundAt = ray.y < -0.03 ? (player.y - eyeHeight() - from.y) / ray.y : Infinity;
     if (!(groundAt < 25) && !(goalGun() && near(goalGun()) > 0.985)) {
       const to = { x: from.x + ray.x * 30, y: from.y + ray.y * 30, z: from.z + ray.z * 30 };
-      const dx = to.x - player.x, dy = to.y - player.y, dz = to.z - player.z;
-      yaw = ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;
-      pitch = clamp((Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI, -85, 85);
-      tapFireAt = now + 90; tapWalk = null; inputAt = now;
+      tapShot = { point: to, until: now + 2300 };
+      tapWalk = null; inputAt = now;
       return;
     }
   }
@@ -2988,16 +3089,15 @@ function runToward(x, y, now) {
 }
 // (Each frame: the stick the order holds, or null. It ends on arriving, on a thumb taking the stick, when the body has not moved for a second, or after a quarter minute. With no finger looking round, the body turns to face where it is going.)
 function tapWalkStep(now, elapsed, stick) {
-  if (tapFireAt && now >= tapFireAt) { tapFireAt = 0; useQueued = true; }
   if (!tapWalk) return null;
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
   if (tapWalk.board && player && far < 1.6) { bikeQueued = true; return (tapWalk = null); }
   if (!player || down || stick || now > tapWalk.until || far < (tapWalk.grab ? 0.15 : 0.35) || (tapWalk.grab && !tapWalk.board && !goalGun())) return (tapWalk = null);
   if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > 0.25) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
-  if (!touch.look && far > 1) {
+  if (!touch.look && !lockOn && now >= manualLookUntil && far > 1) {
     const want = (Math.atan2(tapWalk.x - player.x, tapWalk.z - player.z) * 180) / Math.PI, turn = ((want - yaw + 540) % 360) - 180;
-    yaw = (yaw + turn * Math.min(1, elapsed * 3.5) + 360) % 360;
+    yaw = (yaw + tapTurn(turn, elapsed, 5) + 360) % 360;
   }
   inputAt = now;
   const s = tapSteer(player, yaw, tapWalk), ease = Math.min(1, far / 0.8 + 0.35);
@@ -3017,13 +3117,18 @@ const visibleHeight = () => {
 };
 const ringCap = { name: 'ring', color: 0x9be7a0, act: () => { softKeys.blur(); openRadial(); } };
 const shownButtons = () => {
-  const mode = touch.active && touchMode();
+  const mode = touch.active && (touchMode() || (freeCursor ? 'play' : null));
   if (!mode) return [];
   const keyboardUp = mode === 'typing';
-  return touchButtons(mode, canvas.clientWidth, keyboardUp ? visibleHeight() : canvas.clientHeight, {
+  const caps = touchButtons(mode, canvas.clientWidth, keyboardUp ? visibleHeight() : canvas.clientHeight, {
     context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : mode === 'play' ? bikeButtons(!!player?.bike) : [],
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
+  if (mode === 'play' && freeCursor && !radial.open && !down && !deckOut()) {
+    caps.push({ name: 'use [wasd]', mouseLook: true, color: 0x9ebcff,
+      x: canvas.clientWidth - 65, y: (caps.length ? caps[0].y : canvas.clientHeight - bottomInset()) - 22, w: 60, h: 17 });
+  }
+  return caps;
 };
 const softKeys = Object.assign(document.createElement('input'), {
   type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, enterKeyHint: 'send', tabIndex: -1,
@@ -3060,7 +3165,7 @@ function fingerSound([stick, look]) {
   if (!!touch.look !== look) sfx.voice(touch.look ? 990 : 660, 0.045, { volume: 0.03, type: 'square' });
 }
 function touchButton(button, isDown) {
-  if (!button) return;
+  if (!button || button.mouseLook) return; // Mouse capture belongs to the canvas click.
   if (button.act) return void (isDown || button.act());
   pressKey(isDown ? 'keydown' : 'keyup', button.code, button.key);
   if (isDown) return;
@@ -3109,7 +3214,7 @@ function beginScreenFinger(e) {
   const target = nearestScreen(screenTargets(dock?.id), face => panelHit(face, eye, ray, dock ? Infinity : PANEL_REACH));
   if (!target) return false;
   startScreenContact(e.pointerId, target);
-  canvas.setPointerCapture(e.pointerId);
+  captureFinger(e.pointerId);
   return true;
 }
 const xrTriggers = new Set();
@@ -3176,23 +3281,34 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
-  if (!touchy(e)) return;
+  if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const caps = shownButtons();
+  const cap = touch.buttonAt(caps, e.offsetX, e.offsetY);
+  if (cap) {
+    e.preventDefault(); captureFinger(e.pointerId);
+    touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), false, caps), true);
+    return;
+  }
   // ⌚ The wrist out (a death's tape, or tapped open): a tap on its face presses there, anywhere else puts it away.
   if ((replay?.held && !replay.whole) || (deckOut() && touch.scheme === 'tap')) {
     e.preventDefault();
     const point = view.wristPoint(e.offsetX, e.offsetY);
     if (reelPointer !== null) return;
-    if (!point) { stowDeck(); return; }
+    if (!point) {
+      captureFinger(e.pointerId);
+      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+      return;
+    }
     wristCursor = point;
     if (watchingDeath()) {
-      reelPointer = e.pointerId; canvas.setPointerCapture(e.pointerId);
+      reelPointer = e.pointerId; captureFinger(e.pointerId);
       reel.pointer('touch', point);
     } else pressWrist();
     return;
   }
   if (downed() && !typing()) { e.preventDefault(); return; }
   const mode = view.headsetHit(e.offsetX, e.offsetY);
-  if (mode) { headsetTap = { id: e.pointerId, mode }; canvas.setPointerCapture(e.pointerId); return; }
+  if (mode) { headsetTap = { id: e.pointerId, mode }; captureFinger(e.pointerId); return; }
   e.preventDefault();
   if (view.cornerHit(e.offsetX, e.offsetY)) return leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
@@ -3207,7 +3323,7 @@ canvas.addEventListener('pointerdown', (e) => {
     void sfx.wake();
     return;
   }
-  canvas.setPointerCapture?.(e.pointerId);
+  captureFinger(e.pointerId);
   const first = !touch.active;
   // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
   if (!wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || touch.pinch || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
@@ -3269,7 +3385,7 @@ canvas.addEventListener('pointercancel', (e) => {
   const had = [!!touch.stick, !!touch.look];
   const held = touch.cancel(e);
   fingerSound(had);
-  if (held && !held.act) pressKey('keyup', held.code, held.key);
+  if (held?.code) pressKey('keyup', held.code, held.key);
 });
 canvas.addEventListener('lostpointercapture', e => { if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
@@ -3296,7 +3412,12 @@ let mouseTakenAt = -1e9;
 document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
   if (locked()) {
-    setFreeCursor(false);
+    if (freeCursor) {
+      setFreeCursor(false);
+      keyboardMode = true;
+      touch.active = false;
+      keepHands('keys');
+    }
     mouseTakenAt = performance.now();
   }
   // ⎋ (Gone in to the wrist with the mouse held, Escape is the wrist's: wrist.mjs escapeStep. A browser ends the lock on Escape by itself and nothing can stop it, and some never hand the key over: so a lock that ends with the deck out puts the deck away, and that is all the press did. The lock is asked for again at once; where the browser will not give it back without a click, the next click takes it as any click does.)
@@ -3328,7 +3449,7 @@ document.addEventListener('mousemove', (e) => {
     if (watchingDeath()) {
       const point = view.wristPoint(e.clientX - r.left, e.clientY - r.top, reelPointer === 'mouse');
       if (point) { wristCursor = point; if (reelPointer === 'mouse') reel.pointer('draw', point); }
-    } else if (deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
+    } else if (!freeCursor && deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
     mouseAt = { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() };
     return;
   }
@@ -3448,7 +3569,6 @@ document.addEventListener('keydown', (e) => {
     const step = escapeStep({ deckOut: deckOut(), now: performance.now(), stowedAt: deckStowedAt });
     if (step !== 'pass') { e.preventDefault(); e.stopPropagation(); if (step === 'wrist' && !e.repeat) { stowDeck(true); sfx.ringBack(); } return; }
   }
-  if (deckOut() && LEAVES_TAPE.has(e.code)) stowDeck(); // (a step puts the deck away, and is a step)
   if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
     !prompt.open && !radial.open && !chalkMode) {
     e.preventDefault();
@@ -3562,7 +3682,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (!locked() && !keyboardMode && !synthetic.has(e)) {
-    if (touch.active || !CONTROL_KEYS.includes(e.code)) return;
+    if ((touch.active && !freeCursor && !deckOut()) || !CONTROL_KEYS.includes(e.code)) return;
     keyboardMode = true;
     if (!ws || ws.readyState === WebSocket.CLOSED) connect();
     notice = '';
@@ -3609,9 +3729,9 @@ document.addEventListener('keydown', (e) => {
   // confirmation, as B on the pad).
   // (the arrows step it too: a lock holds the eye, so they have no turning to do; gone in to a screen they move its mouse)
   // (In at a screen the arrows are its mouse; the brackets still step.)
-  if ((lockOn || dock) && !e.repeat && !typing() && (dock ? ['BracketLeft', 'BracketRight'] : ['BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight']).includes(e.code)) cycleLock(e.code === 'BracketRight' || e.code === 'ArrowRight' ? 1 : -1);
+  if ((lockOn || dock) && !deckOut() && !e.repeat && !typing() && (dock ? ['BracketLeft', 'BracketRight'] : ['BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight']).includes(e.code)) cycleLock(e.code === 'BracketRight' || e.code === 'ArrowRight' ? 1 : -1);
   if (seat >= 0 && (e.code === 'Delete' || e.code === 'Backspace') && !e.repeat) {
-    if (lockOn && !lockOn.wall) {
+    if (lockOn && !lockOn.aimTarget && !lockOn.wall) {
       send({ type: 'remove', objectId: lockOn.id });
       selectTarget(null);
       sfx.ringBack();
@@ -3670,6 +3790,7 @@ document.addEventListener('keyup', (e) => {
   if (keyHolds && (e.code === 'Enter' || e.code === 'NumpadEnter')) { keyHolds = false; panels.release(); }
 });
 document.addEventListener('mousedown', (e) => {
+  if (freeCursor) return;
   if (wristControls()) {
     if (e.button === 0 && watchingDeath()) {
       if (!locked()) {
@@ -4021,6 +4142,7 @@ function stowDeck(byEscape = false) { endReelPointer('ui:cancel-interactions'); 
 function finishWristHold(now) {
   if (!wristEntry) return;
   if (now - wristEntry.at >= HOLD_MS.wrist) wristOut = true;
+  else sfx.sleeve(true);
   wristEntry = null;
 }
 function toggleWristPage(tab) {
@@ -4037,7 +4159,7 @@ function watchTape(source) {
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
   wristTab = 'front';
   if (source === 'pad') wristOut = true;
-  else wristEntry = { at: performance.now() };
+  else { wristEntry = { at: performance.now() }; sfx.sleeve(); }
   return true;
 }
 // ⌚ What this body's wrist shows while its tape is not being watched: the tape, over and over at half its speed, as a map from above with the place it fell in the middle (wrist.mjs tapeDots). Made about fifteen times a second, as fast as the finest wrist grid steps. With no tape: nothing, and the wrist shows the time.
@@ -4120,7 +4242,6 @@ async function watchGame(fromWrist = false) {
   } catch (e) { matchStatus = 'could not load match'; console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
 let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
-const LEAVES_TAPE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']); // (🚶 not the walking keys, since 2026-11-29, @jeffrey: "we should still be able to walk / move laterally with wasd / left stick … that way we could grab pickups": the wrist stays up while the body walks, as a watch is read on the move) // (Escape too, by its own line: it is spent on it)
 function replayTick(now) {
   replayPass = null;
   for (const tape of pendingDeaths) {
@@ -4689,13 +4810,16 @@ function step(now, xr) {
     selectFloor(gamepad.floorDirection > 0 ? 'up' : 'down', now - padFloorStart);
     padFloorRepeat = now + (gamepad.dup || gamepad.ddown ? 300 : 140);
   } else if (!gamepad.floorDirection || !riding) padFloorRepeat = 0;
-  const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now);
+  const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now, !deckOut());
   if (pad.run && !radial.open) runToward(pad.run.x, pad.run.y, now);
   if (!touch.pinch) pinchCaught = false;
   else if (pad.zoom) pinchBoom(pad.zoom);
   for (const event of pad.events) {
     if (event.type === 'run-end' && tapWalk?.run) tapWalk = null;
-    if (event.type === 'tap' && !event.menu && !radial.open) tapOrder(event.x, event.y, now);
+    if (event.type === 'tap' && !event.menu && !radial.open) {
+      if (deckOut()) stowDeck();
+      else tapOrder(event.x, event.y, now);
+    }
     if (event.type === 'tap' && radial.open && event.menu) {
       const ring = touchRing();
       const x = (event.x - ring.cx) / ring.r,
@@ -4736,7 +4860,7 @@ function step(now, xr) {
   if ((lockOn || dock) && (gamepad.dleft || gamepad.dright)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
   // 🅱️ Locked on, in a body: B tapped lets the lock go, and B held for HOLD_MS.remove, with the meter, removes the thing (2026-11-29: a bare press removed it, and B is crouch under most thumbs). So B acts here as it is let go. On a bike B held is the way down, so there a press lets the lock go at once and nothing is removed; nor is a wall, which is never removed. (A build of yours being made is cancelled first, below.)
   {
-    const lockedOn = !!lockOn && seat >= 0 && !prompt.open && !radial.open && !prompt.busy, removable = lockedOn && !lockOn.wall && !player?.bike;
+    const lockedOn = !!lockOn && seat >= 0 && !prompt.open && !radial.open && !prompt.busy, removable = lockedOn && !lockOn.aimTarget && !lockOn.wall && !player?.bike;
     const h = padHold('remove', holds.remove, gamepad.backHeld && removable, HOLD_MS.remove);
     if (lockedOn) {
       if (removable && h.fired) send({ type: 'remove', objectId: lockOn.id });
@@ -4835,8 +4959,9 @@ function step(now, xr) {
     gamepad.prompt = false;
   }
   if (!prompt.open) {
-    yaw = (yaw - pad.dx * 0.25 + 360) % 360;
-    pitch = clamp(pitch - pad.dy * 0.25, -85, 85);
+    const dragScale = touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25;
+    yaw = (yaw - pad.dx * dragScale + 360) % 360;
+    pitch = clamp(pitch - pad.dy * dragScale, -85, 85);
     const booming = seat >= 0 && third && !dock && gamepad.zoomHeld;
     if (booming && gamepad.lookY) {
       boomLength = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boomLength * Math.exp(gamepad.lookY * 1.6 * Math.min(0.1, elapsed))));
@@ -4893,17 +5018,19 @@ function step(now, xr) {
   moveTargetCursor(elapsed);
   if (screenPress) pointScreen('draw');
   const yawBefore = yaw, pitchBefore = pitch;
+  updateAimTargets(now, simNow);
   if (lockOn && (player || seat < 0)) {
     const target = spotOf(lockOn.id), from = player || freecam; // (a drone turns its eye to it)
     if (!target) selectTarget(null);
-    else {
+    else if (!deckOut() && !tapShot) {
       const dx = target.x - from.x, dz = target.z - from.z, dy = target.y - from.y;
       const wantYaw = (Math.atan2(dx, dz) * 180) / Math.PI;
       const wantPitch = (Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
       const dyaw = ((wantYaw - yaw + 540) % 360) - 180;
       const k = 1 - Math.exp(-elapsed * 8);
-      yaw = (yaw + dyaw * k + 360) % 360;
-      pitch = clamp(pitch + (wantPitch - pitch) * k, -85, 85);
+      const glass = touch.active && touch.scheme === 'tap';
+      yaw = (yaw + (glass ? tapTurn(dyaw, elapsed) : dyaw * k) + 360) % 360;
+      pitch = clamp(pitch + (glass ? tapTurn(wantPitch - pitch, elapsed) : (wantPitch - pitch) * k), -85, 85);
     }
   }
   // 🎥 The eye carried to a screen and back, and a drone up to what it locked on to; its servos are heard only while it is.
@@ -5016,8 +5143,9 @@ function step(now, xr) {
       // The eye turns to what the tour looks at, the short way, unhurried; and banks a little into its turn.
       const wantYaw = (Math.atan2(to.lx - x, to.lz - z) * 180) / Math.PI, wantPitch = (Math.atan2(to.ly - y, Math.hypot(to.lx - x, to.lz - z)) * 180) / Math.PI;
       const dyaw = ((wantYaw - yaw + 540) % 360) - 180, k = 1 - Math.exp(-dt * 2.2);
-      yaw = (yaw + dyaw * k + 360) % 360;
-      pitch = clamp(pitch + (wantPitch - pitch) * k, -85, 85);
+      const glass = touch.active && touch.scheme === 'tap';
+      yaw = (yaw + (glass ? tapTurn(dyaw, elapsed) : dyaw * k) + 360) % 360;
+      pitch = clamp(pitch + (glass ? tapTurn(wantPitch - pitch, elapsed) : (wantPitch - pitch) * k), -85, 85);
       droneRoll += (clamp(-dyaw * 0.012, -0.35, 0.35) - droneRoll) * (1 - Math.exp(-dt * 2));
     } else if (dock || (nearing && !(keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD') || gamepad.fwd || gamepad.right || gamepad.roll || pad.fwd || pad.right))) {
       touring = null; // 🖥️ carried (`carry`): in to a screen, or up to what it has locked on to, until its own stick asks otherwise
@@ -5123,7 +5251,29 @@ function step(now, xr) {
   // 🦾 What the words-and-calls surface holds (agent.mjs): a stick, and a yaw while it walks somewhere.
   const driven = agentSurface.drive(player, performance.now(), room);
   if (Number.isFinite(driven?.yaw)) { yaw = driven.yaw; inputAt = performance.now(); }
-  const tapped = tapWalkStep(now, elapsed, !!(pad.fwd || pad.right || gamepad.fwd || gamepad.right || driven));
+  const manualMove = !!(keys.size || pad.fwd || pad.right || gamepad.fwd || gamepad.right || driven);
+  const gesture = touch.look || touch.run || touch.pinch || touch.pressed.size || screenFingers.size;
+  if (gesture || pad.dx || pad.dy || manualMove || gamepad.lookX || gamepad.lookY) manualLookUntil = now + 850;
+  const playing = player?.alive && seat >= 0 && sheetOpen && !down && !away && !resting && !document.hidden &&
+    !typing() && !radial.open && !chalkMode && !deckOut() && !wristEntry && !replay && !dock && !xr;
+  if (!playing || manualMove || pad.dx || pad.dy || now > tapShot?.until) tapShot = null;
+  if (tapShot) {
+    const target = tapShot.point || aimTargets.get(tapShot.id);
+    if (!target || !gunHeld) tapShot = null;
+    else {
+      const turn = tapAngles(player, target, yaw, pitch);
+      const aim = error => Math.sign(error) * Math.min(Math.abs(error), 150 * Math.min(elapsed, 0.1));
+      yaw = (yaw + aim(turn.yaw) + 360) % 360;
+      pitch = clamp(pitch + aim(turn.pitch), -85, 85);
+      if (Math.max(Math.abs(turn.yaw), Math.abs(turn.pitch)) < 1) { useQueued = true; tapShot = null; }
+    }
+  }
+  let tapped = tapWalkStep(now, elapsed, manualMove || !playing);
+  if (!tapped && !tapShot && playing && touch.active && touch.scheme === 'tap' && room === STAGE &&
+      !fixedCamera() && !player.bike && !flat() && !riding && now >= manualLookUntil && document.hasFocus()) {
+    const target = railTarget(gunHeld);
+    if (target) tapped = railStep(target, elapsed);
+  }
   // 🎯 The gun brought up is a slower walk (2026-11-29, @jeffrey: "when aiming down 'ads' can we not have bob / force a slower walk speed"): with the lens closed to AIM_FULL the body goes at AIM_PACE of its pace, eased in as the lens closes. A bike flies as it did, and a screen gone in to is not aiming. Nor is a lens closed over empty hands, or a thing that is not a gun: that is reading a far screen, and the walk is the walk (2026-11-29: any zoom slowed it).
   const aimPace = player?.bike || dock || heldKind() !== 'shoot' ? 1 : 1 - (1 - AIM_PACE) * clamp((focusZoom - 1) / (AIM_FULL - 1), 0, 1);
   const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -5291,6 +5441,8 @@ function step(now, xr) {
         focusObject = objects.find((o) => o.id === box.objectId);
       }
     }
+    const actorHit = aimedActor(origin, dir, nearest);
+    if (actorHit) { nearest = actorHit.distance; focusObject = actorHit.target; }
     if (seat < 0) {
       for (const object of objects) {
         const gun = droneGunFocus(object);
@@ -5369,7 +5521,7 @@ function step(now, xr) {
       else if (screen) focusObject = screenFocus(screen);
       else if (lockOn) {
         const object = objects.find(o => o.id === id);
-        focusObject = droneGunFocus(object) || object || farThings.get(id) || null;
+        focusObject = aimTargets.get(id) || droneGunFocus(object) || object || farThings.get(id) || null;
       }
       else {
         const w = walls.find((x) => `wall:${x.code}` === id);
@@ -5732,7 +5884,7 @@ function step(now, xr) {
       : null,
     touch: touch.state(),
     touchButtons: shownButtons().map((b) => ({ ...b, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
-    input: touch.active ? 'touch' : controller.id || padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
+    input: touch.active ? 'touch' : padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,
     debugRate: debugClock ? simulationRate : null,

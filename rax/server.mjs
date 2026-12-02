@@ -945,7 +945,7 @@ export function createRaxServer({
         return;
       }
       if (!satellite && m?.type === 'drone-crash' && typeof m.owner === 'string') {
-        const name = store.data.droneNames?.[m.owner];
+        const name = store.data.droneLedgerNames?.[m.owner] || store.data.droneNames?.[m.owner];
         if (typeof name === 'string') void deaths?.countDrone?.(name, 'crash');
         return;
       }
@@ -2077,7 +2077,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         room.match.emit('downed', { eye: (member.eye ||= randomUUID().slice(0, 8)), attacker: -1, at, crash: true, solid: !!data.solid }); // (🧱 flown into something built: it chips, view.mjs)
         if (member.droneName) {
           if (satellite) sendTo(homeHost, { type: 'drone-crash', owner: member.owner });
-          else void deaths?.countDrone?.(member.droneName, 'crash');
+          else void deaths?.countDrone?.(store.data.droneLedgerNames?.[member.owner] || member.droneName, 'crash');
         }
         // 🧍 What it flew into takes the blow (2026-11-30, @jeffrey: "the drone impact should have ragdoll … and breakability"): a body within reach of the burst is knocked down, thrown back from it, and falls as a ragdoll (match.mjs damage → 'frag', client gore); a loose thing near it is thrown off the way the burst pushes.
         const m = room.match;

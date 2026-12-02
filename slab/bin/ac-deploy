@@ -165,15 +165,15 @@ const CRITICAL_PATH = ["sw.js", "aesthetic.computer/boot.mjs", "aesthetic.comput
 async function verifyCriticalPath(sha) {
   const manifest = JSON.parse(git("show", `${sha}:system/public/aesthetic.computer/lib/disk-worker-manifest.json`));
   const files = [...CRITICAL_PATH, `aesthetic.computer/lib/${manifest.filename}`];
-  const stale = [];
-  for (const file of files) {
+  const checked = await Promise.all(files.map(async file => {
     let want;
     try {
       want = execFileSync("git", ["-C", ROOT, "show", `${sha}:system/public/${file}`], { maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
-    } catch { continue; } // Not in this commit: nothing to compare.
+    } catch { return null; } // Not in this commit: nothing to compare.
     const have = await production(`/${file}`, "bytes", { "accept-encoding": "br" });
-    if (!have.equals(want)) stale.push(file);
-  }
+    return have.equals(want) ? null : file;
+  }));
+  const stale = checked.filter(Boolean);
   if (!stale.length) { say("✓", `boot path served as committed (${files.length} files, brotli)`); return true; }
   say("✕", `stale in production: ${stale.join(", ")} — a .br sidecar outlived its source; run lith/precompress-core.mjs on lith, then ac-deploy --verify`);
   return false;
@@ -358,7 +358,7 @@ async function verifyRaxPages(files, sha) {
           imports = raw && JSON.parse(raw).imports;
           if (!imports?.["./view.mjs"]) throw Error("missing import map");
         }
-        for (const [name, bytes] of pending) {
+        const check = async ([name, bytes]) => {
           const mapped = imports["./" + name];
           const route = name === "index.html" ? "./" : name === "pair.html" ? "pair" : name;
           const url = new URL(mapped || route, base);
@@ -366,7 +366,7 @@ async function verifyRaxPages(files, sha) {
           if (!mapped && route === name && res.status === 404) {
             if (host === "aesthetic.computer") say("·", `no public route for rax/${name}`);
           } else {
-            if (!res.ok) continue;
+            if (!res.ok) return;
             let body = Buffer.from(await res.arrayBuffer());
             if (name === "index.html") {
               // The origin inserts module stamps into these two parts of the committed HTML.
@@ -374,9 +374,15 @@ async function verifyRaxPages(files, sha) {
                 .replace(/src="[.]\/client\.mjs\?v=[a-z0-9]+"/, 'src="./client.mjs"');
               body = Buffer.from(html);
             }
-            if (!body.equals(bytes)) continue;
+            if (!body.equals(bytes)) return;
           }
           pending.delete(name);
+        };
+        const entries = [...pending];
+        for (let i = 0; i < entries.length; i += 4) {
+          const batch = await Promise.allSettled(entries.slice(i, i + 4).map(check));
+          const failed = batch.find(result => result.status === "rejected");
+          if (failed && attempt === 5) throw failed.reason;
         }
         if (!pending.size) { say("✓", `${host} verified · ${elapsed()}`); return; }
       } catch (error) { if (attempt === 5) throw error; }

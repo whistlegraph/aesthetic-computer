@@ -55,7 +55,7 @@ try {
   const ff1 = async () => (await (await fetch(people)).json()).ff1Sessions;
   await artwork.waitForFunction(() => window.rax?.state().you?.name && localStorage.getItem('rax-owner'));
   const [first] = await ff1();
-  assert.match(first.drone, /^[a-z]+-[a-z]+-[1-9][0-9]*$/);
+  assert.match(first.drone, /^(?:[bcdfghjklmnprstvwxyz][aeiou]){2,}$/);
   assert.equal(first.handle, null);
   await page.reload();
   const reopened = page.frames().find(frame => frame.parentFrame());

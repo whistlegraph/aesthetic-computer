@@ -12,7 +12,7 @@ const room = createRaxServer({ stateDir: dir, guests: true, verifyIdentity: asyn
 await room.ready;
 room.server.listen(0, '127.0.0.1');
 await once(room.server, 'listening');
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu'] });
+const browser = await chromium.launch({ headless: process.platform !== 'darwin', channel: 'chrome', args: ['--enable-unsafe-webgpu'] });
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 }, deviceScaleFactor: 2 });
   page.setDefaultTimeout(25000);
@@ -34,6 +34,7 @@ try {
   });
   await page.goto('http://127.0.0.1:' + room.server.address().port + '/?debug');
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('#game').dataset.engine === 'webgpu');
+  await page.bringToFront();
   await page.mouse.click(320, 200);
   await page.evaluate(() => dispatchEvent(new CustomEvent('ac:caption', { detail: { text: 'mic check' } })));
   const layout = () => page.evaluate(() => {
@@ -43,9 +44,21 @@ try {
   });
   await page.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'profile-mic') && document.querySelector('#game').raxStats.hudRegions.some(r => r.id === 'profile-stats'));
   const lowered = await layout();
+  // Releasing during the lift cancels it. A completed lift latches.
+  await page.keyboard.down('r');
+  await page.waitForTimeout(180);
+  await page.keyboard.up('r');
+  await page.waitForTimeout(550);
+  assert.equal(await page.evaluate(() => raxDebug().wristOpen), false);
   await page.keyboard.down('r');
   await page.waitForFunction(() => raxDebug().wristBounds);
   await page.keyboard.up('r');
+  const facing = await page.evaluate(() => [raxDebug().yaw, raxDebug().pitch]);
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(([yaw, pitch]) => raxDebug().wristOpen && Math.abs(raxDebug().yaw - yaw) > 3 && raxDebug().pitch > pitch + 3, facing);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('ArrowUp');
   const raised = await layout();
   assert.deepEqual(raised.grid, lowered.grid, 'raising the wrist preserves the selected display density');
   for (const block of ['portrait', 'handle', 'stats', 'mic']) {
@@ -58,6 +71,46 @@ try {
   await page.keyboard.press('r');
   await page.waitForFunction(() => !raxDebug().wristOpen && !raxDebug().wristBounds);
   assert.deepEqual(await layout(), lowered);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.documentElement.classList.contains('free-cursor'));
+  const startYaw = await page.evaluate(() => raxDebug().yaw);
+  await page.mouse.move(260, 180);
+  await page.mouse.down();
+  await page.mouse.move(350, 180, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(yaw => Math.abs(raxDebug().yaw - yaw) > 3 && !raxDebug().locked, startYaw);
+  // Chromium enforces a cooldown after a user exits pointer lock.
+  await page.waitForTimeout(1500);
+  const returnButton = await page.evaluate(() => raxDebug().touchButtons.find(b => b.name === 'use [wasd]'));
+  assert.ok(returnButton, 'mouse-look return button is visible');
+  assert.equal(returnButton.x + returnButton.w, 635, 'right margin');
+  assert.equal(returnButton.y + returnButton.h, 395, 'bottom margin');
+  await page.mouse.click(returnButton.x + returnButton.w / 2, returnButton.y + returnButton.h / 2);
+  await page.waitForFunction(() => raxDebug().locked && !document.documentElement.classList.contains('free-cursor'));
+  await page.waitForFunction(() => {
+    const regions = document.querySelector('#game').raxStats.hudRegions;
+    return regions.some(r => r.id === 'controls') && !regions.some(r => r.id === 'tap-controls');
+  });
+  // A remote drone enters the sights, moves while locked, then leaves the room.
+  const observer = [...room.rooms.get(STAGE).clients.keys()][0];
+  const aim = await page.evaluate(() => {
+    const { origin: eye, forward: ray } = raxDebug();
+    return { x: eye.x + 4 * ray.x, y: eye.y + 4 * ray.y, z: eye.z + 4 * ray.z };
+  });
+  const drone = ['test-eye', 'vemi', aim.x, aim.y, aim.z, 0];
+  const publish = () => observer.send(JSON.stringify({ type: 'beyond', people: [], drones: [drone] }));
+  const broadcast = setInterval(publish, 60);
+  try {
+    publish();
+    await page.waitForFunction(() => raxDebug().focus === 'eye:test-eye');
+    await page.keyboard.press('f');
+    await page.waitForFunction(() => raxDebug().lock === 'eye:test-eye');
+    const pitch = await page.evaluate(() => raxDebug().pitch);
+    drone[3] += 1.2;
+    await page.waitForFunction(before => raxDebug().pitch > before + 4, pitch);
+  } finally { clearInterval(broadcast); }
+  observer.send(JSON.stringify({ type: 'beyond', people: [], drones: [] }));
+  await page.waitForFunction(() => !raxDebug().lock);
   await page.keyboard.press('Backquote');
   const levels = await page.evaluate(async () => {
     const { FrameQuality } = await import('./lens-host.mjs');
@@ -99,6 +152,9 @@ try {
     assert.equal(route.request().postDataJSON().metadata.source, 'rax-demo');
     return route.fulfill({ json: { code: 'test-death' } });
   });
+  // Switch from captured mouse to the touch surface before the death replay.
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => raxDebug().freeCursor && !raxDebug().locked);
   room.rooms.get(STAGE).match.damage(seat, 1000, -1);
   await page.waitForFunction(() => !raxDebug().alive && raxDebug().wristBounds && raxDebug().wristVideo?.frame && window.raxReplayAt);
   assert.deepEqual(await page.evaluate(() => [raxDebug().canvas.w, raxDebug().canvas.h]), lowered.grid);
@@ -136,6 +192,11 @@ try {
   await finger('touchStart', .065, .915);
   await finger('touchEnd');
   await page.waitForFunction(() => !raxDebug().wristOpen);
+  // A standalone Rax root serves the game. Escape from cursor mode must exit that origin.
+  await page.route('https://aesthetic.computer/prompt', route => route.fulfill({ contentType: 'text/html', body: '<title>prompt</title>' }));
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Escape');
+  await page.waitForURL('https://aesthetic.computer/prompt');
   console.log('Death stayed in 3D. The wrist video paused, sought, scratched in reverse, posted once and returned to play.');
 } finally {
   await browser.close();

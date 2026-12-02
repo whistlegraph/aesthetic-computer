@@ -50,7 +50,7 @@ test('a signed-in page waits for its handle: no guest seat or name first', async
     await wait(() => a.messages.some((m) => m.type === 'role' && m.seat >= 0));
     const first = a.messages.find(named);
     assert.equal(first.self.handle, 'test_handle', 'the first name seen is the handle');
-    assert.equal(first.self.name, null);
+    assert.equal(first.self.name, a.messages.find(m => m.type === 'identity').droneName);
     // Nobody signed in after all: no body without a handle. The page is
     // told at once what the seat waits for, and keeps looking on.
     b.ws.send(JSON.stringify({ type: 'identity' }));

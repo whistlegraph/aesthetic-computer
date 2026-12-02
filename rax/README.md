@@ -39,7 +39,7 @@ uses or fires the thing in hand, and the right button, held, is the zoom (as Z i
 zooms and stays). Space jumps, once a press. F or E locks on to what is aimed at, goes in to a
 screen, or uses the thing in hand when nothing is aimed at. Q drops, X paints the floor, G opens
 the build prompt, T or Enter opens chat, Tab opens the wrist on Front, $ opens build history, V switches
-first/third person. Escape releases the mouse, and a second Escape goes back to the prompt.
+first/third person. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
 the pointer, and the arrow keys turn and tilt. The controls legend for the hand in use (keys,
 pad or touch) stays up while you are in the room.
@@ -57,7 +57,7 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 **Quest.** Open Rax from the prompt in Quest Browser. Tap the bottom-right pixel goggles marked **VR** for full immersion or **MR** for passthrough. Select or draw a Roomscale boundary on your Quest before entering MR. Rax uses the play area reported by the headset for both drone and character tracking. In MR, the sky opens onto your room and the world draws at 66% opacity. Buttons appear for the modes your browser offers. Allow hand tracking to touch and drag AC screens with your fingertips. Pinch your left thumb and middle finger together away from a screen to move where you’re looking, then release to stop. With Touch controllers, move with the left stick, snap-turn with the right, jump with A on foot, and point and squeeze the trigger to press a screen. End the session from the headset menu to return to Rax.
 
-**Touch.** Drag on the left to move. Drag on the right or turn your phone to look. If the browser asks for motion access after your first touch, allow it to use gyro look. Touch or drag directly on a screen. Each finger controls its own contact, so you can hold one note on a kiosk while sliding another. Tap the rax label at the upper left to return to the prompt.
+**Touch.** On the home stage, the camera follows the action and the player advances toward a pickup or into firing range. Tap the ground to walk there, hold to run, drag to look, or tap an enemy to lock on and fire an equipped gun. Touch or drag directly on a screen. Each finger controls its own contact, so you can hold one note on a kiosk while sliding another. Tap the rax label at the upper left to return to the prompt.
 
 The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
@@ -544,12 +544,10 @@ macOS uses fullscreen on the current desktop so switching panes retains focus.
 `node rax/test/rig.mjs --layout-only --accounts --controls` checks duplicate-handle
 spectating and simulated controller input through the native app.
 
-Home reserves each browser profile a permanent drone name (for example,
-`velvet-vole-2`). The number distinguishes profiles with the same two words.
+Home reserves a short, pronounceable drone name such as `vemi` for each browser profile.
 Reconnects and satellite rooms use the same reservation. Clearing the profile’s
 Rax identity starts a new drone. Presence and walk reports show the drone name
-and mark clients that identify themselves as FF1 artwork players. Older
-unnumbered crash totals remain under their original names.
+and mark clients that identify themselves as FF1 artwork players. Existing drones keep their crash ledger when they receive a short name.
 
 ### Feral File Art Computer
 

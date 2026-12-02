@@ -129,7 +129,7 @@ Chords:
 | W A S D | hold | Move at the full pace. |
 | Either Shift | hold | Crouch on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
-| Arrow keys | hold | Turn the eye. |
+| Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
 | Left mouse button | press, hold | Use the item in hand. Fire a gun. An SMG repeats. |
 | Right mouse button | hold | Close the lens. |
@@ -143,7 +143,7 @@ Chords:
 | G | press | Open the build prompt while standing. |
 | M, Mac | hold | Push to talk. While M is held, the AC Mac app recognizes speech and shows the words in a bubble above your avatar. |
 | C | hold | Draw chalk. |
-| R | hold | Open the wrist on Front. Release before 320 ms to cancel. Shift + R plays the last game. |
+| R | hold | Open the wrist on Front. Release before 520 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Get on or off the bike. |
@@ -153,7 +153,7 @@ Chords:
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | Backquote | press | Toggle the debug layer. |
 | Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
-| Escape | press | First press shows the free AC cursor. Click the world to resume aiming, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
+| Escape | press | During play the first press gives the mouse the touch controls. Select `use [wasd]` at bottom right to restore mouse look and expand the keymap, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
 
 - A press of F or E that locks MUST NOT fire. Only a press that was a use repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
@@ -168,20 +168,20 @@ The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add
 
 ### 7.1 Tap
 
-A phone starts in third person.
+A phone starts in third person. On the home stage, the camera eases toward a loose gun or the current enemy. The player advances toward the gun and keeps a firing distance from enemies. Dragging, holding or tapping a destination takes over.
 
 | Input | Edge | Body on foot |
 | --- | --- | --- |
-| One finger, drag | analog | Turn the eye. |
+| One finger, drag | analog | Turn and tilt, including while reading the wrist. |
 | Tap on the ground | tap | Walk to that place. |
 | Tap on a loose gun or a free bike | tap | Walk to it and take it. |
-| Tap on a head, gun in hand | tap | Turn to it and fire. |
+| Tap on a drone or enemy | tap | Lock on and follow it. An equipped gun fires once. |
 | Tap in the air or far off, gun in hand | tap | Turn to that place and fire. |
 | One finger, hold still | hold (`HOLD_MS`) | Run toward the ground under the finger. Slide the finger to steer. Release to stop. |
 | Two fingers, pinch | analog | Apart: move the camera nearer. At the nearest, go into first person. Together: move the camera back out. In first person, apart closes the lens. |
 | Third finger | press, hold | Use the item in hand. Fire a gun, and hold to repeat. |
 | Your own watch, in first person | tap | Open the wrist. |
-| Tap on the open wrist | tap | Press there. A tap off the wrist closes it. |
+| Tap on the open wrist | tap | Press there. Drag outside the wrist to look around. Tap outside to close it. |
 | Finger on a screen | hold | Touch that screen. |
 | Bike buttons | press, hold | Shown only on a bike: off, up, down. |
 | Top left block | tap | Go to the prompt. |
@@ -191,12 +191,12 @@ A phone starts in third person.
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | First finger, drag | analog | Move. The first finger is the stick. |
-| Second finger, drag | analog | Turn the eye. |
+| Second finger, drag | analog | Turn and tilt, including while reading the wrist. |
 | Third finger | press, hold | Use the item in hand. Fire a gun, and hold to repeat. |
 | Finger on the gun card | press, hold | Fire. |
 | Tap on the ground | tap | Walk to that place. |
 | Tap on a loose gun | tap | Walk to it and take it. |
-| Tap on a head, gun in hand | tap | Turn to it and fire. |
+| Tap on a drone or enemy | tap | Lock on and follow it. An equipped gun fires once. |
 | Finger on a screen | hold | Touch that screen. |
 | Device motion | analog | Turn the eye (gyro). |
 | Bike buttons | press, hold | Shown only on a bike: off, up, down. |
@@ -232,7 +232,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Mouse | 0.12 degrees per count | client.mjs | `return 0.12;` |
 | Trackpad | 0.14 to 0.27 degrees per count | client.mjs | `0.14 * (1 + 0.9 * smooth(speed / 2.5))` |
 | Arrow keys, yaw and pitch | 130 and 90 degrees per second | client.mjs | `turnX * 130 * arrowDt` |
-| Finger | 0.25 degrees per pixel | client.mjs | `pad.dx * 0.25` |
+| Finger | 0.09 degrees per pixel in tap play, 0.25 on the wrist or sticks | client.mjs | `touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25` |
 | Pitch limit | 85 degrees up and down | client.mjs | `gamepad.lookY * 100 * dt, -85, 85` |
 
 - The yaw doubles after 0.25 s with the stick past the rim. It returns immediately when the stick comes in.
@@ -296,7 +296,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
-| Hold R for the wrist | 320 ms | controller.mjs | `wrist: 320` |
+| Hold R for the wrist | 520 ms | controller.mjs | `wrist: 520` |
 | Hold X to drop | 450 ms | controller.mjs | `drop: 450` |
 | Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
 | Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
@@ -381,7 +381,7 @@ Keys and mouse:
 | Drop | none | none | none | none | none | G | Q | Different |
 | Chat | Enter | Enter | Enter | Y | Enter | Y | Enter, T | Same |
 | Scores | Tab | Tab | Tab | Tab | Tab | Tab | Hold R, select Scores | On the wrist. |
-| Menu | Esc | Esc | Esc | Esc | Esc | Esc | Esc: mouse, then prompt | Different. Rax has no pause. |
+| Menu | Esc | Esc | Esc | Esc | Esc | Esc | Esc: tap, then prompt | Different. Rax has no pause. |
 
 - NOTE: some rows of the sources came from memory and not from the page: the hold of LT and RMB in CoD, and VIEW and Menu in CoD. The Fortnite sources disagree on the build keys.
 

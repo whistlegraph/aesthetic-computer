@@ -118,21 +118,22 @@ export class ObjectStore {
   identity(token, freshToken) {
     const key = typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) ? digest(token) : null;
     const known = key && this.data.owners[key];
-    if (known && this.data.droneNames?.[known])
+    if (known && this.data.droneNameVersion === 2 && this.data.droneNames?.[known])
       return Promise.resolve({ owner: known, token, droneName: this.data.droneNames[known] });
     return this.transact((data) => {
-      const reserve = (owner) => {
-        const base = guestName(owner);
-        const serial = (data.droneSerials[base] || 0) + 1;
-        data.droneSerials[base] = serial;
-        data.droneNames[owner] = `${base}-${serial}`;
+      const names = data.droneNames ||= {};
+      const used = new Set(Object.values(names));
+      const reserve = owner => {
+        names[owner] = guestName(owner, used);
+        used.add(names[owner]);
       };
-      if (!data.droneNames) {
-        data.droneNames = {};
-        data.droneSerials = {};
-        // Old owner tokens keep their identities. Allocate in issuance order
-        // so reconnect order cannot change an existing drone's number.
-        for (const owner of Object.values(data.owners)) if (!data.droneNames[owner]) reserve(owner);
+      if (data.droneNameVersion !== 2) {
+        data.droneLedgerNames ||= {};
+        for (const owner of new Set(Object.values(data.owners))) {
+          if (names[owner]) data.droneLedgerNames[owner] = names[owner];
+          reserve(owner);
+        }
+        data.droneNameVersion = 2;
       }
       let owner = key && data.owners[key];
       if (!owner) {

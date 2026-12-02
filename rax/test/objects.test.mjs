@@ -96,12 +96,15 @@ test('existing and concurrent drone identities reserve permanent names for the w
   }
   const tokens = ['a'.repeat(64), 'b'.repeat(64)];
   await store.transact(data => {
+    data.droneNames = { [first]: 'moss-vole-1', [second]: 'moss-vole-2' };
     for (const [i, token] of tokens.entries())
       data.owners[createHash('sha256').update(token).digest('hex')] = [first, second][i];
   });
   const [b, a, again] = await Promise.all([store.identity(tokens[1]), store.identity(tokens[0]), store.identity(tokens[1])]);
-  assert.equal(a.droneName, guestName(first) + '-1');
-  assert.equal(b.droneName, guestName(first) + '-2');
+  assert.equal(a.droneName, guestName(first));
+  assert.equal(b.droneName, guestName(second, new Set([a.droneName])));
+  assert.match(b.droneName, /^([b-df-hj-np-tv-z][aeiou]){2}$/);
+  assert.equal(store.data.droneLedgerNames[first], 'moss-vole-1');
   assert.deepEqual(again, b);
   const fresh = await Promise.all(Array.from({ length: 257 }, () => store.identity()));
   assert.equal(new Set([a, b, ...fresh].map(id => id.droneName)).size, 259);
