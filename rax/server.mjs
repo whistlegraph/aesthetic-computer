@@ -1,7 +1,7 @@
+import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
 import { DRONE_RESPAWN_MS } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
-import https from 'node:https';
 import { commitInfo, deployPhase } from '../lith/release-info.mjs';
 import { stateHome } from './env.mjs'; // first: it reads the old DOOL_* names
 import { tailDevLog } from './dev-log.mjs';
@@ -64,6 +64,7 @@ async function moduleStamps() {
 }
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/radio-stream.mjs', ['../system/public/ac-radio/stream.mjs', 'application/javascript']],
   ['/precise.svg', ['../system/public/aesthetic.computer/cursors/precise.svg', 'image/svg+xml']],
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
   ...[
@@ -268,44 +269,51 @@ export function createRaxServer({
     (schemeFor(key) && room.match.count > 0) || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
 
   const connections = new Set();
-  // One station connection serves every listener on this host. Slow clients rejoin live.
-  const listeners = new Set();
-  let broadcast = null;
-  function closeStation() {
-    const request = broadcast;
-    broadcast = null;
-    request?.destroy();
-    for (const res of listeners) {
+  // Only these two fixed feeds need a same-origin stream for Web Audio.
+  const radioOrigin = process.env.AC_RADIO_ORIGIN;
+  const radioFeeds = new Map([...stationFeeds].map(([station, direct]) => [
+    '/' + station + '.mp3',
+    { url: radioOrigin ? new URL('/api/radio-live/' + station, radioOrigin) : direct, listeners: new Set(), active: null },
+  ]));
+  radioFeeds.set('/ac-radio.mp3', {
+    url: new URL('/api/radio-live/ac', radioOrigin || 'http://127.0.0.1:8777'),
+    listeners: new Set(), active: null,
+  });
+  function closeStation(feed) {
+    feed.active?.abort();
+    feed.active = null;
+    for (const res of feed.listeners) {
       if (!res.headersSent) res.writeHead(503);
       res.end();
     }
-    listeners.clear();
+    feed.listeners.clear();
   }
-  function listenToStation(res) {
-    listeners.add(res);
+  async function listenToStation(feed, res) {
+    feed.listeners.add(res);
     res.on('close', () => {
-      listeners.delete(res);
-      if (!listeners.size) closeStation();
+      feed.listeners.delete(res);
+      if (!feed.listeners.size) closeStation(feed);
     });
-    if (broadcast) return;
-    const request = broadcast = https.get('https://stream.kpbj.fm/', upstream => {
-      if (broadcast !== request || upstream.statusCode !== 200) {
-        upstream.destroy();
-        if (broadcast === request) closeStation();
-        return;
-      }
-      upstream.on('data', chunk => {
-        for (const out of listeners) {
+    if (feed.active) return;
+    const request = feed.active = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 12000);
+    try {
+      const upstream = await fetch(feed.url, { signal: request.signal });
+      if (!upstream.ok || !upstream.body) return;
+      for await (const chunk of upstream.body) {
+        if (request !== feed.active) break;
+        timeout.refresh();
+        for (const out of feed.listeners) {
           if (out.writableLength > 128 * 1024) { out.destroy(); continue; }
           if (!out.headersSent) out.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'Accept-Ranges': 'none' });
           out.write(chunk);
         }
-      });
-      upstream.on('close', () => { if (broadcast === request) closeStation(); });
-      upstream.on('error', () => { if (broadcast === request) closeStation(); });
-    });
-    request.setTimeout(12000, () => request.destroy());
-    request.on('error', () => { if (broadcast === request) closeStation(); });
+      }
+    } catch { /* The last listener left or the feed is unavailable. */ }
+    finally {
+      clearTimeout(timeout);
+      if (feed.active === request) closeStation(feed);
+    }
   }
   const bodyPose = ({ x, y, z, yaw, pitch }) => ({ x, y, z, yaw, pitch });
   const diagnostics = createDiagnostics({ enabled: diagnosticsEnabled, write: diagnosticWrite });
@@ -567,8 +575,8 @@ export function createRaxServer({
       res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
       return;
     }
-    if (path === '/kpbj.mp3' && req.method === 'GET') {
-      listenToStation(res);
+    if (radioFeeds.has(path) && req.method === 'GET') {
+      void listenToStation(radioFeeds.get(path), res);
       return;
     }
     if (path === '/incoming' && req.method === 'GET') {
@@ -2600,7 +2608,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     pairing,
     ready,
     async close() {
-      closeStation();
+      for (const feed of radioFeeds.values()) closeStation(feed);
       linking = false;
       for (const ws of links.keys()) ws.terminate();
       builders.close();

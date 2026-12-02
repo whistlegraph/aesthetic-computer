@@ -5342,6 +5342,32 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     return id;
   }
 
+  function attachStreamAnalyser(entry) {
+    try {
+      const source = audioContext.createMediaElementSource(entry.audio);
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      analyser.connect(audioContext.destination);
+      entry.analyser = analyser;
+      entry.source = source;
+    } catch {
+      // The element can still play directly when Web Audio is unavailable.
+    }
+  }
+
+  function closeStream(id) {
+    const entry = streamAudio[id];
+    if (!entry) return;
+    delete streamAudio[id];
+    disposeStreamSample(entry);
+    entry.source?.disconnect();
+    entry.analyser?.disconnect();
+    entry.audio.pause();
+    entry.audio.removeAttribute("src");
+    entry.audio.load();
+  }
+
   function disposeStreamSample(entry) {
     if (!entry.sampleLabel) return;
     entry.sampleAbort?.abort();
@@ -14569,6 +14595,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // stuff for now. 23.06.16.15.03
           // console.log("🔘 Button tap label:", content.label);
 
+          handler.toggleRadio?.();
+
           // 🧑‍💻 Generic "open a URL" action. Because this fires inside
           // the native DOM pointerup listener, the user gesture is still
           // active — iOS Safari treats `window.open` as a real user
@@ -14699,6 +14727,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           h: content.box.h * yscale,
         }).contains({ x: e.x, y: e.y });
       };
+      if (content.action === "toggle-live-radio") {
+        handler.toggleRadio = () => {
+          const station = streamAudio[content.id];
+          if (!station?.replayLive) return;
+          if (station.audio.paused || station.audio.error) station.replayLive();
+          else receivedChange({ data: { type: "stream:pause", content: { id: content.id } } });
+        };
+      }
       handler.state = hitboxes[content.label]?.state || "up";
       hitboxes[content.label] = handler;
 
@@ -20433,12 +20469,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const { id, url, volume, cors, loop, scrubbable, startTime } = content;
 
       // Stop any existing stream with this id
-      if (streamAudio[id]) {
-        disposeStreamSample(streamAudio[id]);
-        streamAudio[id].audio.pause();
-        streamAudio[id].audio.src = "";
-        delete streamAudio[id];
-      }
+      closeStream(id);
 
       const baseVolume = clampVolume(volume ?? 1);
 
@@ -20456,16 +20487,19 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       //   cors !== false → default; try crossOrigin="anonymous" so we can hook
       //     up the frequency analyser (e.g. radio.co supports CORS). If the
       //     load is blocked, fall back to a no-CORS retry automatically.
-      const corsAllowed = cors !== false;
+      // WebKit routes endless MP3s outside Web Audio: its media-element
+      // analyser reads silence. Keep live radio on the audible native path.
+      const corsAllowed = cors !== false && !(content.liveRadio && (Safari || iOS));
 
       // Wire audio lifecycle events to rich telemetry so the UI can show
       // "Connecting…" → "Buffering…" → "● LIVE" with real detail.
       const attachTelemetry = (audio) => {
-        const emitState = (state, extra) =>
-          !streamAudio[id]?.sampleId && send({
-            type: "stream:state",
-            content: { id, state, ...(extra || {}) },
-          });
+        const emitState = (state, extra) => {
+          const entry = streamAudio[id];
+          if (entry?.audio !== audio || entry.sampleId || entry.radioIdle) return;
+          if (content.liveRadio && state === "loading" && !audio.paused && audio.readyState >= 3) return;
+          send({ type: "stream:state", content: { id, state, ...extra } });
+        };
         audio.addEventListener("loadstart", () => emitState("connecting"));
         audio.addEventListener("progress", () => emitState("loading"));
         audio.addEventListener("canplay", () => emitState("ready"));
@@ -20501,19 +20535,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
         const entry = { audio, baseVolume };
 
-        if (withCors && audioContext) {
-          try {
-            const source = audioContext.createMediaElementSource(audio);
-            const analyser = audioContext.createAnalyser();
-            analyser.fftSize = 256;
-            source.connect(analyser);
-            analyser.connect(audioContext.destination);
-            entry.analyser = analyser;
-            entry.source = source;
-          } catch (e) {
-            // createMediaElementSource throws if the element is already hooked
-            // up elsewhere; fall through and keep the plain audio entry.
-          }
+        if (content.liveRadio) {
+          // A fresh connection resumes at the live edge. The native hitbox
+          // calls this synchronously, including after autoplay was refused.
+          entry.replayLive = () => receivedChange({ data: {
+            type: "stream:play", content: { ...content, cors: withCors, volume: entry.baseVolume },
+          } });
+        }
+
+        if (withCors && audioContext && (!content.liveRadio || audioContext.state === "running")) {
+          attachStreamAnalyser(entry);
         }
 
         streamAudio[id] = entry;
@@ -20521,7 +20552,20 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         send({ type: "stream:state", content: { id, state: "connecting" } });
 
         return audio.play().then(() => {
-          send({ type: "stream:playing", content: { id, currentTime: audio.currentTime } });
+          if (streamAudio[id] === entry && !audio.paused) {
+            send({ type: "stream:playing", content: { id, currentTime: audio.currentTime, cors: withCors } });
+          }
+        }).catch(err => {
+          if (streamAudio[id] !== entry || entry.radioIdle) return;
+          if (content.liveRadio && err.name === "NotAllowedError") {
+            entry.radioIdle = true;
+            // Stop preloading the endless stream while waiting for a tap.
+            audio.removeAttribute("src");
+            audio.load();
+            send({ type: "stream:error", content: { id, error: err.message, name: err.name } });
+            return;
+          }
+          throw err;
         });
       };
 
@@ -20551,14 +20595,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           "🎵 Stream play with CORS failed, retrying without:",
           err?.message || err,
         );
-        if (streamAudio[id]) {
-          disposeStreamSample(streamAudio[id]);
-          try {
-            streamAudio[id].audio.pause();
-            streamAudio[id].audio.src = "";
-          } catch (_) {}
-          delete streamAudio[id];
-        }
+        closeStream(id);
         tryPlay(false).catch((err2) => {
           console.warn("🎵 Stream play failed:", err2);
           send({
@@ -20581,7 +20618,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         return;
       }
       if (streamAudio[id]?.audio) {
-        streamAudio[id].audio.pause();
+        const entry = streamAudio[id];
+        if (entry.replayLive) entry.radioIdle = true;
+        entry.audio.pause();
+        if (entry.replayLive) {
+          entry.audio.removeAttribute("src");
+          entry.audio.load();
+        }
         send({ type: "stream:paused", content: { id } });
       }
       return;
@@ -20611,10 +20654,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "stream:stop") {
       const { id } = content;
       if (streamAudio[id]) {
-        disposeStreamSample(streamAudio[id]);
-        streamAudio[id].audio.pause();
-        streamAudio[id].audio.src = "";
-        delete streamAudio[id];
+        closeStream(id);
         send({ type: "stream:stopped", content: { id } });
       }
       return;
@@ -20649,6 +20689,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // Get waveform (time-domain) data for visualization (fallback for iOS Safari)
     if (type === "stream:waveform") {
       const { id } = content;
+      const entry = streamAudio[id];
+      // A direct visit can start the radio before the first gesture creates
+      // an AudioContext. Keep plain audio audible until a running graph exists.
+      if (entry?.replayLive && entry.audio.crossOrigin && !entry.analyser && audioContext?.state === "running") {
+        attachStreamAnalyser(entry);
+      }
       if (streamAudio[id]?.analyser) {
         const analyser = streamAudio[id].analyser;
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
@@ -25029,6 +25075,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // 🔘 Button Hitboxes
   // (Created for 📋 Clipboard Events)
   let hitboxes = {};
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    const radio = Object.values(hitboxes).find(button => button.toggleRadio);
+    if (radio) {
+      e.preventDefault();
+      radio.toggleRadio();
+    }
+  });
   window.addEventListener("pointerup", async (e) => {
     keys(hitboxes).forEach((key) => hitboxes[key]?.(e));
   });

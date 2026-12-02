@@ -41,7 +41,7 @@ final class ResourceGraph: NSObject {
         var ram = 0.0, ssd = 0.0, gpu = 0.0, cpu = 0.0, net = 0.0
         var down = 0.0, up = 0.0
         var ramAvailablePct = 0.0, ramTotalGB = 0.0
-        var ssdUsedGB = 0.0, ssdFreeGB = 0.0, ssdTotalGB = 0.0
+        var ssdFreeGB = 0.0, ssdTotalGB = 0.0
         var gpuMemoryGB = 0.0
         var load = 0.0
     }
@@ -77,6 +77,29 @@ final class ResourceGraph: NSObject {
             case .ssd: return sample.ssd
             case .gpu: return sample.gpu
             }
+        }
+
+        /// Usage at the halfway mark. Small volumes already give the final
+        /// 10 GB at least half the track, so they keep a linear scale.
+        func midpointUsage(_ sample: Sample) -> Double? {
+            switch self {
+            case .cpu: return 0.9
+            case .ssd where sample.ssdTotalGB > 20: return 1 - 10 / sample.ssdTotalGB
+            default: return nil
+            }
+        }
+
+        func barFraction(_ sample: Sample) -> Double {
+            let usage = max(0, min(1, value(sample)))
+            guard let midpoint = midpointUsage(sample) else { return usage }
+            if usage <= midpoint { return 0.5 * usage / midpoint }
+            return 0.5 + 0.5 * (usage - midpoint) / (1 - midpoint)
+        }
+
+        func drawMidpoint(_ sample: Sample, in rect: NSRect, dark: Bool) {
+            guard midpointUsage(sample) != nil else { return }
+            (dark ? NSColor.white : NSColor.black).withAlphaComponent(0.32).setFill()
+            NSRect(x: rect.minX, y: rect.midY, width: rect.width, height: 0.5).fill()
         }
     }
 
@@ -153,7 +176,7 @@ final class ResourceGraph: NSObject {
             let points = Array(samples.suffix(60))
             let columnWidth = rect.width / CGFloat(points.count)
             for (index, sample) in points.enumerated() {
-                let value = max(0, min(1, metric.value(sample)))
+                let value = metric.barFraction(sample)
                 let height = max(value > 0 ? 1 : 0, rect.height * CGFloat(value))
                 let age = CGFloat(index + 1) / CGFloat(points.count)
                 metric.color.withAlphaComponent((dark ? 0.42 : 0.50) + age * 0.46).setFill()
@@ -161,6 +184,7 @@ final class ResourceGraph: NSObject {
                        y: rect.minY,
                        width: max(1, columnWidth - 0.7), height: height).fill()
             }
+            metric.drawMidpoint(current, in: rect, dark: dark)
         }
 
         private func detail(for metric: Metric) -> String {
@@ -173,7 +197,8 @@ final class ResourceGraph: NSObject {
             case .network:
                 return "↓\(rate(current.down)) ↑\(rate(current.up))"
             case .ssd:
-                return String(format: "%.0f/%.0f GB", current.ssdUsedGB, current.ssdTotalGB)
+                guard current.ssdTotalGB > 0 else { return "Unavailable" }
+                return String(format: "%.1f GB free", current.ssdFreeGB)
             case .gpu:
                 if current.gpuMemoryGB > 0 {
                     return String(format: "%.0f%%  %.1f GB", current.gpu * 100, current.gpuMemoryGB)
@@ -410,12 +435,10 @@ final class ResourceGraph: NSObject {
 
     private func drawMetricStripe(_ metric: Metric, in rect: NSRect,
                                   color: NSColor, dark: Bool) {
-        // A quiet full-height track gives the five values a shared scale. The
-        // live value then rises linearly from the bottom; no easing or minimum
-        // lift makes unlike values look artificially alike.
         color.withAlphaComponent(dark ? 0.045 : 0.07).setFill()
         rect.fill()
-        let value = max(0, min(1, metric.value(sample)))
+        defer { metric.drawMidpoint(sample, in: rect, dark: dark) }
+        let value = metric.barFraction(sample)
         guard value > 0.001 else { return }
         let pixel: CGFloat = 0.5
         let height = min(rect.height,
@@ -487,7 +510,6 @@ final class ResourceGraph: NSObject {
         if readDisk {
             let disk = diskUse()
             s.ssd = disk.fraction
-            s.ssdUsedGB = disk.usedGB
             s.ssdFreeGB = disk.freeGB
             s.ssdTotalGB = disk.totalGB
         }
@@ -629,7 +651,7 @@ final class ResourceGraph: NSObject {
         channels.textColor = .controlAccentColor
         channels.alignment = .center
         let detail = NSTextField(wrappingLabelWithString:
-            "RAM follows memory pressure, so reclaimable caches stay out of the danger signal.")
+            "The top half shows the final 10% of CPU and 10 GB of SSD. RAM shows memory pressure.")
         detail.font = .systemFont(ofSize: 13)
         detail.alignment = .center
         detail.maximumNumberOfLines = 3
@@ -684,7 +706,7 @@ final class ResourceGraph: NSObject {
             let key = NSBezierPath(roundedRect: track, xRadius: 3.5, yRadius: 3.5)
             NSColor(deviceWhite: 0.92, alpha: 1).setFill()
             key.fill()
-            let value = max(0, min(1, metric.value(sample)))
+            let value = metric.barFraction(sample)
             let live = NSRect(x: track.minX, y: track.minY,
                               width: track.width,
                               height: max(value > 0 ? 2 : 0,
@@ -783,14 +805,13 @@ final class ResourceGraph: NSObject {
         return (1 - available / 100, available, totalPages * pageSize / gb)
     }
 
-    private func diskUse() -> (fraction: Double, usedGB: Double, freeGB: Double, totalGB: Double) {
+    private func diskUse() -> (fraction: Double, freeGB: Double, totalGB: Double) {
         var fs = statfs()
-        guard statfs("/", &fs) == 0, fs.f_blocks > 0 else { return (0, 0, 0, 0) }
+        guard statfs("/", &fs) == 0, fs.f_blocks > 0 else { return (0, 0, 0) }
         let total = Double(fs.f_blocks) * Double(fs.f_bsize)
         let free = Double(fs.f_bavail) * Double(fs.f_bsize)
         let used = total - free
-        let gb = 1_073_741_824.0
-        return (used / total, used / gb, free / gb, total / gb)
+        return (used / total, free / 1e9, total / 1e9)
     }
 
     private func cpuUse() -> Double {

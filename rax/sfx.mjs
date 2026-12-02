@@ -203,6 +203,12 @@ function holdGain(param, time) {
   }
 }
 
+export const wristStations = [
+  { id: 'ac', label: 'AC Radio', url: new URL('./ac-radio.mp3', import.meta.url).href },
+  { id: 'kpbj', label: 'KPBJ', url: new URL('./kpbj.mp3', import.meta.url).href },
+  { id: 'r8dio', label: 'r8Dio', url: new URL('./r8dio.mp3', import.meta.url).href },
+];
+
 export class Sfx {
   constructor({ audible = () => true } = {}) {
     this.audio = null;
@@ -307,7 +313,8 @@ export class Sfx {
     g.linearRampToValueAtTime(0, t + 0.52);
   }
   quiet() {
-    this.towerStation(null);
+    this.stopRadio();
+    this.stopRadio('tower');
     this.stopClip();
     if (!this.output) return;
     const t = this.audio.currentTime, g = (this.mix || this.output).gain;
@@ -583,34 +590,53 @@ export class Sfx {
     const pan = side === 'left' ? -0.9 : 0.9, base = side === 'left' ? 196 : 294;
     this.voice(closed ? base : base * 1.5, closed ? 0.09 : 0.06, { volume: closed ? 0.045 : 0.02, type: closed ? 'triangle' : 'sine', slide: closed ? 0.7 : 1.2, pan });
   }
-  towerStation(at) {
-    if (!at || !this.ready) {
-      const old = this.station;
-      if (!old) return;
-      this.station = null;
-      old.media.onerror = old.media.onended = null;
-      old.media.pause();
-      old.media.removeAttribute('src');
-      old.media.load();
-      for (const node of [old.source, old.level, old.pan]) node.disconnect();
+  stopRadio(speaker = 'wrist') {
+    const radio = this.radios?.get(speaker);
+    if (!radio) return;
+    this.radios.delete(speaker);
+    radio.abort.abort();
+    for (const source of radio.sources) { source.stop(); source.disconnect(); }
+    radio.level.disconnect();
+    radio.pan.disconnect();
+  }
+  roomRadio(speaker, at, channel) {
+    this.radios ||= new Map();
+    const old = this.radios.get(speaker);
+    if (!at || !channel || !this.ready || old?.channel !== channel) this.stopRadio(speaker);
+    if (!at || !channel || !this.ready) return;
+    const existing = this.radios.get(speaker);
+    if (existing) {
+      existing.pan.setPosition(at.x, at.y, at.z);
       return;
     }
-    if (this.station || performance.now() < (this.stationRetry || 0)) return;
-    const a = this.audio, media = new Audio(), source = a.createMediaElementSource(media);
-    const level = a.createGain(), pan = a.createPanner();
-    Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1.5, rolloffFactor: 1.4 });
+    this.radioRetry ||= new Map();
+    if ((this.radioRetry.get(speaker + channel.id) || 0) > performance.now()) return;
+    const a = this.audio, pan = a.createPanner(), level = a.createGain();
+    Object.assign(pan, { channelCount: 1, channelCountMode: 'explicit', panningModel: 'HRTF',
+      distanceModel: 'inverse', refDistance: speaker === 'tower' ? 3 : .7, rolloffFactor: 1.25 });
     pan.setPosition(at.x, at.y, at.z);
-    level.gain.value = .18;
-    source.connect(level).connect(pan).connect(this.monitor);
-    this.station = { media, source, level, pan };
-    const failed = () => {
-      if (this.station?.media !== media) return;
-      this.stationRetry = performance.now() + 10000;
-      this.towerStation(null);
-    };
-    media.onerror = media.onended = failed;
-    media.src = new URL('./kpbj.mp3', import.meta.url).href;
-    media.play().catch(failed);
+    level.gain.value = speaker === 'tower' ? .62 : .42;
+    level.connect(pan).connect(this.monitor);
+    const radio = { channel, pan, level, abort: new AbortController(), sources: new Set(), playing: false };
+    this.radios.set(speaker, radio);
+    let next = 0;
+    import('./radio-stream.mjs').then(({ mixMP3 }) =>
+      mixMP3(a, channel.url, radio.abort.signal, (buffer, offset) => {
+        if (radio.abort.signal.aborted || a.state !== 'running' || next > a.currentTime + 2 || offset >= buffer.duration) return;
+        const source = a.createBufferSource();
+        source.buffer = buffer;
+        source.connect(level);
+        radio.sources.add(source);
+        source.onended = () => { radio.sources.delete(source); source.disconnect(); };
+        if (next < a.currentTime) next = a.currentTime + .12;
+        source.start(next, offset);
+        next += buffer.duration - offset;
+        radio.playing = true;
+      })).catch(() => {
+        if (radio.abort.signal.aborted) return;
+        this.radioRetry.set(speaker + channel.id, performance.now() + 4000);
+        this.stopRadio(speaker);
+      });
   }
   positionedOutput(at, refDistance = 2) {
     const a = this.audio;

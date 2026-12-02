@@ -45,7 +45,7 @@ import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull, fro
 import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, bikeButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
-import { Sfx, SpatialTones } from './sfx.mjs';
+import { Sfx, SpatialTones, wristStations } from './sfx.mjs';
 import { kick } from './rumble.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
@@ -4167,6 +4167,8 @@ async function saveReelTape(tape) {
     console.warn('Rax replay upload:', tape.postError);
   } finally { tape.saving = false; }
 }
+let radioChannel = null;
+try { radioChannel = wristStations.find(s => s.id === localStorage.getItem('rax:wrist-radio')) || null; } catch {}
 function wristButtons() {
   if (!deckOut()) return [];
   if (watchingDeath()) return [];
@@ -4174,7 +4176,7 @@ function wristButtons() {
     ...(!replay.whole && replay.cuts?.length ? [{ id: 'download', label: replay.saving ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
-  return [{ id: 'front', label: 'front' }, { id: 'orbit', label: 'orbit' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : []), { id: 'history', label: 'builds' }];
+  return [{ id: 'front', label: 'front' }, { id: 'orbit', label: 'orbit' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'radio', label: 'radio' }, { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : []), { id: 'history', label: 'builds' }];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0;
@@ -4193,6 +4195,13 @@ function wristMenuNow() {
     if (wristPage > 0) rows.push({ id: 'prev', label: 'previous', x0: -0.92, x1: -0.05, y1: -0.09, y0: -0.43 });
     if (wristPage < last) rows.push({ id: 'next', label: 'next', x0: 0.05, x1: 0.92, y1: -0.09, y0: -0.43 });
   }
+  if (tab === 'radio') {
+    for (const [i, station] of wristStations.entries()) {
+      const x0 = i % 2 ? .03 : -.92, y1 = i < 2 ? .57 : .07;
+      rows.push({ id: 'tune:' + station.id, label: station.label, selected: station === radioChannel,
+        x0, x1: x0 + .89, y1, y0: y1 - .43 });
+    }
+  }
   if (tab === 'game' && !gameAsked) rows.push({ id: 'play-match', label: 'play last match', x0: -0.88, x1: 0.88, y0: -0.42, y1: 0 });
   if (tab === 'time' && debugClock) {
     for (const [i, rate] of DEBUG_RATES.entries()) {
@@ -4201,7 +4210,9 @@ function wristMenuNow() {
         selected: rate === simulationRate, x0, x1: x0 + 0.89, y1, y0: y1 - 0.43 });
     }
   }
-  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus });
+  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus, radioStatus: tab === 'radio' ? (!radioChannel ? 'off' :
+    (sfx.radios?.get('wrist')?.playing || (radioChannel === wristStations[0] && sfx.radios?.get('tower')?.playing)) ? radioChannel.label :
+    sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning') : '' });
   wristPointer(wristMenuPiece, 'move', wristCursor);
   return wristMenuPiece;
 }
@@ -4222,7 +4233,13 @@ function wristAction(id) {
   if (id === 'back' && replay?.held && !replay.whole) { stowDeck(); return true; }
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
   else if (hit.id === 'replay' && lastTape) { wristOut = false; replay = lastTape; replay.held = true; if (!replay.posted && accountExpected()) void saveReelTape(replay); }
-  else if (id === 'scores' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
+  else if (id.startsWith('tune:')) {
+    const station = wristStations.find(s => s.id === id.slice(5));
+    if (!station) return false;
+    radioChannel = radioChannel === station ? null : station;
+    try { localStorage.setItem('rax:wrist-radio', radioChannel?.id || ''); } catch {}
+  }
+  else if (id === 'radio' || id === 'scores' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
   else if (debugClock && id.startsWith('rate:')) send({ type: 'debug-rate', rate: Number(id.slice(5)) });
   else if (id === 'game') { wristTab = 'game'; matchStatus = ''; }
   else if (id === 'play-match') void watchGame(true);
@@ -5061,7 +5078,9 @@ function step(now, xr) {
   } else { screamStep = -1; sfx.fallScream(null); }
   sfx.otherFalls(sheetOpen && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
-  const safety = gunHeld && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
+  const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
+  const emptyGun = gunAmmo === 0;
+  const safety = gunHeld && !emptyGun && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
   if (!keyFiring && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
   if (screenHasControls) {
@@ -5078,8 +5097,8 @@ function step(now, xr) {
   if (gamepad.use && !screenHasControls && seat >= 0 && !typing() && !radial.open && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
   // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS). The trigger is down from its break until it is back under its reset, the same two points as a single shot's (2026-11-29: it also went on from 0.5, the browser's "pressed"); the key only if its press was a use and not a lock.
-  if (gunHeld && !safety && !safetyHeld && !screenHasControls && heldAuto() && !typing() && !radial.open && !chalkMode && !dock && (keyFiring || mouseFiring || (controller.id && rtState.down)))
-    useQueued = true;
+  const continuingFire = gunHeld && !emptyGun && !safety && !safetyHeld && !screenHasControls && heldAuto() &&
+    !typing() && !radial.open && !chalkMode && !dock && (keyFiring || mouseFiring || (controller.id && rtState.down));
   if (safety) {
     if (useQueued && player?.alive && !wristInput) safetyClick(now);
     if (keyFiring || mouseFiring || rtState.down) safetyHeld = true;
@@ -5434,8 +5453,9 @@ function step(now, xr) {
       ) * aimPace,
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || player?.onGround === false)) ? 1 : 0,
-      use: useQueued && !safety && !screenHasControls,
-      ...(useQueued && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
+      use: (useQueued || !!continuingFire) && !safety && !screenHasControls,
+      ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
+      ...((useQueued || continuingFire) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
       drop: dropQueued,
       chalk: (() => {
         const at = chalkPoint();
@@ -5467,8 +5487,8 @@ function step(now, xr) {
     if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
     pending.push(c);
     // 🔫 A shot leaves the hand now, not a round trip from now (rounds.mjs).
-    if (c.use && player && player.alive !== false && heldKind() === 'shoot') lastShotAt = performance.now();
-    if (c.use && player && player.alive !== false && heldKind() === 'shoot') rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(), heldAuto() ? 90 : heldScatter() ? 800 : undefined);
+    if (c.use && !emptyGun && player && player.alive !== false && gunHeld) lastShotAt = performance.now();
+    if (c.use && !emptyGun && player && player.alive !== false && gunHeld) rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(), heldAuto() ? 90 : heldScatter() ? 800 : undefined);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
       presentation.step(held);
@@ -5688,9 +5708,12 @@ function step(now, xr) {
   // The listener is wherever the camera is, facing where it looks.
   {
     const at = view.aimOrigin() || (seat < 0 ? freecam : displayed || player);
-    const hearStation = at && room === STAGE && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden &&
-      Math.hypot(at.x - STAGE_SPEAKER.x, at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.station ? 35 : 30);
-    sfx.towerStation(hearStation ? STAGE_SPEAKER : null);
+    const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
+    const wrist = listening && radioChannel && seat >= 0 && player?.alive ? view.wristSpeaker() : null;
+    const nearTower = listening && room === STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
+      at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
+    sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, wristStations[0]);
+    sfx.roomRadio('wrist', wrist && !(nearTower && radioChannel === wristStations[0]) ? wrist : null, radioChannel);
     if (at) {
       const f = view.aimForward() || direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));
@@ -5920,7 +5943,7 @@ function step(now, xr) {
     trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
-    ammo: seat >= 0 ? snapshot?.items?.find((it) => it.holder === seat && it.kind === 'shoot')?.ammo ?? null : null,
+    ammo: gunAmmo ?? null,
     // Every seat the room holds, not only the original duel's two. Whoever
     // stands in the car while it runs rides with it.
     players: lift ? shownPlayers.map((p) => (p && inCar(p) ? { ...p, y: p.y + lift } : p)) : shownPlayers,

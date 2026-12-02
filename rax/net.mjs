@@ -18,6 +18,7 @@ export function command(raw) {
     buttons: Number.isInteger(raw.buttons) && raw.buttons >= 0 && raw.buttons <= 3 ? raw.buttons : 0,
     fire: raw.fire === true,
     use: raw.use === true,
+    ...(raw.use === true && raw.repeatUse === true ? { repeatUse: true } : {}),
     ...(raw.use === true && typeof raw.lock === 'string' && /^(head|bot|eye|zombie):[a-zA-Z0-9-]{1,32}$/.test(raw.lock) ? { lock: raw.lock } : {}),
     drop: raw.drop === true,
     duck: raw.duck === true,

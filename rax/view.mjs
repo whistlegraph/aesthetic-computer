@@ -15,7 +15,7 @@ import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
 import { gainInk, hopFoot } from './hop-preview.mjs';
-import { targetBox, gunAim, cube, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
+import { targetBox, gunAim, cube as headHitbox, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, airColor, stars as fixedStars, STEPS, blend as blendInk } from './sky.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt } from './bike.mjs';
@@ -1759,7 +1759,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     box(0, y, 0, .88, .55, .46, 0x59616f, 0x20242d, 0x393e4a);
     for (const side of [-1, 1]) for (let i = -2; i <= 2; i++)
       box(0, y + i * .075, side * .237, .71, .025, .014, 0x939eb4, 0x415062, 0x606d7f);
-    small('kpbj', 0, y + .44, -.24, .032, 0xffd485);
+    small('ac radio', 0, y + .44, -.24, .032, 0xffd485);
     box(0, y + 1.16, 0, .04, 1.96, .04, 0xffd485, 0xa87342, 0xc99352);
     for (let i = 0; i < 3; i++) box(0, y + .75 + .4 * i, 0, 1.14 - .25 * i, .034, .034, 0xbfc9dc, 0x667386, 0x909bae);
     box(0, .025, 0, 1.78, .05, 1.46, 0x18202b, 0x383e4b, 0x383e4b);
@@ -2898,7 +2898,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     plainTags = false, // 🎬 a film: names over heads, no positions after them
     ride = null, // { from, to, handle, age } while the elevator runs
     walls = [],
-    cube = [],
+    cube: cubeFaces = [],
     removeArmed = null,
     lockedOn = false,
     lockCursor = null,
@@ -3253,7 +3253,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const shot = gunAim(me, dir, muzzle, targets);
           let t = surfaceHit(muzzle, shot, 160, solidObjects, worldTime, half, shotOpen, shotSlab)?.t ?? 160;
           for (const b of shotFixed) t = Math.min(t, rayBox(muzzle, shot, b, t));
-          for (const h of targets) t = Math.min(t, rayBox(muzzle, shot, cube(h,ENEMIES.head.r),t));
+          for (const h of targets) t = Math.min(t, rayBox(muzzle, shot, headHitbox(h, ENEMIES.head.r), t));
           players.forEach((p, i) => { if (p?.alive && i !== seat) t = Math.min(t,rayBox(muzzle,shot,bodyBox(p),t)); });
           shotTarget = along(muzzle, shot, t);
         } else shotTarget = along(origin, dir, sight);
@@ -6122,7 +6122,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const across = (1 + wristCursor.x) / 2, down = (1 - wristCursor.y) / 2;
       wristHit = projector.project(...tl.map((v, i) => v + (tr[i] - v) * across + (bl[i] - v) * down), EYE_NEAR);
     }
-    showWristPointer(wristHit, faceCorners, wristPressure);
+    showWristPointer(freeCursor && pointerSource === 'mouse' ? null : wristHit, faceCorners, wristPressure);
     if (wristHit && wristPushHint) {
       const x = Math.round(wristHit.x * W / 2), y = Math.round(wristHit.y * H / 2);
       const w = smallWidth(wristPushHint) * hud.unit;
@@ -6565,6 +6565,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const live = k < rounds, c = !live ? 0x3a3f50 : rounds <= 3 ? 0xff5a5f : 0xffc400, x = Math.round(from + k * pitch);
             px(x + 1, -8 - 1, w, 5, INK, 0.000003); px(x, -8, w, 4, c, 0); px(x, -4, w > 1 ? 1 : w, 1, c, 0);
           }
+        }
+        if (rounds === 0) {
+          const label = 'THROW!', width = smallWidth(label) + 4;
+          px(20 - width / 2, -9, width, 9, 0x272331, 0);
+          small(label, gx + 20 * unit, y - unit, -0.000001, unit,
+            Math.floor(now / 400) % 2 ? 0xffbd51 : 0xfff5bb);
         }
         const kick = fresh ? 2 : cock, pull = Math.round(Math.max(0, Math.min(1, trigger.value ?? 0)) * 4), dark = 0x5a5f70, sx = 4 - kick;
         px(sx, 9, cols + 2, rows + 3, 0x8b90a0); px(sx + 1, 10, cols, rows + 1, 0x1b1e26, 0.000001); // the slide, and the window in it
@@ -7220,7 +7226,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // The KidLisp cube: six programs on six faces, turning slowly above the
     // middle of the room. Rebuilt ten times a second; turned every frame.
-    if (cube.some(Boolean)) {
+    if (cubeFaces.some(Boolean)) {
       if (!cubeModel || now - cubeAt > 100) {
         cubeAt = now;
         const S = 2; // half size in metres
@@ -7229,7 +7235,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           (u, v) => [-S, v, u], (u, v) => [u, S, -v], (u, v) => [u, -S, v],
         ];
         cubeModel = model(({ quad }) => {
-          cube.forEach((face, f) => {
+          cubeFaces.forEach((face, f) => {
             if (!face) return;
             const px = face.step(), n = face.width, cell = (2 * S) / n, at = faces[f];
             for (let j = 0; j < n; j++)

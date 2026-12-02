@@ -1,0 +1,23 @@
+[Unit]
+Description=AC Radio broadcast and warm station relays
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nobody
+Group=nogroup
+WorkingDirectory=/opt/ac-radio/current
+Environment=AC_RADIO_CACHE=/var/lib/ac-radio
+Environment=AC_RADIO_CONTROL=/run/ac-radio/control.sock
+RuntimeDirectory=ac-radio
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/node /opt/ac-radio/current/pop/radio/station.mjs serve
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

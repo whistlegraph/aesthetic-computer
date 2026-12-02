@@ -1121,6 +1121,34 @@ app.post("/api/os-release-upload", async (req, res) => {
   }
 });
 
+// A single AC Radio service owns the upstream connections across web workers.
+if (process.env.AC_RADIO_ORIGIN) {
+  app.get(["/api/radio-live/:station", "/api/ac-radio-now-playing", "/ac-radio/transition.mp3", "/ac-radio/jeffrey.mp3"], async (req, res) => {
+    if (req.params.station && !["ac", "kpbj", "r8dio"].includes(req.params.station)) {
+      return res.sendStatus(404);
+    }
+    const abort = new AbortController();
+    res.once("close", () => abort.abort());
+    try {
+      const upstream = await fetch(new URL(req.path, process.env.AC_RADIO_ORIGIN), {
+        method: req.method, signal: abort.signal, headers: req.headers.range ? { Range: req.headers.range } : {},
+      });
+      res.status(upstream.status);
+      for (const name of ["content-range", "accept-ranges", "content-length"]) {
+        if (upstream.headers.has(name)) res.set(name, upstream.headers.get(name));
+      }
+      res.set("Content-Type", upstream.headers.get("content-type") || "audio/mpeg");
+      res.set("Cache-Control", "no-store");
+      res.set("X-Accel-Buffering", "no");
+      if (upstream.body) await sendStream(res, upstream.body);
+      else res.end();
+    } catch {
+      if (!res.destroyed && !res.headersSent) res.sendStatus(503);
+      else if (!res.destroyed) res.end();
+    }
+  });
+}
+
 // --- /api/os-image (ports Netlify edge function os-image.js) ---
 app.get("/api/os-image", async (req, res) => {
   const authHeader = req.headers["authorization"] || "";

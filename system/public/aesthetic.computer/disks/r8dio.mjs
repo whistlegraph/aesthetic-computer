@@ -1,6 +1,6 @@
 // r8dio, 2024.12.04
 // 📻 R8dio.dk live stream player
-// Stream: https://s3.radio.co/s7cd1ffe2f/listen
+// Stream: https://radio1.jfmtech.dk/r8dio
 
 /* #region 🏁 TODO
   - [x] Add visualizer via BIOS streaming API
@@ -31,15 +31,16 @@ import {
   drawStatus,
   drawTitle,
   handleInteraction,
-  togglePlayback,
+  syncRadioButtons,
+  startPlayback,
   stopPlayback,
 } from "../lib/radio.mjs";
 
 // R8dio Configuration
 const CONFIG = {
-  streamUrl: "https://s3.radio.co/s7cd1ffe2f/listen",
+  streamUrl: "/api/radio-live/r8dio",
   streamId: "r8dio-stream",
-  metadataUrl: "https://public.radio.co/stations/s7cd1ffe2f/status",
+  metadataUrl: "/api/radio-now-playing?station=r8dio",
   qrUrl: "https://prompt.ac/r8dio",
   qrLabel: "prompt.ac/r8dio",
   websiteUrl: "https://r8dio.dk",
@@ -111,22 +112,26 @@ const THEME = {
 let state;
 let layout;
 
-async function boot({ screen, net }) {
+function boot({ send }) {
   state = createRadioState(CONFIG);
   initBars(state);
   generateQRCode(state);
   
+  startPlayback(state, send);
+
   // Fetch initial metadata
-  fetchMetadata(state, net);
+  fetchMetadata(state);
 }
 
-function paint({ wipe, ink, screen, pen, help, box, line, write }) {
+function paint({ wipe, ink, screen, pen, help, box, line, write, send }) {
   // Background
   wipe(...THEME.bg);
   
   // Calculate layout (pass qrCells for accurate sizing)
   layout = calcLayout(screen, THEME, state.qrCells);
   
+  syncRadioButtons(state, layout, send);
+
   // Create drawing context
   const ctx = { ink, box, line, write };
   
@@ -140,7 +145,7 @@ function paint({ wipe, ink, screen, pen, help, box, line, write }) {
   drawStatus(ctx, state, THEME, layout, help);
 }
 
-function sim({ num: { lerp }, send, net }) {
+function sim({ num: { lerp }, send }) {
   state.globalSend = send;
   
   // Request visualizer data
@@ -151,7 +156,7 @@ function sim({ num: { lerp }, send, net }) {
   
   // Fetch metadata periodically
   if (shouldFetchMetadata(state)) {
-    fetchMetadata(state, net);
+    fetchMetadata(state);
   }
 }
 

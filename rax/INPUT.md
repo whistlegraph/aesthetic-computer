@@ -289,6 +289,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Camera distances, third person | 2, 4, 7, 11 m | client.mjs | `BOOM_STEPS = [2, 4, 7, 11]` |
 
 - The lens divides the turn rate of the stick, the mouse, the arrow keys, the finger and the gyro by the zoom.
+- The final round leaves an empty gun in hand. The clip flashes `THROW!` until a fresh use press throws it.
 - LT is analog. The zoom follows the pressure. Z and the right mouse button give the full pressure.
 - A gun fires when RT passes the break. It does not fire again until RT is below the reset.
 - An SMG repeats while RT stays above the reset after a break.

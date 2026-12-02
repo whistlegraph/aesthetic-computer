@@ -1,0 +1,186 @@
+// Neo's local MP3 station. Prepare once, then broadcast the prepared frames.
+import { runDesk } from "./acjockey.mjs";
+import { indexAudio } from "./frames.mjs";
+import { prepareTransitions } from "./transitions.mjs";
+import { WarmRelay } from "./relay.mjs";
+import { stationFeeds } from "../../system/public/aesthetic.computer/lib/station-feeds.mjs";
+import { createServer } from "node:http";
+import { spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = (path) => fileURLToPath(new URL(path, import.meta.url));
+const cache = process.env.AC_RADIO_CACHE || join(homedir(), "Library/Caches/ac-radio");
+const manifest = join(cache, "program.json");
+async function prepare() {
+  const playlist = JSON.parse(readFileSync(process.argv[3] || here("./playlist.json"), "utf8"));
+  const catalog = JSON.parse(readFileSync(here("../../system/public/pop.aesthetic.computer/releases/catalog.json"), "utf8"));
+  if (!Array.isArray(playlist) || !playlist.length) throw new Error("Playlist is empty");
+  const program = playlist.map(({ track, dj, mix }) => {
+    if (typeof dj === "string" && dj.trim() && !track) return { title: "Jeffrey · Station ID", dj };
+    const release = catalog.tracks.find((entry) => entry.slug === track);
+    if (!release?.audio || dj !== undefined) throw new Error(`Invalid playlist entry: ${track}`);
+    return { title: release.title, url: release.audio, artist: release.artist, credits: release.credits, mix };
+  });
+  mkdirSync(cache, { recursive: true });
+  for (const item of program) {
+    const key = createHash("sha256").update(item.dj || item.url).digest("hex").slice(0, 24);
+    item.file = key + ".mp3";
+    const target = join(cache, item.file);
+    if (existsSync(target)) continue;
+    let data;
+    if (item.dj) {
+      const script = join(cache, key + ".txt");
+      const voice = join(cache, key + "-voice.mp3");
+      writeFileSync(script, item.dj + "\n");
+      const result = spawnSync(process.execPath, [here("../bin/say.mjs"), script, "--out", voice,
+        "--stability", "0.55"], { stdio: "inherit" });
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw new Error("Station ID synthesis failed");
+      data = readFileSync(voice);
+    } else {
+      const response = await fetch(item.url, { signal: AbortSignal.timeout(60000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${item.title}`);
+      data = Buffer.from(await response.arrayBuffer());
+    }
+    indexAudio(data);
+    const tmp = target + "." + randomUUID();
+    writeFileSync(tmp, data);
+    renameSync(tmp, target);
+  }
+  const prepared = await prepareTransitions(program, cache);
+  const temporary = manifest + "." + randomUUID();
+  writeFileSync(temporary, JSON.stringify(prepared));
+  renameSync(temporary, manifest);
+  console.log(`Prepared ${prepared.length} items in ${cache}`);
+}
+
+// A finite, seekable MP3 supports native playback and a direct download.
+export function sendClip(req, res, data) {
+  let start = 0, end = data.length - 1;
+  const range = req.headers.range;
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (match && (match[1] || match[2])) {
+      if (match[1]) {
+        start = Number(match[1]);
+        if (match[2]) end = Math.min(end, Number(match[2]));
+      } else start = Math.max(0, data.length - Number(match[2]));
+    } else start = data.length;
+    if (start > end) {
+      res.writeHead(416, { "Content-Range": "bytes */" + data.length }).end();
+      return;
+    }
+    res.setHeader("Content-Range", `bytes ${start}-${end}/${data.length}`);
+  }
+  res.writeHead(range ? 206 : 200, { "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes",
+    "Content-Length": end - start + 1 });
+  res.end(req.method === "HEAD" ? undefined : data.subarray(start, end + 1));
+}
+
+function serve() {
+  const listeners = new Set();
+  let duration = 0;
+  const program = JSON.parse(readFileSync(manifest, "utf8")).map((item) => {
+    const data = readFileSync(join(cache, item.file));
+    const index = indexAudio(data);
+    if (item.fromFrame || item.toFrame) {
+      index.offsets = index.offsets.slice(item.fromFrame || 0, (item.toFrame ?? index.offsets.length - 1) + 1);
+      index.duration = Math.ceil((index.offsets.length - 1) * index.frameMs);
+    }
+    const start = duration;
+    duration += index.duration;
+    return { ...item, ...index, start, end: duration, data };
+  });
+  if (!duration) throw new Error("Empty station program");
+  const dj = program.find(item => item.demoFile && item.voiceFile);
+  const clips = new Map();
+  if (dj) {
+    clips.set("/ac-radio/transition.mp3", readFileSync(join(cache, dj.demoFile)));
+    clips.set("/ac-radio/jeffrey.mp3", readFileSync(join(cache, dj.voiceFile)));
+  }
+  let start = performance.now();
+  const playhead = () => Math.floor(performance.now() - start);
+  const trackAt = (ms) => program.find((item) => item.end > ms % duration);
+  let next = 0;
+  const nextLink = (now) => {
+    const links = program.filter(item => item.transition);
+    return links.find(item => item.start > now % duration) || links[0] || program[0];
+  };
+  runDesk(process.env.AC_RADIO_CONTROL, () => {
+    const now = playhead();
+    return { onAir: trackAt(now).title, remainingSeconds: Math.ceil((trackAt(now).end - now % duration) / 1000),
+      next: nextLink(now).title, listeners: listeners.size, rundown: program.map(item => item.title) };
+  }, () => {
+    const target = nextLink(playhead());
+    start = performance.now() - target.start;
+    next = target.start;
+  });
+  setInterval(() => {
+    const now = playhead();
+    // Resume at the live edge after sleep or a period with no listeners.
+    if (!listeners.size || now - next > 1000) next = now;
+    while (listeners.size && next < now) {
+      const song = trackAt(next);
+      const pos = next % duration - song.start;
+      const stop = Math.min(now - next + pos, song.duration);
+      const first = Math.floor(pos / song.frameMs);
+      const last = Math.min(song.offsets.length - 1, Math.floor(stop / song.frameMs));
+      const block = song.data.subarray(song.offsets[first], song.offsets[last]);
+      for (const res of listeners) {
+        if (res.writableLength > 128 * 1024) res.destroy();
+        else res.write(block);
+      }
+      next += stop - pos;
+    }
+  }, 100).unref();
+
+  const relays = new Map([...stationFeeds].map(([name, url]) => [name, new WarmRelay(url)]));
+  const playerPath = here("../../system/public/ac-radio/index.html");
+  const livePrefix = "/api/radio-live/";
+  const server = createServer((req, res) => {
+    const path = new URL(req.url, "http://localhost").pathname;
+    const relay = path.startsWith(livePrefix) ? relays.get(path.slice(livePrefix.length)) : null;
+    res.setHeader("Cache-Control", "no-store");
+    if (!["GET", "HEAD"].includes(req.method)) {
+      res.writeHead(405, { Allow: "GET, HEAD" }).end();
+    } else if (clips.has(path)) {
+      sendClip(req, res, clips.get(path));
+    } else if (relay) {
+      relay.listen(req, res);
+    } else if (path === "/live.mp3" || path === "/api/radio-live/ac") {
+      res.writeHead(200, { "Content-Type": "audio/mpeg", "icy-name": "AC Radio" });
+      if (req.method === "HEAD") return res.end();
+      res.flushHeaders();
+      listeners.add(res);
+      res.once("close", () => listeners.delete(res));
+    } else if (path === "/api/ac-radio-now-playing" || path === "/now-playing") {
+      const now = playhead();
+      const item = trackAt(now);
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        station: "AC Radio", title: item.title, artist: item.artist, credits: item.credits,
+        elapsed: (now % duration - item.start) / 1000,
+        duration: item.duration / 1000, levels: item.levels,
+      }));
+    } else if (path === "/ac-radio/stream.mjs") {
+      res.writeHead(200, { "Content-Type": "text/javascript" })
+        .end(readFileSync(here("../../system/public/ac-radio/stream.mjs")));
+    } else if (path === "/" || path === "/ac-radio/") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(readFileSync(playerPath));
+    } else res.writeHead(404).end();
+  });
+  const port = Number(process.env.AC_RADIO_PORT || 8777);
+  server.listen(port, "127.0.0.1", () => {
+    for (const relay of relays.values()) void relay.run();
+    console.log(`AC Radio · http://127.0.0.1:${port}/ac-radio/`);
+  });
+}
+
+switch (process.argv[2]) {
+  case "prepare": await prepare(); break;
+  case "serve": serve(); break;
+  default: throw new Error("Use station.mjs prepare [playlist.json] or station.mjs serve");
+}

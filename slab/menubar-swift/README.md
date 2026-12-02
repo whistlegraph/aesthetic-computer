@@ -40,7 +40,8 @@ remain lazy until an explicit frame or reel request needs them.
 
 The optional resource strip is one compact five-channel meter for CPU, RAM,
 network, SSD, and GPU. Hover expands it into readable local history rows with
-current values; click pins the same panel. It does not poll or display other
+current values. The midpoint marks 90% CPU usage and 10 GB of SSD space remaining.
+Volumes of 20 GB or less use a linear scale. It does not poll or display other
 machines.
 
 ## AC keyboard remote

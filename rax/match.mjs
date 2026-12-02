@@ -354,6 +354,14 @@ export class Match {
       return;
     }
     if (!c.use) return;
+    if (it.kind === 'shoot' && it.ammo === 0) {
+      if (c.repeatUse) return;
+      it.spent = true;
+      this.release(it, p, 17, 2);
+      it.thrownBy = p.seat;
+      this.emit('throw', { seat: p.seat, item: it.id });
+      return;
+    }
     if (it.kind === 'shoot' && this.gunSafe) return this.safetyClick(s);
     if (this.tick < it.ready) return;
     const f = direction(p.yaw, p.pitch);
@@ -378,13 +386,7 @@ export class Match {
       }
       while (this.bullets.length > 36) this.bullets.shift();
       this.emit('shot', { seat: p.seat, at: h, ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
-      // 🔫 The last round: the gun leaves the hand, and bursts on first contact (stepItems).
-      if (--it.ammo <= 0) {
-        it.spent = true;
-        this.release(it, p, 17, 2, g);
-        it.thrownBy = p.seat;
-        this.emit('throw', { seat: p.seat, item: it.id });
-      }
+      it.ammo--;
     } else if (it.kind === 'throw') {
       this.release(it, p, 17, 3.5);
       it.thrownBy = p.seat;
@@ -1409,7 +1411,7 @@ export class Match {
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
       bullets: this.bullets.map((b) => ({ x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces })),
       items: loose.map((it) => ({ id: it.id, x: it.x, y: it.y, z: it.z, vx: it.vx, vy: it.vy, vz: it.vz, spin: it.spin,
-        ...(it.spent ? { spent: true } : {}), fuse: it.fuseAt ? Math.max(1, it.fuseAt - this.tick) : 0 })),
+        ...(it.spent ? { spent: true } : {}), ...(it.kind === 'shoot' && it.ammo === 0 ? { ammo: 0 } : {}), fuse: it.fuseAt ? Math.max(1, it.fuseAt - this.tick) : 0 })),
     };
   }
   resume(kept) {
@@ -1429,7 +1431,7 @@ export class Match {
           if (other) Object.assign(other, { awayUntil: Infinity, rackAt: null, y: -50 });
         }
         Object.assign(it, { x: k.x, y: k.y, z: k.z, vx: k.vx, vy: k.vy, vz: k.vz, spin: k.spin || 0, holder: -1, thrownBy: -1,
-          awayUntil: 0, rackAt: null, spent: k.spent === true, ...(k.spent ? { ammo: 0 } : {}), fuseAt: k.fuse ? this.tick + k.fuse : 0 });
+          awayUntil: 0, rackAt: null, spent: k.spent === true, ...(k.spent || k.ammo === 0 ? { ammo: 0 } : {}), fuseAt: k.fuse ? this.tick + k.fuse : 0 });
       }
     }
   }

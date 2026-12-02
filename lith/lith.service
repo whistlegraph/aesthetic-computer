@@ -6,6 +6,7 @@ After=network.target
 Type=simple
 User=root
 WorkingDirectory=/opt/ac/lith
+Environment=AC_RADIO_ORIGIN=http://127.0.0.1:8777
 EnvironmentFile=/opt/ac/system/.env
 # RAX_BUILDER_TOKEN for /rax/builder, shared with rax-builder.service.
 EnvironmentFile=-/etc/aesthetic-computer/rax.env

@@ -130,6 +130,13 @@
 }
 
 (lith_proxy) {
+	@ac_station {
+		host aesthetic.computer www.aesthetic.computer
+		path /ac-radio/* /api/ac-radio-now-playing /api/radio-live/ac /api/radio-live/kpbj /api/radio-live/r8dio
+	}
+	reverse_proxy @ac_station 127.0.0.1:8777 {
+		flush_interval -1
+	}
 	# rax has a process of its own (lith/rax-process.mjs): its pages, its
 	# sockets and its old name go straight there, so none of it waits on lith.
 	reverse_proxy /rax/* localhost:8786 {

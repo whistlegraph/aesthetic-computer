@@ -16,8 +16,7 @@ const armed = (house = true) => {
   assert.ok(m.held(seat), 'picked up');
   return { m, seat, it: m.held(seat) };
 };
-let seq = 0;
-const press = (m, seat, extra = {}) => { m.input(seat, [{ seq: ++seq, fwd: 0, right: 0, yaw: 0, pitch: 0, use: true, ...extra }]); m.step(); };
+const press = (m, seat, extra = {}) => { m.input(seat, [{ seq: m.seats[seat].ack + 1, fwd: 0, right: 0, yaw: 0, pitch: 0, use: true, ...extra }]); m.step(); };
 
 test('a round leaves the barrel\'s end: forward of the hand by the gun\'s own length, along the aim', () => {
   const { m, seat, it } = armed();
@@ -52,15 +51,21 @@ test('a round goes where the crosshair is: aimed at the middle of a head it meet
   }
 });
 
-test('a gun holds a clip: the last round fires and throws it, it breaks on impact, and a made gun is taken out of the room', () => {
+test('a gun holds a clip: the last round leaves it held, the next press throws it, it breaks on impact, and a made gun is taken out of the room', () => {
   for (const house of [true, false]) {
     const { m, seat, it } = armed(house);
     assert.equal(it.ammo, CLIP);
     Object.assign(m.seats[seat].player, { x: 0, z: 0 });
     // (Fired at the sky: a round come back off a wall would end the body, and a body that falls drops its gun.)
-    for (let k = 0; k < CLIP * HZ && it.holder === seat; k++) press(m, seat, { pitch: 80 });
+    for (let k = 0; k < CLIP * HZ && it.ammo > 0; k++) press(m, seat, { pitch: 80 });
     assert.ok(m.seats[seat].player.alive);
-    assert.equal(it.holder, -1, 'out of the hand');
+    assert.equal(it.ammo, 0);
+    assert.equal(it.holder, seat);
+    assert.ok(!m.events.some(e => e.type === 'throw'));
+    for (let k = 0; k < HZ; k++) press(m, seat, { pitch: 80, repeatUse: true });
+    assert.equal(it.holder, seat, 'held fire cannot throw');
+    press(m, seat, { pitch: 80 });
+    assert.equal(it.holder, -1, 'next press throws');
     assert.ok(it.spent || it.awayUntil, 'empty');
     assert.ok(m.events.some(e => e.type === 'shot') && m.events.some(e => e.type === 'throw' && e.item === it.id));
     if (it.spent) assert.ok(Math.hypot(it.vx, it.vy, it.vz) > 12, 'thrown clear of the hand');
@@ -170,6 +175,9 @@ test('an empty gun bursts at its first wall and a saved empty throw stays spent'
   m.setObjects([...m.tapeObjects, { id: 'barrier', x: 0, z: 2,
     geometry: { boxes: [{ x: 0, y: 1, z: 0, w: 2, h: 2, d: .12 }] } }]);
   it.ammo = 1;
+  m.useItem(m.seats[seat], { use: true });
+  assert.equal(m.bullets.length, 1);
+  assert.equal(m.held(seat), it);
   m.useItem(m.seats[seat], { use: true });
   assert.equal(m.bullets.length, 1);
   assert.equal(m.held(seat), null);

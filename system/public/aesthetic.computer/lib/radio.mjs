@@ -5,7 +5,6 @@ import { qrcode as qr } from "../dep/@akamfoad/qr/qr.mjs";
 
 const BAR_COUNT = 32;
 const USE_WAVEFORM_THRESHOLD = 10;
-const TOGGLE_DEBOUNCE = 300;
 const METADATA_INTERVAL = 15000;
 
 // Create initial radio state
@@ -49,8 +48,7 @@ export function createRadioState(config) {
     // QR code
     qrCells: null,
     
-    // Debounce
-    lastToggleTime: 0,
+    buttonLayout: null,
     
     // Global send reference
     globalSend: null,
@@ -84,8 +82,7 @@ export function updateBars(state, { lerp }) {
       const sample = state.waveformData[dataIndex] || 128;
       state.bars[i].targetHeight = Math.abs(sample - 128) / 128;
     } else if (state.isPlaying && state.cors === false) {
-      // Only synthesize when CORS prevents the real analyser from working
-      // (e.g. kpbj). CORS-enabled streams (r8dio) wait for real data instead.
+      // Native-only playback has no analyser feed.
       const wave = Math.sin(state.animPhase + i * 0.3) * 0.3 + 0.4;
       const noise = Math.random() * 0.2;
       state.bars[i].targetHeight = wave + noise;
@@ -98,7 +95,7 @@ export function updateBars(state, { lerp }) {
 
 // Request frequency/waveform data from BIOS
 export function requestVisualizerData(state, send) {
-  if (state.isPlaying && send) {
+  if (state.isPlaying && state.cors && send) {
     send({ type: "stream:frequencies", content: { id: state.streamId } });
     if (state.noAnalyserDataCount >= USE_WAVEFORM_THRESHOLD) {
       send({ type: "stream:waveform", content: { id: state.streamId } });
@@ -107,7 +104,7 @@ export function requestVisualizerData(state, send) {
 }
 
 // Fetch metadata from API (if configured)
-export async function fetchMetadata(state, net) {
+export async function fetchMetadata(state) {
   if (!state.metadataUrl) return;
   
   state.lastMetadataFetch = Date.now();
@@ -115,14 +112,7 @@ export async function fetchMetadata(state, net) {
     const response = await fetch(state.metadataUrl);
     if (response.ok) {
       const data = await response.json();
-      // Handle radio.co format
-      if (data.current_track && data.current_track.title) {
-        state.currentTrack = data.current_track.title;
-      }
-      // Handle AzuraCast format
-      else if (data.now_playing && data.now_playing.song) {
-        state.currentTrack = data.now_playing.song.title || data.now_playing.song.text || "";
-      }
+      state.currentTrack = data.title || "";
     }
   } catch (err) {
     console.log("📻 Could not fetch metadata:", err.message);
@@ -132,21 +122,6 @@ export async function fetchMetadata(state, net) {
 // Check if metadata should be fetched
 export function shouldFetchMetadata(state) {
   return state.isPlaying && Date.now() - state.lastMetadataFetch > METADATA_INTERVAL;
-}
-
-// Toggle playback
-export function togglePlayback(state, send) {
-  const now = Date.now();
-  if (now - state.lastToggleTime < TOGGLE_DEBOUNCE) return;
-  state.lastToggleTime = now;
-  
-  if (state.isLoading) return;
-  
-  if (state.isPlaying) {
-    pausePlayback(state, send);
-  } else {
-    startPlayback(state, send);
-  }
 }
 
 // Start playback
@@ -164,16 +139,9 @@ export function startPlayback(state, send) {
         url: state.streamUrl,
         volume: state.volume,
         cors: state.cors,
+        liveRadio: true,
       },
     });
-  }
-}
-
-// Pause playback
-export function pausePlayback(state, send) {
-  const s = send || state.globalSend;
-  if (s) {
-    s({ type: "stream:pause", content: { id: state.streamId } });
   }
 }
 
@@ -199,6 +167,7 @@ export function updateVolume(state, x, sliderX, sliderW, clamp, send) {
 // Handle messages from BIOS
 export function handleStreamMessage(state, { type, content }) {
   if (type === "stream:playing" && content.id === state.streamId) {
+    state.cors = content.cors ?? state.cors;
     state.isPlaying = true;
     state.isLoading = false;
     state.loadError = null;
@@ -207,6 +176,7 @@ export function handleStreamMessage(state, { type, content }) {
 
   if (type === "stream:paused" && content.id === state.streamId) {
     state.isPlaying = false;
+    state.isLoading = false;
     state.streamState = "idle";
   }
 
@@ -219,8 +189,9 @@ export function handleStreamMessage(state, { type, content }) {
   if (type === "stream:error" && content.id === state.streamId) {
     state.isPlaying = false;
     state.isLoading = false;
-    state.loadError = content.error;
-    state.streamState = "error";
+    const blocked = content.name === "NotAllowedError";
+    state.loadError = blocked ? null : content.error;
+    state.streamState = blocked ? "blocked" : "error";
   }
 
   // Lifecycle telemetry (connecting → loading → buffering → ready → playing).
@@ -231,11 +202,12 @@ export function handleStreamMessage(state, { type, content }) {
       state.isLoading = false;
       state.loadError = null;
     } else if (content.state === "error") {
+      state.isPlaying = false;
       state.loadError = content.message || "stream error";
       state.isLoading = false;
     } else if (
       content.state === "connecting" ||
-      content.state === "loading" ||
+      (content.state === "loading" && !state.isPlaying) ||
       content.state === "buffering" ||
       content.state === "stalled"
     ) {
@@ -262,6 +234,9 @@ export function handleStreamMessage(state, { type, content }) {
 
 // Reset state when leaving piece
 export function resetState(state, send) {
+  for (const button of ["play", "website", "qr"]) {
+    send({ type: "button:hitbox:remove", content: state.streamId + "-" + button });
+  }
   stopPlayback(state, send);
   state.frequencyData = [];
   state.waveformData = [];
@@ -514,7 +489,7 @@ export function drawQRCode(ctx, state, theme, layout) {
   if (state.qrLabel) {
     const labelY = qrY + qrSize + 4;
     // Right-align label under QR code
-    ink(...theme.qrLabel).write(state.qrLabel, { x: qrX + qrSize, y: labelY, right: true }, undefined, undefined, false, "MatrixChunky8");
+    ink(...theme.qrLabel).write(state.qrLabel, { right: screenWidth - qrX - qrSize, y: labelY }, undefined, undefined, false, "MatrixChunky8");
   }
 }
 
@@ -537,7 +512,10 @@ export function drawStatus(ctx, state, theme, layout, help) {
   const { statusY, trackInfoY, screenWidth, qrX, qrY, isSmall, centerX } = layout;
   
   let statusText, statusColor;
-  if (state.loadError) {
+  if (state.streamState === "blocked") {
+    statusText = "Tap play to listen";
+    statusColor = theme.statusPaused;
+  } else if (state.loadError) {
     statusText = "Connection error";
     statusColor = theme.statusError;
   } else if (state.isLoading) {
@@ -578,6 +556,24 @@ export function drawTitle(ctx, theme, layout) {
   ink(...theme.subtitle).write(theme.subtitleText, { center: "x", y: subtitleY }, undefined, undefined, false, "MatrixChunky8");
 }
 
+// Register the painted controls as native hitboxes. Safari requires play()
+// and window.open() to run in the original pointer event.
+export function syncRadioButtons(state, layout, send) {
+  const { btnX, btnY, btnSize, qrX, qrY, qrSize, screenWidth, screenHeight, isSmall } = layout;
+  if (state.buttonLayout?.width === screenWidth && state.buttonLayout.height === screenHeight) return;
+  state.buttonLayout = { width: screenWidth, height: screenHeight };
+  const add = (button, box, action) => send({
+    type: "button:hitbox:add",
+    content: { label: state.streamId + "-" + button, box, ...action },
+  });
+  add("play", { x: btnX, y: btnY, w: btnSize, h: btnSize }, { action: "toggle-live-radio", id: state.streamId });
+  add("website", { x: isSmall ? 4 : 8, y: screenHeight - (isSmall ? 8 : 12), w: state.websiteLabel.length * 5, h: 8 },
+      { action: "open-url", url: state.websiteUrl });
+  const qrWidth = Math.max(qrSize, state.qrLabel.length * 5);
+  add("qr", { x: qrX + qrSize - qrWidth, y: qrY + qrSize, w: qrWidth, h: screenHeight - qrY - qrSize },
+      { action: "open-url", url: state.qrUrl });
+}
+
 // Handle button/volume interaction
 export function handleInteraction(state, e, layout, clamp, send) {
   const { btnX, btnY, btnSize, volSliderX, volSliderY, volSliderW, volSliderH } = layout;
@@ -599,17 +595,7 @@ export function handleInteraction(state, e, layout, clamp, send) {
   }
   
   if (e.is("lift")) {
-    if (state.isDraggingVolume) {
-      state.isDraggingVolume = false;
-    } else if (state.isButtonPressed) {
-      state.isButtonPressed = false;
-      if (e.x >= btnX && e.x < btnX + btnSize && e.y >= btnY && e.y < btnY + btnSize) {
-        togglePlayback(state, send);
-      }
-    }
-  }
-  
-  if (e.is("keyboard:down:space")) {
-    togglePlayback(state, send);
+    state.isDraggingVolume = false;
+    state.isButtonPressed = false;
   }
 }

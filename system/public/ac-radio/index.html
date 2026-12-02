@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AC Radio</title>
+<style>
+:root {color-scheme:dark;font-family:"Atkinson Hyperlegible Next",system-ui,sans-serif;background:#19171a;color:#f7efdf}
+* {box-sizing:border-box}
+body {max-width:42rem;margin:clamp(2rem,10vh,7rem) auto;padding:0 1.25rem}
+h1 {font-size:clamp(3.2rem,12vw,6.4rem);letter-spacing:-.075em;line-height:1;margin:0}
+#track {font-size:1.15rem;min-height:1.6em;margin:.75rem 0 2rem;color:#f6dd8b}
+fieldset {border:0;border-top:1px solid #77716b;padding:1rem 0 1.4rem;margin:0;min-width:0}
+.row {display:flex;align-items:center;gap:1rem;margin-bottom:.8rem}
+strong {font-size:1.35rem;margin-right:auto}
+button {font:inherit;min-width:5.5em;padding:.45em .85em;border:1px solid;border-radius:2em;background:transparent;color:inherit;cursor:pointer}
+button[aria-pressed="true"] {background:#f6dd8b;color:#211609}
+.controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.4rem}
+label {display:flex;flex-direction:column;gap:.25rem;font-size:.87rem}
+input {width:100%;accent-color:#f6dd8b;margin:0}
+output {font-size:.78rem;color:#c9bfb1}
+#credits {font-size:.8rem;color:#c9bfb1}
+summary {cursor:pointer;margin:.8rem 0}
+.bands b {font-weight:400;color:#c9bfb1;float:right}
+.bands {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.cue {display:flex;align-items:center;gap:1rem;margin:1rem 0 2rem}
+a {color:inherit}
+select {font:inherit;width:100%}
+#track {margin-bottom:.6rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>AC Radio</h1><p id="track"></p>
+  <div class="cue"><button id="replay" type="button">Replay Jeffrey’s transition</button><a href="/ac-radio/transition.mp3" download="Jeffrey-to-Marimbaba.mp3">MP3</a></div>
+  <div id="channels"></div>
+  <fieldset aria-label="Guest crossfader"><div class="controls">
+    <label>KPBJ ↔ r8Dio<input id="crossfader" type="range" min="-1" max="1" value="0" step=".01"></label>
+    <label>Fade time<select id="fade"><option value=".1">Cut</option><option value="1" selected>1 second</option><option value="2">2 seconds</option><option value="4">4 seconds</option></select></label>
+  </div></fieldset>
+  <p id="credits"></p>
+</main>
+<template id="channel">
+<fieldset>
+  <div class="row"><strong></strong><output aria-live="polite"></output><button type="button" aria-pressed="false">Play</button></div>
+  <div class="controls">
+    <label>Volume<input class="volume" type="range" min="0" max="1" step=".01"></label>
+    <label>Stereo position<input class="pan" type="range" min="-1" max="1" step=".01"></label>
+  </div>
+  <details><summary>EQ</summary><div class="bands">
+    <label><span>Bass <b>0 dB</b></span><input class="bass" type="range" min="-18" max="9" step=".5" value="0"></label>
+    <label><span>Mid <b>0 dB</b></span><input class="mid" type="range" min="-18" max="9" step=".5" value="0"></label>
+    <label><span>Treble <b>0 dB</b></span><input class="treble" type="range" min="-18" max="9" step=".5" value="0"></label>
+  </div></details>
+</fieldset>
+</template>
+<script type="module">
+import { mixMP3 } from "/ac-radio/stream.mjs";
+let context;
+
+function channel(id, name, volume, pan) {
+  const row = document.querySelector("#channel").content.firstElementChild.cloneNode(true);
+  document.querySelector("#channels").append(row);
+  row.setAttribute("aria-label", name);
+  row.querySelector("strong").textContent = name;
+  const button = row.querySelector("button");
+  const status = row.querySelector("output");
+  const level = row.querySelector(".volume");
+  const position = row.querySelector(".pan");
+  level.value = volume;
+  position.value = pan;
+  const url = "/api/radio-live/" + id;
+  const audio = new Audio();
+  audio.preload = "none";
+  const bands = [...row.querySelectorAll(".bands input")];
+  let graph, request, clip, wanted = false, generation = 0, bus = 1, preview = false, resumeAfterPreview = false;
+  function controls() {
+    if (graph) {
+      graph.gain.gain.setTargetAtTime(Number(level.value), context.currentTime, .01);
+      bands.forEach((band, i) => graph.eq[i].gain.setTargetAtTime(Number(band.value), context.currentTime, .02));
+      graph.pan.pan.setTargetAtTime(Number(position.value), context.currentTime, .01);
+    }
+    audio.volume = Number(level.value) * bus;
+    for (const band of bands) {
+      const db = (Number(band.value) > 0 ? "+" : "") + band.value + " dB";
+      band.setAttribute("aria-valuetext", db);
+      band.parentElement.querySelector("b").textContent = db;
+    }
+    level.setAttribute("aria-valuetext", Math.round(level.value * 100) + "%");
+    const percent = Math.round(position.value * 100);
+    position.setAttribute("aria-valuetext", percent ? Math.abs(percent) + "% " + (percent < 0 ? "left" : "right") : "Center");
+  }
+  for (const control of [level, position, ...bands]) control.oninput = controls;
+  function setBus(value, seconds = 0) {
+    bus = value;
+    if (!graph) { controls(); return; }
+    const param = graph.bus.gain, now = context.currentTime;
+    if (typeof param.cancelAndHoldAtTime === "function") param.cancelAndHoldAtTime(now);
+    else {
+      const current = param.value;
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(current, now);
+    }
+    param.linearRampToValueAtTime(value, now + seconds);
+  }
+  function releaseNative() {
+    if (!audio.hasAttribute("src")) return;
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  function stop(message = "") {
+    wanted = false;
+    generation++;
+    request?.abort();
+    request = null;
+    if (clip) { clip.onended = null; clip.stop(); clip = null; }
+    const wasPreview = preview;
+    preview = false;
+    graph?.pan.disconnect();
+    graph = null;
+    releaseNative();
+    button.setAttribute("aria-pressed", "false");
+    button.textContent = "Play";
+    status.textContent = message;
+    if (wasPreview) update();
+  }
+  function openGraph() {
+    context ||= new AudioContext();
+    void context.resume().catch(() => {});
+    const gain = context.createGain(), fader = context.createGain(), pan = context.createStereoPanner();
+    fader.gain.value = bus;
+    const eq = [["lowshelf", 200], ["peaking", 1200], ["highshelf", 4800]].map(([type, hz]) => {
+      const filter = context.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = hz;
+      filter.Q.value = .8;
+      return filter;
+    });
+    eq[0].connect(eq[1]).connect(eq[2]).connect(gain).connect(fader).connect(pan).connect(context.destination);
+    graph = { input: eq[0], eq, gain, bus: fader, pan };
+    controls();
+  }
+  function joinMixer() {
+    if (!wanted || graph) return;
+    openGraph();
+    const input = graph.input;
+    request = new AbortController();
+    const attempt = generation;
+    let next = 0;
+    mixMP3(context, url, request.signal, (buffer, offset) => {
+      const now = context.currentTime;
+      if (context.state !== "running" || next > now + 2) return;
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(input);
+      if (next < now) next = now + .12;
+      source.start(next, offset);
+      if (audio.hasAttribute("src")) {
+        setTimeout(() => { if (attempt === generation) releaseNative(); }, (next - now) * 1000);
+      }
+      next += buffer.duration - offset;
+      status.textContent = "Live";
+    }).catch(error => {
+      if (attempt === generation) stop(error.message || "Stream unavailable");
+    });
+  }
+  function start(userGesture) {
+    const attempt = ++generation;
+    wanted = true;
+    button.textContent = "Stop";
+    button.setAttribute("aria-pressed", "true");
+    status.textContent = "Tuning…";
+    if (userGesture) return joinMixer();
+    // The browser may allow audible native autoplay before unlocking Web Audio.
+    audio.src = url;
+    audio.play().catch(error => {
+      if (attempt === generation && !graph) stop(error.name === "NotAllowedError" ? "" : "Stream unavailable");
+    });
+  }
+  async function replay() {
+    const resume = preview ? resumeAfterPreview : wanted;
+    stop();
+    preview = true;
+    resumeAfterPreview = resume;
+    wanted = true;
+    const attempt = generation;
+    openGraph();
+    status.textContent = "Cueing…";
+    button.textContent = "Stop";
+    button.setAttribute("aria-pressed", "true");
+    request = new AbortController();
+    try {
+      const response = await fetch("/ac-radio/transition.mp3", { signal: request.signal });
+      if (!response.ok) throw Error("Cue unavailable");
+      const buffer = await context.decodeAudioData(await response.arrayBuffer());
+      if (generation !== attempt) return;
+      clip = context.createBufferSource();
+      clip.buffer = buffer;
+      clip.connect(graph.input);
+      clip.onended = () => {
+        clip = null;
+        stop();
+        if (resume) start(true);
+      };
+      clip.start();
+      status.textContent = "Jeffrey · replay";
+      update();
+    } catch {
+      if (generation === attempt) stop("Cue unavailable");
+    }
+  }
+  button.onclick = () => wanted ? stop() : start(true);
+  audio.onplaying = () => { if (wanted && !graph) status.textContent = "Live"; };
+  audio.onwaiting = () => { if (wanted && !graph) status.textContent = "Buffering…"; };
+  audio.onended = audio.onerror = () => { if (wanted && !graph) stop("Stream interrupted"); };
+  controls();
+  return { start, joinMixer, setBus, replay, isPreview: () => preview };
+}
+const home = channel("ac", "AC Radio", .7, 0);
+const left = channel("kpbj", "KPBJ", .45, -.65);
+const right = channel("r8dio", "r8Dio", .45, .65);
+document.querySelector("#replay").onclick = () => home.replay();
+const crossfader = document.querySelector("#crossfader");
+function crossfade(seconds) {
+  const t = (Number(crossfader.value) + 1) / 2;
+  left.setBus(Math.cos(t * Math.PI / 2), seconds);
+  right.setBus(Math.sin(t * Math.PI / 2), seconds);
+  crossfader.setAttribute("aria-valuetext", Math.round((1 - t) * 100) + "% KPBJ, " + Math.round(t * 100) + "% r8Dio");
+}
+crossfade(0);
+crossfader.oninput = () => crossfade(Number(document.querySelector("#fade").value));
+// Bring an autoplaying home channel into the stereo graph on the first control gesture.
+document.addEventListener("pointerup", () => home.joinMixer());
+document.addEventListener("keydown", () => home.joinMixer());
+home.start(false);
+async function update() {
+  if (home.isPreview()) {
+    document.querySelector("#track").textContent = "Jeffrey → Marimbaba";
+    document.querySelector("#credits").textContent = "Jeffrey’s station ID over Marimbaba by Aesthetic Dot Computer.";
+    return;
+  }
+  try {
+    const response = await fetch("/api/ac-radio-now-playing", {signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw Error();
+    const s = await response.json();
+    if (home.isPreview()) return;
+    document.querySelector("#track").textContent = [s.title, s.artist].filter(Boolean).join(" · ");
+    document.querySelector("#credits").textContent = s.credits || "";
+  } catch {
+    document.querySelector("#track").textContent = "AC Radio is off air";
+    document.querySelector("#credits").textContent = "";
+  }
+}
+update();
+setInterval(update, 5000);
+</script>
+</body>
+</html>

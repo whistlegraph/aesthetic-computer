@@ -1,0 +1,22 @@
+[
+  {
+    "dj": "This is AC Radio, Aesthetic Computer. Up next, Marimbaba."
+  },
+  {
+    "track": "marimbaba",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 16
+    }
+  },
+  {
+    "track": "gundrumbasic"
+  },
+  {
+    "track": "wannadash"
+  }
+]
