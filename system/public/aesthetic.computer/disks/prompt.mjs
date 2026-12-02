@@ -2193,11 +2193,17 @@ async function route($, text) {
   }
 
   // 🕸️ Custom URL routing.
-  const destination = raxAddress(text);
-  if (destination) {
-    openRax(send, destination);
+  function enterRax(room) {
+    // The sheet covers this editor and returns to the same input.
+    input.clearUserText();
+    input.blank();
+    input.runnable = false;
+    openRax(send, room);
     return true;
   }
+
+  const destination = raxAddress(text);
+  if (destination) return enterRax(destination);
   if (slug.startsWith("/")) {
     jump(`${siteBase}${slug}`);
     return true;
@@ -2256,14 +2262,12 @@ async function route($, text) {
   } else if (slug === "rax" || slug === "dool") { // (dool: its name until 2026-11-18)
     // `rax <room>` (aesthetic.computer/rax~room) drops into that room.
     const room = /^[a-z0-9-]{1,32}$/.test(params[0] || "") ? params[0] : undefined;
-    openRax(send, raxAddress(params.join(" ")) || room);
-    return true;
+    return enterRax(raxAddress(params.join(" ")) || room);
   } else if (slug === "botbop") {
     // 🤖 rax's side-on arena (rax/bop.mjs); `botbop <name>`
     // (aesthetic.computer/botbop~name) is a room of its own.
     const name = /^[a-z0-9-]{1,24}$/.test(params[0] || "") ? params[0] : "";
-    openRax(send, name ? `botbop-${name}` : "botbop");
-    return true;
+    return enterRax(name ? `botbop-${name}` : "botbop");
   } else if (slug === "bills") {
     // 💸 Jump to billing dashboard
     jump(`https://bills.aesthetic.computer`);
@@ -6088,8 +6092,8 @@ function paint($) {
   const curtainIdle = theme === "default" && !$.system.prompt.input.canType &&
     !$.system.prompt.input.text;
   const nowCurtain = performance.now();
-  if (!curtainIdle || !showLoginCurtain || nowCurtain - lastCurtainPaint > 1000) fairyIdleSince = nowCurtain;
-  lastCurtainPaint = nowCurtain;
+  if (!curtainIdle || !showLoginCurtain) fairyIdleSince = null;
+  else fairyIdleSince ??= nowCurtain;
   const month = new Date().getMonth();
   const guideFlying = !caretAway && (month === 11 || month < 2) && curtainIdle && showLoginCurtain &&
     flairEnabled && nowCurtain - fairyIdleSince >= 12000 && screen.height >= 120;
@@ -6203,6 +6207,8 @@ function paint($) {
 
       if (cursorPos && cursorPos.x !== undefined && cursorPos.y !== undefined) {
         caretRect = { x: cursorPos.x, y: cursorPos.y, w: cursorPos.w, h: cursorPos.h, at: nowCurtain };
+        // Both the waiting caret and its flying fairy need the next sim to repaint.
+        curtainAnimating = !caretAway;
       }
       if (cursorPos && !guideFlying && !caretAway) {
         const isDark = $.dark;
@@ -6317,14 +6323,6 @@ function paint($) {
             ink(Math.round(150 + 105 * r), Math.round(150 + 105 * g), Math.round(150 + 105 * b), Math.round(220 * (1 - age / 1.4))).plot(Math.floor(d.x), Math.floor(d.y));
           }
         }
-        // The curtain animates on every display frame, in front or behind,
-        // so the caret's glint and fill always move smoothly at the display's
-        // rate (jeffrey, 2026-11-08: "always at 60fps animated smooth"). Asked
-        // from sim: a needsPaint made during paint is overruled by paint's
-        // own return.
-        curtainAnimating = true;
-
-
         // Reset to default layer
         $.layer(1);
       }
@@ -7789,7 +7787,7 @@ let caretRect = null; // Where the curtain caret was last drawn, for the focus b
 const caretBurst = [];
 let caretBurstAt = 0;
 let curtainPressAt = 0; // A press on the bare curtain, charging the caret.
-let fairyIdleSince = 0, lastCurtainPaint = -Infinity;
+let fairyIdleSince = null;
 let curtainAnimating = false; // The curtain caret drew this paint: keep frames coming.
 // 🖼️ The painting under the prompt, already veiled, kept between frames.
 // While you type nothing under the text moves, yet every frame used to wipe
@@ -9173,7 +9171,7 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
-  decemberBaby.rest({ send });
+  decemberBaby.rest(api);
   if (api?.send) raxBtn?.removeFromDom(api, "rax-entry");
   raxBtn = undefined;
   promptAway = true; // a word being drawn stays in the store for the way back

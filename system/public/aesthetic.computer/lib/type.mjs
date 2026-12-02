@@ -1723,6 +1723,8 @@ class TextInput {
   // Reset the user text after a message is complete.
   clearUserText() {
     this.#lastUserText = "";
+    this.#prehistory = undefined;
+    this.historyDepth = -1;
   }
 
   addUserText(txt) {
