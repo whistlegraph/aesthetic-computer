@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AC Radio</title>
+<title>RAX RADIO</title>
 <style>
 :root {color-scheme:dark;font-family:"Atkinson Hyperlegible Next",system-ui,sans-serif;background:#19171a;color:#f7efdf}
 * {box-sizing:border-box}
@@ -31,8 +31,8 @@ select {font:inherit;width:100%}
 </head>
 <body>
 <main>
-  <h1>AC Radio</h1><p id="track"></p>
-  <div class="cue"><button id="replay" type="button">Replay Jeffrey’s transition</button><a href="/ac-radio/transition.mp3" download="Jeffrey-to-Marimbaba.mp3">MP3</a></div>
+  <h1>RAX RADIO</h1><p id="track"></p>
+  <div class="cue"><button id="replay" type="button">Replay Jeffrey’s transition</button><a href="/rax-radio/transition.mp3" download="RAX-RADIO-Jeffrey-to-Marimbaba.mp3">MP3</a></div>
   <div id="channels"></div>
   <fieldset aria-label="Guest crossfader"><div class="controls">
     <label>KPBJ ↔ r8Dio<input id="crossfader" type="range" min="-1" max="1" value="0" step=".01"></label>
@@ -55,7 +55,7 @@ select {font:inherit;width:100%}
 </fieldset>
 </template>
 <script type="module">
-import { mixMP3 } from "/ac-radio/stream.mjs";
+import { mixMP3 } from "/rax-radio/stream.mjs";
 let context;
 
 function channel(id, name, volume, pan) {
@@ -74,6 +74,7 @@ function channel(id, name, volume, pan) {
   audio.preload = "none";
   const bands = [...row.querySelectorAll(".bands input")];
   let graph, request, clip, wanted = false, generation = 0, bus = 1, preview = false, resumeAfterPreview = false;
+  let retryTimer, retryMs = 700;
   function controls() {
     if (graph) {
       graph.gain.gain.setTargetAtTime(Number(level.value), context.currentTime, .01);
@@ -110,6 +111,7 @@ function channel(id, name, volume, pan) {
     audio.load();
   }
   function stop(message = "") {
+    clearTimeout(retryTimer); retryTimer = null; retryMs = 700;
     wanted = false;
     generation++;
     request?.abort();
@@ -124,6 +126,20 @@ function channel(id, name, volume, pan) {
     button.textContent = "Play";
     status.textContent = message;
     if (wasPreview) update();
+  }
+  function reconnect() {
+    if (!wanted || preview || retryTimer) return;
+    const attempt = generation, mixed = !!graph;
+    status.textContent = "Reconnecting…";
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (attempt !== generation || !wanted) return;
+      request?.abort();
+      graph?.pan.disconnect();
+      graph = null;
+      start(mixed);
+    }, retryMs);
+    retryMs = Math.min(8000, retryMs * 2);
   }
   function openGraph() {
     context ||= new AudioContext();
@@ -160,9 +176,10 @@ function channel(id, name, volume, pan) {
         setTimeout(() => { if (attempt === generation) releaseNative(); }, (next - now) * 1000);
       }
       next += buffer.duration - offset;
+      retryMs = 700;
       status.textContent = "Live";
     }).catch(error => {
-      if (attempt === generation) stop(error.message || "Stream unavailable");
+      if (attempt === generation) reconnect();
     });
   }
   function start(userGesture) {
@@ -175,7 +192,8 @@ function channel(id, name, volume, pan) {
     // The browser may allow audible native autoplay before unlocking Web Audio.
     audio.src = url;
     audio.play().catch(error => {
-      if (attempt === generation && !graph) stop(error.name === "NotAllowedError" ? "" : "Stream unavailable");
+      if (attempt !== generation || graph) return;
+      if (error.name === "NotAllowedError") stop(); else reconnect();
     });
   }
   async function replay() {
@@ -191,7 +209,7 @@ function channel(id, name, volume, pan) {
     button.setAttribute("aria-pressed", "true");
     request = new AbortController();
     try {
-      const response = await fetch("/ac-radio/transition.mp3", { signal: request.signal });
+      const response = await fetch("/rax-radio/transition.mp3", { signal: request.signal });
       if (!response.ok) throw Error("Cue unavailable");
       const buffer = await context.decodeAudioData(await response.arrayBuffer());
       if (generation !== attempt) return;
@@ -211,13 +229,13 @@ function channel(id, name, volume, pan) {
     }
   }
   button.onclick = () => wanted ? stop() : start(true);
-  audio.onplaying = () => { if (wanted && !graph) status.textContent = "Live"; };
+  audio.onplaying = () => { if (wanted && !graph) { retryMs = 700; status.textContent = "Live"; } };
   audio.onwaiting = () => { if (wanted && !graph) status.textContent = "Buffering…"; };
-  audio.onended = audio.onerror = () => { if (wanted && !graph) stop("Stream interrupted"); };
+  audio.onended = audio.onerror = () => { if (wanted && !graph && audio.hasAttribute("src")) reconnect(); };
   controls();
   return { start, joinMixer, setBus, replay, isPreview: () => preview };
 }
-const home = channel("ac", "AC Radio", .7, 0);
+const home = channel("rax", "RAX RADIO", .7, 0);
 const left = channel("kpbj", "KPBJ", .45, -.65);
 const right = channel("r8dio", "r8Dio", .45, .65);
 document.querySelector("#replay").onclick = () => home.replay();
@@ -241,14 +259,14 @@ async function update() {
     return;
   }
   try {
-    const response = await fetch("/api/ac-radio-now-playing", {signal:AbortSignal.timeout(4000)});
+    const response = await fetch("/api/rax-radio-now-playing", {signal:AbortSignal.timeout(4000)});
     if (!response.ok) throw Error();
     const s = await response.json();
     if (home.isPreview()) return;
     document.querySelector("#track").textContent = [s.title, s.artist].filter(Boolean).join(" · ");
     document.querySelector("#credits").textContent = s.credits || "";
   } catch {
-    document.querySelector("#track").textContent = "AC Radio is off air";
+    document.querySelector("#track").textContent = "RAX RADIO is off air";
     document.querySelector("#credits").textContent = "";
   }
 }

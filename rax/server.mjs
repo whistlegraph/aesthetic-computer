@@ -279,6 +279,7 @@ export function createRaxServer({
     url: new URL('/api/radio-live/ac', radioOrigin || 'http://127.0.0.1:8777'),
     listeners: new Set(), active: null,
   });
+  radioFeeds.set('/rax-radio.mp3', radioFeeds.get('/ac-radio.mp3'));
   function closeStation(feed) {
     feed.active?.abort();
     feed.active = null;

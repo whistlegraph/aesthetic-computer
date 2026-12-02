@@ -19,15 +19,25 @@ async function prepare() {
   const playlist = JSON.parse(readFileSync(process.argv[3] || here("./playlist.json"), "utf8"));
   const catalog = JSON.parse(readFileSync(here("../../system/public/pop.aesthetic.computer/releases/catalog.json"), "utf8"));
   if (!Array.isArray(playlist) || !playlist.length) throw new Error("Playlist is empty");
-  const program = playlist.map(({ track, dj, mix }) => {
-    if (typeof dj === "string" && dj.trim() && !track) return { title: "Jeffrey · Station ID", dj };
+  const program = playlist.map(({ track, dj, mix, delivery }) => {
+    if (typeof dj === "string" && dj.trim() && !track) {
+      if (delivery && delivery !== "shout") throw Error("Unknown DJ delivery: " + delivery);
+      return { title: "Jeffrey · Station ID", dj, delivery };
+    }
     const release = catalog.tracks.find((entry) => entry.slug === track);
     if (!release?.audio || dj !== undefined) throw new Error(`Invalid playlist entry: ${track}`);
     return { title: release.title, url: release.audio, artist: release.artist, credits: release.credits, mix };
   });
   mkdirSync(cache, { recursive: true });
   for (const item of program) {
-    const key = createHash("sha256").update(item.dj || item.url).digest("hex").slice(0, 24);
+    // The v4 model interprets inline performance tags. Repeat the direction
+    // per phrase so the track announcement keeps the energy of the call sign.
+    const shouted = item.delivery === "shout";
+    const spoken = shouted ? item.dj.match(/[^.!?]+[.!?]*/g)
+      .map(line => "[shouting excitedly] " + line.trim().toUpperCase()).join(" ") : item.dj;
+    const direction = shouted ? ["--style", "1", "--stability", "0", "--similarity", "0.9", "--speed", "1.06"] : ["--stability", "0.55"];
+    const seed = shouted ? JSON.stringify([spoken, direction]) : item.dj || item.url;
+    const key = createHash("sha256").update(seed).digest("hex").slice(0, 24);
     item.file = key + ".mp3";
     const target = join(cache, item.file);
     if (existsSync(target)) continue;
@@ -35,9 +45,9 @@ async function prepare() {
     if (item.dj) {
       const script = join(cache, key + ".txt");
       const voice = join(cache, key + "-voice.mp3");
-      writeFileSync(script, item.dj + "\n");
+      writeFileSync(script, spoken + "\n");
       const result = spawnSync(process.execPath, [here("../bin/say.mjs"), script, "--out", voice,
-        "--stability", "0.55"], { stdio: "inherit" });
+        ...direction, "--timestamps"], { stdio: "inherit" });
       if (result.error) throw result.error;
       if (result.status !== 0) throw new Error("Station ID synthesis failed");
       data = readFileSync(voice);
@@ -142,7 +152,10 @@ function serve() {
   const playerPath = here("../../system/public/ac-radio/index.html");
   const livePrefix = "/api/radio-live/";
   const server = createServer((req, res) => {
-    const path = new URL(req.url, "http://localhost").pathname;
+    const address = new URL(req.url, "http://localhost").pathname;
+    const path = address === "/rax-radio" ? "/ac-radio/" :
+      address.replace(/^\/rax-radio\//, "/ac-radio/").replace(/^\/api\/rax-radio-now-playing$/, "/api/ac-radio-now-playing")
+        .replace(/^\/api\/radio-live\/rax$/, "/api/radio-live/ac");
     const relay = path.startsWith(livePrefix) ? relays.get(path.slice(livePrefix.length)) : null;
     res.setHeader("Cache-Control", "no-store");
     if (!["GET", "HEAD"].includes(req.method)) {
@@ -152,7 +165,7 @@ function serve() {
     } else if (relay) {
       relay.listen(req, res);
     } else if (path === "/live.mp3" || path === "/api/radio-live/ac") {
-      res.writeHead(200, { "Content-Type": "audio/mpeg", "icy-name": "AC Radio" });
+      res.writeHead(200, { "Content-Type": "audio/mpeg", "icy-name": "RAX RADIO" });
       if (req.method === "HEAD") return res.end();
       res.flushHeaders();
       listeners.add(res);
@@ -161,7 +174,7 @@ function serve() {
       const now = playhead();
       const item = trackAt(now);
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
-        station: "AC Radio", title: item.title, artist: item.artist, credits: item.credits,
+        station: "RAX RADIO", title: item.title, artist: item.artist, credits: item.credits,
         elapsed: (now % duration - item.start) / 1000,
         duration: item.duration / 1000, levels: item.levels,
       }));
@@ -175,7 +188,7 @@ function serve() {
   const port = Number(process.env.AC_RADIO_PORT || 8777);
   server.listen(port, "127.0.0.1", () => {
     for (const relay of relays.values()) void relay.run();
-    console.log(`AC Radio · http://127.0.0.1:${port}/ac-radio/`);
+    console.log(`RAX RADIO · http://127.0.0.1:${port}/rax-radio/`);
   });
 }
 

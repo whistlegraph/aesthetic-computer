@@ -204,7 +204,7 @@ function holdGain(param, time) {
 }
 
 export const wristStations = [
-  { id: 'ac', label: 'AC Radio', url: new URL('./ac-radio.mp3', import.meta.url).href },
+  { id: 'ac', label: 'RAX RADIO', url: new URL('./rax-radio.mp3', import.meta.url).href },
   { id: 'kpbj', label: 'KPBJ', url: new URL('./kpbj.mp3', import.meta.url).href },
   { id: 'r8dio', label: 'r8Dio', url: new URL('./r8dio.mp3', import.meta.url).href },
 ];

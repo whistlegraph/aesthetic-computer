@@ -1,4 +1,4 @@
-// AC Radio — the station and spatial mixer.
+// RAX RADIO — the station and spatial mixer.
 export function boot({ jump }) {
-  jump("https://aesthetic.computer/ac-radio/");
+  jump("https://aesthetic.computer/rax-radio/");
 }
