@@ -42,12 +42,22 @@ export function createPairDesk() {
 
 // The FF1 embeds the primary world. Its second view opens another world socket
 // in the same room, with its own player identity and one physical pad per view.
-export const ff1Player = Array.from(globalThis.location?.ancestorOrigins || []).includes('http://127.0.0.1:8080');
+// FF OS 3.2 loads the artwork directly. Its boot playlist identifies the TV
+// using the console view flag. Older firmware embeds Rax in the local player.
+export const ff1Player = new URLSearchParams(globalThis.location?.search).get('console') === 'ff1'
+  || Array.from(globalThis.location?.ancestorOrigins || []).includes('http://127.0.0.1:8080');
 const secondFrame = ff1Player ? window.frameElement?.closest('iframe[data-rax-second-pad]') : null;
 export const secondPlayer = !!secondFrame;
 let primary = null, second = null;
 
 export const splitActive = () => secondPlayer || !!second;
+export const tvWindow = () => secondPlayer ? window.parent : window;
+export function splitSeats() {
+  if (!ff1Player || !splitActive()) return null;
+  const root = tvWindow();
+  if (!root.document.documentElement.classList.contains('rax-split') || root.document.documentElement.classList.contains('rax-second-alone')) return null;
+  return root.raxHudSeats ??= [null, null];
+}
 
 export function playerPads(pads) {
   if (secondPlayer) return Array.from(pads).filter(p => p?.index === Number(secondFrame.dataset.raxSecondPad));
@@ -67,6 +77,7 @@ export function updateSplit(pads, room) {
   const other = previousSecond || present.find(p => p.index !== primary);
   if (!other) {
     if (second) {
+      window.raxHudSeats = null;
       second.remove();
       second = null;
       document.documentElement.classList.remove('rax-split', 'rax-second-alone');

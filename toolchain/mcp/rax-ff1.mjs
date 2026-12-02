@@ -8,7 +8,10 @@ import { randomUUID } from "node:crypto";
 
 const exec = promisify(execFile);
 const name = process.env.RAX_FF1_DEVICE || "art-computer";
-const liveUrl = "https://rax.ac/";
+// FF OS keys the browser profile to the artwork. Keep it through boot and recast.
+const liveItemId = "adce2c44-d937-591b-8abb-ffcc641d37e8";
+const liveUrl = "https://rax.ac/?console=ff1";
+const isLive = source => source === liveUrl || source === "https://rax.ac/";
 
 async function device() {
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
@@ -41,14 +44,14 @@ export async function ff1Status() {
     const { message } = await request(selected, "/api/cast", { command: "checkStatus", request: {} });
     const source = message?.items?.[message.index ?? 0]?.source;
     let ff1Sessions;
-    if (source === liveUrl) {
+    if (isLive(source)) {
       // These are self-reported FF1 sessions. A playlist identifies the artwork;
       // multiple screens can run it, so never pick one as this device's account.
       const people = await fetch(new URL('people', liveUrl), { signal: AbortSignal.timeout(4000) })
         .then(r => r.ok ? r.json() : null).catch(() => null);
       ff1Sessions = Array.isArray(people?.ff1Sessions) ? people.ff1Sessions : null;
     }
-    return { ...summary, ff1Sessions, playingRax: source === liveUrl, playingDevelopment: Boolean(source && source === process.env.RAX_FF1_DEV_URL), renderStatus: message?.renderStatus, playlistId: message?.playlist?.id };
+    return { ...summary, ff1Sessions, playingRax: isLive(source), playingDevelopment: Boolean(source && source === process.env.RAX_FF1_DEV_URL), renderStatus: message?.renderStatus, playlistId: message?.playlist?.id };
   } catch (err) {
     return { ...summary, playbackError: err.message };
   }
@@ -70,7 +73,7 @@ export async function ff1Play({ atBoot = false, development = false } = {}) {
     const id = randomUUID();
     const playlist = {
       dpVersion: "1.1.0", id, title: "Rax", slug: "rax", created: new Date().toISOString(),
-      items: [{ id: randomUUID(), title: "Rax", source, license: "open", duration: 86400,
+      items: [{ id: development ? randomUUID() : liveItemId, title: "Rax", source, license: "open", duration: 86400,
         provenance: { type: "offChainURI" } }],
     };
     await writeFile(file, JSON.stringify(playlist), { mode: 0o600 });

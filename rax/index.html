@@ -15,6 +15,11 @@
   /* The room palette sets an inline body background. The second camera is drawn underneath this frame. */
   html.rax-camera-two, html.rax-camera-two body { background: transparent !important; }
   html.rax-split #game { width: var(--rax-divider, 50%); }
+  canvas[data-rax-status] { display: none; position: absolute; inset: 0 0 auto; z-index: 2; pointer-events: none; }
+  html.rax-split:not(.rax-second-alone) canvas[data-rax-status] { display: block; }
+  html.rax-split:not(.rax-second-alone) body > :is(#game, canvas[data-rax-display], iframe[data-rax-second-pad]) {
+    position: absolute; top: var(--rax-bar-height, 0px); height: calc(100% - var(--rax-bar-height, 0px));
+  }
   html.rax-second-alone #game { visibility: hidden; width: 1px; }
   html.rax-second-alone iframe[data-rax-second-pad] { left: 0; width: 100%; }
   iframe[data-rax-second-pad] { position: absolute; inset: 0 0 0 var(--rax-divider, 50%); width: calc(100% - var(--rax-divider, 50%)); height: 100%; border: 0; }

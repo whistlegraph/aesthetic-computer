@@ -46,6 +46,7 @@ try {
   await page.goto('http://127.0.0.1:8080/');
   const first = page.frames().find(f => f.parentFrame());
   await first.waitForFunction(() => window.rax?.state().you.seated && localStorage.getItem('rax-owner'));
+  assert.equal(await first.locator('#game').evaluate(c => c.width), 640);
   const owner = await first.evaluate(() => localStorage.getItem('rax-owner'));
   assert.equal(first.childFrames().length, 0);
   // A lower-numbered slot joining later must not take the running player's view.
@@ -61,6 +62,17 @@ try {
   assert.equal(await first.locator('[data-rax-display]').count(), 1);
   await second.waitForFunction(() => document.body.style.background && document.querySelector('#game').raxStats?.backend);
   assert.equal(await second.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)');
+  const bar = first.locator('canvas[data-rax-status]');
+  await bar.waitFor();
+  assert.equal(await bar.evaluate(c => c.clientWidth), 960);
+  assert.equal(await second.locator('canvas[data-rax-status]').count(), 0);
+  // Both sticks on player two's pad toggle both views and produce one chart.
+  await first.evaluate(() => { for (const b of [10, 11]) window.pads[0].buttons[b] = {pressed: true, value: 1}; });
+  const regions = () => document.querySelector('#game').raxStats?.hudRegions?.map(r => r.id);
+  await second.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'debug-chart'));
+  assert.ok((await first.evaluate(regions)).every(id => id !== 'debug-chart' && id !== 'clock'));
+  assert.ok(!(await second.evaluate(regions)).includes('clock'));
+  await first.evaluate(() => { for (const b of [10, 11]) window.pads[0].buttons[b] = {pressed: false, value: 0}; });
   for (const [frame, index] of [[first, 1], [second, 0]]) {
     for (const [action, duration] of [['shot', 85], ['zoom', 40], ['jump', 95], ['speed', 145]]) {
       assert.deepEqual(await frame.evaluate(kind => window.rax.rumble(kind), action), { ok: true });
@@ -86,6 +98,7 @@ try {
   await first.evaluate(() => { window.pads[1] = null; });
   await second.waitForFunction(() => document.getElementById('game').clientWidth === 960);
   assert.equal(await second.evaluate(() => window.rax.state().you.seated), true);
+  assert.equal(await bar.isVisible(), false);
   await first.evaluate(() => { window.pads[1] = window.testPad(1); });
   await second.waitForFunction(() => document.getElementById('game').clientWidth === 480);
   await first.evaluate(() => { window.pads[0] = null; });
@@ -96,6 +109,17 @@ try {
   await page.evaluate(() => { window.pads[0] = window.testPad(0); });
   await page.waitForFunction(() => window.rax?.state().you.seated);
   assert.equal(page.frames().length, 1);
+  // The native FF1 player opens the boot artwork directly, with a fresh profile.
+  const tv = await browser.newPage({ viewport: { width: 3840, height: 2160 } });
+  await tv.goto(`http://127.0.0.1:${app.server.address().port}/?console=ff1`);
+  await tv.waitForFunction(() => window.rax?.state().connected);
+  const dimensions = c => [c.width, c.height];
+  assert.deepEqual(await tv.locator('#game').evaluate(dimensions), [640, 360]);
+  await tv.evaluate(() => localStorage.setItem('ac-density', '5'));
+  await tv.reload();
+  await tv.waitForFunction(() => window.rax?.state().connected);
+  assert.deepEqual(await tv.locator('#game').evaluate(dimensions), [768, 432]);
+  await tv.close();
   assert.deepEqual(errors, []);
   console.log('FF1 split, independent controls and identities, unplug, and ordinary single view passed.');
 } finally {

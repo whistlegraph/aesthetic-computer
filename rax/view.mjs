@@ -3,7 +3,7 @@ import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './base
 import { createReleaseBadge, deploySteps } from './ac/lib/release-badge.mjs';
 import { ErrorCorrectLevel } from './qr.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
-import { ff1Player, secondPlayer } from './pair-desk.mjs';
+import { ff1Player, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
 import { wearAll, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
@@ -1948,10 +1948,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let saved;
     try { saved = parseFloat(localStorage.getItem('ac-density')); } catch {}
     if (Number.isFinite(saved) && saved > 0) return saved;
+    if (ff1Player) {
+      const tv = tvWindow();
+      return Math.max(0.5, Math.min(8, Math.min(tv.innerWidth, tv.innerHeight) / 360));
+    }
     return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1.875;
   };
   const frameChart = createFrameChart();
-  let lastChartFrame = null;
+  let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
   let panelTop = null;
@@ -3141,6 +3145,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!parked && !document.hidden) frameChart.sample(now);
     lastChartFrame = now;
     const topConnection = connection;
+    const seats = splitSeats(), side = Number(secondPlayer);
+    if (seats) seats[side] = { room: roomKey, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
+    const primaryHud = !seats || !secondPlayer || !seats[0]?.visible;
+    const roomHud = primaryHud || seats[0]?.room !== roomKey;
+
     if (spectator) connection = null;
     // The corner join code is retired for now: rax is joining the AC homepage.
     const cells = null;
@@ -3194,7 +3203,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ];
       return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
     })();
-    const clockBox = bare && !idleCamera ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
+    const clockBox = seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
     let captionText = (micCaption || '').trim().replace(/\s+/g, ' ').slice(-180);
     const captionLimit = Math.min(180, Math.floor((layoutWidth * 0.55) / hud.unit));
     while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
@@ -3596,6 +3605,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
+    if (seats) seats[side].quality = worldScale;
     lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, radio, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
@@ -5210,7 +5220,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               }
             }
           });
-          if (meter && !face && !bare && !scheme && !clockBox) { // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
+          if (meter && !face && !bare && !scheme && !clockBox && !seats) { // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
             // No face cam to sit under: shadowed text right-aligned under the QR, coloured by health.
             const ping = (connection?.label || '').toLowerCase();
             const bars = connection?.bars || 0;
@@ -5275,7 +5285,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       const m = model(({ rect: worldRect, text, handleText, small }) => {
         const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
-        const system = [...(charge && !clockBox ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
+        const system = [...(charge && !clockBox && !seats ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
         // 👥 Who else is here, small, after your handle: one by name, more by their number. (A list in the top corner until 2026-11-29: the foot of the screen is where you are, and who is with you.)
         const mineIs = self?.handle?.toLowerCase() || null, here = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mineIs : m.owner !== self?.owner));
         if (here.length) system.push([here.length === 1 ? `+ ${(here[0].handle ? `@${here[0].handle}` : here[0].name || 'guest').slice(0, 20)}` : `+ ${here.length} others`, THEME.dim]);
@@ -5765,6 +5775,102 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
+    function paintClock({ rect: worldRect, small }, pen, top) {
+      const rect = flip(worldRect), { unit } = hud, foot = top - 7 * unit;
+      for (const part of clockFace.line) {
+        if (part.t) {
+          const cx = pen + (smallWidth(part.t) / 2) * unit;
+          small(part.t, cx + unit, top - unit, 0.000002, unit, INK); small(part.t, cx, top, 0, unit, part.c);
+          pen += (smallWidth(part.t) + part.gap) * unit;
+        } else if (part.miniChart) {
+          rect(pen, foot, 0.000003, part.w * unit, 7 * unit, 0x1c222b);
+          frameChart.spark(part.w - 2, (i, ms, ink) => {
+            const h = Math.min(7, Math.max(1, Math.round(ms / (1000 / 60) * 3)));
+            rect(pen + i * unit, foot, 0, unit, h * unit, ink);
+          });
+          rect(pen + (part.w - 2) * unit, foot + 2 * unit, 0, 2 * unit, unit, PAPER);
+          pen += (part.w + part.gap) * unit;
+        } else if (part.stage) {
+          rect(pen, top - 9 * unit, 0.000003, part.w * unit, 12 * unit, 0x191320);
+          const label = deploySteps[part.stage - 1] || 'deploying';
+          small(label, pen + (2 + smallWidth(label) / 2) * unit, top + 2 * unit, 0, unit, 0xffd463);
+          deploySteps.forEach((_, i) => {
+            const active = 0xff004b | (Math.round(150 + 80 * Math.sin(now / 240)) << 8);
+            rect(pen + (2 + i * 9) * unit, top - 8 * unit, 0, 8 * unit, 2 * unit,
+              i < part.stage - 1 ? 0x75d3a9 : i === part.stage - 1 ? active : 0x49414f);
+          });
+          pen += (part.w + part.gap) * unit;
+        } else if (part.badge) {
+          // 🏷️ The build as a badge, as the prompt has it (prompt.mjs commitBtn, 2026-11-30, @jeffrey: "color the version string the same way … the nice badgy coloring"): a dark slip, and the hash's letters in a hue taken from its own first six hex digits, a bright sheen sweeping across them.
+          const v = part.badge, hex = v.replace(/[^0-9a-f]/gi, '').padEnd(6, '8').slice(0, 6), rgb0 = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)), most = Math.max(...rgb0, 1);
+          const base = rgb0.map((x) => 110 + Math.round((x / most) * 120)), tt = performance.now();
+          rect(pen - unit, top - 8 * unit, 0.000004, part.w * unit, 10 * unit, 0x28323c); rect(pen, top - 7 * unit, 0.000003, (part.w - 2) * unit, 8 * unit, 0x14191e);
+          const left = pen + unit, right = left + (part.w - 4) * unit;
+          drawReleaseBadge(v, commit, part.w - 4, tt, ch => smallWidth(ch) + 1, (ch, offset, ink, i) => {
+            const band = Math.pow(Math.max(0, Math.cos((i * 0.9 - tt / 160) * 0.5)), 6), shade = 0.7 + 0.3 * Math.sin(i * 1.7 + tt / 900);
+            const [r, g, b] = base.map((c) => Math.min(255, Math.round(c * shade + (255 - c * shade) * band)));
+            const cx = left + (offset + smallWidth(ch) / 2) * unit;
+            small(ch, cx + unit, top - unit, 0.000002, unit, INK, left, right);
+            small(ch, cx, top, 0, unit, ink ?? ((r << 16) | (g << 8) | b), left, right);
+          });
+          pen += (part.w + part.gap) * unit;
+        } else if (part.symbol) {
+          // 🔋🇺🇸 (A symbol stands where the letters do: a letter's top row is the one over `top`, so the battery and the flag, drawn in their own top seven rows, are put one up, on the digits' middle and not one row under it: 2026-11-29, @jeffrey: "the battery up top should be more vertically centered".)
+          const head = top + unit;
+          drawSymbol(rect, part.symbol, pen, head, unit, part.c ?? 0xffffff);
+          // 🔋 (A cell is as full as the machine's own: of its inside, six columns by five rows, as many columns from the left in its level's colour and the rest dark, so an empty one still reads as a cell; and while it charges, a white bolt over both.)
+          if (Number.isFinite(part.level)) {
+            const full = Math.max(1, Math.min(6, Math.round(6 * part.level)));
+            rect(pen + unit, head - 6 * unit, 0.000001, full * unit, 5 * unit, part.fill);
+            if (full < 6) rect(pen + (1 + full) * unit, head - 6 * unit, 0.000001, (6 - full) * unit, 5 * unit, 0x2c3040);
+            if (part.charging) symbolSquares('charge', 0xffffff, (c, r) => rect(pen + (1 + c) * unit, head - (r + 2) * unit, 0, unit, unit, 0xffffff));
+          }
+          pen += (part.w + part.gap) * unit;
+        } else if (part.link) {
+          const link = part.link;
+          rect(pen, foot, 0.000003, part.w * unit, 6 * unit, INK);
+          for (const [row, impairment] of [link.delay, link.uneven].entries()) {
+            const count = link.measured ? Math.round((1 - impairment) * part.w) : 0;
+            const y = foot + (4 - row * 3) * unit;
+            rect(pen, y, 0.000002, part.w * unit, 2 * unit, 0x343943);
+            if (count) rect(pen, y, 0, count * unit, 2 * unit,
+              impairment < .1 ? 0x75d3a9 : row ? 0x70bdea : 0xffbd73);
+          }
+          pen += (part.w + part.gap) * unit;
+        }
+      }
+    }
+    if (seats && !secondPlayer && (!statusCanvas || now - statusPaintAt >= 120)) {
+      statusPaintAt = now;
+      if (!statusCanvas) {
+        statusCanvas = document.createElement('canvas');
+        statusCanvas.dataset.raxStatus = '';
+        statusCanvas.setAttribute('role', 'img');
+        document.body.append(statusCanvas);
+      }
+      const scale = layoutWidth / Math.max(1, canvas.clientWidth);
+      const width = Math.round(innerWidth * scale);
+      const height = width < clockFace.wide + 125 ? 28 : 16;
+      if (statusCanvas.width !== width) statusCanvas.width = width;
+      if (statusCanvas.height !== height) statusCanvas.height = height;
+      statusCanvas.style.height = (height / scale) + 'px';
+      document.documentElement.style.setProperty('--rax-bar-height', (height / scale) + 'px');
+      const ctx = statusCanvas.getContext('2d');
+      ctx.fillStyle = '#141720';
+      ctx.fillRect(0, 0, width, height);
+      const leftRoom = seats[0]?.room || roomKey, rightRoom = seats[1]?.room;
+      const label = rightRoom && leftRoom !== rightRoom ? 'P1 ' + leftRoom + '   P2 ' + rightRoom : leftRoom;
+      const pen = Math.max(2, width - 6 - clockFace.wide);
+      statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.badge || '')].filter(Boolean).join(' '));
+      // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
+      model(painter => {
+        painter.small(label, 6 + smallWidth(label) / 2, -3, 0, 1, PAPER, 4, height > 16 ? width - 4 : pen - 3);
+        paintClock(painter, pen, 10 - height);
+      }, () => (x, y, _z, w, h, color) => {
+        ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
+        ctx.fillRect(Math.round(-x-w), Math.round(-y-h), w, h);
+      });
+    }
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
@@ -5772,7 +5878,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
       // 🦷 A boss's bar, at the top of the screen in the middle while it is out: its symbol, its name, and under them a bar cut in as many segments as it has stages. The stages already broken are dark, the one it is in is as full as the rounds it has left, the ones to come are full. White and blinking while nothing can hurt it.
-      if (!bare && boss && ENEMIES[boss.kind]) {
+      if (roomHud && !bare && boss && ENEMIES[boss.kind]) {
         const { unit } = hud, record = ENEMIES[boss.kind], n = record.stages?.length || 1, seg = 46, gap = 3, wide = n * seg + (n - 1) * gap, name = [{ text: record.name.toLowerCase(), color: 0xffe9a8 }];
         const at = hudPack.reserve('boss', 'tc', (wide + 4) * unit, 26 * unit);
         const m = model(({ rect: worldRect, text }) => {
@@ -5791,7 +5897,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         projector.overlay(m, W, H);
       }
-      if (enemiesLeft > 0 && !bare && !fallingNow && !prompt?.open) {
+      if (roomHud && enemiesLeft > 0 && !bare && !fallingNow && !prompt?.open) {
         const { unit } = hud, number = String(wave), left = enemiesLeft + ' left';
         const labelWidth = smallWidth('wave') + smallWidth(number) + smallWidth(left) + 8;
         const beat = waveScore?.gapTicks ? (waveTick - waveScore.tick) / waveScore.gapTicks : -1;
@@ -5836,77 +5942,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         projector.overlay(count, W, H);
       }
-      // 🕰️ …drawn: the corner's first line (clockFace), each part in its turn from the left.
       if (clockBox && !(wristRect && clockBox.x < wristRect.x + wristRect.w && clockBox.x + clockBox.w > wristRect.x &&
           clockBox.y < wristRect.y + wristRect.h && clockBox.y + clockBox.h > wristRect.y)) {
-        const { unit } = hud;
-        const m = model(({ rect: worldRect, small }) => {
-          const rect = flip(worldRect);
-          let pen = clockBox.x - W / 2;
-          const top = H / 2 - clockBox.y, foot = top - 7 * unit;
-          for (const part of clockFace.line) {
-            if (part.t) {
-              const cx = pen + (smallWidth(part.t) / 2) * unit;
-              small(part.t, cx + unit, top - unit, 0.000002, unit, INK); small(part.t, cx, top, 0, unit, part.c);
-              pen += (smallWidth(part.t) + part.gap) * unit;
-            } else if (part.miniChart) {
-              rect(pen, foot, 0.000003, part.w * unit, 7 * unit, 0x1c222b);
-              frameChart.spark(part.w - 2, (i, ms, ink) => {
-                const h = Math.min(7, Math.max(1, Math.round(ms / (1000 / 60) * 3)));
-                rect(pen + i * unit, foot, 0, unit, h * unit, ink);
-              });
-              rect(pen + (part.w - 2) * unit, foot + 2 * unit, 0, 2 * unit, unit, PAPER);
-              pen += (part.w + part.gap) * unit;
-            } else if (part.stage) {
-              rect(pen, top - 9 * unit, 0.000003, part.w * unit, 12 * unit, 0x191320);
-              const label = deploySteps[part.stage - 1] || 'deploying';
-              small(label, pen + (2 + smallWidth(label) / 2) * unit, top + 2 * unit, 0, unit, 0xffd463);
-              deploySteps.forEach((_, i) => {
-                const active = 0xff004b | (Math.round(150 + 80 * Math.sin(now / 240)) << 8);
-                rect(pen + (2 + i * 9) * unit, top - 8 * unit, 0, 8 * unit, 2 * unit,
-                  i < part.stage - 1 ? 0x75d3a9 : i === part.stage - 1 ? active : 0x49414f);
-              });
-              pen += (part.w + part.gap) * unit;
-            } else if (part.badge) {
-              // 🏷️ The build as a badge, as the prompt has it (prompt.mjs commitBtn, 2026-11-30, @jeffrey: "color the version string the same way … the nice badgy coloring"): a dark slip, and the hash's letters in a hue taken from its own first six hex digits, a bright sheen sweeping across them.
-              const v = part.badge, hex = v.replace(/[^0-9a-f]/gi, '').padEnd(6, '8').slice(0, 6), rgb0 = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)), most = Math.max(...rgb0, 1);
-              const base = rgb0.map((x) => 110 + Math.round((x / most) * 120)), tt = performance.now();
-              rect(pen - unit, top - 8 * unit, 0.000004, part.w * unit, 10 * unit, 0x28323c); rect(pen, top - 7 * unit, 0.000003, (part.w - 2) * unit, 8 * unit, 0x14191e);
-              const left = pen + unit, right = left + (part.w - 4) * unit;
-              drawReleaseBadge(v, commit, part.w - 4, tt, ch => smallWidth(ch) + 1, (ch, offset, ink, i) => {
-                const band = Math.pow(Math.max(0, Math.cos((i * 0.9 - tt / 160) * 0.5)), 6), shade = 0.7 + 0.3 * Math.sin(i * 1.7 + tt / 900);
-                const [r, g, b] = base.map((c) => Math.min(255, Math.round(c * shade + (255 - c * shade) * band)));
-                const cx = left + (offset + smallWidth(ch) / 2) * unit;
-                small(ch, cx + unit, top - unit, 0.000002, unit, INK, left, right);
-                small(ch, cx, top, 0, unit, ink ?? ((r << 16) | (g << 8) | b), left, right);
-              });
-              pen += (part.w + part.gap) * unit;
-            } else if (part.symbol) {
-              // 🔋🇺🇸 (A symbol stands where the letters do: a letter's top row is the one over `top`, so the battery and the flag, drawn in their own top seven rows, are put one up, on the digits' middle and not one row under it: 2026-11-29, @jeffrey: "the battery up top should be more vertically centered".)
-              const head = top + unit;
-              drawSymbol(rect, part.symbol, pen, head, unit, part.c ?? 0xffffff);
-              // 🔋 (A cell is as full as the machine's own: of its inside, six columns by five rows, as many columns from the left in its level's colour and the rest dark, so an empty one still reads as a cell; and while it charges, a white bolt over both.)
-              if (Number.isFinite(part.level)) {
-                const full = Math.max(1, Math.min(6, Math.round(6 * part.level)));
-                rect(pen + unit, head - 6 * unit, 0.000001, full * unit, 5 * unit, part.fill);
-                if (full < 6) rect(pen + (1 + full) * unit, head - 6 * unit, 0.000001, (6 - full) * unit, 5 * unit, 0x2c3040);
-                if (part.charging) symbolSquares('charge', 0xffffff, (c, r) => rect(pen + (1 + c) * unit, head - (r + 2) * unit, 0, unit, unit, 0xffffff));
-              }
-              pen += (part.w + part.gap) * unit;
-            } else if (part.link) {
-              const link = part.link;
-              rect(pen, foot, 0.000003, part.w * unit, 6 * unit, INK);
-              for (const [row, impairment] of [link.delay, link.uneven].entries()) {
-                const count = link.measured ? Math.round((1 - impairment) * part.w) : 0;
-                const y = foot + (4 - row * 3) * unit;
-                rect(pen, y, 0.000002, part.w * unit, 2 * unit, 0x343943);
-                if (count) rect(pen, y, 0, count * unit, 2 * unit,
-                  impairment < .1 ? 0x75d3a9 : row ? 0x70bdea : 0xffbd73);
-              }
-              pen += (part.w + part.gap) * unit;
-            }
-          }
-        });
+        const m = model(painter => paintClock(painter, clockBox.x - W / 2, H / 2 - clockBox.y));
         if (stats || drawWorldNames || markers.length) clockInk = hudBounds(m, W, H);
         projector.overlay(m, W, H);
       }
@@ -5979,15 +6017,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(m, W, H);
     }
-    if (stats) {
+    if (stats && (!seats || secondPlayer)) {
       const { unit } = hud, at = camera || me;
       const rows = [`under 60: ${Math.floor(below60Ms / 1000)}s`, `quality: ${Math.round(worldScale * 100)}%`];
-      if (topConnection?.snapshotAge != null) {
+      if (seats) {
+        rows.length = 0;
+        for (const [index, data] of seats.entries()) {
+          if (!data) continue;
+          const who = 'P' + (index + 1);
+          rows.push(who + ' ' + (data.link?.label || 'offline') + ' ' + Math.round(data.quality * 100) + '%');
+          if (data.physics) rows.push(who + ' ' + (data.physics.grounded ? 'ground ' : 'air ') + data.physics.speed.toFixed(1) + 'm/s');
+        }
+      } else if (topConnection?.snapshotAge != null) {
         rows.push(`echo jitter ${Math.round(topConnection.jitter)}ms`, `update jitter ${Math.round(topConnection.arrivalJitter)}ms`,
           `last update ${Math.round(topConnection.snapshotAge)}ms`, `queued ${topConnection.queued}B`);
       }
       if (debugRate !== null) rows.push(`sim ${debugRate}x`);
-      if (physicsDebug) {
+      if (physicsDebug && !seats) {
         const { grounded, speed, vy, hop } = physicsDebug;
         rows.push(`${grounded ? 'ground' : 'air'} ${speed.toFixed(1)}m/s`, `vert ${vy.toFixed(1)}m/s`);
         if (hop) rows.push(`hop ${hop.steps} ticks`, `gain ${hop.gain >= 0 ? '+' : ''}${hop.gain.toFixed(2)}m/s`);
@@ -6033,8 +6079,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const { unit } = hud;
       const safeX = promptX, safeY = promptY;
       const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
-      const label = [{ text: roomName || 'origin', color: THEME.text, gap: 0 }];
-      if (worldPosition) {
+      const label = seats ? [] : [{ text: roomName || 'origin', color: THEME.text, gap: 0 }];
+      if (worldPosition && (!seats || stats)) {
         label.push({ text: '@', color: THEME.dim, gap: 0 });
         for (const axis of ['x', 'y', 'z']) {
           if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
@@ -6042,7 +6088,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const labelW = smallSpanWidth(label, unit), hintOffset = labelW + 4 * unit;
-      const hint = input === 'touch' && !freeCursor ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : freeCursor ? '{esc} to prompt' : '{esc} to tap', THEME.dim);
+      const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : freeCursor ? '{esc} to prompt' : '{esc} to tap', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
       const sameLine = safeX + hintOffset + hintW + 2 * unit <= (clockBox?.x ?? W - safeX);
       cornerRows = hintW && !sameLine ? 2 : 1;
@@ -6059,7 +6105,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('prompt-button', m, W, H);
     }
-    if (incoming.length && !bare && !xr && !radial && !deckIn && !prompt?.open && !chat?.open) {
+    if (primaryHud && incoming.length && !bare && !xr && !radial && !deckIn && !prompt?.open && !chat?.open) {
       const { unit } = hud;
       const start = promptY + (cornerRows + buildLines.length) * 10 * unit + 2 * unit;
       const count = Math.min(incoming.length, W / unit < 400 || H / unit < 230 ? 1 : 3);
@@ -6160,7 +6206,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(m, W, H);
     }
     const occupiedRows = promptRows + buildLines.length + cornerRows;
-    if (devLog.length) {
+    if (primaryHud && devLog.length) {
       // A live feed: each step types in a character at a time with a block
       // cursor, its code and commands as sublines beneath it; the stack eases
       // upward as lines arrive and older rows fade into the room.
@@ -7191,7 +7237,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rows.forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && px(left + c, top - 1 - r, 1, 1, typeof color === 'function' ? color(r, c) : color)));
         };
         // The connection: four rising bars, its ping, and which server answers (its city, or its host).
-        const ping = clockBox ? '' : (connection?.label || '').toLowerCase(); // (with the time in the top right corner the connection is there too, on its line: clockFace)
+        const ping = seats || clockBox ? '' : (connection?.label || '').toLowerCase(); // (with the time in the top right corner the connection is there too, on its line: clockFace)
         if (ping) {
           const bars = connection?.bars || 0;
           const good = 0x3fb950, fair = 0xffe066, poor = 0xff6b6b;

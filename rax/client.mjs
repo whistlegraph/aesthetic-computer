@@ -46,7 +46,7 @@ import { TouchPad, touchButtons, bikeButtons, tapSteer, tapTurn, tapAngles } fro
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations } from './sfx.mjs';
 import { kick } from './rumble.mjs';
-import { createPairDesk, ff1Player, secondPlayer, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
+import { createPairDesk, ff1Player, secondPlayer, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -925,26 +925,31 @@ const deadlineKey = 'rax:debug-until';
 let debugUntil = 0, boxesUntil = 0;
 function readStats() {
   try {
-    statsShown = (localStorage.getItem(chartKey) ?? localStorage.getItem('rax-stats')) === '1';
-    const until = Number(localStorage.getItem(deadlineKey));
+    statsShown = (window.localStorage.getItem(chartKey) ?? window.localStorage.getItem('rax-stats')) === '1';
+    const until = Number(window.localStorage.getItem(deadlineKey));
     debugUntil = until || Date.now() + debugLifetime;
-    if (statsShown && !until) localStorage.setItem(deadlineKey, String(debugUntil));
+    if (statsShown && !until) window.localStorage.setItem(deadlineKey, String(debugUntil));
   } catch {}
 }
 function setStats(on) {
   statsShown = on;
   debugUntil = on ? Date.now() + debugLifetime : 0;
   try {
-    if (on) localStorage.setItem(deadlineKey, String(debugUntil));
-    else localStorage.removeItem(deadlineKey);
-    localStorage.setItem(chartKey, on ? '1' : '0');
+    if (on) window.localStorage.setItem(deadlineKey, String(debugUntil));
+    else window.localStorage.removeItem(deadlineKey);
+    window.localStorage.setItem(chartKey, on ? '1' : '0');
   } catch {}
 }
 readStats();
 addEventListener('storage', event => {
-  if (event.key === chartKey || event.key === null) readStats();
+  if (event.key === chartKey || event.key === deadlineKey || event.key === null) readStats();
 });
 function toggleStats() { setStats(!statsShown); }
+function setDebugBoxes(on) {
+  debugBoxes = on;
+  boxesUntil = on ? Date.now() + debugLifetime : 0;
+  if (ff1Player) tvWindow().raxBoxesUntil = boxesUntil;
+}
 let padSaid = null; // 🎮 { text, until }: the pad just touched, named for a few seconds
 const padsTold = new Set(); // 🎮 the pads the server has been told of, each once a page
 // 🔄 New code reaches a page that is up over the room (parked) too: it asks
@@ -3816,8 +3821,7 @@ document.addEventListener('keydown', (e) => {
   }
   // 🔲 ` in a game shows its hitboxes, whether or not the keys are engaged.
   if (scheme() && e.code === 'Backquote' && !e.repeat) {
-    debugBoxes = !debugBoxes;
-    boxesUntil = Date.now() + debugLifetime;
+    setDebugBoxes(!debugBoxes);
     e.preventDefault();
     return;
   }
@@ -4841,7 +4845,7 @@ const frames = frameGuard({
   shed() {
     const down = [];
     if (statsShown) { toggleStats(); down.push('the debugging layer'); }
-    if (debugBoxes) { debugBoxes = false; down.push('the hitboxes'); }
+    if (debugBoxes) { setDebugBoxes(false); down.push('the hitboxes'); }
     return down.join(' and ');
   },
   recovered({ what, error }) { if (what) trouble(`Rax turned off ${what}: it stopped the picture (${said(error)})`, { forMs: 9000 }); },
@@ -4859,7 +4863,8 @@ const frames = frameGuard({
 });
 function frame(now, xr) {
   if (statsShown && Date.now() >= debugUntil) setStats(false);
-  if (debugBoxes && Date.now() >= boxesUntil) debugBoxes = false;
+  if (ff1Player && tvWindow().raxBoxesUntil !== undefined) boxesUntil = tvWindow().raxBoxesUntil;
+  debugBoxes = boxesUntil > Date.now();
   bootMark('frame');
   // 🧊 A gap since the last frame, while someone is in the room looking.
   stalls.begin(now, !document.hidden && (document.hasFocus() || (ff1Player && canvas.clientWidth > 1)) && (hosted ? sheetShown : true) && !resting && !away, {
