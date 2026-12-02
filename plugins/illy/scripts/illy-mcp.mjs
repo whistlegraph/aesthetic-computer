@@ -12,7 +12,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import * as readline from "node:readline";
-import { resolveCredentials } from "../../../toolchain/vault/credentials.mjs";
+import { OPENAI_ACCOUNTS, resolveCredentials } from "../../../toolchain/vault/credentials.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = resolve(ROOT, "../..");
@@ -22,9 +22,22 @@ const CONTRACTS = JSON.parse(readFileSync(join(ROOT, "config/contracts.json"), "
 const CHECKS = JSON.parse(readFileSync(join(ROOT, "config/checks.json"), "utf8")).passes;
 const IMAGE_RE = /\.(png|jpe?g|webp|gif)$/i;
 
-function envValue(name) {
+// `account` picks one of the extra OpenAI keys (OPENAI_ACCOUNTS, e.g. sosoft);
+// "default" or empty is the ordinary OPENAI_API_KEY.
+function envValue(name, account = "default") {
+  if (name === "OPENAI_API_KEY" && account && account !== "default") {
+    const suffix = OPENAI_ACCOUNTS[account];
+    if (!suffix) throw new Error(`unknown OpenAI account: ${account} (try default, ${Object.keys(OPENAI_ACCOUNTS).join(", ")})`);
+    return resolveCredentials(`openai:${account}`).values?.[`OPENAI_API_KEY_${suffix}`] || null;
+  }
   const service = { OPENAI_API_KEY: "openai", FAL_KEY: "fal", OPENROUTER_API_KEY: "openrouter" }[name];
   return service ? resolveCredentials(service).values?.[name] || null : null;
+}
+
+function openaiAccount(args = {}) {
+  const account = String(args.account || process.env.ILLY_OPENAI_ACCOUNT || "default").trim().toLowerCase();
+  if (account !== "default" && !OPENAI_ACCOUNTS[account]) throw new Error(`unknown OpenAI account: ${account} (try default, ${Object.keys(OPENAI_ACCOUNTS).join(", ")})`);
+  return account;
 }
 
 function slugify(value) {
@@ -83,7 +96,8 @@ function supports(provider, model, mode, refCount) {
   return spec.maxReferences === undefined || refCount <= spec.maxReferences;
 }
 
-function selectProvider(pipeline, requested, modelRequested, mode, refCount) {
+function selectProvider(pipeline, requested, modelRequested, mode, refCount, account = "default") {
+  const credentialFor = (provider) => envValue(PROVIDERS[provider]?.credential, provider === "openai" ? account : "default");
   const candidates = requested && requested !== "auto" ? [requested] : pipeline.providerOrder;
   for (const provider of candidates) {
     const spec = PROVIDERS[provider];
@@ -93,9 +107,9 @@ function selectProvider(pipeline, requested, modelRequested, mode, refCount) {
       ? preferred
       : Object.keys(spec.models).find((candidate) => supports(provider, candidate, mode, refCount));
     if (!supports(provider, model, mode, refCount)) continue;
-    if (envValue(spec.credential)) return { provider, model };
+    if (credentialFor(provider)) return { provider, model };
   }
-  const detail = candidates.map((p) => `${p}:${envValue(PROVIDERS[p]?.credential) ? "credentialed" : "no credential"}`).join(", ");
+  const detail = candidates.map((p) => `${p}:${credentialFor(p) ? "credentialed" : "no credential"}`).join(", ");
   throw new Error(`no configured backend supports ${mode} with ${refCount} reference(s) (${detail})`);
 }
 
@@ -134,7 +148,8 @@ function buildPlan(args = {}) {
   const refs = collectRefs(targetDir, pipeline, args.references || []);
   for (const ref of refs) if (!existsSync(ref)) throw new Error(`reference not found: ${ref}`);
   const mode = refs.length ? "edit" : "generate";
-  const picked = selectProvider(pipeline, args.provider || "auto", args.model, mode, refs.length);
+  const account = openaiAccount(args);
+  const picked = selectProvider(pipeline, args.provider || "auto", args.model, mode, refs.length, account);
   const slug = slugify(args.slug || basename(targetDir));
   const variant = slugify(args.variant || pipeline.defaults?.variant || "v1");
   const outputTemplate = args.output || pipeline.outputTemplate;
@@ -145,7 +160,8 @@ function buildPlan(args = {}) {
     pipeline: pipelineName, pipelineFile, description: pipeline.description, targetDir,
     creativePrompt, prompt, promptPath, researchPath, contracts: contracts.ids,
     promptHash: createHash("sha256").update(prompt).digest("hex"), refs, mode,
-    provider: picked.provider, model: picked.model, size, quality, slug, variant, output,
+    provider: picked.provider, model: picked.model, ...(picked.provider === "openai" ? { account } : {}),
+    size, quality, slug, variant, output,
     stages: pipeline.stages, frame: pipeline.frame || null, force: args.force === true,
   };
 }
@@ -164,7 +180,7 @@ async function fetchRetry(url, options, attempts = 4) {
 }
 
 async function openaiGenerate(plan, destination) {
-  const key = envValue("OPENAI_API_KEY");
+  const key = envValue("OPENAI_API_KEY", plan.account || "default");
   let res;
   if (plan.mode === "edit") {
     const form = new FormData();
@@ -292,7 +308,7 @@ function archiveExisting(output) {
 function writeProvenance(plan, extra = {}) {
   const meta = {
     schema: "illy/v1", createdAt: new Date().toISOString(), pipeline: plan.pipeline,
-    provider: plan.provider, model: plan.model, mode: plan.mode, size: plan.size,
+    provider: plan.provider, ...(plan.account ? { account: plan.account } : {}), model: plan.model, mode: plan.mode, size: plan.size,
     quality: plan.quality, output: plan.output, promptPath: plan.promptPath, researchPath: plan.researchPath || null,
     promptHash: plan.promptHash, references: plan.refs, contracts: plan.contracts || [],
     stages: plan.stages, ...extra,
@@ -419,7 +435,9 @@ const commonProperties = {
   pipelineFile: { type: "string", description: "Optional JSON file containing {pipeline:{...}} or {pipelines:{name:{...}}}." }, targetDir: { type: "string" },
   prompt: { type: "string" }, promptFile: { type: "string" }, references: { type: "array", items: { type: "string" } },
   contracts: { type: "array", items: { type: "string" }, description: `Additional prompt contracts: ${Object.keys(CONTRACTS).join(", ")}. Pipeline contracts always apply.` },
-  provider: { type: "string", description: "auto, openai, fal, or openrouter" }, model: { type: "string" }, output: { type: "string" },
+  provider: { type: "string", description: "auto, openai, fal, or openrouter" },
+  account: { type: "string", description: `OpenAI billing account: default or ${Object.keys(OPENAI_ACCOUNTS).join(", ")}. Defaults to ILLY_OPENAI_ACCOUNT, else default.` },
+  model: { type: "string" }, output: { type: "string" },
   slug: { type: "string" }, variant: { type: "string" }, size: { type: "string" }, quality: { type: "string" }, force: { type: "boolean" },
 };
 
@@ -435,7 +453,11 @@ const TOOLS = [
 ];
 
 async function callTool(name, args = {}) {
-  if (name === "illy_backends") return Object.fromEntries(Object.entries(PROVIDERS).map(([id, provider]) => [id, { label: provider.label, credential: provider.credential, available: !!envValue(provider.credential), models: provider.models }]));
+  if (name === "illy_backends") return Object.fromEntries(Object.entries(PROVIDERS).map(([id, provider]) => [id, {
+    label: provider.label, credential: provider.credential, available: !!envValue(provider.credential),
+    ...(id === "openai" ? { accounts: Object.fromEntries(["default", ...Object.keys(OPENAI_ACCOUNTS)].map((a) => [a, !!envValue(provider.credential, a)])) } : {}),
+    models: provider.models,
+  }]));
   if (name === "illy_pipelines") return PIPELINES;
   if (name === "illy_contracts") return CONTRACTS;
   if (name === "illy_plan") return buildPlan(args);

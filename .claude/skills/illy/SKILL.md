@@ -31,6 +31,6 @@ Action, transformation, POV, and moving-platform motion shots use
 their SHOTS entry. The shared motion pipeline rejects an incomplete extreme
 contract before paid generation.
 
-Prefer an explicitly requested provider/model. Otherwise use the configured pipeline order. Never silently switch providers after a paid request fails. OpenAI is the established multi-reference route; fal.ai exposes model-shopping and specialized endpoints. Credentials resolve from the environment or the existing vault file and must never be printed.
+Prefer an explicitly requested provider/model. Otherwise use the configured pipeline order. Never silently switch providers after a paid request fails. OpenAI is the established multi-reference route; fal.ai exposes model-shopping and specialized endpoints. Credentials resolve from the environment or the existing vault file and must never be printed. OpenAI has more than one billing account: pass `account: "sosoft"` (or set `ILLY_OPENAI_ACCOUNT`) to bill the sosoft key instead of the default; `illy_backends` lists which accounts are available, and provenance records the account used.
 
 For new adapters or custom stages, read `plugins/illy/skills/illy/references/pipeline-contract.md`. Keep shared presets in `plugins/illy/config/`; pass `pipelineFile` for a production-local pipeline.

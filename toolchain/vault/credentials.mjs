@@ -9,6 +9,9 @@ import { parseEnv } from "node:util";
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const INSTAGRAM_ACCOUNTS = { oskiewar: "OSKIEWAR", whistlegraph: "WHISTLEGRAPH", aesthetic: "AESTHETIC", menuband: "MENUBAND" };
 export const X_ACCOUNTS = { promptdotac: "PROMPTDOTAC", whistlegraph: "WHISTLEGRAPH" };
+// Extra OpenAI keys beside the default OPENAI_API_KEY, each its own billing
+// account: `openai:<account>` resolves OPENAI_API_KEY_<SUFFIX>.
+export const OPENAI_ACCOUNTS = { sosoft: "SOSOFT" };
 const SERVICES = {
   cloudflare: {
     files: ["cloudflare.env", "cloudflare/.env", "feed/.env", "lith/.env", ".env",
@@ -54,6 +57,10 @@ const SERVICES = {
     files: [`${account}/instagram.env`],
     optionalKeys: ["ENDPOINT", "BUCKET", "KEY", "SECRET"].map(key => `${prefix}_SPACES_${key}`),
     variants: [{ auth: "access-token", keys: [`${prefix}_IG_USER_ID`, `${prefix}_IG_TOKEN`] }],
+  }])),
+  ...Object.fromEntries(Object.entries(OPENAI_ACCOUNTS).map(([account, suffix]) => [`openai:${account}`, {
+    files: ["openai.env", "openai/.env", ".devcontainer/envs/devcontainer.env"],
+    variants: [{ auth: "api-key", keys: [`OPENAI_API_KEY_${suffix}`] }],
   }])),
   ...Object.fromEntries(Object.entries(X_ACCOUNTS).map(([account, prefix]) => [`x:${account}`, {
     files: [`${account}/x.env`],
