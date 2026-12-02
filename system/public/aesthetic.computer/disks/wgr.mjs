@@ -106,7 +106,8 @@ function paint($) {
   frame.reset();
   frame.clear(...bg);
   drawStrokes(pen);
-  if (mode !== "practice") {
+  // A take keeps its picture clean: the tape is the reel, and `video` has its own bar.
+  if (mode === "replay") {
     frame.ink(0, 0, 0);
     frame.box(0, 0, screen.width, 3);
     frame.ink(255, 0, 0);
@@ -198,7 +199,8 @@ function act($) {
   const { event: e, pen, pens, rec, num } = $;
   if (rec.printProgress > 0 || mode === "replay") return; // Rendering, or watching.
 
-  if (e.is("microphone-connect:success")) rec.rolling("video");
+  if (e.is("microphone-connect:success"))
+    rec.rolling({ type: "video", pieceName: "wgr", pieceParams: `record~${duration}`, intendedDuration: duration, cleanMode: true });
   if (e.is("microphone-connect:failure")) console.warn("🎤 Microphone refused.");
   if (mode === "record" && !rec.recording) return; // Nothing before the take.
 

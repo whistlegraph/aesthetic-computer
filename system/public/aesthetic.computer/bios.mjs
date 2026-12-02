@@ -22260,7 +22260,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             );
             capCtx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
             capCtx.drawImage(gpuFrameCanvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
-            capCtx.drawImage(overlayCan, 0, 0);
+            if (!window.currentRecordingOptions?.cleanMode) capCtx.drawImage(overlayCan, 0, 0);
             frameDataWithHUD = capCtx.getImageData(
               0,
               0,
