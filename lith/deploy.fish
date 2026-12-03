@@ -111,6 +111,16 @@ set -g DEPLOY_MARKS
 function deploy_mark
     set -ga DEPLOY_MARKS (perl -MTime::HiRes=time -e 'printf "%d", time*1000')
 end
+# 🔌 One SSH connection for the whole deploy: every ssh and scp below (and in
+# the products helper) rides it, ~50 ms a call instead of ~450 ms for a new
+# handshake. Closed on exit (cleanup_release).
+set -g DEPLOY_SSH_SOCK /tmp/acd-%C
+function ssh --wraps ssh
+    command ssh -o ControlMaster=auto -o ControlPath=$DEPLOY_SSH_SOCK -o ControlPersist=120 $argv
+end
+function scp --wraps scp
+    command scp -o ControlMaster=auto -o ControlPath=$DEPLOY_SSH_SOCK -o ControlPersist=120 $argv
+end
 function cleanup_release --on-event fish_exit
     if string match -qr '^/run/ac-deploy/notice\.[a-zA-Z0-9]+$' -- "$DEPLOY_NOTICE"
         ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$DEPLOY_NOTICE' '$DEPLOY_NOTICE.subject'"
@@ -118,6 +128,7 @@ function cleanup_release --on-event fish_exit
     if string match -qr '^/run/ac-deploy/claim\.[a-zA-Z0-9]+$' -- "$DEPLOY_CLAIM"
         ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$DEPLOY_CLAIM'"
     end
+    command ssh -o ControlPath=$DEPLOY_SSH_SOCK -O exit "$LITH_USER@$TARGET_HOST" 2>/dev/null
     if test -n "$DECRYPTED_KEY"; and test -f $DECRYPTED_KEY
         rm -f $DECRYPTED_KEY
     end
@@ -212,15 +223,28 @@ echo -e "$GREEN-> Connected to $TARGET_HOST.$NC"
 # resets the checkout and restarts lith in the middle of this deploy. The same
 # call notes what lith is on now, the rollback point (PREVIOUS_HEAD below),
 # and the last commit a full deploy shipped (.git/ac-deployed).
-set -l CLAIM_INFO (ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /run/ac-deploy && find /run/ac-deploy -name 'claim.*' -mmin +15 -delete && f=\$(mktemp /run/ac-deploy/claim.XXXXXXXX) && chmod 644 \"\$f\" && echo \"\$f\" && git -C $REMOTE_DIR rev-parse HEAD && (cat $REMOTE_DIR/.git/ac-deployed 2>/dev/null || echo none)")
+set -l CLAIM_INFO (ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /run/ac-deploy && find /run/ac-deploy -name 'claim.*' -mmin +15 -delete && f=\$(mktemp /run/ac-deploy/claim.XXXXXXXX) && chmod 644 \"\$f\" && echo \"\$f\" && git -C $REMOTE_DIR rev-parse HEAD && (cat $REMOTE_DIR/.git/ac-deployed 2>/dev/null || echo none) && (sha256sum $REMOTE_DIR/system/.env 2>/dev/null | cut -c1-64 || echo none)")
 set DEPLOY_CLAIM $CLAIM_INFO[1]
 set -g HEAD_AT_CLAIM $CLAIM_INFO[2]
 set -g LAST_DEPLOYED $CLAIM_INFO[3]
+# ⏩ The env lith runs with is byte for byte this one: nothing to check or upload.
+set -g ENV_SAME false
+if test "$UPLOAD_ENV" = true; and test -f "$SERVICE_ENV"; and test "$CLAIM_INFO[4]" = (shasum -a 256 "$SERVICE_ENV" | cut -c1-64)
+    set ENV_SAME true
+    echo -e "$GREEN   environment unchanged on $TARGET_HOST — not checked or uploaded$NC"
+end
 
 # Deploy from pushed git state only. This avoids production drift from local rsync overlays.
 echo -e "$GREEN-> Verifying origin/$TARGET_BRANCH...$NC"
-git -C $REPO_ROOT fetch origin $TARGET_BRANCH --quiet
-set ORIGIN_HEAD (git -C $REPO_ROOT rev-parse origin/$TARGET_BRANCH)
+# ⏩ Ask the knot which commit it holds (one round trip); fetch only when this
+# checkout does not have it yet (after our own push it always does).
+set ORIGIN_HEAD (git -C $REPO_ROOT ls-remote origin refs/heads/$TARGET_BRANCH | string split -f1 \t)
+if string match -qr '^[a-f0-9]{40}$' -- "$ORIGIN_HEAD"; and git -C $REPO_ROOT cat-file -e "$ORIGIN_HEAD^{commit}" 2>/dev/null
+    git -C $REPO_ROOT update-ref refs/remotes/origin/$TARGET_BRANCH $ORIGIN_HEAD
+else
+    git -C $REPO_ROOT fetch origin $TARGET_BRANCH --quiet
+    set ORIGIN_HEAD (git -C $REPO_ROOT rev-parse origin/$TARGET_BRANCH)
+end
 
 # A feature branch must carry the current production routes and assets. An old
 # branch deployment previously removed mime.ac and served the AC prompt there.
@@ -251,7 +275,7 @@ end
 # Note: lith.service reads EnvironmentFile=/opt/ac/system/.env, so the canonical
 # vault source lives at aesthetic-computer-vault/lith/.env and is uploaded into
 # system/.env on the remote host.
-if test $UPLOAD_ENV = true
+if test $UPLOAD_ENV = true; and test $ENV_SAME = false
     # The env is the one thing a deploy ships without ever trying it first, and
     # on 2026-08-09 a stale MongoDB password rode one up and took every
     # database-backed endpoint down for fourteen hours. Try the credential from
@@ -435,7 +459,9 @@ sh xbox/tools/precompress-live.sh"
 end
 
 # Upload only the environment that passed preflight before the source cutover.
-if test "$UPLOAD_ENV" = true
+if test "$UPLOAD_ENV" = true; and test $ENV_SAME = true
+    echo -e "$GREEN-> Environment unchanged — not uploaded.$NC"
+else if test "$UPLOAD_ENV" = true
     echo -e "$GREEN-> Uploading environment...$NC"
     scp -i $SSH_KEY $SERVICE_ENV $LITH_USER@$TARGET_HOST:$REMOTE_DIR/system/.env; or exit 1
 else
@@ -480,55 +506,62 @@ else cd $REMOTE_DIR/lith && npm install --omit=dev && cd $REMOTE_DIR/system && n
 # its first lines, and each of those becomes a `command not found` on lith.
 # Keep only well-formed KEY=VALUE lines — the whole line is preserved, so
 # values containing `=` or spaces survive intact.
-set SPACES_ENV_SRC "$VAULT_DIR/spaces/.env"
-set SPACES_ENV_GPG "$VAULT_DIR/spaces/.env.gpg"
-set TMP_SPACES (mktemp)
-set SPACES_READY false
-if test -f $SPACES_ENV_SRC
-    grep -E '^[A-Za-z_][A-Za-z0-9_]*=' $SPACES_ENV_SRC >$TMP_SPACES
-    set SPACES_READY true
-else if test -f $SPACES_ENV_GPG
-    # gpg waits forever for a passphrase the agent has not cached — that held
-    # deploys for ten minutes at a time. The Spaces env is optional, so hand
-    # gpg the passphrase the slab daemon already gave us when there is one,
-    # and bound the wait either way.
-    # The bounded decrypt runs under sh: when `timeout` kills a hung gpg,
-    # fish 4 panics on the signal status of a pipeline member ("Unsupported
-    # status value", src/proc.rs) and takes the whole deploy with it. sh
-    # absorbs that and hands fish a plain exit code.
-    set -l bounded ""
-    if command -q timeout
-        set bounded "timeout 20"
-    else if command -q gtimeout
-        set bounded "gtimeout 20"
-    end
-    if test -n "$passphrase"
-        echo -n "$passphrase" | sh -c "$bounded gpg --batch --pinentry-mode loopback --passphrase-fd 0 -d \"\$1\" 2>/dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*='" sh $SPACES_ENV_GPG >$TMP_SPACES
-    else
-        sh -c "$bounded gpg --batch --pinentry-mode loopback -d \"\$1\" 2>/dev/null </dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*='" sh $SPACES_ENV_GPG >$TMP_SPACES
-    end
-    if test -s $TMP_SPACES
-        set SPACES_READY true
-    else
-        echo -e "$YELLOW   Spaces env not decrypted (no cached passphrase) — building without S3 sync.$NC"
-    end
-end
-
-# Aesel is not packed here. It releases on its own clock with `ac-deploy
-# aesel`, which packs aesel/ from the knot's main in a scratch directory on
-# this box and swaps the tarball and manifest in, so a site deploy never
-# re-releases Aesel and an Aesel release never moves this checkout. The
-# served aesel.tar.gz and aesel.json are untracked and survive the reset above.
-
-echo -e "$GREEN-> Refreshing notepat.com.amxd build stream...$NC"
-if test $SPACES_READY = true
-    scp -i $SSH_KEY -q $TMP_SPACES $LITH_USER@$TARGET_HOST:/tmp/notepat-spaces.env
-    ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR && set -a && . /tmp/notepat-spaces.env && set +a && node ac-m4l/build-notepat.mjs --if-stale --sync-spaces; rc=\$?; rm -f /tmp/notepat-spaces.env; exit \$rc"
+# ⏩ The amxd is built only from these (ac-m4l/build-notepat.mjs INPUT_PATHS):
+# none changed since the commit lith was serving, nothing to decrypt or check.
+set -l AMXD_INPUTS system/public/aesthetic.computer/disks/notepat-remote.mjs system/public/aesthetic.computer/bios.mjs system/public/aesthetic.computer/lib/ oven/bundler.mjs ac-m4l/build-notepat.mjs
+if git -C "$REPO_ROOT" diff --quiet "$PREVIOUS_HEAD" "$ORIGIN_HEAD" -- $AMXD_INPUTS 2>/dev/null; and test "$PREVIOUS_HEAD" != "$ORIGIN_HEAD"
+    echo -e "$GREEN-> notepat.com.amxd inputs unchanged since "(string sub -l 10 -- $PREVIOUS_HEAD)" — skipped$NC"
 else
-    echo -e "$YELLOW   spaces creds unavailable — building without S3 sync.$NC"
-    ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR && node ac-m4l/build-notepat.mjs --if-stale"
+    set SPACES_ENV_SRC "$VAULT_DIR/spaces/.env"
+    set SPACES_ENV_GPG "$VAULT_DIR/spaces/.env.gpg"
+    set TMP_SPACES (mktemp)
+    set SPACES_READY false
+    if test -f $SPACES_ENV_SRC
+        grep -E '^[A-Za-z_][A-Za-z0-9_]*=' $SPACES_ENV_SRC >$TMP_SPACES
+        set SPACES_READY true
+    else if test -f $SPACES_ENV_GPG
+        # gpg waits forever for a passphrase the agent has not cached — that held
+        # deploys for ten minutes at a time. The Spaces env is optional, so hand
+        # gpg the passphrase the slab daemon already gave us when there is one,
+        # and bound the wait either way.
+        # The bounded decrypt runs under sh: when `timeout` kills a hung gpg,
+        # fish 4 panics on the signal status of a pipeline member ("Unsupported
+        # status value", src/proc.rs) and takes the whole deploy with it. sh
+        # absorbs that and hands fish a plain exit code.
+        set -l bounded ""
+        if command -q timeout
+            set bounded "timeout 20"
+        else if command -q gtimeout
+            set bounded "gtimeout 20"
+        end
+        if test -n "$passphrase"
+            echo -n "$passphrase" | sh -c "$bounded gpg --batch --pinentry-mode loopback --passphrase-fd 0 -d \"\$1\" 2>/dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*='" sh $SPACES_ENV_GPG >$TMP_SPACES
+        else
+            sh -c "$bounded gpg --batch --pinentry-mode loopback -d \"\$1\" 2>/dev/null </dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*='" sh $SPACES_ENV_GPG >$TMP_SPACES
+        end
+        if test -s $TMP_SPACES
+            set SPACES_READY true
+        else
+            echo -e "$YELLOW   Spaces env not decrypted (no cached passphrase) — building without S3 sync.$NC"
+        end
+    end
+
+    # Aesel is not packed here. It releases on its own clock with `ac-deploy
+    # aesel`, which packs aesel/ from the knot's main in a scratch directory on
+    # this box and swaps the tarball and manifest in, so a site deploy never
+    # re-releases Aesel and an Aesel release never moves this checkout. The
+    # served aesel.tar.gz and aesel.json are untracked and survive the reset above.
+
+    echo -e "$GREEN-> Refreshing notepat.com.amxd build stream...$NC"
+    if test $SPACES_READY = true
+        scp -i $SSH_KEY -q $TMP_SPACES $LITH_USER@$TARGET_HOST:/tmp/notepat-spaces.env
+        ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR && set -a && . /tmp/notepat-spaces.env && set +a && node ac-m4l/build-notepat.mjs --if-stale --sync-spaces; rc=\$?; rm -f /tmp/notepat-spaces.env; exit \$rc"
+    else
+        echo -e "$YELLOW   spaces creds unavailable — building without S3 sync.$NC"
+        ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR && node ac-m4l/build-notepat.mjs --if-stale"
+    end
+    rm -f $TMP_SPACES
 end
-rm -f $TMP_SPACES
 
 # Install service file + Caddy config from the deployed checkout
 # systemctl reload uses --force, rebuilding TLS listeners even for identical
@@ -536,8 +569,18 @@ rm -f $TMP_SPACES
 # unchanged config. Certificate-only rotations still need an explicit --force.
 deploy_mark # restarting
 echo -e "$GREEN-> Updating service + Caddy config...$NC"
+# ⏩ Every file this installs is already installed as it is: nothing to do.
 ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "\
-echo 4 > '$DEPLOY_NOTICE' && cp $REMOTE_DIR/lith/lith.service /etc/systemd/system/lith.service && \
+echo 4 > '$DEPLOY_NOTICE' && \
+if cmp -s $REMOTE_DIR/lith/lith.service /etc/systemd/system/lith.service && \
+   cmp -s $REMOTE_DIR/lith/lith-mail.service /etc/systemd/system/lith-mail.service && \
+   cmp -s $REMOTE_DIR/lith/rax-builder.service /etc/systemd/system/rax-builder.service && \
+   cmp -s $REMOTE_DIR/lith/lith-mail-renew.sh /etc/letsencrypt/renewal-hooks/deploy/lith-mail.sh && \
+   cmp -s $REMOTE_DIR/lith/Caddyfile /etc/caddy/Caddyfile && \
+   [ -f /var/lib/aesthetic-computer/gym.anthonyzollo.com/index.html ]; then \
+  echo 'service + Caddy config unchanged — skipped'; \
+else \
+cp $REMOTE_DIR/lith/lith.service /etc/systemd/system/lith.service && \
 cp $REMOTE_DIR/lith/lith-mail.service /etc/systemd/system/lith-mail.service && \
 cp $REMOTE_DIR/lith/rax-builder.service /etc/systemd/system/rax-builder.service && \
 (id -u rax-builder >/dev/null 2>&1 || useradd --system --shell /usr/sbin/nologin --home-dir /var/lib/rax-builder rax-builder) && \
@@ -561,7 +604,8 @@ if [ ! -f /var/lib/aesthetic-computer/gym.anthonyzollo.com/index.html ]; then \
   cp $REMOTE_DIR/lith/gym/index.html /var/lib/aesthetic-computer/gym.anthonyzollo.com/index.html; \
 fi && \
 systemctl daemon-reload && \
-caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile"
+caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; \
+fi"
 
 if test -n "$rax_reset"
     node $REPO_ROOT/rax/bin/wait-for-round.mjs "https://$TARGET_HOST/rax/" "$rax_reset"; or exit 1
@@ -572,7 +616,8 @@ ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "systemctl restart lith lith-mail rax-bu
 
 # Stop automatic transcript deletion immediately, even before the next API call.
 echo -e "$GREEN-> Migrating Aesel transcript expiration to a soft marker...$NC"
-if not ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR/system && node --env-file=.env --input-type=module -e 'const {connect,closePool}=await import(\"./backend/database.mjs\"); const {ensureTranscriptIndexes}=await import(\"./backend/easel-transcripts.mjs\"); try { const {db}=await connect(); await ensureTranscriptIndexes(db); } finally { await closePool(); }'"
+# ⏩ (Once per version of easel-transcripts.mjs: its fingerprint is kept in .git.)
+if not ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "m=\$(sha256sum $REMOTE_DIR/system/backend/easel-transcripts.mjs | cut -c1-64) && if [ \"\$m\" = \"\$(cat $REMOTE_DIR/.git/ac-transcripts-migrated 2>/dev/null)\" ]; then echo '   already done for this version — skipped'; else cd $REMOTE_DIR/system && node --env-file=.env --input-type=module -e 'const {connect,closePool}=await import(\"./backend/database.mjs\"); const {ensureTranscriptIndexes}=await import(\"./backend/easel-transcripts.mjs\"); try { const {db}=await connect(); await ensureTranscriptIndexes(db); } finally { await closePool(); }' && echo \"\$m\" > $REMOTE_DIR/.git/ac-transcripts-migrated; fi"
     echo -e "$RED x Transcript retention migration failed.$NC"
     exit 1
 end
