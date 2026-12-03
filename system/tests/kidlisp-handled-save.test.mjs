@@ -104,3 +104,15 @@ test("datomic: a single-code read survives a dead sidecar through the Mongo proj
   assert.equal(live.statusCode, 200);
   assert.equal(live.headers["X-Kidlisp-Source"], undefined);
 });
+
+for (const mode of ["mongo", "datomic"]) test(`${mode}: a signed-in ordinary save reuses the caller's handled copy`, async () => {
+  datomic = mode === "datomic"; mongo.length = entities.length = 0;
+  const source = "; maze\n(wipe red)";
+  const made = await save(source, "alice");           // the word, stored as alice's
+  const cached = await save(source, "alice", false);  // the running piece's auto-cache
+  assert.equal(cached.code, made.code);
+  assert.equal(cached.cached, true);
+  const other = await save(source, "bob", false);     // someone else gets the public copy
+  assert.notEqual(other.code, made.code);
+  assert.equal((datomic ? entities : mongo).length, 2);
+});

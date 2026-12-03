@@ -11,8 +11,11 @@ export function kidlispSaveIdentity(source, { handled = false, user, handle } = 
   const contentHash = digest(source.trim());
   // hash is the storage dedup key. contentHash remains the hash of the bytes.
   // No schema/index migration: each user's copy gets an ordinary unique code.
-  const hash = handled ? digest(JSON.stringify(["handled-kidlisp-v1", user.sub, source.trim()])) : contentHash;
-  return { hash, contentHash, handled, user: handled ? user.sub : null,
+  // ownedHash is the caller's own handled copy, which an ordinary signed-in
+  // save (a running piece's auto-cache) reuses rather than copying again.
+  const ownedHash = user?.sub ? digest(JSON.stringify(["handled-kidlisp-v1", user.sub, source.trim()])) : null;
+  const hash = handled ? ownedHash : contentHash;
+  return { hash, contentHash, ownedHash, handled, user: handled ? user.sub : null, caller: user?.sub || null,
     receipt: handled ? { handled: true, handle } : {} };
 }
 
@@ -20,7 +23,11 @@ export async function findSavedKidlisp(identity, source, lookup) {
   // Reuse a caller's earlier ordinary save without changing its code or owner.
   const global = await lookup(identity.contentHash);
   if (global && (!identity.handled || global.user === identity.user) && global.source === source.trim()) return global;
-  if (!identity.handled) return null;
+  if (!identity.handled) {
+    if (!identity.ownedHash) return null;
+    const mine = await lookup(identity.ownedHash);
+    return mine && mine.user === identity.caller && mine.source === source.trim() ? mine : null;
+  }
   const owned = await lookup(identity.hash);
   if (owned && (owned.user !== identity.user || owned.source !== source.trim()))
     throw Object.assign(new Error("Stored KidLisp identity does not match this save"), { statusCode: 409 });
