@@ -361,7 +361,15 @@ echo -e "$GREEN-> Rollback snapshot: $PRODUCT_REMOTE_STAGE ($PREVIOUS_HEAD)$NC"
 
 # Rax modules are served directly from the checkout. Gate both the swap and the process restart.
 set rax_reset ""
-if test -n "$RAX_RELEASE_RESET"; or not git -C $REPO_ROOT diff --quiet $PREVIOUS_HEAD $ORIGIN_HEAD -- rax system/public/aesthetic.computer/lib/rax-sheet.mjs
+# Only on request (RAX_RELEASE_RESET): wait-for-round.mjs waits for a new round
+# reset with nobody playing, which an empty world never gives, so gating every
+# rax change would hold the deploy (and every one queued behind it) for good.
+# Until 2026-12-03 PREVIOUS_HEAD was always the incoming commit (lith/webhook.sh
+# had moved it), so this gate never ran on its own; that is kept as it was.
+if test -z "$RAX_RELEASE_RESET"; and not git -C $REPO_ROOT diff --quiet $PREVIOUS_HEAD $ORIGIN_HEAD -- rax system/public/aesthetic.computer/lib/rax-sheet.mjs
+    echo -e "$YELLOW   rax changed; deploying without waiting for a round reset (set RAX_RELEASE_RESET to wait).$NC"
+end
+if test -n "$RAX_RELEASE_RESET"
     set rax_reset (node $REPO_ROOT/rax/bin/wait-for-round.mjs "https://$TARGET_HOST/rax/" "$RAX_RELEASE_RESET")
     or exit 1
     git -C $REPO_ROOT fetch origin $TARGET_BRANCH --quiet; or exit 1
