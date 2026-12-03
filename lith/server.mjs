@@ -421,9 +421,67 @@ async function loadFunction(file, bust = false) {
   }
 }
 
-for (const file of readdirSync(FN_DIR)) await loadFunction(file);
-
-console.log(`Loaded ${Object.keys(functions).length} functions`);
+// ⏩ Production loads lazily (2026-12-03, @jeffrey: shorten the deploy).
+// Importing all ~258 handlers took ~3 s of lith's ~4.8 s start-up, and Caddy
+// holds every request until lith listens. Now a few handlers load before it
+// listens; every other one is a placeholder that imports its file on first
+// call, and the rest are imported in the background once lith listens, so the
+// set of loaded handlers matches eager loading within seconds. Imports run
+// one at a time, as the eager loop did: two at once let screenshot.js
+// require() shell.mjs while shell.mjs was still being evaluated, and it
+// failed (a35af685e8, reverted). DEV keeps loading everything eagerly.
+// (easel-musical-jev and whistlegraph are imported again below for their sockets: loaded here, those imports find them done.)
+const PREWARM = ["index", "oskiewar-replays", "version", "session", "handle", "user", "easel-musical-jev", "whistlegraph"];
+let importChain = Promise.resolve();
+const pending = new Map(); // name → file, not yet imported
+function ensureFunction(name) {
+  const file = pending.get(name);
+  if (!file) return Promise.resolve(functions[name]);
+  const done = importChain.then(async () => {
+    if (!pending.has(name)) return;
+    pending.delete(name);
+    delete functions[name];          // the placeholder; loadFunction sets the handler if the file exports one
+    await loadFunction(file);
+  }).then(() => functions[name]);
+  importChain = done.catch(() => {});
+  return done;
+}
+// A file is listed when its source could export a handler (v1 `handler` or v2
+// `export default`); one that turns out not to is dropped at first import.
+function exportsHandler(file) {
+  try { return /export\s+(const|let|var|async\s+function|function)\s+handler\b|export\s*\{[^}]*\bhandler\b|exports\.handler|module\.exports|export\s+default\b/.test(readFileSync(join(FN_DIR, file), "utf8")); }
+  catch { return false; }
+}
+if (DEV) {
+  for (const file of readdirSync(FN_DIR)) await loadFunction(file);
+  console.log(`Loaded ${Object.keys(functions).length} functions`);
+} else {
+  for (const file of readdirSync(FN_DIR)) {
+    if (!file.endsWith(".mjs") && !file.endsWith(".js")) continue;
+    const name = file.replace(/\.(mjs|js)$/, "");
+    if (SKIP.has(name) || !exportsHandler(file)) continue;
+    pending.set(name, file);
+    // Callers that hold functions[name] directly (media routes, index) get a
+    // placeholder that loads the real handler and hands the call on.
+    functions[name] = async (event, context) => {
+      const handler = await ensureFunction(name);
+      if (!handler) return { statusCode: 404, body: "Function not found: " + name };
+      return handler(event, context);
+    };
+  }
+  for (const name of PREWARM) if (pending.has(name)) await ensureFunction(name);
+  console.log(`Listed ${Object.keys(functions).length} functions; ${PREWARM.length} loaded, the rest load on first call`);
+}
+// Called once lith listens (below): imports what no request has asked for yet.
+async function warmRemainingFunctions() {
+  if (DEV) return;
+  const started = Date.now();
+  for (const name of [...pending.keys()]) {
+    await ensureFunction(name);
+    await new Promise((resolve) => setImmediate(resolve)); // let waiting requests run between imports
+  }
+  console.log(`Loaded ${Object.keys(functions).length} functions (background, ${Date.now() - started} ms)`);
+}
 
 // 🔁 DEV hot-reload: re-import the requested function before dispatching so
 // source edits (e.g. index.mjs boot HTML) show up without restarting. We reload
@@ -442,7 +500,8 @@ async function freshHandler(name) {
       } catch {}
     }
   }
-  return functions[name];
+  // (Production: the real handler, imported now if this is its first call; undefined → 404 as before.)
+  return pending.has(name) ? ensureFunction(name) : functions[name];
 }
 if (DEV) console.log("🔁 DEV: netlify functions hot-reload (per-request, throttled)");
 
@@ -1747,3 +1806,7 @@ async function gracefulShutdown(signal) {
 
 process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
 process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+
+// ⏩ Start-up is done (sockets attached, workers scheduled): import every
+// handler no request has asked for yet, one at a time (see PREWARM above).
+setTimeout(() => warmRemainingFunctions().catch((err) => console.warn("[lith] background function load failed:", err?.message)), 250);
