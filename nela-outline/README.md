@@ -21,6 +21,10 @@ card. Private document titles are never put on a card. Set `OG_SITE_NAME` and
 `OG_DESCRIPTION` in the deployment environment. Unlike the theme, this patch
 changes server code.
 
+`patches/v1.9.2/0003` adds the Calm and Paper skins (each with a light and a
+dark palette) and a per-account Density setting (Comfortable / Compact). It is
+frontend only. It is not on `patches/main` yet.
+
 | Patch | Applies to |
 |---|---|
 | `patches/v1.9.2/` | the `v1.9.2` release tag |

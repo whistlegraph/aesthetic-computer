@@ -1,0 +1,662 @@
+From a22cf84cdaadfd495be6c9d31e8fd4f40afe8f66 Mon Sep 17 00:00:00 2001
+From: "prompt.ac/@jeffrey" <mail@aesthetic.computer>
+Date: Thu, 3 Dec 2026 07:21:03 +0000
+Subject: [PATCH] NELA Calm and Paper skins and a Density setting
+
+Adds two NELA skins that follow Light/Dark like NELA does: Calm (Fog when
+light, Moss when dark; low contrast, sans body) and Paper (warm paper with a
+serif body). Titles, sidebar and controls stay monospace. Adds a per-account
+Density setting (Comfortable / Compact) for the NELA skins; Compact sets
+smaller text and tightens paragraph, list and heading spacing. All palettes
+keep text, headings and links at 4.5:1 or better.
+---
+ app/components/NelaStyles.tsx       |  48 +++++++--
+ app/hooks/useBuildTheme.ts          |  16 ++-
+ app/scenes/Settings/Preferences.tsx |  40 ++++++-
+ app/stores/UiStore.test.ts          |  22 +++-
+ app/stores/UiStore.ts               |  47 +++++++-
+ app/typings/styled-components.d.ts  |   3 +
+ shared/styles/nela.test.ts          |  26 +++--
+ shared/styles/nela.ts               | 161 ++++++++++++++++++++++++----
+ 8 files changed, 312 insertions(+), 51 deletions(-)
+
+diff --git a/app/components/NelaStyles.tsx b/app/components/NelaStyles.tsx
+index dfce2bb..5b554c3 100644
+--- a/app/components/NelaStyles.tsx
++++ b/app/components/NelaStyles.tsx
+@@ -1,4 +1,18 @@
+-import { createGlobalStyle } from "styled-components";
++import { createGlobalStyle, type DefaultTheme } from "styled-components";
++
++/** Body sizes: monospace NELA keeps 13px; proportional skins read larger. */
++const scale = (theme: DefaultTheme) => {
++  const mono = !theme.nelaBodyFont || theme.nelaBodyFont === "monospace";
++  const compact = theme.nelaDensity === "compact";
++  if (mono) {
++    return compact
++      ? { body: "12px", leading: "17px" }
++      : { body: "13px", leading: "20px" };
++  }
++  return compact
++    ? { body: "13.5px", leading: "20px" }
++    : { body: "15px", leading: "24px" };
++};
+ 
+ /** NELA's type scale, spacing, and square controls. */
+ export const NelaStyles = createGlobalStyle`
+@@ -10,6 +24,12 @@ export const NelaStyles = createGlobalStyle`
+       --nela-text-size: 13px;
+       --nela-text-leading: 20px;
+       --nela-heading-leading: 20px;
++      --nela-body-size: ${({ theme }) => scale(theme).body};
++      --nela-body-leading: ${({ theme }) => scale(theme).leading};
++      --nela-p-gap: ${({ theme }) => (theme.nelaDensity === "compact" ? "0.4em" : "1em")};
++      --nela-li-gap: ${({ theme }) => (theme.nelaDensity === "compact" ? "0.25em" : "2em")};
++      --nela-h2-gap: ${({ theme }) => (theme.nelaDensity === "compact" ? "1.5em" : "3em")};
++      --nela-h3-gap: ${({ theme }) => (theme.nelaDensity === "compact" ? "1em" : "2em")};
+     }
+ 
+     body {
+@@ -20,7 +40,7 @@ export const NelaStyles = createGlobalStyle`
+     body :is(h1, h2, h3, h4, h5, h6) {
+       margin: 0;
+       padding: 0;
+-      color: ${({ theme }) => theme.text};
++      color: ${({ theme }) => theme.nelaHeading ?? theme.text};
+       font-size: var(--nela-text-size) !important;
+       line-height: var(--nela-heading-leading) !important;
+       font-weight: 700 !important;
+@@ -32,7 +52,7 @@ export const NelaStyles = createGlobalStyle`
+     }
+ 
+     body h2 {
+-      margin-top: 3em;
++      margin-top: var(--nela-h2-gap);
+     }
+ 
+     body .ProseMirror {
+@@ -44,18 +64,22 @@ export const NelaStyles = createGlobalStyle`
+       --font-size-h6: var(--nela-text-size);
+     }
+ 
++    body .ProseMirror :is(p, li, blockquote, td, th) {
++      font-family: ${({ theme }) => theme.nelaBodyFont ?? "monospace"};
++    }
++
+     body .ProseMirror :is(p, li) {
+-      font-size: var(--nela-text-size);
+-      line-height: var(--nela-text-leading);
++      font-size: var(--nela-body-size);
++      line-height: var(--nela-body-leading);
+     }
+ 
+     body .ProseMirror.ProseMirror p {
+-      margin-top: 1em !important;
+-      margin-bottom: 1em !important;
++      margin-top: var(--nela-p-gap) !important;
++      margin-bottom: var(--nela-p-gap) !important;
+     }
+ 
+     body .ProseMirror.ProseMirror li {
+-      margin-bottom: 2em;
++      margin-bottom: var(--nela-li-gap);
+     }
+ 
+     body .ProseMirror.ProseMirror li > p {
+@@ -72,15 +96,15 @@ export const NelaStyles = createGlobalStyle`
+     }
+ 
+     body .ProseMirror.ProseMirror h2 {
+-      margin-top: 3em;
++      margin-top: var(--nela-h2-gap);
+       margin-bottom: 0;
+     }
+ 
+     body .ProseMirror.ProseMirror h3 {
+-      margin-top: 2em;
++      margin-top: var(--nela-h3-gap);
+       margin-bottom: 0;
+       padding: 2px 0 2px 2px;
+-      background: ${({ theme }) => theme.text};
++      background: ${({ theme }) => theme.nelaHeading ?? theme.text};
+       color: ${({ theme }) => theme.background};
+     }
+ 
+@@ -117,6 +141,8 @@ export const NelaStyles = createGlobalStyle`
+         --nela-text-leading: 24px;
+         --nela-heading-leading: 24px;
+         --line-height-body: 1.538461538;
++        --nela-body-size: calc(${({ theme }) => scale(theme).body} * 1.2);
++        --nela-body-leading: calc(${({ theme }) => scale(theme).leading} * 1.2);
+       }
+     }
+   }
+diff --git a/app/hooks/useBuildTheme.ts b/app/hooks/useBuildTheme.ts
+index 757e4db..b48846d 100644
+--- a/app/hooks/useBuildTheme.ts
++++ b/app/hooks/useBuildTheme.ts
+@@ -6,8 +6,14 @@ import {
+   buildPitchBlackTheme,
+ } from "@shared/styles/theme";
+ import type { CustomTheme } from "@shared/types";
+-import { buildNelaTheme } from "@shared/styles/nela";
++import { buildNelaTheme, type NelaVariant } from "@shared/styles/nela";
+ import { Skin, Theme } from "~/stores/UiStore";
++
++const nelaVariants: Partial<Record<Skin, NelaVariant>> = {
++  [Skin.Nela]: "nela",
++  [Skin.Calm]: "calm",
++  [Skin.Paper]: "paper",
++};
+ import useMediaQuery from "~/hooks/useMediaQuery";
+ import useStores from "./useStores";
+ import useQuery from "./useQuery";
+@@ -42,6 +48,7 @@ export default function useBuildTheme(
+ 
+   const resolvedTheme = overrideTheme ?? ui.resolvedTheme;
+   const skin = ui.skin;
++  const density = ui.density;
+ 
+   const theme = useMemo(() => {
+     const baseTheme = isPrinting
+@@ -53,10 +60,11 @@ export default function useBuildTheme(
+         : resolvedTheme === "dark"
+           ? buildDarkTheme(customTheme)
+           : buildLightTheme(customTheme);
+-    return skin === Skin.Nela && !isPrinting
+-      ? buildNelaTheme(baseTheme)
++    const variant = nelaVariants[skin];
++    return variant && !isPrinting
++      ? buildNelaTheme(baseTheme, variant, density)
+       : baseTheme;
+-  }, [customTheme, isMobile, isPrinting, resolvedTheme, skin]);
++  }, [customTheme, isMobile, isPrinting, resolvedTheme, skin, density]);
+ 
+   return theme;
+ }
+diff --git a/app/scenes/Settings/Preferences.tsx b/app/scenes/Settings/Preferences.tsx
+index e771ff6..3df2cec 100644
+--- a/app/scenes/Settings/Preferences.tsx
++++ b/app/scenes/Settings/Preferences.tsx
+@@ -9,7 +9,7 @@ import {
+   TeamPreference,
+   UserPreference,
+ } from "@shared/types";
+-import { Skin, Theme } from "~/stores/UiStore";
++import { Density, Skin, Theme } from "~/stores/UiStore";
+ import Button from "~/components/Button";
+ import Heading from "~/components/Heading";
+ import type { Option } from "~/components/InputSelect";
+@@ -58,6 +58,8 @@ function Preferences() {
+   const skinOptions: Option[] = React.useMemo(
+     () => [
+       { type: "item", label: "NELA", value: Skin.Nela },
++      { type: "item", label: "Calm", value: Skin.Calm },
++      { type: "item", label: "Paper", value: Skin.Paper },
+       { type: "item", label: "Outline", value: Skin.Default },
+     ],
+     []
+@@ -65,7 +67,26 @@ function Preferences() {
+ 
+   const handleSkinChange = React.useCallback(
+     (value: string) => {
+-      ui.setSkin(value === Skin.Nela ? Skin.Nela : Skin.Default);
++      const skin = Object.values(Skin).find((s) => s === value);
++      ui.setSkin(skin ?? Skin.Nela);
++      toast.success(t("Preferences saved"));
++    },
++    [t, ui]
++  );
++
++  const densityOptions: Option[] = React.useMemo(
++    () => [
++      { type: "item", label: t("Comfortable"), value: Density.Comfortable },
++      { type: "item", label: t("Compact"), value: Density.Compact },
++    ],
++    [t]
++  );
++
++  const handleDensityChange = React.useCallback(
++    (value: string) => {
++      ui.setDensity(
++        value === Density.Compact ? Density.Compact : Density.Comfortable
++      );
+       toast.success(t("Preferences saved"));
+     },
+     [t, ui]
+@@ -243,6 +264,21 @@ function Preferences() {
+           labelHidden
+         />
+       </SettingRow>
++      {ui.skin !== Skin.Default && (
++        <SettingRow
++          name="density"
++          label={t("Density")}
++          description={t("Compact sets smaller text with less space.")}
++        >
++          <InputSelect
++            options={densityOptions}
++            value={ui.density}
++            onChange={handleDensityChange}
++            label={t("Density")}
++            labelHidden
++          />
++        </SettingRow>
++      )}
+       <SettingRow
+         name={UserPreference.UseCursorPointer}
+         label={t("Use pointer cursor")}
+diff --git a/app/stores/UiStore.test.ts b/app/stores/UiStore.test.ts
+index b0cad6f..c611b6a 100644
+--- a/app/stores/UiStore.test.ts
++++ b/app/stores/UiStore.test.ts
+@@ -1,6 +1,6 @@
+ import Storage from "@shared/utils/Storage";
+ import stores from "~/stores";
+-import UiStore, { Skin, Theme } from "./UiStore";
++import UiStore, { Density, Skin, Theme } from "./UiStore";
+ 
+ describe("personal skins", () => {
+   beforeEach(() => {
+@@ -38,4 +38,24 @@ describe("personal skins", () => {
+     stores.auth.currentUserId = "skin-user-a";
+     expect(restored.skin).toBe(Skin.Default);
+   });
++
++  test("restores the new skins and density per account", () => {
++    const ui = new UiStore(stores);
++    expect(ui.density).toBe(Density.Comfortable);
++    ui.setSkin(Skin.Paper);
++    ui.setDensity(Density.Compact);
++    const restored = new UiStore(stores);
++    expect(restored.skin).toBe(Skin.Paper);
++    expect(restored.density).toBe(Density.Compact);
++    stores.auth.currentUserId = "skin-user-b";
++    expect(restored.skin).toBe(Skin.Nela);
++    expect(restored.density).toBe(Density.Comfortable);
++  });
++
++  test("falls back to NELA for an unknown saved skin", () => {
++    Storage.set("UI_STORE", {
++      skinPreferences: { "skin-user-a": "retired-skin" },
++    });
++    expect(new UiStore(stores).skin).toBe(Skin.Nela);
++  });
+ });
+diff --git a/app/stores/UiStore.ts b/app/stores/UiStore.ts
+index 6313e88..7ecf887 100644
+--- a/app/stores/UiStore.ts
++++ b/app/stores/UiStore.ts
+@@ -23,6 +23,14 @@ export enum Theme {
+ export enum Skin {
+   Default = "default",
+   Nela = "nela",
++  Calm = "calm",
++  Paper = "paper",
++}
++
++/** How tightly the NELA skins set text. */
++export enum Density {
++  Comfortable = "comfortable",
++  Compact = "compact",
+ }
+ 
+ export enum SystemTheme {
+@@ -38,6 +46,7 @@ type PersistedData = Pick<
+   | "rightSidebar"
+   | "theme"
+   | "skinPreferences"
++  | "densityPreferences"
+   | "sidebarWidth"
+   | "sidebarRightWidth"
+   | "sidebarCollapsed"
+@@ -57,6 +66,10 @@ class UiStore {
+   @observable
+   skinPreferences: Record<string, Skin> = {};
+ 
++  /** Density choices are stored the same way as skins. */
++  @observable
++  densityPreferences: Record<string, Density> = {};
++
+   // themeOverride is set when a theme query parameter is detected, persists for the session
+   @observable
+   themeOverride: Theme | undefined;
+@@ -159,6 +172,7 @@ class UiStore {
+     this.rightSidebar = data.rightSidebar ?? null;
+     this.theme = data.theme || Theme.System;
+     this.skinPreferences = data.skinPreferences || {};
++    this.densityPreferences = data.densityPreferences || {};
+ 
+     // system theme listeners
+     if (window.matchMedia) {
+@@ -196,6 +210,7 @@ class UiStore {
+         // Note: we do not sync all properties here, sidebar widths cause fighting between windows
+         this.theme = newData.theme;
+         this.skinPreferences = newData.skinPreferences || {};
++        this.densityPreferences = newData.densityPreferences || {};
+         this.languagePromptDismissed = newData.languagePromptDismissed;
+         this.sidebarCollapsed = !!newData.sidebarCollapsed;
+         this.tocVisible = newData.tocVisible;
+@@ -316,13 +331,36 @@ class UiStore {
+     this.persist();
+   };
+ 
+-  /** NELA is the site default; honor a user's saved choice of the original skin. */
++  /**
++   * Save a density for the current user.
++   *
++   * @param density the selected density.
++   */
++  @action
++  setDensity = (density: Density) => {
++    const userId = this.rootStore.auth.user?.id;
++    if (!userId) {
++      return;
++    }
++    this.densityPreferences = { ...this.densityPreferences, [userId]: density };
++    this.persist();
++  };
++
++  /** NELA is the site default; honor a user's saved choice of another skin. */
+   @computed
+   get skin(): Skin {
+     const userId = this.rootStore.auth.user?.id;
+-    return userId && this.skinPreferences[userId] === Skin.Default
+-      ? Skin.Default
+-      : Skin.Nela;
++    const saved = userId ? this.skinPreferences[userId] : undefined;
++    return saved && Object.values(Skin).includes(saved) ? saved : Skin.Nela;
++  }
++
++  /** Comfortable unless the current user chose Compact. */
++  @computed
++  get density(): Density {
++    const userId = this.rootStore.auth.user?.id;
++    return userId && this.densityPreferences[userId] === Density.Compact
++      ? Density.Compact
++      : Density.Comfortable;
+   }
+ 
+   /**
+@@ -519,6 +557,7 @@ class UiStore {
+       rightSidebar: this.rightSidebar,
+       theme: this.theme,
+       skinPreferences: this.skinPreferences,
++      densityPreferences: this.densityPreferences,
+     };
+   }
+ 
+diff --git a/app/typings/styled-components.d.ts b/app/typings/styled-components.d.ts
+index 44b8105..96273e8 100644
+--- a/app/typings/styled-components.d.ts
++++ b/app/typings/styled-components.d.ts
+@@ -125,6 +125,9 @@ declare module "styled-components" {
+   export interface DefaultTheme
+     extends Colors, Spacing, Breakpoints, EditorTheme {
+     nela?: boolean;
++    nelaHeading?: string;
++    nelaBodyFont?: string;
++    nelaDensity?: "comfortable" | "compact";
+     background: string;
+     backgroundSecondary: string;
+     backgroundTertiary: string;
+diff --git a/shared/styles/nela.test.ts b/shared/styles/nela.test.ts
+index 9e60a05..2910794 100644
+--- a/shared/styles/nela.test.ts
++++ b/shared/styles/nela.test.ts
+@@ -1,15 +1,23 @@
+ import { getContrast } from "polished";
+-import { buildNelaTheme } from "./nela";
++import { buildNelaTheme, type NelaVariant } from "./nela";
+ import { buildDarkTheme, buildLightTheme } from "./theme";
+ 
++const variants: NelaVariant[] = ["nela", "calm", "paper"];
++const builders = [buildLightTheme, buildDarkTheme];
++
+ describe("NELA skin", () => {
+-  test.each([buildLightTheme, buildDarkTheme])(
+-    "keeps text, links, controls, and focus readable",
+-    (buildTheme) => {
++  test.each(variants.flatMap((v) => builders.map((b) => [v, b] as const)))(
++    "%s keeps text, links, controls, and focus readable",
++    (variant, buildTheme) => {
+       const base = buildTheme({});
+       const original = { ...base };
+-      const skin = buildNelaTheme(base);
+-      for (const color of [skin.text, skin.textSecondary, skin.link]) {
++      const skin = buildNelaTheme(base, variant);
++      for (const color of [
++        skin.text,
++        skin.textSecondary,
++        skin.link,
++        skin.nelaHeading!,
++      ]) {
+         expect(getContrast(color, skin.background)).toBeGreaterThanOrEqual(4.5);
+       }
+       expect(getContrast(skin.accentText, skin.accent)).toBeGreaterThanOrEqual(
+@@ -25,4 +33,10 @@ describe("NELA skin", () => {
+       expect(skin.warning).toBe(base.warning);
+     }
+   );
++
++  test("carries density through to the theme", () => {
++    const base = buildLightTheme({});
++    expect(buildNelaTheme(base).nelaDensity).toBe("comfortable");
++    expect(buildNelaTheme(base, "calm", "compact").nelaDensity).toBe("compact");
++  });
+ });
+diff --git a/shared/styles/nela.ts b/shared/styles/nela.ts
+index 013ef04..79b0c98 100644
+--- a/shared/styles/nela.ts
++++ b/shared/styles/nela.ts
+@@ -1,36 +1,151 @@
+ import type { DefaultTheme } from "styled-components";
+ 
++/** NELA skin variants. Each one has a light and a dark palette. */
++export type NelaVariant = "nela" | "calm" | "paper";
++
++/** How tightly the NELA skins set text. */
++export type NelaDensity = "comfortable" | "compact";
++
++interface NelaPalette {
++  background: string;
++  surface: string;
++  hover: string;
++  active: string;
++  /** Body text. */
++  text: string;
++  /** Headings and the accent color. */
++  heading: string;
++  link: string;
++  secondary: string;
++  border: string;
++  /** Font for document body text; titles and controls stay monospace. */
++  bodyFont: string;
++}
++
++const mono = "monospace";
++const sans =
++  '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
++const serif = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
++
++const palettes: Record<NelaVariant, { dark: NelaPalette; light: NelaPalette }> =
++  {
++    // Green and cyan monospace: the original NELA skin.
++    nela: {
++      dark: {
++        background: "#022f18",
++        surface: "#063d21",
++        hover: "#0b4a2d",
++        active: "#135c3a",
++        text: "#00d080",
++        heading: "#00d080",
++        link: "#00c4fd",
++        secondary: "#8ab4a2",
++        border: "#3a8a66",
++        bodyFont: mono,
++      },
++      light: {
++        background: "#ffffff",
++        surface: "#f1f8f4",
++        hover: "#dfefe7",
++        active: "#cce3d8",
++        text: "#00663e",
++        heading: "#00663e",
++        link: "#006888",
++        secondary: "#426354",
++        border: "#8ca99b",
++        bodyFont: mono,
++      },
++    },
++    // Low contrast, sans body: Moss when dark, Fog when light.
++    calm: {
++      dark: {
++        background: "#1d2822",
++        surface: "#243129",
++        hover: "#2b3a31",
++        active: "#33453a",
++        text: "#a8bcae",
++        heading: "#86c4a3",
++        link: "#86bccb",
++        secondary: "#8a9d90",
++        border: "#4a6354",
++        bodyFont: sans,
++      },
++      light: {
++        background: "#e7ebe7",
++        surface: "#dde3dd",
++        hover: "#d2d9d3",
++        active: "#c6cfc8",
++        text: "#46534b",
++        heading: "#3f6a55",
++        link: "#3e6b7c",
++        secondary: "#5c6a61",
++        border: "#93a398",
++        bodyFont: sans,
++      },
++    },
++    // Warm paper with a serif body, for long reading.
++    paper: {
++      dark: {
++        background: "#24221d",
++        surface: "#2d2a24",
++        hover: "#36332c",
++        active: "#413d35",
++        text: "#d6d0c0",
++        heading: "#7fc4a0",
++        link: "#7fbcd0",
++        secondary: "#a39d8c",
++        border: "#4d483d",
++        bodyFont: serif,
++      },
++      light: {
++        background: "#f8f4ea",
++        surface: "#efe9da",
++        hover: "#e3dccb",
++        active: "#d7cfbb",
++        text: "#262a22",
++        heading: "#00663e",
++        link: "#00617f",
++        secondary: "#5d6152",
++        border: "#b9b19c",
++        bodyFont: serif,
++      },
++    },
++  };
++
+ /**
+- * Apply NELA's monospace, green and cyan palette to either color scheme.
+- * Semantic colors and document formatting remain supplied by the base theme.
++ * Apply a NELA palette to either color scheme. Semantic colors and document
++ * formatting remain supplied by the base theme.
+  *
+  * @param base the resolved light or dark theme.
++ * @param variant which NELA palette to use.
++ * @param density how tightly to set text.
+  * @returns a new NELA theme without mutating the default.
+  */
+-export function buildNelaTheme(base: DefaultTheme): DefaultTheme {
++export function buildNelaTheme(
++  base: DefaultTheme,
++  variant: NelaVariant = "nela",
++  density: NelaDensity = "comfortable"
++): DefaultTheme {
+   const dark = base.isDark;
+-  const background = dark ? "#022f18" : "#ffffff";
+-  const surface = dark ? "#063d21" : "#f1f8f4";
+-  const hover = dark ? "#0b4a2d" : "#dfefe7";
+-  const active = dark ? "#135c3a" : "#cce3d8";
+-  const green = dark ? "#00d080" : "#00663e";
+-  const cyan = dark ? "#00c4fd" : "#006888";
+-  const secondary = dark ? "#8ab4a2" : "#426354";
+-  const border = dark ? "#3a8a66" : "#8ca99b";
++  const p = palettes[variant][dark ? "dark" : "light"];
++  const { background, surface, hover, active, border, secondary } = p;
+ 
+   return {
+     ...base,
+     nela: true,
++    nelaHeading: p.heading,
++    nelaBodyFont: p.bodyFont,
++    nelaDensity: density,
+     fontFamily: "monospace",
+     fontFamilyMono: "monospace",
+     fontWeightMedium: 600,
+     fontWeightBold: 700,
+-    accent: green,
++    accent: p.heading,
+     accentText: background,
+-    selected: cyan,
+-    link: cyan,
+-    cursor: green,
+-    text: green,
++    selected: p.link,
++    link: p.link,
++    cursor: p.heading,
++    text: p.text,
+     textSecondary: secondary,
+     textTertiary: secondary,
+     placeholder: secondary,
+@@ -48,7 +163,7 @@ export function buildNelaTheme(base: DefaultTheme): DefaultTheme {
+     titleBarDivider: border,
+     inputBackground: background,
+     inputBorder: border,
+-    inputBorderFocused: cyan,
++    inputBorderFocused: p.link,
+     listItemHoverBackground: surface,
+     mentionBackground: hover,
+     mentionHoverBackground: active,
+@@ -56,16 +171,16 @@ export function buildNelaTheme(base: DefaultTheme): DefaultTheme {
+     menuItemSelected: hover,
+     menuShadow: `0 0 0 1px ${border}`,
+     modalBackground: background,
+-    modalShadow: `0 0 0 1px ${cyan}`,
++    modalShadow: `0 0 0 1px ${p.link}`,
+     buttonNeutralBackground: background,
+     buttonNeutralHoverBackground: hover,
+-    buttonNeutralText: green,
++    buttonNeutralText: p.heading,
+     buttonNeutralBorder: border,
+-    tooltipBackground: dark ? cyan : "#003b4d",
++    tooltipBackground: dark ? p.link : "#003b4d",
+     tooltipText: dark ? background : "#ffffff",
+     toastBackground: surface,
+-    toastText: green,
+-    quote: cyan,
++    toastText: p.text,
++    quote: p.link,
+     codeBackground: surface,
+     codeBorder: border,
+     embedBorder: border,
+@@ -73,7 +188,7 @@ export function buildNelaTheme(base: DefaultTheme): DefaultTheme {
+     progressBarBackground: surface,
+     scrollbarBackground: background,
+     scrollbarThumb: border,
+-    tableSelected: cyan,
++    tableSelected: p.link,
+     tableSelectedBackground: hover,
+   };
+ }
+-- 
+2.43.0
+
