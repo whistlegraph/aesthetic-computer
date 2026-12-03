@@ -2,31 +2,29 @@
 import { CanvasScene } from './scene-canvas.mjs';
 import { Projector } from './project.mjs';
 
-import { REEL_WIDTH, REEL_HEIGHT } from './reel-format.mjs';
+import { FILM_WIDTH, FILM_HEIGHT, inkReplayStamp } from './reel-format.mjs';
 
-export function demoCamera(canvas, width = REEL_WIDTH, height = REEL_HEIGHT) {
+export function demoCamera(canvas, width = FILM_WIDTH, height = FILM_HEIGHT) {
   const renderer = new CanvasScene(canvas, { maxTriangles: 32768 });
   renderer.resize(width, height);
   const camera = new Projector(renderer.scene), meshes = [];
-  let room, sky;
-  return function render({ models, scenery, background, actors, shot, zoom = 1 }) {
+  let room, sky, skyLayers;
+  return function render({ models, scenery, dome, background, actors, shot, zoom = 1 }) {
     for (const [id, vertices] of models) meshes[id] = vertices;
-    if (scenery) { room = scenery; sky = background; }
+    if (scenery) { room = scenery; sky = background; skyLayers = dome?.map(id => meshes[id]); }
     renderer.beginFrame();
-    camera.camera(shot.eye, shot.aim, canvas.width / canvas.height);
-    camera.sx *= zoom;
-    camera.sy *= zoom;
-    camera.frame();
+    const lens = camera.replayCamera(shot, canvas.width / canvas.height, zoom, false);
+    camera.replaySky(skyLayers);
     for (const list of [actors, room]) {
       for (const [id, ...pose] of list) camera.draw(meshes[id], ...pose);
     }
-    renderer.present({ clear: sky });
+    renderer.present({ clear: sky, lens, overlay: shot.hud && (image => inkReplayStamp(image, shot.hud)) });
     return canvas;
   };
 }
 
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  const render = demoCamera(new OffscreenCanvas(144, 256), 144, 256);
+  const render = demoCamera(new OffscreenCanvas(FILM_WIDTH, FILM_HEIGHT));
   self.onmessage = async ({ data }) => {
     try {
       const frame = await render(data).convertToBlob({ type: 'image/png' });

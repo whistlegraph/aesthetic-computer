@@ -2,6 +2,18 @@
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
+const smoothstep = (a, b, v) => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+// Deterministic noise for the radio shader's scan lines and blue speckles.
+function radioNoise(x, y, beat) {
+  let value = Math.imul(x, 0x1f1f1f1f) ^ Math.imul(y, 0x45d9f3b) ^ Math.imul(beat, 0x27d4eb2d);
+  value = Math.imul(value ^ (value >>> 16), 0x45d9f3b);
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
+}
+
 // Only one of two adjacent triangles owns pixels exactly on their common edge.
 const topLeft = (x, y, winding) => y === 0 ? x * winding > 0 : y * winding < 0;
 
@@ -41,7 +53,23 @@ export class CanvasScene {
     return width * height * 4;
   }
 
-  present({ clear, flight = 0 }) {
+  replayTarget() {
+    const target = new CanvasScene(this.canvas.ownerDocument.createElement('canvas'), { maxTriangles: 32768 });
+    target.pictures = this.pictures;
+    target.resize(256, 256);
+    return {
+      scene: target.scene,
+      present: (frame, layer) => {
+        target.present(frame);
+        const { width, height, data } = target.image;
+        const picture = this.pictures[layer] ??= { width, height, pixels: new Uint8ClampedArray(data.length) };
+        picture.pixels.set(data);
+      },
+      destroy() { target.pictures = []; target.destroy(); },
+    };
+  }
+
+  present({ clear, flight = 0, lens, overlay }) {
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
     for (let p = 0; p < data.length; p += 4) {
@@ -101,12 +129,74 @@ export class CanvasScene {
         }
       }
     }
-    if (flight > 0) this.drawFlight(flight);
+    if (lens) this.gradeReplay(lens, clear);
+    if (lens?.flight > 0 || flight > 0) this.drawFlight(lens?.flight || flight, lens?.time);
+    overlay?.(this.image);
     this.context.putImageData(this.image, 0, 0);
   }
 
+  // Software counterpart of the live lens for the wrist, ZIP and Oven.
+  // Use the recorded eye depth for focus and haze before grading the image.
+  gradeReplay(lens, sky) {
+    const { width, height, data } = this.image;
+    if (this.replayOutput !== this.image) {
+      this.replayOutput = this.image;
+      this.source = new Uint8ClampedArray(data.length);
+      this.rim = new Float32Array(width * height);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const r = Math.hypot(.9 * (2 * (x + .5) / width - 1), 2 * (y + .5) / height - 1);
+        this.rim[y * width + x] = 1 - .22 * smoothstep(.55, 1.45, r);
+      }
+    }
+    const src = this.source;
+    src.set(data);
+    const { a, b } = lens.range, focus = lens.focus > 0 ? 1 / lens.focus : 0;
+    const dx = Math.round((lens.blur?.[0] || 0) * width / 2);
+    const dy = Math.round((lens.blur?.[1] || 0) * height / 2);
+    const hazeR = sky[0] * 255, hazeG = sky[1] * 255, hazeB = sky[2] * 255;
+    const delay = lens.radio?.delay || 0, uneven = lens.radio?.uneven || 0;
+    const beat = Math.floor((lens.time || 0) * 10);
+    // Keep radio noise on the preview's pixel grid when Oven renders in HD.
+    const radioScale = Math.max(1, Math.min(width, height) / 144);
+    for (let y = 0; y < height; y++) {
+      const radioY = Math.floor(y / radioScale);
+      const amber = delay > .02 && radioNoise(0, radioY >> 1, beat) >= .94 - .06 * delay ? .23 * delay : 0;
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x, p = i * 4, depth = this.depth[i];
+        const near = depth < 1 - 3 / 0x400000 ? Math.max(0, (a - depth) / b) : 0;
+        const mist = near > 0 && near < 1/25 ? (1 - 2 ** (-(1 / near - 25) / 160)) * (.85 - .55 * lens.dof) : 0;
+        let r = src[p], g = src[p+1], blue = src[p+2];
+        const blur = Math.round(Math.min(3, Math.max(0, Math.abs(near - focus) - .1) * 5 * lens.dof));
+        if (blur || dx || dy) {
+          const x1 = Math.max(0, Math.min(width-1, x + dx - blur)), x2 = Math.max(0, Math.min(width-1, x + dx + blur));
+          const y1 = Math.max(0, Math.min(height-1, y + dy - blur)), y2 = Math.max(0, Math.min(height-1, y + dy + blur));
+          const p1 = (y1 * width + x1) * 4, p2 = (y2 * width + x2) * 4;
+          r = .5*r + .25*(src[p1] + src[p2]);
+          g = .5*g + .25*(src[p1+1] + src[p2+1]);
+          blue = .5*blue + .25*(src[p1+2] + src[p2+2]);
+        }
+        r += (hazeR - r) * mist; g += (hazeG - g) * mist; blue += (hazeB - blue) * mist;
+        if (lens.glaze !== 0) {
+          const luma = .299*r + .587*g + .114*blue, warm = smoothstep(.15, .85, luma / 255);
+          const rim = this.rim[i];
+          r = (8.925 + (.12*luma + .88*r) * (.96 + .08*warm) * .965) * rim;
+          g = (8.925 + (.12*luma + .88*g) * (.99 + .01*warm) * .965) * rim;
+          blue = (8.925 + (.12*luma + .88*blue) * (1.05 - .1*warm) * .965) * rim;
+        }
+        if (amber) {
+          r += (245 - r) * amber; g += (163 - g) * amber; blue += (74 - blue) * amber;
+        }
+        if (uneven > .02 && radioNoise(Math.floor(x / radioScale), radioY, beat) >= .997 - .09 * uneven) {
+          const noise = .37 * uneven;
+          r += (97 - r) * noise; g += (201 - g) * noise; blue += (245 - blue) * noise;
+        }
+        data[p] = r; data[p+1] = g; data[p+2] = blue;
+      }
+    }
+  }
+
   // Software lens. Project the two ends of each pin directly into the image.
-  drawFlight(strength) {
+  drawFlight(strength, seconds = performance.now() / 1000) {
     const { width, height, data } = this.image;
     const mix = Math.min(1, strength / .92);
     const cover = mix * mix * (3 - 2 * mix);
@@ -125,7 +215,7 @@ export class CanvasScene {
         return { x: Math.cos(angle) * span, y: Math.sin(angle) * span, phase: random(), warm: random() > .82 };
       });
     }
-    const clock = performance.now() * .00064;
+    const clock = seconds * .64;
     for (const pin of this.pins) {
       const z = 1 - 1.12 * ((clock + pin.phase) % 1);
       const near = height / (2 * Math.max(.001, z));

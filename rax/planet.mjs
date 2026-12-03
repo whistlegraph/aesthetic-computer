@@ -131,3 +131,9 @@ export function landTiles(hole, reach, cut = 1) {
   }
   return tiles;
 }
+
+export function lensWide(sx, sy, lens) {
+  if (!(lens > 0)) return 1;
+  const r = Math.hypot(1 / sx, 1 / sy);
+  return r / unlens(r, lens);
+}

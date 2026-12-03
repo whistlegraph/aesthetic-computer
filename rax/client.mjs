@@ -2741,7 +2741,7 @@ function connect(adopt = null) {
     history = history.slice(-64);
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
     const eye = view.aimOrigin(), ray = view.aimForward();
-    const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, first: !third && !fixedCamera() && !!player?.alive } : null;
+    const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null;
     const tapeFrame = { ...data, pov, members, objects, parts: view.replayParts(), balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
     if (replayLog.length && data.tick <= replayLog.at(-1).tick) replayLog = [];
     replayLog.push(tapeFrame);
@@ -4474,7 +4474,7 @@ function wornTape(again, tape = replay, pass = replayPass) {
       eye[k] = a.eye[k] + (b.eye[k] - a.eye[k]) * fraction;
       aim[k] = eye[k] + a.ray[k] + (b.ray[k] - a.ray[k]) * fraction;
     }
-    shot = { eye, aim };
+    shot = { eye, aim, look: a.look };
   }
   function moving(key) {
     const after = new Map((next?.[key] || []).map(o => [o.id, o]));
@@ -4494,7 +4494,7 @@ function wornTape(again, tape = replay, pass = replayPass) {
     return pose;
   });
   return { kind: 'tape', dots: tapeDots({ players, heads: snap.heads }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
-    live: { players, shot, forward: !!shot && snap.pov.first, zoom: pass?.zoom || 1, scenery: tape.scenery, members: snap.members, time: again / HZ, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
+    live: { recording: tape.at, hud: { health: snap.players?.[tape.whole ? players.indexOf(follow) : recordedSeat]?.health, first: !!shot && !!snap.pov?.first }, players, shot, forward: !!shot && snap.pov.first, zoom: pass?.zoom || 1, scenery: tape.scenery, members: snap.members, time: again / HZ, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
       rockets: moving('rockets'), bullets: moving('bullets'), balls: moving('balls'), bikes: snap.bikes || [], drones: snap.drones || [],
       effects: (snap.events || []).filter(e => e.at && e.tick <= again && again - e.tick < 0.18 * HZ).map(e => ({ ...e, age: (again-e.tick) / HZ })),
       as: follow ? players.indexOf(follow) : -1, me: follow ? { ...follow, alive: true } : null, heads, orbit: pass?.orbit || 0, boom: pass?.boom ?? 3.2, rate: pass?.rate ?? 1, pass: pass?.n || 0, whole: !!tape.whole } };

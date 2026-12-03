@@ -11,8 +11,7 @@
 // place of its one; that file is not touched. What is HUD is told by depth:
 // the view writes its overlays a whole unit nearer than anything in the
 // world (z below -0.5 in the stream; project.mjs `under`).
-import { unlens } from './planet.mjs';
-export { unlens };
+export { unlens, lensWide } from './planet.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 const MASK = 'rgba8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
 // 🖼️ Textures: one array of square layers, each holding one picture (a
@@ -104,6 +103,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
   if (c.b > 3.5) { c.b -= 4.; out.screen.b = 1.; }
   // 🔭 A blue over 1.5 (under the ring's 4): a thing the drone's scan leaves in its own colours: .4 in the mask's third number (1 is a ring).
   if (c.b > 1.5) { c.b -= 2.; if (out.screen.b < .5) { out.screen.b = .4; } }
+  if (c.g > 3.5) { c.g -= 4.; out.screen.r = 1.; }
   if (textured) {
     let uv = in.tex.xy / max(in.tex.z, 1e-6);
     let at = i32(in.tex.w + .5);
@@ -117,9 +117,8 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
     if (tex.a < .5) { discard; }
     c = c * tex.rgb;
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
-    if (at == i32(layer.metal) && c.r < 1.5 && c.g < 3.5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
+    if (at == i32(layer.metal) && c.r < 1.5 && out.screen.r < .5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
   }
-  if (c.g > 3.5) { c.g -= 4.; out.screen.r = 1.; }
   // 🌫️ How near, in two bytes: the root in the green and the rest of it in the fourth. In one byte the far land came in steps, and the air drew them as stripes (2026-11-30).
   let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
   out.screen.g = floor(nv * 255.) / 255.;
@@ -468,10 +467,10 @@ export class FrameQuality {
   }
 }
 
-export function lensWide(sx, sy, lens) {
-  if (!(lens > 0)) return 1;
-  const r = Math.hypot(1 / sx, 1 / sy);
-  return r / unlens(r, lens);
+export function replayScene(main) {
+  const scene = new main.constructor({ maxTriangles: Math.min(32768, main.maxTriangles) });
+  scene.uvs = new Float32Array(scene.maxTriangles * 12);
+  return scene;
 }
 
 export class LensScene3D extends WebGPUOskiewarScene3D {
@@ -504,13 +503,14 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const primitive = { topology: 'triangle-list', cullMode: 'none' };
     const depth = { format: this.depthFormat, depthWriteEnabled: true, depthCompare: 'less-equal' };
     const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS });
+    const lensPipeline = target => ({
+      layout: 'auto', vertex: { module: lensModule, entryPoint: 'vertex' }, fragment: { module: lensModule, entryPoint: 'fragment', targets: [{ format: target }] },
+      primitive, depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'always' },
+    });
     const made = [
       device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'vertex', buffers: worldBuffers }, fragment: { module: worldModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] }, primitive, depthStencil: depth }),
       device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: hudModule, entryPoint: 'vertex', buffers }, fragment: { module: hudModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive, depthStencil: depth }),
-      device.createRenderPipelineAsync({
-        layout: 'auto', vertex: { module: lensModule, entryPoint: 'vertex' }, fragment: { module: lensModule, entryPoint: 'fragment', targets: [{ format }] },
-        primitive, depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'always' },
-      }),
+      device.createRenderPipelineAsync(lensPipeline(format)),
     ];
     if (this.shadows) {
       // The shadows' solids, counted as the shared host counts them, drawn at each picture's own size.
@@ -531,17 +531,22 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, solidPipe, markPipe]) => {
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
+      this.replayPipeline = () => format === 'rgba8unorm' ? lensPipe : device.createRenderPipeline(lensPipeline('rgba8unorm'));
       this.allocateCamera();
     });
   }
   allocateCamera() {
-    const { device, worldPipe, markPipe, solidPipe } = this;
+    const { device } = this;
     this.pictures = device.createTexture({ size: [TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_LAYERS], format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
     this.picturesView = this.pictures.createView({ dimension: '2d-array' });
     this.scaleData = new Float32Array(TEXTURE_LAYERS * 4).fill(1);
     this.scaleBuffer = device.createBuffer({ size: this.scaleData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.scalesDirty = true;
+    this.allocateLayers();
+  }
+  allocateLayers() {
+    const { device, worldPipe, markPipe, solidPipe } = this;
     // Two pictures of the world: the whole of it, and its middle larger.
     this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     for (const layer of this.layers) {
@@ -556,13 +561,33 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
     for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'worldPipe', 'hudPipe',
-      'lensPipe', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
+      'lensPipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
     camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
     camera.scene.uvs = new Float32Array(this.scene.uvs.length);
     camera.allocateCamera();
     return camera;
+  }
+  replayTarget() {
+    // Share material textures, pipelines and upload buffers. Each pass submits
+    // before the main view writes its geometry, including in split screen.
+    const target = Object.create(this);
+    target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
+    target.scene = replayScene(this.scene);
+    target.lensPipe = this.replayPipeline();
+    const views = [];
+    target.bind = target.depth = null;
+    target.allocateLayers();
+    return {
+      scene: target.scene,
+      present: (frame, layer) => {
+        target.outputView = views[layer] ??= this.pictures.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 });
+        target.scalesDirty = this.scalesDirty;
+        LensScene3D.prototype.present.call(target, { ...frame, worldOnly: true });
+      },
+      destroy() { target.depth?.destroy(); target.releaseLayers(); },
+    };
   }
   // The textures the world is drawn into, each with its own depth: made again when a size changes.
   room(sizes, smooth = false) {
@@ -592,7 +617,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
+  present({ worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -608,7 +633,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       device.queue.writeBuffer(this.uvBuffer, 0, scene.uvs, 0, scene.triangleCount * 12);
     }
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
-    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1])]));
+    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1])]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer]));
@@ -636,7 +661,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
     });
     pass.setPipeline(this.lensPipe); pass.setBindGroup(0, this.bind); pass.draw(3);
-    if (drawn) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(drawn * 3); }
+    if (drawn && !worldOnly) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(drawn * 3); }
     pass.end();
     device.queue.submit([encoder.finish()]);
   }
@@ -663,6 +688,9 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   releaseCamera() {
     this.pictures.destroy();
     this.scaleBuffer.destroy();
+    this.releaseLayers();
+  }
+  releaseLayers() {
     for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }
   }
   destroy() {

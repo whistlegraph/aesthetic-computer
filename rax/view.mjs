@@ -46,8 +46,9 @@ import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
 import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from './gait.mjs';
-import { LOOK_FOV, LOOK_LENS, Projector, screen } from './project.mjs';
-import { PLANET, FAR, landTiles, viewCurvature, bend } from './planet.mjs';
+import { inkReplayStamp } from './reel-format.mjs';
+import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
+import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
@@ -502,7 +503,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const projector = new Projector(host.scene);
   const screenBounds = projector.screenBounds = new Float32Array(4);
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
-  const textures = createTextures({ host, layers: TEXTURE_LAYERS, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const maxWrecks = 3, replayLayer = TEXTURE_LAYERS - (1 + maxWrecks), stampLayer = replayLayer - 1;
+  const textures = createTextures({ host, layers: stampLayer, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
   //   metal: brushed, streaks along it, a few scratches   cloth: a weave, two threads over two   flesh: mottled, with darker pores   bone: nearly plain, a fine grain
   {
@@ -1377,7 +1379,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return out;
   };
   const tapecam = new Projector(host.scene), roomParts = [];
-  let roomRec = null, deathScenery = null;
+  let roomRec = null, deathScenery = null, roomSky = null;
   const wristFaces = new Map();
   const LEG = LEG_BONES, ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
   // 🧸 Soft parts (2026-11-29, @jeffrey: "can we try a more tubular gumby like player model / mesh now? more calculated from like sdf like logic than just flat geometry"): each part of a body is a signed distance, less than nought inside it, made of balls, ovals and tubes run smoothly into one another; its skin is found by casting rays out from a line through it (round its start, square off it along its length, round its end) and stopping each where the distance comes to nought. Each corner is shaded by the way the skin faces there (the distance's slope), and the screen blends between corners, so a limb reads as a soft tube and not a bar. A part's rays are cast once, at start-up, and its rings are the same for every seat's colour.
@@ -1935,7 +1937,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const AA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('aa') ? Math.max(1, Math.min(3, Number(q.get('aa')) || 1)) : 1; })();
   // 👁️ How much of the picture, from its middle out, is drawn at full sharpness (lens-host.mjs); ?fovea=0 draws all of it so, ?fovea=0.3 a smaller middle.
   const FOVEA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('fovea') ? Math.max(0, Math.min(0.9, Number(q.get('fovea')) || 0)) : 0.5; })();
-  const SKY = (0.97 * FAR) / 2350; // the sky's dome, drawn this many times its own size: behind everything, however high or far the eye
   let cost = 0; // milliseconds a frame's drawing takes on this machine, eased
   let plain = 0;
   const quality = new FrameQuality();
@@ -2435,7 +2436,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (e.type === 'downed' && e.at && e.solid) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 10, blood: 0, speed: 4.5, parts: ['chip', 'stone', 'chip', 'stone', 'chip'], seat: -1, sound: 0, dry: true }); // 🧱 (what it hit chips)
     if (e.type === 'downed' && e.at) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 9, blood: 0, speed: 6, parts: ['rotor', 'plate', 'rotor', 'plate', 'eye', 'rotor', 'plate', 'rotor', 'plate'], seat: -1, sound: 0, dry: true });
     if (e.type === 'downed' && e.at && e.path?.length) {
-      if (wrecks.length >= 3) wrecks.shift();
+      if (wrecks.length >= maxWrecks) wrecks.shift();
       wrecks.push({ at: e.at, path: e.path, born: performance.now(), room: lastRoom });
     }
     if (e.type === 'downed' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, flameChips);
@@ -2780,9 +2781,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.draw(made, x, y, z, yaw, pitch, scale, roll);
     if (casting && staticShadow && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
   };
-  // 📼 The tape, on the wrist's own face (2026-11-30, @jeffrey: "the wrist watch doesnt show the world outside ... can we fix that once and for all and make it diagetic"). The room the tape was taken in is drawn a second time, from the tape's own camera and with everyone where the tape has them, into the end of the frame's triangles; those are then cut to that camera's picture and laid inside the four corners the face has in this one (wrist.mjs insetTriangles, as the face cam is cut into its square below). So the tape is a thing in the room, as large as the face is, with the room that is there now all round it at any distance; nothing is painted over the world for it, and the world is not changed for the tape's. `live` is what the page hands over: { players, me, heads, orbit, boom }.
-  //   It is drawn only on a face of TAPE_COLS columns and up (the wrist raised to the eye, or gone in to): farther off the face shows the tape as its map, which costs nothing.
-  //   A body in the tape is its trunk, head and eyes, leaned as it goes, on legs and arms that swing by its stride (not the stepping gait of a body in the room: a figure this small is read by its stride).
+  // Raised screens render the recorded world from its own camera. Distant
+  // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
   const tapeBody = (fd, p, i, now, f, rigPrefix) => {
     const yaw = (p.yaw * Math.PI) / 180, base = p.y - CFG.eyeHeight, rig = rigOf(`${rigPrefix}:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
     fd(f.torso, p.x, base, p.z, yaw, rig.lean, 1, rig.tilt);
@@ -2900,25 +2900,75 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (e.type === 'shot' && e.age < 0.1) fd(muzzleFlare, e.at.x, e.at.y, e.at.z, 0, 0, 1 - e.age * 10);
     }
   }
-  function wristTapeInset(pose, live, worldTime) {
+  let replaySurface, replayCamera, wristStamp;
+  const replayPictures = [];
+  function drawReplayFace(quad, live, frame, aspect, slot) {
+    if (!replaySurface) {
+      replaySurface = host.replayTarget();
+      replayCamera = new Projector(replaySurface.scene);
+      replayCamera.textures = projector.textures;
+      replayCamera.marks = true;
+    }
+    const lastPicture = replayPictures[slot], layer = replayLayer + slot;
+    if (!lastPicture || lastPicture.recording !== live.recording || lastPicture.frame !== frame ||
+        lastPicture.zoom !== live.zoom || lastPicture.aspect !== aspect) {
+      replaySurface.scene.beginFrame();
+      const lens = replayCamera.replayCamera(tapeShot(live), aspect, live.zoom ?? 1, backend !== 'canvas2d');
+      replayCamera.replaySky(live.scenery ? live.scenery.dome : roomSky);
+      drawTapeActors((...part) => replayCamera.draw(...part), live, live.time);
+      for (const part of live.scenery?.parts || roomParts) replayCamera.draw(...part);
+      lens.time ??= live.time;
+      replaySurface.present({ lens, clear: live.scenery?.sky || sky, roofLayer }, layer);
+      replayPictures[slot] = { recording: live.recording, frame, zoom: live.zoom, aspect };
+    }
+    for (const p of quad) projector.includeScreenPoint(p.x, p.y);
+    replayQuad(quad, layer, replaySurface.flipY);
+    if (live.hud) {
+      const width = Math.max(1, Math.round(TEXTURE_SIZE * Math.min(1, aspect)));
+      const height = Math.max(1, Math.round(TEXTURE_SIZE / Math.max(1, aspect)));
+      const { health, first } = live.hud;
+      if (!wristStamp || wristStamp.width !== width || wristStamp.height !== height ||
+          wristStamp.health !== health || wristStamp.first !== first) {
+        const pixels = new Uint8ClampedArray(width * height * 4);
+        inkReplayStamp({ width, height, data: pixels }, live.hud);
+        host.texture(stampLayer, { width, height, pixels });
+        wristStamp = { width, height, health, first };
+      }
+      replayQuad(quad, stampLayer, false, .000001);
+    }
+  }
+  function replayQuad(quad, layer, flipY, bias = 0) {
+    const scene = host.scene;
+    for (const corners of [[0, 1, 2], [0, 2, 3]]) {
+      const tri = scene.triangleCount++;
+      for (let i = 0; i < 3; i++) {
+        const k = corners[i], p = quad[k], u = Number(k === 1 || k === 2);
+        const v = Number(flipY ? k < 2 : k >= 2);
+        scene.vertices.set([p.x, p.y, p.near - bias, 1, 5, 9], tri * 18 + i * 6);
+        scene.uvs.set([u * p.invZ, v * p.invZ, p.invZ, layer], tri * 12 + i * 4);
+      }
+    }
+  }
+  function wristTapeInset(pose, live, worldTime, slot = 0) {
     const e = projector.eye, scene = host.scene, follow = live.me;
     if (!follow || !e || (e.x - pose.x) * pose.n[0] + (e.y - pose.y) * pose.n[1] + (e.z - pose.z) * pose.n[2] <= 0.01) return; // (seen from behind, or edge on: its back)
     const spots = wristCorners(pose).map(sceneSpot);
     if (spots.some((c) => !c) || scene.triangleCount + 64 > scene.maxTriangles) return;
     // (The layer the tape lies in, in front of the face: a centimetre deep, and deeper as the eye goes in to the wrist, when nothing can come between them.)
     const deep = 0.012 + 0.12 * wristIn, range = projector.range;
-    const quad = spots.map((c) => ({ x: c.x, y: c.y, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
+    const quad = spots.map((c) => ({ x: c.x, y: c.y, invZ: 1 / c.depth, near: depthAt(range, Math.max(EYE_NEAR + 0.01, c.depth - Math.min(deep, c.depth * 0.5))), far: depthAt(range, Math.max(EYE_NEAR + 0.02, c.depth - 0.001)) }));
     // 🧩 With the menu's piece on the face (its `back` while a tape plays), the tape is laid over the face above its row of tabs and no lower, so the tabs, painted on the face, are seen under it: its foot comes up to the tabs' top (a share `tall` of the face, from its top), and its camera is as wide for that as the face is.
     const picture = live.drone ? { height: 1, width: 1 } : wristMenuShown?.picture;
     const tall = picture?.height ?? (live.forward || live.orbitAngle != null ? 0.70 : wristMenuShown ? 0.53 : 1);
     const wide = picture?.width ?? 1;
-    const mix = (a, b, t) => ({ x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t, near: a.near + (b.near-a.near)*t, far: a.far + (b.far-a.far)*t });
+    const mix = (a, b, t) => ({ x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t, near: a.near + (b.near-a.near)*t, far: a.far + (b.far-a.far)*t, invZ: a.invZ + (b.invZ-a.invZ)*t });
     const top = picture?.top || 0;
     const topLeft = mix(quad[0], quad[3], top), topRight = mix(quad[1], quad[2], top);
     if (tall < 1) { quad[3] = mix(quad[0], quad[3], tall); quad[2] = mix(quad[1], quad[2], tall); }
     quad[0] = topLeft; quad[1] = topRight;
     if (wide < 1) { quad[1] = mix(quad[0], quad[1], wide); quad[2] = mix(quad[3], quad[2], wide); }
     const start = scene.triangleCount, filmFrame = Math.floor((live.time ?? worldTime) * TAPE_FPS);
+    if (live.recording !== undefined && projector.marks) return drawReplayFace(quad, live, filmFrame, WRIST.w * wide / (WRIST.h * (tall - top)), slot);
     const held = insetKept.at === filmFrame && insetKept.scenery === live.scenery && insetKept.zoom === live.zoom && insetKept.top === top && insetKept.orbit === live.orbitAngle && insetKept.n && insetKept.tall === tall && insetKept.wide === wide && start + insetKept.n <= scene.maxTriangles;
     if (held) {
       scene.vertices.set(insetKept.verts.subarray(0, insetKept.n * 18), start * 18);
@@ -3666,14 +3716,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const tags = [];
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
+    roomSky = null;
     if (today && orbit < 1 && !xr?.mixed) {
       projector.bends = false; // (the sky is not wrapped round the planet)
       // Keep sky layers at successive far-depth values. At this distance the
       // flat dome cuts through the lights and depth precision can erase the glow.
-      const layers = skyDome(skyStep);
+      const layers = roomSky = skyDome(skyStep);
       for (let i = 0; i < layers.length; i++) {
         const first = host.scene.triangleCount;
-        draw(layers[i], eye.x, eye.y, eye.z, 0, 0, SKY);
+        draw(layers[i], eye.x, eye.y, eye.z, 0, 0, SKY_SCALE);
         const depth = xr ? -(i + 1) : 1 - (i + 1) / 0x400000;
         for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = depth;
       }
@@ -3837,8 +3888,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
-    if (deathScenery) { deathScenery.sky = sky.slice(); deathScenery = null; }
-    for (const wreck of wrecks) if (!wreck.scenery) wreck.scenery = { parts: [...(roomRec || [])], objects, weather, sky };
+    if (deathScenery) { deathScenery.sky = sky.slice(); deathScenery.dome = roomSky; deathScenery = null; }
+    for (const wreck of wrecks) if (!wreck.scenery) wreck.scenery = { parts: [...(roomRec || [])], objects, weather, sky, dome: roomSky };
     roomRec = null;
     for (const m of staged) {
       const far = Math.hypot(m.x - eye.x, (m.y || 0) - eye.y, m.z - eye.z);
@@ -4734,7 +4785,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (d.boost > 0.04) draw(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
       if (d.name) tags.push({ label: d.name, color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d });
     }
-    for (const wreck of wrecks) {
+    for (const [index, wreck] of wrecks.entries()) {
       const { at, path } = wreck, age = now - wreck.born, last = path.at(-1);
       const yaw = last.yaw * Math.PI / 180, tilt = 0.85;
       // The broken belly plate stays tipped up, exposing its underside.
@@ -4753,8 +4804,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const axis of ['x','y','z']) p[axis] = a[axis]+(b[axis]-a[axis])*k;
       const f = direction(p.yaw, p.pitch), cam = along(p, f, -1.8); cam.y += 0.6;
       const impact = t >= last.t;
-      wristTapeInset(pose, { me: p, drone: true, impact, shot: { eye: cam, aim: along(p,f,0.4) }, scenery: wreck.scenery,
-        players: [], objects: wreck.scenery.objects, time: elapsed / 1000, effects: impact ? [{type:'blast', at, age:(t-last.t)/1000}] : [] }, worldTime);
+      wristTapeInset(pose, { recording: wreck.born, me: p, drone: true, impact, shot: { eye: cam, aim: along(p,f,0.4) }, scenery: wreck.scenery,
+        players: [], objects: wreck.scenery.objects, time: elapsed / 1000, effects: impact ? [{type:'blast', at, age:(t-last.t)/1000}] : [] }, worldTime, 1 + index);
     }
     // 🎯 Damage numbers: up and away from where the hit landed, then gone.
     const popNow = performance.now();
@@ -7993,12 +8044,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
     theme(dark) {
       hostDark = typeof dark === 'boolean' ? dark : null;
     },
+    replayLook() {
+      return { bend: projector.lens, time: performance.now() / 1000, scale: Math.max(projector.sx, projector.sy),
+        focus: lensNow?.focus ?? 8, dof: lensNow?.dof ?? 1, blur: lensNow?.blur, glaze: host.glaze,
+        asleep: lensNow?.asleep, scan: lensNow?.scan, flight: lensNow?.flight,
+        idle: lensNow?.idle, dither: lensNow?.dither,
+        radio: lensNow?.radio && { delay: lensNow.radio.delay, uneven: lensNow.radio.uneven } };
+    },
     replayParts() { return recordedParts; },
     // Fill the static scene on the first world draw after a death.
     keepDeathScenery(weather) { return (deathScenery = { parts: [], sky: sky.slice(), weather: weather && { ...weather } }); },
     exportTapeScene(live, draw) {
       drawTapeActors(draw, live, live.time, 'export');
-      return tapeShot(live);
+      return { ...tapeShot(live), hud: live.hud };
     },
     wristSpeaker() { return wristDrawn || wristSeen || null; },
     grid(g) {
@@ -8104,6 +8162,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     destroy() {
       pointerLayer.remove();
       observer.disconnect();
+      replaySurface?.destroy();
       host.destroy();
     },
   };

@@ -1,6 +1,6 @@
 // Project/clamp at the camera near plane, then write directly into Oskiewar's
 // reusable scene buffer. Every face and letter participates in the depth test.
-import { bend, sight, hidden, depthRange, widest, ballOf, NEAR, SPLIT, SHARE } from './planet.mjs';
+import { bend, sight, hidden, depthRange, lensWide, widest, ballOf, NEAR, FAR, SPLIT, SHARE } from './planet.mjs';
 import { skinOf, SKIN_FLOATS } from './skin.mjs';
 // 📺 Screens: models whose pixels are a picture shown, not a thing lit. The
 // lens (lens-host.mjs) glazes them as the Prompt's paper is glazed.
@@ -27,6 +27,7 @@ const SIZED = 8e-4; // twice the area in the picture over which a shape counts a
 // triangle drawn; a corner made by cutting or halving takes the blend of
 // the two it lies between, so a gradient and a texture run on unbroken.
 const ATTR = 5, POOL = 65536;
+export const SKY_SCALE = .97 * FAR / 2350;
 export const LOOK_FOV = 85, LOOK_LENS = 0.8;
 export class Projector {
   constructor(scene) {
@@ -123,6 +124,31 @@ export class Projector {
     const tan = shortFov !== undefined ? Math.tan(shortFov * Math.PI / 360) / Math.min(1, aspect) : aspect < 1 ? Math.min(Math.sqrt(3), 1 / aspect) : 1;
     this.sx = 1 / (tan * aspect);
     this.sy = 1 / tan;
+  }
+  replayCamera(shot, aspect, zoom, gpu) {
+    const look = shot.look;
+    this.camera(shot.eye, shot.aim, aspect, 0, LOOK_FOV);
+    const scale = (look?.scale ?? Math.max(this.sx, this.sy)) * zoom / Math.max(this.sx, this.sy);
+    this.sx *= scale;
+    this.sy *= scale;
+    this.lens = look?.bend ?? LOOK_LENS;
+    this.card = gpu;
+    this.stretch = gpu ? lensWide(this.sx, this.sy, this.lens) : 1;
+    this.halvings = 3;
+    if (!gpu) this.nearest = 0; // The software post pass reconstructs distance from this single depth range.
+    this.frame();
+    return { ...look, sx: this.sx, sy: this.sy, wide: this.stretch, lens: this.lens,
+      focus: look?.focus ?? 8, dof: look?.dof ?? 1, range: this.range, aa: 2 };
+  }
+  replaySky(layers) {
+    if (!layers) return;
+    const { eye, scene } = this;
+    for (const [index, mesh] of layers.entries()) {
+      const first = scene.triangleCount;
+      this.draw(mesh, eye.x, eye.y, eye.z, 0, 0, SKY_SCALE);
+      for (let i = first * 18 + 2; i < scene.triangleCount * 18; i += 6) scene.vertices[i] = 1 - (index + 1) / 0x400000;
+      for (let i = first * 12 + 2; i < scene.triangleCount * 12; i += 4) scene.uvs[i] = 0;
+    }
   }
   // 👻 Looking through: `points` are places in the world the eye must be able
   // to see (the body the camera follows). Until `look()` with nothing, a face

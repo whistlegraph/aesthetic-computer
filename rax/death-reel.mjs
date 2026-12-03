@@ -1,6 +1,6 @@
 // The wrist and the file use the same two cuts and the same game ticks.
 import { demoCamera } from './demo-camera.mjs';
-import { REEL_FPS, reelSoundtrack } from './reel-format.mjs';
+import { REEL_FPS, reelSoundtrack, replayStampSVG } from './reel-format.mjs';
 
 export function deathCuts(frames, death, hz, before, after) {
   if (!frames?.length) return [];
@@ -40,6 +40,7 @@ export async function prepareDeathTape(tape, hz, describe, revision) {
     }
     return [id, ...pose];
   };
+  demo.dome = tape.scenery.dome?.map(mesh => command(mesh)[0]);
   demo.scenery = tape.scenery.parts.map(part => command(...part));
   let worker;
   try {
@@ -53,7 +54,7 @@ export async function prepareDeathTape(tape, hz, describe, revision) {
         worker.postMessage(data);
       });
     } else {
-      const draw = demoCamera(document.createElement('canvas'), 144, 256);
+      const draw = demoCamera(document.createElement('canvas'));
       render = data => new Promise((resolve, reject) => draw(data).toBlob(blob => blob ? resolve(blob) : reject(Error('Replay frame failed'))));
     }
     for (let i = 0; i < Math.ceil(duration * REEL_FPS); i++) {
@@ -62,11 +63,12 @@ export async function prepareDeathTape(tape, hz, describe, revision) {
         (...args) => actors.push(command(...args)));
       const frame = { actors, shot, zoom: cut.zoom };
       demo.frames.push(frame);
-      const picture = await render({ ...frame, models: pendingModels.splice(0), scenery: i ? null : demo.scenery, background: demo.sky });
+      const picture = await render({ ...frame, models: pendingModels.splice(0), scenery: i ? null : demo.scenery, dome: i ? null : demo.dome, background: demo.sky });
       zip.file('frame-' + String(timing.length).padStart(5, '0') + '.png', picture);
       timing.push({ timestamp: at * 1000, duration: Math.min(1 / REEL_FPS, duration - at) * 1000 });
     }
   } finally { worker?.terminate(); }
+  if (demo.frames[0]?.shot.hud) zip.file('replay-stamp.svg', replayStampSVG(demo.frames[0].shot.hud));
   zip.file('timing.json', JSON.stringify(timing));
   zip.file('soundtrack.wav', reelSoundtrack(demo, pcm));
   zip.file('rax-demo.json', JSON.stringify(demo));

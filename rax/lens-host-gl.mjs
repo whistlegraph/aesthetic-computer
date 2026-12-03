@@ -15,7 +15,7 @@
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
 import { OskiewarScene3D } from './engine/scene3d.mjs';
-import { TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
+import { replayScene, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
 
@@ -99,6 +99,7 @@ void main() {
   if (c.b > 3.5) { c.b -= 4.; ring = 1.; }
   float kept = 0.; // 🔭 (a blue over 1.5, under the ring's 4: a thing the scan leaves in its own colours)
   if (c.b > 1.5) { c.b -= 2.; kept = 1.; }
+  if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
   if (textured) {
     vec2 uv = vTex.xy / max(vTex.z, 1e-6);
     int at = clamp(int(vTex.w + .5), 0, ${TEXTURE_LAYERS - 1});
@@ -111,9 +112,8 @@ void main() {
     if (texel.a < .5) discard;
     c *= texel.rgb;
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
-    if (at == int(metal) && c.r < 1.5 && c.g < 3.5) c = metallic(c, texel.g, vAt, vTex.z, slope);
+    if (at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
-  if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
@@ -556,6 +556,23 @@ export class LensScene3DGL {
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error('WebGL 2 picture incomplete');
     });
   }
+  replayTarget() {
+    const target = Object.create(this), { gl } = this;
+    target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
+    target.scene = replayScene(this.scene);
+    target.layers = [{}, {}];
+    target.outputFrame = gl.createFramebuffer();
+    return {
+      scene: target.scene, flipY: true,
+      present: (frame, layer) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.outputFrame);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.pictures, 0, layer);
+        target.scalesDirty = this.scalesDirty;
+        target.present(frame);
+      },
+      destroy() { target.releaseLayers(); gl.deleteFramebuffer(target.outputFrame); },
+    };
+  }
   // (lens-host.mjs `present`: the same asks, the same answers.)
   present({ clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
     const { gl, scene } = this;
@@ -626,7 +643,7 @@ export class LensScene3DGL {
       }
     });
     // 2. Through the lens to the screen, then the HUD over it, straight.
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.outputFrame || null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.colorMask(true, true, true, true); gl.depthMask(true);
     gl.clearColor(clear[0], clear[1], clear[2], 1); gl.clearDepth(1);
@@ -642,7 +659,7 @@ export class LensScene3DGL {
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);
     gl.uniform4fv(u.screenBounds, l.screenBounds || [-1, -1, 1, 1]);
     gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.flight, l.flight || 0);
-    gl.uniform1f(u.time, (performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
+    gl.uniform1f(u.time, (l.time ?? performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);
     gl.uniform2f(u.blur, l.blur?.[0] || 0, l.blur?.[1] || 0); gl.uniform1f(u.focus, l.focus > 0 ? 1 / l.focus : 0); gl.uniform1f(u.dof, l.dof || 0);
@@ -659,7 +676,7 @@ export class LensScene3DGL {
     gl.bindVertexArray(this.noArray);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     for (let unit = 0; unit < 8; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
-    if (drawn) {
+    if (drawn && !this.outputFrame) {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.hudProgram.made);
@@ -693,13 +710,17 @@ export class LensScene3DGL {
     }
     return width * height * 4;
   }
+  releaseLayers() {
+    const { gl } = this;
+    for (const layer of this.layers) { gl.deleteTexture(layer.picture || null); gl.deleteTexture(layer.mask || null); gl.deleteRenderbuffer(layer.depth || null); gl.deleteFramebuffer(layer.frame || null); }
+  }
   destroy() {
     const { gl } = this;
     this.canvas.removeEventListener('webglcontextlost', this.lost);
     clearTimeout(this.watching);
     for (const { resolve } of this.fences) resolve();
     this.fences = [];
-    for (const layer of this.layers) { gl.deleteTexture(layer.picture || null); gl.deleteTexture(layer.mask || null); gl.deleteRenderbuffer(layer.depth || null); gl.deleteFramebuffer(layer.frame || null); }
+    this.releaseLayers();
     gl.deleteTexture(this.pictures);
     for (const buffer of [this.buffer, this.uvBuffer, this.cover]) gl.deleteBuffer(buffer);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
