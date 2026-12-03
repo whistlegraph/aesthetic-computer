@@ -589,6 +589,14 @@ const fullDeploy = !verifyOnly && !raxOnly && !aeselOnly && !productsOnly;
 if (fullDeploy) openLithConnection();
 if (pushMain) {
   sha = git("rev-parse", "refs/heads/main");
+} else if (fullDeploy && /^[0-9a-f]{40}$/.test(process.env.AC_DEPLOY_PUSHED || "") &&
+    git("rev-parse", "refs/remotes/origin/main") === process.env.AC_DEPLOY_PUSHED) {
+  // ⏩ The commit hook has just pushed this commit as the knot's main (a push
+  // that is not a fast-forward is refused, and the push moved origin/main
+  // here), so fetching it back would only repeat what the knot said (~1.5–2 s).
+  sha = process.env.AC_DEPLOY_PUSHED;
+  earlyVault = cleanVault();
+  say("✓", `knot main is ${sha.slice(0, 10)}, just pushed by the commit hook`);
 } else {
   // ⏩ The knot fetch runs in its own process while the vault is checked here.
   const fetching = knotFetch("-C", ROOT, "fetch", "-q", "origin", "main");
