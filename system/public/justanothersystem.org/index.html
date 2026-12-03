@@ -18,6 +18,26 @@
   <meta name="twitter:title" content="justanothersystem.org" />
   <meta name="twitter:description" content="Stretched paintings by Jeffrey Alan Scudder." />
   <meta name="twitter:site" content="@whistlegraph" />
+  <meta property="og:image" content="https://assets.aesthetic.computer/jeffreys/shoot/jeffery-av--07.jpg" />
+  <meta name="twitter:image" content="https://assets.aesthetic.computer/jeffreys/shoot/jeffery-av--07.jpg" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Person",
+    "name": "Jeffrey Alan Scudder",
+    "url": "https://justanothersystem.org",
+    "image": "https://assets.aesthetic.computer/jeffreys/shoot/jeffery-av--07.jpg",
+    "sameAs": [
+      "https://justanothersystem.org/cv",
+      "https://jas.life",
+      "https://aesthetic.computer",
+      "https://x.com/promptdotac",
+      "https://instagram.com/whistlegraph",
+      "https://www.raster.art/artist/jeffrey-alan-scudder",
+      "https://teia.art/jas.tez"
+    ]
+  }
+  </script>
 
   <style>
     @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap');
@@ -137,6 +157,20 @@
       text-decoration: none;
     }
 
+    .site-links {
+      margin-top: 0.4rem;
+      font-size: 0.85rem;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.9), 0 4px 12px rgba(0,0,0,0.6);
+    }
+
+    .site-links a {
+      color: var(--fg);
+      text-decoration: none;
+      opacity: 0.85;
+    }
+
+    .site-links a:hover { opacity: 1; }
+
     /* Bottom bar */
     .bottom-bar {
       display: flex;
@@ -174,7 +208,15 @@
 
   <div class="overlay">
     <div class="top-bar">
-      <h1 class="site-title"><a href="/cv">Jeffrey Alan Scudder</a></h1>
+      <div>
+        <h1 class="site-title"><a href="/cv">Jeffrey Alan Scudder</a></h1>
+        <nav class="site-links">
+          <a href="/cv">Bio &amp; CV</a> &middot;
+          <a href="https://aesthetic.computer">Aesthetic Computer</a> &middot;
+          <a href="https://www.raster.art/artist/jeffrey-alan-scudder">Raster</a> &middot;
+          <a href="https://jas.life">jas.life</a>
+        </nav>
+      </div>
     </div>
     <div class="bottom-bar">
       <a href="/cv" class="location" id="location"></a>
