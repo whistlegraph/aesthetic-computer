@@ -25,7 +25,7 @@ import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bossFor, waveOf } from './enemies.mjs';
 import { BIKE, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
-import { PICKUP, BITE, biteReach, gunAim, lockDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
+import { PICKUP, BITE, biteReach, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
 // Input from a real network arrives late and in bursts. A batch carries the
 // newest commands again so a dropped message costs nothing; the queue holds
@@ -371,7 +371,7 @@ export class Match {
       if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
       const h = muzzleAt(p, it.muzzle); // (out of the barrel's end, where the model shows its hole)
       // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
-      const g = (c.lock && this.lockAim(c.lock, p, f, h)) || this.aimFrom(p, f, h);
+      const g = sightDirection(c.sight, h) || (c.lock && this.lockAim(c.lock, p, f, h)) || this.aimFrom(p, f, h);
       // Visible, dodgeable rounds; at most 24 in the air.
       // (A shotgun throws SCATTER of them at once: the first where the aim is, the rest round it, each a little off across and up or down.)
       const tally = { n: 0 }; // 🔥 (the kills this pull makes: streak)

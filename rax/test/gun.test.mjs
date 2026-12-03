@@ -268,3 +268,22 @@ test('an open shot uses the camera vanishing point and hides behind the camera',
     assert.equal(shotPixel(camera, null, { x: 0, y: 0, z: -1 }, 240, 240), null);
   }
 });
+
+test('a dragged sight steers the predicted and room rounds independently of walking direction', () => {
+  const { m, seat, it } = armed();
+  const p = m.seats[seat].player;
+  const sight = { x: p.x + 5, y: p.y + 3, z: p.z + 4 };
+  press(m, seat, { sight });
+  const origin = m.events.find(e => e.type === 'shot').at;
+  const bullet = m.bullets[0];
+  const rounds = new Rounds();
+  rounds.fire(p, 0, it.muzzle, 300, [], null, sight);
+  assert.equal(p.yaw, 0);
+  assert.equal(p.pitch, 0);
+  const distance = Math.hypot(sight.x - origin.x, sight.y - origin.y, sight.z - origin.z);
+  for (const axis of ['x', 'y', 'z']) {
+    const speed = bullet['v' + axis];
+    assert.ok(Math.abs(speed - ROUND_SPEED * (sight[axis] - origin[axis]) / distance) < 1e-8);
+    assert.equal(rounds.mine[0]['v' + axis], speed);
+  }
+});

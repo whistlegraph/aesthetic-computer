@@ -134,6 +134,7 @@ Chords:
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
 | Left mouse button | press, hold | Use the item in hand. Fire a gun. An SMG repeats. |
+| Free mouse crosshair | drag | Aim at a spot on screen. Double-click the crosshair to face that spot and resume mouse-look. |
 | Right mouse button | hold | Close the lens. |
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |

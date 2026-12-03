@@ -40,6 +40,11 @@ export function lockDirection(target, eye, facing, muzzle) {
   if (!target) return null;
   const ex = target.x - eye.x, ey = target.y - eye.y, ez = target.z - eye.z;
   if (ex * facing.x + ey * facing.y + ez * facing.z < Math.hypot(ex, ey, ez) * 0.92) return null;
+  return sightDirection(target, muzzle);
+}
+
+export function sightDirection(target, muzzle) {
+  if (!target) return null;
   const dx = target.x - muzzle.x, dy = target.y - muzzle.y, dz = target.z - muzzle.z;
   const length = Math.hypot(dx, dy, dz);
   return length > 0.1 ? { x: dx / length, y: dy / length, z: dz / length } : null;

@@ -21,25 +21,36 @@ export function commitInfo(root, revision) {
 }
 
 // Empty notices come from older deployers. Each concurrent deploy owns its file.
+let stageSince = 0;
 let checkedAt = 0, phase = 0;
 export function deployPhase() {
   const now = Date.now();
   if (now - checkedAt < 1000) return phase;
   checkedAt = now;
   phase = 0;
+  stageSince = 0;
   try {
     const dir = "/run/ac-deploy";
-    for (const name of fs.readdirSync(dir)) {
+    for (const name of fs.readdirSync(dir).sort()) {
       if (!/^notice\.[a-zA-Z0-9]+$/.test(name)) continue;
       const file = path.join(dir, name);
-      if (now - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= 900000) continue;
+      const modified = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+      if (!modified || now - modified >= 900000) continue;
       let stage = 1;
       try {
         const value = fs.readFileSync(file, "utf8").trim();
         if (/^[1-5]$/.test(value)) stage = Number(value);
       } catch { /* Older notices can be readable only by the deploy user. */ }
-      phase = phase ? Math.min(phase, stage) : stage;
+      if (!phase || stage < phase) {
+        phase = stage;
+        stageSince = modified;
+      }
     }
   } catch { /* No deployment directory on development machines. */ }
   return phase;
+}
+
+export function deployStageAge() {
+  deployPhase();
+  return stageSince ? Math.max(0, Date.now() - stageSince) : null;
 }

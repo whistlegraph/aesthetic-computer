@@ -9,7 +9,7 @@
 // it at once, and when the server's round for that shot arrives it is
 // hidden behind this one, which ends when the server's does.
 import { direction, surfaceHit, reflect, rayBox, muzzleAt } from './world.mjs';
-import { shotDirection } from './hitboxes.mjs';
+import { shotDirection, sightDirection } from './hitboxes.mjs';
 import { objectBoxes } from './objects.mjs';
 
 export const ROUND_SPEED = 32; // (match.mjs useItem: f * 32)
@@ -61,11 +61,11 @@ export class Rounds {
   // This page fired: show the round now. False while the gun is cooling.
   // (`muzzle`: the held gun's barrel end, world.mjs muzzleOf, as the server fires from.)
   // (`cooldown`: an SMG's is shorter, match.mjs AUTO_SECONDS.)
-  fire(p, now = performance.now(), muzzle = null, cooldown = COOLDOWN_MS, heads = [], lock = null) {
+  fire(p, now = performance.now(), muzzle = null, cooldown = COOLDOWN_MS, heads = [], lock = null, sight = null) {
     if (now < this.readyAt || !p) return false;
     this.readyAt = now + cooldown;
     const h = muzzleAt(p, muzzle);
-    const f = shotDirection(p, direction(p.yaw, p.pitch), h, heads, lock);
+    const f = sightDirection(sight, h) || shotDirection(p, direction(p.yaw, p.pitch), h, heads, lock);
     this.mine.push({ id: `mine-${++this.count}`, ...h, vx: f.x * ROUND_SPEED, vy: f.y * ROUND_SPEED, vz: f.z * ROUND_SPEED,
       bornAt: now, bounces: 0, flown: true });
     return true;

@@ -8,7 +8,7 @@ import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable } from './bike.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
-import { cube as actorBox, watcherBox, headRadius } from './hitboxes.mjs';
+import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
 import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
@@ -117,9 +117,16 @@ if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 300
 let sheetOpen = !hosted;
 let touchBeforeCursor = false;
 let freeCursor = false, nativeUnlockAt = -Infinity;
+let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null;
+function freeSight() {
+  if (!freeCursor || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
+      deckOut() || dock || replay || fixedCamera() || !snapshot || !canvas.clientWidth) return null;
+  return { x: sightX * canvas.clientWidth, y: sightY * canvas.clientHeight };
+}
 function setFreeCursor(on) {
   if (freeCursor === on) return;
   freeCursor = on;
+  sightX = sightY = 0.5; sightDrag = null; sightClick = false;
   document.documentElement.classList.toggle('free-cursor', on);
   if (on) {
     touchBeforeCursor = touch.active;
@@ -981,22 +988,10 @@ async function queueReload() {
   await check();
 }
 let bootRevision = null;
-let incoming = [];
-async function readIncoming() {
-  if (document.hidden) return;
-  try {
-    const res = await fetch(new URL('./incoming', import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-    if (!res.ok) throw Error();
-    const rows = await res.json();
-    incoming = Array.isArray(rows) ? rows : [];
-  } catch { incoming = []; }
-}
-void readIncoming();
-setInterval(readIncoming, 30000);
 const askRevision = () => fetch(new URL('./health', import.meta.url), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((h) => h?.revision || null).catch(() => null);
 void askRevision().then((r) => { bootRevision = r; });
 // 🏷️ Which build is served, said on the top line (server.mjs /health `version`), asked again every half minute so a deploy shows there.
-let servedVersion = null, servedCommit = null, deployPhase = 0;
+let servedVersion = null, servedCommit = null, deployPhase = 0, stageSince = null;
 async function pollRelease() {
   try {
     const response = await fetch(new URL('./health', import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(5000) });
@@ -1005,9 +1000,10 @@ async function pollRelease() {
       servedVersion = health.version?.slice(0, 7);
       servedCommit = health.commit;
       deployPhase = health.phase || 0;
+      stageSince = deployPhase && Number.isFinite(health.stageAgeMs) ? performance.now() - health.stageAgeMs : null;
     }
   } catch { /* Keep the last release visible through a restart. */ }
-  setTimeout(pollRelease, deployPhase ? 2000 : 15000);
+  setTimeout(pollRelease, deployPhase ? 2000 : document.hidden ? 15000 : 5000);
 }
 void pollRelease();
 setInterval(async () => {
@@ -1042,8 +1038,7 @@ let connectAttempts = 0,
   down = false,
   dustedAt = 0,
   mouseAt = null, // The free mouse's last place on the canvas (CSS px), and when.
-  cursorAim = false; // This frame the aim ray went through the mouse.
-const CURSOR_AIM = false; // A free mouse does not drag the aim around (2026-11-03).
+  cursorAim = false;
 // Down: the socket is closed, or it is open but the server has said nothing
 // for three seconds (a restart in progress, or the network gone).
 function netDown(now) {
@@ -1953,7 +1948,6 @@ function resumeKeyboard() {
 
 async function capture(fromTapButton = false) {
   if (prompt.open) return;
-  if (fromTapButton) resumeKeyboard();
   if (locked()) return;
   const resumeAudio = sfx.wake();
   if (!ws || ws.readyState === WebSocket.CLOSED) connect();
@@ -1964,6 +1958,7 @@ async function capture(fromTapButton = false) {
   }
   try {
     await canvas.requestPointerLock();
+    if (fromTapButton) resumeKeyboard();
     await resumeAudio;
     notice = '';
   } catch (error) {
@@ -2033,7 +2028,7 @@ if (query.has('debug'))
     eye: seat < 0 ? { x: freecam.x, y: freecam.y, z: freecam.z } : null,
     notepatVoices: notepatScreen.voices,
     panels: panels.list.filter((p) => !p.hidden).map((p) => p.id),
-    cursorAim,
+    cursorAim, sight: freeSight(),
     canvas: { w: canvas.width, h: canvas.height, cw: canvas.clientWidth, ch: canvas.clientHeight },
   });
 // 🎥 And a way to set the eye down for a picture (?debug only): where a drone hovers, and which way anyone looks.
@@ -2903,6 +2898,10 @@ function connect(adopt = null) {
 
 let headsetTap = null, headsetTappedAt = -Infinity;
 canvas.addEventListener('click', (e) => {
+  if (sightClick) {
+    sightClick = false;
+    return;
+  }
   if (performance.now() - headsetTappedAt < 450) return;
   if (freeCursor && touch.buttonAt(shownButtons(), e.offsetX, e.offsetY)?.mouseLook) {
     canvas.focus();
@@ -3449,6 +3448,16 @@ function trackScreenFinger(e, lift = false) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  sightClick = false;
+  const sight = e.pointerType === 'mouse' && freeSight();
+  if (sight && Math.hypot(e.offsetX - sight.x, e.offsetY - sight.y) <= 15) {
+    sightDrag = { id: e.pointerId, startX: e.offsetX, startY: e.offsetY, moved: false, dx: sight.x - e.offsetX, dy: sight.y - e.offsetY };
+    e.preventDefault(); captureFinger(e.pointerId);
+    if (lockOn) selectTarget(null);
+    tapShot = tapWalk = null;
+    return;
+  }
+  lastSightTap = null;
   const caps = shownButtons();
   const cap = touch.buttonAt(caps, e.offsetX, e.offsetY);
   if (cap) {
@@ -3504,6 +3513,13 @@ canvas.addEventListener('pointerdown', (e) => {
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (sightDrag?.id === e.pointerId) {
+    if (Math.hypot(e.offsetX - sightDrag.startX, e.offsetY - sightDrag.startY) > 4) sightDrag.moved = true;
+    sightX = clamp((e.offsetX + sightDrag.dx) / canvas.clientWidth, 0, 1);
+    sightY = clamp((e.offsetY + sightDrag.dy) / canvas.clientHeight, 0, 1);
+    inputAt = performance.now();
+    return;
+  }
   if (e.pointerId === reelPointer) {
     wristCursor = view.wristPoint(e.offsetX, e.offsetY, true) || wristCursor;
     reel.pointer('draw', wristCursor); return;
@@ -3528,6 +3544,22 @@ function enablePhoneLook() {
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
+  if (sightDrag?.id === e.pointerId) {
+    const tap = !sightDrag.moved && freeSight(), previous = lastSightTap;
+    sightDrag = null;
+    lastSightTap = tap && { ...tap, at: e.timeStamp };
+    if (tap && previous && e.timeStamp - previous.at <= 500 && Math.hypot(tap.x - previous.x, tap.y - previous.y) <= 5) {
+      const ray = view.aimRay(tap.x, tap.y);
+      if (ray) {
+        yaw = (Math.atan2(ray.x, ray.z) * 180 / Math.PI + 360) % 360;
+        pitch = clamp(Math.asin(clamp(ray.y, -1, 1)) * 180 / Math.PI, -85, 85);
+        canvas.focus();
+        void capture(true);
+      }
+    }
+    sightClick = true;
+    return;
+  }
   if (e.pointerId === reelPointer) { endReelPointer(); return; }
   if (headsetTap?.id === e.pointerId) {
     const { mode } = headsetTap;
@@ -3554,8 +3586,9 @@ canvas.addEventListener('pointercancel', (e) => {
   fingerSound(had);
   if (held?.code) pressKey('keyup', held.code, held.key);
 });
-canvas.addEventListener('lostpointercapture', e => { if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
+canvas.addEventListener('lostpointercapture', e => { if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  sightDrag = null; sightClick = false; lastSightTap = null;
   endReelPointer('ui:cancel-interactions');
   headsetTap = null;
   releaseXRContacts();
@@ -5334,6 +5367,14 @@ function step(now, xr) {
   const yawBefore = yaw, pitchBefore = pitch;
   updateAimTargets(now, simNow);
   const shotActors = gunHeld ? [...aimTargets.values()] : [];
+  const sight = freeSight();
+  cursorAim = !!sight;
+  let sightTarget = null;
+  if (sight && gunHeld) {
+    const ray = view.aimRay(sight.x, sight.y), origin = view.aimOrigin();
+    if (origin && ray) sightTarget = shotContact(origin, ray, { objects: solids(), time: snapshot.tick / HZ,
+      half: half(), open: openEdges(), slab: platformSlab(), actors: shotActors, players: snapshot.players, seat }) || along(origin, ray, 160);
+  }
   const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:'));
   if (lockOn && (player || seat < 0)) {
     const target = spotOf(lockOn.id), from = player || freecam; // (a drone turns its eye to it)
@@ -5575,7 +5616,7 @@ function step(now, xr) {
     }
   }
   let tapped = tapWalkStep(now, elapsed, manualMove || !playing);
-  if (!tapped && !tapShot && playing && gunHeld && pointerSource !== 'pad' && touch.active && touch.scheme === 'tap' && room === STAGE &&
+  if (!sight && !tapped && !tapShot && playing && gunHeld && pointerSource !== 'pad' && touch.active && touch.scheme === 'tap' && room === STAGE &&
       !fixedCamera() && !player.bike && !flat() && !riding && now >= manualLookUntil && document.hasFocus()) {
     const target = railTarget();
     if (target) tapped = railStep(target, elapsed);
@@ -5647,7 +5688,8 @@ function step(now, xr) {
     }
     jumpQueued = useQueued = dropQueued = bikeQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
-    if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
+    if (c.use && sightTarget) c.sight = sightTarget;
+    else if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
     pending.push(c);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
@@ -5683,7 +5725,7 @@ function step(now, xr) {
     if (c.use && !emptyGun && player?.alive && gunHeld) {
       lastShotAt = performance.now();
       rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
-        heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock));
+        heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight);
     }
     presentation.step(player);
   }
@@ -5734,9 +5776,6 @@ function step(now, xr) {
   const worldTime = tick / HZ;
   const shownHeads = creatures.sample(simNow);
   focusObject = null;
-  // Off (2026-11-03): the aim is the crosshair's normal, with pointer lock for
-  // mouse look; a free mouse does not drag the aim around.
-  cursorAim = CURSOR_AIM && !locked() && !!mouseAt && now - mouseAt.at < 6000 && !touch.active && !prompt.open;
   // 🚁 Someone looking on aims too (their drone's eye): to scan what stands there and lock on to it.
   const aimer = player || (seat < 0 && !held && snapshot && sheetOpen ? freecam : null), hand = seat >= 0 ? seat : -2;
   if (!aimer && !screenFingers.size) panels.point(null);
@@ -5744,7 +5783,7 @@ function step(now, xr) {
     // The aim ray: from the camera, through the free mouse or along the
     // camera's own centre (the crosshair's normal), never from the player's
     // position with the raw yaw and pitch.
-    const ray = cursorAim ? view.aimRay(mouseAt.x, mouseAt.y) : view.aimForward();
+    const ray = sight ? view.aimRay(sight.x, sight.y) : view.aimForward();
     const origin = ray ? view.aimOrigin() || aimer : aimer;
     const dir = ray || direction(yaw, pitch);
     let nearest = wallDistance(origin, dir, 60, [], 0, half());
@@ -5828,7 +5867,7 @@ function step(now, xr) {
       }
     }
     // ⇪ Caps lock on, the lock is always on the nearest thing (2026-12-02, @jeffrey: "when caps lock is on it should always lock to the closest object"). It moves on only when another is clearly nearer (by CAPS_SWITCH metres), so two at about the same distance do not trade it back and forth; a step with [ or ] holds where it was put for CAPS_HOLD_MS.
-    if (autoLocking() && sheetOpen &&
+    if (!sight && autoLocking() && sheetOpen &&
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
         !chalkMode && !dock && (!lockOn || lockOn.keyboard) && performance.now() > capsHeldUntil) {
       const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
@@ -6151,7 +6190,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, incoming, roomKey: room, stationLevel: sfx.towerLevel(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, stationLevel: sfx.towerLevel(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
@@ -6177,7 +6216,7 @@ function step(now, xr) {
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
     debugHold, densityHeld: gamepad.densityHeld,
-    gunLock: lockOn?.aimTarget && seat >= 0 ? aimTargets.get(lockOn.id) : null,
+    gunLock: sightTarget || (lockOn?.aimTarget && seat >= 0 ? aimTargets.get(lockOn.id) : null),
     deaths: deathCount,
     arrival: arrivalShown(performance.now()),
     realPlace: realPlaceHere(),
@@ -6209,7 +6248,7 @@ function step(now, xr) {
     droneChase: chaseMix,
     micCaption: micCaption && now < micCaption.until ? micCaption.text : null,
     consoleMode,
-    version: servedVersion, commit: servedCommit, deployPhase,
+    version: servedVersion, commit: servedCommit, deployPhase, stageAge: stageSince === null ? null : performance.now() - stageSince,
     objects,
     prompt,
     chat: {
@@ -6306,7 +6345,7 @@ function step(now, xr) {
         ? { text: `no word from the server ${((now - connection.lastSnapshot) / 1000).toFixed(1)} s`, color: 0xffe066 }
         : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 }
         : streakNote && now < streakNote.until ? streakNote : null,
-    cursor: cursorAim ? mouseAt : null,
+    cursor: sight,
     pointerSource,
     handlePoint: pointer,
     freeCursor,

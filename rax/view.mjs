@@ -3033,7 +3033,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     roomName = null, worldPosition = null,
     outputVolume = null,
     consoleMode = false,
-    commit = null, deployPhase = 0,
+    commit = null, deployPhase = 0, stageAge = null,
     version = null, // 🏷️ the build served (client.mjs servedVersion), first on the top line
     droneBoost = 0, droneChase = 0,
     micLevel = null,
@@ -3049,7 +3049,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     seam = null, // 🫧 { crossing, shown }: the body is between two rooms; shown: draw the rooms' lines as walls (rax?seams)
     sunAt = null, shadows = true, // 🌑 a fixed sun and a switch, for measuring shadows
     gauge = null, // 🚁 { mph, rpm, feet }: the drone's flight instruments
-    incoming = [], agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
+    agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
     replayHeld = false, replayWhole = false, decks = [], wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
@@ -3192,8 +3192,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
+      const secondsInStage = Math.max(0, Math.floor(stageAge / 1000));
+      const timer = stageAge === null ? '' : ' ' + Math.floor(secondsInStage / 60) + ':' + String(secondsInStage % 60).padStart(2, '0');
+      const stageLabel = (deploySteps[deployPhase - 1] || 'deploying') + timer;
       const line = [
-        ...(deployPhase ? [{ stage: deployPhase, w: 47, gap: 6 }] : version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
+        ...(deployPhase ? [{ stage: deployPhase, label: stageLabel, w: Math.max(47, smallWidth(stageLabel) + 4), gap: 6 }] : version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
@@ -3201,9 +3204,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...clockTime,
       ];
-      return { line, wide: line.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < line.length - 1 ? part.gap : 0), 0) };
+      const widthOf = parts => parts.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < parts.length - 1 ? part.gap : 0), 0);
+      const wide = widthOf(line);
+      if (deployPhase && wide * hud.unit > layoutWidth - 2 * hud.safeX) {
+        const compact = [line[0], ...clockTime];
+        if (widthOf(compact) * hud.unit > layoutWidth - 2 * hud.safeX) return { line: [line[0]], wide: line[0].w };
+        return { line: compact, wide: widthOf(compact) };
+      }
+      return { line, wide };
     })();
-    const clockBox = seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, 8 * hud.unit);
+    const clockBox = seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (deployPhase ? 12 : 8) * hud.unit);
     let captionText = (micCaption || '').trim().replace(/\s+/g, ' ').slice(-180);
     const captionLimit = Math.min(180, Math.floor((layoutWidth * 0.55) / hud.unit));
     while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
@@ -3211,11 +3221,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     while (captionText && smallWidth(captionText) > captionLimit) captionText = captionText.slice(1);
     const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
-    // 🔫 The gun's card asks for its room first, at the bottom in the middle, before anything drawn claims any (the controls' own drawing claimed the whole bottom of a small window with the face cam on, and the card was put above it, in the middle of the screen: 2026-11-28).
-    const triggerBox = trigger && !trigger.scan && !bare && !radial && !xr ? hudPack.claim('trigger', { x: Math.min(layoutWidth / 2 + 16 * hud.unit, layoutWidth - 52 * hud.unit), y: layoutHeight - hud.safeY - 46 * hud.unit, w: 52 * hud.unit, h: 46 * hud.unit }) : null;
     if ((face || spectator) && !bare) hudPack.claim('identity-space', {
       x: layoutWidth / 2 - 14 * hud.unit, y: layoutHeight - 35 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit,
     });
+    let triggerBox = null, gunInset = 0;
+    if (trigger && !trigger.scan && !bare && !radial && !xr) {
+      if (Number.isFinite(ammo)) magazine = Math.max(ammo, trigger.code === magazineOf ? magazine : 0);
+      magazineOf = trigger.code;
+      const labelWidth = spanWidthOf([{ text: trigger.code ? '$' + trigger.code : trigger.kind || '' }], 1);
+      const ammoWidth = Number.isFinite(ammo) ? magazine * (magazine > 16 ? 2 : 3) : 0;
+      const halfRow = Math.ceil(Math.max(labelWidth, ammoWidth) / 2);
+      gunInset = 2 + Math.max(0, halfRow - 20);
+      const desired = { x: layoutWidth / 2 + 16 * hud.unit, y: layoutHeight - hud.safeY - 46 * hud.unit,
+        w: (gunInset + Math.max(59, 22 + halfRow)) * hud.unit, h: 46 * hud.unit };
+      triggerBox = hudPack.claim('trigger', placeMarker(layoutWidth, layoutHeight, desired, hudPack.taken, 2 * hud.unit));
+    }
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const zoomBox = !(input === 'pad' && trigger && !trigger.scan) && (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
@@ -5795,7 +5815,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           pen += (part.w + part.gap) * unit;
         } else if (part.stage) {
           rect(pen, top - 9 * unit, 0.000003, part.w * unit, 12 * unit, 0x191320);
-          const label = deploySteps[part.stage - 1] || 'deploying';
+          const label = part.label;
           small(label, pen + (2 + smallWidth(label) / 2) * unit, top + 2 * unit, 0, unit, 0xffd463);
           deploySteps.forEach((_, i) => {
             const active = 0xff004b | (Math.round(150 + 80 * Math.sin(now / 240)) << 8);
@@ -5864,7 +5884,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const leftRoom = seats[0]?.room || roomKey, rightRoom = seats[1]?.room;
       const label = rightRoom && leftRoom !== rightRoom ? 'P1 ' + leftRoom + '   P2 ' + rightRoom : leftRoom;
       const pen = Math.max(2, width - 6 - clockFace.wide);
-      statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.badge || '')].filter(Boolean).join(' '));
+      statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
       model(painter => {
         painter.small(label, 6 + smallWidth(label) / 2, -3, 0, 1, PAPER, 4, height > 16 ? width - 4 : pen - 3);
@@ -6110,42 +6130,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           sameLine ? top : top - 10 * unit, unit, { shadow: INK, tiny: true });
       });
       hudOverlay('prompt-button', m, W, H);
-    }
-    if (primaryHud && incoming.length && !bare && !xr && !radial && !deckIn && !prompt?.open && !chat?.open) {
-      const { unit } = hud;
-      const start = promptY + (cornerRows + buildLines.length) * 10 * unit + 2 * unit;
-      const count = Math.min(incoming.length, W / unit < 400 || H / unit < 230 ? 1 : 3);
-      const pages = Math.ceil(incoming.length / count), page = Math.floor(now / 6500) % pages;
-      const rows = incoming.slice(page * count, page * count + count);
-      const eta = { ready: 'next clear reset', testing: 'testing', building: 'in development', shipped: 'in this build' };
-      const words = rows.map(row => row.title.toLowerCase());
-      const w = (Math.max(...words.map(smallWidth), ...rows.map(r => smallWidth(eta[r.stage] || 'in development'))) + 14) * unit;
-      const h = (10 + rows.length * 18) * unit;
-      const at = placeMarker(W, H, { x: promptX, y: start, w, h }, hudPack.taken, 2 * unit);
-      if (at && at.x < W / 2 && at.y + h <= H * 0.65) {
-        hudPack.claim('incoming', at);
-        const mesh = model(({ rect: worldRect, small }) => {
-          const rect = flip(worldRect), x = at.x - W / 2, y = H / 2 - at.y;
-          const word = (t, dx, dy, color) => {
-            const cx = x + (dx + smallWidth(t) / 2) * unit, top = y - dy * unit;
-            small(t, cx + unit, top - unit, 0.000002, unit, INK);
-            small(t, cx, top, 0, unit, color);
-          };
-          const flap = Math.floor(now / 360) % 2;
-          rect(x + 3*unit, y - 6*unit, 0, 5*unit, 5*unit, 0xe55aad);
-          rect(x, y - (3+flap)*unit, 0, 3*unit, 2*unit, PAPER);
-          rect(x + 8*unit, y - (3+flap)*unit, 0, 3*unit, 2*unit, PAPER);
-          rect(x + 4*unit, y - 3*unit, 0, unit, unit, INK);
-          rect(x + 6*unit, y - 3*unit, 0, unit, unit, INK);
-          const title = rows.every(r => r.stage === 'shipped') ? 'this build' : 'updates';
-          word(pages > 1 ? title + ' ' + (page + 1) + '/' + pages : title, 13, 0, 0xff9ed4);
-          rows.forEach((r, i) => {
-            word(words[i], 0, 10 + 18*i, PAPER);
-            word(eta[r.stage] || 'in development', 0, 18 + 18*i, r.stage === 'ready' ? 0x7dffad : 0xaab2c0);
-          });
-        });
-        projector.overlay(mesh, W, H);
-      }
     }
     if (gauge && !bare) {
       const { unit } = hud;
@@ -6468,6 +6452,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const stamp = shareReticle ? [] : null;
     let sheetAim = null;
     const sheetFlying = sheetCursor?.traveling;
+    if (cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
+      const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
+      const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);
+      const u = hud.unit;
+      const cross = model(({ rect: worldRect }) => {
+        const rect = flip(worldRect);
+        for (const [dx, dy, w, h] of [[-6, 0, 4, 1], [3, 0, 4, 1], [0, -6, 1, 4], [0, 3, 1, 4]]) {
+          rect(x + (dx + 1)*u, y + (dy - 1)*u, 0.000002, w*u, h*u, INK);
+          rect(x + dx*u, y + dy*u, 0, w*u, h*u, 0x00ffff);
+        }
+      });
+      projector.overlay(cross, W, H);
+    }
     if (!freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) /* (🚁 a drone has its crosshair always, aimed down its sights or not: 2026-11-30, @jeffrey) */ && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
@@ -6826,8 +6823,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (At the bottom of the screen in the middle, room asked of the pack, and on nothing: no plate behind it. It stood over the face cam at the left on a dark plate until 2026-11-28.)
       // (Its name over it and its rounds under it, neither on the other: the gun's own $code centred above the slide, and below the grip a row of rounds, one mark for each the magazine holds, the spent ones dim and the last three red. No number: they are counted by looking. 2026-11-28.)
       const codeSaid = trigger.code ? `$${trigger.code}` : '', rounds = Number.isFinite(ammo) ? ammo : null, kind = trigger.kind || 'pistol';
-      if (rounds !== null) magazine = Math.max(rounds, trigger.code === magazineOf ? magazine : 0); magazineOf = trigger.code;
-      const at = triggerBox, gx = at.x - W / 2 + 2 * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
+      const at = triggerBox, gx = at.x - W / 2 + gunInset * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
       const safetyAge = now - (trigger.safetyAt ?? -Infinity), safetyFlash = safetyAge < 700;
       const cock = safetyAge < 200 ? Math.round(3 * Math.sin(Math.PI * safetyAge / 200)) : 0;
       const fresh = !safetyFlash && now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;

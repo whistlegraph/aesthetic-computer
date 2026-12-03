@@ -3,7 +3,7 @@ import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-fe
 import { DRONE_RESPAWN_MS } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
-import { commitInfo, deployPhase } from '../lith/release-info.mjs';
+import { commitInfo, deployPhase, deployStageAge } from '../lith/release-info.mjs';
 import { stateHome } from './env.mjs'; // first: it reads the old DOOL_* names
 import { tailDevLog } from './dev-log.mjs';
 import { readFile, stat } from 'node:fs/promises';
@@ -630,7 +630,7 @@ export function createRaxServer({
             persistent: !!stateDir, // false means the room dies with the process
             protocol: PROTOCOL,
             revision: revision.trim(),
-            version: sha.slice(0, 10), commit, phase: deployPhase(),
+            version: sha.slice(0, 10), commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
           }),
         );
       return;
