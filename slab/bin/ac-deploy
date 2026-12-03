@@ -573,7 +573,8 @@ if (pushMain) {
   const fetching = promisify(execFile)("git", ["-C", ROOT, "fetch", "-q", "origin", "main"]);
   if (fullDeploy) earlyVault = cleanVault();
   try { await fetching; } catch { fail("could not fetch main from the knot with this checkout's credentials"); }
-  sha = git("rev-parse", "FETCH_HEAD");
+  // (origin/main, not FETCH_HEAD: sessions share this checkout, and another's fetch rewrites FETCH_HEAD.)
+  try { sha = git("rev-parse", "refs/remotes/origin/main"); } catch { fail("fetched the knot's main but cannot read origin/main"); }
 }
 if (waiting) {
   const ahead = git("rev-list", "--count", "origin/main..main");
