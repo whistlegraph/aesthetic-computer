@@ -1469,7 +1469,7 @@ async function fun(event, context) {
         })}
         </script>
       </head>
-      <body class="native-cursor" ${lanHost ? " data-lan-host=" + lanHost : ""}>
+      <body class="native-cursor nogap" ${lanHost ? " data-lan-host=" + lanHost : ""}>
         <article id="llm-context" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;padding:0;margin:0">
           <h1>${encode(title)}</h1>
           <p>${encode(desc)}</p>
@@ -2372,11 +2372,7 @@ async function fun(event, context) {
         <div id="console" class="hidden">booting...</div>
         <script>
           if (window.self !== window.top) document.body.classList.add("embed");
-          // Apply nogap class immediately if parameter is present to prevent flash
           const params = new URLSearchParams(location.search);
-          if (params.has("nogap") || location.search.includes("nogap")) {
-            document.body.classList.add("nogap");
-          }
           // 🍽️ Menu Band: never let a cached service worker pin the embedded
           // site to an old build. A SW registered by a previous launch keeps
           // serving stale modules, so recent site changes never appear inside

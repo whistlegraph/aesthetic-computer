@@ -3,11 +3,17 @@ import { createSignupCanvas } from "./lib/signup-canvas.mjs";
 import { createOnboardingAudio } from "./lib/onboarding-audio.mjs";
 import { createSignupFlow } from "./lib/signup-flow.mjs";
 import { NOPAINT_SESSION_SEED_KEY, noPaintStartingPiece } from "./lib/nopaint-navigation.mjs";
-import { legitimate as ledgerParams, parseQuery, cleanSearch, present as presentParams } from "./lib/params.mjs";
+import { legitimate as ledgerParams, parseQuery, cleanSearch, withoutDefaultGap, present as presentParams } from "./lib/params.mjs";
 
 // The query, typed by the ledger (lib/params.mjs). Flags are read from here
 // by name — never by substring, which is how `?console` used to switch on solo.
 const urlQuery = parseQuery(window.location.search);
+// Old bookmarks can spell out the default. Embedded previews still use the
+// explicit flag to identify their host, including after a frame reload.
+if (window.self === window.top && urlQuery.nogap) {
+  const search = withoutDefaultGap(location.search);
+  history.replaceState(history.state, "", location.pathname + search + location.hash);
+}
 
 // `aesthetic.computer` Bootstrap, 23.02.16.19.23
 

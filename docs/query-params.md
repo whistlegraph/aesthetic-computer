@@ -21,7 +21,7 @@ Boot telemetry records which names were present — names only, never values.
 
 | Parameter | Kind | Scope | Carry | Readers | Status | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
-| `nogap` | flag | view | bar, jump | boot, bios, disk, server | live | Zero gap: the canvas fills its viewport, no rounded corners or checkerboard. |
+| `nogap` | flag | view | bar | boot, bios, disk, server | live | The canvas fills the viewport by default. Legacy embeds can request this flag explicitly; top-level addresses omit it. |
 | `nolabel` | flag | view | bar, jump | boot, bios, disk, kidlisp, piece:clock | live | Hide the corner label / HUD. |
 | `lcd` | flag | view | — | boot, bios | live | Liquid-crystal background windows: a window you are not using animates at about 12 fps and each frame fades in over the last, instead of running at the display's rate. Lasts the window's life; not carried between pieces. |
 | `heat` | flag | view | — | boot, bios, disk | live | Change heatmap: the worker sends only the screen patches that changed since the last frame, bios tints each as it lands, and the fps HUD shows changed area, paint time and how frames went out. Lasts the window's life; not carried between pieces. |

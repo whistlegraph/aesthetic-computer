@@ -24,7 +24,7 @@ import * as Glaze from "./lib/paper-glaze.mjs";
 import { apiObject, extension } from "./lib/helpers.mjs";
 import { choose } from "./lib/help.mjs";
 import { parse, slug } from "./lib/parse.mjs";
-import { viewParams, cleanSearch } from "./lib/params.mjs";
+import { viewParams, cleanSearch, withoutDefaultGap } from "./lib/params.mjs";
 import { isKidlispSource, encodeKidlispForUrl, getCachedCode } from "./lib/kidlisp-url.mjs";
 import { isKidlispConsoleEnabled, postKidlispConsoleImage } from "./lib/kidlisp-console.mjs";
 import * as Store from "./lib/store.mjs";
@@ -649,7 +649,8 @@ function preserveViewParams(path) {
     for (const [name, value] of Object.entries(preservedParams || {})) {
       if (value !== undefined && value !== null) next.searchParams.set(name, value);
     }
-    return next.pathname + next.search + next.hash;
+    const search = window.self === window.top ? withoutDefaultGap(next.search) : next.search;
+    return next.pathname + search + next.hash;
   } catch (err) {
     return path;
   }
@@ -1130,7 +1131,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   // Store original URL parameters for refresh functionality from the resolution object
   preservedParams = {};
-  if (resolution.gap === 0) preservedParams.nogap = "true"; // gap: 0 means nogap was true
   if (resolution.nolabel === true) preservedParams.nolabel = "true";
   if (resolution.autoreload === true) {
     preservedParams.autoreload = "true";

@@ -4,6 +4,7 @@ import {
   PARAMS,
   parseQuery,
   cleanSearch,
+  withoutDefaultGap,
   serialize,
   present,
   legitimate,
@@ -71,6 +72,16 @@ test("cleanSearch drops auth names and keeps everything else verbatim", () => {
   assert.equal(cleanSearch("?tv&notice=x&zip=1", { keep: ["view", "unknown"] }), "?tv&zip=1");
 });
 
+test("the default layout stays out of top-level addresses and piece jumps", () => {
+  assert.equal(withoutDefaultGap("?nogap"), "");
+  assert.equal(withoutDefaultGap("?nogap=true&density=2&tag=a%20b&no%67ap&x=%2b"), "?density=2&tag=a%20b&x=%2b");
+  assert.equal(withoutDefaultGap("?note=nogap&nolabel"), "?note=nogap&nolabel");
+  const store = createParamStore();
+  store.remember("nogap");
+  store.remember("tv");
+  assert.equal(serialize(store.carried("jump")), "tv=true");
+});
+
 test("every auth-scope name is a token and every token is auth-scope", () => {
   for (const name of authParams()) assert.equal(PARAMS[name].kind, "token", name);
   for (const [name, e] of Object.entries(PARAMS)) {
@@ -93,7 +104,7 @@ test("viewParams carry sets match what bios preserves and what jump re-appends t
   );
   assert.deepEqual(
     viewParams("jump").sort(),
-    ["auto-scale", "device", "highlight", "nogap", "nolabel", "nosource", "perf", "solo", "spoofaudio", "tv"],
+    ["auto-scale", "device", "highlight", "nolabel", "nosource", "perf", "solo", "spoofaudio", "tv"],
   );
 });
 

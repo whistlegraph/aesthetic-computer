@@ -34,7 +34,7 @@ const p = (kind, scope, readers, doc, extra = {}) => ({
 
 export const PARAMS = Object.freeze({
   // — view —
-  nogap: p("flag", "view", ["boot", "bios", "disk", "server"], "Zero gap: the canvas fills its viewport, no rounded corners or checkerboard.", { carry: BOTH }),
+  nogap: p("flag", "view", ["boot", "bios", "disk", "server"], "The canvas fills the viewport by default. Legacy embeds can request this flag explicitly; top-level addresses omit it.", { carry: BAR }),
   nolabel: p("flag", "view", ["boot", "bios", "disk", "kidlisp", "piece:clock"], "Hide the corner label / HUD.", { carry: BOTH }),
   lcd: p("flag", "view", ["boot", "bios"], "Liquid-crystal background windows: a window you are not using animates at about 12 fps and each frame fades in over the last, instead of running at the display's rate. Lasts the window's life; not carried between pieces."),
   heat: p("flag", "view", ["boot", "bios", "disk"], "Change heatmap: the worker sends only the screen patches that changed since the last frame, bios tints each as it lands, and the fps HUD shows changed area, paint time and how frames went out. Lasts the window's life; not carried between pieces."),
@@ -226,6 +226,15 @@ export function cleanSearch(search, { keep, drop } = {}) {
       return true;
     })
     .map(([, , part]) => part);
+  return kept.length ? "?" + kept.join("&") : "";
+}
+
+// Strip the redundant layout flag without re-encoding piece arguments.
+export function withoutDefaultGap(search) {
+  if (!search) return "";
+  const entries = parts(search);
+  if (!entries.some(([name]) => name === "nogap")) return search;
+  const kept = entries.filter(([name]) => name !== "nogap").map(([, , raw]) => raw);
   return kept.length ? "?" + kept.join("&") : "";
 }
 
