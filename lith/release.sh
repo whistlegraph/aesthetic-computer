@@ -55,26 +55,91 @@ rollback() {
   cp /etc/caddy/Caddyfile "$PRODUCT_REMOTE_STAGE/Caddyfile.before" ) || { echo -e "${RED} x Could not preserve the pre-release environment and routing.${NC}"; exit 1; }
 say "-> Rollback snapshot: $PRODUCT_REMOTE_STAGE (${PREVIOUS_HEAD:0:10})"
 
+release_tmp=$(mktemp -d) || exit 1
+zone_lookup_pid=""
+cleanup_release_jobs() {
+  wait
+  rm -rf -- "$release_tmp"
+}
+trap cleanup_release_jobs EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Look up routing metadata while the release runs. Only the verifying stage purges.
+cf_hosts=(aesthetic.computer prompt.ac danzballet.studio laklok.com)
+if [ -n "${CF_EMAIL:-}" ] && [ -n "${CF_KEY:-}" ]; then cf_headers=("X-Auth-Email: $CF_EMAIL" "X-Auth-Key: $CF_KEY")
+elif [ -n "${CF_TOKEN:-}" ]; then cf_headers=("Authorization: Bearer $CF_TOKEN")
+else cf_headers=(); fi
+if [ ${#cf_headers[@]} -gt 0 ]; then
+  node --input-type=module - "$release_tmp" "${cf_hosts[@]}" <<'JS' &
+import { writeFileSync } from "node:fs";
+const [dir, ...hosts] = process.argv.slice(2);
+const { CF_EMAIL, CF_KEY, CF_TOKEN } = process.env;
+const headers = CF_EMAIL && CF_KEY
+  ? { "X-Auth-Email": CF_EMAIL, "X-Auth-Key": CF_KEY }
+  : { Authorization: `Bearer ${CF_TOKEN}` };
+async function zones(query) {
+  try {
+    const url = new URL("https://api.cloudflare.com/client/v4/zones");
+    url.search = new URLSearchParams(query).toString();
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
+    if (res.ok) {
+      const body = await res.json();
+      if (body.success && Array.isArray(body.result)) return body.result;
+    }
+  } catch { /* Each unresolved host is reported by the purge stage. */ }
+  return [];
+}
+const firstPage = await zones({ per_page: "50" });
+await Promise.all(hosts.map(async host => {
+  // A filtered lookup also finds a zone beyond the first page.
+  const zone = firstPage.find(z => z.name === host) ??
+    (await zones({ name: host })).find(z => z.name === host);
+  if (zone && /^[a-f0-9]{32}$/i.test(zone.id)) writeFileSync(`${dir}/${host}.id`, zone.id + "\n");
+}));
+JS
+  zone_lookup_pid=$!
+fi
+
 # ── copying ──────────────────────────────────────────────────────────────────
 mark
 echo 2 > "$DEPLOY_NOTICE"
 say "-> Checking out ${ORIGIN_HEAD:0:10}..."
-{ knot_fetch && \
-  if git show-ref --verify --quiet "refs/heads/$TARGET_BRANCH"; then git checkout "$TARGET_BRANCH" --quiet; \
-  else git checkout -B "$TARGET_BRANCH" "$ORIGIN_HEAD" --quiet; fi && \
-  git reset --hard "$ORIGIN_HEAD" --quiet && \
-  $PRODUCT_RUN install "$PRODUCT_REMOTE_STAGE/incoming" && \
-  git rev-parse HEAD > system/public/.commit-ref && \
-  git rev-list --count HEAD > system/public/.commit-count && \
-  sh xbox/tools/precompress-live.sh; } || rollback "Failed to install the composed release"
+knot_fetch || rollback "Failed to obtain the release commit"
+git rev-list --count "$ORIGIN_HEAD" > "$release_tmp/commit-count" &
+count_pid=$!
 
-# Advisory, not a gate: oskiewar ships on its own clock.
-say "-> Verifying oskiewar social preview freshness..."
-node xbox/live/render-social-preview.mjs --check || echo -e "${RED} ! oskiewar social preview is stale; deploying anyway. Run npm run oskiewar:deploy to release oskiewar.${NC}"
-say "-> Verifying disk worker bundle freshness..."
-(cd system && node scripts/verify-disk-worker.mjs) || rollback "Disk worker bundle is missing or stale"
-say "-> Verifying public machine discovery..."
-node utilities/generate-machine-manifests.mjs --check || rollback "Machine discovery is stale or a public host is unclassified"
+if git show-ref --verify --quiet "refs/heads/$TARGET_BRANCH"; then git checkout "$TARGET_BRANCH" --quiet
+else git checkout -B "$TARGET_BRANCH" "$ORIGIN_HEAD" --quiet; fi &&
+  git reset --hard "$ORIGIN_HEAD" --quiet &&
+  $PRODUCT_RUN install "$PRODUCT_REMOTE_STAGE/incoming" &&
+  sh xbox/tools/precompress-live.sh
+copy_status=$?
+wait "$count_pid" || rollback "Failed to count the release commits"
+[ "$copy_status" -eq 0 ] || rollback "Failed to install the composed release"
+
+# Each check reads the composed tree. Join all readers before resetting it on failure.
+say "-> Verifying oskiewar preview, disk worker bundle and public machine discovery..."
+node xbox/live/render-social-preview.mjs --check &
+preview_pid=$!
+(cd system && exec node scripts/verify-disk-worker.mjs) &
+worker_pid=$!
+node utilities/generate-machine-manifests.mjs --check &
+discovery_pid=$!
+wait "$preview_pid" || echo -e "${RED} ! oskiewar social preview is stale; deploying anyway. Run npm run oskiewar:deploy to release oskiewar.${NC}"
+wait "$worker_pid"; worker_status=$?
+wait "$discovery_pid"; discovery_status=$?
+[ "$worker_status" -eq 0 ] || rollback "Disk worker bundle is missing or stale"
+[ "$discovery_status" -eq 0 ] || rollback "Machine discovery is stale or a public host is unclassified"
+
+# A competing checkout must not receive this revision's count or success marker.
+if [ "$(git rev-parse HEAD)" != "$ORIGIN_HEAD" ]; then
+  echo -e "${RED} x Checkout moved during release verification.${NC}"
+  exit 1
+fi
+cat "$release_tmp/commit-count" > system/public/.commit-count &&
+  echo "$ORIGIN_HEAD" > system/public/.commit-ref || rollback "Failed to publish release markers"
 
 # The env that passed the Mac's preflight, staged before the cutover.
 if [ "${ENV_STAGED:-0}" = 1 ]; then
@@ -192,27 +257,27 @@ fi
 mark
 echo 5 > "$DEPLOY_NOTICE"
 say "-> Purging Cloudflare cache..."
-if [ -n "${CF_EMAIL:-}" ] && [ -n "${CF_KEY:-}" ]; then CF_AUTH=(-H "X-Auth-Email: $CF_EMAIL" -H "X-Auth-Key: $CF_KEY")
-elif [ -n "${CF_TOKEN:-}" ]; then CF_AUTH=(-H "Authorization: Bearer $CF_TOKEN")
-else CF_AUTH=(); fi
-if [ ${#CF_AUTH[@]} -eq 0 ]; then
+if [ -z "$zone_lookup_pid" ]; then
   echo -e "${YELLOW}   No Cloudflare credentials found — skipping purge (Caddy short TTL still applies).${NC}"
 else
-  CF_OUT=$(mktemp -d)
-  zones=$(curl -s "https://api.cloudflare.com/client/v4/zones?per_page=50" "${CF_AUTH[@]}" -H "content-type: application/json")
-  for host in aesthetic.computer prompt.ac danzballet.studio laklok.com; do
-    zone=$(printf '%s' "$zones" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const z=(JSON.parse(s).result||[]).find(z=>z.name===process.argv[1]);console.log(z?z.id:"")}catch{console.log("")}})' "$host")
-    if [ -z "$zone" ]; then echo -e "${YELLOW}   $host: could not resolve zone id — skipping.${NC}"; continue; fi
-    curl -s -X POST "https://api.cloudflare.com/client/v4/zones/$zone/purge_cache" "${CF_AUTH[@]}" \
-      -H "content-type: application/json" --data '{"purge_everything":true}' -o "$CF_OUT/$host" &
+  wait "$zone_lookup_pid" || echo -e "${YELLOW}   Cloudflare zone lookup failed.${NC}"
+  for host in "${cf_hosts[@]}"; do
+    if [ ! -s "$release_tmp/$host.id" ]; then
+      echo -e "${YELLOW}   $host: could not resolve zone id — skipping.${NC}"
+      continue
+    fi
+    read -r zone < "$release_tmp/$host.id"
+    (
+      if printf '%s\n' "${cf_headers[@]}" | curl -sS --max-time 20 -X POST "https://api.cloudflare.com/client/v4/zones/$zone/purge_cache" -H @- \
+        -H "content-type: application/json" --data '{"purge_everything":true}' -o "$release_tmp/$host" &&
+        grep -Eq '"success"[[:space:]]*:[[:space:]]*true' "$release_tmp/$host"; then
+        say "   purge $host: ok"
+      else
+        echo -e "${YELLOW}   purge $host: failed $(head -c 200 "$release_tmp/$host" 2>/dev/null)${NC}"
+      fi
+    ) &
   done
   wait
-  for host in aesthetic.computer prompt.ac danzballet.studio laklok.com; do
-    [ -f "$CF_OUT/$host" ] || continue
-    grep -q '"success":true' "$CF_OUT/$host" && r=ok || r="failed: $(head -c 200 "$CF_OUT/$host")"
-    echo -e "${GREEN}   purge $host: $r${NC}"
-  done
-  rm -rf "$CF_OUT"
 fi
 
 say "-> Done. lith deployed."
