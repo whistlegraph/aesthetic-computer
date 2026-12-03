@@ -397,6 +397,91 @@ if test -z "$PREVIOUS_HEAD"
     exit 1
 end
 
+# 🚀 The release itself runs on lith (lith/release.sh): one SSH call, every
+# step local to the server. This Mac only decides what needs its vault (a new
+# env, Spaces credentials when the amxd must build, Cloudflare credentials) and
+# hands those over as exports at the top of the script's stdin — never on a
+# command line. DEPLOY_LEGACY=1, or a rax round-reset wait, takes the
+# step-by-step path below instead. (2026-12-03, @jeffrey: "start with 7".)
+if test "$DEPLOY_LEGACY" != 1; and test -z "$RAX_RELEASE_RESET"
+    # (One whole export line, so a value with newlines in it stays one value.)
+    function bash_export
+        printf "export %s='%s'\n" $argv[1] (string replace -a "'" "'\\''" -- "$argv[2]" | string collect)
+    end
+    if not git -C $REPO_ROOT diff --quiet $PREVIOUS_HEAD $ORIGIN_HEAD -- rax system/public/aesthetic.computer/lib/rax-sheet.mjs
+        echo -e "$YELLOW   rax changed; deploying without waiting for a round reset (set RAX_RELEASE_RESET to wait).$NC"
+    end
+    # amxd: only when one of its inputs moved (ac-m4l/build-notepat.mjs INPUT_PATHS).
+    set -l amxd_run 0
+    set -l spaces_env ""
+    if not git -C "$REPO_ROOT" diff --quiet "$PREVIOUS_HEAD" "$ORIGIN_HEAD" -- system/public/aesthetic.computer/disks/notepat-remote.mjs system/public/aesthetic.computer/bios.mjs system/public/aesthetic.computer/lib/ oven/bundler.mjs ac-m4l/build-notepat.mjs 2>/dev/null
+        set amxd_run 1
+        if test -f "$VAULT_DIR/spaces/.env"
+            set spaces_env (grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$VAULT_DIR/spaces/.env" | string collect)
+        else if test -f "$VAULT_DIR/spaces/.env.gpg"
+            set -l bounded ""
+            command -q timeout; and set bounded "timeout 20"
+            command -q gtimeout; and test -z "$bounded"; and set bounded "gtimeout 20"
+            if test -n "$passphrase"
+                set spaces_env (echo -n "$passphrase" | sh -c "$bounded gpg --batch --pinentry-mode loopback --passphrase-fd 0 -d \"\$1\" 2>/dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*='" sh "$VAULT_DIR/spaces/.env.gpg" | string collect)
+            else
+                set spaces_env (sh -c "$bounded gpg --batch --pinentry-mode loopback -d \"\$1\" 2>/dev/null </dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*='" sh "$VAULT_DIR/spaces/.env.gpg" | string collect)
+            end
+        end
+    end
+    # Cloudflare: the first value for each key across the vault's env files (an exported one wins).
+    set -l cf_files $SERVICE_ENV "$VAULT_DIR/.devcontainer/envs/devcontainer.env" "$VAULT_DIR/oven/deploy.env" "$VAULT_DIR/nanos/conductor.env" "$VAULT_DIR/help/deploy.env" "$VAULT_DIR/at/deploy.env"
+    set -l cf_email $CLOUDFLARE_EMAIL; set -l cf_key $CLOUDFLARE_API_KEY; set -l cf_token $CLOUDFLARE_API_TOKEN
+    for pair in "cf_email CLOUDFLARE_EMAIL" "cf_key CLOUDFLARE_API_KEY" "cf_token CLOUDFLARE_API_TOKEN"
+        set -l var (string split ' ' -- $pair)[1]; set -l key (string split ' ' -- $pair)[2]
+        test -n "$$var"; and continue
+        for f in $cf_files
+            test -f $f; or continue
+            set -l line (string match -r "^(?:export )?$key=.*" < $f)[1]
+            if test -n "$line"
+                set $var (string replace -r "^(export )?$key=" '' -- $line | string trim --chars '"\'')
+                break
+            end
+        end
+    end
+    # The env, staged beside the product snapshot when it differs from lith's.
+    set -l env_staged 0
+    if test "$UPLOAD_ENV" = true; and test $ENV_SAME = false
+        echo -e "$GREEN-> Staging the new environment...$NC"
+        scp -q -i $SSH_KEY $SERVICE_ENV $LITH_USER@$TARGET_HOST:$PRODUCT_REMOTE_STAGE/lith.env.next; or exit 1
+        set env_staged 1
+    end
+    set -l probe aesthetic.computer
+    set -q LITH_PROBE_HOST; and set probe $LITH_PROBE_HOST
+    begin
+        for pair in "REMOTE_DIR $REMOTE_DIR" "TARGET_BRANCH $TARGET_BRANCH" "ORIGIN_HEAD $ORIGIN_HEAD" "PREVIOUS_HEAD $PREVIOUS_HEAD" \
+                "DEPLOY_NOTICE $DEPLOY_NOTICE" "PRODUCT_REMOTE_STAGE $PRODUCT_REMOTE_STAGE" "ENV_STAGED $env_staged" "AMXD_RUN $amxd_run" \
+                "DEPLOY_STARTED $DEPLOY_STARTED" "DEPLOY_MARK_PREPARING $DEPLOY_MARKS[1]" "DB_PROBE_HOST $probe"
+            set -l kv (string split -m1 ' ' -- $pair)
+            bash_export $kv[1] "$kv[2]"
+        end
+        bash_export PRODUCT_RUN "$PRODUCT_RUN"
+        bash_export SUBJECT_B64 (git -C "$REPO_ROOT" show -s --format=%s "$ORIGIN_HEAD" | base64 | string join '')
+        bash_export SPACES_ENV "$spaces_env"
+        bash_export CF_EMAIL "$cf_email"
+        bash_export CF_KEY "$cf_key"
+        bash_export CF_TOKEN "$cf_token"
+        cat $REPO_ROOT/lith/release.sh
+    end | ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "bash -s"
+    set -l release_status $pipestatus[-1]
+    if test $release_status -ne 0
+        echo -e "$RED x lith/release.sh exited $release_status.$NC"
+        exit 1
+    end
+    set MIRROR_SYNC "$REPO_ROOT/slab/menuband/bin/mirror-sync.sh"
+    if test -x "$MIRROR_SYNC"; and not git -C "$REPO_ROOT" diff --quiet "$PREVIOUS_HEAD" "$ORIGIN_HEAD" -- slab/menuband 2>/dev/null
+        echo -e "$GREEN-> Syncing menuband mirror...$NC"
+        bash "$MIRROR_SYNC" 2>&1 | tail -3
+        or echo -e "$YELLOW   menuband mirror sync failed (non-fatal)$NC"
+    end
+    exit 0
+end
+
 # Keep the pre-cutover environment and routing alongside the product snapshot.
 if not ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "umask 077 && cp '$REMOTE_DIR/system/.env' '$PRODUCT_REMOTE_STAGE/lith.env.before' && cp /etc/caddy/Caddyfile '$PRODUCT_REMOTE_STAGE/Caddyfile.before' && git -C '$REMOTE_DIR' rev-parse HEAD > '$PRODUCT_REMOTE_STAGE/core.before'"
     echo -e "$RED x Could not preserve the pre-release environment and routing.$NC"
