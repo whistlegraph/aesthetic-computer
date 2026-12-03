@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
     (runtime / 'src').mkdir(parents=True)
     for source in (ROOT / 'src').iterdir():
         target = runtime / 'src' / source.name
-        if source.name in ['tui.mjs', 'launch.mjs', 'terminal-cli.mjs', '.tui-built.mjs', '.tui-bun.cjs', '.tui-bun.cjs.jsc']:
+        if source.name in ['tui.mjs', 'updates.mjs', 'launch.mjs', 'terminal-cli.mjs', '.tui-built.mjs', '.tui-bun.cjs', '.tui-bun.cjs.jsc']:
             shutil.copyfile(source, target)
         else:
             target.symlink_to(source)
@@ -23,7 +23,8 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
             else:target.symlink_to(source)
     else:
         (runtime/'bin').symlink_to(ROOT/'bin')
-    for name in ['context', 'media', 'package.json']:
+    shutil.copyfile(ROOT / 'package.json', runtime / 'package.json')
+    for name in ['context', 'media']:
         (runtime / name).symlink_to(ROOT / name)
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 28, 100, 0, 0))
@@ -137,6 +138,17 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
         third = connections()[2]
         assert third['sessionId'] == first['sessionId']
         assert any(entry['text'] == 'Reify queued after this reply.' for entry in third['checkpoint']['ui']['entries'])
+        os.write(master, b'unsubmitted release draft')
+        # Another window has installed a newer copy. No command is sent.
+        manifest = runtime / 'package.json'
+        newer = runtime / 'new-package.json'
+        newer.write_text(json.dumps({**json.loads(manifest.read_text()), 'version': '9999.1.0'}))
+        newer.replace(manifest)
+        wait_for(lambda: len(connections()) == 4)
+        fourth = connections()[3]
+        assert fourth['pid'] == first['pid'] and fourth['sessionId'] == first['sessionId']
+        assert fourth['checkpoint']['ui']['input'] == 'unsubmitted release draft'
+        os.write(master, b'\x15')
         send('/quit')
         wait_for(lambda: child.poll() is not None)
         assert child.returncode == 0

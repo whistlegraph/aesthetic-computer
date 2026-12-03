@@ -77,6 +77,8 @@ Inside the TUI: `/login`, `/logout`, `/whoami`, `/publish [file] [slug]`,
 
 Network interruptions keep the conversation and queued input. Aesel lets the provider reconnect first, then resumes an interrupted turn up to three times. A stuck provider retry is reopened after 90 seconds. Ctrl-C stops recovery; `/retry` resumes it. Authentication and billing failures require attention instead of automatic retries.
 
+Installed terminals check for releases at startup and every 30 minutes. When a newer version lands on disk, open terminals finish active turns, shell jobs and uploads, save their drafts and queues, and reload in place. This also works after a version bump in a checkout. Set `AESEL_AUTO_UPDATE=0` to use `/update` manually.
+
 `/reify` (also `/restart`) loads local code edits in the same terminal without a
 release or version bump. It waits for the current reply and uploads, checks the
 source for syntax errors, and saves a private checkpoint for this session.

@@ -112,6 +112,21 @@ test("an install reached through a symlink is swapped at its real path", async (
   assert.equal(readFileSync(join(real, "src/tui.mjs"), "utf8"), "// new");
 });
 
+test("a slower window finishing an older release preserves the installed version and history", async t => {
+  const older = release(t, "1.0.1"), newer = release(t, "1.0.2");
+  const root = join(older.dir, "app");
+  put(join(root, "install.json"), "{}");
+  put(join(root, "history/session.json"), "saved");
+  let finishDownload;
+  const slow = applyUpdate({ root, manifest: older,
+    fetch: () => new Promise(resolve => { finishDownload = () => resolve(new Response(older.bytes)); }) });
+  assert.equal(await applyUpdate({ root, manifest: newer, fetch: async () => new Response(newer.bytes) }), newer.version);
+  finishDownload();
+  assert.equal(await slow, newer.version);
+  assert.equal(JSON.parse(readFileSync(join(root, "package.json"))).version, newer.version);
+  assert.equal(readFileSync(join(root, "history/session.json"), "utf8"), "saved");
+});
+
 // aesel.sh and easel.sh are one script under two names; each fetches its own
 // tarball, installs beside history rather than over it, and carries anything
 // an older install folder held.

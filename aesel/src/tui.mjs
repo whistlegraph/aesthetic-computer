@@ -39,7 +39,7 @@ import { writeFile as writeExport } from "node:fs/promises";
 import { TranscriptJournal } from "./transcript-journal.mjs";
 import { requireSharing, DISCLOSURE_VERSION, TRANSCRIPT_DISCLOSURE } from "./required-sharing.mjs";
 import { transcriptMessages } from "./transcript-ui.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, watchFile } from "node:fs";
 import path from "node:path";
 import { configDir, journalDir, workspaceDir, mediaName } from "./paths.mjs";
 import { fileURLToPath } from "node:url";
@@ -145,7 +145,7 @@ const slabSession = new SlabSession({ cwd, pro, private: profile.private, ...(co
 slabSession.start();
 slabSession.identity(session.handle);
 // The AC network device registry: this machine runs the Aesel TUI.
-const aeselVersion = (() => { try { return JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version; } catch { return undefined; } })();
+const aeselVersion = currentVersion();
 if (!process.env.AESEL_DESKTOP) void session.token().then(token => reportDevice("open", { token, version: aeselVersion }), () => {});
 process.once("exit", () => slabSession.close());
 let sharingAcknowledgment;
@@ -840,7 +840,7 @@ const harnessSettings=createSettingsController({
  read:()=>({provider:backend.id,model:state.model||model,selectedModel:model,effort,autopublish:autopublish.enabled,
   medium:state.medium,busy:state.busy,account:session.handle?`@${session.handle}`:null,
   providers:['ac','claude','codex','open','openai'].map(id=>({id,models:pickerModels({backend:id,model:id===backend.id?model:backendFor(id).defaultModel,catalog:catalogFor(id)})})),
-  reifyPending, version:currentVersion(), update:state.update?.version||null, supported:['provider','model','effort','autopublish','reify','upgrade','retry']}),
+  reifyPending, version:aeselVersion, update:state.update?.version||null, supported:['provider','model','effort','autopublish','reify','upgrade','retry']}),
  normalize:(patch,pending)=>{
   const previous=pending||{provider:backend.id,model,effort,autopublish:autopublish.enabled};
   if(patch.provider)backendFor(patch.provider);
@@ -1384,7 +1384,7 @@ function requestReify() {
   const attempt = async () => {
     reifyTimer = null;
     if (!reifyPending || closing || finishing) return;
-    if (turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending) {
+    if (windowBusy()) {
       reifyTimer = setTimeout(attempt, 150); return;
     }
     await restartInPlace();
@@ -1402,14 +1402,14 @@ function requestReify() {
 async function requestUpgrade() {
   if (desktopSessionPath) return void requestDesktop("update"), "queued";
   if (closing || finishing) throw new Error("Aesel is already closing");
-  if (autoUpdating) return "queued";
+  if (autoUpdating || reifyPending) return "queued";
+  if (isNewer(currentVersion(), aeselVersion)) return requestReify();
   if (installed()) {
     const update = await checkForUpdate({ force: true });
-    if (!update) return "current";
+    if (!update) return isNewer(currentVersion(), aeselVersion) ? requestReify() : "current";
     void autoUpdate(update, { asked: true });
     return "queued";
   }
-  if (isNewer(currentVersion(), startedVersion)) return requestReify();
   return state.update?.kind === "behind" ? "behind" : "current";
 }
 // `/reify watch`: every save under src/ reifies the window onto the new code.
@@ -3039,22 +3039,12 @@ async function submitInput(submittedText, submittedMessages = null) {
         if (state.update) state.update.dismissed = true;
         return redraw();
       }
-      if (state.busy) { flash("wait for this turn to finish, then /update"); return redraw(); }
-      if (autoUpdating) { flash("already updating — the donkey's on it"); return redraw(); }
       try {
-        if (installed()) {
-          const update = await checkForUpdate({ force: true });
-          if (!update) { flash(`aesel ${currentVersion()} is the latest`); return redraw(); }
-          flash(`installing aesel ${update.version}…`);
-          redraw();
-          await applyUpdate({ manifest: update });
-        } else if (!isNewer(currentVersion(), startedVersion)) {
-          flash(state.update?.kind === "behind"
-            ? `aesel ${state.update.version} is out · git pull, then /update`
-            : `aesel ${currentVersion()} · a checkout: git pull, then /update`);
-          return redraw();
-        }
-        return restartInPlace();
+        const status = await requestUpgrade();
+        if (status === "queued") flash("update queued");
+        else if (status === "behind") flash(`aesel ${state.update.version} is out · git pull to update this checkout`);
+        else flash(`aesel ${aeselVersion} is current`);
+        return redraw();
       } catch (error) {
         addEntry("error", `Update failed: ${errorText(error)}`);
         return redraw();
@@ -3924,13 +3914,16 @@ if (state.media?.source === "pinned") {
   slabSession.artifact("piece", null);
 }
 
-// 🆕 A newer Aesel, announced in the window that is already open. A release
-// install asks the feed every half hour; a checkout notices its own
-// package.json moving past the version this window started on (a git pull),
-// and also asks the feed, so a checkout that has fallen behind what the site
-// serves says "git pull" instead of saying nothing.
-// Nothing installs itself: the banner says so, and /update does it.
-const startedVersion = currentVersion();
+// Other windows and the installer can replace the package while this process runs.
+const automaticUpdates = process.env.AESEL_AUTO_UPDATE !== "0" && !desktopSessionPath;
+function noticeInstalledVersion() {
+  if (closing || finishing || autoUpdating || reifyPending) return;
+  const version = currentVersion();
+  if (!isNewer(version, aeselVersion)) return;
+  if (!automaticUpdates) return announceUpdate(version, "checkout");
+  try { requestReify(); }
+  catch (error) { addEntry("error", errorText(error)); redraw(); }
+}
 function announceUpdate(version, kind) {
   if (!version) return;
   // A pulled checkout catching up to the version it was told about upgrades
@@ -3947,7 +3940,6 @@ async function lookForUpdate(force = false) {
     if (update) void autoUpdate(update);
   } else {
     const onDisk = currentVersion();
-    if (onDisk && startedVersion && isNewer(onDisk, startedVersion)) announceUpdate(onDisk, "checkout");
     if (Date.now() - servedAskedAt < 30 * 60 * 1000) return;
     servedAskedAt = Date.now();
     const served = await fetchManifest().catch(() => null);
@@ -3959,10 +3951,10 @@ async function lookForUpdate(force = false) {
 // place with the thread intact. AESEL_AUTO_UPDATE=0 keeps the old banner and
 // leaves it to /update; so does the desktop shell, which runs its own swap.
 let autoUpdating = false;
-const windowBusy = () => turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending;
+const windowBusy = () => turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
 async function autoUpdate(update, { asked = false } = {}) {
   if (autoUpdating) return;
-  if (!asked && (process.env.AESEL_AUTO_UPDATE === "0" || desktopSessionPath)) return announceUpdate(update.version, "release");
+  if (!asked && !automaticUpdates) return announceUpdate(update.version, "release");
   autoUpdating = true;
   while (windowBusy()) { if (closing || finishing) return; await new Promise((resolve) => setTimeout(resolve, 1000)); }
   state.update = { version: update.version, kind: "installing", progress: 0, dismissed: false };
@@ -3971,8 +3963,8 @@ async function autoUpdate(update, { asked = false } = {}) {
     await applyUpdate({ manifest: update, onProgress: (fraction) => { if (state.update?.kind === "installing") { state.update.progress = fraction; redraw(); } } });
     state.update.progress = 1;
     redraw();
-    const become = () => { if (closing || finishing) return; if (windowBusy()) return void setTimeout(become, 500); void restartInPlace(); };
-    setTimeout(become, 700);
+    autoUpdating = false;
+    if (!closing && !finishing) requestReify();
   } catch (error) {
     autoUpdating = false;
     state.update = null;
@@ -3980,7 +3972,10 @@ async function autoUpdate(update, { asked = false } = {}) {
     announceUpdate(update.version, "release");
   }
 }
-// An install asks at launch (not once a day) so a window opens on news.
+// Poll the path, since the installer replaces its parent directory by rename.
+watchFile(new URL("../package.json", import.meta.url), { persistent: false, interval: 1500 }, noticeInstalledVersion);
+noticeInstalledVersion();
+// The feed check also covers a release that has yet to reach this machine.
 void lookForUpdate(installed());
 setInterval(() => void lookForUpdate(installed()), installed() ? 30 * 60 * 1000 : 60 * 1000).unref();
 // The banner flashes on a slow beat; the beat only runs while it shows.

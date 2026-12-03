@@ -28,7 +28,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -51,9 +51,9 @@ export function installed() {
   return existsSync(stampPath);
 }
 
-export function currentVersion() {
+export function currentVersion(root = ROOT) {
   try {
-    return JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version || "";
+    return JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version || "";
   } catch {
     return "";
   }
@@ -148,6 +148,7 @@ export async function checkForUpdate({
 export async function applyUpdate({ fetch = globalThis.fetch, site = SITE, manifest, root = ROOT, onProgress = () => {} } = {}) {
   const progress = (fraction) => { try { onProgress(Math.max(0, Math.min(1, fraction))); } catch {} };
   if (!existsSync(join(root, "install.json"))) throw new Error("this aesel is a checkout, not an install — use git");
+  const target = realpathSync(root);
   const release = manifest || (await fetchManifest({ fetch, site }));
 
   const response = await fetch(`${site}${release.tarball || "/easel.tar.gz"}`, {
@@ -187,14 +188,33 @@ export async function applyUpdate({ fetch = globalThis.fetch, site = SITE, manif
       throw new Error("that archive does not look like aesel");
     }
 
-    // Keep the previous install until the new one is in place, then drop it.
-    // The real path, so a folder reached through a symlink is swapped rather
-    // than the link.
-    const target = realpathSync(root);
+    if (currentVersion(unpacked) !== release.version) {
+      throw new Error("The package version differs from the update manifest");
+    }
     const previous = `${target}.previous`;
-    rmSync(previous, { recursive: true, force: true });
-    renameSync(target, previous);
+    // Two terminals can finish the same download together. Renaming onto a
+    // nonempty directory fails atomically; only its owner may remove it.
+    for (let attempt = 0; ; attempt++) {
+      const version = currentVersion(target);
+      if (version && !isNewer(release.version, version)) {
+        progress(1);
+        return version;
+      }
+      try { renameSync(target, previous); break; }
+      catch (error) {
+        if (attempt === 40 || !["ENOTEMPTY", "EEXIST", "ENOENT", "EACCES", "EPERM"].includes(error.code)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
     try {
+      // Compare under the same reservation so a slow download cannot undo a
+      // newer release. Very old installs may have no readable package version.
+      const version = currentVersion(previous);
+      if (version && !isNewer(release.version, version)) {
+        renameSync(previous, target);
+        progress(1);
+        return version;
+      }
       renameSync(unpacked, target);
     } catch (error) {
       renameSync(previous, target); // put it back rather than leave nothing
@@ -203,7 +223,9 @@ export async function applyUpdate({ fetch = globalThis.fetch, site = SITE, manif
     for (const name of readdirSync(previous)) {
       if (!existsSync(join(target, name))) renameSync(join(previous, name), join(target, name));
     }
-    rmSync(previous, { recursive: true, force: true });
+    const retired = `${previous}.${basename(work)}`;
+    renameSync(previous, retired);
+    rmSync(retired, { recursive: true, force: true });
     progress(1);
     return release.version;
   } finally {
