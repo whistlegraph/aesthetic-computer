@@ -10513,6 +10513,7 @@ async function load(
             memory: module.memory || Infinity,
             gutterMax: module.gutterMax,
             lineSpacing: module.lineSpacing,
+            layoutText: module.layoutText,
           },
           module.reply,
           module.halt,

@@ -464,7 +464,13 @@ class Autocomplete {
 
     const config = this.triggers[this.activeTrigger] || {};
     const inline = position.inline === true; // Render under the typed line, no box.
-    const itemHeight = inline ? 12 : 14;
+    // `rich` (optional) draws rows holding emoji as pixel glyphs: { has(text),
+    // rowHeight, width(text), fit(text, px), paint(text, x, y, color) }.
+    const rich = inline ? position.rich : null;
+    const tall = !!rich && this.items.some((it) =>
+      rich.has(String(it.title || "") + (it.desc || "") + (it.display || it.text || "")));
+    const itemHeight = tall ? rich.rowHeight : inline ? 12 : 14;
+    const lift = tall ? floor((itemHeight - 12) / 2) : 0; // centre 12px rows
     const charW = 6; // main font advance
     const padding = inline ? 0 : 4;
     const maxWidth = inline
@@ -584,7 +590,7 @@ class Autocomplete {
           const iconColor = isSelected ? [255, 255, 255] : baseColor;
           icon.forEach((row, r) => {
             for (let col = 0; col < 5; col++)
-              if (row[col] === "#") ink(...iconColor).box(dropX + col, itemY + 3 + r, 1, 1);
+              if (row[col] === "#") ink(...iconColor).box(dropX + col, itemY + lift + 3 + r, 1, 1);
           });
         }
         const age = item.when && shown >= 1 ? ago(item.when) : "";
@@ -592,11 +598,22 @@ class Autocomplete {
         let room = Math.max(0, Math.floor((maxWidth - 9 - (age ? age.length * charW + 6 : 0)) / charW));
         if (shown < 1) room = Math.ceil(room * shown); // drawn in from the left
         const seg = (text, c) => {
-          const t = String(text || "").slice(0, room);
-          if (!t) return;
-          ink(...c).write(t, { x: cx, y: itemY + 1 }, undefined, undefined, false, font);
-          cx += t.length * charW;
-          room -= t.length;
+          text = String(text || "");
+          if (!text || room <= 0) return;
+          if (rich && rich.has(text)) {
+            const t = rich.fit(text, room * charW);
+            rich.paint(t, cx, itemY + floor((itemHeight - rich.rowHeight) / 2), c);
+            const px = rich.width(t);
+            cx += px;
+            room -= Math.ceil(px / charW);
+            return;
+          }
+          // Whole code points only: half a surrogate pair draws as garbage.
+          const t = Array.from(text).slice(0, room).join("");
+          ink(...c).write(t, { x: cx, y: itemY + lift + 1 }, undefined, undefined, false, font);
+          const used = Array.from(t).length;
+          cx += used * charW;
+          room -= used;
         };
         if (item.title) {
           // The title in its kind's colour, the letters typed so far lit
@@ -614,7 +631,7 @@ class Autocomplete {
         if (age) {
           ink(130, 130, 150).write(
             age,
-            { x: dropX + maxWidth - 2 - age.length * charW, y: itemY + 1 },
+            { x: dropX + maxWidth - 2 - age.length * charW, y: itemY + lift + 1 },
             undefined,
             undefined,
             false,

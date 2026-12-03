@@ -148,7 +148,8 @@ import { parse } from "../lib/parse.mjs";
 import { signed as shop } from "../lib/shop.mjs";
 import { ordfish } from "./ordfish.mjs";
 import { whistlegraphs as legacyWhistlegraphs } from "./whistlegraphs.mjs";
-import { createHandleAutocomplete } from "../lib/autocomplete.mjs?v=4b95cf3ab347";
+import { createHandleAutocomplete } from "../lib/autocomplete.mjs?v=11a8535fbc3e";
+import { emojiDraftLayout, emojiMetrics, hasEmoji } from "./common/laklok-emoji.mjs";
 import {
   isPromptInKidlispMode,
   isActualKidLisp,
@@ -734,6 +735,19 @@ function inFilterMode($) {
   const hist = ($?.history || []).map((h) => h.replaceAll("~", " "));
   if (hist.includes(text)) return false; // exact history match → history
   return true; // partial query → filter list
+}
+
+// 🙂 Autocomplete rows (chat lines, moods) draw their emoji as Laklok does.
+let emojiRowMetrics;
+function emojiRows($) {
+  const input = $.system.prompt.input;
+  const height = (input?.typeface?.blockHeight ?? 10) + 1;
+  if (emojiRowMetrics?.height !== height) {
+    const m = emojiMetrics($.text, undefined, height);
+    emojiRowMetrics = { height, m, has: hasEmoji, rowHeight: m.rowHeight, width: m.width, fit: m.fit };
+  }
+  emojiRowMetrics.paint = (t, x, y, c) => emojiRowMetrics.m.paint($, t, x, y, c); // this frame's $
+  return emojiRowMetrics;
 }
 
 // 📩 Some autocomplete rows (chat lines, moods) carry a message payload.
@@ -7681,6 +7695,7 @@ function paint($) {
         // The tooltip's line sits right under the caret; the list goes below it.
         y: (caret?.y ?? 10) + (tooltipLineShown ? 22 : 14),
         inline: true,
+        rich: emojiRows($),
         paintSelectedIcon: fairyEnabled && !decemberBaby.isAway() ? decemberBaby.paintSelection : undefined,
       },
     );
@@ -9293,6 +9308,8 @@ export const system = "prompt:character:gpt-4o"; // or "prompt:code"
 
 // Prompt configuration overrides.
 export const wrap = "word"; // or "char"
+// Emoji draw as pixel glyphs and edit as one caret cell, as in Laklok.
+export const layoutText = emojiDraftLayout;
 export const scheme = {
   dark: {
     text: [255, 100],

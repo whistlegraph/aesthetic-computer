@@ -40,7 +40,7 @@ function playThinkingMelody($) {
 
 export async function prompt_boot(
   $,
-  { prompt, program, hint, forgetful, memory, gutterMax, lineSpacing },
+  { prompt, program, hint, forgetful, memory, gutterMax, lineSpacing, layoutText },
   reply,
   halt,
   scheme,
@@ -233,6 +233,7 @@ export async function prompt_boot(
       },
       gutterMax,
       lineSpacing,
+      layoutText,
     },
   );
 
