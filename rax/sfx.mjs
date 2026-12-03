@@ -215,17 +215,35 @@ function holdGain(param, time) {
   }
 }
 
-// Live mounts (2026-12-02): Cloudflare's "cache static assets" rule matched every .mp3 with an edge TTL that overrides origin, so it stored 30 minutes of stream and the radio flipped tracks every half second. The zone rule now excludes these paths; a stream key it already caches never finishes revalidating and cannot be purged, so never add a query to dodge one.
 export const wristStations = [
-  { id: 'ac', label: 'RAX RADIO', url: new URL('./rax-radio.mp3', import.meta.url).href },
-  { id: 'kpbj', label: 'KPBJ', url: new URL('./kpbj.mp3', import.meta.url).href },
-  { id: 'r8dio', label: 'r8Dio', url: new URL('./r8dio.mp3', import.meta.url).href },
+  { id: 'ac', label: 'RAX RADIO', url: new URL('./radio-sync/rax-radio', import.meta.url).href },
+  { id: 'kpbj', label: 'KPBJ', url: new URL('./radio-sync/kpbj', import.meta.url).href },
+  { id: 'r8dio', label: 'r8Dio', url: new URL('./radio-sync/r8dio', import.meta.url).href },
 ];
 
+// Convert a speaker deadline to the audio context's render timeline. Keep
+// adjacent blocks touching while gently correcting small clock differences.
+export function radioTiming(audio, utc, clock, next, duration, limiterFrames, now = performance.now()) {
+  const stamp = audio.getOutputTimestamp?.();
+  const rendered = stamp?.performanceTime > 0 && now - stamp.performanceTime < 1000
+    ? stamp.contextTime + (now - stamp.performanceTime) / 1000
+    : audio.currentTime - (audio.outputLatency || 0) - (audio.baseLatency || 0);
+  const target = rendered + (utc - clock) / 1000 - limiterFrames / audio.sampleRate;
+  if (!Number.isFinite(target) || target > audio.currentTime + 12) return null;
+  const earliest = Math.max(audio.currentTime + .005, next);
+  if (next >= audio.currentTime + .005 && Math.abs(next - target) < .025) {
+    const rate = Math.max(.99, Math.min(1.01, duration / (target + duration - next)));
+    return { start: next, skip: 0, rate };
+  }
+  const start = Math.max(earliest, target), skip = start - target;
+  return skip < duration ? { start, skip, rate: 1 } : null;
+}
+
 export class Sfx {
-  constructor({ audible = () => true } = {}) {
+  constructor({ audible = () => true, clock = Date.now } = {}) {
     this.audio = null;
     this.audible = audible;
+    this.clock = clock;
     this.parts = new Map();
   }
   // The mixer starts disconnected. Only the protected stereo path reaches the speakers.
@@ -708,17 +726,21 @@ export class Sfx {
     }
     this.radios.set(speaker, radio);
     let next = 0;
-    import('./radio-stream.mjs').then(({ mixMP3 }) =>
-      mixMP3(a, channel.url, radio.abort.signal, (buffer, offset) => {
-        if (radio.abort.signal.aborted || a.state !== 'running' || next > a.currentTime + 2 || offset >= buffer.duration) return;
+    import('./radio-stream.mjs').then(({ mixTimedMP3 }) =>
+      mixTimedMP3(a, channel.url, radio.abort.signal, (buffer, offset, duration, utc) => {
+        if (radio.abort.signal.aborted || a.state !== 'running') return;
+        duration = Math.min(duration, buffer.duration - offset);
+        if (duration <= 0) return;
+        const timing = radioTiming(a, utc, this.clock(), next, duration, this.limiter?.bufferSize || 128);
+        if (!timing) return;
         const source = a.createBufferSource();
         source.buffer = buffer;
         source.connect(level);
         radio.sources.add(source);
         source.onended = () => { radio.sources.delete(source); source.disconnect(); };
-        if (next < a.currentTime) next = a.currentTime + .12;
-        source.start(next, offset);
-        next += buffer.duration - offset;
+        source.playbackRate.value = timing.rate;
+        source.start(timing.start, offset + timing.skip, duration - timing.skip);
+        next = timing.start + (duration - timing.skip) / timing.rate;
         radio.playing = true;
       })).catch(() => {
         if (radio.abort.signal.aborted) return;

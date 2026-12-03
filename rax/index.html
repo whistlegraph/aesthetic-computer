@@ -9,6 +9,7 @@
   /* The world draws its own pointers. The Mac app sets AC's pointer on every element, as important: its rule is put in after this page's own, so this one is the more exact of the two (:root) and says none, as important. */
   html:root, html:root body, html:root body * { cursor: none !important; }
   html:root.free-cursor, html:root.free-cursor body, html:root.free-cursor body * { cursor: url("./precise.svg") 12 12, crosshair !important; }
+  html:root.free-cursor body canvas.hud-hover { cursor: pointer !important; }
   canvas { display: block; width: 100%; height: 100%; outline: none; image-rendering: pixelated; touch-action: none; cursor: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   canvas[data-rax-display] { position: absolute; inset: 0; pointer-events: none; }
   html.rax-camera-one #game { position: relative; }

@@ -98,7 +98,9 @@ try {
     return { x: eye.x + 4 * ray.x, y: eye.y + 4 * ray.y, z: eye.z + 4 * ray.z };
   });
   const drone = ['test-eye', 'vemi', aim.x, aim.y, aim.z, 0];
-  const publish = () => observer.send(JSON.stringify({ type: 'beyond', people: [], drones: [drone] }));
+  const bodyAt = await page.evaluate(() => raxDebug().player);
+  const overhead = ['overhead', 'overhead', bodyAt.x, bodyAt.y + 1, bodyAt.z, 0];
+  const publish = () => observer.send(JSON.stringify({ type: 'beyond', people: [], drones: [drone, overhead] }));
   const broadcast = setInterval(publish, 60);
   try {
     publish();

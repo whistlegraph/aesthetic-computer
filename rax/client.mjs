@@ -1097,7 +1097,7 @@ for (const type of ['pointerdown', 'pointermove']) {
   canvas.addEventListener(type, e => { pointerSource = e.pointerType === 'mouse' ? 'mouse' : 'touch'; if (e.pointerType === 'mouse' && type === 'pointerdown') keepHands('keys'); });
 }
 const playVitals = (beat, inhale, bpm) => sfx.vitals(beat, inhale, bpm);
-const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden });
+const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden, clock: () => Date.now() + (clockOffset || 0) });
 // 🗣️ The game's calls, spoken in @jeffrey's own voice (voice.mjs): each goal is said once as it comes up, on the beat of the room's clock, and the last five seconds before a bell are counted on their seconds.
 // 🔇 No spoken lines (2026-11-29, @jeffrey: "can we remove the jeffrey utterances … altogether other than the scream"): the voice is a quiet one with the same calls, so the goal is shown and nothing is said, and no caller's picture comes up. The fall's scream is sfx.mjs's own and stays. (createVoice, voice.mjs, is there to put back.)
 const voice = { goal: (goal) => goal, say() {}, saying: () => null, drop() {}, warm: async () => {}, has: () => false, load: async () => null };
@@ -1550,6 +1550,7 @@ function spotOf(id) {
       return gun ? boxMiddle(gun.box) : null;
     }
     const it = snapshot?.items?.find((x) => x.id === id);
+    if (seat >= 0 && it?.holder === seat) return null;
     return { x: it ? it.x : o.x, y: (it ? it.y : 0) + 1, z: it ? it.z : o.z };
   }
   const w = walls.find((x) => `wall:${x.code}` === id);
@@ -1776,15 +1777,20 @@ function carry(elapsed, now, turned) {
 // ⇪ (Caps lock's nearest-thing lock: how much nearer another must be to take it, and how long a step by hand holds.)
 const CAPS_SWITCH = 0.75, CAPS_HOLD_MS = 4000;
 let capsHeldUntil = 0;
-function distanceTo(id) {
-  const from = player || (seat < 0 ? freecam : null), p = from && spotOf(id);
-  return p ? Math.hypot(p.x - from.x, (p.y ?? from.y) - from.y, p.z - from.z) : null;
+function autoLockDistance(id) {
+  const from = seat < 0 ? freecam : player, point = from && spotOf(id);
+  if (!point) return null;
+  const horizontal = Math.hypot(point.x - from.x, point.z - from.z), dy = point.y - from.y;
+  const elevation = Math.atan2(dy, horizontal) * 180 / Math.PI;
+  // Acquire a steep target only when the player is already looking toward it.
+  if (Math.abs(elevation) > 65 && Math.abs(elevation - pitch) > 25) return null;
+  return Math.hypot(horizontal, dy);
 }
 function nearestSelectable() {
   let best = null;
   for (const id of selectables()) {
     if (faceOf(id)) continue;
-    const d = distanceTo(id);
+    const d = autoLockDistance(id);
     if (d != null && Number.isFinite(d) && (!best || d < best.d)) best = { id, d };
   }
   return best;
@@ -3602,6 +3608,13 @@ function moveWristPointer(dx, dy, width, height) {
   };
   if (reelPointer === 'mouse') reel.pointer('draw', wristCursor);
 }
+function clearMouseHover() {
+  mouseAt = null;
+  canvas.classList.remove('hud-hover');
+}
+canvas.addEventListener('pointerleave', clearMouseHover);
+window.addEventListener('blur', clearMouseHover);
+document.addEventListener('pointerlockchange', clearMouseHover);
 document.addEventListener('mousemove', (e) => {
   if (e.movementX || e.movementY) inputAt = performance.now(); // (a hand on the mouse: not idle)
   if (!locked()) {
@@ -3611,7 +3624,7 @@ document.addEventListener('mousemove', (e) => {
       const point = view.wristPoint(e.clientX - r.left, e.clientY - r.top, reelPointer === 'mouse');
       if (point) { wristCursor = point; if (reelPointer === 'mouse') reel.pointer('draw', point); }
     } else if (!freeCursor && deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
-    mouseAt = { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() };
+    mouseAt = e.target === canvas ? { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() } : null;
     return;
   }
   if (prompt.open) return;
@@ -5819,7 +5832,8 @@ function step(now, xr) {
     if (autoLocking() && sheetOpen &&
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
         !chalkMode && !dock && (!lockOn || lockOn.keyboard) && performance.now() > capsHeldUntil) {
-      const nearest = nearestSelectable(), current = lockOn && distanceTo(lockOn.id);
+      const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
+      if (!nearest && lockOn && current == null) selectTarget(null);
       if (nearest && nearest.id !== lockOn?.id && (current == null || nearest.d < current - CAPS_SWITCH)) {
         const was = !!lockOn;
         selectTarget(nearest.id, true);
@@ -6063,6 +6077,13 @@ function step(now, xr) {
   const link = sheetOpen ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0) : null;
   const radio = link && ws?.readyState === WebSocket.OPEN && link.snapshotAge !== null && !down && !document.hidden ? link : null;
   sfx.shoddy(radio);
+  const pointer = pointerSource === 'mouse' && !locked() ? mouseAt : null;
+  const caps = shownButtons();
+  const hovered = pointer && touch.buttonAt(caps, pointer.x, pointer.y);
+  const clickable = pointer && (hovered || view.cornerHit(pointer.x, pointer.y) || view.linkAt(pointer.x, pointer.y)
+    || view.pairHit(pointer.x, pointer.y) || view.headsetHit(pointer.x, pointer.y)
+    || (selfMember?.canTakeBody && view.handleHit(pointer.x, pointer.y)));
+  canvas.classList.toggle('hud-hover', !!clickable);
   view.render({
     splitAlive: seat < 0 || player?.alive !== false,
     shareReticle: sampleStamp ? shareReticle : null,
@@ -6222,7 +6243,8 @@ function step(now, xr) {
     touch: touch.state(),
     showMouseLookShortcut: showMouseLookShortcut(),
     escFreesMouse: locked() && performance.now() < escHintUntil,
-    touchButtons: shownButtons(false).map((b) => ({ ...b, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
+    mouseLookHovered: !!hovered?.mouseLook,
+    touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
     input: touch.active ? 'touch' : padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,
@@ -6291,7 +6313,7 @@ function step(now, xr) {
         : streakNote && now < streakNote.until ? streakNote : null,
     cursor: cursorAim ? mouseAt : null,
     pointerSource,
-    handlePoint: pointerSource === 'mouse' && !locked() ? mouseAt : null,
+    handlePoint: pointer,
     freeCursor,
     reticle: !xr && hosted && sheetOpen && !down && !idleShot,
     reticleShift: reticleShift(now),

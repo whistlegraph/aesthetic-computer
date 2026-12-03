@@ -138,7 +138,7 @@ Chords:
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |
 | Wheel, third person | analog | Move the camera in and out. |
-| Caps Lock | on / off | On acquires an aimed target. Off releases the keyboard lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
+| Caps Lock | on / off | On tracks the nearest eligible target. Look up or down to acquire a target nearly overhead or underfoot. Your own held item is excluded. Off releases the keyboard lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | Q | press | Drop the item in hand. |
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |

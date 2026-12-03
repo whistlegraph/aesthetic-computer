@@ -2998,7 +2998,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     holding = null,
     touch = null,
     touchButtons = [],
-    showMouseLookShortcut = false,
+    showMouseLookShortcut = false, mouseLookHovered = false,
     escFreesMouse = false,
     input = 'keys',
     pointerSource = 'mouse', handlePoint = null, shareReticle = null,
@@ -4964,7 +4964,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const returnToKeys = showMouseLookShortcut && !bare && !prompt.open && !saying;
       const rows = bare
         ? []
-        : returnToKeys ? [[{ cap: 'click to look', lit: true }]] // (a button, bottom right. 'lock mouse' named the mechanism; the call names what the click gives, as a browser game's "click to play" does. 2026-12-02, @jeffrey)
+        : returnToKeys ? [[{ cap: 'click to look', color: mouseLookHovered ? THEME.verb : THEME.text }]] // (a button, bottom right. 'lock mouse' named the mechanism; the call names what the click gives, as a browser game's "click to play" does. 2026-12-02, @jeffrey)
         : escFreesMouse && !saying ? [colourRow(hintSpans('{esc} frees the mouse', THEME.text))] // (the Mac app's first hold: a browser says so itself, the app does not)
         : saying
         ? wrap(said).map(bubbleSpans)
@@ -5489,7 +5489,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             h = b.h * pixel,
             sink = b.held ? unit : 0;
           rect(x + unit, top - h - unit, 0.000004, w, h, INK);
-          rect(x + sink, top - h - sink, 0.000003, w, h, b.held ? 0xffffff : b.color);
+          rect(x + sink, top - h - sink, 0.000003, w, h, b.held || b.hovered ? PAPER : b.color);
           text(b.name, x + w / 2 + sink, top - h / 2 + 3 * unit - sink, 0.000001, unit, INK);
         }
         const frame = (cx, cy, size, thick, color, z) => {
@@ -6079,29 +6079,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const { unit } = hud;
       const safeX = promptX, safeY = promptY;
       const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
-      const label = seats ? [] : [{ text: roomName || 'origin', color: THEME.text, gap: 0 }];
+      const label = [];
       if (worldPosition && (!seats || stats)) {
-        label.push({ text: '@', color: THEME.dim, gap: 0 });
         for (const axis of ['x', 'y', 'z']) {
           if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
           label.push({ text: worldPosition[axis].toFixed(1), color: AXIS[axis], gap: 0 });
         }
       }
-      const labelW = smallSpanWidth(label, unit), hintOffset = labelW + 4 * unit;
+      const available = (clockBox?.x ?? W - safeX) - safeX - 2 * unit;
+      const normalW = spanWidthOf(label, unit), compact = normalW > available;
+      const labelW = compact ? smallSpanWidth(label, unit) : normalW;
+      const belowClock = labelW > available && clockBox ? clockBox.h + 2 * unit : 0;
+      const hintOffset = labelW ? labelW + 4 * unit : 0;
       const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : freeCursor ? '{esc} to prompt' : '{esc} to tap', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
-      const sameLine = safeX + hintOffset + hintW + 2 * unit <= (clockBox?.x ?? W - safeX);
-      cornerRows = hintW && !sameLine ? 2 : 1;
+      const sameLine = hintOffset + hintW <= (belowClock ? W - 2 * safeX : available);
+      const h = (hintW && !sameLine ? 2 : 1) * 10 * unit;
+      cornerRows = (h + belowClock) / (10 * unit);
       const buttonW = sameLine && hintW ? hintOffset + hintW : Math.max(labelW, hintW);
-      const h = 10 * unit * cornerRows;
-      cornerRect = { x: safeX, y: safeY, w: input === 'touch' ? Math.max(buttonW, 44 * pixel - safeX) : buttonW,
+      cornerRect = { x: safeX, y: safeY + belowClock, w: input === 'touch' ? Math.max(buttonW, 44 * pixel - safeX) : buttonW,
         h: input === 'touch' ? Math.max(h, 44 * pixel - safeY) : h };
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        const line = (parts, top, offset = 0) => drawSpans({ rect, text, small }, parts,
-          left + offset + smallSpanWidth(parts, unit) / 2, top, unit, { shadow: INK, tiny: true });
-        line(label, y);
-        if (hintW) line(hint, sameLine ? y : y - 10 * unit, sameLine ? hintOffset : 0);
+        const top = y - belowClock;
+        drawSpans({ rect, text, small }, label, left + labelW / 2, top, unit, { shadow: INK, tiny: compact });
+        if (hintW) drawSpans({ rect, text, small }, hint, left + (sameLine ? hintOffset : 0) + hintW / 2,
+          sameLine ? top : top - 10 * unit, unit, { shadow: INK, tiny: true });
       });
       hudOverlay('prompt-button', m, W, H);
     }

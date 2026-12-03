@@ -1,3 +1,4 @@
+import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
 import { DRONE_RESPAWN_MS } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
@@ -56,8 +57,8 @@ const { WebSocketServer, WebSocket } = createRequire(
 let stampsAt = 0, stampsKept = {};
 async function moduleStamps() {
   if (Date.now() - stampsAt < 1000) return stampsKept;
-  const found = await Promise.all([...assets].filter(([path, [file]]) => /^\/[\w.-]+\.mjs$/.test(path) && path.slice(1) === file).map(async ([, [file]]) => {
-    try { const s = await stat(resolve(here, file)); return [file, Math.round(s.mtimeMs).toString(36) + s.size.toString(36)]; } catch { return null; }
+  const found = await Promise.all([...assets].filter(([path, [file]]) => /^\/[\w.-]+\.mjs$/.test(path) && (path.slice(1) === file || path === '/radio-stream.mjs')).map(async ([path, [file]]) => {
+    try { const s = await stat(resolve(here, file)); return [path.slice(1), Math.round(s.mtimeMs).toString(36) + s.size.toString(36)]; } catch { return null; }
   }));
   stampsAt = Date.now();
   return (stampsKept = Object.fromEntries(found.filter(Boolean)));
@@ -273,24 +274,24 @@ export function createRaxServer({
   const radioOrigin = process.env.AC_RADIO_ORIGIN;
   const radioFeeds = new Map([...stationFeeds].map(([station, direct]) => [
     '/' + station + '.mp3',
-    { url: radioOrigin ? new URL('/api/radio-live/' + station, radioOrigin) : direct, listeners: new Set(), active: null },
+    { url: radioOrigin ? new URL('/api/radio-live/' + station, radioOrigin) : direct, listeners: new Map(), active: null },
   ]));
   radioFeeds.set('/ac-radio.mp3', {
     url: new URL('/api/radio-live/ac', radioOrigin || 'http://127.0.0.1:8777'),
-    listeners: new Set(), active: null,
+    listeners: new Map(), active: null,
   });
   radioFeeds.set('/rax-radio.mp3', radioFeeds.get('/ac-radio.mp3'));
   function closeStation(feed) {
     feed.active?.abort();
     feed.active = null;
-    for (const res of feed.listeners) {
+    for (const res of feed.listeners.keys()) {
       if (!res.headersSent) res.writeHead(503);
       res.end();
     }
     feed.listeners.clear();
   }
-  async function listenToStation(feed, res) {
-    feed.listeners.add(res);
+  async function listenToStation(feed, res, timed) {
+    feed.listeners.set(res, timed);
     res.on('close', () => {
       feed.listeners.delete(res);
       if (!feed.listeners.size) closeStation(feed);
@@ -301,13 +302,17 @@ export function createRaxServer({
     try {
       const upstream = await fetch(feed.url, { signal: request.signal });
       if (!upstream.ok || !upstream.body) return;
+      const encode = timedMP3Blocks();
       for await (const chunk of upstream.body) {
         if (request !== feed.active) break;
         timeout.refresh();
-        for (const out of feed.listeners) {
+        const packets = [...encode(chunk)];
+        for (const [out, timed] of feed.listeners) {
+          if (timed && !packets.length) continue;
           if (out.writableLength > 128 * 1024) { out.destroy(); continue; }
-          if (!out.headersSent) out.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'Accept-Ranges': 'none' });
-          out.write(chunk);
+          if (!out.headersSent) out.writeHead(200, { 'Content-Type': timed ? 'application/octet-stream' : 'audio/mpeg', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no', 'Accept-Ranges': 'none' });
+          if (timed) { for (const packet of packets) out.write(packet); }
+          else out.write(chunk);
         }
       }
     } catch { /* The last listener left or the feed is unavailable. */ }
@@ -576,8 +581,10 @@ export function createRaxServer({
       res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
       return;
     }
-    if (radioFeeds.has(path) && req.method === 'GET') {
-      void listenToStation(radioFeeds.get(path), res);
+    const timedStation = /^\/radio-sync\/(rax-radio|kpbj|r8dio)$/.exec(path);
+    const feed = radioFeeds.get(timedStation ? '/' + timedStation[1] + '.mp3' : path);
+    if (feed && req.method === 'GET') {
+      void listenToStation(feed, res, !!timedStation);
       return;
     }
     if (path === '/incoming' && req.method === 'GET') {
