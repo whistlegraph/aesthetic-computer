@@ -31,6 +31,7 @@ import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
 import { wristVideo } from './reel-player.mjs';
+import { REEL_FPS } from './reel-format.mjs';
 import { deathCuts, prepareDeathTape, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
@@ -775,7 +776,8 @@ let chalkStrokes = [[], []],
   aimMouse = false; // 🖱️ the right button is down with the mouse taken: the lens closes as Z closes it (2026-11-29: it drew chalk, and every shooter read for INPUT.md aims on it; chalk keeps C, and the trigger in its own mode)
 // ⏱️ The pad's buttons that are one thing tapped and another held, each with its own clock (controller.mjs holdTap), and whether any is being held this frame (the meter's notes start over only when none is).
 const holds = { drop: {}, remove: {}, start: {} };
-let holdBusy = false, keyFiring = false; // 🔫 (keyFiring: F or E went down as a use, not as a lock: an SMG repeats while it stays down)
+let holdBusy = false;
+const firingKeys = new Set(); // Only presses consumed by the held item sustain automatic fire.
 const rtState = {}; // 🔫 the right trigger's break and reset (controller.mjs trigger)
 function padHold(label, state, held, ms) {
   const now = performance.now(), h = holdTap(state, held, now, ms);
@@ -860,6 +862,8 @@ function setSimulationRate(rate, now) {
 }
 let hop = null;
 let selfMember = null;
+const mayBoardBike = (row) => !row[0].startsWith('bike-@') || row[0].slice(6) === selfMember?.handle?.toLowerCase();
+const nearbyBike = (p, bikes = snapshot?.bikes) => boardable(bikes, p, mayBoardBike);
 // 🪞 A drone signed in as someone who walks here on another screen follows that body and looks where it looks, from just behind it. Its own stick, keys or look take it back; let go for a few seconds, it follows again.
 const FOLLOW_AFTER_MS = 6000;
 let following = false, followSaid = null, followLook = null, flownAt = -Infinity, followFlight = null, eyeCarried = false;
@@ -1841,7 +1845,7 @@ const engaged = () => locked() || keyboardMode;
 const CONTROL_KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ControlLeft', 'ShiftLeft', 'ShiftRight', 'KeyV', 'KeyX',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
+  'KeyB', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
 ];
 let lastStamp, stampAt = -Infinity;
 // The renderer samples its own ink at most eight times a second. Send only changes.
@@ -2742,10 +2746,11 @@ function connect(adopt = null) {
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
     const eye = view.aimOrigin(), ray = view.aimForward();
     const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null;
-    const tapeFrame = { ...data, pov, members, objects, parts: view.replayParts(), balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
-    if (replayLog.length && data.tick <= replayLog.at(-1).tick) replayLog = [];
+    const previousFrame = replayLog.at(-1);
+    if (previousFrame && data.tick <= previousFrame.tick) replayLog = [];
+    const tapeFrame = { ...data, pov, members, objects, visual: replayLog.at(-1)?.visual, balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
     replayLog.push(tapeFrame);
-    if (replayLog.length > 380) replayLog.shift();
+    while (replayLog.length > 1 && replayLog[1].tick < data.tick - (REPLAY_BACK + .5) * HZ) replayLog.shift();
     // 🎞️ (The replay keeps its own: what the room said up to the death and a moment past it, and nothing after. The log goes on forgetting its oldest, and a replay read from it lost its beginning a little more each time round, then stopped being shown at all: 2026-11-28.)
     for (const tape of pendingDeaths) {
       if (!tape.full) tape.log.push(tapeFrame);
@@ -2762,7 +2767,15 @@ function connect(adopt = null) {
       if (data.tick - event.tick > 15) continue;
       const currentDecals = event.id > (data.decalStartId || 0);
       if (event.type === 'downed') drones.delete(event.eye);
-      if (currentDecals) view.effect(event);
+      if (currentDecals) {
+        view.effect(event);
+        // Some impacts (including a drone collision) only announce the frag.
+        const body = event.type === 'frag' && data.players[event.seat];
+        if (body && !body.alive && !data.events.some(e => e.type === 'gib' && e.seat === event.seat && e.tick === event.tick)) {
+          view.effect({ type: 'gib', kind: 'impact', tick: event.tick, seat: event.seat,
+            at: { x: body.x, y: body.y - .8, z: body.z }, dir: { x: body.vx, y: body.vy, z: body.vz } });
+        }
+      }
       if (currentDecals && event.type === 'wave') waveScore = event;
       if (event.type === 'safety' && event.seat === seat) safetyClick(performance.now());
       if (event.type === 'launch') sfx.launch();
@@ -2782,7 +2795,7 @@ function connect(adopt = null) {
       }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
         wristOut = false; wristEntry = null;
-        replay = { at: performance.now(), tick: data.tick, life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.slice(), full: false };
+        replay = { at: performance.now(), tick: event.tick, impact: data.players[seat], life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.filter(frame => frame.players[seat]?.life === data.players[seat]?.life), full: false };
         replay.held = true;
         replay.autoClose = splitActive();
         replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
@@ -2933,7 +2946,7 @@ canvas.addEventListener('paste', (e) => {
 // Keyboard Enter, the controller's X and the ring's centre all land here.
 // Where chalk lands: the aimed surface, or 3 m ahead in the air.
 function chalkPoint() {
-  if (!CHALK) return null;
+  if (!CHALK || heldKind() === 'shoot') return null;
   const held = ((chalkMode && gamepad?.triggerHeld) || keys.has('KeyC')) && seat >= 0 && !prompt.open;
   if (!held || !player) return null;
   const dir = direction(yaw, pitch);
@@ -2942,7 +2955,7 @@ function chalkPoint() {
 }
 // Send the drawing as this build's turn.
 function submitChalk() {
-  if (!chalkMode || prompt.busy) return;
+  if (!chalkMode || prompt.busy || !buildBodyReady()) return;
   if (!owner || !builder) {
     prompt.message = !owner ? 'CONNECTING' : 'AESEL IS OFFLINE';
     return;
@@ -3090,6 +3103,9 @@ function submitPrompt(gesture = true) {
 // 🧱 Only a KidLisp wall of this room is changed as one. A standing screen, a piece on a panel and a thing in a room beside this one are marked `wall` as well (looked at, never removed), and used to take this ring for themselves: it offered a wall's changes, its [X] asked for a change to a wall that is not there, and no build was asked for at all. Aimed at one of those, the ring is for a new thing.
 const wallOf = (o) => (o?.wall && walls.some((w) => `wall:${w.code}` === o.id) ? o : null);
 function buildBodyReady() {
+  return heldKind() !== 'shoot' && standingBodyReady();
+}
+function standingBodyReady() {
   return seat >= 0 && player?.alive && snapshot?.players?.[seat]?.alive !== false &&
     !(player.onGround === false && player.vy < -0.1 && !player.bike && !player.swimming);
 }
@@ -3229,7 +3245,7 @@ function tapOrder(x, y, now) {
     }
   }
   // 🛵 A free bike tapped: walked to, and got in to.
-  for (const b of snapshot?.bikes || []) if (b[5] < 0 && !player.bike && near({ x: b[1], y: b[2] - 0.9, z: b[3] }) > 0.99) {
+  for (const b of snapshot?.bikes || []) if (b[5] < 0 && mayBoardBike(b) && !player.bike && near({ x: b[1], y: b[2] - 0.9, z: b[3] }) > 0.99) {
     tapWalk = { x: b[1], z: b[3], y: b[2] - eyeHeight(), grab: true, board: b[0], until: now + 15000, last: { x: player.x, z: player.z }, stuckAt: now };
     inputAt = now; return;
   }
@@ -3602,7 +3618,8 @@ function releaseInput({ keepKeys = false } = {}) {
   liftPieceKeys();
   keys.clear();
   crouchToggled = false;
-  jumpQueued = keyFiring = aimMouse = false;
+  firingKeys.clear();
+  jumpQueued = aimMouse = false;
 }
 // 🖱️ The mouse taken again (a build asked for re-captures it) keeps the keys
 // already held: a walk begun on Enter goes on. Only letting go clears them.
@@ -3691,6 +3708,7 @@ function lookGain(e) {
 }
 if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
+  const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   if (macMic && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
       e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
@@ -3702,7 +3720,7 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) reel.key(e);
     e.preventDefault(); return;
   }
-  if (!typing() && !e.repeat && ['Space', 'Enter', 'KeyF', 'KeyE'].includes(e.code) && downed()) { e.preventDefault(); return; }
+  if (!typing() && !e.repeat && (enter || ['Space', 'KeyF', 'KeyE'].includes(e.code)) && downed()) { e.preventDefault(); return; }
   if (!typing() && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'KeyV' || e.code === 'KeyM')) {
     const mode = e.code === 'KeyV' ? 'immersive-vr' : 'immersive-ar';
     if (headset.controls?.modes.includes(mode)) { e.preventDefault(); void headset.enter(mode); return; }
@@ -3740,7 +3758,7 @@ document.addEventListener('keydown', (e) => {
     if (step) {
       send({ type: 'elevator', to: step });
       chat.open = false;
-    } else if (e.code === 'Enter' && !e.repeat) {
+    } else if (enter && !e.repeat) {
       const text = chat.text.trim();
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
@@ -3813,9 +3831,9 @@ document.addEventListener('keydown', (e) => {
     releaseInput();
     return;
   }
-  if (chalkMode && !e.repeat && (e.code === 'Enter' || e.code === 'Escape')) {
+  if (chalkMode && !e.repeat && (enter || e.code === 'Escape')) {
     e.preventDefault();
-    if (e.code === 'Enter') submitChalk();
+    if (enter) submitChalk();
     else chalkMode = null;
     return;
   }
@@ -3835,8 +3853,16 @@ document.addEventListener('keydown', (e) => {
     } else if (performance.now() - nativeUnlockAt > 250) leave();
     return;
   }
-  if (e.code === 'Enter' && !e.repeat) {
+  if (enter) {
     e.preventDefault();
+    if (e.repeat) return;
+    if (!typing() && !radial.open && !chalkMode && !dock && !wristControls() && heldKind() === 'shoot') {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || !player?.alive) return;
+      keys.add(e.code);
+      firingKeys.add(e.code);
+      useQueued = true;
+      return;
+    }
     // 🖼️ Aimed at a world panel, Enter presses it.
     if (!prompt.open && !radial.open && !chalkMode && panels.hot) return void (e.repeat || (keyHolds = panels.press())); // (held while the key is down)
     // (The build prompt open, Enter sends it.)
@@ -3916,7 +3942,7 @@ document.addEventListener('keydown', (e) => {
     else if (dock || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
     else if (focusObject && faceOf(focusObject.id)) pressLock();
-    else useQueued = keyFiring = true;
+    else { firingKeys.add(e.code); useQueued = true; }
   }
   if (seat >= 0 && e.code === 'KeyQ' && !e.repeat) dropQueued = true;
   // 🛵 B: on or off your cabin bike (bike.mjs). Space lifts it, shift lets it sink.
@@ -3943,7 +3969,7 @@ document.addEventListener('keydown', (e) => {
 // press picks the colour and a drag lays it down.
 let brush = null; // { colour, key }: the colour in hand and the last square it touched.
 function paintSquare() {
-  if (snapshot?.heads) return; // 👹 (at the stage the floor is not painted nor is anything built: X and Enter are the game's)
+  if (snapshot?.heads || heldKind() === 'shoot') return; // 👹 (at the stage the floor is not painted nor is anything built: X and Enter are the game's)
   const at = floorAim && !focusObject ? floorAim : null;
   if (!at) return;
   const key = `${at.i},${at.j}`;
@@ -3961,6 +3987,7 @@ function layTile(at, colour) {
 }
 function dragBrush() {
   if (!brush) return;
+  if (heldKind() === 'shoot') return void (brush = null);
   if (!(keys.has('KeyX') || gamepad.paintHeld) || seat < 0 || chalkMode) return void (brush = null);
   const at = floorAim && !focusObject ? floorAim : null;
   if (!at) return;
@@ -3981,9 +4008,9 @@ document.addEventListener('keyup', (e) => {
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
   if (e.code === 'KeyR' && wristEntry) finishWristHold(performance.now());
   keys.delete(e.code);
-  if (!keys.has('KeyF') && !keys.has('KeyE')) keyFiring = false;
+  firingKeys.delete(e.code);
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
-  if (e.code === 'MetaLeft' || e.code === 'MetaRight') keys.clear();
+  if (e.code === 'MetaLeft' || e.code === 'MetaRight') { keys.clear(); firingKeys.clear(); }
   if (keyHolds && (e.code === 'Enter' || e.code === 'NumpadEnter')) { keyHolds = false; panels.release(); }
 });
 document.addEventListener('mousedown', (e) => {
@@ -4270,7 +4297,7 @@ function stepXRStops(xr) {
 }
 let windAt = 0, windYaw = 0, windPitch = 0, windTurn = 0; // 🌬️ (the head's turning, lately, for the air's sound)
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseFiring = false; });
-addEventListener('blur', () => { wristEntry = null; mouseFiring = aimMouse = keyFiring = false; });
+addEventListener('blur', () => { wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 let safetyAt = -Infinity, safetyHeld = false;
 function safetyClick(now) {
@@ -4292,7 +4319,7 @@ function shotDynamics() {
 let clickCurve = [];
 const clickTooth = (now) => { clickCurve.push(Math.max(0, 1 - (now - lastShotAt) / 200)); if (clickCurve.length > 64) clickCurve.shift(); return clickCurve; };
 // Recorded seconds on either side of a death.
-const REPLAY_BACK = 2.6, REPLAY_ON = 0.35;
+const REPLAY_BACK = 2.6, REPLAY_ON = 1.5;
 let replayPass = null, replayHeard = null; // (the pass now showing and its speed; the sounds already replayed in it)
 let replayLog = [], replay = null, stains = [], waveScore = null;
 // (A body in the replay is shown on its own steps, as it is live: the room takes a body's moves in bursts, several in one tick and none in the next, so by the room's ticks it stands and jumps, and a fall, a metre a tick, was seen to skip. Counted back from the step it died on, one step a tick, it goes as it went.)
@@ -4328,7 +4355,7 @@ async function saveReelTape(tape) {
   try {
     tape.file ||= await prepareDeathTape(tape, HZ, (tick, draw) => {
       const live = wornTape(tick, tape, null)?.live;
-      if (!live?.me) throw Error('Replay camera unavailable');
+      if (!live?.shot && !live?.me) throw Error('Replay camera unavailable');
       return view.exportTapeScene(live, draw);
     }, bootRevision);
     const token = await accountToken();
@@ -4438,7 +4465,7 @@ function finishWristHold(now) {
   wristEntry = null;
 }
 function toggleWristPage(tab) {
-  if (!buildBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
+  if (!standingBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
   if (deckOut() && (tab === 'front' || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
   if (replay?.held) replay = null;
   wristEntry = null;
@@ -4464,11 +4491,21 @@ function wornTape(again, tape = replay, pass = replayPass) {
   if (!frame) return null;
   const { snap, next } = frame;
   const players = frame.players || Array.from({ length: snap.players?.length || 0 }, (_, i) => replayBody(i, again, tape));
-  const follow = tape.whole ? players.find((p) => p?.alive) : players[recordedSeat], first = tape.whole ? tape.from : tape.tick - REPLAY_BACK * HZ, last = tape.whole ? tape.tick : tape.tick + REPLAY_ON * HZ;
+  const follow = tape.whole ? players.find((p) => p?.alive) : players[recordedSeat] || snap.players?.[recordedSeat] || tape.impact, first = tape.whole ? tape.from : tape.tick - REPLAY_BACK * HZ, last = tape.whole ? tape.tick : tape.tick + REPLAY_ON * HZ;
   const fraction = next ? clamp((again - snap.tick) / Math.max(1, next.tick - snap.tick), 0, 1) : 0;
   let shot = null;
-  if (snap.pov && !tape.whole) {
-    const a = snap.pov, b = next?.pov?.first === a.first ? next.pov : a;
+  const pov = snap.visual?.pov || snap.pov;
+  const nextPov = next?.visual?.pov || next?.pov;
+  let firstPerson = !!pov?.first;
+  if (tape.impact && again >= tape.tick) {
+    const impact = tape.impact;
+    const torso = snap.visual?.targets.find(g => g.seat === recordedSeat && g.tick === tape.tick);
+    const facing = direction(impact.yaw - 35);
+    const aim = torso ? { x: torso.x, y: torso.y, z: torso.z } : { x: impact.x, y: impact.y - .8, z: impact.z };
+    shot = { eye: { x: aim.x - facing.x * 2.6, y: aim.y + 1.35, z: aim.z - facing.z * 2.6 }, aim, look: pov?.look };
+    firstPerson = false;
+  } else if (pov && !tape.whole) {
+    const a = pov, b = nextPov?.first === a.first ? nextPov : a;
     const eye = {}, aim = {};
     for (const k of ['x', 'y', 'z']) {
       eye[k] = a.eye[k] + (b.eye[k] - a.eye[k]) * fraction;
@@ -4494,7 +4531,7 @@ function wornTape(again, tape = replay, pass = replayPass) {
     return pose;
   });
   return { kind: 'tape', dots: tapeDots({ players, heads: snap.heads }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
-    live: { recording: tape.at, hud: { health: snap.players?.[tape.whole ? players.indexOf(follow) : recordedSeat]?.health, first: !!shot && !!snap.pov?.first }, players, shot, forward: !!shot && snap.pov.first, zoom: pass?.zoom || 1, scenery: tape.scenery, members: snap.members, time: again / HZ, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
+    live: { recording: tape.at, hud: { health: tape.impact && again >= tape.tick ? 0 : snap.players?.[tape.whole ? players.indexOf(follow) : recordedSeat]?.health, first: !!shot && firstPerson }, players, shot, forward: !!shot && firstPerson, zoom: pass?.zoom || 1, scenery: tape.scenery, members: snap.members, time: again / HZ, actors: snap.visual?.actors, roomParts: snap.visual?.room, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
       rockets: moving('rockets'), bullets: moving('bullets'), balls: moving('balls'), bikes: snap.bikes || [], drones: snap.drones || [],
       effects: (snap.events || []).filter(e => e.at && e.tick <= again && again - e.tick < 0.18 * HZ).map(e => ({ ...e, age: (again-e.tick) / HZ })),
       as: follow ? players.indexOf(follow) : -1, me: follow ? { ...follow, alive: true } : null, heads, orbit: pass?.orbit || 0, boom: pass?.boom ?? 3.2, rate: pass?.rate ?? 1, pass: pass?.n || 0, whole: !!tape.whole } };
@@ -4546,7 +4583,7 @@ let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said
 function replayTick(now) {
   replayPass = null;
   for (const tape of pendingDeaths) {
-    if ((!tape.full || (tape.sound && !tape.sound.buffer)) && now - tape.at <= 1200) continue;
+    if ((!tape.full || (tape.sound && !tape.sound.buffer)) && now - tape.at <= (REPLAY_ON + .85) * 1000 / simulationRate) continue;
     pendingDeaths.delete(tape);
     tape.cuts = deathCuts(tape.log, tape.tick, HZ, REPLAY_BACK, REPLAY_ON);
     if (tape.cuts.length) { lastTape = tape; void saveReelTape(tape); }
@@ -4813,7 +4850,7 @@ function applyPrediction() {
     fastKickHeld = false;
     if (own.alive && replay?.held && replay.autoClose && own.life !== replay.life) stowDeck();
   }
-  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes(), flat(), openEdges(), half());
+  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes(), flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes));
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
   if (player && !changedLife) {
@@ -5030,6 +5067,7 @@ function step(now, xr) {
   const buildReady = buildBodyReady();
   if (seat >= 0 && !buildReady) {
     if (prompt.open || radial.open) closeBuild();
+    if (heldKind() === 'shoot') chalkMode = null;
   }
   if (gamepad.wrist && sheetOpen && !down && !joining() && !typing() && !radial.open && !chalkMode && !dock && seat >= 0 && player?.alive)
     watchTape('pad');
@@ -5073,7 +5111,7 @@ function step(now, xr) {
   const riding = seat >= 0 && hasCar() && inCar(player);
   if (gamepad.dright && !dock && !lockOn && !prompt.open && !radial.open) { toggleWristPage('history'); }
   // 🛵 Left on the d-pad: on or off the cabin bike (as B is on the keys). A held lifts it, B held lets it sink.
-  const bikeInReach = seat >= 0 && !!player && (!!player.bike || !!boardable(snapshot?.bikes, player)); // 🛵 (beside a bike, or on one, [D<] is the bike's, locked on or not)
+  const bikeInReach = seat >= 0 && !!player && (!!player.bike || !!nearbyBike(player)); // 🛵 (beside a bike, or on one, [D<] is the bike's, locked on or not)
   if (gamepad.dleft && seat >= 0 && !dock && (!lockOn || bikeInReach) && !prompt.open && !radial.open) bikeQueued = true;
   // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
   if (gamepad.density && !prompt.open && !radial.open) {
@@ -5272,10 +5310,11 @@ function step(now, xr) {
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const safety = gunHeld && !emptyGun && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
-  if (!keyFiring && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
+  if (!firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
   if (screenHasControls) {
-    useQueued = keyFiring = mouseFiring = false;
+    firingKeys.clear();
+    useQueued = mouseFiring = false;
     if (rt > TRIGGER_RESET) safetyHeld = true;
   }
   if (gunHeld && controller.id && !screenHasControls) {
@@ -5289,10 +5328,10 @@ function step(now, xr) {
     useQueued = true;
   // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS). The trigger is down from its break until it is back under its reset, the same two points as a single shot's (2026-11-29: it also went on from 0.5, the browser's "pressed"); the key only if its press was a use and not a lock.
   const continuingFire = gunHeld && !emptyGun && !safety && !safetyHeld && !screenHasControls && heldAuto() &&
-    !typing() && !radial.open && !chalkMode && !dock && (keyFiring || mouseFiring || (controller.id && rtState.down));
+    !typing() && !radial.open && !chalkMode && !dock && (firingKeys.size || mouseFiring || (controller.id && rtState.down));
   if (safety) {
     if (useQueued && player?.alive && !wristInput) safetyClick(now);
-    if (keyFiring || mouseFiring || rtState.down) safetyHeld = true;
+    if (firingKeys.size || mouseFiring || rtState.down) safetyHeld = true;
     useQueued = false;
   }
   // ❎ X with a thing in hand: held for HOLD_MS.drop, with the meter, it drops it; tapped it does nothing (2026-11-29: a tap dropped the gun, and X is reload under every thumb that has played a shooter). A pad with no sticks has no X to hold (its X is its other half, and is X only as it is let go: controller.mjs), so there the tap still drops.
@@ -5667,7 +5706,7 @@ function step(now, xr) {
         else chalkLocal = [];
         return at;
       })(),
-      bike: bikeQueued && (!!player?.bike || !!boardable(snapshot?.bikes, player)), // 🛵 (on foot: only beside a free bike, as the room judges it)
+      bike: bikeQueued && (!!player?.bike || !!nearbyBike(player)), // 🛵 (on foot: only beside a free bike, as the room judges it)
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
     };
     if (crouching) c.buttons |= 2;
@@ -5700,7 +5739,7 @@ function step(now, xr) {
       const before = player;
       const worldTick = snapshot.tick + pending.length;
       const obstacles = solids(), fixed = fixedBoxes();
-      player = move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half());
+      player = move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined);
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
       const speed = Math.hypot(player.vx, player.vz);
@@ -6118,7 +6157,11 @@ function step(now, xr) {
   const pointer = pointerSource === 'mouse' && !locked() ? mouseAt : null;
   const caps = shownButtons();
   const hovered = pointer && touch.buttonAt(caps, pointer.x, pointer.y);
+  const filmFrame = replayLog.at(-1);
+  const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
+    (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
   view.render({
+    filmSample: sample,
     splitAlive: seat < 0 || player?.alive !== false,
     shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
@@ -6164,7 +6207,7 @@ function step(now, xr) {
       : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), beat: Math.max(0, Math.min(1, (tick - waveBeatTick) / HZ)), color: 0xffe066, tag: 'clock', reducedMotion: reducedMotion.matches, edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, bikes: snapshot?.bikes || [],
-    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (keyFiring || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: gunAmmo ?? null,
@@ -6378,6 +6421,11 @@ function step(now, xr) {
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   });
+  if (sample) {
+    const eye = view.aimOrigin(), ray = view.aimForward();
+    filmFrame.visual = { ...sample, tick: filmFrame.tick, targets: view.replayTargets(),
+      pov: eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null };
+  }
   if (!xr) postProcess(elapsed);
   film?.frame(now);
 }

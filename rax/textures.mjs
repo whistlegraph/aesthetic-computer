@@ -121,6 +121,10 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
   return {
     config,
     keyOf,
+    stillPictures() {
+      return new Map([...sources.values()].filter(s => s.layer >= 0 && s.picture && (s.held || s.still))
+        .map(s => [s.key, s.picture]));
+    },
     register(name, fn) { drawn[name] = fn; },
     // The projector's question: this texture's layer, or -1 (and it is asked for).
     resolve(key) {

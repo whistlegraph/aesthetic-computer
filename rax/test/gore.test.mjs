@@ -62,3 +62,17 @@ test('a blast takes a body all apart into pieces and meat, which come to rest', 
   assert.ok(gore.gibs.filter((g) => g.resting).length > gore.gibs.length / 2, 'most have come to rest');
   assert.ok(gore.splats.length > 4, 'the room is stained');
 });
+
+test('replay follows the torso from the recorded death when a seat has multiple bodies', () => {
+  const gore = new Gore({ random: () => .5 });
+  const blast = { seat: 2, kind: 'blast', tick: 12 };
+  gore.gib(blast, { ...body, x: -3 });
+  gore.gib({ ...blast, tick: 18, kind: 'shot' }, { ...body, x: 2 });
+  gore.gib({ ...blast, tick: 18, zombie: true }, { ...body, x: 6 });
+  const before = gore.cameraTargets();
+  assert.deepEqual(before.map(t => [t.tick, t.x]).sort((a, b) => a[0] - b[0]), [[12, -3], [18, 2]]);
+  run(gore, .3);
+  for (const target of gore.cameraTargets()) {
+    assert.ok(dist(target, before.find(t => t.tick === target.tick)) > .02);
+  }
+});

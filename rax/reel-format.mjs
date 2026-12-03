@@ -1,11 +1,77 @@
 import { glyphs } from './chunky-font.mjs';
 
-// Version 1 freezes geometry and camera poses at 30 film frames per second.
+// Geometry and camera poses share the 30 fps film clock.
 // The clip keeps the original stereo samples and each cut's source clock.
 export const REEL_FPS = 30, REEL_WIDTH = 1080, REEL_HEIGHT = 1920;
 
 // Six square posting pixels per source pixel, on both axes.
 export const FILM_WIDTH = REEL_WIDTH / 6, FILM_HEIGHT = REEL_HEIGHT / 6;
+
+// A posed body shares its triangle indices across the film. Only the unique
+// positions and shaded colours change. Keep the two bounds triangles too.
+export function packBodyPose(body) {
+  const count = body.P.length / 3;
+  body.filmIndices ??= Uint32Array.from(body.map, (id, i) => id < 0 ? count + i : id);
+  const vertices = new Float32Array((count + 6) * 6);
+  for (let i = 0, j = 0; i < body.P.length; i += 3, j += 6) {
+    for (let k = 0; k < 3; k++) {
+      vertices[j + k] = body.P[i + k];
+      vertices[j + 3 + k] = body.C[i + k];
+    }
+  }
+  vertices.set(body.made.subarray(0, 36), count * 6);
+  return { indices: body.filmIndices, vertices };
+}
+
+export function unpackBodyPose(indices, vertices, out) {
+  for (let i = 0, j = 0; i < indices.length; i++) {
+    const at = indices[i] * 6;
+    for (let k = 0; k < 6; k++) out[j++] = vertices[at + k];
+  }
+  return out;
+}
+
+// The binary holds model vertices, then shared texture coordinates and RGBA pictures.
+export function decodeReelModels(demo, bytes) {
+  const bounded = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+  const topology = demo.version === 2 ? demo.topology : [];
+  const bodyModels = demo.version === 2 ? demo.bodyModels : {};
+  if (!Array.isArray(topology) || topology.length > 128 || !bodyModels || typeof bodyModels !== 'object' ||
+      !topology.every(indices => Array.isArray(indices) && indices.length > 0 && indices.length <= 12000 &&
+        indices.length % 3 === 0 && indices.every(i => bounded(i, 12000)))) throw Error('Invalid replay body topology');
+  const pointCounts = topology.map(indices => Math.max(...indices) + 1);
+  const skinSizes = demo.version === 2 ? demo.skins : [];
+  const modelSkins = demo.version === 2 ? demo.modelSkins : {};
+  const layout = demo.version === 2 ? demo.pictures : [];
+  if (!Array.isArray(skinSizes) || skinSizes.length > 65536 || !skinSizes.every(n => bounded(n, 4000000) && n % 7 === 0) ||
+      !modelSkins || typeof modelSkins !== 'object' || !Array.isArray(layout) || layout.length > 256 ||
+      !layout.every(p => Array.isArray(p) && p.length === 3 && bounded(p[0], 1e6) &&
+        p.slice(1).every(n => bounded(n, 1024) && n > 0))) throw Error('Invalid replay surfaces');
+  if (!Array.isArray(demo.sizes) || demo.sizes.length > 65536 || !demo.sizes.every((n, id) => {
+    if (!bounded(n, 4000000)) return false;
+    let corners = n / 6;
+    if (Object.hasOwn(bodyModels, id)) {
+      const shape = bodyModels[id];
+      if (!bounded(shape, topology.length - 1) || n !== pointCounts[shape] * 6) return false;
+      corners = topology[shape].length;
+    } else if (n % 18) return false;
+    return !Object.hasOwn(modelSkins, id) || (bounded(modelSkins[id], skinSizes.length - 1) &&
+      skinSizes[modelSkins[id]] === corners / 3 * 7);
+  })) throw Error('Invalid replay mesh');
+  const byteLength = [...demo.sizes, ...skinSizes].reduce((sum, n) => sum + n * 4, 0) +
+    layout.reduce((sum, [, w, h]) => sum + w * h * 4, 0);
+  if (byteLength !== bytes.byteLength) throw Error('Invalid replay mesh bank size');
+  let at = bytes.byteOffset;
+  const floats = n => { const v = new Float32Array(bytes.buffer, at, n); at += n * 4; return v; };
+  const models = demo.sizes.map((n, id) => [id, floats(n), bodyModels[id], modelSkins[id]]);
+  const skins = skinSizes.map(floats);
+  const pictures = layout.map(([key, width, height]) => {
+    const pixels = new Uint8Array(bytes.buffer, at, width * height * 4);
+    at += pixels.length;
+    return [key, { width, height, pixels }];
+  });
+  return { models, topology, skins, pictures };
+}
 
 // One ink plate for the wrist, portrait frames and printable transparent SVG.
 function replayStamp(width, height, hud, rect) {

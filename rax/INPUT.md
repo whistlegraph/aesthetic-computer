@@ -144,14 +144,14 @@ Chords:
 | Q | press | Drop the item in hand. |
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
 | Left Ctrl | hold | Crouch on foot. Release to stand. |
-| G | press | Open the build prompt while standing. |
+| G | press | Open the build prompt while standing with the gun put away. |
 | M, Mac | hold | Push to talk. While M is held, the AC Mac app recognizes speech and shows the words in a bubble above your avatar. |
 | C | hold | Draw chalk. |
 | R | hold | Open the wrist on Front. Release before 520 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Get on or off the bike. |
-| T, Enter | press | Open chat. In the lift: ask for a floor (Enter). On a panel: press it (Enter). |
+| T, Enter | press | T opens chat. In play, Enter fires the equipped gun (hold for automatic fire). Otherwise Enter presses the aimed panel, asks for a floor in the lift, or opens chat. |
 | Tab, `$` | press | Tab toggles the wrist on Front. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |

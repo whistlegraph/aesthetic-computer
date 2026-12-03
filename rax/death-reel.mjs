@@ -1,4 +1,5 @@
 // The wrist and the file use the same two cuts and the same game ticks.
+import { skinOf } from './skin.mjs';
 import { demoCamera } from './demo-camera.mjs';
 import { REEL_FPS, reelSoundtrack, replayStampSVG } from './reel-format.mjs';
 
@@ -28,20 +29,57 @@ export async function prepareDeathTape(tape, hz, describe, revision) {
     duration += (cut.end - cut.start) / (hz * cut.rate);
     return { ...cut, at, offset: (tape.sound?.before || 0) + (cut.start - tape.tick) / hz };
   });
-  const demo = { version: 1, revision, duration, sampleRate, cuts, sizes, sky: tape.scenery.sky, frames: [] };
-  const timing = [], pendingModels = [];
+  const demo = { version: 2, topology: [], bodyModels: {}, skins: [], modelSkins: {}, pictures: [], revision, duration, sampleRate, cuts, sizes, sky: tape.scenery.sky, frames: [] };
+  const timing = [], pendingModels = [], indices = new WeakMap();
+  const skins = [], skinIds = new WeakMap(), pictures = new Map();
+  function keepSkin(mesh, id) {
+    const skin = mesh.skin || skinOf(mesh);
+    if (!skin) return null;
+    let index = skinIds.get(skin);
+    if (index === undefined) {
+      index = skins.length;
+      skins.push(skin); skinIds.set(skin, index); demo.skins.push(skin.length);
+      for (let i = 0; i < skin.length; i += 7) {
+        const key = skin[i], picture = tape.scenery.pictures?.get(key);
+        if (!picture || pictures.has(key)) continue;
+        const { width, height } = picture;
+        let pixels = picture.pixels;
+        if (!pixels) {
+          const canvas = document.createElement('canvas');
+          canvas.width = width; canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(picture, 0, 0);
+          pixels = ctx.getImageData(0, 0, width, height).data;
+        }
+        pictures.set(key, { width, height, pixels });
+        demo.pictures.push([key, width, height]);
+      }
+    }
+    demo.modelSkins[id] = index;
+    return index;
+  }
   const command = (mesh, ...pose) => {
     let id = ids.get(mesh);
     if (id === undefined) {
       id = models.length;
-      const vertices = new Float32Array(mesh);
+      let topology = null;
+      if (mesh.indices) {
+        topology = indices.get(mesh.indices);
+        if (topology === undefined) {
+          topology = demo.topology.length;
+          indices.set(mesh.indices, topology);
+          demo.topology.push(Array.from(mesh.indices));
+        }
+        demo.bodyModels[id] = topology;
+      }
+      const vertices = mesh.indices ? mesh.vertices : new Float32Array(mesh);
       models.push(vertices); sizes.push(vertices.length); ids.set(mesh, id);
-      pendingModels.push([id, vertices]);
+      pendingModels.push([id, vertices, topology, keepSkin(mesh, id)]);
     }
     return [id, ...pose];
   };
   demo.dome = tape.scenery.dome?.map(mesh => command(mesh)[0]);
-  demo.scenery = tape.scenery.parts.map(part => command(...part));
+  demo.scenery = []; // Each frame carries the scenery visible from its recorded position.
   let worker;
   try {
     let render;
@@ -57,13 +95,16 @@ export async function prepareDeathTape(tape, hz, describe, revision) {
       const draw = demoCamera(document.createElement('canvas'));
       render = data => new Promise((resolve, reject) => draw(data).toBlob(blob => blob ? resolve(blob) : reject(Error('Replay frame failed'))));
     }
+    let sentTopology = 0, sentSkins = 0, sentPictures = 0;
     for (let i = 0; i < Math.ceil(duration * REEL_FPS); i++) {
       const at = i / REEL_FPS, cut = cuts.findLast(part => part.at <= at), actors = [];
       const shot = describe(Math.min(cut.end, cut.start + (at - cut.at) * hz * cut.rate),
         (...args) => actors.push(command(...args)));
       const frame = { actors, shot, zoom: cut.zoom };
       demo.frames.push(frame);
-      const picture = await render({ ...frame, models: pendingModels.splice(0), scenery: i ? null : demo.scenery, dome: i ? null : demo.dome, background: demo.sky });
+      const picture = await render({ ...frame, models: pendingModels.splice(0), topology: demo.topology.slice(sentTopology),
+        skins: skins.slice(sentSkins), pictures: [...pictures].slice(sentPictures), scenery: i ? null : demo.scenery, dome: i ? null : demo.dome, background: demo.sky });
+      sentTopology = demo.topology.length; sentSkins = skins.length; sentPictures = pictures.size;
       zip.file('frame-' + String(timing.length).padStart(5, '0') + '.png', picture);
       timing.push({ timestamp: at * 1000, duration: Math.min(1 / REEL_FPS, duration - at) * 1000 });
     }
@@ -72,7 +113,7 @@ export async function prepareDeathTape(tape, hz, describe, revision) {
   zip.file('timing.json', JSON.stringify(timing));
   zip.file('soundtrack.wav', reelSoundtrack(demo, pcm));
   zip.file('rax-demo.json', JSON.stringify(demo));
-  zip.file('rax-models.bin', await new Blob(models).arrayBuffer());
+  zip.file('rax-models.bin', await new Blob([...models, ...skins, ...[...pictures.values()].map(p => p.pixels)]).arrayBuffer());
   zip.file('rax-audio.pcm', pcm.buffer);
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 } });
 }

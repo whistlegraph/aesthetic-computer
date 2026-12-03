@@ -137,9 +137,11 @@ export class Gore {
     const hit = e.hit ? v(e.hit.x, e.hit.y, e.hit.z) : joints.pelvis;
     this.bloodBurst(hit, dir, e.kind === 'blast' ? 70 : 26);
     this.hear('burst', hit, len(carry), e.kind === 'blast' ? 1.5 : 0.8);
-    if (e.kind === 'blast') return this.explode(joints, hit, dir, carry, seat);
+    const deathTick = e.zombie ? undefined : e.tick;
+    if (e.kind === 'blast') return this.explode(joints, hit, dir, carry, seat, deathTick);
     const zone = ZONES[e.zone];
     const doll = this.ragdoll(joints, carry, seat);
+    doll.deathTick = deathTick;
     // The round's push, strongest at the point it struck.
     for (const name of JOINTS) {
       const p = doll.points[name], near = Math.max(0.15, 1 - len(sub(p.at, hit)) / 1.2);
@@ -204,10 +206,10 @@ export class Gore {
   }
 
   // A blast: every part its own piece, and meat besides.
-  explode(joints, hit, dir, carry, seat) {
+  explode(joints, hit, dir, carry, seat, deathTick) {
     const out = (at, k = 1) => add(add(carry, unit(add(sub(at, hit), dir, 0.6)), (6 + this.random() * 7) * k), v(0, 4 + this.random() * 5, 0));
     const torsoUp = sub(joints.neck, joints.pelvis), side = sub(joints.shoulderL, joints.shoulderR), body = frame(torsoUp, side);
-    this.piece('torso', seat, add(joints.pelvis, body.Y, TORSO_UP), body, out(joints.pelvis, 0.6), 'torso');
+    this.piece('torso', seat, add(joints.pelvis, body.Y, TORSO_UP), body, out(joints.pelvis, 0.6), 'torso').deathTick = deathTick;
     this.piece('head', seat, add(joints.neck, body.Y, HEAD_UP), body, out(joints.crown, 1.2), 'head');
     for (const [a, b] of [['shoulderL', 'handL'], ['shoulderR', 'handR'], ['hipL', 'footL'], ['hipR', 'footR']]) {
       const f = frame(sub(joints[a], joints[b]), side);
@@ -367,6 +369,20 @@ export class Gore {
   }
 
   // What to draw this frame.
+  // A seat can leave several bodies in the same room. Follow the torso of
+  // this death through a respawn, whether it fell whole or came apart.
+  cameraTargets() {
+    const targets = [];
+    for (const d of this.dolls) if (Number.isFinite(d.deathTick)) {
+      const hip = d.points.pelvis.at, neck = d.points.neck.at;
+      targets.push({ seat: d.seat, tick: d.deathTick, x: (hip.x + neck.x) / 2,
+        y: (hip.y + neck.y) / 2, z: (hip.z + neck.z) / 2 });
+    }
+    for (const g of this.gibs) if (Number.isFinite(g.deathTick))
+      targets.push({ seat: g.seat, tick: g.deathTick, ...g.at });
+    return targets;
+  }
+
   draws() {
     const out = [];
     for (const d of this.dolls) this.drawDoll(d, out);

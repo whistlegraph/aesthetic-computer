@@ -2079,6 +2079,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🚧 Nothing is built in the origin for now (2026-11-29, @jeffrey: "we should also disable building in origin right now"): a build, a removal, a wall's KidLisp, a screen, paint or chalk asked for there is refused, for everyone, the keeper too, with a line that says so. Turn it on again with RAX_ORIGIN_BUILD=1.
       // 🤖 The lab (world.mjs LAB, BOTS.md): its builders build on its bays, standing in it, and what they build stays. A new build goes to
       // the bay they aimed at (the page says which, or the one nearest them); a change to one of their bay builds, or taking it out, is theirs too.
+      if (member.seat >= 0 && ['prompt', 'restore', 'screen', 'kidlisp-mod', 'wall-res', 'paint'].includes(data?.type) &&
+          room.match.held(member.seat)?.kind === 'shoot') {
+        send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'Drop your gun to build' });
+        if (data.type === 'paint') builders.broadcast(key);
+        return;
+      }
       const labPose = room.match.seats[member.seat]?.player;
       const labTarget = typeof data?.objectId === 'string' ? store.objects(key).find((o) => o.id === data.objectId) : null;
       const labWork = key === HOME_ROOM && labBuilder(member.handle) && inLab(labPose) && (

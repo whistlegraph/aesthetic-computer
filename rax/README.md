@@ -321,7 +321,7 @@ operations are not established by this scaffold.
 
 Input, prediction and camera placement share the display deadline. The
 server advances the world at 60 Hz. For death replays the client keeps a
-rolling demo of snapshots, events and camera poses. On death the 3D wrist
+rolling demo of snapshots, camera poses and rendered geometry. Death tapes keep the live body poses, equipped items, debris and static material textures. The camera follows the fallen body for up to 1.5 seconds after impact. On death the 3D wrist
 hosts AC’s `video` disk. Its playhead drives the demo camera and recorded
 stereo audio, including reverse playback. The same wrist stays open through
 respawn. For a signed-in player, Rax uploads a portrait preview and scene

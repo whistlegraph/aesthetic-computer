@@ -46,7 +46,7 @@ import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
 import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from './gait.mjs';
-import { inkReplayStamp } from './reel-format.mjs';
+import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
@@ -80,7 +80,8 @@ export const LEGEND = {
     [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
     ['hold ', ['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
-    [['tab', 'Tab'], ['$', 'Digit4'], ' wrist / ', ['t', 'KeyT'], ['enter', 'Enter'], ' chat'],
+    [['tab', 'Tab'], ['$', 'Digit4'], ' wrist / ', ['t', 'KeyT'], ' chat'],
+    [['enter', 'Enter'], ' fire gun / chat'],
     [['esc', 'Escape'], ' twice: prompt'],
   ],
   pad: [
@@ -1677,7 +1678,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let goreFrom = null, goreList = [];
   const goreSolids = (list) => (list === goreFrom ? goreList : (goreFrom = list, goreList = list.filter((o) => !o.target)));
   const lastPose = new Map(); // seat → how its body stood when last drawn (for its ragdoll)
-  let goreAt = 0, recordedParts = [];
+  let goreAt = 0;
   const rocket = model(({ box }) =>
     box(0, 0, 0, 0.16, 0.16, 0.32, 0xffff00, INK, PAPER),
   );
@@ -2769,16 +2770,38 @@ export async function createView(canvas, onSubmit, onRainHits) {
     Object.assign(kept, { cols, at: now, sig, model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) });
     return kept.model;
   }
-  const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true) => {
+  let filmActors = null;
+  const filmModels = new WeakMap(), filmCopies = new WeakMap(), filmBodyBuffers = new WeakMap();
+  // Authored animations reuse a writable vertex buffer. Keep the exact
+  // sampled mesh, sharing static geometry across the rolling recording.
+  function filmSource(shape, time, mesh = sourceFrame(shape, time).vertices) {
+    if (filmActors) {
+      let kept = filmModels.get(shape);
+      if (!kept || (shape.animated && kept.time !== time)) {
+        kept = { time, copy: mesh.slice() };
+        filmModels.set(shape, kept);
+      }
+      filmCopies.set(mesh, kept.copy);
+    }
+    return mesh;
+  }
+  const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
+    if (filmActors && filmCopies.has(made)) {
+      recorded = filmCopies.get(made);
+      const skin = skinOf(made);
+      if (skin) setSkin(recorded, skin);
+    }
     // 🪐 What stands on a hung planet is drawn where the planet is drawn, as it is (not spread round the land's ball).
     if (hungNow.length && projector.bends && projector.planet)
       for (const m of hungNow)
         if ((x - m.x) ** 2 + (y - m.y) ** 2 + (z - m.z) ** 2 < m.hold * m.hold) {
           projector.bends = false;
+          if (filmActors) filmActors.push([recorded, x + m.sx, y + m.sy, z + m.sz, yaw, pitch, scale, roll]);
           projector.draw(made, x + m.sx, y + m.sy, z + m.sz, yaw, pitch, scale, roll);
           projector.bends = true;
           return;
         }
+    if (filmActors) filmActors.push([recorded, x, y, z, yaw, pitch, scale, roll]);
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll);
     if (casting && staticShadow && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
@@ -2849,6 +2872,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
   function drawTapeActors(fd, live, worldTime, rigPrefix = 'tape') {
     const now = worldTime * 1000, follow = live.me;
     tapeWeather(fd, live, worldTime);
+    if (live.actors) {
+      for (const [mesh, ...pose] of live.actors) {
+        if (!mesh.indices || rigPrefix === 'export') { fd(mesh, ...pose); continue; }
+        let out = filmBodyBuffers.get(mesh.indices);
+        if (!out) {
+          out = new Float32Array(mesh.indices.length * 6);
+          filmBodyBuffers.set(mesh.indices, out);
+          if (mesh.skin) setSkin(out, mesh.skin);
+        }
+        fd(unpackBodyPose(mesh.indices, mesh.vertices, out), ...pose);
+      }
+      return;
+    }
     if (live.drone && !live.impact) fd(droneFor(Math.floor(now / 80) % 2), follow.x, follow.y, follow.z, follow.yaw * Math.PI / 180, -follow.pitch * Math.PI / 180);
     (live.players || []).forEach((q, i) => {
       if (live.forward && i === live.as) return;
@@ -2918,7 +2954,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lens = replayCamera.replayCamera(tapeShot(live), aspect, live.zoom ?? 1, backend !== 'canvas2d');
       replayCamera.replaySky(live.scenery ? live.scenery.dome : roomSky);
       drawTapeActors((...part) => replayCamera.draw(...part), live, live.time);
-      for (const part of live.scenery?.parts || roomParts) replayCamera.draw(...part);
+      for (const part of live.roomParts || live.scenery?.parts || roomParts) replayCamera.draw(...part);
       lens.time ??= live.time;
       replaySurface.present({ lens, clear: live.scenery?.sky || sky, roofLayer }, layer);
       replayPictures[slot] = { recording: live.recording, frame, zoom: live.zoom, aspect };
@@ -2981,7 +3017,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tapecam.camera(shot.eye, shot.aim, WRIST.w * wide / (WRIST.h * (tall - top)));
       if (live.zoom) { tapecam.sx *= live.zoom; tapecam.sy *= live.zoom; }
       drawTapeActors((...args) => tapecam.draw(...args), live, live.time ?? worldTime);
-      for (const part of live.scenery?.parts || roomParts) tapecam.draw(...part);
+      for (const part of live.roomParts || live.scenery?.parts || roomParts) tapecam.draw(...part);
       // (This frame of the footage, kept as its camera drew it, before it is laid on the face.)
       const n = scene.triangleCount - start;
       if (!insetKept.verts || insetKept.verts.length < n * 18) insetKept.verts = new Float32Array(Math.ceil(n * 1.5) * 18 + 18);
@@ -3011,6 +3047,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   });
   function render({
+    filmSample = null,
     splitAlive = true,
     xr = null, headset = false, headsetControls = null,
     players = [],
@@ -3732,6 +3769,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       projector.bends = true;
     }
+    filmActors = filmSample?.room;
     // 🪐 The planets hung over home, whole.
     if (hungNow.length && orbit < 1 && !ledges) {
       const wrapped = projector.bends;
@@ -3788,7 +3826,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         });
       }
+      filmActors = filmSample?.actors;
       draw(stainModel);
+      filmActors = filmSample?.room;
     }
     // ✋ Everyone else's hands, where they are in the room (a giant's, over it, when their room is on a table).
     for (const far of farHands) {
@@ -3898,6 +3938,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const key of m.textures || []) textures.hint(key, far);
       draw(m.model, m.x, m.y || 0, m.z, m.yaw || 0, m.pitch || 0, m.scale || 1, m.roll || 0);
     }
+    filmActors = filmSample?.actors;
     ballCasters.length = 0;
     function drawBall(x, y, z, yaw = 0, roll = 0) {
       const base = ballFor();
@@ -3916,7 +3957,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         litBall[i+4] = base[i+4] * light * (0.9 + 0.1 * day);
         litBall[i+5] = base[i+5] * light;
       }
-      draw(litBall, x, y, z, yaw, roll);
+      draw(litBall, x, y, z, yaw, roll, 1, 0, true, filmActors ? litBall.slice() : litBall);
       if (casting && Math.hypot(x-eye.x, z-eye.z) < shadowReach * zoom) ballCasters.push(x, y, z);
     }
     if (courtyard) {
@@ -3932,6 +3973,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ballRoll.set(ball.id, angle);
       drawBall(ball.x, ball.y, ball.z, pace > 0.05 ? Math.atan2(ball.vx, ball.vz) : 0, angle);
     }
+    filmActors = filmSample?.room;
     if (tower && !ledges) {
       draw(carFor(tower), 0, tower.lift || 0, 0);
       // (The screen that hung over the door inside is gone: the pad on the back wall is the one thing in the car that tells and is told.)
@@ -4021,7 +4063,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (object.geometry.format === OBJECT_FORMAT) {
         draw(
-          sourceFrame(object.geometry, distance < 22 ? worldTime : Math.floor(worldTime * 12) / 12).vertices,
+          filmSource(object.geometry, distance < 22 ? worldTime : Math.floor(worldTime * 12) / 12),
           ox + object.x,
           oy,
           oz + object.z,
@@ -4159,6 +4201,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       skySlices.length = 0;
       waveAt = -Infinity;
     }
+    filmActors = filmSample?.actors;
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
     projector.kept = !!scanner; // 🔭 (the room's things keep their own colours in a drone's scan: lens-host.mjs)
     for (const object of objects) {
@@ -4241,7 +4284,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             skin = skinOf(wearAll(rest, MATERIAL.metal, 0.3));
             metalSkins.set(object.geometry, skin);
           }
-          const frame = sourceFrame(object.geometry, worldTime), made = frame.vertices;
+          const frame = sourceFrame(object.geometry, worldTime), made = filmSource(object.geometry, worldTime, frame.vertices);
           setSkin(made, skin);
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
@@ -4370,7 +4413,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // The object itself, solid, growing as Aesel writes it, with its tree.
       if (job.preview?.format === OBJECT_FORMAT) {
         try {
-          draw(sourceFrame(job.preview, worldTime).vertices, job.x, 0, job.z);
+          draw(filmSource(job.preview, worldTime), job.x, 0, job.z);
           // The code tree stays out of the room (2026-11-03): the $code tag has it.
         } catch {}
         lingering.set(job.objectId, now + 10000);
@@ -4434,16 +4477,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
     section(2);
     // 🛵 The bikes nobody is in: parked, or left where someone got out (and falling, if that was in the air), each with its cabin as it is.
     // 🤖 (A lab bike, `bike-@handle` (match.mjs parkLabBikes), is drawn in its owner's own look and tagged as theirs.)
+    filmActors = filmSample?.actors;
     bikes.forEach((b, n) => {
       if (b[5] >= 0) return;
       const ownedBy = typeof b[0] === 'string' && b[0].startsWith('bike-@') ? b[0].slice(6) : null;
       drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
-      if (ownedBy) tags.push({ label: `@${ownedBy}'s bike`, color: 0xffd23f, x: b[1], y: b[2] + 0.9, z: b[3], at: { x: b[1], y: b[2], z: b[3] } });
+      if (ownedBy) tags.push({
+        spans: [{ text: 'bike  ', color: THEME.verb }, { text: '@' + ownedBy, color: THEME.key }],
+        x: b[1], y: b[2] + 0.55, z: b[3], at: { x: b[1], y: b[2], z: b[3] },
+      });
     });
-    // 🤖 The lab's bays, tagged from inside it: whose each is, and to its builders where to build (world.mjs LAB_BAYS).
+    // Bay signs hang high at the back. The bike tag travels with the cabin.
     if (PLAIN_ROOF && roomKey === STAGE && inLab(eye)) for (const b of LAB_BAYS) {
-      const label = `bay ${b.k + 1}${b.owner ? ` · @${b.owner}` : ' · open'}`;
-      tags.push({ label, color: 0x5fd6ff, x: b.x, y: LAB.floor + 3.2, z: b.z - b.d / 2, at: { x: b.x, y: LAB.floor + 3.2, z: b.z - b.d / 2 } });
+      const at = { x: b.x, y: LAB.floor + 5.5, z: b.z + b.d / 2 };
+      tags.push({ ...at, at, spans: [
+        { text: 'bay ', color: THEME.head }, { text: String(b.k + 1) + '  ', color: THEME.number },
+        b.owner ? { text: '@' + b.owner, color: THEME.key } : { text: 'open', color: THEME.string },
+      ] });
     }
     // Moving bodies cast from their current pose onto any surface below them.
     const castActor = (boxes, x, y, z, yaw, pitch = 0, scale = 1, roll = 0) => {
@@ -4482,7 +4532,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (own) {
         if (!(boss?.guarded && Math.floor(now / 100) % 2)) {
           const frame = sourceFrame(own, worldTime);
-          drawActor(frame.vertices, hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed, 0, frame.boxes);
+          drawActor(filmSource(own, worldTime, frame.vertices), hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed, 0, frame.boxes);
         }
         continue;
       }
@@ -4497,6 +4547,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     for (const d of drones)
       drawActor(droneModel(), d.x, d.y + Math.abs(Math.sin(now / 90 + d.id)) * 0.03, 0, (d.dir > 0 ? Math.PI : -Math.PI) / 2);
+    filmActors = null;
     // 🔲 Hitboxes (`): every body in green, the band a stomper's feet must
     // fall through to bop it in pink, drones in cyan, ledge tops in white,
     // your own feet as a yellow mark. Drawn in front of the plane.
@@ -4558,13 +4609,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const cut = projector.cut; // People are never looked through: a body stays whole.
     projector.cut = null;
     section(4);
+    filmActors = filmSample?.actors;
     // 🩸 Ragdolls, gibs, blood and splats (gore.mjs), stepped to now.
     {
       const t = performance.now(), dt = goreAt ? (t - goreAt) / 1000 : 0;
       goreAt = t;
       gore.step(dt, goreSolids(solidObjects), half, scheme ? null : slabOf(half));
-      recordedParts = gore.draws();
-      for (const g of recordedParts) {
+      for (const g of gore.draws()) {
         const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat)?.colors);
         const m = fig?.[g.part] || goreModels[g.part];
         if (m) draw(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
@@ -4580,6 +4631,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(wristFace(mine, out, Math.hypot(pose.x-eye.x, pose.y-eye.y, pose.z-eye.z), zoom * pose.scale, now), ...args);
       if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, worldTime);
     }
+    filmActors = null;
     if (fallenWrist) {
       const fw = projector.forward;
       const arm = raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor, wristFrame);
@@ -4589,6 +4641,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(figure.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
       drawWatch(wristDrawn, true, true);
     }
+    filmActors = filmSample?.actors;
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
     for (let n = 0; n < inRoom + beyond.length; n++) {
@@ -4761,7 +4814,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (mine && !raised) { const c = wristCorners(pose).map(sceneSpot); wornSpots = c.every(Boolean) ? c : null; }
           }
         }
-        draw(fleshMade(flesh), flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, false);
+        const mesh = fleshMade(flesh);
+        const recorded = filmActors ? { ...packBodyPose(flesh), skin: skinOf(mesh) } : mesh;
+        draw(mesh, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, false, recorded);
       }
     }
     section(5);
@@ -4795,6 +4850,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (d.boost > 0.04) draw(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
       if (d.name) tags.push({ label: d.name, color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d });
     }
+    filmActors = null;
     for (const [index, wreck] of wrecks.entries()) {
       const { at, path } = wreck, age = now - wreck.born, last = path.at(-1);
       const yaw = last.yaw * Math.PI / 180, tilt = 0.85;
@@ -4826,6 +4882,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         color: p.crit ? 0xff4422 : p.attacker === seat ? 0xffe066 : 0xffffff });
     }
     projector.cut = cut;
+    filmActors = filmSample?.actors;
     if (roof) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
     // (A puff is flat on the picture, whichever way the eye looks: all of them lie in planes that never cross, so one hides another cleanly. 2026-11-29)
     const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
@@ -4894,6 +4951,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (age > 1) effects.splice(i, 1);
       else draw(blast, e.at.x, e.at.y, e.at.z, 0, 0, 0.2 + age * 1.5);
     }
+    filmActors = null;
     if (prompt && !xr) {
       const width = layoutWidth,
         height = layoutHeight;
@@ -4941,7 +4999,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           ? `[RT] ${verb} / hold [X] drop`
           : input === 'touch'
             ? null
-            : `f or click ${verb} / q drop`
+            : verb === 'shoot' ? 'enter or click to fire / q drop' : `f or click ${verb} / q drop`
         : null;
       const drawing = chalkMode
         ? pad
@@ -4949,15 +5007,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : `chalk ${chalkMode.text}: hold c / enter build / esc cancel`
         : null;
       // 🤖 A lab bay says what can be done there, to whoever is looking: its builders are told how to prompt, anyone else whose it is.
-      const bayOffer = (o) => labBuilder(myHandle)
+      const bayOffer = (o) => holding?.item === 'shoot' ? 'drop gun to build' : labBuilder(myHandle)
         ? input === 'touch' ? 'tap the ring to build here' : pad ? '[RB] lock on / then build' : '{g} build a bot here'
         : `only @${LAB_BUILDERS.join(' and @')} build here`;
       const whose = (o) =>
         o.bay !== undefined ? bayOffer(o) : o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : 'caps lock' : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
-        : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
+        : o.wall && holding?.item === 'shoot' ? 'drop gun to build' : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
           ? pad ? `${spectator ? '[X]' : '[RB]'} ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
-          : spectator ? pad ? '[X] lock on' : 'caps lock' : o.owner === owner
+          : spectator ? pad ? '[X] lock on' : 'caps lock' : o.owner === owner && holding?.item !== 'shoot'
             ? pad ? '[RB] lock on' : '{g} change / caps lock'
             : pad ? '[RB] lock on' : 'caps lock';
       const paintHint = !stage && !focusObject && floorAim && !holding && input !== 'touch' ? (pad ? '[X] paint the floor' : '{x} paints the floor') : null;
@@ -5462,14 +5520,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const wet = Math.max(weather?.rain || 0, weather?.snow || 0);
         const light = Math.max(0.68, 0.82 + 0.18 * daylight - 0.08 * cloud - 0.06 * wet);
         const nearby = [];
-        const names = model(({ text, handleText, small }) => {
+        const names = model(({ rect, text, handleText, small }) => {
           const placedTags = [];
           tags.sort((p, q) => Math.hypot(p.x - eye.x, p.z - eye.z) - Math.hypot(q.x - eye.x, q.z - eye.z));
           for (const t of tags) {
             if (t.pop) continue;
             const point = visibleTag(t);
             if (!point) continue;
-            const member = t.label ? null : members.find((x) => x.seat === t.seat);
+            const member = t.label || t.spans ? null : members.find((x) => x.seat === t.seat);
             const label = t.label || (member?.handle ? `@${member.handle}` : member?.name || `guest ${t.seat + 1}`);
             const x = point.x;
             let y = point.y;
@@ -5477,27 +5535,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // land on one already placed this frame rises a line at a time
             // (nearest first below, so the closest player keeps the spot over
             // their own head). Its width allows for the position after it.
-            const reach = ((label.length * 6) / 2 + 3) * unit, wide = reach + 15 * 4 * unit;
+            const reach = (t.spans ? spanWidthOf(t.spans, unit) : label.length * 6 * unit) / 2 + 3 * unit;
+            const wide = reach + (stats && !plainTags ? 15 * 4 * unit : 0);
+            const gap = t.spans ? 14 * unit : 9 * unit;
             for (let tries = 0; tries < 12; tries++) {
-              const hit = placedTags.find((p) => x - reach < p.right && x + wide > p.left && Math.abs(y - p.y) < 9 * unit);
+              const hit = placedTags.find((p) => x - reach < p.right && x + wide > p.left && Math.abs(y - p.y) < Math.max(gap, p.gap));
               if (!hit) break;
-              y = hit.y + 9 * unit;
+              y = hit.y + Math.max(gap, hit.gap);
             }
-            placedTags.push({ left: x - reach, right: x + wide, y });
+            placedTags.push({ left: x - reach, right: x + wide, y, gap });
             // Cull once per name; most glyphs never go near a HUD block.
             nearby.length = 0;
             const left = W / 2 + x - reach - 8 * unit, top = H / 2 - y - 10 * unit;
             const right = t.at && !plainTags ? W : W / 2 + x + reach + 8 * unit;
             for (const b of blocks) if (left < b.x + b.w && right > b.x && top < b.y + b.h && top + 31 * unit > b.y) nearby.push(b);
 
-            if (member?.handle) {
+            if (t.spans) {
+              rect(-x - reach, y - 8 * unit, 0.000004, 2 * reach, 11 * unit, 0x151823);
+              drawSpans({ text }, t.spans, x, y, unit, { shadow: INK });
+            } else if (member?.handle) {
               handleText(label, x + unit, y - unit, 0.000002, unit, shadowInk(label));
               handleText(label, x, y, 0, unit, member.colors);
             } else {
               text(label, x + unit, y - unit, 0.000002, unit, INK);
               text(label, x, y, 0, unit, t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
             }
-            if (t.at && !plainTags) place(small, t.at, x + ((label.length * 6) / 2 + 3) * unit, y, bops[t.seat] || 0);
+            if (t.at && !plainTags) place(small, t.at, x + reach, y, bops[t.seat] || 0);
           }
         }, billboardInk(W, H, nearby, unit, light));
         projector.overlay(names, W, H);
@@ -7869,7 +7932,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (smokeShown.length) {
       const yaw = Math.atan2(-projector.forward[0], -projector.forward[2]), pitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
       smokeShown.sort((a, b) => b[0] - a[0]);
+      filmActors = filmSample?.actors;
       for (const [, picture, x, y, z, wide, roll] of smokeShown) draw(picture, x, y, z, yaw, pitch, wide, roll);
+      filmActors = null;
       smokeShown.length = 0;
     }
     // 🫧 The bubble's skin, from inside the planet: after all the world, so what lies beyond shows through it (lens-host.mjs).
@@ -8036,12 +8101,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     render(params) {
       const began = performance.now();
       try { return render(params); } finally {
+        filmActors = null;
         const took = performance.now() - began;
         cost += (took - cost) * (took > cost ? 0.5 : 0.08); // (quick to take fright, slow to trust again)
       }
     },
     effect,
-    clearGore: () => { gore.clear(); displayedGuns.clear(); }, // 🩸 (a room left: what fell there stays there)
+    clearGore: () => { gore.clear(); lastPose.clear(); displayedGuns.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures,
@@ -8066,11 +8132,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         idle: lensNow?.idle, dither: lensNow?.dither,
         radio: lensNow?.radio && { delay: lensNow.radio.delay, uneven: lensNow.radio.uneven } };
     },
-    replayParts() { return recordedParts; },
+    replayTargets() { return gore.cameraTargets(); },
     // Fill the static scene on the first world draw after a death.
-    keepDeathScenery(weather) { return (deathScenery = { parts: [], sky: sky.slice(), weather: weather && { ...weather } }); },
+    keepDeathScenery(weather) { return (deathScenery = { parts: [], pictures: textures.stillPictures(), sky: sky.slice(), weather: weather && { ...weather } }); },
     exportTapeScene(live, draw) {
       drawTapeActors(draw, live, live.time, 'export');
+      for (const part of live.roomParts || live.scenery?.parts || roomParts) draw(...part);
       return { ...tapeShot(live), hud: live.hud };
     },
     wristSpeaker() { return wristDrawn || wristSeen || null; },

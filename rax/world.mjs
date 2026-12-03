@@ -1,7 +1,7 @@
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
-import { fly, rideable } from './bike.mjs';
+import { BIKE, fly, rideable } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
@@ -417,7 +417,7 @@ const CAR_DOOR = carDoor();
 const NO_HUNG = [];
 // A bike against a planet is a ball this big, its middle this far under the eyes: on top that leaves it hovering as it does over the land (bike.mjs hover + seat).
 const BIKE_MIDDLE = 1.3, BIKE_ROUND = 1.4;
-export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD) {
+export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board) {
   const WALLS = wallsOf(half);
   if (!player.alive) return { ...player };
   // 🪐 The planets hung over this room (orbits.mjs hungFor) are balls among
@@ -442,10 +442,17 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🛵 The cabin bike (bike.mjs): B gets on and off; on it the body flies,
   // hovering over the highest thing under it, and a build stops it.
   // (Getting on is judged where the body stands; once on, only water or a side-on arena takes the bike away: a roof just stops it rising.)
-  const riding = cmd.bike ? !player.bike && rideable(fixed, flat, player) : !!player.bike && !flat && !poolRoom;
+  const riding = cmd.bike ? !player.bike && board !== null && rideable(fixed, flat, player) : !!player.bike && !flat && !poolRoom;
   if (riding) {
-    let below = poolRoom ? POOL.bottom : 0;
-    for (const b of [...boxes, ...fixed]) if (!b.ceiling && under(b, player) && b.yMax <= feet + 0.3) below = Math.max(below, b.yMax);
+    // Boarding moves the rider to the parked seat. Walking momentum and flight
+    // input only belong to their respective sides of that handoff.
+    if (!player.bike && board) {
+      const [x, y, z, yaw] = Array.isArray(board) ? board.slice(1, 5) : [board.x, board.y, board.z, board.yaw];
+      return { ...player, x, y, z, yaw, vx: 0, vy: 0, vz: 0, bike: true, onGround: false };
+    }
+    const keel = feet - (player.bike ? BIKE.hover + BIKE.seat : 0);
+    let below = slab && (!onSlab(slab, player.x, player.z) || keel < slab.yMax - 0.3) ? FALL_Y : 0;
+    for (const b of [...boxes, ...fixed]) if (!b.ceiling && under(b, player) && b.yMax <= keel + 0.3) below = Math.max(below, b.yMax);
     // 🪐 Over a planet's top, that is what it hovers on (so it comes down to rest there, and does not slide off the round of it).
     for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && player.y - BIKE_MIDDLE > b.y) below = Math.max(below, top); }
     const next = fly(player, cmd, below, DT, CFG.eyeHeight);
@@ -461,6 +468,14 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       if (!blocked({ ...next, z: player.z })) { next.z = player.z; next.vz = 0; }
       else if (!blocked({ ...next, x: player.x })) { next.x = player.x; next.vx = 0; }
       else { next.x = player.x; next.z = player.z; next.vx = next.vz = 0; }
+    }
+    // The slab is a floor from above and a ceiling from below, up to its real rim.
+    if (slab && onSlab(slab, next.x, next.z)) {
+      if (!onSlab(slab, player.x, player.z) && player.y + 0.3 > slab.yMin && keel < slab.yMax - 0.3) {
+        next.x = player.x; next.z = player.z; next.vx = next.vz = 0;
+      } else if (player.y + 0.3 <= slab.yMin + 1e-8 && next.y + 0.3 > slab.yMin) {
+        next.y = slab.yMin - 0.3; next.vy = Math.min(0, next.vy);
+      }
     }
     // A roof stops it rising (the cabin's top is just over the eyes).
     for (const b of fixed) if (b.ceiling && under(b, next) && player.y + 0.3 <= b.yMin && next.y + 0.3 > b.yMin) { next.y = b.yMin - 0.3; next.vy = Math.min(0, next.vy); }

@@ -1039,8 +1039,7 @@ export class Match {
         if (this.phase === 'playing' || this.phase === 'waiting') {
           const stood = board ? [p.x, p.y, p.z] : null;
           const left = input.bike && p.bike;
-          if (board) p = { ...p, x: board.x, z: board.z }; // (in at its seat: the hop in)
-          p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half);
+          p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board);
           // 👣 Walking on the floor leaves a print every pace (0.9 m), one square, where the foot came down.
           if (p.alive && p.onGround && !p.bike && Math.abs(p.y - CFG.eyeHeight) < 0.06) {
             if (!s.trod) s.trod = { x: p.x, z: p.z };
@@ -1073,8 +1072,11 @@ export class Match {
         // Checked after every command, so a late burst cannot fall through a head.
         if (this.phase === 'playing' || this.phase === 'waiting') this.bop(s);
         if (c && (c.use || c.drop)) this.useItem(s, c);
-        if (c?.chalk) this.addChalk(p.seat, c.chalk);
-        if (c) this.chalking[p.seat] = !!c.chalk;
+        if (c) {
+          const drawing = !!c.chalk && this.held(p.seat)?.kind !== 'shoot';
+          if (drawing) this.addChalk(p.seat, c.chalk);
+          this.chalking[p.seat] = drawing;
+        }
         fire ||= !!c?.fire;
       }
       s.player = p;

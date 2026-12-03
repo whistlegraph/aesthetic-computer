@@ -37,11 +37,11 @@ export function hopAt(bike, seat) {
   return { x: bike[7] + (seat.x - bike[7]) * e, y: bike[8] + (seat.y - bike[8]) * e + Math.sin(Math.PI * t) * HOP_HIGH, z: bike[9] + (seat.z - bike[9]) * e };
 }
 // The free bike a body may get in to: the nearest within BOARD of it. `bikes`: [id, x, y, z, yaw, rider, since] as a snapshot has them, or the match's own records.
-export function boardable(bikes, p) {
+export function boardable(bikes, p, allowed) {
   let best = null, near = BOARD;
   for (const b of bikes || []) {
     const [x, y, z, rider] = Array.isArray(b) ? [b[1], b[2], b[3], b[5]] : [b.x, b.y, b.z, b.rider];
-    if (rider >= 0) continue;
+    if (rider >= 0 || (allowed && !allowed(b))) continue;
     const d = Math.hypot(x - p.x, z - p.z);
     if (d < near && Math.abs(y - p.y) < 2.5) { near = d; best = b; }
   }
@@ -80,7 +80,7 @@ export function fly(player, cmd, floor, dt, eye = 1.7) {
   const vz = (player.vz || 0) + (want.z - (player.vz || 0)) * k;
   const next = { ...player, yaw: cmd.yaw ?? player.yaw, pitch: cmd.pitch ?? player.pitch,
     x: player.x + vx * dt, y: player.y + vy * dt, z: player.z + vz * dt, vx, vy, vz, onGround: false, bike: true };
-  const lowest = floor + BIKE.hover + BIKE.seat + eye, highest = floor + BIKE.top;
+  const lowest = floor + BIKE.hover + BIKE.seat + eye, highest = Math.max(0, floor) + BIKE.top;
   if (next.y < lowest) { next.y = lowest; next.vy = Math.max(0, next.vy); }
   if (next.y > highest) { next.y = highest; next.vy = Math.min(0, next.vy); }
   return next;
