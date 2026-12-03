@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { workspace, migrate, linkProducts, checkProducts, productFiles, buildBundle, installBundle, snapshotInstalled, composeSource, verifyCoreRevision } from './private-products.mjs';
+import { workspace, migrate, linkProducts, checkProducts, productFiles, buildBundle, installBundle, fillBundle, snapshotInstalled, composeSource, verifyCoreRevision } from './private-products.mjs';
 import { optionalProduct } from '../shared/private-product.mjs';
 
 function fixture(t) {
@@ -156,4 +156,34 @@ test('optional products omit absent entry points but report broken installed mod
   assert.equal((await optionalProduct(pathToFileURL(path.join(root, 'valid.mjs')))).present, true);
   put('broken.mjs', 'import "./missing.mjs";');
   await assert.rejects(optionalProduct(pathToFileURL(path.join(root, 'broken.mjs'))), /Cannot find module/);
+});
+
+test('a delta bundle carries only changed bytes and installs the same files once filled from the target', t => {
+  const { root, w, put } = fixture(t); migrate(w);
+  put('deployed/private-products.json', fs.readFileSync(path.join(root, 'private-products.json')));
+  const deployed = workspace(path.join(root, 'deployed'));
+  // The target has the full bundle installed.
+  const full = path.join(root, 'full.tgz'), fullIn = path.join(root, 'full'); fs.mkdirSync(fullIn);
+  const first = buildBundle(w, full, { worktree: true });
+  execFileSync('tar', ['-xzf', full, '-C', fullIn]);
+  installBundle(deployed, fullIn);
+  // One product file changes; the delta bundle leaves the other two out.
+  put('system/mime/photo.mjs', 'export const lines = 9;\n');
+  const installed = new Map(first.files.map(f => [f.path, f.sha256]));
+  const delta = path.join(root, 'delta.tgz'), deltaIn = path.join(root, 'delta'); fs.mkdirSync(deltaIn);
+  const manifest = buildBundle(w, delta, { worktree: true, installed });
+  assert.equal(manifest.files.length, 3);
+  execFileSync('tar', ['-xzf', delta, '-C', deltaIn]);
+  assert.equal(fs.existsSync(path.join(deltaIn, 'system/diary/page.mjs')), false);
+  assert.equal(fs.readFileSync(path.join(deltaIn, 'system/mime/photo.mjs'), 'utf8'), 'export const lines = 9;\n');
+  assert.equal(fillBundle(deployed, deltaIn), 2);
+  installBundle(deployed, deltaIn);
+  assert.equal(fs.readFileSync(path.join(deployed.root, 'system/mime/photo.mjs'), 'utf8'), 'export const lines = 9;\n');
+  assert.equal(fs.readFileSync(path.join(deployed.root, 'system/diary/page.mjs'), 'utf8'), fs.readFileSync(path.join(root, 'system/diary/page.mjs'), 'utf8'));
+  // A target whose installed copy drifted since its manifest was read fails the install, not silently.
+  const drift = path.join(root, 'drift'); fs.mkdirSync(drift);
+  execFileSync('tar', ['-xzf', delta, '-C', drift]);
+  fs.writeFileSync(path.join(deployed.root, 'system/diary/page.mjs'), 'drifted');
+  fillBundle(deployed, drift);
+  assert.throws(() => installBundle(deployed, drift), /Invalid bundle bytes/);
 });

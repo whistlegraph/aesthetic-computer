@@ -42,7 +42,16 @@ cat '"$remote"'/private-products.json '"$remote"'/toolchain/private-products.mjs
         echo "products $products already installed — skipped"
         return 0
     end
-    if not env $manifest node "$root/toolchain/private-products.mjs" pack "$local_stage/products.tgz"
+    # ⏩ lith: ship only the files whose bytes changed (a full bundle is 35 MB,
+    # ~12 s to pack and copy); lith fills in the rest from its installed copy
+    # and the install still checks every hash. No installed list, a full bundle.
+    set -l delta
+    if test "$skip_unchanged" = skip-unchanged
+        if ssh -i "$key" "$host" "cat $remote/.private-products-installed.json" >"$local_stage/installed.json" 2>/dev/null; and test -s "$local_stage/installed.json"
+            set delta --installed "$local_stage/installed.json"
+        end
+    end
+    if not env $manifest node "$root/toolchain/private-products.mjs" pack "$local_stage/products.tgz" $delta
         rm -rf "$local_stage"
         return 1
     end
@@ -58,7 +67,9 @@ cat '"$remote"'/private-products.json '"$remote"'/toolchain/private-products.mjs
     end
     rm -rf "$local_stage"
     set -g PRODUCT_RUN "env AC_CORE_ROOT="(string escape -- "$remote")" AC_PRODUCTS_MANIFEST=$PRODUCT_REMOTE_STAGE/private-products.json "(string escape -- "$node_bin")" $PRODUCT_REMOTE_STAGE/private-products.mjs"
-    if not ssh -i "$key" "$host" "mkdir $PRODUCT_REMOTE_STAGE/incoming && tar -xzf $PRODUCT_REMOTE_STAGE/products.tgz -C $PRODUCT_REMOTE_STAGE/incoming && $PRODUCT_RUN snapshot $PRODUCT_REMOTE_STAGE/previous"
+    set -l fill true
+    test -n "$delta"; and set fill "$PRODUCT_RUN fill $PRODUCT_REMOTE_STAGE/incoming"
+    if not ssh -i "$key" "$host" "mkdir $PRODUCT_REMOTE_STAGE/incoming && tar -xzf $PRODUCT_REMOTE_STAGE/products.tgz -C $PRODUCT_REMOTE_STAGE/incoming && $fill && $PRODUCT_RUN snapshot $PRODUCT_REMOTE_STAGE/previous"
         echo "products: unpacking the bundle or saving the installed snapshot on $host failed" >&2
         return 1
     end

@@ -280,7 +280,11 @@ function* committedProducts(w, files, revision) {
   }
 }
 
-export function buildBundle(w, output, { worktree = false } = {}) {
+// `installed` (path → sha256, what the target already has) makes a delta
+// bundle: the manifest still lists every file, but a file whose bytes the
+// target already holds is left out of the archive and filled in on the target
+// from its installed copy (fillBundle) before installBundle checks every hash.
+export function buildBundle(w, output, { worktree = false, installed = null } = {}) {
   const revision = worktree ? 'local-test' : releaseState(w);
   const files = productFiles(w);
   for (const id of Object.keys(w.manifest.products)) if (!files.some(f => f.product === id)) throw new Error('Private product missing: ' + id);
@@ -292,8 +296,10 @@ export function buildBundle(w, output, { worktree = false } = {}) {
       for (const f of files) {
         const destination = path.join(stage, f.path);
         const bytes = worktree ? fs.readFileSync(f.source) : committed.next().value;
+        const sha256 = hash(bytes);
+        manifest.files.push({ path: f.path, product: f.product, sha256, mode: fs.statSync(f.source).mode & 0o777 });
+        if (installed?.get(f.path) === sha256) continue;
         fs.mkdirSync(path.dirname(destination), { recursive: true }); fs.writeFileSync(destination, bytes, { mode: fs.statSync(f.source).mode & 0o777 });
-        manifest.files.push({ path: f.path, product: f.product, sha256: hash(bytes) });
       }
     } finally { committed?.return(); }
     fs.writeFileSync(path.join(stage, '.private-products-installed.json'), JSON.stringify(manifest, null, 2) + '\n');
@@ -301,6 +307,27 @@ export function buildBundle(w, output, { worktree = false } = {}) {
     execFileSync('tar', ['-czf', path.resolve(output), '-C', stage, '.']);
     return manifest;
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+}
+
+// Completes an extracted delta bundle from the files installed in w: each
+// listed file the archive left out is copied from the installed tree with the
+// bundle's mode. installBundle still verifies every hash afterwards, so a file
+// that changed on the target since its manifest was read fails the install.
+export function fillBundle(w, input) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(input, '.private-products-installed.json')));
+  let filled = 0;
+  for (const f of manifest.files) {
+    if (!safe(f.path) || w.owner(f.path) !== f.product) throw new Error('Invalid bundle path: ' + f.path);
+    const target = path.join(input, f.path);
+    if (exists(target)) continue;
+    const source = path.join(w.root, f.path);
+    if (!exists(source) || fs.lstatSync(source).isSymbolicLink()) throw new Error('Delta bundle needs an installed file that is missing: ' + f.path);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(source, target);
+    if (typeof f.mode === 'number') fs.chmodSync(target, f.mode);
+    filled++;
+  }
+  return filled;
 }
 
 // Capture the installed product revision before a public Git reset, including
@@ -377,8 +404,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       if (leaks.length) throw new Error('Private product paths must not be committed to public AC: ' + leaks.slice(0, 10).join(', '));
     } else if (command === 'pack') {
       if (!args[0]) throw new Error('pack requires an output .tgz path');
-      const result = buildBundle(w, args[0], { worktree: args.includes('--worktree') });
-      console.log(JSON.stringify({ revision: result.revision, files: result.files.length, output: args[0] }));
+      // --installed <file>: the target's .private-products-installed.json, for a delta bundle.
+      const at = args.indexOf('--installed');
+      let installed = null;
+      if (at !== -1 && args[at + 1]) {
+        try { installed = new Map(JSON.parse(fs.readFileSync(args[at + 1], 'utf8')).files.map(f => [f.path, f.sha256])); } catch { installed = null; }
+      }
+      const result = buildBundle(w, args[0], { worktree: args.includes('--worktree'), installed });
+      const shipped = installed ? result.files.filter(f => installed.get(f.path) !== f.sha256).length : result.files.length;
+      console.log(JSON.stringify({ revision: result.revision, files: result.files.length, shipped, output: args[0] }));
+    } else if (command === 'fill') {
+      if (!args[0]) throw new Error('fill requires an extracted bundle directory');
+      console.log(JSON.stringify({ filled: fillBundle(w, path.resolve(args[0])) }));
     } else if (command === 'install') {
       if (!args[0]) throw new Error('install requires an extracted bundle directory');
       const result = installBundle(w, path.resolve(args[0]));
@@ -396,6 +433,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       const privateFiles = exists(path.join(w.vault, '.git')) ? productFiles(w).map(f => f.path) : [];
       const files = [...new Set([...localFiles(w), ...privateFiles])];
       console.log(JSON.stringify(Object.fromEntries(Object.keys(w.manifest.products).map(id => [id, files.filter(p => w.owner(p) === id).length])), null, 2));
-    } else throw new Error('Usage: private-products.mjs status|migrate|link|check|guard|pack|install|snapshot|source|root|revision|release-check');
+    } else throw new Error('Usage: private-products.mjs status|migrate|link|check|guard|pack|fill|install|snapshot|source|root|revision|release-check');
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
