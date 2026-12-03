@@ -16,7 +16,7 @@ imported prototype and its geometry/materials are shared across displays and
 appearance rebuilds. Imported texture maps are discarded; the field uses a
 single opaque accent material.
 
-Antialiasing is full-scene: 2× MSAA everywhere, and on 1× displays the scene
+Antialiasing is full-scene: 4× MSAA everywhere, and on 1× displays the scene
 renders at twice the backing resolution and is averaged down. The multisample
 targets are memoryless, so they cost no RAM. `--supersample <1–3>` and
 `--msaa <1|2|4>` (or `$BLUEBERRY_WALLPAPER_SUPERSAMPLE`, `$BLUEBERRY_WALLPAPER_MSAA`)

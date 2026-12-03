@@ -109,7 +109,7 @@ private enum Quality {
     static let sampleCount: Int = {
         if let raw = option("--msaa", "BLUEBERRY_WALLPAPER_MSAA"),
            let value = Int(raw), [1, 2, 4].contains(value) { return value }
-        return 2
+        return 4
     }()
 }
 

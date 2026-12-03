@@ -4930,9 +4930,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // Manual density change overrides auto-density scaling
     window.acAutoDensityOverride = true;
 
-    // Persist to localStorage
+    // Remember it for this window only
     try {
-      localStorage.setItem("ac-density", newDensity.toString());
+      sessionStorage.setItem("ac-density", newDensity.toString()); // per window (see boot.mjs)
     } catch {}
 
     window.acMimeSheet?.resize(); // The feed under the curtain keeps the prompt's pixels.
@@ -5185,7 +5185,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         density = newDensity;
         window.acPACK_DENSITY = newDensity;
         try {
-          localStorage.setItem("ac-density", newDensity.toString());
+          sessionStorage.setItem("ac-density", newDensity.toString()); // per window (see boot.mjs)
         } catch {}
         frame();
         // console.log(`🎯 Auto-density applied: ${newDensity}`);

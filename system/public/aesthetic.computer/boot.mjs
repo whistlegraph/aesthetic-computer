@@ -1459,12 +1459,14 @@ if (densityParam) {
   density = parseFloat(densityParam);
   // Only persist to localStorage if NOT in device mode
   if (!deviceMode) {
-    safeLocalStorageSet("ac-density", density.toString());
+    try { sessionStorage.setItem("ac-density", density.toString()); } catch {}
   }
 } else {
-  // No URL parameter - check localStorage for saved density (only if not in device mode)
+  // Density is per window: a reload keeps it, a new window starts at the
+  // platform default (localStorage carried one window's ⌘± into every other).
   if (!deviceMode) {
-    const savedDensity = safeLocalStorageGet("ac-density");
+    let savedDensity = null;
+    try { savedDensity = sessionStorage.getItem("ac-density"); } catch {}
     density = savedDensity ? parseFloat(savedDensity) : undefined;
   }
 }
