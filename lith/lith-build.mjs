@@ -34,7 +34,9 @@ export function restartReason(from, to, root = ROOT) {
   const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', maxBuffer: 64 << 20 });
   const changed = git('diff', '--name-status', '--no-renames', from, to).split('\n').filter(Boolean).map((l) => l.split('\t'));
   if (!changed.length) return null;
-  const run = changed.find(([, f]) => RUNS.test(f));
+  // (lith's own deploy scripts and notes run on the deploying Mac or in a shell, never in lith's process;
+  // its Caddyfile and unit files are compared and reloaded by release.sh.)
+  const run = changed.find(([, f]) => RUNS.test(f) && !/^lith\/[^/]*\.(fish|sh|md)$/.test(f));
   if (run) return `${run[1]} is part of lith`;
   // (lith lists system/public's host-named folders once, at start-up (site-folders.mjs): one appearing or going needs it.)
   const folderOf = (f) => { const p = f.split('/'); return p.length >= 4 && p[0] === 'system' && p[1] === 'public' && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(p[2]) ? p.slice(0, 3).join('/') : null; };
