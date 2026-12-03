@@ -1,76 +1,16 @@
 // laklok-tema — the shared dress of the Laer Klokken rooms: `laklok` (the
-// chat), `mail` (the post) and `lairk` (the chat as a place). One roster of
-// temas, one saved choice (`laklok:theme`), one interface language
-// (`laklok:lang`), one census, the chat widgets (lakChatOptions), and the
-// corner chrome — the QR, the ⚙ gear, the envelope with its count, and the
+// chat), `mail` (the post) and `lairk` (the chat as a place). One tema
+// (himmel, Copenhagen's sky), one interface language (`laklok:lang`), the
+// chat widgets (lakChatOptions), and the corner chrome — the QR, the ⚙ gear, the envelope with its count, and the
 // indstillinger pane.
 //
 // (The vector sister at laklok.com/html that mirrored these was retired on
 // 2026-12-03; that address forwards to the piece.)
 
-import { hslToRgb } from "../../lib/num.mjs";
 import { skyPaper, mix } from "../../lib/sky-paper.mjs";
 import { qrcode as qr, ErrorCorrectLevel } from "../../dep/@akamfoad/qr/qr.mjs";
 
-export const TEMA_KEY = "laklok:theme";
 export const LANG_KEY = "laklok:lang";
-
-// 🌅 `realtime` — the ambient tema: a palette that is a pure function of the
-// date, so the room is a little different every day and the same for
-// everyone in it. `t` is fractional UTC days; the hue walks ~6° a day around
-// a 61-day lap while saturation and lightness breathe on their own cycles,
-// so no midnight is a cut. Text sits at a fixed lightness above the ground.
-export const LAK_REALTIME_CYCLES = [61, 23, 17]; // hue lap, saturation, lightness (days)
-export function realtimeTheme(now = Date.now()) {
-  const t = Math.floor(now / 60000) / 1440; // quantized to the minute
-  const [hueDays, satDays, lightDays] = LAK_REALTIME_CYCLES;
-  const hue = (t * 360) / hueDays;
-  const sat = 34 + 12 * Math.sin((t * 2 * Math.PI) / satDays);
-  const light = 22 + 5 * Math.sin((t * 2 * Math.PI) / lightDays + 2);
-  const c = (h, s, l) => hslToRgb(((h % 360) + 360) % 360, s, l);
-  const bg = c(hue, sat, light);
-  return {
-    bg,
-    stripeA: c(hue, sat + 6, light * 0.62),
-    stripeB: c(hue, sat + 6, light * 0.8),
-    chat: {
-      background: bg,
-      chromeBg: bg,
-      lines: [...c(hue, sat, 62), 64],
-      scrollbar: c(hue, 60, 78),
-      messageText: c(hue, 30, 95),
-      messageBox: c(hue, 45, 85),
-      log: [100, 255, 220],
-      logHover: [255, 240, 120],
-      handle: c(hue + 30, 80, 80),
-      handleHover: [255, 240, 120],
-      url: c(hue + 180, 85, 80),
-      urlHover: [255, 240, 120],
-      prompt: c(hue + 120, 80, 80),
-      promptContent: c(hue + 180, 85, 80),
-      promptHover: [255, 240, 120],
-      promptContentHover: [255, 240, 120],
-      painting: c(hue + 60, 85, 80),
-      paintingHover: [255, 240, 120],
-      kidlisp: c(hue + 300, 85, 80),
-      kidlispHover: [255, 240, 120],
-      timestamp: c(hue, 25, 68),
-      timestampHover: [255, 240, 120],
-      heart: [255, 220, 240],
-    },
-  };
-}
-
-// The `realtime` slot in LAK_THEMES is refilled once a minute while it is the
-// active tema (sim). Returns true when the palette actually moved.
-let realtimeMinute = 0;
-export function realtimeTick() {
-  const minute = Math.floor(Date.now() / 60000);
-  if (minute === realtimeMinute) return false;
-  realtimeMinute = minute;
-  Object.assign(LAK_THEMES.realtime, realtimeTheme());
-  return true;
-}
 
 // 🌥️ `himmel` — Copenhagen's sky over 1050 København K, now: the sky colours
 // of rax (lib/sky-paper.mjs) for the hour there, stretched to the real sunrise
@@ -141,173 +81,18 @@ export function himmelTick(onWeather) {
 
 // The live temas, ticked from each room's sim. True when the palette moved.
 export function temaTick(name, onChange) {
-  if (name === "realtime") return realtimeTick();
-  if (name === "himmel") return himmelTick(onChange);
-  return false;
+  return name === "himmel" ? himmelTick(onChange) : false;
 }
 
-// 🎨 Themes — each recolors the whole room. `ler` (clay) is the historical
-// terracotta; the others keep the same relationships in new light.
+// 🎨 The room wears one tema, Copenhagen's sky (2026-12-03, @jeffrey: the
+// chooser and the other temas — ler, nat, skov, lakrids, realtime — are gone).
+// A tema saved before then is no longer a tema, so every room falls back here.
 export const LAK_THEMES = {
-  ler: {
-    bg: [180, 100, 60],
-    stripeA: [122, 60, 26],
-    stripeB: [150, 78, 34],
-    chat: {
-      background: [180, 100, 60],
-      chromeBg: [180, 100, 60],
-      lines: [220, 150, 100, 64],
-      scrollbar: [255, 180, 100],
-      messageText: [255, 255, 240],
-      messageBox: [255, 220, 180],
-      log: [100, 255, 220],
-      logHover: [255, 240, 120],
-      handle: [255, 160, 120],
-      handleHover: [255, 240, 120],
-      url: [120, 220, 255],
-      urlHover: [255, 240, 120],
-      prompt: [200, 255, 180],
-      promptContent: [120, 220, 255],
-      promptHover: [255, 240, 120],
-      promptContentHover: [255, 240, 120],
-      painting: [255, 200, 140],
-      paintingHover: [255, 240, 120],
-      kidlisp: [255, 140, 200],
-      kidlispHover: [255, 240, 120],
-      timestamp: [220, 180, 150],
-      timestampHover: [255, 240, 120],
-      heart: [255, 220, 240],
-    },
-  },
-  nat: {
-    bg: [26, 30, 62],
-    stripeA: [20, 24, 50],
-    stripeB: [32, 38, 76],
-    chat: {
-      background: [26, 30, 62],
-      chromeBg: [26, 30, 62],
-      lines: [90, 110, 190, 64],
-      scrollbar: [120, 150, 255],
-      messageText: [235, 240, 255],
-      messageBox: [180, 200, 255],
-      log: [100, 255, 220],
-      logHover: [255, 240, 120],
-      handle: [150, 180, 255],
-      handleHover: [255, 240, 120],
-      url: [120, 220, 255],
-      urlHover: [255, 240, 120],
-      prompt: [200, 255, 180],
-      promptContent: [120, 220, 255],
-      promptHover: [255, 240, 120],
-      promptContentHover: [255, 240, 120],
-      painting: [255, 200, 140],
-      paintingHover: [255, 240, 120],
-      kidlisp: [255, 140, 200],
-      kidlispHover: [255, 240, 120],
-      timestamp: [150, 160, 210],
-      timestampHover: [255, 240, 120],
-      heart: [255, 220, 240],
-    },
-  },
-  skov: {
-    bg: [24, 56, 36],
-    stripeA: [18, 44, 28],
-    stripeB: [30, 66, 42],
-    chat: {
-      background: [24, 56, 36],
-      chromeBg: [24, 56, 36],
-      lines: [90, 150, 110, 64],
-      scrollbar: [130, 220, 150],
-      messageText: [235, 255, 240],
-      messageBox: [190, 230, 200],
-      log: [100, 255, 220],
-      logHover: [255, 240, 120],
-      handle: [170, 230, 150],
-      handleHover: [255, 240, 120],
-      url: [120, 220, 255],
-      urlHover: [255, 240, 120],
-      prompt: [220, 255, 170],
-      promptContent: [120, 220, 255],
-      promptHover: [255, 240, 120],
-      promptContentHover: [255, 240, 120],
-      painting: [255, 210, 140],
-      paintingHover: [255, 240, 120],
-      kidlisp: [255, 150, 190],
-      kidlispHover: [255, 240, 120],
-      timestamp: [150, 190, 160],
-      timestampHover: [255, 240, 120],
-      heart: [255, 215, 235],
-    },
-  },
-  lakrids: {
-    bg: [22, 20, 24],
-    stripeA: [14, 12, 16],
-    stripeB: [30, 27, 34],
-    chat: {
-      background: [22, 20, 24],
-      chromeBg: [22, 20, 24],
-      lines: [90, 80, 95, 64],
-      scrollbar: [200, 190, 210],
-      messageText: [240, 238, 244],
-      messageBox: [210, 205, 215],
-      log: [100, 255, 220],
-      logHover: [255, 240, 120],
-      handle: [240, 170, 190],
-      handleHover: [255, 240, 120],
-      url: [130, 210, 255],
-      urlHover: [255, 240, 120],
-      prompt: [190, 240, 170],
-      promptContent: [130, 210, 255],
-      promptHover: [255, 240, 120],
-      promptContentHover: [255, 240, 120],
-      painting: [250, 200, 150],
-      paintingHover: [255, 240, 120],
-      kidlisp: [255, 150, 210],
-      kidlispHover: [255, 240, 120],
-      timestamp: [150, 145, 160],
-      timestampHover: [255, 240, 120],
-      heart: [255, 210, 230],
-    },
-  },
-  realtime: realtimeTheme(), // 🌅 ambient — see realtimeTheme / realtimeTick
-  himmel: himmelTheme(), // 🌥️ Copenhagen’s sky and weather — see himmelTheme / himmelTick
+  himmel: himmelTheme(), // 🌥️ see himmelTheme / himmelTick
 };
 
 // A visitor who never chose wears Copenhagen’s sky (2026-12-03, @jeffrey).
 export const DEFAULT_TEMA = "himmel";
-
-export function isTema(name) {
-  return typeof name === "string" && Object.hasOwn(LAK_THEMES, name);
-}
-
-// 👗 Which tema to wear. A colon or `~` token pins one (`laklok:nat`,
-// `mail~skov` — shareable themed URLs); otherwise whatever the store already
-// has synchronously, falling back to DEFAULT_TEMA. The retrieved store settles later
-// — see restoreTema.
-export function pickTema(tokens, store) {
-  const pinned = (tokens || []).find((t) => isTema(t));
-  if (pinned) return { name: pinned, pinned: true };
-  return { name: isTema(store[TEMA_KEY]) ? store[TEMA_KEY] : DEFAULT_TEMA, pinned: false };
-}
-
-// `store.retrieve` resolves via .then — awaiting it in boot stalls the piece
-// (see cal.mjs for the same pattern). Hands the saved tema over when it lands,
-// or null if a token already pinned one or nothing was saved.
-export function restoreTema(store, pinned, onTema) {
-  store.retrieve(TEMA_KEY).then((v) => onTema(!pinned && isTema(v) ? v : null));
-}
-
-export function saveTema(store, name) {
-  store[TEMA_KEY] = name;
-  store.persist(TEMA_KEY);
-}
-
-// 📊 Theme census — tell /api/laklok-theme which tema this visitor is on (boot
-// = heartbeat, chip tap = switch). Needs a login; anonymous visitors are not
-// counted. Fire-and-forget: the room never waits on it.
-export function reportTema(net, name) {
-  net.userRequest("POST", "/api/laklok-theme", { theme: name });
-}
 
 // 💬 The chat widgets every Laer Klokken room draws — the options `chat.paint`
 // gets, so the message bar, the ＋ attach button after the input, the online
@@ -323,7 +108,7 @@ export function lakChatOptions(tema, room = {}) {
     inputPlaceholder: "Chat...",
     presenceOnlineOnly: true,
     presenceTop: 24, // "N online" sits low in the header.
-    theme: (LAK_THEMES[tema] || LAK_THEMES.ler).chat,
+    theme: (LAK_THEMES[tema] || LAK_THEMES.himmel).chat,
     ...room,
   };
 }
@@ -645,17 +430,7 @@ export function paintTemaPane($, { theme, rows, right, top, title = "indstilling
   return hits;
 }
 
-// The two rows every room's pane carries: tema and sprog.
-export function temaRow(current, s) {
-  return {
-    label: s.tema,
-    chips: Object.keys(LAK_THEMES).map((name) => ({
-      text: name,
-      selected: current === name,
-      action: { type: "theme", value: name },
-    })),
-  };
-}
+// The sprog row every room's pane carries.
 export function langRow(current, s) {
   return {
     label: s.language,

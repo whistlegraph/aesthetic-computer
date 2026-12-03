@@ -20,10 +20,6 @@ import { laklokAction } from "../lib/laklok-activity.mjs";
 import {
   LAK_THEMES,
   temaTick,
-  pickTema,
-  restoreTema,
-  saveTema,
-  reportTema,
   strings,
   pickLang,
   restoreLang,
@@ -31,7 +27,6 @@ import {
   makeQR,
   paintQR,
   paintTemaPane,
-  temaRow,
   langRow,
   lakChatOptions,
 } from "./common/laklok-tema.mjs";
@@ -44,7 +39,7 @@ let lakQRCells = null;
 
 // ⚙️ Settings pane state — tema, the media-links filter, and the interface
 // language.
-let lakTheme = "ler";
+const lakTheme = "himmel"; // the room wears Copenhagen's sky; there is no chooser
 let lakLang = "da"; // the room's mother tongue, until the visitor says otherwise
 let lakLinksOnly = false;
 let settingsOpen = false;
@@ -203,15 +198,6 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
     // message bar, no settings gear; the room is the whole picture.
     if (token === "tv") lakTV = true;
   }
-  const tema = pickTema(tokens, store);
-  lakTheme = tema.name;
-  restoreTema(store, tema.pinned, (saved) => {
-    if (saved) {
-      lakTheme = saved;
-      chat.refresh(client.system);
-    }
-    reportTema(net, lakTheme); // after the saved tema has had its say
-  });
   const lang = pickLang(tokens, store, "da");
   lakLang = lang.name;
   restoreLang(store, lang.pinned, (saved) => {
@@ -233,9 +219,11 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   lakQRCells = makeQR("laklok.com");
   // 🏷️ Ensure label shows piece name (not "chat"), pinned white so it doesn't
   // ride the red/orange/lime connection-status color.
-  hud.label("laklok", "white");
-  // 🌐 Complete the laklok.com wordmark on the same baseline.
-  hud.suffix(".com");
+  hud.label("laklok\\0,220,255\\.com", "white", undefined, "laklok.com");
+  // One string in one face, ".com" in cyan by colour code: the system's
+  // compact ".com" suffix sat a pixel under the label's baseline, its dot a
+  // pixel above that (2026-12-03, @jeffrey).
+  hud.suffix(null);
 }
 
 // 🏷️ The header, one short band (2026-12-03, @jeffrey). Top left, a badge:
@@ -402,7 +390,6 @@ function paintSettings($) {
   const s = strings(lakLang);
 
   const rows = [
-    temaRow(lakTheme, s),
     {
       label: s.filter,
       chips: [
@@ -440,6 +427,8 @@ function paint($) {
     presenceLeft: header.usersLeft,
     presenceRightInset: $.screen.width - header.laneRight,
     presenceRecent: recentLine($),
+    // 🖼️ The newest painting posted here, faded, behind the room.
+    paintingWallpaper: { fade: 205 },
     // The banner, badge and plates, under the people line.
     paintHeader: (api, tm) => paintHeader(api, tm),
   }));
@@ -473,14 +462,7 @@ function act($) {
       const chip = settingsHits.find((h) => hit(h));
       if (chip) {
         const { type, value } = chip.action;
-        if (type === "theme") {
-          if (lakTheme !== value) laklokAction($, "theme_changed");
-          lakTheme = value;
-          saveTema(store, value);
-          temaTick(value); // catch up before first paint
-          chat.refresh(client.system); // recolor cached message lines
-          reportTema(net, value);
-        } else if (type === "links") {
+        if (type === "links") {
           if (lakLinksOnly !== value) laklokAction($, "filter_changed");
           lakLinksOnly = value;
           store["laklok:links"] = value;

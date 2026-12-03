@@ -1466,6 +1466,12 @@ function paint(
     }
   }
 
+  // 🖼️ A room may hang the newest painting posted in it behind the chat,
+  // faded under a veil of its own background (laklok, 2026-12-03).
+  if (options?.paintingWallpaper && !options?.embedded) {
+    paintWallpaper(api, client, theme, options.paintingWallpaper, store);
+  }
+
   // Top chrome panel — distinct bg behind online counter + News/r8dio banner.
   // Matches the bottom panel so the scroll region is visually framed.
   {
@@ -5407,6 +5413,49 @@ function boundScrollSoft() {
 }
 
 // 🎨 Load painting preview by code
+// 🖼️ The wallpaper: the newest confirmed painting in `client.messages`,
+// covering the screen and veiled with the room's background at `fade`
+// (0–255, default 205). Built once per painting, size and colour, then
+// copied in each frame.
+let wallpaperCache = null; // { key, bitmap }
+function paintWallpaper(api, client, theme, opts, store) {
+  const bg = theme.background;
+  if (!Array.isArray(bg)) return;
+  const fade = Number.isFinite(opts?.fade) ? opts.fade : 205;
+  let cached = null;
+  for (let i = client.messages.length - 1; i >= 0 && !cached; i--) {
+    const codes = client.messages[i].layout?.paintingCodes;
+    if (!codes) continue;
+    for (let c = codes.length - 1; c >= 0; c--) {
+      const code = codes[c];
+      if (paintingFailedCache.has(code) || nonPaintingCodeCache.has(code)) continue;
+      cached = paintingPreviewCache.get(code);
+      if (!cached && !paintingLoadQueue.has(code)) {
+        loadPaintingPreview(code, api.get, store).then(() => api.needsPaint?.());
+      }
+      break; // the newest real one, loaded or loading
+    }
+    if (!cached && codes.some((code) => !paintingFailedCache.has(code) && !nonPaintingCodeCache.has(code))) return;
+  }
+  const painting = cached?.painting;
+  const pw = painting?.width, ph = painting?.height;
+  if (!pw || !ph) return;
+  const { width: W, height: H } = api.screen;
+  const key = `${cached.code}|${W}x${H}|${bg.join(",")}|${fade}`;
+  if (wallpaperCache?.key !== key) {
+    const scale = Math.max(W / pw, H / ph);
+    const x = Math.floor((W - pw * scale) / 2), y = Math.floor((H - ph * scale) / 2);
+    const bitmap = api.painting(W, H, (p) => {
+      p.wipe(...bg);
+      p.paste(painting, x, y, scale);
+      p.ink(bg[0], bg[1], bg[2], fade).box(0, 0, W, H);
+    });
+    if (!bitmap?.pixels) return;
+    wallpaperCache = { key, bitmap };
+  }
+  api.paste(wallpaperCache.bitmap, 0, 0, 1, true);
+}
+
 async function loadPaintingPreview(code, get, store) {
   // Check cache first
   if (paintingPreviewCache.has(code)) {

@@ -14,8 +14,6 @@
 import {
   LAK_THEMES,
   temaTick,
-  pickTema,
-  restoreTema,
   strings,
   pickLang,
   restoreLang,
@@ -61,7 +59,7 @@ let scroll = 0;
 let listTop = 0;
 let listBottom = 0; // the bottom bar's top edge — taps below it are the bar's
 let dragged = false;
-let tema = "ler";
+const tema = "himmel"; // laklok's one tema
 let lang = "en";
 let ellipsisTicker;
 
@@ -185,14 +183,6 @@ async function boot(api) {
   installTestHook(api);
 
   const tokens = [...(colon || []), ...(params || [])];
-  const picked = pickTema(tokens, store);
-  tema = picked.name;
-  restoreTema(store, picked.pinned, (saved) => {
-    if (saved) {
-      tema = saved;
-      makeFields(api);
-    }
-  });
   const spoken = pickLang(tokens, store, "en");
   lang = spoken.name;
   restoreLang(store, spoken.pinned, (saved) => {

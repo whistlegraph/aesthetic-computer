@@ -37,8 +37,6 @@ import { escapeColorCodes } from "../lib/color-codes.mjs";
 import * as chat from "./chat.mjs";
 import {
   LAK_THEMES,
-  pickTema,
-  restoreTema,
   temaTick,
   lakChatOptions,
 } from "./common/laklok-tema.mjs";
@@ -46,7 +44,7 @@ import {
 const { sin, cos, tan, sqrt, min, max, floor, PI } = Math;
 
 let client; // The `clock` chat connection (the same room as laklok).
-let lakTheme = "ler"; // The visitor's laklok tema, so the chat wears it here too.
+const lakTheme = "himmel"; // laklok's one tema, so the chat wears it here too.
 let get; // `$.get`, kept for loading paintings as handles appear.
 
 // 🎥 Orbit camera around the tower.
@@ -116,14 +114,6 @@ let notice = null; // { text, until } — the walking gate courtesy note.
 
 function boot({ api, Form, debug, send, hud, store, colon, params, get: getter, net, handle, authorize }) {
   get = getter;
-  const tema = pickTema([...(colon || []), ...(params || [])], store);
-  lakTheme = tema.name;
-  restoreTema(store, tema.pinned, (saved) => {
-    if (saved) {
-      lakTheme = saved;
-      chat.refresh(client.system);
-    }
-  });
 
   client = new Chat(debug, send);
   client.connect("clock"); // Same room as laklok. (DB stays `chat-clock`.)
@@ -736,7 +726,7 @@ function bodyColors(c) {
   const at = c.colors?.[0];
   const color = at
     ? [at.r, at.g, at.b]
-    : (LAK_THEMES[lakTheme] || LAK_THEMES.ler).chat.handle || [255, 160, 120];
+    : LAK_THEMES[lakTheme].chat.handle || [255, 160, 120];
   return [color, color, color];
 }
 
@@ -901,7 +891,7 @@ function handleHash(handle) {
 // own colors when it has them, otherwise in the tema's handle color.
 function writeHandle(ink, handle, colors, x, y, cw, k = 1) {
   const text = "@" + handle;
-  const fallback = (LAK_THEMES[lakTheme] || LAK_THEMES.ler).chat.handle || [255, 160, 120];
+  const fallback = LAK_THEMES[lakTheme].chat.handle || [255, 160, 120];
   for (let i = 0; i < text.length; i += 1) {
     const o = colors?.[i];
     const col = o ? [o.r, o.g, o.b] : fallback;
