@@ -13,12 +13,14 @@
 //                              pushed main) onto the core lith already runs:
 //                              pack, install, restart lith, purge the edge —
 //                              under a minute, no core reset, no npm install
-//   ac-deploy rax              ship only rax's pages (the client, the view,
-//                              whatever a browser asks rax for) from the
-//                              knot's main onto lith: the changed files, an
-//                              edge purge of those addresses, a byte check —
-//                              seconds, nothing restarts, nobody leaves the
-//                              room. Refuses when anything else changed.
+//   ac-deploy rax              ship only rax from the knot's main onto lith:
+//                              the changed files, an edge purge of those
+//                              addresses, a byte check — seconds. When a file
+//                              of the rax process itself changed, that process
+//                              alone is restarted (everyone in rax is dropped
+//                              and comes back; lith stays up). Refuses when
+//                              anything outside rax/ changed. --wait-round
+//                              first waits for a round reset with nobody in.
 //   ac-deploy rax --push       push committed main and release those exact pages
 //   ac-deploy rax --reload blueberry,here
 //                              …and then has the Mac app on each of those
@@ -414,18 +416,22 @@ async function releaseRax(sha) {
     const server = new Set(serverFiles().map((path) => path.slice(ROOT.length + 1)));
     // (What a full deploy acts on: the site, lith itself, what they share. Other folders are not served and are passed over.)
     const why = changed.map(([status, file]) =>
-      /^(system|lith|shared|session-server)\//.test(file) ? `${file} is not rax's` : server.has(file) ? `${file} is part of the rax process` : file.startsWith("rax/") && status === "D" ? `${file} was taken away` : null).filter(Boolean);
-    if (why.length) fail(`not a pages-only change since ${core.slice(0, 10)} (${why.slice(0, 3).join("; ")}${why.length > 3 ? `; +${why.length - 3} more` : ""}) — run a full ac-deploy`);
+      /^(system|lith|shared|session-server)\//.test(file) ? `${file} is not rax's` : file.startsWith("rax/") && status === "D" ? `${file} was taken away` : null).filter(Boolean);
+    if (why.length) fail(`not a rax-only change since ${core.slice(0, 10)} (${why.slice(0, 3).join("; ")}${why.length > 3 ? `; +${why.length - 3} more` : ""}) — run a full ac-deploy`);
+    // 🔁 A file the rax process is made of: that process alone starts again on the new files (SIGINT: no notice, what is in the air is written down; lith/rax-child.mjs starts the next at once).
+    const restart = !there && changed.some(([, file]) => server.has(file));
     const files = changed.map(([, file]) => file).filter((file) => file.startsWith("rax/"));
     if (!files.length) { say("·", `no rax pages changed since ${core.slice(0, 10)}`); return []; }
     const tar = execFileSync("git", ["-C", ROOT, "archive", "--format=tar", sha, "--", ...files], { maxBuffer: 256 << 20 });
     // (…and its commit, for the page to say which build it is: rax/server.mjs /health `version`.)
     const record = Buffer.from(git("show", "-s", "--format=%H%n%cI%n%an%n%s", sha)).toString("base64");
-    // `--now`: skip the wait for a fresh round reset (an empty room never makes one). Only when the operator says nobody is playing.
-    if (!there && !process.argv.includes("--now")) await runAsync(process.execPath, [join(ROOT, "rax/bin/wait-for-round.mjs"), `https://${host}/rax/`]);
-    const put = there ? { status: 0 } : ssh(`tar -xmf - -C /opt/ac && cd /opt/ac/rax && f=$(mktemp .served.XXXXXXXX) && printf %s '${record}' | base64 -d > "$f" && chmod 644 "$f" && mv "$f" .served`, tar);
-    if (put.status !== 0) fail("could not put the pages on lith");
-    if (!there) say("✓", `${files.length} page${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)}) · ${elapsed()}`);
+    // `--wait-round`: first wait for a fresh round reset with nobody in (an empty world never makes one, so it is asked for, not assumed; 2026-12-03, @jeffrey: "i like dropping everyone").
+    if (!there && process.argv.includes("--wait-round")) await runAsync(process.execPath, [join(ROOT, "rax/bin/wait-for-round.mjs"), `https://${host}/rax/`]);
+    const card = "/root/.local/share/rax/process-8786.json";
+    const cycle = restart ? ` && was=$(sed -n 's/.*"pid":\\([0-9]*\\).*/\\1/p' ${card}) && { [ -z "$was" ] || kill -INT "$was"; } && for i in $(seq 1 150); do now=$(sed -n 's/.*"pid":\\([0-9]*\\).*/\\1/p' ${card} 2>/dev/null); if [ -n "$now" ] && [ "$now" != "$was" ] && curl -sf -m 1 -o /dev/null http://127.0.0.1:8786/rax/health; then echo "rax $now"; exit 0; fi; sleep 0.1; done; echo "rax did not come back in 15 s" >&2; exit 1` : "";
+    const put = there ? { status: 0 } : ssh(`tar -xmf - -C /opt/ac && cd /opt/ac/rax && f=$(mktemp .served.XXXXXXXX) && printf %s '${record}' | base64 -d > "$f" && chmod 644 "$f" && mv "$f" .served${cycle}`, tar);
+    if (put.status !== 0) fail(restart ? "rax did not come back on the new files — see journalctl -u lith on lith" : "could not put the pages on lith");
+    if (!there) say("✓", `${files.length} file${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)})${restart ? `, rax restarted (${String(put.stdout).trim()})` : ""} · ${elapsed()}`);
     await Promise.all([
       purgeEdge(files.map(file => file.slice(4))),
       verifyRaxPages(files, sha),
@@ -530,7 +536,7 @@ if (aeselOnly) {
 if (raxOnly) {
   const ahead = pushMain ? "0" : git("rev-list", "--count", "origin/main..main");
   if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — push first; production only serves what the knot has`);
-  say("→", `shipping rax's pages at ${sha.slice(0, 10)} to lith (nothing restarts)`);
+  say("→", `shipping rax at ${sha.slice(0, 10)} to lith (lith stays up; rax restarts only if its process changed)`);
   const files = await releaseRax(sha);
   // A page asked for in the last minute is still in the web view's own cache (max-age=60, and it may be served stale for five more), so a plain reload shows the old one. Each changed page is fetched past that cache first.
   const where = (process.argv.find((a, n) => process.argv[n - 1] === "--reload") || "").split(",").filter(Boolean);

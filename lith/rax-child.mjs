@@ -30,7 +30,8 @@ export function startRax({ port = Number(process.env.RAX_PORT || 8786), entry = 
       child = null;
       if (closed) return;
       console.warn(`[lith] rax's process ended (${signal || code}); starting it again`);
-      setTimeout(start, Math.min(5000, 250 * starts)).unref();
+      // A clean exit was asked for (ac-deploy rax restarting it on new files): at once. A fall backs off.
+      setTimeout(start, code === 0 ? 0 : Math.min(5000, 250 * starts)).unref();
     });
   };
   // A rax left running by the lith before this one: the same build is kept
@@ -61,7 +62,7 @@ export function startRax({ port = Number(process.env.RAX_PORT || 8786), entry = 
   };
   start();
   // One taken up has no exit to hear: look in on it, and start a new one if it has gone.
-  const watch = setInterval(() => { if (!closed && adopted && !alive(adopted)) { console.warn('[lith] the rax taken up has gone; starting one'); adopted = 0; spawn(); } }, 3000);
+  const watch = setInterval(() => { if (!closed && adopted && !alive(adopted)) { console.warn('[lith] the rax taken up has gone; starting one'); adopted = 0; spawn(); } }, 250); // (a check is one kill(pid, 0); ac-deploy rax waits on this)
   watch.unref();
   // Up when its health answers.
   const ask = () => new Promise((resolve) => {
