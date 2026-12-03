@@ -1291,6 +1291,7 @@ async function boot({
   promptVisit += 1;
   promptAway = false;
   making = null;
+  makingFace = null; // a new input, with its own face
   // A word still being drawn when the prompt was left, or the page was
   // refreshed, is rejoined: the server replays the drawing so far.
   Promise.resolve(store[MAKING_KEY] ?? store.retrieve?.(MAKING_KEY)).then((pending) => {
@@ -1700,29 +1701,67 @@ function forgetMaking(store) {
   try { store.delete?.(MAKING_KEY)?.catch?.(() => {}); } catch {}
 }
 
-// The lines of a drawing that have arrived whole, without its tune: what can
-// be painted behind the code while the rest is written.
+// The forms of a drawing that have arrived whole, without its tune: what can
+// be painted behind the code while the rest is written. A form may span lines;
+// it runs as soon as its last paren lands.
 function makingPreview(body) {
   let text = body.split("\u0000")[0];
   const again = text.lastIndexOf("; once more\n");
   if (again !== -1) text = text.slice(again + 12);
-  // A timed cycle is held on its first value, and a line still on a timer or
+  // A timed cycle is held on its first value, and a form still on a timer or
   // moving the whole picture is left out: either one makes the embedded run
   // put its drawing off to a later pass, and nothing reaches this picture.
-  const lines = text.replace(/\(\d*\.?\d+s\.\.\.\s+([^\s()]+)[^()]*\)/g, "$1").split("\n");
-  lines.pop(); // still being written
-  return lines.filter((raw) => {
-    if (/\d+\.?\d*s(\.\.\.|!)?(?![\w])/.test(raw) || /\(\s*(scroll|zoom|flip|spin)\s/.test(raw)) return false;
-    const line = raw.trim();
-    if (!line || line.startsWith(";") || line.startsWith("`") || /^\(?(melody|clock)\b/.test(line)) return false;
-    if (/[\w.)][-+*/]\(/.test(line)) return false; // would blank the frame
-    let depth = 0;
-    for (const ch of line) {
-      if (ch === "(") depth++;
-      if (ch === ")" && --depth < 0) return false;
-    }
-    return depth === 0;
+  text = text.replace(/\(\d*\.?\d+s\.\.\.\s+([^\s()]+)[^()]*\)/g, "$1")
+    .split("\n").filter((line) => !/^\s*(;|`)/.test(line)).join("\n");
+  const forms = [];
+  let depth = 0, start = -1, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') quoted = !quoted;
+    if (quoted) continue;
+    if (ch === "(") { if (depth++ === 0) start = i; }
+    else if (ch === ")" && depth > 0 && --depth === 0) forms.push(text.slice(start, i + 1));
+  }
+  return forms.filter((form) => {
+    if (/\d+\.?\d*s(\.\.\.|!)?(?![\w])/.test(form) || /\(\s*(scroll|zoom|flip|spin)\s/.test(form)) return false;
+    if (/^\(\s*(melody|clock)\b/.test(form)) return false;
+    return !/[\w.)][-+*/]\(/.test(form); // would blank the frame
   }).join("\n");
+}
+
+// 🔤 Code being written uses the whole screen width, and steps down from
+// font_1 to MatrixChunky8 when font_1 would run it off the bottom, so the
+// whole drawing stays in view as it arrives. Put back when the writing ends.
+let makingFace = null; // { name, columns } the input had before
+function fitMaking($, input, text) {
+  if (!input?.typeface) return;
+  const w = $.screen.width, h = $.screen.height;
+  const height = (cell, line) => {
+    const cols = Math.max(8, Math.floor(w / cell) - 2);
+    return text.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / cols)), 0) * line;
+  };
+  if (!makingFace) {
+    makingFace = { name: input.typeface.name || "font_1", columns: input.columns };
+    input.gutter = Math.max(8, Math.floor(w / input.typeface.blockWidth) - 2);
+    input.flow?.();
+  }
+  if (makingFace.small || input.typeface.name === "MatrixChunky8") return;
+  if (height(6, 11) <= h - 32) return;
+  makingFace.small = true;
+  input.setFont("MatrixChunky8").then(() => {
+    if (!makingFace) return;
+    input.gutter = Math.max(8, Math.floor(w / 4) - 2);
+    input.flow?.();
+    $.needsPaint();
+  }).catch(() => {});
+}
+function unfitMaking(input) {
+  const was = makingFace;
+  makingFace = null;
+  if (!was || !input) return;
+  const back = () => { input.gutter = was.columns; input.flow?.(); };
+  if (was.small) input.setFont(was.name).then(back).catch(() => {});
+  else back();
 }
 
 // One generated KidLisp drawing per word, with a tune on the synced UTC clock,
@@ -1750,7 +1789,7 @@ async function sketch($, text) {
   try { $.glaze?.({ on: false }); } catch {}
   $.store[MAKING_KEY] = { word, at: Date.now() };
   try { $.store.persist?.(MAKING_KEY); } catch {}
-  $.notice(`making ${word}...`, ["white", "blue"]);
+  $.notice(`writing ${word}...`, ["white", "blue"]);
   // The code arriving is KidLisp, so colour it. The prompt only re-reads this
   // flag while the input can type, and it is locked for the whole wait.
   $.system.prompt.kidlispMode = true;
@@ -1777,6 +1816,7 @@ async function sketch($, text) {
         if (making?.word === word) making.body = body;
         if (input) {
           input.text = `; ${word}\n${body.split("\u0000")[0]}`; // the stored source's own first line
+          fitMaking($, input, input.text);
           input.snap();
         }
         $.needsPaint();
@@ -1784,6 +1824,7 @@ async function sketch($, text) {
       result = JSON.parse(body.split("\u0000")[1] || "{}");
     }
     if (!here()) return { left: true }; // the word waits in the store; coming back rejoins it
+    unfitMaking(input);
     forgetMaking($.store);
     if (result.code) {
       const saved = result.source ? await savePromptKidlisp($, result.source, { code: result.code }) : { code: result.code };
@@ -1794,6 +1835,7 @@ async function sketch($, text) {
     }
   } catch {} // offline or the server said no
   if (!here()) return { left: true };
+  unfitMaking(input);
   forgetMaking($.store);
   if (making?.word === word) making = null;
   try { $.glaze?.({ on: promptGlazeEnabled, day: !$.dark, type: promptGlazeType }); } catch {}
