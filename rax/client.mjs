@@ -3610,7 +3610,6 @@ function moveWristPointer(dx, dy, width, height) {
 }
 function clearMouseHover() {
   mouseAt = null;
-  canvas.classList.remove('hud-hover');
 }
 canvas.addEventListener('pointerleave', clearMouseHover);
 window.addEventListener('blur', clearMouseHover);
@@ -6080,10 +6079,6 @@ function step(now, xr) {
   const pointer = pointerSource === 'mouse' && !locked() ? mouseAt : null;
   const caps = shownButtons();
   const hovered = pointer && touch.buttonAt(caps, pointer.x, pointer.y);
-  const clickable = pointer && (hovered || view.cornerHit(pointer.x, pointer.y) || view.linkAt(pointer.x, pointer.y)
-    || view.pairHit(pointer.x, pointer.y) || view.headsetHit(pointer.x, pointer.y)
-    || (selfMember?.canTakeBody && view.handleHit(pointer.x, pointer.y)));
-  canvas.classList.toggle('hud-hover', !!clickable);
   view.render({
     splitAlive: seat < 0 || player?.alive !== false,
     shareReticle: sampleStamp ? shareReticle : null,

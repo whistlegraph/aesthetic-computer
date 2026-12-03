@@ -19,7 +19,7 @@ import { gainInk, hopFoot } from './hop-preview.mjs';
 import { targetBox, shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, airColor, stars as fixedStars, STEPS, blend as blendInk } from './sky.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
-import { BIKE, lidAt, LID_OPEN, hopAt } from './bike.mjs';
+import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
 // solids that share volume are named once in the console, and the ones that
 // would flicker are drawn magenta.
@@ -4357,12 +4357,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (b[5] >= 0) return;
       const ownedBy = typeof b[0] === 'string' && b[0].startsWith('bike-@') ? b[0].slice(6) : null;
       drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0 }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
-      const ride = input === 'pad' ? '[D<] to ride' : input === 'touch' ? 'tap to ride' : 'b to ride';
-      if (ownedBy) tags.push({ label: `@${ownedBy}'s bike${myHandle?.toLowerCase() === ownedBy ? ` · ${ride}` : ''}`, color: 0xffd23f, x: b[1], y: b[2] + 0.9, z: b[3], at: { x: b[1], y: b[2], z: b[3] } });
+      if (ownedBy) tags.push({ label: `@${ownedBy}'s bike`, color: 0xffd23f, x: b[1], y: b[2] + 0.9, z: b[3], at: { x: b[1], y: b[2], z: b[3] } });
     });
     // 🤖 The lab's bays, tagged from inside it: whose each is, and to its builders where to build (world.mjs LAB_BAYS).
     if (PLAIN_ROOF && roomKey === STAGE && inLab(eye)) for (const b of LAB_BAYS) {
-      const label = `bay ${b.k + 1}${b.owner ? ` · @${b.owner}` : ' · open'}${labBuilder(myHandle) ? ' · aim + g to build' : ''}`;
+      const label = `bay ${b.k + 1}${b.owner ? ` · @${b.owner}` : ' · open'}`;
       tags.push({ label, color: 0x5fd6ff, x: b.x, y: LAB.floor + 3.2, z: b.z - b.d / 2, at: { x: b.x, y: LAB.floor + 3.2, z: b.z - b.d / 2 } });
     }
     // Moving bodies cast from their current pose onto any surface below them.
@@ -5464,7 +5463,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // ☝️ What a hand on the glass is missing, in words: 'drag to move' while no finger walks, '2nd finger looks' while one walks and none looks. Gone with both down, which is how it is played.
     // (The tap scheme says what is not yet done, in turn: 'tap to go', 'drag to look', 'pinch to zoom', and is quiet once all three have been, or while a finger is down.)
-    const tapSay = freeCursor && touch?.untaught === 'pinch to zoom' ? null : touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch ? touch.untaught : null;
+    const nearOwnBike = input === 'touch' && seat >= 0 && me?.alive && !me.bike && myHandle &&
+      boardable(bikes.filter(b => b[0] === 'bike-@' + myHandle.toLowerCase()), me);
+    const gestureHint = freeCursor && touch?.untaught === 'pinch to zoom' ? null : touch?.untaught;
+    const rideHint = nearOwnBike && (freeCursor ? 'click bike to ride' : 'tap bike to ride');
+    const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch ? rideHint || gestureHint : null;
     if (touch && input === 'touch' && me && !wristIn && !deckIn && !bare && !radial && !prompt?.open && (touch.scheme === 'tap' ? !!tapSay : !(touch.stick && touch.look))) {
       const { unit } = hud, say = tapSay || (touch.stick ? '2nd finger looks' : 'drag to move');
       const m = model(({ rect: worldRect, text }) => {
