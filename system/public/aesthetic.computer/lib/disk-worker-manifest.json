@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.01563148e39f.mjs",
-  "sha256": "01563148e39f18ed393712dec75b4a1451cea731c2919d30164cf69f9aa24209",
-  "bytes": 2028519,
-  "sourceSha256": "3ec24dc86601449c09eee98be0046b066ea5f6e3d0cabce1ab247e383e3c9871",
+  "filename": "disk.worker.5b0b8b400202.mjs",
+  "sha256": "5b0b8b40020208efda6a8755b8adc0bb3a1274d77dbb99b9d7e5c5a471a3a3f9",
+  "bytes": 2040266,
+  "sourceSha256": "a68a0561bb98a799f02a74b7b54f43db0369efa9bfb5845dd95efd128e86796b",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",
@@ -28,6 +28,7 @@
     "public/aesthetic.computer/lib/color-codes.mjs",
     "public/aesthetic.computer/lib/color-highlighting.mjs",
     "public/aesthetic.computer/lib/connection-modal.mjs",
+    "public/aesthetic.computer/lib/december-baby.mjs",
     "public/aesthetic.computer/lib/diagnostics.mjs",
     "public/aesthetic.computer/lib/disk.mjs",
     "public/aesthetic.computer/lib/fade-state.mjs",
@@ -41,6 +42,7 @@
     "public/aesthetic.computer/lib/headers.mjs",
     "public/aesthetic.computer/lib/help.mjs",
     "public/aesthetic.computer/lib/helpers.mjs",
+    "public/aesthetic.computer/lib/hud-pack.mjs",
     "public/aesthetic.computer/lib/kidlisp-compile.mjs",
     "public/aesthetic.computer/lib/kidlisp-console.mjs",
     "public/aesthetic.computer/lib/kidlisp-execution.mjs",

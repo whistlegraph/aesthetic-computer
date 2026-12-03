@@ -84,6 +84,40 @@ let pose = null, returnFlight = null;
 export function isAway() { return pose !== null; }
 const glyphs = new Map(); // a letter's width in MatrixChunky8
 
+// `text` is the API's text module ($.text); paintings may not carry one.
+export function glyphWidth(text, ch) {
+  let cw = glyphs.get(ch);
+  if (cw === undefined) {
+    cw = text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width;
+    glyphs.set(ch, cw);
+  }
+  return cw;
+}
+
+// ✨ Letters fly from the fairy's mouth to their place in the caption.
+// `avoid` holds regions a letter in flight should not cross.
+function spell($, lines, { bx, by, mouthX, mouthY, elapsed, stagger, flight, width, avoid = [] }) {
+  let index = 0;
+  lines.forEach((l, row) => {
+    let lx = bx;
+    for (const ch of l.text) {
+      const age = elapsed - index++ * stagger;
+      const cw = width(ch);
+      if (age >= 0 && ch !== " ") {
+        const travel = Math.min(1, age / flight), settle = 1 - (1 - travel) ** 2;
+        const px = Math.round(lerp(mouthX - cw / 2, lx, settle));
+        const py = Math.round(lerp(mouthY - 4, by + row * 10, settle) - 2 * Math.sin(Math.PI * travel));
+        if (travel === 1 || !avoid.some(r => px < r.x + r.w + 4 && px + cw + 1 > r.x - 4 &&
+            py < r.y + r.h + 4 && py + 9 > r.y - 4)) {
+          $.ink(9, 13, 23).write(ch, { x: px + 1, y: py + 1 }, undefined, undefined, false, "MatrixChunky8");
+          $.ink(248, 248, 235).write(ch, { x: px, y: py }, undefined, undefined, false, "MatrixChunky8");
+        }
+      }
+      lx += cw;
+    }
+  });
+}
+
 // The shape a target lends the block: its aspect, kept to about the same area.
 function shapeOf(target, u) {
   const area = 10 * 11 * u * u;
@@ -167,48 +201,64 @@ export function paint($, regions, home) {
   if (landed) {
     pointer($, x, y, w, h, target, now);
     const held = now - state.since - HOP;
-    const width = (ch) => {
-      let cw = glyphs.get(ch);
-      if (cw === undefined) {
-        cw = $.text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width;
-        glyphs.set(ch, cw);
-      }
-      return cw;
-    };
+    const width = (ch) => glyphWidth($.text, ch);
     const layout = captionLayout(screen, state.saying, width, landing, regions, held);
     if (layout) {
       const { page, bx, by, pageTime, elapsed } = layout;
       drawBubble($, layout.spot, landing);
-      const mouthX = Math.round(x + w / 2), mouthY = Math.round(y + h / 2 + 2 * u);
       const count = page.reduce((n, l) => n + [...l.text].length, 0);
       const flight = Math.min(220, pageTime * 0.2);
       const stagger = Math.min(38, (Math.min(SPELL, pageTime * 0.65) - flight) / Math.max(1, count - 1));
-      let index = 0;
-      page.forEach((l, row) => {
-        let lx = bx;
-        for (const ch of l.text) {
-          const age = elapsed - index++ * stagger;
-          const cw = width(ch);
-          if (age >= 0 && ch !== " ") {
-            const travel = Math.min(1, age / flight), settle = 1 - (1 - travel) ** 2;
-            const px = Math.round(lerp(mouthX - cw / 2, lx, settle));
-            const py = Math.round(lerp(mouthY - 4, by + row * 10, settle) - 2 * Math.sin(Math.PI * travel));
-            // Moving glyphs can cross a control on the way to a clear caption.
-            if (travel === 1 || !regions.some(r => px < r.x + r.w + 4 && px + cw + 1 > r.x - 4 &&
-                py < r.y + r.h + 4 && py + 9 > r.y - 4)) {
-              ink(9, 13, 23).write(ch, { x: px + 1, y: py + 1 }, undefined, undefined, false, "MatrixChunky8");
-              ink(248, 248, 235).write(ch, { x: px, y: py }, undefined, undefined, false, "MatrixChunky8");
-            }
-          }
-          lx += cw;
-        }
-      });
+      // Moving glyphs can cross a control on the way to a clear caption.
+      spell($, page, { bx, by, mouthX: Math.round(x + w / 2), mouthY: Math.round(y + h / 2 + 2 * u),
+        elapsed, stagger, flight, width, avoid: regions });
     }
   }
 
   glow($, x + w / 2, y + h / 2, m);
   $.needsPaint?.();
   return landed ? target.id : null;
+}
+
+// 👈 Inside a piece: fly in under the corner label, say how to get back,
+// point at it, then leave. `label` is the label's visible box; `age` is ms
+// since the hint began (negative waits); `leaving` sends it off early.
+// `text` is the caller's text module, for measuring inside a painting.
+// Returns false once it has gone. Draws in place and needs a repaint while true.
+const HINT_IN = 700, HINT_HOLD = 3400, HINT_OUT = 500;
+export function hint($, label, message, age, text, leaving = null) {
+  if (age < 0) return true;
+  const { screen } = $;
+  const u = screen.height >= 560 && screen.width >= 480 ? 2 : 1;
+  const size = { w: 10 * u, h: 9 * u };
+  const to = { x: Math.round(label.x + 4 * u), y: Math.round(label.y + label.h + 6 * u) };
+  const outAt = leaving ?? HINT_IN + HINT_HOLD;
+  const out = Math.max(0, Math.min(1, (age - outAt) / HINT_OUT));
+  if (out >= 1) return false;
+  const now = performance.now();
+  const t = Math.min(1, age / HINT_IN), e = ease(t);
+  const from = { x: -size.w - 10 * u, y: to.y + 24 * u };
+  const away = { x: -size.w - 10 * u, y: -size.h - 10 * u };
+  const float = Math.round(Math.sin(now / 420) * u * e);
+  let x = lerp(from.x, to.x, e), y = lerp(from.y, to.y, e) - Math.sin(Math.PI * t) * 8 * u + float;
+  if (out > 0) { const o = ease(out); x = lerp(x, away.x, o); y = lerp(y, away.y, o); }
+  x = Math.round(x); y = Math.round(y);
+  const flying = t < 1 || out > 0;
+  drawFairy($, { x, y, ...size }, u, now, flying ? "angel" : "happy", flying, null, 1 - out * 0.8);
+
+  if (t >= 1 && out === 0) {
+    pointer($, x, y, size.w, size.h, label, now);
+    // The caption sits right of the fairy, letters flying out of its mouth.
+    const width = (ch) => glyphWidth(text, ch);
+    const lines = [{ text: message, width: [...message].reduce((n, ch) => n + width(ch), 0) }];
+    const inset = 6;
+    const spot = { x: x + size.w + 9 * u + 2, y: Math.round(y + size.h / 2 - 8) - inset + 3, w: lines[0].width + 1 + 2 * inset, h: 10 + 2 * inset };
+    if (spot.x + spot.w > screen.width - 2) spot.x = Math.max(2, screen.width - 2 - spot.w);
+    drawBubble($, spot, { x, y, w: size.w, h: size.h });
+    spell($, lines, { bx: spot.x + inset, by: spot.y + inset, mouthX: Math.round(x + size.w / 2),
+      mouthY: Math.round(y + size.h / 2), elapsed: age - HINT_IN, stagger: 35, flight: 180, width });
+  }
+  return true;
 }
 
 // The block stays recessed until the fairy reaches the live insertion point.

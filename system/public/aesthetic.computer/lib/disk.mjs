@@ -79,6 +79,7 @@ import { logs, log } from "./logs.mjs";
 import { soundWhitelist } from "./sound/sound-whitelist.mjs";
 
 import { CamDoll } from "./cam-doll.mjs";
+import { hint as fairyHint } from "./december-baby.mjs"; // 👈 "tap to go back" under the corner label.
 
 import { TextFields, TextInput, Typeface } from "../lib/type.mjs";
 
@@ -832,6 +833,10 @@ let SHARE_SUPPORTED; // Whether navigator.share is supported. (For `dl`)
 let PREVIEW_OR_ICON; // Whether we are in preview or icon mode. (From boot.)
 let VSCODE; // Whether we are running the vscode extesion or not. (From boot.)
 let TV_MODE = false; // Whether running in TV mode (disables touch/keyboard input)
+// 👈 The back fairy: a fresh hint per piece until the label has been used a few times.
+let backHint = null; // { since, leaving } for the current piece; `false` once done here.
+let backHintUses = 0;
+let lastPenDevice = null;
 let DEVICE_MODE = false; // Whether running in device mode (device.kidlisp.com - skip HUD overlays)
 let SOLO_MODE = false; // Whether running in solo mode (prevents navigating away from piece)
 let HIGHLIGHT_MODE = false; // Whether HUD highlighting is enabled
@@ -10850,6 +10855,7 @@ async function load(
     currentHUDTextColor = undefined;
     currentHUDStatusColor = "red"; //undefined;
     currentHUDButton = undefined;
+    backHint = null;
     currentHUDHovered = false;
     currentHUDHoverAmount = 0;
     currentHUDScrub = 0;
@@ -14460,6 +14466,7 @@ async function makeFrame({ data: { type, content } }) {
 
       content.pen?.events.forEach((data) => {
         penEventCount++;
+        if (data.device && data.device !== "robot") lastPenDevice = data.device;
         Object.assign(data, {
           device: data.device,
           hudButtonActive: currentHUDButtonActive, // Add global HUD button flag
@@ -14522,6 +14529,7 @@ async function makeFrame({ data: { type, content } }) {
               // TextButton so it reads as pressable before you commit.
               hover: () => {
                 currentHUDHovered = true;
+                if (backHint && backHint.leaving == null) backHint.leaving = performance.now() - backHint.since;
                 $api.needsPaint();
               },
               leave: () => {
@@ -14529,6 +14537,8 @@ async function makeFrame({ data: { type, content } }) {
                 $api.needsPaint();
               },
               down: () => {
+                if (backHint && backHint.leaving == null) backHint.leaving = performance.now() - backHint.since;
+                backHintUses += 1;
                 originalColor = currentHUDTextColor;
                 currentHUDScrub = 0;
                 currentHUDScrubReadyState = null;
@@ -17904,6 +17914,42 @@ async function makeFrame({ data: { type, content } }) {
           };
         } catch (err) {
           console.warn("Failed to generate author overlay:", err);
+        }
+      }
+
+      // 👈 The back fairy, on the recording-UI layer so tapes and
+      // screenshots never carry it and piece pixels stay untouched.
+      if (
+        backHint !== false && backHintUses < 3 && label && currentHUDTxt &&
+        piece !== "prompt" && $commonApi.slug !== "prompt" &&
+        hudAnimationState.visible && !hudAnimationState.qrFullscreen &&
+        !DEVICE_MODE && !TV_MODE && !globalThis.NOAUTH_MODE && !getPackMode() &&
+        currentHUDOffset && screen.width >= 120 && screen.height >= 80
+      ) {
+        const now = performance.now();
+        backHint ??= { since: now + 900, leaving: null }; // Let the piece land first.
+        const touch = lastPenDevice
+          ? lastPenDevice !== "mouse"
+          : /Mobi|Android|iPhone|iPad/i.test(globalThis.navigator?.userAgent || "");
+        const labelBox = {
+          x: currentHUDOffset.x + hudAnimationState.slideOffset.x,
+          y: currentHUDOffset.y + hudAnimationState.slideOffset.y,
+          w: Math.max(8, currentHUDLabelMeasuredWidth - currentHUDLeftPad),
+          h: Math.min(24, Math.max(8, currentHUDTextHeight || 10)),
+        };
+        const age = now - backHint.since;
+        let alive = true;
+        const fairy = $api.painting(screen.width, Math.min(screen.height, 90), ($) => {
+          $.unpan();
+          $.unmask();
+          alive = fairyHint($, labelBox, touch ? "tap to go back" : "click to go back", age, $api.text, backHint.leaving);
+        });
+        if (alive) {
+          if (age >= 0) $commonApi.recordingUI.add("backFairy", fairy, 0, 0);
+          $api.needsPaint();
+        } else {
+          backHint = false;
+          $api.needsPaint(); // One clean frame clears the layer.
         }
       }
 
