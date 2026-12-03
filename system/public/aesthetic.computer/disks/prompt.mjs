@@ -1653,7 +1653,10 @@ async function sketch($, text) {
   $.system.prompt.kidlispMode = true;
   let answered = false;
   try {
-    const res = await fetch(`/api/aesel-sketch?word=${encodeURIComponent(word)}&stream=1`);
+    // Signed in with a handle: a fresh drawing is stored as the maker's own.
+    let headers = {};
+    if ($.handle?.()) try { const token = await $.authorize(); if (token) headers = { Authorization: `Bearer ${token}` }; } catch {}
+    const res = await fetch(`/api/aesel-sketch?word=${encodeURIComponent(word)}&stream=1`, { headers });
     answered = res.ok;
     let result;
     if (res.headers.get("content-type")?.includes("json")) result = await res.json();

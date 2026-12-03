@@ -89,7 +89,19 @@ function throttled(source) {
 // Store a safe drawing as a $code and remember the outcome for the word.
 // Only a drawing or the model's own SKIP is final; a rejected or failed
 // attempt may try again later, inside the throttles.
-async function settle(db, word, { program, skip }) {
+// A signed-in maker owns a fresh drawing: it is stored under their handle, so
+// the prompt's own handled save finds it instead of minting a twin. Without a
+// handle (or if that save is refused) it is stored anonymously, as before.
+async function store(source, authorization) {
+  const post = (headers, handled) =>
+    storeKidlisp({ httpMethod: "POST", headers, body: JSON.stringify({ source, handled }) });
+  let stored = authorization ? await post({ authorization }, true) : null;
+  if (!(stored?.statusCode >= 200 && stored.statusCode < 300)) stored = await post({}, false);
+  const body = typeof stored.body === "string" ? JSON.parse(stored.body) : stored.body;
+  return body?.code || null;
+}
+
+async function settle(db, word, { program, skip }, authorization) {
   const sketches = db.collection(COLLECTION);
   // KidLisp reads colours as names or bare numbers; rgba(…) strings paint black.
   program = program?.replace(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/g, (_, r, g, b, a) =>
@@ -98,9 +110,7 @@ async function settle(db, word, { program, skip }) {
   let code = null;
   const source = `; ${word}\n${program}${glyphAction(word)}`;
   if (program && safe(program)) {
-    const stored = await storeKidlisp({ httpMethod: "POST", headers: {}, body: JSON.stringify({ source }) });
-    const body = typeof stored.body === "string" ? JSON.parse(stored.body) : stored.body;
-    code = body?.code || null;
+    code = await store(source, authorization);
   } else if (program) console.warn(`✏️ sketch rejected for "${word}" (${program.length} chars)`);
   if (code || skip) {
     try {
@@ -124,18 +134,18 @@ const note = (db, word, result) =>
     .catch((err) => console.warn("✏️ sketch log:", err.message));
 
 // Draw, store and log a word once, shared by everyone asking for it.
-function start(db, word, silent, old) {
+function start(db, word, silent, old, authorization) {
   return share(word, async (onText) => {
     let result = { skip: true };
     try {
       const drawn = await drawSketch(word, onText);
       await meter(drawn).catch(() => {});
-      result = drawn.skip && old ? old : await settle(db, word, drawn);
+      result = drawn.skip && old ? old : await settle(db, word, drawn, authorization);
       if (!result.code && old) result = old;
     } catch (err) {
       console.error("✏️ sketch failed:", err.message);
       if (old) result = old;
-      else if (silent) try { result = await settle(db, word, { program: silent }); } catch {}
+      else if (silent) try { result = await settle(db, word, { program: silent }, authorization); } catch {}
     }
     await note(db, word, result);
     return result;
@@ -184,6 +194,7 @@ export async function handler(event) {
     }
     if (cached?.skip) return answer({ skip: true });
 
+    const authorization = event.headers?.authorization || event.headers?.Authorization;
     const from =
       event.headers?.["x-forwarded-for"]?.split(",")[0]?.trim() || event.headers?.["client-ip"] || "unknown";
     // Someone else's drawing of this word in progress is joined, not counted.
@@ -192,10 +203,10 @@ export async function handler(event) {
       // The house's day of braincells spent stops fresh drawings until midnight UTC.
       if (throttled(from) || (await checkBudget(HOUSE)).exhausted) {
         // No budget for a fresh drawing: an old silent one still gets its tune.
-        return answer(old || (silent ? await settle(db, word, { program: silent }) : { skip: true }));
+        return answer(old || (silent ? await settle(db, word, { program: silent }, authorization) : { skip: true }));
       }
       hourCount += 1;
-      job = start(db, word, silent, old);
+      job = start(db, word, silent, old, authorization);
     }
 
     if (!query.stream) return respond(200, await job.promise);

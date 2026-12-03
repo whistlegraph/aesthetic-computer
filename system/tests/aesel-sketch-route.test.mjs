@@ -2,7 +2,7 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 
-const cache = new Map(), stored = [], logged = [];
+const cache = new Map(), stored = [], saves = [], logged = [];
 let generations = 0, feedUpdates = 0, finish;
 const sketches = {
   createIndex: async () => {}, findOne: async ({ word }) => cache.get(word),
@@ -12,8 +12,12 @@ mock.module("../backend/database.mjs", { exports: { connect: async () => ({
   db: { collection: name => name === "sketches" ? sketches : { updateOne: async () => {} } }, disconnect: async () => {},
 }) } });
 mock.module("../netlify/functions/store-kidlisp.mjs", { exports: { handler: async event => {
-  stored.push(JSON.parse(event.body).source);
-  return { body: JSON.stringify({ code: `code${stored.length}` }) };
+  const { source, handled } = JSON.parse(event.body);
+  saves.push({ handled, authorization: event.headers.authorization });
+  if (handled && event.headers.authorization !== "Bearer maker")
+    return { statusCode: 403, body: JSON.stringify({ error: "Claim a handle" }) };
+  stored.push(source);
+  return { statusCode: handled ? 201 : 200, body: JSON.stringify({ code: `code${stored.length}` }) };
 } } });
 mock.module("../netlify/functions/prompt-log.mjs", { exports: { logPrompt: async (_, entry) => logged.push(entry) } });
 mock.module("../backend/mime-feed-engine.mjs", { exports: { freshenFeed: () => feedUpdates++ } });
@@ -117,4 +121,18 @@ test("a word drawn the older way is drawn again once, and a word drawn this way 
   assert.equal(cache.get("old otter").v, 2);
   await handler(event("old otter", "redraw-source", ""));
   assert.equal(generations - before, 1);
+});
+
+test("a signed-in maker owns a fresh drawing, so the prompt's handled save adds no twin", async () => {
+  saves.length = 0;
+  const own = await handler({ ...event("owned otter", "maker-source", ""),
+    headers: { "client-ip": "maker-source", authorization: "Bearer maker" } });
+  assert.ok(JSON.parse(own.body).code);
+  assert.deepEqual(saves, [{ handled: true, authorization: "Bearer maker" }]);
+
+  saves.length = 0; // no handle yet: the drawing is still stored, anonymously
+  const fallback = await handler({ ...event("handleless otter", "maker-source", ""),
+    headers: { "client-ip": "maker-source", authorization: "Bearer nohandle" } });
+  assert.ok(JSON.parse(fallback.body).code);
+  assert.deepEqual(saves.map(save => save.handled), [true, false]);
 });
