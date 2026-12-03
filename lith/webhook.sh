@@ -26,6 +26,18 @@ fi
 
 cd "$REMOTE_DIR"
 
+# 🚩 A full deploy (lith/deploy.fish) has claimed lith: it resets, installs,
+# restarts and verifies this push itself, and its rollback point must not move
+# under it. Wait for it to finish (deploys take ~35 s; lith gives this script
+# 120 s), then carry on: a push it did not include still lands, and one it
+# did finds nothing to do.
+deploy_live() { find /run/ac-deploy -maxdepth 1 \( -name 'claim.*' -o -name 'notice.*' \) -mmin -15 2>/dev/null | grep -q .; }
+if deploy_live; then
+  log "a full deploy is in progress; waiting for it"
+  for _ in $(seq 1 100); do deploy_live || break; sleep 1; done
+  if deploy_live; then log "the full deploy is still running; leaving this push to it"; exit 0; fi
+fi
+
 # Record HEAD before pull
 OLD_HEAD=$(git rev-parse HEAD)
 OLD_BRANCH=$(git branch --show-current)

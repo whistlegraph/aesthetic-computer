@@ -104,6 +104,7 @@ end
 # decrypt to a tempfile we use for this run only.
 set DECRYPTED_KEY ""
 set DEPLOY_NOTICE ""
+set -g DEPLOY_CLAIM ""
 # ⏱️ When each badge stage began, for the deploy history (release-info.mjs deployHistory).
 set -g DEPLOY_STARTED (perl -MTime::HiRes=time -e 'printf "%d", time*1000')
 set -g DEPLOY_MARKS
@@ -113,6 +114,9 @@ end
 function cleanup_release --on-event fish_exit
     if string match -qr '^/run/ac-deploy/notice\.[a-zA-Z0-9]+$' -- "$DEPLOY_NOTICE"
         ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$DEPLOY_NOTICE' '$DEPLOY_NOTICE.subject'"
+    end
+    if string match -qr '^/run/ac-deploy/claim\.[a-zA-Z0-9]+$' -- "$DEPLOY_CLAIM"
+        ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$DEPLOY_CLAIM'"
     end
     if test -n "$DECRYPTED_KEY"; and test -f $DECRYPTED_KEY
         rm -f $DECRYPTED_KEY
@@ -202,6 +206,16 @@ if not ssh_ok $TARGET_HOST
 end
 
 echo -e "$GREEN-> Connected to $TARGET_HOST.$NC"
+
+# 🚩 Claim lith before anything moves. lith/webhook.sh (a GitHub push, up to a
+# minute after ours) waits while a claim or notice is live, so it no longer
+# resets the checkout and restarts lith in the middle of this deploy. The same
+# call notes what lith is on now, the rollback point (PREVIOUS_HEAD below),
+# and the last commit a full deploy shipped (.git/ac-deployed).
+set -l CLAIM_INFO (ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /run/ac-deploy && find /run/ac-deploy -name 'claim.*' -mmin +15 -delete && f=\$(mktemp /run/ac-deploy/claim.XXXXXXXX) && chmod 644 \"\$f\" && echo \"\$f\" && git -C $REMOTE_DIR rev-parse HEAD && (cat $REMOTE_DIR/.git/ac-deployed 2>/dev/null || echo none)")
+set DEPLOY_CLAIM $CLAIM_INFO[1]
+set -g HEAD_AT_CLAIM $CLAIM_INFO[2]
+set -g LAST_DEPLOYED $CLAIM_INFO[3]
 
 # Deploy from pushed git state only. This avoids production drift from local rsync overlays.
 echo -e "$GREEN-> Verifying origin/$TARGET_BRANCH...$NC"
@@ -323,7 +337,16 @@ source "$REPO_ROOT/toolchain/private-products-deploy.fish"
 prepare_private_products "$REPO_ROOT" "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "$REMOTE_DIR" node "$ORIGIN_HEAD" skip-unchanged; or exit 1
 
 echo -e "$GREEN-> Deploying branch $TARGET_BRANCH at $ORIGIN_HEAD...$NC"
-set PREVIOUS_HEAD (ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR && git rev-parse HEAD")
+# What lith was on when this deploy claimed it, unless a push had already
+# moved it to the incoming commit; then the last commit a full deploy shipped.
+set PREVIOUS_HEAD ""
+for candidate in "$HEAD_AT_CLAIM" "$LAST_DEPLOYED"
+    if string match -qr '^[a-f0-9]{40}$' -- "$candidate"; and test "$candidate" != "$ORIGIN_HEAD"
+        set PREVIOUS_HEAD $candidate
+        break
+    end
+end
+test -n "$PREVIOUS_HEAD"; or set PREVIOUS_HEAD (ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR && git rev-parse HEAD")
 if test -z "$PREVIOUS_HEAD"
     echo -e "$RED x Could not resolve the currently deployed commit.$NC"
     exit 1
@@ -632,11 +655,15 @@ end
 
 echo -e "$GREEN-> Done. lith deployed to $TARGET_HOST$NC"
 deploy_mark # live
+# One call: remember what a full deploy last shipped (the next one's fallback
+# rollback point) and add this deploy's stage times to the history.
+set -l HISTORY_LINE
 if test (count $DEPLOY_MARKS) -eq 6
-    node -e 'const [c, s, t0, ...m] = process.argv.slice(1); const n = m.map(Number); console.log(JSON.stringify({ at: new Date().toISOString(), commit: c.slice(0, 10), subject: s.slice(0, 150), stages: n.slice(1).map((x, i) => x - n[i]), total: n[n.length - 1] - Number(t0) }))' \
-        "$ORIGIN_HEAD" (git -C "$REPO_ROOT" show -s --format=%s "$ORIGIN_HEAD") $DEPLOY_STARTED $DEPLOY_MARKS \
-        | ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /var/lib/ac-deploy && cd /var/lib/ac-deploy && cat >> history.jsonl && tail -n 50 history.jsonl > history.tmp && mv history.tmp history.jsonl"
+    set HISTORY_LINE (node -e 'const [c, s, t0, ...m] = process.argv.slice(1); const n = m.map(Number); console.log(JSON.stringify({ at: new Date().toISOString(), commit: c.slice(0, 10), subject: s.slice(0, 150), stages: n.slice(1).map((x, i) => x - n[i]), total: n[n.length - 1] - Number(t0) }))' \
+        "$ORIGIN_HEAD" (git -C "$REPO_ROOT" show -s --format=%s "$ORIGIN_HEAD") $DEPLOY_STARTED $DEPLOY_MARKS)
 end
+printf '%s\n' $HISTORY_LINE | ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" \
+    "echo $ORIGIN_HEAD > $REMOTE_DIR/.git/ac-deployed && install -d -m 755 /var/lib/ac-deploy && cd /var/lib/ac-deploy && grep -h . >> history.jsonl; tail -n 50 history.jsonl > history.tmp && mv history.tmp history.jsonl"
 
 # Mirror slab/menuband/ to its standalone GitHub repo. Runs after a
 # successful site deploy so the mirror's release pace matches what's
