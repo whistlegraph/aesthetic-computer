@@ -185,8 +185,15 @@ export class McpTools {
     await this.load();
     if (!this.routes.size) return [];
     const servers = [...new Set([...this.routes.values()].map((route) => route.server.name))];
+    const discovery = [
+      `Discover tools for live data on these servers: ${servers.join(", ")}.`,
+      "Check the relevant server before concluding a lookup is unavailable. Use {server} to list its tools or {tool} for an exact schema.",
+    ];
+    if (this.routes.has("mcp__analytics__braincells_report")) {
+      discovery.push("Braincells are Aesthetic Computer credits. For an @handle's balance, call analytics__braincells_report via mcp_call and read the matching topHolders entry. An unlisted handle has an unknown balance.");
+    }
     return [
-      { name: "mcp_tools", description: `List the person's MCP tools (servers: ${servers.join(", ")}). With {server}, only that server's tools; with {tool}, that tool's full input schema. Call before mcp_call when unsure of a tool's arguments.`,
+      { name: "mcp_tools", description: discovery.join(" "),
         input_schema: { type: "object", properties: { server: { type: "string" }, tool: { type: "string" } } } },
       { name: "mcp_call", description: "Call one of the person's MCP tools by its name from mcp_tools (e.g. frame__frame) with its arguments.",
         input_schema: { type: "object", properties: { tool: { type: "string" }, arguments: { type: "object" } }, required: ["tool"] } },

@@ -95,6 +95,17 @@ test("pro on the aesthetic provider carries the OpenRouter bridge's workspace lo
   assert.equal(piece.extensions, null);
 });
 
+test("MCP discovery names the Braincell balance report only on seats that provide it", async () => {
+  const client = new McpTools(".");
+  client.ready = Promise.resolve(client);
+  const route = { server: { name: "analytics" }, tool: "braincells_report" };
+  client.routes.set("mcp__analytics__other", { ...route, tool: "other" });
+  const discovery = async () => (await client.tools()).find(tool => tool.name === "mcp_tools").description;
+  assert.doesNotMatch(await discovery(), /braincells_report/);
+  client.routes.set("mcp__analytics__braincells_report", route);
+  assert.match(await discovery(), /analytics__braincells_report via mcp_call.*topHolders/);
+});
+
 test("a braincell refusal reaches the interface whole and flagged", async () => {
   for (const status of [402, 429]) {
     const message = status === 402 ? "Out of braincells — buy more from the braincell meter in Aesel, or switch provider with /provider." : "That is today's limit.";
