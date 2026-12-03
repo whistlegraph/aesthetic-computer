@@ -42,7 +42,7 @@
 // clean clone (see cleanVault); deploy.fish is always told DEPLOY_BRANCH=main, which makes this
 // safe from a worktree or a feature branch. Afterwards it compares the bytes
 // production serves against the commit it shipped.
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -217,20 +217,20 @@ async function verifyCriticalPath(sha) {
 async function verify(sha) {
   const get = (path) => production(path);
   let ok = true;
-  const served = (await get("/.commit-ref")).trim();
-  if (served === sha) say("✓", `serving ${sha.slice(0, 10)}`);
-  else { ok = false; say("✕", `serving ${served.slice(0, 10) || "nothing"}, expected ${sha.slice(0, 10)}`); }
   const vault = process.env.AC_PRODUCTS_VAULT || workspace(ROOT).vault;
   const remote = process.env.AC_PRODUCTS_VAULT ? "origin" : vaultUpstream(vault);
   const expectedProducts = process.env.AC_PRODUCTS_REVISION
     || (execFileSync("git", ["-C", vault, "fetch", "-q", remote, "main"]), execFileSync("git", ["-C", vault, "rev-parse", `${remote}/main`], { encoding: "utf8" }).trim());
-  const products = (await get("/.products-ref")).trim();
-  if (products === expectedProducts) say("✓", `products ${products.slice(0, 10)}`);
-  else { ok = false; say("✕", `products ${products.slice(0, 10)}, expected ${expectedProducts.slice(0, 10)}`); }
+  const want = JSON.parse(git("show", `${sha}:aesel/package.json`)).version;
+  // ⏩ The four reads at once; said in order.
+  const [served, products, aesel] = await Promise.all([get("/.commit-ref"), get("/.products-ref"), get("/aesel.json")]);
+  if (served.trim() === sha) say("✓", `serving ${sha.slice(0, 10)}`);
+  else { ok = false; say("✕", `serving ${served.trim().slice(0, 10) || "nothing"}, expected ${sha.slice(0, 10)}`); }
+  if (products.trim() === expectedProducts) say("✓", `products ${products.trim().slice(0, 10)}`);
+  else { ok = false; say("✕", `products ${products.trim().slice(0, 10)}, expected ${expectedProducts.slice(0, 10)}`); }
   if (!(await verifyCriticalPath(sha))) ok = false;
   // Aesel ships separately (`ac-deploy aesel`); here it is only reported.
-  const want = JSON.parse(git("show", `${sha}:aesel/package.json`)).version;
-  const have = JSON.parse(await get("/aesel.json")).version;
+  const have = JSON.parse(aesel).version;
   say("·", have === want ? `Aesel ${have}` : `Aesel ${have} served · main has ${want} · release it with ac-deploy aesel`);
   return ok;
 }
@@ -248,6 +248,23 @@ async function verifyAesel(sha) {
   if (sum === manifest.sha256 && tarball.length === manifest.bytes) say("✓", `${manifest.tarball} ${(tarball.length / 1024).toFixed(0)} KB · sha256 matches`);
   else { ok = false; say("✕", `${manifest.tarball} does not match its manifest`); }
   return ok;
+}
+
+// ⏩ The SSH connection deploy.fish's every call rides (its ControlPath), opened
+// now in the background so its handshake (~1.2 s) is done by the time the
+// deploy needs it. Only with the vault's plaintext key; deploy.fish opens it
+// itself otherwise, and closes it when it is done.
+function openLithConnection() {
+  const key = join(ROOT, "aesthetic-computer-vault/home/.ssh/id_rsa");
+  if (!existsSync(key)) return;
+  const host = process.env.LITH_HOST || "lith.aesthetic.computer";
+  try {
+    const child = spawn("ssh", ["-i", key, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10",
+      "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/acd-%C", "-o", "ControlPersist=120", "-fN", `root@${host}`],
+      { stdio: "ignore", detached: true });
+    child.on("error", () => {});
+    child.unref();
+  } catch {}
 }
 
 // The same key deploy.fish uses: the vault's plaintext copy, or its GPG copy
@@ -546,12 +563,16 @@ whoami();
 if (waiting) await follow();
 const pushMain = process.argv.includes("--push");
 if (pushMain && (!raxOnly || verifyOnly)) fail("--push is for ac-deploy rax --push");
-let sha;
+let sha, earlyVault = null;
+const fullDeploy = !verifyOnly && !raxOnly && !aeselOnly && !productsOnly;
+if (fullDeploy) openLithConnection();
 if (pushMain) {
   sha = git("rev-parse", "refs/heads/main");
 } else {
-  try { git("fetch", "-q", "origin", "main"); }
-  catch { fail("could not fetch main from the knot with this checkout's credentials"); }
+  // ⏩ The knot fetch runs in its own process while the vault is checked here.
+  const fetching = promisify(execFile)("git", ["-C", ROOT, "fetch", "-q", "origin", "main"]);
+  if (fullDeploy) earlyVault = cleanVault();
+  try { await fetching; } catch { fail("could not fetch main from the knot with this checkout's credentials"); }
   sha = git("rev-parse", "FETCH_HEAD");
 }
 if (waiting) {
@@ -599,7 +620,7 @@ if (productsOnly) {
 }
 
 if (!verifyOnly) {
-  process.env.AC_PRODUCTS_REVISION = await cleanVault();
+  process.env.AC_PRODUCTS_REVISION = await (earlyVault || cleanVault());
   const ahead = git("rev-list", "--count", "origin/main..main");
   if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — push first; production only serves what the knot has`);
   say("→", `deploying ${sha.slice(0, 10)} to lith`);

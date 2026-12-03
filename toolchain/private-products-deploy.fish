@@ -19,7 +19,7 @@ function prepare_private_products --argument-names root key host remote node_bin
     # The same vault revision through the same manifest and installer is
     # already installed: the products step has nothing to do (`true` stands
     # in for every install, including a rollback's).
-    set -l rules (cat "$local_stage/private-products.json" "$local_stage/private-products.mjs" | shasum -a 256 | cut -c1-64)
+    set -l rules (command cat "$local_stage/private-products.json" "$local_stage/private-products.mjs" | shasum -a 256 | cut -c1-64)
     # Each stage stays behind as a rollback snapshot. Keep the host under its
     # 95% disk limit: drop all but the newest few (as slab/bin/ac-deploy
     # does), then refuse when the disk is still that full.

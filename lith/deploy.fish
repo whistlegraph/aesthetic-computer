@@ -466,7 +466,7 @@ if test "$DEPLOY_LEGACY" != 1; and test -z "$RAX_RELEASE_RESET"
         bash_export CF_EMAIL "$cf_email"
         bash_export CF_KEY "$cf_key"
         bash_export CF_TOKEN "$cf_token"
-        cat $REPO_ROOT/lith/release.sh
+        command cat $REPO_ROOT/lith/release.sh
     end | ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "bash -s"
     set -l release_status $pipestatus[-1]
     if test $release_status -ne 0
