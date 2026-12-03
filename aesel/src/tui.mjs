@@ -324,19 +324,24 @@ if (!pro && initialPiece && desktopRestored?.pieceVersion !== undefined && deskt
     desktopRestoreError = `Saved piece version was not restored: ${error.message}`;
   }
 }
-// The front page: the score of the folder the session opened in (the repo's
-// root SCORE.md in the monorepo), else aesel's own, else the bundled copy. Shown under the letterhead on a fresh
-// thread; AESEL_SCORE=0 turns it off.
-const scoreText = (() => {
-  if (process.env.AESEL_SCORE === "0") return "";
+// The score of the folder the session opened in (the repo's root SCORE.md in
+// the monorepo), else aesel's own, else the bundled copy. It rides the status
+// line as a page icon beside the folder; a click opens the file. The old front
+// page under the letterhead is still there with AESEL_SCORE=page, and
+// AESEL_SCORE=0 turns the score off entirely.
+const scoreFile = (() => {
+  if (process.env.AESEL_SCORE === "0") return { path: "", text: "" };
   for (const file of [path.join(cwd, "SCORE.md"), path.join(cwd, "aesel/SCORE.md"), path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "context/score.md")]) {
-    try { return readFileSync(file, "utf8").replace(/^<!--[\s\S]*?-->\s*/, "").trim(); } catch {}
+    try { return { path: file, text: readFileSync(file, "utf8").replace(/^<!--[\s\S]*?-->\s*/, "").trim() }; } catch {}
   }
-  return "";
+  return { path: "", text: "" };
 })();
+const scoreText = process.env.AESEL_SCORE === "page" ? scoreFile.text : "";
 const state = {
   aeselVersion,
   score: scoreText,
+  scorePath: scoreFile.path,
+  scoreSource: scoreFile.text,
   medium: currentArtifact?.kind || 'piece',
   workspace: cwd,
   mode: "remote",
@@ -1074,6 +1079,26 @@ function startDance() {
   if (!danceTimer) danceTick();
 }
 
+// An unanswered ask: on the newest reply, while nothing is running, its marker
+// beats at the shared half-second for a minute, then rests. A new line typed
+// or a new turn ends it.
+let askTimer = null;
+const askSeen = new WeakMap();
+function askWaiting() {
+  if (closing || state.busy || !pro) return null;
+  const last = state.entries.at(-1);
+  if (!last || last.kind !== "assistant" || !/^\s*ask:\s*\S/im.test(last.text || "")) return null;
+  if (!askSeen.has(last)) askSeen.set(last, Date.now());
+  return Date.now() - askSeen.get(last) < 60000 ? last : null;
+}
+function askTick() {
+  clearTimeout(askTimer); askTimer = null;
+  const waiting = askWaiting();
+  const phase = waiting ? 1 + (Math.floor(Date.now() / 500) % 2) : 0;
+  if (waiting) { askTimer = setTimeout(askTick, 500 - (Date.now() % 500)); askTimer.unref?.(); }
+  if (state.askPulse !== phase) { state.askPulse = phase; redraw(); }
+}
+
 let bindingSnapshot={revision:'',bindings:[]},bindingSnapshotKey='';
 // The tab's title, set here rather than by the shell, so it names the tool,
 // the place and the provider — and says when the machine has the floor.
@@ -1087,6 +1112,7 @@ function retitle() {
   process.stdout.write(`\x1b]0;${title}\x07`);
 }
 function redraw(immediate = false) {
+  if (!askTimer && askWaiting()) askTick();
   if (processingInput) { inputRedraw = Math.max(inputRedraw, immediate ? 2 : 1); return; }
   // Provider metadata also belongs to the title screen, before its first frame.
   if (process.env.AESEL_DESKTOP && !closing) {
@@ -2409,6 +2435,9 @@ function refreshAccount(announce = false) {
   if(coloredAccount!==state.account){
     coloredAccount=state.account;const account=state.account;
     state.handleColors=account.startsWith('@')?handleCharacterColors(account):null;
+    state.profileInfo=null;
+    // The latest mood, for the hover card on the handle. Quiet on failure.
+    if(account.startsWith('@'))fetch(`https://aesthetic.computer/api/profile/${encodeURIComponent(account)}`).then(r=>r.ok?r.json():null).then(info=>{if(info?.mood?.mood&&state.account===account){state.profileInfo={mood:{text:String(info.mood.mood).slice(0,240),when:info.mood.when}};redraw();}}).catch(()=>{});
     if(account.startsWith('@'))fetchHandleColors(account).then(colors=>{if(state.account===account){state.handleColors=colors;slabSession.identity(session.handle,colors);redraw();}}).catch(()=>{});
   }
   const nextBroadcastOwner=session.read()?.user?.sub || '';
@@ -2982,13 +3011,26 @@ async function submitInput(submittedText, submittedMessages = null) {
     // explain, /less steps down toward the one-line signal.
     if (command === "/more" || command === "/less") {
       const before = getDetail();
+      // A reply you widen or narrow by hand is left as you set it.
+      state.detailPin = state.entries.findLast((entry) => entry.kind === "assistant") || null;
       setDetail(stepDetail(before, command === "/more" ? "more" : "less"));
-      flash(getDetail() === before ? `already at ${before}` : `replies at ${getDetail()}`);
+      flash(getDetail() === before ? (command === "/more" ? "showing the whole reply" : `already at ${before}`) : `replies at ${getDetail()}`);
       return redraw();
     }
     if (command === "/energy" || command === "/power") {
       addEntry("notice", energyReport(state.energy, state.model || model).join("\n"));
       return redraw();
+    }
+    // The model resummarizes its last reply into the room the window has: the
+    // decision first, its options beneath, nothing that needs scrolling.
+    if (command === "/fit") {
+      const last = state.entries.findLast((entry) => entry.kind === "assistant");
+      if (!last) { flash("nothing to fit yet"); return redraw(); }
+      if (state.busy) { flash("wait for the reply to finish"); return redraw(); }
+      const rowsFree = Math.max(3, Number(state.fitRoom) || (process.stdout.rows || 24) - 12);
+      const columns = Math.max(24, (process.stdout.columns || 80) - 4);
+      state.detailPin = null;
+      return void submitInput(`Rewrite your last reply to fit a ${columns}-column window in at most ${rowsFree} rows, with no scrolling. Lead with the decision or what you need, put the choices on the ask:/options: lines, keep only the facts that change the choice, and fold the rest into <explain>. Do not repeat any work or call tools.`);
     }
     if (command === "/latest") { state.scrollOffset = 0; return redraw(); }
     if (command === "/clear") {
@@ -3081,7 +3123,7 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /mouse [on|off] · /layout · /inbox · /mode · /backend [id] · /login · /logout · /whoami · /handle [name] · /more · /less · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          ? "/ask [on|off] · /provider · /model [name] · /mouse [on|off] · /layout · /inbox · /mode · /backend [id] · /login · /logout · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
           : "/about · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /agents · /mode · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
@@ -3775,6 +3817,7 @@ function decodeKeys(buffer) {
         if (mouse.click && action === "workspace") openWorkspace();
         if (mouse.click && action === "update") { void submitInput("/update"); return; }
         if (mouse.click && (action === "model" || action === "provider")) { if (pro) openDropdown(); else openSettings(); }
+        if (mouse.click && action === "score" && state.scorePath) openOutside(state.scorePath, "the score");
         if (mouse.click && action === "media" && state.media) openOutside(state.media.path, state.media.name);
         if (mouse.contextClick && action === "media") openMediaDropdown();
         if (mouse.click && action === "dismiss") closeDropdown();

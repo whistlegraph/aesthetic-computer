@@ -1,5 +1,6 @@
 import {requestFeedback} from "./request-feedback.mjs";
 import {syntaxSpans,syntaxLine} from "./syntax.mjs";
+import {toolTrail} from "./turn-activity.mjs";
 import {drawerOptions,drawerIndex} from "./provider-picker.mjs";
 // render.mjs — one frame of the aesel interface.
 //
@@ -329,10 +330,21 @@ function surfacePaint(role, value, background, inks = palette) {
   return `${exact(rgb)}${/\bbold\b/.test(role) ? '\x1b[1m' : ''}${value}\x1b[22m`;
 }
 
-// Code's fixed charcoal stays independent of the status-tinted page. Each
-// token restores that background after SGR resets, including padded columns.
+// Code stands on its own deep ink-violet ground, a step darker than the page
+// and cooler than the old charcoal, so a block reads as a block and still
+// belongs to the purple. Its inks are fixed for that ground and checked for
+// contrast on it: keywords pink, strings green, numbers and values orange,
+// calls blue, properties lilac, brackets dim, comments muted.
+const CODE_BG = [24, 19, 38];
+const CODE_INKS = {
+  text: [236, 230, 248], prompt: [255, 121, 198], status: [140, 240, 160], highlight: [255, 170, 90],
+  soft: [200, 186, 240], call: [130, 200, 255], prop: [190, 160, 250], punct: [140, 128, 175],
+  muted: [124, 114, 156], error: palette.error,
+};
+const codeBackground = () => bg(CODE_BG);
 function codePaint(role, value) {
-  return `\x1b[48;5;234m${surfacePaint(role,value,[28,28,28])}`;
+  const italic = role === "muted" ? "\x1b[3m" : "";
+  return `${codeBackground()}${italic}${surfacePaint(role, value, CODE_BG, CODE_INKS)}${italic ? "\x1b[23m" : ""}`;
 }
 
 // Make a painted row exactly `width` columns: pad it short, clip it long, and
@@ -610,7 +622,7 @@ function planAge(ms) {
 // Content, layout and appearance are part of the key; streamed edits miss it.
 const entryCache = new Map();
 function entryLines(entry, width, useColor, gutter = "wide") {
-  const key = JSON.stringify([entry.kind, entry.text, entry.from, entry.wave, width, useColor, gutter, TYPED_STYLE, CORNERS, LIGHT, DETAIL, pageBackground]);
+  const key = JSON.stringify([entry.kind, entry.text, entry.from, entry.wave, width, useColor, gutter, TYPED_STYLE, CORNERS, LIGHT, entry.detail || DETAIL, entry.fold || 0, entry.caret || 0, entry.pulse || 0, pageBackground]);
   if (entryCache.has(key)) {
     const rows = entryCache.get(key);
     entryCache.delete(key); entryCache.set(key, rows);
@@ -652,7 +664,7 @@ function drawEntryLines(entry, width, useColor, gutter = "wide") {
   // An inbox line leads with who sent it — `↓ host:name · text` — so the
   // sender is read before the request, the way the model reads the stamp.
   const bodyTone = BODY_TONES[entry.kind] || "text";
-  const text = cleanText(entry.kind === "inbox" && entry.from ? `${entry.from} · ${entry.text}` : entry.kind === "assistant" ? shapeReply(entry.text) : entry.text)
+  const text = cleanText(entry.kind === "inbox" && entry.from ? `${entry.from} · ${entry.text}` : entry.kind === "assistant" ? shapeReply(entry.text, entry.detail || DETAIL, entry.pulse || 0) : entry.text)
     .replace(/[\t ]+$/gm, "").replace(/^\n+|\n+$/g, "");
   if (entry.kind === "typed" && entry.wave !== undefined && useColor) {
     // The shimmer: the words in the page's ink with a spark of the prompt's
@@ -681,7 +693,7 @@ function drawEntryLines(entry, width, useColor, gutter = "wide") {
     // cell behind every row, the syntax colours on top — so a block reads as
     // a block and not as more prose.
     const codeGround=useColor&&(fenced||entry.kind==='command'||entry.kind==='change');
-    const onGround=(line)=>codeGround?`\x1b[48;5;234m${fit(line,Math.max(1,width-prefix.length))}\x1b[49m`:line;
+    const onGround=(line)=>codeGround?`${codeBackground()}${fit(line,Math.max(1,width-prefix.length))}\x1b[49m`:line;
     if(!fenced&&entry.kind==='assistant'&&part.includes('|')&&splitTables(part).some(p=>p.table)){
       const room=Math.max(1,width-prefix.length);
       for(const piece of splitTables(part.replace(/^\n|\n$/g,'')))rows.push(...(piece.table?tableRows(piece.text,room,useColor):outputRows(piece.text,room,useColor,bodyTone,false,true)));
@@ -697,14 +709,20 @@ function drawEntryLines(entry, width, useColor, gutter = "wide") {
         if(used+w>Math.max(1,width-5)&&used){rows.push(onGround(syntaxLine(code,spans,start,offset,(tone,value)=>useColor?codePaint(tone,value):value)));start=offset;used=0;}
         offset+=ch.length;used+=w;
       }
-      rows.push(onGround(syntaxLine(code,spans,start,offset,(tone,value)=>useColor?codePaint(tone,value):value)));offset++;
+      // Code still arriving ends in a block that blinks on the shared clock.
+      const caret=entry.caret&&part===parts[parts.length-1]&&offset+1>=code.length?(entry.caret===1?codePaint("prompt","▌"):codePaint("text"," ")):"";
+      rows.push(onGround(syntaxLine(code,spans,start,offset,(tone,value)=>useColor?codePaint(tone,value):value)+(useColor?caret:"")));offset++;
     }
   }
   // A typed line in pro is set the way the layout says: outlined, bubbled,
   // or plain on the page.
   if (typed) return TYPED_STYLE === "bubble" ? cloudRows(rows, width, TYPED_TINT) : TYPED_STYLE === "outline" ? outlineRows(rows, width) : rows;
   if(entry.kind === "notice" && /^Desktop (thread restored|restart|update)/.test(text)) return rows.map(line=>" ".repeat(Math.max(0,Math.floor((width-textWidth(line))/2)))+line);
-  return rows.map((line,index)=>`${paint(useColor,tone,index===0?prefix:continuation)}${line}`);
+  const lead=(line,index)=>`${paint(useColor,tone,index===0?prefix:continuation)}${line}`;
+  // A reply too tall for the window shows its first page and says what is folded.
+  if(entry.fold&&entry.kind==='assistant'&&rows.length>entry.fold)
+    return [...rows.slice(0,entry.fold).map(lead),`${continuation}${paint(useColor,'muted',clipText(`▸ ${rows.length-entry.fold} more lines · /more · /fit rewrites it shorter`,Math.max(8,width-prefix.length)))}`];
+  return rows.map(lead);
 }
 
 function statusTone(status) {
@@ -1145,12 +1163,51 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
         const working = pro && state.busy ? grouped.reduce((found, entry, index) => (entry.kind === "user" ? index : found), -1) : -1;
         // Work backward only as far as the viewport needs. Reflowing invisible
         // history on every resize blocks input and animation on long threads.
+        // Scrolling should be rare: the newest reply is set at the fullest
+        // level that fits the window, stepping down toward the signal line as
+        // the room shrinks. A reply you widened with /more or /less is left
+        // as you asked, and an unshaped reply has nothing to fold.
+        const fitIndex = grouped.findLastIndex((entry) => entry.kind === "assistant");
+        let fitDetail = "", fitFold = 0;
+        if (pro && fitIndex >= 0 && grouped[fitIndex] !== state.detailPin) {
+          const reply = grouped[fitIndex];
+          const feedReserve = state.busy ? Math.min(4, Math.max(1, Math.floor(height / 6))) : 0;
+          let after = 0;
+          for (let i = fitIndex + 1; i < grouped.length; i += 1) after += entryLines(grouped[i], contentWidth, useColor, "narrow").length;
+          // What you asked stays on screen above the answer.
+          const asked = grouped[fitIndex - 1]?.kind === "user"
+            ? entryLines({ ...grouped[fitIndex - 1], kind: "typed" }, contentWidth, useColor, "narrow").length : 0;
+          const room = transcriptRows - feedReserve - after - asked - 1;
+          if (SHAPED.test(reply.text || "")) {
+            const levels = utilitext.LEVELS;
+            for (let at = levels.indexOf(DETAIL); at >= 0; at -= 1) {
+              fitDetail = levels[at];
+              if (entryLines({ ...reply, detail: fitDetail }, contentWidth, useColor, "narrow").length <= room) break;
+            }
+            if (fitDetail === DETAIL) fitDetail = "";
+          }
+          // Still taller than the room — a long plain reply, or a shaped one
+          // at its signal — shows its first page and says how much is folded.
+          // Not while it streams: the tail is what you are watching then.
+          const rows = entryLines({ ...reply, ...(fitDetail ? { detail: fitDetail } : {}) }, contentWidth, useColor, "narrow").length;
+          if (!state.busy && room >= 4 && rows > room) fitFold = room - 1;
+          // What /fit asks the model to write the answer into.
+          state.fitRoom = fitFold ? room - 2 : 0;
+        }
+        // An unclosed code fence in the reply still streaming: its last row
+        // wears a caret that blinks twice a second.
+        const streamText = fitIndex >= 0 ? grouped[fitIndex].text || "" : "";
+        const streamCaret = pro && state.busy && fitIndex === grouped.length - 1 && (streamText.match(/^[ \t]*```/gm) || []).length % 2 === 1
+          ? 1 + (Math.floor((state.mascotMs || 0) / 500) % 2) : 0;
+        // A question waiting for you breathes its marker, ● then ○, until it
+        // is answered. The tick that drives it lives in the shell.
+        const askPulse = pro && !state.busy && state.askPulse && fitIndex >= 0 && fitIndex === grouped.length - 1 && /^\s*ask:\s*\S/im.test(streamText) ? state.askPulse : 0;
         const chunks=[];
         let covered=0;
         const needed=transcriptRows+Math.max(0,state.scrollOffset||0);
         let index=grouped.length-1;
         for(;index>=0&&covered<needed;index--){
-          const entry=grouped[index];
+          const entry=index===fitIndex&&(fitDetail||fitFold||streamCaret||askPulse)?{...grouped[index],...(fitDetail?{detail:fitDetail}:{}),...(fitFold?{fold:fitFold}:{}),...(streamCaret?{caret:streamCaret}:{}),...(askPulse?{pulse:askPulse}:{})}:grouped[index];
           const lines = entryLines(pro && entry.kind === "user" ? { ...entry, kind: "typed", ...(index === working ? { wave: Math.floor((state.mascotMs || 0) / 120) } : {}) } : entry, contentWidth, useColor, pro ? "narrow" : "wide");
           // A cloud's rows are not ruled; the flag rides along with the row.
           if (pro && (entry.kind === "assistant" || entry.kind === "user")) for (const line of lines) unruled.add(line);
@@ -1169,7 +1226,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   const now = Date.now();
   const feed = state.turnActivity?.feed || [];
   const running = feed.filter(item => item.status === 'running').length;
-  const provisional = !state.about && !state.settings && state.busy
+  const provisional = !pro && !state.about && !state.settings && state.busy
     ? feed.slice(-feedSize).map((item, index, shown) => {
         const mark = item.status === 'failed' ? '!' : item.status === 'done' ? '·' : '›';
         const tone = item.status === 'failed' ? 'error' : item.status === 'done' ? 'muted' : 'inbox';
@@ -1277,7 +1334,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     // Conversation, composer and footer share the terminal's ground. Slab
     // already owns its light/dark and working/idle colors.
     const trayRows = shape.bottom.map((name) => name === "bar" ? bar : rows[name]?.() ?? "");
-    return paintUpdate(paintDropdown([...shown, ...trayRows].slice(0, height), state, width, height, useColor, shape), state, width, height - shape.bottom.length, useColor)
+    return paintUpdate(paintTipCard(paintScoreCard(paintDropdown([...shown, ...trayRows].slice(0, height), state, width, height, useColor, shape), state, width, height, useColor, shape), state, width, height, useColor, shape), state, width, height - shape.bottom.length, useColor)
       .map((line) => `${ground}${fit(line, width)}${reset}`)
       .join("\n");
   }
@@ -1322,6 +1379,15 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     : state.hover === "profile" ? " Open profile in browser · click"
     : state.hover === "aesel" ? " Open aesthetic.computer/aesel · click"
     : state.hover === "workspace" ? " Open the folder · click"
+    : state.hover === "score" ? " Open the score · click"
+    : state.hover === "model" ? " Choose the model · click"
+    : state.hover === "provider" ? " Choose the provider · click"
+    : state.hover === "media" ? " Open this file · click · right-click for more"
+    : state.hover === "printer" ? " Make a printer from this · click"
+    : state.hover === "spend" ? ` ${spendHelp(state)}`
+    : state.hover === "braincells" ? ` ${Math.max(0, Math.round(state.braincells ?? 0)).toLocaleString("en-US")} braincells left · what the ac provider spends`
+    : state.hover === "usage" ? " Codex usage in the current windows · resets on its own"
+    : state.hover === "activity" ? " Working · ctrl-c interrupts"
     : state.busy
     ? ` ${requestFeedback(state)}`
     : proLayout(state) ? " /help \u00b7 /inbox \u00b7 /mode \u00b7 /ask \u00b7 ctrl-c quit"
@@ -1468,6 +1534,140 @@ function paintUpdate(rows, state, width, area, useColor) {
   return out;
 }
 
+// The score, abridged: its title, its first line, then its section headings.
+// Shown above the page icon while the pointer is on it; it takes no clicks.
+export function scoreBrief(source, room, rowsMax) {
+  const lines = String(source || "").split("\n");
+  const first = lines.findIndex((line) => /^\s{0,3}#\s+\S/.test(line));
+  const title = first >= 0 ? lines[first].replace(/^\s{0,3}#\s+/, "").trim() : "Score";
+  const body = unwrapParagraphs((first >= 0 ? lines.slice(first + 1) : lines).join("\n"));
+  const summary = body.split(/\n\s*\n/).map((part) => part.trim()).find((part) => part && !/^#{1,6}\s/.test(part) && !/^```/.test(part)) || "";
+  const sections = body.split("\n").filter((line) => /^\s{0,3}#{2,3}\s+\S/.test(line)).map((line) => line.replace(/^\s{0,3}#{2,3}\s+/, "").replace(/[*`_]/g, "").trim());
+  const out = [{ text: title, tone: "highlight" }];
+  if (summary && rowsMax >= 5) {
+    const wrapped = wrapText(summary.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1"), room);
+    const kept = wrapped.slice(0, 2);
+    if (wrapped.length > 2) kept[1] = clipText(`${kept[1]} …`, room);
+    out.push(...kept.map((text) => ({ text, tone: "soft" })));
+  }
+  const left = rowsMax - out.length;
+  const shown = sections.slice(0, Math.max(0, sections.length > left ? left - 1 : left));
+  out.push(...shown.map((text) => ({ text: `· ${clipText(text, room - 2)}`, tone: "text" })));
+  if (shown.length < sections.length) out.push({ text: `+ ${sections.length - shown.length} more · click opens`, tone: "muted" });
+  return out.slice(0, rowsMax);
+}
+
+// What each fact on the bottom bar is, said in a line when the pointer rests
+// on it. The model and provider say what they open; the meters say the number.
+export function statusTip(state, name) {
+  const n = (value) => Math.max(0, Math.round(Number(value) || 0)).toLocaleString("en-US");
+  switch (name) {
+    case "profile": return state.account?.startsWith("@") ? `${state.account} · open your profile` : "";
+    case "workspace": return "the folder this session works in · click to open";
+    case "media": return state.media ? `${state.media.name} · click to open · it stays beside the folder` : "";
+    case "model": return "the model answering · click to change it";
+    case "provider": return "the provider behind the model · click to change it";
+    case "printer": return "make a printer from this · click";
+    case "spend": return spendHelp(state);
+    case "braincells": return `${n(state.braincells)} braincells · what the ac provider spends, one per call`;
+    case "usage": return "Codex usage in its current windows · resets on its own";
+    case "activity": return state.busy ? "working · ctrl-c interrupts" : "";
+    default: return "";
+  }
+}
+
+// One card standing on a fact of the status line: rows of {text, tone}, set
+// above the fact, in the bar's own colour. Every hover card goes through here.
+function standCard(rows, state, width, height, useColor, shape, spanName, brief, boxWidth) {
+  const bottom = shape.bottom || ["gap", "bar", "gap", "status"];
+  const statusRow = bottom.lastIndexOf("status");
+  const anchor = height - bottom.length + (statusRow >= 0 ? statusRow : Math.max(0, bottom.lastIndexOf("bar")));
+  const span = proStatus(state, width, false, shape).spans.find((s) => s.name === spanName);
+  if (!span || !brief.length || anchor < 1) return rows;
+  const shown = brief.slice(0, Math.max(1, anchor));
+  const top = anchor - shown.length;
+  const x = Math.max(0, Math.min(span.x, width - boxWidth - 1));
+  const light = state.tray === "light";
+  const ground = light ? [232, 232, 236] : state.tray === "dark" ? [28, 28, 32] : shape.bar || [95, 70, 135];
+  const inks = light
+    ? { text: [30, 28, 36], soft: [96, 90, 110], muted: [120, 114, 132], highlight: [200, 30, 100], error: [190, 30, 50], inbox: [30, 90, 190] }
+    : { text: [242, 238, 250], soft: [196, 184, 220], muted: [160, 150, 180], highlight: [255, 170, 90], error: [255, 120, 130], inbox: [130, 200, 255] };
+  shown.forEach((row, i) => {
+    const value = fit(` ${row.text}`, boxWidth);
+    const painted = useColor ? bg(ground) + surfacePaint(row.tone || "text", value, truecolor ? ground : terminalRGB(ground), inks) + color.reset + color.ground : value;
+    rows[top + i] = `${fit(rows[top + i] ?? "", x)}${painted}`;
+  });
+  return rows;
+}
+
+const fewSeconds = (ms) => {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds / 60) % 60}m` : seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
+};
+const ago = (when, now = Date.now()) => {
+  const ms = now - Date.parse(when);
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const days = Math.floor(ms / 864e5);
+  return days >= 1 ? `${days}d ago` : ms >= 36e5 ? `${Math.floor(ms / 36e5)}h ago` : ms >= 6e4 ? `${Math.floor(ms / 6e4)}m ago` : "just now";
+};
+
+// Who is signed in: the handle, their latest mood, where the profile lives.
+export function handleCard(state, room) {
+  const rows = [{ text: state.account, tone: "highlight" }];
+  const mood = state.profileInfo?.mood;
+  if (mood?.text) {
+    for (const line of wrapText(`“${mood.text}”`, room).slice(0, 3)) rows.push({ text: line, tone: "soft" });
+    const when = ago(mood.when);
+    if (when) rows.push({ text: `mood · ${when}`, tone: "muted" });
+  }
+  if (state.handleColors?.length) rows.push({ text: `${state.handleColors.length} coloured letters`, tone: "muted" });
+  rows.push({ text: `aesthetic.computer/${state.account} · click opens`, tone: "muted" });
+  return rows;
+}
+
+// What the machine is doing: the clock, how long it has been quiet, the kinds
+// of tool it has used, then the rolling feed. The work, kept out of the chat.
+export function processCard(state, room, now = Date.now()) {
+  const turn = state.turnActivity;
+  const started = state.requestStartedAt || turn?.startedAt || now;
+  const rows = [{ text: `working · ${fewSeconds(now - started)}`, tone: "highlight" }];
+  const quiet = Math.floor((now - (state.lastRequestEventAt || started)) / 1000);
+  rows.push({ text: `${String(state.status || "working")}${quiet >= 5 ? ` · quiet ${quiet}s` : ""}`, tone: "soft" });
+  if (turn?.kinds?.size) rows.push({ text: clipText(toolTrail(turn.kinds), room), tone: "text" });
+  for (const item of (turn?.feed || []).slice(-6)) {
+    const mark = item.status === "failed" ? "!" : item.status === "done" ? "·" : "›";
+    const secs = item.status === "running" && item.startedAt ? Math.floor((now - item.startedAt) / 1000) : 0;
+    const tail = secs >= 3 ? `  ${secs}s` : "";
+    rows.push({ text: clipText(`${mark} ${item.text}`, Math.max(8, room - textWidth(tail))) + tail, tone: item.status === "failed" ? "error" : item.status === "done" ? "muted" : "inbox" });
+  }
+  const bits = [turn?.metered ? `${compact(turn.tokens)} tokens` : "", turn?.reasoning > 0 ? `${compact(turn.reasoning)} reasoning` : "", turn?.usd > 0 ? `$${turn.usd < 0.01 ? turn.usd.toFixed(4) : turn.usd.toFixed(3)}` : ""].filter(Boolean);
+  if (bits.length) rows.push({ text: bits.join(" · "), tone: "muted" });
+  rows.push({ text: "ctrl-c interrupts", tone: "muted" });
+  return rows;
+}
+
+function paintTipCard(rows, state, width, height, useColor, shape) {
+  const name = state.hover;
+  if (!name || name === "score" || state.dropdown || state.settings) return rows;
+  const spanName = name === "profile" ? "handle" : name === "provider" ? "engine" : name;
+  const room = Math.min(width - 4, 56);
+  let brief;
+  if (name === "profile" && state.account?.startsWith("@")) brief = handleCard(state, room);
+  else if (name === "activity" && state.busy) brief = processCard(state, room);
+  else { const tip = statusTip(state, name); brief = tip ? [{ text: clipText(tip, room), tone: "text" }] : []; }
+  if (!brief.length) return rows;
+  const boxWidth = Math.min(width - 2, Math.max(...brief.map((row) => textWidth(row.text))) + 3);
+  return standCard(rows, state, width, height, useColor, shape, spanName, brief, boxWidth);
+}
+
+function paintScoreCard(rows, state, width, height, useColor, shape) {
+  if (state.hover !== "score" || !state.scoreSource || state.dropdown) return rows;
+  const boxWidth = Math.min(width - 2, 58);
+  const bottom = shape.bottom || ["gap", "bar", "gap", "status"];
+  const brief = scoreBrief(state.scoreSource, boxWidth - 3, Math.min(12, height - bottom.length - 1));
+  return standCard(rows, state, width, height, useColor, shape, "score", brief, boxWidth);
+}
+
 function paintDropdown(rows, state, width, height, useColor, shape) {
   const g = dropdownGeometry(state, width, height, shape);
   if (!g || g.top < 0) return rows;
@@ -1532,13 +1732,13 @@ export function getDetail() { return DETAIL; }
 // its options beneath, the points as a list, and the explain folded behind a
 // marker until the person asks for more. Any other reply is left as written.
 const SHAPED = /<explain>|^\s*ask:\s*\S/im;
-export function shapeReply(text, level = DETAIL) {
+export function shapeReply(text, level = DETAIL, pulse = 0) {
   if (!SHAPED.test(text)) return text;
   const r = utilitext.read(text);
   if (!r.signal && !r.ask) return text;
   const out = [];
   if (r.signal) out.push(`**${r.signal.replace(/\*\*/g, "")}**`);
-  if (r.ask) out.push("", `**ask** ${r.ask}`);
+  if (r.ask) out.push("", `**ask${pulse === 1 ? " ●" : pulse === 2 ? " ○" : ""}** ${r.ask}`);
   if (r.options.length) out.push(...r.options.map((o) => `- ${o.label}${o.does && o.does !== o.label ? ` — ${o.does}` : ""}`));
   const points = level === "signal" ? [] : level === "full" ? r.points : r.points.slice(0, 3);
   if (points.length) out.push("", ...points.map((p) => `- ${p}`));
@@ -1638,6 +1838,15 @@ export function workingTimer(state, now = Date.now()) {
   const quiet = Math.max(0, Math.floor((now - (state.lastRequestEventAt || started)) / 1000));
   return `${seconds}s…${quiet >= 15 && state.status !== "approval" ? ` · quiet ${quiet}s` : ""}`;
 }
+// The one tool running now, short, after the timer. The rest of the work is
+// on the card under the pointer, not in the conversation.
+function currentTool(state, width) {
+  const feed = state.turnActivity?.feed || [];
+  const item = [...feed].reverse().find((row) => row.status === "running");
+  if (!item) return "";
+  const room = Math.floor(width / 3);
+  return room >= 12 ? ` · ${clipText(item.text, room)}` : "";
+}
 export const BREATH_MS = 3200;
 export function breathingHandle(account, state) {
   const base = Array.isArray(state.handleColors) && state.handleColors.length === Array.from(account).length ? state.handleColors : handleCharacterColors(account);
@@ -1658,7 +1867,7 @@ function paintedMascot(state, useColor) {
 
 function statusFact(name, text, state, useColor) {
   if (!useColor) return text;
-  if (name === "workspace") {
+  if (name === "workspace" || name === "score") {
     return paint(true, "muted", text);
   }
   if (name === "model") {
@@ -1670,12 +1879,21 @@ function statusFact(name, text, state, useColor) {
   return paint(true, tone, text);
 }
 
+function spendHelp(state) {
+  const { spend } = state;
+  if (!spend?.tokens) return "Tokens used on this thread";
+  return `${spend.tokens.toLocaleString("en-US")} tokens on this thread${spend.billed ? ` · $${spend.usd.toFixed(spend.usd < 0.01 ? 4 : 2)} billed` : ""}`;
+}
 function statusSpend(text, useColor) {
   return paint(useColor, "muted", text);
 }
 
 export function proStatus(state, width, useColor, shape = state.layout || {}, position = null) {
-  const status = shape.status || ["handle", "workspace", "media", "model", "activity"];
+  // The score is a page icon beside the folder, wherever the folder sits.
+  const listed = shape.status || ["handle", "workspace", "media", "model", "activity"];
+  const status = state.scorePath && !listed.includes("score")
+    ? (listed.includes("workspace") ? listed.flatMap((n) => n === "workspace" ? [n, "score"] : [n]) : [...listed, "score"])
+    : listed;
   const printer = state.canPrinter ? "🖨️" : "";
   const printerSpace = printer ? textWidth(printer) + 1 : 0;
   const separator = shape.separator ?? " · ";
@@ -1692,6 +1910,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   const plain = {
     handle: account + route + version,
     workspace: clipText(fishPath(state.workspace || ""), Math.max(8, Math.floor(width / 3))),
+    score: state.scorePath ? (shape.scoreIcon || "📄") : "",
     model,
     engine: providerLabel(engine),
     mode: state.mode === "local" ? "local" : "remote",
@@ -1699,7 +1918,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     media: state.media ? `${state.media.glyph} ${clipText(state.media.name, Math.max(12, Math.floor(width / 3)))}` : "",
     // The little guy dances on the line while the machine has the floor, and
     // beside him the seconds, the way Claude Code counts them.
-      activity: state.recoveryNotice || state.connectionNotice || (state.busy ? `${mascotRow(state.mascotMs ?? 0, true)} ${workingTimer(state)}` : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
+      activity: state.recoveryNotice || state.connectionNotice || (state.busy ? `${mascotRow(state.mascotMs ?? 0, true)} ${workingTimer(state)}${currentTool(state, width)}` : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
     inbox: queuedInbox ? `${queuedInbox} inbox queued` : "",
   };
   const muted = (text) => paint(useColor, "muted", text);
@@ -1708,11 +1927,12 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // the machine is doing is the last thing to be cut.
   const keep = new Set(status);
   // The thread's cost holds its corner; the place and the engine give way first.
-  const spend = state.recoveryNotice ? "" : spendText(state, width - 5);
+  const meter = state.recoveryNotice ? [] : spendParts(state, width - 5);
+  const spend = meter.map((part) => part.text).join(" · ");
   const reserve = (spend ? textWidth(spend) + 3 : 0) + printerSpace;
   const measure = () => [...keep].reduce((n, name) => (plain[name] ? n + textWidth(plain[name]) + (n ? textWidth(separator) : 0) : n), 1) + reserve;
   // The file in focus is never cut: it is what the card is showing.
-  for (const name of ["engine", "workspace", "model", "mode", "inbox", ...(printer && !state.recoveryNotice ? [] : ["handle"])]) {
+  for (const name of ["engine", "score", "workspace", "model", "mode", "inbox", ...(printer && !state.recoveryNotice ? [] : ["handle"])]) {
     if (measure() <= width - 1) break;
     keep.delete(name);
   }
@@ -1724,12 +1944,14 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     const text = plain[name] || "";
     if (!text) continue;
     if (spans.length) {
-      line += muted(separator);
-      x += textWidth(separator);
+      // The page icon hugs the folder it belongs to.
+      const gap = name === "score" ? " " : separator;
+      line += muted(gap);
+      x += textWidth(gap);
     }
     spans.push({ name, x, width: textWidth(text) });
     // The controls underline under the mouse: the model, and the media file.
-    const hovered = (name === "model" && state.hover === "model") || (name === "engine" && state.hover === "provider") || (name === "media" && state.hover === "media");
+    const hovered = (name === "handle" && state.hover === "profile") || (name === "model" && state.hover === "model") || (name === "engine" && state.hover === "provider") || (name === "media" && state.hover === "media") || (name === "score" && state.hover === "score") || (name === "activity" && state.hover === "activity");
     // While the machine works the handle breathes: bright, then muted, on the
     // dance clock — a pulse you can see from across the room.
     let fact;
@@ -1749,7 +1971,16 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // provider billed them.
   const meterEnd = width - 1 - printerSpace;
   if (spend && x + 3 + textWidth(spend) <= meterEnd) {
-    line += " ".repeat(meterEnd - x - textWidth(spend)) + statusSpend(spend, useColor);
+    line += " ".repeat(meterEnd - x - textWidth(spend));
+    let at = meterEnd - textWidth(spend);
+    meter.forEach((part, index) => {
+      if (index) { line += statusSpend(" · ", useColor); at += 3; }
+      const lit = state.hover === part.name;
+      const fact = statusSpend(part.text, useColor);
+      line += lit && useColor ? `\x1b[4m${fact.replace(/\x1b\[0m/g, "\x1b[0m\x1b[4m")}\x1b[24m` : fact;
+      spans.push({ name: part.name, x: at, width: textWidth(part.text) });
+      at += textWidth(part.text);
+    });
     x = meterEnd;
   }
   if (printer && x <= meterEnd) {
@@ -1774,23 +2005,26 @@ function codexUsageText(limits) {
   return windows.length ? `codex ${windows.join(" · ")} used` : "codex usage unavailable";
 }
 
-function spendText(state, width) {
+// The thread's meter as named parts, so each can be pointed at: the tokens
+// (and dollars) spent, and the account's braincells.
+function spendParts(state, width) {
   const { spend, braincells, codexRateLimits, providerSettings } = state;
   const parts = [];
   if (spend?.tokens) {
     const usd = spend.usd;
-    parts.push(spend.billed ? `${compact(spend.tokens)} tok · $${usd < 0.01 ? usd.toFixed(4) : usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}` : `${compact(spend.tokens)} tok`);
+    parts.push({ name: "spend", text: spend.billed ? `${compact(spend.tokens)} tok · $${usd < 0.01 ? usd.toFixed(4) : usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}` : `${compact(spend.tokens)} tok` });
   }
   const backend = providerSettings?.backend;
-  const account = backend === "codex" ? codexUsageText(codexRateLimits)
-    : backend === "ac" && Number.isFinite(braincells) ? `${Math.max(0, Math.round(braincells)).toLocaleString("en-US")} 🧠` : "";
+  const account = backend === "codex" ? { name: "usage", text: codexUsageText(codexRateLimits) }
+    : backend === "ac" && Number.isFinite(braincells) ? { name: "braincells", text: `${Math.max(0, Math.round(braincells)).toLocaleString("en-US")} 🧠` } : null;
   if (account) {
     // Keep the account meter when the terminal cannot fit both counters.
-    if (textWidth([...parts, account].join(" · ")) > width) return account;
+    if (textWidth([...parts, account].map((part) => part.text).join(" · ")) > width) return [account];
     parts.push(account);
   }
-  return parts.join(" · ");
+  return parts;
 }
+const spendText = (state, width) => spendParts(state, width).map((part) => part.text).join(" · ");
 
 export function transcriptLineCount(state, columns = 80, rows = 24, useColor = true) {
   const width = Math.max(32, columns), height = Math.max(10, rows);
@@ -1819,7 +2053,7 @@ export function headerAction(state, columns, rows, x, y) {
     if (letterhead) return letterhead;
     const row = shape.bottom.lastIndexOf("status");
     if (row < 0 || y !== rows - (shape.bottom.length - 1 - row)) return "";
-    const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => ["printer", "handle", "model", "engine", "media"].includes(span.name) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
+    const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["printer", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
     return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name) : "";
   }
   if(y===rows-2){const hit=modelControls(state,columns).find(c=>x>=c.x&&x<c.x+c.width);return hit?.action||"";}

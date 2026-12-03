@@ -27,7 +27,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 export const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const BOTTOM_ROWS = ["gap", "bar", "status", "rule", "help", "header", "path"];
-export const STATUS_FACTS = ["handle", "workspace", "media", "model", "engine", "mode", "activity", "inbox"];
+export const STATUS_FACTS = ["handle", "workspace", "score", "media", "model", "engine", "mode", "activity", "inbox"];
 
 // What a saved shape may say, and nothing else. Unknown keys are dropped and
 // unknown tokens skipped, so a typo in the file costs a row, not the frame.
@@ -38,6 +38,8 @@ export function normalize(spec = {}) {
   if (Array.isArray(spec.bar) && spec.bar.length === 3 && spec.bar.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) out.bar = spec.bar;
   if (typeof spec.prompt === "string" && spec.prompt.length <= 2) out.prompt = spec.prompt;
   if (typeof spec.separator === "string" && spec.separator.length <= 5) out.separator = spec.separator;
+  // The score's mark on the status line: one glyph, 📄 by default, 🎵 or ≡ if you like.
+  if (typeof spec.scoreIcon === "string" && Array.from(spec.scoreIcon).length >= 1 && Array.from(spec.scoreIcon).length <= 2) out.scoreIcon = spec.scoreIcon;
   // Notebook lines under the transcript rows; off for a plainer page.
   if (typeof spec.lines === "boolean") out.lines = spec.lines;
   // The mouse: true takes the pointer for the bottom line's drop-downs, false

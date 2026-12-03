@@ -1,7 +1,7 @@
 import "./own-ink.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanText, renderFrame, renderGenrePicker, textWidth, wrapText } from "../src/render.mjs";
+import { cleanText, headerAction, proStatus, renderFrame, renderGenrePicker, textWidth, wrapText } from "../src/render.mjs";
 
 test("the footer meters the active provider and fits Codex usage in a narrow terminal", async () => {
   const { proStatus } = await import("../src/render.mjs");
@@ -596,10 +596,14 @@ test("tool activity rolls through bounded rows and leaves no commands in scrollb
   const base = { workspace: "/c", mode: "remote", status: "tool", input: "", account: "@t", model: "m", profile: { name: "pro" }, busy: true, requestStartedAt: Date.now(),
     entries: [{ id: "u", kind: "user", text: "check the tree" }, {kind: 'command', text: 'RAW_COMMAND'}, {kind: 'change', text: 'RAW_PATCH'}],
     turnActivity: {feed: [{text:'old tool',status:'done'}, {text:'reading files',status:'done'}, {text:'checking tests',status:'running'}]} };
+  // In pro the work stays out of the conversation: the status line names the
+  // tool running now, and the rest sits on the card under the pointer.
   const running = renderFrame(base, 80, 16, false);
-  assert.match(running, /· reading files/);
-  assert.match(running, /› checking tests/);
-  assert.doesNotMatch(running, /old tool|RAW_COMMAND|RAW_PATCH/);
+  assert.doesNotMatch(running, /· reading files|old tool|RAW_COMMAND|RAW_PATCH/);
+  assert.ok(!running.includes('› checking tests'));
+  assert.match(running, /checking tests/);
+  const card = cleanText(renderFrame({ ...base, hover: "activity" }, 80, 16, false));
+  for (const text of ["working ·", "· reading files", "› checking tests", "ctrl-c interrupts"]) assert.ok(card.includes(text), text);
   const done = renderFrame({ ...base, busy: false }, 80, 16, false);
   assert.doesNotMatch(done, /reading files|checking tests|RAW_COMMAND|RAW_PATCH/);
   assert.match(done, /check the tree/);
@@ -616,7 +620,8 @@ test('usage sits under the reply and the feed stays visible while scrolling', ()
     assert.equal(frame.split('\n').length, height);
     assert.ok(frame.split('\n').every(row=>textWidth(row)===width));
     const scrolled = renderFrame({...state,busy:true,scrollOffset:10,turnActivity:{feed:[{text:'reading files',status:'running'}]}},width,height,false);
-    assert.match(scrolled,/› reading files/);
+    // The tool running now rides the status line, scrolled or not; it is not in the thread.
+    assert.equal(scrolled.split('\n').filter(row=>/reading files/.test(row)).length, width >= 60 ? 1 : 0);
     assert.match(scrolled,/draft/);
   }
 });
@@ -654,4 +659,86 @@ test("a checkout behind the served release says git pull, a pulled one says read
   const ready = renderFrame({ ...base, update: { version: "0.8.21", kind: "checkout", dismissed: false } }, 80, 24, false);
   assert.match(ready, /Aesel 0\.8\.21 is ready/);
   assert.doesNotMatch(ready, /git pull/);
+});
+
+test("the score is a page icon by the folder, and hovering it shows the score abridged", () => {
+  const source = "# Rules\n\nWorking rules for the folder.\n\n## First\n\ntext\n\n## Second\n\ntext\n";
+  const base = { profile: { name: "pro" }, account: "@tester", model: "m", status: "ready", entries: [], input: "", workspace: "/tmp/folder", scorePath: "/tmp/folder/SCORE.md", scoreSource: source };
+  const idle = cleanText(renderFrame(base, 80, 20, false));
+  assert.match(idle, /folder 📄/);
+  assert.match(cleanText(renderFrame({ ...base, layout: { scoreIcon: "𝄞" } }, 80, 20, false)), /folder 𝄞/);
+  assert.doesNotMatch(idle, /Working rules/);
+  const hovered = cleanText(renderFrame({ ...base, hover: "score" }, 80, 20, false));
+  for (const text of ["Rules", "Working rules for the folder.", "· First", "· Second"]) assert.ok(hovered.includes(text), text);
+  assert.ok(renderFrame({ ...base, hover: "score" }, 80, 20, false).split("\n").every((row) => textWidth(row) === 80));
+});
+
+test("in a short window the newest reply steps down a level so it fits without scrolling", () => {
+  const reply = "Built it.\nask: Ship it now?\noptions: 🚀 Ship = publish | ⏸ Wait = hold\n- first fact here\n- second fact here\n- third fact here\n<explain>" + "long reasoning line\n".repeat(20) + "</explain>";
+  const base = { profile: { name: "pro" }, account: "@tester", model: "m", status: "ready", input: "", entries: [{ kind: "user", text: "go" }, { kind: "assistant", text: reply }] };
+  const tall = cleanText(renderFrame(base, 80, 40, false));
+  const short = cleanText(renderFrame(base, 80, 12, false));
+  assert.match(tall, /third fact here/);
+  assert.doesNotMatch(short, /third fact here/);
+  assert.match(short, /Built it/);
+  assert.match(short, /Ship it now/);
+});
+
+test("a long plain reply folds to its first page in a short window and /more unfolds it", () => {
+  const body = Array.from({ length: 40 }, (_, i) => `line number ${i + 1}`).join("\n");
+  const base = { profile: { name: "pro" }, account: "@tester", model: "m", status: "ready", input: "", entries: [{ kind: "user", text: "go" }, { kind: "assistant", text: body }] };
+  const folded = cleanText(renderFrame(base, 80, 14, false));
+  assert.match(folded, /line number 1\b/);
+  assert.doesNotMatch(folded, /line number 40\b/);
+  assert.match(folded, /▸ \d+ more lines/);
+  assert.match(cleanText(renderFrame({ ...base, busy: true }, 80, 14, false)), /line number 40\b/);
+  const pinned = cleanText(renderFrame({ ...base, detailPin: base.entries[1] }, 80, 14, false));
+  assert.doesNotMatch(pinned, /more lines/);
+  assert.match(pinned, /line number 40\b/);
+});
+
+test("a folded reply offers /fit and leaves the room the rewrite should fill", () => {
+  const body = Array.from({ length: 40 }, (_, i) => `line number ${i + 1}`).join("\n");
+  const state = { profile: { name: "pro" }, account: "@tester", model: "m", status: "ready", input: "", entries: [{ kind: "user", text: "go" }, { kind: "assistant", text: body }] };
+  assert.match(cleanText(renderFrame(state, 80, 14, false)), /\/fit rewrites it shorter/);
+  assert.ok(state.fitRoom >= 3 && state.fitRoom < 14);
+});
+
+test("an unanswered ask breathes its marker on the clock", () => {
+  const reply = "Ready.\nask: Ship it?\noptions: 🚀 Ship = publish | ⏸ Wait = hold";
+  const base = { profile: { name: "pro" }, account: "@tester", model: "m", status: "ready", input: "", entries: [{ kind: "user", text: "go" }, { kind: "assistant", text: reply }] };
+  assert.match(cleanText(renderFrame({ ...base, askPulse: 1 }, 80, 24, false)), /ask ● Ship it/);
+  assert.match(cleanText(renderFrame({ ...base, askPulse: 2 }, 80, 24, false)), /ask ○ Ship it/);
+  assert.match(cleanText(renderFrame(base, 80, 24, false)), /ask Ship it/);
+  assert.match(cleanText(renderFrame({ ...base, askPulse: 1, busy: true }, 80, 24, false)), /ask Ship it/);
+});
+
+test("every fact on the bottom bar can be pointed at and says what it is", () => {
+  const base = { profile: { name: "pro" }, account: "@tester", model: "m", status: "ready", entries: [], input: "", workspace: "/tmp/folder", spend: { tokens: 12345, usd: 0.5, billed: true }, braincells: 640, providerSettings: { backend: "ac", model: "m" }, canPrinter: true, media: { glyph: "▣", name: "a.png", path: "/tmp/a.png" } };
+  const parts = proStatus(base, 120, false).spans.map((span) => span.name);
+  for (const name of ["handle", "workspace", "media", "model", "spend", "braincells", "printer"]) assert.ok(parts.includes(name), name);
+  const spans = proStatus(base, 120, false).spans;
+  const brain = spans.find((span) => span.name === "braincells");
+  assert.equal(headerAction(base, 120, 24, brain.x + 2, 24), "braincells");
+  const spend = spans.find((span) => span.name === "spend");
+  assert.equal(headerAction(base, 120, 24, spend.x + 2, 24), "spend");
+  const says = (hover) => cleanText(renderFrame({ ...base, hover }, 120, 24, false));
+  assert.match(says("braincells"), /640 braincells · what the ac provider spends/);
+  assert.match(says("spend"), /12,345 tokens on this thread/);
+  assert.match(says("model"), /the model answering · click to change it/);
+  assert.match(says("printer"), /make a printer from this/);
+  assert.match(says("media"), /a\.png · click to open/);
+  assert.match(renderFrame({ ...base, hover: "braincells" }, 120, 24, true), /\x1b\[4m[^\n]*640/);
+});
+
+test("the handle's card carries the profile, and the timer's card carries the process", () => {
+  const base = { profile: { name: "pro" }, account: "@tester", model: "m", status: "tool", entries: [], input: "", workspace: "/tmp/folder", handleColors: [[255, 0, 0], [0, 255, 0]],
+    profileInfo: { mood: { text: "making a thing", when: new Date(Date.now() - 3 * 36e5).toISOString() } } };
+  const handle = cleanText(renderFrame({ ...base, hover: "profile" }, 100, 24, false));
+  for (const text of ["@tester", "“making a thing”", "mood · 3h ago", "aesthetic.computer/@tester"]) assert.ok(handle.includes(text), text);
+  const busy = { ...base, busy: true, requestStartedAt: Date.now() - 72000, lastRequestEventAt: Date.now() - 9000, hover: "activity",
+    turnActivity: { startedAt: Date.now() - 72000, kinds: new Map([["command", { count: 3, one: "command", many: "commands" }], ["edit", { count: 1, one: "edit", many: "edits" }]]), feed: [{ text: "npm test", status: "running", startedAt: Date.now() - 9000 }], tokens: 4200, reasoning: 0, metered: true, usd: 0 } };
+  const card = cleanText(renderFrame(busy, 100, 24, false));
+  for (const text of ["working · 1m 12s", "quiet 9s", "3 commands", "› npm test", "4.2k tokens"]) assert.ok(card.includes(text), text);
+  assert.match(headerAction(busy, 100, 24, 6, 24) || "x", /profile|x/);
 });
