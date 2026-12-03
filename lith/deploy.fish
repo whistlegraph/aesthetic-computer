@@ -21,13 +21,14 @@ set TARGET_DROPLET_NAME $DEFAULT_LITH_DROPLET_NAME
 # ⏩ Run directly (not through ac-deploy, which does the same), skip the AC
 # performance guard's git shim: ~0.7 s a call on a busy Mac, dozens of calls.
 # It only guards `worktree add`, which a deploy never does.
+# (On PATH, so node and everything else this starts get it too.)
 if string match -q '*AC performance guard Git shim*' -- (head -c 300 (command -s git) 2>/dev/null | string collect)
     set -l real_git /usr/bin/git
     set -l shim_dir (dirname (realpath (command -s git)))
     test -f $shim_dir/real-git; and read real_git < $shim_dir/real-git
-    function git --inherit-variable real_git
-        command $real_git $argv
-    end
+    set -g DEPLOY_GIT_BIN (mktemp -d -t acd-git)
+    ln -s $real_git $DEPLOY_GIT_BIN/git
+    set -gx PATH $DEPLOY_GIT_BIN $PATH
 end
 # (Read from .git/HEAD: a git call just for this was 2 s through the shim.)
 set LOCAL_BRANCH (string replace -rf '^ref: refs/heads/' '' < $REPO_ROOT/.git/HEAD 2>/dev/null; or git -C $REPO_ROOT branch --show-current 2>/dev/null)
@@ -141,6 +142,7 @@ function cleanup_release --on-event fish_exit
         ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$DEPLOY_CLAIM'"
     end
     command ssh -o ControlPath=$DEPLOY_SSH_SOCK -O exit "$LITH_USER@$TARGET_HOST" 2>/dev/null
+    set -q DEPLOY_GIT_BIN; and rm -rf $DEPLOY_GIT_BIN
     if test -n "$DECRYPTED_KEY"; and test -f $DECRYPTED_KEY
         rm -f $DECRYPTED_KEY
     end
@@ -252,7 +254,12 @@ end
 echo -e "$GREEN-> Verifying origin/$TARGET_BRANCH...$NC"
 # ⏩ Ask the knot which commit it holds (one round trip); fetch only when this
 # checkout does not have it yet (after our own push it always does).
-set ORIGIN_HEAD (git -C $REPO_ROOT ls-remote origin refs/heads/$TARGET_BRANCH | string split -f1 \t)
+# (ac-deploy fetched the knot's main a moment ago and says which commit it is.)
+if string match -qr '^[a-f0-9]{40}$' -- "$AC_DEPLOY_SHA"; and test "$TARGET_BRANCH" = main
+    set ORIGIN_HEAD $AC_DEPLOY_SHA
+else
+    set ORIGIN_HEAD (git -C $REPO_ROOT ls-remote origin refs/heads/$TARGET_BRANCH | string split -f1 \t)
+end
 if string match -qr '^[a-f0-9]{40}$' -- "$ORIGIN_HEAD"; and git -C $REPO_ROOT cat-file -e "$ORIGIN_HEAD^{commit}" 2>/dev/null
     git -C $REPO_ROOT update-ref refs/remotes/origin/$TARGET_BRANCH $ORIGIN_HEAD
 else
@@ -738,7 +745,8 @@ printf '%s\n' $HISTORY_LINE | ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_
 # void the deploy — the mirror is a courtesy surface for external
 # contributors, not a critical path.
 set MIRROR_SYNC "$REPO_ROOT/slab/menuband/bin/mirror-sync.sh"
-if test -x "$MIRROR_SYNC"
+# ⏩ (Only when menuband itself moved in this deploy.)
+if test -x "$MIRROR_SYNC"; and not git -C "$REPO_ROOT" diff --quiet "$PREVIOUS_HEAD" "$ORIGIN_HEAD" -- slab/menuband 2>/dev/null
     echo -e "$GREEN-> Syncing menuband mirror...$NC"
     bash "$MIRROR_SYNC" 2>&1 | tail -3
     or echo -e "$YELLOW   menuband mirror sync failed (non-fatal)$NC"
