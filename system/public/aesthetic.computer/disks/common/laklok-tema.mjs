@@ -5,9 +5,8 @@
 // corner chrome — the QR, the ⚙ gear, the envelope with its count, and the
 // indstillinger pane.
 //
-// The vector sister (system/public/html/index.html) mirrors LAK_THEMES and
-// LAK_REALTIME_CYCLES by name; toolchain/laklok-sisters/parity.mjs reads this
-// file to check them, so add or rename a tema in both places.
+// (The vector sister at laklok.com/html that mirrored these was retired on
+// 2026-12-03; that address forwards to the piece.)
 
 import { hslToRgb } from "../../lib/num.mjs";
 import { skyPaper, mix } from "../../lib/sky-paper.mjs";
@@ -21,7 +20,6 @@ export const LANG_KEY = "laklok:lang";
 // everyone in it. `t` is fractional UTC days; the hue walks ~6° a day around
 // a 61-day lap while saturation and lightness breathe on their own cycles,
 // so no midnight is a cut. Text sits at a fixed lightness above the ground.
-// Mirrored in the vector client as `realtimeTheme` — same cycles, same slots.
 export const LAK_REALTIME_CYCLES = [61, 23, 17]; // hue lap, saturation, lightness (days)
 export function realtimeTheme(now = Date.now()) {
   const t = Math.floor(now / 60000) / 1440; // quantized to the minute
@@ -78,7 +76,7 @@ export function realtimeTick() {
 // of rax (lib/sky-paper.mjs) for the hour there, stretched to the real sunrise
 // and sunset, greyed by its cloud and rain (/api/sky-weather?place=kbh), in
 // Slab's inks. Always a dark ground, so the room's light text reads by day
-// too. The vector sister imports the same module, so both wear one sky.
+// too.
 export const HIMMEL_ZONE = "Europe/Copenhagen";
 export const HIMMEL_WEATHER = "/api/sky-weather?place=kbh";
 let himmelWeather = null;
@@ -149,8 +147,7 @@ export function temaTick(name, onChange) {
 }
 
 // 🎨 Themes — each recolors the whole room. `ler` (clay) is the historical
-// terracotta; the others keep the same relationships in new light. The vector
-// client mirrors these by name, so add/rename in both places.
+// terracotta; the others keep the same relationships in new light.
 export const LAK_THEMES = {
   ler: {
     bg: [180, 100, 60],

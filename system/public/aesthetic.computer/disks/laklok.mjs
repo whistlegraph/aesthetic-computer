@@ -3,12 +3,9 @@
 // 🌐 Backed by the branded domain laklok.com.
 
 /* 📝 Notes
-  The raster piece and the vector client (`/html/` on laklok.com, source at
-  `system/public/html/index.html`) are sisters — the settings pane (mode,
-  tema, filter) exists on both and any change here should land there too.
-  The update path lives in `toolchain/laklok-sisters/PARITY.md`:
-  `parity.mjs` diffs the mirrored constants (run it after touching either
-  side) and `sisters.mjs` renders them side by side for the visual half.
+  This piece is the room's one interface. The vector client that used to
+  live at laklok.com/html was retired on 2026-12-03 (@jeffrey); that address
+  now forwards here.
 
   The temas themselves, the saved choice, the interface language, the census
   and the corner chrome (QR, gear, pane) live in
@@ -47,9 +44,8 @@ let commentCounts;
 // 📱 laklok.com QR rendered in the top-right corner (see paintCorner).
 let lakQRCells = null;
 
-// ⚙️ Settings pane state — mode (raster here / vector on laklok.com/html),
-// tema, the media-links filter, and the interface language. The same pane
-// exists on the vector side.
+// ⚙️ Settings pane state — tema, the media-links filter, and the interface
+// language.
 let lakTheme = "ler";
 let lakLang = "da"; // the room's mother tongue, until the visitor says otherwise
 let lakLinksOnly = false;
@@ -157,7 +153,7 @@ function recentLine($) {
 }
 
 // 🔗 What counts as a media link — hosts that ARE media plus direct files.
-// Mirrored verbatim in the vector client; edit both or the sisters drift.
+// (Once mirrored in the retired vector client.)
 const LAK_MEDIA_LINK =
   /(youtube\.com\/(watch|shorts|embed)|youtu\.be\/|vimeo\.com\/|tiktok\.com\/|soundcloud\.com\/|bandcamp\.com|aesthetic\.computer\/watch\/|\.(png|jpe?g|gif|webp|mp4|mov|webm|mp3|wav|ogg|m4a|gbc?)\b)/i;
 function hasMediaLink(text) {
@@ -175,13 +171,6 @@ function chatView() {
   return { ...sys, messages: sys.messages.filter((m) => hasMediaLink(m.text)) };
 }
 
-// Keep a browser's AC session on its own origin when switching interfaces.
-function htmlClient() {
-  const origin = globalThis.location?.origin;
-  return ["https://aesthetic.computer", "https://www.aesthetic.computer", "https://www.laklok.com"].includes(origin)
-    ? origin + "/html/" : "https://laklok.com/html/";
-}
-
 async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, net, query }) {
   client = new Chat(debug, send);
   commentCounts?.dispose();
@@ -197,9 +186,8 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   // it so laklok shows only its own laklok.com QR in the top-right (paintCorner).
   hud.qr(null);
 
-  // ⚙️ Colon overrides first (`laklok:nat:links` — handy for the sisters
-  // suite and shareable themed URLs; `laklok:vector` jumps straight to the
-  // vector client), then saved preferences fill whatever colon left alone.
+  // ⚙️ Colon overrides first (`laklok:nat:links` — shareable themed URLs),
+  // then saved preferences fill whatever colon left alone.
   settingsOpen = false;
   lakLinksOnly = false;
   lakTV = false;
@@ -213,7 +201,6 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   for (const token of tokens) {
     if (token === "links") { lakLinksOnly = true; colonLinks = true; }
     if (token === "alle") { lakLinksOnly = false; colonLinks = true; }
-    if (token === "vector") jump(htmlClient());
     // 📺 `laer-klokken~tv` / `laklok~tv` — the broadcast face: no login or
     // message bar, no settings gear; the room is the whole picture.
     if (token === "tv") lakTV = true;
@@ -243,7 +230,9 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   });
 
   // 📱 Generate the laklok.com QR once; painted top-right each frame.
-  lakQRCells = makeQR("https://laklok.com");
+  // The bare domain: a 21×21 code that fits the 25px header (the full
+  // https:// address needs 25×25). Phone cameras open it as a link.
+  lakQRCells = makeQR("laklok.com");
   // 🏷️ Ensure label shows piece name (not "chat"), pinned white so it doesn't
   // ride the red/orange/lime connection-status color.
   hud.label("laklok", "white");
@@ -421,13 +410,6 @@ function paintSettings($) {
   const s = strings(lakLang);
 
   const rows = [
-    {
-      label: s.mode,
-      chips: [
-        { text: "raster", selected: true, action: { type: "mode", value: "raster" } },
-        { text: "vector", selected: false, action: { type: "mode", value: "vector" } },
-      ],
-    },
     temaRow(lakTheme, s),
     {
       label: s.filter,
@@ -499,10 +481,7 @@ function act($) {
       const chip = settingsHits.find((h) => hit(h));
       if (chip) {
         const { type, value } = chip.action;
-        if (type === "mode" && value === "vector") {
-          laklokAction($, "mode_switch_requested");
-          jump(htmlClient());
-        } else if (type === "theme") {
+        if (type === "theme") {
           if (lakTheme !== value) laklokAction($, "theme_changed");
           lakTheme = value;
           saveTema(store, value);
