@@ -421,10 +421,7 @@ async function loadFunction(file, bust = false) {
   }
 }
 
-// ⏩ All at once: each fills only its own name in `functions` (no routes are
-// registered here), so the order they finish in does not matter, and start-up
-// no longer waits on 161 imports one after another (2026-12-03).
-await Promise.all(readdirSync(FN_DIR).map((file) => loadFunction(file)));
+for (const file of readdirSync(FN_DIR)) await loadFunction(file);
 
 console.log(`Loaded ${Object.keys(functions).length} functions`);
 
