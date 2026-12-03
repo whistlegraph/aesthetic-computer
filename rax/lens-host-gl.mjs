@@ -15,7 +15,7 @@
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
 import { OskiewarScene3D } from './engine/scene3d.mjs';
-import { replayScene, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
+import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
 
@@ -574,7 +574,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
+  present({ hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -583,14 +583,16 @@ export class LensScene3DGL {
     const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
     const wideScale = over * (l.worldScale || 1), detailScale = l.readingDisplay ? over : wideScale;
     this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)]);
-    if (scene.triangleCount) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.frameVertices());
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.uvs, 0, scene.triangleCount * 12);
-    }
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
-    const drawn = cast ? cast.first : scene.triangleCount;
+    const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, !!this.outputFrame,
+      (to, from, count, textured) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, to * 72, scene.vertices, from * 18, count * 18);
+        if (textured) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
+          gl.bufferSubData(gl.ARRAY_BUFFER, to * 48, scene.uvs, from * 12, count * 12);
+        }
+      });
     gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.DITHER);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindSampler(0, null);
@@ -623,7 +625,7 @@ export class LensScene3DGL {
       gl.uniform1f(this.worldProgram.at.zoom, zooms[n]);
       gl.uniform2fv(this.worldProgram.at.detailCenter, n && l.detailCenter || [0, 0]);
       gl.bindVertexArray(this.worldArray);
-      if (drawn) gl.drawArrays(gl.TRIANGLES, 0, drawn * 3);
+      if (worldCount) gl.drawArrays(gl.TRIANGLES, 0, worldCount * 3);
       if (cast) {
         // The shadows' solids: no colour, no depth written; a face behind the scene counts up or down by which way it faces.
         gl.disable(gl.BLEND);
@@ -631,7 +633,7 @@ export class LensScene3DGL {
         gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.ALWAYS, 0, 0xff);
         gl.stencilOpSeparate(gl.FRONT, gl.KEEP, gl.DECR_WRAP, gl.KEEP);
         gl.stencilOpSeparate(gl.BACK, gl.KEEP, gl.INCR_WRAP, gl.KEEP);
-        gl.drawArrays(gl.TRIANGLES, cast.first * 3, cast.count * 3);
+        gl.drawArrays(gl.TRIANGLES, shadowFirst * 3, cast.count * 3);
         // The shade: one triangle over the picture, marking it wherever the count is not zero.
         gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
         gl.colorMask(false, false, false, true); gl.stencilMask(0);
@@ -676,12 +678,12 @@ export class LensScene3DGL {
     gl.bindVertexArray(this.noArray);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     for (let unit = 0; unit < 8; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
-    if (drawn && !this.outputFrame) {
+    if (hudCount) {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.hudProgram.made);
       gl.bindVertexArray(this.hudArray);
-      gl.drawArrays(gl.TRIANGLES, 0, drawn * 3);
+      gl.drawArrays(gl.TRIANGLES, hudFirst * 3, hudCount * 3);
       gl.disable(gl.BLEND);
     }
     gl.bindVertexArray(null);

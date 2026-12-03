@@ -467,6 +467,32 @@ export class FrameQuality {
   }
 }
 
+// Pack the world, its shadow volumes, then the straight HUD into disjoint
+// vertex-buffer ranges. Upload each contiguous source run directly and keep
+// its draw order. Only the world and shadows need texture coordinates.
+export function uploadLensGeometry(scene, drawn, hudRuns, worldOnly, upload) {
+  const total = scene.triangleCount;
+  if (!hudRuns) {
+    // Raw scene callers rely on the shaders to classify each vertex by depth.
+    if (total) upload(0, 0, total, true);
+    return { worldCount: drawn, shadowFirst: drawn, hudFirst: 0, hudCount: worldOnly ? 0 : drawn };
+  }
+  let hudCount = 0;
+  for (let i = 0; i < hudRuns.length; i += 2) hudCount += hudRuns[i + 1] - hudRuns[i];
+  const worldCount = drawn - hudCount, hudFirst = total - hudCount;
+  let from = 0, worldAt = 0, hudAt = hudFirst;
+  for (let i = 0; i < hudRuns.length; i += 2) {
+    const first = hudRuns[i], end = hudRuns[i + 1];
+    if (first > from) upload(worldAt, from, first - from, true);
+    if (!worldOnly) upload(hudAt, first, end - first, false);
+    worldAt += first - from;
+    hudAt += end - first;
+    from = end;
+  }
+  if (total > from) upload(worldAt, from, total - from, true);
+  return { worldCount, shadowFirst: worldCount, hudFirst, hudCount: worldOnly ? 0 : hudCount };
+}
+
 export function replayScene(main) {
   const scene = new main.constructor({ maxTriangles: Math.min(32768, main.maxTriangles) });
   scene.uvs = new Float32Array(scene.maxTriangles * 12);
@@ -617,7 +643,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
+  present({ hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -628,10 +654,12 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
     const wideScale = over * (l.worldScale || 1), detailScale = l.readingDisplay ? over : wideScale;
     this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1);
-    if (scene.triangleCount) {
-      device.queue.writeBuffer(this.buffer, 0, scene.frameVertices());
-      device.queue.writeBuffer(this.uvBuffer, 0, scene.uvs, 0, scene.triangleCount * 12);
-    }
+    const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
+    const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, worldOnly,
+      (to, from, count, textured) => {
+        device.queue.writeBuffer(this.buffer, to * 72, scene.vertices, from * 18, count * 18);
+        if (textured) device.queue.writeBuffer(this.uvBuffer, to * 48, scene.uvs, from * 12, count * 12);
+      });
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1])]));
     const m = lens && metal?.layer >= 0 ? metal : null;
@@ -640,17 +668,15 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const encoder = device.createCommandEncoder();
-    const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
-    const drawn = cast ? cast.first : scene.triangleCount;
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     for (const layer of fovea ? this.layers : [this.layers[0]]) {
       const pass = encoder.beginRenderPass({
         colorAttachments: [{ view: layer.view, clearValue: clear, loadOp: 'clear', storeOp: 'store' }, { view: layer.maskView, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store' }],
         depthStencilAttachment: { view: layer.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
       });
-      if (drawn) { pass.setPipeline(this.worldPipe); pass.setBindGroup(0, layer.world); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.draw(drawn * 3); }
+      if (worldCount) { pass.setPipeline(this.worldPipe); pass.setBindGroup(0, layer.world); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.draw(worldCount * 3); }
       if (cast && this.solidPipe && this.markPipe) {
-        pass.setPipeline(this.solidPipe); pass.setBindGroup(0, layer.solid); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(cast.count * 3, 1, cast.first * 3);
+        pass.setPipeline(this.solidPipe); pass.setBindGroup(0, layer.solid); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(cast.count * 3, 1, shadowFirst * 3);
         pass.setPipeline(this.markPipe); pass.setBindGroup(0, layer.mark); pass.setVertexBuffer(0, this.cover); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(3);
       }
       pass.end();
@@ -661,7 +687,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
     });
     pass.setPipeline(this.lensPipe); pass.setBindGroup(0, this.bind); pass.draw(3);
-    if (drawn && !worldOnly) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(drawn * 3); }
+    if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
     pass.end();
     device.queue.submit([encoder.finish()]);
   }

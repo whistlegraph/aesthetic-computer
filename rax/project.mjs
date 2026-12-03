@@ -86,12 +86,27 @@ export class Projector {
     const a = this.wide() + Math.asin(r / far);
     return a < Math.PI && (wx * f[0] + wy * f[1] + wz * f[2]) / far < Math.cos(a);
   }
+  // A screen-space mesh is contiguous in the scene. Keep its range so the
+  // lens can submit it in one HUD pass, even when more world geometry follows.
+  markOverlay(first) {
+    const runs = this.hudRuns, end = this.scene.triangleCount;
+    if (!runs || first === end) return;
+    for (let z = first * 18 + 2; z < end * 18; z += 6) {
+      if (!(this.scene.vertices[z] < -0.5)) {
+        this.hudRuns = null; // Preserve per-vertex shader clipping for a mesh crossing the boundary.
+        return;
+      }
+    }
+    if (runs.length && runs[runs.length - 1] === first) runs[runs.length - 1] = end;
+    else runs.push(first, end);
+  }
   overlay(vertices, width, height, translucent = false) {
     if (this.immersive) return;
     const scene = this.scene, out = scene.vertices;
     const count = Math.min(Math.floor(vertices.length / 18), scene.maxTriangles - scene.triangleCount);
     if (count <= 0) return;
-    let at = scene.triangleCount * 18;
+    const first = scene.triangleCount;
+    let at = first * 18;
     scene.triangleCount += count;
     const sx = -2 / width, sy = 2 / height, under = this.under || 0, tint = translucent ? 2 : 0;
     for (let k = 0; k < count * 18; k += 6) {
@@ -102,6 +117,7 @@ export class Projector {
       out[at++] = vertices[k + 4];
       out[at++] = vertices[k + 5];
     }
+    this.markOverlay(first);
   }
   camera(eye, target, aspect, roll = 0, shortFov) {
     this.eye = eye;

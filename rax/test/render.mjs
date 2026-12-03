@@ -364,6 +364,22 @@ try {
   );
   await page.goto(base + 'depth-test');
   await page.waitForFunction(() => window.ready);
+  // Interleave two HUD runs with world geometry and a trailing shadow volume.
+  // Their order and texture-coordinate offsets must survive the GPU upload.
+  const packed = await page.evaluate(async () => {
+    const { uploadLensGeometry } = await import('./lens-host.mjs');
+    const vertices = [], uv = [];
+    const ranges = uploadLensGeometry({ triangleCount: 9 }, 7, [1, 3, 5, 6], false, (to, from, count, textured) => {
+      for (let i = 0; i < count; i++) {
+        vertices[to + i] = from + i;
+        if (textured) uv[to + i] = from + i;
+      }
+    });
+    return { vertices, uv, ranges };
+  });
+  assert.deepEqual(packed.vertices, [0, 3, 4, 6, 7, 8, 1, 2, 5]);
+  assert.deepEqual(packed.uv, [0, 3, 4, 6, 7, 8]);
+  assert.deepEqual(packed.ranges, { worldCount: 4, shadowFirst: 4, hudFirst: 6, hudCount: 3 });
   for (const size of [64, 128]) {
     await page.evaluate((size) => draw(size), size);
     const png = PNG.sync.read(await page.locator('canvas').screenshot());

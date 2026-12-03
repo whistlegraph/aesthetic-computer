@@ -502,6 +502,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pointerLayer.style.display = 'block';
   }
   const projector = new Projector(host.scene);
+  const hudRuns = [];
   const screenBounds = projector.screenBounds = new Float32Array(4);
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const maxWrecks = 3, replayLayer = TEXTURE_LAYERS - (1 + maxWrecks), stampLayer = replayLayer - 1;
@@ -3384,6 +3385,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pendingGridSize = null;
     }
     host.beginFrame();
+    hudRuns.length = 0;
+    projector.hudRuns = !xr && backend !== 'canvas2d' ? hudRuns : null;
     screenBounds[0] = screenBounds[1] = Infinity;
     screenBounds[2] = screenBounds[3] = -Infinity;
     // 🌑 Shadows follow the sun itself, not the sky's three-second pictures.
@@ -7234,6 +7237,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
       }
+      projector.markOverlay(start);
     }
     // 👁️ Looking on there is no face: the connection and where the eye is, in
     // the world's metres, stand where the face's column would, bottom left.
@@ -8031,7 +8035,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else if (host.present({ splitAlive, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
+    else if (host.present({ hudRuns: projector.hudRuns, splitAlive, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
     onSubmit?.();
     metalNow = null;
     roofLayer = -1;

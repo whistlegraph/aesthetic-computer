@@ -21,6 +21,24 @@ test('projection keeps rightward movement on the camera right and preserves dept
   assert.ok(scene.vertices[20] > near);
   assert.ok(near > 0 && near < 1);
 });
+test('HUD ranges merge adjacent overlays and stop at world triangles and the frame budget', () => {
+  const { scene, p } = setup(5);
+  const face = triangle([0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  p.under = 1;
+  p.hudRuns = [];
+  p.overlay(face, 100, 100);
+  p.overlay(face, 100, 100);
+  p.draw(face, 0, 0, 4);
+  p.overlay(new Float32Array([...face, ...face, ...face]), 100, 100);
+  assert.deepEqual(p.hudRuns, [0, 2, 3, 5]);
+  assert.equal(scene.triangleCount, 5);
+
+  scene.beginFrame();
+  p.hudRuns = [];
+  face[8] = 0.6;
+  p.overlay(face, 100, 100);
+  assert.equal(p.hudRuns, null);
+});
 test('the wrist pointer projects onto glass inside the usual marker cutoff', () => {
   const { p } = setup();
   const depth = 0.0985;
