@@ -3159,7 +3159,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0, stationWave = null, capsMode = false, myHandle = null,
+    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0, subtitle = null, stationWave = null, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -6278,6 +6278,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         projector.overlay(m, W, H);
       }
+    }
+    // 💬 RAX RADIO's DJ, in words: the line being said, at the foot of the screen over the portrait, in the tower's gold (client.mjs subtitleNow).
+    if (subtitle && !bare && !xr) {
+      const { unit } = hud, most = W * 0.8, lines = [];
+      for (const word of subtitle.split(/\s+/)) {
+        const tried = lines.length ? lines[lines.length - 1] + ' ' + word : word;
+        if (lines.length && spanWidthOf([{ text: tried }], unit) <= most) lines[lines.length - 1] = tried;
+        else lines.push(word);
+      }
+      const shown = lines.slice(-2), base = -H / 2 + 42 * unit;
+      const m = model(({ rect: worldRect, text, small }) => {
+        const rect = flip(worldRect);
+        shown.forEach((line, i) => drawSpans({ rect, text, small }, [{ text: line, color: 0xffd485 }], 0, base + (shown.length - 1 - i) * 10 * unit, unit, { shadow: INK }));
+      });
+      hudOverlay('subtitle', m, W, H);
     }
     // Brief optical streak across the shooter's own view of the muzzle.
     if (muzzleGlint) {

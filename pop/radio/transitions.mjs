@@ -183,6 +183,7 @@ export async function prepareTransitions(items, cache) {
       artist: track.artist, credits, ...master, transition: true };
     if (dj) {
       link.dj = dj.dj;
+      link.voiceMs = Math.round(dj.count * dj.frameMs); // (station.mjs lays the line's subtitles over this)
       if (firstDJ) {
         const demoMaster = await finishLink(makeLink(previous, track, dj, track.settings, true), cache);
         link.demoFile = demoMaster.file;

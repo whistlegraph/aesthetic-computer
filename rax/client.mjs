@@ -17,6 +17,7 @@ import { createPanels, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
+import * as towerDial from './pieces/tower-dial.mjs';
 import { schemeFor } from './schemes.mjs';
 import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
@@ -234,6 +235,30 @@ const carPad = panels.mount({
       floor: () => floorName(ride && rideMoving(performance.now()) ? floorAt(altitude(ride.to) + liftAt(performance.now()) + 0.5, [ride.to, ride.from]) : tower?.here?.number ?? 0), // (a number, or 'roof')
       home: () => home?.floor || 0,
       moving: () => rideMoving(performance.now()),
+    },
+  },
+});
+// 📻 The radio tower's dial (pieces/tower-dial.mjs): a screen at the tower's foot on the stage with the wrist's stations on it. What it is set to is this page's own and kept (`rax:tower-radio`); RAX RADIO until changed.
+let towerChannel = wristStations[0];
+try { const kept = localStorage.getItem('rax:tower-radio'); if (kept !== null) towerChannel = wristStations.find(s => s.id === kept) || null; } catch {}
+const towerDialPanel = panels.mount({
+  id: 'tower-dial', label: 'rax radio', piece: towerDial,
+  x: STAGE_SPEAKER.x, y: 1.35, z: STAGE_SPEAKER.z - 0.8, yaw: 0, w: 0.6, h: 0.73, cols: 64, rows: 78, deep: 0.06,
+  host: {
+    radio: {
+      stations: () => wristStations,
+      current: () => towerChannel,
+      status: () => {
+        if (!towerChannel) return 'off';
+        const on = sfx.radios?.get('tower');
+        if (on?.channel === towerChannel && on.playing) return towerChannel.label;
+        return sfx.radioRetry?.get('tower' + towerChannel.id) > performance.now() ? 'retrying' : 'tuning';
+      },
+      tune: (id) => {
+        towerChannel = wristStations.find(s => s.id === id) || null;
+        try { localStorage.setItem('rax:tower-radio', towerChannel?.id || ''); } catch {}
+        sfx.ringBack?.();
+      },
     },
   },
 });
@@ -4366,6 +4391,33 @@ async function saveReelTape(tape) {
     console.warn('Rax replay upload:', tape.postError);
   } finally { tape.saving = false; }
 }
+// 💬 RAX RADIO's DJ lines, as subtitles (server.mjs listenToCaptions): followed only while that station is heard, from the tower or the wrist, each line shown from when the audio it came beside plays.
+let captionSource = null, captionCues = [];
+function tendCaptions() {
+  const heard = ['tower', 'wrist'].some((k) => { const r = sfx.radios?.get(k); return r?.playing && r.channel === wristStations[0]; });
+  if (heard && !captionSource) {
+    captionSource = new EventSource(new URL('./radio-captions/rax-radio', import.meta.url));
+    captionSource.onmessage = (e) => {
+      try {
+        const cue = JSON.parse(e.data);
+        if (typeof cue.text === 'string' && Number.isFinite(cue.utc) && Number.isFinite(cue.ms)) captionCues = [...captionCues.slice(-7), cue];
+      } catch {}
+    };
+  } else if (!heard && captionSource) {
+    captionSource.close();
+    captionSource = null;
+    captionCues = [];
+  }
+}
+function subtitleNow() {
+  if (!captionSource) return null;
+  const now = Date.now() + (clockOffset || 0);
+  for (let i = captionCues.length - 1; i >= 0; i--) {
+    const c = captionCues[i];
+    if (c.utc <= now) return now < c.utc + c.ms ? c.text : null;
+  }
+  return null;
+}
 let radioChannel = null;
 try { radioChannel = wristStations.find(s => s.id === localStorage.getItem('rax:wrist-radio')) || null; } catch {}
 function wristButtons() {
@@ -4410,7 +4462,7 @@ function wristMenuNow() {
     }
   }
   wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus, radioStatus: tab === 'radio' ? (!radioChannel ? 'off' :
-    (sfx.radios?.get('wrist')?.playing || (radioChannel === wristStations[0] && sfx.radios?.get('tower')?.playing)) ? radioChannel.label :
+    (sfx.radios?.get('wrist')?.playing || (radioChannel === towerChannel && sfx.radios?.get('tower')?.playing)) ? radioChannel.label :
     sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning') : '' });
   wristPointer(wristMenuPiece, 'move', wristCursor);
   return wristMenuPiece;
@@ -5971,8 +6023,9 @@ function step(now, xr) {
     const wrist = listening && radioChannel && seat >= 0 && player?.alive ? view.wristSpeaker() : null;
     const nearTower = listening && room === STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
-    sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, wristStations[0]);
-    sfx.roomRadio('wrist', wrist && !(nearTower && radioChannel === wristStations[0]) ? wrist : null, radioChannel);
+    sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
+    sfx.roomRadio('wrist', wrist && !(nearTower && radioChannel === towerChannel) ? wrist : null, radioChannel);
+    tendCaptions();
     if (at) {
       const f = view.aimForward() || direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));
@@ -6048,6 +6101,7 @@ function step(now, xr) {
   const lift = liftAt(now), sky = plazaFrom();
   // 🖼️ The car's pad rides with the car; every panel's piece steps and paints.
   carPad.hidden = !hasCar() || !!scheme()?.ledges;
+  towerDialPanel.hidden = room !== STAGE || !!scheme()?.ledges;
   // 🧩 The yard's pieces stand on the plaza only, and are asked for when it is first seen: by a body standing there or by a drone over it.
   const yardDistance = sky ? Math.hypot(sky.dx - (displayed || freecam).x, sky.dy - (displayed || freecam).y, sky.dz - (displayed || freecam).z) / focusZoom : Infinity;
   if (sky) void mountYard();
@@ -6233,7 +6287,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, stationLevel: sfx.towerLevel(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, stationLevel: sfx.towerLevel(), subtitle: subtitleNow(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.

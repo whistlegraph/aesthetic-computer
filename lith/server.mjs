@@ -1123,7 +1123,7 @@ app.post("/api/os-release-upload", async (req, res) => {
 
 // A single RAX RADIO service owns the upstream connections across web workers.
 if (process.env.AC_RADIO_ORIGIN) {
-  app.get(["/api/radio-live/:station", "/api/ac-radio-now-playing", "/api/rax-radio-now-playing", "/rax-radio/transition.mp3", "/rax-radio/jeffrey.mp3", "/ac-radio/transition.mp3", "/ac-radio/jeffrey.mp3"], async (req, res) => {
+  app.get(["/api/radio-live/:station", "/api/radio-captions/:station", "/api/ac-radio-now-playing", "/api/rax-radio-now-playing", "/rax-radio/transition.mp3", "/rax-radio/jeffrey.mp3", "/ac-radio/transition.mp3", "/ac-radio/jeffrey.mp3"], async (req, res) => {
     if (req.params.station && !["ac", "rax", "kpbj", "r8dio"].includes(req.params.station)) {
       return res.sendStatus(404);
     }

@@ -91,8 +91,35 @@ export function sendClip(req, res, data) {
   res.end(req.method === "HEAD" ? undefined : data.subarray(start, end + 1));
 }
 
+// 💬 Subtitles for the DJ's lines (2026-12-03, @jeffrey: "we dont need to
+// transcribe we can send that subtitle data outright"): the line as written,
+// cut into short pieces and laid over the voice by their length. A DJ link
+// speaks from its start for `voiceMs` (transitions.mjs); a lone station ID is
+// all voice.
+const CUE_CHARS = 48;
+function djCues(item) {
+  if (typeof item.dj !== "string" || !item.dj.trim()) return [];
+  const voiceMs = item.voiceMs || (item.transition ? Math.max(1000, item.duration - 2240) : item.duration);
+  const pieces = [];
+  for (const sentence of item.dj.trim().match(/[^.!?]+[.!?]*/g) || []) {
+    let line = "";
+    for (const word of sentence.trim().split(/\s+/)) {
+      if (line && (line + " " + word).length > CUE_CHARS) { pieces.push(line); line = word; }
+      else line = line ? line + " " + word : word;
+    }
+    if (line) pieces.push(line);
+  }
+  const total = pieces.reduce((n, p) => n + p.length + 4, 0);
+  let at = 0;
+  return pieces.map((text) => {
+    const ms = Math.round(voiceMs * (text.length + 4) / total), cue = { at, ms, text };
+    at += ms;
+    return cue;
+  });
+}
+
 function serve() {
-  const listeners = new Set();
+  const listeners = new Set(), captioners = new Set();
   let duration = 0;
   const program = JSON.parse(readFileSync(manifest, "utf8")).map((item) => {
     const data = readFileSync(join(cache, item.file));
@@ -103,7 +130,9 @@ function serve() {
     }
     const start = duration;
     duration += index.duration;
-    return { ...item, ...index, start, end: duration, data };
+    const placed = { ...item, ...index, start, end: duration, data };
+    placed.cues = djCues(placed);
+    return placed;
   });
   if (!duration) throw new Error("Empty station program");
   const dj = program.find(item => item.demoFile && item.voiceFile);
@@ -115,7 +144,7 @@ function serve() {
   let start = performance.now();
   const playhead = () => Math.floor(performance.now() - start);
   const trackAt = (ms) => program.find((item) => item.end > ms % duration);
-  let next = 0;
+  let next = 0, resumed = true;
   const nextLink = (now) => {
     const links = program.filter(item => item.transition);
     return links.find(item => item.start > now % duration) || links[0] || program[0];
@@ -132,7 +161,7 @@ function serve() {
   setInterval(() => {
     const now = playhead();
     // Resume at the live edge after sleep or a period with no listeners.
-    if (!listeners.size || now - next > 1000) next = now;
+    if (!listeners.size || now - next > 1000) { next = now; resumed = true; }
     while (listeners.size && next < now) {
       const song = trackAt(next);
       const pos = next % duration - song.start;
@@ -144,9 +173,25 @@ function serve() {
         if (res.writableLength > 128 * 1024) res.destroy();
         else res.write(block);
       }
+      // A line goes out with the audio it is said over.
+      // (Picked up again mid-line, the rest of that line goes too.)
+      for (const cue of song.cues) {
+        if (cue.at >= pos && cue.at < stop) caption(cue.text, cue.ms);
+        else if (resumed && cue.at < pos && pos < cue.at + cue.ms) caption(cue.text, cue.at + cue.ms - pos);
+      }
+      resumed = false;
       next += stop - pos;
     }
   }, 100).unref();
+
+  function caption(text, ms) {
+    const line = "data: " + JSON.stringify({ text, ms }) + "\n\n";
+    for (const res of captioners) {
+      if (res.writableLength > 64 * 1024) res.destroy();
+      else res.write(line);
+    }
+  }
+  setInterval(() => { for (const res of captioners) res.write(": keep\n\n"); }, 15000).unref();
 
   const relays = new Map([...stationFeeds].map(([name, url]) => [name, new WarmRelay(url)]));
   const playerPath = here("../../system/public/ac-radio/index.html");
@@ -155,7 +200,7 @@ function serve() {
     const address = new URL(req.url, "http://localhost").pathname;
     const path = address === "/rax-radio" ? "/ac-radio/" :
       address.replace(/^\/rax-radio\//, "/ac-radio/").replace(/^\/api\/rax-radio-now-playing$/, "/api/ac-radio-now-playing")
-        .replace(/^\/api\/radio-live\/rax$/, "/api/radio-live/ac");
+        .replace(/^\/api\/radio-(live|captions)\/rax$/, "/api/radio-$1/ac");
     const relay = path.startsWith(livePrefix) ? relays.get(path.slice(livePrefix.length)) : null;
     res.setHeader("Cache-Control", "no-store");
     if (!["GET", "HEAD"].includes(req.method)) {
@@ -170,6 +215,16 @@ function serve() {
       res.flushHeaders();
       listeners.add(res);
       res.once("close", () => listeners.delete(res));
+    } else if (path === "/api/radio-captions/ac") {
+      res.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
+      if (req.method === "HEAD") return res.end();
+      res.flushHeaders();
+      // (One joining mid-line hears the rest of it.)
+      const now = playhead(), song = trackAt(now), pos = now % duration - song.start;
+      const cue = song.cues.find((c) => pos >= c.at && pos < c.at + c.ms);
+      if (cue && listeners.size) res.write("data: " + JSON.stringify({ text: cue.text, ms: cue.at + cue.ms - pos }) + "\n\n");
+      captioners.add(res);
+      res.once("close", () => captioners.delete(res));
     } else if (path === "/api/ac-radio-now-playing" || path === "/now-playing") {
       const now = playhead();
       const item = trackAt(now);

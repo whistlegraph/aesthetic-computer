@@ -131,6 +131,7 @@ const assets = new Map([
     'panel', // 🖼️ world panels, and the pieces on them
     'dock', // 🖥️ going in to a screen: its sums
     'pieces/keypad',
+    'pieces/tower-dial',
     'ac-piece', // 🧩 real AC disks on world panels
     'ac-window', // 🪟 whole AC pages on world panels
     'solids',
@@ -279,6 +280,9 @@ export function createRaxServer({
   radioFeeds.set('/ac-radio.mp3', {
     url: new URL('/api/radio-live/ac', radioOrigin || 'http://127.0.0.1:8777'),
     listeners: new Map(), active: null,
+    // 💬 RAX RADIO's DJ lines as subtitles (pop/radio/station.mjs): followed while the station is, stamped with when the audio they came beside will play.
+    captions: { url: new URL('/api/radio-captions/ac', radioOrigin || 'http://127.0.0.1:8777'), clients: new Set() },
+    edge: 0, // (UTC ms at which the audio sent so far runs out)
   });
   radioFeeds.set('/rax-radio.mp3', radioFeeds.get('/ac-radio.mp3'));
   function closeStation(feed) {
@@ -290,6 +294,40 @@ export function createRaxServer({
     }
     feed.listeners.clear();
   }
+  async function followCaptions(feed, signal) {
+    try {
+      const upstream = await fetch(feed.captions.url, { signal });
+      if (!upstream.ok || !upstream.body) return;
+      let pending = '';
+      for await (const chunk of upstream.body) {
+        pending += Buffer.from(chunk).toString('utf8');
+        let end;
+        while ((end = pending.indexOf('\n\n')) >= 0) {
+          const event = pending.slice(0, end);
+          pending = pending.slice(end + 2);
+          const data = event.split('\n').find((l) => l.startsWith('data: '));
+          if (!data) continue;
+          let cue;
+          try { cue = JSON.parse(data.slice(6)); } catch { continue; }
+          if (typeof cue?.text !== 'string' || !Number.isFinite(cue.ms)) continue;
+          const line = 'data: ' + JSON.stringify({ text: cue.text.slice(0, 200), ms: Math.min(cue.ms, 15000), utc: Math.max(feed.edge, Date.now()) }) + '\n\n';
+          for (const out of feed.captions.clients) {
+            if (out.writableLength > 64 * 1024) out.destroy();
+            else out.write(line);
+          }
+        }
+      }
+    } catch { /* The station went quiet or the last listener left. */ }
+  }
+  function listenToCaptions(feed, res) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+    res.write(': rax radio subtitles\n\n');
+    feed.captions.clients.add(res);
+    res.on('close', () => feed.captions.clients.delete(res));
+  }
+  setInterval(() => {
+    for (const feed of new Set(radioFeeds.values())) for (const out of feed.captions?.clients || []) out.write(': keep\n\n');
+  }, 15000).unref();
   async function listenToStation(feed, res, timed) {
     feed.listeners.set(res, timed);
     res.on('close', () => {
@@ -299,6 +337,7 @@ export function createRaxServer({
     if (feed.active) return;
     const request = feed.active = new AbortController();
     const timeout = setTimeout(() => request.abort(), 12000);
+    if (feed.captions) void followCaptions(feed, request.signal);
     try {
       const upstream = await fetch(feed.url, { signal: request.signal });
       if (!upstream.ok || !upstream.body) return;
@@ -307,6 +346,7 @@ export function createRaxServer({
         if (request !== feed.active) break;
         timeout.refresh();
         const packets = [...encode(chunk)];
+        for (const p of packets) { const h = new DataView(p.buffer, p.byteOffset, 20); feed.edge = h.getFloat64(4) + h.getFloat32(16) * 1000; }
         for (const [out, timed] of feed.listeners) {
           if (timed && !packets.length) continue;
           if (out.writableLength > 128 * 1024) { out.destroy(); continue; }
@@ -579,6 +619,10 @@ export function createRaxServer({
     const path = url.pathname.slice(prefix.length);
     if (req.method === 'GET' && /^\/\d{4}$/.test(path)) {
       res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
+      return;
+    }
+    if (path === '/radio-captions/rax-radio' && req.method === 'GET') {
+      listenToCaptions(radioFeeds.get('/rax-radio.mp3'), res);
       return;
     }
     const timedStation = /^\/radio-sync\/(rax-radio|kpbj|r8dio)$/.exec(path);
@@ -2632,6 +2676,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     ready,
     async close() {
       for (const feed of radioFeeds.values()) closeStation(feed);
+      for (const feed of new Set(radioFeeds.values())) for (const out of feed.captions?.clients || []) out.end();
       linking = false;
       for (const ws of links.keys()) ws.terminate();
       builders.close();
