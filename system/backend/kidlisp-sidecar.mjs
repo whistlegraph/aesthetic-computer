@@ -161,6 +161,14 @@ export const sidecar = {
     if (!r.ok) throw new Error(`sidecar eraseUser failed: ${r.status}`);
     return r.body;
   },
+
+  // Retracts anonymous pieces nothing depends on (no author, keeps, Tezos
+  // state, parent or children). Returns {erased: [codes], skipped: {code: why}}.
+  async eraseOrphans(codes) {
+    const r = await req("POST", "/kidlisp/orphans/erase", { codes });
+    if (!r.ok) throw new Error(`sidecar eraseOrphans failed: ${r.status}`);
+    return r.body;
+  },
 };
 
 // Feature flag helper — read once per request since Netlify functions

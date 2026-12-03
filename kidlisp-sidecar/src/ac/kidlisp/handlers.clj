@@ -578,3 +578,38 @@
           (ok {:deleted    (count doomed)
                :anonymized (count kept)
                :user       (boolean user-eid)}))))))
+
+;; ─────────────────── orphan removal ───────────────────
+
+(defn- orphan-blocker
+  "Why this piece may not be removed as an orphan, or nil when it may."
+  [db e]
+  (cond
+    (:kidlisp/author e)                 "has an author"
+    (seq (:kidlisp/keeps e))            "kept"
+    (:kidlisp/tezos-state e)            "minted"
+    (:kidlisp/forked-from e)            "has a parent"
+    (seq (d/q '[:find ?c :in $ ?p :where [?c :kidlisp/forked-from ?p]]
+              db (:db/id e)))           "has children"))
+
+(defn erase-orphans
+  "POST /kidlisp/orphans/erase — body: {codes}
+   Retracts anonymous pieces that nothing depends on: no author, keeps,
+   Tezos state, parent or children. Anything else is skipped with a
+   reason. Retraction, not excision: history still holds them. Unknown or
+   already-removed codes are skipped, so a retry is safe."
+  [conn]
+  (fn [req]
+    (let [codes (get-in req [:body-params :codes])]
+      (if-not (and (sequential? codes) (seq codes) (every? string? codes))
+        (bad "codes must be a non-empty array of strings")
+        (let [db      (d/db conn)
+              checked (for [code (distinct codes)
+                            :let [e (entity-by-code db code)]]
+                        [code e (if e (orphan-blocker db e) "not found")])
+              erased  (vec (for [[code _ why] checked :when (nil? why)] code))]
+          (when (seq erased)
+            (db/transact conn (vec (for [[_ e why] checked :when (nil? why)]
+                                     [:db/retractEntity (:db/id e)]))))
+          (ok {:erased  erased
+               :skipped (into {} (for [[code _ why] checked :when why] [code why]))}))))))
