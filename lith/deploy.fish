@@ -414,20 +414,20 @@ end
 # Install deps
 deploy_mark # installing
 echo -e "$GREEN-> Installing dependencies...$NC"
-# ⏩ No dependency file changed since the revision lith is on, and every
-# node_modules is there: nothing to install (saves ~5 s of "up to date").
+# ⏩ lith keeps a fingerprint of the dependency files from its last good
+# install (in .git, where no reset reaches). Unchanged, with every
+# node_modules in place, there is nothing to install (~5 s of "up to date").
+# (Not a comparison of commits: lith/webhook.sh moves the checkout on every
+# push, so which commit lith "was on" depends on who got there first.)
 set -l DEP_FILES .npmrc package.json pnpm-workspace.yaml toolchain/pnpm-install.mjs \
     lith/.npmrc lith/package.json lith/package-lock.json \
     system/.npmrc system/package.json system/pnpm-lock.yaml system/pnpm-workspace.yaml \
     oven/.npmrc oven/package.json oven/package-lock.json
-set -l DEPS_SAME 0
-if git -C "$REPO_ROOT" cat-file -e "$PREVIOUS_HEAD^{commit}" 2>/dev/null; and git -C "$REPO_ROOT" diff --quiet "$PREVIOUS_HEAD" "$ORIGIN_HEAD" -- $DEP_FILES
-    set DEPS_SAME 1
-end
-ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "echo 3 > '$DEPLOY_NOTICE' && \
-if [ $DEPS_SAME = 1 ] && [ -d $REMOTE_DIR/lith/node_modules ] && [ -d $REMOTE_DIR/system/node_modules ] && [ -d $REMOTE_DIR/oven/node_modules ]; then \
-  echo 'dependencies unchanged since '$(string sub -l 10 -- $PREVIOUS_HEAD)' — skipped'; \
-else cd $REMOTE_DIR/lith && npm install --omit=dev && cd $REMOTE_DIR/system && node ../toolchain/pnpm-install.mjs . --prod && cd $REMOTE_DIR/oven && PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev; fi"; or exit 1
+ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "echo 3 > '$DEPLOY_NOTICE' && cd $REMOTE_DIR && \
+deps=\$(for f in $DEP_FILES; do echo \"== \$f\"; cat \"\$f\" 2>/dev/null; done | sha256sum | cut -c1-64) && \
+if [ \"\$deps\" = \"\$(cat .git/ac-deps-installed 2>/dev/null)\" ] && [ -d lith/node_modules ] && [ -d system/node_modules ] && [ -d oven/node_modules ]; then \
+  echo \"dependencies unchanged (\$(echo \$deps | cut -c1-12)) — skipped\"; \
+else cd $REMOTE_DIR/lith && npm install --omit=dev && cd $REMOTE_DIR/system && node ../toolchain/pnpm-install.mjs . --prod && cd $REMOTE_DIR/oven && PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev && echo \"\$deps\" > $REMOTE_DIR/.git/ac-deps-installed; fi"; or exit 1
 
 # notepat.com amxd build stream.
 # Modeled after `ac-os upload`'s OTA flow: only rebuild + re-upload
