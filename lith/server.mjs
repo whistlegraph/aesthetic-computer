@@ -657,7 +657,7 @@ async function handleFunctionResolved(req, res) {
 }
 
 // --- Deploy webhook (POST /lith/deploy?secret=...) ---
-import { execFile, spawnSync } from "child_process";
+import { execFile, spawn, spawnSync } from "child_process";
 import { createHmac, timingSafeEqual } from "crypto";
 const DEPLOY_SECRET = process.env.DEPLOY_SECRET || "";
 const DEPLOY_BRANCHES = (process.env.DEPLOY_BRANCHES || process.env.DEPLOY_BRANCH || "main,master")
@@ -1655,10 +1655,42 @@ if (DEV && HAS_SSL) {
   // that skipped Cloudflare and Caddy (aespatchercron security audit, 2026-10-26).
   // Dev keeps every interface so phones on the LAN can reach the Mac.
   const host = DEV ? undefined : "127.0.0.1";
-  server = createHttpServer(app).listen(PORT, host, () => {
-    console.log(`lith listening on http://${host || "localhost"}:${PORT}`);
+  // reusePort: a successor binds this port beside its predecessor during a
+  // handoff (below), so the port never goes unanswered.
+  server = createHttpServer(app);
+  server.once("error", (error) => {
+    // A predecessor bound without reusePort (code older than handoffs) leaves
+    // a successor nowhere to listen: it says so and its predecessor carries on.
+    console.error(`[lith] cannot listen on ${PORT}: ${error.code || error.message}`);
+    process.exit(75);
+  });
+  server.listen(DEV ? { port: Number(PORT) } : { port: Number(PORT), host, reusePort: true }, () => {
+    console.log(`lith listening on http://${host || "localhost"}:${PORT}${process.env.LITH_PREDECESSOR ? ` beside pid ${process.env.LITH_PREDECESSOR}` : ""}`);
   });
 }
+
+// 🔁 Jobs that must run in one lith at a time (account deletions, credit and
+// purchase reconciliation, metrics): a successor started by a handoff waits
+// for its predecessor to exit before it schedules them, and a lith retiring
+// stops its own at once.
+const jobTimers = new Set();
+let jobsStopped = false;
+const predecessorPid = Number(process.env.LITH_PREDECESSOR) || 0;
+const predecessorGone = new Promise((resolve) => {
+  if (!predecessorPid) return resolve();
+  const check = setInterval(() => {
+    try { process.kill(predecessorPid, 0); } catch { clearInterval(check); console.log(`[lith] pid ${predecessorPid} has exited; starting scheduled jobs`); resolve(); }
+  }, 1000);
+  check.unref();
+});
+function scheduleJob(run, firstMs, everyMs) {
+  predecessorGone.then(() => {
+    if (jobsStopped) return;
+    const first = setTimeout(run, firstMs); first.unref(); jobTimers.add(first);
+    const every = setInterval(run, everyMs); every.unref(); jobTimers.add(every);
+  });
+}
+function stopJobs() { jobsStopped = true; for (const timer of jobTimers) clearTimeout(timer); jobTimers.clear(); }
 
 // Share authentication, concurrency guards and durable quotas with the HTTP lane.
 rax.attach(server);
@@ -1695,8 +1727,7 @@ if (!DEV && process.env.ACCOUNT_DELETION_RUNNER !== "off") {
       purging = false;
     }
   };
-  setTimeout(runAccountDeletions, 60_000).unref();
-  setInterval(runAccountDeletions, 15 * 60_000).unref();
+  scheduleJob(runAccountDeletions, 60_000, 15 * 60_000);
 }
 
 // Recover durable settlements and expired, unmetered holds after interruption.
@@ -1717,8 +1748,7 @@ if (!DEV) {
     } catch { console.error("[lith] credit reconciliation failed; will retry"); }
     finally { reconcilingCredits=false; }
   };
-  setTimeout(reconcileCredits,30_000).unref();
-  setInterval(reconcileCredits,60_000).unref();
+  scheduleJob(reconcileCredits, 30_000, 60_000);
 }
 
 // Refund retries remain active even when new App Store sales are paused.
@@ -1734,8 +1764,7 @@ if (!DEV && whistlegraph) {
     } catch { console.error("[lith] Whistlegraph purchase reconciliation failed; will retry"); }
     finally { reconcilingWhistlegraph = false; }
   };
-  setTimeout(reconcileWhistlegraph, 45_000).unref();
-  setInterval(reconcileWhistlegraph, 60_000).unref();
+  scheduleJob(reconcileWhistlegraph, 45_000, 60_000);
 }
 
 // --- Daily metrics ---
@@ -1757,8 +1786,7 @@ if (!DEV) {
       await database?.disconnect?.();
     }
   };
-  setTimeout(rollupMetrics, 90_000).unref();
-  setInterval(rollupMetrics, 60 * 60_000).unref();
+  scheduleJob(rollupMetrics, 90_000, 60 * 60_000);
 }
 
 // --- Graceful shutdown ---
@@ -1772,17 +1800,28 @@ const LONG_WORK_TIMEOUT = 185_000;
 const DRAIN_TIMEOUT = 10_000; // 10s max wait
 
 let shuttingDown = false;
-async function gracefulShutdown(signal) {
+// `retiring`: a successor already listens on this port (a handoff), so this
+// lith stops taking connections at once instead of serving while its long
+// work drains; it still lets that work finish.
+let retiring = false;
+async function gracefulShutdown(signal, { retire = false } = {}) {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[lith] ${signal} received, finishing long work...`);
+  if (retire) {
+    retiring = true;
+    stopJobs();
+    server.close();                    // the successor answers new connections from now on
+    server.closeIdleConnections?.();   // Caddy's idle keep-alives go to the successor too
+    console.log(`[lith] handed over; finishing long work, then exiting`);
+  } else console.log(`[lith] ${signal} received, finishing long work...`);
   const unfinished = await drainLongWork(LONG_WORK_TIMEOUT);
   if (unfinished) console.warn(`[lith] ${unfinished} long request(s) still running, cutting them off`);
   console.log(`[lith] draining connections...`);
   musicalSocket.close();
   whistlegraphSocket?.close();
   await rax.close();
-  server.close(() => {
+  // (A retiring lith closed its listener when it handed over; it exits below, once its connections are done.)
+  if (!retiring) server.close(() => {
     console.log("[lith] all connections drained, exiting");
     process.exit(0);
   });
@@ -1797,6 +1836,7 @@ async function gracefulShutdown(signal) {
   while (Date.now() < until && [...inflight].some((res) => !longLived(res))) await new Promise((r) => setTimeout(r, 100));
   console.log(`[lith] closing ${inflight.size} stream(s) and long poll(s)`);
   server.closeAllConnections?.();
+  if (retiring) setTimeout(() => { console.log("[lith] retired, exiting"); process.exit(0); }, 250).unref();
   // Force exit if connections don't drain in time
   setTimeout(() => {
     console.warn("[lith] drain timeout, forcing exit");
@@ -1806,6 +1846,75 @@ async function gracefulShutdown(signal) {
 
 process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
 process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+
+// 🔁 Zero-downtime handoff (2026-12-03, @jeffrey). release.sh sends SIGUSR2
+// to lith's main process when lith's code changed but its environment and
+// unit did not. This lith starts its successor (the same command, new code
+// from disk) inside the same unit; the successor binds the port beside it
+// (reusePort), loads, listens and says it is ready; this lith then makes it
+// systemd's main process, checks that took, and retires. Anything that fails
+// along the way stops the successor and leaves this lith serving, and
+// release.sh falls back to a plain restart. Requires NotifyAccess=all
+// (lith.service). /run/lith/handoff.pid names the lith that can hand off:
+// code older than this dies on SIGUSR2 (Node's default), so release.sh only
+// sends it to a pid written here.
+const HANDOFF_PID = "/run/lith/handoff.pid";
+const HANDOFF_READY_MS = 45_000;
+// Retiring lith: Caddy's keep-alive connections are closed after each answer, so the next request lands on the successor.
+server.prependListener("request", (req, res) => { if (retiring) res.setHeader("Connection", "close"); });
+let handingOff = false;
+async function handOff() {
+  if (DEV || handingOff || shuttingDown) return;
+  handingOff = true;
+  const began = Date.now();
+  console.log("[lith] SIGUSR2: starting a successor to hand over to");
+  rax.release?.(); // the successor takes rax up; two liths must not both restart it
+  let child;
+  const ready = await new Promise((resolve) => {
+    try {
+      child = spawn(process.execPath, process.argv.slice(1), {
+        cwd: __dirname,
+        env: { ...process.env, LITH_PREDECESSOR: String(process.pid) },
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+      });
+    } catch (error) { console.error("[lith] could not start a successor:", error.message); return resolve(false); }
+    const timer = setTimeout(() => resolve(false), HANDOFF_READY_MS);
+    child.once("message", (m) => { if (m?.lith === "ready") { clearTimeout(timer); resolve(true); } });
+    child.once("exit", (code, signal) => { clearTimeout(timer); console.error(`[lith] successor exited before it was ready (${signal || code})`); resolve(false); });
+  });
+  let moved = false;
+  if (ready) {
+    for (let attempt = 0; attempt < 5 && !moved; attempt++) {
+      spawnSync("systemd-notify", [`--pid=${child.pid}`], { stdio: "ignore" });
+      for (let i = 0; i < 10 && !moved; i++) {
+        moved = spawnSync("systemctl", ["show", "lith", "-p", "MainPID", "--value"], { encoding: "utf8" }).stdout?.trim() === String(child.pid);
+        if (!moved) await new Promise((r) => setTimeout(r, 50));
+      }
+    }
+    if (!moved) console.error("[lith] systemd did not take the successor as lith's main process");
+  }
+  if (!ready || !moved) {
+    if (child && child.exitCode === null) child.kill("SIGTERM"); // never yet main: it drains and exits
+    rax.resume?.();
+    handingOff = false;
+    console.error(`[lith] handoff failed after ${Date.now() - began} ms; still serving`);
+    return;
+  }
+  child.disconnect?.();
+  child.unref();
+  console.log(`[lith] handed over to pid ${child.pid} in ${Date.now() - began} ms`);
+  gracefulShutdown("handoff", { retire: true });
+}
+if (!DEV) process.on("SIGUSR2", () => { handOff().catch((error) => { console.error("[lith] handoff error:", error?.message); handingOff = false; rax.resume?.(); }); });
+
+// Ready: listening, sockets attached, jobs scheduled (or waiting on the predecessor).
+function announceReady() {
+  if (DEV) return;
+  try { mkdirSync("/run/lith", { recursive: true }); writeFileSync(HANDOFF_PID, String(process.pid)); }
+  catch (error) { console.warn("[lith] cannot write", HANDOFF_PID, error.message); }
+  if (process.send) process.send({ lith: "ready" });
+}
+if (server.listening) announceReady(); else server.once("listening", announceReady);
 
 // ⏩ Start-up is done (sockets attached, workers scheduled): import every
 // handler no request has asked for yet, one at a time (see PREWARM above).

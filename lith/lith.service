@@ -19,6 +19,9 @@ KillSignal=SIGTERM
 # rax runs beside lith as a process of its own (rax-child.mjs) and is left up
 # when lith restarts: only lith itself is signalled.
 KillMode=process
+# A handoff (server.mjs, SIGUSR2) makes the successor lith the main process
+# with `systemd-notify --pid=`, which systemd accepts from any process here.
+NotifyAccess=all
 StandardOutput=journal
 StandardError=journal
 

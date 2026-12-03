@@ -237,9 +237,42 @@ if [ -n "$rax_pid" ] && [ -n "$rax_now" ] && [ "$rax_was" != "$rax_now" ]; then
     sleep 0.1
   done
 fi
+# 🔁 lith's own code changed: hand over to a successor without closing the
+# port (server.mjs, SIGUSR2). A changed environment or unit needs systemd to
+# start lith afresh, and a lith too old to hand over is restarted as before.
+handoff_lith() {
+  local old new i
+  old=$(systemctl show lith -p MainPID --value)
+  [ -n "$old" ] && [ "$old" != 0 ] && [ "$(cat /run/lith/handoff.pid 2>/dev/null)" = "$old" ] || { echo "   (lith pid ${old:-?} cannot hand over: restarting it)"; return 1; }
+  kill -USR2 "$old" || return 1
+  for i in $(seq 1 600); do
+    new=$(systemctl show lith -p MainPID --value)
+    if [ -n "$new" ] && [ "$new" != 0 ] && [ "$new" != "$old" ] && [ "$(cat /run/lith/handoff.pid 2>/dev/null)" = "$new" ]; then
+      echo "   lith handed over: pid $old -> $new (the old one finishes its work, then exits)"
+      return 0
+    fi
+    kill -0 "$old" 2>/dev/null || { echo "   lith pid $old exited without handing over"; return 1; }
+    sleep 0.1
+  done
+  echo "   lith did not hand over within 60 s"
+  return 1
+}
 if [ -n "$RESTART_WHY" ]; then
-  say "-> Restarting lith + lith-mail ($RESTART_WHY)..."
-  systemctl restart lith lith-mail rax-builder
+  case "$RESTART_WHY" in
+    "the environment changed"|"service or Caddy config changed"|"its restart check failed"*) handoff=no ;;
+    *) handoff=yes ;;
+  esac
+  if [ $handoff = yes ]; then
+    say "-> Handing lith over to a successor ($RESTART_WHY)..."
+    if handoff_lith; then systemctl restart lith-mail rax-builder
+    else
+      say "-> Restarting lith + lith-mail ($RESTART_WHY)..."
+      systemctl restart lith lith-mail rax-builder
+    fi
+  else
+    say "-> Restarting lith + lith-mail ($RESTART_WHY)..."
+    systemctl restart lith lith-mail rax-builder
+  fi
 else
   say "-> Nothing lith runs changed — no restart (Caddy serves the new files from disk)"
 fi

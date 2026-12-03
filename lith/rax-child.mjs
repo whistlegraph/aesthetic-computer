@@ -62,7 +62,8 @@ export function startRax({ port = Number(process.env.RAX_PORT || 8786), entry = 
   };
   start();
   // One taken up has no exit to hear: look in on it, and start a new one if it has gone.
-  const watch = setInterval(() => { if (!closed && adopted && !alive(adopted)) { console.warn('[lith] the rax taken up has gone; starting one'); adopted = 0; spawn(); } }, 250); // (a check is one kill(pid, 0); ac-deploy rax waits on this)
+  const look = () => { if (!closed && adopted && !alive(adopted)) { console.warn('[lith] the rax taken up has gone; starting one'); adopted = 0; spawn(); } };
+  let watch = setInterval(look, 250); // (a check is one kill(pid, 0); ac-deploy rax waits on this)
   watch.unref();
   // Up when its health answers.
   const ask = () => new Promise((resolve) => {
@@ -108,6 +109,16 @@ export function startRax({ port = Number(process.env.RAX_PORT || 8786), entry = 
     ready,
     handle,
     attach: (server) => detach.push(attachSocketRoute(server, ['/rax', '/dool'].flatMap((p) => [`${p}/play`, `${p}/builder`]), upgrade, { allowQuery: true })),
+    // A lith handing over to its successor stops looking after rax (the
+    // successor takes it up) but keeps passing requests on until it retires;
+    // a handoff that fails looks after it again.
+    release() { closed = true; clearInterval(watch); },
+    resume() {
+      if (!closed) return;
+      closed = false;
+      watch = setInterval(look, 250); watch.unref();
+      start();
+    },
     // lith going down leaves rax up (stop: true takes it down too: a test, or a machine being emptied).
     async close({ stop = env.RAX_STOP_WITH_LITH === '1' } = {}) {
       closed = true;
