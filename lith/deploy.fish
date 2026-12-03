@@ -104,9 +104,15 @@ end
 # decrypt to a tempfile we use for this run only.
 set DECRYPTED_KEY ""
 set DEPLOY_NOTICE ""
+# ⏱️ When each badge stage began, for the deploy history (release-info.mjs deployHistory).
+set -g DEPLOY_STARTED (perl -MTime::HiRes=time -e 'printf "%d", time*1000')
+set -g DEPLOY_MARKS
+function deploy_mark
+    set -ga DEPLOY_MARKS (perl -MTime::HiRes=time -e 'printf "%d", time*1000')
+end
 function cleanup_release --on-event fish_exit
     if string match -qr '^/run/ac-deploy/notice\.[a-zA-Z0-9]+$' -- "$DEPLOY_NOTICE"
-        ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$DEPLOY_NOTICE'"
+        ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$DEPLOY_NOTICE' '$DEPLOY_NOTICE.subject'"
     end
     if test -n "$DECRYPTED_KEY"; and test -f $DECRYPTED_KEY
         rm -f $DECRYPTED_KEY
@@ -306,6 +312,12 @@ end
 # Unique notices let concurrent releases finish independently. A killed deploy expires.
 set DEPLOY_NOTICE (ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /run/ac-deploy && find /run/ac-deploy -name 'notice.*' -mmin +15 -delete && f=\$(mktemp /run/ac-deploy/notice.XXXXXXXX) && chmod 644 \"\$f\" && echo \"\$f\"")
 
+deploy_mark # preparing
+# Only the public subject of the pinned incoming revision is shown in the badge.
+if test -n "$DEPLOY_NOTICE"
+    git -C "$REPO_ROOT" show -s --format=%s "$ORIGIN_HEAD" | ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "umask 022 && cat > '$DEPLOY_NOTICE.subject'"
+end
+
 # Freeze the private revision and backup the installed products before reset.
 source "$REPO_ROOT/toolchain/private-products-deploy.fish"
 prepare_private_products "$REPO_ROOT" "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "$REMOTE_DIR" node "$ORIGIN_HEAD"; or exit 1
@@ -336,6 +348,7 @@ if test -n "$RAX_RELEASE_RESET"; or not git -C $REPO_ROOT diff --quiet $PREVIOUS
     end
 end
 
+deploy_mark # copying
 if not ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "\
 echo 2 > '$DEPLOY_NOTICE' && cd $REMOTE_DIR && \
 git fetch origin $TARGET_BRANCH --quiet && \
@@ -399,6 +412,7 @@ else
 end
 
 # Install deps
+deploy_mark # installing
 echo -e "$GREEN-> Installing dependencies...$NC"
 ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "echo 3 > '$DEPLOY_NOTICE' && cd $REMOTE_DIR/lith && npm install --omit=dev && cd $REMOTE_DIR/system && node ../toolchain/pnpm-install.mjs . --prod && cd $REMOTE_DIR/oven && PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev"; or exit 1
 
@@ -476,6 +490,7 @@ rm -f $TMP_SPACES
 # systemctl reload uses --force, rebuilding TLS listeners even for identical
 # config. Ordinary code deploys should leave them running; caddy reload skips
 # unchanged config. Certificate-only rotations still need an explicit --force.
+deploy_mark # restarting
 echo -e "$GREEN-> Updating service + Caddy config...$NC"
 ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "\
 echo 4 > '$DEPLOY_NOTICE' && cp $REMOTE_DIR/lith/lith.service /etc/systemd/system/lith.service && \
@@ -562,6 +577,7 @@ else if test -n "$CF_TOKEN"
     set CF_AUTH -H "Authorization: Bearer $CF_TOKEN"
 end
 
+deploy_mark # verifying
 ssh -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "echo 5 > '$DEPLOY_NOTICE'"
 echo -e "$GREEN-> Purging Cloudflare cache...$NC"
 if test -z "$CF_AUTH"
@@ -589,6 +605,12 @@ else
 end
 
 echo -e "$GREEN-> Done. lith deployed to $TARGET_HOST$NC"
+deploy_mark # live
+if test (count $DEPLOY_MARKS) -eq 6
+    node -e 'const [c, s, t0, ...m] = process.argv.slice(1); const n = m.map(Number); console.log(JSON.stringify({ at: new Date().toISOString(), commit: c.slice(0, 10), subject: s.slice(0, 150), stages: n.slice(1).map((x, i) => x - n[i]), total: n[n.length - 1] - Number(t0) }))' \
+        "$ORIGIN_HEAD" (git -C "$REPO_ROOT" show -s --format=%s "$ORIGIN_HEAD") $DEPLOY_STARTED $DEPLOY_MARKS \
+        | ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "install -d -m 755 /var/lib/ac-deploy && cd /var/lib/ac-deploy && cat >> history.jsonl && tail -n 50 history.jsonl > history.tmp && mv history.tmp history.jsonl"
+end
 
 # Mirror slab/menuband/ to its standalone GitHub repo. Runs after a
 # successful site deploy so the mirror's release pace matches what's

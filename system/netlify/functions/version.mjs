@@ -2,7 +2,7 @@
 // Used by prompt.mjs to show version status on curtain UI
 
 import fs from "fs";
-import { commitInfo, deployPhase } from "../../../lith/release-info.mjs";
+import { commitInfo, deployPhase, deployStageAge, deployHistory, upcomingSubject } from "../../../lith/release-info.mjs";
 import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
@@ -197,6 +197,12 @@ async function getLatestFromTangledMirror(deployedCommit) {
 }
 
 export default async (request) => {
+  // 🚀 The deploy badge's details (prompt.mjs): the stage, how long it has run, what is landing and how long recent deploys took.
+  if (new URL(request.url).searchParams.has("rollout")) {
+    const phase = deployPhase();
+    return Response.json({ deploying: phase > 0, phase, phaseAge: deployStageAge(), upcoming: phase ? upcomingSubject() : "", history: deployHistory() },
+      { headers: { "Cache-Control": "no-store" } });
+  }
   const repoRoot = getRepoRoot();
   let deployedCommit = await getDeployedCommit(repoRoot);
   const url = new URL(request.url);

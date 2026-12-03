@@ -80,9 +80,59 @@ const forgetful = true;
 const BARE_KIDLISP_CODE = /^[0-9A-Za-z]{3,64}$/;
 
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
-import { createReleaseBadge, deploySteps } from "../lib/release-badge.mjs";
+import { createReleaseBadge, createRolloutBadge } from "../lib/release-badge.mjs";
 const drawReleaseBadge = createReleaseBadge();
-let rolloutBtn = null; // The deploy badge ("preparing", "copying"…) flips to commits too.
+const drawRollout = createRolloutBadge();
+// 🚀 The deploy under way, for the badge, its beeps and the edge flash: `startedAt` (ms, this clock), what is landing, and how long deploys usually take (/api/version?rollout=1, from lith's deploy history).
+const rollout = { phase: 0, subject: "", startedAt: 0, typical: 0, stageTypical: null, landedAt: -Infinity };
+let rolloutBtn = null; // The deploy badge ("preparing > copying") flips to commits too.
+const rolloutWidths = new Map();
+const ROLLOUT_TONES = [523.25, 587.33, 659.25, 0, 880]; // (restarting has its own warning)
+function tendRollout($) {
+  const phase = versionInfo?.deploying ? versionInfo.phase || 1 : 0, was = rollout.phase;
+  if (phase === was) return;
+  rollout.phase = phase;
+  const beep = (tone, at = 0, duration = 0.09, volume = 0.12, type = "sine") => setTimeout(() => {
+    try { $.sound.synth({ type, tone, duration, volume, attack: 0.005, decay: 0.05 }); } catch {}
+  }, at);
+  if (phase && !was) rollout.startedAt = Date.now();
+  if (phase === 4) { beep(330, 0, 0.14, 0.14, "square"); beep(247, 170, 0.2, 0.14, "square"); } // ⚠️ a restart is starting
+  else if (phase > was && ROLLOUT_TONES[phase - 1]) beep(ROLLOUT_TONES[phase - 1]);
+  if (!phase && was) { // 🎉 landed
+    rollout.landedAt = performance.now();
+    beep(523.25, 0, 0.12); beep(659.25, 80, 0.12); beep(783.99, 160, 0.22, 0.14);
+    return;
+  }
+  if (!phase) return;
+  fetch("/api/version?rollout=1", { cache: "no-store", credentials: "omit" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (!d || rollout.phase !== phase) return;
+      rollout.subject = typeof d.upcoming === "string" ? d.upcoming : "";
+      if (phase === 1 && Number.isFinite(d.phaseAge)) rollout.startedAt = Date.now() - d.phaseAge;
+      const h = Array.isArray(d.history) ? d.history.filter((x) => Array.isArray(x.stages) && x.stages.length === 5) : [];
+      if (h.length) {
+        rollout.typical = h.reduce((n, x) => n + (x.stages.reduce((a, b) => a + b, 0)), 0) / h.length;
+        rollout.stageTypical = [0, 1, 2, 3, 4].map((i) => h.reduce((n, x) => n + x.stages[i], 0) / h.length);
+      }
+      $.needsPaint();
+    })
+    .catch(() => {});
+}
+// ⚡ The screen's edges while a deploy is on: amber while it installs (a restart is coming), red while lith restarts, green as it lands.
+function paintRolloutEdges($) {
+  const { width: w, height: h } = $.screen, t = performance.now();
+  let color = null, k = 0;
+  if (rollout.phase === 3) { color = [255, 170, 60]; k = 0.35 + 0.35 * Math.sin(t / 300); }
+  else if (rollout.phase === 4) { color = [255, 70, 70]; k = Math.floor(t / 160) % 2 ? 0.85 : 0.25; }
+  else if (t - rollout.landedAt < 900) { color = [110, 230, 160]; k = 1 - (t - rollout.landedAt) / 900; }
+  if (!color || k <= 0) return;
+  const a = Math.round(255 * Math.min(1, k)), edge = rollout.phase === 4 ? 3 : 2;
+  for (const [x, y, bw, bh] of [[0, 0, w, edge], [0, h - edge, w, edge], [0, edge, edge, h - edge * 2], [w - edge, edge, edge, h - edge * 2]])
+    $.ink(...color, a).box(x, y, bw, bh);
+  $.needsPaint();
+}
+
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 import { validateHandle } from "../lib/text.mjs";
@@ -7467,21 +7517,23 @@ function paint($) {
   //}
 
   if (versionInfo?.deploying) {
-    const phase = versionInfo.phase || 1;
-    const label = deploySteps[phase - 1] || "deploying";
-    const width = 48, x = screen.width - width - 6;
-    curtain?.claim("deploy", { x, y: 5, w: width, h: 14 }, "a new version is landing");
-    if (!rolloutBtn) rolloutBtn = new $.ui.Button(x, 5, width, 14);
-    else rolloutBtn.box = $.geo.Box.from({ x, y: 5, w: width, h: 14 });
-    $.ink(25, 19, 32).box(x, 5, width, 14);
-    $.ink(255, 212, 99).write(label, { x: x + 2, y: 6 }, undefined, undefined, false, "MatrixChunky8");
-    const pulse = Math.round(150 + 80 * Math.sin(performance.now() / 240));
-    deploySteps.forEach((_, i) => {
-      const color = i < phase - 1 ? [117, 211, 169] : i === phase - 1 ? [255, pulse, 75] : [73, 65, 79];
-      $.ink(...color).box(x + 2 + i * 9, 15, 8, 2);
-    });
+    const now = performance.now();
+    const width = 78, left = screen.width - width - 6;
+    curtain?.claim("deploy", { x: left, y: 4, w: width, h: 15 }, "a new version is landing");
+    if (!rolloutBtn) rolloutBtn = new $.ui.Button(left, 4, width, 15);
+    else rolloutBtn.box = $.geo.Box.from({ x: left, y: 4, w: width, h: 15 });
+    const ink = color => $.ink(color >> 16, color >> 8 & 255, color & 255);
+    drawRollout({ ...rollout, phase: versionInfo.phase || 1 }, width, now, ch => {
+      if (!rolloutWidths.has(ch)) rolloutWidths.set(ch, $.text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width);
+      return rolloutWidths.get(ch);
+    }, (x, y, w, h, color) => ink(color).box(left + x, 4 + y, w, h),
+       (ch, x, y, color) => ink(color).write(ch, { x: left + x, y: 4 + y }, undefined, undefined, false, "MatrixChunky8"));
     $.needsPaint();
-  } else rolloutBtn = null;
+  } else {
+    drawRollout(null);
+    rolloutBtn = null;
+  }
+  paintRolloutEdges($);
 
   if (curtain && debugChart) {
     for (const { x, y, w, h } of curtain.taken) {
@@ -7883,6 +7935,7 @@ function sim($) {
       versionInfo = u.versionInfo;
       $.needsPaint();
     }
+    tendRollout($);
     if (u.recentCommits && recentCommits !== u.recentCommits) {
       recentCommits = u.recentCommits;
       $.needsPaint();

@@ -22,13 +22,14 @@ export function commitInfo(root, revision) {
 
 // Empty notices come from older deployers. Each concurrent deploy owns its file.
 let stageSince = 0;
-let checkedAt = 0, phase = 0;
+let checkedAt = 0, phase = 0, subject = "";
 export function deployPhase() {
   const now = Date.now();
   if (now - checkedAt < 1000) return phase;
   checkedAt = now;
   phase = 0;
   stageSince = 0;
+  subject = "";
   try {
     const dir = "/run/ac-deploy";
     for (const name of fs.readdirSync(dir).sort()) {
@@ -44,10 +45,36 @@ export function deployPhase() {
       if (!phase || stage < phase) {
         phase = stage;
         stageSince = modified;
+        try { subject = fs.readFileSync(file + ".subject", "utf8").trim().slice(0, 150); }
+        catch { subject = ""; }
       }
     }
   } catch { /* No deployment directory on development machines. */ }
   return phase;
+}
+
+export function upcomingSubject() {
+  deployPhase();
+  return subject;
+}
+
+// ⏱️ How long recent deploys took, stage by stage (deploy.fish appends one line per deploy).
+const HISTORY = "/var/lib/ac-deploy/history.jsonl";
+let historyAt = 0, history = [];
+export function deployHistory() {
+  const now = Date.now();
+  if (now - historyAt < 10000) return history;
+  historyAt = now;
+  try {
+    history = fs.readFileSync(HISTORY, "utf8").trim().split("\n").slice(-8).flatMap((line) => {
+      try {
+        const d = JSON.parse(line);
+        return Array.isArray(d.stages) && Number.isFinite(d.total)
+          ? [{ at: d.at, commit: String(d.commit || "").slice(0, 7), stages: d.stages.slice(0, 5).map(Number), total: d.total }] : [];
+      } catch { return []; }
+    });
+  } catch { history = []; }
+  return history;
 }
 
 export function deployStageAge() {
