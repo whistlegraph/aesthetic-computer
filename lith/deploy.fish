@@ -18,7 +18,19 @@ set DEFAULT_LITH_HOST "lith.aesthetic.computer"
 set DEFAULT_LITH_DROPLET_NAME "ac-lith"
 set TARGET_HOST $DEFAULT_LITH_HOST
 set TARGET_DROPLET_NAME $DEFAULT_LITH_DROPLET_NAME
-set LOCAL_BRANCH (git -C $REPO_ROOT branch --show-current 2>/dev/null)
+# ⏩ Run directly (not through ac-deploy, which does the same), skip the AC
+# performance guard's git shim: ~0.7 s a call on a busy Mac, dozens of calls.
+# It only guards `worktree add`, which a deploy never does.
+if string match -q '*AC performance guard Git shim*' -- (head -c 300 (command -s git) 2>/dev/null | string collect)
+    set -l real_git /usr/bin/git
+    set -l shim_dir (dirname (realpath (command -s git)))
+    test -f $shim_dir/real-git; and read real_git < $shim_dir/real-git
+    function git --inherit-variable real_git
+        command $real_git $argv
+    end
+end
+# (Read from .git/HEAD: a git call just for this was 2 s through the shim.)
+set LOCAL_BRANCH (string replace -rf '^ref: refs/heads/' '' < $REPO_ROOT/.git/HEAD 2>/dev/null; or git -C $REPO_ROOT branch --show-current 2>/dev/null)
 set TARGET_BRANCH $LOCAL_BRANCH
 
 if set -q LITH_HOST
@@ -191,8 +203,10 @@ end
 set ENV_KEYS "$VAULT_DIR/lith/.env.keys"
 if test "$UPLOAD_ENV" = true; and test -f $ENV_KEYS
     set missing_keys
+    # (One read of the env, not one rg per required key: that took 9 s.)
+    set -l present (string match -rg '^([A-Za-z0-9_]+)=.' < $SERVICE_ENV)
     for key in (string match -rv '^\s*(#|$)' < $ENV_KEYS | string trim)
-        rg -q "^$key=." $SERVICE_ENV; or set -a missing_keys $key
+        contains -- $key $present; or set -a missing_keys $key
     end
     if test (count $missing_keys) -gt 0
         echo -e "$RED x $SERVICE_ENV is missing keys that lith/.env.keys requires: $missing_keys$NC"

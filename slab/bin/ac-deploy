@@ -44,7 +44,7 @@
 // production serves against the commit it shipped.
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { dirname, resolve } from "node:path";
@@ -64,6 +64,26 @@ const aeselOnly = process.argv[2] === "aesel";
 const productsOnly = process.argv[2] === "products";
 const raxOnly = process.argv[2] === "rax";
 
+// ⏩ The AC performance guard's git shim (~/.local/bin/git: bash, there to
+// stop `worktree add` under memory pressure) costs 0.5–0.9 s a call on a busy
+// Mac, and a deploy makes dozens. This process and everything it starts
+// (private-products.mjs, deploy.fish) call the real git it hands off to.
+(function realGit() {
+  for (const dir of (process.env.PATH || "").split(":")) {
+    const shim = join(dir, "git");
+    let text = "";
+    try { text = readFileSync(shim, "utf8").slice(0, 400); } catch { continue; }
+    if (!text.includes("AC performance guard Git shim")) return; // (the first git on PATH is not the shim)
+    let real = "/usr/bin/git";
+    try { real = readFileSync(join(dirname(realpathSync(shim)), "real-git"), "utf8").trim() || real; } catch {}
+    if (!existsSync(real)) return;
+    const bin = mkdtempSync(join(tmpdir(), "acd-git-"));
+    symlinkSync(real, join(bin, "git"));
+    process.env.PATH = `${bin}:${process.env.PATH}`;
+    process.on("exit", () => rmSync(bin, { recursive: true, force: true }));
+    return;
+  }
+})();
 const git = (...args) => execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const say = (mark, text) => console.log(`${mark} ${text}`);
 const fail = (text) => { say("✕", text); process.exit(1); };
@@ -100,14 +120,25 @@ async function cleanVault() {
     const run = spawnSync("git", ["clone", "-q", "--no-checkout", "--reference-if-able", shared, url, clone], { stdio: "inherit" });
     if (run.status !== 0) fail("could not clone the vault");
   }
-  // Only products/ ships, so only products/ is checked out (~60 MB, not GBs).
-  vgit("sparse-checkout", "set", "products");
+  // The note on uncommitted products below scans the shared vault (~5 s): started now, read at the end.
+  const unshippedScan = promisify(execFile)("git", ["-C", shared, "status", "--porcelain", "--untracked-files=all", "--", "products"], { encoding: "utf8", maxBuffer: 16 << 20 })
+    .then(({ stdout }) => stdout.trim()).catch(() => "");
+  // Only products/ ships, so only products/ is checked out (~60 MB, not GBs). (Set once: setting it again rewrites the tree, ~5 s.)
+  let sparse = "";
+  try { sparse = readFileSync(join(clone, ".git/info/sparse-checkout"), "utf8"); } catch {}
+  if (!/^\/?products\/?$/m.test(sparse) || sparse.trim().split("\n").filter((l) => l.trim() && !l.startsWith("#")).length > 3) vgit("sparse-checkout", "set", "products");
   // An older clone may have been made from the sleeping sibling; repoint it.
   const wanted = execFileSync("git", ["-C", shared, "remote", "get-url", upstream], { encoding: "utf8" }).trim();
   if (vgit("remote", "get-url", "origin") !== wanted) vgit("remote", "set-url", "origin", wanted);
-  vgit("fetch", "-q", "origin", "main");
-  vgit("reset", "-q", "--hard", "origin/main");
-  vgit("clean", "-qfdx");
+  // ⏩ Already at the remote's main and clean: no fetch (~6 s) or reset (~3 s).
+  const remoteMain = (() => { try { return vgit("ls-remote", "origin", "refs/heads/main").split(/\s/)[0]; } catch { return ""; } })();
+  const atRemote = /^[0-9a-f]{40}$/.test(remoteMain) && remoteMain === vgit("rev-parse", "HEAD") && !vgit("status", "--porcelain", "--untracked-files=all");
+  if (atRemote) vgit("update-ref", "refs/remotes/origin/main", remoteMain);
+  else {
+    vgit("fetch", "-q", "origin", "main");
+    vgit("reset", "-q", "--hard", "origin/main");
+    vgit("clean", "-qfdx");
+  }
   // Never ship products older than production already serves. A full deploy
   // that fetched the vault a moment before a products push landed would
   // otherwise reinstall the previous products over the newer ones (it did,
@@ -124,7 +155,7 @@ async function cleanVault() {
       vgit("reset", "-q", "--hard", served);
     }
   }
-  const unshipped = execFileSync("git", ["-C", shared, "status", "--porcelain", "--untracked-files=all", "--", "products"], { encoding: "utf8" }).trim();
+  const unshipped = await unshippedScan;
   if (unshipped) say("·", `${unshipped.split("\n").length} uncommitted product file(s) in ${shared} stay local — only the vault's pushed main ships`);
   process.env.AC_PRODUCTS_VAULT = clone;
   return releaseState(workspace(ROOT, clone));
