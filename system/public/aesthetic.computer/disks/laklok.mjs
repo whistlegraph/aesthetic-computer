@@ -376,33 +376,30 @@ function paintHeader($, h = LAK_HEADER_H) {
 // 📐 Where the corner chrome lands, right to left: QR, gear. `left` is the leftmost pixel anything in the corner occupies, so the
 // badge and people line keep clear of it. Shared by paintCorner and headerLayout.
 function cornerLayout($) {
-  if (!lakQRCells) return null;
   const { screen } = $;
-  const qrBoxSize = lakQRCells.length + 2;
-  const rightInset = 3; // Match the QR's 3px top inset (4px below at this height).
-  const qrX = screen.width - qrBoxSize - rightInset;
-  const qrY = Math.floor((LAK_HEADER_H - qrBoxSize) / 2);
-  const out = { qrX, qrY, qrBoxSize, left: qrX };
-  if (lakTV) return out; // 📺 no controls on television
-  out.gx = qrX - GEAR - 4;
-  out.gy = qrY + Math.floor((qrBoxSize - GEAR) / 2);
-  out.left = out.gx;
-  return out;
+  // 📺 Television has no ☰, so the QR keeps the corner there; everywhere
+  // else it lives in the ☰ pane (2026-12-03, @jeffrey).
+  if (lakTV) {
+    if (!lakQRCells) return null;
+    const qrBoxSize = lakQRCells.length + 2;
+    const qrX = screen.width - qrBoxSize - 3;
+    return { qrX, qrY: Math.floor((LAK_HEADER_H - qrBoxSize) / 2), qrBoxSize, left: qrX };
+  }
+  const gx = screen.width - GEAR - 4;
+  return { gx, gy: Math.floor((LAK_HEADER_H - GEAR) / 2), left: gx };
 }
 
-// 📱 The top-right corner, right to left: the laklok.com QR on white paper
-// and the ⚙ settings toggle.
+// 📱 The top-right corner: the ☰ toggle, or on television the QR.
 function paintCorner($) {
   const c = cornerLayout($);
   if (!c) return;
-  paintQR($, lakQRCells, c.qrX, c.qrY);
-
-  if (lakTV) { gearBox = null; return; }
+  if (lakTV) { paintQR($, lakQRCells, c.qrX, c.qrY); gearBox = null; return; }
   gearBox = paintGear($, c.gx, c.gy, settingsOpen);
 }
 
-// ⚙️ The settings pane — mode / tema / filter / sprog, drawn under the header
-// by the QR. Chips register their hit boxes into `settingsHits` for act().
+// ⚙️ The settings pane — tema / filter / sprog, drawn under the header by
+// the ☰, with the laklok.com QR hung under its right edge. Chips register
+// their hit boxes into `settingsHits` for act().
 function paintSettings($) {
   settingsHits = [];
   if (!settingsOpen) return;
@@ -428,6 +425,22 @@ function paintSettings($) {
     top: LAK_HEADER_H + 2,
     title: s.settings,
   });
+
+  // 📱 The QR, at its smallest (21 cells, a pixel each), in a tab under the
+  // pane's right edge; a tap on it stays inside the pane.
+  const pane = settingsHits.pane;
+  if (lakQRCells && pane) {
+    const size = lakQRCells.length + 2, pad = 2;
+    const tabW = size + pad * 2, tabH = size + pad * 2;
+    const tx = pane.x + pane.w - tabW, ty = pane.y + pane.h - 1;
+    const t = LAK_THEMES[lakTheme];
+    $.ink(t.stripeA[0], t.stripeA[1], t.stripeA[2], 245).box(tx, ty, tabW, tabH);
+    $.ink(255, 240, 120).box(tx, ty, tabW, tabH, "outline");
+    paintQR($, lakQRCells, tx + pad, ty + pad);
+    const hits = settingsHits;
+    settingsHits = [...hits];
+    settingsHits.pane = { x: pane.x, y: pane.y, w: pane.w, h: ty + tabH - pane.y };
+  }
 }
 
 function paint($) {
@@ -452,7 +465,7 @@ function paint($) {
     paintHeader: (api, tm) => paintHeader(api, tm),
   }));
 
-  // 📱 QR + ⚙ gear, top-right corner (over everything).
+  // ☰ top right (the QR there on television), over everything.
   paintCorner($);
   paintSettings($);
 }
