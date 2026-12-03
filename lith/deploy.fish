@@ -320,7 +320,7 @@ end
 
 # Freeze the private revision and backup the installed products before reset.
 source "$REPO_ROOT/toolchain/private-products-deploy.fish"
-prepare_private_products "$REPO_ROOT" "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "$REMOTE_DIR" node "$ORIGIN_HEAD"; or exit 1
+prepare_private_products "$REPO_ROOT" "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "$REMOTE_DIR" node "$ORIGIN_HEAD" skip-unchanged; or exit 1
 
 echo -e "$GREEN-> Deploying branch $TARGET_BRANCH at $ORIGIN_HEAD...$NC"
 set PREVIOUS_HEAD (ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "cd $REMOTE_DIR && git rev-parse HEAD")
@@ -414,7 +414,20 @@ end
 # Install deps
 deploy_mark # installing
 echo -e "$GREEN-> Installing dependencies...$NC"
-ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "echo 3 > '$DEPLOY_NOTICE' && cd $REMOTE_DIR/lith && npm install --omit=dev && cd $REMOTE_DIR/system && node ../toolchain/pnpm-install.mjs . --prod && cd $REMOTE_DIR/oven && PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev"; or exit 1
+# ⏩ No dependency file changed since the revision lith is on, and every
+# node_modules is there: nothing to install (saves ~5 s of "up to date").
+set -l DEP_FILES .npmrc package.json pnpm-workspace.yaml toolchain/pnpm-install.mjs \
+    lith/.npmrc lith/package.json lith/package-lock.json \
+    system/.npmrc system/package.json system/pnpm-lock.yaml system/pnpm-workspace.yaml \
+    oven/.npmrc oven/package.json oven/package-lock.json
+set -l DEPS_SAME 0
+if git -C "$REPO_ROOT" cat-file -e "$PREVIOUS_HEAD^{commit}" 2>/dev/null; and git -C "$REPO_ROOT" diff --quiet "$PREVIOUS_HEAD" "$ORIGIN_HEAD" -- $DEP_FILES
+    set DEPS_SAME 1
+end
+ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "echo 3 > '$DEPLOY_NOTICE' && \
+if [ $DEPS_SAME = 1 ] && [ -d $REMOTE_DIR/lith/node_modules ] && [ -d $REMOTE_DIR/system/node_modules ] && [ -d $REMOTE_DIR/oven/node_modules ]; then \
+  echo 'dependencies unchanged since '$(string sub -l 10 -- $PREVIOUS_HEAD)' — skipped'; \
+else cd $REMOTE_DIR/lith && npm install --omit=dev && cd $REMOTE_DIR/system && node ../toolchain/pnpm-install.mjs . --prod && cd $REMOTE_DIR/oven && PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev; fi"; or exit 1
 
 # notepat.com amxd build stream.
 # Modeled after `ac-os upload`'s OTA flow: only rebuild + re-upload
@@ -588,20 +601,33 @@ else
     # whatever it had — including a cached 404 for a file that had since been
     # built, which is exactly how prompt.ac/easel.tar.gz stayed missing after a
     # deploy that produced it.
-    for CF_HOST in aesthetic.computer prompt.ac danzballet.studio laklok.com
-        set CF_ZONE (curl -s -X GET "https://api.cloudflare.com/client/v4/zones?name=$CF_HOST" \
-            $CF_AUTH -H "content-type: application/json" \
-            | python3 -c "import json,sys; r=json.load(sys.stdin).get('result') or []; print(r[0]['id'] if r else '')" 2>/dev/null)
+    # ⏩ One zone lookup, then every purge at once (was four lookups and four
+    # purges one after another, ~1 s each).
+    set -l CF_HOSTS aesthetic.computer prompt.ac danzballet.studio laklok.com
+    set -l CF_ZONES (curl -s "https://api.cloudflare.com/client/v4/zones?per_page=50" $CF_AUTH -H "content-type: application/json" | string collect)
+    set -l CF_OUT (mktemp -d)
+    for CF_HOST in $CF_HOSTS
+        set -l CF_ZONE (printf '%s' "$CF_ZONES" | python3 -c "import json,sys; r=[z['id'] for z in (json.load(sys.stdin).get('result') or []) if z.get('name')==sys.argv[1]]; print(r[0] if r else '')" $CF_HOST 2>/dev/null)
+        if test -z "$CF_ZONE"
+            set CF_ZONE (curl -s -X GET "https://api.cloudflare.com/client/v4/zones?name=$CF_HOST" \
+                $CF_AUTH -H "content-type: application/json" \
+                | python3 -c "import json,sys; r=json.load(sys.stdin).get('result') or []; print(r[0]['id'] if r else '')" 2>/dev/null)
+        end
         if test -z "$CF_ZONE"
             echo -e "$YELLOW   $CF_HOST: could not resolve zone id — skipping.$NC"
         else
-            set CF_RESULT (curl -s -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE/purge_cache" \
+            curl -s -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE/purge_cache" \
                 $CF_AUTH -H "content-type: application/json" \
-                --data '{"purge_everything":true}' \
-                | python3 -c "import json,sys; d=json.load(sys.stdin); print('ok' if d.get('success') else 'failed: '+str(d.get('errors')))" 2>/dev/null)
-            echo -e "$GREEN   purge $CF_HOST: $CF_RESULT$NC"
+                --data '{"purge_everything":true}' -o "$CF_OUT/$CF_HOST" &
         end
     end
+    wait
+    for CF_HOST in $CF_HOSTS
+        test -f "$CF_OUT/$CF_HOST"; or continue
+        set -l CF_RESULT (python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print('ok' if d.get('success') else 'failed: '+str(d.get('errors')))" "$CF_OUT/$CF_HOST" 2>/dev/null; or echo failed)
+        echo -e "$GREEN   purge $CF_HOST: $CF_RESULT$NC"
+    end
+    rm -rf "$CF_OUT"
 end
 
 echo -e "$GREEN-> Done. lith deployed to $TARGET_HOST$NC"

@@ -114,6 +114,21 @@ const HAS_SSL = existsSync(SSL_CERT) && existsSync(SSL_KEY);
 
 const app = express();
 app.disable("x-powered-by"); // no framework fingerprint (security audit 2026-11-05)
+// 🚪 Every request in flight, so a restart can tell a short request it should
+// let finish from a stream that never ends by itself (gracefulShutdown).
+const inflight = new Set();
+app.use((req, res, next) => {
+  inflight.add(res);
+  res.once("close", () => inflight.delete(res));
+  next();
+});
+// Long polls, radio and subtitle streams, event streams: their clients reconnect.
+const longLived = (res) => {
+  const type = String(res.getHeader("content-type") || "");
+  const url = res.req?.originalUrl || "";
+  return type.includes("event-stream") || type.startsWith("audio/") ||
+    /^\/api\/version\?(.*&)?current=/.test(url) || /radio-(live|sync|captions)|\.mp3(\?|$)/.test(url);
+};
 // Every finished build is a KidLisp program: the store gives it a $code under
 // the builder's own account (2026-11-03; without this, nothing got a code).
 // The room must outlive a restart: without a state directory the object
@@ -1716,6 +1731,13 @@ async function gracefulShutdown(signal) {
   // dying keep-alive can ECONNRESET mid-flight, which the proxy's dial
   // retry (lb_try_duration) can't cover for non-idempotent methods.
   server.closeIdleConnections?.();
+  // Ordinary requests get up to three seconds to finish; then the streams and
+  // long polls, which would otherwise hold the whole drain timeout every
+  // deploy, are closed for their clients to reconnect to the new process.
+  const until = Date.now() + 3000;
+  while (Date.now() < until && [...inflight].some((res) => !longLived(res))) await new Promise((r) => setTimeout(r, 100));
+  console.log(`[lith] closing ${inflight.size} stream(s) and long poll(s)`);
+  server.closeAllConnections?.();
   // Force exit if connections don't drain in time
   setTimeout(() => {
     console.warn("[lith] drain timeout, forcing exit");

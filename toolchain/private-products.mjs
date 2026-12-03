@@ -353,7 +353,12 @@ export function installBundle(w, input) {
   }
   for (const f of manifest.files) {
     const target = path.join(w.root, f.path), source = path.join(input, f.path);
-    fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(source, target); fs.chmodSync(target, fs.statSync(source).mode & 0o777);
+    const { mode: sourceMode, size } = fs.statSync(source), mode = sourceMode & 0o777;
+    // An identical file is left as it is: a fresh mtime makes Caddy's
+    // precompressed sidecars stale (xbox/tools/precompress-live.sh then redoes
+    // brotli -q 11 on all of oskiewar) and changes ETags under open pages.
+    if (exists(target) && fs.statSync(target).size === size && hash(fs.readFileSync(target)) === f.sha256) { fs.chmodSync(target, mode); continue; }
+    fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(source, target); fs.chmodSync(target, mode);
   }
   fs.writeFileSync(oldPath, JSON.stringify(manifest, null, 2) + '\n');
   fs.mkdirSync(path.join(w.root, 'system/public'), { recursive: true });

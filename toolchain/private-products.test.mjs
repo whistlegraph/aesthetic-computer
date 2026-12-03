@@ -106,7 +106,11 @@ test('bundle contains only product sources; install verifies bytes, prunes remov
   fs.writeFileSync(photo, 'export const lines = 7;\n');
   manifest.files = manifest.files.filter(f => f.path !== 'system/diary/new.mjs');
   fs.writeFileSync(path.join(input, '.private-products-installed.json'), JSON.stringify(manifest));
+  // An unchanged file keeps its mtime: precompressed sidecars and ETags stay valid.
+  const installed = path.join(deployed.root, 'system/mime/photo.mjs'), old = new Date(2020, 0, 1);
+  fs.utimesSync(installed, old, old);
   installBundle(deployed, input);
+  assert.equal(fs.statSync(installed).mtimeMs, old.getTime());
   assert.equal(fs.existsSync(path.join(deployed.root, 'system/diary/new.mjs')), false);
   assert.equal(fs.readFileSync(path.join(deployed.root, 'system/shared.mjs'), 'utf8'), 'public source');
   assert.throws(() => installBundle(w, input), /symlink/);
