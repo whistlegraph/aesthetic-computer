@@ -22,7 +22,7 @@ import * as chat from "./chat.mjs"; // Import chat everywhere.
 import { laklokAction } from "../lib/laklok-activity.mjs";
 import {
   LAK_THEMES,
-  realtimeTick,
+  temaTick,
   pickTema,
   restoreTema,
   saveTema,
@@ -545,7 +545,7 @@ function act($) {
           if (lakTheme !== value) laklokAction($, "theme_changed");
           lakTheme = value;
           saveTema(store, value);
-          if (value === "realtime") realtimeTick(); // catch up before first paint
+          temaTick(value); // catch up before first paint
           chat.refresh(client.system); // recolor cached message lines
           reportTema(net, value);
         } else if (type === "links") {
@@ -573,7 +573,7 @@ function act($) {
 function sim($) {
   commentCounts?.refresh(client.system.messages);
   // 🌅 The ambient tema drifts a hair each minute; recolor when it does.
-  if (lakTheme === "realtime" && realtimeTick()) chat.refresh(client.system);
+  if (temaTick(lakTheme, () => chat.refresh(client.system))) chat.refresh(client.system);
 
   // 🕰️ Who was last here — on boot, then every minute.
   if (!lakDemo && !recentAsking && Date.now() - recentAskedAt >= RECENT_POLL_MS) askRecent($);

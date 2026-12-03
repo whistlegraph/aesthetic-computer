@@ -10,6 +10,7 @@
 // file to check them, so add or rename a tema in both places.
 
 import { hslToRgb } from "../../lib/num.mjs";
+import { skyPaper, mix } from "../../lib/sky-paper.mjs";
 import { qrcode as qr, ErrorCorrectLevel } from "../../dep/@akamfoad/qr/qr.mjs";
 
 export const TEMA_KEY = "laklok:theme";
@@ -71,6 +72,80 @@ export function realtimeTick() {
   realtimeMinute = minute;
   Object.assign(LAK_THEMES.realtime, realtimeTheme());
   return true;
+}
+
+// 🌥️ `himmel` — Copenhagen's sky over 1050 København K, now: the sky colours
+// of rax (lib/sky-paper.mjs) for the hour there, stretched to the real sunrise
+// and sunset, greyed by its cloud and rain (/api/sky-weather?place=kbh), in
+// Slab's inks. Always a dark ground, so the room's light text reads by day
+// too. The vector sister imports the same module, so both wear one sky.
+export const HIMMEL_ZONE = "Europe/Copenhagen";
+export const HIMMEL_WEATHER = "/api/sky-weather?place=kbh";
+let himmelWeather = null;
+export function himmelTheme(weather = himmelWeather, now = Date.now()) {
+  const p = skyPaper(weather, true, now, HIMMEL_ZONE);
+  const bg = p.background, ink = p.text, cursor = p.block;
+  const hover = [255, 240, 120];
+  return {
+    bg,
+    stripeA: mix(p.top, [0, 0, 0], 0.25),
+    stripeB: p.bottom,
+    weather: p.weather,
+    chat: {
+      background: bg,
+      chromeBg: bg,
+      lines: [...mix(bg, ink, 0.35), 64],
+      scrollbar: mix(cursor, ink, 0.3),
+      messageText: ink,
+      messageBox: mix(ink, cursor, 0.3),
+      log: [100, 255, 220],
+      logHover: hover,
+      handle: mix(cursor, [255, 255, 255], 0.35),
+      handleHover: hover,
+      url: [120, 220, 255],
+      urlHover: hover,
+      prompt: [200, 255, 180],
+      promptContent: [120, 220, 255],
+      promptHover: hover,
+      promptContentHover: hover,
+      painting: [255, 200, 140],
+      paintingHover: hover,
+      kidlisp: [255, 140, 200],
+      kidlispHover: hover,
+      timestamp: mix(ink, bg, 0.35),
+      timestampHover: hover,
+      heart: mix(cursor, [255, 255, 255], 0.55),
+    },
+  };
+}
+
+// The `himmel` slot is refilled each minute while it is worn, and the
+// weather asked for every ten. Returns true when the palette moved.
+let himmelMinute = 0, himmelAskedAt = 0, himmelAsking = false;
+export function himmelTick(onWeather) {
+  const now = Date.now();
+  if (!himmelAsking && now - himmelAskedAt > 10 * 60_000) {
+    himmelAsking = true;
+    himmelAskedAt = now;
+    fetch(HIMMEL_WEATHER).then((r) => (r.ok ? r.json() : null)).then((w) => {
+      if (!w || !Number.isFinite(w.cloud)) return;
+      himmelWeather = w;
+      himmelMinute = 0;
+      onWeather?.();
+    }).catch(() => {}).finally(() => { himmelAsking = false; });
+  }
+  const minute = Math.floor(now / 60000);
+  if (minute === himmelMinute) return false;
+  himmelMinute = minute;
+  Object.assign(LAK_THEMES.himmel, himmelTheme());
+  return true;
+}
+
+// The live temas, ticked from each room's sim. True when the palette moved.
+export function temaTick(name, onChange) {
+  if (name === "realtime") return realtimeTick();
+  if (name === "himmel") return himmelTick(onChange);
+  return false;
 }
 
 // 🎨 Themes — each recolors the whole room. `ler` (clay) is the historical
@@ -198,7 +273,11 @@ export const LAK_THEMES = {
     },
   },
   realtime: realtimeTheme(), // 🌅 ambient — see realtimeTheme / realtimeTick
+  himmel: himmelTheme(), // 🌥️ Copenhagen’s sky and weather — see himmelTheme / himmelTick
 };
+
+// A visitor who never chose wears Copenhagen’s sky (2026-12-03, @jeffrey).
+export const DEFAULT_TEMA = "himmel";
 
 export function isTema(name) {
   return typeof name === "string" && Object.hasOwn(LAK_THEMES, name);
@@ -206,12 +285,12 @@ export function isTema(name) {
 
 // 👗 Which tema to wear. A colon or `~` token pins one (`laklok:nat`,
 // `mail~skov` — shareable themed URLs); otherwise whatever the store already
-// has synchronously, falling back to `ler`. The retrieved store settles later
+// has synchronously, falling back to DEFAULT_TEMA. The retrieved store settles later
 // — see restoreTema.
 export function pickTema(tokens, store) {
   const pinned = (tokens || []).find((t) => isTema(t));
   if (pinned) return { name: pinned, pinned: true };
-  return { name: isTema(store[TEMA_KEY]) ? store[TEMA_KEY] : "ler", pinned: false };
+  return { name: isTema(store[TEMA_KEY]) ? store[TEMA_KEY] : DEFAULT_TEMA, pinned: false };
 }
 
 // `store.retrieve` resolves via .then — awaiting it in boot stalls the piece

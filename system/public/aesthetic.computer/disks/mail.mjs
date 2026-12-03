@@ -13,7 +13,7 @@
 
 import {
   LAK_THEMES,
-  realtimeTick,
+  temaTick,
   pickTema,
   restoreTema,
   strings,
@@ -436,7 +436,7 @@ function sim(api) {
       .catch(() => {})
       .finally(() => (polling = false));
   }
-  if (tema === "realtime") realtimeTick();
+  temaTick(tema);
 }
 
 function ago(when) {

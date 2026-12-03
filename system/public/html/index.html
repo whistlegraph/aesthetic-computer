@@ -92,6 +92,23 @@
     --send-bg:   #8fb8f0;
     --send-text: #0c1219;
   }
+  :root[data-theme="himmel"] {
+    /* 🌥️ Copenhagen's sky — set live by himmelVars() from the raster piece's
+       own himmelTheme; these are only the first-paint ground. */
+    --bg:        #2b2d45;
+    --bg-deep:   #1e2034;
+    --bg-soft:   #34374f;
+    --stripe-a:  #1e2034;
+    --stripe-b:  #2b2d45;
+    --line:      rgba(150,160,210,.26);
+    --text:      #e4ecff;
+    --handle:    #c8c4f0;
+    --time:      #9aa0bf;
+    --input-bg:  #181a2a;
+    --input-line:#4a4e6e;
+    --send-bg:   #c8c4f0;
+    --send-text: #10121c;
+  }
   :root {
     /* Token + status colors shared by every theme (mirror the raster piece). */
     --hover:     #fff078;   /* golden yellow hover */
@@ -391,6 +408,7 @@
         <button class="chip" data-tema="skov">skov</button>
         <button class="chip" data-tema="lakrids">lakrids</button>
         <button class="chip" data-tema="realtime">realtime</button>
+        <button class="chip" data-tema="himmel">himmel</button>
       </div>
       <div class="row" data-setting="filter">
         <span class="lbl">filter</span>
@@ -490,10 +508,11 @@ import("/aesthetic.computer/dep/@akamfoad/qr/qr.mjs")
 // ── Settings (mode / tema / filter) — the raster piece's sister pane ────────
 // Persisted under the same names the raster piece uses; `?theme=`/`?links=`
 // query params override for shareable states and the sisters suite.
-const THEMES = ["ler", "nat", "skov", "lakrids", "realtime"];
+const THEMES = ["ler", "nat", "skov", "lakrids", "realtime", "himmel"];
+const DEFAULT_TEMA = "himmel"; // mirror of the raster piece's DEFAULT_TEMA
 const query = new URLSearchParams(location.search);
-let theme = query.get("theme") || localStorage.getItem("laklok:theme") || "ler";
-if (!THEMES.includes(theme)) theme = "ler";
+let theme = query.get("theme") || localStorage.getItem("laklok:theme") || DEFAULT_TEMA;
+if (!THEMES.includes(theme)) theme = DEFAULT_TEMA;
 let linksOnly = query.has("links")
   ? query.get("links") !== "0"
   : localStorage.getItem("laklok:links") === "1";
@@ -526,12 +545,49 @@ function realtimeTheme(now = Date.now()) {
     "--send-text": c(hue, 40, 8),
   };
 }
+// 🌥️ `himmel` — the raster piece's own himmelTheme (Copenhagen's sky and
+// weather, lib/sky-paper.mjs), imported rather than mirrored, so both sisters
+// wear one sky. The weather is asked every ten minutes while it is worn.
+const AC = "https://aesthetic.computer";
+let himmel = null, himmelWeather = null, himmelAskedAt = 0;
+const rgb = (c, a = 1) => `rgb(${c[0]} ${c[1]} ${c[2]} / ${a})`;
+const blend = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+function himmelVars() {
+  if (!himmel) return {};
+  const t = himmel.himmelTheme(himmelWeather), c = t.chat;
+  return {
+    "--bg": rgb(t.bg),
+    "--bg-deep": rgb(t.stripeA),
+    "--bg-soft": rgb(blend(t.bg, c.messageText, 0.08)),
+    "--stripe-a": rgb(t.stripeA),
+    "--stripe-b": rgb(t.stripeB),
+    "--line": rgb(c.lines, 0.26),
+    "--text": rgb(c.messageText),
+    "--handle": rgb(c.handle),
+    "--time": rgb(c.timestamp),
+    "--input-bg": rgb(blend(t.bg, [0, 0, 0], 0.4)),
+    "--input-line": rgb(blend(t.bg, c.messageText, 0.3)),
+    "--send-bg": rgb(c.handle),
+    "--send-text": rgb(blend(t.bg, [0, 0, 0], 0.65)),
+  };
+}
+async function askHimmel() {
+  if (theme !== "himmel" || Date.now() - himmelAskedAt < 10 * 60000) return;
+  himmelAskedAt = Date.now();
+  try {
+    himmel ??= await import(`${AC}/aesthetic.computer/disks/common/laklok-tema.mjs`);
+    const r = await fetch(`${AC}/api/sky-weather?place=kbh`);
+    if (r.ok) himmelWeather = await r.json();
+  } catch {}
+  paintRealtime();
+}
 function paintRealtime() {
   const root = document.documentElement.style;
-  const vars = theme === "realtime" ? realtimeTheme() : {};
+  const vars = theme === "realtime" ? realtimeTheme() : theme === "himmel" ? himmelVars() : {};
   for (const k of Object.keys(realtimeTheme())) {
     if (vars[k]) root.setProperty(k, vars[k]); else root.removeProperty(k);
   }
+  askHimmel();
 }
 setInterval(paintRealtime, 60000); // drifts a hair each minute while active
 

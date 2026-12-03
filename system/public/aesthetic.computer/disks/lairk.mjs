@@ -39,7 +39,7 @@ import {
   LAK_THEMES,
   pickTema,
   restoreTema,
-  realtimeTick,
+  temaTick,
   lakChatOptions,
 } from "./common/laklok-tema.mjs";
 
@@ -292,7 +292,7 @@ function act($) {
 }
 
 function sim($) {
-  if (lakTheme === "realtime" && realtimeTick()) chat.refresh(client.system);
+  if (temaTick(lakTheme, () => chat.refresh(client.system))) chat.refresh(client.system);
   chat.sim($);
 
   const now = performance.now();

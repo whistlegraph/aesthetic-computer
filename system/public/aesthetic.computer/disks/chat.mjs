@@ -1947,8 +1947,9 @@ function paint(
     layout.timestamp.x = lastLineRenderedWidthForThisMessage + timestampGap;
     let timestampX = x + layout.timestamp.x;
     
-    // Bottom-align timestamp with the message text
-    // Timestamp is 8px tall (MatrixChunky8), so offset it down within the row
+    // Centre the tail (hearts, timestamp, chips) on the message's last row:
+    // pinned to the row's foot it hung below the text's baseline, and far
+    // below it on tall emoji rows (2026-12-03, @jeffrey: "too bottom aligned").
     const timestampHeight = 8; // MatrixChunky8 glyph height
     const timestampY = layout.timestamp.y + (msgRowHeight - timestampHeight);
     

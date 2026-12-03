@@ -30,15 +30,17 @@ const KEYS = [
   [0.75, DUSK, SLAB.rendering], [0.79, NIGHT, SLAB.blank], [1, NIGHT, SLAB.blank],
 ];
 
-const LA = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit",
-});
-
-// Los Angeles's clock, 0 (midnight) to 1.
-export function laClock(now = Date.now()) {
-  const [h, m, s] = LA.format(now).split(":").map(Number);
+// A place's own clock, 0 (midnight) to 1. Los Angeles (90026) unless told.
+const clocks = new Map();
+export function zoneClock(now = Date.now(), zone = "America/Los_Angeles") {
+  let format = clocks.get(zone);
+  if (!format) clocks.set(zone, format = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }));
+  const [h, m, s] = format.format(now).split(":").map(Number);
   return (h * 3600 + m * 60 + s) / 86400;
 }
+export const laClock = (now = Date.now()) => zoneClock(now);
 
 // The clock stretched so the real sunrise is 0.25 and the real sunset 0.75.
 export function skyPhase(clock, rise = 0.25, set = 0.75) {
@@ -81,9 +83,9 @@ const fresh = (weather, now) => (weather && Number.isFinite(weather.at) && now -
 
 // The paper for this moment: a gradient (top, bottom), the inks for the
 // prompt's scheme and what the weather is doing, for the screen effects.
-export function skyPaper(weather, dark, now = Date.now()) {
+export function skyPaper(weather, dark, now = Date.now(), zone) {
   const w = fresh(weather, now);
-  const clock = laClock(now);
+  const clock = zoneClock(now, zone);
   const phase = skyPhase(clock, w?.rise, w?.set);
   const { sky, slab } = keyed(phase);
   const cloud = clamp(w?.cloud ?? 0), rain = clamp(w?.rain ?? 0), snow = clamp(w?.snow ?? 0);
@@ -134,9 +136,9 @@ export function skyPaper(weather, dark, now = Date.now()) {
 }
 
 // Sky darkness for the whole page: night there, or a storm.
-export function skyIsDark(weather, now = Date.now()) {
+export function skyIsDark(weather, now = Date.now(), zone) {
   const w = fresh(weather, now);
-  const clock = laClock(now);
+  const clock = zoneClock(now, zone);
   const night = clock < (w?.rise ?? 0.25) || clock >= (w?.set ?? 0.75);
   const storm = (w?.cloud ?? 0) >= 0.85 && ((w?.rain ?? 0) >= 0.25 || (w?.snow ?? 0) >= 0.25);
   return night || storm;
