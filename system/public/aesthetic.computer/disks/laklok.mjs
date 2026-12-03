@@ -38,16 +38,11 @@ import {
   paintTemaPane,
   temaRow,
   langRow,
-  LAK_CHAT_TOP,
   lakChatOptions,
 } from "./common/laklok-tema.mjs";
 
 let client;
 let commentCounts;
-
-// 📐 Top chrome height — shared between chat.paint (topMargin) and the circus
-// marquee so the banner fills the whole header down to the margin line.
-const LAK_TOP_MARGIN = LAK_CHAT_TOP;
 
 // 📱 laklok.com QR rendered in the top-right corner (see paintCorner).
 let lakQRCells = null;
@@ -256,16 +251,18 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   hud.suffix(".com");
 }
 
-// 🎪 "Laer Klokken" circus banner — a striped marquee across the header, the
-// name in MatrixChunky8 with every character a different winter color (cool
-// blues and snow with orange between) and its own little bounce, a bobbing
-// pixel snowflake on the left and a drifting flurry of snow on the right. The sign lives in the lane between the HUD label and the corner
-// chrome (gear, QR) and sheds its trimmings, then itself, before it
-// would ever run under either.
+// 🏷️ The header, one short band (2026-12-03, @jeffrey). Top left, a badge:
+// the laklok.com corner label (still the tap back to the prompt) with the
+// snowflake and the bouncing "Laer Klokken" beside it on one plate. Then who
+// was here, on the same row, and the QR and ⚙ top right. Behind it all runs
+// the newest $kidlisp code posted in the room, the same banner for everyone
+// in it; until one is posted, the tema's stripes scroll there.
+const LAK_HEADER_H = 25; // the QR (21 cells + its paper) and a pixel each side
+const LAK_BADGE_TOP = 3;
+const LAK_BADGE_H = 19;
 const LAK_SIGN_FONT = "MatrixChunky8";
 const LAK_SIGN_H = 8; // MatrixChunky8 glyph height
-const LAK_SIGN_TOP = 7; // beside the HUD label's row, above the presence line
-const LAK_SIGN_GAP = 1; // extra letter spacing when there's room
+const LAK_SIGN_TOP = 8; // centred on the corner label's row
 const LAK_CIRCUS_COLS = [
   [255, 150, 50],  // ember orange
   [140, 210, 255], // sky
@@ -276,7 +273,7 @@ const LAK_CIRCUS_COLS = [
 ];
 const LAK_SIGN_SHADOW = [10, 18, 40]; // deep winter navy under each letter
 const LAK_HUD_FALLBACK_WIDTH = 78;
-const LAK_HEADER_GUTTER = 4;
+const LAK_USERS_MIN = 40; // the sign gives way before the people line shrinks under this
 
 // ❄️ A snowflake, 9×7, with an ember-orange heart; it bobs a pixel so it
 // sweeps the full 8px sign height.
@@ -298,17 +295,7 @@ const SNOWFLAKE = {
 };
 const SNOWFLAKE_W = 9;
 const SNOWFLAKE_H = 7;
-
-// 🌨️ A flurry, 11×8: three motes falling through the sign's height, each on
-// its own phase, swaying left and right of their perch.
-const FLURRY_MOTES = [
-  { x: 1, phase: 0.0, speed: 1.1, plus: false, col: [190, 230, 255] },
-  { x: 5, phase: 0.45, speed: 0.8, plus: true, col: [235, 248, 255] },
-  { x: 9, phase: 0.75, speed: 1.3, plus: false, col: [150, 215, 255] },
-];
-const FLURRY_W = 11;
-const FLURRY_DRIFT = 3; // px the flurry sways left and right of its perch
-const SIGN_PAD = 3; // between a trimming and the word
+const SIGN_PAD = 3; // between the snowflake and the word
 
 function paintSprite($, rows, palette, x, y) {
   const { ink } = $;
@@ -321,118 +308,91 @@ function paintSprite($, rows, palette, x, y) {
   }
 }
 
-// 📐 The header's free lane: from the HUD label's right edge to the corner
-// chrome's left edge, measured each frame so a long handle label, an unread
-// badge or a narrow phone all push the sign rather than overlap it.
-function signLane($) {
-  const { screen, hud } = $;
-  const hudBox = hud?.currentLabel?.()?.btn?.box;
-  const hudRight = hudBox
-    ? (hudBox.x || 0) + (hudBox.w || 0)
-    : 6 + LAK_HUD_FALLBACK_WIDTH;
-  const corner = cornerLayout($);
-  const right = (corner ? corner.left : screen.width) - LAK_HEADER_GUTTER;
-  return { left: hudRight + LAK_HEADER_GUTTER, right };
-}
-
-// Fit the word (and critters) into the lane, dropping pieces in order:
-// letter spacing, then the flurry, then the snowflake, then the word itself.
-function signLayout($, label, lane) {
-  const { text, screen } = $;
-  const widths = [...label].map((ch) => text.width(ch, LAK_SIGN_FONT));
-  const glyphs = widths.reduce((a, b) => a + b, 0);
-  const available = lane.right - lane.left;
-  const tries = [
-    { gap: LAK_SIGN_GAP, snowflake: true, flurry: true },
-    { gap: 0, snowflake: true, flurry: true },
-    { gap: LAK_SIGN_GAP, snowflake: true, flurry: false },
-    { gap: 0, snowflake: true, flurry: false },
-    { gap: 0, snowflake: false, flurry: false },
-  ];
-  for (const t of tries) {
-    const word = glyphs + t.gap * (label.length - 1);
-    const width = word
-      + (t.snowflake ? SNOWFLAKE_W + SIGN_PAD : 0)
-      + (t.flurry ? FLURRY_W + FLURRY_DRIFT * 2 + SIGN_PAD : 0);
-    if (width > available) continue;
-    // Prefer the screen's centre when that still sits inside the lane.
-    let left = Math.round((screen.width - width) / 2);
-    if (left < lane.left || left + width > lane.right) {
-      left = lane.left + Math.round((available - width) / 2);
-    }
-    return { ...t, left, width, widths };
+// The newest $code anyone posted here (the last 300 messages), or null. A
+// staged demo room never runs real content.
+function latestKidlisp() {
+  if (lakDemo) return null;
+  const msgs = client?.system?.messages || [];
+  for (let i = msgs.length - 1; i >= 0 && i >= msgs.length - 300; i--) {
+    const m = /(?:^|[\s(])(\$[a-z][a-z0-9]{1,24})\b/i.exec(msgs[i]?.text || "");
+    if (m) return m[1];
   }
   return null;
 }
 
-function paintLaerKlokkenSign($, headerHeight = LAK_TOP_MARGIN) {
-  const { ink, screen } = $;
-  const now = typeof performance !== "undefined" ? performance.now() : 0;
-  const t = now * 0.004;
+// 📐 Where the badge and the people line go this frame. The label's right
+// edge is measured, so a long handle label pushes the sign, and the sign is
+// dropped before the people line would get too short.
+function headerLayout($) {
+  const { text } = $;
+  const box = $.hud?.currentLabel?.()?.btn?.box;
+  const labelRight = box ? (box.x || 0) + (box.w || 0) : 6 + LAK_HUD_FALLBACK_WIDTH;
+  const corner = cornerLayout($);
+  const laneRight = (corner ? corner.left : $.screen.width) - 4;
   const label = "Laer Klokken";
+  const widths = [...label].map((ch) => text.width(ch, LAK_SIGN_FONT));
+  const signW = SNOWFLAKE_W + SIGN_PAD + widths.reduce((a, b) => a + b, 0);
+  const signLeft = labelRight + 2;
+  const sign = signLeft + signW + 4 + LAK_USERS_MIN <= laneRight;
+  const badgeRight = (sign ? signLeft + signW : labelRight) + 3;
+  return { label, widths, sign, signLeft, badgeRight, usersLeft: badgeRight + 5, laneRight };
+}
+
+// A plate with its corners cut by a pixel.
+function plate($, x, y, w, h, col) {
+  $.ink(...col).box(x + 1, y, w - 2, h).box(x, y + 1, w, h - 2);
+}
+
+function paintHeader($, h = LAK_HEADER_H) {
+  const { ink, screen } = $;
+  const t = (typeof performance !== "undefined" ? performance.now() : 0) * 0.004;
   const themed = LAK_THEMES[lakTheme];
 
-  // Striped circus backdrop, slowly scrolling like a barber pole, tuned per
-  // theme so the banner reads as one piece with the room.
-  const stripeW = 14;
-  const scroll = Math.floor(t * 6);
+  // The tema's stripes, slowly scrolling like a barber pole; the room's
+  // kidlisp, once it has loaded, runs over them.
+  const stripeW = 14, scroll = Math.floor(t * 6);
   for (let bx = 0; bx < screen.width; bx += stripeW) {
-    const odd = Math.floor((bx + scroll) / stripeW) % 2;
-    const c = odd ? themed.stripeB : themed.stripeA;
-    ink(c[0], c[1], c[2]).box(bx, 0, Math.min(stripeW, screen.width - bx), headerHeight);
+    const c = Math.floor((bx + scroll) / stripeW) % 2 ? themed.stripeB : themed.stripeA;
+    ink(c[0], c[1], c[2]).box(bx, 0, Math.min(stripeW, screen.width - bx), h);
   }
+  const code = latestKidlisp();
+  if (code) { try { $.kidlisp(0, 0, screen.width, h, code); } catch {} }
 
-  const layout = signLayout($, label, signLane($));
-  if (!layout) return; // too tight: the HUD label stays the sole title
-  let cx = layout.left;
-  const top = LAK_SIGN_TOP;
+  const L = headerLayout($);
+  plate($, 2, LAK_BADGE_TOP, L.badgeRight - 2, LAK_BADGE_H, [...themed.bg, 235]);
+  ink(...themed.chat.handle, 90).line(3, LAK_BADGE_TOP + LAK_BADGE_H - 1, L.badgeRight - 2, LAK_BADGE_TOP + LAK_BADGE_H - 1);
 
-  // ❄️ Snowflake, bobbing on the left.
-  if (layout.snowflake) {
+  if (L.sign) {
+    let cx = L.signLeft;
     const bob = Math.round((Math.sin(t * 1.2) + 1) / 2 * (LAK_SIGN_H - SNOWFLAKE_H));
-    paintSprite($, SNOWFLAKE.rows, SNOWFLAKE.palette, cx, top + bob);
+    paintSprite($, SNOWFLAKE.rows, SNOWFLAKE.palette, cx, LAK_SIGN_TOP + bob);
     cx += SNOWFLAKE_W + SIGN_PAD;
-  }
-
-  // Each character: its own winter color + individual vertical bounce.
-  for (let i = 0; i < label.length; i++) {
-    const ch = label[i];
-    if (ch !== " ") {
-      const bounce = Math.round(Math.sin(t * 2.6 + i * 0.7));
-      const c = LAK_CIRCUS_COLS[i % LAK_CIRCUS_COLS.length];
-      const sh = LAK_SIGN_SHADOW;
-      ink(sh[0], sh[1], sh[2]).write(ch, { x: cx + 1, y: top + bounce + 1 }, undefined, undefined, false, LAK_SIGN_FONT);
-      ink(c[0], c[1], c[2]).write(ch, { x: cx, y: top + bounce }, undefined, undefined, false, LAK_SIGN_FONT);
-    }
-    cx += layout.widths[i] + layout.gap;
-  }
-
-  // 🌨️ Flurry, falling and swaying on the right.
-  if (layout.flurry) {
-    const fx = cx + SIGN_PAD + FLURRY_DRIFT;
-    for (const m of FLURRY_MOTES) {
-      const fall = (t * 0.35 * m.speed + m.phase) % 1;
-      const mx = fx + m.x + Math.round(Math.sin(t * 0.9 + m.phase * 6) * FLURRY_DRIFT);
-      const my = top + Math.floor(fall * LAK_SIGN_H);
-      ink(m.col[0], m.col[1], m.col[2]).box(mx, my, 1, 1);
-      if (m.plus) {
-        ink(m.col[0], m.col[1], m.col[2], 150)
-          .box(mx - 1, my, 1, 1).box(mx + 1, my, 1, 1)
-          .box(mx, my - 1, 1, 1).box(mx, my + 1, 1, 1);
+    for (let i = 0; i < L.label.length; i++) {
+      const ch = L.label[i];
+      if (ch !== " ") {
+        const bounce = Math.round(Math.sin(t * 2.6 + i * 0.7));
+        const c = LAK_CIRCUS_COLS[i % LAK_CIRCUS_COLS.length];
+        const sh = LAK_SIGN_SHADOW;
+        ink(sh[0], sh[1], sh[2]).write(ch, { x: cx + 1, y: LAK_SIGN_TOP + bounce + 1 }, undefined, undefined, false, LAK_SIGN_FONT);
+        ink(c[0], c[1], c[2]).write(ch, { x: cx, y: LAK_SIGN_TOP + bounce }, undefined, undefined, false, LAK_SIGN_FONT);
       }
+      cx += L.widths[i];
     }
   }
+
+  // A plate under the people line too, so it reads over any banner.
+  if (L.laneRight - L.usersLeft > 8) plate($, L.usersLeft - 3, LAK_BADGE_TOP + 2, L.laneRight - L.usersLeft + 6, LAK_BADGE_H - 4, [...themed.bg, 200]);
 }
 
 // 📐 Where the corner chrome lands, right to left: QR, gear. `left` is the leftmost pixel anything in the corner occupies, so the
-// sign can keep clear of it. Shared by paintCorner and signLane.
+// badge and people line keep clear of it. Shared by paintCorner and headerLayout.
 function cornerLayout($) {
   if (!lakQRCells) return null;
   const { screen } = $;
   const qrBoxSize = lakQRCells.length + 2;
   const rightInset = 3; // Match the QR's 3px top inset (4px below at this height).
   const qrX = screen.width - qrBoxSize - rightInset;
-  const qrY = Math.floor((LAK_TOP_MARGIN - qrBoxSize) / 2);
+  const qrY = Math.floor((LAK_HEADER_H - qrBoxSize) / 2);
   const out = { qrX, qrY, qrBoxSize, left: qrX };
   if (lakTV) return out; // 📺 no controls on television
   out.gx = qrX - GEAR - 4;
@@ -483,12 +443,13 @@ function paintSettings($) {
     theme: LAK_THEMES[lakTheme],
     rows,
     right: screen.width - 3,
-    top: LAK_TOP_MARGIN + 2,
+    top: LAK_HEADER_H + 2,
     title: s.settings,
   });
 }
 
 function paint($) {
+  const header = headerLayout($);
   // The widgets themselves are shared with `lairk` — see lakChatOptions.
   chat.paint($, lakChatOptions(lakTheme, {
     otherChat: chatView(),
@@ -499,16 +460,16 @@ function paint($) {
       ? `Say hi... check your email to keep ${$.handle()}`
       : "Say hi...",
     hideInput: lakTV, // 📺 broadcast face drops the login/message footer
-    // QR box + gear + breathing room.
-    presenceRightInset: 50,
+    // 🏷️ One short band: the badge, then who was here on the same row.
+    topMargin: LAK_HEADER_H,
+    presenceTop: LAK_SIGN_TOP,
+    presenceLeft: header.usersLeft,
+    presenceRightInset: $.screen.width - header.laneRight,
     presenceRecent: recentLine($),
-    // 🎪 Circus marquee as the header backdrop — fills the whole chrome panel,
-    // painted under the online counter so the counter stays readable on top.
-    paintHeader: (api, tm) => paintLaerKlokkenSign(api, tm),
+    // The banner, badge and plates, under the people line.
+    paintHeader: (api, tm) => paintHeader(api, tm),
   }));
 
-  // 🎪 The circus marquee is painted as the chat header backdrop (via the
-  // paintHeader option above), so it fills the header under the counter.
   // 📱 QR + ⚙ gear, top-right corner (over everything).
   paintCorner($);
   paintSettings($);

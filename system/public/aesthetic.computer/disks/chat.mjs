@@ -1973,10 +1973,12 @@ function paint(
       if (heartCount > 0) {
         const heartStr = heartCount >= 10 ? `♥${heartCount}` : "♥".repeat(heartCount);
         const heartColor = theme.heart;
+        // The ♥ glyph is shorter than the digits beside it: a pixel up centres it.
+        const heartY = timestampY - 1;
         if (Array.isArray(heartColor)) {
-          ink(...heartColor).write(heartStr, { x: timestampX, y: timestampY }, undefined, undefined, false, "MatrixChunky8");
+          ink(...heartColor).write(heartStr, { x: timestampX, y: heartY }, undefined, undefined, false, "MatrixChunky8");
         } else {
-          ink(heartColor).write(heartStr, { x: timestampX, y: timestampY }, undefined, undefined, false, "MatrixChunky8");
+          ink(heartColor).write(heartStr, { x: timestampX, y: heartY }, undefined, undefined, false, "MatrixChunky8");
         }
         // Cache heart width (only changes when heart count changes)
         if (message._cachedHeartStr !== heartStr) {
@@ -2872,7 +2874,9 @@ function paint(
     const qrSize = rawQrSize > 0 && rawQrSize < 50 ? rawQrSize : 0;
     const qrTotalWidth = qrSize > 0 ? qrSize + 6 : 0;
 
-    const presenceX = 6 + qrTotalWidth;
+    // A room may set the line's left edge itself (laklok runs it beside its
+    // badge, on the top row).
+    const presenceX = options?.presenceLeft ?? (6 + qrTotalWidth);
     // Sit just below the HUD corner label so the counter doesn't have to
     // dodge it horizontally. Falls back to a sensible default when the HUD
     // label hasn't reported a box yet. Clamp so the counter + its 1px shadow
