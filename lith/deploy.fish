@@ -456,7 +456,7 @@ if test "$DEPLOY_LEGACY" != 1; and test -z "$RAX_RELEASE_RESET"
     begin
         for pair in "REMOTE_DIR $REMOTE_DIR" "TARGET_BRANCH $TARGET_BRANCH" "ORIGIN_HEAD $ORIGIN_HEAD" "PREVIOUS_HEAD $PREVIOUS_HEAD" \
                 "DEPLOY_NOTICE $DEPLOY_NOTICE" "PRODUCT_REMOTE_STAGE $PRODUCT_REMOTE_STAGE" "ENV_STAGED $env_staged" "AMXD_RUN $amxd_run" \
-                "DEPLOY_STARTED $DEPLOY_STARTED" "DEPLOY_MARK_PREPARING $DEPLOY_MARKS[1]" "DB_PROBE_HOST $probe"
+                "DEPLOY_STARTED $DEPLOY_STARTED" "DEPLOY_MARK_PREPARING $DEPLOY_MARKS[1]" "DB_PROBE_HOST $probe" "DEPLOY_RESTART $DEPLOY_RESTART"
             set -l kv (string split -m1 ' ' -- $pair)
             bash_export $kv[1] "$kv[2]"
         end

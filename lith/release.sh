@@ -20,6 +20,9 @@ GREEN=$'\033[0;32m'; RED=$'\033[0;31m'; YELLOW=$'\033[1;33m'; NC=$'\033[0m'
 say() { echo -e "${GREEN}$*${NC}"; }
 ms() { date +%s%3N; }
 MARKS=("$DEPLOY_MARK_PREPARING")
+RESTART_WHY=""; [ "${DEPLOY_RESTART:-0}" = 1 ] && RESTART_WHY="asked for (DEPLOY_RESTART=1)"
+[ "$PRODUCT_RUN" != true ] && RESTART_WHY=${RESTART_WHY:-"private products changed"}
+[ "${ENV_STAGED:-0}" = 1 ] && RESTART_WHY=${RESTART_WHY:-"the environment changed"}
 mark() { MARKS+=("$(ms)"); }
 cd "$REMOTE_DIR" || exit 1
 
@@ -81,6 +84,7 @@ if [ "$deps" = "$(cat .git/ac-deps-installed 2>/dev/null)" ] && [ -d lith/node_m
 else
   (cd lith && npm install --omit=dev) && (cd system && node ../toolchain/pnpm-install.mjs . --prod) && \
     (cd oven && PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev) && echo "$deps" > .git/ac-deps-installed || exit 1
+  RESTART_WHY=${RESTART_WHY:-"dependencies changed"}
 fi
 
 if [ "${AMXD_RUN:-0}" = 1 ]; then
@@ -107,6 +111,7 @@ if cmp -s lith/lith.service /etc/systemd/system/lith.service && \
    [ -f /var/lib/aesthetic-computer/gym.anthonyzollo.com/index.html ]; then
   echo 'service + Caddy config unchanged — skipped'
 else
+  RESTART_WHY=${RESTART_WHY:-"service or Caddy config changed"}
   cp lith/lith.service /etc/systemd/system/lith.service && \
   cp lith/lith-mail.service /etc/systemd/system/lith-mail.service && \
   cp lith/rax-builder.service /etc/systemd/system/rax-builder.service && \
@@ -131,8 +136,34 @@ else
   caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || exit 1
 fi
 
-say "-> Restarting lith + lith-mail..."
-systemctl restart lith lith-mail rax-builder
+# ⏩ Restart only what changed. Caddy serves system/public from disk, so a
+# commit that touches nothing lith runs is live as checked out; lith's start-up
+# (~5 s, every request held) is spent only when it must (lith/lith-build.mjs).
+# rax runs as its own process: when its build changed, it alone is restarted
+# (SIGINT: no notice, its state written down; lith starts the next at once).
+if [ -z "$RESTART_WHY" ]; then
+  RESTART_WHY=$(node lith/lith-build.mjs restart-reason "$PREVIOUS_HEAD" "$ORIGIN_HEAD"); rc=$?
+  [ $rc -eq 3 ] && RESTART_WHY="" || { [ $rc -eq 0 ] || RESTART_WHY="its restart check failed ($rc)"; }
+fi
+card=/root/.local/share/rax/process-8786.json
+rax_pid=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' $card 2>/dev/null)
+rax_was=$(sed -n 's/.*"build":"\([0-9a-f]*\)".*/\1/p' $card 2>/dev/null)
+rax_now=$(node --input-type=module -e 'import { raxBuild } from "./lith/rax-build.mjs"; console.log(raxBuild())' 2>/dev/null)
+if [ -n "$rax_pid" ] && [ -n "$rax_now" ] && [ "$rax_was" != "$rax_now" ]; then
+  say "-> Restarting rax (${rax_was:0:10} -> ${rax_now:0:10})..."
+  kill -INT "$rax_pid" 2>/dev/null
+  for i in $(seq 1 150); do
+    p=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' $card 2>/dev/null)
+    [ -n "$p" ] && [ "$p" != "$rax_pid" ] && curl -sf -m 1 -o /dev/null http://127.0.0.1:8786/rax/health && { echo "   rax $p up"; break; }
+    sleep 0.1
+  done
+fi
+if [ -n "$RESTART_WHY" ]; then
+  say "-> Restarting lith + lith-mail ($RESTART_WHY)..."
+  systemctl restart lith lith-mail rax-builder
+else
+  say "-> Nothing lith runs changed — no restart (Caddy serves the new files from disk)"
+fi
 
 say "-> Migrating Aesel transcript expiration to a soft marker..."
 m=$(sha256sum system/backend/easel-transcripts.mjs | cut -c1-64)
