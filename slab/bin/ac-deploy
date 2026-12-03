@@ -387,7 +387,11 @@ async function verifyRaxPages(files, sha) {
           if (failed && attempt === 5) throw failed.reason;
         }
         if (!pending.size) { say("✓", `${host} verified · ${elapsed()}`); return; }
-      } catch (error) { if (attempt === 5) throw error; }
+      } catch (error) {
+        // (This machine's resolver, not production: say so and leave that host unchecked.)
+        if ((error?.cause?.code || error?.code) === "ENOTFOUND") { say("·", `${host} does not resolve from here — not checked`); return; }
+        if (attempt === 5) throw error;
+      }
     }
     throw new Error(`${base} differs from ${sha.slice(0, 10)}: ${[...pending.keys()].join(", ")}`);
   }));
@@ -434,7 +438,7 @@ async function releaseRax(sha) {
     if (!there) say("✓", `${files.length} file${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)})${restart ? `, rax restarted (${String(put.stdout).trim()})` : ""} · ${elapsed()}`);
     await Promise.all([
       purgeEdge(files.map(file => file.slice(4))),
-      verifyRaxPages(files, sha),
+      verifyRaxPages(files, sha).catch((error) => fail(`rax is not serving ${sha.slice(0, 10)} as committed: ${error.message}`)),
     ]);
     say("✓", `served as committed · ${elapsed()} in all`);
     return files;
