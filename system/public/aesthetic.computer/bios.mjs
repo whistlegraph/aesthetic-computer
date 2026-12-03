@@ -15755,7 +15755,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // rax's day is Los Angeles's, its sunrise and sunset the real ones there, and its weather the real weather
       // (rax/weather.mjs, served at /rax/weather). Night there, or a storm (the sky closed over and rain or snow
       // falling), and the prompt is dark; otherwise light. Asked on load and every ten minutes, over the OS's own.
-      if (!window.acWAIT_FOR_PARENT_THEME) {
+      // The Mac app follows the system's own light and dark instead (2026-12-03, @jeffrey).
+      if (!window.acWAIT_FOR_PARENT_THEME && !/AestheticMac/.test(navigator.userAgent)) {
         const LA = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "numeric", minute: "numeric" });
         let skyWas = null;
         const followSky = async () => {

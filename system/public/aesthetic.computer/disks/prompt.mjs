@@ -86,6 +86,8 @@ let rolloutBtn = null; // The deploy badge ("preparing", "copying"…) flips to 
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 import { validateHandle } from "../lib/text.mjs";
+import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
+import { paintSky } from "../lib/sky-fx.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
@@ -838,6 +840,57 @@ import * as starfield from "./starfield.mjs";
 
 let server;
 
+// 🌤️ The prompt wears rax's sky over ZIP 90026 (lib/sky-paper.mjs) in Slab's
+// inks, with its weather on the screen (lib/sky-fx.mjs). Only an active
+// prompt asks for the weather. Dark is the sky's (night there, or a storm),
+// but the Mac app follows the system's own light and dark (2026-12-03), and
+// `dark` or `light` typed at the prompt stands over both.
+const macApp = /AestheticMac/.test(globalThis.navigator?.userAgent || "");
+let skyWeather, weatherRequest, weatherCheckAt = 0, promptSky = null, skyKey = "", skyTimer = null;
+function updatePromptWeather($) {
+  const now = Date.now();
+  if (now >= weatherCheckAt && !weatherRequest) {
+    weatherCheckAt = now + 5 * 60_000;
+    const request = weatherRequest = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 5000);
+    fetch("/rax/weather", { signal: request.signal, credentials: "omit" })
+      .then(r => r.ok ? r.json() : null).then(w => {
+        if (weatherRequest !== request || !w || !Number.isFinite(w.rain) || !Number.isFinite(w.cloud)) return;
+        skyWeather = w; skyKey = ""; $.needsPaint();
+      }).catch(() => {}).finally(() => {
+        clearTimeout(timeout);
+        if (weatherRequest === request) weatherRequest = null;
+      });
+  }
+  const preference = $.store["dark-mode"];
+  const dark = typeof preference === "boolean" ? preference : macApp ? !!$.dark : skyIsDark(skyWeather, now);
+  const key = `${Math.floor(now / 60_000)}|${dark}|${skyWeather?.at}`;
+  if (key !== skyKey) {
+    skyKey = key;
+    promptSky = skyPaper(skyWeather, dark, now);
+    const side = scheme[dark ? "dark" : "light"];
+    side.background.splice(0, 3, ...promptSky.background);
+    side.text = [...promptSky.text];
+    side.block = [...promptSky.block];
+    side.prompt = [...promptSky.prompt];
+    side.guideline = [...promptSky.guideline];
+    side.highlight = [...promptSky.highlight];
+  }
+  return dark;
+}
+
+// Lay the sky and its weather as the prompt's backdrop, keeping frames
+// coming while something falls or drifts.
+function paintPromptSky($) {
+  scheme.dark.background[3] = scheme.light.background[3] = 255;
+  const next = paintSky($, promptSky);
+  const input = $.system.prompt.input;
+  const glow = input.hoverGlow?.($);
+  if (glow) $.ink(...glow).box(0, 0, $.screen.width, $.screen.height);
+  input.backdropPainted = true;
+  if (next === 0) $.needsPaint();
+  else if (next && !skyTimer) skyTimer = setTimeout(() => { skyTimer = null; $.needsPaint(); }, next);
+}
 let darkModeOn;
 let pal;
 
@@ -5471,6 +5524,7 @@ class MediaPreviewBox {
 
 // 🎨 Paint
 function paint($) {
+  const darkPaper = theme === "default" ? updatePromptWeather($) : $.dark;
   // Time-based animation counter (used by both MOTD and ghost hint)
   const now = performance.now();
 
@@ -5501,24 +5555,24 @@ function paint($) {
   // Ensure pal is always defined with a fallback
   const langButtons = currentLang().buttons;
   if (theme === "serious") {
-    pal = $.dark ? scheme.serious.dark : scheme.serious.light;
+    pal = darkPaper ? scheme.serious.dark : scheme.serious.light;
     if ($.system.prompt?.input) {
       $.system.prompt.input.scheme = { dark: scheme.serious.dark, light: scheme.serious.light, buttons: langButtons };
     }
   } else if (theme === "neo") {
-    pal = $.dark ? scheme.neo.dark : scheme.neo.light;
+    pal = darkPaper ? scheme.neo.dark : scheme.neo.light;
     if ($.system.prompt?.input) {
       $.system.prompt.input.scheme = { dark: scheme.neo.dark, light: scheme.neo.light, buttons: langButtons };
     }
   } else if (theme === "poe") {
-    pal = $.dark ? scheme.poe.dark : scheme.poe.light;
+    pal = darkPaper ? scheme.poe.dark : scheme.poe.light;
     if ($.system.prompt?.input) {
       $.system.prompt.input.scheme = { dark: scheme.poe.dark, light: scheme.poe.light, buttons: langButtons };
     }
   } else {
-    pal = $.dark ? scheme.dark : scheme.light;
+    pal = darkPaper ? scheme.dark : scheme.light;
     if ($.system.prompt?.input) {
-      $.system.prompt.input.scheme = { ...scheme, buttons: langButtons };
+      $.system.prompt.input.scheme = { ...scheme, dark: pal, light: pal, buttons: langButtons };
     }
   }
 
@@ -5535,8 +5589,9 @@ function paint($) {
   // text input paints the palette background over its whole frame after
   // this, so the palette goes clear with the curtain. In dark mode the glaze
   // carries the canvas's alpha, so the world shows through it too.
-  if (theme === "default" && raxDarkSent !== !!$.dark) {
-    raxDarkSent = !!$.dark;
+  if (theme === "default" && raxDarkSent !== !!darkPaper) {
+    raxDarkSent = !!darkPaper;
+    $.glaze?.({ on: promptGlazeEnabled, day: !darkPaper, type: promptGlazeType });
     $.send({ type: "rax:sheet", content: { action: "theme", value: raxDarkSent } });
   }
   const curtainClear = !making && theme === "default" && !$.system.prompt.input.canType &&
@@ -5599,6 +5654,8 @@ function paint($) {
     if ($.system.prompt.input.pal) {
       pal = $.system.prompt.input.pal;
     }
+  } else if (theme === "default" && promptSky) {
+    paintPromptSky($);
   } else {
     scheme.dark.background[3] = scheme.light.background[3] = 255;
     $.wipe(pal.background);
@@ -5611,15 +5668,7 @@ function paint($) {
   const debugChart = $.hud?.frameChartBounds?.();
   curtain?.claim("performance", debugChart, "how fast this window draws");
 
-  // Make prompt text semi-transparent when curtain is up (default theme only)
   const showLoginCurtain = theme === "default" && ((!login?.btn.disabled && !profile) || (!login && !profile?.btn.disabled));
-  if (showLoginCurtain && $.system.prompt.input.canType) {
-    // Add opacity to text colors when curtain is up
-    const originalDarkText = [...scheme.dark.text];
-    const originalLightText = [...scheme.light.text];
-    scheme.dark.text = [...originalDarkText.slice(0, 3), 128]; // 50% opacity
-    scheme.light.text = [...originalLightText.slice(0, 3), 128];
-  }
 
   if ($.system.prompt.input.canType) {
     const currentInputText = $.system.prompt.input.text;
@@ -5750,7 +5799,7 @@ function paint($) {
                 " ".repeat(diff),
               );
             }
-            ink($.dark ? "white" : "red", 32).write(text, {
+            ink(darkPaper ? "white" : "red", 32).write(text, {
               x: 6,
               y: 6 + i * $.system.prompt.input.typeface.blockHeight,
             });
@@ -5759,7 +5808,7 @@ function paint($) {
 
         if (activeCompletions.length === 1) {
           ink(
-            $.dark ? "white" : "red",
+            darkPaper ? "white" : "red",
             $.system.prompt.input.text !== activeCompletions[0] ? 64 : 255,
           ).write(
             autocompletions[activeCompletions[0]].desc,
@@ -5784,7 +5833,7 @@ function paint($) {
     const fillPercent = charLen / PROMPT_CHAR_LIMIT; // 0 to 1+
 
     // Color zones with power-of-2 thresholds
-    const grayColor = $.dark ? [120, 120, 130] : [100, 100, 110];
+    const grayColor = darkPaper ? [120, 120, 130] : [100, 100, 110];
     const yellowColor = [255, 200, 60];
     const orangeColor = [255, 140, 40];
     const redColor = [255, 50, 50];
@@ -5842,7 +5891,7 @@ function paint($) {
 
       // Draw each character individually with its own gentle chaos offset
       const shadowOffset = 1;
-      const shadowColor = $.dark ? [0, 0, 0, 180] : [255, 255, 255, 180];
+      const shadowColor = darkPaper ? [0, 0, 0, 180] : [255, 255, 255, 180];
 
       for (let i = 0; i < charCountText.length; i++) {
         const char = charCountText[i];
@@ -5878,8 +5927,8 @@ function paint($) {
       const cpMargin = 6;
       const cpX = screen.width - (cursorText.length * cpWidth) - cpMargin;
       const cpY = fillPercent > 0.7 ? 16 : 14;
-      const cpColor = $.dark ? [80, 80, 90] : [140, 140, 150];
-      const cpShadow = $.dark ? [0, 0, 0, 120] : [255, 255, 255, 120];
+      const cpColor = darkPaper ? [80, 80, 90] : [140, 140, 150];
+      const cpShadow = darkPaper ? [0, 0, 0, 120] : [255, 255, 255, 120];
       for (let i = 0; i < cursorText.length; i++) {
         const cx = cpX + (i * cpWidth);
         ink(...cpShadow).write(cursorText[i], { x: cx + 1, y: cpY + 1 }, undefined, undefined, false, cpFont);
@@ -6134,10 +6183,10 @@ function paint($) {
     const step = Math.min(1, Math.max(0, deltaTime) / 0.2);
     mimeReveal += Math.sign(target - mimeReveal) * Math.min(step, Math.abs(target - mimeReveal));
     const rise = mimeReveal * mimeReveal * (3 - 2 * mimeReveal);
-    const palette = $.dark
+    const palette = darkPaper
       ? [[255, 145, 197], [175, 220, 182], [125, 227, 215], [255, 150, 154]]
       : [[147, 34, 95], [37, 123, 85], [0, 107, 114], [189, 56, 81]];
-    const shadow = $.dark ? [23, 21, 38] : [245, 242, 248];
+    const shadow = darkPaper ? [23, 21, 38] : [245, 242, 248];
     const arrowY = bottom - 2 - Math.round(rise * 3);
     for (let k = 0; k < 24; k++) {
       const life = (t * (0.35 + k % 4 * 0.06) + k * 0.38197) % 1;
@@ -6182,7 +6231,7 @@ function paint($) {
         if (!caretAway) curtain?.claim("prompt", caretRect, ["try typing 'notepat'\nthen hit enter", "type 'laklok' here\nif you feel like a chat"]);
       }
       if (cursorPos && !guideFlying && !fairyAway && !caretAway) {
-        const isDark = $.dark;
+        const isDark = darkPaper;
         // Match the actual cursor color but with reduced opacity
         const isKidlisp = $.system?.prompt?.actualKidlisp;
         let fillColor;
@@ -6455,7 +6504,7 @@ function paint($) {
       };
 
       const proj = verts.map(project);
-      const alpha = $.dark ? 100 : 150;
+      const alpha = darkPaper ? 100 : 150;
       edges.forEach(([a, b]) => {
         ink(150, 150, 150, alpha).line(proj[a][0], proj[a][1], proj[b][0], proj[b][1]);
       });
@@ -6890,7 +6939,7 @@ function paint($) {
                   255,                  // text alpha brighter
                   [35, 42, 50, 160]
                 ]
-              : $.dark
+              : darkPaper
                 ? [
                     [20, 25, 30, 128],    // fill: dark blue/gray (up-to-date)
                     [40, 50, 60, 128],    // outline: lighter blue/gray
@@ -6916,7 +6965,7 @@ function paint($) {
           // Bright on the night's dark slip; by day dark ink on light paper,
           // the sheen a brighter run of the same hue and the shadow a pale
           // emboss, so the letters hold their edges.
-          const lit = $.dark || updateAvailable || versionInfo.status === "behind";
+          const lit = darkPaper || updateAvailable || versionInfo.status === "behind";
           const base = [r0, g0, b0].map((v) => (lit ? 110 + Math.round((v / top) * 120) : 18 + Math.round((v / top) * 92))); // keeps the hash's hue
           const tt = performance.now();
           $.mask({ x: cBox.x + 2, y: cBox.y + 1, width: commitTextWidth, height: cBox.h - 2 });
@@ -7203,7 +7252,7 @@ function paint($) {
   // 🎹 Non-default theme unfocused visual cues (serious / neo)
   if (theme !== "default" && !$.system.prompt.input.canType) {
     const input = $.system.prompt.input;
-    const isDark = $.dark;
+    const isDark = darkPaper;
     const fg = isDark ? [255, 255, 255] : [0, 0, 0];
 
     if (input?.prompt) {
@@ -7249,10 +7298,10 @@ function paint($) {
       curtain?.claim("login", login.btn.box, "log in to your handle");
       login.paint(
         $,
-        $.dark ? scheme.dark.login : scheme.light.login,
-        $.dark ? scheme.dark.loginDown : scheme.light.loginDown, // downScheme (pressed)
+        darkPaper ? scheme.dark.login : scheme.light.login,
+        darkPaper ? scheme.dark.loginDown : scheme.light.loginDown, // downScheme (pressed)
         undefined, // disabledScheme (use default)
-        $.dark ? scheme.dark.loginRollover : scheme.light.loginRollover  // rolloverScheme (hover)
+        darkPaper ? scheme.dark.loginRollover : scheme.light.loginRollover  // rolloverScheme (hover)
       );
     }
   }
@@ -7262,10 +7311,10 @@ function paint($) {
       curtain?.claim("signup", signup.btn.box, ["what should I call you?\npick a handle here", "save a spot\nfor your @handle"]);
       signup.paint(
         $,
-        $.dark ? scheme.dark.signup : scheme.light.signup,
+        darkPaper ? scheme.dark.signup : scheme.light.signup,
         undefined, // hoverScheme (use default)
         undefined, // disabledScheme (use default)
-        $.dark ? scheme.dark.signupRollover : scheme.light.signupRollover
+        darkPaper ? scheme.dark.signupRollover : scheme.light.signupRollover
       );
     }
   }
@@ -7304,8 +7353,8 @@ function paint($) {
     // The handle stands bare in the corner (2026-11-03): no box, the text
     // alone, brighter under the pointer. A zero-alpha fill and outline draw
     // nothing. Create handle / resend keep their box as a call to action.
-    const profileScheme = $.dark ? scheme.dark.profile : scheme.light.profile;
-    const profileRollover = $.dark ? scheme.dark.profileRollover : scheme.light.profileRollover;
+    const profileScheme = darkPaper ? scheme.dark.profile : scheme.light.profile;
+    const profileRollover = darkPaper ? scheme.dark.profileRollover : scheme.light.profileRollover;
     const bareHandle = (base) => [[0, 0, 0, 0], [0, 0, 0, 0], base[2]];
     // Held down, the outline alone comes back around the letters.
     const heldHandle = (base) => [[0, 0, 0, 0], base[1], base[2]];
@@ -7317,7 +7366,7 @@ function paint($) {
       // letters (an "e" went solid), and the handle's pale colours sink into
       // light paper: there each letter is inked down to a dark tone of its
       // own hue, over a pale emboss a pixel down and right.
-      const day = !$.dark;
+      const day = !darkPaper;
       const retone = (txt, f) => txt.replace(/\\(\d+),(\d+),(\d+)\\/g, (m, r, g, b) => `\\${f([+r, +g, +b]).join(",")}\\`);
       const inked = (c) => {
         const l = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
@@ -7584,7 +7633,7 @@ function paint($) {
   // 🪶 Poe — clear-as-event overlay + faint shortcut hints, drawn on top of
   // the text (this is the topmost draw in prompt's paint).
   if (theme === "poe") {
-    const pp = $.dark ? scheme.poe.dark : scheme.poe.light;
+    const pp = darkPaper ? scheme.poe.dark : scheme.poe.light;
     const ac = pp.cursor || pp.text; // accent
 
     if (poeWipe) {
@@ -9093,6 +9142,8 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
+  weatherRequest?.abort();
+  weatherRequest = null;
   decemberBaby.rest(api);
   if (api?.send) raxBtn?.removeFromDom(api, "rax-entry");
   raxBtn = undefined;
