@@ -25,6 +25,19 @@ RESTART_WHY=""; [ "${DEPLOY_RESTART:-0}" = 1 ] && RESTART_WHY="asked for (DEPLOY
 [ "${ENV_STAGED:-0}" = 1 ] && RESTART_WHY=${RESTART_WHY:-"the environment changed"}
 mark() { MARKS+=("$(ms)"); }
 cd "$REMOTE_DIR" || exit 1
+# The knot's main, never hung on: an object the webhook already fetched needs
+# no fetch at all; otherwise each try is capped at 25 s (a stalled transfer
+# drops after 8 s under 1 kB/s), and a busy knot ("too many concurrent
+# operations", HTTP 408) gets two more tries.
+knot_fetch() {
+  git cat-file -e "$ORIGIN_HEAD^{commit}" 2>/dev/null && return 0
+  local try
+  for try in 1 2 3; do
+    timeout 25 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=8 fetch origin "$TARGET_BRANCH" --quiet && return 0
+    [ $try -lt 3 ] && { echo -e "${YELLOW} ! knot fetch failed (try $try); again in $((try * 2)) s${NC}"; sleep $((try * 2)); }
+  done
+  return 1
+}
 
 rollback() {
   echo -e "${RED} x $1; restoring ${PREVIOUS_HEAD:0:10}.${NC}"
@@ -45,9 +58,9 @@ say "-> Rollback snapshot: $PRODUCT_REMOTE_STAGE (${PREVIOUS_HEAD:0:10})"
 mark
 echo 2 > "$DEPLOY_NOTICE"
 say "-> Checking out ${ORIGIN_HEAD:0:10}..."
-{ git fetch origin "$TARGET_BRANCH" --quiet && \
+{ knot_fetch && \
   if git show-ref --verify --quiet "refs/heads/$TARGET_BRANCH"; then git checkout "$TARGET_BRANCH" --quiet; \
-  else git checkout -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH" --quiet; fi && \
+  else git checkout -B "$TARGET_BRANCH" "$ORIGIN_HEAD" --quiet; fi && \
   git reset --hard "$ORIGIN_HEAD" --quiet && \
   $PRODUCT_RUN install "$PRODUCT_REMOTE_STAGE/incoming" && \
   git rev-parse HEAD > system/public/.commit-ref && \

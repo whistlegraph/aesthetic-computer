@@ -30,6 +30,11 @@ if string match -q '*AC performance guard Git shim*' -- (head -c 300 (command -s
     ln -s $real_git $DEPLOY_GIT_BIN/git
     set -gx PATH $DEPLOY_GIT_BIN $PATH
 end
+# The knot is never waited on forever (ac-deploy sets the same): one shared
+# connection, 8 s to connect, a transfer quiet for 15 s dropped.
+if not set -q GIT_SSH_COMMAND; and not set -q GIT_SSH; and not git -C $REPO_ROOT config --get core.sshCommand >/dev/null
+    set -gx GIT_SSH_COMMAND "ssh -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPersist=90s -o ControlPath=~/.ssh/ac-deploy-%C"
+end
 # (Read from .git/HEAD: a git call just for this was 2 s through the shim.)
 set LOCAL_BRANCH (string replace -rf '^ref: refs/heads/' '' < $REPO_ROOT/.git/HEAD 2>/dev/null; or git -C $REPO_ROOT branch --show-current 2>/dev/null)
 set TARGET_BRANCH $LOCAL_BRANCH

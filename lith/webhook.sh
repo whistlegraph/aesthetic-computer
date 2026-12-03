@@ -44,7 +44,13 @@ OLD_BRANCH=$(git branch --show-current)
 
 # Pull latest
 log "pulling branch $DEPLOY_BRANCH..."
-git fetch origin "$DEPLOY_BRANCH" --quiet
+# (Capped and retried: a busy knot answers 408 or stalls instead of failing.)
+fetched=0
+for try in 1 2 3; do
+  if timeout 25 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=8 fetch origin "$DEPLOY_BRANCH" --quiet; then fetched=1; break; fi
+  [ $try -lt 3 ] && sleep $((try * 2))
+done
+[ $fetched = 1 ] || { log "could not fetch $DEPLOY_BRANCH from the knot (3 tries)"; exit 1; }
 
 # Authenticated publishers pin a deployment to the exact SHA they just pushed.
 # Re-check after fetch so a racing push can never make us deploy a different

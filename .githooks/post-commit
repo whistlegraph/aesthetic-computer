@@ -12,6 +12,27 @@ if [ -z "${REPO_ROOT:-}" ]; then
   exit 0
 fi
 
+# ⏩ Skip the AC performance guard's git shim (~/.local/bin/git, bash, 0.5–0.9 s
+# a call on a busy Mac): this hook makes a dozen git calls on every commit and
+# never runs `worktree add`, the one thing the shim guards. ac-deploy and
+# deploy.fish do the same.
+GIT_ON_PATH="$(command -v git 2>/dev/null || true)"
+if [ -n "$GIT_ON_PATH" ] && head -c 300 "$GIT_ON_PATH" 2>/dev/null | grep -q "AC performance guard Git shim"; then
+  REAL_GIT=/usr/bin/git
+  SHIM_DIR="$(cd "$(dirname "$(readlink -f "$GIT_ON_PATH")")" && pwd)"
+  [ -s "$SHIM_DIR/real-git" ] && REAL_GIT="$(head -n1 "$SHIM_DIR/real-git")"
+  # (A kept link, not a temp one: the deploy this hook starts outlives it.)
+  HOOK_GIT_BIN="$HOME/.cache/ac-real-git"
+  if [ -x "$REAL_GIT" ] && { [ "$(readlink "$HOOK_GIT_BIN/git" 2>/dev/null)" = "$REAL_GIT" ] || { mkdir -p "$HOOK_GIT_BIN" && ln -sf "$REAL_GIT" "$HOOK_GIT_BIN/git"; }; }; then
+    PATH="$HOOK_GIT_BIN:$PATH"; export PATH
+  fi
+fi
+# The knot is never waited on forever: one shared connection, 8 s to connect,
+# a transfer quiet for 15 s dropped (ac-deploy sets the same).
+if [ -z "${GIT_SSH_COMMAND:-}${GIT_SSH:-}" ] && ! git -C "$REPO_ROOT" config --get core.sshCommand >/dev/null 2>&1; then
+  export GIT_SSH_COMMAND="ssh -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPersist=90s -o ControlPath=~/.ssh/ac-deploy-%C"
+fi
+
 NODE_BIN="${NODE_BIN:-node}"
 if ! command -v "$NODE_BIN" >/dev/null 2>&1; then
   exit 0

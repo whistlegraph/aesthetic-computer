@@ -84,6 +84,27 @@ const raxOnly = process.argv[2] === "rax";
     return;
   }
 })();
+// The knot is never waited on forever. Every git call over SSH from here (and
+// deploy.fish, the vault, the push) shares one connection, so a burst of calls
+// is one operation on the knot rather than many ("too many concurrent
+// operations" is its rate limit), gives up connecting after 8 s, and drops a
+// transfer that has gone quiet for 15 s. A core.sshCommand or GIT_SSH set by
+// hand wins.
+if (!process.env.GIT_SSH && !process.env.GIT_SSH_COMMAND &&
+    spawnSync("git", ["-C", ROOT, "config", "--get", "core.sshCommand"]).status !== 0) {
+  process.env.GIT_SSH_COMMAND = "ssh -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPersist=90s -o ControlPath=~/.ssh/ac-deploy-%C";
+}
+// A knot fetch, capped at 30 s a try, tried three times 2 s and 4 s apart.
+async function knotFetch(...args) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await promisify(execFile)("git", args, { timeout: 30000, killSignal: "SIGKILL" }); }
+    catch (error) {
+      if (attempt === 3) throw error;
+      say("…", `fetch from ${args[1]} failed (try ${attempt}); again in ${attempt * 2} s`);
+      await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+  }
+}
 const git = (...args) => execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const say = (mark, text) => console.log(`${mark} ${text}`);
 const fail = (text) => { say("✕", text); process.exit(1); };
@@ -112,7 +133,7 @@ function vaultUpstream(repo) {
 async function cleanVault() {
   const shared = workspace(ROOT).vault;
   const clone = process.env.AC_PRODUCTS_VAULT || join(homedir(), ".cache", "ac-deploy", "vault");
-  const vgit = (...args) => execFileSync("git", ["-C", clone, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const vgit = (...args) => execFileSync("git", ["-C", clone, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 45000, killSignal: "SIGKILL" }).trim();
   const upstream = vaultUpstream(shared);
   if (!existsSync(join(clone, ".git"))) {
     const url = execFileSync("git", ["-C", shared, "remote", "get-url", upstream], { encoding: "utf8" }).trim();
@@ -220,7 +241,7 @@ async function verify(sha) {
   const vault = process.env.AC_PRODUCTS_VAULT || workspace(ROOT).vault;
   const remote = process.env.AC_PRODUCTS_VAULT ? "origin" : vaultUpstream(vault);
   const expectedProducts = process.env.AC_PRODUCTS_REVISION
-    || (execFileSync("git", ["-C", vault, "fetch", "-q", remote, "main"]), execFileSync("git", ["-C", vault, "rev-parse", `${remote}/main`], { encoding: "utf8" }).trim());
+    || (execFileSync("git", ["-C", vault, "fetch", "-q", remote, "main"], { timeout: 45000, killSignal: "SIGKILL" }), execFileSync("git", ["-C", vault, "rev-parse", `${remote}/main`], { encoding: "utf8" }).trim());
   const want = JSON.parse(git("show", `${sha}:aesel/package.json`)).version;
   // ⏩ The four reads at once; said in order.
   const [served, products, aesel] = await Promise.all([get("/.commit-ref"), get("/.products-ref"), get("/aesel.json")]);
@@ -382,7 +403,7 @@ async function pushRaxMain(sha) {
   const args = ["-C", ROOT];
   const custom = spawnSync("git", [...args, "config", "--get", "core.sshCommand"]).status === 0;
   if (!custom && !process.env.GIT_SSH && !process.env.GIT_SSH_COMMAND) {
-    args.push("-c", "core.sshCommand=ssh -o ControlMaster=auto -o ControlPersist=90s -o ControlPath=~/.ssh/ac-deploy-%C");
+    args.push("-c", "core.sshCommand=ssh -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPersist=90s -o ControlPath=~/.ssh/ac-deploy-%C");
   }
   await runAsync("git", [...args, "push", "origin", `${sha}:refs/heads/main`]);
   say("✓", `main pushed · ${elapsed()}`);
@@ -500,7 +521,7 @@ function releaseAesel(sha) {
   const host = process.env.LITH_HOST || "lith.aesthetic.computer";
   const script = `set -euo pipefail
 SHA=${sha}; R=/tmp/aesel-release-$SHA; PUB=/opt/ac/system/public; KEEP=/opt/ac-aesel-release
-cd /opt/ac && git fetch -q origin main && git cat-file -e "$SHA^{commit}"
+cd /opt/ac && { git cat-file -e "$SHA^{commit}" 2>/dev/null || timeout 25 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=8 fetch -q origin main || { sleep 2; timeout 25 git fetch -q origin main; }; } && git cat-file -e "$SHA^{commit}"
 rm -rf "$R" && mkdir -p "$R/system/public" "$KEEP"
 git archive "$SHA" aesel | tar -x -C "$R"
 LOCK=$(git show "$SHA:aesel/web/package-lock.json" | sha256sum | cut -c1-16)
@@ -570,7 +591,7 @@ if (pushMain) {
   sha = git("rev-parse", "refs/heads/main");
 } else {
   // ⏩ The knot fetch runs in its own process while the vault is checked here.
-  const fetching = promisify(execFile)("git", ["-C", ROOT, "fetch", "-q", "origin", "main"]);
+  const fetching = knotFetch("-C", ROOT, "fetch", "-q", "origin", "main");
   if (fullDeploy) earlyVault = cleanVault();
   try { await fetching; } catch { fail("could not fetch main from the knot with this checkout's credentials"); }
   // (origin/main, not FETCH_HEAD: sessions share this checkout, and another's fetch rewrites FETCH_HEAD.)
