@@ -2699,8 +2699,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       await notepat.close();
       await kiosks.keep();
       await keepFlights();
-      if (server.listening)
-        await new Promise((resolve) => server.close(resolve));
+      // Everything is written down: what still holds a connection (a browser's
+      // keep-alive, a radio or subtitle stream) is let go, or close() waits on
+      // it until rax-process.mjs gives up after eight seconds.
+      if (server.listening) {
+        const closed = new Promise((resolve) => server.close(resolve));
+        server.closeAllConnections?.();
+        await closed;
+      }
     },
   };
 }
