@@ -46,11 +46,20 @@ cat '"$remote"'/private-products.json '"$remote"'/toolchain/private-products.mjs
         rm -rf "$local_stage"
         return 1
     end
+    # (Once more after a failure: on 12-03 a background deploy lost this copy once and a rerun went through.)
     if not scp -q -i "$key" "$local_stage/products.tgz" "$local_stage/private-products.mjs" "$local_stage/private-products.json" "$host:$PRODUCT_REMOTE_STAGE/"
-        rm -rf "$local_stage"
-        return 1
+        echo "products: copying the bundle to $host failed (exit $status); trying once more" >&2
+        sleep 2
+        if not scp -i "$key" "$local_stage/products.tgz" "$local_stage/private-products.mjs" "$local_stage/private-products.json" "$host:$PRODUCT_REMOTE_STAGE/"
+            echo "products: could not copy the bundle to $host:$PRODUCT_REMOTE_STAGE" >&2
+            rm -rf "$local_stage"
+            return 1
+        end
     end
     rm -rf "$local_stage"
     set -g PRODUCT_RUN "env AC_CORE_ROOT="(string escape -- "$remote")" AC_PRODUCTS_MANIFEST=$PRODUCT_REMOTE_STAGE/private-products.json "(string escape -- "$node_bin")" $PRODUCT_REMOTE_STAGE/private-products.mjs"
-    ssh -i "$key" "$host" "mkdir $PRODUCT_REMOTE_STAGE/incoming && tar -xzf $PRODUCT_REMOTE_STAGE/products.tgz -C $PRODUCT_REMOTE_STAGE/incoming && $PRODUCT_RUN snapshot $PRODUCT_REMOTE_STAGE/previous"
+    if not ssh -i "$key" "$host" "mkdir $PRODUCT_REMOTE_STAGE/incoming && tar -xzf $PRODUCT_REMOTE_STAGE/products.tgz -C $PRODUCT_REMOTE_STAGE/incoming && $PRODUCT_RUN snapshot $PRODUCT_REMOTE_STAGE/previous"
+        echo "products: unpacking the bundle or saving the installed snapshot on $host failed" >&2
+        return 1
+    end
 end
