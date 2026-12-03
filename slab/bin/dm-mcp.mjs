@@ -329,6 +329,7 @@ async function toolSend({
   decorated,
   voice,
   voiceName = process.env.DM_VOICE || "jeffrey",
+  editTimestamp,
   confirm,
   machine,
 } = {}, context) {
@@ -354,6 +355,17 @@ async function toolSend({
   if (decorated && (files.length || linkPreview)) throw new Error("`decorated` applies to a text-only message");
   if (decorated && !message) throw new Error("`decorated` needs `text` to decorate");
 
+  // An edit replaces a sent Signal message, identified by the ts its send
+  // printed. Signal accepts edits for 24 hours and labels them "Edited"; the
+  // edit is a whole new body, so re-attach any image the original carried.
+  const editTs = editTimestamp === undefined || editTimestamp === null || editTimestamp === "" ? null : String(editTimestamp).trim();
+  if (editTs !== null) {
+    if (ch !== "signal") throw new Error("`editTimestamp` is Signal-only");
+    if (!/^\d{13}$/.test(editTs)) throw new Error("`editTimestamp` must be the 13-digit ms timestamp a Signal send printed (✅ sent … (ts N))");
+    if (Date.now() - Number(editTs) > 24 * 3600 * 1000) throw new Error("Signal only accepts edits within 24 hours of the original send");
+    if (!message) throw new Error("an edit needs `text`");
+  }
+
   if (ch === "signal") {
     if (to && group) throw new Error("pass either `to` or `group` for a Signal send, not both");
     const isGroup = Boolean(group);
@@ -365,6 +377,7 @@ async function toolSend({
         `PREVIEW — not sent. Re-call with confirm:true to send.\n` +
         `channel: Signal   machine: ${isLocal(machine) ? "local" : machine}\n` +
         `${isGroup ? "group" : "to"}: ${rcpt.label}  [${rcpt.how}]\n` +
+        (editTs ? `EDIT of message ts ${editTs} (${new Date(Number(editTs)).toISOString()}) — replaces its text${files.length ? " and attachments" : "; it carries no attachment, so any image on the original is dropped"}\n` : "") +
         files.map(fileLine).join("\n") +
         `${files.length ? "\n" : ""}--- message ---\n${message}`,
       );
@@ -372,6 +385,7 @@ async function toolSend({
     const acct = await signalAccount(machine);
     const sendArgs = ["-a", acct, "send"];
     if (message) sendArgs.push("-m", message);
+    if (editTs) sendArgs.push("--edit-timestamp", editTs);
     if (isGroup) sendArgs.push("--group-id", rcpt.id);
     else sendArgs.push(rcpt.id);
     // signal-cli's --attachment accepts a variadic tail. Keep the recipient
@@ -389,7 +403,7 @@ async function toolSend({
     // Best effort: if this is the conversation Slab watches, replying is also
     // an acknowledgement. Other conversations keep independent cursors.
     await runBridge(SIGNAL, ["ack", "--to", String(group || to)], machine).catch(() => {});
-    return text(`✅ sent to ${isGroup ? "Signal group " : ""}${rcpt.label} (ts ${ts})`);
+    return text(`✅ ${editTs ? `edited message ts ${editTs} in` : "sent to"} ${isGroup ? "Signal group " : ""}${rcpt.label} (ts ${ts})`);
   }
 
   if (ch === "imessage" || ch === "imsg") {
@@ -622,6 +636,7 @@ const TOOLS = [
         signature: { type: "boolean", description: "Append the sending session's prox handle (host:name) as invisible Unicode tag characters. Nothing shows in the bubble, but it survives copy/paste, and dm_read shows it as ⟨prox host:name⟩. Default on; false for text the recipient will paste elsewhere." },
         prose: { type: "string", enum: PROSE_STYLES, description: "Set the whole body in Unicode letters no keyboard types (default sans, so agent sends read as machined). Inside the text, *x* becomes the style's italic, **x** its bold, `x` mono. Links, @handles, #tags and emails stay plain and tappable. 'plain' sends ordinary text — use it when the recipient must copy, search or paste the words (codes, addresses, captions they will post)." },
         decorated: { type: "string", description: "iMessage only: a decorated message — Messages' animated text effects applied character by character. A style name (nod, shake, jitter, ripple, bloom, explode, big, small, wobble, seesaw, carnival, ransom, shout, whisper) or a custom comma list that cycles per character (\"nod,big\"; \"+\" stacks: \"big+bold,small\"). Text only, under 280 characters; the preview shows the per-character plan. Typed into Messages.app, so the app must be idle." },
+        editTimestamp: { type: "string", description: "Signal only: edit a message already sent, by the 13-digit ts its send printed (✅ sent … (ts N)). Same `to`/`group` as the original. Replaces the whole body, so pass the full corrected `text` and re-attach any image the original had. Signal allows edits for 24 hours and marks them Edited." },
         confirm: { type: "boolean", description: "Must be true to actually send. Omit/false = preview only." },
         machine: { type: "string", description: "Machine (default local). Signal sends route over ssh. iMessage sends may name another Mac on the same iMessage account (e.g. blueberry) — for a decorated send that keeps this machine's keyboard and focus untouched, since the effects are typed into that machine's Messages.app." },
       },
