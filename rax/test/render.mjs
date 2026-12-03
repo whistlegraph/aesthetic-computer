@@ -19,6 +19,7 @@ const shots = new URL('../../tmp/rax/', import.meta.url);
 await mkdir(shots, { recursive: true });
 const errors = [],
   report = [];
+const pixelDensity = 1.875;
 const fixture = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;width:100%;height:100%;image-rendering:pixelated}</style>
 <canvas id="game"></canvas><script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/gamepad.mjs":"./gamepad.mjs","/system/public/aesthetic.computer/lib/note-colors.mjs":"./note-colors.mjs"}}</script>
@@ -45,7 +46,12 @@ try {
       deviceScaleFactor: 1,
     });
     // Exact colours are checked below: the screens' glaze and the world's grade (lens-host.mjs) are left off.
-    await context.addInitScript(() => { try { localStorage.setItem('rax:glaze', 'off'); } catch {} });
+    await context.addInitScript(density => {
+      try {
+        localStorage.setItem('rax:glaze', 'off');
+        localStorage.setItem('ac-density', String(density));
+      } catch {}
+    }, pixelDensity);
     if (fallback)
       await context.addInitScript(() =>
         Object.defineProperty(navigator, 'gpu', { value: undefined }),
@@ -223,12 +229,11 @@ try {
     ]) {
       await page.setViewportSize({ width, height });
       await page.waitForFunction(
-        ({ width, height }) => {
-          const c = document.getElementById('game'),
-            s = Math.max(1, Math.floor(Math.min(width / 640, height / 360)));
-          return c.width === Math.ceil(width / s) && c.height === Math.ceil(height / s);
+        ({ width, height, density }) => {
+          const c = document.getElementById('game');
+          return c.width === Math.ceil(width / density) && c.height === Math.ceil(height / density);
         },
-        { width, height },
+        { width, height, density: pixelDensity },
       );
       await page.evaluate(() => view.render(state));
       await page.screenshot({

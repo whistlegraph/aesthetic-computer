@@ -56,6 +56,23 @@ test('model placement and camera position agree, and overflow is explicit', () =
   assert.ok(Math.abs(scene.vertices[0] - 0.05) < 1e-7);
 });
 
+test('a scaled, rotated model projects like its world-space corners in a tilted camera', () => {
+  const { p, scene } = setup();
+  p.camera({ x: 4, y: 2, z: -3 }, { x: 2, y: 3, z: 5 }, 1.6, -0.18);
+  const points = [[-0.2, 0.1, 0], [0.2, 0.1, -0.1], [0, 0.5, 0.1]];
+  const yaw = 0.7, pitch = -0.3, roll = 0.4, scale = 1.7;
+  p.draw(triangle(...points), 2, 3, 5, yaw, pitch, scale, roll);
+  assert.equal(scene.triangleCount, 1);
+  points.forEach(([x, y, z], i) => {
+    const rx = x * Math.cos(roll) - y * Math.sin(roll), ry = x * Math.sin(roll) + y * Math.cos(roll);
+    const py = ry * Math.cos(pitch) - z * Math.sin(pitch), pz = ry * Math.sin(pitch) + z * Math.cos(pitch);
+    const screen = p.project(2 + scale * (rx * Math.cos(yaw) + pz * Math.sin(yaw)),
+      3 + scale * py, 5 + scale * (pz * Math.cos(yaw) - rx * Math.sin(yaw)));
+    assert.ok(Math.abs(scene.vertices[i * 6] - screen.x) < 1e-6);
+    assert.ok(Math.abs(scene.vertices[i * 6 + 1] - screen.y) < 1e-6);
+  });
+});
+
 test('a face between the eye and the body it follows is looked through; faces beside and beyond stay', () => {
   const { scene, p } = setup();
   const wall = (z, x = 0) => triangle([x - 1, -1, z], [x + 1, -1, z], [x, 2, z]);

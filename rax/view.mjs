@@ -1797,6 +1797,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return enemyFaces.get(key);
   };
   const markerFaces = new Map();
+  let reticlePortrait;
   function markerFace(kind, stage) {
     const key = kind + ':' + stage;
     if (!markerFaces.has(key)) {
@@ -1924,6 +1925,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
     return eyes(-dx, dy, h);
   }
+  const metalSkins = new WeakMap();
   const objectModels = new WeakMap(),
     previewModels = new Map();
   let promptKey, promptModel;
@@ -4231,8 +4233,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         } else if (holder) gripOf.set(it.holder, { ...at, reach: 1 });
         if ((holder || it.spin || object.item === 'shoot') && object.geometry.format === OBJECT_FORMAT) {
+          // Animation moves the corners while their texture coordinates stay on the material.
+          // sourceFrame reuses its vertex buffer, so sample the rest pose before the live pose.
+          let skin = metalSkins.get(object.geometry);
+          if (!skin) {
+            const rest = sourceFrame(object.geometry, 0).vertices;
+            skin = skinOf(wearAll(rest, MATERIAL.metal, 0.3));
+            metalSkins.set(object.geometry, skin);
+          }
           const frame = sourceFrame(object.geometry, worldTime), made = frame.vertices;
-          if (!skinOf(made)) wearAll(made, MATERIAL.metal, 0.3); // 🧵 (a weapon is metal: laid on once for each of its shapes)
+          setSkin(made, skin);
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
           const ringed = !holder && object.item === 'shoot' && it.y > -10 && !!lensNow && projector.marks;
@@ -6552,7 +6562,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 😠 With no weapon, the thing that is coming is all there is to look at (2026-11-29, @jeffrey: "enemy sprites only showing up when we are weaponless … they should replace that center weaponless cursor cuz they are about to kill u so u are only interfacing with them"): the cursor is the enemy itself, flat, its own sprite (enemies.mjs `face`, or its body, by profile.mjs) as it is this moment, on the cursor's dark plate, shaking harder the nearer it is and flashing red, the metres under it. Armed, there is no sprite: the bracket is the cursor. (Falling is still the frightened face, and so is a thing with no sprite.)
       const foe = afraid && !falling && threatHead ? enemyFace(threatHead[5] || 'head', threatHead[6] || 0) : null;
       if (foe) {
-        const G = 22, pic = profile(sourceFrame(foe, Math.floor(worldTime * 12) / 12).vertices, { cols: G, rows: G });
+        const G = 22, tick = foe.animated ? Math.floor(worldTime * 12) : 0;
+        if (reticlePortrait?.face !== foe || reticlePortrait.tick !== tick) {
+          const pic = profile(sourceFrame(foe, tick / 12).vertices, { cols: G, rows: G });
+          reticlePortrait = { face: foe, tick, pic };
+        }
+        const { pic } = reticlePortrait;
         const rage = Math.max(0.25, Math.min(1, 6 / Math.max(1, threat))), beat = Math.floor(now / 55), hot = Math.floor(now / 140) % 2 === 0;
         const jx = Math.round(Math.sin(beat * 12.9898) * 1.5 * rage) * unit, jy = Math.round(Math.sin(beat * 78.233) * 1.5 * rage) * unit, said = `${threat.toFixed(0)}m`;
         projector.overlay(model(({ rect: worldRect, small }) => {

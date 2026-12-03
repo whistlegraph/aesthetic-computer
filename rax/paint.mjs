@@ -26,9 +26,40 @@ export const boxesOf = (made) => BOXES.get(made) || null;
 import { SKIN_FLOATS, setSkin } from './skin.mjs';
 export { skinOf } from './skin.mjs';
 
-// MatrixChunky8 width of a string, in pixels (proportional).
-export const smallWidth = (value) =>
-  [...String(value)].reduce((w, ch) => w + (chunky[ch] || chunky['?'])[4], 0) - 1;
+// Build the small HUD font's flat faces once. Matching runs in consecutive
+// rows are one rectangle, with the same pixel edges at every drawing scale.
+const smallGlyphs = Object.fromEntries(Object.entries(chunky).map(([ch, glyph]) => {
+  const [width, height, xoff, yoff, advance, rows] = glyph;
+  const rects = [];
+  let previous = new Map();
+  rows.forEach((bits, row) => {
+    const current = new Map();
+    for (let col = 0; col < width;) {
+      if (!(bits & (0x80 >> col))) { col++; continue; }
+      const start = col++;
+      while (col < width && (bits & (0x80 >> col))) col++;
+      const key = start * (width + 1) + col;
+      const bottom = yoff + height - 8 - row;
+      let face = previous.get(key);
+      if (face) {
+        face.y = bottom;
+        face.h++;
+      } else {
+        face = { left: xoff + start, right: xoff + col, y: bottom, h: 1 };
+        rects.push(face);
+      }
+      current.set(key, face);
+    }
+    previous = current;
+  });
+  return [ch, { advance, rects }];
+}));
+
+export const smallWidth = (value) => {
+  let width = -1;
+  for (const ch of String(value)) width += (smallGlyphs[ch] || smallGlyphs['?']).advance;
+  return width;
+};
 
 export const INK = 0x181818,
   PAPER = 0xffffff;
@@ -235,21 +266,12 @@ export function model(build, decorateRects) {
     const string = String(value);
     let left = x - (smallWidth(string) * unit) / 2;
     for (const ch of string) {
-      const [w, h, xoff, yoff, advance, rows] = chunky[ch] || chunky['?'];
-      rows.forEach((bits, r) => {
-        for (let col = 0; col < w; ) {
-          if (!(bits & (0x80 >> col))) {
-            col++;
-            continue;
-          }
-          const start = col++;
-          while (col < w && bits & (0x80 >> col)) col++;
-          // Top of the glyph box sits ascent - (yoff + h) rows below y.
-          const x0 = Math.max(clipLeft, left + (xoff + start) * unit);
-          const x1 = Math.min(clipRight, left + (xoff + col) * unit);
-          if (x1 > x0) rect(-x1, y - (8 - yoff - h + r) * unit, z, x1 - x0, unit, color);
-        }
-      });
+      const { advance, rects } = smallGlyphs[ch] || smallGlyphs['?'];
+      for (const face of rects) {
+        const x0 = Math.max(clipLeft, left + face.left * unit);
+        const x1 = Math.min(clipRight, left + face.right * unit);
+        if (x1 > x0) rect(-x1, y + face.y * unit, z, x1 - x0, face.h * unit, color);
+      }
       left += advance * unit;
     }
   };

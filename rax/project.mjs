@@ -33,6 +33,7 @@ export class Projector {
   constructor(scene) {
     this.scene = scene;
     this.input = new Float64Array(12);
+    this.modelToView = new Float64Array(12);
     this.clipped = new Float64Array(15);
     this.cutout = new Float64Array(12);
     this.attr = new Float32Array(ATTR * POOL); // the corners' records (ATTR)
@@ -87,18 +88,19 @@ export class Projector {
   }
   overlay(vertices, width, height, translucent = false) {
     if (this.immersive) return;
-    for (let i = 0; i < vertices.length; i += 18) {
-      if (this.scene.triangleCount >= this.scene.maxTriangles) return;
-      let at = this.scene.triangleCount++ * 18;
-      for (let j = 0; j < 3; j++) {
-        const k = i + j * 6;
-        this.scene.vertices[at++] = (-vertices[k] * 2) / width;
-        this.scene.vertices[at++] = (vertices[k + 1] * 2) / height;
-        this.scene.vertices[at++] = 0.00001 + vertices[k + 2] - (this.under || 0); // (under: a whole unit nearer than the world, so the card knows the HUD from it)
-        this.scene.vertices[at++] = vertices[k + 3] + (translucent ? 2 : 0);
-        this.scene.vertices[at++] = vertices[k + 4];
-        this.scene.vertices[at++] = vertices[k + 5];
-      }
+    const scene = this.scene, out = scene.vertices;
+    const count = Math.min(Math.floor(vertices.length / 18), scene.maxTriangles - scene.triangleCount);
+    if (count <= 0) return;
+    let at = scene.triangleCount * 18;
+    scene.triangleCount += count;
+    const sx = -2 / width, sy = 2 / height, under = this.under || 0, tint = translucent ? 2 : 0;
+    for (let k = 0; k < count * 18; k += 6) {
+      out[at++] = vertices[k] * sx;
+      out[at++] = vertices[k + 1] * sy;
+      out[at++] = 0.00001 + vertices[k + 2] - under;
+      out[at++] = vertices[k + 3] + tint;
+      out[at++] = vertices[k + 4];
+      out[at++] = vertices[k + 5];
     }
   }
   camera(eye, target, aspect, roll = 0, shortFov) {
@@ -534,6 +536,20 @@ export class Projector {
     const halvings = (this.lens && !this.card) || this.planet ? this.halvings || 7 : 0; // (the ball needs its edges halved whether or not the lens is on)
     const skin = this.textures ? skinOf(vertices) : null, A = this.attr;
     this.lift = lift;
+    // Compose roll, pitch, yaw and the camera basis once for the entire model.
+    const m = this.modelToView;
+    const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
+    for (let row = 0; row < 3; row++) {
+      const axis = row === 0 ? r : row === 1 ? u : f;
+      const across = axis[0] * cy - axis[2] * sy;
+      const ahead = axis[0] * sy + axis[2] * cy;
+      const up = axis[1] * cp + ahead * sp;
+      const k = row * 4;
+      m[k] = (across * cr + up * sr) * scale;
+      m[k + 1] = (up * cr - across * sr) * scale;
+      m[k + 2] = (ahead * cp - axis[1] * sp) * scale;
+      m[k + 3] = dx * axis[0] + dy * axis[1] + dz * axis[2];
+    }
     for (let i = 0; i < vertices.length; i += 18) {
       // The triangle's three corners: records 0, 5 and 10 (their colours, and their places on its texture if it wears one).
       const s = skin ? (i / 18) * SKIN_FLOATS : -1;
@@ -545,20 +561,10 @@ export class Projector {
       }
       this.top = 3 * ATTR;
       for (let j = 0; j < 3; j++) {
-        const k = i + j * 6,
-          lx = vertices[k] * scale,
-          ly = vertices[k + 1] * scale,
-          lz = vertices[k + 2] * scale;
-        const rx = lx * cr - ly * sr,
-          ry = lx * sr + ly * cr;
-        const py = ry * cp - lz * sp,
-          pz = ry * sp + lz * cp;
-        const wx = rx * cy + pz * sy + x - eye.x,
-          wy = py + y - eye.y,
-          wz = -rx * sy + pz * cy + z - eye.z;
-        a[j * 3] = wx * r[0] + wy * r[1] + wz * r[2];
-        a[j * 3 + 1] = wx * u[0] + wy * u[1] + wz * u[2];
-        a[j * 3 + 2] = wx * f[0] + wy * f[1] + wz * f[2];
+        const k = i + j * 6, lx = vertices[k], ly = vertices[k + 1], lz = vertices[k + 2];
+        a[j * 3] = lx * m[0] + ly * m[1] + lz * m[2] + m[3];
+        a[j * 3 + 1] = lx * m[4] + ly * m[5] + lz * m[6] + m[7];
+        a[j * 3 + 2] = lx * m[8] + ly * m[9] + lz * m[10] + m[11];
       }
       if (this.warpStrength) {
         // Each real face separates around its own centroid and streams along the view ray.
