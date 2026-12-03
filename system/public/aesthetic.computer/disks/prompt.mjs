@@ -93,7 +93,7 @@ function tendRollout($) {
   if (phase === was) return;
   rollout.phase = phase;
   const beep = (tone, at = 0, duration = 0.09, volume = 0.12, type = "sine") => setTimeout(() => {
-    try { $.sound.synth({ type, tone, duration, volume, attack: 0.005, decay: 0.05 }); } catch {}
+    try { $.sound.synth({ ui: true, type, tone, duration, volume, attack: 0.005, decay: 0.05 }); } catch {}
   }, at);
   if (phase && !was) rollout.startedAt = Date.now();
   if (phase === 4) { beep(330, 0, 0.14, 0.14, "square"); beep(247, 170, 0.2, 0.14, "square"); } // ⚠️ a restart is starting
@@ -713,6 +713,7 @@ function sonifyRow(row, at) {
   const step = ROW_STEPS[Math.max(0, ROW_STEPS.length - 1 - Math.min(at, ROW_STEPS.length - 1))];
   try {
     promptSound.synth({
+      ui: true,
       type: "sine",
       tone: 440 * Math.pow(2, step / 12),
       attack: 0.15, // parts of the duration
@@ -2085,9 +2086,9 @@ async function route($, text) {
     needsPaint();
     clearMerryLoader();
     try {
-      sound.synth({ type: "sine", tone: 523.25, duration: 0.08, volume: 0.4, attack: 0.01, decay: 0.05 });
+      sound.synth({ ui: true, type: "sine", tone: 523.25, duration: 0.08, volume: 0.4, attack: 0.01, decay: 0.05 });
       setTimeout(() => {
-        try { sound.synth({ type: "sine", tone: 783.99, duration: 0.11, volume: 0.4, attack: 0.01, decay: 0.06 }); } catch (e) {}
+        try { sound.synth({ ui: true, type: "sine", tone: 783.99, duration: 0.11, volume: 0.4, attack: 0.01, decay: 0.06 }); } catch (e) {}
       }, 85);
     } catch (e) { /* audio not ready — non-fatal */ }
 
@@ -5791,6 +5792,7 @@ function paint($) {
       if (isActualKidLispCode) {
         // Entering KidLisp mode - ascending synth sound
         $.sound.synth({
+          ui: true,
           type: "sine",
           tone: 440, // A4
           duration: 0.08,
@@ -5802,6 +5804,7 @@ function paint($) {
         // Add a second harmonic for richness
         setTimeout(() => {
           $.sound.synth({
+            ui: true,
             type: "sine",
             tone: 660, // E5 (perfect fifth above)
             duration: 0.06,
@@ -5814,6 +5817,7 @@ function paint($) {
       } else {
         // Leaving KidLisp mode - descending synth sound
         $.sound.synth({
+          ui: true,
           type: "sine",
           tone: 440, // A4
           duration: 0.08,
@@ -5825,6 +5829,7 @@ function paint($) {
         // Add a lower harmonic for contrast
         setTimeout(() => {
           $.sound.synth({
+            ui: true,
             type: "sine",
             tone: 293.66, // D4 (perfect fifth below)
             duration: 0.06,
@@ -6461,8 +6466,8 @@ function paint($) {
     // folding back into the caret.
     if (wasTyping && !typing && showLoginCurtain) {
       try {
-        $.sound.synth({ type: "sine", tone: 587.33, attack: 0.005, decay: 0.8, duration: 0.09, volume: 0.22 });
-        setTimeout(() => { try { $.sound.synth({ type: "sine", tone: 392, attack: 0.005, decay: 0.85, duration: 0.14, volume: 0.22 }); } catch {} }, 80);
+        $.sound.synth({ ui: true, type: "sine", tone: 587.33, attack: 0.005, decay: 0.8, duration: 0.09, volume: 0.22 });
+        setTimeout(() => { try { $.sound.synth({ ui: true, type: "sine", tone: 392, attack: 0.005, decay: 0.85, duration: 0.14, volume: 0.22 }); } catch {} }, 80);
       } catch {}
       const cp = $.system.prompt.input?.prompt?.pos?.(undefined, true);
       if (cp) for (let i = 0; i < 30; i++) {
@@ -6473,8 +6478,8 @@ function paint($) {
     // Entering: a bright chime with the burst.
     if (!wasTyping && typing) {
       try {
-        $.sound.synth({ type: "sine", tone: 783.99, attack: 0.005, decay: 0.8, duration: 0.08, volume: 0.22 });
-        setTimeout(() => { try { $.sound.synth({ type: "sine", tone: 1174.66, attack: 0.005, decay: 0.85, duration: 0.12, volume: 0.18 }); } catch {} }, 60);
+        $.sound.synth({ ui: true, type: "sine", tone: 783.99, attack: 0.005, decay: 0.8, duration: 0.08, volume: 0.22 });
+        setTimeout(() => { try { $.sound.synth({ ui: true, type: "sine", tone: 1174.66, attack: 0.005, decay: 0.85, duration: 0.12, volume: 0.18 }); } catch {} }, 60);
       } catch {}
       curtainPressAt = 0;
     }
@@ -6959,7 +6964,7 @@ function paint($) {
       const hot = !!raxBtn.over;
       if (hot !== !!raxHover) {
         if (hot) {
-          try { $.sound.synth({ type: "sine", tone: 1046.5, attack: 0.005, decay: 0.85, duration: 0.05, volume: 0.12 }); } catch {}
+          try { $.sound.synth({ ui: true, type: "sine", tone: 1046.5, attack: 0.005, decay: 0.85, duration: 0.05, volume: 0.12 }); } catch {}
         }
         raxHover = hot;
         $.send({ type: "rax:sheet", content: { action: "near", value: hot ? 8 / 7 : 1 } });
@@ -8155,8 +8160,8 @@ function act({
     if (e.is("touch") && inp && !inp.canType && theme === "default" && !onButton) {
       curtainPressAt = performance.now();
       try {
-        synth({ type: "sine", tone: 392, attack: 0.02, decay: 0.9, duration: 0.22, volume: 0.22 });
-        synth({ type: "sine", tone: 587.33, attack: 0.12, decay: 0.9, duration: 0.24, volume: 0.12 });
+        synth({ ui: true, type: "sine", tone: 392, attack: 0.02, decay: 0.9, duration: 0.22, volume: 0.22 });
+        synth({ ui: true, type: "sine", tone: 587.33, attack: 0.12, decay: 0.9, duration: 0.24, volume: 0.12 });
       } catch {}
     }
     if (e.is("lift") || e.is("draw:cancel")) curtainPressAt = 0;
@@ -8288,6 +8293,7 @@ function act({
   // 🔘 Buttons
   const downSound = () => {
     synth({
+      ui: true,
       type: "sine",
       tone: 600,
       attack: 0.1,
@@ -8299,6 +8305,7 @@ function act({
 
   const pushSound = () => {
     synth({
+      ui: true,
       type: "sine",
       tone: 800,
       attack: 0.1,
@@ -8310,6 +8317,7 @@ function act({
 
   const cancelSound = () => {
     synth({
+      ui: true,
       tone: 200,
       beats: 0.1,
       attack: 0.01,
@@ -8320,6 +8328,7 @@ function act({
 
   const hoverSound = () => {
     synth({
+      ui: true,
       type: "sine",
       tone: 1000,
       attack: 0.005,
@@ -8387,9 +8396,9 @@ function act({
       // Clicking MIMEs slides the curtain down to it, with a sound.
       if (onMark && Math.hypot(e.x - x, e.y - y) < 10) {
         try {
-          synth({ type: "sine", tone: 659.25, attack: 0.005, decay: 0.8, duration: 0.07, volume: 0.2 });
-          setTimeout(() => { try { synth({ type: "sine", tone: 493.88, attack: 0.005, decay: 0.85, duration: 0.09, volume: 0.2 }); } catch {} }, 55);
-          setTimeout(() => { try { synth({ type: "sine", tone: 329.63, attack: 0.005, decay: 0.9, duration: 0.16, volume: 0.2 }); } catch {} }, 110);
+          synth({ ui: true, type: "sine", tone: 659.25, attack: 0.005, decay: 0.8, duration: 0.07, volume: 0.2 });
+          setTimeout(() => { try { synth({ ui: true, type: "sine", tone: 493.88, attack: 0.005, decay: 0.85, duration: 0.09, volume: 0.2 }); } catch {} }, 55);
+          setTimeout(() => { try { synth({ ui: true, type: "sine", tone: 329.63, attack: 0.005, decay: 0.9, duration: 0.16, volume: 0.2 }); } catch {} }, 110);
         } catch {}
         send({ type: "mime:sheet", content: { action: "show" } });
         return;
@@ -8481,6 +8490,7 @@ function act({
           unitickerButton.hasScrubbed = Math.abs(scrubDelta) > 5;
 
           synth({
+            ui: true,
             type: "sine",
             tone: 1200 + Math.abs(scrubDelta) * 2,
             attack: 0.005,
@@ -8536,6 +8546,7 @@ function act({
           chatTicker.setOffset(newOffset);
           chatTickerButton.hasScrubbed = Math.abs(scrubDelta) > 5;
           synth({
+            ui: true,
             type: "sine",
             tone: 1200 + Math.abs(scrubDelta) * 2,
             attack: 0.005,
@@ -8592,6 +8603,7 @@ function act({
           clockChatTicker.setOffset(newOffset);
           clockChatTickerButton.hasScrubbed = Math.abs(scrubDelta) > 5;
           synth({
+            ui: true,
             type: "sine",
             tone: 1200 + Math.abs(scrubDelta) * 2,
             attack: 0.005,
@@ -8651,6 +8663,7 @@ function act({
           contentTickerButton.hasScrubbed = Math.abs(scrubDelta) > 5;
 
           synth({
+            ui: true,
             type: "sine",
             tone: 1200 + Math.abs(scrubDelta) * 2,
             attack: 0.005,
@@ -8926,13 +8939,14 @@ function act({
       if (musicData) {
         const speed = semitoneToPlaybackRate(musicData.semitone);
         play(keyboardSfx, {
+          ui: true,
           volume: baseVolume,
           speed: speed,
           pan: musicData.pan
         });
       } else {
         // Fallback for unmapped keys (numbers, punctuation, etc.)
-        play(keyboardSfx, { volume: baseVolume });
+        play(keyboardSfx, { ui: true, volume: baseVolume });
       }
     }
 
@@ -9194,7 +9208,7 @@ function activated($, state) {
   }
 
   if (firstActivation) {
-    $.sound.play(startupSfx); // Play startup sound...
+    $.sound.play(startupSfx, { ui: true }); // Play startup sound...
     flashColor = theme === "serious" ? ($.dark ? [255] : [0]) :
                  theme === "neo" ? ($.dark ? [0, 255, 0] : [0, 80, 0]) :
                  theme === "poe" ? ($.dark ? [11, 11, 14] : [244, 240, 232]) :
@@ -10031,14 +10045,14 @@ function makeFlash($, clear = true, beep = false) {
 function poePlayClear(synth, style) {
   if (style === "flash") {
     // A bright single chime.
-    synth({ type: "sine", tone: 880, duration: 0.12, volume: 0.2, attack: 0.005, decay: 0.05, release: 0.06 });
+    synth({ ui: true, type: "sine", tone: 880, duration: 0.12, volume: 0.2, attack: 0.005, decay: 0.05, release: 0.06 });
   } else if (style === "wipe") {
     // A descending two-tone sweep that tracks the bar falling down-screen.
-    synth({ type: "sine", tone: 620, duration: 0.1, volume: 0.18, attack: 0.005, decay: 0.04, release: 0.05 });
-    setTimeout(() => synth({ type: "sine", tone: 310, duration: 0.12, volume: 0.16, attack: 0.005, decay: 0.05, release: 0.06 }), 70);
+    synth({ ui: true, type: "sine", tone: 620, duration: 0.1, volume: 0.18, attack: 0.005, decay: 0.04, release: 0.05 });
+    setTimeout(() => synth({ ui: true, type: "sine", tone: 310, duration: 0.12, volume: 0.16, attack: 0.005, decay: 0.05, release: 0.06 }), 70);
   } else {
     // dissolve — an airy high triangle that scatters away.
-    synth({ type: "triangle", tone: 1040, duration: 0.16, volume: 0.14, attack: 0.005, decay: 0.09, release: 0.08 });
+    synth({ ui: true, type: "triangle", tone: 1040, duration: 0.16, volume: 0.14, attack: 0.005, decay: 0.09, release: 0.08 });
   }
 }
 

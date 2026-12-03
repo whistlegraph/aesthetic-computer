@@ -46,6 +46,7 @@
   🎵 NEW: Waveform Type & Volume Support!
   Use {type} or {type:volume} or {volume} syntax:
     {sine} cdefg - Sine wave (default)
+    {13}ceg - Notepat GM instrument 13 (Marimba); {gm1} selects piano.
     {square} cdefg - Square wave
     {sawtooth} cdefg - Sawtooth wave  
     {triangle} cdefg - Triangle wave
@@ -57,6 +58,7 @@
     {0.5} cdefg - Set volume to 50% (keeps current waveform)
     {square:0.3} cdefg - Square wave at 30% volume
     {0.8} c{0.2}d{1.0}e - Volume changes during melody
+    {13}ceg - Notepat GM instrument 13 (Marimba); {gm1} selects piano.
     {square} cdefg - Square wave for all tracks
     ceg {triangle:0.6} dfa - Sine for first track, triangle at 60% for second
 
@@ -133,8 +135,8 @@ console.log("🕰️ CLOCK MODULE LOADING at", Date.now());
 import {
   parseMelody,
   extractTones,
+  parseClockMelody,
   parseSimultaneousMelody,
-  parseSequentialMelody,
   mutateMelodyTrack,
   noteToTone,
   extractStampleCodes,
@@ -969,13 +971,20 @@ async function boot({ ui, clock, params, colon, hud, screen, typeface, api, spea
   // Process the melody string (same for API-fetched, params, or fallback)
   {
 
-    // Convert notepat notation to standard notation before parsing
-    const convertedMelodyString = convertNotepatNotation(originalMelodyString, octave);
-    console.log(`🎵 Original: "${originalMelodyString}"`);
-    console.log(`🎵 Converted: "${convertedMelodyString}"`);
-    
-    // Parse the melody string - first try sequential (with > separators), falls back to simultaneous
-    melodyTracks = parseSequentialMelody(convertedMelodyString, octave);
+    melodyTracks = parseClockMelody(originalMelodyString, octave);
+    const warm = new Set();
+    for (const part of melodyTracks.sequences || [melodyTracks]) {
+      for (const track of part.tracks) {
+        for (const n of track) {
+          if (!n.waveType?.startsWith("gm") || n.note === "rest" || n.note === "speech") continue;
+          const tone = noteToTone(n.note, n.octave);
+          const key = n.waveType + "/" + tone;
+          if (warm.has(key) || warm.size >= 32) continue;
+          warm.add(key);
+          sound?.preloadInstrument?.(n.waveType, tone);
+        }
+      }
+    }
     console.log(`🎵 Parsed melodyTracks:`, melodyTracks?.type, `tracks:`, melodyTracks?.tracks?.length, `sequences:`, melodyTracks?.sequences?.length);
 
     // Handle sequential melodies (sections separated by >)

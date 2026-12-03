@@ -4,6 +4,7 @@
 import { volume } from "./sound/volume.mjs";
 import { checkPackMode } from "./pack-mode.mjs";
 import Synth from "./sound/synth.mjs";
+import { UiHrtf } from "./sound/ui-hrtf.mjs";
 import Bubble from "./sound/bubble.mjs";
 import Fart from "./sound/fart.mjs";
 import { createOrganic } from "./sound/organic.mjs";
@@ -138,8 +139,14 @@ class SpeakerProcessor extends AudioWorkletProcessor {
     this.#glitchHoldSamples = Math.max(1, Math.floor(sampleRate / glitchRate));
 
     // Change BPM, or queue up an instrument note.
+    const gmSamples = new Map();
     this.port.onmessage = (e) => {
       const msg = e.data;
+      if (msg.type === "gm:buffer") {
+        gmSamples.delete(msg.evict);
+        gmSamples.set(msg.key, msg.samples);
+        return;
+      }
       // Send waveform data to `bios`.
       if (msg.type === "get-waveforms") {
         this.port.postMessage({
@@ -564,6 +571,8 @@ class SpeakerProcessor extends AudioWorkletProcessor {
           // `tone` from options, so it rides along whether the piece sent
           // a bare tone or a full expression bag (slide, vibrato, ...).
           let synthOptions = { tone: msg.data.tone, ...msg.data.options };
+          if (msg.data.type === "gm") synthOptions.samples = gmSamples.get(synthOptions.key);
+          if (msg.data.ui && msg.data.type === "sample" && decay > 0) synthOptions.uiEnvelope = true;
           if (msg.data.type === "custom" && msg.data.generator) {
             synthOptions = { ...synthOptions, generator: msg.data.generator };
           }
@@ -588,6 +597,10 @@ class SpeakerProcessor extends AudioWorkletProcessor {
           this.#running[msg.data.id] = sound; // Index by the unique id.
           // }
 
+          if (msg.data.ui) {
+            const pitch = msg.data.type === "sample" ? 440 * synthOptions.speed : synthOptions.tone;
+            sound.uiHrtf = new UiHrtf(sampleRate, msg.data.pan, pitch, Math.random, msg.data.body);
+          }
           if (msg.data.probe) sound.inputLatencyProbe = msg.data.probe;
           // ⏱️ A sound sent ahead with `at` (context seconds) stays silent
           // until its own frame, so a scored note lands on the sample however
@@ -819,7 +832,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
     // mid-block contributes ≤2.7ms of zeros (next() returns 0 when done).
     for (let i = this.#queue.length - 1; i >= 0; i--) {
       const instrument = this.#queue[i];
-      if (!instrument.playing) {
+      if (!instrument.playing && !instrument.uiHrtf?.tail) {
         this.#report("killed", { id: instrument.id });
         if (instrument.id !== undefined) delete this.#running[instrument.id];
         this.#queue.splice(i, 1);
@@ -851,8 +864,12 @@ class SpeakerProcessor extends AudioWorkletProcessor {
         //   }
         // }
 
-        output[0][s] += instrument.pan(0, amplitude);
-        output[1][s] += instrument.pan(1, amplitude);
+        if (instrument.uiHrtf) {
+          instrument.uiHrtf.mix(amplitude, output[0], output[1], s);
+        } else {
+          output[0][s] += instrument.pan(0, amplitude);
+          output[1][s] += instrument.pan(1, amplitude);
+        }
 
         if (instrument.fading) {
           voices += instrument.volume * instrument.fadeGain;

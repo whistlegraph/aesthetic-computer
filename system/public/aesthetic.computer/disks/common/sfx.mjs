@@ -1,5 +1,6 @@
 export function push(sound) {
   sound.synth({
+    ui: true,
     type: "sine",
     tone: 800,
     attack: 0.1,
@@ -11,6 +12,7 @@ export function push(sound) {
 
 export function down(sound) {
   sound.synth({
+    ui: true,
     type: "sine",
     tone: 600,
     attack: 0.1,

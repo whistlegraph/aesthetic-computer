@@ -26,3 +26,10 @@ export function gmDigitSelection(buffer, digit, now, previousTime) {
   const value = Number(next);
   return { buffer: next, time: now, program: value === 0 ? null : Math.min(127, value - 1), passthrough: value === 0 };
 }
+
+// Public instrument numbers follow Notepat's 1–128 selector.
+export function gmVoiceNumber(type) {
+  const match = /^(?:gm)?([1-9]\d{0,2})$/i.exec(String(type));
+  const number = match && Number(match[1]);
+  return number >= 1 && number <= 128 ? number : null;
+}

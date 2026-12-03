@@ -1,3 +1,5 @@
+import { gmVoiceNumber } from "./notepat-programs.mjs";
+import { convertNotepatNotation } from "./notepat-convert.mjs";
 import { voiceMoods, glyphName } from "./voice-moods.mjs";
 // Melody Parser, 2025.6.28.05.20
 // A shared melody parser for Aesthetic Computer that can parse melody strings
@@ -38,6 +40,9 @@ const MELODY_WAVE_ALIASES = {
 
 /** Canonical wave-type name for a brace token, or `null` if it names none. */
 function normalizeWaveType(name) {
+  // Bare {0} and {1} already control volume. {gm1} selects piano.
+  const program = name === "1" ? null : gmVoiceNumber(name);
+  if (program) return "gm" + program;
   const canonical = MELODY_WAVE_ALIASES[name] || name;
   return MELODY_WAVE_TYPES.includes(canonical) ? canonical : null;
 }
@@ -296,7 +301,7 @@ export function parseMelody(melodyString, startingOctave = 4) {
           }
         }
         // Check for volume-only syntax like {0.5}
-        else if (/^\d*\.?\d+$/.test(contentLower)) {
+        else if (/^\d*\.?\d+$/.test(contentLower) && !normalizeWaveType(contentLower)) {
           const volume = parseFloat(contentLower);
           if (!isNaN(volume) && volume >= 0 && volume <= 1) {
             currentVolume = volume;
@@ -883,14 +888,13 @@ export function parseSimultaneousMelody(melodyString, startingOctave = 4) {
   let processedMelodyString = melodyString.trim();
   
   // Find waveform types at the beginning of the string
-  const globalWaveTypePattern = /^{(sine|sawtooth|saw|square|triangle|noise-white|sample|stample|custom|bubble)}/;
-  const waveMatch = globalWaveTypePattern.exec(processedMelodyString);
-  
-  if (waveMatch) {
-    globalWaveType = waveMatch[1].toLowerCase();
+  const waveMatch = /^\{([^{}:]+)(?::(0?\.\d+|0|1(?:\.0+)?))?\}/.exec(processedMelodyString);
+  const leadingVoice = waveMatch && normalizeWaveType(waveMatch[1].toLowerCase());
+  if (leadingVoice) {
+    globalWaveType = leadingVoice + (waveMatch[2] ? ":" + waveMatch[2] : "");
     processedMelodyString = processedMelodyString.substring(waveMatch[0].length).trim();
   }
-  
+
   // Split the melody string by whitespace to get individual groups
   // BUT don't split on spaces inside {} braces (e.g., {"hello world"}ceg stays as one group)
   const groups = [];
@@ -972,9 +976,7 @@ export function parseSimultaneousMelody(melodyString, startingOctave = 4) {
     }
     
     // Apply global wave type to the single track if one was specified
-    const hasLocalWaveType = /{(sine|sawtooth|saw|square|triangle|noise-white|sample|stample|custom|bubble)}/.test(contentForParsing);
-    const contentWithGlobalWave = hasLocalWaveType ? contentForParsing : 
-                                   (globalWaveType !== "sine" ? `{${globalWaveType}} ${contentForParsing}` : contentForParsing);
+    const contentWithGlobalWave = globalWaveType === "sine" ? contentForParsing : `{${globalWaveType}}${contentForParsing}`;
     
     const parsedTrack = parseMelody(contentWithGlobalWave, startingOctave);
     
@@ -1050,8 +1052,7 @@ export function parseSimultaneousMelody(melodyString, startingOctave = 4) {
     }
     
     // Prepend the global wave type to each group if it doesn't have its own
-    const hasLocalWaveType = /{(sine|sawtooth|saw|square|triangle|noise-white|sample|stample|custom|bubble)}/.test(contentForParsing);
-    const contentWithGlobalWave = hasLocalWaveType ? contentForParsing : `{${globalWaveType}} ${contentForParsing}`;
+    const contentWithGlobalWave = globalWaveType === "sine" ? contentForParsing : `{${globalWaveType}}${contentForParsing}`;
     
     const parsedTrack = parseMelody(contentWithGlobalWave, startingOctave);
     
@@ -1921,4 +1922,19 @@ export function applyPCenterShifts(starts, notes) {
     floorMs = out[i];
   }
   return out;
+}
+
+export function parseClockMelody(source, octave = 4) {
+  const score = parseSequentialMelody(convertNotepatNotation(source, octave), octave);
+  for (const section of score.sequences || [score]) {
+    for (const track of section.tracks) {
+      for (const n of track) {
+        if (n.note === "rest" || n.isSpeech) continue;
+        if (!["sine", "triangle", "square", "sawtooth", "noise-white", "harp", "whistle"].includes(n.waveType) && !gmVoiceNumber(n.waveType)) continue;
+        n.synth = { type: n.waveType, tone: noteToTone(n.note, n.octave),
+          beats: n.sonicDuration ?? n.duration, volume: n.volume };
+      }
+    }
+  }
+  return score;
 }

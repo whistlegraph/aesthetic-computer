@@ -1079,7 +1079,7 @@ async function boot(
 
     if (type === "message") {
       const msg = content; // Pre-transformed and stored.
-      sound.play(messageSfx);
+      if (messageSfx) sound.play(messageSfx, sound.chatHit(msg?.text));
       fetchHandleColors(msg?.from).catch(() => {}); // a new voice: ask once
       // delete store["chat:scroll"]; // Reset scroll on new message?
       // return;

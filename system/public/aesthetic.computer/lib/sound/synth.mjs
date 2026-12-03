@@ -44,6 +44,8 @@ export default class Synth {
   #volumeUpdatesLeft;
   #volumeUpdateSlice;
 
+  #gmSamples;
+  #gmRootHz;
   #sampleData; // Specific to `sample`.
   #sampleIndex = 0;
   #declick = 0; // Samples left in the post-relocation attack ramp
@@ -184,6 +186,10 @@ export default class Synth {
       // doesn't throw "Cannot mix BigInt and other types".
       this.#whistleNoiseSeed = ((Number(id) || 1) * 2654435761) >>> 0;
       this.type = "whistle"; // normalize alias
+    } else if (type === "gm") {
+      this.#gmSamples = options.samples;
+      this.#gmRootHz = options.rootHz;
+      this.#frequency = options.tone;
     } else if (type === "sample") {
       this.#frequency = null; // 1; // TODO: This could be a low or high pass
       //                                    option here?
@@ -325,7 +331,10 @@ export default class Synth {
 
     this.#attack = attack;
 
-    this.#duration = this.type === "sample" ? Infinity : duration;
+    // Looping and scrubbed samples follow their playhead. A notification
+    // uses its one-shot length so its decay can shape the original hit.
+    const sampleHasEnvelope = options.uiEnvelope && !this.#sampleLoop;
+    this.#duration = this.type === "sample" && !sampleHasEnvelope ? Infinity : duration;
     // if (this.#type === "sample") console.log("⏱️ Sample duration:", this.#duration);
 
     this.#decay = decay;
@@ -653,6 +662,16 @@ export default class Synth {
       this.#whistleBoreBuf[this.#whistleBoreW] = intoBore;
       this.#whistleBoreW = (this.#whistleBoreW + 1) % BORE_N;
       value = 0.3 * intoBore;
+    } else if (this.type === "gm") {
+      const data = this.#gmSamples;
+      const i = Math.floor(this.#sampleIndex);
+      if (!data || i + 1 >= data.length) {
+        this.playing = false;
+        return 0;
+      }
+      const mix = this.#sampleIndex - i;
+      value = data[i] + (data[i + 1] - data[i]) * mix;
+      this.#sampleIndex += freq / this.#gmRootHz;
     } else if (this.type === "sample") {
       const bufferData = this.#sampleData.channels[0];
 

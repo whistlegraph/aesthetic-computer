@@ -44,6 +44,7 @@ import {
   captureMediaCreated,
   captureProductAction,
 } from "./lib/product-analytics.mjs";
+import { createGmWorkletBank } from "./lib/gm-worklet-bank.mjs";
 import { soundWhitelist } from "./lib/sound/sound-whitelist.mjs";
 import { timestamp, radians } from "./lib/num.mjs";
 import * as WebGPU from "./lib/webgpu.mjs";
@@ -3590,6 +3591,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const sfx = {}; // Buffers of sound effects that have been loaded.
   const sfxPlaying = {}; // Sound sources that are currently playing.
   const sfxProgress = {}; // Latest AudioWorklet read-head report by sound id.
+  let gmBank;
+  const queuedGmNotes = new Map();
   const sfxLoaded = {}; // Sound sources that have been buffered and loaded.
   const sfxCompletionCallbacks = {}; // Completion callbacks for sound effects.
   // NOTE: streamAudio is now at module scope for master volume control
@@ -4300,6 +4303,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         );
 
         speakerProcessorNode = speakerProcessor;
+        gmBank = createGmWorkletBank(audioContext, speakerProcessor.port);
+        for (const [program, note] of [[8, 72], [12, 78], ...queuedGmNotes.values()]) {
+          void gmBank.warm(program, note).catch(() => {});
+        }
+        queuedGmNotes.clear();
 
         // Any sound asked of a rested context wakes it first (level and
         // progress requests do not).
@@ -4361,6 +4369,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 pan: sound.pan, probe: sound.probe,
               }).length,
             };
+          }
+          if (Number.isInteger(sound.gmProgram)) {
+            const sample = gmBank.voice(sound.gmProgram, sound.tone);
+            sound = sample
+              ? { ...sound, type: "gm", volume: sound.ui ? sound.volume * sample.uiTrim : sound.volume, options: { ...sound.options, ...sample } }
+              : { ...sound, type: "harp", volume: sound.ui ? sound.volume * 0.4 : sound.volume }; // Cold bank: strike on time while the root loads.
           }
           speakerProcessor.port.postMessage({ type: "sound", data: sound });
 
@@ -5367,6 +5381,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         },
         volume: isFinite(options?.volume) ? options.volume : 1,
         pan: isFinite(options?.pan) ? options.pan : 0,
+        ...(options?.ui && {
+          ui: true,
+          body: options.body,
+          attack: options.attack,
+          decay: options.decay,
+        }),
         at: options?.at,
         // options: { buffer: sample },
         // ⏰ TODO: If duration / 'not specified then use speed.
@@ -16868,6 +16888,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       updateSound?.(content);
       return;
     }
+    if (type === "gm:warm") {
+      const { program, tone } = content;
+      if (Number.isInteger(program) && program >= 0 && program < 128 && Number.isFinite(tone) && tone > 0) {
+        const note = Math.max(0, Math.min(127, Math.round(69 + 12 * Math.log2(tone / 440))));
+        if (gmBank) void gmBank.warm(program, note).catch(() => {});
+        else if (queuedGmNotes.size < 32) queuedGmNotes.set(program + "/" + note, [program, note]);
+      }
+      return;
+    }
+
     if (type === "synth:trigger") {
       if (!triggerSound) {
         if (pendingImmediateSounds.size < 128) pendingImmediateSounds.set(content.id, content);

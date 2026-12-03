@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171521">
+<link rel="icon" href="/icon/128x128/prompt.png">
+<title>Microlanguages · Aesthetic Computer</title>
+<style>
+@font-face{font-family:Pixel;src:url("/aesel/pixel.woff") format("woff");font-display:swap}
+:root{color-scheme:dark;--bg:#171521;--ink:#faf2ec;--muted:#c3b6ca;--rule:#484051;--pink:#ffb6d8;--mint:#acedd1}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.48 system-ui,sans-serif}main{max-width:65rem;margin:auto;padding:1.6rem clamp(1rem,5vw,4rem) 5rem}a{color:var(--pink);text-underline-offset:.18em}h1,h2,pre,p{margin:0}h1{font:normal clamp(2.3rem,8vw,5.1rem)/1.2 Pixel,monospace;overflow-wrap:anywhere;margin:.8rem 0 1.25rem}h2{font-size:1.4rem}code,pre,select,input,button{font:inherit}code,pre{font-family:ui-monospace,Menlo,monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{padding:1.35rem 0;border-top:1px solid var(--rule)}.demo{border:1px solid #6c526e;padding:clamp(1rem,3vw,1.8rem);background:#292130;border-radius:4px}.demo pre{color:var(--mint);font-size:clamp(1.35rem,5vw,2.5rem);margin:.3rem 0 .8rem}.row{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}select,input,button{max-width:100%;padding:.5rem .65rem;border:1px solid var(--rule);border-radius:4px;color:var(--ink);background:var(--bg)}button{cursor:pointer;background:var(--pink);color:#221624;font-weight:bold}.filter{margin:2rem 0 1rem;display:flex;gap:.7rem;align-items:center}.filter input{flex:1}.entry{display:grid;grid-template-columns:minmax(10rem,1fr) 2.3fr;gap:.75rem 2rem}.entry p{margin:0 0 .5rem}.entry pre{color:var(--mint);margin:.4rem 0}.links{display:flex;gap:1rem;font-size:1rem}.entry [hidden],section[hidden]{display:none}small,output{font-size:.95rem;color:var(--muted)}:focus-visible{outline:3px solid var(--mint);outline-offset:3px}@media(max-width:620px){.entry{grid-template-columns:1fr;gap:.2rem}.row select{width:100%}}
+</style>
+<main>
+<a href="/">Aesthetic Computer</a>
+<h1>Microlanguages</h1>
+<section class="demo" aria-labelledby="clock-demo">
+<h2 id="clock-demo">Play a Clock score</h2>
+<pre id="phrase">clock {13}cegh</pre>
+<div class="row"><label for="program">Instrument</label><select id="program"></select><button id="play" type="button">Play</button><a id="clock" href="/clock~%7B13%7Dcegh">Open in Clock</a></div>
+<output id="status" aria-live="polite"></output>
+</section>
+<label class="filter" for="find">Find a syntax <input type="search" id="find" placeholder="Clock, color, address…" autocomplete="off"></label>
+<p id="empty" hidden>No matching syntax.</p>
+<div id="catalog"></div>
+</main>
+<script type="module" src="/microlangs-view.mjs"></script>
+</html>

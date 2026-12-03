@@ -2739,6 +2739,7 @@ class TextInput {
             // 💻 Execute a command!
             if (!this.mute) {
               sound.synth({
+                ui: true,
                 type: "sine",
                 tone: 850,
                 attack: 0.1,
@@ -2813,6 +2814,7 @@ class TextInput {
       $.send({ type: "keyboard:unlock" });
       if (!this.mute) {
         sound.synth({
+          ui: true,
           type: "sine",
           tone: 300,
           attack: 0.1,
@@ -2884,6 +2886,7 @@ class TextInput {
 
       if (!ti.mute) {
         sound.synth({
+          ui: true,
           type: "sine",
           tone: 300,
           attack: 0.1,
@@ -2927,6 +2930,7 @@ class TextInput {
 
       if (!ti.mute) {
         sound.synth({
+          ui: true,
           type: "sine",
           tone: 250,
           attack: 0.1,
@@ -3063,6 +3067,7 @@ class TextInput {
           $.send({ type: "keyboard:unlock" }); // Unlock keyboard for mobile
           if (!this.mute) {
             sound.synth({
+              ui: true,
               type: "sine",
               tone: 600,
               attack: 0.1,
@@ -3134,6 +3139,7 @@ class TextInput {
           needsPaint();
           if (!this.mute) {
             sound.synth({
+              ui: true,
               type: "sine",
               tone: 600,
               attack: 0.1,
@@ -3146,6 +3152,7 @@ class TextInput {
         push: () => {
           if (!this.mute) {
             sound.synth({
+              ui: true,
               type: "sine",
               tone: 800,
               attack: 0.1,
@@ -3165,6 +3172,7 @@ class TextInput {
           needsPaint();
           if (!this.mute) {
             sound.synth({
+              ui: true,
               type: "sine",
               tone: 600,
               attack: 0.1,
@@ -3177,6 +3185,7 @@ class TextInput {
         push: () => {
           if (!this.mute) {
             sound.synth({
+              ui: true,
               type: "sine",
               tone: 800,
               attack: 0.1,
@@ -3302,6 +3311,7 @@ class TextInput {
       const after = `${this.#prompt.cursor.x},${this.#prompt.cursor.y},${this.selection}`;
       if (!this.mute && after !== before) {
         sound.synth({
+          ui: true,
           type: "sine",
           tone: 800,
           attack: 0.01,
@@ -3351,6 +3361,7 @@ class TextInput {
         // Play character movement click sound
         if (!this.mute) {
           sound.synth({
+            ui: true,
             type: "sine",
             tone: 800,
             attack: 0.01,
@@ -3375,6 +3386,7 @@ class TextInput {
         // Play character movement click sound
         if (!this.mute) {
           sound.synth({
+            ui: true,
             type: "sine",
             tone: 800,
             attack: 0.01,

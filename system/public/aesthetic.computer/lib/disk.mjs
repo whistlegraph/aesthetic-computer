@@ -50,6 +50,9 @@ import * as geo from "./geo.mjs";
 import * as gizmo from "./gizmo.mjs";
 import * as Scream from "./scream.mjs";
 import * as ui from "./ui.mjs";
+import { parseClockMelody } from "./melody-parser.mjs";
+import { chatHit } from "./sound/chat-hit.mjs";
+import { gmVoiceNumber } from "./notepat-programs.mjs";
 import * as help from "./help.mjs";
 import * as platform from "./platform.mjs";
 
@@ -1897,6 +1900,7 @@ function toggleHUDVisibility(isDoubleTap = false, skipSound = false) {
 
     if (!skipSound) {
       $commonApi.sound.synth({
+        ui: true,
         type: "sine",
         tone: hudAnimationState.visible ? 600 : 400,
         duration: 0.15,
@@ -1918,6 +1922,7 @@ function toggleHUDVisibility(isDoubleTap = false, skipSound = false) {
 
     if (!skipSound) {
       $commonApi.sound.synth({
+        ui: true,
         type: "sine",
         tone: hudAnimationState.visible ? 600 : 400,
         duration: 0.15,
@@ -2008,6 +2013,7 @@ function toggleQRFullscreen() {
     // Play sound feedback
     if ($commonApi?.sound?.synth) {
       $commonApi.sound.synth({
+        ui: true,
         type: "sine",
         tone: hudAnimationState.qrFullscreen ? 500 : 250,
         duration: 0.12,
@@ -10394,6 +10400,7 @@ async function load(
           // 🔊 Microwave-style beep for bake completion (only for robo)
           if (currentPath?.includes('robo')) {
             $commonApi.sound.synth({
+              ui: true,
               tone: 800, // Higher pitched beep like a microwave
               duration: 0.1,
               attack: 0.01,
@@ -13163,6 +13170,7 @@ async function makeFrame({ data: { type, content } }) {
 
     function triggerBackspaceAction(overrideContent) {
       $commonApi.sound.synth({
+        ui: true,
         tone: 800,
         beats: 0.1,
         attack: 0.01,
@@ -13191,6 +13199,7 @@ async function makeFrame({ data: { type, content } }) {
 
     function triggerShareAction() {
       $commonApi.sound.synth({
+        ui: true,
         tone: 1800,
         beats: 0.15,
         attack: 0.01,
@@ -13198,6 +13207,7 @@ async function makeFrame({ data: { type, content } }) {
         volume: 0.15,
       });
       $commonApi.sound.synth({
+        ui: true,
         tone: 1800 / 2,
         beats: 0.15 * 2,
         attack: 0.01,
@@ -13234,6 +13244,7 @@ async function makeFrame({ data: { type, content } }) {
 
         // Play a sound to indicate recording started
         $commonApi.sound.synth({
+          ui: true,
           tone: 2000,
           duration: 0.05,
           attack: 0.01,
@@ -13309,6 +13320,7 @@ async function makeFrame({ data: { type, content } }) {
             downloadScreenshot(); // 🖼️ Take a screenshot.
           }
           $commonApi.sound.synth({
+            ui: true,
             tone: 1600,
             duration: 0.02,
             attack: 0.01,
@@ -13361,6 +13373,7 @@ async function makeFrame({ data: { type, content } }) {
             // Play the sound AFTER a brief delay so it doesn't get recorded
             setTimeout(() => {
               $commonApi.sound.synth({
+                ui: true,
                 tone: 600,
                 duration: 0.15,
                 attack: 0.01,
@@ -13401,6 +13414,7 @@ async function makeFrame({ data: { type, content } }) {
           }
 
           $commonApi.sound.synth({
+            ui: true,
             tone: data.key === "Backspace" ? 800 : 1200,
             beats: 0.1,
             attack: 0.01,
@@ -13609,6 +13623,12 @@ async function makeFrame({ data: { type, content } }) {
     };
 
     const $sound = {
+      parseMelody: parseClockMelody,
+      chatHit: (text, options = {}) => chatHit(text, { ...options, tone: $sound.freq(options.tone) }),
+      preloadInstrument(type, tone = 440) {
+        const number = gmVoiceNumber(type);
+        if (number) send({ type: "gm:warm", content: { program: number - 1, tone: $sound.freq(tone) } });
+      },
       get time() {
         const currentTime = content.audioTime;
         // Add comprehensive logging for audio timing (throttled to avoid spam)
@@ -14043,6 +14063,7 @@ async function makeFrame({ data: { type, content } }) {
       decay = 0.9, // A multiplier for when the sound fades.
       volume,
       pan = 0,
+      ui = false,
       immediate = false, // Bypass the next frame batch for latency-critical input.
       probe = null, // Opt-in main-thread → AudioWorklet profiling metadata.
       at, // Wall-clock ms (Date.now) to be heard at; sent ahead, it lands on the sample.
@@ -14065,8 +14086,21 @@ async function makeFrame({ data: { type, content } }) {
 
       tone = $sound.freq(tone);
       // console.log("⛈️ Tone:", tone);
+      // Instrument numbers match the Sound & MIDI panel in Notepat.
+      const program = gmVoiceNumber(type) ?? (ui ? (type === "sine" ? 9 : 13) : null);
       // Add generator to sound data for custom type
       const soundData = { id, type, tone, beats, attack, decay, volume, pan, probe };
+      if (program) soundData.gmProgram = program - 1;
+      if (ui) {
+        soundData.ui = true;
+        // Vary the strike length while keeping the cue on its original beat.
+        if (Number.isFinite(beats)) {
+          // Give a sampled mallet time to speak, even for a 1 ms button click.
+          beats = Math.max(beats, 0.075 * sound.bpm / 60) * (0.92 + Math.random() * 0.16);
+          soundData.beats = beats;
+        }
+        soundData.decay = Math.min(1, decay * (0.92 + Math.random() * 0.16));
+      }
       if (Number.isFinite(at)) soundData.at = at;
       // `tone` stays top-level (bios telemetry reads it); the expression
       // rides in `options`, which is what the worklet hands to Synth.
@@ -14264,6 +14298,7 @@ async function makeFrame({ data: { type, content } }) {
     // System beep.
     $commonApi.beep = (tone = 1200) => {
       $sound.synth({
+        ui: true,
         tone,
         beats: 0.1,
         attack: 0.01,
@@ -14508,6 +14543,7 @@ async function makeFrame({ data: { type, content } }) {
             piece !== "toss"
           ) {
             sound.synth({
+              ui: true,
               tone: 1600,
               duration: 0.02,
               attack: 0.01,
@@ -14556,6 +14592,7 @@ async function makeFrame({ data: { type, content } }) {
                 if ($api.slug !== "camera") masked = true;
 
                 $api.sound.synth({
+                  ui: true,
                   tone: 600,
                   beats: 0.1,
                   attack: 0.01,
@@ -14578,6 +14615,7 @@ async function makeFrame({ data: { type, content } }) {
                   currentHUDScrub = 0;
                   currentHUDScrubReadyState = null;
                   $api.sound.synth({
+                    ui: true,
                     tone: 1200,
                     beats: 0.1,
                     attack: 0.01,
@@ -14620,6 +14658,7 @@ async function makeFrame({ data: { type, content } }) {
                 currentHUDButtonDirectTouch = false;
 
                 $api.sound.synth({
+                  ui: true,
                   tone: 1200,
                   beats: 0.1,
                   attack: 0.01,
@@ -14690,6 +14729,7 @@ async function makeFrame({ data: { type, content } }) {
 
                 if (nextReadyState !== currentHUDScrubReadyState && nextReadyState !== null) {
                   $api.sound.synth({
+                    ui: true,
                     tone: nextReadyState === "share" ? 1600 : 900,
                     beats: 0.07,
                     attack: 0.01,
@@ -14741,6 +14781,7 @@ async function makeFrame({ data: { type, content } }) {
 
                 if (currentHUDScrub !== 0) {
                   $api.sound.synth({
+                    ui: true,
                     tone: 260,
                     beats: 0.09,
                     attack: 0.01,
@@ -14757,6 +14798,7 @@ async function makeFrame({ data: { type, content } }) {
                 send({ type: "keyboard:lock" });
                 $api.needsPaint();
                 $api.sound.synth({
+                  ui: true,
                   tone: 200,
                   beats: 0.1,
                   attack: 0.01,
