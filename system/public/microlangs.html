@@ -1,27 +1,202 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#171521">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f1ea">
+<link rel="canonical" href="https://aesthetic.computer/microlangs">
 <link rel="icon" href="/icon/128x128/prompt.png">
-<title>Microlanguages · Aesthetic Computer</title>
+<title>microlangs · Aesthetic Computer</title>
 <style>
-@font-face{font-family:Pixel;src:url("/aesel/pixel.woff") format("woff");font-display:swap}
-:root{color-scheme:dark;--bg:#171521;--ink:#faf2ec;--muted:#c3b6ca;--rule:#484051;--pink:#ffb6d8;--mint:#acedd1}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.48 system-ui,sans-serif}main{max-width:65rem;margin:auto;padding:1.6rem clamp(1rem,5vw,4rem) 5rem}a{color:var(--pink);text-underline-offset:.18em}h1,h2,pre,p{margin:0}h1{font:normal clamp(2.3rem,8vw,5.1rem)/1.2 Pixel,monospace;overflow-wrap:anywhere;margin:.8rem 0 1.25rem}h2{font-size:1.4rem}code,pre,select,input,button{font:inherit}code,pre{font-family:ui-monospace,Menlo,monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{padding:1.35rem 0;border-top:1px solid var(--rule)}.demo{border:1px solid #6c526e;padding:clamp(1rem,3vw,1.8rem);background:#292130;border-radius:4px}.demo pre{color:var(--mint);font-size:clamp(1.35rem,5vw,2.5rem);margin:.3rem 0 .8rem}.row{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}select,input,button{max-width:100%;padding:.5rem .65rem;border:1px solid var(--rule);border-radius:4px;color:var(--ink);background:var(--bg)}button{cursor:pointer;background:var(--pink);color:#221624;font-weight:bold}.filter{margin:2rem 0 1rem;display:flex;gap:.7rem;align-items:center}.filter input{flex:1}.entry{display:grid;grid-template-columns:minmax(10rem,1fr) 2.3fr;gap:.75rem 2rem}.entry p{margin:0 0 .5rem}.entry pre{color:var(--mint);margin:.4rem 0}.links{display:flex;gap:1rem;font-size:1rem}.entry [hidden],section[hidden]{display:none}small,output{font-size:.95rem;color:var(--muted)}:focus-visible{outline:3px solid var(--mint);outline-offset:3px}@media(max-width:620px){.entry{grid-template-columns:1fr;gap:.2rem}.row select{width:100%}}
+@font-face { font-family: Pixel; src: url("/aesel/pixel.woff") format("woff"); font-display: swap; }
+:root { color-scheme: light; background: #f5f1ea; color: #211b28; }
+* { box-sizing: border-box; }
+body { max-width: 46rem; margin: auto; padding: 16px 16px 28px; font: 16px/1.4 Georgia, "Times New Roman", serif; }
+a, summary span { color: #272c91; text-decoration: underline; }
+a:visited { color: #652d77; }
+:focus-visible { outline: 2px solid #1768d7; outline-offset: 2px; }
+header { border-bottom: 3px double #6d6371; padding-bottom: 8px; }
+nav, footer { font-size: 14px; }
+h1 { font: normal clamp(38px, 8vw, 64px)/1.12 Pixel, monospace; margin: 6px 0 0; }
+.filter { display: flex; align-items: baseline; gap: 8px; margin: 10px 0; font-size: 14px; }
+.filter input { max-width: 17em; min-width: 0; flex: 1; }
+[hidden] { display: none !important; }
+summary { cursor: pointer; display: grid; grid-template-columns: 1em minmax(8em, 2fr) minmax(0, 3fr); align-items: stretch; border-bottom: 1px solid #cfc8bf; }
+summary::before { content: "▸"; align-self: center; color: #665d69; }
+details[open] > summary::before { content: "▾"; }
+summary::-webkit-details-marker { display: none; }
+summary span { align-self: center; font-weight: bold; padding: 3px 4px 3px 0; }
+summary:hover span { color: #8b225e; }
+code { font: 14px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+summary code, pre, #phrase { background: #16151b; color: #f3eef8; padding: 4px 9px; }
+code i { font-style: normal; color: color-mix(in srgb-linear, var(--ink, white) 81%, white); }
+.notes { padding: 4px 8px 10px 1.2em; border-bottom: 1px solid #9a909e; }
+.notes p { margin: 5px 0; } .refs { font-size: 14px; }
+h3 { font-size: 16px; margin: 10px 0 0; }
+pre { margin: 3px 0; white-space: pre-wrap; }
+fieldset { margin: 10px 0 0; min-width: 0; }
+fieldset select { max-width: 100%; } fieldset div { margin: 8px 0 2px; }
+footer { margin-top: 12px; }
+@media (max-width: 440px) {
+  body { padding: 8px; }
+  summary { grid-template-columns: .85em minmax(6.4em, 2fr) minmax(0, 3fr); }
+  summary code { font-size: 12px; align-content: center; }
+}
 </style>
+</head>
+<body>
+<header>
+  <nav aria-label="Breadcrumb"><a href="/">Aesthetic Computer</a> /</nav>
+  <h1>microlangs</h1>
+</header>
 <main>
-<a href="/">Aesthetic Computer</a>
-<h1>Microlanguages</h1>
-<section class="demo" aria-labelledby="clock-demo">
-<h2 id="clock-demo">Play a Clock score</h2>
-<pre id="phrase">clock {13}cegh</pre>
-<div class="row"><label for="program">Instrument</label><select id="program"></select><button id="play" type="button">Play</button><a id="clock" href="/clock~%7B13%7Dcegh">Open in Clock</a></div>
-<output id="status" aria-live="polite"></output>
-</section>
-<label class="filter" for="find">Find a syntax <input type="search" id="find" placeholder="Clock, color, address…" autocomplete="off"></label>
-<p id="empty" hidden>No matching syntax.</p>
-<div id="catalog"></div>
+  <label class="filter" hidden for="find">Find a language <input id="find" type="search" autocomplete="off"></label>
+  <p id="empty" hidden>No matching language.</p>
+  <div id="catalog">
+  <details id="prompt">
+    <summary><span>Prompt</span> <code data-ink="brush">line:3 pink 128</code></summary>
+    <div class="notes">
+    <h3>Prompt addresses</h3>
+    <p>Start with a piece name. Colons select options, spaces supply arguments, and a tilde writes a space in an AC address.</p>
+    <pre><code data-ink="brush">line:3 blue 128</code></pre>
+    <pre><code data-ink="address">/line:3~blue~128</code></pre>
+    <p class="refs"><a href="/line:3~blue~128">Open line</a> · <a href="/aesthetic.computer/lib/parse.mjs">Source</a></p>
+    <h3>Media references</h3>
+    <p>A sigil identifies the kind of saved work. Use $ for KidLisp, # for paintings, ! for tapes, * for Clock scores, ^ for bags and @ for a handle.</p>
+    <pre><code data-ink="chat">$code   #painting   !tape</code></pre>
+    <pre><code data-ink="chat">*score  ^bag        @handle</code></pre>
+    <p class="refs"><a href="/bag">Open bag</a> · <a href="/aesthetic.computer/lib/chat-highlighting.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="kidlisp">
+    <summary><span>KidLisp</span> <code data-ink="lisp">(wipe orchid) (spin 1)</code></summary>
+    <div class="notes">
+    <p>Parentheses apply a function to arguments. Drawing forms run in sequence; a $ reference calls a stored piece.</p>
+    <pre><code data-ink="lisp">(wipe blue) (ink yellow) (line 0 0 64 64)</code></pre>
+    <p class="refs"><a href="/kidlisp">Open kidlisp</a> · <a href="/aesthetic.computer/lib/kidlisp.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="clock">
+    <summary><span>Clock</span> <code data-ink="melody">{13}ceg &gt; {9}h</code></summary>
+    <div class="notes">
+    <h3>Clock scores</h3>
+    <p>Write notes in order. Spaces separate parallel tracks. A &gt; starts the next section. Digits set the octave, dots shorten notes, commas lengthen them, and an apostrophe lets a note ring across the next beat. Use _ for a rest and ^ to switch struck notes on or off.</p>
+    <pre><code data-ink="clock">clock {triangle}ceg dfa</code></pre>
+    <pre><code data-ink="clock">clock 4c.d_e &gt; 5g,c</code></pre>
+    <p class="refs"><a href="/clock~%7Btriangle%7Dceg~dfa">Open clock</a> · <a href="/aesthetic.computer/lib/melody-parser.mjs">Source</a></p>
+    <h3>Clock voices</h3>
+    <p>Put the Notepat instrument number in braces. Numbers 2–128 select GM voices. The gm prefix works for all 128, including {gm1} for piano. {1} retains full volume. A colon sets voice and volume together. Clock also accepts wave names, Hz shifts, speech, and painting samples.</p>
+    <pre><code data-ink="melody">{13}c{9}e{12}g</code></pre>
+    <pre><code data-ink="melody">{gm1:0.4}ceg</code></pre>
+    <pre><code data-ink="melody">{100hz}c   {#code}c   {sing:A:plain}c</code></pre>
+    <p class="refs"><a href="/clock~%7B13%7Dc%7B9%7De%7B12%7Dg">Open clock</a> · <a href="/aesthetic.computer/lib/melody-parser.mjs">Source</a></p>
+    <h3>Clock in a piece</h3>
+    <p>sound.parseMelody reads the same Clock string into sections, tracks and notes. Each pitched synth or GM note carries playable sound.synth arguments. A piece can also pass the instrument number directly. sound.preloadInstrument warms the sample before the first strike.</p>
+    <pre><code>const [note] = sound.parseMelody(&quot;{13}c&quot;).tracks[0];</code></pre>
+    <pre><code>sound.preloadInstrument(13, &quot;4C&quot;);</code></pre>
+    <pre><code>sound.synth(note.synth);</code></pre>
+    <p class="refs"><a href="/clock~%7B13%7Dc">Open clock</a> · <a href="/aesthetic.computer/lib/disk.mjs">Source</a></p>
+    <fieldset id="audition" hidden>
+      <legend>Audition an instrument</legend>
+      <label for="program">General MIDI</label> <select id="program"></select>
+      <button id="play" type="button">Play</button>
+      <a id="open-clock" href="/clock~%7B13%7Dcegh">Open in Clock</a>
+      <div><code id="phrase" data-ink="clock">clock {13}cegh</code> <output id="status" aria-live="polite"></output></div>
+    </fieldset>
+    </div>
+  </details>
+  <details id="notepat">
+    <summary><span>Notepat</span> <code data-ink="keys">cvd   hij</code></summary>
+    <div class="notes">
+    <p>C D E F G A B are the lower white keys. V S W R Q are their sharps. H I J K L M N are the next octave’s white keys. Clock and Toss read these keys as pitches.</p>
+    <pre><code data-ink="clock">clock cvd</code></pre>
+    <pre><code data-ink="prompt">toss 4c 4e 4g 5c</code></pre>
+    <p class="refs"><a href="/toss~4c~4e~4g~5c">Open toss</a> · <a href="/aesthetic.computer/lib/notepat-convert.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="autopat">
+    <summary><span>Autopat</span> <code data-ink="lyrics">C:Twin- C:-kle G:star</code></summary>
+    <div class="notes">
+    <p>Attach a sung syllable to each note with a colon. In Autopat the leading number sets the tempo.</p>
+    <pre><code data-ink="lyrics">autopat 88 C:Twin- C:-kle G:star</code></pre>
+    <p class="refs"><a href="/autopat~88~C:Twin-~C:-kle~G:star">Open autopat</a> · <a href="/aesthetic.computer/disks/autopat.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="stage">
+    <summary><span>Stage</span> <code data-ink="stage">A__BC</code></summary>
+    <div class="notes">
+    <p>Letters A–G select the seven blocks. Each underscore extends the preceding note by one beat.</p>
+    <p class="refs"><a href="/stage">Open stage</a> · <a href="/aesthetic.computer/disks/stage.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="color">
+    <summary><span>Color</span> <code data-ink="color">fade:red-blue:vertical</code></summary>
+    <div class="notes">
+    <p>Use a color name, RGB components or a palette index. A fade joins color stops with hyphens and can take a direction after a colon.</p>
+    <pre><code data-ink="color">c151</code></pre>
+    <p class="refs"><a href="/line:3~fade:red-blue:vertical">Open line</a> · <a href="/aesthetic.computer/lib/num.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="no-paint-robo">
+    <summary><span>No Paint &amp; Robo</span> <code data-ink="brush">box:3 orange 128</code></summary>
+    <div class="notes">
+    <p>A brush accepts its size, ink and opacity. Robo supplies gestures, a grid, a repeat count and a speed to the selected brush.</p>
+    <pre><code data-ink="brush">line:3 blue 128</code></pre>
+    <pre><code data-ink="prompt">robo box grid:3x3 count:5 speed:1.5</code></pre>
+    <p class="refs"><a href="/robo~box~grid:3x3~count:5~speed:1.5">Open robo</a> · <a href="/aesthetic.computer/disks/robo.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="chat">
+    <summary><span>Chat</span> <code data-ink="chat">'line:3 blue' @jeffrey</code></summary>
+    <div class="notes">
+    <h3>Chat markup</h3>
+    <p>Backslashes change ink inside a line. Reset restores the default. Single quotes make a prompt line runnable from chat.</p>
+    <pre><code data-ink="chat">\red\hello\reset\ world</code></pre>
+    <pre><code data-ink="chat">'line:3 blue'</code></pre>
+    <p class="refs"><a href="/chat">Open chat</a> · <a href="/aesthetic.computer/lib/chat-highlighting.mjs">Source</a></p>
+    <h3>Chat percussion</h3>
+    <p>Play the original chat strike at a chosen pitch and position. A question opens the filter, an exclamation damps the ring quickly, and an ellipsis leaves a softer, longer tail. Strength runs from zero to one.</p>
+    <pre><code>const hit = await net.preload(&quot;chat_1&quot;);</code></pre>
+    <pre><code>sound.play(hit, sound.chatHit(&quot;hey?&quot;, { tone: &quot;4F&quot;, strength: 0.7, pan: -0.4 }));</code></pre>
+    <p class="refs"><a href="/chat">Open chat</a> · <a href="/aesthetic.computer/lib/sound/chat-hit.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="merry">
+    <summary><span>Merry</span> <code data-ink="prompt">merry 3-tone 2-clock</code></summary>
+    <div class="notes">
+    <p>Prefix a piece with its duration in seconds and a hyphen. Merry runs the list once and Merryo loops it.</p>
+    <pre><code data-ink="prompt">merryo 0.5-tone 2-clock</code></pre>
+    <p class="refs"><a href="/merry:3-tone:2-clock">Open merry</a> · <a href="/aesthetic.computer/disks/merry.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="object">
+    <summary><span>Object</span> <code data-ink="lisp">(ink 255 90 150) (tone 220)</code></summary>
+    <div class="notes">
+    <p>Object and Rax read a bounded KidLisp dialect. Ink colors a solid, slab takes two 3D corners and tone gives an object a sound.</p>
+    <pre><code data-ink="lisp">(ink 255 90 150) (slab -.2 0 -.1 .2 3 .1)</code></pre>
+    <pre><code data-ink="lisp">(tone 220 sine .1)</code></pre>
+    <p class="refs"><a href="/object:8en">Open object</a> · <a href="/aesthetic.computer/lib/object/object-language.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="rax-addresses">
+    <summary><span>Rax addresses</span> <code data-ink="address">studio@12,4,-8</code></summary>
+    <div class="notes">
+    <p>Three coordinates name a point in Origin. A room name before @ makes the coordinates relative to that room.</p>
+    <pre><code data-ink="address">12,4,-8</code></pre>
+    <p class="refs"><a href="/raxdocs">Open raxdocs</a> · <a href="/aesthetic.computer/lib/rax-address.mjs">Source</a></p>
+    </div>
+  </details>
+  <details id="playing-cards">
+    <summary><span>Playing cards</span> <code data-ink="card">cards qh</code></summary>
+    <div class="notes">
+    <p>A rank followed by a suit selects one card. Use t for ten and s, h, d or c for suit.</p>
+    <pre><code data-ink="card">cards 3c</code></pre>
+    <p class="refs"><a href="/cards~qh">Open cards</a> · <a href="/aesthetic.computer/disks/cards.mjs">Source</a></p>
+    </div>
+  </details>
+  </div>
 </main>
-<script type="module" src="/microlangs-view.mjs"></script>
+<footer><a href="/raxdocs">raxdocs</a> · <a href="/docs">Piece API</a></footer>
+<script type="module" src="/microlangs-view.mjs?v=directory2"></script>
+</body>
 </html>

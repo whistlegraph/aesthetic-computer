@@ -1,5 +1,5 @@
 export function boot({ net }) {
-  net.web("/microlangs.html");
+  net.web("/microlangs");
 }
 
 export function meta() {
