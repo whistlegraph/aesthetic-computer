@@ -25,16 +25,17 @@ RESTART_WHY=""; [ "${DEPLOY_RESTART:-0}" = 1 ] && RESTART_WHY="asked for (DEPLOY
 [ "${ENV_STAGED:-0}" = 1 ] && RESTART_WHY=${RESTART_WHY:-"the environment changed"}
 mark() { MARKS+=("$(ms)"); }
 cd "$REMOTE_DIR" || exit 1
-# The knot's main, never hung on: an object the webhook already fetched needs
+# The knot's main, never hung on: a commit deploy.fish handed over (or the
+# webhook fetched) needs
 # no fetch at all; otherwise each try is capped at 25 s (a stalled transfer
 # drops after 8 s under 1 kB/s), and a busy knot ("too many concurrent
-# operations", HTTP 408) gets two more tries.
+# operations", HTTP 408, ~30 s slow after each push) gets three more tries.
 knot_fetch() {
   git cat-file -e "$ORIGIN_HEAD^{commit}" 2>/dev/null && return 0
   local try
-  for try in 1 2 3; do
+  for try in 1 2 3 4; do
     timeout 25 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=8 fetch origin "$TARGET_BRANCH" --quiet && return 0
-    [ $try -lt 3 ] && { echo -e "${YELLOW} ! knot fetch failed (try $try); again in $((try * 2)) s${NC}"; sleep $((try * 2)); }
+    [ $try -lt 4 ] && { echo -e "${YELLOW} ! knot fetch failed (try $try); again in $((try * 3)) s${NC}"; sleep $((try * 3)); }
   done
   return 1
 }

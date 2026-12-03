@@ -456,6 +456,18 @@ if test "$DEPLOY_LEGACY" != 1; and test -z "$RAX_RELEASE_RESET"
         scp -q -i $SSH_KEY $SERVICE_ENV $LITH_USER@$TARGET_HOST:$PRODUCT_REMOTE_STAGE/lith.env.next; or exit 1
         set env_staged 1
     end
+    # ⏩ The commit's objects go from this Mac to lith over the SSH connection
+    # already open, so lith need not fetch from the knot, which serves fetches
+    # slowly for ~30 s after every push (22:38:56 → 22:39:33 on 12-03, and a
+    # deploy rolled back on it). The knot still decides what ships: ORIGIN_HEAD
+    # is its main. If this fails, release.sh fetches from the knot as before.
+    set -l handed (perl -MTime::HiRes=time -e 'printf "%d", time*1000')
+    if env GIT_SSH_COMMAND="ssh -i $SSH_KEY -o ControlMaster=auto -o ControlPath=$DEPLOY_SSH_SOCK -o ControlPersist=120 -o ServerAliveInterval=5 -o ServerAliveCountMax=3" \
+            git -C $REPO_ROOT push -q --no-verify $LITH_USER@$TARGET_HOST:$REMOTE_DIR +$ORIGIN_HEAD:refs/deploy/incoming 2>/dev/null
+        echo -e "$GREEN-> Handed "(string sub -l 10 $ORIGIN_HEAD)" to lith directly ("(math (perl -MTime::HiRes=time -e 'printf "%d", time*1000') - $handed)" ms)$NC"
+    else
+        echo -e "$YELLOW ! Could not hand the commit to lith; it fetches from the knot.$NC"
+    end
     set -l probe aesthetic.computer
     set -q LITH_PROBE_HOST; and set probe $LITH_PROBE_HOST
     begin
