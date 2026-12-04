@@ -353,3 +353,20 @@ test('a railgun pulse ends a flying head for good', () => {
   assert.equal(m.heads.length, 0);
   assert.ok(m.events.some(e => e.type === 'headpop'));
 });
+
+// 🔫 (2026-12-03, @jeffrey: "why doesnt $867 destroy enemies yet?": on the server this.zombies is set to the horde's walkers alone before each step, and a pulse lands on the command, before aimHeads stands the heads among them again.)
+test('a railgun pulse ends a head the server has not yet stood among the zombies', () => {
+  const m = new Match(), seat = m.join(), s = m.seats[seat];
+  const gun = rackFor('origin').find(g => g.rail);
+  m.setObjects([gun]);
+  m.items.get(gun.id).holder = seat;
+  m.nearOpponent = true;
+  Object.assign(s.player, { x: 0, z: 0, yaw: 0, pitch: 0 });
+  m.heads = [{ id: 78, x: 0, y: 1.4, z: 7, r: 0.45, kind: 'head', stage: 0, head: true, vx: 0, vy: 0, vz: 0 }];
+  m.zombies = []; // (server.mjs: room.match.zombies = horde.inRoom(key))
+  m.useItem(s, { use: true, sight: { x: 0, y: 1.4, z: 7 } });
+  assert.ok(m.events.some(e => e.type === 'headpop'));
+  m.aimHeads();
+  m.stepHeads();
+  assert.ok(!m.heads.some(h => h.id === 78));
+});

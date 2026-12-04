@@ -754,6 +754,8 @@ export class Match {
   // One pulse to the first surface or actor. The endpoint travels with the
   // shot event so every viewport draws the same segment.
   railShot(from, dir, owner) {
+    // 👹 A pulse lands on the command, before aimHeads; and the server sets this.zombies to the horde's walkers alone each tick (server.mjs), so the heads are stood among them here first, or a pulse dead on a head passes through it (2026-12-03, @jeffrey: "why doesnt $867 destroy enemies yet?").
+    this.aimHeads();
     let travel = RAIL_RANGE;
     for (const wall of this.walls) {
       if (!wall.water && !wall.slab) travel = Math.min(travel, rayBox(from, dir, wall, travel));
