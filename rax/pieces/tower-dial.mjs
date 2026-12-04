@@ -5,6 +5,11 @@ function keys(radio) {
   return [...radio.stations().map((s) => ({ id: s.id, label: s.label })), { id: 'off', label: 'off' }]
     .map((k, i) => ({ ...k, x: 3, y: TOP + i * (KEY_H + GAP), w: 58, h: KEY_H }));
 }
+export function stepCursor(y, step, stations) {
+  const stride = KEY_H + GAP;
+  const row = Math.max(0, Math.min(stations, Math.round((y - TOP - KEY_H / 2) / stride) + step));
+  return { x: 32, y: TOP + row * stride + KEY_H / 2 };
+}
 const keyAt = (list, x, y) => list.find((k) => x >= k.x && x < k.x + k.w && y >= k.y && y < k.y + k.h) || null;
 
 let over = null, down = null;

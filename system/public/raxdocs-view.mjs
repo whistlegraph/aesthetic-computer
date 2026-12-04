@@ -108,10 +108,14 @@ function drawSection(stage) {
   mark(svg, "rect", {x: 72-w/2, y: 68-h/2, width: w, height: h, rx: (roof.round || 0)*planScale, fill: grid, stroke: roofInk, "stroke-width": 2});
   mark(svg, "line", {x1: 72-w/2, x2: 72+w/2, y1: 68, y2: 68, stroke: roofInk, "stroke-dasharray": "3 3"});
   if (stage.fixtures) {
-    const { rack, dispenser, radio } = stage.fixtures;
+    const { rack, nadeTable, dispenser, radio } = stage.fixtures;
     const cx = p => 72 + p.x * planScale, cy = p => 68 - p.z * planScale;
     const shelf = mark(svg, "rect", { x: cx(rack) - 8, y: cy(rack) - 2, width: 16, height: 4, fill: roofInk });
     mark(shelf, "title", {}, "Gun rack");
+    if (nadeTable) {
+      const tray = mark(svg, "rect", { x: cx(nadeTable) - 3, y: cy(nadeTable) - 2, width: 6, height: 4, fill: accent });
+      mark(tray, "title", {}, "Nade table");
+    }
     const nozzle = mark(svg, "circle", { cx: cx(dispenser), cy: cy(dispenser), r: 3, fill: chartInk });
     mark(nozzle, "title", {}, "Balloon dispenser");
     if (radio) {
@@ -135,6 +139,7 @@ function drawSection(stage) {
   caption(svg, 206, y(street.y1)-5, street.y1 + " m");
   byId("section-caption").textContent = drop + " m from rooftop to street."
     + (stage.fixtures ? " Gun rack south, balloon dispenser north." : "")
+    + (stage.fixtures?.nadeTable ? " Nade table just west of the rack." : "")
     + (stage.fixtures?.radio ? " Radio table east." : "")
     + (stage.balloons ? " Balloons in the air: " + stage.balloons.length + "." : "");
 }

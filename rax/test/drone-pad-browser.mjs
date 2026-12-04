@@ -1,0 +1,86 @@
+// Exercise the shared RB release through a real focused drone client.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import WebSocket from 'ws';
+import { createRaxServer } from '../server.mjs';
+import { PROTOCOL, STAGE } from '../world.mjs';
+
+const dir = await mkdtemp(join(tmpdir(), 'rax-drone-pad-'));
+const app = createRaxServer({ stateDir: dir, guests: false, listHandles: async () => [] });
+let browser, visitor, beacon;
+try {
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  browser = await chromium.launch(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {});
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  await page.addInitScript(() => {
+    const pad = { id: 'Xbox Wireless Controller', connected: true, index: 0, mapping: 'standard',
+      buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })), axes: [0, 0, 0, 0] };
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+    window.pressPad = (index, pressed) => { pad.buttons[index] = { value: Number(pressed), pressed }; };
+  });
+  await page.goto(`http://127.0.0.1:${app.server.address().port}/?room=${STAGE}&debug`);
+  await page.waitForFunction(() => window.rax?.state().connected && window.raxDebug?.().seat === -1 && window.raxDebug().tick > 5);
+  const set = (index, pressed) => page.evaluate(async ([button, down]) => {
+    window.pressPad(button, down);
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  }, [index, pressed]);
+  await set(5, true);
+  assert.equal(await page.evaluate(() => localStorage.getItem('rax:pad-lock')), null);
+  await set(5, false);
+  await page.waitForFunction(() => localStorage.getItem('rax:pad-lock') === 'on' && window.raxDebug().lock);
+  const locked = await page.evaluate(() => window.raxDebug().lock);
+  await set(2, true);
+  await set(2, false);
+  assert.equal(await page.evaluate(() => window.raxDebug().lock), locked);
+  await set(5, true);
+  await set(5, false);
+  await page.waitForFunction(() => localStorage.getItem('rax:pad-lock') === 'off' && !window.raxDebug().lock);
+  // Another spectator hovers beside the first. A deliberate hold can select
+  // its drone even with auto-lock off, and the release keeps that manual lock.
+  visitor = new WebSocket(`ws://127.0.0.1:${app.server.address().port}/play?room=${STAGE}&protocol=${PROTOCOL}&watch=1`);
+  await once(visitor, 'open');
+  const eye = await page.evaluate(() => window.raxDebug().eye);
+  const position = JSON.stringify({type: 'look', ...eye, y: eye.y + 1.4, yaw: 0});
+  beacon = setInterval(() => visitor.send(position), 120);
+  await set(5, true);
+  await page.waitForFunction(() => window.raxDebug().lock?.startsWith('eye:'));
+  await set(5, false);
+  assert.equal(await page.evaluate(() => localStorage.getItem('rax:pad-lock')), 'off');
+  assert.match(await page.evaluate(() => window.raxDebug().lock), /^eye:/);
+  clearInterval(beacon);
+  visitor.terminate();
+  await set(5, true);
+  await set(5, false);
+  await set(5, true);
+  await set(5, false);
+  await page.waitForFunction(() => !window.raxDebug().lock);
+
+  // Give the pilot a clear approach. From this point the physical RT samples
+  // drive the ordinary flight simulation, look packets and server collision.
+  const match = app.rooms.get(STAGE).match;
+  await page.waitForFunction(() => window.raxDebug().tick > 200);
+  const target = match.balloons.balls.find(b => b.tethered) || match.balloons.balls[0];
+  const pose = { x: target.x, y: target.y + target.vy * 0.65, z: target.z - 6, yaw: 0, pitch: 0 };
+  await page.evaluate(p => window.raxLook(p), pose);
+  await set(7, true);
+  const deadline = Date.now() + 4000;
+  while (!match.events.some(e => e.type === 'balloonpop' && e.balloon === target.id) && Date.now() < deadline)
+    await new Promise(resolve => setTimeout(resolve, 20));
+  await set(7, false);
+  assert(match.events.some(e => e.type === 'balloonpop' && e.balloon === target.id),
+    'the flying browser drone pops its target with RT');
+  console.log('Drone RB acquired and released a stage target, held another drone, and RT popped the balloon on contact.');
+} finally {
+  clearInterval(beacon);
+  visitor?.terminate();
+  await browser?.close();
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+}

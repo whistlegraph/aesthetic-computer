@@ -17,7 +17,8 @@
 // A shape may carry a `color` (0xrrggbb) and a `label`.
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
-import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, STAGE_RADIO, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
+import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, STAGE_FLAG, STAGE_RADIO, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
+import { NADE_TABLE } from './stage-furniture.mjs';
 import { BALLOON_NOZZLE } from './balloons.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { BASEMENT, DEPTH } from './basement.mjs';
@@ -104,7 +105,7 @@ export function contentShapes(block, room = {}) {
 // clock's `face` is a panel on the side that looks at the roof.
 export function stageShapes(half = halfOf(STAGE)) {
   const c = CLOCK, over = (b, x, z) => b.xMin <= x && b.xMax >= x && b.zMin <= z && b.zMax >= z;
-  const out = roofBoxes(half).filter((b) => !b.lab).map((b) => solid(b.slab ? 'roof' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture', b));
+  const out = roofBoxes(half, STAGE).filter((b) => !b.lab).map((b) => solid(b.slab ? 'roof' : b.fixture || (b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
   if (roofBoxes(half).some((b) => b.lab)) out.push(solid('lab', { type: 'box', xMin: -LAB.radius, xMax: LAB.radius, yMin: LAB.floor, yMax: -PLATFORM_DEPTH, zMin: -LAB.radius, zMax: LAB.radius })); // 🤖 (the penthouse, one shape: its floor, wall and stair are the room's to walk, not the map's to list)
   for (const b of cityBoxes(half)) {
     const role = b.rim ? 'spire' : b.yMax <= -TOWER_DROP ? 'street'
@@ -121,7 +122,7 @@ export function stageShapes(half = halfOf(STAGE)) {
 export function stageMap(half = halfOf(STAGE)) {
   const shapes = stageShapes(half), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
   const least = (k) => Math.min(...stands.map((s) => s[k])), most = (k) => Math.max(...stands.map((s) => s[k]));
-  const fixtures = { rack: { x: 0, y: STAGE_RACK.height, z: STAGE_RACK.z }, dispenser: BALLOON_NOZZLE, radio: { x: STAGE_RADIO.x, z: STAGE_RADIO.z } };
+  const fixtures = { nadeTable: { x: NADE_TABLE.x, y: NADE_TABLE.height, z: NADE_TABLE.z }, flagpole: STAGE_FLAG, rack: { x: 0, y: STAGE_RACK.height, z: STAGE_RACK.z }, dispenser: BALLOON_NOZZLE, radio: { x: STAGE_RADIO.x, z: STAGE_RADIO.z } };
   return { room: STAGE, scheme: 'balloons', fixtures, half, drop: TOWER_DROP, extent: { x0: least('x0'), z0: least('z0'), y0: least('y0'), x1: most('x1'), z1: most('z1'), y1: most('y1') }, shapes };
 }
 // ⚡ The stage this instant, from its match: every body standing (`y` its

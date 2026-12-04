@@ -1,4 +1,6 @@
+import { buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, NADE_SLOTS, nadeSlotX, tableNade, STAGE_GUN_NAMES, rackSlotX } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
+import { StageFlag } from './stage-flag.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
@@ -55,7 +57,7 @@ import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs'
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { trickHints, trickResult, backflipPose, flipTurn, TRICK_SHOWN_MS } from './trick-hud.mjs';
-import { wristRadar, RADAR, radarDetail, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { wristRadar, RADAR, radarDetail, heldControlHints, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { unifontLine } from './unifont.mjs';
@@ -151,7 +153,7 @@ const WRIST_LEGEND = {
   touch: [],
 };
 // 🧭 Coming in, the one line to start with and where the rest are, at the foot of the screen for INTRO_MS (2026-12-03): every other key is said where it acts (an aimed thing's offer under the crosshair, the gun's over its card) and all of them are listed in at the wrist.
-const INTRO_MS = 9000, BIKE_KEYS_MS = 6000, RUN_TIP_MS = 5000;
+const INTRO_MS = 14000, BIKE_KEYS_MS = 6000, RUN_TIP_MS = 5000;
 // (2026-12-03, @jeffrey: "id prefer move and stuff stay on screen when user is idle … and then jump and duck and stuff be when they are moving … more wise contextual hints there"): standing still, how to move and where every key is, for as long as they stand; moving, the next thing to try (jump, then duck), each until it has been done once.
 const introLines = (input) => input === 'pad'
   ? PROFILES[padLayoutShown()]
@@ -170,20 +172,20 @@ const STILL_MS = 2500; // (how long without moving is standing still)
 const DRONE_LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move'],
-    [['q', 'KeyQ'], ['r', 'KeyR'], ' roll / ', ['e', 'KeyE'], ' fast / ', ['v', 'KeyV'], ' drone'],
+    [['e', 'KeyE'], ' fast / ', ['v', 'KeyV'], ' drone'],
     [['caps', 'CapsLock'], ' lock / ', ['f', 'KeyF'], ' full screen / ', ['b', 'KeyB'], ' warp'],
   ],
   pad: [
-    '[LS] move / [RS] look / [LB][RB] roll',
+    '[LS] move / [RS] look',
     '[LT] zoom / [RT] boost',
-    '[X] lock on / [B] warp / [Y] camera',
+    '[RB] lock on / [B] warp / [Y] camera',
   ],
   touch: [],
 };
 const CONSOLE_DRONE_LEGEND = {
   ...DRONE_LEGEND,
   keys: [...DRONE_LEGEND.keys.slice(0, 2), [['caps', 'CapsLock'], ' lock on / ', ['b', 'KeyB'], ' warp']],
-  pad: [...DRONE_LEGEND.pad.slice(0, 2), '[X] lock on / [B] warp'],
+  pad: [...DRONE_LEGEND.pad.slice(0, 2), '[RB] lock on / [B] warp'],
 };
 // 🎮 A pad with no sticks (controller.mjs PROFILES) has rows of its own, in the buttons it has and no others: the d-pad walks and turns, L and R step aside, and X held is the other half.
 const sticklessLegend = (p) => [
@@ -197,10 +199,10 @@ const sticklessLegend = (p) => [
   'hold [X]: [L] build / [R] zoom',
   PLAIN_ROOF ? 'hold [X]: [D>] $ wrist' : 'hold [X]: [D>] $ wrist / [D<] bike',
 ];
-const sticklessDrone = () => [
+const sticklessDrone = (p) => [
   '[D+] move / [L] [R] strafe',
-  'hold [L][R]: [D+] look / [A] fast',
-  '[X] lock on / [B] warp / [Y] camera',
+  'hold [L][R]: [D+] look',
+  `[${p.lock}] lock on / [B] warp / [Y] camera`,
 ];
 // Each action has its own colour, shared by its words and its key caps, so
 // the eye finds a control by colour (2026-11-08). Separators stay dim.
@@ -410,7 +412,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -1882,24 +1884,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_BITS = [0xb3202a, 0x7d141c, 0xb3202a, 0xf2f2f2, 0x10131c, 0xfff3c4].map((c) => model(({ box }) => box(0, 0, 0, 0.13, 0.13, 0.13, c, c, c)));
   // (They fly as gore's pieces: gib-bit0 … gib-bit5.)
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
+  const stageFlag = new StageFlag();
+  const flagMast = model(({ box }) => buildFlagMast(box));
   const radioTurn = STAGE_RADIO.yaw * Math.PI / 180;
   const antenna = { x: STAGE_RADIO.x + .09, y: 1.98, z: STAGE_RADIO.z + .49 };
-  const tabletopRadio = model(({ box }) => {
-    for (const x of [-.81, .81]) for (const z of [-.30, .30])
-      box(x, .395, z, .072, .79, .072, 0x64747a, 0x465357, 0x94a1a4);
-    box(0, .79, 0, 1.86, .09, .84, 0x8a5b3d, 0x633f31, 0xba8a5f);
-    for (const x of [-.47, .47])
-      box(x, .852, 0, .16, .034, .31, 0x20252b);
-    box(0, 1.14, 0, 1.24, .545, .39, 0xc98243, 0x90502d, 0xeab478);
-    box(0, 1.14, -.197, 1.19, .49, .014, 0x273a42);
-    // Handle, antenna socket and telescoping rod.
-    for (const x of [-.24, .24]) box(x, 1.465, .03, .047, .125, .055, 0x37424a, 0x59626a, 0x9aa4a7);
-    box(0, 1.53, .03, .52, .041, .061, 0x35424a, 0x48565c, 0x6c787a);
-    box(-.49, 1.43, .09, .065, .047, .068, 0x586870);
-    box(-.49, 1.55, .09, .028, .24, .028, 0xb9c9cd);
-    box(-.49, 1.82, .09, .016, .3, .016, 0xe0eaea);
-    box(-.49, 1.97, .09, .036, .023, .036, 0xf2cc88);
-  });
+  const tabletopRadio = model(({ box }) => buildRadioTable(box));
   // Only the diaphragm travels. Each mesh shares the bolted rim and changes the
   // depth of the paper cone and dust cap according to signed speaker pressure.
   const speakerCones = Array.from({ length: 33 }, (_, index) => model(({ quad, tri }) => {
@@ -1926,25 +1915,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       quad(edge(a,1), edge(b,1), edge(b,.94), edge(a,.94), 0xa8e6eb);
     }
   });
-  const gunRack = model(({ box, small }) => {
-    const { height, spacing } = STAGE_RACK;
-    const guns = ['pistol', 'smg', 'shotgun', 'railgun'];
-    const halfSpan = (guns.length - 1) * spacing / 2;
-    const end = halfSpan + .8;
-    for (const x of [-end, end]) {
-      box(x, height / 2, 0, .1, height, .18, 0x808996, 0x495260, 0x596271);
-      box(x, .04, 0, .32, .08, .8, 0x737d89, 0x495260, 0x596271);
-    }
-    box(0, height - .11, 0, end * 2 + .18, .22, .48, 0x909bab, 0x354052, 0x505f72);
-    for (const [index, label] of guns.entries()) {
-      const x = index * spacing - halfSpan;
-      for (const end of [-1, 1]) {
-        box(x + end * .61, height + .13, .105, .035, .26, .055, 0xb4c1ca, 0x64707e, 0x899aaf);
-      }
-      box(x, height + .22, .105, 1.24, .035, .055, 0x9dacbd, 0x728397, 0x899aaf);
-      small(label, x, height - .12, -.245, .024, 0xffe4a2);
-    }
+  const nadeTable = model(({box}) => buildNadeTable(box));
+  const nadeSigns = NADE_SLOTS.map(slot => model(({small}) => small(slot.effect, 0, 0, 0, .026, slot.color)));
+  const nadeFlash = model(({box}) => {
+    for (const [w,h,d] of [[1,.13,.13],[.13,1,.13],[.13,.13,1]]) box(0,0,0,w,h,d,0xd6b670);
   });
+  const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
+  const gunRack = model(({ box }) => buildGunRack(box));
+  const rackSigns = STAGE_GUN_NAMES.map(name => model(({ small }) => small(name, 0, 0, 0, .024, 0xffe4a2)));
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
@@ -2073,6 +2051,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const codeTags = []; // 🏷️ (this frame's $codes over things: loose guns, enemies)
   const tagFaces = new Map(), hitFlash = new Map(); // 🔤 (each label's face last frame, by what it names; 🩹 each enemy's hits left as last seen, and when they last fell)
   let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null, movedAt = -Infinity;
+  const recentControls = {};
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
   let dronedAt = null, crossRows = null, reticleFoot = null;
@@ -3256,7 +3235,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null,
+    rockets = [], balloons = null, nadeEffects = [],
     status = '',
     members = [],
     self = null,
@@ -3353,6 +3332,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     eyes = [], // 🚁 whoever looks on, each a small drone where their eye is: { name, x, y, z, yaw, vx, vz }
     beyond = [], // 👀 the people in the rooms around this one, in this room's metres: { name, seat, x, y, z, yaw, pitch, vx, vz }
     hung = [], // 🪐 the planets hung over home, in this room's metres (orbits.mjs hungFor): { id, x, y, z, r, ink, dark }
+    windSeconds = Date.now() / 1000,
     weather = null, // 🌧️ { rain, snow, cloud, wind }: what falls over Los Angeles (weather.mjs)
     balls = [], courtyard = null,
     home = null,
@@ -4377,6 +4357,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const poses = new Map(items?.map(it => [it.id, it]));
     if (balloons) drawBalloons(draw, balloons, now - lastBalloonCut);
     if (roomKey === STAGE) {
+      draw(flagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
+      const day = sun(phase());
+      const cloth = stageFlag.update(windSeconds, t => airAt(weather,
+        STAGE_FLAG.x + (place?.x || 0), STAGE_FLAG.height - .68, STAGE_FLAG.z + (place?.z || 0), t, { day }));
+      draw(cloth, STAGE_FLAG.x, 0, STAGE_FLAG.z, 0, 0, 1, 0, false);
       draw(tabletopRadio, STAGE_RADIO.x, 0, STAGE_RADIO.z, radioTurn);
       const cone = speakerCones[16 + Math.round(clamp(speakerPressure, -1, 1) * 16)];
       draw(cone, STAGE_SPEAKER.x, STAGE_SPEAKER.y, STAGE_SPEAKER.z, radioTurn, 0, 1, 0, false);
@@ -4412,7 +4397,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         draw(ribbon, 0, 0, 0, 0, 0, 1, 0, false);
       }
+      draw(nadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);
+      for (const [index, sign] of nadeSigns.entries()) {
+        const x = NADE_TABLE.x + nadeSlotX(index), y = NADE_TABLE.height - .13;
+        for (const side of [-1, 1]) draw(sign, x, y, NADE_TABLE.z + side * (NADE_TABLE.depth / 2 + .004), side > 0 ? Math.PI : 0);
+      }
       draw(gunRack, 0, 0, STAGE_RACK.z);
+      for (const [index, sign] of rackSigns.entries()) {
+        const x = rackSlotX(index), y = STAGE_RACK.height - .045;
+        draw(sign, x, y, STAGE_RACK.z - .245);
+        draw(sign, x, y, STAGE_RACK.z + .245, Math.PI);
+      }
     } else if (skySlices.length) {
       skySlices.length = 0;
       sliceAt = -Infinity;
@@ -4471,8 +4466,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
         }
-        if (object.item === 'shoot') {
-          if (gunLock && it.holder === seat && !xr) {
+        if (object.item === 'shoot' || tableNade(object)) {
+          if (object.item === 'shoot' && gunLock && it.holder === seat && !xr) {
             const dx = gunLock.x-at.x, dy = gunLock.y-at.y, dz = gunLock.z-at.z;
             yaw = Math.atan2(dx,dz);
             pitch = -Math.atan2(dy,Math.hypot(dx,dz));
@@ -4500,7 +4495,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             gripOf.set(carry.hand, grip);
           }
         } else if (holder) gripOf.set(it.holder, { ...at, reach: 1 });
-        if ((holder || it.spin || object.item === 'shoot') && object.geometry.format === OBJECT_FORMAT) {
+        if ((holder || it.spin || object.item === 'shoot' || tableNade(object)) && object.geometry.format === OBJECT_FORMAT) {
           // Animation moves the corners while their texture coordinates stay on the material.
           // sourceFrame reuses its vertex buffer, so sample the rest pose before the live pose.
           let skin = metalSkins.get(object.geometry);
@@ -5264,6 +5259,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (roof) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
     // (A puff is flat on the picture, whichever way the eye looks: all of them lie in planes that never cross, so one hides another cleanly. 2026-11-29)
     const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
+    for (const fx of nadeEffects) {
+      const phase = (worldTime * HZ - fx.start) / (fx.end - fx.start);
+      if (phase < 0 || phase >= 1) continue;
+      const { x, y, z } = fx.at;
+      if (fx.effect === 'smoke') {
+        // Each eye reconstructs the same plume from the room clock, even after joining mid-puff.
+        const density = Math.min(1, phase * 12) * (1 - phase);
+        for (let i = 0; i < 7; i++) {
+          const a = i * 2.4, radius = .15 + phase * (.55 + i * .08);
+          const px = x + Math.cos(a) * radius, pz = z + Math.sin(a) * radius;
+          const py = y + .08 * i + phase * (1 + i * .23);
+          const far = Math.hypot(px - eye.x, py - eye.y, pz - eye.z), wide = .3 + phase * 2.8;
+          const puff = smokeModels[i % 3];
+          if (projector.card) smokeShown.push([far, puff.clear[smokeStepOf(density)], px, py, pz, wide, 0]);
+          else draw(puff.lattice[wide > SMOKE_NEAR * far ? 1 : 0][smokeLevel(density)], px, py, pz, faceYaw, facePitch, wide);
+        }
+      } else if (fx.effect === 'flash') {
+        const scale = reducedMotion?.matches ? .3 : .2 + .65 * Math.sin(Math.PI * phase);
+        const distance = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
+        draw(nadeFlash, x, y, z, .4, 0, Math.min(scale, distance * .16));
+      } else if (fx.effect === 'bang') {
+        for (const offset of [0, .18]) if (phase > offset && phase < .85 + offset)
+          draw(transportRing, x, y + offset, z, 0, 0, .25 + 3 * (phase - offset), 0, false);
+      }
+    }
     // 🌫️ The smoke is stepped here, in the air as it is where each puff is (as the drones feel it), in steps no longer than a twentieth of a second; a page that was away does not catch up.
     {
       const passed = Math.min(0.1, Math.max(0, (now - smokeAt) / 1000)), steps = Math.ceil(passed / 0.05) || 0, dt = steps ? passed / steps : 0;
@@ -5417,8 +5437,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         o.bay !== undefined ? bayOffer(o) : o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : '{caps} lock' : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
         : o.wall && holding?.item === 'shoot' ? 'drop gun to build' : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
-          ? pad ? `${spectator ? '[X]' : '[RB]'} ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
-          : spectator ? pad ? '[X] lock on' : '{caps} lock' : o.owner === owner && holding?.item !== 'shoot'
+          ? pad ? `[${spectator && !o.far ? 'X' : 'RB'}] ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
+          : spectator ? pad ? '[RB] lock on' : '{caps} lock' : o.owner === owner && holding?.item !== 'shoot'
             ? pad ? '[RB] lock on' : '{g} change / caps lock'
             : pad ? '[RB] lock on' : '{caps} lock';
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
@@ -5433,17 +5453,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
               pad ? '[DH] next / [B] leave' : '{[} {]} next / {esc} leave',
             ])].filter(Boolean).join('\n')
         : null;
+      const warpOffer = spectator && focusObject?.peerWarp && input !== 'touch'
+        ? (pad ? '[B] warp to drone' : '{b} warp to drone') : null;
       const lockHint = lockedOn && focusObject
         ? [
             `${named(focusObject)} locked`,
             ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} lock off']
               : focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} lock off'] : pad
-              ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [X] unlock'] : focusObject.wall
+              ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [B] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
                 : ['hold [B] remove', '[RS] cursor / [DH] next', capsMode ? '[RB] unlock' : '[B] [RB] unlock']
               : focusObject.wall
                 ? ['{caps} lock off']
                 : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / caps lock off']),
+            ...(warpOffer ? [warpOffer] : []),
           ].join('\n')
         : null;
       // What the highlighted object offers ([B] remove, [RB] unlock, its
@@ -5454,10 +5477,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : confirming
           ? confirming
           : focusObject
-            ? `${named(focusObject)}${focusObject.wall || focusObject.aimTarget ? '' : ` v${focusObject.version}`}\n${whose(focusObject)}`
+            ? `${named(focusObject)}${focusObject.wall || focusObject.aimTarget ? '' : ` v${focusObject.version}`}\n${warpOffer || whose(focusObject)}`
             : null);
       const localOffer = focusObject && !docked && !deckIn && !freeCursor && !radial && !prompt.open && !saying
-        ? confirming || (lockedOn && capsMode && pad ? '[RB] unlock' : lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null; // (🎮 on a pad with auto-lock on, RB tapped lets it go)
+        ? warpOffer || confirming || (lockedOn && capsMode && pad ? '[RB] unlock' : lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null; // (🎮 on a pad with auto-lock on, RB tapped lets it go)
       objectHintSpans = localOffer ? hintSpans(localOffer, THEME.text) : null;
       // In the car the floor comes first: before paint, and on touch too.
       const waterHint = basement && me && (me.boat ? 'move to row / jump to swim'
@@ -5513,7 +5536,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if ((me.crouchT || 0) > .5) tried.duck = true;
       }
       const still = now - movedAt > STILL_MS;
-      const footLines = still ? introLines(input) : movingLines(input, tried);
+      const learning = now - (seatedAt ?? now) < INTRO_MS;
+      const movement = movingLines(input, tried);
+      const footLines = learning ? (still || !movement.length ? introLines(input) : movement) : [];
       introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.bike && me?.alive && !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
         ? footLines.map((line) => colourRow(hintSpans(line, THEME.text))) : null;
       const rows = bare
@@ -5576,7 +5601,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(now - (dronedAt ?? now) < INTRO_MS && input !== 'touch' ? legendRows(input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND) : []),
         ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] or [L3] take body' : '{p} take body', THEME.text))] : []),
       ] : [];
-      const targetHint = spectator ? (!localOffer && objectHint && (focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint : null)
+      const targetHint = spectator ? (!localOffer && objectHint && (warpOffer || focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint : null)
         : deckIn || wristPreview || !me || (scheme && !moded) ? null : hint;
       // (In at a screen, chalk and the lift are modes: their keys at the foot. Locked on, a thing to remove, a thing aimed at with the mouse free: under the crosshair.)
       const footHint = targetHint && (docked || targetHint === drawing || (car && targetHint !== objectHint)) ? targetHint : null;
@@ -5589,6 +5614,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
         const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me)).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
+      }
+      const guideOver = spectator ? now - (dronedAt ?? now) >= INTRO_MS : me?.alive && !learning;
+      const showHeld = guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep &&
+        !prompt.open && !saying && !wallCode && !replaying && !radial && !deckIn && !wristPreview &&
+        !scheme?.legend && !debugHold && !densityHeld && !chalkMode && !escFreesMouse;
+      const captions = heldControlHints(recentControls, now, input,
+        input === 'pad' ? held.logical || [] : held.keys || [],
+        showHeld ? { ...held.context, car } : null);
+      if (captions.length) {
+        const mouseShortcut = returnToKeys ? rows.shift() : null;
+        for (const row of captions.slice(-5)) {
+          const caps = row.keys.flatMap(({ key, held: lit }) => {
+            if (input === 'keys') return [{ cap: key, lit }];
+            let label = `[${key}]`, physical = false;
+            if (padLayout !== 'standard' && (key === 'LS' || key === 'RS')) {
+              const down = held.pad || [];
+              const shoulders = ['L', 'R'].filter(k => down.includes(k));
+              label = key === 'RS' && shoulders.length === 2 ? '[L][R][D+]' :
+                key === 'LS' && shoulders.length === 1 ? `[${shoulders[0]}]` : '[D+]';
+              physical = true;
+            }
+            return hintSpans(label, THEME.text, physical).map(span => ({ ...span, lit }));
+          });
+          rows.push(colourRow([...caps, { text: ' ' + row.action, color: row.held ? THEME.text : THEME.dim }]));
+        }
+        if (mouseShortcut) rows.push(mouseShortcut);
       }
       const showDebugChord = !bare && !saying && !prompt.open && !replaying &&
         !!debugHold;
@@ -5630,7 +5681,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const legendAt = !prompt.open && !saying && !replaying && !(deckIn && me?.alive === false) && visible.length // (not over a tape: the keys do nothing while a death is watched)
         ? hudPack.reserve('controls', 'br', Math.ceil(Math.max(...visible.map((row) => smallSpanWidth(row, unit)))), 14 * visible.length * unit)
         : null;
-      if (returnToKeys) mouseLookRect = legendAt;
+      if (returnToKeys && legendAt) {
+        const i = visible.findIndex(row => row[0]?.cap === 'click to look');
+        if (i >= 0) {
+          const w = smallSpanWidth(visible[i], unit);
+          mouseLookRect = { x: legendAt.x + legendAt.w - w, y: legendAt.y + 14 * i * unit, w, h: 14 * unit };
+        }
+      }
       const key = JSON.stringify([visible, chordFill, width, height, bump, hintOffset, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
       if (key !== promptKey) {
         promptKey = key;
@@ -6629,7 +6686,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               let rowY = y - firstRowH * unit;
               for (const row of [addressRow, checkRow]) {
                 if (!row) continue;
-                small(row, cx + unit, rowY - unit, 0.000002, unit, INK);
+                if (row === addressRow) small(row, cx, rowY - .5 * unit, 0.000002, unit, 0x28333b);
+                else small(row, cx + unit, rowY - unit, 0.000002, unit, INK);
                 if (row === addressRow) {
                   const slashW = smallWidth('/') * unit, left = cx - smallWidth(row) * unit / 2;
                   small('/', left + slashW / 2, rowY, 0, unit, 0xff83c6);
@@ -7361,7 +7419,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // closing in on the centre. Its world box projects to a screen box,
       // padded a little and kept at least as big as the resting reticle.
       let box = null, cursorRegion = null;
-      // 🚁 (A drone aimed at a gun: the corners go out round it as round a thing locked on to, so the crosshair says what X will do, as it does over a body. 2026-11-30, @jeffrey: "expand the cross hair … like it is for the avatars".)
+      // 🚁 (A drone aimed at a gun: the corners go out round it as round a thing locked on to, so the crosshair identifies the gun, as it does over a body. 2026-11-30, @jeffrey: "expand the cross hair … like it is for the avatars".)
       if (focusObject && (lockedOn || (spectator && focusObject.item === 'shoot' && focusObject.box))) {
         let world = null;
         if (focusObject.box) world = focusObject.box; // (a standing screen, or a thing in another room: its box is told)

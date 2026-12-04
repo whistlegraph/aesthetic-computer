@@ -1,3 +1,5 @@
+import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes } from './stage-furniture.mjs';
+export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
@@ -42,11 +44,8 @@ export const HOME_ROOM = 'origin';
 export const PLAZA = 'lobby', PLAZA_WORD = 'plaza';
 // Home's circular stage. The gun rack on the south side faces the floor.
 export const STAGE = HOME_ROOM;
-export const STAGE_RACK = Object.freeze({ z: -8, height: 0.92, spacing: 1.65 });
-// The tabletop radio is on the east side of the stage, front facing the centre.
-export const STAGE_RADIO = Object.freeze({ x: 7.8, z: 1.5, yaw: 90 });
 export const STAGE_SPEAKER = Object.freeze({ x: STAGE_RADIO.x - .26, y: 1.14, z: STAGE_RADIO.z + .285 });
-export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: 1.14, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0 });
+export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: 1.14, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0, w: .38, h: .463, cols: 64, rows: 78 });
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
 // stands this long and is gone (the keeper's stays: the room is theirs to furnish).
 export const CONJURE_MS = 60_000;
@@ -267,8 +266,12 @@ export function labBoxes() {
   }
   return (labSolids = list);
 }
-const roofs = new Map();
-export function roofBoxes(half = WORLD) {
+const roofs = new Map(), stageRoofs = new Map();
+export function roofBoxes(half = WORLD, room) {
+  if (room === STAGE) {
+    if (!stageRoofs.has(half)) stageRoofs.set(half, [...roofBoxes(half), ...stageFurnitureBoxes()]);
+    return stageRoofs.get(half);
+  }
   if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
   if (!roofs.has(half)) {
     const out = half + ESCAPE_WIDE, top = -ESCAPE_DROP, list = [slabOf(half)];

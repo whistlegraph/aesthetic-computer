@@ -83,3 +83,48 @@ test('two seats see one rope, one pop and the same replacement as a late joiner'
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a piloted drone boosts through a balloon and the other seat sees the pop and refill', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'rax-drone-balloon-wire-'));
+  const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => [] });
+  const clients = [];
+  try {
+    await app.ready;
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    async function joinAs(watch) {
+      const ws = new WebSocket(`ws://127.0.0.1:${app.server.address().port}/play?protocol=${PROTOCOL}&room=${STAGE}&watch=${Number(watch)}`);
+      clients.push(ws);
+      const frames = [];
+      ws.on('message', raw => {
+        const msg = JSON.parse(raw);
+        if (msg.type === 'snapshot') frames.push(msg);
+      });
+      await until(() => frames.length);
+      return { ws, frames };
+    }
+    const body = await joinAs(false), drone = await joinAs(true);
+    const grown = await until(() => drone.frames.at(-1)?.balloons?.find(b => b.r > 0.65));
+    async function fly(client) {
+      for (const offset of [-3.6, -2.4, -1.2, 0]) {
+        const b = drone.frames.at(-1).balloons.find(b => b.id === grown.id);
+        if (!b) break;
+        client.ws.send(JSON.stringify({type: 'look', flight: 'boost', x: b.x + offset, y: b.y, z: b.z, yaw: 0}));
+        await delay(105);
+      }
+    }
+    await fly(body);  // a body never has a drone collider
+    assert(drone.frames.at(-1).balloons.some(b => b.id === grown.id));
+    await fly(drone);
+    const popped = f => f.events.find(e => e.type === 'balloonpop' && e.balloon === grown.id);
+    const event = await until(() => body.frames.map(popped).find(Boolean));
+    assert.deepEqual(await until(() => drone.frames.map(popped).find(Boolean)), event);
+    assert.equal(event.attacker, -1);
+    const refill = await until(() => body.frames.at(-1).balloons.find(b => b.id > grown.id));
+    assert(await until(() => drone.frames.at(-1).balloons.some(b => b.id === refill.id)));
+  } finally {
+    for (const ws of clients) ws.terminate();
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

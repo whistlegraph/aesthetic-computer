@@ -116,21 +116,23 @@ test('a pad that gives another pad\'s name is known as stickless by its d-pad, u
   d.sample([x]); b2[15].pressed = true; s = d.sample([x]);
   assert.equal(d.layout, 'm30'); assert.ok(s.lookX > 0 && !s.dright); assert.equal(d.fresh.name, 'GamePad-1: no sticks, the d-pad moves');
 });
-test('drone roll follows the held bumpers and cancels when both are held', () => {
+test('RB supplies a lock press and hold independently of X and stick look', () => {
   const controller = new Controller();
   const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
-  const pads = [{ id: 'roll test', index: 0, connected: true, buttons, axes: [0, 0, 0, 0] }];
-  assert.equal(controller.sample(pads).roll, 0);
-  buttons[4].pressed = true;
-  assert.equal(controller.sample(pads).roll, 1);
-  assert.equal(controller.sample(pads).roll, 1);
+  const pad = { id: 'Xbox', index: 0, connected: true, buttons, axes: [0, 0, 0, 0] };
+  const sample = () => controller.sample([pad]);
+  sample();
   buttons[5].pressed = true;
-  assert.equal(controller.sample(pads).roll, 0);
-  buttons[4].pressed = false;
-  assert.equal(controller.sample(pads).roll, -1);
+  pad.axes[2] = 0.8;
+  const press = sample();
+  assert(press.focus && press.focusHeld && !press.prompt && press.lookX > 0);
+  assert(!('roll' in press));
+  const hold = sample();
+  assert(!hold.focus && hold.focusHeld);
   buttons[5].pressed = false;
-  buttons[7].value = 1;
-  assert.equal(controller.sample(pads).roll, 0);
+  buttons[2].pressed = true;
+  const release = sample();
+  assert(!release.focus && !release.focusHeld && release.prompt);
 });
 
 test('the rejected Big friend walks within its actual swept bounds',async()=>{

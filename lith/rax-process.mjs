@@ -41,10 +41,12 @@ for (const signal of ['SIGTERM', 'SIGINT'])
   process.on(signal, () => {
     if (closing) return;
     closing = true;
-    // 📣 Asked to stop (a new rax is shipping): everyone in every room is told first, and has NOTICE_MS to read it on the top line before the room goes (client.mjs `restart`). With nobody in, it goes at once. A second ask does not wait.
+    // TERM grants a real countdown. INT, used by both fast release paths, closes immediately.
     const sockets = [...app.rooms.values()].flatMap((room) => [...room.clients.keys()]);
-    const word = JSON.stringify({ type: 'restart', seconds: NOTICE_MS / 1000 });
-    for (const ws of sockets) { try { ws.send(word); } catch {} }
+    if (signal === 'SIGTERM') {
+      const notice = JSON.stringify({ type: 'restart', seconds: NOTICE_MS / 1000 });
+      for (const ws of sockets) { try { ws.send(notice); } catch {} }
+    }
     const go = () => {
       // What is in the air and where the ball lies are written down on the way out.
       try { rmSync(card, { force: true }); } catch {}

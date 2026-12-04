@@ -19,6 +19,7 @@ import {
   stepLifts,
   cityBoxes,
  HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
+import { tableNade } from './stage-furniture.mjs';
 import { command } from './net.mjs';
 import { rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -74,6 +75,7 @@ export class Match {
     this.winner = null;
     this.seats = Array(MAX_PLAYERS).fill(null);
     this.rockets = [];
+    this.nadeEffects = [];
     this.events = [];
     this.eventId = 0;
     // Items: transient pose and physics for objects that can be picked up.
@@ -386,7 +388,7 @@ export class Match {
       return;
     }
     if (!it) {
-      if (this.balloons && c.use && !c.drop && !c.repeatUse) this.reachForGun(s, true);
+      if (this.balloons && c.use && !c.drop && !c.repeatUse) this.reachForItem(s, true);
       return;
     }
     if (!c.use) return;
@@ -435,7 +437,8 @@ export class Match {
       this.release(it, p, 17, 3.5);
       it.thrownBy = p.seat;
       it.owner = p.seat;
-      if (it.effect === 'explode') it.fuseAt = this.tick + Math.round(HZ * 1.6);
+      if (tableNade(it)) it.fuseAt = this.tick + Math.round(HZ * .85);
+      else if (it.effect === 'explode') it.fuseAt = this.tick + Math.round(HZ * 1.6);
       this.emit('throw', { seat: p.seat, item: it.id });
     } else {
       // Poke: whoever is in front, within reach, takes it.
@@ -559,7 +562,12 @@ export class Match {
 
   // An explosive goes off where it is, then reappears at home a little later.
   detonate(it) {
-    this.explode({ x: it.x, y: it.y + 0.2, z: it.z, owner: it.owner ?? -1 }, -1);
+    const slot = tableNade(it);
+    if (slot) {
+      const at = { x: it.x, y: it.y + .2, z: it.z };
+      this.nadeEffects.push({ effect: slot.effect, at, start: this.tick, end: this.tick + Math.round(HZ * slot.seconds) });
+      this.emit('nade', { effect: slot.effect, at, seat: it.owner, item: it.id });
+    } else this.explode({ x: it.x, y: it.y + 0.2, z: it.z, owner: it.owner ?? -1 }, -1);
     Object.assign(it, { fuseAt: 0, thrownBy: -1, holder: -1, vx: 0, vy: 0, vz: 0, spin: 0 });
     it.awayUntil = this.tick + 3 * HZ;
     Object.assign(it, { x: it.home.x, y: -50, z: it.home.z });
@@ -668,13 +676,13 @@ export class Match {
 
   // A press chooses by the eye ray; walking into a slot chooses by distance.
   // The gun stays on its support until the reaching hand has arrived.
-  reachForGun(s, aimed) {
+  reachForItem(s, aimed) {
     const p = s.player;
     if (!p.alive || p.bike || s.grab || this.held(p.seat)) return;
     const facing = direction(p.yaw, p.pitch);
     let best = null, bestCost = Infinity;
     for (const it of this.items.values()) {
-      if (it.kind !== 'shoot' || it.holder >= 0 || it.grab || it.spent || it.fuseAt || it.awayUntil || it.y < -0.1 ||
+      if ((it.kind !== 'shoot' && !tableNade(it)) || it.holder >= 0 || it.grab || it.spent || it.fuseAt || it.awayUntil || it.y < -0.1 ||
           this.tick < (it.cool[p.seat] || 0) || Math.hypot(it.vx, it.vy, it.vz) >= PICKUP.slow) continue;
       const dx = it.x - p.x, dy = it.y + 0.16 - p.y, dz = it.z - p.z;
       const distance = Math.hypot(dx, dy, dz);
@@ -712,16 +720,21 @@ export class Match {
     }
     for (const s of this.seats) if (s) {
       if (s.grab && !this.items.has(s.grab)) delete s.grab;
-      this.reachForGun(s, false);
+      this.reachForItem(s, false);
     }
   }
 
   stepItems() {
+    if (this.nadeEffects.length) this.nadeEffects = this.nadeEffects.filter(fx => this.tick < fx.end);
     const G = 22, time = this.tick / HZ;
     for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat)) { delete s.player.wings; endWings(s.player); } // (🦋 wings only with a bag on: not brought in from another room)
     for (const it of this.items.values()) {
       if (it.awayUntil) {
         if (this.tick < it.awayUntil) continue;
+        if (it.carried && tableNade(it)) {
+          if (!this.goingHome.includes(it.id)) this.goingHome.push(it.id);
+          continue;
+        }
         Object.assign(it, { awayUntil: 0, y: it.shelf || 0 });
       }
       if (it.rackAt != null) {
@@ -829,7 +842,7 @@ export class Match {
       it.z = Math.max(-this.half + 0.5, Math.min(this.half - 0.5, it.z));
       if (this.slab?.round) { const far = Math.hypot(it.x, it.z), most = this.slab.round - 0.5; if (far > most) { it.x *= most / far; it.z *= most / far; } } // ⭕ (a round roof: kept on the disc, not in a corner of its square)
       // A thrown item hits the first other player it reaches while fast.
-      if (it.thrownBy >= 0) {
+      if (it.thrownBy >= 0 && !tableNade(it)) {
         const struck = Math.hypot(it.vx, it.vy, it.vz) >= 5 && this.targets.find((t) =>
           it.x > t.box.xMin - 0.2 && it.x < t.box.xMax + 0.2 && it.z > t.box.zMin - 0.2 && it.z < t.box.zMax + 0.2 && it.y < t.box.yMax + 0.2);
         if (struck) {
@@ -861,7 +874,7 @@ export class Match {
           }
       }
       // Run over it to pick it up, one item per hand (not while its fuse burns). 🦋 Wings go on the back, one bag a back, whatever is in the hand.
-      if (this.balloons && it.kind === 'shoot') continue;
+      if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
       if (!it.fuseAt && !it.spent && it.y < PICKUP.under && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.kind === 'wings';
@@ -1675,6 +1688,7 @@ export class Match {
       tick: this.tick,
       epoch: Date.now(),
       phase: this.phase,
+      ...(this.nadeEffects.length ? { nadeEffects: this.nadeEffects.slice() } : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
@@ -1698,6 +1712,7 @@ export class Match {
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.awayUntil ? { away: true } : {}),
+        ...(tableNade(it) ? { effect: it.effect } : {}),
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
         ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),

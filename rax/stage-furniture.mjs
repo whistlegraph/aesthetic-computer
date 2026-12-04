@@ -1,0 +1,89 @@
+// Stage furniture is built from the same local boxes for rendering and collision.
+export const STAGE_RACK = Object.freeze({ z: -8, height: 0.92, spacing: 1.65 });
+// Just west of the centreline between the rack and balloon dispenser.
+export const STAGE_FLAG = Object.freeze({ x: -.75, z: 0, height: 4.6, radius: .065 });
+export function buildFlagMast(box) {
+  const {height, radius} = STAGE_FLAG;
+  box(0, height / 2, 0, radius * 2, height, radius * 2, 0xb1bdc8, 0x7a8899, 0xe2e6ed);
+  box(0, .06, 0, .30, .12, .30, 0x586878, 0x455562, 0x8492a2);
+  box(0, height, 0, .17, .14, .17, 0xe7bd72, 0xb5884d, 0xffdf8c);
+}
+export const STAGE_RADIO = Object.freeze({ x: 7.8, z: 1.5, yaw: 90 });
+export const BALLOON_NOZZLE = Object.freeze({ x: 0, y: 1, z: 9 });
+export const STAGE_GUN_NAMES = ['pistol', 'smg', 'shotgun', 'railgun'];
+export const rackSlotX = index => (index - (STAGE_GUN_NAMES.length - 1) / 2) * STAGE_RACK.spacing;
+
+export const NADE_TABLE = Object.freeze({ x: -5.5, z: -8, height: .84, width: 2.9, depth: .8, spacing: .9 });
+export const NADE_SLOTS = Object.freeze([
+  { effect: 'smoke', color: 0x80caca, seconds: 4.5 },
+  { effect: 'flash', color: 0xe6c67b, seconds: .5 },
+  { effect: 'bang', color: 0xe39878, seconds: 1.2 },
+]);
+export const nadeSlotX = index => (index - 1) * NADE_TABLE.spacing;
+export const tableNade = item => item && NADE_SLOTS.find(slot => slot.effect === item.effect && item.id === 'house-nade-' + slot.effect);
+export function buildNadeTable(box) {
+  const { width, height, depth } = NADE_TABLE;
+  box(0, (height - .12)/2, 0, width - .14, height - .12, depth - .12, 0x384a53, 0x29363d, 0x53616a);
+  box(0, height - .06, 0, width, .12, depth, 0x66757b, 0x46535b, 0x819096);
+}
+
+export function buildRadioTable(box) {
+  for (const x of [-.81, .81]) for (const z of [-.30, .30])
+    box(x, .395, z, .072, .79, .072, 0x64747a, 0x465357, 0x94a1a4);
+  box(0, .79, 0, 1.86, .09, .84, 0x8a5b3d, 0x633f31, 0xba8a5f);
+  for (const x of [-.47, .47])
+    box(x, .852, 0, .16, .034, .31, 0x20252b);
+  box(0, 1.14, 0, 1.24, .545, .39, 0xc98243, 0x90502d, 0xeab478);
+  box(0, 1.14, -.197, 1.19, .49, .014, 0x273a42);
+  // Handle, antenna socket and telescoping rod.
+  for (const x of [-.24, .24]) box(x, 1.465, .03, .047, .125, .055, 0x37424a, 0x59626a, 0x9aa4a7);
+  box(0, 1.53, .03, .52, .041, .061, 0x35424a, 0x48565c, 0x6c787a);
+  box(-.49, 1.43, .09, .065, .047, .068, 0x586870);
+  box(-.49, 1.55, .09, .028, .24, .028, 0xb9c9cd);
+  box(-.49, 1.82, .09, .016, .3, .016, 0xe0eaea);
+  box(-.49, 1.97, .09, .036, .023, .036, 0xf2cc88);
+}
+
+export function buildGunRack(box) {
+  const { height, spacing } = STAGE_RACK;
+  const halfSpan = (STAGE_GUN_NAMES.length - 1) * spacing / 2;
+  const end = halfSpan + .8;
+  for (const x of [-end, end]) {
+    box(x, height / 2, 0, .1, height, .18, 0x808996, 0x495260, 0x596271);
+    box(x, .04, 0, .32, .08, .8, 0x737d89, 0x495260, 0x596271);
+  }
+  box(0, height - .11, 0, end * 2 + .18, .22, .48, 0x909bab, 0x354052, 0x505f72);
+  for (let index = 0; index < STAGE_GUN_NAMES.length; index++) {
+    const x = rackSlotX(index);
+    for (const end of [-1, 1]) {
+      box(x + end * .61, height + .13, .105, .035, .26, .055, 0xb4c1ca, 0x64707e, 0x899aaf);
+    }
+    box(x, height + .22, .105, 1.24, .035, .055, 0x9dacbd, 0x728397, 0x899aaf);
+  }
+}
+
+export function buildDispenser(box) {
+  box(0, 0.13, 0, 1.9, 0.26, 1.55, 0x426073, 0x253a4a, 0x2d475b);
+  box(0, 0.51, 0, 1.45, 0.5, 1.12, 0xffb54e, 0xc86937, 0xff974c);
+  box(0, 0.82, 0, 0.54, 0.13, 0.52, 0x426073, 0x253a4a, 0x2d475b);
+  box(0, 0.94, 0, 0.18, 0.12, 0.18, 0xffeb9d);
+}
+
+export function stageFurnitureBoxes() {
+  const boxes = [];
+  function place(fixture, build, ox, oy, oz, yaw = 0) {
+    const radians = yaw * Math.PI / 180, c = Math.cos(radians), s = Math.sin(radians);
+    build((x, y, z, w, h, d) => {
+      const cx = ox + x * c + z * s, cz = oz - x * s + z * c;
+      const rx = (Math.abs(c) * w + Math.abs(s) * d) / 2;
+      const rz = (Math.abs(s) * w + Math.abs(c) * d) / 2;
+      boxes.push({ type: 'box', fixture, xMin: cx-rx, xMax: cx+rx, yMin: oy+y-h/2, yMax: oy+y+h/2, zMin: cz-rz, zMax: cz+rz });
+    });
+  }
+  place('flagpole', buildFlagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
+  place('nadeTable', buildNadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);
+  place('rack', buildGunRack, 0, 0, STAGE_RACK.z);
+  place('radio', buildRadioTable, STAGE_RADIO.x, 0, STAGE_RADIO.z, STAGE_RADIO.yaw);
+  place('dispenser', buildDispenser, BALLOON_NOZZLE.x, BALLOON_NOZZLE.y - 1, BALLOON_NOZZLE.z);
+  return boxes;
+}

@@ -24,7 +24,7 @@ import { objectBoxes, distantBoxes } from './objects.mjs';
 import { worldMap, peopleNow } from './map.mjs';
 import { raxMarkSVG } from './rax-mark.mjs';
 import { manual, renderManual } from '../system/public/raxdocs-manual.mjs';
-import { WEATHER_URL, CLEAR, read as readWeather } from './weather.mjs';
+import { WEATHER_URL, CLEAR, weatherAt, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
 import { atriumRoof, aloft, storeyWindows, towerSides, SLAB, clearOfCar, altitude, floorsNear, rideSeconds, rideEase, shutTicks, ROOF, roofOf, roofNumber, roofWalls, storeyAt, storeyOf, PARAPET } from './elevator.mjs';
 import { TowerStore, GROUND, floorRoom, isFloorRoom, carTo, carWalls, lobbyWalls, inCar, CAR_ARRIVAL, CAR, CAR_Z, LOBBY_FRONT, DOOR } from './tower.mjs';
@@ -38,12 +38,12 @@ import { framePaceRow, stallRow } from './stalls.mjs';
 import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { createTapes } from './tapes.mjs';
-import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE } from './world.mjs';
+import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
 import { schemeFor } from './schemes.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { validReticle } from './reticle.mjs';
@@ -66,8 +66,21 @@ async function moduleStamps() {
   stampsAt = Date.now();
   return (stampsKept = Object.fromEntries(found.filter(Boolean)));
 }
+// The page identifies the files it booted with, including a Rax-only release or a local module edit.
+async function servedPage() {
+  const full = resolve(here, '../system/public/.commit-ref'), pages = resolve(here, '.served');
+  const [site, rax, index, stamps] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null), stat(resolve(here, 'index.html')), moduleStamps()]);
+  const revision = site ? (await readFile(full, 'utf8').catch(() => 'local')).trim() : 'local';
+  const record = rax && (!site || rax.mtimeMs > site.mtimeMs) ? await readFile(pages, 'utf8').catch(() => revision) : revision;
+  const [sha, date, author, message] = record.trim().split('\n');
+  const version = /^[a-f0-9]{7,40}$/i.test(sha) ? sha.slice(0, 10) : 'local';
+  // A full-site marker can advance without changing anything this page loads.
+  const build = createHash('sha256').update(JSON.stringify([index.mtimeMs, index.size, stamps])).digest('hex').slice(0, 20);
+  return { revision, version, build, stamps, sha, date, author, message };
+}
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/release-follow.mjs', ['release-follow.mjs', 'application/javascript']],
   ['/aesel/pixel.woff', ['../system/public/aesel/pixel.woff', 'font/woff']],
   ['/manual.css', ['../system/public/raxdocs.css', 'text/css']],
   ['/radio-stream.mjs', ['../system/public/ac-radio/stream.mjs', 'application/javascript']],
@@ -95,7 +108,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world',
+    'world', 'stage-furniture',
     'objects',
     'object-language',
     'prompt',
@@ -121,7 +134,7 @@ const assets = new Map([
     'kidlisp-wall',
     'screen-lod',
     'ball',
-    'balloons', 'balloon-props',
+    'balloons', 'balloon-props', 'stage-flag',
     'weather',
     'air',
     'planet',
@@ -563,7 +576,7 @@ export function createRaxServer({
   const wallsFor = (key) => [...(key === BASEMENT ? cellarFixtures : []), ...(hasCar(key) ? carWalls() : []), ...(key === GROUND ? [...lobbyWalls(), DISPENSER_WALL, atriumRoof()] : key === ROOF ? roofWalls() : isFloorRoom(key) ? storeyWindows() : [])];
   // 🪐 …and the planets hung over the plaza and the blocks (orbits.mjs): what a body there meets, besides the room's own boxes.
   // (🧱 A room that is no place in the world and no game stands on a platform: its block is its one solid, and its only ground.)
-  const solidsFor = (key) => [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i: 0, j: 0 } : parseBlock(key)) : []), ...(!worldPlace(key) && !schemeFor(key) ? roofBoxes(halfOf(key)) : [])];
+  const solidsFor = (key) => [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i: 0, j: 0 } : parseBlock(key)) : []), ...(!worldPlace(key) && !schemeFor(key) ? roofBoxes(halfOf(key), key) : [])];
   const sendTower = (ws, key, member) => {
     const t = tower.tower, here = t.forRoom(key);
     // Every room hears how tall the tower is: it stands on the skyline.
@@ -742,15 +755,7 @@ export function createRaxServer({
       return;
     }
     if (path === '/health' && req.method === 'GET') {
-      const revision = await readFile(
-        resolve(here, '../system/public/.commit-ref'),
-        'utf8',
-      ).catch(() => 'local');
-      // 🏷️ The build the pages are at (2026-11-30, @jeffrey: "put the version string up top … so i can confirm"): a pages-only release (ac-deploy rax) writes its commit to rax/.served; a full deploy writes .commit-ref. Whichever was written last is what is served.
-      const [full, pages] = await Promise.all([stat(resolve(here, '../system/public/.commit-ref')).catch(() => null), stat(resolve(here, '.served')).catch(() => null)]);
-      const record = pages && (!full || pages.mtimeMs > full.mtimeMs)
-        ? await readFile(resolve(here, '.served'), 'utf8').catch(() => revision) : revision;
-      const [sha, date, author, message] = record.trim().split('\n');
+      const { revision, version, build, sha, date, author, message } = await servedPage();
       const commit = message ? { hash: sha.slice(0, 7), date, author, message } : await commitInfo(here, sha);
       res
         .writeHead(200, {
@@ -764,7 +769,7 @@ export function createRaxServer({
             persistent: !!stateDir, // false means the room dies with the process
             protocol: PROTOCOL,
             revision: revision.trim(),
-            version: sha.slice(0, 10), commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
+            version, pageBuild: build, commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
           }),
         );
       return;
@@ -1048,8 +1053,9 @@ export function createRaxServer({
       let body = await readFile(resolve(here, asset[0]));
       // 🏷️ The page names each of its modules by the file's own stamp (when it was written and how long it is), in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
       if (asset[0] === 'index.html') {
-        const stamps = await moduleStamps();
+        const { build, version, stamps } = await servedPage();
         body = String(body)
+          .replace('<meta name="rax-build">', () => `<meta name="rax-build" content="${build}" data-version="${version}">`)
           .replace('{"imports":{', () => `{"imports":{${Object.entries(stamps).map(([name, v]) => `"./${name}":"./${name}?v=${v}",`).join('')}`)
           .replace('src="./client.mjs"', () => `src="./client.mjs?v=${stamps['client.mjs'] || 0}"`);
       }
@@ -1622,11 +1628,26 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     };
     // 👥 Leaving with a hand still on a kiosk: the room is told it was let go.
     const pressing = new Map();
+    // A landed or hovering drone can operate the face in front of it. A docked
+    // camera stands back by the panel's size (dockPose), particularly at Notepat.
+    const droneAtPanel = panel => {
+      const eye = member.look;
+      if (waiting || !panel || !eye || Date.now() - eye.at > 4000 || member.respawnAt > Date.now()) return false;
+      const dx = eye.x - panel.x, dy = eye.y - panel.y, dz = eye.z - panel.z;
+      const yaw = panel.yaw * Math.PI / 180;
+      const front = -(dx * Math.sin(yaw) + dz * Math.cos(yaw));
+      if (front < -.08) return false;
+      const side = Math.max(0, Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) - panel.w / 2);
+      const height = Math.max(0, Math.abs(dy) - panel.h / 2);
+      return Math.hypot(front, side, height) <= 3.25 ||
+        (side === 0 && height === 0 && front <= Math.max(panel.w, panel.h) * 1.2 + .85);
+    };
+
     const letGo = () => {
       notepat.leave(ws);
-      for (const [finger, id] of pressing) {
-        const word = JSON.stringify({ type: 'panel', id, seat: member.seat, finger, name: 'lift', x: -1, y: -1 });
-        kiosks.record(key, id, 'lift', -1, -1, member.seat, finger);
+      for (const [finger, {id, actor}] of pressing) {
+        const word = JSON.stringify({ type: 'panel', id, seat: member.seat, actor, finger, name: 'lift', x: -1, y: -1 });
+        kiosks.record(key, id, 'lift', -1, -1, actor, finger);
         for (const client of room.clients.keys()) if (client !== ws) sendText(client, word);
       }
       pressing.clear();
@@ -1653,6 +1674,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         rooms.delete(fromKey);
       }
       key = destination;
+      member.look = null;
       room = next;
       room.adopt(member);
       furnish();
@@ -2103,11 +2125,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'notepat-watch' || data?.type === 'notepat-key') {
         if (key !== 'lobby') return;
         if (data.type === 'notepat-watch') notepat.watch(ws);
-        else if (member.seat >= 0) notepat.key(ws, data);
+        else if (member.seat >= 0 || data.way === 'up' || droneAtPanel(kioskPlan(key).find(k => k.id === 'yard-notepat'))) notepat.key(ws, data);
         return;
       }
       if (data?.type === 'tower-station') {
-        if (key !== STAGE || member.seat < 0 || !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
+        if (key !== STAGE || (member.seat < 0 && !droneAtPanel(TOWER_DIAL)) || !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
         const now = Date.now();
         if (now - (member.tunedAt || 0) < 200) return;
         member.tunedAt = now;
@@ -2119,9 +2141,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (data?.type === 'panel') {
         // (Only a kiosk that stands in this room: kiosks-plan.mjs. Any other id is dropped.)
-        if (member.seat < 0 || typeof data.id !== 'string' || !kioskPlan(key).some((k) => k.id === data.id) || !['touch', 'draw', 'lift', 'reset'].includes(data.name) || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
+        const panel = kioskPlan(key).find(k => k.id === data.id);
+        if (!panel || !['touch', 'draw', 'lift', 'reset'].includes(data.name) || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
         // ↻ The kiosk's name was pressed: its piece begins again, for everyone here and whoever comes later.
         if (data.name === 'reset') {
+          if (member.seat < 0) return;
           if (data.id === 'yard-notepat') {
             if (!notepat.reset()) return;
           } else kiosks.reset(key, data.id);
@@ -2131,15 +2155,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         }
         const finger = data.finger ?? 1;
         if (!Number.isInteger(finger) || finger < 1 || finger > 16) return;
+        if (member.seat < 0 && data.name !== 'lift' && !droneAtPanel(panel)) return;
+        let pressed = pressing.get(finger);
         if (data.name === 'touch') {
-          if (pressing.has(finger)) return;
-          pressing.set(finger, data.id);
-        } else if (pressing.get(finger) !== data.id) return;
+          if (pressed || (member.seat < 0 && (data.x < 0 || data.y < 0 || data.x >= panel.cols || data.y >= panel.rows))) return;
+          pressed = { id: data.id, actor: member.seat >= 0 ? member.seat : MAX_PLAYERS + parseInt(member.eye, 16) };
+          pressing.set(finger, pressed);
+        } else if (pressed?.id !== data.id) return;
+        const actor = pressed.actor;
         if (data.name === 'lift') pressing.delete(finger);
         const px = clamp(Math.round(data.x), -1, 1024), py = clamp(Math.round(data.y), -1, 1024);
         if (data.id === 'yard-notepat') notepat.pointer(ws, data.name, finger, px, py);
-        kiosks.record(key, data.id, data.name, px, py, member.seat, finger); // 🧩 kept, so the piece is one piece for whoever comes later (kiosks.mjs)
-        const word = JSON.stringify({ type: 'panel', id: data.id, seat: member.seat, finger, name: data.name, x: px, y: py });
+        kiosks.record(key, data.id, data.name, px, py, actor, finger); // 🧩 kept, so the piece is one piece for whoever comes later (kiosks.mjs)
+        const word = JSON.stringify({ type: 'panel', id: data.id, seat: member.seat, actor, finger, name: data.name, x: px, y: py });
         for (const client of room.clients.keys()) if (client !== ws) sendText(client, word);
         return;
       }
@@ -2380,9 +2408,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           }, 6000).unref();
         }
       }
-      // 👀 Where someone looking on has their eye, kept for the map alone.
+      // A spectator's eye sets the drone position and its contact with stage balloons.
       if (data?.type === 'look' && member.seat < 0 && !(member.respawnAt > Date.now()) && [data.x, data.y, data.z, data.yaw].every(Number.isFinite)) {
         member.look = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, -50000, 50000), z: clamp(data.z, -4000, 4000), yaw: data.yaw % 360, pitch: clamp(Number(data.pitch) || 0, -90, 90), at: Date.now() };
+        const match = room.match;
+        if (!waiting) match.balloons?.droneContact(member, member.look, data.flight, b => match.popBalloon(b, -1));
         const path = member.flightPath ||= [];
         if (!path.length || member.look.at - path.at(-1).t >= 90) {
           path.push({ x: member.look.x, y: member.look.y, z: member.look.z, yaw: member.look.yaw, pitch: member.look.pitch, t: member.look.at });
@@ -2619,7 +2649,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
         if (m.seat < 0 && m.eye && m.look && m.look.at > fresh)
-          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null]); // (🚁 a handle's drone by its own name, and whose; and its flag)
+          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null, m.look.pitch || 0, key]); // (🚁 a handle's drone by its own name, and whose; and its flag)
       if (!at) {
         // Standalone game rooms share local drones without joining the world lattice.
         if (eyes.length || room.beyondSeen) {
@@ -2649,8 +2679,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const there of stood) {
         const di = wrap(there.at.i - here.at.i), dj = wrap(there.at.j - here.at.j);
         if (Math.abs(di) > BEYOND || Math.abs(dj) > BEYOND || overlaid(there.at, here.at)) continue;
-        for (const [id, name, x, y, z, yaw, country] of there.eyes)
-          drones.push([id, name, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), country || null]);
+        for (const [id, name, x, y, z, yaw, country, pitch] of there.eyes)
+          drones.push([id, name, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), country || null, r(pitch || 0), there.key]);
         if (there === here) continue; // (its own people are in its snapshot)
         for (const [id, x, y, z, vx, vy, vz] of there.shots || [])
           shots.push([`${there.key}:${id}`, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), vx, vy, vz]);
@@ -2711,7 +2741,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.look && Date.now() - m.look.at < 3000)
           .map((m) => ({ eye: m.eye, x: m.look.x, y: m.look.y, z: m.look.z }));
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
-        if (room.match.balloons) room.match.weather = weather;
+        if (room.match.balloons) {
+          const second = Math.floor(room.match.now() / 1000);
+          if (room.weatherSecond !== second) {
+            room.match.weather = weatherAt(weather, second);
+            room.weatherSecond = second;
+          }
+        }
         else if (horde) room.match.zombies = horde.inRoom(key);
         const wasRun = room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null);
         const wasFinished = room.match.phase === 'finished';

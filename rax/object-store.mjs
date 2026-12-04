@@ -1,12 +1,12 @@
 import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './item-words.mjs';
 import { guestName } from './guest-name.mjs';
-import { rackFor, wingsFor } from './armory.mjs';
+import { rackFor, nadesFor, wingsFor } from './armory.mjs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { geometry, MAX_OBJECTS, MAX_VERSIONS } from './objects.mjs';
-import { STAGE, WORLD, halfOf } from './world.mjs';
+import { STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, halfOf } from './world.mjs';
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 // Builds placed when the room was larger come inside the walls: the whole
 // room scales about its centre until the farthest build stands within
@@ -173,8 +173,15 @@ export class ObjectStore {
     });
   }
   objects(room) {
-    const here = (o) => { const c = this.carried.get(o.id); return !c || c.room === room; };
-    return this.stored(room).concat(rackFor(room), wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
+    const here = o => {
+      const carried = this.carried.get(o.id);
+      if (carried) return carried.room === room;
+      // Preserve commissioned builds in storage while their hangar bays are sealed.
+      const closedBay = room === STAGE && !LAB_OPEN && Math.abs(o.y - LAB.floor) < .02 &&
+        LAB_BAYS.some(b => Math.abs(o.x - b.x) <= b.w / 2 && Math.abs(o.z - b.z) <= b.d / 2);
+      return !closedBay;
+    };
+    return this.stored(room).concat(rackFor(room), nadesFor(room), wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));
   }
   // 🎒 A held thing goes over a seam with whoever holds it: listed in `room`
@@ -206,7 +213,7 @@ export class ObjectStore {
   }
   whereIs(id) {
     for (const [room, list] of Object.entries(this.data.rooms)) if (list.some((o) => o.id === id)) return room;
-    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room).some((o) => o.id === id)) return room;
+    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room).concat(nadesFor(room)).some((o) => o.id === id)) return room;
     return null;
   }
   stored(room) {

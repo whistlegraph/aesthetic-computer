@@ -7,7 +7,11 @@ their owners can arrange them.
 On the origin roof, choose a pistol, SMG, shotgun or railgun from the south rack. Squeeze
 RT or press E to reach for it. Walk across its slot for a quick grab. Across the
 roof, a dispenser inflates balloons and scissors cut them loose. Shoot one to
-pop it, or jump onto its string to climb. A rider can pull a loose balloon down. Land on its crown or crouch there to squash it, and jump into its underside to bat it back up.
+pop it, or jump onto its string to climb. A rider can pull a loose balloon down. Land on its crown or crouch there to squash it, and jump into its underside to bat it back up. A slow drone pass nudges it. Boost into it with RT, or fly forward holding E on the keyboard, to pop it.
+
+The free edge of the flag near the middle of the roof points downwind, showing where loose balloons will drift.
+
+The nade table just west of the rack holds smoke, flash and bang. Reach or walk up to take one, then press RT, E or left click again to throw. Its plume, amber star or expanding rings appear for everyone. The slot refills three seconds later.
 
 ```sh
 npm run rax
@@ -37,13 +41,12 @@ Every binding and every number that defines the feel is laid down in
 
 WASD moves at full speed. Hold either Shift to crouch and release it to stand. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
-zooms and stays). Space jumps, once a press. Caps Lock tracks the aimed target until switched off. F or E
+zooms and stays). Space jumps, once a press. Caps Lock tracks the nearest eligible target until switched off. F or E
 enters a screen or uses the item in hand. Q drops, X paints the floor, G opens
 the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, V switches
 first/third person. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
-the pointer, and the arrow keys turn and tilt. The controls legend for the hand in use (keys,
-pad or touch) stays up while you are in the room.
+the pointer, and the arrow keys turn and tilt. The opening guide lasts 14 seconds. Afterward, using a key, stick, trigger or button shows its action at the lower right. Simultaneous actions stack, held controls stay lit and released taps linger for 850 ms.
 Handles float above players. A compact room list and connection meter are
 rendered in the engine, with no DOM overlays. The aim point sits at the ray's
 impact in the world. The canvas retains an accessible control description.
@@ -62,17 +65,18 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
-**Controller:** A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. Aim at a screen and press RB once to go in (X as a drone).
-On other objects the same button locks on. The right stick moves the reticle within
+**Controller.** A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
+Tap RB to toggle auto-lock in a body or a drone. Hold RB for 180 ms to acquire a nearby enemy. The right stick moves the reticle within
 the selected target. Releasing the stick leaves it in place. While focused on a screen, tilt the left stick to look around and release it to recenter the view. Click the stick to toggle an extra 2× zoom. It combines with LT for up to 5× and resets when you leave the screen. RT presses or holds
-at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets. B or the entry button leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
+at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets or moves between screens. On the east-side tabletop radio, D-pad up/down selects a station and A or RT tunes it for the room. B or RB leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
 RT uses the item in hand, including a poke; a gun's trigger breaks at 0.62 of its travel and
 resets at 0.30. X paints floor squares; with an item in hand, X held (0.45 s) drops it and a tap
-does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, d-pad up/down selects a floor; anywhere else it does
-nothing bare, and with View held it changes the picture's density. View tapped fills the screen.
+does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, D-pad up/down selects a floor. With View held, D-pad up/down changes picture density. View tapped fills the screen.
 Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
 camera's distance. Hold L3 and R3 together for 600 ms to toggle debug; R3 alone does nothing. Tap LB on foot to raise or lower your left wrist. Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.
+
+Aim a drone at another drone in the same room and press **B** on the keyboard or gamepad. You can also hold RB to target a nearby drone when no enemy is in reach, then press B. Your camera warps behind the other pilot, or beside it if that space is occupied, and takes its heading and pitch. Each pilot keeps control of their own drone. If the target leaves during the warp, you stay put. Aim into open space with no lock and press B to warp home.
 
 A signed-in drone can take its handle’s body from another room with L3, P, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
 
@@ -531,7 +535,7 @@ spectator takes the open slot. Rooms hold up to sixteen players (`MAX_PLAYERS`) 
 spectators again. The second player to arrive starts a match; later arrivals drop into it on a
 spawn ring facing the middle, and a departure only stops the match when it leaves one player alone.
 
-In spectator freecam, WASD moves and the mouse aims. Fly forward while looking up or down to change altitude. Q and R roll the drone. It starts looking at the
+In spectator freecam, WASD moves and the mouse aims. Fly forward while looking up or down to change altitude. It starts looking at the
 active player. Handles use AC's canonical pixel font, exact casing, and saved
 per-character colors from the handle-colors API.
 
@@ -539,7 +543,7 @@ per-character colors from the handle-colors API.
 jumps, left face button paints the floor (held, it drops the item in hand), top face button
 switches first/third person, right face button cancels (held on a locked object, it removes it);
 LB toggles the wrist. Typing still uses the keyboard.
-In freecam, LB rolls left, RB rolls right and A moves faster. RT boosts the drone with a rising motor sound. View toggles fullscreen; Start
+In freecam, RB toggles auto-lock and A orbits a locked target. RT boosts the drone with a rising motor sound. View toggles fullscreen; Start
 opens wrist history, and held it returns to the prompt ([INPUT.md](INPUT.md) has the whole table). Only the focused pane consumes controller
 input. Deadzones suppress stick drift, actions trigger on press edges, and
 unplugging clears movement. Chromium may require a button press before exposing
@@ -573,9 +577,11 @@ Set `RAX_FF1_DEVICE` if you use a different name.
 - `rax_ff1_play` displays a signed 24-hour Rax playlist. `atBoot: true` also saves it as startup content using the FF1’s open LAN control. Confirm startup on the next boot.
 - For development, set `RAX_FF1_DEV_URL` to a Rax server the device can reach and call `rax_ff1_play` with `development: true`. Use HTTPS for browser gamepad tests. The production sign-in QR requires a production Rax socket.
 - The FF1 boot playlist uses `?console=ff1` so the native player recognizes the TV on a cold start. With no saved density the short edge gets 360 game pixels (640 × 360 on a 16:9 TV). Both cameras honor a saved density. The older embedded FF1 artwork player also automatically uses console controls. Other kiosks can set `window.raxConsole = true` before Rax loads. For a browser test, `?console=1` enables the console layout and `?console=0` restores windowed controls.
-- On an FF1 with PulseAudio, install `rax/bin/ff1-volume.py` and `rax/bin/ff1_caption.py` in `~/.local/bin` and `rax/bin/ff1-volume.service` in `~/.config/systemd/user`. Set `RAX_FF1_DEV_ORIGIN` to the exact development origin in the service environment if needed, then run `systemctl --user daemon-reload && systemctl --user enable --now ff1-volume`. The FF1 HUD follows the mixer over a loopback event stream. BlackShark consumer volume keys adjust the selected headset in two-point steps. Set `RAX_FF1_HEADSET_MIC=1` in the service environment for a local eight-segment RMS mic meter. The meter sends eight amplitude levels. For live captions, set `RAX_FF1_CAPTIONS=1` for the session and forward FF1 loopback port 18791 to a local `whisper-server` on Neo. The FF1 sends in-memory speech segments to Whisper and displays its text on the top bar.
-- On the FF1, two visible gamepads split Rax side by side. With no pad visible, Rax prompts you to pair one and press A. The status bar names a recognized pad when it connects, then invites another player to join. If the artwork frame blocks gamepad input, the bar says so. One WebGPU canvas draws both cameras with a soft divider. When one player dies, the survivor gets more room until respawn. The TV shares one status bar, clock, and debug chart. Hold both sticks on either pad to toggle debug for both. Each seat has its own controls, action rumble and identity. In a handle-only room, player two can sign in with their own on-screen pairing code. One remaining pad gets the full screen.
-- To reconnect a Bluetooth pad automatically, install `rax/bin/ff1-pad-link.py` in `~/.local/bin` and `rax/bin/ff1-pad-link.service` in `~/.config/systemd/user`, then run `systemctl --user enable --now ff1-pad-link`. When no pad is connected, the service scans. It connects a known Xbox or 8BitDo pad that it sees, and pairs one that is in pairing mode. Set `RAX_FF1_PAD_NAMES` to a regular expression to match other pads.
+- FF OS 3.2.1 loads web artworks in a CEF Views worker. Its private device tree omits the host’s controller input devices. Its network policy also blocks connections to host loopback, including HTTP event streams opened by an HTTPS artwork. Bluetooth pairing on the FF1 alone gives the artwork no controller input. [FF1 native renderer](https://github.com/feral-file/ffos-user/blob/v3.2.1/components/feral-display/README.md) · [Device mounts](https://github.com/feral-file/ffos-user/blob/v3.2.1/components/feral-display/src/sandbox.cpp#L79-L89) · [Network policy](https://github.com/feral-file/ffos-user/blob/v3.2.1/components/feral-display/egress/main.go#L148-L166)
+- For controller play, open Rax directly in a standalone Chromium session with access to the paired pads. Use the FF1 console layout and press A on each pad so the browser exposes it to the game. With `rax/bin/rax-game.service` installed in `~/.config/systemd/user`, start the window with `systemctl --user start rax-game`. Stop it with `systemctl --user stop rax-game` to return to the artwork. [Open Rax in the FF1 console layout](https://rax.ac/?console=ff1)
+- On an FF1 with PulseAudio, install `rax/bin/ff1-volume.py` and `rax/bin/ff1_caption.py` in `~/.local/bin` and `rax/bin/ff1-volume.service` in `~/.config/systemd/user`. Set `RAX_FF1_DEV_ORIGIN` to the exact development origin in the service environment if needed, then run `systemctl --user daemon-reload && systemctl --user enable --now ff1-volume`. To enable the bridge in that Rax browser profile, set `localStorage.setItem('rax:ff1-mixer', '1')` and reload. In a standalone browser that permits host loopback, the HUD follows the mixer over a local event stream. BlackShark consumer volume keys adjust the selected headset in two-point steps. Set `RAX_FF1_HEADSET_MIC=1` in the service environment for a local eight-segment RMS mic meter. The meter sends eight amplitude levels. For live captions, set `RAX_FF1_CAPTIONS=1` for the session and forward FF1 loopback port 18791 to a local `whisper-server` on Neo. The FF1 sends in-memory speech segments to Whisper and displays its text on the top bar.
+- On the FF1, two visible gamepads split Rax side by side. A third pad opens a third seat. The status bar shows the pad and its connection type when known. With a seat open it says “connect pad to splitscreen.” If the artwork frame blocks gamepad input, the bar says so. One WebGPU canvas draws the local cameras. When one player dies, the survivor gets more room until respawn. The TV shares one status bar, clock, and debug chart. Hold both sticks on either pad to toggle debug for both. Each seat has its own controls, action rumble and identity. In a handle-only room, each player can sign in with their own on-screen pairing code. The TV sign-in QR sits below the upper-right status bar with its short address underneath. One remaining pad gets the full screen.
+- To reconnect a Bluetooth pad automatically, install `rax/bin/ff1-pad-link.py` in `~/.local/bin` and `rax/bin/ff1-pad-link.service` in `~/.config/systemd/user`, then run `systemctl --user enable --now ff1-pad-link`. While no matching pad is connected, the service scans automatically. It reconnects a visible Xbox or 8BitDo pad it knows and pairs one in pairing mode. The game’s status bar shows when the browser can read the pad. Set `RAX_FF1_PAD_NAMES` to a regular expression to match other pads.
 - `node rax/test/ff1-embed-browser.mjs` checks that Rax connects and draws in a cross-origin artwork frame with gamepads blocked.
 
 ### Signing a screen in from a phone

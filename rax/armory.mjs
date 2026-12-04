@@ -1,3 +1,4 @@
+import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX } from './stage-furniture.mjs';
 // 🔫 The rack beside the ball dispenser (ball.mjs DISPENSER): house guns
 // anyone can pick up to try. They belong to the house, so nobody edits or
 // clears them; the store lists them with the lobby's own things
@@ -206,13 +207,29 @@ export function rackFor(room) {
   if (room === STAGE) {
     return [gun, auto, scatter, railgun].map((make, i) => ({
       ...make({ id: ['house-gun-stage', 'house-smg-stage', 'house-shotgun-stage', 'house-railgun-stage'][i],
-        x: (i - 1.5) * STAGE_RACK.spacing, z: STAGE_RACK.z }),
+        x: rackSlotX(i), z: STAGE_RACK.z }),
       shelf: STAGE_RACK.height,
     }));
   }
   return [];
 }
 // 🦋 A room's house wing bags (wings.mjs), listed with its rack (object-store.mjs objects): one on the round roof, off to a side of the guns' shaft.
+const nadeGeometry = new Map();
+const nadeShapes = {
+  smoke: '(ink 90 167 166) (orb 0 .13 0 .13 8) (ink 151 218 209) (orb .06 .23 0 .09 8)',
+  flash: '(ink 230 195 111) (slab -.05 .01 -.05 .05 .31 .05) (slab -.15 .11 -.05 .15 .21 .05) (slab -.05 .11 -.15 .05 .21 .15)',
+  bang: '(ink 179 93 71) (slab -.13 0 -.13 .13 .25 .13) (ink 236 157 113) (slab -.145 .09 -.145 .145 .15 .145)',
+};
+export function nadesFor(room) {
+  if (room !== STAGE) return [];
+  return NADE_SLOTS.map(({ effect }, index) => {
+    if (!nadeGeometry.has(effect)) nadeGeometry.set(effect, sourceGeometry({ name: effect, source: nadeShapes[effect] }));
+    return { id: 'house-nade-' + effect, owner: HOUSE, house: true, item: 'throw', effect, first: effect, code: null,
+      x: NADE_TABLE.x + nadeSlotX(index), z: NADE_TABLE.z + NADE_TABLE.depth / 2 - .05, shelf: NADE_TABLE.height,
+      version: 1, geometry: nadeGeometry.get(effect) };
+  });
+}
+
 export function wingsFor(room) {
   if (room !== STAGE) return [];
   return [{ id: 'house-wings-stage', x: 4, z: -4, owner: HOUSE, item: 'wings', effect: null, house: true, version: 1, code: null, first: 'butterfly wings',

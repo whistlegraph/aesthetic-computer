@@ -100,7 +100,6 @@ export const neutralPad = () => ({
   fwd: 0,
   lookX: 0,
   lookY: 0,
-  roll: 0,
   jump: false,
   prompt: false,
   hold: false,
@@ -354,8 +353,8 @@ export class Controller {
       result.jump = edge(0);
       result.select = edge(0);
       result.wrist = edge(BUTTON.LB);
-      result.focus = edge(5);
-      result.focusHeld = !!buttons[5] && !changed && this.focused;
+      result.focus = edge(BUTTON.RB);
+      result.focusHeld = !!buttons[BUTTON.RB] && !changed && this.focused;
       result.use = edge(7);
       result.triggerHeld = !!buttons[7] && !changed && this.focused;
       // 🔬 View held, the d-pad's up and down are the picture's density (2026-11-29: they were that bare, where a shooter has its ping and its inventory, and a stray press coarsened the picture). Bare, they select a floor in the car. A View that was used so does not fill the screen when let go.
@@ -386,7 +385,6 @@ export class Controller {
       }
       if (!buttons[8]) this.viewUsed = false;
 
-      result.roll = Number(!!buttons[4]) - Number(!!buttons[5]);
       // Analog trigger pressure, including LT focus zoom.
       result.lt = pad.buttons[6]?.value ?? Number(buttons[6]);
       result.rt = pad.buttons[7]?.value ?? Number(buttons[7]);

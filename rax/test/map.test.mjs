@@ -197,7 +197,9 @@ test('the default plain roof maps the tower and street with its hangar sealed', 
   delete env.NODE_TEST_CONTEXT; delete env.RAX_FULL_ROOF;
   const out = execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`], { env, encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(out), ['roof', 'tower', 'street']);
+  const roles = JSON.parse(out);
+  for (const feature of ['flagpole', 'rack', 'dispenser', 'radio']) assert.ok(roles.includes(feature), feature);
+  assert.deepEqual(roles.filter((r) => !['flagpole', 'rack', 'dispenser', 'radio', 'nadeTable'].includes(r)), ['roof', 'tower', 'street']);
 });
 
 test('who is on the stage and what is over it: bodies by their feet, heads and a boss where they fly, the wave', () => {

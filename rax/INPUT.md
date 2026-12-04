@@ -71,7 +71,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Auto-lock on and locked on to a screen: tap goes in. Hold: lock on to the nearest enemy. |
 | LT | 6 | lt | analog | Hold to aim. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. |
+| RT | 7 | rt | analog | On the balloon stage, reach for the gun or nade in view. Release and squeeze again to fire or throw it. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomRelease | release | First person: latch the sprint. Third person: step the camera distance. |
@@ -125,14 +125,14 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 | Context | Difference from the body on foot |
 | --- | --- |
-| Drone | LB and RB roll. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. Roll accelerates while held and coasts on release. X locks on, including to a loose or carried gun. B releases a lock, or goes home. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
+| Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. Auto-lock can select loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Crouch on the crown to hang underneath again. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
 | wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
 | Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. Map shows your heading and distance to the roof edge. The $ tab restores builds. |
-| Screen (gone into) | Left stick looks around. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT go to the next screen. |
+| Screen (gone into) | Left stick looks around. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT step between screens. On the tabletop radio, DUP and DDOWN select a station and A or RT tunes it. |
 | Build ring | Right stick points. A adds a choice. B undoes. X submits the choices. |
 | Chalk mode | RT held draws. X builds. B cancels. |
 | Flat scheme (`bop`) | Left stick left and right walks. A or stick up jumps. Stick down ducks. |
@@ -179,7 +179,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 - Acquiring a target with Caps Lock MUST NOT fire. Only a use press repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.
-- As a drone: Q and R roll, E is fast, Caps Lock targets, F enters a screen or fills the window, B goes home, V shows the drone from behind.
+- As a drone: E is fast, Caps Lock targets, F enters a screen or fills the window, B warps to the drone under the reticle or goes home from open space, V shows the drone from behind.
 - After a death the body respawns automatically. The wrist then plays the last few seconds with game audio and a close-up of the impact. Tap the film to pause or play, drag to scratch, or seek on the bottom rail. Escape closes the wrist.
 - NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
 

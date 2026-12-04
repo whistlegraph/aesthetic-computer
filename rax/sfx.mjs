@@ -557,6 +557,14 @@ export class Sfx {
     src.start(now);
     src.stop(now + duration);
   }
+  nade(effect, at) {
+    if (effect === 'smoke') this.noise(.65, { place: at, volume: .065, from: 1800, to: 480 });
+    if (effect === 'flash') this.voice(530, .26, { place: at, volume: .065, type: 'sine', slide: .72 });
+    if (effect === 'bang') {
+      this.voice(100, .42, { place: at, volume: .16, type: 'sine', slide: .45 });
+      this.noise(.17, { place: at, volume: .08, from: 780, to: 190 });
+    }
+  }
   balloonPop(at) {
     this.noise(0.085, { place: at, volume: 0.13, from: 3400, to: 520 });
     this.voice(280, 0.12, { place: at, type: 'sine', slide: 0.22, volume: 0.13 });

@@ -275,3 +275,30 @@ test('a free balloon reaches floating height then bobs up and down in still air'
   assert(Math.max(...heights) - Math.min(...heights) > 0.16);
   assert(Math.min(...speeds) < -0.1 && Math.max(...speeds) > 0.1);
 });
+
+test('rotors nudge a soft side, a boosted impact pops it, and gaps or warps break the sweep', () => {
+  const { dispenser, advance } = rig({wind: 0});
+  advance(300);
+  const b = dispenser.balls[0], pilot = {};
+  Object.assign(b, {x: 0, y: 4, z: 0, vx: 0, vy: 0, vz: 0, squash: 0.28});
+  let hits = 0;
+  const sample = (x, at, mode = 'boost', y = 4) =>
+    dispenser.droneContact(pilot, {x, y, z: 0, at}, mode, () => hits++);
+  sample(-4, 0);
+  sample(-3, 100);
+  sample(-1.5, 800);  // stale previous sample
+  assert.equal(hits, 0);
+  sample(-50, 900);
+  sample(1.5, 1000);  // implausible displacement across the whole range
+  assert.equal(hits, 0);
+  sample(1.5, 1100, null);  // warp or automatic camera
+  sample(1.9, 1200, 'fly');
+  sample(1.75, 1300, 'fly');
+  sample(1.5, 1400, 'fly');
+  assert(b.vx < -0.5 && b.squashSpeed < 0);
+  assert.equal(hits, 0);
+  sample(-4, 1500);
+  sample(-2.8, 1600);
+  sample(-1.4, 1700);
+  assert.equal(hits, 1);
+});

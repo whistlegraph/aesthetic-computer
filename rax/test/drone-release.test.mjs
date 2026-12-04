@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { ObjectStore } from '../object-store.mjs';
 import { cityBoxes, droneSolidHit, slabOf, WORLD } from '../world.mjs';
 import { createFrameChart } from '../../system/public/aesthetic.computer/lib/frame-chart.mjs';
+import { peerWarpPose } from '../freecam.mjs';
 import { Match } from '../match.mjs';
 
 test('remembered TV survives a server restart, is device-bound, and can be forgotten', async () => {
@@ -56,4 +57,18 @@ test('a selected enemy receives muzzle convergence only in the facing direction'
   assert.equal(match.lockAim('head:10',p,{...f,z:-1},m),null);
   assert.equal(match.lockAim('head:999',p,f,m),null);
   assert.deepEqual(match.aimFrom(p,f,m),f);
+});
+
+test('peer warp shares the pilot’s heading and chooses clear air behind or beside it', () => {
+  const peer = Object.freeze({ x: 0, y: 5, z: 2, yaw: 90, pitch: 18 });
+  const behind = peerWarpPose(peer, []);
+  assert.ok(Math.abs(behind.x + 1.6) < 1e-6);
+  assert.equal(behind.y, peer.y);
+  assert.equal(behind.yaw, peer.yaw);
+  assert.equal(behind.pitch, peer.pitch);
+  const wall = { xMin: -2, xMax: -1, yMin: 3, yMax: 7, zMin: 0.5, zMax: 3.5 };
+  const beside = peerWarpPose(peer, [wall]);
+  assert.ok(beside.x > wall.xMax + .35);
+  assert.ok(Math.hypot(beside.x, beside.z - peer.z) >= 1.59);
+  assert.equal(peerWarpPose(peer, [{ xMin: -2, xMax: 2, yMin: 3, yMax: 7, zMin: 0, zMax: 4 }]), null);
 });

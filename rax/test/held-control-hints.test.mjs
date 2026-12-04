@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { heldControlHints } from '../hud.mjs';
+
+test('held inputs stack, releases linger 850 ms, and an unrelated sustained control stays lit', () => {
+  const state = {};
+  const sample = (now, keys) => heldControlHints(state, now, 'pad', keys, {drone: true});
+  assert.deepEqual(sample(100, ['LS', 'RT', 'RB']).map(row => row.action), ['fly', 'boost', 'auto-lock']);
+  assert.equal(sample(110, ['LS', 'RT'])[0].held, false);
+  assert.equal(sample(950, ['LS', 'RT']).length, 3);
+  assert.deepEqual(sample(960, ['LS', 'RT']).map(row => row.action), ['fly', 'boost']);
+  assert(sample(30000, ['LS', 'RT']).every(row => row.held));
+  sample(30001, []);
+  assert.deepEqual(sample(30851, []), []);
+});
+
+test('each gesture keeps the context it began in; screens, drones, rack and riding use their own verbs', () => {
+  const sample = (key, context) => heldControlHints({}, 0, 'pad', [key], context).map(r => r.action);
+  assert.deepEqual(sample('X', {drone: true}), []);
+  assert.deepEqual(sample('X', {drone: true, screen: true}), ['enter screen']);
+  assert.deepEqual(sample('X', {drone: true, docked: true}), ['leave screen']);
+  assert.deepEqual(sample('B', {drone: true, peer: true, locked: true}), ['warp to drone']);
+  assert.deepEqual(sample('RT', {stage: true}), ['grab']);
+  assert.deepEqual(sample('RT', {stage: true, gun: true}), ['fire']);
+  assert.deepEqual(sample('RT', {stage: true, item: true, throwable: true}), ['throw']);
+  assert.deepEqual(sample('B', {crown: true}), ['squat']);
+  const lock = {};
+  assert.equal(heldControlHints(lock, 1, 'pad', ['RB'], {drone: true})[0].action, 'auto-lock');
+  assert.equal(heldControlHints(lock, 181, 'pad', ['RB'], {drone: true})[0].action, 'target nearest');
+  const state = {};
+  const key = (time, keys, context) => heldControlHints(state, time, 'pad', keys, context);
+  key(10, ['X'], {drone: true, screen: true});
+  assert.equal(key(20, ['X'], {drone: true, docked: true})[0].action, 'enter screen');
+  assert.deepEqual(key(30, [], null), []);
+  assert.deepEqual(key(40, [], {drone: false}), []);
+});
+
+test('keyboard chords combine duplicate movement verbs, and mode changes clear released hints', () => {
+  const state = {};
+  const rows = heldControlHints(state, 0, 'keys', ['KeyW', 'KeyD', 'ShiftLeft', 'ShiftRight'], {});
+  assert.deepEqual(rows.map(r => [r.action, r.keys.map(k => k.key)]), [['move', ['w', 'd']], ['crouch', ['shift']]]);
+  assert.deepEqual(heldControlHints(state, 100, 'pad', [], {drone: true}), []);
+  assert.deepEqual(heldControlHints(state, 200, 'keys', ['KeyB', 'KeyE'], {drone: true}).map(r => r.action), ['warp home', 'boost']);
+});

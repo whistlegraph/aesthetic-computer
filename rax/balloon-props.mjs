@@ -1,3 +1,4 @@
+import { buildDispenser } from './stage-furniture.mjs';
 import { model, tint } from './paint.mjs';
 import { BALLOON_NOZZLE, balloonRadii } from './balloons.mjs';
 
@@ -42,12 +43,7 @@ function envelope(b) {
   return mesh;
 }
 const thread = model(({ box }) => box(0, 0, 0.5, 0.10, 0.10, 1, 0xffe9a6, 0xa17e52, 0xf9df99));
-const base = model(({ box }) => {
-  box(0, 0.13, 0, 1.9, 0.26, 1.55, 0x426073, 0x253a4a, 0x2d475b);
-  box(0, 0.51, 0, 1.45, 0.5, 1.12, 0xffb54e, 0xc86937, 0xff974c);
-  box(0, 0.82, 0, 0.54, 0.13, 0.52, 0x426073, 0x253a4a, 0x2d475b);
-  box(0, 0.94, 0, 0.18, 0.12, 0.18, 0xffeb9d);
-});
+const base = model(({ box }) => buildDispenser(box));
 const blade = model(({ box }) => {
   box(0.19, 0, 0, 0.42, 0.045, 0.055, 0xe0eff7);
   for (const z of [-0.075, 0.075]) box(-0.12, 0, z, 0.20, 0.055, 0.045, 0xff4964);

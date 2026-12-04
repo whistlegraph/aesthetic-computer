@@ -5,7 +5,8 @@ import { clock, skyOf } from './sky.mjs';
 import { CFG, DT, HZ, direction, eyeHeightOf } from './world.mjs';
 import { endWings } from './wings.mjs';
 
-export const BALLOON_NOZZLE = Object.freeze({ x: 0, y: 1, z: 9 });
+import { BALLOON_NOZZLE } from './stage-furniture.mjs';
+export { BALLOON_NOZZLE };
 const RADIUS = 1.05,
   LINKS = 8,
   LENGTH = 2.8,
@@ -22,8 +23,9 @@ export function balloonRadii(b) {
 }
 
 // Scale the ray into the unit sphere. Its parameter still measures world metres.
-export function rayBalloon(from, dir, b, far) {
-  const { horizontal: h, vertical: v } = balloonRadii(b);
+export function rayBalloon(from, dir, b, far, padding = 0) {
+  const { horizontal, vertical } = balloonRadii(b);
+  const h = horizontal + padding, v = vertical + padding;
   const x = (from.x - b.x) / h, y = (from.y - b.y) / v, z = (from.z - b.z) / h;
   const dx = dir.x / h, dy = dir.y / v, dz = dir.z / h;
   const outside = x * x + y * y + z * z - 1;
@@ -248,7 +250,65 @@ export class BalloonDispenser {
     this.nozzle = nozzle;
     this.balls = [];
     this.serial = 0;
+    this.flight = new WeakMap();
     this.next = 0;
+  }
+
+  // The page reports its flying eye, never a balloon id or an impact. Require
+  // two consecutive plausible segments on this socket before applying contact.
+  // Camera cuts, warps, long gaps and jumps in position break the flight path.
+  droneContact(pilot, to, flight, pop) {
+    if (flight !== 'fly' && flight !== 'boost') {
+      this.flight.delete(pilot);
+      return;
+    }
+    const from = this.flight.get(pilot);
+    const sample = { ...xyz(to), at: to.at, continuous: false };
+    this.flight.set(pilot, sample);
+    if (!from) return;
+    const dt = (to.at - from.at) / 1000;
+    if (dt < 0.035 || dt > 0.35) return;
+    const vx = (to.x - from.x) / dt, vy = (to.y - from.y) / dt, vz = (to.z - from.z) / dt;
+    const speed = Math.hypot(vx, vy, vz);
+    if (speed > 22) return; // normal flight tops out at 16 m/s, plus wind and sample jitter
+    sample.continuous = true;
+    if (!from.continuous) return;
+
+    const rotor = 0.35;
+    let first = null, earliest = Infinity;
+    for (const b of this.balls) {
+      // Work in the moving envelope's frame so the sweep also catches a balloon
+      // drifting into a slow drone between the two position reports.
+      const x = vx - b.vx, y = vy - b.vy, z = vz - b.vz;
+      const relative = Math.hypot(x, y, z);
+      if (relative < 0.01) continue;
+      const dir = { x: x / relative, y: y / relative, z: z / relative };
+      const start = { x: from.x + b.vx * dt, y: from.y + b.vy * dt, z: from.z + b.vz * dt };
+      const entry = rayBalloon(start, dir, b, relative * dt, rotor);
+      const when = entry / relative;
+      if (when >= earliest) continue;
+      const { horizontal, vertical } = balloonRadii(b);
+      const nx = (start.x + dir.x * entry - b.x) / (horizontal + rotor) ** 2;
+      const ny = (start.y + dir.y * entry - b.y) / (vertical + rotor) ** 2;
+      const nz = (start.z + dir.z * entry - b.z) / (horizontal + rotor) ** 2;
+      const length = Math.hypot(nx, ny, nz);
+      if (!length) continue;
+      const closing = -(x * nx + y * ny + z * nz) / length;
+      if (closing <= 0) continue;
+      earliest = when;
+      first = { b, closing, nx: nx / length, ny: ny / length, nz: nz / length };
+    }
+    if (!first) return;
+    const { b, closing, nx, ny, nz } = first;
+    if (flight === 'boost' && speed >= 8 && closing >= 5) {
+      pop(b);
+      return;
+    }
+    const push = Math.min(4, closing * 0.55);
+    b.vx -= nx * push;
+    b.vy -= ny * push;
+    b.vz -= nz * push;
+    exciteSkin(b, push, ny);
   }
 
   pop(b, seats, tick, emit, attacker = -1) {

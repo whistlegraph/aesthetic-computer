@@ -1,4 +1,5 @@
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
+import { HOLD_MS } from './controller.mjs';
 
 const codes = new Map();
 export function joinCode(url, correction = ErrorCorrectLevel.M) {
@@ -378,4 +379,91 @@ export function wristRadar(model, snapshot, { at, ahead, right, seat = -1, time 
     tri([0, k * 1.3, -0.0008], [0, -k * 0.4, -0.0008], [-k, -k, -0.0008], 0xe8fff4);
   });
   return { under, eighths, marks, nearest };
+}
+
+// Short captions for the controls actually in use. Keys that do the same thing
+// share a row (e.g. W+D), while moving, looking and boosting can each stay lit.
+const KEY_CONTROLS = {
+  KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
+  Space: 'space', ShiftLeft: 'shift', ShiftRight: 'shift', ControlLeft: 'ctrl', CapsLock: 'caps',
+  KeyE: 'e', KeyF: 'f', KeyQ: 'q', KeyX: 'x', KeyZ: 'z', KeyV: 'v',
+  KeyB: 'b', KeyO: 'o', KeyP: 'p', KeyR: 'r', Tab: 'tab', Enter: 'enter',
+  Escape: 'esc', BracketLeft: '[', BracketRight: ']',
+};
+
+function controlAction(key, c) {
+  switch (key) {
+    case 'LS': case 'w': case 'a': case 's': case 'd':
+      return c.docked ? 'look' : c.rope ? 'climb / steer' : c.crown ? 'steer' : c.bike || c.drone ? 'fly' : 'move';
+    case 'left': case 'right': return c.docked ? 'cursor' : c.locked ? 'switch target' : 'look';
+    case 'RS': case 'up': case 'down': return c.docked || c.locked ? 'cursor' : 'look';
+    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.gun ? 'fire' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
+    case 'LT': case 'z': return 'zoom';
+    case 'RB': return c.docked ? 'leave screen' : 'auto-lock';
+    case 'caps': return 'auto-lock';
+    case 'A': return c.docked || c.panel ? 'push' : c.drone ? (c.locked ? 'orbit' : null) : c.bike ? 'up' : c.rope ? 'vault / release' : 'jump';
+    case 'space': return c.drone ? null : c.bike ? 'up' : c.rope ? 'vault / release' : 'jump';
+    case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
+      c.locked ? 'release' : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
+    case 'X': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item ? 'hold to drop' : !c.stage ? 'paint' : null;
+    case 'Y': case 'v': return 'camera';
+    case 'L3': return c.docked ? 'zoom' : c.drone ? (c.canTake ? 'take body' : null) : c.third ? 'camera distance' : 'sprint';
+    case 'BACK': return 'full screen';
+    case 'START': return 'wrist history';
+    case 'LB': case 'r': case 'tab': return !c.drone ? 'wrist' : null;
+    case 'D<': return c.docked || c.locked ? 'previous target' : c.bike || c.nearBike ? 'bike' : null;
+    case 'D>': return c.docked || c.locked ? 'next target' : 'wrist history';
+    case 'D^': case 'Dv': return c.car ? 'floor' : null;
+    case 'shift': case 'ctrl': return c.drone ? null : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
+    case 'b': return c.drone ? (c.peer ? 'warp to drone' : 'warp home') : c.bike || c.nearBike ? 'bike' : null;
+    case 'o': return c.drone && c.locked ? 'orbit' : null;
+    case 'p': return c.drone ? (c.canTake ? 'take body' : null) : 'drone';
+    case 'q': return !c.drone && c.item ? 'drop' : null;
+    case 'x': return !c.drone && !c.stage ? 'paint' : null;
+    case 'e': case 'f':
+      if (c.drone && key === 'e') return 'boost';
+      return c.docked ? 'leave screen' : c.screen ? 'enter screen' : c.drone ? 'full screen' :
+        c.gun ? 'fire' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
+    case 'enter': return c.docked || c.panel ? 'push' : !c.drone && c.gun ? 'fire' : null;
+    case '[': case ']': return c.locked || c.docked ? 'switch target' : null;
+    case 'esc': return c.docked ? 'leave screen' : c.locked ? 'release' : null;
+    default: return null;
+  }
+}
+
+export function heldControlHints(memory, now, input, controls, context) {
+  const scope = context && `${input}:${context.drone ? 'drone' : 'body'}:${context.layout || ''}`;
+  if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
+  if (!scope) return [];
+  const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);
+  for (const key of keys) {
+    const old = memory.controls.get(key);
+    if (old?.held) {
+      old.last = now;
+      if (old.long && now - old.since >= old.long[0]) old.action = old.long[1];
+      continue;
+    }
+    const action = controlAction(key, context);
+    if (!action) continue;
+    let long = null;
+    if (key === 'RB' && !context.docked) long = [180, 'target nearest'];
+    if (key === 'START') long = [HOLD_MS.leave, 'to prompt'];
+    if (key === 'Y' && (!context.drone || context.canTake)) long = [HOLD_MS.drone, context.drone ? 'take body' : 'become drone'];
+    memory.controls.set(key, { action, held: true, since: now, last: now, long });
+  }
+  const rows = new Map();
+  for (const [key, entry] of memory.controls) {
+    if (!keys.has(key)) {
+      if (entry.held) entry.last = now;
+      entry.held = false;
+      if (now - entry.last >= 850) { memory.controls.delete(key); continue; }
+    }
+    let row = rows.get(entry.action);
+    if (!row) { row = { action: entry.action, keys: [], held: false, last: entry.last }; rows.set(entry.action, row); }
+    row.keys.push({ key, held: entry.held });
+    row.held ||= entry.held;
+    row.last = Math.max(row.last, entry.last);
+  }
+  // Put sustained actions last: small displays trim older released taps first.
+  return [...rows.values()].sort((a, b) => Number(a.held) - Number(b.held) || a.last - b.last);
 }

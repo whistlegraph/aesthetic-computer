@@ -1,4 +1,4 @@
-import { direction, clamp } from './world.mjs';
+import { direction, clamp, droneSolidHit } from './world.mjs';
 import { PLANET } from './planet.mjs';
 // 🚁 The eye of someone looking on flies as a small drone does: it leans
 // into where it is asked to go and takes a moment to get there, and let go
@@ -11,6 +11,25 @@ const PUSH = 5, DRIFT = 2.2; // how quickly it takes up a speed asked for, and l
 const RIDE = 0.2, HEAVE = 0.35;
 export const REACH = 4000; // how far out over the land an eye may fly, metres from its room's middle
 export const CEILING = 50000; // over the top of the tallest tower there can be (tower.mjs TOP)
+// Arrive behind the other pilot facing the same way. Look to either side for
+// clearance if the space directly behind the peer is occupied.
+export function peerWarpPose(peer, obstacles, radius = 0.35) {
+  const occupied = p => obstacles.some(b => {
+    if (b.ball) return Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z) <= b.r + radius;
+    if (p.y < b.yMin - 0.12 || p.y > b.yMax + 0.12) return false;
+    if (b.round) return Math.hypot(p.x - (b.x || 0), p.z - (b.z || 0)) <= b.round + radius;
+    return p.x >= b.xMin - radius && p.x <= b.xMax + radius &&
+      p.z >= b.zMin - radius && p.z <= b.zMax + radius;
+  });
+  for (const offset of [180, 145, -145, 90, -90]) {
+    const away = direction(peer.yaw + offset);
+    const point = { x: peer.x + 1.6 * away.x, y: peer.y, z: peer.z + 1.6 * away.z };
+    if (!occupied(point) && !droneSolidHit(peer, point, obstacles, radius))
+      return { ...point, yaw: peer.yaw, pitch: peer.pitch ?? 0 };
+  }
+  return null;
+}
+
 // 🕳️ The land is no floor to it: it flies straight through into the hollow
 // planet (planet.mjs), down to just over the inside of the far side, and back
 // out the same way. `hollow` is false over a floor of the tower, which is only
