@@ -1159,8 +1159,8 @@ import IOKit.ps
 
     override func loadView() {
         let icon = NSImageView(frame: NSRect(x: 0, y: 0, width: 30, height: 20))
-        icon.image = NSApp.applicationIconImage
-        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.image = NSImage(named: "AgentMark")
+        icon.imageScaling = .scaleNone
         icon.toolTip = "Remote activity"
         icon.setAccessibilityElement(true)
         icon.setAccessibilityLabel("Remote activity in Aesthetic Computer")
