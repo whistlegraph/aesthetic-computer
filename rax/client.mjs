@@ -1724,10 +1724,11 @@ let combatHoldAt = null, combatHeld = false;
 const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
 function padTargetDistance(id) {
   const point = spotOf(id);
-  if (!player || !point || (combatRoom() && !/^(head|bot|zombie):/.test(id))) return null;
+  const eye = id.startsWith('eye:'); // (a drone: anywhere in the air near enough, as it is seen)
+  if (!player || !point || (combatRoom() && !eye && !/^(head|bot|zombie):/.test(id))) return null;
   const dx = point.x - player.x, dy = point.y - player.y, dz = point.z - player.z;
   const distance = Math.hypot(dx, dy, dz);
-  if (!distance || distance > 18 || Math.abs(dy) > 4) return null;
+  if (!distance || distance > (eye ? 30 : 18) || (!eye && Math.abs(dy) > 4)) return null;
   const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
   const slab = platformSlab();
   const obstruction = surfaceHit(player, dir, distance, solids().filter(o => o.id !== id),
