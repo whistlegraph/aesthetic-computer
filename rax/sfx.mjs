@@ -699,13 +699,18 @@ export class Sfx {
     radio.level.disconnect();
     radio.pan.disconnect();
   }
-  roomRadio(speaker, at, channel) {
+  roomRadio(speaker, at, channel, volume = 1) {
+    const gain = (speaker === 'tower' ? .62 : .42) * volume;
     this.radios ||= new Map();
     const old = this.radios.get(speaker);
     if (!at || !channel || !this.ready || old?.channel !== channel) this.stopRadio(speaker);
     if (!at || !channel || !this.ready) return;
     const existing = this.radios.get(speaker);
     if (existing) {
+      if (existing.volume !== volume) {
+        existing.level.gain.setTargetAtTime(gain, this.audio.currentTime, .02);
+        existing.volume = volume;
+      }
       existing.pan.setPosition(at.x, at.y, at.z);
       return;
     }
@@ -715,9 +720,9 @@ export class Sfx {
     Object.assign(pan, { channelCount: 1, channelCountMode: 'explicit', panningModel: 'HRTF',
       distanceModel: 'inverse', refDistance: speaker === 'tower' ? 3 : .7, rolloffFactor: 1.25 });
     pan.setPosition(at.x, at.y, at.z);
-    level.gain.value = speaker === 'tower' ? .62 : .42;
+    level.gain.value = gain;
     level.connect(pan).connect(this.monitor);
-    const radio = { channel, pan, level, abort: new AbortController(), sources: new Set(), playing: false };
+    const radio = { channel, pan, level, volume, abort: new AbortController(), sources: new Set(), playing: false };
     if (speaker === 'tower') {
       radio.meter = a.createAnalyser();
       radio.meter.fftSize = 2048; // (a window twice what is drawn: room to find where it crosses zero)

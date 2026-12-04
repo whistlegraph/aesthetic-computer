@@ -2,7 +2,7 @@
 // 📻 The radio tower's screen (panel.mjs), at the foot of the tower on the
 // stage: the wrist's stations (sfx.mjs wristStations), one key each, and
 // `off`. Point at a key and press it; the tower plays what is lit. The
-// choice is kept per browser (localStorage rax:tower-radio, client.mjs).
+// world keeps the choice for everyone who visits.
 // (2026-12-03, @jeffrey: "a little ac piece / screen there and a user can swap
 // stations … to r8dio etc. / the same station list on the wrist")
 const TOP = 16, KEY_H = 13, GAP = 2;

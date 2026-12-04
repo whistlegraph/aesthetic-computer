@@ -283,7 +283,7 @@ export class Match {
       else
         this.items.set(o.id, {
           muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, auto: !!o.auto, scatter: !!o.scatter,
-          id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
+          stageSlot: o.stageSlot, id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
           x: o.x, y: 0, z: o.z,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
         });

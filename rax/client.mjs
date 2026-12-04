@@ -238,9 +238,8 @@ const carPad = panels.mount({
     },
   },
 });
-// 📻 The radio tower's dial (pieces/tower-dial.mjs): a screen at the tower's foot on the stage with the wrist's stations on it. What it is set to is this page's own and kept (`rax:tower-radio`); RAX RADIO until changed.
+// The rooftop dial follows the world's saved station.
 let towerChannel = wristStations[0];
-try { const kept = localStorage.getItem('rax:tower-radio'); if (kept !== null) towerChannel = wristStations.find(s => s.id === kept) || null; } catch {}
 const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
   ...TOWER_DIAL, w: 0.6, h: 0.73, cols: 64, rows: 78, deep: 0.06, // (on its podium, leant back: world.mjs TOWER_DIAL, drawn by view.mjs)
@@ -255,8 +254,7 @@ const towerDialPanel = panels.mount({
         return sfx.radioRetry?.get('tower' + towerChannel.id) > performance.now() ? 'retrying' : 'tuning';
       },
       tune: (id) => {
-        towerChannel = wristStations.find(s => s.id === id) || null;
-        try { localStorage.setItem('rax:tower-radio', towerChannel?.id || ''); } catch {}
+        send({ type: 'tower-station', station: id ?? 'off', in: room });
         sfx.ringBack?.();
       },
     },
@@ -2392,6 +2390,8 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     const messageAt = performance.now();
     const data = JSON.parse(e.data);
+    if ((data.type === 'panels' || data.type === 'tower-station') && typeof data.towerStation === 'string')
+      towerChannel = wristStations.find(s => s.id === data.towerStation) || null;
     if (data.type === 'welcome') {
       debugClock = DEBUG_RATES.includes(data.simulationRate);
       setSimulationRate(debugClock ? data.simulationRate : 1, messageAt);
@@ -4418,7 +4418,11 @@ function subtitleNow() {
   }
   return null;
 }
-let radioChannel = null;
+let radioChannel = null, wristVolume = 100;
+try {
+  const kept = localStorage.getItem('rax:wrist-volume');
+  if (kept !== null && Number.isFinite(Number(kept))) wristVolume = clamp(Number(kept), 0, 100);
+} catch {}
 try { radioChannel = wristStations.find(s => s.id === localStorage.getItem('rax:wrist-radio')) || null; } catch {}
 function wristButtons() {
   if (!deckOut()) return [];
@@ -4447,6 +4451,8 @@ function wristMenuNow() {
     if (wristPage < last) rows.push({ id: 'next', label: 'next', x0: 0.05, x1: 0.92, y1: -0.09, y0: -0.43 });
   }
   if (tab === 'radio') {
+    rows.push({ id: 'volume-down', label: 'vol -', x0: .03, x1: .46, y0: -.36, y1: .07 },
+      { id: 'volume-up', label: 'vol +', x0: .49, x1: .92, y0: -.36, y1: .07 });
     for (const [i, station] of wristStations.entries()) {
       const x0 = i % 2 ? .03 : -.92, y1 = i < 2 ? .57 : .07;
       rows.push({ id: 'tune:' + station.id, label: station.label, selected: station === radioChannel,
@@ -4461,9 +4467,9 @@ function wristMenuNow() {
         selected: rate === simulationRate, x0, x1: x0 + 0.89, y1, y0: y1 - 0.43 });
     }
   }
-  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus, radioStatus: tab === 'radio' ? (!radioChannel ? 'off' :
-    (sfx.radios?.get('wrist')?.playing || (radioChannel === towerChannel && sfx.radios?.get('tower')?.playing)) ? radioChannel.label :
-    sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning') : '' });
+  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus, radioStatus: tab === 'radio' ? ((!radioChannel ? 'off' :
+    sfx.radios?.get('wrist')?.playing ? radioChannel.label :
+    sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning') + ' ' + wristVolume + '%') : '' });
   wristPointer(wristMenuPiece, 'move', wristCursor);
   return wristMenuPiece;
 }
@@ -4484,6 +4490,10 @@ function wristAction(id) {
   if (id === 'back' && replay?.held && !replay.whole) { stowDeck(); return true; }
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
   else if (hit.id === 'replay' && lastTape) { wristOut = false; replay = lastTape; replay.held = true; replay.autoClose = false; if (!replay.posted && accountExpected()) void saveReelTape(replay); }
+  else if (id === 'volume-up' || id === 'volume-down') {
+    wristVolume = clamp(wristVolume + (id === 'volume-up' ? 10 : -10), 0, 100);
+    try { localStorage.setItem('rax:wrist-volume', String(wristVolume)); } catch {}
+  }
   else if (id.startsWith('tune:')) {
     const station = wristStations.find(s => s.id === id.slice(5));
     if (!station) return false;
@@ -6024,7 +6034,7 @@ function step(now, xr) {
     const nearTower = listening && room === STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
-    sfx.roomRadio('wrist', wrist && !(nearTower && radioChannel === towerChannel) ? wrist : null, radioChannel);
+    sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
     tendCaptions();
     if (at) {
       const f = view.aimForward() || direction(yaw, pitch);

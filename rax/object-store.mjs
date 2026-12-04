@@ -40,6 +40,7 @@ export class ObjectStore {
     // While carried, a thing is listed in the room it is in and not at home;
     // what is written down never moves (carry, uncarry).
     this.carried = new Map();
+    this.stageSlots = [];
     // 🌐 A satellite's rooms as home keeps them (server.mjs, over the link): what is built there is home's.
     this.mirror = new Map();
   }
@@ -174,7 +175,7 @@ export class ObjectStore {
   }
   objects(room) {
     const here = (o) => { const c = this.carried.get(o.id); return !c || c.room === room; };
-    return this.stored(room).concat(rackFor(room)).filter(here) // (the lobby's house guns, armory.mjs)
+    return this.stored(room).concat(rackFor(room, this.stageSlots)).filter(here) // (the lobby's house guns, armory.mjs)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));
   }
   // 🎒 A held thing goes over a seam with whoever holds it: listed in `room`

@@ -1582,7 +1582,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       send(ws, { type: 'role', seat: member.seat, role: member.seat < 0 ? 'spectator' : 'player' });
       if (devRoom(key) && devRecent.length) send(ws, { type: 'dev-log', entries: devRecent });
       send(ws, { type: 'chalk', strokes: room.match.chalk });
-    send(ws, { type: 'panels', kept: kiosks.of(key) }); // 🧩 where the room's pieces stand
+    send(ws, { type: 'panels', kept: kiosks.of(key), towerStation: store.data.towerStation ?? 'ac' }); // 🧩 where the room's pieces stand
       sendPark(ws, key);
       sendTower(ws, key, member);
       send(ws, { type: 'arrival', yaw: position.yaw, pitch: position.pitch });
@@ -1734,7 +1734,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     if (devRoom(key) && devRecent.length)
       send(ws, { type: 'dev-log', entries: devRecent });
     send(ws, { type: 'chalk', strokes: room.match.chalk });
-      send(ws, { type: 'panels', kept: kiosks.of(key) }); // 🧩 where the room's pieces stand
+      send(ws, { type: 'panels', kept: kiosks.of(key), towerStation: store.data.towerStation ?? 'ac' }); // 🧩 where the room's pieces stand
     sendPark(ws, key);
     sendTower(ws, key, member);
     send(ws, room.match.snapshot());
@@ -1993,6 +1993,17 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (key !== 'lobby') return;
         if (data.type === 'notepat-watch') notepat.watch(ws);
         else if (member.seat >= 0) notepat.key(ws, data);
+        return;
+      }
+      if (data?.type === 'tower-station') {
+        if (key !== STAGE || member.seat < 0 || !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
+        const now = Date.now();
+        if (now - (member.tunedAt || 0) < 200) return;
+        member.tunedAt = now;
+        void store.transact(d => { d.towerStation = data.station; }).then(() => {
+          for (const client of rooms.get(STAGE)?.clients.keys() || [])
+            send(client, { type: 'tower-station', towerStation: store.data.towerStation });
+        }).catch(() => {});
         return;
       }
       if (data?.type === 'panel') {
@@ -2576,6 +2587,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (Date.now() - awaySwept > 5000) sweepAway();
       if (Date.now() - flightAt > 2000) keepFlights();
       for (const [key, room] of rooms) {
+        if (key === STAGE && store.stageSlots.length !== room.match.count) {
+          const count = room.match.count;
+          const held = new Set([...room.match.items.values()]
+            .filter(it => it.stageSlot != null && it.holder >= 0 && room.match.seats[it.holder]).map(it => it.stageSlot));
+          const slots = store.stageSlots.slice().sort((a, b) => Number(held.has(b)) - Number(held.has(a)) || a - b).slice(0, count);
+          for (let slot = 0; slots.length < count; slot++) if (!slots.includes(slot)) slots.push(slot);
+          store.stageSlots = slots;
+          builders.broadcast(key);
+        }
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.look && Date.now() - m.look.at < 3000)
           .map((m) => ({ eye: m.eye, x: m.look.x, y: m.look.y, z: m.look.z }));
