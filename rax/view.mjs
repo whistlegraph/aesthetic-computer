@@ -6728,7 +6728,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // Give each bitmap digit its native proportions and keep two clear columns after the slash.
         const slashWidth = smallWidth('/'), addressGap = 2;
         const digitWidth = addressRow ? smallWidth(pair.address) : 0;
-        const addressUnit = addressRow ? (metrics.size - 2 * unit) / (slashWidth + addressGap + digitWidth) : 0;
+        const addressColumns = slashWidth + addressGap + digitWidth;
+        const addressUnit = Math.max(1, Math.floor((metrics.size - 2 * unit) / addressColumns));
         const addressHeight = addressRow ? Math.ceil(8 * addressUnit) + 4 * unit : 0;
         const captionH = (firstRowH + (checkRow ? 10 : 0)) * unit + addressHeight;
         const captionW = brand ? brand.w * unit : smallWidth(caption) * unit;
@@ -6747,10 +6748,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
+            const captionTop = top - (fits ? metrics.size : 0);
+            const backing = model(({ quad }) => {
+              const x0 = -left, x1 = -(left + at.w), bottom = captionTop - captionH, z = .000004;
+              quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop, z], [x1, captionTop, z],
+                [0x22102f, 0x22102f, 0x203850, 0x203850]);
+            });
             const mesh = model(({ rect, small }) => {
               if (fits) drawQr(flip(rect), matrix, left + Math.floor((at.w - metrics.size) / 2), top, metrics);
-              const captionTop = top - (fits ? metrics.size : 0);
-              flip(rect)(left, captionTop - captionH, .000004, at.w, captionH, 0x29334a);
               const cx = left + at.w / 2, y = captionTop - 2 * unit;
               if (brand && label === caption) {
                 const paint = flip(rect), x0 = Math.round(cx - brand.w * unit / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
@@ -6765,11 +6770,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
               let rowY = y - firstRowH * unit;
               if (addressRow) {
                 rowY -= 2 * unit;
-                const addressLeft = cx - (metrics.size - 2 * unit) / 2;
+                const addressLeft = Math.round(at.x + (at.w - addressColumns * addressUnit) / 2) - W / 2;
                 const slashX = addressLeft + slashWidth * addressUnit / 2;
                 const digitsX = addressLeft + (slashWidth + addressGap + digitWidth / 2) * addressUnit;
                 for (const [word, x, ink] of [['/', slashX, 0xff83c6], [pair.address, digitsX, 0x80f4cf]]) {
-                  small(word, x, rowY - unit, .000002, addressUnit, 0x28333b);
+                  small(word, x + unit, rowY - unit, .000002, addressUnit, 0x151222);
                   small(word, x, rowY, 0, addressUnit, ink);
                 }
                 rowY -= addressHeight - 2 * unit;
@@ -6779,8 +6784,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 small(checkRow, cx, rowY, 0, unit, PAPER);
               }
             });
-            inviteMesh = { key, mesh };
+            inviteMesh = { key, backing, mesh };
           }
+          projector.overlay(inviteMesh.backing, W, H, true);
           projector.overlay(inviteMesh.mesh, W, H);
         }
       }
