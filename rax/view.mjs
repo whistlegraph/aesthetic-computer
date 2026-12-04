@@ -54,7 +54,7 @@ import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs'
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { trickHints, trickResult, backflipPose, flipTurn, TRICK_SHOWN_MS } from './trick-hud.mjs';
-import { wristRadar, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { wristRadar, RADAR, radarDetail, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { unifontLine } from './unifont.mjs';
@@ -1395,6 +1395,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   const RADAR_HOLD = [0.36, -0.2, -0.13]; // 📡 where the radar's face is held, from the eye: ahead, right and up, in metres
   let radarUp = 0, radarAt = null, radarNear = null; // 📡 the wrist radar: how far it is up, its face's pose this frame, and the nearest enemy's distance on it (metres, or null)
+  const radarKept = { detail: -1, at: -Infinity, made: null }; // 📡 the face as last made (wristRadar), its tier (hud.mjs radarDetail) and when
   let wornSpots = null, wornHitBox = null; // (👆 the worn watch's corners this frame, and the box a finger opens it in)
   // 📐 A pose (wrist.mjs's shape) turned to face along `n`, its middle at `at`.
   const poseAt = (at, n) => { const l = Math.hypot(n[0], n[1], n[2]) || 1, u = [n[0] / l, n[1] / l, n[2] / l]; return { x: at[0], y: at[1], z: at[2], on: [at[0] - u[0] * WRIST.proud, at[1] - u[1] * WRIST.proud, at[2] - u[2] * WRIST.proud], n: u, yaw: Math.atan2(-u[0], -u[2]), pitch: Math.atan2(u[1], Math.hypot(u[0], u[2])) }; };
@@ -8559,14 +8560,41 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌧️ Rain and snow, half-clear, over all the world and its smoke.
     for (const m of veiled) draw(m, 0, 0, 0);
     veiled.length = 0;
-    // 📡 The wrist radar's face, last of the world: its halo and its sweep are half-clear over the arm and the room (hud.mjs wristRadar). A screen, so the lens glazes it as a phosphor and its light spills round it (lens-host.mjs spill). An FF1 draws fewer sides and no outer halo.
+    // 📡 The wrist radar's face, last of the world (hud.mjs wristRadar). Its glass and glow are a screen in the world, so the lens glazes them as a phosphor and their light spills round them (lens-host.mjs spill); the halo is half-clear over the arm and the room. Its sharp marks are laid over the picture, where they are drawn at the screen's own pixels, not the world's coarser ones (2026-12-03, @jeffrey: "high rez the blip map on wrist"), at the face's place as the lens shows it. How finely the face is cut follows how wide it is on the screen. It is made again thirty times a second (fifteen on an FF1, cut coarsest, its blinks held under that).
     radarNear = null;
     if (radarAt && sharedMap && me) {
       const fw = projector.forward, rt = projector.right, fl = Math.hypot(fw[0], fw[2]) || 1, rl = Math.hypot(rt[0], rt[2]) || 1;
-      const { made, eighths, nearest } = wristRadar(model, sharedMap, { at: me, ahead: { x: fw[0] / fl, z: fw[2] / fl }, right: { x: rt[0] / rl, z: rt[2] / rl }, seat, time: now / 1000, seatColor,
-        tierOf: (kind) => ENEMIES[kind]?.tier || 'fodder', cheap: !!ff1Player, soft: projector.card });
-      eighths.forEach((e, t) => { if (e > 0) for (let v = 0; v < 3; v++) made[(t * 3 + v) * 6 + 3] += 2 * (e + 1); });
-      draw(screen(made), radarAt.x, radarAt.y, radarAt.z, radarAt.yaw, radarAt.pitch, radarAt.scale ?? 1);
+      const pose = radarAt, k = pose.scale ?? 1, cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw), cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch);
+      // (A place on the face, in the world: as projector.draw turns a model by yaw and pitch.)
+      const onFace = (x, y, z) => [pose.x + (cy * x + sy * sp * y + sy * cp * z) * k, pose.y + (cp * y - sp * z) * k, pose.z + (-sy * x + cy * sp * y + cy * cp * z) * k];
+      const mid = projector.project(...onFace(0, 0, 0), EYE_NEAR), rim = projector.project(...onFace(RADAR.r, 0, 0), EYE_NEAR);
+      const wide = mid && rim ? 2 * Math.hypot((rim.x - mid.x) * layoutWidth / 2, (rim.y - mid.y) * layoutHeight / 2) * (canvas.width / Math.max(1, layoutWidth)) : 0;
+      const detail = ff1Player ? 0 : radarDetail(wide, radarKept.detail);
+      if (!radarKept.made || detail !== radarKept.detail || now - radarKept.at >= 1000 / (ff1Player ? 15 : 30)) {
+        radarKept.made = wristRadar(model, sharedMap, { at: me, ahead: { x: fw[0] / fl, z: fw[2] / fl }, right: { x: rt[0] / rl, z: rt[2] / rl }, seat, time: now / 1000, seatColor,
+          tierOf: (kind) => ENEMIES[kind]?.tier || 'fodder', detail, cheap: !!ff1Player, soft: projector.card, blinkMost: ff1Player ? 7 : Infinity });
+        const { under, eighths } = radarKept.made;
+        eighths.forEach((e, t) => { if (e > 0) for (let v = 0; v < 3; v++) under[(t * 3 + v) * 6 + 3] += 2 * (e + 1); });
+        Object.assign(radarKept, { detail, at: now });
+      }
+      const { under, marks, nearest } = radarKept.made;
+      draw(screen(under), pose.x, pose.y, pose.z, pose.yaw, pose.pitch, k);
+      if (xr) draw(marks, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, k);
+      else {
+        // (Over the picture, behind the rest of the HUD: a triangle is let go whole if a corner of it is behind the eye.)
+        const laid = new Float32Array(marks.length);
+        let n = 0;
+        for (let t = 0; t < marks.length; t += 18) {
+          const from = n;
+          for (let v = t; v < t + 18; v += 6) {
+            const p = projector.project(...onFace(marks[v], marks[v + 1], marks[v + 2]), EYE_NEAR);
+            if (!p) { n = from; break; }
+            laid[n++] = -p.x * layoutWidth / 2; laid[n++] = p.y * layoutHeight / 2; laid[n++] = 0.002 + marks[v + 2];
+            laid[n++] = marks[v + 3]; laid[n++] = marks[v + 4]; laid[n++] = marks[v + 5];
+          }
+        }
+        if (n) projector.overlay(laid.subarray(0, n), layoutWidth, layoutHeight);
+      }
       radarNear = nearest;
     }
     // 🫧 The bubble's skin, from inside the planet: after all the world, so what lies beyond shows through it (lens-host.mjs).
