@@ -286,7 +286,9 @@ if test "$TARGET_BRANCH" != "main"
     end
 end
 
-if test "$LOCAL_BRANCH" = "$TARGET_BRANCH"
+# (ac-deploy names the commit in AC_DEPLOY_SHA after making its own check, which
+# lets a commit the hook just pushed go out past another session's newer one.)
+if test "$LOCAL_BRANCH" = "$TARGET_BRANCH"; and not string match -qr '^[a-f0-9]{40}$' -- "$AC_DEPLOY_SHA"
     set LOCAL_HEAD (git -C $REPO_ROOT rev-parse HEAD)
     # A behind checkout is safe: production uses origin's pushed commit below.
     # Refuse only local commits not preserved on the deployment branch.

@@ -4,8 +4,9 @@
 //
 //   ac-deploy                  deploy the knot's main to lith, then prove it
 //   ac-deploy --verify         only prove what production is serving
-//   ac-deploy --wait           follow the deploy a commit on main started in
-//                              the background (.githooks/post-commit), then
+//   ac-deploy --wait [sha]     return once production serves the commit (HEAD
+//                              by default) or a later one, which the deploy
+//                              .githooks/post-commit started carries; then
 //                              prove what production is serving
 //   ac-deploy aesel            release Aesel alone from the knot's main
 //   ac-deploy aesel --verify   only prove what Aesel release is served
@@ -553,41 +554,66 @@ rm -rf "$R"
 // This follows that log from the run in progress until its lock is gone, so
 // the caller gets the deploy's own words and then the verdict below. With no
 // deploy running there is nothing to follow and it goes straight to the proof.
+// `--wait [sha]`: return as soon as production serves this commit (HEAD by
+// default) or any later one, not when the background deploy loop has drained.
+// Stacked commits each return when the deploy that carries them lands.
 async function follow() {
   const lock = join(ROOT, ".git/auto-deploy.lock");
   const log = join(ROOT, ".git/auto-deploy.log");
+  const asked = process.argv.slice(process.argv.indexOf("--wait") + 1).find((a) => /^[0-9a-f]{7,40}$/.test(a));
+  const target = git("rev-parse", `${asked || "HEAD"}^{commit}`);
   const alive = () => {
     if (!existsSync(lock)) return false;
     try { process.kill(Number(readFileSync(join(lock, "pid"), "utf8")), 0); return true; }
     catch { return false; }
   };
-  if (!alive()) {
-    if (existsSync(lock)) say("·", "a deploy lock is here but its process is gone; the next deployable commit clears it");
-    else say("·", "no background deploy is running");
-    return;
-  }
-  const read = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
-  let seen = Math.max(0, read().lastIndexOf("\n=== "));
+  const known = (sha) => { try { git("cat-file", "-e", `${sha}^{commit}`); return true; } catch { return false; } };
+  const carries = (served) => {
+    if (!/^[0-9a-f]{40}$/.test(served)) return false;
+    if (served === target) return true;
+    if (!known(served)) { try { git("fetch", "-q", "origin", "main"); } catch {} }
+    try { git("merge-base", "--is-ancestor", target, served); return true; } catch { return false; }
+  };
+  const served = async () => {
+    try {
+      const r = await fetch(`${SITE}/.commit-ref?t=${Date.now()}`, { headers: { "cache-control": "no-cache" }, signal: AbortSignal.timeout(8000) });
+      return r.ok ? (await r.text()).trim() : "";
+    } catch { return ""; }
+  };
+  say("→", `waiting for production to serve ${target.slice(0, 10)} (or a later commit)`);
   const started = Date.now();
+  let said = "", gone = 0;
   for (;;) {
-    const text = read();
-    if (text.length > seen) { process.stdout.write(text.slice(seen)); seen = text.length; }
-    if (!alive()) break;
-    if (Date.now() - started > 20 * 60_000) fail("the background deploy is still running after 20 minutes — see .git/auto-deploy.log");
-    await new Promise((done) => setTimeout(done, 1000));
+    const now = await served();
+    if (carries(now)) {
+      say("✓", now === target ? `production serves ${target.slice(0, 10)} · ${elapsed()}` : `production serves ${now.slice(0, 10)}, which carries ${target.slice(0, 10)} · ${elapsed()}`);
+      return now;
+    }
+    const running = alive();
+    const line = running ? `deploy running · production at ${now.slice(0, 10) || "?"}` : "no deploy running";
+    if (line !== said) { say("·", line); said = line; }
+    // A deploy that ends without serving the commit: one more look, then say why.
+    if (!running && ++gone > 3) {
+      const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+      const run = text.slice(Math.max(0, text.lastIndexOf("\n=== "))).split("\n").filter((l) => /✕|⚠| x /.test(l)).slice(-4).join("\n");
+      fail(`production does not serve ${target.slice(0, 10)} and no deploy is running${run ? `:\n${run}` : ""} — run ac-deploy`);
+    }
+    if (Date.now() - started > 20 * 60_000) fail("still not served after 20 minutes — see .git/auto-deploy.log");
+    await new Promise((done) => setTimeout(done, 1500));
   }
-  const run = read().slice(Math.max(0, read().lastIndexOf("\n=== ")));
-  if (run.includes("⚠")) say("✕", "the background deploy reported trouble (above); checking what production serves anyway");
 }
 
 whoami();
-if (waiting) await follow();
+const followed = waiting ? await follow() : null;
 const pushMain = process.argv.includes("--push");
 if (pushMain && (!raxOnly || verifyOnly)) fail("--push is for ac-deploy rax --push");
 let sha, earlyVault = null;
 const fullDeploy = !verifyOnly && !raxOnly && !aeselOnly && !productsOnly;
 if (fullDeploy) openLithConnection();
-if (pushMain) {
+let hookPushed = false;
+if (followed) {
+  sha = followed;
+} else if (pushMain) {
   sha = git("rev-parse", "refs/heads/main");
 } else if (fullDeploy && /^[0-9a-f]{40}$/.test(process.env.AC_DEPLOY_PUSHED || "") &&
     git("rev-parse", "refs/remotes/origin/main") === process.env.AC_DEPLOY_PUSHED) {
@@ -595,6 +621,7 @@ if (pushMain) {
   // that is not a fast-forward is refused, and the push moved origin/main
   // here), so fetching it back would only repeat what the knot said (~1.5–2 s).
   sha = process.env.AC_DEPLOY_PUSHED;
+  hookPushed = true;
   earlyVault = cleanVault();
   say("✓", `knot main is ${sha.slice(0, 10)}, just pushed by the commit hook`);
 } else {
@@ -604,10 +631,6 @@ if (pushMain) {
   try { await fetching; } catch { fail("could not fetch main from the knot with this checkout's credentials"); }
   // (origin/main, not FETCH_HEAD: sessions share this checkout, and another's fetch rewrites FETCH_HEAD.)
   try { sha = git("rev-parse", "refs/remotes/origin/main"); } catch { fail("fetched the knot's main but cannot read origin/main"); }
-}
-if (waiting) {
-  const ahead = git("rev-list", "--count", "origin/main..main");
-  if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — they were not pushed, so they are not deployed`);
 }
 
 if (aeselOnly) {
@@ -652,7 +675,11 @@ if (productsOnly) {
 if (!verifyOnly) {
   process.env.AC_PRODUCTS_REVISION = await (earlyVault || cleanVault());
   const ahead = git("rev-list", "--count", "origin/main..main");
-  if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — push first; production only serves what the knot has`);
+  // The hook just pushed `sha`: a commit another session made since is its own
+  // to push, and does not stop this one (2026-12-03, a rax commit landed
+  // between a push and this check and the deploy was dropped).
+  if (ahead !== "0" && hookPushed) say("·", `local main has ${ahead} newer unpushed commit(s); deploying the pushed ${sha.slice(0, 10)} without them`);
+  else if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — push first; production only serves what the knot has`);
   say("→", `deploying ${sha.slice(0, 10)} to lith`);
   const run = spawnSync("fish", ["lith/deploy.fish"], { cwd: ROOT, stdio: "inherit", env: { ...process.env, DEPLOY_BRANCH: "main", AC_DEPLOY_SHA: sha } });
   if (run.status !== 0) fail(`lith/deploy.fish exited ${run.status}`);

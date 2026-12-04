@@ -1,0 +1,204 @@
+#!/usr/bin/env node
+// comswizzle — commit just your own work from a checkout other sessions are
+// also editing, then let the commit hook push and deploy it in the background.
+//
+//   comswizzle -m "message" path ...            the whole working copy of each path
+//   comswizzle -m "message" path:120 path:80-95 only the hunks (against HEAD)
+//                                                that touch those working-tree lines
+//   comswizzle ... --wait                        then wait until production serves it
+//   comswizzle ... --dry                         show what would be committed, commit nothing
+//
+// What it does for you:
+// - Builds the commit in a private index from HEAD, so nothing another session
+//   has staged or left half-edited goes in, and the shared index is not raced.
+// - Restamps `import … "x.mjs?v=<12 hex>"` cache-busts to the sha256 of the
+//   committed target, so a changed module is not served from a stale cache.
+// - Rebuilds the disk worker from the committed sources when one of them
+//   changed, so the deploy never stops on a stale worker bundle.
+// - Lands the commit with a compare-and-swap on main (another session's commit
+//   in between makes it rebuild on top, never overwrite), then runs the
+//   post-commit hook, which pushes and deploys, coalescing stacked commits.
+// - Returns as soon as the commit exists. `--wait` (or `ac-deploy --wait <sha>`
+//   later) returns when production serves it or a later commit.
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, statSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, symlinkSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, posix, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../..");
+const say = (mark, text) => console.log(`${mark} ${text}`);
+const fail = (text) => { console.error(`✕ ${text}`); process.exit(1); };
+
+const argv = process.argv.slice(2);
+let message = null, wait = false, dry = false;
+const picks = [];
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === "-m") message = argv[++i];
+  else if (a === "--wait") wait = true;
+  else if (a === "--dry") dry = true;
+  else if (a === "-h" || a === "--help") { console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 23).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(0); }
+  else picks.push(a);
+}
+if (!message) fail("give a message: -m \"…\"");
+if (!picks.length) fail("name the paths to commit (path, or path:line / path:from-to for just those hunks)");
+
+const index = join(mkdtempSync(join(tmpdir(), "comswizzle-")), "index");
+const env = { ...process.env, GIT_INDEX_FILE: index };
+const git = (args, opts = {}) => execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["pipe", "pipe", "pipe"], ...opts }).trim();
+const gitIx = (args, opts = {}) => git(args, { env, ...opts });
+const blob = (content) => git(["hash-object", "-w", "--stdin"], { input: content });
+const put = (path, content, mode = "100644") => gitIx(["update-index", "--add", "--cacheinfo", `${mode},${blob(content)},${path}`]);
+const indexed = (path) => { try { return execFileSync("git", ["-C", ROOT, "show", `:${path}`], { env, maxBuffer: 1 << 28 }); } catch { return null; } };
+const sha12 = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 12);
+
+// Paths are given from the repo root or from where comswizzle runs.
+const here = process.cwd();
+const rel = (p) => {
+  const abs = resolve(here, p);
+  return abs.startsWith(ROOT + "/") ? abs.slice(ROOT.length + 1) : p;
+};
+const parsed = picks.map((pick) => {
+  const m = pick.match(/^(.*?):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)$/);
+  const path = rel(m ? m[1] : pick);
+  const ranges = m ? m[2].split(",").map((r) => { const [a, b] = r.split("-").map(Number); return [a, b ?? a]; }) : null;
+  return { path, ranges };
+});
+
+// The hunks of `git diff HEAD -- path` whose new side touches a given line.
+function hunkPatch(path, ranges) {
+  const diff = git(["diff", "--no-color", "--no-ext-diff", "HEAD", "--", path]) + "\n";
+  if (!diff.trim()) fail(`${path} has no change against HEAD`);
+  const head = diff.slice(0, diff.indexOf("\n@@") + 1);
+  const hunks = diff.slice(head.length).split(/\n(?=@@ )/).map((h) => h.endsWith("\n") ? h : h + "\n");
+  const kept = hunks.filter((h) => {
+    const m = h.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+    if (!m) return false;
+    const from = Number(m[1]), to = from + Math.max(0, (m[2] === undefined ? 1 : Number(m[2])) - 1);
+    return ranges.some(([a, b]) => a <= to && b >= from);
+  });
+  if (!kept.length) fail(`no hunk of ${path} touches line(s) ${ranges.map((r) => r.join("-")).join(",")} — see git diff HEAD -- ${path}`);
+  return { patch: head + kept.join(""), count: kept.length, of: hunks.length };
+}
+
+// 🧩 Build the commit on top of `base` in the private index.
+function build(base) {
+  gitIx(["read-tree", base]);
+  const touched = [];
+  for (const { path, ranges } of parsed) {
+    if (!ranges) {
+      const abs = join(ROOT, path);
+      if (existsSync(abs)) put(path, readFileSync(abs), statSync(abs).mode & 0o111 ? "100755" : "100644");
+      else gitIx(["rm", "-q", "--cached", "--ignore-unmatch", "--", path]);
+      touched.push(path);
+      say("·", `${path} (whole file)`);
+    } else {
+      const { patch, count, of } = hunkPatch(path, ranges);
+      const run = spawnSync("git", ["-C", ROOT, "apply", "--cached", "--recount", "-"], { env, input: patch, encoding: "utf8" });
+      if (run.status !== 0) fail(`the chosen hunks of ${path} do not apply on ${base.slice(0, 10)}:\n${run.stderr.trim()}`);
+      touched.push(path);
+      say("·", `${path} (${count} of ${of} hunk${of === 1 ? "" : "s"})`);
+    }
+  }
+  restamp();
+  rebuildWorker(touched);
+}
+
+// 🔖 `?v=<12 hex>` stamps follow the committed target's content.
+function restamp() {
+  let found = "";
+  try { found = gitIx(["grep", "--cached", "-n", "-E", "\\.m?js\\?v=[0-9a-f]{12}[\"']", "--", "system/public"]); } catch { return; }
+  const files = [...new Set(found.split("\n").filter(Boolean).map((l) => l.split(":")[0]))];
+  for (const file of files) {
+    const text = indexed(file).toString("utf8");
+    const next = text.replace(/(["'])([^"'\s]+?\.m?js)\?v=([0-9a-f]{12})\1/g, (all, q, spec, stamp) => {
+      if (!spec.startsWith(".")) return all;
+      const target = posix.normalize(posix.join(posix.dirname(file), spec));
+      const content = indexed(target);
+      if (!content) return all;
+      const want = sha12(content);
+      if (want === stamp) return all;
+      say("🔖", `${file}: ${spec}?v=${stamp} → ${want}`);
+      // Keep the working copy's stamp in step too, touching nothing else of it.
+      const abs = join(ROOT, file);
+      if (!dry && existsSync(abs)) {
+        const work = readFileSync(abs, "utf8"), from = `${spec}?v=${stamp}`;
+        if (work.includes(from)) writeFileSync(abs, work.split(from).join(`${spec}?v=${want}`));
+      }
+      return `${q}${spec}?v=${want}${q}`;
+    });
+    if (next !== text) put(file, next, gitIx(["ls-files", "-s", "--", file]).split(" ")[0] || "100644");
+  }
+}
+
+// 🧱 The disk worker, built from the committed sources only.
+function rebuildWorker(touched) {
+  const manifestPath = "system/public/aesthetic.computer/lib/disk-worker-manifest.json";
+  const manifest = JSON.parse(indexed(manifestPath)?.toString("utf8") || "null");
+  if (!manifest) return;
+  const sources = manifest.sources.map((s) => `system/${s}`);
+  if (!touched.some((t) => sources.includes(t))) return;
+  const out = mkdtempSync(join(tmpdir(), "comswizzle-sys-"));
+  try {
+    gitIx(["checkout-index", "--prefix", `${out}/`, "--", ...sources, "system/scripts/build-disk-worker.mjs"]);
+    symlinkSync(join(ROOT, "system/node_modules"), join(out, "system/node_modules"));
+    say("→", "rebuilding the disk worker from the committed sources");
+    const run = spawnSync(process.execPath, [join(ROOT, "system/scripts/build-disk-worker.mjs")], { cwd: join(ROOT, "system"), env: { ...process.env, AC_DISK_WORKER_SYSTEM_DIR: join(out, "system") }, encoding: "utf8" });
+    if (run.status !== 0) fail(`disk worker build failed:\n${(run.stderr || run.stdout).trim().split("\n").slice(-8).join("\n")}`);
+    const lib = join(out, "system/public/aesthetic.computer/lib");
+    const built = JSON.parse(readFileSync(join(lib, "disk-worker-manifest.json"), "utf8"));
+    if (built.sourceSha256 === manifest.sourceSha256) return say("·", "disk worker already current");
+    const name = `system/public/aesthetic.computer/lib/${built.filename}`;
+    put(manifestPath, readFileSync(join(lib, "disk-worker-manifest.json")));
+    put(name, readFileSync(join(lib, built.filename)));
+    if (!dry) copyFileSync(join(lib, built.filename), join(ROOT, name));
+    say("🧱", `disk worker ${built.filename}`);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+}
+
+const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
+let base = git(["rev-parse", "HEAD"]), sha = null;
+for (let attempt = 0; attempt < 4 && !sha; attempt++) {
+  build(base);
+  const tree = gitIx(["write-tree"]);
+  if (tree === git(["rev-parse", `${base}^{tree}`])) fail("nothing to commit: those paths match HEAD");
+  if (dry) {
+    console.log(git(["diff", "--stat", base, tree]));
+    say("·", "dry run: nothing committed");
+    process.exit(0);
+  }
+  const commit = git(["commit-tree", tree, "-p", base, "-m", message]);
+  // Compare-and-swap: lands only if the branch is still where we built on.
+  const ok = spawnSync("git", ["-C", ROOT, "update-ref", "-m", `comswizzle: ${message.split("\n")[0]}`, `refs/heads/${branch}`, commit, base], { encoding: "utf8" });
+  if (ok.status === 0) sha = commit;
+  else { say("·", "another commit landed meanwhile; rebuilding on top of it"); base = git(["rev-parse", "HEAD"]); }
+}
+if (!sha) fail("main kept moving; try again");
+
+// The shared index still holds the old HEAD for these paths. Where nobody had
+// staged anything there, bring it up to the commit so they do not read as
+// staged reversals. Where someone had, theirs is left alone.
+const changed = git(["diff-tree", "--no-commit-id", "--name-only", "-r", sha]).split("\n").filter(Boolean);
+for (const path of changed) {
+  let staged = null, before = null, after = null;
+  try { staged = git(["rev-parse", `:${path}`]); } catch {}
+  try { before = git(["rev-parse", `${base}:${path}`]); } catch {}
+  try { after = git(["rev-parse", `${sha}:${path}`]); } catch {}
+  if (staged !== before) continue;
+  if (after) git(["update-index", "--add", "--cacheinfo", `${git(["ls-tree", sha, "--", path]).split(" ")[0]},${after},${path}`]);
+  else git(["update-index", "--force-remove", "--", path]);
+}
+rmSync(dirname(index), { recursive: true, force: true });
+say("✓", `${sha.slice(0, 10)} ${message.split("\n")[0].slice(0, 90)}`);
+
+// The usual post-commit work: push, deploy (in the background, coalesced).
+const hook = join(ROOT, ".githooks/post-commit");
+if (existsSync(hook)) spawnSync(hook, [], { cwd: ROOT, stdio: "inherit" });
+
+if (wait) {
+  const run = spawnSync(join(ROOT, "slab/bin/ac-deploy"), ["--wait", sha], { cwd: ROOT, stdio: "inherit" });
+  process.exit(run.status ?? 1);
+}

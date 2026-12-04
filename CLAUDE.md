@@ -149,6 +149,14 @@ Local-only commands (rarely needed): `ac-os build` (binary → initramfs → ker
   worktree or feature branch makes it verify an `origin/<branch>` that does not
   exist and exit 1. `npm run oskiewar:deploy` reports that only as
   `"detail": "fish exited 1"`.
+- **comswizzle** - compushloy for a checkout other sessions are editing too:
+  `comswizzle -m "msg" path path:LINE path:FROM-TO` commits only those
+  files, or only the hunks touching those lines, from a private index.
+  It restamps `?v=` import hashes and rebuilds the disk worker from the
+  committed sources, then lets the post-commit hook push and deploy in the
+  background and returns. Add `--wait`, or run `ac-deploy --wait <sha>`
+  later: it returns once production serves that commit or a later one, so
+  stacked commits never wait on each other. `--dry` shows the commit.
 - **sticky the X** - on a macOS host, run `node toolchain/macos/sticky.mjs` on X — translucent, larger-text Stickies note sized to fit and centered. See `toolchain/macos/README.md`.
 - **Slack files** - attach screenshots and files with the Slack MCP `files_upload` tool (channel `#name` or ID, optional `thread_ts`), added by `toolchain/mcp/slack-proxy.mjs`. CLI: `node toolchain/mcp/slack-upload.mjs --channel C… --file F [--thread TS]`.
 
