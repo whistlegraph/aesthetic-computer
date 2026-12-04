@@ -68,6 +68,13 @@ const assets = new Map([
   ['/radio-stream.mjs', ['../system/public/ac-radio/stream.mjs', 'application/javascript']],
   ['/precise.svg', ['../system/public/aesthetic.computer/cursors/precise.svg', 'image/svg+xml']],
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
+  // 🔗 For whoever finds rax.ac: search engines, link previews and models (meta/llms.txt). The preview art itself is on the assets CDN (index.html).
+  ['/robots.txt', ['meta/robots.txt', 'text/plain; charset=utf-8']],
+  ['/sitemap.xml', ['meta/sitemap.xml', 'application/xml']],
+  ['/llms.txt', ['meta/llms.txt', 'text/plain; charset=utf-8']],
+  ['/favicon.png', ['meta/favicon.png', 'image/png']],
+  ['/favicon.ico', ['meta/favicon.png', 'image/png']],
+  ['/apple-touch-icon.png', ['meta/apple-touch-icon.png', 'image/png']],
   ...[
     'pair',
     'pair-number',
@@ -959,7 +966,8 @@ export function createRaxServer({
     // 🗣️ (A clip is served by its name's shape, from the folder: the list read as the server started named only the clips of that moment, and a deploy that remade some lines left this process, which a page's change does not restart, refusing the new clips and failing on the old: 2026-11-29, the voice gone.)
     const asset = assets.get(/^\/~[a-z0-9:,-]{1,40}$/.test(decodeURIComponent(path)) ? '/' : path)
       || (/^\/voice\/clips\/[a-z0-9-]{1,80}\.mp3$/.test(path) ? [path.slice(1), 'audio/mpeg'] : undefined); // (a room's word, or a cube's: ~studio, ~1,0,-2, ~2:0,0,0)
-    if (req.method !== 'GET' || !asset) {
+    // (HEAD is answered as GET without its body: some link previewers ask that first.)
+    if (!['GET', 'HEAD'].includes(req.method) || !asset) {
       res.writeHead(404).end();
       return;
     }
@@ -979,7 +987,7 @@ export function createRaxServer({
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         })
-        .end(body);
+        .end(req.method === 'HEAD' ? undefined : body);
     } catch {
       res.writeHead(500).end('Asset unavailable');
     }

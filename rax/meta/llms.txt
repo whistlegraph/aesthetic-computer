@@ -1,0 +1,24 @@
+# rax
+
+> rax is a free multiplayer 3D world played in the web browser at https://rax.ac. It is made by Aesthetic Computer (https://aesthetic.computer). There is nothing to install.
+
+## What you do there
+
+- Hold the rooftop against waves of enemies with the other players who are there.
+- Ride the glass elevator up a tower. Every Aesthetic Computer handle has its own floor.
+- Build objects by asking an AI builder (Aesel), and play screens and instruments in the world.
+- Take a basement stair down to an inner sea, swim, and row a boat.
+- Visit as a guest drone, or sign in with an Aesthetic Computer handle to walk, fight and keep a floor.
+
+## How it plays
+
+- Laptop: WASD moves, the mouse aims, Space jumps, V switches first and third person.
+- Phone: tap to walk, hold to run, drag to look.
+- Game controller: supported.
+- Meta Quest: VR and mixed reality from Quest Browser.
+
+## Links
+
+- Play: https://rax.ac/
+- Also inside Aesthetic Computer: https://aesthetic.computer/rax
+- Aesthetic Computer: https://aesthetic.computer

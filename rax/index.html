@@ -2,7 +2,50 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>rax · aesthetic.computer</title>
+<title>rax · a multiplayer world in your browser</title>
+<!-- 🔗 How rax.ac reads when it is shared (iMessage, Slack, X, Discord), searched or read by a model. Preview art lives on the assets CDN, named by date: a link card is cached by its address, so new art gets a new name. -->
+<meta name="description" content="rax is a free multiplayer 3D world you play in the browser. Hold the rooftop against waves, ride the glass elevator up a tower where every handle has a floor, and build things by asking. No download: phone, laptop, controller or Quest.">
+<link rel="canonical" href="https://rax.ac/">
+<meta name="theme-color" content="#141720">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rax">
+<meta property="og:url" content="https://rax.ac/">
+<meta property="og:title" content="rax · a multiplayer world in your browser">
+<meta property="og:description" content="Hold the rooftop, ride the tower, build by asking. Free, no download.">
+<meta property="og:image" content="https://assets.aesthetic.computer/rax/og/rax-og-20261203.png">
+<meta property="og:image:secure_url" content="https://assets.aesthetic.computer/rax/og/rax-og-20261203.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Two players on the rax rooftop at night, beside the tower radio and a rack of guns, on a small curved planet.">
+<meta property="og:video" content="https://assets.aesthetic.computer/rax/og/rax-og-20261203.mp4">
+<meta property="og:video:secure_url" content="https://assets.aesthetic.computer/rax/og/rax-og-20261203.mp4">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="1200">
+<meta property="og:video:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="rax · a multiplayer world in your browser">
+<meta name="twitter:description" content="Hold the rooftop, ride the tower, build by asking. Free, no download.">
+<meta name="twitter:image" content="https://assets.aesthetic.computer/rax/og/rax-og-20261203.png">
+<meta name="twitter:image:alt" content="Two players on the rax rooftop at night, beside the tower radio and a rack of guns, on a small curved planet.">
+<meta name="apple-mobile-web-app-title" content="rax">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":["VideoGame","WebApplication"],
+ "name":"rax","url":"https://rax.ac/",
+ "description":"A free multiplayer 3D world played in the browser. Hold the rooftop against waves, ride the glass elevator up a tower where every handle has a floor, and build objects by asking an AI builder.",
+ "image":"https://assets.aesthetic.computer/rax/og/rax-og-20261203.png",
+ "genre":["Multiplayer","Sandbox","Shooter","Social"],
+ "playMode":["MultiPlayer","SinglePlayer"],
+ "gamePlatform":["Web browser","Meta Quest","iPhone","Android","Mac","Windows"],
+ "applicationCategory":"GameApplication","operatingSystem":"Any (web browser)",
+ "inLanguage":"en","isAccessibleForFree":true,
+ "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},
+ "trailer":{"@type":"VideoObject","name":"rax rooftop","description":"Players on the rax rooftop at night.","thumbnailUrl":"https://assets.aesthetic.computer/rax/og/rax-og-20261203.png","contentUrl":"https://assets.aesthetic.computer/rax/og/rax-og-20261203.mp4","uploadDate":"2026-12-03","duration":"PT12S"},
+ "publisher":{"@type":"Organization","name":"Aesthetic Computer","url":"https://aesthetic.computer"},
+ "isPartOf":{"@type":"WebSite","name":"Aesthetic Computer","url":"https://aesthetic.computer"}}
+</script>
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #141720; cursor: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none; overscroll-behavior: none; }
   @media (prefers-color-scheme: light) { html, body { background: #cfe3f5; } }
@@ -28,6 +71,17 @@
   iframe[data-rax-second-pad] { position: absolute; inset: 0 0 0 var(--rax-divider, 50%); width: calc(100% - var(--rax-divider, 50%)); height: 100%; border: 0; }
 </style>
 <canvas id="game" tabindex="0" aria-label="Rax world. On a headset, press Shift V for VR or Shift M for mixed reality. Click to capture the mouse. Press Enter to prompt Aesel. Enter submits, Escape cancels. WASD moves, mouse aims, Space jumps, V switches first and third person, Escape enables touch-style mouse controls. Select use [wasd] at bottom right to restore mouselook and the keymap or press Escape again to return to the prompt. On a controller, LB toggles the left wrist, RB focuses a target, A jumps, and the left trigger zooms. While focused on a screen, press left or right on the d-pad to cycle targets. On touch, tap to move, hold to run, and drag to look. Tap the upper-left rax label to return to the prompt."></canvas>
+<noscript><main style="position:relative;max-width:40rem;margin:2rem auto;padding:0 1rem;font:16px/1.5 system-ui,sans-serif;color:#cfd6e4">
+  <h1>rax</h1>
+  <p>rax is a free multiplayer 3D world that runs in the browser, made by <a href="https://aesthetic.computer">Aesthetic Computer</a>. Turn on JavaScript to play.</p>
+  <ul>
+    <li>Hold the rooftop against waves with whoever else is there.</li>
+    <li>Ride the glass elevator up a tower where every handle has its own floor.</li>
+    <li>Build objects by asking an AI builder, and play screens and instruments in the world.</li>
+    <li>Fly a drone as a guest, or sign in to walk, fight and keep a floor.</li>
+  </ul>
+  <p>Plays on a phone (touch), a laptop (keyboard and mouse), a game controller, or a Meta Quest in VR and mixed reality. Nothing to install.</p>
+</main></noscript>
 <script>
   // 🔑 Auth0 can only send a sign-in back to rax.ac/ (its one allowed address).
   // A phone signing in to pair, or a page that asked hi.aesthetic.computer
