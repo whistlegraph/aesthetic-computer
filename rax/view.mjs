@@ -1840,7 +1840,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
   const needleHeight = 4;
   const needleTip = STAGE_SPEAKER.y + .18 + needleHeight;
-  const towerRadio = model(({ box, small }) => {
+  const towerRadio = model(({ box }) => {
     const { y } = STAGE_SPEAKER;
     for (const side of [-1, 1]) {
       box(side * 1.12, y / 2, 0, .09, y, .09, 0x78839b, 0x4c5467, 0x8993a4);
@@ -1849,7 +1849,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     box(0, y, 0, .88, .55, .46, 0x59616f, 0x20242d, 0x393e4a);
     for (const side of [-1, 1]) for (let i = -2; i <= 2; i++)
       box(0, y + i * .075, side * .237, .71, .025, .014, 0x939eb4, 0x415062, 0x606d7f);
-    small('rax radio', 0, y + .44, -.24, .032, 0xffd485);
     box(0, needleTip - needleHeight / 2, 0, .065, needleHeight, .065, 0xffd485, 0xa87342, 0xc99352);
     for (let i = 0; i < 4; i++) box(0, y + .8 + .82 * i, 0, 1.14 - .25 * i, .034, .034, 0xbfc9dc, 0x667386, 0x909bae);
     box(0, .025, 0, 1.78, .05, 1.46, 0x18202b, 0x383e4b, 0x383e4b);

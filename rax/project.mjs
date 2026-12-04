@@ -479,15 +479,16 @@ export class Projector {
       let h = (Math.imul((ax * 4096) | 0, 73856093) ^ Math.imul((ay * 4096) | 0, 19349663) ^ Math.imul((z0 * 16) | 0, 83492791)) >>> 0;
       const roll = () => ((h = (Math.imul(h, 1664525) + 1013904223) >>> 0) / 4294967296);
       const area = Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2, zm = (z0 + z1 + z2) / 3;
-      if (roll() < g * (1.8 + area * 600)) { // its turn has come (all of them by a little past half way, and the large ones first: a face left whole among points is the large triangle this is rid of)
+      // A lost link should leave the room legible. Keep large faces as landmarks.
+      if (roll() < g * .14 / (1 + area * 45)) {
         const wide = this.sy ? this.sx / this.sy : 1, focal = this.sy || 1.2;
-        const dot = (z) => Math.max(0.0036, Math.min(0.028, 0.04 / Math.max(0.4, z))) * (1 - 0.4 * g);
+        const dot = (z) => Math.max(0.0018, Math.min(0.012, 0.025 / Math.max(0.4, z))) * (1 - 0.4 * g);
         // (How far a point has fallen on the screen: slow gravity from its own moment, over its distance.)
-        const fall = (own, z) => { const t = Math.max(0, g - 0.28 - 0.42 * own) * 5; return (1.6 * t * t * focal) / Math.max(0.5, z); };
+        const fall = (own, z) => { const t = Math.max(0, g - 0.28 - 0.42 * own) * 1.5; return (1.6 * t * t * focal) / Math.max(0.5, z); };
         const room = this.scene.maxTriangles * 0.72 - this.scene.triangleCount;
         const s0 = dot(zm), small = area < 3 * s0 * s0;
         if (!small && room < 64) return; // (no room left this frame for its points: it is gone, never drawn whole)
-        const n = small ? 0 : Math.min(160, room >> 1, Math.max(1, Math.round((area / (s0 * s0)) * 0.24 * (1 - 0.55 * g))));
+        const n = small ? 0 : Math.min(28, room >> 1, Math.max(1, Math.round((area / (s0 * s0)) * 0.24 * (1 - 0.55 * g))));
         this.dotting = true;
         if (!n) {
           // (A shape already as small as a point is one: it winks and falls whole.)

@@ -755,8 +755,8 @@ struct Layout { screen: vec4f, state: vec4f }
   let seam = splitInfo.screen.z;
   let count = splitInfo.screen.w;
   let phase = splitInfo.state.x;
-  let band = .024;
-  let sway = band * (.25 * sin(uv.y * 7. + phase) + .12 * sin(uv.y * 13. - phase * .7));
+  let band = .044;
+  let sway = band * (.32 * sin(uv.y * 5. + phase) + .12 * sin(uv.y * 11. - phase * .7));
   let columns = count > 1.;
   let rightWidth = 1. - seam;
   let w1 = select(1., seam, columns);
