@@ -1718,6 +1718,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     box(0, 0, 0, 0.16, 0.16, 0.32, 0xffff00, INK, PAPER),
   );
   const railBeam = model(({ box }) => box(0, 0, 0.5, 0.025, 0.025, 1, 0x41f8f9, 0x41f8f9, 0x92ffff));
+  // ⚡ A rail's trail as Quake's (2026-12-03, @jeffrey: "fire a quake3 like railgun"): a white-hot core a metre at a time, and round it a spiral of cyan sparks that hangs in the air, opens out and dies away.
+  const railCore = model(({ box }) => box(0, 0, 0.5, 0.035, 0.035, 1.02, 0xeaffff, 0xeaffff, 0xffffff));
+  const railSpark = model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, 0x41f8f9, 0x2bd8e0, 0x92ffff));
+  const railTrails = []; // { from, to, at }
+  const RAIL_CORE_MS = 450, RAIL_TRAIL_MS = 1600;
   const tracer = model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, 0xffffff, 0xffe066, 0xffffff));
   // Trail dots from bright to dim.
   const trailModels = [1, 0.75, 0.5, 0.32].map((k) => {
@@ -5106,11 +5111,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Rounds: carried forward from the last update by their velocity, with a
     // trail of where they have been (bends at every ricochet) fading behind.
     const live = new Set();
-    for (const f of shotFlashes) {
-      if (!f.beam || now - f.at > 140) continue;
-      const dx = f.beam.x - f.x, dy = f.beam.y - f.y, dz = f.beam.z - f.z;
-      const length = Math.hypot(dx, dy, dz);
-      if (length > 0.001) draw(railBeam, f.x, f.y, f.z, Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length, 0, false);
+    for (const f of shotFlashes) if (f.beam && Number.isFinite(f.x) && !railTrails.some((t) => t.key === f.at)) railTrails.push({ key: f.at, at: now - Math.max(0, performance.now() - f.at), from: { x: f.x, y: f.y, z: f.z }, to: f.beam });
+    for (let i = railTrails.length - 1; i >= 0; i--) if (now - railTrails[i].at > RAIL_TRAIL_MS) railTrails.splice(i, 1);
+    for (const t of railTrails) {
+      const age = now - t.at, dx = t.to.x - t.from.x, dy = t.to.y - t.from.y, dz = t.to.z - t.from.z, length = Math.hypot(dx, dy, dz);
+      if (length < 0.05) continue;
+      const d = [dx / length, dy / length, dz / length], yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, Math.hypot(dx, dz));
+      // (The core: whole for its first instant, then breaking up from the gun outward as it goes.)
+      if (age < RAIL_CORE_MS) {
+        const gone = Math.max(0, (age - RAIL_CORE_MS * .4) / (RAIL_CORE_MS * .6));
+        for (let m = Math.floor(gone * length); m < length; m++) draw(railCore, t.from.x + d[0] * m, t.from.y + d[1] * m, t.from.z + d[2] * m, yaw, pitch, Math.min(1, length - m), 0, false);
+      }
+      // (The spiral: a spark every few centimetres turning round the line, opening out and shrinking as it dies; fewer sparks on an FF1.)
+      const k = age / RAIL_TRAIL_MS, size = 1 - k * k, open = 0.1 + 0.22 * Math.sqrt(k);
+      if (size < 0.05) continue;
+      let u = [d[2], 0, -d[0]], ul = Math.hypot(...u);
+      if (ul < 1e-4) { u = [1, 0, 0]; ul = 1; }
+      u = u.map((v) => v / ul);
+      const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+      const step = ff1Player ? 0.5 : 0.22, reach = Math.min(length, 48);
+      for (let m = 0.4; m < reach; m += step) {
+        const a = m * 2.6, c = Math.cos(a) * open, sn = Math.sin(a) * open;
+        draw(railSpark, t.from.x + d[0] * m + u[0] * c + v[0] * sn, t.from.y + d[1] * m + u[1] * c + v[1] * sn + k * 0.25, t.from.z + d[2] * m + u[2] * c + v[2] * sn, a, 0, size, 0, false);
+      }
     }
     for (const b of bullets) {
       live.add(b.id);
