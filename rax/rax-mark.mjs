@@ -10,10 +10,10 @@
 //
 // raxMark() gives the pixels (for the game's HUD, view.mjs); raxMarkSVG() a
 // crisp <svg> whose every colour is a CSS variable, defaults as fallbacks:
-//   --rax-ink paints the whole mark one colour (mono, for AC embeds);
-//   --rax-r, --rax-a, --rax-dot a whole letter (or ".ac");
-//   --rax-x, --rax-y, --rax-z an axis; --rax-r-b0 … one palette slot;
-//   --rax-shadow the drop shadow (transparent for none).
+//   --raxmark-ink paints the whole mark one colour (mono, for AC embeds);
+//   --raxmark-r, --raxmark-a, --raxmark-dot a whole letter (or ".ac");
+//   --raxmark-x, --raxmark-y, --raxmark-z an axis; --raxmark-r-b0 … one palette slot;
+//   --raxmark-shadow the drop shadow (transparent for none).
 
 // Each glyph is a cell 6 wide on a 10-row body; lowercase sits on its baseline.
 const GLYPHS = {
@@ -127,24 +127,29 @@ export function raxMark({ word = 'raX', suffix = '', seed = 5, glitch = 0.3, gap
 
 // The CSS for raxMarkSVG's classes: each colour a variable, its default the fallback.
 export function raxMarkCSS(shadow = '#000') {
-  const fill = (name, group, value) => `fill:var(--rax-${name},var(--rax-${group},var(--rax-ink,${value})))`;
+  const fill = (name, group, value) => `fill:var(--raxmark-${name},var(--raxmark-${group},var(--raxmark-ink,${value})))`;
   const rules = [];
   for (const [role, palette] of Object.entries(PALETTES)) {
     palette.base.forEach((c, i) => rules.push(`.rax-${role}b${i}{${fill(`${role}-b${i}`, role, c)}}`));
     (palette.accent || []).forEach((c, i) => rules.push(`.rax-${role}c${i}{${fill(`${role}-c${i}`, role, c)}}`));
   }
   for (const [axis, c] of Object.entries(AXES)) rules.push(`.rax-${axis}{${fill(axis, axis, c)}}`);
-  rules.push(`.rax-s{fill:var(--rax-shadow,${shadow})}`);
+  rules.push(`.rax-s{fill:var(--raxmark-shadow,${shadow})}`);
   return rules.join('');
 }
 
-// A crisp <svg> of the mark, `unit` CSS pixels to a mark pixel.
-export function raxMarkSVG({ unit = 4, label = 'rax', shadow = '#000', ...options } = {}) {
+// A crisp <svg> of the mark, `unit` CSS pixels to a mark pixel; or with `em`,
+// sized in ems so a mark pixel is a pixel of the Pixel face at the font size
+// around it (sixteen to the em), its foot on the baseline.
+export function raxMarkSVG({ unit = 4, em = false, label = 'rax', shadow = '#000', ...options } = {}) {
   const mark = raxMark({ ...options, shadow: !!shadow });
+  const size = em
+    ? `width:${mark.w / 16}em;height:${mark.h / 16}em;vertical-align:-${(mark.h - 10) / 16}em`
+    : `width:${mark.w * unit}px;height:${mark.h * unit}px`;
   const rect = (x, y, cls) => `<rect class="${cls}" x="${x}" y="${y}" width="1" height="1"/>`;
   const shade = shadow ? mark.pixels.map(p => rect(p.x + 1, p.y + 1, 'rax-s')).join('') : '';
   const face = mark.pixels.map(p => rect(p.x, p.y, 'rax-' + p.role + (p.slot || ''))).join('');
   return `<svg class="rax-mark" viewBox="0 0 ${mark.w} ${mark.h}" width="${mark.w * unit}" height="${mark.h * unit}" ` +
-    `style="width:${mark.w * unit}px;height:${mark.h * unit}px" shape-rendering="crispEdges" role="img" aria-label="${label}">` +
+    `style="${size}" shape-rendering="crispEdges" role="img" aria-label="${label}">` +
     `<style>${raxMarkCSS(shadow || 'transparent')}</style>${shade}${face}</svg>`;
 }
