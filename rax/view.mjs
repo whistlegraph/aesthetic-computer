@@ -2445,12 +2445,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pixelScale = p;
       return;
     }
+    // 🧱 Whole screen pixels to a grid pixel (2026-12-03, @jeffrey: "make sure the ui scaling can't do fractional pixels … in the hud … that'd be ugly"):
+    // the canvas is sized to a whole number of the screen's own pixels per grid pixel and runs a little past the far edges, never stretched by a fraction.
+    canvas.style.width = canvas.style.height = '';
     const width = Math.max(1, canvas.clientWidth),
-      height = Math.max(1, canvas.clientHeight);
+      height = Math.max(1, canvas.clientHeight),
+      dpr = devicePixelRatio || 1;
     // (Standing alone, a controller's L4 and R4 make it chunkier or sharper: setDensity below.)
-    const scale = Math.max(0.5, softwareScale(width, height), Math.min(8, acDensity()));
-    resizeGrid(Math.ceil(width / scale), Math.ceil(height / scale), width);
-    aspect = width / height;
+    const asked = Math.max(0.5, softwareScale(width, height), Math.min(8, acDensity()));
+    const screenPixels = Math.max(1, Math.round(asked * dpr)), scale = screenPixels / dpr;
+    const cols = Math.ceil(width / scale), rows = Math.ceil(height / scale);
+    canvas.style.width = `${cols * scale}px`;
+    canvas.style.height = `${rows * scale}px`;
+    resizeGrid(cols, rows, cols * scale);
+    aspect = cols / rows;
     pixelScale = scale;
   }
   const observer = new ResizeObserver(resize);
@@ -6137,14 +6145,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         statusCanvas.setAttribute('role', 'img');
         document.body.append(statusCanvas);
       }
-      const scale = canvas.clientWidth > 16 ? layoutWidth / canvas.clientWidth : .5;
-      const width = Math.round(innerWidth * scale);
+      const scale = canvas.clientWidth > 16 ? layoutWidth / canvas.getBoundingClientRect().width : .5;
+      const width = Math.ceil(innerWidth * scale);
       // 📐 (On the HUD's own margins, 2026-12-03, @jeffrey: "uniform margining please!": its line on the corner label's and the QR's top, its right end a margin short of the QR.)
       const drop = Math.max(0, Math.round(hud.safeY) - 3), right = Math.round(hud.safeX + (qrShownLast ? qrShownLast + 6 : 0)); // (as near the QR as its own parts stand to each other)
       const height = (width < clockFace.wide + 125 ? 28 : 16) + drop;
       if (statusCanvas.width !== width) statusCanvas.width = width;
       if (statusCanvas.height !== height) statusCanvas.height = height;
       statusCanvas.style.height = (height / scale) + 'px';
+      statusCanvas.style.width = (width / scale) + 'px'; // (🧱 whole screen pixels to its pixels, as the world's canvas)
       window.raxStatusHeight = height / scale;
       const ctx = statusCanvas.getContext('2d');
       ctx.clearRect(0, 0, width, height);
