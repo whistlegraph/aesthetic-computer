@@ -3397,6 +3397,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const stageLabel = (deploySteps[deployPhase - 1] || 'deploying') + timer;
       const line = [
         ...(deployPhase ? [{ stage: deployPhase, label: stageLabel, w: Math.max(47, smallWidth(stageLabel) + 4), gap: 6 }] : version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
+        // 🎮 The pad in the hand and its charge, up here with the machine's own (2026-12-03, @jeffrey: "the xbox controller icon and percentage should be in top bar").
+        ...(padSaid && input === 'pad' ? (() => { const art = padArt(padSaid.id, padSaid.layout, held.pad || []), b = padSaid.battery; return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
@@ -5252,10 +5254,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : input === 'touch'
         ? (focusObject ? [[{ text: named(focusObject), color: THEME.verb }]] : [])
         : [
-              // 🎮 The pad in the hand, over its controls: a drawing of it (pad-art.mjs, its held buttons lit) and, just after it is first touched, its name.
-              ...(padSaid && input === 'pad'
-                ? [[{ art: padArt(padSaid.id, padSaid.layout, held.pad || []) }, ...(Number.isFinite(padSaid.battery) ? [{ text: padSaid.battery + '%', color: padSaid.battery <= 20 ? 0xff6b6b : 0xa4dba7 }] : []), ...(padSaid.text ? [{ text: padSaid.text, color: 0x8fd3ff }] : [])]]
-                : []),
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
               // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
@@ -6087,6 +6085,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
               i < part.stage - 1 ? 0x75d3a9 : i === part.stage - 1 ? active : 0x49414f);
           });
           pen += (part.w + part.gap) * unit;
+        } else if (part.art) {
+          // 🎮 The pad in the hand, drawn (pad-art.mjs), its rows hung from the line's top.
+          part.art.rows.forEach((row, r) => [...row].forEach((ch, c) => {
+            const color = part.art.ink[ch];
+            if (color === undefined) return;
+            rect(pen + (c + 1) * unit, top - (r + 1) * unit, 0.000002, unit, unit, INK);
+            rect(pen + c * unit, top - r * unit, 0, unit, unit, color);
+          }));
+          pen += (part.w + part.gap) * unit;
         } else if (part.badge) {
           // 🏷️ The build as a badge, as the prompt has it (prompt.mjs commitBtn, 2026-11-30, @jeffrey: "color the version string the same way … the nice badgy coloring"): a dark slip, and the hash's letters in a hue taken from its own first six hex digits, a bright sheen sweeping across them.
           const v = part.badge, hex = v.replace(/[^0-9a-f]/gi, '').padEnd(6, '8').slice(0, 6), rgb0 = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)), most = Math.max(...rgb0, 1);
@@ -6415,7 +6422,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const U = hud.unit, age = Math.max(0, 1 - (trickNotice.until - now) / TRICK_SHOWN_MS); // 0 when done, 1 when gone
       const line = ywftLine(completedTrick.toUpperCase());
       const punch = 1 + 0.6 * Math.max(0, 1 - age * 6), fit = Math.max(1, Math.floor((W * 0.7) / (line.width + 2)));
-      const s = Math.max(1, Math.min(fit, Math.round(2 * U * punch)));
+      const s = Math.max(1, Math.min(fit, Math.round(U * punch))); // (the countdown's own size: 2026-12-03, @jeffrey: "shouldnt be huge … just basic and fun like when numbers count down")
       const lift = Math.round(age > 0.7 ? (age - 0.7) / 0.3 * 10 * U : 0);
       const fade = age > 0.75 ? (age - 0.75) / 0.25 : 0;
       const foot = Math.round(H * 0.12) + lift, left = -Math.round((line.width * s) / 2);
