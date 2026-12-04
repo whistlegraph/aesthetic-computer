@@ -370,3 +370,23 @@ test('a railgun pulse ends a head the server has not yet stood among the zombies
   m.stepHeads();
   assert.ok(!m.heads.some(h => h.id === 78));
 });
+
+test('an empty gun thrown at a head ends it, though the server stands the heads among the zombies only late in a step', () => {
+  const m = new Match(), seat = m.join(), s = m.seats[seat];
+  const gun = rackFor('origin').find(g => !g.rail);
+  m.setObjects([gun]);
+  const it = m.items.get(gun.id);
+  Object.assign(it, { holder: seat, ammo: 0 });
+  m.nearOpponent = true;
+  m.waves = true;
+  Object.assign(s.player, { x: 0, z: 0, yaw: 0, pitch: 0 });
+  m.heads = [{ id: 79, x: 0, y: 1.3, z: 3, r: 0.45, kind: 'head', stage: 0, head: true, vx: 0, vy: 0, vz: 0, speed: 0, pace: 0 }];
+  m.useItem(s, { use: true });
+  assert.ok(it.spent);
+  for (let k = 0; k < 30 && !m.events.some(e => e.type === 'headpop'); k++) {
+    m.zombies = []; // (server.mjs: room.match.zombies = horde.inRoom(key), before every step)
+    for (const h of m.heads) Object.assign(h, { x: 0, y: 1.3, z: 3 });
+    m.step();
+  }
+  assert.ok(m.events.some(e => e.type === 'headpop'));
+});

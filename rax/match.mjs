@@ -1129,6 +1129,7 @@ export class Match {
     for (const d of this.drones) stepDrone(d, this.tick);
     for (const s of shots) this.shoot(s);
     if (this.phase === 'playing' || this.phase === 'waiting') {
+      if (this.waves) this.aimHeads(); // (🔫 the heads stood among the zombies before what flies is moved: a thrown gun or a rocket met none, the room's zombies being the horde's walkers until here; 2026-12-03, @jeffrey: "does throwing guns actually hurt enemies")
       this.stepRockets();
       this.stepItems();
       if (this.waves) this.aimHeads();
