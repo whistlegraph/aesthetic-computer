@@ -1653,11 +1653,10 @@ DistroKid has a "request Spotify for Artists" shortcut for new artists.
 
 ---
 
-## Special Sign — MASTERING · master locked
+## Special Sign — RELEASED
 
-- **Status (2026-07-24):** the release master and cover are locked; distribution
-  has not been submitted. Durable package:
-  `pop/nullabye/release/special-sign/`.
+- @jeffrey confirmed the prior release on 2026-12-03. The master and cover
+  were locked on 2026-07-24. [Release package](nullabye/release/special-sign/)
 - **Artist / body:** Aesthetic Dot Computer · *pixsies*.
 - **Master:** `special-sign-MASTER.wav` — 1:41.375, 48 kHz/24-bit stereo,
   −15.0 LUFS integrated, 7.1 LU range, −1.7 dBFS true peak. The accepted
@@ -1698,8 +1697,6 @@ DistroKid has a "request Spotify for Artists" shortcut for new artists.
   spatial field, one sub, kick, clap, hats, and one C-major trance voice.
   Review WAV/MP3 and the full receipt live under
   `out/review/variants/special-sign-720/`; the release master remains untouched.
-- **Next:** submit the locked WAV + cover to distribution, then add platform and
-  CDN links here. This external publication step is deliberately still open.
 
 ---
 
