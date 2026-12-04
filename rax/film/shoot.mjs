@@ -166,6 +166,10 @@ export function director(film, set) {
     fade: async (to, seconds = 0.4) => { set.tell({ op: 'fade', to, seconds }); await sleep(seconds * 1000); },
     async card(title, sub = '', seconds = 2.5) { set.tell({ op: 'card', title, sub, seconds }); await sleep(seconds * 1000); },
     caption: (text, seconds = 0) => set.tell({ op: 'caption', text, seconds }),
+    // 🌦️ The sky from now on, in place of Los Angeles's: { rain, snow, cloud (0–1), wind, gust (m/s), from (bearing) }. Call again to change it mid-take.
+    weather: (w) => set.tell({ op: 'weather', weather: w }),
+    // 🏷️ Names over heads and bikes: tags(false) takes them off.
+    tags: (on = true) => set.tell({ op: 'tags', on }),
     counter: (from, to, { seconds = 1.6, label = '', hold = 1.5 } = {}) => set.tell({ op: 'counter', from, to, seconds, label, hold }),
     async roll() {
       const rolling = set.heard((d) => d.op === 'rolling', 5000, 'roll');
@@ -189,7 +193,7 @@ const transcode = (webm, mp4, fps) => new Promise((ok, fail) => {
 // headless Linux Chrome has no GPU. `cache` is a directory of what the page
 // would fetch from aesthetic.computer (index.json: { url: file }), for a box
 // that cannot reach it; anything else from there is left unanswered.
-async function cameraPage(url, { size = [1280, 720], cache = null, record = null, log }) {
+async function cameraPage(url, { size = [1280, 720], cache = null, record = null, hour = null, log }) {
   const { chromium } = await import('playwright');
   const linux = process.platform === 'linux';
   const browser = await chromium.launch({ channel: 'chrome', headless: false,
@@ -197,6 +201,12 @@ async function cameraPage(url, { size = [1280, 720], cache = null, record = null
       ...(linux ? ['--enable-gpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] : [])] });
   const page = await browser.newPage({ viewport: { width: size[0], height: size[1] } });
   page.on('pageerror', (e) => log(`camera page error: ${e.message}`));
+  // 🌞 A film's `hour` (0–24, Los Angeles, as sky.mjs keeps it): the page's clock is moved on to that hour today, so a take shot at night can be lit by day. Only the page's Date.now moves; frames and physics keep their own time.
+  if (hour != null) {
+    const la = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date()).map((p) => [p.type, Number(p.value)]));
+    const shift = ((((hour - la.hour - la.minute / 60) % 24) + 24) % 24) * 3600000;
+    await page.addInitScript((shift) => { const now = Date.now.bind(Date); Date.now = () => now() + shift; }, shift);
+  }
   if (cache) {
     const plain = (url) => { try { return decodeURI(url); } catch { return url; } }; // (a browser sends `|` as %7C)
     const index = Object.fromEntries(Object.entries(JSON.parse(await readFile(join(cache, 'index.json'), 'utf8'))).map(([url, file]) => [plain(url), file]));
@@ -245,7 +255,7 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
     log(`camera page → ${url}`);
     // A window of its own, so the page is in front and drawing.
     if (open) spawn('open', ['-na', 'Google Chrome', '--args', '--new-window', url], { stdio: 'ignore', detached: true }).unref();
-    if (chrome) d.browser = await cameraPage(url, { size: film.size, cache, log, record: record ? join(set.out, `${set.take}.raxrec`) : null });
+    if (chrome) d.browser = await cameraPage(url, { size: film.size, hour: film.hour ?? null, cache, log, record: record ? join(set.out, `${set.take}.raxrec`) : null });
     // 🎞️ Record from the roll to the wrap, as the picture is.
     if (d.browser?.record) { const roll = d.roll; d.roll = async () => { await roll(); await d.browser.record.start(); }; }
     const end = Date.now() + 120000;

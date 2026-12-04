@@ -26,7 +26,7 @@ const shadowed = (ctx, s, cx, top, unit, color) => {
 
 // `world()` answers { room, players, members } as the client has them now;
 // `travel(room)` moves the watcher to another room.
-export function stage({ canvas, world, travel }) {
+export function stage({ canvas, world, travel, weather }) {
   let shot = null, shotAt = 0, last = null, lastFrame = performance.now();
   let fade = { from: 0, to: 0, at: 0, seconds: 0 }; // black over the picture, 0 … 1
   let card = null, caption = null, counter = null;
@@ -53,6 +53,8 @@ export function stage({ canvas, world, travel }) {
   };
   socket.addEventListener('message', async (event) => {
     const d = JSON.parse(event.data), now = performance.now();
+    if (d.op === 'weather') weather?.(d.weather); // 🌦️ the sky the director asks for: { rain, snow, cloud, wind, gust, from } (weather.mjs)
+    if (d.op === 'tags') globalThis.raxBareTags = !d.on; // names over heads and bikes, on or off
     if (d.op === 'shot') {
       shot = d.shot;
       shotAt = now;

@@ -46,6 +46,7 @@ export class Actor {
       if (d.type === 'said') this.said.push(d);
       if (d.type === 'snapshot') {
         const p = this.seat >= 0 ? d.players[this.seat] : null;
+        if (d.bikes) this.bikes = d.bikes; // 🛵 the room's bikes: [id, x, y, z, yaw, rider, …]
         if (p) {
           // A fresh body starts its own count of commands.
           if (!this.me) this.seq = d.acks[this.seat] || 0;
@@ -134,12 +135,19 @@ export class Actor {
     this.control.pitch = (Math.atan2(y - (this.me.y - 0.55), d) * 180) / Math.PI; // (from the hand, a little under the eye)
   }
   // 🛵 On or off the cabin bike (bike.mjs), as B does. Resolves when the world says so.
+  // 🛵 Bikes stand parked (bike.mjs BOARD): walk up to the room's nth bike, in the order of their ids, and get in.
+  async board(n = 0, { pace = 0.45 } = {}) {
+    const bike = [...(this.bikes || [])].sort((p, q) => String(p[0]).localeCompare(String(q[0]), 'en', { numeric: true }))[n];
+    if (!bike) throw Error(`@${this.handle} found no bike ${n} here`);
+    await this.walkTo(bike[1], bike[3], { pace, within: 0.5 }); // (close: the nearest free bike is the one got in to)
+    await this.mount();
+  }
   async mount(on = true) {
     if (!!this.me?.bike === on) return;
     this.control.bike = true; // (once: B is a toggle, so pressing again could undo it)
     const end = Date.now() + 3000;
     while (!!this.me?.bike !== on && Date.now() < end) await sleep(20);
-    if (!!this.me?.bike !== on) throw Error(`@${this.handle} could not get ${on ? 'on' : 'off'} the bike`);
+    if (!!this.me?.bike !== on) throw Error(`@${this.handle} could not get ${on ? "on" : "off"} the bike (at ${this.me?.x?.toFixed(2)}, ${this.me?.y?.toFixed(2)}, ${this.me?.z?.toFixed(2)}; bikes ${JSON.stringify((this.bikes || []).map((b) => b.slice(0, 6)))})`);
   }
   // Hold the bike's lift (space) or let it sink (shift) for `seconds`.
   async lift(seconds, way = 1) {
