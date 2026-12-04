@@ -1214,9 +1214,16 @@ export class Sfx {
   shot(arp = null, scatter = false, at = null, dyn = null, rail = false) {
     this.duckEnvironment();
     const soft = dyn ? 0.45 + 0.55 * Math.max(0, Math.min(1, dyn.speed ?? 1)) : 1; // (the chip note over it is quieter for a slow pull too)
+    // ⚡ The railgun's own (2026-12-03, @jeffrey: "has custom sound effect"): a hard electric crack, a square zap falling an octave and more, the coil's body under it,
+    // a low thump in the chest, and a thin high ring that hangs in the air after the beam is gone.
     if (rail) {
-      this.voice(980, 0.18, { place: at, slide: 0.18, volume: 0.09 * soft, type: 'triangle' });
-      this.voice(1440, 0.12, { place: at, slide: 0.28, volume: 0.04 * soft, type: 'sine' });
+      this.noise(0.045, { place: at, volume: 0.13 * soft, from: 7600, to: 1400 });
+      this.voice(2350, 0.16, { place: at, slide: 0.16, volume: 0.045 * soft, type: 'square' });
+      this.voice(980, 0.22, { place: at, slide: 0.18, volume: 0.08 * soft, type: 'triangle' });
+      this.voice(72, 0.2, { place: at, slide: 0.6, volume: 0.09 * soft, type: 'sine' });
+      this.voice(3150, 0.6, { place: at, slide: 0.82, volume: 0.016 * soft, type: 'sine', at: 0.03 });
+      this.voice(3190, 0.55, { place: at, slide: 0.8, volume: 0.012 * soft, type: 'sine', at: 0.05 }); // (a hair off the ring: it beats as it fades)
+      this.smash()?.shot({ grams: 4, metres: 1.5, level: 0.42, dyn }, at);
       return;
     }
     if (scatter) {
