@@ -166,7 +166,7 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now) : ''}|${data.playback || ''}|${data.matchStatus || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? data.radioNow.title + '/' + data.radioNow.artist : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now) : ''}|${data.playback || ''}|${data.matchStatus || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? data.radioNow.title + '/' + data.radioNow.artist : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'scores' ? data.lifetimeDeaths ?? '' : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
@@ -175,16 +175,26 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
       wipe(...rgbOf(GROUND));
       if (data.tab === 'radio') paintRozWallpaper(screen);
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
-      if (data.time && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
+      if (data.time && !(data.tab === 'scores' && Number.isFinite(data.lifetimeDeaths)) && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
       const title = (label, color = 0xffe066) => words(color, label, 4, 3);
       if (data.tab === 'scores') {
         // 📑 The room's kills and deaths, most kills first, this body's own line in white.
-        title('scores');
+        title('room');
+        let rowLimit = foot;
+        if (Number.isFinite(data.lifetimeDeaths)) {
+          const lifetime = `lifetime deaths ${data.lifetimeDeaths}`;
+          const right = W - 4 - text.width(lifetime, size);
+          if (right >= 8 + text.width('room', size)) words(PALE, lifetime, right, 3);
+          else {
+            rowLimit -= lh;
+            words(PALE, lifetime, 4, rowLimit);
+          }
+        }
         const rows = data.scores || [], kx = Math.floor(W * 0.66), dx = Math.floor(W * 0.83);
-        if (!rows.length) ink(...rgbOf(0x8b90a0)).write('no scores yet', { x: 4, y: 3 + lh, size });
+        if (!rows.length && 3 + 2 * lh <= rowLimit) ink(...rgbOf(0x8b90a0)).write('no scores yet', { x: 4, y: 3 + lh, size });
         rows.forEach((r, k) => {
           const y = 3 + (k + 1) * lh;
-          if (y + lh > foot) return;
+          if (y + lh > rowLimit) return;
           let name = r.name;
           while (name.length > 1 && text.width(name, size) > kx - 8) name = name.slice(0, -1);
           ink(...rgbOf(r.own ? 0xffffff : r.color ?? PALE)).write(name, { x: 4, y, size });

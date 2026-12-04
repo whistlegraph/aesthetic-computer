@@ -6,6 +6,32 @@ import Combine
 import AppKit
 #endif
 
+// Only the Rax game frame uses its room socket to authorize microphone use.
+@MainActor enum RaxMicAccess {
+    static func endpoint(_ frame: WKFrameInfo) -> URL? {
+        let origin = frame.securityOrigin
+        guard origin.protocol == "https", let path = frame.request.url?.path else { return nil }
+        if origin.host == "rax.ac" { return URL(string: "https://rax.ac/microphone-access") }
+        if ["aesthetic.computer", "prompt.ac"].contains(origin.host),
+           path == "/rax" || path.hasPrefix("/rax/") {
+            return URL(string: "https://" + origin.host + "/rax/microphone-access")
+        }
+        return nil
+    }
+
+    static func allows(_ view: WKWebView, _ frame: WKFrameInfo, _ endpoint: URL) async -> Bool {
+        let script = "return window.raxMicrophoneGrant?.() ?? null"
+        guard let grant = try? await view.callAsyncJavaScript(script, arguments: [:], in: frame, contentWorld: .page) as? String,
+              UUID(uuidString: grant) != nil else { return false }
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        request.setValue("Bearer " + grant, forHTTPHeaderField: "Authorization")
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 204 else { return false }
+        let current = try? await view.callAsyncJavaScript(script, arguments: [:], in: frame, contentWorld: .page) as? String
+        return current == grant
+    }
+}
+
 let grey: CGFloat = 32/255
 
 // MARK: - Long-lived network monitor
@@ -387,6 +413,9 @@ final class BootStatus: ObservableObject {
                  decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
                  initiatedBy frame: WKFrameInfo,
                  type: WKMediaCaptureType) async -> WKPermissionDecision {
+        if type != .camera, let endpoint = RaxMicAccess.endpoint(frame) {
+            return await RaxMicAccess.allows(webView, frame, endpoint) ? .grant : .deny
+        }
         // 🎙️ AC's own pages are granted the mic and camera outright: macOS asks once, for the app, and
         // WebKit never asks again on each load (2026-11-30, @jeffrey: "only ask for allow mic once").
         return origin.protocol == "https" && ["aesthetic.computer", "rax.ac", "prompt.ac"].contains(origin.host) ? .grant : .deny

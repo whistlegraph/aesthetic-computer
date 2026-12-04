@@ -10,7 +10,7 @@ const audioSession = (type) => { try { if (navigator.audioSession) navigator.aud
 const RETRY = [1000, 2000, 4000, 8000]; // 🔁 a mic that drops or will not open is asked again, more slowly each time
 
 export class MicMeter {
-  enabled = true;
+  enabled = false;
   visible = false;
   hint = null;
   session = null;
@@ -21,6 +21,7 @@ export class MicMeter {
   // recognition of every sound the mic heard cost rax half its frames on an 8 GB Mac (2026-11-30).
   talking = false;
   talk(on) {
+    on = !!(on && this.enabled && this.visible);
     if (this.talking === on) return;
     this.talking = on;
     captions(on);
@@ -35,15 +36,21 @@ export class MicMeter {
     this.retryTimer = setTimeout(() => { if (this.enabled && this.visible && !this.session) void this.start(); }, wait);
   }
 
+  setEnabled(enabled) {
+    this.enabled = !!enabled;
+    if (!enabled) { this.talk(false); this.stop(); this.hint = null; this.tries = 0; }
+    else if (this.visible) void this.start();
+  }
+
   setVisible(visible) {
     if (this.visible === visible) return;
     this.visible = visible;
     if (visible && this.enabled) void this.start();
-    else this.stop();
+    else { this.talk(false); this.stop(); }
   }
 
   async start() {
-    if (this.session) return;
+    if (!this.enabled || !this.visible || this.session) return;
     const session = this.session = { level: 0, ceiling: -30, next: 0 };
     this.hint = 'mic waiting';
     try {
@@ -106,4 +113,43 @@ export class MicMeter {
     if (session?.context) void session.context.close().catch(() => {});
     for (const track of session?.stream?.getTracks() || []) track.stop();
   }
+}
+
+// The FF1 service consumes ordinary SSE records over an authenticated loopback fetch.
+export function openFF1Mic(grant, onLevel, onCaption) {
+  const controller = new AbortController();
+  let retry;
+  async function listen() {
+    try {
+      const response = await fetch('http://127.0.0.1:18789/mic/events',{
+        headers:{Authorization:'Bearer ' + grant}, signal:controller.signal, cache:'no-store', redirect:'error',
+      });
+      if (!response.ok) throw Error('Microphone unavailable');
+      const reader = response.body.getReader(), decoder = new TextDecoder();
+      let buffer = '', event = '';
+      while (!controller.signal.aborted) {
+        const {done, value} = await reader.read();
+        if (done || controller.signal.aborted) break;
+        buffer += decoder.decode(value,{stream:true});
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const raw of lines) {
+          const line = raw.trimEnd();
+          if (!line) { event = ''; continue; }
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (event === 'caption') {
+            try { onCaption(JSON.parse(data)); } catch {}
+          } else {
+            const level = Number(data);
+            onLevel(Number.isInteger(level) && level >= 0 && level <= 8 ? level : null);
+          }
+        }
+      }
+    } catch { /* Offline or permission revoked. */ }
+    if (!controller.signal.aborted) { onLevel(null); retry = setTimeout(listen, 3000); }
+  }
+  void listen();
+  return {close() { controller.abort(); clearTimeout(retry); }};
 }

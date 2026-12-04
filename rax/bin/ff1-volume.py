@@ -7,6 +7,7 @@ import math
 import os
 import queue
 from pathlib import Path
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import re
 import select
 import struct
@@ -19,6 +20,14 @@ PORT = 18789
 ORIGINS = {"https://rax.ac", os.environ.get("RAX_FF1_DEV_ORIGIN", "")} - {""}
 EVENT = struct.Struct("@llHHi")
 VOLUME_KEY = {113: "mute", 114: "down", 115: "up"}
+
+
+class NoMicRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+mic_verifier = build_opener(NoMicRedirect())
 
 
 def pulse(*args):
@@ -139,6 +148,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.cors()
         self.send_header("Access-Control-Allow-Methods", "GET")
+        self.send_header("Access-Control-Allow-Headers", "Authorization")
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.end_headers()
 
@@ -192,9 +202,24 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 events.terminate()
 
+    def microphone_allowed(self):
+        authorization = self.headers.get("Authorization", "")
+        if not re.fullmatch(r"Bearer [a-f0-9-]{36}", authorization):
+            return False
+        # The origin was checked against the installation's allowlist in do_GET.
+        request = Request(self.headers["Origin"] + "/microphone-access",
+                          headers={"Authorization": authorization})
+        try:
+            with mic_verifier.open(request, timeout=2) as response:
+                return response.status == 204
+        except (OSError, ValueError):
+            return False
+
     def stream_microphone(self):
         if os.environ.get("RAX_FF1_HEADSET_MIC") != "1":
             return self.send_error(404)
+        if not self.microphone_allowed():
+            return self.send_error(403)
         try:
             sources = (line.split() for line in pulse("list", "short", "sources").splitlines())
             source = next((s[1] for s in sources if len(s) > 1 and s[1].startswith("alsa_input.usb-")
@@ -212,6 +237,7 @@ class Handler(BaseHTTPRequestHandler):
         if os.environ.get("RAX_FF1_CAPTIONS") == "1":
             from ff1_caption import Captions
             captions = Captions()
+        next_auth = time.monotonic() + 4
         last_level = None
         last_sent = 0
         ceiling = -30.0
@@ -222,6 +248,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             with capture.stdout:
                 while samples := capture.stdout.read(1280):
+                    if time.monotonic() >= next_auth:
+                        if not self.microphone_allowed():
+                            break
+                        next_auth = time.monotonic() + 4
                     pcm = array.array("h", samples)
                     rms = math.sqrt(sum(x * x for x in pcm) / len(pcm)) / 32768
                     db = 20 * math.log10(max(0.000001, rms))

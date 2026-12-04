@@ -15,7 +15,7 @@ import android.webkit.WebViewClient;
 
 // rax, in a panel of its own. The page is the same one the browser shows
 // (https://rax.ac/): a web view with scripts, storage and sound allowed, a
-// game pad's keys left to the page, and the microphone given when asked.
+// game pad's keys left to the page. This panel has no microphone input.
 // `adb shell am start -n computer.aesthetic.rax/.RaxActivity -e url <address>`
 // opens another address (a preview, a room by its word).
 public class RaxActivity extends Activity {
@@ -53,7 +53,13 @@ public class RaxActivity extends Activity {
       }
     });
     web.setWebChromeClient(new WebChromeClient() {
-      @Override public void onPermissionRequest(PermissionRequest request) { request.grant(request.getResources()); }
+      @Override public void onPermissionRequest(PermissionRequest request) {
+        java.util.ArrayList<String> allowed = new java.util.ArrayList<>();
+        for (String resource : request.getResources())
+          if (!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) allowed.add(resource);
+        if (allowed.isEmpty()) request.deny();
+        else request.grant(allowed.toArray(new String[0]));
+      }
     });
     web.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     setContentView(web);

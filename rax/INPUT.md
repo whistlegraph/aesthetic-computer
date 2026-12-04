@@ -146,6 +146,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
+| M (Mac app) | hold | Speak into an avatar caption while signed in as @jeffrey. Release to stop speech recognition. |
 | Either Shift | hold | Crouch on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |

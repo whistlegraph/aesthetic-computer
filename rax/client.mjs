@@ -28,7 +28,7 @@ import { reconcile, interpolate, tapeFrame, sampleBalloons } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { hopFoot, projectHop } from './hop-preview.mjs';
-import { MicMeter } from './mic-meter.mjs';
+import { MicMeter, openFF1Mic } from './mic-meter.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { bodyBox, direction, rayBox, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
@@ -130,7 +130,7 @@ let freeCursor = false, nativeUnlockAt = -Infinity;
 let lockGlide = null, sightGlide = null; // 🎯 a double click's ease onto the sight, and where the sight is drawn meanwhile
 let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null, sightHover = false;
 // 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there").
-// 🖱️ macOS hides the system pointer at every key press (a held key's repeats too) until the mouse moves, so with WASD held it blinked as the sight was dragged (2026-12-03, @jeffrey: "the svg cursor flickers while dragging mouse and holding wasd"). While a key is held or the sight is dragged, the same pointer is a picture on the page following the mouse, which nothing hides.
+// Draw the unlocked pointer on the page so macOS key repeats cannot hide a stationary cursor.
 const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
 pagePointer.setAttribute('aria-hidden', 'true');
 Object.assign(pagePointer.style, { position: 'fixed', left: '0', top: '0', width: '24px', height: '24px', pointerEvents: 'none', zIndex: '4', display: 'none' });
@@ -138,15 +138,22 @@ document.body.appendChild(pagePointer);
 let pointerAt = null, pagePointerOn = false;
 function tendPagePointer() {
   const badge = !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
-  const on = !badge && freeCursor && !!pointerAt && (!!sightDrag || keys.size > 0);
-  if (on) pagePointer.style.transform = `translate(${pointerAt.x - 12}px, ${pointerAt.y - 12}px)`;
+  const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
   const cursor = badge ? 'pointer' : on ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
   if (on === pagePointerOn) return;
   pagePointerOn = on;
+  if (on) positionPagePointer();
   pagePointer.style.display = on ? 'block' : 'none';
 }
-window.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { pointerAt = { x: e.clientX, y: e.clientY }; if (pagePointerOn) tendPagePointer(); } }, { passive: true });
+function positionPagePointer() {
+  pagePointer.style.transform = `translate(${pointerAt.x - 12}px, ${pointerAt.y - 12}px)`;
+}
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse') return;
+  pointerAt = { x: e.clientX, y: e.clientY };
+  if (pagePointerOn) positionPagePointer();
+}, { passive: true });
 function hoverSight(on) {
   if (sightHover === on) return;
   sightHover = on; // (the mouse's own pointer stays over it, hovered or dragged: 2026-12-03, @jeffrey: "the drag on cursor shouldnt hide svg cursor")
@@ -2483,6 +2490,7 @@ function unseat(keepMotion = false) {
   joiningUntil = performance.now() + 7000;
 }
 function connect(adopt = null) {
+  setMicIdentity(null);
   bootMark('connect');
   const url = playURL(room, import.meta.url); // (a room kept on another box opens there: world.mjs ROOM_HOSTS)
   // 🔐 Signed in on this page: fetch the token while the socket opens, and
@@ -2581,6 +2589,7 @@ function connect(adopt = null) {
       if (data.code) warmSignIn();
       return;
     }
+    if (data.type === 'gate' || (data.type === 'auth' && data.state === 'failed')) setMicIdentity(null);
     if (data.type === 'gate' && seat < 0) {
       gate = data.needs === 'handle' ? 'handle' : 'account';
       joiningUntil = 0; // Not joining: looking.
@@ -2703,7 +2712,9 @@ function connect(adopt = null) {
     }
     if (data.type === 'presence') {
       members = data.members;
-      selfMember = data.self || null;
+      setMicIdentity(data.self);
+      selfMember = data.self ? {...data.self} : null;
+      if (selfMember) delete selfMember.micGrant;
       if (seat >= 0 && selfMember?.handle) arrive(selfMember.handle);
       if (selfMember?.canTakeBody) joiningUntil = 0; // 🪞 its body walks on another screen: this one looks on, it is not waiting for a seat (so a drone brought to the next room flies on at once)
     }
@@ -3045,6 +3056,7 @@ function connect(adopt = null) {
   };
   socket.onclose = (e) => {
     if (socket !== ws) return;
+    setMicIdentity(null);
     restartAt = 0;
     if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; return; } // (🚪 sent away by the keeper: no coming back on its own)
     sfx.quiet();
@@ -3902,8 +3914,13 @@ function moveWristPointer(dx, dy, width, height) {
 function clearMouseHover() {
   mouseAt = null;
 }
-canvas.addEventListener('pointerleave', clearMouseHover);
-window.addEventListener('blur', clearMouseHover);
+function leaveMouseCanvas() {
+  clearMouseHover();
+  pointerAt = null;
+  if (pagePointerOn) tendPagePointer();
+}
+canvas.addEventListener('pointerleave', leaveMouseCanvas);
+window.addEventListener('blur', leaveMouseCanvas);
 document.addEventListener('pointerlockchange', clearMouseHover);
 document.addEventListener('mousemove', (e) => {
   if (e.movementX || e.movementY) inputAt = performance.now(); // (a hand on the mouse: not idle)
@@ -3952,7 +3969,7 @@ function lookGain(e) {
 if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
-  if (macMic && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
+  if (macMic?.enabled && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
       e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     // 🗣️ M is push to talk and nothing else (2026-11-30, @jeffrey: "m wouldnt have any other use"): held, the Mac app listens for words, from the press so the first is not lost; let go (below), it stops. The meter itself is always up with the paper.
@@ -4702,7 +4719,10 @@ function wristMenuNow() {
         x0, x1: x0 + .89, y1, y0: y1 - .43 });
     }
   }
-  if (tab === 'game' && !gameAsked) rows.push({ id: 'play-match', label: 'play last match', x0: -0.88, x1: 0.88, y0: -0.42, y1: 0 });
+  if (tab === 'game') {
+    if (!gameAsked) rows.push({ id: 'play-match', label: 'play last match', x0: -0.92, x1: 0.22, y0: -0.42, y1: 0 });
+    rows.push({ id: 'scores', label: 'scores', x0: 0.26, x1: 0.92, y0: -0.42, y1: 0 });
+  }
   if (tab === 'time' && debugClock) {
     for (const [i, rate] of DEBUG_RATES.entries()) {
       const x0 = i % 2 ? 0.03 : -0.92, y1 = i < 2 ? 0.55 : 0.04;
@@ -5044,19 +5064,46 @@ const volumeHud = new VolumeHud();
 const macDesktop = /\bAestheticMac\b/.test(navigator.userAgent) ||
   (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2);
 const macMic = macDesktop && !ff1Player ? new MicMeter() : null;
-const syncMic = () => macMic?.setVisible(sheetOpen && sheetShown && !document.hidden);
-if (macMic) {
-  window.addEventListener('blur', () => { if (micTalkAt) { micTalkAt = 0; macMic.talk(false); } }); // (M let go where the page cannot hear it)
-  window.addEventListener('pagehide', () => macMic.setVisible(false));
-  window.addEventListener('pageshow', syncMic);
-  document.addEventListener('visibilitychange', syncMic);
+let micGrant = null, micEvents = null, micLevel = null, micCaption = null, micPageHidden = false;
+function setMicIdentity(member) {
+  const grant = member?.handle?.toLowerCase() === 'jeffrey' ? member.micGrant : null;
+  if (micGrant === (grant || null)) return;
+  macMic?.setEnabled(false);
+  micEvents?.close(); micEvents = null;
+  micTalkAt = 0; micLevel = null; micCaption = null;
+  micGrant = grant || null;
+  syncMic();
 }
-let micLevel = null, micCaption = null;
-// 🗣️ The words the Mac app hears (an `ac:caption` event: Captions in the app), kept a while after they stop.
-window.addEventListener('ac:caption', ({ detail }) => {
-  const text = typeof detail?.text === 'string' ? detail.text.trim() : '';
-  if (text) micCaption = { text, until: performance.now() + 6500 };
+const micVisible = () => !!micGrant && sheetOpen && sheetShown && !document.hidden && !micPageHidden;
+// The native Rax frame may verify this session with its own server before opening the microphone.
+Object.defineProperty(window, 'raxMicrophoneGrant', {value: () => micVisible() ? micGrant : null});
+window.addEventListener('storage', e => {
+  if (!micGrant || (e.key !== null && e.key !== 'session-aesthetic' && !e.key.startsWith('@@auth0spajs@@'))) return;
+  if (e.oldValue === e.newValue && e.key !== null) return;
+  setMicIdentity(null);
+  ws?.close(4000, 'account changed');
 });
+function syncMic() {
+  const visible = micVisible();
+  macMic?.setVisible(visible);
+  if (macMic && macMic.enabled !== !!micGrant) macMic.setEnabled(!!micGrant);
+  if (!visible) {
+    micTalkAt = 0;
+    micEvents?.close(); micEvents = null;
+    micLevel = null; micCaption = null;
+  } else if (ff1Mixer && !micEvents) {
+    micEvents = openFF1Mic(micGrant, level => { micLevel = level; }, acceptCaption);
+  }
+}
+function acceptCaption(detail) {
+  const text = typeof detail?.text === 'string' ? detail.text.trim() : '';
+  if (micVisible() && text) micCaption = {text, until:performance.now()+6500};
+}
+window.addEventListener('ac:caption', ({detail}) => acceptCaption(detail));
+window.addEventListener('blur', () => { if (micTalkAt) { micTalkAt = 0; macMic?.talk(false); } });
+window.addEventListener('pagehide', () => { micPageHidden = true; syncMic(); });
+window.addEventListener('pageshow', () => { micPageHidden = false; syncMic(); });
+document.addEventListener('visibilitychange', syncMic);
 // The optional FF1 mixer talks to loopback. Opening its streams can trigger a
 // browser permission dialog, so start them only on a configured installation.
 let ff1Mixer = false;
@@ -5104,18 +5151,7 @@ if (ff1Mixer) {
     try { volumeHud.update(JSON.parse(data), performance.now()); } catch {}
   };
   changes.onerror = () => volumeHud.reset();
-  const mic = new EventSource('http://127.0.0.1:18789/mic/events');
-  mic.onmessage = ({ data }) => {
-    const level = Number(data);
-    micLevel = Number.isInteger(level) && level >= 0 && level <= 8 ? level : null;
-  };
-  mic.addEventListener('caption', ({ data }) => {
-    try {
-      const {text} = JSON.parse(data);
-      if (typeof text === 'string' && text.trim()) micCaption = { text: text.trim(), until: performance.now() + 6500 };
-    } catch {}
-  });
-  mic.onerror = () => { micLevel = null; micCaption = null; };
+
 }
 // (The Mac app tells it itself, the web view having no word for it: window.acBattery = { level, charging }, and an `ac:battery` event when it changes. ContentView.swift.)
 { const told = () => { const b = window.acBattery; if (b && Number.isFinite(b.level)) battery = { level: b.level, charging: !!b.charging }; }; told(); window.addEventListener('ac:battery', told); }
@@ -6805,8 +6841,8 @@ function step(now, xr) {
     },
     battery,
     outputVolume,
-    micLevel: macMic ? macMic.read(now) : micLevel,
-    micHint: macMic?.hint,
+    micLevel: !micVisible() ? null : macMic ? macMic.read(now) : micLevel,
+    micHint: micVisible() ? macMic?.hint : null,
     droneBoost: manualFlight ? boostPressure : 0,
     droneChase: chaseMix,
     micCaption: micCaption && now < micCaption.until ? micCaption.text : null,

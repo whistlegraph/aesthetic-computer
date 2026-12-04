@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { Match } from './match.mjs';
 import { MAX_PLAYERS } from './world.mjs';
 
 // Connections are not people. Duplicate verified handles share one player slot,
 // held by the newest of them.
+export const microphoneAllowed = r => !!(r.ready && r.signedIn && r.micAccount && r.micAccount === r.accountId && r.handle?.toLowerCase() === 'jeffrey');
+
 export class Room {
   // `guests`: seat a session with no handle too. The server turns it off, so
   // only a handle holds a body and the rest look on.
@@ -162,9 +165,14 @@ export class Room {
       members: [...unique.values()],
       spectators,
     };
-    for (const r of this.sessions.values())
-      // A member still waiting for its handle has no name to show yet.
-      if (r.welcomed) this.send(r.ws, { ...message, self: r.ready ? { ...this.public(r), drone: !!r.drone, canTakeBody: r.seat < 0 && (!!r.drone || !!this.counterpart(r.handle, r, true)) } : null });
+    for (const r of this.sessions.values()) {
+      if (!r.welcomed) continue;
+      const allowed = microphoneAllowed(r);
+      if (allowed) r.micGrant ??= randomUUID();
+      else delete r.micGrant;
+      this.send(r.ws, { ...message, self: r.ready ? { ...this.public(r), ...(allowed && {micGrant:r.micGrant}),
+        drone: !!r.drone, canTakeBody: r.seat < 0 && (!!r.drone || !!this.counterpart(r.handle, r, true)) } : null });
+    }
   }
   // 🧵 Someone already known comes in from another room on the socket they
   // have: the same record, a new seat.

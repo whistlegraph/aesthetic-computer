@@ -42,8 +42,9 @@ try {
     const region = id => canvas.raxStats.hudRegions.find(r => r.id === id);
     return { grid: canvas.raxStats.grid, backing: [canvas.width, canvas.height], portrait: region('avatar'), handle: region('handle'), stats: region('profile-stats'), mic: region('profile-mic') };
   });
-  await page.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'profile-mic') && document.querySelector('#game').raxStats.hudRegions.some(r => r.id === 'profile-stats'));
+  await page.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'profile-stats'));
   const lowered = await layout();
+  assert.equal(lowered.mic, undefined, 'the wrist-test account cannot open a microphone meter or inject a caption');
   // Releasing during the lift cancels it. A completed lift latches.
   await page.keyboard.down('r');
   await page.waitForTimeout(180);
@@ -60,9 +61,10 @@ try {
   await page.keyboard.up('ArrowRight');
   await page.keyboard.up('ArrowUp');
   const raised = await layout();
+  assert.equal(raised.mic, undefined);
   assert.deepEqual(raised.grid, lowered.grid, 'raising the wrist preserves the selected display density');
   assert.ok(raised.backing[0] > lowered.backing[0], 'the GPU resolves the wrist more finely');
-  for (const block of ['portrait', 'handle', 'stats', 'mic']) {
+  for (const block of ['portrait', 'handle', 'stats']) {
     assert.deepEqual([raised[block].w, raised[block].h], [lowered[block].w, lowered[block].h], block + ' keeps its dimensions');
   }
   assert.deepEqual(raised.handle, lowered.handle, 'the handle stays at the prompt anchor');

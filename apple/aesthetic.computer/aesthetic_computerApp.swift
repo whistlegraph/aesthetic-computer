@@ -285,6 +285,7 @@ struct aesthetic_computerApp: App {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var listeners: [ObjectIdentifier: WeakView] = [:]
+    private var pendingRax: [ObjectIdentifier: UUID] = [:]
     private var renewal: Timer?
     private var tapped = false
     private let live = LiveRequest() // (the request the audio thread hands buffers to)
@@ -335,6 +336,19 @@ struct aesthetic_computerApp: App {
     func handle(_ message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let view = message.webView else { return }
         let id = ObjectIdentifier(view)
+        pendingRax[id] = nil
+        if (body["on"] as? Bool) == true, let endpoint = RaxMicAccess.endpoint(message.frameInfo) {
+            let attempt = UUID(), frame = message.frameInfo
+            pendingRax[id] = attempt
+            Task { @MainActor [weak view] in
+                guard let view, await RaxMicAccess.allows(view, frame, endpoint),
+                      self.pendingRax[id] == attempt else { return }
+                self.pendingRax[id] = nil
+                self.listeners[id] = WeakView(view: view)
+                self.start()
+            }
+            return
+        }
         if (body["on"] as? Bool) == true { listeners[id] = WeakView(view: view) } else { listeners[id] = nil }
         listeners = listeners.filter { $0.value.view != nil }
         listeners.isEmpty ? stop() : start()

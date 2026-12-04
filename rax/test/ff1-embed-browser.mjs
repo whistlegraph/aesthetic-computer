@@ -29,7 +29,8 @@ try {
     args: [`--host-resolver-rules=MAP 127.0.0.1:8080 127.0.0.1:${player.address().port}`],
   });
   const page = await browser.newPage();
-  const errors = [];
+  const errors = [], micRequests = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/mic/events') micRequests.push(true); });
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem('ac:fps-hud', '1');
@@ -37,7 +38,7 @@ try {
     window.EventSource = class extends EventTarget {
       constructor(url) {
         super();
-        if (url.endsWith('/mic/events')) window.testMicCaption = () => {
+        if (new URL(url, location.href).pathname === '/mic/events') window.testMicCaption = () => {
           this.dispatchEvent(new MessageEvent('caption', {data: JSON.stringify({text: 'checking the microphone'})}));
         };
       }
@@ -49,9 +50,14 @@ try {
     try { navigator.getGamepads(); } catch (error) { return error.name; }
   });
   assert.equal(blocked, 'SecurityError');
-  await artwork.waitForFunction(() => window.rax?.state().connected && document.querySelector('#game')?.raxStats?.backend);
+  await artwork.waitForFunction(() => window.rax?.state().connected && document.querySelector('#game')?.raxStats?.backend).catch(error => { throw new Error([error.message,...errors].join(' | ')); });
   await artwork.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'pair'));
   assert.match(await artwork.locator('[data-rax-status]').getAttribute('aria-label'), /Gamepad input unavailable/);
+  // Before pairing an account, neither the local recorder nor native captions may turn on a meter.
+  assert.deepEqual(micRequests, []);
+  assert.equal(await artwork.evaluate(() => typeof window.testMicCaption), 'undefined');
+  await artwork.evaluate(() => dispatchEvent(new CustomEvent('ac:caption',{detail:{text:'blocked'}})));
+  assert.equal(await artwork.evaluate(() => document.querySelector('#game')?.raxStats?.hudRegions?.some(r=>r.id==='profile-mic')), false);
   const layout = await artwork.evaluate(() => {
     const {grid, hudRegions} = document.querySelector('#game').raxStats;
     const pair = hudRegions.find(r => r.id === 'pair');
@@ -74,12 +80,11 @@ try {
     width: layout.pair.w * scale, height: layout.pair.h * scale,
   }}));
   const slash = inkBounds(badge, [255, 131, 198]), digits = inkBounds(badge, [128, 244, 207]);
-  assert(digits.right - slash.left >= badge.width * .80, 'the address spans the QR');
+  const lastDigits = inkBounds(badge, [169, 223, 255]);
+  assert(lastDigits.left > digits.right, 'the second pair has its own space and color');
+  assert(lastDigits.right - slash.left >= badge.width * .80, 'the address spans the QR');
   assert(digits.left - slash.right >= 2 * scale, 'the slash stands apart from the digits');
   assert(digits.top > badge.width && digits.bottom < badge.height, 'the full address sits under the QR');
-  // Send the caption with no mic level: it alone makes the profile overlay appear.
-  await artwork.evaluate(() => window.testMicCaption());
-  await artwork.waitForFunction(() => document.querySelector('#game')?.raxStats?.hudRegions?.some(r => r.id === 'profile-mic'));
   const people = new URL('/people', artwork.url()).href;
   const ff1 = async () => (await (await fetch(people)).json()).ff1Sessions;
   await artwork.waitForFunction(() => window.rax?.state().you?.name && localStorage.getItem('rax-owner'));

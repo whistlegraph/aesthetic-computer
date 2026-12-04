@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { attachSocketRoute } from '../lith/socket-routing.mjs';
-import { Room } from './room.mjs';
+import { Room, microphoneAllowed } from './room.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
@@ -724,6 +724,12 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    if (path === '/microphone-access' && req.method === 'GET') {
+      const grant = /^Bearer ([a-f0-9-]{36})$/.exec(req.headers.authorization || '')?.[1];
+      const allowed = grant && [...connections].some(m => m.ws.readyState === WebSocket.OPEN && m.micGrant === grant && microphoneAllowed(m));
+      res.writeHead(allowed ? 204 : 403, {'Cache-Control':'no-store'}).end();
+      return;
+    }
     if (req.method === 'GET' && path === '/manual.json') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(manual));
       return;
@@ -1763,7 +1769,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const signIn = (account, token, paired = false) => {
       member.signedIn = true; // An account, with or without a handle yet.
       const handle = handleOf(account);
-      if (!handle) return false;
+      const micAccount = handle?.toLowerCase() === 'jeffrey' ? account.sub : null;
+      const revoked = member.micGrant && member.micAccount !== micAccount;
+      member.micAccount = micAccount;
+      if (revoked) delete member.micGrant;
+      if (!handle) { if (revoked) room.broadcast(); return false; }
       if (ws.readyState !== WebSocket.OPEN || !room.sessions.has(ws)) return false;
       // 🗺️ A handle has one home, settled the first time it arrives, and
       // its avatar wakes where it rested if that was this room. A reload

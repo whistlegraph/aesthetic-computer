@@ -3873,7 +3873,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const own = self?.handle?.toLowerCase() || null, t = new Date();
       const scores = wristTab === 'scores' ? members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === own), k: board[m.seat][0], d: board[m.seat][1], color: seatColor(m.seat) })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6) : null;
       const playback = wristTape?.live ? `${wristTape.live.whole ? 'match' : 'replay'}  cam ${1 + (wristTape.live.pass || 0)}  ${Number((wristTape.live.rate ?? 1).toFixed(2))}x` : '';
-      wristMenuShown = wristPiece.set({ playback, overlayCursor: !!wristCursor, scores, face: wristTape, time: { h: t.getHours(), m: t.getMinutes() } });
+      wristMenuShown = wristPiece.set({ playback, overlayCursor: !!wristCursor, scores, lifetimeDeaths: deaths, face: wristTape, time: { h: t.getHours(), m: t.getMinutes() } });
     } else wristMenuShown = null;
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
     const wristTarget = me?.alive && wristSeen && !xr && !bare && orbit <= 0 ? (deckIn ? 1 : wristPreview) : 0;
@@ -4213,7 +4213,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawSlate(xr, eye, [
         ...(self?.handle ? [[`@${self.handle}`, seat >= 0 ? seatColor(seat) : 0xd0d4e0]] : []),
         ...(roomName ? [[String(roomName).slice(0, 18), 0xd0d4e0]] : []),
-        ...(Number.isFinite(deaths) ? [[`deaths ${Math.round(deaths)}`, 0xe6e6ee]] : []),
+        ...(Number.isFinite(deaths) ? [[`lifetime deaths ${Math.round(deaths)}`, 0xe6e6ee]] : []),
         ...(Number.isFinite(braincells) ? [[`cells ${compactCount.format(Math.round(braincells)).toLowerCase()}`, 0xd7a6ff]] : []),
         // 🧱 (The probe: what the headset tells of the real room. immersive.mjs roomPlanes.)
         ...(xr.room ? [[!xr.room.known ? (xr.room.asked ? 'planes: none given' : 'planes: not offered') : `planes ${xr.room.count}`, 0x51e3ee],
@@ -5578,14 +5578,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const bayOffer = (o) => holding?.item === 'shoot' ? 'drop gun to build' : labBuilder(myHandle)
         ? input === 'touch' ? 'tap the ring to build here' : pad ? '[RB] lock on / then build' : '{g} build a bot here'
         : `only @${LAB_BUILDERS.join(' and @')} build here`;
+      const touchTargeting = input === 'touch' && pointerSource !== 'mouse';
       const whose = (o) =>
-        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : '{caps} lock' : o.panel || o.screen
+        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? touchTargeting ? 'tap to lock' : pad ? '[RB] lock on' : '{caps} track nearest' : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
         : o.wall && holding?.item === 'shoot' ? 'drop gun to build' : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
           ? pad ? `[${spectator && !o.far ? 'X' : 'RB'}] ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
-          : spectator ? pad ? '[RB] lock on' : '{caps} lock' : o.owner === owner && holding?.item !== 'shoot'
-            ? pad ? '[RB] lock on' : '{g} change / caps lock'
-            : pad ? '[RB] lock on' : '{caps} lock';
+          : spectator ? pad ? '[RB] lock on' : '{caps} track nearest' : o.owner === owner && holding?.item !== 'shoot'
+            ? pad ? '[RB] lock on' : '{g} change / {caps} track nearest'
+            : pad ? '[RB] lock on' : '{caps} track nearest';
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
       // Locked on, the top-right controls become the lock's own, row for
       // row in the hand in use (2026-11-08).
@@ -5603,14 +5604,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lockHint = lockedOn && focusObject
         ? [
             `${named(focusObject)} locked`,
-            ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} lock off']
-              : focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} lock off'] : pad
+            ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), touchTargeting ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} release']
+              : focusObject.aimTarget ? [touchTargeting ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} release'] : pad
               ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [B] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
                 : ['hold [B] remove', '[RS] cursor / [DH] next', capsMode ? '[RB] unlock' : '[B] [RB] unlock']
               : focusObject.wall
-                ? ['{caps} lock off']
-                : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / caps lock off']),
+                ? ['{caps} release']
+                : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / {caps} release']),
             ...(warpOffer ? [warpOffer] : []),
           ].join('\n')
         : null;
@@ -7983,8 +7984,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
-    if (capsMode && input === 'keys' && !bare && !xr && !prompt.open) {
-      const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' lock on', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
+    if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
+      const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' auto-track', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 10 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
       projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - 8 * unit, unit, { tiny: true, shadow: INK })), W, H);
     }
@@ -8345,14 +8346,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           line(9 + smallWidth(label), (left, top) => {
             icon(['..#..', '.###.', '#####', '#####', '.#.#.'], left, top, vitals.heartPhase < 0.2 ? 0xff797e : 0xad525f);
             word(label, left + 8, top, 0xf4bcc2);
-          });
-        }
-        // ☠️ Deaths: a pixel skull and the count (the database's: deaths.mjs).
-        if (Number.isFinite(deaths)) {
-          const n = compactCount.format(Math.round(deaths)).toLowerCase();
-          line(9 + smallWidth(n), (left, top) => {
-            icon(['.#.#.', '.###.', '#.#.#', '#####', '.###.'], left + 1, top, 0xe6e6ee); // (drawn foot first, as the brain is)
-            word(n, left + 9, top, 0xe6e6ee);
           });
         }
       });

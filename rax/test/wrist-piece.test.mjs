@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wristPiece, wristPointer, wristPiecePixels, wristDetail, WRIST_MENU_COLS, WRIST_EVENTS } from '../wrist.mjs';
+import { painter } from '../panel.mjs';
 import { SCREEN_TIERS, screenRows } from '../screen-lod.mjs';
 
 const TABS = [{ id: 'replay', label: 'replay' }, { id: 'scores', label: 'scores' }, { id: 'game', label: 'game' }];
@@ -76,6 +77,34 @@ test('the tabs and the open one are drawn on the face where they are hit', () =>
   wristPointer(piece, 'move', middle(replay));
   const lit = wristPiecePixels(piece, cols).pixels, k = (Math.floor(((1 - (replay.y0 + 0.02)) / 2) * rows) * cols + Math.floor(((replay.x1 - 0.01 + 1) / 2) * cols)) * 4;
   assert.deepEqual([lit[k], lit[k + 1], lit[k + 2]], [0xff, 0xff, 0xff], 'the hovered control has a white lower edge');
+});
+
+test('Scores keeps room deaths separate from the signed-in lifetime total', () => {
+  const { piece } = made();
+  piece.set({ scores: [{ name: '@me', k: 2, d: 3 }], time: { h: 11, m: 22 } });
+  const g = painter(WRIST_MENU_COLS, screenRows(WRIST_MENU_COLS));
+  let lines = [];
+  const write = g.write;
+  g.write = (label, at) => { lines.push({ label, ...at }); return write(label, at); };
+  const render = () => { lines = []; piece.paint(g); return lines.map(line => line.label); };
+  const unknown = piece.sig();
+  assert.ok(render().includes('11:22'));
+  assert.ok(!lines.some(line => line.label.startsWith('lifetime')));
+  for (const count of [0, 47, 500000]) {
+    piece.set({ lifetimeDeaths: count });
+    assert.notEqual(piece.sig(), unknown);
+    const labels = render();
+    const lifetime = `lifetime deaths ${count}`;
+    assert.deepEqual(labels.slice(0, 7), ['room', lifetime, '@me', '2', 'k', '3', 'd']);
+    const [heading, total, player] = lines;
+    assert.ok(total.x > heading.x + g.text.width('room') && total.x + g.text.width(lifetime) <= g.screen.width);
+    assert.ok(total.y < player.y);
+  }
+  piece.set({ tab: 'game' });
+  const otherTab = piece.sig();
+  piece.set({ lifetimeDeaths: 48 });
+  assert.equal(piece.sig(), otherTab);
+  assert.ok(!render().some(label => label.startsWith('lifetime')));
 });
 
 test('its picture is said to change when the pointer, the tab or the scores do', () => {
