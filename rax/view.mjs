@@ -49,7 +49,7 @@ import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from 
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
-import { towerMapSlice, drawTowerMap, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { towerMapRaster, towerMapSlice, drawTowerMap, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { glide } from './dock.mjs';
@@ -2323,7 +2323,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // HUD geometry and hit testing retain the room's original pixel grid.
     const density = readingDisplay && backend !== 'canvas2d'
       ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : 1;
-    const size = [Math.round(cols * density), Math.round(rows * density)];
+    const map = host.mapRaster;
+    const readingScale = map && readingDisplay ? Math.max(1, Math.round(cols * density / map.targetW)) : 1;
+    const size = map ? [map.targetW * readingScale, map.targetH * readingScale] : [Math.round(cols * density), Math.round(rows * density)];
     // The parked world may draw slowly behind the transparent prompt.
     // Keep its presented image until the frame that replaces it.
     pendingGridSize = grid ? size : null;
@@ -3242,7 +3244,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lastChartFrame = now;
     const topConnection = connection;
     const seats = splitSeats(), side = localSeat;
-    if (seats && tvWindow().raxLocalSlots.includes(side)) seats[side] = { room: roomKey, position: worldPosition, towerMap, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
+    if (seats && tvWindow().raxLocalSlots.includes(side)) seats[side] = { room: roomKey, position: worldPosition, towerMap, pixelScale, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
     if (ff1Player && tvWindow().raxLocalSlots?.length === 1 && tvWindow().raxLocalSlots[0] === side)
       tvWindow().raxSoloPosition = worldPosition;
     const idleSeconds = ff1Player && tvWindow().raxIdleSeconds?.[side];
@@ -3259,18 +3261,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       idleWarning.hidden = false;
     } else if (idleWarning) idleWarning.hidden = true;
-    const sharedMap = seats ? seats.find(s => s?.towerMap)?.towerMap : towerMap;
-    let mapSlice = null;
+    const mapSeat = seats?.find(s => s?.towerMap);
+    const sharedMap = seats ? mapSeat?.towerMap : towerMap;
+    let mapSlice = null, raster = null;
     const paneActive = !ff1Player || !tvWindow().raxLocalSlots?.length || tvWindow().raxLocalSlots.includes(side);
     if (sharedMap && paneActive && (seats || !bare) && !xr && !document.hidden) {
       const display = tvWindow(), outer = secondPlayer ? window.frameElement : canvas;
       const pane = seats ? outer.getBoundingClientRect() : { left: 0, top: 0, width: canvas.clientWidth, height: canvas.clientHeight };
       const screenW = seats ? display.innerWidth : pane.width, screenH = seats ? display.innerHeight : pane.height;
       const top = ff1Player ? (display.raxStatusHeight || 0) + 4 : Math.max(4, screenH * 0.025);
-      mapSlice = towerMapSlice(screenW, screenH, pane, layoutWidth, layoutHeight, top);
+      raster = towerMapRaster(screenW, screenH, pane, mapSeat?.pixelScale ?? pixelScale,
+        display.devicePixelRatio || 1, seats ? display.raxLocalSlots.length : 1);
+      mapSlice = towerMapSlice(screenW, screenH, pane, layoutWidth, layoutHeight, top, raster);
     }
+    const prevRaster = host.mapRaster;
+    host.mapRaster = raster;
+    if (prevRaster?.targetW !== raster?.targetW || prevRaster?.targetH !== raster?.targetH) resize();
     const describeMap = mapSlice && (!seats || side === tvWindow().raxLocalSlots[0]);
-    const description = describeMap ? `North-up tower map, ${sharedMap.players.filter(p => p?.alive).length} players, ${sharedMap.heads.length} enemies, ${sharedMap.items.filter(it => it.kind === 'shoot' && !it.away).length} guns` : null;
+    const description = describeMap ? `North-up tower map. Players ${sharedMap.players.filter(p => p?.alive).length}. Enemies ${sharedMap.heads.length}. Guns ${sharedMap.items.filter(it => it.kind === 'shoot' && !it.away).length}.` : null;
     if (mapDescription !== description) {
       mapDescription = description;
       if (description) canvas.setAttribute('aria-description', description);

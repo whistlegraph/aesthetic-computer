@@ -653,7 +653,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
     // The whole picture at half sharpness and the middle at all of it; or, with no fovea, the whole at all of it (and a middle of one pixel, unused).
     const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
-    const wideScale = over * (l.worldScale || 1), detailScale = l.readingDisplay ? over : wideScale;
+    const wideScale = over * (l.worldScale || 1);
+    const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster ? gridScale : 1);
     this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1);
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, worldOnly,
@@ -815,8 +816,9 @@ export async function createSplitDisplay(layout, options) {
     const ready = views.find(camera => camera?.image);
     if (!ready) return;
     last = now;
-    const height = Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 3 && i > 0 ? 2 : 1)));
-    const width = Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
+    const raster = views.find(camera => camera?.mapRaster)?.mapRaster;
+    const height = raster?.displayH ?? Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 3 && i > 0 ? 2 : 1)));
+    const width = raster?.displayW ?? Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
     if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
     const textures = [0,1,2].map(i => views[i]?.image ? views[i] : ready);
     const bindings = [textures[0].image, textures[1].image, textures[2].image, ...textures.map(t => t.hud)];
@@ -845,6 +847,7 @@ export async function createSplitDisplay(layout, options) {
     host.present = (frame) => {
       if (cameras[index] !== camera) return;
       const { width, height } = canvas;
+      camera.mapRaster = host.mapRaster;
       if (!camera.image || camera.image.width !== width || camera.image.height !== height) {
         camera.image?.destroy();
         camera.image = device.createTexture({ format, size: [width, height],

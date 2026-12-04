@@ -124,18 +124,35 @@ export function fitHudScreen(width, height, aspect, regions, gap = 2) {
 
 // The map is positioned once in display CSS pixels. Each camera gets the
 // intersecting rectangle in its own HUD units, including a short third pane.
-const MAP_SIDE = 96;
-export function towerMapSlice(screenW, screenH, pane, width, height, top) {
-  const size = Math.min(screenW * 0.52, screenH * 0.34);
-  const left = (screenW - size) / 2;
-  if (size <= 0 || !pane.width || !pane.height || left >= pane.left + pane.width ||
+export function towerMapRaster(screenW, screenH, pane, cssPerHudPixel, dpr, seats) {
+  const pitch = Math.max(1, Math.round(cssPerHudPixel * dpr));
+  const edge = v => Math.ceil(v * dpr - 0.5);
+  const sw = Math.round(screenW * dpr), sh = Math.round(screenH * dpr);
+  // A presentation texel must divide one icon pixel and the display. On the
+  // FF1 at 1080p this is normally 3, keeping its two 320×360 camera targets.
+  let divisor = pitch;
+  while (divisor > 1 && (pitch % divisor || sw % (divisor * (seats > 1 ? 2 : 1)) ||
+    sh % (divisor * (seats > 2 ? 2 : 1)))) divisor--;
+  const left = edge(pane.left), top = edge(pane.top);
+  const width = edge(pane.left + pane.width) - left, height = edge(pane.top + pane.height) - top;
+  return { left, top, width, height, pitch, dpr, targetW: Math.max(1, Math.round(width / divisor)),
+    targetH: Math.max(1, Math.round(height / divisor)), displayW: sw / divisor, displayH: sh / divisor };
+}
+
+export function towerMapSlice(screenW, screenH, pane, width, height, top, raster = towerMapRaster(screenW, screenH, pane, 1, 1, 1)) {
+  const { pitch, dpr } = raster;
+  const side = Math.floor(Math.min(screenW * 0.52, screenH * 0.34) * dpr / pitch);
+  const cell = pitch / dpr, size = side * cell;
+  const left = Math.round((screenW * dpr - side * pitch) / 2) / dpr;
+  top = Math.round(top * dpr) / dpr;
+  if (side < 12 || !pane.width || !pane.height || left >= pane.left + pane.width ||
       left + size <= pane.left || top >= pane.top + pane.height || top + size <= pane.top) return null;
-  const sx = width / pane.width, sy = height / pane.height;
-  const x = (left - pane.left) * sx, y = (top - pane.top) * sy;
-  const dx = size * sx / MAP_SIDE, dy = size * sy / MAP_SIDE;
+  const sx = width / raster.width, sy = height / raster.height;
+  const x = (Math.round(left * dpr) - raster.left) * sx, y = (Math.round(top * dpr) - raster.top) * sy;
+  const dx = pitch * sx, dy = pitch * sy;
   const l = Math.max(0, x), t = Math.max(0, y);
-  return { x, y, dx, dy, width, height, bounds: { x: l, y: t,
-    w: Math.min(width, x + MAP_SIDE * dx) - l, h: Math.min(height, y + MAP_SIDE * dy) - t } };
+  return { x, y, dx, dy, side, width, height, bounds: { x: l, y: t,
+    w: Math.min(width, x + side * dx) - l, h: Math.min(height, y + side * dy) - t } };
 }
 
 // Raw map coordinates run east to the right and north (+z) to the top.
@@ -147,11 +164,12 @@ export function drawTowerMap(slice, snapshot, half, seatColor, face, rect) {
     const t = Math.max(0, y + row * dy), b = Math.min(height, y + (row + h) * dy);
     if (r > l && b > t) rect(l, t, r - l, b - t, ink, z);
   };
-  const mid = MAP_SIDE / 2, radius = 36;
+  const mid = Math.floor(slice.side / 2), radius = Math.max(1, Math.floor(slice.side * 0.375));
+  const approach = Math.max(0, mid - radius - 6);
   const point = (x, z) => {
     const distance = Math.hypot(x, z);
     // The playable roof gets most of the map. Incoming heads approach through the outer band.
-    const k = distance > half ? (radius + Math.min(8, (distance - half) * .8)) / distance : radius / half;
+    const k = distance > half ? (radius + approach * Math.min(1, (distance - half) / 10)) / distance : radius / half;
     return [Math.round(mid + x * k), Math.round(mid - z * k)];
   };
   // A stepped roof rim leaves the game visible through it.

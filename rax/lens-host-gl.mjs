@@ -581,7 +581,8 @@ export class LensScene3DGL {
     const aa = Math.max(1, Math.min(3, Math.round(l.aa || 1)));
     const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
     const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
-    const wideScale = over * (l.worldScale || 1), detailScale = l.readingDisplay ? over : wideScale;
+    const wideScale = over * (l.worldScale || 1);
+    const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster ? gridScale : 1);
     this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)]);
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, !!this.outputFrame,
