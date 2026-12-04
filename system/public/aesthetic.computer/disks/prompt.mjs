@@ -142,7 +142,7 @@ import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs";
-import * as decemberBaby from "../lib/december-baby.mjs?v=8c0d248dee95";
+import * as decemberBaby from "../lib/december-baby.mjs?v=da937d5a5ff8";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
 import { signed as shop } from "../lib/shop.mjs";
