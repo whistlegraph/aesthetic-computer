@@ -3469,7 +3469,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       cardKeysBox = hudPack.claim('trigger-keys', placeMarker(layoutWidth, layoutHeight, { x: triggerBox.x, y: triggerBox.y - h - 2 * hud.unit, w, h }, hudPack.taken, hud.unit));
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
-    if (!bare && !xr) hudPack.claim('portrait', { x: layoutWidth / 2 - 14 * hud.unit, y: layoutHeight - Math.round(hud.safeY) - 32 * hud.unit, w: 28 * hud.unit, h: 32 * hud.unit });
+    // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
+    if (!bare && !xr) hudPack.claim('portrait', { x: (grid ? paperLeft : 0) + 4 * hud.unit, y: layoutHeight - Math.round(hud.safeY) - 32 * hud.unit, w: 28 * hud.unit, h: 32 * hud.unit });
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const zoomBox = !(input === 'pad' && trigger && !trigger.scan) && (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
@@ -5474,9 +5475,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Match the paper only during its transition. In the room, use the visible viewport.
     const profileLeft = -layoutWidth / 2 + (grid ? paperLeft : 0) + 10 * hud.unit;
     const handleY = -layoutHeight / 2 + (grid ? paperBottom : 0) + 19 * hud.unit;
-    const handleX = profileLeft;
+    const handleX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (beside the portrait, in the corner)
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
-    const portraitX = -12 * hud.unit, portraitY = -layoutHeight / 2 + Math.round(hud.safeY) + 6 * hud.unit; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
+    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + Math.round(hud.safeY) + 6 * hud.unit; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
@@ -6623,7 +6624,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (x1 > x0 && y1 > y0) hudPack.claim('avatar', { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
         }
       }
-      const at = hudPack.reserve('intro', 'bc', wide + 2 * unit, h), base = layoutHeight / 2 - at.y - at.h;
+      const lift = 16 * unit; // (raised off the foot: 2026-12-03, @jeffrey: "controls that are centered can be more up")
+      const at = hudPack.reserve('intro', 'bc', wide + 2 * unit, h + lift), base = layoutHeight / 2 - at.y - at.h + lift;
       const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * 14 * unit, unit, { shadow: INK, tiny: true })));
       hudOverlay('intro', m, W, H);
     }
@@ -7790,7 +7792,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('avatar', m, W, H);
       // The readings share the prompt handle’s left edge.
       const stats = model(({ rect: worldRect, small }) => {
-        const x0 = profileLeft, y0 = vitalsTop;
+        const x0 = handleX, y0 = vitalsTop; // (over the name, beside the portrait)
         const rect = flip(worldRect);
         const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
         let nextX = micLevel === null ? 0 : micWidth + 3;
@@ -7869,7 +7871,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (stats.length) hudOverlay('profile-stats', stats, W, H);
     }
     if (!bare && (micLevel !== null || captionText)) {
-      const { unit } = hud, left = profileLeft, foot = vitalsTop - 7 * unit;
+      const { unit } = hud, left = handleX, foot = vitalsTop - 7 * unit; // (over the name, beside the portrait)
       const mesh = model(({ rect: box, small }) => {
         const rect = flip(box);
         if (micLevel !== null) {
