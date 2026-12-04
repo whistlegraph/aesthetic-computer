@@ -6,6 +6,7 @@ export const FOOTWORK = Object.freeze({
 });
 
 function endPose(p) {
+  delete p.flipSide;
   delete p.footTrick;
   delete p.footFrames;
   delete p.footStartSeq;
@@ -133,6 +134,15 @@ export function prepareFootwork(p, cmd, cfg) {
       p.vz = -Math.cos(yaw) * 6.2;
       endChain(p);
       startPose(p, 'backflip', cmd);
+    } else if (crouch && Math.abs(cmd.right ?? 0) > .45 && !p.sitting) {
+      // 🤸 A sideflip (2026-12-03, @jeffrey: "maybe now sideflip?"): crouched, a push to one side and a jump: up and over that way, turning over sideways.
+      cfg.jumpVelocity = 11.8;
+      const yaw = (cmd.yaw ?? p.yaw) * Math.PI / 180, side = Math.sign(cmd.right);
+      p.vx = -Math.cos(yaw) * 5.4 * side; // (the body's right is (-cos, sin) of its yaw, as view.mjs direction(yaw - 90))
+      p.vz = Math.sin(yaw) * 5.4 * side;
+      endChain(p);
+      startPose(p, 'sideflip', cmd);
+      p.flipSide = side;
     } else if (running && !crouch) {
       p.hopChain = p.hopWindow > 0 && p.hopChain < 3 ? p.hopChain + 1 : 1;
       delete p.hopWindow;

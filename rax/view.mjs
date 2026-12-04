@@ -52,8 +52,8 @@ import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from 
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
-import { trickHints, trickResult, backflipPose, TRICK_SHOWN_MS } from './trick-hud.mjs';
-import { towerMapRaster, towerMapSlice, drawTowerMap, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { trickHints, trickResult, backflipPose, flipTurn, TRICK_SHOWN_MS } from './trick-hud.mjs';
+import { wristRadar, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { glide } from './dock.mjs';
@@ -1380,6 +1380,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
+  const RADAR_HOLD = [0.34, -0.2, -0.19]; // 📡 where the radar's face is held, from the eye: ahead, right and up, in metres
+  let radarUp = 0, radarAt = null, radarNear = null; // 📡 the wrist radar: how far it is up, its face's pose this frame, and the nearest enemy's distance on it (metres, or null)
   let wornSpots = null, wornHitBox = null; // (👆 the worn watch's corners this frame, and the box a finger opens it in)
   // 📐 A pose (wrist.mjs's shape) turned to face along `n`, its middle at `at`.
   const poseAt = (at, n) => { const l = Math.hypot(n[0], n[1], n[2]) || 1, u = [n[0] / l, n[1] / l, n[2] / l]; return { x: at[0], y: at[1], z: at[2], on: [at[0] - u[0] * WRIST.proud, at[1] - u[1] * WRIST.proud, at[2] - u[2] * WRIST.proud], n: u, yaw: Math.atan2(-u[0], -u[2]), pitch: Math.atan2(u[1], Math.hypot(u[0], u[2])) }; };
@@ -2000,6 +2002,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let tapControlsVisible = false, keymapOpenedAt = -Infinity;
   // 🧭 No stack of keys in the corner (2026-12-03, @jeffrey: "less of a stack of buttons in corner … nothing in corner other than the tricks"): a key is said where it acts, while it does. Coming in, a short line says how to move and where the rest are (the wrist), and goes; getting on a bike its keys stand a few seconds; the jump's tip comes after a run, a few times.
   let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null;
+  // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
+  let dronedAt = null, crossRows = null, reticleFoot = null;
   let cornerRect = null; // The prompt label, in buffer pixels from the top left.
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
   let natural = null; // 🖥️ The picture's scale last frame before any zoom a camera asked for: what going in to a screen works its own zoom from (dock.mjs).
@@ -3322,24 +3326,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     } else if (idleWarning) idleWarning.hidden = true;
     const mapSeat = seats?.find(s => s?.towerMap);
     const sharedMap = seats ? mapSeat?.towerMap : towerMap;
-    let mapSlice = null, raster = null;
-    const paneActive = !ff1Player || !tvWindow().raxLocalSlots?.length || tvWindow().raxLocalSlots.includes(side);
-    if (sharedMap && paneActive && (seats || !bare) && !xr && !document.hidden) {
-      const display = tvWindow(), outer = secondPlayer ? window.frameElement : canvas;
-      const pane = seats ? outer.getBoundingClientRect() : { left: 0, top: 0, width: canvas.clientWidth, height: canvas.clientHeight };
-      const screenW = seats ? display.innerWidth : pane.width, screenH = seats ? display.innerHeight : pane.height;
-      const top = ff1Player ? (display.raxStatusHeight || 0) + 4 : Math.max(4, screenH * 0.025);
-      raster = towerMapRaster(screenW, screenH, pane, mapSeat?.pixelScale ?? pixelScale,
-        display.devicePixelRatio || 1, seats ? display.raxLocalSlots.length : 1);
-      // (Alone: bottom left, over the name there. From the pane's own size: the HUD is laid out after this.)
-      mapSlice = towerMapSlice(screenW, screenH, pane, layoutWidth, layoutHeight, top, raster,
-        seats ? null : { margin: Math.max(8, pane.width * 0.025), foot: Math.max(44, pane.height * 0.12) });
-    }
+    // 📡 (The tower map left the screen's corner for the wrist, 2026-12-03: a radar on the left forearm, turned up while the body moves. hud.mjs wristRadar; drawn with the arm, below. Its words for a screen reader stay.)
+    const raster = null;
     const prevRaster = host.mapRaster;
     host.mapRaster = raster;
     if (prevRaster?.targetW !== raster?.targetW || prevRaster?.targetH !== raster?.targetH) resize();
-    const describeMap = mapSlice && (!seats || side === tvWindow().raxLocalSlots[0]);
-    const description = describeMap ? `North-up tower map. Players ${sharedMap.players.filter(p => p?.alive).length}. Enemies ${sharedMap.heads.length}. Guns ${sharedMap.items.filter(it => it.kind === 'shoot' && !it.away).length}.` : null;
+    const describeMap = sharedMap && !xr && (!seats || side === tvWindow().raxLocalSlots[0]);
+    const description = describeMap ? `Wrist radar. Players ${sharedMap.players.filter(p => p?.alive).length}. Enemies ${sharedMap.heads.length}. Guns ${sharedMap.items.filter(it => it.kind === 'shoot' && !it.away).length}.` : null;
     if (mapDescription !== description) {
       mapDescription = description;
       if (description) canvas.setAttribute('aria-description', description);
@@ -3365,7 +3358,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare && scheme ? 'spectator' : null; // (🛸 a drone is drawn in the frame at the foot, where your picture would be; its mark in the corner is for a game's own screen, which has no frame)
     // 📐 One safe zone for every edge (hud.mjs SAFE_ZONE): what stands in the right corners is as far in from the edge as what stands in the left ones. The right's were four pixels in whatever the screen, and sat on the edge of a large one.
     const hudPack = createPack(layoutWidth, layoutHeight, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
-    if (mapSlice) hudPack.claim('tower-map', mapSlice.bounds);
     qrShownLast = qrShownWide; qrShownWide = 0; // (📐 the QR's width as last drawn, for the FF1's strip, which paints before it)
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
@@ -3750,7 +3742,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     const freeLook = !xr && !scheme?.camera && orbit <= 0;
-    projector.camera(eye, aim, aspect, roll, freeLook ? LOOK_FOV + 11 * droneBoost : undefined);
+    // 🤸 In first person a flip turns the view with the body (2026-12-03, @jeffrey: "rotate camera in first person"): a backflip up and over backwards, a sideflip rolling the way it leaps.
+    const flipping = !third && !xr && me?.alive ? flipTurn(me) : null;
+    let camAim = aim, camRoll = roll;
+    if (flipping) {
+      const dx = aim.x - eye.x, dy = aim.y - eye.y, dz = aim.z - eye.z, reach = Math.hypot(dx, dy, dz) || 1;
+      let h = Math.atan2(dx, dz), a = Math.atan2(dy, Math.hypot(dx, dz)) - flipping.pitch;
+      a = Math.atan2(Math.sin(a), Math.cos(a)); // (-π … π)
+      if (Math.abs(a) > Math.PI / 2) { h += Math.PI; a = Math.sign(a) * Math.PI - a; camRoll += Math.PI; } // (past straight up: looking back, upside down)
+      camAim = { x: eye.x + Math.sin(h) * Math.cos(a) * reach, y: eye.y + Math.sin(a) * reach, z: eye.z + Math.cos(h) * Math.cos(a) * reach };
+      camRoll += flipping.roll;
+    }
+    projector.camera(eye, camAim, aspect, camRoll, freeLook ? LOOK_FOV + 11 * droneBoost : undefined);
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
     if (((through && !camera) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
       const r = projector.right, feet = me.y - CFG.eyeHeight;
@@ -4722,6 +4725,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawWatch(wristDrawn, true, true);
     }
     filmActors = filmSample?.actors;
+    radarUp = 0; radarAt = null; // 📡 (the wrist radar, as far as it is up this frame, and where its face is: set as the left arm is drawn, below)
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
     for (let n = 0; n < inRoom + beyond.length; n++) {
@@ -4864,6 +4868,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const fw = projector.forward, rt = projector.right, at0 = projector.eye, step = Math.sin(rig.phase * 2 + (side === 1 ? 0 : 1.3)) * rig.amp * 0.014;
             const held = [at0.x + fw[0] * 0.46 + rt[0] * 0.31 * side, at0.y - 0.42 + fw[1] * 0.46 + step, at0.z + fw[2] * 0.46 + rt[2] * 0.31 * side], low = [right.x * side, -0.8, right.z * side];
             for (let k = 0; k < 3; k++) { to[k] += (held[k] - to[k]) * ready; pole[k] += (low[k] - pole[k]) * ready; }
+            // 📡 While the body goes (and a moment after it stops) the left wrist is turned up low in the picture, its face a radar (hud.mjs wristRadar; drawn at the frame's end, below), in place of the corner map (2026-12-03, @jeffrey: "what if minimap is located on wrist … and wrist is turned up while moving / running in first person … so thats the default"). Standing, it goes down again; reading the wrist (`up`) or at a screen, it gives way.
+            if (side === -1) {
+              if (rig.amp > 0.12) rig.radarAt = now;
+              const want = sharedMap && !bare && now - (rig.radarAt ?? -Infinity) < 1400 ? 1 : 0;
+              rig.radar = (rig.radar || 0) + (want - (rig.radar || 0)) * Math.min(1, (rig.dt || 0.016) * (want ? 5 : 3));
+              radarUp = rig.radar * rig.radar * (3 - 2 * rig.radar) * (1 - up) * (docked ? 0 : 1);
+              // (Where the face is to be, low and left of the middle, and back from it along the face's look and the bone to the wrist that puts it there: wrist.mjs wristPose.)
+              const uv = projector.up, eyeV = [at0.x, at0.y, at0.z], face = [0, 1, 2].map((k) => eyeV[k] + fw[k] * RADAR_HOLD[0] + rt[k] * RADAR_HOLD[1] + uv[k] * (RADAR_HOLD[2] + step * 0.6));
+              const look = face.map((v, k) => v - eyeV[k]), ll = Math.hypot(...look), fore = [0, 1, 2].map((k) => rt[k] * 0.9 + fw[k] * 0.35 + uv[k] * 0.05), fl = Math.hypot(...fore);
+              const hold = face.map((v, k) => v + (look[k] / ll) * WRIST.proud + (fore[k] / fl) * WRIST.back), bent = [-rt[0] - fw[0] * 0.3, -0.15, -rt[2] - fw[2] * 0.3]; // (the elbow out to the left, so the forearm lies across)              for (let k = 0; k < 3; k++) S[k] += fw[k] * 0.16 * radarUp; // (and the shoulder, unseen from its own eye, comes forward so the arm does reach it)
+              for (let k = 0; k < 3; k++) { to[k] += (hold[k] - to[k]) * radarUp; pole[k] += (bent[k] - pole[k]) * radarUp; }
+            }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
           const grip = side === 1 && !flail && !far && !riders.get(i) && gripOf.get(i);
           if (grip) {
@@ -4888,7 +4904,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // the authored cuff so the glove stays joined at every pitch.
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
-          const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
+          const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: Math.max(up, !far && i === seat ? radarUp : 0) }) : null;
           if (attached) {
             const { x, y, z, yaw, pitch } = grip.pose;
             draw(closedHand(f, grip.socket), x, y, z, yaw, pitch);
@@ -4905,7 +4921,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             bone(wristBand, worn.on, elbow);
             const mine = !far && i === seat && !replaying;
-            drawWatch(pose, mine, !far && decks.includes(i));
+            if (mine && !raised && radarUp > 0.3) { draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale); radarAt = pose; } // 📡 (its face at the frame's end)
+            else drawWatch(pose, mine, !far && decks.includes(i));
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
             // 👆 Where your own watch is on the glass while it is worn, for a finger to tap it open (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person"): the face's corners, in the picture's -1..1.
             if (mine && !raised) { const c = wristCorners(pose).map(sceneSpot); wornSpots = c.every(Boolean) ? c : null; }
@@ -5261,24 +5278,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
               // (A game's legend is its whole hint, and stays; a bike's keys stand a few seconds after getting on.)
               ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (me?.bike && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || BIKE_LEGEND) : []),
-              ...(spectator
-                ? [
-                    // Looking on. (No way in is offered here: signing up
-                    // and taking a handle belong to the paper, 2026-11-18.)
-                    // (Three short rows, as a walker's are: each key lights while it is down, each action in its colour.)
-                    ...legendRows(input === 'touch' ? 'touch' : input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND),
-                    ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] or [L3] take body' : '{p} take body', THEME.text))] : []),
-                    // Target controls for the drone.
-                    ...(!localOffer && objectHint && (focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint.split('\n').map((l) => colourRow(hintSpans(l, THEME.text))) : []),
-                  ]
-                : deckIn || wristPreview || !me ? [] // Reading the wrist, or still arriving: no seat yet, so no controls to offer.
-                : scheme && !moded ? [] // a game's legend is its whole hint
-                : !hint ? [] : hint.split('\n').map((l, i) =>
-                    i === 0 && moded && hint.includes('\n')
-                      ? [{ text: l, color: THEME.verb }]
-                      : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)),
-                  )),
+              // 🧭 (Looking on as a drone, locked on, in at a screen, chalk in hand or riding the lift: none of it is said here any more. A mode's keys stand at the foot of the screen (footRows), what is locked on or aimed at says its keys under the crosshair (crossRows), 2026-12-03, @jeffrey: "should go too".)
             ];
+      const modeLines = (text, lead) => text.split('\n').map((l, i) => i === 0 && lead && text.includes('\n') ? [{ text: l, color: THEME.verb }] : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)));
+      const sayHere = !bare && !returnToKeys && !escFreesMouse && !saying && !prompt.open && !wallCode && !(input === 'touch' && !spectator);
+      if (spectator) dronedAt ??= now; else dronedAt = null;
+      // 🚁 A drone: its keys at the foot for INTRO_MS after it is one (the three short rows, each key lit while down), and the way into a body while there is one to take. What it aims at or is locked on to says its keys under the crosshair.
+      const droneRows = spectator && sayHere ? [
+        ...(now - (dronedAt ?? now) < INTRO_MS && input !== 'touch' ? legendRows(input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND) : []),
+        ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] or [L3] take body' : '{p} take body', THEME.text))] : []),
+      ] : [];
+      const targetHint = spectator ? (!localOffer && objectHint && (focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint : null)
+        : deckIn || wristPreview || !me || (scheme && !moded) ? null : hint;
+      // (In at a screen, chalk and the lift are modes: their keys at the foot. Locked on, a thing to remove, a thing aimed at with the mouse free: under the crosshair.)
+      const footHint = targetHint && (docked || targetHint === drawing || (car && targetHint !== objectHint)) ? targetHint : null;
+      crossRows = sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
+      if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
       if (me?.alive && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
           !radial && !docked && !deckIn && !wristPreview && !car && !gate && !scheme?.flat &&
           !returnToKeys && !escFreesMouse && !screenCursor && !wallCode && !building) {
@@ -5703,11 +5718,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // ordinary faces are mirrored, as in the presence layer.
     const flip = (worldRect) => (x, y, z, w, h, color) =>
       worldRect(-x - w, y, z, w, h, color);
-    if (mapSlice) {
-      const mesh = model(({ rect }) => drawTowerMap(mapSlice, sharedMap, sharedMap.half, seatColor, markerFace,
-        (x, y, w, h, color, z) => rect(W / 2 - x - w, H / 2 - y - h, z, w, h, color)));
-      projector.overlay(mesh, W, H);
-    }
     const shadowed = (text, line, x, y, unit, color) => {
       text(line, x + unit, y - unit, 0.000002, unit, INK);
       text(line, x, y, 0, unit, color);
@@ -6514,12 +6524,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('subtitle', m, W, H);
     }
-    // 🧭 The first line coming in (introRows, set with the controls): how to move and where every other key is, at the foot of the screen, going the way it came for its last half second.
+    // 🧭 At the foot of the screen (introRows, set with the controls): the first line coming in (how to move and where every other key is), a drone's keys, and a mode's own (in at a screen, chalk, the lift).
     if (introRows?.length && !bare && !xr) {
-      const { unit } = hud, out = Math.max(0, Math.min(1, (now - seatedAt - (INTRO_MS - 500)) / 500));
+      const { unit } = hud;
       const wide = Math.ceil(Math.max(...introRows.map((row) => smallSpanWidth(row, unit)))), h = 14 * unit * introRows.length;
       const at = hudPack.reserve('intro', 'bc', wide + 2 * unit, h), base = layoutHeight / 2 - at.y - at.h;
-      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * 14 * unit - Math.round(out * h / unit) * unit, unit, { shadow: INK, tiny: true })));
+      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * 14 * unit, unit, { shadow: INK, tiny: true })));
       hudOverlay('intro', m, W, H);
     }
     // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
@@ -6869,6 +6879,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(cross, W, H);
     }
+    reticleFoot = null;
     if (!freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) /* (🚁 a drone has its crosshair always, aimed down its sights or not: 2026-11-30, @jeffrey) */ && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
@@ -7131,9 +7142,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           small(label, cx0, top, 0, unit, gainInk(projectedGain));
         }
         // The highlighted object's offer, under its bracket (or the reticle).
-        if (objectHintSpans) {
+        {
           const cx = box ? (box.left + box.right) / 2 : 0, under = (box ? box.bottom : -half) - 4 * unit;
-          drawSpans({ rect, text }, objectHintSpans, cx, under, unit, { shadow: INK });
+          if (objectHintSpans) drawSpans({ rect, text }, objectHintSpans, cx, under, unit, { shadow: INK });
+          // 🧭 (Where the lock's or the aim's own keys go on from, under it: crossRows, drawn after the crosshair.)
+          const moved = !(lockCursor || screenCursor);
+          reticleFoot = { x: cx + (moved ? cx0 : 0), y: under + (moved ? cy0 : 0) - (objectHintSpans ? 12 : 2) * unit };
         }
         capture = !afraid;
         const L = (x, y, w, h) => {
@@ -7202,6 +7216,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!sheetAim) hudOverlay('reticle', m, W, H);
     }
     if (stamp) shareReticle(packReticle(stamp, hud.unit));
+    // 🧭 What is locked on or aimed at says its keys under the crosshair's bracket, row under row (the name first, in the verb's colour), not in a corner (2026-12-03). With no crosshair drawn, a little under the middle of the picture.
+    if (crossRows?.length && !bare && !xr && !radial && wristIn < 0.3) {
+      const { unit } = hud, foot = reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
+      projector.overlay(model(({ rect: worldRect, text, small }) => crossRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }))), W, H);
+    }
     if (!sheetFlying) sheetCursor?.aim?.(sheetAim);
     // 🔫 The trigger's travel, bottom centre, with a gun in hand on a pad: its pressure over the last second as a line, the break point across it (the shot goes as the line crosses it) and under that the point it must come back to. The line is white, green for the moment after it breaks, and dim while the trigger has yet to be let back.
     if (trigger?.scan && !bare && !radial && !xr && !wristRect) {
@@ -8276,6 +8295,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌧️ Rain and snow, half-clear, over all the world and its smoke.
     for (const m of veiled) draw(m, 0, 0, 0);
     veiled.length = 0;
+    // 📡 The wrist radar's face, last of the world: its halo and its sweep are half-clear over the arm and the room (hud.mjs wristRadar). A screen, so the lens glazes it as a phosphor and its light spills round it (lens-host.mjs spill). An FF1 draws fewer sides and no outer halo.
+    radarNear = null;
+    if (radarAt && sharedMap && me) {
+      const fw = projector.forward, rt = projector.right, fl = Math.hypot(fw[0], fw[2]) || 1, rl = Math.hypot(rt[0], rt[2]) || 1;
+      const { made, eighths, nearest } = wristRadar(model, sharedMap, { at: me, ahead: { x: fw[0] / fl, z: fw[2] / fl }, right: { x: rt[0] / rl, z: rt[2] / rl }, seat, time: now / 1000, seatColor,
+        tierOf: (kind) => ENEMIES[kind]?.tier || 'fodder', cheap: !!ff1Player, soft: projector.card });
+      eighths.forEach((e, t) => { if (e > 0) for (let v = 0; v < 3; v++) made[(t * 3 + v) * 6 + 3] += 2 * (e + 1); });
+      draw(screen(made), radarAt.x, radarAt.y, radarAt.z, radarAt.yaw, radarAt.pitch, radarAt.scale ?? 1);
+      radarNear = nearest;
+    }
     // 🫧 The bubble's skin, from inside the planet: after all the world, so what lies beyond shows through it (lens-host.mjs).
     if (under && projector.card && skyline && !ledges && orbit < 0.6) {
       const from = host.scene.triangleCount;
@@ -8480,6 +8509,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       return { ...tapeShot(live), hud: live.hud };
     },
     wristSpeaker() { return wristDrawn || wristSeen || null; },
+    radar() { return radarAt ? { at: radarAt, near: radarNear } : null; }, // 📡 the wrist radar while it is up: where its face is and the nearest enemy on it (metres, or null)
     grid(g) {
       const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height } : null;
       if (JSON.stringify(next) === JSON.stringify(grid)) return;

@@ -219,3 +219,97 @@ export function drawTowerMap(slice, snapshot, half, seatColor, face, rect) {
     paint(px + Math.round(3 * Math.sin(yaw)), py - Math.round(3 * Math.cos(yaw)), 1, 1, 0xffffff, -0.000003);
   }
 }
+
+// 📡 The wrist radar (2026-12-03, @jeffrey: "what if minimap is located on wrist … turned up while moving / running in first person … coded symbols / blips … beeps faster when enemy is super close … blinks red and can glow with awesome bloom phosphor effects"; and of the map before it: "soft … not dithered … blended into our scene not very obtrusive"). A round phosphor screen, heading up: what is ahead of the wearer is up on it, near things near the middle and far ones pressed toward the rim (an exponential reach). Each thing is a coded mark, not a picture: an enemy by its tier (fodder a diamond, tough a square, elite a triangle, boss a cross), a body a hollow square in its seat's colour, a gun a pip. A sweep goes round; what it passes lights full and fades through the turn, as a phosphor does. An enemy within NEAR metres is red and blinks, faster the nearer it is, and the rim blinks with it. Half-clear parts are said in eighths in the red (`eighths`, view.mjs adds them: lens-host.mjs; `soft` false where nothing blends), so the face's halo and its sweep lie soft over the arm and the room. In metres, facing -z as the wrist's face does, its right at -x. `ahead` and `right`: the wearer's level ways ({ x, z }). → { made (from `model`), eighths (one a triangle, 0 solid), nearest (metres, or null) }.
+export const RADAR = { r: 0.032, reach: 14, near: 7, turn: 2.2 };
+export function wristRadar(model, snapshot, { at, ahead, right, seat = -1, time = 0, seatColor = () => 0xffffff, tierOf = () => 'fodder', cheap = false, soft = true }) {
+  const R = RADAR.r, TAU = Math.PI * 2, sides = cheap ? 20 : 32, eighths = [];
+  const place = (x, z) => {
+    const dx = x - at.x, dz = z - at.z, d = Math.hypot(dx, dz);
+    if (d < 1e-4) return [0, 0, 0];
+    const f = dx * ahead.x + dz * ahead.z, r = dx * right.x + dz * right.z, k = (R * 0.9 * (1 - Math.exp(-d / RADAR.reach))) / d;
+    return [-r * k, f * k, d];
+  };
+  const sweep = ((time / RADAR.turn) % 1) * TAU; // (round clockwise as seen: the angle falls)
+  const lit = (x, y) => { // 0 just swept, toward 1 as the sweep comes round again (angles as seen: right is -x)
+    const lead = Math.PI / 2 - sweep;
+    return ((((Math.atan2(y, -x) - lead) % TAU) + TAU) % TAU) / TAU;
+  };
+  let nearest = null;
+  for (const [, x,, z] of snapshot.heads || []) { const d = Math.hypot(x - at.x, z - at.z); if (nearest === null || d < nearest) nearest = d; }
+  const alarm = nearest !== null && nearest < RADAR.near;
+  const blink = alarm ? Math.floor(time * (3 + 9 * (1 - nearest / RADAR.near))) % 2 === 0 : false;
+  const made = model(({ tri, quad }) => {
+    const put = (e, a, b, c, ink) => { if (!soft && e > 0 && e < 4) return; tri(a, b, c, ink); eighths.push(soft ? e : 0); }; // (`soft` false: nothing is half-clear, and the faintest parts are left out)
+    const ring = (r0, r1, z, ink, e, n = sides) => {
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * TAU, a1 = ((i + 1) / n) * TAU, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+        const p = [r0 * c0, r0 * s0, z], q = [r1 * c0, r1 * s0, z], u = [r1 * c1, r1 * s1, z], v = [r0 * c1, r0 * s1, z];
+        put(e, p, q, u, ink); put(e, p, u, v, ink);
+      }
+    };
+    const square = (x, y, h, z, ink, e, turn = 0) => {
+      const c = Math.cos(turn) * h, s = Math.sin(turn) * h;
+      const a = [x - c + s, y - s - c, z], b = [x + c + s, y + s - c, z], d = [x + c - s, y + s + c, z], f = [x - c - s, y - s + c, z];
+      put(e, a, b, d, ink); put(e, a, d, f, ink);
+    };
+    // The halo past the rim: three soft bands, thinning outward.
+    const glow = alarm && blink ? 0x8a1a1a : 0x135c3c;
+    ring(R * 1.02, R * 1.14, 0.0004, glow, 3);
+    ring(R * 1.14, R * 1.28, 0.0004, glow, 2);
+    if (!cheap) ring(R * 1.28, R * 1.44, 0.0004, glow, 1);
+    // The glass: dark, a little lighter toward its rim, nearly solid.
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * TAU, a1 = ((i + 1) / sides) * TAU;
+      put(7, [0, 0, 0], [R * Math.cos(a0), R * Math.sin(a0), 0], [R * Math.cos(a1), R * Math.sin(a1), 0], [0x03100a, 0x0a2a1b, 0x0a2a1b]);
+    }
+    // The rim, and a ring and a cross at half the reach.
+    ring(R * 0.97, R * 1.02, -0.0003, alarm && blink ? 0xff4a3a : 0x46e8a0, 6);
+    ring(R * 0.49, R * 0.51, -0.0003, 0x1f8a58, 3);
+    for (const [w, h] of [[R * 0.9, R * 0.008], [R * 0.008, R * 0.9]]) {
+      put(2, [-w, -h, -0.0003], [w, -h, -0.0003], [w, h, -0.0003], 0x1a7a4e);
+      put(2, [-w, -h, -0.0003], [w, h, -0.0003], [-w, h, -0.0003], 0x1a7a4e);
+    }
+    // The sweep: a bright leading edge and a fan fading behind it.
+    const steps = cheap ? 4 : 7, back = 1.1;
+    for (let k = 0; k < steps; k++) {
+      const a0 = Math.PI / 2 - sweep + (k / steps) * back, a1 = Math.PI / 2 - sweep + ((k + 1) / steps) * back;
+      put(Math.max(1, 5 - Math.round((k * 5) / steps)), [0, 0, -0.0005], [R * 0.97 * -Math.cos(a0), R * 0.97 * Math.sin(a0), -0.0005], [R * 0.97 * -Math.cos(a1), R * 0.97 * Math.sin(a1), -0.0005], 0x2cff98);
+    }
+    const lead = Math.PI / 2 - sweep, lx = -Math.cos(lead) * R * 0.97, ly = Math.sin(lead) * R * 0.97, nx = -ly / R * 0.0007, ny = lx / R * 0.0007;
+    put(7, [nx, ny, -0.0006], [lx + nx, ly + ny, -0.0006], [lx - nx, ly - ny, -0.0006], 0x9dffd0);
+    put(7, [nx, ny, -0.0006], [lx - nx, ly - ny, -0.0006], [-nx, -ny, -0.0006], 0x9dffd0);
+    // A mark's strength: full as the sweep passes it, fading over the turn.
+    const glowOf = (x, y) => Math.max(2, 8 - Math.round(lit(x, y) * 6));
+    for (const it of snapshot.items || []) {
+      if (it.kind !== 'shoot' || it.away || it.holder >= 0) continue;
+      const [x, y] = place(it.x, it.z), e = glowOf(x, y);
+      square(x, y, R * 0.05, -0.0008, e > 5 ? 0x7a6020 : 0x4a3a14, Math.max(1, e - 5));
+      square(x, y, R * 0.03, -0.0010, it.rail ? 0x41f8f9 : 0xffcc63, e);
+    }
+    for (const p of snapshot.players || []) {
+      if (!p?.alive || p.seat === seat) continue;
+      const [x, y] = place(p.x, p.z), e = glowOf(x, y), ink = seatColor(p.seat), h = R * 0.075, t = R * 0.022;
+      square(x, y, h * 1.6, -0.0008, ink, Math.max(1, e - 6));
+      for (const [ox, oy, w2, h2] of [[0, h - t, h, t], [0, -h + t, h, t], [h - t, 0, t, h], [-h + t, 0, t, h]]) {
+        put(e, [x + ox - w2, y + oy - h2, -0.001], [x + ox + w2, y + oy - h2, -0.001], [x + ox + w2, y + oy + h2, -0.001], ink);
+        put(e, [x + ox - w2, y + oy - h2, -0.001], [x + ox + w2, y + oy + h2, -0.001], [x + ox - w2, y + oy + h2, -0.001], ink);
+      }
+    }
+    for (const [, hx,, hz,, kind = 'head'] of snapshot.heads || []) {
+      const [x, y, d] = place(hx, hz), near = d < RADAR.near;
+      if (near && !blink) continue;
+      const e = near ? 8 : glowOf(x, y), ink = near ? 0xff3030 : 0xffa040, tier = tierOf(kind), s = R * (tier === 'boss' ? 0.11 : tier === 'fodder' ? 0.065 : 0.075);
+      square(x, y, s * (near ? 2.6 : 2), -0.0008, near ? 0xa01818 : 0x804010, near ? 3 : Math.max(1, e - 5));
+      if (tier === 'tough') square(x, y, s, -0.001, ink, e);
+      else if (tier === 'elite') put(e, [x, y + s * 1.3, -0.001], [x + s * 1.2, y - s, -0.001], [x - s * 1.2, y - s, -0.001], ink);
+      else if (tier === 'boss') { square(x, y, s, -0.001, ink, e, Math.PI / 4); square(x, y, s * 0.45, -0.0011, 0x200808, e); }
+      else square(x, y, s, -0.001, ink, e, Math.PI / 4);
+    }
+    // The wearer: a chevron in the middle, pointing ahead.
+    const c = R * 0.07;
+    put(8, [0, c * 1.3, -0.0012], [-c, -c, -0.0012], [0, -c * 0.4, -0.0012], 0xe8fff4);
+    put(8, [0, c * 1.3, -0.0012], [0, -c * 0.4, -0.0012], [c, -c, -0.0012], 0xe8fff4);
+  });
+  return { made, eighths, nearest };
+}

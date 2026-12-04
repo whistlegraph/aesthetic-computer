@@ -15,7 +15,7 @@ export function trickHints(p, input, touchScheme, locked) {
   if (!pad && !keys) return [];
   const jump = pad ? '[A]' : '{space}', crouch = pad ? '[B]' : '{shift}';
   if (p.footTrick === 'wall run') return [jump + ' kick off wall'];
-  if (p.footTrick === 'backflip' || p.footTrick === 'triple jump') return [];
+  if (p.footTrick === 'backflip' || p.footTrick === 'sideflip' || p.footTrick === 'triple jump') return [];
   if (!p.onGround && p.vy > 1 && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.wallSpeed &&
       p.footTrick !== 'double jump')
     return [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'];
@@ -23,7 +23,7 @@ export function trickHints(p, input, touchScheme, locked) {
     return [jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'];
   if (!p.onGround) return [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'];
   if (p.crouchT > .55 || p.footTrick === 'slide')
-    return [pad ? '[LS] back + [A] backflip' : 'hold {shift}{s} + {space} backflip'];
+    return [pad ? '[LS] back + [A] backflip' : 'hold {shift}{s} + {space} backflip', pad ? '[LS] side + [A] sideflip' : 'hold {shift}{a} or {d} + {space} sideflip'];
   if ((!pad || !locked) && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.slideSpeed)
     return ['hold ' + crouch + ' to slide'];
   return ['run, ' + jump + ' each landing: triple jump'];
@@ -48,12 +48,19 @@ export function trickResult(state, p, seat, now) {
 
 // Rotate each body part about the character's hip in its facing plane. The
 // projector applies Z roll, then X pitch, then Y yaw to its mesh.
-export function backflipPose(p, base) {
-  if (p?.footTrick !== 'backflip') return null;
+// 🤸 How far over a flip is (0 … 1), and which way: a backflip turns over the body's right side, a sideflip over its front (2026-12-03). null when no flip is on.
+export function flipTurn(p) {
+  if (p?.footTrick !== 'backflip' && p?.footTrick !== 'sideflip') return null;
   const t = Math.max(0, Math.min(1, p.footFrames / FOOTWORK.backflipTicks));
   if (!t || t === 1) return null;
-  const angle = -2 * Math.PI * t * t * (3 - 2 * t);
-  const facing = p.yaw * Math.PI / 180, sy = Math.sin(facing), cy = Math.cos(facing);
+  const eased = t * t * (3 - 2 * t);
+  return p.footTrick === 'backflip' ? { pitch: -2 * Math.PI * eased, roll: 0 } : { pitch: 0, roll: 2 * Math.PI * eased * (p.flipSide || 1) };
+}
+export function backflipPose(p, base) {
+  const turn = flipTurn(p);
+  if (!turn) return null;
+  const side = !!turn.roll, angle = side ? turn.roll : turn.pitch; // (its top goes the way it leaps: back for a backflip, to the side for a sideflip)
+  const facing = p.yaw * Math.PI / 180, sy = side ? -Math.cos(facing) : Math.sin(facing), cy = side ? Math.sin(facing) : Math.cos(facing); // (the level way that turns up: ahead for a backflip, the right for a sideflip)
   const s = Math.sin(angle), c = Math.cos(angle), hip = base + .9;
   function rotate(x, y, z) {
     const f = x * sy + z * cy, change = y * s + f * (c - 1);

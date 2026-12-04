@@ -1259,6 +1259,12 @@ export class Sfx {
     this.voice((mine ? 330 : 220) * 2 ** (Math.min(12, combo - 1) / 12), 0.16, { slide: 1.9, volume: 0.05, type: 'square' });
     this.noise(0.06, { volume: 0.03, from: 300, to: 1800 });
   }
+  // 📡 The wrist radar's beep, from the wrist (`at`): a soft sine blip and a breath of its upper octave; `close` 0 to 1 lifts it and sharpens it as the nearest enemy comes in (client.mjs tendRadar says how often).
+  radarBeep(at, close = 0) {
+    const k = Math.max(0, Math.min(1, close));
+    this.voice(1180 + 520 * k, 0.05 + 0.03 * (1 - k), { type: 'sine', volume: 0.010 + 0.010 * k, place: at });
+    if (k > 0.6) this.voice(2 * (1180 + 520 * k), 0.03, { type: 'square', volume: 0.0025, place: at });
+  }
   waveDing(count) {
     const pitch = note(3 - count);
     this.voice(pitch, 0.23, { type: 'sine', volume: 0.075 });

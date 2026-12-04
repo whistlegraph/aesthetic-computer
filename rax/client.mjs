@@ -6698,6 +6698,17 @@ function step(now, xr) {
   }
   if (!xr) postProcess(elapsed);
   film?.frame(now);
+  tendRadar(now);
+}
+// 📡 The wrist radar beeps while it is up and an enemy is on it, from the wrist, faster and higher as the nearest comes in: once every second and a half at 30 metres and beyond, five times a second within two (2026-12-03, @jeffrey: "it beeps faster when enemy is super close").
+let radarBeepAt = 0;
+function tendRadar(now) {
+  const r = !replay && !document.hidden && sheetOpen ? view.radar() : null;
+  if (!r || r.near === null || r.near === undefined) return;
+  const close = Math.max(0, Math.min(1, 1 - (r.near - 2) / 28));
+  if (now - radarBeepAt < 1500 - 1300 * close ** 1.6) return;
+  radarBeepAt = now;
+  sfx.radarBeep(r.at, close);
 }
 let hushTimer = 0;
 if (hosted) {
