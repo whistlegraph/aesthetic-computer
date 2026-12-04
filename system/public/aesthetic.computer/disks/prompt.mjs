@@ -6299,12 +6299,30 @@ function paint($) {
       : [[147, 34, 95], [37, 123, 85], [0, 107, 114], [189, 56, 81]];
     const shadow = darkPaper ? [23, 21, 38] : [245, 242, 248];
     const arrowY = bottom - 2 - Math.round(rise * 3);
+    // Each mote climbs its own crooked path: a fresh run of kinks every
+    // life, widening as it rises, with a short tail and a twitch.
+    const hash = (n) => { const v = sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); };
+    const KINKS = 5;
+    const crook = (seed, life) => {
+      const at = life * KINKS, i = Math.floor(at), f = at - i;
+      const kink = (j) => j <= 0 ? 0 : (hash(seed + j * 7.13) * 2 - 1) * (3 + 15 * j / KINKS);
+      const snap = f < 0.3 ? 0 : (f - 0.3) / 0.7; // Hang, then dart to the next kink.
+      return kink(i) + (kink(i + 1) - kink(i)) * snap;
+    };
     for (let k = 0; k < 24; k++) {
-      const life = (t * (0.35 + k % 4 * 0.06) + k * 0.38197) % 1;
-      const x = cx + Math.round(sin(k * 2.4 + t + life) * (6 + 13 * life));
-      const y = bottom - 2 - Math.round(life * 17 + rise * 2);
-      const alpha = Math.round(190 * sin(Math.PI * life) * (1 - 0.65 * rise));
-      ink(...palette[k % 4], alpha).box(x, y, 1, 1);
+      const clock = t * (0.3 + hash(k + 0.5) * 0.25) + k * 0.38197;
+      const life = clock % 1, seed = k * 31 + Math.floor(clock) * 101;
+      const color = palette[Math.floor(hash(seed + 3.3) * 4)];
+      const fade = 1 - 0.65 * rise;
+      for (let tail = 2; tail >= 0; tail--) {
+        const l = life - tail * 0.035;
+        if (l < 0) continue;
+        const twitch = hash(seed + Math.floor(t * 20)) < 0.08 ? (hash(seed + t) < 0.5 ? -1 : 1) : 0;
+        const x = cx + Math.round(crook(seed, l)) + (tail ? 0 : twitch);
+        const y = bottom - 2 - Math.round(l * 17 + rise * 2);
+        const alpha = Math.round(190 * sin(Math.PI * l) * fade * (tail ? 0.45 / tail : 1));
+        ink(...color, alpha).box(x, y, 1, 1);
+      }
     }
     if (rise > 0) {
       const word = "MIMEs", alpha = Math.round(255 * rise);
