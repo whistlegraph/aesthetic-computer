@@ -139,12 +139,13 @@ export function towerMapRaster(screenW, screenH, pane, cssPerHudPixel, dpr, seat
     targetH: Math.max(1, Math.round(height / divisor)), displayW: sw / divisor, displayH: sh / divisor };
 }
 
-export function towerMapSlice(screenW, screenH, pane, width, height, top, raster = towerMapRaster(screenW, screenH, pane, 1, 1, 1)) {
+// `corner` (one player alone, 2026-12-03, @jeffrey: "perhaps it can be bottom left"): { margin, foot } in CSS pixels puts a smaller map in the pane's bottom left, `foot` over the bottom edge (clear of the name there), instead of across the top between the panes.
+export function towerMapSlice(screenW, screenH, pane, width, height, top, raster = towerMapRaster(screenW, screenH, pane, 1, 1, 1), corner = null) {
   const { pitch, dpr } = raster;
-  const side = Math.floor(Math.min(screenW * 0.52, screenH * 0.34) * dpr / pitch);
+  const side = Math.floor((corner ? Math.min(pane.width * 0.26, pane.height * 0.3) : Math.min(screenW * 0.52, screenH * 0.34)) * dpr / pitch);
   const cell = pitch / dpr, size = side * cell;
-  const left = Math.round((screenW * dpr - side * pitch) / 2) / dpr;
-  top = Math.round(top * dpr) / dpr;
+  const left = corner ? Math.round((pane.left + corner.margin) * dpr) / dpr : Math.round((screenW * dpr - side * pitch) / 2) / dpr;
+  top = Math.round((corner ? pane.top + pane.height - corner.foot - size : top) * dpr) / dpr;
   if (side < 12 || !pane.width || !pane.height || left >= pane.left + pane.width ||
       left + size <= pane.left || top >= pane.top + pane.height || top + size <= pane.top) return null;
   const sx = width / raster.width, sy = height / raster.height;
@@ -172,13 +173,23 @@ export function drawTowerMap(slice, snapshot, half, seatColor, face, rect) {
     const k = distance > half ? (radius + approach * Math.min(1, (distance - half) / 10)) / distance : radius / half;
     return [Math.round(mid + x * k), Math.round(mid - z * k)];
   };
-  // A stepped roof rim leaves the game visible through it.
-  for (let row = -radius; row <= radius; row++) {
-    const extent = Math.sqrt(radius * radius - row * row);
-    const inner = Math.sqrt(Math.max(0, (radius - 1) ** 2 - row * row));
-    const edge = Math.round(extent), run = Math.max(1, edge - Math.round(inner) + 1);
-    paint(mid - edge, mid + row, run, 1, 0x8eb2b8, 0.000004);
-    if (edge) paint(mid + edge - run + 1, mid + row, run, 1, 0x8eb2b8, 0.000004);
+  // ⭕ The roof as a pixel-perfect circle (2026-12-03, @jeffrey: "cuter perfect pixel circle … better dithered on edges"): each square is judged from its middle, so all eight octants are the same shape. A light rim one square wide, a darker ring inside it, the roof tinted in a checker so the game shows through, and a shadow that thins out over the squares past the rim in an ordered (Bayer) dither. Painted in runs along each row.
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const RIM = 0xd5eef0, RING = 0x3d5560, SHADE = 0x0d1119, FADE = 3;
+  const inkAt = (c, r) => {
+    const d = Math.hypot(c + 0.5 - (mid + 0.5), r + 0.5 - (mid + 0.5));
+    if (Math.abs(d - radius) < 0.5) return RIM;
+    if (d < radius - 0.5 && d >= radius - 1.5) return RING;
+    if (d < radius) return (c + r) % 2 ? -1 : SHADE;
+    const k = (d - radius - 0.5) / FADE; // 0 at the rim, 1 where the shadow ends
+    return k < 1 && BAYER[(r & 3) * 4 + (c & 3)] / 16 >= k * 0.85 + 0.15 ? SHADE : -1;
+  };
+  for (let r = mid - radius - FADE - 1; r <= mid + radius + FADE + 1; r++) {
+    for (let c = mid - radius - FADE - 1; c <= mid + radius + FADE + 1;) {
+      const start = c, ink = inkAt(c++, r);
+      while (c <= mid + radius + FADE + 1 && inkAt(c, r) === ink) c++;
+      if (ink >= 0) paint(start, r, c - start, 1, ink, ink === SHADE ? 0.000005 : 0.000004);
+    }
   }
   paint(mid - 1, mid - radius - 2, 3, 2, 0xf3f8de, 0.000003);
   for (const it of snapshot.items || []) {

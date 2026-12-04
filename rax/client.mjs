@@ -5909,6 +5909,8 @@ function step(now, xr) {
       bike: bikeQueued && (!!player?.bike || !!nearbyBike(player)), // 🛵 (on foot: only beside a free bike, as the room judges it)
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
     };
+    // Holding jump in the air climbs ledges. Only a new press triggers a trick.
+    if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
     if (crouching) c.buttons |= 2;
     if (sitQueued) { c.sit = true; c.buttons |= 2; sitQueued = false; }
     if (flat()) {
@@ -6364,7 +6366,8 @@ function step(now, xr) {
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
   view.render({
-    towerMap: room === STAGE && seat >= 0 && sheetOpen && !xr && !film && (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? { players: shownPlayers, heads: shownHeads, items: snapshot.items, half: half() } : null,
+    towerMap: room === STAGE && sheetOpen && !xr && !film && // (a drone looking on has it too: 2026-12-03)
+      (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? { players: shownPlayers, heads: shownHeads, items: snapshot.items, half: half() } : null,
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,

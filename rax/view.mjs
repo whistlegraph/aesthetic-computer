@@ -3271,7 +3271,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const top = ff1Player ? (display.raxStatusHeight || 0) + 4 : Math.max(4, screenH * 0.025);
       raster = towerMapRaster(screenW, screenH, pane, mapSeat?.pixelScale ?? pixelScale,
         display.devicePixelRatio || 1, seats ? display.raxLocalSlots.length : 1);
-      mapSlice = towerMapSlice(screenW, screenH, pane, layoutWidth, layoutHeight, top, raster);
+      // (Alone: bottom left, over the name there. From the pane's own size: the HUD is laid out after this.)
+      mapSlice = towerMapSlice(screenW, screenH, pane, layoutWidth, layoutHeight, top, raster,
+        seats ? null : { margin: Math.max(8, pane.width * 0.025), foot: Math.max(44, pane.height * 0.12) });
     }
     const prevRaster = host.mapRaster;
     host.mapRaster = raster;
@@ -5379,7 +5381,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               }
             }
           });
-          if (meter && !face && !bare && !scheme && !clockBox && !seats) { // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
+          if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player) { // (🖥️ not on an FF1: its strip along the top already says the connection, 2026-12-03) // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
             // No face cam to sit under: shadowed text right-aligned under the QR, coloured by health.
             const ping = (connection?.label || '').toLowerCase();
             const bars = connection?.bars || 0;
