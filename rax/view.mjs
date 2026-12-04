@@ -2013,6 +2013,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let mouseLookRect = null;
   let tapControlsVisible = false, keymapOpenedAt = -Infinity;
   // 🧭 No stack of keys in the corner (2026-12-03, @jeffrey: "less of a stack of buttons in corner … nothing in corner other than the tricks"): a key is said where it acts, while it does. Coming in, a short line says how to move and where the rest are (the wrist), and goes; getting on a bike its keys stand a few seconds; the jump's tip comes after a run, a few times.
+  // 🎨 A drone's name in colours of its own (2026-12-03, @jeffrey: "the drone needs its own name colors"): a run of hues from the name itself, the same every time; and a handle's in exactly its own, one a character of "@handle" as AC keeps them ("the handle colors in bottom left should be true to users handle"), its colours not shifted onto the drone's name before it.
+  const droneColors = (name) => {
+    let h = 0;
+    for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const base = h % 360;
+    return [...String(name)].map((_, i) => {
+      const hue = ((base + i * 38) % 360) / 60, c = 0.5, m = 0.45, x = c * (1 - Math.abs((hue % 2) - 1));
+      const rgb = hue < 1 ? [c, x, 0] : hue < 2 ? [x, c, 0] : hue < 3 ? [0, c, x] : hue < 4 ? [0, x, c] : hue < 5 ? [x, 0, c] : [c, 0, x];
+      const [r, g, b] = rgb.map((v) => Math.round((v + m) * 255));
+      return { r, g, b };
+    });
+  };
+  const handleColorsOf = (handle, colors) => (Array.isArray(colors) && colors.length ? colors.slice(0, String(handle).length + 1) : null) || [];
   const codeTags = []; // 🏷️ (this frame's $codes over things: loose guns, enemies)
   let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null, movedAt = -Infinity;
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
@@ -5475,7 +5488,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         seat: m.seat,
         label: (m.handle ? (m.seat < 0 && m.name ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
         handle: m.handle,
-        colors: m.colors,
+        colors: m.handle && m.seat < 0 && m.name ? [...droneColors(m.name), { r: 0, g: 0, b: 0 }, ...handleColorsOf(m.handle, m.colors)] : m.handle ? handleColorsOf(m.handle, m.colors) : m.colors,
       }));
       if (labels.length && !bare) {
         handleRect = { x: width / 2 + handleX - 4 * unit, y: height / 2 - handleY - 4 * unit,
