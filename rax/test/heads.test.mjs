@@ -356,3 +356,23 @@ test('a teammate surviving a bite keeps the wave until the last player falls', (
   m.step();
   assert.equal(m.wave, 0);
 });
+
+test('wave deaths leave a longer window for a cooperative wipe', () => {
+  for (const [players, seconds] of [[1,5], [2,7], [3,9]]) {
+    const { m, seat } = stage();
+    while (m.count < players) m.join();
+    m.damage(seat, 1000, -1);
+    assert.equal(m.seats[seat].player.respawnAt - m.tick, HZ * seconds);
+  }
+});
+
+test('respawn seats the survivor and movement releases the seated pose', () => {
+  const { m, seat } = stage();
+  m.damage(seat, 1000, -1);
+  const tick = m.seats[seat].player.respawnAt;
+  while (m.tick < tick) m.step();
+  assert.equal(m.seats[seat].player.sitting, true);
+  m.input(seat, [{seq:1, fwd:1, right:0, yaw:0, pitch:0, buttons:0}]);
+  m.step();
+  assert.ok(!m.seats[seat].player.sitting);
+});

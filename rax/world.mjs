@@ -453,6 +453,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       return { ...player, x, y, z, yaw, vx: 0, vy: 0, vz: 0, bike: true, onGround: false };
     }
     const buildings = slab ? cityBoxes(half) : [];
+    if (player.sitting) player = { ...player, sitting: false };
     const keel = feet - (player.bike ? BIKE.hover + BIKE.seat : 0);
     let below = slab && (!onSlab(slab, player.x, player.z) || keel < slab.yMax - 0.3) ? -TOWER_DROP : 0;
     for (const b of [...boxes, ...fixed, ...buildings]) if (!b.ceiling && under(b, player) && b.yMax <= keel + 0.3) below = Math.max(below, b.yMax);
@@ -505,6 +506,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (player.onGround) for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && Math.abs(feet - top) < 0.06) dome = top; }
   const grounded = player.onGround && (feet < groundAt(player) + 0.02 || !!support || dome !== null);
   const step = (grounded || afloat) && !(cmd.buttons & 1) ? 0.32 : 0.001;
+  const sitting = !flat && !afloat && grounded && !(cmd.buttons & 1) &&
+    !cmd.fwd && !cmd.right && (player.sitting || (cmd.sit && (cmd.buttons & 2)));
+  if (sitting) cmd = { ...cmd, buttons: (cmd.buttons || 0) | 2 };
   const cfg = {
     ...CFG,
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
@@ -519,6 +523,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     { ...cmd, right: -(cmd.right || 0), dt: DT },
     STEP_GRIP && grounded && !afloat ? gripped(player, cfg) : cfg,
   );
+  if (sitting) next.sitting = true;
+  else if (next.sitting) delete next.sitting;
   if (next.climbYaw !== undefined) delete next.climbYaw;
   if (slab?.shaftInset && !grounded && !flat && !afloat)
     climbFacade(slab, player, next, cmd, feet);

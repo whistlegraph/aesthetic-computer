@@ -41,7 +41,7 @@ const clipOf = (it) => (it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.aut
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 export const STAINS = 240; // 🩸 the most stains and marks a floor keeps
 // 👹 A flying head: its size, its speed (and the fastest a late wave flies), how near it must come to bite, how far outside the room it comes from, the seconds between two of a wave and between waves, how many the first wave has less one, and how long a bitten body lies before it stands again.
-export const HEAD = { r: ENEMIES.head.r, speed: 3.2, fastest: 7, bite: BITE.least, from: 14, gap: 0.9, rest: 4, first: 1, down: 3, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
+export const HEAD = { r: ENEMIES.head.r, speed: 3.2, fastest: 7, bite: BITE.least, from: 14, gap: 0.9, rest: 4, first: 1, down: 5, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
 export const INPUT_BATCH = 12, INPUT_QUEUE = HORIZON, INPUT_GRACE = HORIZON, INPUT_SLACK = 3;
 // 🩸 Where on a body a round struck (gore.mjs takes it apart there): the
 // head, an arm or leg by side, or the torso. Heights from the feet, as the
@@ -1046,7 +1046,8 @@ export class Match {
           p.respawnAt = this.tick + HZ;
           this.toRoof.push(p.seat);
         } else {
-          p = { ...this.fresh(p.seat, p.life + 1), score: p.score };
+          p = { ...this.fresh(p.seat, p.life + 1), score: p.score, respawnTick: this.tick };
+          if (!this.arena) p.sitting = true;
           s.last = {};
         }
       }
@@ -1085,7 +1086,7 @@ export class Match {
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
           if (p.alive && p.y < FALL_Y) {
             const impactSpeed = Math.max(0, -p.vy); // Speed into the street before the body stops.
-            p = { ...p, y: FALL_Y, health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + Math.round(HZ * (this.waves ? HEAD.down : 2.5)) };
+            p = { ...p, y: FALL_Y, health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + (this.waves ? this.waveRespawnTicks() : Math.round(HZ * 2.5)) };
             this.deaths.push({ seat: p.seat, attacker: -1, fell: true });
             s.deaths = (s.deaths || 0) + 1;
             this.emit('frag', { seat: p.seat, attacker: -1 });
@@ -1143,6 +1144,11 @@ export class Match {
 
   hasHeldGun() {
     return [...this.items.values()].some(it => it.kind === 'shoot' && it.holder >= 0);
+  }
+
+  waveRespawnTicks() {
+    // Each additional teammate gets two more seconds to survive alone.
+    return HZ * (HEAD.down + 2 * Math.min(2, Math.max(0, this.count - 1)));
   }
 
   resetWaves() {
@@ -1286,7 +1292,6 @@ export class Match {
         this.hit(to, -1, 100, dir, 6, null);
         if (!to.alive) {
           to.gibbed = true;
-          to.respawnAt = this.tick + Math.round(HZ * HEAD.down); // (long enough to see it)
           this.stain(to.x, to.z, 1.4, dir);
           this.emit('gib', { seat: to.seat, attacker: -1, kind: 'head', zone: 'head', at: { x: to.x, y: to.y - 0.8, z: to.z }, hit: { x: h.x, y: h.y, z: h.z }, dir });
         }
@@ -1359,7 +1364,7 @@ export class Match {
     p.health = Math.max(0, p.health - amount);
     if (p.health) return;
     p.alive = false;
-    p.respawnAt = this.tick + (this.waves ? Math.round(HZ * HEAD.down) : HZ); // (at the stage every death is seen again before the body stands: client.mjs replay)
+    p.respawnAt = this.tick + (this.waves ? this.waveRespawnTicks() : HZ); // (at the stage every death is seen again before the body stands: client.mjs replay)
     const killer = this.seats[attacker]?.player;
     if (killer) killer.score += attacker === seat ? -1 : 1;
     this.deaths.push({ seat, attacker });

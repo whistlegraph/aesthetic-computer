@@ -24,6 +24,7 @@ export function command(raw) {
     ...(raw.use === true && typeof raw.lock === 'string' && /^(head|bot|eye|zombie):[a-zA-Z0-9-]{1,32}$/.test(raw.lock) ? { lock: raw.lock } : {}),
     drop: raw.drop === true,
     duck: raw.duck === true,
+    ...(raw.sit === true ? { sit: true } : {}),
     bike: raw.bike === true, // 🛵 get on or off the cabin bike (bike.mjs)
     chalk:
       raw.chalk && ['x', 'y', 'z'].every((k) => Number.isFinite(raw.chalk[k]))

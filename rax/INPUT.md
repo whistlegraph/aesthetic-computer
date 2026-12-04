@@ -65,7 +65,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | On foot, tap to crouch or stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. |
+| B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. |
 | X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
 | Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |

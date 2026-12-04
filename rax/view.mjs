@@ -94,7 +94,7 @@ export const LEGEND = {
     '[RT] use / hold [X] drop',
     '[X] paint',
     '[RB] auto-lock on/off / go in',
-    '[B] crouch / stand',
+    '[B] crouch / hold to sit',
     'locked: [D<][D>] switch',
     'locked: tap [B] release',
     'locked: hold [B] remove',
@@ -385,7 +385,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -1683,7 +1683,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const rocket = model(({ box }) =>
     box(0, 0, 0, 0.16, 0.16, 0.32, 0xffff00, INK, PAPER),
   );
-  const railBeam = model(({ box }) => box(0, 0, 0.5, 0.005, 0.005, 1, 0xb9ffff, 0x41f8f9, 0xffffff));
+  const railBeam = model(({ box }) => box(0, 0, 0.5, 0.025, 0.025, 1, 0x41f8f9, 0x41f8f9, 0x92ffff));
   const tracer = model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, 0xffffff, 0xffe066, 0xffffff));
   // Trail dots from bright to dim.
   const trailModels = [1, 0.75, 0.5, 0.32].map((k) => {
@@ -1862,6 +1862,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   const skySlices = []; // (the live waveform on its way down to the needle)
   let sliceAt = -Infinity;
+  const transportRing = model(({quad}) => {
+    for (let j = 0; j < 24; j++) {
+      const a = j * Math.PI / 12, b = (j + .74) * Math.PI / 12;
+      const edge = (angle,r) => [r*Math.cos(angle), 0, r*Math.sin(angle)];
+      quad(edge(a,1), edge(b,1), edge(b,.94), edge(a,.94), 0xa8e6eb);
+    }
+  });
   const rackDoor = model(({ box }) => box(0, 0, 0, .84, .06, 1.36, 0x798599, 0x485363, 0x556676));
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
@@ -1954,6 +1961,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1.875;
   };
   const frameChart = createFrameChart();
+  let idleWarning = null;
   let mapCanvas = null;
   let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
@@ -3231,6 +3239,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const topConnection = connection;
     const seats = splitSeats(), side = localSeat;
     if (seats && tvWindow().raxLocalSlots.includes(side)) seats[side] = { room: roomKey, position: worldPosition, towerMap, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
+    if (ff1Player && tvWindow().raxLocalSlots?.length === 1 && tvWindow().raxLocalSlots[0] === side)
+      tvWindow().raxSoloPosition = worldPosition;
+    const idleSeconds = ff1Player && tvWindow().raxIdleSeconds?.[side];
+    if (idleSeconds) {
+      if (!idleWarning) {
+        idleWarning = document.createElement('div');
+        idleWarning.className = 'rax-idle-warning'; idleWarning.setAttribute('role','status');
+        document.body.append(idleWarning);
+      }
+      const words = 'Move your stick to stay · ' + idleSeconds + 's';
+      if (idleWarning.textContent !== words) {
+        idleWarning.textContent = words;
+        idleWarning.style.left = canvas.clientWidth / 2 + 'px';
+      }
+      idleWarning.hidden = false;
+    } else if (idleWarning) idleWarning.hidden = true;
     const sharedMap = seats ? (!secondPlayer && seats.find(s => s?.towerMap)?.towerMap) : towerMap;
     const showMap = sharedMap && !bare && !document.hidden && !(ff1Player && !secondPlayer && document.documentElement.classList.contains('rax-second-alone'));
     if (showMap) {
@@ -4605,6 +4629,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const far = n >= inRoom ? beyond[n - inRoom] : null, i = far ? far.seat : n;
       let p = far || (i === seat && me ? me : players[i]);
       if (!p?.alive) continue;
+      const transport = worldTime - p.respawnTick / HZ;
+      if (!far && !replaying && transport >= 0 && transport < .76) {
+        const t = transport / .76, floor = p.y - eyeHeightOf(p);
+        for (let k = 0; k < 3; k++) {
+          const phase = (t + k / 3) % 1, radius = (.3 + .6 * Math.sin(phase * Math.PI)) * (1 - t*t);
+          draw(transportRing, p.x, floor + .05 + phase * 2.2, p.z, t * 1.8, 0, radius, 0, false);
+        }
+      }
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)
       const f = fighterFor(i, far ? far.colors : members.find(m => m.seat === i)?.colors),
         yaw = (p.yaw * Math.PI) / 180;
@@ -4633,7 +4665,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
         const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY);
-        base = stand.base;
+        base = p.sitting ? floorY - .51 : stand.base;
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
@@ -4671,7 +4703,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
           // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is where it was put down on the ground, or in the air on its way to its next step (gait.mjs); the knee bends the way the hips face. The shoe is flat while it stands, turned as it was set down, and toes down as it comes off the ground.
           const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
-          if (stand.legs) {
+          if (p.sitting) {
+            const joint = (lateral, forward, y) => [p.x + right.x*lateral + ahead.x*forward, y, p.z + right.z*lateral + ahead.z*forward];
+            const hip = joint(.13*side, 0, base+.74);
+            const knee = joint(.33*side, .24, floorY+.17);
+            const ankle = joint(-.11*side, .32, floorY+.1+(side > 0 ? .045 : 0));
+            posedLimb(flesh, side === 1 ? 3 : 2, hip, knee, ankle);
+            drawActor(f.shoe, ankle[0], ankle[1]-.05, ankle[2], yaw-side*1.1);
+          } else if (stand.legs) {
             const leg = stand.legs[side === 1 ? 1 : 0];
             posedLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
             drawActor(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, Math.min(0.9, Math.max(0, leg.lift) * 3.2));
@@ -5234,7 +5273,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const handleY = -layoutHeight / 2 + (grid ? paperBottom : 0) + 19 * hud.unit;
     const handleX = profileLeft;
     const portraitX = -12 * hud.unit, portraitY = -layoutHeight / 2 + 8 * hud.unit;
-    const vitalsTop = handleY + 10 * hud.unit;
+    const vitalsTop = handleY + 15 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
     if (!xr && (members.length || connection || cells)) {
@@ -5967,14 +6006,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const ctx = statusCanvas.getContext('2d');
       ctx.clearRect(0, 0, width, height);
       ctx.shadowColor = '#111520'; ctx.shadowOffsetX = ctx.shadowOffsetY = 1;
-      const positions = (seats ? tvWindow().raxLocalSlots.map(index => seats[index]?.position) : [worldPosition]).filter(p => p && [p.x,p.y,p.z].every(Number.isFinite));
+      const positions = (seats ? tvWindow().raxLocalSlots.map(index => seats[index]?.position) : [ff1Player && tvWindow().raxLocalSlots?.length === 1 ? tvWindow().raxSoloPosition : worldPosition]).filter(p => p && [p.x,p.y,p.z].every(Number.isFinite));
       const coords = positions.length ? ['x','y','z'].map(axis =>
         (positions.reduce((sum, p) => sum + p[axis], 0) / positions.length).toFixed(1)).join(',') : '';
       const slots = window.raxLocalSlots || [];
       const notices = (window.raxPadNotices || []).filter(n => now - n.at < 5000);
       const info = notices.length ? notices.map(n => {
         const level = n.connected ? window.raxPadLevels?.[preferredPad(n.seat)] : n.level;
-        return 'P' + (n.seat + 1) + (n.connected ? ' on' : ' off') + (Number.isFinite(level) ? ' ' + level + '%' : '');
+        return 'P' + (n.seat + 1) + (n.connected ? ' on' : n.idle ? ' idle' : ' off') + (Number.isFinite(level) ? ' ' + level + '%' : '');
       }).join('  ') : slots.length < 3 ? 'press A on another pad to join' : '';
       const label = [coords, info].filter(Boolean).join('   ');
       const pen = Math.max(2, width - 6 - clockFace.wide);

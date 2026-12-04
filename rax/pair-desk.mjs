@@ -52,6 +52,31 @@ export const secondPlayer = localSeat !== 0;
 const slots = [null, null, null], frames = [null, null, null];
 const preferred = [null, null, null], lastBattery = [null, null, null];
 let previousPads = null;
+const padActivity = new Map();
+function activePads(pads, now) {
+  const present = Array.from(pads).filter(p => p?.connected && p.axes.length >= 2);
+  for (const id of padActivity.keys()) if (!present.some(p => p.index === id)) padActivity.delete(id);
+  const warnings = window.raxIdleSeconds ??= {};
+  for (const p of present) {
+    let state = padActivity.get(p.index);
+    if (!state) { state = { at:now, idle:false, a:false }; padActivity.set(p.index, state); }
+    const a = !!p.buttons[0]?.pressed;
+    if (state.idle && a && !state.a) { state.idle = false; state.at = now; }
+    state.a = a;
+    if (p.axes.some(v => Math.abs(v) > .20) || p.buttons.some(b => b.pressed || b.value > .25)) state.at = now;
+  }
+  let active = present.filter(p => !padActivity.get(p.index).idle).length;
+  // Keep the most recently used view if both pads have been put down.
+  for (const p of present.slice().sort((a,b) => padActivity.get(a.index).at - padActivity.get(b.index).at || slots.indexOf(b.index) - slots.indexOf(a.index))) {
+    const state = padActivity.get(p.index), seat = slots.indexOf(p.index);
+    if (seat < 0 || state.idle) continue;
+    if (active < 2) state.at = now;
+    const left = Math.ceil((state.at + 30000 - now) / 1000);
+    warnings[seat] = left <= 10 && left > 0 ? left : 0;
+    if (left <= 0 && active > 1) { state.idle = true; active--; }
+  }
+  return present.filter(p => !padActivity.get(p.index).idle).map(p => p.index);
+}
 if (ff1Player && !secondPlayer) {
   try { const saved = JSON.parse(window.sessionStorage.getItem('rax:pad-slots'));
     if (Array.isArray(saved)) saved.slice(0, 3).forEach((v, i) => { if (Number.isInteger(v)) preferred[i] = v; });
@@ -65,14 +90,14 @@ export function splitSeats() {
 }
 export function playerPads(pads) {
   if (secondPlayer) return Array.from(pads).filter(p => p?.index === Number(secondFrame.dataset.raxSecondPad));
-  return frames.some(Boolean) ? Array.from(pads).filter(p => p?.index === slots[0]) : pads;
+  return ff1Player ? Array.from(pads).filter(p => p?.index === slots[0]) : pads;
 }
 export const preferredPad = seat => slots[seat];
 export const padBrowser = () => secondPlayer ? window.parent.navigator : globalThis.navigator;
 
-export function updateSplit(pads, room) {
+export function updateSplit(pads, room, now = performance.now()) {
   if (!ff1Player || secondPlayer) return;
-  const ids = Array.from(pads).filter(p => p?.connected && p.axes.length >= 2).map(p => p.index);
+  const ids = activePads(pads, now);
   const key = ids.join(',');
   for (let s = 0; s < slots.length; s++) {
     const level = window.raxPadLevels?.[slots[s]];
@@ -98,8 +123,12 @@ export function updateSplit(pads, room) {
   for (let s = 0; s < slots.length; s++) {
     if (was[s] !== slots[s]) {
       if (window.raxHudSeats) window.raxHudSeats[s] = null;
+      if (window.raxIdleSeconds) window.raxIdleSeconds[s] = 0;
+      const idle = !!padActivity.get(was[s])?.idle;
+      if (s === 0 && idle) window.dispatchEvent(new Event('rax-local-idle'));
+      if (s === 0 && slots[s] !== null) window.dispatchEvent(new Event('rax-local-return'));
       const notices = window.raxPadNotices ??= [];
-      notices.push({seat:s, connected:slots[s] !== null, level:lastBattery[s], at:performance.now()});
+      notices.push({seat:s, idle, connected:slots[s] !== null, level:lastBattery[s], at:performance.now()});
       if (notices.length > 3) notices.shift();
       if (slots[s] !== null) lastBattery[s] = null;
     }

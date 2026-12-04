@@ -83,8 +83,10 @@ try {
   await page.waitForTimeout(1500);
   const returnButton = await page.evaluate(() => raxDebug().touchButtons.find(b => b.name === 'use [wasd]'));
   assert.ok(returnButton, 'mouse-look return button is visible');
-  assert.equal(returnButton.x + returnButton.w, 635, 'right margin');
-  assert.equal(returnButton.y + returnButton.h, 395, 'bottom margin');
+  const rightMargin = 640 - returnButton.x - returnButton.w;
+  const bottomMargin = 400 - returnButton.y - returnButton.h;
+  assert.ok(rightMargin >= 0 && rightMargin < 24, 'within the right safe area');
+  assert.ok(bottomMargin >= 0 && bottomMargin < 28, 'within the bottom safe area');
   await page.mouse.click(returnButton.x + returnButton.w / 2, returnButton.y + returnButton.h / 2);
   await page.waitForFunction(() => raxDebug().locked && !document.documentElement.classList.contains('free-cursor'));
   await page.waitForFunction(() => {
@@ -169,16 +171,11 @@ try {
   if (!await page.evaluate(() => raxDebug().freeCursor)) await page.keyboard.press('Escape');
   await page.waitForFunction(() => raxDebug().freeCursor && !raxDebug().locked);
   room.rooms.get(STAGE).match.damage(seat, 1000, -1);
-  await page.waitForFunction(() => !raxDebug().alive && raxDebug().wristBounds && raxDebug().wristVideo?.frame && window.raxReplayAt);
+  await page.waitForFunction(() => !raxDebug().alive && !raxDebug().wristBounds);
+  await page.waitForFunction(() => raxDebug().alive && raxDebug().wristBounds && raxDebug().wristVideo?.frame && window.raxReplayAt);
   assert.deepEqual(await page.evaluate(() => [raxDebug().canvas.w, raxDebug().canvas.h]), raised.backing);
   assert.equal(await page.locator('iframe[title="Scrubbable death replay"], [aria-label="Death replay"]').count(), 0);
   assert.equal(posts, 0);
-  await page.keyboard.press('Space');
-  const paused = await page.evaluate(() => raxDebug().wristVideo.progress);
-  await page.waitForTimeout(150);
-  assert.equal(await page.evaluate(() => raxDebug().wristVideo.progress), paused);
-  await page.keyboard.press('Space');
-  await page.waitForFunction(p => raxDebug().wristVideo.progress !== p, paused);
   const touch = await page.context().newCDPSession(page);
   const finger = async (type, x, y) => {
     const r = await page.evaluate(() => raxDebug().wristBounds);

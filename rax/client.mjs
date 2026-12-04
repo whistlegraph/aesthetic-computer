@@ -810,7 +810,7 @@ function padHold(label, state, held, ms) {
 let useQueued = false,
   dropQueued = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
-let crouchToggled = false;
+let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
 let jumpQueued = false,
   audio,
   notice = 'CONNECTING';
@@ -2855,8 +2855,8 @@ function connect(adopt = null) {
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
         wristOut = false; wristEntry = null;
         replay = { at: performance.now(), tick: event.tick, impact: data.players[seat], life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.filter(frame => frame.players[seat]?.life === data.players[seat]?.life), full: false };
-        replay.held = true;
-        replay.autoClose = splitActive();
+        replay.held = false;
+        replay.afterRespawn = true;
         replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
         wristTab = 'replay';
         pendingDeaths.add(replay);
@@ -3777,6 +3777,7 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) { micTalkAt = performance.now(); macMic.talk(true); }
     return;
   }
+  if (player?.sitting && watchingDeath() && ['Space','KeyW','KeyA','KeyS','KeyD'].includes(e.code) && !typing()) stowDeck();
   if (watchingDeath() && e.code === 'Space' && !typing()) {
     if (!e.repeat) reel.key(e);
     e.preventDefault(); return;
@@ -4688,6 +4689,11 @@ function replayTick(now) {
     else if (replay === tape) stowDeck();
   }
   if (seat < 0) replay = null;
+  if (replay?.afterRespawn && player?.alive && now >= replay.showAt) {
+    replay.afterRespawn = false;
+    if (player.sitting || flat()) { replay.held = true; wristTab = 'replay'; }
+    else replay = null;
+  }
   if (!watchingDeath() && reel.active) { endReelPointer('ui:cancel-interactions'); reel.stop(); }
   if (wristOut && (seat < 0 || player?.alive === false || dock)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
   // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
@@ -4773,6 +4779,15 @@ function holdOn(label, since, ms, now = performance.now()) {
 }
 try { droneWanted = localStorage.getItem('rax-drone') === '1'; } catch {}
 const keepDrone = (on) => { droneWanted = on; try { on ? localStorage.setItem('rax-drone', '1') : localStorage.removeItem('rax-drone'); } catch {} };
+let localIdleBody = false;
+if (ff1Player && !secondPlayer) {
+  window.addEventListener('rax-local-idle', () => {
+    if (seat >= 0) { localIdleBody = true; send({type:'take-drone'}); }
+  });
+  window.addEventListener('rax-local-return', () => {
+    if (localIdleBody) { localIdleBody = false; takeBody(); }
+  });
+}
 function takeDrone() {
   if (seat < 0 || !selfMember?.handle) return false;
   keepDrone(true);
@@ -4983,7 +4998,10 @@ function applyPrediction() {
   const changedLife = !player || own.life !== player.life;
   if (changedLife) {
     fastKickHeld = false;
-    if (own.alive && replay?.held && replay.autoClose && own.life !== replay.life) stowDeck();
+    if (own.alive && replay?.afterRespawn && own.life !== replay.life) {
+      replay.showAt = performance.now() + 680;
+      crouchToggled = false; sitPressAt = null; sitQueued = false;
+    }
   }
   const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes(), flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes));
   // How far the server's word moved us from where we thought we were: zero
@@ -5275,6 +5293,10 @@ function step(now, xr) {
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
     else if (now - wristEntry.at >= HOLD_MS.wrist) finishWristHold(now);
   }
+  if (player?.sitting && watchingDeath() && (gamepad.jump || Array.from(pads).some(p => p && Math.hypot(p.axes[0] || 0, p.axes[1] || 0) > .2))) {
+    stowDeck();
+    if (!gamepad.jump) crouchToggled = false;
+  }
   const wristInput = deckOut() && !xr && !radial.open && !typing();
   if (wristInput) {
     if (gamepad.jump) wristHintUntil = now + 1250;
@@ -5412,7 +5434,11 @@ function step(now, xr) {
     const building = seat >= 0 && (prompt.busy || highlighted), asking = prompt.open || radial.open;
     if (building) send({ type: 'cancel-build' });
     if (building || asking) { closeBuild(); document.exitPointerLock(); }
-    else if (!chalkMode && !typing() && !dock && !flat() && !wristInput && seat >= 0 && player?.alive && !player.bike) crouchToggled = !crouchToggled;
+    else if (!chalkMode && !typing() && !dock && !flat() && !wristInput && seat >= 0 && player?.alive && !player.bike) {
+      sitPressAt = now;
+      if (!crouchToggled) { crouchToggled = true; sitWasCrouched = false; }
+      else sitWasCrouched = true;
+    }
   }
   if (chalkMode) {
     if (gamepad.prompt) {
@@ -5810,7 +5836,21 @@ function step(now, xr) {
   const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const walkFwd = prompt.open ? 0 : (dock ? 0 : gamepad.fwd) + pad.fwd + (driven?.fwd || 0) + (tapped?.fwd || 0);
   const walkRight = prompt.open ? 0 : (dock ? 0 : gamepad.right) + pad.right + (driven?.right || 0) + (tapped?.right || 0);
-  if (!player?.alive || player.bike || flat()) crouchToggled = false;
+  if (!player?.alive || player.bike || flat() || dock || typing()) {
+    crouchToggled = false; sitPressAt = null; sitQueued = false;
+  }
+  if (sitPressAt !== null) {
+    if (!gamepad.backHeld) {
+      if (sitWasCrouched && sitPressAt !== Infinity) crouchToggled = false;
+      sitPressAt = null;
+    } else if (now - sitPressAt >= 550 && player?.onGround && !walkFwd && !walkRight) {
+      sitQueued = true;
+      sitPressAt = Infinity;
+    }
+  }
+  if (player?.sitting && (walkFwd || walkRight || jumpQueued || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
+    crouchToggled = false; sitPressAt = null; sitQueued = false;
+  }
   const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (crouchToggled || shiftHeld || keys.has('ControlLeft'));
   const firstSequence = seq;
   while (debt >= DT) {
@@ -5855,6 +5895,7 @@ function step(now, xr) {
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
     };
     if (crouching) c.buttons |= 2;
+    if (sitQueued) { c.sit = true; c.buttons |= 2; sitQueued = false; }
     if (flat()) {
       // Side-on: A/D (or the stick) walk along the stage; the body turns to face its way.
       // Up jumps and down ducks (the arrows as well as WASD; the stick too).
@@ -6393,7 +6434,7 @@ function step(now, xr) {
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && (third || fixedCamera() || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    third: !xr && (third || (player?.sitting && tick - player.respawnTick < HZ * .65) || fixedCamera() || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
     scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
