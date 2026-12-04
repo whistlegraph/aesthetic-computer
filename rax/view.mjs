@@ -6043,11 +6043,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         return 'P' + (n.seat + 1) + (n.connected ? ' on' : n.idle ? ' idle' : ' off') + (Number.isFinite(level) ? ' ' + level + '%' : '');
       }).join('  ') : slots.length < 3 ? 'press A on another pad to join' : '';
       const label = [coords, info].filter(Boolean).join('   ');
+      // The numbers in the corner's own colours (AXIS), the commas dim, as the corner draws them.
+      const parts = coords ? coords.split(',').flatMap((v, k) => [...(k ? [{ t: ',', c: THEME.dim }] : []), { t: v, c: AXIS['xyz'[k]] }]) : [];
+      if (info) parts.push({ t: (coords ? '   ' : '') + info, c: PAPER });
       const pen = Math.max(2, width - 6 - clockFace.wide);
       statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
       model(painter => {
-        painter.small(label, 6 + smallWidth(label) / 2, -3, 0, 1, PAPER, 4, height > 16 ? width - 4 : pen - 3);
+        let at = 6;
+        for (const { t, c } of parts) { painter.small(t, at + smallWidth(t) / 2, -3, 0, 1, c, 4, height > 16 ? width - 4 : pen - 3); at += smallWidth(t); }
         paintClock(painter, pen, 10 - height);
       }, () => (x, y, _z, w, h, color) => {
         ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
@@ -6263,7 +6267,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const safeX = promptX, safeY = promptY;
       const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
       const label = [];
-      if (worldPosition && (!ff1Player || stats)) {
+      // (On an FF1 the shared strip along the top says where everyone is, but only while it shows: two on one screen. Alone, the corner says it, as everywhere else.)
+      const stripShown = ff1Player && document.documentElement.matches('.rax-split:not(.rax-second-alone)');
+      if (worldPosition && (!stripShown || stats)) {
         for (const axis of ['x', 'y', 'z']) {
           if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
           label.push({ text: worldPosition[axis].toFixed(1), color: AXIS[axis], gap: 0 });
