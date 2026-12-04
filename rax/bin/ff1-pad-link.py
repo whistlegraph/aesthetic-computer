@@ -10,7 +10,7 @@ import re
 import subprocess
 import time
 
-NAMES = re.compile(os.environ.get("RAX_FF1_PAD_NAMES", r"8bitdo"), re.I)
+NAMES = re.compile(os.environ.get("RAX_FF1_PAD_NAMES", r"8bitdo|\bxbox\b"), re.I)
 SCAN_SECONDS = int(os.environ.get("RAX_FF1_PAD_SCAN", "6"))
 IDLE_SECONDS = 5
 

@@ -48,6 +48,22 @@ try {
   });
   assert.equal(blocked, 'SecurityError');
   await artwork.waitForFunction(() => window.rax?.state().connected && document.querySelector('#game')?.raxStats?.backend);
+  await artwork.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'pair'));
+  const layout = await artwork.evaluate(() => {
+    const {grid, hudRegions} = document.querySelector('#game').raxStats;
+    const pair = hudRegions.find(r => r.id === 'pair');
+    const bar = document.querySelector('[data-rax-status]');
+    const ctx = bar.getContext('2d');
+    const pixels = ctx.getImageData(0, 0, bar.width, bar.height).data;
+    let lastInk = -1;
+    for (let i = 3; i < pixels.length; i += 4)
+      if (pixels[i]) lastInk = Math.max(lastInk, ((i - 3) / 4) % bar.width);
+    return { grid, pair, barHeight: bar.height, rightInset: bar.width - 1 - lastInk };
+  });
+  const safeRight = Math.max(6, Math.ceil(layout.grid.width * .02));
+  assert.ok(layout.pair.y >= layout.barHeight && layout.pair.y < layout.grid.height / 4);
+  assert.equal(layout.grid.width - layout.pair.x - layout.pair.w, safeRight);
+  assert.ok(Math.abs(layout.rightInset - safeRight) <= 3, JSON.stringify(layout));
   // Send the caption with no mic level: it alone makes the profile overlay appear.
   await artwork.evaluate(() => window.testMicCaption());
   await artwork.waitForFunction(() => document.querySelector('#game')?.raxStats?.hudRegions?.some(r => r.id === 'profile-mic'));

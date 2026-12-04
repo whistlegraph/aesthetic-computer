@@ -2045,7 +2045,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const frameChart = createFrameChart();
   let idleWarning = null;
   let mapDescription = null;
-  let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity, qrShownWide = 0, qrShownLast = 0;
+  let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
   let panelTop = null;
@@ -3470,7 +3470,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare && scheme ? 'spectator' : null; // (🛸 a drone is drawn in the frame at the foot, where your picture would be; its mark in the corner is for a game's own screen, which has no frame)
     // 📐 One safe zone for every edge (hud.mjs SAFE_ZONE): what stands in the right corners is as far in from the edge as what stands in the left ones. The right's were four pixels in whatever the screen, and sat on the edge of a large one.
     const hudPack = createPack(layoutWidth, layoutHeight, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
-    qrShownLast = qrShownWide; qrShownWide = 0; // (📐 the QR's width as last drawn, for the FF1's strip, which paints before it)
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
     const second = Math.floor(Date.now() / 1000);
@@ -6424,8 +6423,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const scale = canvas.clientWidth > 16 ? layoutWidth / canvas.getBoundingClientRect().width : .5;
       const width = Math.ceil(innerWidth * scale);
-      // 📐 (On the HUD's own margins, 2026-12-03, @jeffrey: "uniform margining please!": its line on the corner label's and the QR's top, its right end a margin short of the QR.)
-      const drop = Math.max(0, Math.round(hud.safeY) - 3), right = Math.round(hud.safeX + (qrShownLast ? qrShownLast + 6 : 0)); // (as near the QR as its own parts stand to each other)
+      const drop = Math.max(0, Math.round(hud.safeY) - 3), right = Math.round(hud.safeX);
       const height = (width < clockFace.wide + 125 ? 28 : 16) + drop;
       if (statusCanvas.width !== width) statusCanvas.width = width;
       if (statusCanvas.height !== height) statusCanvas.height = height;
@@ -6464,6 +6462,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       // 🅰️ The pad's A outlined as a button, as the corner's keys are (2026-12-03, @jeffrey: "properly outlined like other buttons").
       if (aBox) { ctx.shadowColor = 'transparent'; ctx.strokeStyle = '#6fdc6f'; ctx.lineWidth = 1; ctx.strokeRect(aBox[0] + 0.5, height - 12.5, aBox[1], 11); }
+    }
+    let qrObstacles = hudPack.taken;
+    if (ff1Player) {
+      const paneTop = secondPlayer ? window.frameElement.offsetTop : 0;
+      const stripInPane = (tvWindow().raxStatusHeight - paneTop) / pixelScale;
+      if (stripInPane > 0) {
+        const h = Math.ceil(stripInPane);
+        chartTop = Math.max(chartTop, h + 2 * hud.unit);
+        qrObstacles = [...qrObstacles, { x: 0, y: 0, w: W, h }];
+      }
     }
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
@@ -6549,24 +6557,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const matrix = login || inviteCode;
         const metrics = compactQr(matrix, pixelScale, devicePixelRatio);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
+        const addressRow = ff1Player && login && pair.address;
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
         // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, tiny, in the HUD's own face: its X the axes, ".ac" pink and purple (rax-mark.mjs raxMarkTiny).
         // (2026-12-03, @jeffrey: "the tiny rax label in the qr badge needs a bit more shape / scale … but not to be too wide for the qr … work more on the legibility": the full mark, in the Pixel face at eleven rows, its rows not slipped, whenever it fits the QR's own width; the tiny one only where it would not.)
         // (… "can rax.ac label be larger to be more readable": the tallest of the two marks, at a whole number of its pixels to each of the HUD's, that the QR's width holds.)
         // (🔑 The sign-in code is branded too: the mark, then its "/number" in the HUD's small face after it. 2026-12-03, @jeffrey: "notice the rax.ac login qr / isnt branded".)
-        const tail = login && pair.address ? '/' + pair.address : '', tailW = tail ? (smallWidth(tail) + 1) * hud.unit : 0;
+        const tail = login && pair.address ? (addressRow ? '/' : '/' + pair.address) : '', tailW = tail ? (smallWidth(tail) + 1) * hud.unit : 0;
         const brand = (!login || tail) && (() => {
           const full = raxMark({ suffix: '.ac', glitch: 0 }), tiny = raxMarkTiny({ suffix: '.ac' });
           const fit = [[full, 2], [tiny, 3], [tiny, 2], [full, 1], [tiny, 1]].find(([m, k]) => m.w * k * hud.unit + tailW <= metrics.size) || [tiny, 1];
           const [m, k] = fit;
           return k === 1 ? m : { w: m.w * k, h: m.h * k, pixels: m.pixels.flatMap((p) => Array.from({ length: k * k }, (_, i) => ({ ...p, x: p.x * k + (i % k), y: p.y * k + Math.floor(i / k) }))) };
         })();
-        const unit = hud.unit, captionH = (check && check !== caption ? 19 : brand ? brand.h + 3 : 10) * unit;
-        const width = Math.max(metrics.size, Math.max(brand ? brand.w * unit + tailW : smallWidth(caption) * unit, check ? smallWidth(check) * unit : 0) + 2 * unit);
+        const unit = hud.unit, firstRowH = brand ? brand.h + 3 : 10;
+        const checkRow = check && check !== caption && check !== addressRow ? check : null;
+        const captionH = (firstRowH + (addressRow ? 10 : 0) + (checkRow ? 10 : 0)) * unit;
+        const captionW = brand ? brand.w * unit + tailW : smallWidth(caption) * unit;
+        const width = Math.max(metrics.size, 2 * unit + Math.max(captionW, smallWidth(addressRow || '') * unit, smallWidth(checkRow || '') * unit));
         const height = metrics.size + captionH;
-        const slot = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: login ? H - hud.safeY - h : chartTop, w, h }, hudPack.taken, 2 * unit); // (🔑 signed out, bottom right: the portrait keeps its corner, 2026-12-03)
+        const topCorner = ff1Player || !login;
+        const slot = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: topCorner ? chartTop : H - hud.safeY - h, w, h }, qrObstacles, 2 * unit);
         const qrSlot = slot(width, height);
-        qrShownWide = width; // (📐 the FF1's top strip ends a margin short of it)
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
         const at = fits ? qrSlot : slot((smallWidth(label) + 2) * unit, captionH);
@@ -6574,8 +6586,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           hudPack.claim(login ? 'pair' : fits ? 'invite' : 'invite-link', at);
           if (login) pairAt = { rect: at };
           else inviteRect = at;
-          if (!login) chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
-          const key = [login ? pair.url : 'invite', label, check, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
+          if (topCorner) chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
+          const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
             const mesh = model(({ rect, small }) => {
@@ -6590,9 +6602,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 small(label, cx + unit, y - unit, 0.000002, unit, INK);
                 small(label, cx, y, 0, unit, PAPER);
               }
-              if (check && check !== label) {
-                small(check, cx + unit, y - 10 * unit, 0.000002, unit, INK);
-                small(check, cx, y - 9 * unit, 0, unit, PAPER);
+              let rowY = y - firstRowH * unit;
+              for (const row of [addressRow, checkRow]) {
+                if (!row) continue;
+                small(row, cx + unit, rowY - unit, 0.000002, unit, INK);
+                small(row, cx, rowY, 0, unit, PAPER);
+                rowY -= 10 * unit;
               }
             });
             inviteMesh = { key, mesh };
