@@ -253,6 +253,12 @@ say("✓", `${sha.slice(0, 10)} ${message.split("\n")[0].slice(0, 90)}`);
 // The usual post-commit work: push, deploy (in the background, coalesced).
 const hook = join(ROOT, ".githooks/post-commit");
 if (existsSync(hook)) spawnSync(hook, [], { cwd: ROOT, stdio: "inherit" });
+// The hook pushes only commits it deploys (its DEPLOYABLE_RE); push the rest here.
+const deployable = /^(system\/|lith\/|shared\/|private-products\.json$|package\.json$|package-lock\.json$)/;
+if (!changed.some((path) => deployable.test(path) && !/\.(md|txt)$/.test(path))) {
+  const pushed = spawnSync("git", ["-C", ROOT, "push", "-q", "origin", branch], { encoding: "utf8", timeout: 60000 });
+  say(pushed.status === 0 ? "✓" : "✕", pushed.status === 0 ? `pushed ${sha.slice(0, 10)} (nothing to deploy)` : `push failed: ${(pushed.stderr || "").trim().split("\n").pop()}`);
+}
 
 if (wait) {
   const run = spawnSync(join(ROOT, "slab/bin/ac-deploy"), ["--wait", sha], { cwd: ROOT, stdio: "inherit" });
