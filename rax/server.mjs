@@ -353,7 +353,7 @@ export function createRaxServer({
   const radioNowKept = new Map(); // station → { at, promise } (a failed read is forgotten at once, so the next page asks again)
   function radioNow(station) {
     const kept = radioNowKept.get(station);
-    if (kept && Date.now() - kept.at < 20000) return kept.promise;
+    if (kept && Date.now() - kept.at < 5000) return kept.promise; // (five seconds: shared by every page, and a page asks every six)
     const promise = (async () => {
       const signal = AbortSignal.timeout(6000);
       if (station === 'rax-radio') {

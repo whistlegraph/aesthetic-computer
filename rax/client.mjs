@@ -4513,7 +4513,7 @@ function tendCaptions() {
     captionCues = [];
   }
 }
-// 📻 What the heard station is playing (server.mjs radioNow), asked every twenty seconds while one is heard; shown for a while when the station or its title changes (view.mjs nowPlaying).
+// 📻 What the heard station is playing (server.mjs radioNow), asked every six seconds while one is heard; shown for a while when the station or its title changes (view.mjs nowPlaying).
 const NOW_SHOWN_MS = 9000;
 let nowPlaying = null, nowAskedAt = 0, nowFor = null; // { station, label, title, artist, at }
 function tendNowPlaying() {
@@ -4521,7 +4521,7 @@ function tendNowPlaying() {
   const station = heard?.channel || null;
   if (!station) { nowFor = null; return; }
   const key = station.id === 'ac' ? 'rax-radio' : station.id;
-  if (nowFor === key && performance.now() - nowAskedAt < 20000) return;
+  if (nowFor === key && performance.now() - nowAskedAt < 6000) return; // (every six seconds: a new song shows within a few, 2026-12-03, @jeffrey: "make sure radio updates")
   nowFor = key; nowAskedAt = performance.now();
   fetch(new URL('./radio-now/' + key, import.meta.url)).then((r) => r.json()).then((d) => {
     if (nowFor !== key) return;
