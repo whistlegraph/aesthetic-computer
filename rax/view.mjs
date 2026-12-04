@@ -43,7 +43,7 @@ import { ENEMIES, jawPhase } from './enemies.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { flagSquares, FLAG_W } from './flags.mjs';
-import { ywftLine } from './ywft-bold.mjs';
+import { ywftLine, HEIGHT as YWFT_H } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
@@ -1966,7 +1966,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const frameChart = createFrameChart();
   let idleWarning = null;
   let mapDescription = null;
-  let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity;
+  let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity, qrShownWide = 0;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
   let panelTop = null;
@@ -5320,7 +5320,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const profileLeft = -layoutWidth / 2 + (grid ? paperLeft : 0) + 10 * hud.unit;
     const handleY = -layoutHeight / 2 + (grid ? paperBottom : 0) + 19 * hud.unit;
     const handleX = profileLeft;
-    const portraitX = -12 * hud.unit, portraitY = -layoutHeight / 2 + 8 * hud.unit;
+    // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
+    const portraitX = -12 * hud.unit, portraitY = -layoutHeight / 2 + Math.round(hud.safeY) + 6 * hud.unit; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
@@ -6060,7 +6061,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const scale = canvas.clientWidth > 16 ? layoutWidth / canvas.clientWidth : .5;
       const width = Math.round(innerWidth * scale);
-      const height = width < clockFace.wide + 125 ? 28 : 16;
+      // 📐 (On the HUD's own margins, 2026-12-03, @jeffrey: "uniform margining please!": its line on the corner label's and the QR's top, its right end a margin short of the QR.)
+      const drop = Math.max(0, Math.round(hud.safeY) - 3), right = Math.round(hud.safeX + (qrShownWide ? qrShownWide + hud.safeX : 0));
+      const height = (width < clockFace.wide + 125 ? 28 : 16) + drop;
       if (statusCanvas.width !== width) statusCanvas.width = width;
       if (statusCanvas.height !== height) statusCanvas.height = height;
       statusCanvas.style.height = (height / scale) + 'px';
@@ -6078,12 +6081,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // The invitation, its button lit in a pad's own A green.
       const parts = info ? [{ t: info, c: PAPER }] : slots.length < 3 ? [{ t: 'press ', c: THEME.dim }, { t: 'A', c: 0x6fdc6f }, { t: ' on another pad to join', c: THEME.dim }] : [];
       const label = parts.map(p => p.t).join('');
-      const pen = Math.max(2, width - 6 - clockFace.wide);
+      const pen = Math.max(2, width - right - clockFace.wide);
       statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
       model(painter => {
         let at = Math.max(6, pen - 10 - smallWidth(label));
-        for (const { t, c } of parts) { painter.small(t, at + smallWidth(t) / 2, -3, 0, 1, c, 4, pen - 3); at += smallWidth(t); }
+        for (const { t, c } of parts) { painter.small(t, at + smallWidth(t) / 2, 10 - height, 0, 1, c, 4, pen - 3); at += smallWidth(t); }
         paintClock(painter, pen, 10 - height);
       }, () => (x, y, _z, w, h, color) => {
         ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
@@ -6125,6 +6128,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const slots = Math.min(6, lineup.length, Math.max(1, Math.floor(W / unit / 30)));
         const width = Math.max(labelWidth, dealing ? slots * 15 : 0);
         const at = hudPack.reserve('enemies-left', 'tc', (width + 2) * unit, (dealing ? 29 : 10) * unit);
+      qrShownWide = 0;
         const x = at.x + at.w / 2 - W / 2, y = H / 2 - at.y - unit;
         const count = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
@@ -6135,6 +6139,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             small(text, pen + w / 2, y, 0, unit, ink);
             pen += w + 4 * unit;
           }
+        qrShownWide = width; // (📐 the FF1's top strip ends a margin short of it)
           if (!dealing) return;
           const first = Math.max(0, Math.min(lineup.length - slots, Math.floor(beat) - 1));
           const start = x - (slots - 1) * 7.5 * unit, staff = y - 26 * unit;
@@ -6211,7 +6216,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (arrival) {
       const U = hud.unit, brain = ['.##.##.', '#######', '###.###', '#######', '.##.##.'];
       const top = ywftLine(arrival.handle), cells = null; // (🔤 in YWFT Processing Bold, AC's own face, as its handles are on the web: 2026-12-03) // (the braincells are no longer counted up big under it: 2026-12-03, @jeffrey: "no need to show braincells large when loading / logging in")
-      const s1 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / (top.width + 2)))), s2 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / ((cells?.width || 0) + 11))));
+      const s1 = Math.max(1, Math.min(U, Math.floor((W * 0.8) / (top.width + 2)))), s2 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / ((cells?.width || 0) + 11))));
       const kept = (i, n) => i < Math.ceil(n * (1 - arrival.out)) && arrival.t > i * 0.04;
       const m = model(({ rect: worldRect }) => {
         const rect = flip(worldRect);
@@ -6306,7 +6311,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const U = hud.unit, urge = Math.max(0, Math.min(1, (10 - idleSeconds) / 9)); // 0 at ten seconds, 1 at one
       const beat = (performance.now() % 1000) / 1000; // (the countdown ticks on whole seconds, so this is where in its second it is)
       const digits = ywftLine(String(idleSeconds)), punch = 1 + (0.35 + 0.65 * urge) * Math.max(0, 1 - beat * 4);
-      const s = Math.max(U, Math.round(U * (2 + 2 * urge) * punch));
+      const s = Math.max(1, Math.round(U * (1 + urge) * punch));
       const mix = (a, b) => Math.round(a + (b - a) * urge);
       const ink = (mix(0xff, 0xff) << 16) | (mix(0xd4, 0x3a) << 8) | mix(0x85, 0x3a);
       const shake = urge * urge * 3 * U, sx = Math.round((Math.random() * 2 - 1) * shake), sy = Math.round((Math.random() * 2 - 1) * shake);
@@ -6317,7 +6322,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(left + x * s + s, foot + sy + y * s - s, 0.000002, s, s, INK);
           rect(left + x * s, foot + sy + y * s, 0.000001, s, s, ink);
         }
-        shadowed(text, 'move your stick to stay', 0, foot + 17 * s + 4 * U, 2 * U, urge > 0.6 && beat < 0.5 ? 0xff6a5a : 0xffd485);
+        shadowed(text, 'move your stick to stay', 0, foot + (YWFT_H + 1) * s + 4 * U, 2 * U, urge > 0.6 && beat < 0.5 ? 0xff6a5a : 0xffd485);
       }), W, H);
     }
     cornerRect = null;
@@ -7397,7 +7402,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!face && !bare && !scheme && camera && !me) {
       const { unit } = hud;
       // 🛸 The frame your picture stands in, with a drone in it: you are one. The lines stand beside it, as they do beside the picture.
-      const fx = portraitX, fy = portraitY;
+      const fx = portraitX, fy = portraitY - 5 * unit; // (no hearts under a drone: its frame's foot on the margin)
       const x0 = fx + 29 * unit, y0 = fy + 4 * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
@@ -7412,7 +7417,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         d(8, 9, 8, 8, 0xd0d4e0); d(9, 8, 6, 1, 0xd0d4e0); d(9, 17, 6, 1, 0xd0d4e0); // the body
         d(10, 11, 4, 4, 0x10131c); d(11, 12, 2, 2, Math.floor(now / 600) % 5 ? 0xff6b9d : 0xffffff); // its eye, which winks
         d(8, 6, 1, 2, 0x8b90a0); d(15, 6, 1, 2, 0x8b90a0); d(7, 5, 3, 1, 0x8b90a0); d(14, 5, 3, 1, 0x8b90a0); // the feet
-        const ping = (connection?.label || '').toLowerCase(), bars = connection?.bars || 0;
+        const ping = ff1Player ? '' : (connection?.label || '').toLowerCase(), bars = connection?.bars || 0; // (🖥️ an FF1 says it once, along the top)
         const pingColor = !ping ? 0x8b90a0 : bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
         const row = 20;
         if (ping) {
@@ -7524,7 +7529,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rows.forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && px(left + c, top - 1 - r, 1, 1, typeof color === 'function' ? color(r, c) : color)));
         };
         // The connection: four rising bars, its ping, and which server answers (its city, or its host).
-        const ping = seats || clockBox ? '' : (connection?.label || '').toLowerCase(); // (with the time in the top right corner the connection is there too, on its line: clockFace)
+        const ping = seats || clockBox || ff1Player ? '' : (connection?.label || '').toLowerCase(); // (with the time in the top right corner the connection is there too, on its line: clockFace)
         if (ping) {
           const bars = connection?.bars || 0;
           const good = 0x3fb950, fair = 0xffe066, poor = 0xff6b6b;
