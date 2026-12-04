@@ -31,6 +31,12 @@ const GLYPHS = {
 const BODY = 10;
 
 const AXES = { x: '#e5322d', y: '#2fbf3a', z: '#3a5bff' };
+// (The tiny mark's letters neon: each colour lifted until its strongest channel is full. 2026-12-03, @jeffrey: "the raX label can be more bright still".)
+const bright = (hex) => {
+  const lift = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), k = 255 / Math.max(1, ...lift);
+  const c = lift.map((v) => Math.min(255, v * k)), low = Math.min(...c), push = low > 40 ? (255 - 40) / Math.max(1, 255 - low) : 1; // (… "more neon colors to make it high contrast": and as saturated as its hue allows, its weakest channel pushed down to 40)
+  return '#' + c.map((v) => Math.max(0, Math.round(255 - (255 - v) * push)).toString(16).padStart(2, '0')).join('');
+};
 const NEON = { x: '#ff2e4d', y: '#39ff6a', z: '#3d8bff' }; // (the tiny mark's axes)
 // "runs" reads a letter row by row in runs of one colour with an accent now and
 // then; "scatter" is a colour per pixel.
@@ -157,7 +163,7 @@ export function raxMarkTiny({ text = 'raX', suffix = '', seed = 5 } = {}) {
   });
   for (const p of pixels) p.y -= top;
   // (At this size the axes are neon, so a three-pixel X still reads as red, green and blue: 2026-12-03, @jeffrey: "maybe x need to be more neon at that tiny scale".)
-  return { w: pen - 1, h: ascent - 1 - top, pixels: pixels.map(p => ({ ...p, color: p.slot ? colorOf(p.role, p.slot) : NEON[p.role] })) };
+  return { w: pen - 1, h: ascent - 1 - top, pixels: pixels.map(p => ({ ...p, color: p.slot ? bright(colorOf(p.role, p.slot)) : NEON[p.role] })) };
 }
 
 // The CSS for raxMarkSVG's classes: each colour a variable, its default the fallback.

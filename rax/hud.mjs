@@ -17,7 +17,7 @@ export function joinCode(url, correction = ErrorCorrectLevel.M) {
   }
 }
 
-const QR_MARGIN = 2; // modules, included in drawing and hit testing
+const QR_MARGIN = 1; // modules, included in drawing and hit testing (one, not two: a tighter white border, 2026-12-03, @jeffrey; on the dark HUD one module of white is quiet zone enough for a phone)
 export function compactQr(cells, cssPerUnit, deviceScale = 1) {
   const pitch = Math.max(1, Math.ceil(Math.max(1, 3 / deviceScale) / cssPerUnit));
   return { module: pitch, size: (cells.length + 2 * QR_MARGIN) * pitch };
