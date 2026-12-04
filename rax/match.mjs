@@ -18,7 +18,7 @@ import {
   annexOf, PLAIN_ROOF,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS } from './world.mjs';
+ HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
 import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
@@ -894,6 +894,7 @@ export class Match {
   // each owned bay has its owner's bike parked on its socket, nose to the mouth, kept there whoever else is about. Only its owner gets in
   // (`mayBoard`, set by the server, which knows whose body is in each seat); a page tags it by its id, `bike-@handle`.
   parkLabBikes() {
+    if (!LAB_OPEN) return;
     for (const bay of LAB_BAYS) {
       if (!bay.owner || this.bikes.some((b) => b.owner === bay.owner)) continue;
       const home = { x: bay.x, y: LAB.floor + BIKE.hover + BIKE.seat + CFG.eyeHeight, z: bay.z, yaw: 180 };

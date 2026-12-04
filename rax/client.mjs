@@ -1424,7 +1424,7 @@ function arrivalShown(now) {
   if (t > ARRIVAL_S) return (arrival = null);
   if (arrival.cellsAt === null && braincells !== null) arrival.cellsAt = now;
   const up = arrival.cellsAt === null ? 0 : Math.min(1, (now - arrival.cellsAt) / COUNT_UP_MS);
-  return { handle: arrival.handle, t, out: Math.max(0, (t - (ARRIVAL_S - ARRIVAL_OUT)) / ARRIVAL_OUT),
+  return { handle: arrival.handle, colors: selfMember?.colors || null, t, out: Math.max(0, (t - (ARRIVAL_S - ARRIVAL_OUT)) / ARRIVAL_OUT), // (🎨 its own letters' colours, as its tag has them)
     cells: braincells === null ? null : braincells * (1 - (1 - up) ** 3) };
 }
 let braincells = null,

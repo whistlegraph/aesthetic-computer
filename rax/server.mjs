@@ -146,6 +146,7 @@ const assets = new Map([
     'sky-dome',
     'shadow',
     'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
+    'ywft-bold', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
     'orbits', // 🪐 the planets going round (view.mjs's sky)
     'bike', 'bike-decor', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube

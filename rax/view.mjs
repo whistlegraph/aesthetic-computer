@@ -43,6 +43,7 @@ import { ENEMIES, jawPhase } from './enemies.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { flagSquares, FLAG_W } from './flags.mjs';
+import { ywftLine } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
@@ -386,7 +387,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -585,7 +586,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   function drawWindowFigures(eye, me, half) {
     const radius = half - 0.6, disc = PLAIN_ROOF && half === STAGE_HALF;
-    const top = (PLAIN_ROOF ? (disc ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22) - 2; // (🤖 under the round roof the figures start below the lab, as the shaft's panes do)
+    const top = (PLAIN_ROOF ? (disc && LAB_OPEN ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22) - 2; // (🤖 under the round roof the figures start below the lab, as the shaft's panes do)
     const nearFloor = Math.round((top - eye.y) / 3.4);
     const angle = Math.atan2(eye.x, eye.z);
     const window = (x, y, z, yaw, floor, pane) => {
@@ -619,7 +620,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🏙️ (`shaftFar`: the same tower seen from far off, 2026-11-30: its panes one even colour between a lit room's and the sky's, so a pane a pixel wide does not flicker lit and unlit as the eye moves.)
       if (part === 'shaft' || part === 'shaftFar') {
         const evenPane = part === 'shaftFar' ? blendInk(p.sky, 0xffe9a8, 0.38) : null;
-        const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? (W === STAGE_HALF ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22; // (🤖 under the round roof, from under the lab's floor: buildCity 'lab' draws the storey over it) // (from under the office's floor down; on a plain roof, from under the roof's own block)
+        const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? (W === STAGE_HALF && LAB_OPEN ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22; // (🤖 under the round roof, from under the lab's floor: buildCity 'lab' draws the storey over it) // (from under the office's floor down; on a plain roof, from under the roof's own block)
         // ⭕ (Under a round roof the tower is round: thirty-two sides from the street up, each as light as it faces the light, and a pane to a side on every storey.)
         const disc = PLAIN_ROOF && W === STAGE_HALF, N = 32, rim = (k, radius) => [Math.sin((k / N) * 2 * Math.PI) * radius, Math.cos((k / N) * 2 * Math.PI) * radius];
         if (disc) for (let k = 0; k < N; k++) {
@@ -3970,7 +3971,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (!far) drawWindowFigures(eye, me, half);
         }
         draw(city('street')); if (!PLAIN_ROOF) draw(city('clock'));
-        if (PLAIN_ROOF && half === STAGE_HALF && (eye.y < 0 || Math.hypot(eye.x, eye.z) > half - 3)) draw(city('lab')); // 🤖 (only where it can be seen: under the roof's level, or near enough its edge to see the apron and the stair past it)
+        if (LAB_OPEN && PLAIN_ROOF && half === STAGE_HALF && (eye.y < 0 || Math.hypot(eye.x, eye.z) > half - 3)) draw(city('lab')); // 🤖 (only where it can be seen: under the roof's level, or near enough its edge to see the apron and the stair past it)
         if (!PLAIN_ROOF) { draw(city('board')); draw(city('annex')); }
         // 🛗 The lift, where the clock has it: its pad, four posts and a lid, and on its far side a screen that says which way it goes next and in how many seconds.
         if (!PLAIN_ROOF) {
@@ -6042,23 +6043,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const ctx = statusCanvas.getContext('2d');
       ctx.clearRect(0, 0, width, height);
       ctx.shadowColor = '#111520'; ctx.shadowOffsetX = ctx.shadowOffsetY = 1;
-      const coords = ''; // (each pane's corner says where its player is: view.mjs corner)
+      // (Where each player is, their own pane's corner says: the top left is the prompt's corner label's alone. The pads' news stands at the right, before the clock: 2026-12-03, @jeffrey.)
       const slots = window.raxLocalSlots || [];
       const notices = (window.raxPadNotices || []).filter(n => now - n.at < 5000);
       const info = notices.length ? notices.map(n => {
         const level = n.connected ? window.raxPadLevels?.[preferredPad(n.seat)] : n.level;
         return 'P' + (n.seat + 1) + (n.connected ? ' on' : n.idle ? ' idle' : ' off') + (Number.isFinite(level) ? ' ' + level + '%' : '');
-      }).join('  ') : slots.length < 3 ? 'press A on another pad to join' : '';
-      const label = [coords, info].filter(Boolean).join('   ');
-      // The numbers in the corner's own colours (AXIS), the commas dim, as the corner draws them.
-      const parts = coords ? coords.split(',').flatMap((v, k) => [...(k ? [{ t: ',', c: THEME.dim }] : []), { t: v, c: AXIS['xyz'[k]] }]) : [];
-      if (info) parts.push({ t: (coords ? '   ' : '') + info, c: PAPER });
+      }).join('  ') : '';
+      // The invitation, its button lit in a pad's own A green.
+      const parts = info ? [{ t: info, c: PAPER }] : slots.length < 3 ? [{ t: 'press ', c: THEME.dim }, { t: 'A', c: 0x6fdc6f }, { t: ' on another pad to join', c: THEME.dim }] : [];
+      const label = parts.map(p => p.t).join('');
       const pen = Math.max(2, width - 6 - clockFace.wide);
       statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
       model(painter => {
-        let at = 6;
-        for (const { t, c } of parts) { painter.small(t, at + smallWidth(t) / 2, -3, 0, 1, c, 4, height > 16 ? width - 4 : pen - 3); at += smallWidth(t); }
+        let at = Math.max(6, pen - 10 - smallWidth(label));
+        for (const { t, c } of parts) { painter.small(t, at + smallWidth(t) / 2, -3, 0, 1, c, 4, pen - 3); at += smallWidth(t); }
         paintClock(painter, pen, 10 - height);
       }, () => (x, y, _z, w, h, color) => {
         ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
@@ -6185,8 +6185,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 👋 Just signed in (2026-11-30, @jeffrey: "showing braincells when logging into ac … like when authing into rax"): the handle, big, typed in a letter at a time, and under it the braincells counting up, purple; they leave from the end, as they came.
     if (arrival) {
       const U = hud.unit, brain = ['.##.##.', '#######', '###.###', '#######', '.##.##.'];
-      const top = chunkyLine(arrival.handle), cells = null; // (the braincells are no longer counted up big under it: 2026-12-03, @jeffrey: "no need to show braincells large when loading / logging in")
-      const s1 = Math.max(U, Math.min(4 * U, Math.floor((W * 0.8) / (top.width + 2)))), s2 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / ((cells?.width || 0) + 11))));
+      const top = ywftLine(arrival.handle), cells = null; // (🔤 in YWFT Processing Bold, AC's own face, as its handles are on the web: 2026-12-03) // (the braincells are no longer counted up big under it: 2026-12-03, @jeffrey: "no need to show braincells large when loading / logging in")
+      const s1 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / (top.width + 2)))), s2 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / ((cells?.width || 0) + 11))));
       const kept = (i, n) => i < Math.ceil(n * (1 - arrival.out)) && arrival.t > i * 0.04;
       const m = model(({ rect: worldRect }) => {
         const rect = flip(worldRect);
@@ -6198,7 +6198,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         });
         const foot1 = Math.round(H * 0.12);
-        letters(top, s1, -Math.round((top.width * s1) / 2), foot1, (i) => (i === 0 ? 0xff5fa2 : 0xffffff));
+        // 🎨 Each letter in the handle's own colour (2026-12-03, @jeffrey: "per color character the handle … so its cuter"): its saved colours, else AC's rainbow, as paint.mjs handleText has them.
+        const letterInk = (i) => {
+          const saved = arrival.colors?.[i];
+          if (saved) return (saved.r << 16) | (saved.g << 8) | saved.b;
+          const hue = ((330 + i * 47) % 360) / 60, c = 0.476, m = 0.482, h = c * (1 - Math.abs((hue % 2) - 1));
+          const [r, g, b] = hue < 1 ? [c, h, 0] : hue < 2 ? [h, c, 0] : hue < 3 ? [0, c, h] : hue < 4 ? [0, h, c] : hue < 5 ? [h, 0, c] : [c, 0, h];
+          return (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+        };
+        letters(top, s1, -Math.round((top.width * s1) / 2), foot1, letterInk);
         if (cells && arrival.t > 0.25) {
           const wide = (cells.width + 9) * s2, left = -Math.round(wide / 2), foot2 = foot1 - 14 * s2;
           if (kept(0, 1)) brain.forEach((row, r) => [...row].forEach((on, c) => {
@@ -6268,9 +6276,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // The address locates the body or drone and returns to the prompt when tapped.
     // ⏳ (FF1) A pad nobody has touched is let go after a while: the warning is in the pane, in the game's own letters, as everything else is.
+    // ⏳ A countdown (2026-12-03, @jeffrey: "in ywft font … like a countdown … more aggressive as it dies down"): the seconds big in YWFT Bold, gold at ten going to red at one, each new second punching in large and settling, and shaking harder the fewer are left; the words small over it.
     if (idleSeconds) {
-      const line = `move your stick to stay  ${idleSeconds}s`;
-      projector.overlay(model(({ text }) => shadowed(text, line, 0, -H * 0.15, 2 * hud.unit, 0xffd485)), W, H);
+      const U = hud.unit, urge = Math.max(0, Math.min(1, (10 - idleSeconds) / 9)); // 0 at ten seconds, 1 at one
+      const beat = (performance.now() % 1000) / 1000; // (the countdown ticks on whole seconds, so this is where in its second it is)
+      const digits = ywftLine(String(idleSeconds)), punch = 1 + (0.35 + 0.65 * urge) * Math.max(0, 1 - beat * 4);
+      const s = Math.max(U, Math.round(U * (2 + 2 * urge) * punch));
+      const mix = (a, b) => Math.round(a + (b - a) * urge);
+      const ink = (mix(0xff, 0xff) << 16) | (mix(0xd4, 0x3a) << 8) | mix(0x85, 0x3a);
+      const shake = urge * urge * 3 * U, sx = Math.round((Math.random() * 2 - 1) * shake), sy = Math.round((Math.random() * 2 - 1) * shake);
+      const foot = -Math.round(H * 0.12), left = -Math.round((digits.width * s) / 2) + sx;
+      projector.overlay(model(({ rect: worldRect, text }) => {
+        const rect = flip(worldRect);
+        for (const pixels of digits.letters) for (const [x, y] of pixels) {
+          rect(left + x * s + s, foot + sy + y * s - s, 0.000002, s, s, INK);
+          rect(left + x * s, foot + sy + y * s, 0.000001, s, s, ink);
+        }
+        shadowed(text, 'move your stick to stay', 0, foot + 17 * s + 4 * U, 2 * U, urge > 0.6 && beat < 0.5 ? 0xff6a5a : 0xffd485);
+      }), W, H);
     }
     cornerRect = null;
     let cornerRows = 0;
