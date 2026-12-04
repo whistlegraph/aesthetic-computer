@@ -52,7 +52,7 @@ try {
     return route.fulfill({contentType:'text/html',body:`<style>*{margin:0}#aesthetic-computer{height:100vh;background:#124720}</style>
       <div id="aesthetic-computer"></div><script type="module">
       import {mimeSheet} from '/lib/mime-sheet.mjs';
-      mimeSheet({action:'armed',on:true}); mimeSheet({action:'warm'});
+      window.mimeSheet = mimeSheet; mimeSheet({action:'armed',on:true}); mimeSheet({action:'warm'});
       </script>`});
   });
   await page.goto(base);
@@ -91,5 +91,40 @@ try {
   await push(0);
   assert.equal(await page.evaluate(() => acMimeSheet.up), false);
   assert.ok(seen.has('/grab/png/160/100/%24two') || seen.has('/grab/png/160/100/$two'));
+  // A short drag holds its first native sample even while the worker catches up.
+  await page.mouse.move(60, 80);
+  await page.mouse.down();
+  await page.mouse.move(60, 54);
+  await page.evaluate(() => mimeSheet({action: 'grab'}));
+  await page.waitForFunction(() => Math.abs(document.querySelector('iframe').getBoundingClientRect().y - 74) < 0.1);
+  await page.mouse.up();
+  await page.waitForFunction(() => !acMimeSheet.up);
+  // On a fast swipe even the lift can precede the worker's acknowledgment.
+  await page.mouse.move(60, 90);
+  await page.mouse.down();
+  await page.mouse.move(60, 28);
+  await page.mouse.up();
+  await page.evaluate(() => mimeSheet({action: 'grab'}));
+  await page.waitForFunction(() => document.querySelector('iframe').style.pointerEvents === 'auto');
+  assert.equal(await page.locator('iframe').evaluate(el => el.getBoundingClientRect().top), 0);
+  // The host's badge is above the guest, and one element follows the rollout.
+  await page.evaluate(async () => {
+    const {createRolloutOverlay} = await import('/lib/rollout-overlay.mjs');
+    window.rollout = createRolloutOverlay();
+    rollout(2);
+    rollout(5, 'reloading', 'abcdef0');
+  });
+  await page.addStyleTag({path: fileURLToPath(new URL('../public/aesthetic.computer/style.css', import.meta.url))});
+  const badge = page.getByRole('link', {name: /reloading abcdef0/});
+  assert.equal(await badge.count(), 1);
+  assert.ok(await badge.evaluate(el => {
+    const {right, top} = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(right - 5, top + 5));
+  }));
+  await page.evaluate(() => rollout(0));
+  assert.equal(await badge.count(), 0);
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.evaluate(() => acMimeSheet.home());
+  assert.equal(await page.evaluate(() => acMimeSheet.up), false);
   console.log('Chromium rendered the prompt and reel at the stick position in both directions. The incoming eight-pixel stripe stayed eight pixels wide.');
 } finally { await browser.close(); }

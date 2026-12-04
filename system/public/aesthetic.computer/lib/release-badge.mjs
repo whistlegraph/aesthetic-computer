@@ -99,10 +99,11 @@ export function createRolloutBadge() {
     }
     if (!phase) return;
     const elapsed = Math.max(0, time - start);
-    const current = deploySteps[phase - 1] || "updating";
+    const current = state.label || deploySteps[phase - 1] || "updating";
     const running = state.startedAt ? clock(Date.now() - state.startedAt) : "";
     const typical = state.typical ? " / ~" + clock(state.typical) : "";
-    const line = current + "  " + running + typical + (state.subject ? "   " + state.subject.slice(0, 100) : "");
+    const line = state.label ? [current, state.subject].filter(Boolean).join(" ")
+      : current + "  " + running + typical + (state.subject ? "   " + state.subject.slice(0, 100) : "");
     const textLeft = 14, room = width - textLeft - 3;
     const length = [...line].reduce((sum, ch) => sum + advance(ch), 0);
     const offset = length <= room ? 0 : Math.floor(Math.max(0, elapsed % (1800 + (length + 8) * 75) - 1800) / 75);

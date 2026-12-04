@@ -2159,12 +2159,6 @@ let globalVersionInfo = null; // { deployed, latest, status, behindBy, recentCom
 let globalRecentCommits = [];
 let updatePollStarted = false;
 let updatePollController = null;
-let globalAutoReload = false;
-// Whether this frame wants updates taken rather than offered. Same shape,
-// and same reason, as `hideLabelForFrame`: it describes the view, it arrives
-// once in the URL, and a live reload carries no query to restate it with.
-let autoUpdateForFrame = false;
-
 // 📱 LAN Dev mode identity (set by session server in dev mode)
 let devIdentity = null; // { name, host, hostIp, mode, connectionId }
 
@@ -10761,7 +10755,6 @@ async function load(
     if (searchParams.has("nolabel")) hideLabel = hideLabelForFrame = true;
     nosourceAsked = searchParams.has("nosource");
     if (nosourceAsked) hideSource = true;
-    if (searchParams.has("autoreload")) autoUpdateForFrame = true;
   }
   if (shellHTMLMode) hideLabel = true; // the shell's DOM corner overlay replaces it
   shellLabelLast = null; // a fresh piece re-sends its label even if the text repeats
@@ -10974,10 +10967,18 @@ if (_workerReadyTime - _importStart > 50) {
 }
 
 // 📦 Long-poll `/api/version` to detect new deployments. Runs once for the
-// life of the worker so the green ↑ badge can appear in any piece.
+// life of the worker, including while the prompt sleeps under the MIME sheet.
 async function startGlobalVersionPoll() {
   if (updatePollStarted) return;
   updatePollStarted = true;
+
+  let lastPhase = 0;
+  function reportRollout(ready = false) {
+    const phase = globalVersionInfo.deploying ? globalVersionInfo.phase || 1 : 0;
+    if (phase === lastPhase && !ready) return;
+    lastPhase = phase;
+    send({ type: "update:rollout", content: { phase, deployed: globalVersionInfo.deployed, ready } });
+  }
 
   const fetchVersion = async () => {
     try {
@@ -10995,6 +10996,7 @@ async function startGlobalVersionPoll() {
         : data;
       // `running` is the build this page booted with; `deployed` moves on.
       globalVersionInfo.running = running || globalVersionInfo.deployed;
+      reportRollout();
       globalRecentCommits = data.recentCommits || [];
       try { $commonApi.needsPaint?.(); } catch {}
     } catch (e) {
@@ -11028,6 +11030,7 @@ async function startGlobalVersionPoll() {
       if (data.changed === false) {
         if (!!data.deploying !== !!globalVersionInfo.deploying || data.phase !== globalVersionInfo.phase) {
           globalVersionInfo = { ...globalVersionInfo, deploying: !!data.deploying, phase: data.phase };
+          reportRollout();
           $commonApi.needsPaint?.();
         }
         continue;
@@ -11041,17 +11044,14 @@ async function startGlobalVersionPoll() {
       }
       if (!/^[a-f0-9]{7}$/i.test(globalVersionInfo.deployed)) {
         globalVersionInfo = { ...data, running: data.deployed };
+        reportRollout();
         continue; // Establish a baseline after an unavailable initial lookup.
       }
       globalUpdateReady = true;
       globalVersionInfo = { ...data, running: globalVersionInfo.running };
       globalRecentCommits = data.recentCommits || [];
       console.log("📦 New deployment detected:", data.deployed);
-      try {
-        send({ type: "sw:clear-cache" });
-      } catch (e) {
-        console.warn("📦 Could not request SW cache clear:", e);
-      }
+      reportRollout(true);
       try { $commonApi.needsPaint?.(); } catch {}
       // Keep watching so the prompt can announce subsequent releases.
     } catch (e) {
@@ -11249,6 +11249,7 @@ async function makeFrame({ data: { type, content } }) {
     // the user can't reload anyway).
     if (
       !content.previewOrIcon &&
+      !content.reelHosted &&
       !content.objktMode &&
       !content.packMode
     ) {
@@ -13054,12 +13055,6 @@ async function makeFrame({ data: { type, content } }) {
     return;
   }
 
-  if (type === "update:auto-state") {
-    globalAutoReload = content === true;
-    $commonApi.needsPaint?.();
-    return;
-  }
-
   if (type === "reframed") {
     // Always update the currentDisplay settings for synchronous
     // screen buffer updates.
@@ -14667,16 +14662,6 @@ async function makeFrame({ data: { type, content } }) {
                   volume: 0.15,
                 });
 
-                // Update the current piece before returning to the prompt.
-                // Share/edit scrubs above retain their own actions.
-                if (globalUpdateReady && $commonApi.slug !== "prompt") {
-                  currentHUDScrub = 0;
-                  currentHUDScrubReadyState = null;
-                  masked = false;
-                  send({ type: "window:reload" });
-                  return;
-                }
-
                 // 🌐 Branded domain: tapping HUD label navigates to aesthetic.computer
                 if (redirectIfBrandedDomain()) return;
 
@@ -16062,7 +16047,6 @@ async function makeFrame({ data: { type, content } }) {
 
         if (piece === "video") w = screen.width;
 
-        const labelUpdateReady = globalUpdateReady && $commonApi.slug !== "prompt";
         const baseLabelWidth = w + shareWidth;
 
         // Use natural text dimensions for buffer - preserve original layout
@@ -16206,16 +16190,6 @@ async function makeFrame({ data: { type, content } }) {
             // Subtract the left margin since text starts at x=HUD_LABEL_TEXT_MARGIN
             const wrapBounds = isKidlispPiece ? ($api.screen.width - 6 - HUD_LABEL_TEXT_MARGIN) : undefined;
 
-            // A quiet glow on the opening letters, inside the existing label.
-            if (labelUpdateReady) {
-              const opening = Array.from(stripColorCodes(text).split("\n")[0]).slice(0, 3).join("");
-              for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-                $.ink(150, 255, 180, 48).write(opening,
-                  { x: hudTextX + dx, y: hudTextY + dy },
-                  undefined, undefined, false, typefaceNameForWrite);
-              }
-            }
-
             // Drift places glyphs itself, so it takes any label that fits on
             // one line — including kidlisp-flagged ones (a piece named after
             // a kidlisp word, like `line`, gets wrapBounds too). A label that
@@ -16247,18 +16221,6 @@ async function makeFrame({ data: { type, content } }) {
                 bounds: wrapBounds,
                 // wordWrap defaults to true when bounds is set, enabling character wrapping
               });
-            }
-
-            // Two tiny upward arrows nest above the label's first letters.
-            if (labelUpdateReady) {
-              $.ink(180, 255, 200, 180);
-              for (const dx of [0, 5]) {
-                const ux = hudTextX + dx;
-                const uy = hudTextY - 4;
-                $.box(ux + 1, uy, 1, 1);
-                $.box(ux, uy + 1, 3, 1);
-                $.box(ux + 1, uy + 2, 1, 2);
-              }
             }
 
             // ✨ Custom Superscript (e.g. ".com") - draw after the text in cyan
@@ -17994,12 +17956,6 @@ async function makeFrame({ data: { type, content } }) {
           backHint = false;
           $api.needsPaint(); // One clean frame clears the layer.
         }
-      }
-
-      // Update availability still reaches BIOS for opted-in auto reloads.
-      // Interactive updates live in the HUD label or prompt's bottom hash button.
-      if (globalUpdateReady) {
-        sendData.updateBadge = { silent: true, auto: autoUpdateForFrame || globalAutoReload };
       }
 
       // 🎞️ Compose after all raster HUD layers exist so the piece, label,

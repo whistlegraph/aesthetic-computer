@@ -22,6 +22,8 @@
 // a screen down), so its first appearance costs no paint. The address bar
 // follows the card's piece address and Back closes.
 
+import { sheetPointer } from "./sheet-pointer.mjs";
+
 const MEDIA = "#171526"; // mime's dark media colour, behind a guest still loading
 // The guest is the mime reel: the whole feed as one noauth AC runtime, cards
 // swiped between inside it (lib/mime-reel.mjs). localStorage "mime-classic"
@@ -45,7 +47,7 @@ function setState(next) {
   dispatchEvent(new CustomEvent("ac:mime-sheet", { detail: { up: next === "moving" || next === "open" } }));
 }
 let pausedLoop = false;
-let lastDownY = null; // clientY of the latest pointerdown, for an exact grab.
+const followPointer = sheetPointer();
 let historyEntry = false; // We pushed a /mime/?p= entry for the open sheet.
 let swallowPop = false;
 let lastAddress = null;
@@ -63,11 +65,6 @@ const post = (message) =>
 const sheet = (message) =>
   post({ type: "mime:sheet", ...message, density: window.acDensity?.() });
 const stage = () => document.getElementById("aesthetic-computer");
-
-addEventListener("pointerdown", (e) => (lastDownY = e.clientY), {
-  capture: true,
-  passive: true,
-});
 
 function ensure() {
   if (frame) return frame;
@@ -158,54 +155,41 @@ function popstate(e) {
 let y = innerHeight;
 let goal = innerHeight;
 let toward = null; // A settle in flight: 0 (open) or innerHeight (home).
-let tau = 40; // ms to close 63% of the gap
-const FOLLOW = 0;
-const GLIDE = 50;
 let loop = 0;
-let lastStep = 0;
+let glides = [];
 
 function write() {
   const s = stage();
   frame.style.transform = `translateY(${y}px)`;
   if (s) s.style.transform = y >= innerHeight ? "" : `translateY(${y - innerHeight}px)`;
-  window.acMeterPaint?.(); // A slide frame is a painted frame to the frame meter.
-}
-
-function run() {
-  if (loop) return;
-  lastStep = performance.now();
-  loop = requestAnimationFrame(step);
-}
-
-function step(now) {
-  loop = 0;
-  const dt = Math.min(64, now - lastStep);
-  lastStep = now;
-  const gap = goal - y;
-  y = tau === 0 || Math.abs(gap) < 1 ? goal : y + gap * (1 - Math.exp(-dt / tau));
-  write();
-  if (y !== goal) return run();
-  if (toward === null) return;
-  const target = toward;
-  toward = null;
-  target === 0 ? opened() : home();
+  window.acMeterPaint?.();
 }
 
 function still() {
   cancelAnimationFrame(loop);
   loop = 0;
+  if (glides.length) {
+    // Pick up the composited position if a wheel or stick interrupts the glide.
+    y = goal = frame.getBoundingClientRect().top;
+    for (const animation of glides) animation.cancel();
+    glides = [];
+    write();
+  }
 }
 
-// Follow live input on the next animation frame.
 function follow(next) {
   goal = Math.max(0, Math.min(innerHeight, next));
-  tau = FOLLOW;
-  run();
+  if (!loop) loop = requestAnimationFrame(() => {
+    loop = 0;
+    y = goal;
+    write();
+  });
 }
 
 // Begin moving from wherever things are, a glide in progress included.
 function begin() {
   const f = ensure();
+  still();
   if (trackingOpen) window.acAccountActivity?.feedSample(null, false);
   if (state === "parked") {
     promptTitle = document.title;
@@ -226,12 +210,35 @@ function settle(target) {
   const f = ensure();
   if (state === "parked" && target === 0) begin();
   else if (state === "open" && target === innerHeight) begin();
+  // Include the last sample even when release arrives before the next paint.
+  still();
+  y = goal;
+  write();
   setState("moving");
   toward = target;
   f.style.pointerEvents = "none";
-  goal = target;
-  tau = GLIDE;
-  run();
+  const finish = () => {
+    y = goal = target;
+    write();
+    toward = null;
+    target === 0 ? opened() : home();
+  };
+  const distance = Math.abs(target - y) / innerHeight;
+  if (distance < 0.001 || matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
+  const timing = { duration: 160 + 200 * Math.sqrt(distance), fill: "forwards", easing: "cubic-bezier(.22,.68,.12,1)" };
+  const animate = (el, offset) => el.animate([y, target].map(at => ({
+    transform: `translateY(${at - offset}px)`,
+  })), timing);
+  const slide = animate(f, 0);
+  const s = stage();
+  glides = s ? [slide, animate(s, innerHeight)] : [slide];
+  slide.onfinish = () => {
+    if (glides[0] !== slide) return;
+    const finished = glides;
+    glides = [];
+    finish();
+    for (const animation of finished) animation.cancel();
+  };
 }
 
 function opened() {
@@ -307,25 +314,16 @@ function release(from, travel) {
 }
 
 // ✋ Down: a curtain swipe, handed over by the prompt piece once it engages.
-function grab(startY) {
+function grab() {
   if (state !== "parked" && state !== "cold") return;
-  entryMethod = "prompt_swipe";
-  begin();
-  const y0 = lastDownY ?? startY;
-  let last = y0;
-  const move = (e) => {
-    last = e.clientY;
-    follow(innerHeight - (y0 - last));
-  };
-  const end = () => {
-    removeEventListener("pointermove", move, true);
-    removeEventListener("pointerup", end, true);
-    removeEventListener("pointercancel", end, true);
-    release("home", y0 - last);
-  };
-  addEventListener("pointermove", move, { capture: true, passive: true });
-  addEventListener("pointerup", end, { capture: true, passive: true });
-  addEventListener("pointercancel", end, { capture: true, passive: true });
+  followPointer((delta, end) => {
+    if (state !== "moving") {
+      entryMethod = "prompt_swipe";
+      begin();
+    }
+    follow(innerHeight + delta);
+    if (end) release("home", end === "pointercancel" ? 0 : -delta);
+  });
 }
 
 // 🖱️ Wheels, either way. Every delta — a trackpad's stream and momentum, a
@@ -361,10 +359,10 @@ function endWheel() {
 
 addEventListener("wheel", (e) => {
   lastWheelAt = performance.now();
-  if (!frame || !armed || e.ctrlKey) return; // ctrl+wheel is pinch-zoom
+  if (!armed || e.ctrlKey) return; // ctrl+wheel is pinch-zoom
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   // Parked, or easing home after a short pull: a new scroll picks it back up.
-  const home = state === "parked" || (state === "moving" && toward === innerHeight);
+  const home = state === "cold" || state === "parked" || (state === "moving" && toward === innerHeight);
   if (wheel?.from === "home" || (!wheel && home))
     wheelStep("home", e.deltaY, e.deltaMode);
 }, { capture: true, passive: true });
@@ -489,17 +487,21 @@ window.acMimeSheet = {
   step: padStep,
   stick,
   // The prompt's density changed: the parked feed follows at once.
-  resize() { if (frame && (state === "parked" || state === "open")) sheet({ open: state === "open", playing: state === "open" }); },
+  resize() {
+    if (glides.length) settle(toward === 0 ? 0 : innerHeight);
+    if (state === "open") write();
+    if (frame && (state === "parked" || state === "open")) sheet({ open: state === "open", playing: state === "open" });
+  },
   home() { if (state === "open" || state === "moving") settle(innerHeight); },
   get up() { return state === "open" || state === "moving"; }, // (`up`: the feed has the screen)
 };
 
 // Messages from the prompt piece:
 //   { action: "warm" }              load the guest on idle
-//   { action: "grab", y, of }       a swipe began at y (piece px of `of` tall)
+//   { action: "grab" }              take over the active native swipe
 //   { action: "show" }              open without a drag (down arrow)
 //   { action: "armed", on }         the curtain is up and empty (wheel pulls)
-export function mimeSheet({ action, y: at, of, on } = {}) {
+export function mimeSheet({ action, on } = {}) {
   if (action === "warm") warm();
   else if (action === "armed") armed = !!on;
   else if (action === "bump") {
@@ -508,7 +510,7 @@ export function mimeSheet({ action, y: at, of, on } = {}) {
         { translate: "0 1px", offset: 0.7 }, { translate: "0 0" }], { duration: 260, easing: "ease-out" });
     }
   }
-  else if (action === "grab") grab(of ? (at * innerHeight) / of : innerHeight);
+  else if (action === "grab") grab();
   else if (action === "show") {
     entryMethod = "prompt_key";
     if (state === "parked" || state === "cold") settle(0);

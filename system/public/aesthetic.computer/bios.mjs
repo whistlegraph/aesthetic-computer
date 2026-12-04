@@ -1,4 +1,6 @@
 import { createWindowColorReporter } from "./lib/native-window-color.mjs";
+import { sheetPointer } from "./lib/sheet-pointer.mjs";
+import { createRolloutOverlay } from "./lib/rollout-overlay.mjs";
 import { watchConnection } from "./lib/connection-status.mjs";
 import { NOPAINT_SESSION_SEED_KEY, noPaintHistoryTarget } from "./lib/nopaint-navigation.mjs";
 import { visitMediaAction } from "./lib/visit-model.mjs";
@@ -615,8 +617,7 @@ let rewriteFocusListenerAttached = false;
 // running last week's code is a page nobody can be sent a fix for.
 // `localStorage` only remembers an opt-out (the key set to "false") between
 // visits — a blocked store (private windows, sandboxed frames) leaves the
-// default standing — so the live answer lives here, and the worker draws its
-// own copy of it.
+// default standing — so the live answer lives here.
 const UPDATE_AUTO_RELOAD_KEY = "aesthetic:update-auto-reload";
 
 let updateAutoReload = (() => {
@@ -626,15 +627,6 @@ let updateAutoReload = (() => {
     return true;
   }
 })();
-
-function setUpdateAutoReload(enabled) {
-  updateAutoReload = enabled;
-  try {
-    localStorage.setItem(UPDATE_AUTO_RELOAD_KEY, String(enabled));
-  } catch (err) {
-    /* Storage is blocked; the in-memory answer still stands for this visit. */
-  }
-}
 
 // Presentation flags belong to the view, not the piece address. Use this for
 // every history write so a later browser reload boots the same embedded view.
@@ -5023,8 +5015,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     style.textContent = '@media (any-pointer:fine) { html, body, body * { cursor:url("/aesthetic.computer/cursors/precise.svg") 12 12,crosshair !important } }';
     document.head.append(style);
   }
-  let reelDownY = null;
-  let reelPull = null;
+  const followReelPointer = reelHosted ? sheetPointer() : null;
   const toSheet = (message) => {
     if (reelHosted) window.parent.postMessage(message, location.origin);
   };
@@ -5036,21 +5027,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     } else if (reelReady) window.acPAUSE?.(); // Parked: first frame held, loop asleep.
   };
   const reelStartPull = () => {
-    if (!reelHosted || reelPull || reelDownY === null) return;
-    const y0 = reelDownY;
-    const move = (e) =>
-      toSheet({ type: "mime:sheet:pull", dy: Math.max(0, e.screenY - y0 - 8) });
-    const end = () => {
-      removeEventListener("pointermove", move, true);
-      removeEventListener("pointerup", end, true);
-      removeEventListener("pointercancel", end, true);
-      reelPull = null;
-      toSheet({ type: "mime:sheet:pull", end: true });
-    };
-    reelPull = end;
-    addEventListener("pointermove", move, { capture: true, passive: true });
-    addEventListener("pointerup", end, { capture: true, passive: true });
-    addEventListener("pointercancel", end, { capture: true, passive: true });
+    followReelPointer?.((delta, end) => {
+      toSheet({ type: "mime:sheet:pull", dy: end === "pointercancel" ? 0 : Math.max(0, delta - 8) });
+      if (end) toSheet({ type: "mime:sheet:pull", end: true });
+    });
   };
   reelMessage = (message) => {
     if (!message?.type?.startsWith("mime:sheet:")) return;
@@ -5080,13 +5060,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       message = { type: message.type, dy: message.dy * subdivisions, mode: 0 };
     toSheet(message);
   };
-  if (reelHosted) {
-    addEventListener("pointerdown", (e) => (reelDownY = e.screenY), {
-      capture: true,
-      passive: true,
-    });
-  }
-
   let raxRendition, raxCheck, raxHD, raxPosition = 0, raxRequestedTime = -1;
   function stopRaxRendition() {
     raxRendition?.abort(); raxRendition = null;
@@ -7154,13 +7127,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     });
   }
 
-  // 📦 Make a hot update feel intentional: a tiny ascending chord and warm
-  // visual pulse, then `graceMs` of room for Xbox/TV output buffers to play it
-  // before the page goes. Both ways in — the badge's checkbox and an update
-  // arriving with auto-reload already on — land here so they sound alike.
-  // A reload mid-sentence or mid-tape throws work away: while the prompt
-  // holds typed text or a tape is recording, the update waits and asks again
-  // in a few seconds, without a second chime.
+  let showRollout;
+  let pendingRevision;
+  const quietUpdate = resolution.autoreload === true || window.parent !== window;
+  function updateBadge(phase, label, hash) {
+    if (quietUpdate) return;
+    showRollout ??= createRolloutOverlay();
+    showRollout(phase, label, hash);
+  }
   function updateReloadBusy() {
     try {
       if (mediaRecorder?.state === "recording") return true;
@@ -7173,8 +7147,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // same "new deploy" on every load, and each page then reloaded itself every
   // 2.5 s for as long as the visitor stayed: about 10,000 boots in three days.
   // So a page that just reloaded sits out a minute before the next, and after
-  // three in ten minutes it stops asking; the update stays on offer in the
-  // label for a person to take. The stored stamp covers a reload from here,
+  // three in ten minutes it stops asking; the badge continues to show the available revision. The stored stamp covers a reload from here,
   // and the navigation entry covers a browser with no storage to keep it in
   // (there the worst case is one reload a minute, not one every 2.5 s).
   const UPDATE_RELOAD_STAMP = "ac:update-reloads"; // "<last ms>:<count>"
@@ -7199,17 +7172,23 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     } catch (_e) { /* no navigation timing; nothing more to go on */ }
     return null;
   }
-  function reloadForUpdate() {
+  function reloadForUpdate(cued = false) {
     if (updateReloadBusy()) {
+      if (cued) updateBadge(5, "update ready", pendingRevision);
       window.acUpdateReloadTimer = setTimeout(reloadForUpdate, 4000);
       return;
     }
     const hold = updateReloadHold();
-    // Either way the timer handle stays set, so the next frame's badge does
-    // not arm a second reload behind this one.
+    // Keep the timer handle set so later reports cannot schedule a second reload.
     if (hold === "stop") return;
     if (hold === "wait") {
       window.acUpdateReloadTimer = setTimeout(reloadForUpdate, UPDATE_RELOAD_REST_MS);
+      return;
+    }
+    if (!cued && !quietUpdate) {
+      updateBadge(5, "reloading", pendingRevision);
+      playUpdateChime();
+      window.acUpdateReloadTimer = setTimeout(() => reloadForUpdate(true), 1250);
       return;
     }
     try {
@@ -7243,15 +7222,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       } catch (_e) { /* the theme default stands */ }
     }
   }
-  function armUpdateReload(graceMs, quiet = false) {
-    if (window.acUpdateReloadTimer) clearTimeout(window.acUpdateReloadTimer);
-    // A chime and a full-screen flash are how a person is told an update is
-    // about to land. A preview card has nobody to tell, so it skips the cue
-    // rather than raising one — this is not an error path.
-    if (quiet) {
-      window.acUpdateReloadTimer = setTimeout(reloadForUpdate, graceMs);
-      return;
-    }
+  function playUpdateChime() {
     try {
       const now = audioContext?.currentTime;
       if (audioContext && Number.isFinite(now)) {
@@ -7268,22 +7239,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           oscillator.stop(now + 0.65 + index * 0.055);
         });
       }
-      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-      const flash = document.createElement("div");
-      Object.assign(flash.style, {
-        position: "fixed", inset: "0", zIndex: "2147483647",
-        pointerEvents: "none", background: "rgba(255,210,40,.48)",
-        transition: reduced ? "opacity .35s ease" : "background .16s ease, opacity .5s ease",
-      });
-      document.body.appendChild(flash);
-      requestAnimationFrame(() => {
-        if (!reduced) flash.style.background = "rgba(255,70,45,.42)";
-      });
-      setTimeout(() => { flash.style.opacity = "0"; }, reduced ? 180 : 360);
     } catch (error) {
       console.warn("📦 Update awareness cue unavailable:", error);
     }
-    window.acUpdateReloadTimer = setTimeout(reloadForUpdate, graceMs);
   }
 
   // 💤 Background pacing (2026-11-08): a window you are not using, with no
@@ -8235,15 +8193,21 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
 
-    if (type === "sw:clear-cache") {
-      // Forwarded from prompt.mjs's deployment poll. Tell the active SW
-      // to drop its module cache so the next page load fetches fresh
-      // bios.mjs / disk.mjs etc. instead of stale-while-revalidating.
+    if (type === "update:rollout") {
+      if (!content.ready) {
+        if (!pendingRevision && (content.phase || showRollout)) updateBadge(content.phase);
+        return;
+      }
+      pendingRevision = content.deployed;
+      updateBadge(5, "update ready", pendingRevision);
       try {
         navigator.serviceWorker?.controller?.postMessage("clearCache");
         console.log("🔧 Main thread: requested SW cache clear");
       } catch (e) {
         console.warn("🔧 Could not post clearCache to SW:", e);
+      }
+      if (updateAutoReload && !window.acUpdateReloadTimer) {
+        window.acUpdateReloadTimer = setTimeout(reloadForUpdate, quietUpdate ? 1250 : 0);
       }
       return;
     }
@@ -21506,7 +21470,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (!o || !o.img) {
         // During reframes, if overlay data is missing but we have a cached version, use it
         // EXCEPT for tapeProgressBar, merryProgressBar, durationProgressBar, durationTimecode, qrOverlay and bumperOverlay which should never use cached versions
-        if (content.reframe && window.framePersistentOverlayCache[name] && name !== "tapeProgressBar" && name !== "merryProgressBar" && name !== "demoplayCard" && name !== "durationProgressBar" && name !== "durationTimecode" && name !== "qrOverlay" && name !== "qrCornerLabel" && name !== "qrFullscreenLabel" && name !== "authorOverlay" && name !== "bumperOverlay" && name !== "updateBadge") {
+        if (content.reframe && window.framePersistentOverlayCache[name] && name !== "tapeProgressBar" && name !== "merryProgressBar" && name !== "demoplayCard" && name !== "durationProgressBar" && name !== "durationTimecode" && name !== "qrOverlay" && name !== "qrCornerLabel" && name !== "qrFullscreenLabel" && name !== "authorOverlay" && name !== "bumperOverlay") {
           paintOverlays[name] = window.framePersistentOverlayCache[name];
           return;
         }
@@ -21589,13 +21553,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         overlayCache.lastKey = null; // Force regeneration every frame
         delete window.framePersistentOverlayCache[name]; // Clear persistent cache
         currentKey += `_${performance.now()}`; // Force unique key every time
-      }
-
-      // 📦 Update badge pulses every frame.
-      if (name === "updateBadge") {
-        overlayCache.lastKey = null;
-        delete window.framePersistentOverlayCache[name];
-        currentKey += `_${performance.now()}`;
       }
 
       // Only rebuild if overlay actually changed
@@ -21796,19 +21753,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     buildOverlay("qrCornerLabel", content.qrCornerLabel);
     buildOverlay("qrFullscreenLabel", content.qrFullscreenLabel);
     buildOverlay("authorOverlay", content.authorOverlay); // 👤 Author attribution for KidLisp pieces
-    if (content.updateBadge) {
-      // The worker draws the checkbox from its own copy of this flag, and that
-      // copy starts `false` in every fresh worker. Whenever the drawn state
-      // disagrees with ours, say it again — otherwise the box sits showing ✗
-      // over a setting that is really on, and the next tap looks like it did
-      // nothing because it toggled away from a state nobody could see.
-      if (content.updateBadge.auto !== updateAutoReload) {
-        send({ type: "update:auto-state", content: updateAutoReload });
-      }
-      if (updateAutoReload && !window.acUpdateReloadTimer) {
-        armUpdateReload(1250, content.updateBadge.silent === true);
-      }
-    }
     buildOverlay("merryProgressBar", content.merryProgressBar); // 🎄 Merry pipeline progress bar
     buildOverlay("demoplayCard", content.demoplayCard); // 🎬 Demoplay text card overlay
     buildOverlay("tapeProgressBar", content.tapeProgressBar);

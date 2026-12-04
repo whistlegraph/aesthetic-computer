@@ -80,59 +80,8 @@ const forgetful = true;
 const BARE_KIDLISP_CODE = /^[0-9A-Za-z]{3,64}$/;
 
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
-import { createReleaseBadge, createRolloutBadge } from "../lib/release-badge.mjs";
+import { createReleaseBadge } from "../lib/release-badge.mjs";
 const drawReleaseBadge = createReleaseBadge();
-const drawRollout = createRolloutBadge();
-// 🚀 The deploy under way, for the badge, its beeps and the edge flash: `startedAt` (ms, this clock), what is landing, and how long deploys usually take (/api/version?rollout=1, from lith's deploy history).
-const rollout = { phase: 0, subject: "", startedAt: 0, typical: 0, stageTypical: null, landedAt: -Infinity };
-let rolloutBtn = null; // The deploy badge ("preparing > copying") flips to commits too.
-const rolloutWidths = new Map();
-const ROLLOUT_TONES = [523.25, 587.33, 659.25, 0, 880]; // (restarting has its own warning)
-function tendRollout($) {
-  const phase = versionInfo?.deploying ? versionInfo.phase || 1 : 0, was = rollout.phase;
-  if (phase === was) return;
-  rollout.phase = phase;
-  const beep = (tone, at = 0, duration = 0.09, volume = 0.12, type = "sine") => setTimeout(() => {
-    try { $.sound.synth({ ui: true, type, tone, duration, volume, attack: 0.005, decay: 0.05 }); } catch {}
-  }, at);
-  if (phase && !was) rollout.startedAt = Date.now();
-  if (phase === 4) { beep(330, 0, 0.14, 0.14, "square"); beep(247, 170, 0.2, 0.14, "square"); } // ⚠️ a restart is starting
-  else if (phase > was && ROLLOUT_TONES[phase - 1]) beep(ROLLOUT_TONES[phase - 1]);
-  if (!phase && was) { // 🎉 landed
-    rollout.landedAt = performance.now();
-    beep(523.25, 0, 0.12); beep(659.25, 80, 0.12); beep(783.99, 160, 0.22, 0.14);
-    return;
-  }
-  if (!phase) return;
-  fetch("/api/version?rollout=1", { cache: "no-store", credentials: "omit" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d) => {
-      if (!d || rollout.phase !== phase) return;
-      rollout.subject = typeof d.upcoming === "string" ? d.upcoming : "";
-      if (phase === 1 && Number.isFinite(d.phaseAge)) rollout.startedAt = Date.now() - d.phaseAge;
-      const h = Array.isArray(d.history) ? d.history.filter((x) => Array.isArray(x.stages) && x.stages.length === 5) : [];
-      if (h.length) {
-        rollout.typical = h.reduce((n, x) => n + (x.stages.reduce((a, b) => a + b, 0)), 0) / h.length;
-        rollout.stageTypical = [0, 1, 2, 3, 4].map((i) => h.reduce((n, x) => n + x.stages[i], 0) / h.length);
-      }
-      $.needsPaint();
-    })
-    .catch(() => {});
-}
-// ⚡ The screen's edges while a deploy is on: amber while it installs (a restart is coming), red while lith restarts, green as it lands.
-function paintRolloutEdges($) {
-  const { width: w, height: h } = $.screen, t = performance.now();
-  let color = null, k = 0;
-  if (rollout.phase === 3) { color = [255, 170, 60]; k = 0.35 + 0.35 * Math.sin(t / 300); }
-  else if (rollout.phase === 4) { color = [255, 70, 70]; k = Math.floor(t / 160) % 2 ? 0.85 : 0.25; }
-  else if (t - rollout.landedAt < 900) { color = [110, 230, 160]; k = 1 - (t - rollout.landedAt) / 900; }
-  if (!color || k <= 0) return;
-  const a = Math.round(255 * Math.min(1, k)), edge = rollout.phase === 4 ? 3 : 2;
-  for (const [x, y, bw, bh] of [[0, 0, w, edge], [0, h - edge, w, edge], [0, edge, edge, h - edge * 2], [w - edge, edge, edge, h - edge * 2]])
-    $.ink(...color, a).box(x, y, bw, bh);
-  $.needsPaint();
-}
-
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 import { validateHandle } from "../lib/text.mjs";
@@ -845,7 +794,6 @@ let mailBtn;
 let versionInfo = null; // { deployed, latest, status, behindBy } - git commit status
 let versionCommit = null; // Current commit hash for the commit button
 let recentCommits = []; // Recent commits for uniticker display: [{hash, message, author, date}]
-let updateAvailable = false; // Mirrors $commonApi.system.update.ready (synced in sim)
 
 // Multilingual "Prompt" translations cycling
 const promptTranslations = [
@@ -7006,8 +6954,8 @@ function paint($) {
     // 📦 Commit hash button - shows version status / update availability
     // Hide commits button when KidLisp button is active (they share the same screen area)
     // Also part of flair — hidden (along with the notepat button) when flair is off.
-    if (flairEnabled && versionInfo?.deployed && !versionInfo.deploying) {
-      const commitText = updateAvailable ? versionInfo.deployed : versionInfo.running || versionInfo.deployed;
+    if (flairEnabled && versionInfo?.deployed && !versionInfo.deploying && !$.system.update.ready) {
+      const commitText = versionInfo.running || versionInfo.deployed;
       const commit = versionInfo.commit?.hash === commitText ? versionInfo.commit : recentCommits.find(c => c.hash === commitText && c.date);
       // Create button using TextButtonSmall (MatrixChunky8 font) in the top-right
       const buttonY = 6;
@@ -7032,22 +6980,7 @@ function paint($) {
         cBox.y = slot.y;
         const isHover = commitBtn.btn.over && !commitBtn.btn.down;
 
-        // Blink the update-ready button so it's hard to miss.
-        const blink = updateAvailable
-          ? 0.5 + 0.5 * Math.sin(motdFrame * 0.18)
-          : 0;
-        const blinkFillBoost = Math.round(40 * blink);
-        const blinkOutlineBoost = Math.round(80 * blink);
-        const blinkTextBoost = Math.round(60 * blink);
-
-        const colors = updateAvailable
-          ? [
-              [80 + blinkFillBoost, 45 + blinkFillBoost / 2, 10, isHover ? 210 : 180],
-              [200 + blinkOutlineBoost / 2, 110 + blinkOutlineBoost / 2, 20, 230],
-              Math.min(255, 200 + blinkTextBoost),
-              [80 + blinkFillBoost, 45 + blinkFillBoost / 2, 10, isHover ? 210 : 180]
-            ]
-          : versionInfo.status === "behind"
+        const colors = versionInfo.status === "behind"
             ? isHover
               ? [
                   [110, 70, 25, 200],   // fill: vivid orange on hover
@@ -7094,7 +7027,7 @@ function paint($) {
           // Bright on the night's dark slip; by day dark ink on light paper,
           // the sheen a brighter run of the same hue and the shadow a pale
           // emboss, so the letters hold their edges.
-          const lit = darkPaper || updateAvailable || versionInfo.status === "behind";
+          const lit = darkPaper || versionInfo.status === "behind";
           const base = [r0, g0, b0].map((v) => (lit ? 110 + Math.round((v / top) * 120) : 18 + Math.round((v / top) * 92))); // keeps the hash's hue
           const tt = performance.now();
           $.mask({ x: cBox.x + 2, y: cBox.y + 1, width: commitTextWidth, height: cBox.h - 2 });
@@ -7595,25 +7528,6 @@ function paint($) {
   }
   //}
 
-  if (versionInfo?.deploying) {
-    const now = performance.now();
-    const width = 78, left = screen.width - width - 6;
-    curtain?.claim("deploy", { x: left, y: 4, w: width, h: 15 }, "a new version is landing");
-    if (!rolloutBtn) rolloutBtn = new $.ui.Button(left, 4, width, 15);
-    else rolloutBtn.box = $.geo.Box.from({ x: left, y: 4, w: width, h: 15 });
-    const ink = color => $.ink(color >> 16, color >> 8 & 255, color & 255);
-    drawRollout({ ...rollout, phase: versionInfo.phase || 1 }, width, now, ch => {
-      if (!rolloutWidths.has(ch)) rolloutWidths.set(ch, $.text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width);
-      return rolloutWidths.get(ch);
-    }, (x, y, w, h, color) => ink(color).box(left + x, 4 + y, w, h),
-       (ch, x, y, color) => ink(color).write(ch, { x: left + x, y: 4 + y }, undefined, undefined, false, "MatrixChunky8"));
-    $.needsPaint();
-  } else {
-    drawRollout(null);
-    rolloutBtn = null;
-  }
-  paintRolloutEdges($);
-
   if (curtain && debugChart) {
     for (const { x, y, w, h } of curtain.taken) {
       $.ink(85, 195, 205, 100).box(x, y, w, h, "outline");
@@ -8015,13 +7929,8 @@ function sim($) {
       versionInfo = u.versionInfo;
       $.needsPaint();
     }
-    tendRollout($);
     if (u.recentCommits && recentCommits !== u.recentCommits) {
       recentCommits = u.recentCommits;
-      $.needsPaint();
-    }
-    if (u.ready && !updateAvailable) {
-      updateAvailable = true;
       $.needsPaint();
     }
   }
@@ -8415,11 +8324,11 @@ function act({
       }
     } else if (mimeSwipe && e.is("draw")) {
       const dy = mimeSwipe.y - e.y;
-      if (!mimeSwipe.engaged && dy > 14 && dy > abs(e.x - mimeSwipe.x) * 1.5) {
+      if (!mimeSwipe.engaged && dy > 6 && dy > abs(e.x - mimeSwipe.x) * 1.5) {
         mimeSwipe.engaged = true;
         inp.backdropTouchOff = true; // So the lift won't lift the curtain.
         send({ type: "keyboard:lock" });
-        send({ type: "mime:sheet", content: { action: "grab", y: mimeSwipe.y, of: screen.height } });
+        send({ type: "mime:sheet", content: { action: "grab" } });
       }
       if (mimeSwipe.engaged) return;
     } else if (mimeSwipe && e.is("lift")) {
@@ -8770,7 +8679,6 @@ function act({
       (signup?.btn.disabled === false && signup?.btn.box.contains(e)) ||
       (profile?.btn.disabled === false && profile?.btn.box.contains(e)) ||
       (commitBtn?.btn.disabled === false && commitBtn?.btn.box.contains(e)) ||
-      rolloutBtn?.box.contains(e) ||
       (subscribersBtn?.btn.disabled === false && subscribersBtn?.btn.box.contains(e)) ||
       (notepatBtn?.btn.disabled === false && notepatBtn?.btn.box.contains(e)) ||
       (clearBtn?.disabled === false && clearBtn?.box.contains(e)) ||
@@ -8785,7 +8693,6 @@ function act({
     ((login?.btn.disabled === false && login?.btn.box.contains(e)) ||
       (signup?.btn.disabled === false && signup?.btn.box.contains(e)) ||
       (commitBtn?.btn.disabled === false && commitBtn?.btn.box.contains(e)) ||
-      rolloutBtn?.box.contains(e) ||
       (notepatBtn?.btn.disabled === false && notepatBtn?.btn.box.contains(e)) ||
       (clearBtn?.disabled === false && clearBtn?.box.contains(e)) ||
       (subscribersBtn?.btn.disabled === false && subscribersBtn?.btn.box.contains(e)) ||
@@ -8897,15 +8804,6 @@ function act({
       cancel: () => cancelSound(),
     });
   }
-
-  rolloutBtn?.act(e, {
-    down: () => downSound(),
-    push: () => {
-      pushSound();
-      jump("commits");
-    },
-    cancel: () => cancelSound(),
-  });
 
   // 🎹 Notepat button - quick jump to notepat
   if (notepatBtn && !notepatBtn.btn.disabled) {

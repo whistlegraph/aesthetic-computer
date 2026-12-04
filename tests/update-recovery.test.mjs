@@ -89,6 +89,18 @@ test("a new deployed hash announces exactly one update", async () => {
   assert.equal(result.sent.length, 1);
 });
 
+test("rollout changes reach the host once per phase while the piece is asleep", async () => {
+  const events = await poll([
+    { deployed: "aaaaaaa", deploying: true, phase: 2 },
+    { changed: false, deploying: true, phase: 2 },
+    { changed: false, deploying: true, phase: 4 },
+    { deployed: "bbbbbbb" },
+  ]);
+  assert.deepEqual(events.sent.map(m => [m.type, m.content.phase, m.content.ready]), [
+    ["update:rollout", 2, false], ["update:rollout", 4, false], ["update:rollout", 0, true],
+  ]);
+});
+
 test("a failed initial version fetch is retried", async () => {
   const result = await poll([new Error("offline"), { deployed: "aaaaaaa" }, { deployed: "bbbbbbb" }]);
   assert.equal(result.calls[1].url, "/api/version");
@@ -115,7 +127,7 @@ async function versionResponse({ current = "", fail = false } = {}) {
       if (fail) throw Error("git unavailable");
       return { stdout: "aaaaaaa123456789\trefs/heads/main" };
     },
-    URL, Response, setTimeout,
+    deployPhase: () => 0, commitInfo: () => null, URL, Response, setTimeout,
   });
   vm.runInContext(versionSource, context);
   return context.handler(new Request(`https://aesthetic.computer/api/version${current ? `?current=${current}` : ""}`));
