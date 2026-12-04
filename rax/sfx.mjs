@@ -1400,6 +1400,15 @@ export class Sfx {
   }
 
   // Build ring.
+  releaseCue(ready) {
+    if (ready) {
+      this.voice(523.25, .52, {type:'sine', volume:.095});
+      this.voice(659.25, .86, {type:'sine', volume:.08, at:.20});
+    } else {
+      this.noise(.38, {from:260, to:2400, volume:.045});
+      this.voice(380, .37, {type:'sine', slide:.22, volume:.045});
+    }
+  }
   ringOpen() {
     this.voice(note(0), 0.08, { volume: 0.03 });
     this.voice(note(2), 0.12, { volume: 0.03, at: 0.05 });

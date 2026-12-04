@@ -47,63 +47,87 @@ export function createPairDesk() {
 export const ff1Player = new URLSearchParams(globalThis.location?.search).get('console') === 'ff1'
   || Array.from(globalThis.location?.ancestorOrigins || []).includes('http://127.0.0.1:8080');
 const secondFrame = ff1Player ? window.frameElement?.closest('iframe[data-rax-second-pad]') : null;
-export const secondPlayer = !!secondFrame;
-let primary = null, second = null;
-
-export const splitActive = () => secondPlayer || !!second;
-export const tvWindow = () => secondPlayer ? window.parent : window;
-export function splitSeats() {
-  if (!ff1Player || !splitActive()) return null;
-  const root = tvWindow();
-  if (!root.document.documentElement.classList.contains('rax-split') || root.document.documentElement.classList.contains('rax-second-alone')) return null;
-  return root.raxHudSeats ??= [null, null];
+export const localSeat = Number(secondFrame?.dataset.raxSeat || (secondFrame ? 1 : 0));
+export const secondPlayer = localSeat !== 0;
+const slots = [null, null, null], frames = [null, null, null];
+const preferred = [null, null, null], lastBattery = [null, null, null];
+let previousPads = null;
+if (ff1Player && !secondPlayer) {
+  try { const saved = JSON.parse(window.sessionStorage.getItem('rax:pad-slots'));
+    if (Array.isArray(saved)) saved.slice(0, 3).forEach((v, i) => { if (Number.isInteger(v)) preferred[i] = v; });
+  } catch {}
 }
-
+export const tvWindow = () => secondPlayer ? window.parent : window;
+export const splitActive = () => secondPlayer || frames.some(Boolean);
+export function splitSeats() {
+  if (!ff1Player || (tvWindow().raxLocalSlots?.length || 0) < 2) return null;
+  return tvWindow().raxHudSeats ??= [null, null, null];
+}
 export function playerPads(pads) {
   if (secondPlayer) return Array.from(pads).filter(p => p?.index === Number(secondFrame.dataset.raxSecondPad));
-  if (second) return Array.from(pads).filter(p => p?.index === primary);
-  return pads;
+  return frames.some(Boolean) ? Array.from(pads).filter(p => p?.index === slots[0]) : pads;
 }
-
-// Both views read the same browser slots, including before the child gets focus.
+export const preferredPad = seat => slots[seat];
 export const padBrowser = () => secondPlayer ? window.parent.navigator : globalThis.navigator;
 
 export function updateSplit(pads, room) {
   if (!ff1Player || secondPlayer) return;
-  const present = Array.from(pads).filter(p => p?.connected && p.axes.length >= 2);
-  // Keep a surviving second player in their own world if player one turns off.
-  const previousSecond = second && present.find(p => p.index === Number(second.dataset.raxSecondPad));
-  if (!present.some(p => p.index === primary)) primary = present.find(p => p !== previousSecond)?.index ?? null;
-  const other = previousSecond || present.find(p => p.index !== primary);
-  if (!other) {
-    if (second) {
-      window.raxHudSeats = null;
-      second.remove();
-      second = null;
-      document.documentElement.classList.remove('rax-split', 'rax-second-alone');
+  const ids = Array.from(pads).filter(p => p?.connected && p.axes.length >= 2).map(p => p.index);
+  const key = ids.join(',');
+  for (let s = 0; s < slots.length; s++) {
+    const level = window.raxPadLevels?.[slots[s]];
+    if (Number.isFinite(level)) lastBattery[s] = level;
+  }
+  if (previousPads === key) return;
+  const was = [...slots];
+  for (let s = 0; s < slots.length; s++) if (!ids.includes(slots[s])) slots[s] = null;
+  for (const id of ids) {
+    if (slots.includes(id)) continue;
+    const kept = preferred.findIndex((p,s) => p === id && slots[s] === null);
+    const seat = kept < 0 ? slots.indexOf(null) : kept;
+    if (seat >= 0) slots[seat] = preferred[seat] = id;
+  }
+  try { window.sessionStorage.setItem('rax:pad-slots', JSON.stringify(preferred)); } catch {}
+  previousPads = key;
+  const active = window.raxLocalSlots = slots.map((id,s) => id === null ? -1 : s).filter(s => s >= 0);
+  const shown = active.length ? active : [0];
+  const root = document.documentElement;
+  root.classList.toggle('rax-split', shown.length > 1);
+  root.classList.toggle('rax-second-alone', shown.length === 1 && shown[0] !== 0);
+  root.classList.toggle('rax-three', shown.length === 3);
+  for (let s = 0; s < slots.length; s++) {
+    if (was[s] !== slots[s]) {
+      if (window.raxHudSeats) window.raxHudSeats[s] = null;
+      const notices = window.raxPadNotices ??= [];
+      notices.push({seat:s, connected:slots[s] !== null, level:lastBattery[s], at:performance.now()});
+      if (notices.length > 3) notices.shift();
+      if (slots[s] !== null) lastBattery[s] = null;
     }
-    return;
+    let frame = frames[s];
+    if (s && slots[s] === null) {
+      frame?.remove(); frames[s] = null;
+      if (window.raxHudSeats) window.raxHudSeats[s] = null;
+      continue;
+    }
+    if (s && !frame) {
+      frame = frames[s] = document.createElement('iframe');
+      frame.dataset.raxSeat = String(s); frame.dataset.raxSecondPad = String(slots[s]);
+      frame.title = 'Rax player ' + (s + 1); frame.allow = 'gamepad; autoplay';
+      const url = new URL(location.href); url.searchParams.delete('embed');
+      if (room) url.pathname = url.pathname.replace(/(?:~[^/]*)?$/, '~' + encodeURIComponent(room));
+      frame.src = url.href; document.body.append(frame);
+    }
+    if (frame) frame.dataset.raxSecondPad = String(slots[s]);
+    const el = frame || document.getElementById('game'), pos = shown.indexOf(s);
+    if (!el) continue;
+    const left = pos < 1 ? '0px' : 'var(--rax-divider, 50%)';
+    const width = pos < 0 ? '1px' : shown.length === 1 ? '100%' : pos === 0 ? 'var(--rax-divider, 50%)' : 'calc(100% - var(--rax-divider, 50%))';
+    for (const [k,val] of Object.entries({left, width, top:pos === 2 ? '50%' : '0px', height:shown.length === 3 && pos > 0 ? '50%' : '100%'}))
+      el.style.setProperty('--rax-pane-' + k, val);
   }
-  if (second) {
-    document.documentElement.classList.toggle('rax-second-alone', primary === null);
-    if (Number(second.dataset.raxSecondPad) !== other.index) second.dataset.raxSecondPad = String(other.index);
-    return;
-  }
-  second = document.createElement('iframe');
-  second.dataset.raxSecondPad = String(other.index);
-  second.title = 'Rax player two';
-  second.allow = 'gamepad; autoplay';
-  const url = new URL(location.href);
-  url.searchParams.delete('embed');
-  // Enter the room the first player is in, including after an in-game crossing.
-  if (room) url.pathname = url.pathname.replace(/(?:~[^/]*)?$/, '~' + encodeURIComponent(room));
-  second.src = url.href;
-  document.documentElement.classList.add('rax-split');
-  document.body.append(second);
 }
-
 function playerStorage(store) {
-  const keyFor = key => secondPlayer && /^(rax|dool)[-:]/.test(key) ? 'rax:player2:' + key : key;
+  const keyFor = key => secondPlayer && /^(rax|dool)[-:]/.test(key) ? 'rax:player' + (localSeat + 1) + ':' + key : key;
   return {
     getItem: key => window[store].getItem(keyFor(key)),
     setItem: (key, value) => window[store].setItem(keyFor(key), value),

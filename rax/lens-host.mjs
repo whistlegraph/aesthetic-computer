@@ -599,6 +599,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // Share material textures, pipelines and upload buffers. Each pass submits
     // before the main view writes its geometry, including in split screen.
     const target = Object.create(this);
+    target.isReplayTarget = true;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
     target.scene = replayScene(this.scene);
     target.lensPipe = this.replayPipeline();
@@ -682,11 +683,18 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       pass.end();
     }
     // 2. Through the lens to the screen, then the HUD over it, straight.
-    const pass = encoder.beginRenderPass({
+    let pass = encoder.beginRenderPass({
       colorAttachments: [{ view: this.outputView ?? this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
     });
     pass.setPipeline(this.lensPipe); pass.setBindGroup(0, this.bind); pass.draw(3);
+    if (this.splitHudView && !worldOnly && !this.isReplayTarget) {
+      pass.end();
+      pass = encoder.beginRenderPass({
+        colorAttachments: [{ view: this.splitHudView, clearValue: [0,0,0,0], loadOp: 'clear', storeOp: 'store' }],
+        depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
+      });
+    }
     if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
     pass.end();
     device.queue.submit([encoder.finish()]);
@@ -732,21 +740,54 @@ const splitShader = `
 @group(0) @binding(0) var leftEye: texture_2d<f32>;
 @group(0) @binding(1) var rightEye: texture_2d<f32>;
 @group(0) @binding(2) var pixel: sampler;
-@group(0) @binding(3) var<uniform> screen: vec4f; // width, height, divider, two views
+struct Layout { screen: vec4f, state: vec4f }
+@group(0) @binding(3) var<uniform> splitInfo: Layout;
+@group(0) @binding(4) var thirdEye: texture_2d<f32>;
+@group(0) @binding(5) var firstHud: texture_2d<f32>;
+@group(0) @binding(6) var secondHud: texture_2d<f32>;
+@group(0) @binding(7) var thirdHud: texture_2d<f32>;
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32((i << 1u) & 2u) * 2. - 1., f32(i & 2u) * 2. - 1., 0., 1.);
 }
 @fragment fn fragment(@builtin(position) p: vec4f) -> @location(0) vec4f {
-  let uv = p.xy / screen.xy;
-  if (screen.w == 0.) { return textureSampleLevel(leftEye, pixel, uv, 0.); }
-  let seam = screen.z;
+  let size = splitInfo.screen.xy;
+  let uv = p.xy / size;
+  let seam = splitInfo.screen.z;
+  let count = splitInfo.screen.w;
+  let phase = splitInfo.state.x;
   let band = .024;
-  let time = abs(screen.w) - 1.;
-  let flow = band * (.25 * sin(uv.y * 7. + time) + .12 * sin(uv.y * 13. - time * .7));
-  let blend = smoothstep(seam - band + flow, seam + band + flow, uv.x);
-  let left = textureSampleLevel(leftEye, pixel, vec2f(uv.x / (seam + band * 1.4), uv.y), 0.);
-  let right = textureSampleLevel(rightEye, pixel, vec2f((uv.x - seam + band * 1.4) / (1. - seam + band * 1.4), uv.y), 0.);
-  return mix(left, right, blend);
+  let sway = band * (.25 * sin(uv.y * 7. + phase) + .12 * sin(uv.y * 13. - phase * .7));
+  let columns = count > 1.;
+  let rightWidth = 1. - seam;
+  let w1 = select(1., seam, columns);
+  let h2 = select(1., .5, count == 3.);
+  let world1 = picture(leftEye, uv, vec2f(0.), vec2f(w1, 1.), splitInfo.state.y);
+  var world = world1;
+  var hud = picture(firstHud, uv, vec2f(0.), vec2f(w1, 1.), splitInfo.state.y);
+  if (columns && uv.x >= seam - band * 1.5) {
+    let origin2 = vec2f(seam, 0.);
+    let extent = vec2f(rightWidth, h2);
+    var right = picture(rightEye, uv, origin2, extent, splitInfo.state.z);
+    if (uv.x >= seam) { hud = picture(secondHud, uv, origin2, extent, splitInfo.state.z); }
+    if (count == 3. && uv.y > .5 - band * 1.5) {
+      let origin3 = vec2f(seam, .5);
+      let bottom = picture(thirdEye, uv, origin3, extent, splitInfo.state.w);
+      let flow = band * .22 * sin(uv.x * 8. - phase);
+      right = mix(right, bottom, smoothstep(.5-band+flow, .5+band+flow, uv.y));
+      if (uv.x >= seam && uv.y >= .5) { hud = picture(thirdHud, uv, origin3, extent, splitInfo.state.w); }
+    }
+    world = mix(world, right, smoothstep(seam-band+sway, seam+band+sway, uv.x));
+  }
+  return vec4f(world.rgb * (1. - hud.a) + hud.rgb, 1.);
+}
+fn picture(img: texture_2d<f32>, uv: vec2f, origin: vec2f, extent: vec2f, ready: f32) -> vec4f {
+  if (ready == 0.) { return vec4f(0.); }
+  let src = vec2f(textureDimensions(img));
+  let dst = extent * splitInfo.screen.xy;
+  let aspect = (dst.x / dst.y) / (src.x / src.y);
+  let fit = vec2f(min(1., aspect), min(1., 1. / aspect));
+  let local = ((uv-origin)/extent - .5) * fit + .5;
+  return textureSampleLevel(img, pixel, clamp(local, vec2f(0.), vec2f(1.)), 0.);
 }`;
 
 export async function createSplitDisplay(layout, options) {
@@ -763,35 +804,38 @@ export async function createSplitDisplay(layout, options) {
       fragment: { module, entryPoint: 'fragment', targets: [{ format }] } });
   } catch (error) { renderer.destroy(); throw error; }
   layout.before(surface);
-  const uniform = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const cameras = [null, null];
-  let divider = .5, target = .5, last = 0, group, boundLeft, boundRight;
+  const uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const cameras = [null, null, null];
+  let divider = .5, target = .5, last = 0, group, bound = [];
 
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   function compose(now) {
-    const first = document.documentElement.classList.contains('rax-second-alone') ? null : cameras[0];
-    const second = document.querySelector('iframe[data-rax-second-pad]') && cameras[1];
-    const left = first?.image || second?.image;
-    if (!left) return;
-    const right = second?.image || left;
-    const both = left !== right;
-    const next = both && first.alive !== second.alive ? (first.alive ? .64 : .36) : .5;
+    const slots = window.raxLocalSlots?.length ? window.raxLocalSlots : [0];
+    const views = slots.map(id => cameras[id]);
+    const ready = views.find(camera => camera?.image);
+    if (!ready) return;
+    const [first, second] = views;
+    const next = views.length === 2 && first && second && first.alive !== second.alive ? (first.alive ? .64 : .36) : .5;
     if (next !== target) {
       target = next;
       document.documentElement.style.setProperty('--rax-divider', (target * 100) + '%');
     }
     divider += (target - divider) * (1 - Math.exp(-Math.min(100, now - last) / 220));
     last = now;
-    const height = Math.max(left.height, right.height);
+    const height = Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 3 && i > 0 ? 2 : 1)));
     const width = Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
     if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
-    if (boundLeft !== left || boundRight !== right) {
+    const textures = [0,1,2].map(i => views[i]?.image ? views[i] : ready);
+    const bindings = [textures[0].image, textures[1].image, textures[2].image, ...textures.map(t => t.hud)];
+    if (bindings.some((tex,i) => tex !== bound[i])) {
+      const units = [0,1,4,5,6,7];
       group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
-        { binding: 0, resource: left.createView() }, { binding: 1, resource: right.createView() },
+        ...bindings.map((tex,i) => ({ binding: units[i], resource: tex.createView() })),
         { binding: 2, resource: renderer.sampler }, { binding: 3, resource: { buffer: uniform } }] });
-      boundLeft = left; boundRight = right;
+      bound = bindings;
     }
-    device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, divider, both ? 1 + (reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI)) : 0]));
+    device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, divider, views.length,
+      reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI), ...[0,1,2].map(i => Number(!!views[i]?.image))]));
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(),
       loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });
@@ -812,18 +856,22 @@ export async function createSplitDisplay(layout, options) {
         camera.image?.destroy();
         camera.image = device.createTexture({ format, size: [width, height],
           usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+        camera.hud?.destroy();
+        camera.hud = device.createTexture({format, size:[width,height],
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING});
+        host.splitHudView = camera.hud.createView();
         host.outputView = camera.image.createView();
       }
       camera.alive = frame.splitAlive;
       present(frame);
       const now = performance.now();
-      if (index || !cameras[1]?.image || now - last > 24) compose(now);
+      if (index === (window.raxLocalSlots?.at(-1) ?? 0) || now - last > 24) compose(now);
     };
     if (index) {
       const release = () => {
         if (cameras[index] !== camera) return;
         cameras[index] = null;
-        camera.image?.destroy(); host.depth?.destroy(); host.releaseCamera();
+        camera.image?.destroy(); camera.hud?.destroy(); host.depth?.destroy(); host.releaseCamera();
         compose(performance.now());
       };
       device.lost.then(info => { if (cameras[index] === camera && info.reason !== 'destroyed') onDeviceLost?.(); });

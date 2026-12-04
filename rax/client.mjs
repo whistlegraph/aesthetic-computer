@@ -991,10 +991,18 @@ const padsTold = new Set(); // 🎮 the pads the server has been told of, each o
 // that is not the one it started with. (In the room, the socket's fall
 // does it: watchHealth.)
 // An available release waits for a server-observed reset with every scheme stopped.
-let releasePending = false;
+let releasePending = false, releaseSoundAt = -Infinity;
+function cueRelease() {
+  if (secondPlayer) return;
+  if (performance.now() - releaseSoundAt > 10000) sfx.releaseCue(false);
+  releaseSoundAt = performance.now();
+  try { sessionStorage.setItem('rax:release-bell', String(Date.now())); } catch {}
+}
+
 async function queueReload() {
   if (releasePending) return;
   releasePending = true;
+  cueRelease();
   let baseline;
   async function check() {
     try {
@@ -1026,6 +1034,7 @@ async function pollRelease() {
       const health = await response.json();
       servedVersion = health.version?.slice(0, 7);
       servedCommit = health.commit;
+      if (!deployPhase && health.phase) cueRelease();
       deployPhase = health.phase || 0;
       stageSince = deployPhase && Number.isFinite(health.stageAgeMs) ? performance.now() - health.stageAgeMs : null;
     }
@@ -2603,7 +2612,7 @@ function connect(adopt = null) {
     if (data.type === 'hands' && typeof data.id === 'string' && handsValid(data.hands) && headValid(data.head)) farHands.set(data.id, { seat: data.seat, hands: handsUnpacked(data.hands), head: data.head || null, ride: Number.isInteger(data.ride) ? data.ride : null, at: performance.now() });
     // 📣 A new rax is shipping: this room goes in `seconds`, and the page comes back to the new one by itself. Said on the top line until it does.
     if (data.type === 'deck' && Number.isInteger(data.seat)) deckSeats.set(data.seat, performance.now());
-    if (data.type === 'restart' && Number.isFinite(data.seconds)) { restartAt = performance.now() + data.seconds * 1000; sfx.ringOpen(); }
+    if (data.type === 'restart' && Number.isFinite(data.seconds)) { restartAt = performance.now() + data.seconds * 1000; cueRelease(); }
     if (data.type === 'deaths' && Number.isFinite(data.deaths)) deathCount = data.deaths; // ☠️ this handle's deaths in rax, from the database (deaths.mjs)
     if (data.type === 'braincells' && Number.isFinite(data.remaining)) {
       braincells = data.remaining;
@@ -2788,7 +2797,7 @@ function connect(adopt = null) {
     latestAt = performance.now();
     const simAt = simulationTime(latestAt);
     // 📣 (The room is heard again after the moment it was to go: it is back, and the word that it is coming back is taken down. It stood for twenty seconds whatever happened, and said "coming back" to someone already standing in the new room.)
-    if (restartAt && latestAt > restartAt + 1500) restartAt = 0;
+    if (restartAt && latestAt > restartAt + 1500) { restartAt = 0; readyBell = true; }
     rounds.heard(data.bullets, seat, simAt);
     connection.snapshot(data.tick, latestAt, HZ * simulationRate);
     history.push(data);
@@ -4733,6 +4742,8 @@ const downed = () => seat >= 0 && player?.alive === false && !!snapshot?.heads;
 // 🔥 More than one ended by one shot, in the upper-left status line (match.mjs streak): two is a double kill, and on.
 const STREAKS = ['double kill', 'multi kill', 'mega kill', 'giga kill', 'tera kill', 'rax kill'];
 let streakNote = null;
+let readyBell = consoleMode;
+try { readyBell ||= Date.now() - Number(sessionStorage.getItem('rax:release-bell')) < 120000; } catch {}
 let restartAt = 0; // 📣 when the room goes for a new rax (0: no such word)
 let turnHeld = 0; // 🎯 seconds the look stick has been hard across (the turn boost)
 const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares across its thirty-two metres, a third of a metre each. A hundred and sixty read finer but every square is two triangles turned in JavaScript each frame it is in view: 28,800 of them took the frame rate to fifteen. The finer picture wants the billboard as one texture: not yet.)
@@ -5353,6 +5364,10 @@ function step(now, xr) {
           padLockMode = !padLockMode;
           try { localStorage.setItem('rax:pad-lock', padLockMode ? 'on' : 'off'); } catch {}
           sfx.capsLock(padLockMode);
+          if (padLockMode) {
+            const target = combatRoom() ? nearestEnemy() : nearestSelectable();
+            if (target) selectTarget(target.id, true, true);
+          }
           if (!padLockMode && lockOn) selectTarget(null);
         }
       }
@@ -5567,6 +5582,11 @@ function step(now, xr) {
   if (seat >= 0 && (keys.size || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || pad.fwd || pad.right || pad.dx || pad.dy))
     activeSeconds += Math.min(0.1, elapsed);
   const connected = ws?.readyState === WebSocket.OPEN && snapshot;
+  if (readyBell && sfx.ready && connected && !secondPlayer) {
+    readyBell = false;
+    sfx.releaseCue(true);
+    try { sessionStorage.removeItem('rax:release-bell'); } catch {}
+  }
   let spectatorShot = null;
   let droneThrust = 0, manualRoll = false;
   if (seat < 0 && connected && !joining()) {
@@ -6286,7 +6306,7 @@ function step(now, xr) {
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
   view.render({
-    towerMap: room === STAGE && seat >= 0 && sheetOpen && !xr && !film && (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? snapshot : null,
+    towerMap: room === STAGE && seat >= 0 && sheetOpen && !xr && !film && (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? { players: shownPlayers, heads: shownHeads, items: snapshot.items } : null,
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     splitAlive: seat < 0 || player?.alive !== false,

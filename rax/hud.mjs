@@ -123,7 +123,8 @@ export function fitHudScreen(width, height, aspect, regions, gap = 2) {
 
 // A single north-up map uses the room snapshot, including both local seats.
 export function paintTowerMap(canvas, snapshot, half, seatColor) {
-  const ctx = canvas.getContext('2d'), size = canvas.width, mid = size / 2;
+  const ctx = canvas.getContext('2d'), size = 80, mid = size / 2;
+  ctx.setTransform(canvas.width / size, 0, 0, canvas.height / size, 0, 0);
   const span = half + 10, scale = (mid - 4) / span;
   const point = (x, z) => {
     const keep = Math.min(1, span / (Math.hypot(x, z) || 1));
@@ -164,5 +165,6 @@ export function paintTowerMap(canvas, snapshot, half, seatColor) {
     ctx.beginPath(); ctx.moveTo(0, -3.7); ctx.lineTo(2.6, 2.5);
     ctx.lineTo(-2.6, 2.5); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   }
-  canvas.setAttribute('aria-label', `Tower map, ${players.length} players, ${snapshot.heads?.length || 0} enemies, ${guns.length} guns`);
+  const label = `Tower map, ${players.length} players, ${snapshot.heads?.length || 0} enemies, ${guns.length} guns`;
+  if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label);
 }

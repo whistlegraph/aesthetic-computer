@@ -3,7 +3,7 @@ import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './base
 import { createReleaseBadge, deploySteps } from './ac/lib/release-badge.mjs';
 import { ErrorCorrectLevel } from './qr.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
-import { ff1Player, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
+import { ff1Player, localSeat, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
 import { wearAll, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
@@ -417,7 +417,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const display = secondPlayer ? window.parent.raxSplitDisplay : await createSplitDisplay(canvas, options);
         if (!display) throw new Error('FF1 shared display unavailable');
         if (!secondPlayer) window.raxSplitDisplay = display;
-        host = display.attach(canvas, Number(secondPlayer), options.onDeviceLost);
+        host = display.attach(canvas, localSeat, options.onDeviceLost);
         document.documentElement.classList.add(secondPlayer ? 'rax-camera-two' : 'rax-camera-one');
       } else host = await LensScene3D.create(canvas, options);
       backend = 'webgpu';
@@ -1953,7 +1953,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1.875;
   };
   const frameChart = createFrameChart();
-  let mapCanvas = null, mapPaintAt = -Infinity;
+  let mapCanvas = null;
   let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
@@ -3229,24 +3229,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!parked && !document.hidden) frameChart.sample(now);
     lastChartFrame = now;
     const topConnection = connection;
-    const seats = splitSeats(), side = Number(secondPlayer);
-    if (seats) seats[side] = { room: roomKey, position: worldPosition, towerMap, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
-    const sharedMap = seats ? (!secondPlayer && (seats[0]?.towerMap || seats[1]?.towerMap)) : towerMap;
+    const seats = splitSeats(), side = localSeat;
+    if (seats && tvWindow().raxLocalSlots.includes(side)) seats[side] = { room: roomKey, position: worldPosition, towerMap, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
+    const sharedMap = seats ? (!secondPlayer && seats.find(s => s?.towerMap)?.towerMap) : towerMap;
     const showMap = sharedMap && !bare && !document.hidden && !(ff1Player && !secondPlayer && document.documentElement.classList.contains('rax-second-alone'));
-    if (showMap && (!mapCanvas || mapCanvas.hidden || now - mapPaintAt >= 125)) {
+    if (showMap) {
       if (!mapCanvas) {
         mapCanvas = document.createElement('canvas');
         mapCanvas.dataset.raxMap = '';
-        mapCanvas.width = mapCanvas.height = 80;
+        mapCanvas.width = mapCanvas.height = 320;
         mapCanvas.setAttribute('role', 'img');
         document.body.append(mapCanvas);
       }
       mapCanvas.hidden = false;
       paintTowerMap(mapCanvas, sharedMap, half, seatColor);
-      mapPaintAt = now;
     } else if (!showMap && mapCanvas) mapCanvas.hidden = true;
-    const primaryHud = !seats || !secondPlayer || !seats[0]?.visible;
-    const roomHud = primaryHud || seats[0]?.room !== roomKey;
+    const primaryHud = !seats || side === tvWindow().raxLocalSlots.find(id => seats[id]?.visible);
+    const roomHud = !seats || side === tvWindow().raxLocalSlots.find(id => seats[id]?.room === roomKey);
 
     if (spectator) connection = null;
     // The corner join code is retired for now: rax is joining the AC homepage.
@@ -3311,7 +3310,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       return { line, wide };
     })();
-    const clockBox = seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (deployPhase ? 12 : 8) * hud.unit);
+    const clockBox = ff1Player || seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (deployPhase ? 12 : 8) * hud.unit);
     let captionText = (micCaption || '').trim().replace(/\s+/g, ' ').slice(-180);
     const captionLimit = Math.min(180, Math.floor((layoutWidth * 0.55) / hud.unit));
     while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
@@ -3725,7 +3724,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
-    if (seats) seats[side].quality = worldScale;
+    if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, radio, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
@@ -4120,7 +4119,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(towerRadio);
       draw(dialPodium, TOWER_DIAL.x, 0, TOWER_DIAL.z, (TOWER_DIAL.yaw * Math.PI) / 180);
       // Sample the broadcast once for each new stretch of the falling trace.
-      const { x: sx, z: sz } = STAGE_SPEAKER, fallMs = 1600, height = 220;
+      const { x: sx, z: sz } = STAGE_SPEAKER, fallMs = 800, height = 24;
       while (skySlices.length && now - skySlices[0].at >= fallMs) skySlices.shift();
       if (stationWave?.length && now - sliceAt >= 32) {
         const n = stationWave.length;
@@ -4132,14 +4131,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const dx = sx - eye.x, dz = sz - eye.z, distance = Math.hypot(dx, dz);
         const rightX = distance > 0.01 ? -dz / distance : 1, rightZ = distance > 0.01 ? dx / distance : 0;
         const ribbon = model(({ quad }) => {
-          let previous = null;
+          // Keep the base attached even when the oldest audio sample falls between frames.
+          let previous = [[sx - rightX * .035, needleTip, sz - rightZ * .035],
+            [sx + rightX * .035, needleTip, sz + rightZ * .035]];
           for (const slice of skySlices) {
             for (let j = 0; j < slice.vals.length; j++) {
               const age = (now - slice.at + (1 - (j + 1) / slice.vals.length) * slice.span) / fallMs;
               if (age >= 1) continue;
               const y = needleTip + height * (1 - age);
-              const offset = slice.vals[j] * (0.6 + 8 * (1 - age));
-              const width = Math.max(0.04, Math.hypot(distance, y - eye.y) * 0.0026);
+              const offset = slice.vals[j] * 3.2 * Math.min(1, (1 - age) * 6);
+              const width = Math.max(0.018, Math.min(1, age * 6) * Math.max(0.04, Math.hypot(distance, y - eye.y) * 0.0026));
               const edge = w => [sx + rightX * (offset + w), y, sz + rightZ * (offset + w)];
               const next = [edge(-width), edge(width)];
               if (previous) quad(previous[0], next[0], next[1], previous[1], 0x91dce2);
@@ -5942,7 +5943,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
-    if (seats && !secondPlayer && (!statusCanvas || now - statusPaintAt >= 120)) {
+    if (ff1Player && !secondPlayer && (!statusCanvas || now - statusPaintAt >= 120)) {
       statusPaintAt = now;
       if (!statusCanvas) {
         statusCanvas = document.createElement('canvas');
@@ -5950,7 +5951,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         statusCanvas.setAttribute('role', 'img');
         document.body.append(statusCanvas);
       }
-      const scale = layoutWidth / Math.max(1, canvas.clientWidth);
+      const scale = canvas.clientWidth > 16 ? layoutWidth / canvas.clientWidth : .5;
       const width = Math.round(innerWidth * scale);
       const height = width < clockFace.wide + 125 ? 28 : 16;
       if (statusCanvas.width !== width) statusCanvas.width = width;
@@ -5958,11 +5959,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       statusCanvas.style.height = (height / scale) + 'px';
       document.documentElement.style.setProperty('--rax-bar-height', (height / scale) + 'px');
       const ctx = statusCanvas.getContext('2d');
-      ctx.fillStyle = '#141720';
-      ctx.fillRect(0, 0, width, height);
-      const positions = seats.map(s => s?.position).filter(p => p && [p.x,p.y,p.z].every(Number.isFinite));
-      const label = positions.length ? ['x','y','z'].map(axis =>
+      ctx.clearRect(0, 0, width, height);
+      ctx.shadowColor = '#111520'; ctx.shadowOffsetX = ctx.shadowOffsetY = 1;
+      const positions = (seats ? tvWindow().raxLocalSlots.map(index => seats[index]?.position) : [worldPosition]).filter(p => p && [p.x,p.y,p.z].every(Number.isFinite));
+      const coords = positions.length ? ['x','y','z'].map(axis =>
         (positions.reduce((sum, p) => sum + p[axis], 0) / positions.length).toFixed(1)).join(',') : '';
+      const slots = window.raxLocalSlots || [];
+      const notices = (window.raxPadNotices || []).filter(n => now - n.at < 5000);
+      const info = notices.length ? notices.map(n => {
+        const level = n.connected ? window.raxPadLevels?.[preferredPad(n.seat)] : n.level;
+        return 'P' + (n.seat + 1) + (n.connected ? ' on' : ' off') + (Number.isFinite(level) ? ' ' + level + '%' : '');
+      }).join('  ') : slots.length < 3 ? 'press A on another pad to join' : '';
+      const label = [coords, info].filter(Boolean).join('   ');
       const pen = Math.max(2, width - 6 - clockFace.wide);
       statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
@@ -6120,7 +6128,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(m, W, H);
     }
-    if (stats && (!seats || secondPlayer)) {
+    if (stats && (!seats || side === tvWindow().raxLocalSlots.at(-1))) {
       const { unit } = hud, at = camera || me;
       const rows = [`under 60: ${Math.floor(below60Ms / 1000)}s`, `quality: ${Math.round(worldScale * 100)}%`];
       if (seats) {
@@ -6183,7 +6191,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const safeX = promptX, safeY = promptY;
       const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
       const label = [];
-      if (worldPosition && (!seats || stats)) {
+      if (worldPosition && (!ff1Player || stats)) {
         for (const axis of ['x', 'y', 'z']) {
           if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
           label.push({ text: worldPosition[axis].toFixed(1), color: AXIS[axis], gap: 0 });
