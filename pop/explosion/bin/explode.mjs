@@ -17,6 +17,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { explosion, check, burst, SCENES } from "../../lib/explosion.mjs";
+import { steamPiston } from "../../lib/steam-piston.mjs";
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), "../out");
 const args = process.argv.slice(2), flag = (k) => args.includes(`--${k}`), opt = (k) => { const i = args.indexOf(`--${k}`); return i < 0 ? undefined : args[i + 1]; };
@@ -78,7 +79,14 @@ function render(name, say, options) {
 }
 
 mkdirSync(OUT, { recursive: true });
-if (flag("check")) {
+if (flag("piston") || flag("rail") || flag("rocket")) {
+  const voice = flag("rail") ? "rail" : flag("rocket") ? "rocket" : "piston";
+  const { L, R, sr, openings, room } = steamPiston({ voice, tail: opt("tail"), aftermath: flag("aftermath") || flag("tail"), room: opt("room"), wet: num("wet"), viscosity: num("viscosity"), pressure: num("pressure"), flap: num("flap"), seed: num("seed") });
+  const path = resolve(OUT, `${opt("name") ?? (voice === "piston" ? "steam-piston-farter" : voice)}.wav`);
+  writeWav(path, L, R, sr, 1);
+  console.log(`${path} · ${room} · ${openings} flap openings`);
+  if (flag("play")) spawnSync("afplay", [path], { stdio: "inherit" });
+} else if (flag("check")) {
   const b = burst();
   console.log(`1 kg of TNT in a ${b.radius * 100} cm sphere: ${b.cells} cells of ${b.dx * 1000} mm, ${b.steps} steps, ${b.seconds * 1e3} ms`);
   console.table(check());

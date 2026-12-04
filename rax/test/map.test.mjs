@@ -8,7 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Geography, BLOCK } from '../geography.mjs';
 import { Tower, floorRoom, carWalls, lobbyWalls, altitude, ATRIUM, STOREY, SLAB, LEG, SHORT, listFloors, storeyOf, roofOf } from '../tower.mjs';
 import { execFileSync } from 'node:child_process';
-import { WORLD, STAGE, CLOCK, TOWER_DROP, roofBoxes, cityBoxes, slabOf, CFG, seatColor } from '../world.mjs';
+import { WORLD, STAGE, STAGE_RACK, CLOCK, TOWER_DROP, roofBoxes, cityBoxes, slabOf, CFG, seatColor } from '../world.mjs';
+import { BALLOON_NOZZLE } from '../balloons.mjs';
 import { Match } from '../match.mjs';
 import { ENEMIES } from '../enemies.mjs';
 import { worldMap, peopleNow, towerShapes, place, stageMap, stageNow, MAP_VERSION } from '../map.mjs';
@@ -117,6 +118,16 @@ test('the yard is on the map, and who is where can be asked for alone', () => {
   assert.deepEqual(over.people, []);
 });
 
+test('the rooftop atlas locates both fixtures and tracks balloon centres', () => {
+  const { fixtures, scheme } = stageMap();
+  assert.equal(scheme, 'balloons');
+  assert.deepEqual(fixtures.dispenser, BALLOON_NOZZLE);
+  assert.equal(fixtures.rack.z, STAGE_RACK.z);
+  const b = { id: 4, x: 1, y: 3, z: 5, r: 1.2, tethered: false };
+  const match = { balloons: { snapshot: () => [{ ...b, rope: [[0, 0, 0]] }] } };
+  assert.deepEqual(stageNow(match).balloons, [b]);
+});
+
 test('GET /map serves the drawing', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-map-srv-'));
   const app = createRaxServer({ stateDir: dir, listHandles: async () => ['jeffrey', 'oskie'] });
@@ -181,12 +192,12 @@ test('the stage is on the map: every box a body or a head is stopped by there, u
   assert.deepEqual(worldMap({ geography, tower }).stage, { ...stage, wave: 0, left: 0, bodies: [], heads: [] });
 });
 
-test('a plain roof (as the server runs) is the block, the lab under it, its shaft and the street, and nothing else', () => {
+test('the default plain roof maps the tower and street with its hangar sealed', () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT; delete env.RAX_FULL_ROOF;
   const out = execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`], { env, encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(out), ['roof', 'lab', 'tower', 'street']);
+  assert.deepEqual(JSON.parse(out), ['roof', 'tower', 'street']);
 });
 
 test('who is on the stage and what is over it: bodies by their feet, heads and a boss where they fly, the wave', () => {

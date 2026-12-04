@@ -4,7 +4,7 @@
 // (object-store.mjs objects). One left lying anywhere goes back to its slot
 // after a while (match.mjs), so the rack fills itself again.
 import { BALL, DISPENSER } from './ball.mjs';
-import { STAGE } from './world.mjs';
+import { STAGE, STAGE_RACK } from './world.mjs';
 import { sourceGeometry, fitItemSource } from './object-language.mjs';
 
 export const HOUSE = 'house';
@@ -188,7 +188,7 @@ const RANGE_ZOMBIES = [-5, -3].map((z, i) => ({ id: `house-zombie-${i + 1}`, x: 
 const RANGE_TARGETS = [-6.7, -1.3].map((z, i) => ({ id: `house-target-${i + 1}`, x: 7, z }));
 
 // A room's house things, shaped as the store lists a room's things.
-export function rackFor(room, stageSlots = [0]) {
+export function rackFor(room) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
   const auto = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', auto: true, effect: null, house: true,
@@ -204,13 +204,11 @@ export function rackFor(room, stageSlots = [0]) {
   if (room === 'east') return [gun(EAST[0]), auto(EAST[1]), scatter(EAST[2]), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
   if (room === STAGE) {
-    return stageSlots.flatMap(slot => {
-      const angle = slot * Math.PI * (3 - Math.sqrt(5)), r = 1.6 * Math.sqrt(slot);
-      const at = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
-      const suffix = slot ? '-' + slot : '';
-      const variants = [gun({ ...at, id: 'house-gun-stage' + suffix }), auto({ ...at, id: 'house-smg-stage' + suffix }), scatter({ ...at, id: 'house-shotgun-stage' + suffix }), railgun({ ...at, id: 'house-railgun-stage' + suffix })];
-      return variants.map(o => ({ ...o, stageSlot: slot, twin: variants.filter(t => t !== o).map(t => t.id) }));
-    });
+    return [gun, auto, scatter, railgun].map((make, i) => ({
+      ...make({ id: ['house-gun-stage', 'house-smg-stage', 'house-shotgun-stage', 'house-railgun-stage'][i],
+        x: (i - 1.5) * STAGE_RACK.spacing, z: STAGE_RACK.z }),
+      shelf: STAGE_RACK.height,
+    }));
   }
   return [];
 }

@@ -48,8 +48,9 @@ export function createAgentSurface({ canvas, read, act }) {
       };
     };
     const things = [];
+    for (const b of w.balloons || []) things.push(near(b, 'balloon', b.tethered ? 'inflating balloon' : 'floating balloon', { id: 'balloon:' + b.id, y: round(b.y), radius: round(b.r), tethered: b.tethered }));
     for (const p of w.people) things.push(near(p, 'person', p.name, { handle: p.handle || null }));
-    for (const o of w.objects) things.push(near(o, 'thing', o.name));
+    for (const o of w.objects) things.push(near(o, 'thing', o.name, Number.isFinite(o.y) ? { y: round(o.y) } : {}));
     for (const s of w.screens) things.push(near(s, 'screen', s.name));
     const half = w.half || 0;
     for (const side of w.edges || []) {
@@ -67,6 +68,7 @@ export function createAgentSurface({ canvas, read, act }) {
         x: me ? round(me.x) : null, y: me ? round(me.y) : null, z: me ? round(me.z) : null,
         yaw: round(w.yaw), pitch: round(w.pitch), facing: compass(w.yaw),
         health: w.player?.health ?? null, holding: w.holding || null,
+        ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
       nearby,
       said: w.said,
@@ -85,6 +87,7 @@ export function createAgentSurface({ canvas, read, act }) {
     list('People', by('person'));
     list('Screens', by('screen'));
     list('Things', by('thing'));
+    list('Balloons', by('balloon'));
     list('Ways out', by('way'));
     if (s.said.length) lines.push(`Last said: ${s.said.slice(-3).map((c) => `${c.name}: ${c.text}`).join(' / ')}`);
     return lines.join('\n');
@@ -145,6 +148,7 @@ export function createAgentSurface({ canvas, read, act }) {
         const t = s.nearby.find((n) => n.id === at || n.name?.toLowerCase().includes(wanted));
         if (!t || s.you.x === null) return { ok: false, error: `nothing here called "${at}"` };
         at = { yaw: bearingTo(s.you, t) };
+        if (Number.isFinite(t.y)) at.pitch = Math.atan2(t.y - s.you.y, Math.hypot(t.x - s.you.x, t.z - s.you.z)) * 180 / Math.PI;
       }
       act.look(at);
       return { ok: true, ...at };

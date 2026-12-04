@@ -529,6 +529,38 @@ export class Sfx {
     this.screamAsked = true;
     fetch(new URL('./scream.mp3', import.meta.url)).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => b && this.audio.decodeAudioData(b)).then((buffer) => { this.screamBuffer = buffer || null; }).catch(() => {});
   }
+  prepareRack() {
+    if (!this.audio || this.rackLoading || performance.now() < (this.rackRetry || 0)) return;
+    this.rackBuffers ||= new Map();
+    if (this.rackBuffers.size === 2) return;
+    this.rackLoading = Promise.all(['pipes', 'grate'].filter(key => !this.rackBuffers.has(key)).map(async key => {
+      const response = await fetch(new URL(`./sounds/${key}.mp3`, import.meta.url));
+      if (!response.ok) throw new Error('rack audio unavailable');
+      this.rackBuffers.set(key, await this.audio.decodeAudioData(await response.arrayBuffer()));
+    })).catch(() => { this.rackRetry = performance.now() + 10000; }).finally(() => { this.rackLoading = null; });
+  }
+  rackShot(arp, scatter, at, dyn, when = this.audio?.currentTime) {
+    if (!this.ready) return;
+    const buffer = this.rackBuffers?.get(scatter ? 'grate' : 'pipes');
+    if (!buffer) return this.shot(arp, scatter, at, dyn);
+    const auto = Number.isFinite(arp), audio = this.audio, now = Math.max(audio.currentTime, when);
+    const src = audio.createBufferSource(), gain = audio.createGain(), out = this.positionedOutput(at, 4);
+    const rate = (this.rate || 1) * (auto ? 1.4 * 2 ** ([0, 3, 7, 3][arp % 4] / 12) : 1);
+    const duration = auto ? Math.min(0.28, buffer.duration / rate) : buffer.duration / rate;
+    src.buffer = buffer;
+    src.playbackRate.value = rate;
+    gain.gain.value = (auto ? 0.22 : 0.52) * (0.65 + 0.35 * (dyn?.speed ?? 1));
+    gain.gain.setValueAtTime(gain.gain.value, now + duration * (auto ? 0.48 : 0.9));
+    gain.gain.linearRampToValueAtTime(0, now + duration);
+    src.connect(gain).connect(out);
+    src.onended = () => { src.disconnect(); gain.disconnect(); if (out !== this.output && out !== this.silent) out.disconnect(); };
+    src.start(now);
+    src.stop(now + duration);
+  }
+  balloonPop(at) {
+    this.noise(0.085, { place: at, volume: 0.13, from: 3400, to: 520 });
+    this.voice(280, 0.12, { place: at, type: 'sine', slide: 0.22, volume: 0.13 });
+  }
   stopScream(key) {
     if (!this.screams) return;
     if (key === undefined) { for (const id of this.screams.keys()) this.stopScream(id); return; }

@@ -40,10 +40,9 @@ export const ONE_ROOM = true;
 // only by asking for it: rax.ac/~plaza.
 export const HOME_ROOM = 'origin';
 export const PLAZA = 'lobby', PLAZA_WORD = 'plaza';
-// 👹 The stage (2026-11-27): home is bare but for one gun in its middle, and
-// heads fly in from outside in waves (match.mjs stepHeads). What stood
-// there was taken out once (server.mjs, kept by the store) and its AC windows stand in the studio.
+// Home's circular stage. The gun rack on the south side faces the floor.
 export const STAGE = HOME_ROOM;
+export const STAGE_RACK = Object.freeze({ z: -8, height: 0.92, spacing: 1.65 });
 export const STAGE_SPEAKER = Object.freeze({ x: 0, y: 3.1, z: 0 });
 // 📻 The tower's dial (pieces/tower-dial.mjs) on a podium of its own on the stage's roof, off to the tower's side and clear of the gun in its middle, its screen leant back like a lectern's (pitch: degrees, face up). (2026-12-03, @jeffrey: "move radio display to a plinth … slanted a bit like a pedestal / podium … not in front of gun".)
 export const TOWER_DIAL = Object.freeze({ x: 2.6, y: 1.02, z: -0.9, yaw: 0, pitch: 35 });

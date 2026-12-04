@@ -12,6 +12,7 @@ import { resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { attachSocketRoute } from '../lith/socket-routing.mjs';
 import { Room } from './room.mjs';
+import { BalloonDispenser } from './balloons.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
@@ -21,6 +22,8 @@ import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from
 import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
 import { objectBoxes, distantBoxes } from './objects.mjs';
 import { worldMap, peopleNow } from './map.mjs';
+import { raxMarkSVG } from './rax-mark.mjs';
+import { manual, renderManual } from '../system/public/raxdocs-manual.mjs';
 import { WEATHER_URL, CLEAR, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
 import { atriumRoof, aloft, storeyWindows, towerSides, SLAB, clearOfCar, altitude, floorsNear, rideSeconds, rideEase, shutTicks, ROOF, roofOf, roofNumber, roofWalls, storeyAt, storeyOf, PARAPET } from './elevator.mjs';
@@ -65,6 +68,8 @@ async function moduleStamps() {
 }
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/aesel/pixel.woff', ['../system/public/aesel/pixel.woff', 'font/woff']],
+  ['/manual.css', ['../system/public/raxdocs.css', 'text/css']],
   ['/radio-stream.mjs', ['../system/public/ac-radio/stream.mjs', 'application/javascript']],
   ['/precise.svg', ['../system/public/aesthetic.computer/cursors/precise.svg', 'image/svg+xml']],
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
@@ -116,6 +121,7 @@ const assets = new Map([
     'kidlisp-wall',
     'screen-lod',
     'ball',
+    'balloons', 'balloon-props',
     'weather',
     'air',
     'planet',
@@ -164,6 +170,7 @@ const assets = new Map([
     'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
+  ...['pipes', 'grate'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
   ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
@@ -683,6 +690,16 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    if (req.method === 'GET' && path === '/manual.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(manual));
+      return;
+    }
+    if (req.method === 'GET' && path === '/manual') {
+      const nav = manual.sections.map(s => `<a href="#${s.id}">${s.name}</a>`).join(' ');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(
+        `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax player’s manual</title><link rel="stylesheet" href="./manual.css"><body><header><h1 aria-label="raxdocs">${raxMarkSVG({ em: true })}docs</h1><nav aria-label="Manual"><a href="./">Play Rax</a> ${nav}</nav></header><main id="manual">${renderManual()}</main><footer><a href="./manual.json">Manual data</a></footer></body></html>`);
+      return;
+    }
     if (req.method === 'GET' && /^\/\d{4}$/.test(path)) {
       res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
       return;
@@ -1447,7 +1464,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       };
       { const made = rooms.get(key); made.match.nameOf = (seat) => { const m = made.members?.[seat]; return m ? (m.handle ? `@${m.handle}` : m.name || null) : null; }; }
       rooms.get(key).match.half = halfOf(key);
-      rooms.get(key).match.waves = key === STAGE; // 👹 heads fly in at the stage (match.mjs stepHeads)
+      if (key === STAGE) opened.match.balloons = new BalloonDispenser();
       if (flights.has(key)) {
         rooms.get(key).match.setObjects(store.objects(key));
         rooms.get(key).match.resume(flights.get(key));
@@ -2690,20 +2707,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (Date.now() - awaySwept > 5000) sweepAway();
       if (Date.now() - flightAt > 2000) keepFlights();
       for (const [key, room] of rooms) {
-        if (key === STAGE && store.stageSlots.length !== room.match.count) {
-          const count = room.match.count;
-          const held = new Set([...room.match.items.values()]
-            .filter(it => it.stageSlot != null && it.holder >= 0 && room.match.seats[it.holder]).map(it => it.stageSlot));
-          const slots = store.stageSlots.slice().sort((a, b) => Number(held.has(b)) - Number(held.has(a)) || a - b).slice(0, count);
-          for (let slot = 0; slots.length < count; slot++) if (!slots.includes(slot)) slots.push(slot);
-          store.stageSlots = slots;
-          builders.broadcast(key);
-        }
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.look && Date.now() - m.look.at < 3000)
           .map((m) => ({ eye: m.eye, x: m.look.x, y: m.look.y, z: m.look.z }));
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
-        if (horde) room.match.zombies = horde.inRoom(key); // 🧟 for rounds to meet
+        if (room.match.balloons) room.match.weather = weather;
+        else if (horde) room.match.zombies = horde.inRoom(key);
         const wasRun = room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null);
         const wasFinished = room.match.phase === 'finished';
         room.match.step();

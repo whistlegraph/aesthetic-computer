@@ -4,10 +4,16 @@ import { Match, HEAD } from '../match.mjs';
 import { HZ } from '../world.mjs';
 import { rackFor } from '../armory.mjs';
 
+// Reconstruct the retired wave scheme's revolving center slot.
+function waveRack() {
+  const guns = rackFor('origin');
+  return guns.map(gun => ({ ...gun, x: 0, z: 0, shelf: 0, twin: guns.filter(other => other !== gun).map(other => other.id) }));
+}
+
 const stage = () => {
   const m = new Match(), seat = m.join();
   m.waves = true; m.random = () => 0.25;
-  m.setObjects(rackFor('origin'));
+  m.setObjects(waveRack());
   Object.assign(m.seats[seat].player, { x: 0, z: 0 }); // (on the gun)
   return { m, seat };
 };
@@ -17,8 +23,8 @@ function firstHead(match) {
   assert.ok(match.heads.length, 'a head has arrived');
 }
 
-test('the gun in the middle of the stage is one of four weapons, one at a time, dealt again each time it comes back', () => {
-  const guns = rackFor('origin'), kind = (it) => (it.rail ? 'railgun' : it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol');
+test('the retired wave slot is one of four weapons, one at a time, dealt again each time it comes back', () => {
+  const guns = waveRack(), kind = (it) => (it.rail ? 'railgun' : it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol');
   assert.deepEqual(guns.map((g) => [g.x, g.z, g.item, kind(g)]), [[0, 0, 'shoot', 'pistol'], [0, 0, 'shoot', 'smg'], [0, 0, 'shoot', 'shotgun'], [0, 0, 'shoot', 'railgun']]);
   const out = (m) => [...m.items.values()].filter((it) => !it.awayUntil);
   for (const [roll, first, next, then] of [[0.1, 'pistol', 0.35, 'smg'], [0.35, 'smg', 0.6, 'shotgun'], [0.6, 'shotgun', 0.9, 'railgun'], [0.9, 'railgun', 0.1, 'pistol']]) {
@@ -41,7 +47,7 @@ test('the gun in the middle of the stage is one of four weapons, one at a time, 
 test('a shotgun throws a spread of shot at one pull, has six shells and is slow to be ready again', async () => {
   const { SCATTER, SCATTER_CLIP, SCATTER_SECONDS } = await import('../match.mjs');
   const m = new Match(), seat = m.join();
-  m.random = () => 0.9; m.setObjects([{ ...rackFor('origin')[0], scatter: true }]);
+  m.random = () => 0.9; m.setObjects([{ ...waveRack()[0], scatter: true }]);
   Object.assign(m.seats[seat].player, { x: 0, z: 0 });
   for (let k = 0; k < HZ; k++) m.step();
   const it = m.held(seat);
@@ -165,7 +171,7 @@ const roofStage = async (place, seconds) => {
   const { roofBoxes, cityBoxes, WORLD } = await import('../world.mjs');
   const m = new Match(), seat = m.join();
   let r = 1; m.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
-  m.waves = true; m.setWalls(roofBoxes(WORLD)); m.setObjects(rackFor('origin'));
+  m.waves = true; m.setWalls(roofBoxes(WORLD)); m.setObjects(waveRack());
   Object.assign(m.seats[seat].player, { x: 0, z: 0 });
   for (let k = 0; k < HZ; k++) m.step(); // (the gun is taken up)
   const solids = [...roofBoxes(WORLD), ...cityBoxes(WORLD)];

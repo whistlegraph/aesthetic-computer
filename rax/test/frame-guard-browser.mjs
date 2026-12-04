@@ -41,6 +41,8 @@ try {
   // Put the pickup at the player's feet and let the normal room clock run.
   // The old renderer threw on every frame of both enemies' arrival animations.
   const match = app.rooms.get(STAGE).match;
+  match.waves = true;
+  match.balloons = null;
   const player = match.seats.find(s => s?.player).player;
   const gun = match.items.get('house-gun-stage');
   Object.assign(gun, { x: player.x, z: player.z, y: 0, vx: 0, vy: 0, vz: 0 });

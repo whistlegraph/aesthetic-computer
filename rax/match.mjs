@@ -20,6 +20,7 @@ import {
   cityBoxes,
  HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
 import { command } from './net.mjs';
+import { rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
@@ -282,12 +283,13 @@ export class Match {
     for (const o of list.filter((o) => o.item)) {
       ids.add(o.id);
       const it = this.items.get(o.id);
-      if (it) Object.assign(it, { kind: o.item, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
+      const shelf = o.house ? o.shelf || 0 : 0;
+      if (it) Object.assign(it, { kind: o.item, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
       else
         this.items.set(o.id, {
           muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter,
-          stageSlot: o.stageSlot, id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
-          x: o.x, y: 0, z: o.z,
+          id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
+          x: o.x, y: shelf, z: o.z, shelf,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
           ...(o.item === 'wings' ? { wearer: -1, hp: WINGS.hp } : {}),
         });
@@ -361,6 +363,7 @@ export class Match {
 
   get gunSafe() {
     if (this.phase === 'countdown' || this.phase === 'finished') return true;
+    if (this.balloons) return false;
     if (this.waves) return !this.heads.length;
     return !this.nearOpponent && !this.zombies.length && !this.drones.some(d => d.alive) &&
       this.seats.filter(s => s?.player.alive).length < 2;
@@ -382,7 +385,13 @@ export class Match {
       if (it || bag) this.emit('drop', { seat: p.seat, item: (it || bag).id });
       return;
     }
-    if (!it || !c.use) return;
+    if (!it) {
+      if (this.balloons && c.use && !c.drop && !c.repeatUse) this.reachForGun(s, true);
+      return;
+    }
+    if (!c.use) return;
+    if (it.justGrabbed && c.repeatUse) return;
+    it.justGrabbed = false;
     if (it.kind === 'shoot' && it.ammo === 0) {
       if (c.repeatUse) return;
       it.spent = true;
@@ -420,7 +429,7 @@ export class Match {
           safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally });
       }
       while (this.bullets.length > 36) this.bullets.shift();
-      this.emit('shot', { seat: p.seat, at: h, ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
+      this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
       it.ammo--;
     } else if (it.kind === 'throw') {
       this.release(it, p, 17, 3.5);
@@ -453,6 +462,7 @@ export class Match {
   lockAim(lock, eye, facing, muzzle, speed) {
     const [kind, id] = lock.split(':');
     let target;
+    if (kind === 'balloon') target = this.balloons?.balls.find(b => String(b.id) === id);
     if (kind === 'head') target = this.heads.find(p => String(p.id) === id);
     if (kind === 'eye') target = this.watchers.find(p => p.eye === id);
     if (kind === 'bot') {
@@ -466,6 +476,11 @@ export class Match {
     return lockDirection(target, eye, facing, muzzle, speed);
   }
   aimFrom(p, f, h) {
+    if (this.balloons) {
+      let nearest = Infinity;
+      for (const b of this.balloons.balls) nearest = Math.min(nearest, rayBalloon(p, f, b, nearest));
+      if (Number.isFinite(nearest)) return sightDirection(along(p, f, nearest), h) || f;
+    }
     return gunAim(p, f, h, this.heads);
   }
 
@@ -599,8 +614,16 @@ export class Match {
       if (q === body) { if (d < at) tore = q; }
       else if (d < at) { at = d; body = target = watcher = zombie = tore = null; wing = q; }
     }
+    let balloon = null;
+    if (this.balloons) for (const b of this.balloons.balls) {
+      const d = rayBalloon(from, dir, b, at);
+      if (d < at) {
+        at = d; balloon = b;
+        body = target = watcher = zombie = wing = tore = null;
+      }
+    }
     const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab);
-    return { body, target, watcher, zombie, wing, tore, surface, at };
+    return { body, target, watcher, zombie, wing, tore, balloon, surface, at };
   }
 
   hitCreature(zombie, b, dir) {
@@ -643,13 +666,63 @@ export class Match {
     if (it.twin) this.deal(it, 3 * HZ);
   }
 
+  // A press chooses by the eye ray; walking into a slot chooses by distance.
+  // The gun stays on its support until the reaching hand has arrived.
+  reachForGun(s, aimed) {
+    const p = s.player;
+    if (!p.alive || p.bike || s.grab || this.held(p.seat)) return;
+    const facing = direction(p.yaw, p.pitch);
+    let best = null, bestCost = Infinity;
+    for (const it of this.items.values()) {
+      if (it.kind !== 'shoot' || it.holder >= 0 || it.grab || it.spent || it.fuseAt || it.awayUntil || it.y < -0.1 ||
+          this.tick < (it.cool[p.seat] || 0) || Math.hypot(it.vx, it.vy, it.vz) >= PICKUP.slow) continue;
+      const dx = it.x - p.x, dy = it.y + 0.16 - p.y, dz = it.z - p.z;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance > 2.4 || (!aimed && (Math.hypot(dx, dz) > 0.56 || Math.abs(dy + 0.72) > 1.05))) continue;
+      const dot = (dx * facing.x + dy * facing.y + dz * facing.z) / (distance || 1);
+      if (aimed && dot < 0.82) continue;
+      const cost = aimed ? (1 - dot) * 5 + distance * 0.07 : distance;
+      if (cost >= bestCost) continue;
+      if (distance > 0.05) {
+        const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
+        if (surfaceHit(p, dir, distance - 0.05, this.objects, this.tick / HZ, this.half, this.open, this.slab)) continue;
+      }
+      best = it; bestCost = cost;
+    }
+    if (best) {
+      best.grab = { seat: p.seat, life: p.life, start: this.tick, ticks: aimed ? 27 : 8 };
+      s.grab = best.id;
+    }
+  }
+
+  stepGrabs() {
+    for (const it of this.items.values()) {
+      const g = it.grab;
+      if (!g) continue;
+      const s = this.seats[g.seat], p = s?.player;
+      const valid = s?.grab === it.id && p.alive && !p.bike && p.life === g.life && !this.held(g.seat) &&
+        it.holder < 0 && !it.spent && !it.fuseAt && !it.awayUntil && Math.hypot(p.x - it.x, p.y - it.y - 0.16, p.z - it.z) <= 2.65;
+      if (valid && this.tick - g.start < g.ticks) continue;
+      if (valid) {
+        Object.assign(it, { holder: g.seat, thrownBy: -1, justGrabbed: true });
+        this.emit('pickup', { seat: g.seat, item: it.id });
+      }
+      if (s?.grab === it.id) delete s.grab;
+      delete it.grab;
+    }
+    for (const s of this.seats) if (s) {
+      if (s.grab && !this.items.has(s.grab)) delete s.grab;
+      this.reachForGun(s, false);
+    }
+  }
+
   stepItems() {
     const G = 22, time = this.tick / HZ;
     for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat)) { delete s.player.wings; endWings(s.player); } // (🦋 wings only with a bag on: not brought in from another room)
     for (const it of this.items.values()) {
       if (it.awayUntil) {
         if (this.tick < it.awayUntil) continue;
-        Object.assign(it, { awayUntil: 0, y: 0 });
+        Object.assign(it, { awayUntil: 0, y: it.shelf || 0 });
       }
       if (it.rackAt != null) {
         const progress = Math.min(1, (this.tick - it.rackAt) / (HZ * .8));
@@ -665,7 +738,7 @@ export class Match {
       // 🔫 A house gun (armory.mjs) left lying away from its slot goes back to
       // it; 🎒 a thing carried in from another room, left lying, goes home there.
       if ((it.house || it.carried) && it.holder < 0 && !(it.wearer >= 0)) {
-        const away = it.carried || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.05 || it.y > 0.01;
+        const away = it.carried || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.05 || Math.abs(it.y - (it.shelf || 0)) > 0.01;
         if (!away) it.lyingSince = 0;
         else if (!it.lyingSince) it.lyingSince = this.tick;
         else if (it.carried && this.tick - it.lyingSince > RACK_RETURN_SECONDS * HZ) {
@@ -676,7 +749,7 @@ export class Match {
           continue;
         } else if (!it.carried && this.tick - it.lyingSince > RACK_RETURN_SECONDS * HZ) {
           this.emit('dust', { at: { x: it.x, y: it.y, z: it.z } });
-          Object.assign(it, { x: it.home.x, y: 0, z: it.home.z, vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0 });
+          Object.assign(it, { x: it.home.x, y: it.shelf || 0, z: it.home.z, vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0 });
           if (it.kind === 'wings') it.hp = WINGS.hp; // (🦋 back in its place, mended)
           this.emit('dust', { at: { x: it.x, y: 0.2, z: it.z } });
           if (it.twin) this.deal(it);
@@ -715,7 +788,8 @@ export class Match {
         const wall = contact.surface;
         const wallFirst = wall && wall.t < contact.at - .01;
         Object.assign(it, along(it, dir, wall ? Math.min(wall.t, contact.at) : contact.at));
-        if (wall || contact.body || contact.target || contact.watcher || contact.zombie || contact.wing)
+        if (contact.balloon && !wallFirst) this.popBalloon(contact.balloon, it.thrownBy);
+        if (wall || contact.body || contact.target || contact.watcher || contact.zombie || contact.wing || contact.balloon)
           this.breakGun(it, wallFirst ? {} : contact, dir);
         else if (it.y < -100) this.breakGun(it, null, dir);
         continue;
@@ -739,8 +813,9 @@ export class Match {
           } else Object.assign(it, along(it, dir, travel));
         }
       }
-      if (it.y <= 0) {
-        it.y = 0;
+      const restY = it.x === it.home.x && it.z === it.home.z ? it.shelf || 0 : 0;
+      if (it.y <= restY) {
+        it.y = restY;
         if (it.vy < -2.5) {
           it.vy *= -0.38;
           this.emit('bounce', { item: it.id, at: { x: it.x, y: 0, z: it.z } });
@@ -786,6 +861,7 @@ export class Match {
           }
       }
       // Run over it to pick it up, one item per hand (not while its fuse burns). 🦋 Wings go on the back, one bag a back, whatever is in the hand.
+      if (this.balloons && it.kind === 'shoot') continue;
       if (!it.fuseAt && !it.spent && it.y < PICKUP.under && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.kind === 'wings';
@@ -799,6 +875,7 @@ export class Match {
           }
         }
     }
+    if (this.balloons) this.stepGrabs();
   }
 
   // One pulse to the first surface or actor. The endpoint travels with the
@@ -812,13 +889,14 @@ export class Match {
     }
     const contact = this.projectileContact(from, dir, travel, this.tick / HZ, owner);
     const { surface, at, target, watcher, zombie, wing } = contact;
-    const blocked = surface && (target || watcher || zombie || wing ? surface.t < at - 0.01 : surface.t <= at);
+    const blocked = surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at);
     const end = along(from, dir, blocked ? surface.t : at);
     if (!blocked) this.roundImpact({ ...end, owner }, dir, contact);
     return end;
   }
 
-  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore }) {
+  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore, balloon }) {
+    if (balloon) { this.popBalloon(balloon, b.owner); b.dead = true; }
     if (wing) { this.tearWings(wing, b.owner, b); b.dead = true; }
     if (tore) this.tearWings(tore, b.owner, b);
     if (target) {
@@ -871,7 +949,7 @@ export class Match {
         const contact = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null);
         const { target, watcher, surface, at, zombie, wing } = contact;
         // (A target is solid too: met at the same spot, the target takes the round.)
-        if (surface && (target || watcher || zombie || wing ? surface.t < at - 0.01 : surface.t <= at)) {
+        if (surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at)) {
           Object.assign(b, along(b, dir, Math.max(0, surface.t - 0.02)));
           const v = reflect({ x: b.vx, y: b.vy, z: b.vz }, surface.normal);
           Object.assign(b, { vx: v.x, vy: v.y, vz: v.z });
@@ -1129,7 +1207,9 @@ export class Match {
         if (this.phase === 'playing' || this.phase === 'waiting') {
           const stood = board ? [p.x, p.y, p.z] : null;
           const left = input.bike && p.bike;
-          p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board);
+          if (!this.balloons?.control(s, p, input, !!c)) {
+            p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board);
+          }
           // 👣 Walking on the floor leaves a print every pace (0.9 m), one square, where the foot came down.
           if (p.alive && p.onGround && !p.bike && Math.abs(p.y - CFG.eyeHeight) < 0.06) {
             if (!s.trod) s.trod = { x: p.x, z: p.z };
@@ -1182,6 +1262,7 @@ export class Match {
     for (const s of shots) this.shoot(s);
     if (this.phase === 'playing' || this.phase === 'waiting') {
       if (this.waves) this.aimHeads(); // (🔫 the heads stood among the zombies before what flies is moved: a thrown gun or a rocket met none, the room's zombies being the horde's walkers until here; 2026-12-03, @jeffrey: "does throwing guns actually hurt enemies")
+      this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
       this.stepRockets();
       this.stepItems();
       if (this.waves) this.aimHeads();
@@ -1531,6 +1612,12 @@ export class Match {
           direct = p.seat;
         }
       }
+      let balloon = null;
+      if (this.balloons) for (const b of this.balloons.balls) {
+        const hit = rayBalloon(r, r.dir, b, distance);
+        if (hit < distance) { distance = hit; direct = -1; balloon = b; }
+      }
+      if (balloon) this.popBalloon(balloon, r.owner);
       // Keep explosions just outside the wall so cover occlusion works from the impact.
       const next = along(r, r.dir, Math.max(0, distance - (distance < travel ? 0.01 : 0)));
       Object.assign(r, next);
@@ -1546,7 +1633,7 @@ export class Match {
   // that flies again is nobody's.
   flight() {
     const loose = [...this.items.values()].filter((it) => it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
-      (it.y > 0 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
+      (Math.abs(it.y - (it.shelf || 0)) > 0.01 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
     if (!this.rockets.length && !this.bullets.length && !loose.length) return null;
     return {
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
@@ -1578,12 +1665,17 @@ export class Match {
     }
   }
 
+  popBalloon(b, attacker) {
+    this.balloons.pop(b, this.seats, this.tick, (type, fields) => this.emit(type, fields), attacker);
+  }
+
   snapshot() {
     return {
       type: 'snapshot',
       tick: this.tick,
       epoch: Date.now(),
       phase: this.phase,
+      ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
       gunSafe: this.gunSafe,
@@ -1606,6 +1698,7 @@ export class Match {
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.awayUntil ? { away: true } : {}),
+        ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
         ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
       })),

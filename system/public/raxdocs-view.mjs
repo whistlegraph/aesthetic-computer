@@ -107,6 +107,18 @@ function drawSection(stage) {
   const w = width * planScale, h = depth * planScale;
   mark(svg, "rect", {x: 72-w/2, y: 68-h/2, width: w, height: h, rx: (roof.round || 0)*planScale, fill: grid, stroke: roofInk, "stroke-width": 2});
   mark(svg, "line", {x1: 72-w/2, x2: 72+w/2, y1: 68, y2: 68, stroke: roofInk, "stroke-dasharray": "3 3"});
+  if (stage.fixtures) {
+    const { rack, dispenser } = stage.fixtures;
+    const cx = p => 72 + p.x * planScale, cy = p => 68 - p.z * planScale;
+    const shelf = mark(svg, "rect", { x: cx(rack) - 8, y: cy(rack) - 2, width: 16, height: 4, fill: roofInk });
+    mark(shelf, "title", {}, "Gun rack");
+    const nozzle = mark(svg, "circle", { cx: cx(dispenser), cy: cy(dispenser), r: 3, fill: chartInk });
+    mark(nozzle, "title", {}, "Balloon dispenser");
+    for (const b of stage.balloons || []) {
+      const balloon = mark(svg, "circle", { cx: cx(b), cy: cy(b), r: Math.max(2, b.r * planScale), fill: accent });
+      mark(balloon, "title", {}, "Balloon " + b.id + ", " + b.y + " m high");
+    }
+  }
   caption(svg, 72, 134, width + " m across", roofInk, "middle");
 
   const scale = Math.min(112 / drop, 76 / width);
@@ -117,7 +129,9 @@ function drawSection(stage) {
   mark(svg, "line", {x1:145, x2:293, y1:y(street.y1), y2:y(street.y1), stroke:chartInk});
   caption(svg, 206, y(roof.y1)+4, roof.y1 + " m", roofInk);
   caption(svg, 206, y(street.y1)-5, street.y1 + " m");
-  byId("section-caption").textContent = drop + " m from rooftop to street.";
+  byId("section-caption").textContent = drop + " m from rooftop to street."
+    + (stage.fixtures ? " Gun rack south, balloon dispenser north." : "")
+    + (stage.balloons ? " Balloons in the air: " + stage.balloons.length + "." : "");
 }
 
 function drawPlayerRecords(tapes) {

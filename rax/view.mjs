@@ -1,4 +1,5 @@
 import { poolFloor, poolView } from './pool-view.mjs';
+import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -409,7 +410,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, STAGE_SPEAKER, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, STAGE_SPEAKER, STAGE_RACK, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -1911,7 +1912,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
       quad(edge(a,1), edge(b,1), edge(b,.94), edge(a,.94), 0xa8e6eb);
     }
   });
-  const rackDoor = model(({ box }) => box(0, 0, 0, .84, .06, 1.36, 0x798599, 0x485363, 0x556676));
+  const gunRack = model(({ box, small }) => {
+    const { height, spacing } = STAGE_RACK;
+    const guns = ['pistol', 'smg', 'shotgun', 'railgun'];
+    const halfSpan = (guns.length - 1) * spacing / 2;
+    const end = halfSpan + .8;
+    for (const x of [-end, end]) {
+      box(x, height / 2, 0, .1, height, .18, 0x808996, 0x495260, 0x596271);
+      box(x, .04, 0, .32, .08, .8, 0x737d89, 0x495260, 0x596271);
+    }
+    box(0, height - .11, 0, end * 2 + .18, .22, .48, 0x909bab, 0x354052, 0x505f72);
+    for (const [index, label] of guns.entries()) {
+      const x = index * spacing - halfSpan;
+      for (const end of [-1, 1]) {
+        box(x + end * .61, height + .13, .105, .035, .26, .055, 0xb4c1ca, 0x64707e, 0x899aaf);
+      }
+      box(x, height + .22, .105, 1.24, .035, .055, 0x9dacbd, 0x728397, 0x899aaf);
+      small(label, x, height - .12, -.245, .024, 0xffe4a2);
+    }
+  });
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
@@ -2488,7 +2507,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   observer.observe(canvas);
   addEventListener('resize', () => grid && resize());
   resize();
+  let lastBalloonCut = -Infinity;
   function effect(e) {
+    if (e.type === 'ballooncut') lastBalloonCut = performance.now();
+    if (e.type === 'balloonpop' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, balloonScraps(e.balloon));
     // Spending braincells: a purple puff from the brain.
     if (e.type === 'think' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 18, BRAIN_SPARK);
     // Ballistic contact: sparks where a round ricochets, cancels or lands.
@@ -3220,7 +3242,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [],
+    rockets = [], balloons = null,
     status = '',
     members = [],
     self = null,
@@ -4340,6 +4362,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const gripOf = new Map();
     let muzzleGlint = null, gunSight = null;
     const poses = new Map(items?.map(it => [it.id, it]));
+    if (balloons) drawBalloons(draw, balloons, now - lastBalloonCut);
     if (roomKey === STAGE) {
       draw(towerRadio);
       draw(dialPodium, TOWER_DIAL.x, 0, TOWER_DIAL.z, (TOWER_DIAL.yaw * Math.PI) / 180);
@@ -4375,9 +4398,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         draw(ribbon, 0, 0, 0, 0, 0, 1, 0, false);
       }
-      const rack = items?.find(it => it.rack != null)?.rack ?? 1;
-      const open = Math.max(0, Math.min(1, rack / .22, (1 - rack) / .16));
-      for (const side of [-1, 1]) draw(rackDoor, side * (.43 + .83 * open), .085, 0);
+      draw(gunRack, 0, 0, STAGE_RACK.z);
     } else if (skySlices.length) {
       skySlices.length = 0;
       sliceAt = -Infinity;
@@ -4395,8 +4416,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           continue;
         }
         // In hand: follow the holder's aim; loose: tumble with its spin.
-        const onRack = roomKey === STAGE && it.holder < 0 && object.house && object.item === 'shoot' && it.x === 0 && it.z === 0 && it.y > -2 && !it.spin;
-        let at = onRack ? { ...it, y: it.y + .22 + .023 * Math.sin(worldTime * 2.8) } : it, yaw = (now / 1000) * (it.spin || 0), pitch = 0;
+        const onRack = roomKey === STAGE && it.holder < 0 && object.shelf && it.x === object.x && it.z === object.z && Math.abs(it.y - object.shelf) < .02;
+        let at = it, yaw = onRack ? Math.PI / 2 : (now / 1000) * (it.spin || 0), pitch = 0;
         const holder = it.holder >= 0 ? (it.holder === seat && me ? me : players[it.holder]) : null;
         // The wearer lowers the weapon as the wrist comes up. Other players
         // still see the item in hand.
@@ -4443,6 +4464,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pitch = -Math.atan2(dy,Math.hypot(dx,dz));
           }
           const carry = carryPose(displayedGuns.get(object.id), { x: at.x, y: at.y, z: at.z, yaw, pitch }, it.holder, now);
+          if (it.grabber != null && it.holder < 0) {
+            carry.hand = it.grabber;
+            carry.reach = it.reach * it.reach * (3 - 2 * it.reach);
+          }
           displayedGuns.set(object.id, carry);
           at = carry.pose;
           ({ yaw, pitch } = at);
@@ -5098,6 +5123,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
           const grip = side === 1 && !flail && !far && !riders.get(i) && gripOf.get(i);
+          if (p.balloonGrip > 0 && !grip && !far && !flail) {
+            const rope = balloons?.find(b => b.id === p.balloon)?.rope;
+            if (rope) {
+              const u = Math.max(0, Math.min(rope.length - 1, p.balloonGrip + side * 0.3));
+              const a = rope[Math.floor(u)], b = rope[Math.ceil(u)];
+              for (let k = 0; k < 3; k++) to[k] = a[k] + (b[k] - a[k]) * (u % 1);
+            }
+          }
           if (grip) {
             const grasp = grip.wrist || [grip.x, grip.y - 0.05, grip.z];
             for (let k = 0; k < 3; k++) to[k] += (grasp[k] - to[k]) * grip.reach;

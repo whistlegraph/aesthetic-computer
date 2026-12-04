@@ -34,7 +34,7 @@ try {
   await page.evaluate(() => window.rax.look({ yaw: 0, pitch: 28 }));
   const match = app.rooms.get(STAGE).match;
   // (Nothing else in the air, and the boss owed now: it comes out on the next step.)
-  Object.assign(match, { heads: [], headsOwed: 0, headAt: 0, wave: 3, bossOwed: BOSSES[0] });
+  Object.assign(match, { balloons: null, waves: true, heads: [], headsOwed: 0, headAt: 0, wave: 3, bossOwed: BOSSES[0] });
   for (let s = 1; s <= seconds; s++) {
     await delay(1000);
     const boss = match.heads.find((h) => h.boss);

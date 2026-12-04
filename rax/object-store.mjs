@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { geometry, MAX_OBJECTS, MAX_VERSIONS } from './objects.mjs';
-import { WORLD, halfOf } from './world.mjs';
+import { STAGE, WORLD, halfOf } from './world.mjs';
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 // Builds placed when the room was larger come inside the walls: the whole
 // room scales about its centre until the farthest build stands within
@@ -40,7 +40,6 @@ export class ObjectStore {
     // While carried, a thing is listed in the room it is in and not at home;
     // what is written down never moves (carry, uncarry).
     this.carried = new Map();
-    this.stageSlots = [];
     // 🌐 A satellite's rooms as home keeps them (server.mjs, over the link): what is built there is home's.
     this.mirror = new Map();
   }
@@ -175,7 +174,7 @@ export class ObjectStore {
   }
   objects(room) {
     const here = (o) => { const c = this.carried.get(o.id); return !c || c.room === room; };
-    return this.stored(room).concat(rackFor(room, this.stageSlots), wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
+    return this.stored(room).concat(rackFor(room), wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));
   }
   // 🎒 A held thing goes over a seam with whoever holds it: listed in `room`
@@ -207,7 +206,7 @@ export class ObjectStore {
   }
   whereIs(id) {
     for (const [room, list] of Object.entries(this.data.rooms)) if (list.some((o) => o.id === id)) return room;
-    for (const room of ['lobby', 'east']) if (rackFor(room).some((o) => o.id === id)) return room;
+    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room).some((o) => o.id === id)) return room;
     return null;
   }
   stored(room) {

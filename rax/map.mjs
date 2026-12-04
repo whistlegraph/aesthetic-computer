@@ -17,7 +17,8 @@
 // A shape may carry a `color` (0xrrggbb) and a `label`.
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
-import { TILE_COLORS, WORLD, STAGE, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
+import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
+import { BALLOON_NOZZLE } from './balloons.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { BASEMENT, DEPTH } from './basement.mjs';
 import { PLANET } from './planet.mjs';
@@ -120,7 +121,8 @@ export function stageShapes(half = halfOf(STAGE)) {
 export function stageMap(half = halfOf(STAGE)) {
   const shapes = stageShapes(half), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
   const least = (k) => Math.min(...stands.map((s) => s[k])), most = (k) => Math.max(...stands.map((s) => s[k]));
-  return { room: STAGE, half, drop: TOWER_DROP, extent: { x0: least('x0'), z0: least('z0'), y0: least('y0'), x1: most('x1'), z1: most('z1'), y1: most('y1') }, shapes };
+  const fixtures = { rack: { x: 0, y: STAGE_RACK.height, z: STAGE_RACK.z }, dispenser: BALLOON_NOZZLE };
+  return { room: STAGE, scheme: 'balloons', fixtures, half, drop: TOWER_DROP, extent: { x0: least('x0'), z0: least('z0'), y0: least('y0'), x1: most('x1'), z1: most('z1'), y1: most('y1') }, shapes };
 }
 // ⚡ The stage this instant, from its match: every body standing (`y` its
 // feet, `tall` its height, `color` its seat's, `handle` if it has one:
@@ -138,7 +140,8 @@ export function stageNow(match, names = new Map()) {
     id: h.id, x: round(h.x), y: round(h.y), z: round(h.z), r: h.r || ENEMIES.head.r, yaw: Math.round(h.yaw || 0),
     ...(h.boss ? { boss: h.kind, stage: h.stage, hp: h.hp, max: h.max } : {}),
   }));
-  return { wave: match?.wave || 0, left: heads.length + (match?.headsOwed || 0) + (match?.bossOwed ? 1 : 0), bodies, heads };
+  const balloons = match?.balloons?.snapshot().map(({ id, x, y, z, r, tethered }) => ({ id, x, y, z, r, tethered }));
+  return { ...(balloons ? { balloons } : {}), wave: match?.wave || 0, left: heads.length + (match?.headsOwed || 0) + (match?.bossOwed ? 1 : 0), bodies, heads };
 }
 
 // Where a body in `room` at its own (x, y, z) stands in the world, or null

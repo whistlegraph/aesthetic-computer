@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createRaxServer } from '../server.mjs';
+
+test('the mounted Rax server serves the same current and retired schemes as readable HTML and JSON', async t => {
+  const app = createRaxServer({ prefix: '/rax', listHandles: async () => [] });
+  t.after(() => app.close());
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const base = new URL(`http://127.0.0.1:${app.server.address().port}/rax/`);
+  const [guide, index] = await Promise.all(['manual', 'manual.json'].map(path => fetch(new URL(path, base))));
+  assert.equal(guide.status, 200);
+  assert.equal(index.headers.get('access-control-allow-origin'), '*');
+  const html = await guide.text();
+  const { sections } = await index.json();
+  const roof = sections.filter(s => s.room === 'origin');
+  assert.deepEqual(roof.map(s => [s.id, s.status]), [['balloons', 'current'], ['flying-heads', 'retired']]);
+  for (const s of sections) {
+    assert.ok(html.includes(`href="#${s.id}"`));
+    assert.ok(html.includes(`<section id="${s.id}"><h2>${s.name}</h2>`));
+  }
+  assert.ok(sections.find(s => s.id === 'controls').rows.some(row => row[2].includes('RT')));
+  assert.match(html, /acin_in\(/);
+  assert.match(html, /rax\.walkTo\(/);
+  assert.match(html, /rax:studio/);
+  const css = await fetch(new URL(/href="([^"]+\.css)"/.exec(html)[1], guide.url));
+  assert.equal(css.status, 200);
+  const font = await fetch(new URL(/url\("([^"]+\.woff)"\)/.exec(await css.text())[1], css.url));
+  assert.equal(font.status, 200);
+  assert.equal(font.headers.get('content-type'), 'font/woff');
+});

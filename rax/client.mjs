@@ -1538,10 +1538,10 @@ for (const type of ['keydown', 'keyup']) window.addEventListener(type, readCapsL
 let lockOn = null,
   thirdBeforeLock = false;
 // The same moving box supplies aim, lock tracking and the on-screen brackets.
-function droneGunFocus(object) {
-  if (seat >= 0 || object?.item !== 'shoot') return null;
+function gunFocus(object) {
+  if ((seat >= 0 && room !== STAGE) || object?.item !== 'shoot') return null;
   const item = snapshot?.items?.find(it => it.id === object.id);
-  if (!item) return null;
+  if (!item || item.y < -2 || (seat >= 0 && item.holder >= 0)) return null;
   const pose = view.gunPose(object.id), at = pose || item;
   // 🎯 Its own parts, turned as it is drawn (pitch, then yaw: project.mjs draw), and the box round them a hand's breadth proud (2026-11-30, @jeffrey: "the $m6e feels like its bounding box is wrong"; it was a fixed 0.9 m block round where it lay).
   const parts = object.geometry?.boxes || [];
@@ -1568,6 +1568,7 @@ function updateAimTargets(now, simNow, shownHeads) {
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
+  for (const b of snapshot?.balloons || []) add('balloon:' + b.id, 'balloon', { x: b.x, y: b.y, z: b.z }, actorBox(b, b.r));
   for (const [id, x, y, z, , kind, stage] of shownHeads) {
     const at = { x, y, z, ...creatures.motion(id) };
     add('head:' + id, kind || 'head', at, actorBox(at, headRadius(kind, stage)));
@@ -1617,8 +1618,8 @@ function spotOf(id) {
   if (aimTargets.has(id)) return aimTargets.get(id);
   const o = objects.find((x) => x.id === id);
   if (o) {
-    if (seat < 0 && o.item === 'shoot') {
-      const gun = droneGunFocus(o);
+    if ((seat < 0 || room === STAGE) && o.item === 'shoot') {
+      const gun = gunFocus(o);
       return gun ? boxMiddle(gun.box) : null;
     }
     const it = snapshot?.items?.find((x) => x.id === id);
@@ -1797,7 +1798,7 @@ function approach(id) {
   if (o) {
     const at = spotOf(id), boxes = o.item ? [] : objectBoxes([o], (snapshot?.tick || 0) / HZ);
     if (!at) return null;
-    const box = droneGunFocus(o)?.box || boxes.reduce((w, q) => (w ? { xMin: Math.min(w.xMin, q.xMin), xMax: Math.max(w.xMax, q.xMax), yMin: Math.min(w.yMin, q.yMin), yMax: Math.max(w.yMax, q.yMax), zMin: Math.min(w.zMin, q.zMin), zMax: Math.max(w.zMax, q.zMax) } : { ...q }), null)
+    const box = gunFocus(o)?.box || boxes.reduce((w, q) => (w ? { xMin: Math.min(w.xMin, q.xMin), xMax: Math.max(w.xMax, q.xMax), yMin: Math.min(w.yMin, q.yMin), yMax: Math.max(w.yMax, q.yMax), zMin: Math.min(w.zMin, q.zMin), zMax: Math.max(w.zMax, q.zMax) } : { ...q }), null)
       || { xMin: at.x - 0.6, xMax: at.x + 0.6, yMin: at.y - 1, yMax: at.y + 0.2, zMin: at.z - 0.6, zMax: at.z + 0.6 };
     to = boxStandoff(box, freecam, airFrom(boxMiddle(box), bearingFrom(box, freecam), 60, id));
   }
@@ -2203,7 +2204,8 @@ const agentSurface = createAgentSurface({
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
     return {
       room, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: ws?.readyState === WebSocket.OPEN && !!snapshot,
-      seat, player, eye: seat < 0 ? freecam : null, yaw, pitch,
+      seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
+      holding: seat >= 0 ? snapshot?.items?.find(item => item.holder === seat)?.id : null,
       name: me ? named(me) : null, handle: me?.handle || null,
       people: (snapshot?.players || []).flatMap((p, i) => {
         if (!p || i === seat) return [];
@@ -2212,7 +2214,7 @@ const agentSurface = createAgentSurface({
       }),
       objects: objects.filter((o) => Number.isFinite(o.x)).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
-        return { id: o.id, x: it ? it.x : o.x, z: it ? it.z : o.z, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
+        return { id: o.id, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
@@ -2904,6 +2906,7 @@ function connect(adopt = null) {
       if (currentDecals && event.type === 'wave') waveScore = event;
       if (event.type === 'safety' && event.seat === seat) safetyClick(performance.now());
       if (event.type === 'launch') sfx.launch();
+      if (event.type === 'balloonpop') sfx.balloonPop(event.at);
       // 💥 (A drone's own burst is heard as one, below: its blast is not heard twice.)
       if (event.type === 'blast' && !data.events.some((o) => o.type === 'downed' && o.at && event.at && Math.hypot(o.at.x - event.at.x, o.at.y - event.at.y, o.at.z - event.at.z) < 0.5)) sfx.blast();
       if (event.type === 'downed' && event.at) {
@@ -2931,7 +2934,11 @@ function connect(adopt = null) {
       if (event.type === 'shot' && event.seat === seat && seat >= 0) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
       if (event.type === 'shot' && event.seat === seat) ownShotAt = performance.now(); // 🔥 (when this body's gun last went off, by the room: its cooling starts there)
       if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, beam: event.beam, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
-      if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null, event.seat === seat ? shotDynamics() : null, !!event.beam);
+      if (event.type === 'shot') {
+        const at = event.seat !== seat ? event.at : null, dynamics = event.seat === seat ? shotDynamics() : null;
+        if (event.rack && !event.beam) sfx.rackShot(event.arp, !!event.scatter, at, dynamics);
+        else sfx.shot(event.arp, !!event.scatter, at, dynamics, !!event.beam);
+      }
       if (event.type === 'bitewarn' && event.seat === seat) {
         sfx.voice(420, 0.11, { place: event.at, type: 'triangle', slide: 1.8, volume: 0.085 });
       }
@@ -3328,7 +3335,7 @@ function railTarget() {
   if (lockOn) return lockOn.aimTarget ? aimTargets.get(lockOn.id) : null;
   let best = null, distance = Infinity;
   for (const target of aimTargets.values()) {
-    if (!target.id.startsWith('head:') && !target.id.startsWith('zombie:')) continue;
+    if (!target.id.startsWith('head:') && !target.id.startsWith('zombie:') && !target.id.startsWith('balloon:')) continue;
     const d = Math.hypot(target.x - player.x, target.y - player.y, target.z - player.z);
     const score = target.id === railFocus ? d * 0.75 : d;
     if (score < distance) { best = target; distance = score; }
@@ -3383,8 +3390,19 @@ function tapOrder(x, y, now) {
     tapWalk = { x: b[1], z: b[3], y: b[2] - eyeHeight(), grab: true, board: b[0], until: now + 15000, last: { x: player.x, z: player.z }, stuckAt: now };
     inputAt = now; return;
   }
-  const gun = goalGun(), feet = player.y - eyeHeight();
-  if (gun && near(gun) > 0.985) tapWalk = { x: gun.x, z: gun.z, y: gun.y - 0.6, grab: true };
+  let gun = goalGun();
+  if (room === STAGE) {
+    gun = null;
+    let closest = 0.985;
+    for (const it of snapshot?.items || []) {
+      if (it.kind !== 'shoot' || it.holder >= 0 || it.y < -0.1 || it.grabber != null) continue;
+      const point = { x: it.x, y: it.y + 0.16, z: it.z };
+      const cosine = near(point);
+      if (cosine > closest) { closest = cosine; gun = point; }
+    }
+  }
+  const feet = player.y - eyeHeight();
+  if (gun && near(gun) > 0.985) tapWalk = { x: gun.x, z: gun.z, y: feet, grab: true };
   else if (ray.y < -0.03) {
     const t = Math.min(40, (feet - from.y) / ray.y);
     tapWalk = { x: from.x + ray.x * t, z: from.z + ray.z * t, y: feet, grab: false };
@@ -4092,7 +4110,7 @@ document.addEventListener('keydown', (e) => {
     else if (dock || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
     else if (focusObject && faceOf(focusObject.id)) pressLock();
-    else { firingKeys.add(e.code); useQueued = true; }
+    else { if (holding()) firingKeys.add(e.code); useQueued = true; }
   }
   if (seat >= 0 && e.code === 'KeyQ' && !e.repeat) dropQueued = true;
   // 🛵 B: on or off your cabin bike (bike.mjs). Space lifts it, shift lets it sink.
@@ -4183,9 +4201,9 @@ document.addEventListener('mousedown', (e) => {
     panels.press();
     return;
   }
-  if (seat >= 0 && locked() && e.button === 0 && holding()) {
+  if (seat >= 0 && locked() && e.button === 0 && (holding() || room === STAGE)) {
     e.preventDefault();
-    mouseFiring = true;
+    mouseFiring = !!holding();
     useQueued = true;
     return;
   }
@@ -4836,7 +4854,9 @@ function replaySounds(again) {
   while (replayHeard.index < replayHeard.events.length && replayHeard.events[replayHeard.index].tick <= again) {
     const e = replayHeard.events[replayHeard.index++];
     dealt.push(e);
-    if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, view.wristSpeaker(), null, !!e.beam);
+    if (e.type === 'shot' && e.rack && !e.beam) sfx.rackShot(e.arp, !!e.scatter, view.wristSpeaker());
+    else if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, view.wristSpeaker(), null, !!e.beam);
+    else if (e.type === 'balloonpop') sfx.balloonPop(view.wristSpeaker());
     else if (e.type === 'hit') sfx.hit(e.seat === seat);
     else if (e.type === 'frag') sfx.frag(e.attacker === seat);
     else if (e.type === 'headshot') sfx.headshot();
@@ -5143,7 +5163,7 @@ function applyPrediction() {
     }
   }
   pending = result.pending;
-  player = predictsMovement(data.phase) ? streetStop(result.player) : { ...own };
+  player = predictsMovement(data.phase) && !own.balloon ? streetStop(result.player) : { ...own };
   presentation.correct(player, (changedLife && !held?.walk) || resetPrediction);
   resetPrediction = false;
   // 👀 A body set down where it was left looks where it was looking (the eye is this page's own; the server's word on facing is for a body it has put somewhere new).
@@ -5606,6 +5626,7 @@ function step(now, xr) {
   } else { screamStep = -1; sfx.fallScream(null); }
   sfx.otherFalls(sheetOpen && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
+  if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const safety = gunHeld && !emptyGun && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
@@ -5616,12 +5637,17 @@ function step(now, xr) {
     useQueued = mouseFiring = false;
     if (rt > TRIGGER_RESET) safetyHeld = true;
   }
-  if (gunHeld && controller.id && !screenHasControls) {
-    if (trigger(rtState, rt).fired && !safetyHeld) { if (!safety) rtFiredAt = now; if (!typing() && !radial.open && !chalkMode) useQueued = true; }
+  const canReach = room === STAGE && seat >= 0 && !holding() && player?.alive && !player.bike;
+  if ((gunHeld || canReach) && controller.id && !screenHasControls) {
+    if (trigger(rtState, rt).fired && !safetyHeld && !typing() && !radial.open && !chalkMode) {
+      useQueued = true;
+      if (canReach) safetyHeld = true;
+      else if (!safety) rtFiredAt = now;
+    }
     rtArmed = !rtState.down;
     rtCurve.push(rt); if (rtCurve.length > 64) rtCurve.shift();
     // 🔊 The squeeze is heard: a thin tone that climbs with the pressure, tight as the break comes, and gone as the trigger is let back.
-    sfx.squeeze(safety ? 0 : rt, TRIGGER_BREAK, rtArmed);
+    sfx.squeeze(!gunHeld || safety ? 0 : rt, TRIGGER_BREAK, rtArmed);
   } else { rtState.down = screenHasControls && rt > TRIGGER_RESET; rtArmed = !rtState.down; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
   if (gamepad.use && !screenHasControls && seat >= 0 && !typing() && !radial.open && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
@@ -6067,7 +6093,7 @@ function step(now, xr) {
       presentation.step(held);
       continue;
     }
-    if (predictsMovement(snapshot.phase)) {
+    if (predictsMovement(snapshot.phase) && !player.balloon) {
       const before = player;
       const worldTick = snapshot.tick + pending.length;
       const obstacles = solids(), fixed = fixedBoxes();
@@ -6167,9 +6193,9 @@ function step(now, xr) {
     }
     const actorHit = aimedActor(origin, dir, nearest);
     if (actorHit) { nearest = actorHit.distance; focusObject = actorHit.target; }
-    if (seat < 0) {
+    if (seat < 0 || room === STAGE) {
       for (const object of objects) {
-        const gun = droneGunFocus(object);
+        const gun = gunFocus(object);
         if (!gun) continue;
         const distance = rayBox(origin, dir, gun.box, nearest);
         if (distance < nearest) { nearest = distance; focusObject = gun; }
@@ -6266,7 +6292,7 @@ function step(now, xr) {
       else if (screen) focusObject = screenFocus(screen);
       else if (lockOn) {
         const object = objects.find(o => o.id === id);
-        focusObject = aimTargets.get(id) || droneGunFocus(object) || object || farThings.get(id) || null;
+        focusObject = aimTargets.get(id) || gunFocus(object) || object || farThings.get(id) || null;
       }
       else {
         const w = walls.find((x) => `wall:${x.code}` === id);
@@ -6554,6 +6580,7 @@ function step(now, xr) {
       : signingIn() ? { text: authState === 'slow' ? 'still signing in: rax just restarted' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
       : asleep ? null
       : restartAt && now - restartAt < 20000 ? { text: now < restartAt ? 'new rax shipping' : 'rax is coming back', silent: true, whole: true, count: now < restartAt ? `${Math.ceil((restartAt - now) / 1000)}s` : '', sub: 'you will be right back', color: 0x7dff7a }
+      : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }
@@ -6619,6 +6646,7 @@ function step(now, xr) {
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
+    balloons: (then || snapshot)?.balloons,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
     bullets: then ? (then.bullets || []).map((b) => { const t = (shown - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
       ...farShots.map((b) => { const t = Math.min(0.12, (simNow - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],

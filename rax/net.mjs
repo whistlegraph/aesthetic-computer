@@ -23,7 +23,7 @@ export function command(raw) {
     ...(raw.use === true && raw.repeatUse === true ? { repeatUse: true } : {}),
     ...(raw.use === true && raw.sight && ['x', 'y', 'z'].every(k => Number.isFinite(raw.sight[k]) && Math.abs(raw.sight[k]) < 1e7)
       ? { sight: { x: raw.sight.x, y: raw.sight.y, z: raw.sight.z } } : {}),
-    ...(raw.use === true && typeof raw.lock === 'string' && /^(head|bot|eye|zombie):[a-zA-Z0-9-]{1,32}$/.test(raw.lock) ? { lock: raw.lock } : {}),
+    ...(raw.use === true && typeof raw.lock === 'string' && /^(head|bot|eye|zombie|balloon):[a-zA-Z0-9-]{1,32}$/.test(raw.lock) ? { lock: raw.lock } : {}),
     drop: raw.drop === true,
     duck: raw.duck === true,
     ...(raw.sit === true ? { sit: true } : {}),

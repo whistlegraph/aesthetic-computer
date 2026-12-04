@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, CLIP } from '../match.mjs';
-import { HZ, WORLD, along, direction, slabOf, muzzleOf, muzzleAt, surfaceHit, spawn } from '../world.mjs';
+import { HZ, WORLD, STAGE_HALF, along, direction, slabOf, muzzleOf, muzzleAt, surfaceHit, spawn } from '../world.mjs';
 import { cube, shotContact, shotDirection, shotPixel } from '../hitboxes.mjs';
 import { Rounds, ROUND_SPEED } from '../rounds.mjs';
 import { Projector } from '../project.mjs';
+import { BalloonDispenser } from '../balloons.mjs';
 import { rackFor } from '../armory.mjs';
 
 // One body alone in a room (waiting), holding a gun: house or its own.
@@ -196,19 +197,55 @@ test('an empty gun bursts at its first wall and a saved empty throw stays spent'
   assert.deepEqual(m.broken, [it.id]);
 });
 
-test('the center shaft opens with one rising gun and releases it only after the lift', () => {
+test('the rack displays four independent choices, reserves an aimed reach and requires a fresh use to fire', () => {
+  const m = new Match(), seat = m.join(), other = m.join();
+  m.half = STAGE_HALF;
+  m.setWalls([slabOf(STAGE_HALF)]);
+  m.balloons = new BalloonDispenser();
+  const guns = rackFor('origin');
+  const smg = guns.find(it => it.auto);
+  m.setObjects(guns);
+  for (const s of m.seats.filter(Boolean)) Object.assign(s.player, { x: smg.x, z: -10, yaw: 0, pitch: -18 });
+  const items = m.snapshot().items;
+  assert.equal(new Set(items.map(it => it.x)).size, 4);
+  assert.ok(items.every(it => it.y > .8 && it.holder === -1));
+  m.useItem(m.seats[seat], { use: true });
+  m.useItem(m.seats[other], { use: true });
+  for (let i = 0; i < 12; i++) m.step();
+  const grasp = m.snapshot().items.find(it => it.id === smg.id);
+  assert.equal(grasp.grabber, seat);
+  assert.equal(grasp.holder, -1);
+  assert.ok(grasp.reach > 0 && grasp.reach < 1);
+  for (let i = 0; i < 15; i++) m.step();
+  assert.equal(m.held(seat)?.id, smg.id);
+  assert.equal(m.events.filter(e => e.type === 'pickup' && e.item === smg.id).length, 1);
+  assert.equal(m.gunSafe, false);
+  m.useItem(m.seats[seat], { use: true, repeatUse: true });
+  assert.equal(m.events.filter(e => e.type === 'shot').length, 0);
+  m.useItem(m.seats[seat], { use: true });
+  assert.equal(m.events.filter(e => e.type === 'shot').length, 1);
+});
+
+test('walking over a gun reaches quickly and losing the reach releases its reservation', () => {
   const m = new Match(), seat = m.join();
-  Object.assign(m.seats[seat].player, { x: 0, z: 0 });
+  m.half = STAGE_HALF;
+  m.setWalls([slabOf(STAGE_HALF)]);
+  m.balloons = new BalloonDispenser();
   m.setObjects(rackFor('origin'));
-  const active = () => m.snapshot().items.filter(it => it.rack != null);
-  assert.equal(active().length, 1);
-  assert.equal(active()[0].y, -1);
-  for (let n = 0; n < HZ * .4; n++) m.step();
-  assert.ok(active()[0].y > -1 && active()[0].y < 0);
+  const p = m.seats[seat].player;
+  const gun = m.items.get('house-smg-stage');
+  Object.assign(p, { x: gun.x, z: -10, yaw: 0, pitch: -18 });
+  m.useItem(m.seats[seat], { use: true });
+  p.z = -13;
+  m.step();
+  assert.equal(gun.grab, undefined);
+  Object.assign(m.seats[seat].player, { x: gun.x, z: gun.z });
+  m.step();
+  for (let i = 0; i < 4; i++) m.step();
   assert.equal(m.held(seat), null);
-  for (let n = 0; n < HZ * .5; n++) m.step();
-  assert.ok(m.held(seat));
-  assert.equal(active().length, 0);
+  assert.equal(m.snapshot().items.find(it => it.id === gun.id).reach, .5);
+  for (let i = 0; i < 4; i++) m.step();
+  assert.equal(m.held(seat)?.id, gun.id);
 });
 
 test('chase sight and local round agree with a Match shot across the continuous zoom range', () => {
@@ -303,6 +340,20 @@ test('a dragged sight steers the predicted and room rounds independently of walk
     assert.ok(Math.abs(speed - ROUND_SPEED * (sight[axis] - origin[axis]) / distance) < 1e-8);
     assert.equal(rounds.mine[0]['v' + axis], speed);
   }
+});
+
+test('the fourth rack pickup pops a balloon immediately and stops its pulse there', () => {
+  const m = new Match();
+  m.half = STAGE_HALF;
+  m.setWalls([slabOf(STAGE_HALF)]);
+  m.balloons = new BalloonDispenser();
+  for (let i = 0; i < HZ; i++) m.step();
+  const b = m.balloons.balls[0];
+  const start = { x: b.x, y: b.y, z: b.z - 3 };
+  const end = m.railShot(start, { x: 0, y: 0, z: 1 }, 0);
+  assert.ok(Math.abs(end.z - (b.z - b.r)) < 1e-6);
+  assert.equal(m.balloons.balls.length, 0);
+  assert.ok(m.events.some(e => e.type === 'balloonpop' && e.balloon === b.id));
 });
 
 test('railgun pulses hit immediately and stop at cover, with one charge per cooldown', () => {

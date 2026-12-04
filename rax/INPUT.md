@@ -71,7 +71,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Auto-lock on and locked on to a screen: tap goes in. Hold: lock on to the nearest enemy. |
 | LT | 6 | lt | analog | Hold to aim. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | Use the item in hand. Fire a gun. |
+| RT | 7 | rt | analog | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomRelease | release | First person: latch the sprint. Third person: step the camera distance. |
@@ -91,6 +91,10 @@ Chords:
 - Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none of them is its own hold (B's remove, X's drag, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
 - L3 held + right stick, in third person, moves the camera in and out and around the body.
+
+On the balloon stage, squeeze RT, click the left mouse button, or press E or F. The hand reaches up to 2.4 m and grasps the gun after 0.45 s.
+
+Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fire.
 
 ### Movement tricks
 
@@ -123,6 +127,7 @@ Chords:
 | --- | --- |
 | Drone | LB and RB roll. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. Roll accelerates while held and coasts on release. X locks on, including to a loose or carried gun. B releases a lock, or goes home. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
+| Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Crouch on the crown to hang underneath again. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
 | wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
@@ -144,7 +149,7 @@ Chords:
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
-| Left mouse button | press, hold | Use the item in hand. Fire a gun. An SMG repeats. |
+| Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. |
 | Free mouse crosshair | drag | Aim at a spot on screen. Double-click the crosshair to face that spot and resume mouse-look. |
 | Right mouse button | hold | Close the lens. |
 | Z | hold | Close the lens. |
@@ -158,18 +163,19 @@ Chords:
 | G | press | Open the build prompt while standing with the gun put away. |
 | M, Mac | hold | Push to talk. While M is held, the AC Mac app recognizes speech and shows the words in a bubble above your avatar. |
 | C | hold | Draw chalk. |
-| R | hold | Open the wrist on Front. Release before 520 ms to cancel. Shift + R plays the last game. |
+| R | hold | Open the wrist radio. Release before 520 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Get on or off the bike. |
 | T, Enter | press | T opens chat. In play, Enter fires the equipped gun (hold for automatic fire). Otherwise Enter presses the aimed panel, asks for a floor in the lift, or opens chat. |
-| Tab, `$` | press | Tab toggles the wrist on Front. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
+| Tab, `$` | press | Tab toggles the wrist radio. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | Backquote | press | Toggle the debug layer. |
 | Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | During play the first press gives the mouse the touch controls. Select `use [wasd]` at bottom right to restore mouse look and expand the keymap, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
 
+- On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Shift or Left Ctrl lowers you from the crown.
 - Acquiring a target with Caps Lock MUST NOT fire. Only a use press repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.

@@ -12,7 +12,7 @@ const box = ({ xMin, xMax, yMin, yMax, zMin, zMax }) => ({ xMin, xMax, yMin, yMa
 const stage = () => {
   const m = new Match(), seat = m.join();
   m.waves = true; m.random = () => 0.25;
-  m.setObjects(rackFor('origin'));
+  m.setObjects([{ ...rackFor('origin')[0], x: 0, z: 0, shelf: 0 }]);
   Object.assign(m.seats[seat].player, { x: 0, z: 0 });
   return { m, seat };
 };

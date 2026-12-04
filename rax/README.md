@@ -4,18 +4,19 @@ Aesthetic Computer's shared world, developed in `rax/`.
 The [park and pod geography](GEOGRAPHY.md) separates personal pod identities from
 their park placements. Walk the public paths and enter tagged pods. Pod interiors are public to visit and only
 their owners can arrange them.
-Move through the arena with empty hands and ask Aesel to build or revise objects.
-The original rocket match simulation remains underneath. The scoreboard is hidden.
+On the origin roof, choose a pistol, SMG, shotgun or railgun from the south rack. Squeeze
+RT or press E to reach for it. Walk across its slot for a quick grab. Across the
+roof, a dispenser inflates balloons and scissors cut them loose. Shoot one to
+pop it, or jump onto its string to climb and drift with the wind.
 
 ```sh
 npm run rax
 ```
 
-Open http://127.0.0.1:8787 in two browser windows. You enter the lobby directly;
-click the arena to capture the mouse. One player can move and build while waiting.
-The second player starts the match where both stand: an arrival or a departure
-never moves or stops anyone. Death respawns after one second; a finished match
-resets after five, with a three-second countdown. Additional connections spectate with a free camera.
+Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
+stage guide, controls, agent examples and the retired flying-head scheme.
+The server also serves the guide at `/manual.json`. At the AC prompt, type
+`raxdocs` for the guide alongside the live map and tape archive.
 
 For bunny-hop practice, start a standalone server with `RAX_DEBUG_CLOCK=1 npm run rax`.
 Press Tab on foot, choose **time** on the wrist, then select 1×, ½×, ¼×, or ⅛×.
@@ -28,7 +29,7 @@ The landing ring and signed crosshair readout show the projected horizontal spee
 Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera look, frame timing, and network latency use real time.
 
 On Mac, entering Rax shows an eight-bar mic meter above your avatar or drone portrait and requests the default
-system input. Allow microphone access to see live levels. **M** turns the meter input off or on.
+system input. Allow microphone access to see live levels. Hold **M** in the Mac app to transcribe speech into a bubble above your avatar.
 Leaving the world or hiding the page releases the mic.
 
 Every binding and every number that defines the feel is laid down in
@@ -38,7 +39,7 @@ WASD moves at full speed. Hold either Shift to crouch and release it to stand. T
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. Caps Lock tracks the aimed target until switched off. F or E
 enters a screen or uses the item in hand. Q drops, X paints the floor, G opens
-the build prompt, T or Enter opens chat, Tab opens the wrist on Front, $ opens build history, V switches
+the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, V switches
 first/third person. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
 the pointer, and the arrow keys turn and tilt. The controls legend for the hand in use (keys,
@@ -70,7 +71,7 @@ resets at 0.30. X paints floor squares; with an item in hand, X held (0.45 s) dr
 does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, d-pad up/down selects a floor; anywhere else it does
 nothing bare, and with View held it changes the picture's density. View tapped fills the screen.
 Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
-camera's distance. Hold Start and Select (View) together for 600 ms to toggle debug; R3 alone does nothing. Tap LB on foot to raise or lower your left wrist. Typing on
+camera's distance. Hold L3 and R3 together for 600 ms to toggle debug; R3 alone does nothing. Tap LB on foot to raise or lower your left wrist. Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.
 
 A signed-in drone can take its handle’s body from another room with L3, P, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
@@ -259,19 +260,25 @@ until it has keyboard focus, then it shows. The same is `window.rax`:
 ```js
 rax.state()            // { room, place, you, nearby: [{ kind, name, id, distance, where, compass, x, z }], said }
 rax.describe()         // the same, in sentences
-await rax.walkTo('west')          // a side, a name, an id, or { x, z }
+await rax.walkTo('Pistol', { within: 1.2 })  // a name, an ID, or { x, z }
 rax.look({ yaw: 90 })             // degrees: 0 north (+z), 90 east (+x)
 await rax.move({ fwd: 1, seconds: 2 })
 rax.use(); rax.drop(); rax.jump(); rax.say('hello'); rax.elevator(3); rax.stop()
 ```
 
-An agent needs no screenshot and no extension: any browser automation that
-can run a line of page script, or press a button by its name, plays. It
-presses the client's own inputs, so the server sees an ordinary player.
-`node rax/test/agent-browser.mjs` plays a turn this way. Not yet in words:
-aiming and shooting, building, and the pieces on screens.
+A browser agent can read the mirror, press its named buttons or run the
+calls above in the game frame. On the stage, the nearby list includes the
+rack guns and balloons. Use `rax.look(id)` to aim and `rax.use()` for the
+pickup or shot. The client sends the same inputs to the server as a player.
+`node rax/test/agent-browser.mjs` exercises the text mirror and real movement.
 
 ## Checks
+
+Run `node --test rax/test/balloon-math.test.mjs rax/test/balloon-network.test.mjs`
+for wind, lift, rope constraints and shot contacts. The network test seats two
+WebSocket clients and joins a third after a pop. It compares their rope,
+passenger and replacement balloon snapshots at the same server tick.
+`node rax/test/rack-pickup-browser.mjs` exercises the controller pickup in Chromium.
 
 ```sh
 npm run test:rax
@@ -413,19 +420,24 @@ revise it. The first build is v0; revisions append v1, v2, etc. Players and spec
 completed objects and collide with the same geometry. A pending build does not
 pause the match. The small label under the aim identifies the object and owner.
 
-Run `npm run rax:studio` to connect a local world to the private remote Aesel
-Claude relay using the existing AC login. Open the rig with
-`RAX_URL='http://127.0.0.1:8787/?room=studio' npm run rax:rig`. Inference runs remotely; the
-bridge is a separate authenticated WebSocket client. This does not deploy the
-feature to the public rax service.
+Run `npm run rax:studio` to start a local world with Aesel builder workers.
+Open the studio address printed by the command. Each worker authenticates to
+the Rax builder WebSocket and submits requests to hosted Aesel inference with
+its AC login. Set `RAX_BUILDER_ROUTE=relay` to select the personal relay route
+if your account has access. Live generations consume model usage.
 
-For a remote builder process, run `npm run rax:builder` with `RAX_SERVER_URL`
+For a separate builder process, run `npm run rax:builder` with `RAX_SERVER_URL`
 (the WSS `/builder` endpoint), a shared server-only `RAX_BUILDER_TOKEN` of at
-least 32 characters, and the operator's existing AC relay login. The game
-server must use the same secret. Never put that secret in a client URL or page.
-The current private relay admits its configured AC owner; this is not a public
-multi-account Aesel service. Different game players can submit independent
-requests through the authorized builder, up to two concurrent jobs.
+least 32 characters and an AC login for the worker. The game server must use
+the same secret. Players submit requests through the game.
+
+The [Aesel terminal](../aesel/README.md) opens with `a`. Its conversation can
+help write a KidLisp sketch. Save the sketch on AC and enter its bare `$code`
+in the Rax build prompt to hang a screen in the room. To have Claude or another
+agent control a player, give it browser access to the game tab and its
+`window.rax` interface. The [agent surface](agent.mjs) and
+[AC-in MCP](../toolchain/mcp/acin-mcp.mjs) implement player input and agent
+presence respectively.
 
 On production, the builder runs on lith beside the server as
 `rax-builder.service` (installed by `lith/deploy.fish`). It reaches the server
@@ -453,7 +465,7 @@ memory. Maximum: 16 objects per room, 32 versions per object, 32 shapes and
 No prompts enter analytics.
 
 `node rax/test/prompt-browser.mjs` tests the UI and two-player protocol with a
-controlled builder. Add `--live` to exercise the remote relay and consume real
+controlled builder. Add `--live` to exercise hosted inference and consume real
 model usage. `npm run test:rax` checks ownership, persistence, geometry bounds,
 stair traversal, prediction and builder authorization.
 

@@ -1,0 +1,43 @@
+@font-face { font-family: Pixel; src: url("aesel/pixel.woff") format("woff"); font-display: swap; }
+:root { color-scheme: dark; --bg: #141720; --ink: #f1eaf2; --link: #e7bedf; }
+:root[data-daylight] { color-scheme: light; --ink: #241e2c; }
+* { box-sizing: border-box; }
+body { max-width: 46rem; margin: 0 auto; padding: 12px 16px 24px; background: var(--bg); color: var(--ink); font: 16px/1.4 Georgia, "Times New Roman", serif; }
+h1 { margin: 0; color: var(--link); font: normal clamp(44px, 8vw, 64px)/1 Pixel, monospace; }
+/* The rax mark (rax/rax-mark.mjs, inlined): a mark pixel is a pixel of the face. */
+h1 svg.rax-mark { display: inline; background: none; }
+:root[data-daylight] .rax-mark { --raxmark-shadow: #0003; }
+.x-axis { color: #ff3a3a; } .y-axis { color: #2fd02f; } .z-axis { color: #5b8cff; }
+p, figure { margin: 6px 0; }
+a, summary { color: var(--link); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+h2 { margin: 16px 0 6px; padding: 2px 7px; font-size: 17px; background: color-mix(in srgb, var(--link) 15%, var(--bg)); border-bottom: 1px solid var(--link); }
+code, input, output, kbd { font: .9em/1.4 ui-monospace, Menlo, monospace; }
+.spaces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.space img { display: block; width: 100%; height: auto; }
+.space svg { border-top: 2px solid var(--bg); }
+.space-title { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.space-title a { font-size: 14px; }
+.space h3 { font-size: 17px; margin: 0 0 3px; }
+svg { display: block; width: 100%; height: auto; background: #141720; }
+svg text { font-family: ui-monospace, Menlo, monospace; }
+figcaption, small, footer { font-size: 14px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 2px 4px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); }
+th { text-align: left; font-weight: normal; } td { text-align: right; font-variant-numeric: tabular-nums; }
+h3 { font-size: 15px; margin: 8px 0 2px; }
+#players thead th { font-weight: bold; text-align: right; }
+#players thead th:first-child { text-align: left; }
+#players tbody th { overflow-wrap: anywhere; }
+#players caption { text-align: left; margin: 6px 0 2px; }
+summary { cursor: pointer; text-decoration: underline; }
+details { margin: 8px 0; } details svg { max-width: 24rem; }
+input { width: 14ch; max-width: 100%; padding: 2px 4px; }
+nav { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 8px 0; }
+.bindings td { text-align: left; }
+.bindings th, .bindings td { vertical-align: top; padding: 5px; }
+.bindings thead th, .bindings tbody th { font-weight: bold; }
+#manual h3 { font-size: 16px; margin-top: 12px; }
+pre { overflow-x: auto; padding: .6em; background: color-mix(in srgb, var(--ink) 7%, var(--bg)); }
+footer { margin-top: 18px; }
+@media (max-width: 490px) { body { padding: 8px 10px 18px; } .spaces { grid-template-columns: 1fr; gap: 10px; } }

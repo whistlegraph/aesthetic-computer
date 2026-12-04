@@ -20,6 +20,31 @@ node pop/explosion/bin/explode.mjs --kg 5 --metres 30 --scene yard --name mine -
 
 WAVs and a JSON report of each set go to `out/`.
 
+## Steam piston farter
+
+`node pop/explosion/bin/explode.mjs --piston --play` plays one stroke, a
+three-stroke burst, and a long squeeze. Air builds behind the flap until
+it lifts, vents and slaps shut. The short hiss follows the escaping air.
+Use `--pressure` (0–1, default 0.78) for the push and `--flap` (0–1,
+default 0.4) for stiffness. The take is saved to `out/steam-piston-farter.wav`.
+
+`--rail` plays a short metallic pitch dive over the flap. `--rocket` holds a
+stream of air past it. Each voice pushes a spring-loaded slug of liquid. The
+slug can rebound at the end of its travel, and the flow entrains air pockets
+whose size sets their ringing pitch. `--wet` blends in that sound (0–1,
+default 0.7). `--viscosity` damps the movement and bubble ringing (0–1,
+default 0.6).
+
+The rail rings in a tunnel, the rocket in a hangar, and the piston in a
+workshop. Use `--room tunnel|hangar|workshop|dry` to move a voice. Each
+space has different reflection times, wall damping and stereo returns.
+The renderer leaves 6 dB of sample headroom using one gain for the whole
+take, including the tail.
+
+Add `--aftermath` for a lower shell resonance and a loose cover striking a
+tray. The impact lofts seven washers. Each one rings at its own pitch and
+excites the tray again on every bounce. Use `--tail pipes` for a swinging striker or `--tail grate` for a grate and dripping oil. Both add a descending boom and a stereo rasp that opens after the attack. Try `--rocket --aftermath --play`.
+
 ```js
 import { explosion } from "../../lib/explosion.mjs";
 const { L, R, onset, report } = explosion({ kg: 5, metres: 30, scene: "yard" });
