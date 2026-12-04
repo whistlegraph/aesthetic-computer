@@ -1,4 +1,3 @@
-import { symbolSquares } from './symbols.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 
 const codes = new Map();
@@ -142,7 +141,7 @@ export function towerMapRaster(screenW, screenH, pane, cssPerHudPixel, dpr, seat
 // `corner` (one player alone, 2026-12-03, @jeffrey: "perhaps it can be bottom left"): { margin, foot } in CSS pixels puts a smaller map in the pane's bottom left, `foot` over the bottom edge (clear of the name there), instead of across the top between the panes.
 export function towerMapSlice(screenW, screenH, pane, width, height, top, raster = towerMapRaster(screenW, screenH, pane, 1, 1, 1), corner = null) {
   const { pitch, dpr } = raster;
-  const side = Math.floor((corner ? Math.min(pane.width * 0.26, pane.height * 0.3) : Math.min(screenW * 0.52, screenH * 0.34)) * dpr / pitch);
+  const side = Math.floor((corner ? Math.min(pane.width * 0.19, pane.height * 0.22) : Math.min(screenW * 0.52, screenH * 0.34)) * dpr / pitch);
   const cell = pitch / dpr, size = side * cell;
   const left = corner ? Math.round((pane.left + corner.margin) * dpr) / dpr : Math.round((screenW * dpr - side * pitch) / 2) / dpr;
   top = Math.round((corner ? pane.top + pane.height - corner.foot - size : top) * dpr) / dpr;
@@ -165,8 +164,8 @@ export function drawTowerMap(slice, snapshot, half, seatColor, face, rect) {
     const t = Math.max(0, y + row * dy), b = Math.min(height, y + (row + h) * dy);
     if (r > l && b > t) rect(l, t, r - l, b - t, ink, z);
   };
-  const mid = Math.floor(slice.side / 2), radius = Math.max(1, Math.floor(slice.side * 0.375));
-  const approach = Math.max(0, mid - radius - 6);
+  const mid = Math.floor(slice.side / 2), radius = Math.max(1, Math.floor(slice.side * 0.4));
+  const approach = Math.max(0, mid - radius - 3); // (🔹 tighter, 2026-12-03, @jeffrey: "smaller / tighter … cuter tinier symbols")
   const point = (x, z) => {
     const distance = Math.hypot(x, z);
     // The playable roof gets most of the map. Incoming heads approach through the outer band.
@@ -197,26 +196,26 @@ export function drawTowerMap(slice, snapshot, half, seatColor, face, rect) {
     const held = it.holder >= 0 ? snapshot.players[it.holder] : null;
     const [px, py] = point(held?.x ?? it.x, held?.z ?? it.z);
     const symbol = it.rail ? 'railgun' : it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol';
-    const left = px + (held ? 4 : -4);
-    symbolSquares(symbol, 0xffcc63, (c, r, ink) => paint(left + c, py - 3 + r, 1, 1, ink, 0.000002));
+    // 🔹 A gun is a little gold pip (a railgun's cyan), beside whoever holds it.
+    paint(px + (held ? 3 : -1), py - (held ? 2 : 1), 2, symbol === 'railgun' ? 1 : 2, symbol === 'railgun' ? 0x41f8f9 : 0xffcc63, 0.000002);
   }
   for (const [, x,, z,, kind = 'head', stage = 0] of snapshot.heads || []) {
     const [px, py] = point(x, z), pixels = face(kind, stage);
-    if (!pixels) { paint(px - 2, py - 2, 4, 4, 0xff6769, 0.000001); continue; }
-    for (let r = 0; r < 10; r++) for (let c = 0; c < 10;) {
-      const start = c++, color = pixels[r * 10 + start];
-      while (c < 10 && pixels[r * 10 + c] === color) c++;
-      if (color >= 0) paint(px - 5 + start, py - 5 + r, c - start, 1, color, 0.000001);
+    if (!pixels) { paint(px - 1, py - 1, 3, 3, 0xff6769, 0.000001); continue; }
+    // 🔹 Each head its own face at half size: every other pixel of it, five by five.
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const color = pixels[(r * 2 + 1) * 10 + c * 2 + 1] ?? -1;
+      if (color >= 0) paint(px - 2 + c, py - 2 + r, 1, 1, color, 0.000001);
     }
   }
   for (const p of snapshot.players || []) {
     if (!p?.alive) continue;
     const [px, py] = point(p.x, p.z), yaw = (p.yaw || 0) * Math.PI / 180;
     const ink = seatColor(p.seat);
-    paint(px - 2, py - 3, 5, 5, 0x141926);
-    paint(px - 1, py - 2, 3, 3, ink, -0.000001);
-    paint(px - 1, py - 1, 3, 1, 0xfff0cf, -0.000002);
-    paint(px - 3, py + 2, 7, 2, ink, -0.000001);
-    paint(px + Math.round(5 * Math.sin(yaw)), py - Math.round(5 * Math.cos(yaw)), 2, 2, 0xffffff, -0.000001);
+    // 🔹 A body: a dot of its colour in a dark ring, and one white pixel ahead of it the way it faces.
+    paint(px - 2, py - 2, 5, 5, 0x141926);
+    paint(px - 1, py - 1, 3, 3, ink, -0.000001);
+    paint(px, py, 1, 1, 0xfff0cf, -0.000002);
+    paint(px + Math.round(3 * Math.sin(yaw)), py - Math.round(3 * Math.cos(yaw)), 1, 1, 0xffffff, -0.000003);
   }
 }
