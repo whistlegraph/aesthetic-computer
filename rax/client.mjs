@@ -2864,8 +2864,8 @@ function connect(adopt = null) {
       if (currentDecals && !Array.isArray(data.stains) && event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot' && event.seat === seat && seat >= 0) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
       if (event.type === 'shot' && event.seat === seat) ownShotAt = performance.now(); // 🔥 (when this body's gun last went off, by the room: its cooling starts there)
-      if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
-      if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null, event.seat === seat ? shotDynamics() : null);
+      if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, beam: event.beam, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
+      if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null, event.seat === seat ? shotDynamics() : null, !!event.beam);
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
@@ -3051,13 +3051,14 @@ function droneCard() {
   if (!target || (target.item !== 'shoot' && !target.code)) return null;
   const it = target.item === 'shoot' ? snapshot?.items?.find((i) => i.id === target.id) : null;
   return { scan: true, geometry: target.geometry, code: target.code,
-    kind: target.item !== 'shoot' ? 'none' : (it?.scatter || target.scatter) ? 'shotgun' : (it?.auto || target.auto) ? 'smg' : 'pistol' };
+    kind: target.item !== 'shoot' ? 'none' : (it?.rail || target.rail) ? 'railgun' : (it?.scatter || target.scatter) ? 'shotgun' : (it?.auto || target.auto) ? 'smg' : 'pistol' };
 }
 function heldKind() {
   return (seat >= 0 && snapshot?.items?.find((it) => it.holder === seat)?.kind) || null;
 }
 // 🔫 The held gun fires for as long as its trigger is held (an SMG: match.mjs `auto`).
 const heldAuto = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.auto;
+const heldRail = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.rail;
 const heldScatter = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.scatter; // 🔫 (a shotgun: slow to be ready again, match.mjs SCATTER_SECONDS)
 // 🔫 The held gun's barrel end (world.mjs muzzleOf), found once for each thing.
 let muzzleFor = null, muzzleKept = null;
@@ -3074,12 +3075,13 @@ function goalGun() {
 // 🔫 (Which gun it is, for its own mark: symbols.mjs pistol, smg, shotgun.)
 function goalGunKind() {
   const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10);
-  return it?.scatter ? 'shotgun' : it?.auto ? 'smg' : 'pistol';
+  return it?.rail ? 'railgun' : it?.scatter ? 'shotgun' : it?.auto ? 'smg' : 'pistol';
 }
 // (The gun by its own name: the $code it was made as, said as code is.)
 function goalGunCode() {
   const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10), o = it && objects.find((x) => x.id === it.id);
   // (Always by its code: the one lying loose, or else any gun the room has, as while the only one is away being loaded again.)
+  if (it?.rail && !o?.code) return 'railgun';
   const code = o?.code || objects.find((x) => x.item === 'shoot' && x.code)?.code;
   return code ? `$${code}` : 'gun';
 }
@@ -4720,7 +4722,7 @@ function replaySounds(again) {
   sfx.rate = Math.max(0.12, replayPass.rate);
   while (replayHeard.index < replayHeard.events.length && replayHeard.events[replayHeard.index].tick <= again) {
     const e = replayHeard.events[replayHeard.index++];
-    if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, view.wristSpeaker());
+    if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, view.wristSpeaker(), null, !!e.beam);
     else if (e.type === 'hit') sfx.hit(e.seat === seat);
     else if (e.type === 'frag') sfx.frag(e.attacker === seat);
     else if (e.type === 'headshot') sfx.headshot();
@@ -5906,7 +5908,7 @@ function step(now, xr) {
     }
     if (c.use && !emptyGun && player?.alive && gunHeld) {
       lastShotAt = performance.now();
-      rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
+      if (!heldRail()) rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
         heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight);
     }
     presentation.step(player);
@@ -6353,7 +6355,7 @@ function step(now, xr) {
       : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), beat: Math.max(0, Math.min(1, (tick - waveBeatTick) / HZ)), color: 0xffe066, tag: 'clock', reducedMotion: reducedMotion.matches, edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, bikes: snapshot?.bikes || [],
-    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldRail() ? 1200 : heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldRail() ? 'railgun' : heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: gunAmmo ?? null,

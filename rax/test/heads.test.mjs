@@ -17,11 +17,11 @@ function firstHead(match) {
   assert.ok(match.heads.length, 'a head has arrived');
 }
 
-test('the gun in the middle of the stage is the pistol, the SMG or the shotgun, one at a time, dealt again each time it comes back', () => {
-  const guns = rackFor('origin'), kind = (it) => (it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol');
-  assert.deepEqual(guns.map((g) => [g.x, g.z, g.item, kind(g)]), [[0, 0, 'shoot', 'pistol'], [0, 0, 'shoot', 'smg'], [0, 0, 'shoot', 'shotgun']]);
+test('the gun in the middle of the stage is one of four weapons, one at a time, dealt again each time it comes back', () => {
+  const guns = rackFor('origin'), kind = (it) => (it.rail ? 'railgun' : it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol');
+  assert.deepEqual(guns.map((g) => [g.x, g.z, g.item, kind(g)]), [[0, 0, 'shoot', 'pistol'], [0, 0, 'shoot', 'smg'], [0, 0, 'shoot', 'shotgun'], [0, 0, 'shoot', 'railgun']]);
   const out = (m) => [...m.items.values()].filter((it) => !it.awayUntil);
-  for (const [roll, first, next, then] of [[0.1, 'pistol', 0.5, 'smg'], [0.5, 'smg', 0.9, 'shotgun'], [0.9, 'shotgun', 0.1, 'pistol']]) {
+  for (const [roll, first, next, then] of [[0.1, 'pistol', 0.35, 'smg'], [0.35, 'smg', 0.6, 'shotgun'], [0.6, 'shotgun', 0.9, 'railgun'], [0.9, 'railgun', 0.1, 'pistol']]) {
     const m = new Match(), seat = m.join();
     m.random = () => roll; m.setObjects(guns);
     assert.deepEqual(out(m).map(kind), [first], 'one lies there');

@@ -1683,6 +1683,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const rocket = model(({ box }) =>
     box(0, 0, 0, 0.16, 0.16, 0.32, 0xffff00, INK, PAPER),
   );
+  const railBeam = model(({ box }) => box(0, 0, 0.5, 0.005, 0.005, 1, 0xb9ffff, 0x41f8f9, 0xffffff));
   const tracer = model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, 0xffffff, 0xffe066, 0xffffff));
   // Trail dots from bright to dim.
   const trailModels = [1, 0.75, 0.5, 0.32].map((k) => {
@@ -4881,6 +4882,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Rounds: carried forward from the last update by their velocity, with a
     // trail of where they have been (bends at every ricochet) fading behind.
     const live = new Set();
+    for (const f of shotFlashes) {
+      if (!f.beam || now - f.at > 140) continue;
+      const dx = f.beam.x - f.x, dy = f.beam.y - f.y, dz = f.beam.z - f.z;
+      const length = Math.hypot(dx, dy, dz);
+      if (length > 0.001) draw(railBeam, f.x, f.y, f.z, Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), length, 0, false);
+    }
     for (const b of bullets) {
       live.add(b.id);
       const t = b.flown ? 0 : Math.min(0.1, since); // (rounds.mjs has already flown it to now)
@@ -6942,7 +6949,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             rect(x + (2 + Math.floor((now % 1800)/1800*(width-4)))*unit,y-33*unit,0,unit,23*unit,0x6ae4c8);
           }
-          word(trigger.kind === 'smg' ? 'automatic' : trigger.kind === 'shotgun' ? 'scatter shot' : 'single shot', 35, PAPER);
+          word(trigger.kind === 'railgun' ? 'laser pulse' : trigger.kind === 'smg' ? 'automatic' : trigger.kind === 'shotgun' ? 'scatter shot' : 'single shot', 35, PAPER);
           word(g?.animated ? 'animated model' : 'static model', 44, 0xc0a4cf);
           const lines = g?.source?.split('\n').map(l => l.trim()).filter(l => l.startsWith('('));
           if (lines?.length) word(lines[Math.floor(now/2500)%lines.length], 54, 0x8dd3b4);
@@ -6964,6 +6971,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const rect = flip(worldRect);
         // (Every part over a hard shadow, a square down and across, as the screen's letters are: 2026-11-29, @jeffrey: "can the center gun graphic have sharp shadow". The shadows lie behind every part, so one part's shadow never falls on another.)
         const px = (cx, cy, w, h, c, z = 0.000002) => { if (c !== INK) rect(gx + (cx + 1) * unit, y + (cy - 1) * unit, 0.000006, w * unit, h * unit, INK); rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c); };
+        if (!codeSaid && kind === 'railgun') small('railgun', gx + 20 * unit, y + 30 * unit, 0, unit, 0x41f8f9);
         if (codeSaid) drawSpans({ rect, text }, [{ text: '$', color: 0x5fd0d6 }, { text: codeSaid.slice(1), color: 0x7dff7a }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (in the large letters: it is the thing's name)
         else if (kind !== 'pistol' && kind !== 'none') drawSpans({ rect, text }, [{ text: kind, color: 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
         if (kind === 'none') return;
@@ -6995,6 +7003,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           px(0, 15, 4, 1, dark); px(0, 11, 4, 1, dark); px(0, 11, 1, 5, dark); // the stock, folded
           px(14, 2, 8, 1, dark); px(21, 3, 1, 4, dark);
           muzzle = sx + cols + 7; muzzleY = 11;
+        } else if (kind === 'railgun') {
+          px(sx + cols + 2, 15, 9, 1, dark); px(sx + cols + 2, 11, 9, 1, dark);
+          px(sx + cols + 2, 13, 10, 1, 0x41f8f9);
+          px(sx + 5, 8, 21, 1, 0x41f8f9); px(8, 2, 5, 6, dark);
+          muzzle = sx + cols + 12; muzzleY = 12;
         } else if (kind === 'shotgun') {
           const wood = 0x966034, grain = 0x7a4c28, red = 0xe63c32;
           px(sx + cols + 2, 14, 9, 2, 0x8b90a0); px(sx + cols + 2, 11, 7, 2, 0x5a5f70); // the barrel, long, over its tube

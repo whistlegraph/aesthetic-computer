@@ -287,3 +287,33 @@ test('a dragged sight steers the predicted and room rounds independently of walk
     assert.equal(rounds.mine[0]['v' + axis], speed);
   }
 });
+
+test('railgun pulses hit immediately and stop at cover, with one charge per cooldown', () => {
+  const m = new Match(), seat = m.join(), s = m.seats[seat];
+  const gun = rackFor('origin').find(g => g.rail);
+  m.setObjects([gun]);
+  const held = m.items.get(gun.id);
+  held.holder = seat;
+  m.nearOpponent = true;
+  Object.assign(s.player, { x: 0, z: 0, yaw: 0, pitch: 0 });
+  const box = { xMin: -1, xMax: 1, yMin: 0, yMax: 3, zMin: 7, zMax: 8 };
+  m.targets = [{ id: 'target', box, total: 0 }];
+  const fire = () => m.useItem(s, { use: true, sight: { x: 0, y: 1.4, z: 7 } });
+  fire();
+  const shot = () => m.events.filter(e => e.type === 'shot').at(-1);
+  assert.equal(shot().seat, seat);
+  assert.ok(Math.abs(shot().beam.z - 7) < 1e-6);
+  assert.ok(m.targets[0].total > 0);
+  assert.equal(m.snapshot().items.find(i => i.id === gun.id).rail, 1);
+  assert.equal(held.ammo, 3);
+  fire();
+  assert.equal(held.ammo, 3);
+  const damage = m.targets[0].total;
+  m.setWalls([{ ...box, zMin: 3, zMax: 3.4 }]);
+  m.tick = held.ready;
+  fire();
+  assert.ok(Math.abs(shot().beam.z - 3) < 1e-6);
+  assert.equal(m.targets[0].total, damage);
+  assert.equal(held.ammo, 2);
+  assert.equal(m.bullets.length, 0);
+});

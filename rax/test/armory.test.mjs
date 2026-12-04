@@ -141,7 +141,7 @@ test('aimed down its sights, no house gun cuts into the middle of the view', asy
     return Math.hypot(ax + dx * t, ay + dy * t);
   };
   const guns = rackFor(STAGE);
-  assert.deepEqual(guns.map((g) => g.geometry.name).sort(), ['Pistol', 'SMG', 'Shotgun']);
+  assert.deepEqual(guns.map((g) => g.geometry.name).sort(), ['Pistol', 'Railgun', 'SMG', 'Shotgun']);
   for (const gun of guns) {
     assert.ok(gun.version >= 2);
     let ears = 0;

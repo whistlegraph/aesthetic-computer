@@ -1211,9 +1211,14 @@ export class Sfx {
   // (`at`: the muzzle, for a shot that is not this page's own: its blast is heard from there.)
   // (The report itself is the charge's, by smash-sfx.mjs `report`: the shock, the jet behind it, the hollow of the space and its slaps. Over it only a little of the old chip voice, so the three guns still have their own notes; they were the whole of the sound and the blast a tick under them, until 2026-11-29.)
   // (`dyn`: how this page's own trigger was pulled, { speed, press }: the report's attack, level and tail go by it. smash-sfx.mjs shot.)
-  shot(arp = null, scatter = false, at = null, dyn = null) {
+  shot(arp = null, scatter = false, at = null, dyn = null, rail = false) {
     this.duckEnvironment();
     const soft = dyn ? 0.45 + 0.55 * Math.max(0, Math.min(1, dyn.speed ?? 1)) : 1; // (the chip note over it is quieter for a slow pull too)
+    if (rail) {
+      this.voice(980, 0.18, { place: at, slide: 0.18, volume: 0.09 * soft, type: 'triangle' });
+      this.voice(1440, 0.12, { place: at, slide: 0.28, volume: 0.04 * soft, type: 'sine' });
+      return;
+    }
     if (scatter) {
       this.voice(120, 0.2, { place: at, slide: 0.3, volume: 0.02 * soft, type: 'square' });
       this.noise(0.16, { place: at, volume: 0.02, from: 2400, to: 200 });

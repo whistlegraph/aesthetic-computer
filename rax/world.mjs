@@ -218,7 +218,7 @@ export function cityBoxes(half = WORLD) {
 export const LAB = Object.freeze({ floor: -8.4, radius: STAGE_HALF - SHAFT_INSET, wall: 0.8, mouth: 0.45, pillars: 96, steps: 32, stairIn: STAGE_HALF + 0.1, stairOut: STAGE_HALF + 1.4, stairFrom: Math.PI - 0.5, stairRun: 0.64, apron: { x0: -7, x1: 7.8, z0: -16.6, z1: -12 } });
 // Where each of the floor's socket bays is: a row of bike-sized rectangles across the north half, facing the mouth. A bay with an
 // `owner` has that handle's own cabin bike parked in it (match.mjs parkLabBikes); the others are open to both builders.
-export const LAB_BAYS = Object.freeze([[-7.5, null], [-2.5, 'jeffrey'], [2.5, 'dreamdealer'], [7.5, null]].map(([x, owner], k) => Object.freeze({ k, x, z: 5.5, w: 3.2, d: 5, owner })));
+export const LAB_BAYS = Object.freeze([[-7.5, null], [-2.5, 'jeffrey'], [2.5, 'dreamdealer'], [7.5, 'oskie']].map(([x, owner], k) => Object.freeze({ k, x, z: 5.5, w: 3.2, d: 5, owner })));
 // 🤖 Who builds in the lab (2026-12-02, @jeffrey: "its for both of us"): what they build on a bay stays, while the rest of the origin stays shut.
 export const LAB_BUILDERS = Object.freeze(['jeffrey', 'dreamdealer']);
 export const labBuilder = (handle) => LAB_BUILDERS.includes(String(handle || '').toLowerCase());

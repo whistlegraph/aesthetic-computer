@@ -70,7 +70,7 @@ test('a lab builder in the lab gets past the shut origin to a bay; anyone else i
   assert.match(out.builderInLab || '', /Aesel is offline/, 'the builder, in the lab, is let through (to Aesel, which no test runs)');
   assert.match(out.builderOnRoof || '', /building is off/, 'on the roof the origin is still shut, to the builder too');
   assert.match(out.visitorInLab || '', /building is off/, 'someone else in the lab is refused');
-  assert.deepEqual(out.bikes, [['bike-@jeffrey', 'jeffrey', -5.7], ['bike-@dreamdealer', 'dreamdealer', -5.7]]);
+  assert.deepEqual(out.bikes, [['bike-@jeffrey', 'jeffrey', -5.7], ['bike-@dreamdealer', 'dreamdealer', -5.7], ['bike-@oskie', 'oskie', -5.7]]);
   assert.deepEqual(out.mayBoard, [true, false], "only @dreamdealer gets in to @dreamdealer's bike");
 });
 

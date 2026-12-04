@@ -87,8 +87,25 @@ const SHOTGUN = `; Shotgun
   (ink 240 200 90)
   (slab -.006 .41 .70 .006 .445 .73))`;
 
-// (The three programs as they are written here, for whoever publishes them: each is in AC's KidLisp store under its own $code.)
-export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN };
+const RAILGUN = `; Railgun
+(ink 48 52 72)
+(slab -.04 0 -.16 .04 .29 -.06)
+(slab -.055 .26 -.28 .055 .40 .22)
+(ink 86 94 122)
+(slab -.062 .30 .17 -.024 .38 .72)
+(slab .024 .30 .17 .062 .38 .72)
+(ink 65 248 249)
+(slab -.023 .325 .20 .023 .355 .73)
+(slab -.056 .32 -.20 .056 .35 .12)
+(ink 86 94 122)
+(slab -.044 .40 -.20 -.021 .48 -.14)
+(slab .021 .40 -.20 .044 .48 -.14)
+(ink 65 248 249)
+(slab -.007 .38 .65 .007 .42 .68)`;
+let railGeometry;
+
+// Authored KidLisp sources for the house rack.
+export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN, railgun: RAILGUN };
 let geometry = null, burst = null, pump = null;
 const shotgun = () => (pump ||= sourceGeometry({ name: 'Shotgun', source: fitItemSource(SHOTGUN) }));
 const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
@@ -160,6 +177,8 @@ export function rackFor(room, stageSlots = [0]) {
     version: 3, code: '754', geometry: smg(), first: '$754' }); // (published as @jeffrey's $lxy, 2026-11-28; with sights it is $754, a version of it, 2026-11-29)
   const scatter = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', scatter: true, effect: null, house: true,
     version: 3, code: 'wvj', geometry: shotgun(), first: '$wvj' }); // (published as @jeffrey's $2mk, 2026-11-28; with sights it is $wvj, a version of it, 2026-11-29)
+  const railgun = (s) => ({ ...s, owner: HOUSE, item: 'shoot', rail: true, effect: null, house: true,
+    version: 2, code: null, first: 'Railgun', geometry: railGeometry ||= sourceGeometry({ name: 'Railgun', source: fitItemSource(RAILGUN) }) });
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
     target: true, effect: null, house: true, version: 0, code: null, geometry, first });
   if (room === RACK_ROOM) return [gun(LOBBY[0]), auto(LOBBY[1]), scatter(LOBBY[2]), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
@@ -171,7 +190,7 @@ export function rackFor(room, stageSlots = [0]) {
       const angle = slot * Math.PI * (3 - Math.sqrt(5)), r = 1.6 * Math.sqrt(slot);
       const at = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
       const suffix = slot ? '-' + slot : '';
-      const variants = [gun({ ...at, id: 'house-gun-stage' + suffix }), auto({ ...at, id: 'house-smg-stage' + suffix }), scatter({ ...at, id: 'house-shotgun-stage' + suffix })];
+      const variants = [gun({ ...at, id: 'house-gun-stage' + suffix }), auto({ ...at, id: 'house-smg-stage' + suffix }), scatter({ ...at, id: 'house-shotgun-stage' + suffix }), railgun({ ...at, id: 'house-railgun-stage' + suffix })];
       return variants.map(o => ({ ...o, stageSlot: slot, twin: variants.filter(t => t !== o).map(t => t.id) }));
     });
   }
