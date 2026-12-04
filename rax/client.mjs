@@ -2332,7 +2332,7 @@ function warmUp(to) {
       entry.ready = true;
       let token;
       try { token = localStorage.getItem('rax-owner'); } catch {}
-      if (token) entry.socket.send(JSON.stringify({ type: 'identity', token, ...(ff1Player && { surface: 'ff1' }) }));
+      if (token) entry.socket.send(JSON.stringify({ type: 'identity', token, ...(ff1Player && { surface: 'ff1', where: secondPlayer ? 'pad' : window.top !== window ? 'framed' : 'top' }) }));
       if (accountExpected()) void accountToken().then((accessToken) => {
         if (accessToken && warm.get(to) === entry && entry.socket.readyState === WebSocket.OPEN) entry.socket.send(JSON.stringify({ type: 'account', accessToken }));
       });
@@ -2507,7 +2507,7 @@ function connect(adopt = null) {
       try {
         token = localStorage.getItem('rax-owner');
       } catch {}
-      send({ type: 'identity', token, ...(ff1Player && { surface: 'ff1' }) });
+      send({ type: 'identity', token, ...(ff1Player && { surface: 'ff1', where: secondPlayer ? 'pad' : window.top !== window ? 'framed' : 'top' }) });
       void (async () => {
         let accessToken = await (account || accountToken());
         // Signed in here but no token yet (a slow link times the sign-in out):

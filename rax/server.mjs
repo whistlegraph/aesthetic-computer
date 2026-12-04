@@ -888,7 +888,7 @@ export function createRaxServer({
         }
       if (path === '/people') {
         const ff1Sessions = [...connections].filter(m => m.ff1 && m.ready && m.welcomed && m.droneName)
-          .map(m => ({ drone: m.droneName, handle: m.handle, room: m.room.key }));
+          .map(m => ({ drone: m.droneName, handle: m.handle, room: m.room.key, where: m.ff1Where || null }));
         res
           .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' })
           .end(JSON.stringify({ ...peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names }), ff1Sessions }));
@@ -1960,6 +1960,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'identity' && !owner && !identifying) {
         identifying = true;
         member.ff1 = data.surface === 'ff1';
+        member.ff1Where = typeof data.where === 'string' ? data.where.slice(0, 16) : null; // (🔎 which of an FF1's pages: its top one, a second pad's, or framed)
         member.linkId ||= randomUUID();
         worldIdentity(ws, data.token)
           .then((identity) => {
