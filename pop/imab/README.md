@@ -9,6 +9,40 @@ Built bottom-up from AC instruments (marimba modal synth, perc synth,
 the clubber360 floor recipes) — never generated wholesale. Vocals ship
 aesthetivoxed, never raw.
 
+## Hitbaker single
+
+Render the word-by-word vocal with `node pop/imab/bin/hitbaker.mjs --word-comp`.
+It selects whole words from Jeffrey’s six registered performances using the
+word boundaries, measured notes and fit to the paired rhythm. The original
+isolated word WAVs and their source timestamps are in
+`~/.cache/ac/imab/word-comp/Jeffrey word samples/`.
+
+Render the paired phrasing with `node pop/imab/bin/hitbaker.mjs --paired`.
+“I’m / a” and “flap / -ping” share one two-note rhythm. Each syllable
+lasts 1¾ beats and releases for ¼ beat. The kit accents their entries on
+beats one and three. “For / you” uses the same hold and release on a pair
+of eighth notes. A soft sidestick marks “you” before the Oldvox “guys.”
+
+Render the Oldvox-timed single with `node pop/imab/bin/hitbaker.mjs --oldvox-tone`.
+It puts the current sung take on the archived Oldvox lead’s syllable entries
+and rests. The tone follows the lead melody and ducks under the voice.
+
+Render the fixed-pitch continuous-tone mix with `node pop/imab/bin/hitbaker.mjs --tone-clean`.
+This softens the upper harmonics and lowers the synthetic choir doubles.
+The first tone mix is available with `--tone`.
+A sustained C takes its vowel shapes from the complete sung take and settles
+back to a 528 Hz overtone between words. Both instances of “a” have longer
+vowels. The previous phrasing is available with `--flow`.
+This phrasing holds the high syllable of “flapping” and gives “butterfly”
+and “guys” a breath. Use `--loop` for the earlier evenly stretched take.
+Each eight-bar pass sings the entire Whistlegraph in its performed order,
+including the “it’s” pickup. Let “room” finish before returning to the
+opening. The sections come from changes in the band under that same line.
+
+The fixed-camera [2020 bo en video](https://whistlegraph.org/post/6777438954816851206)
+is the musical reference. The single uses our local note-set performance
+from take `7427025009693986079`, with all unison parts following its timing.
+
 ## musicality (locked unless we relock it)
 
 - **BPM 124** — the flutterbap family tempo; beat ≈ 0.4839 s, bar ≈ 1.9355 s.

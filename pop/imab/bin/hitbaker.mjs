@@ -27,6 +27,7 @@
 // still resolve (A = bar 24 here). Without a vocal the bake renders as
 // the instrumental bed the takes will drop into.
 //
+//   node pop/imab/bin/hitbaker.mjs --story  # original Whistlegraph unison, verse/chorus edit
 //   node pop/imab/bin/hitbaker.mjs
 //   → out/imab-hitbaker-demo1.wav + .mp3   (then verify:
 //     pop/.venv/bin/python pop/study/study.py out/imab-hitbaker-demo1.wav ...)
@@ -42,7 +43,20 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../..");
 const OUT = resolve(HERE, "../out");
 const KIT = resolve(HERE, "../samples/kit");
-const WORK = `${process.env.HOME}/.cache/ac/imab`;
+// --story uses the original Whistlegraph performance as one unison choir.
+// --pocket plays the same vocal and form with a smaller rhythm section.
+// --prism plays the pocket edit with plucked contrabass and a resampled piano hook.
+const WORD_COMP = process.argv.includes("--word-comp");
+const PAIRED = WORD_COMP || process.argv.includes("--paired");
+const CLASSIC_TONE = PAIRED || process.argv.includes("--oldvox-tone");
+const CLEAN = CLASSIC_TONE || process.argv.includes("--tone-clean");
+const TONE = CLEAN || process.argv.includes("--tone");
+const FLOW = TONE || process.argv.includes("--flow");
+const LOOP = FLOW || process.argv.includes("--loop");
+const PRISM = LOOP || process.argv.includes("--prism");
+const POCKET = PRISM || process.argv.includes("--pocket");
+const STORY = POCKET || process.argv.includes("--story");
+const WORK = resolve(process.env.HOME, ".cache/ac/imab", WORD_COMP ? "word-comp" : PAIRED ? "paired" : CLASSIC_TONE ? "oldvox-tone" : CLEAN ? "tone-clean" : TONE ? "tone" : FLOW ? "flow" : LOOP ? "loop" : PRISM ? "prism" : POCKET ? "pocket" : STORY ? "story" : ".");
 mkdirSync(WORK, { recursive: true });
 const sh = (cmd, args, opts = {}) => spawnSync(cmd, args, { stdio: ["ignore", "ignore", "inherit"], ...opts });
 
@@ -65,7 +79,7 @@ const PLAIN = process.argv.includes("--plain");
 // subject answered in canon, verse 2 reharmonised over a walking bass, a
 // counter-subject under chorus 2, the subject inverted in the break, a
 // stretto finale and a suspended cadence.
-const BACH = process.argv.includes("--bach");
+const BACH = STORY || process.argv.includes("--bach");
 const OLDVOX = BACH || process.argv.includes("--oldvox");
 const LEAN = PLAIN || OLDVOX || process.argv.includes("--lean");
 const VLEAN = LEAN && !OLDVOX;
@@ -78,13 +92,27 @@ const JS = process.argv.includes("--js");
 // these bar ranges: the way in, verse 1 cut to eight bars, pre 1, chorus 1 whole, verse 2 cut to eight,
 // pre 2, chorus 2 whole, the break, the finale cut to sixteen (its entry and its cadence), the close.
 // 86 of 98 bars. Every sung phrase keeps its end
-const RELEASE = BACH && process.argv.includes("--release");
+const RELEASE = STORY || (BACH && process.argv.includes("--release"));
 // --two: the two-minute edit (@jeffrey: "maybe a 2 min version would be better to hold") — the way in (one bar
 // long, so his first "room" finishes), pre 1 from its second bar, chorus 1, verse 2 cut to four, pre 2,
 // the break, the finale's entry and its cadence. 62 bars; chorus 2 goes (the finale restates the hook)
 const TWO = RELEASE && process.argv.includes("--two");
-const RELEASE_BARS = TWO ? [[0, 9], [21, 44], [52, 56], [72, 88], [92, 98]] : [[0, 16], [20, 48], [52, 84], [88, 98]];
-const NAME = process.env.IMAB_NAME || (TWO ? "imab-hitbaker-release2min" : RELEASE ? "imab-hitbaker-release1" : BACH ? "imab-hitbaker-bach8" : OLDVOX ? "imab-hitbaker-oldvox1" : PLAIN ? "imab-hitbaker-plain1" : LEAN ? "imab-hitbaker-angel1" : "imab-hitbaker-demo1");
+// Keep four bars of music box, eight bars per verse, a turnaround after
+// each hook, then the drumless bridge and the final cadence.
+const STORY_BARS = [[0, 4], [8, 16], [20, 36], [40, 48], [52, 68], [72, 86], [94, 98]];
+// Each entry keeps eight bars of the band and exactly one complete performance.
+const vocalPickup = TONE && !CLASSIC_TONE ? 0.28 : 0;
+const LOOP_PASSES = [[0, 0.58], [8, 0.72], [24, 0.96], [32, 1], [40, 0.78], [56, 1], [72, 0.84], [88, 1.08]];
+const LOOP_BARS = [];
+for (const [start] of LOOP_PASSES) {
+  const previous = LOOP_BARS.at(-1);
+  if (previous && previous[1] === start) previous[1] = start + 8;
+  else LOOP_BARS.push([start, start + 8]);
+}
+LOOP_BARS.at(-1)[1] += 2; // Let the band's cadence ring after the last "room".
+if (STORY && JS) throw new Error("--story requires the C engine for its bar edits");
+const RELEASE_BARS = LOOP ? LOOP_BARS : STORY ? STORY_BARS : TWO ? [[0, 9], [21, 44], [52, 56], [72, 88], [92, 98]] : [[0, 16], [20, 48], [52, 84], [88, 98]];
+const NAME = process.env.IMAB_NAME || (WORD_COMP ? "imab-hitbaker-word-comp" : PAIRED ? "imab-hitbaker-paired" : CLASSIC_TONE ? "imab-hitbaker-oldvox-tone" : CLEAN ? "imab-hitbaker-tone-clean" : TONE ? "imab-hitbaker-tone" : FLOW ? "imab-hitbaker-flow" : LOOP ? "imab-hitbaker-loop" : PRISM ? "imab-hitbaker-prism" : POCKET ? "imab-hitbaker-pocket" : STORY ? "imab-hitbaker-story" : TWO ? "imab-hitbaker-release2min" : RELEASE ? "imab-hitbaker-release1" : BACH ? "imab-hitbaker-bach8" : OLDVOX ? "imab-hitbaker-oldvox1" : PLAIN ? "imab-hitbaker-plain1" : LEAN ? "imab-hitbaker-angel1" : "imab-hitbaker-demo1");
 const BARS = LEAN ? 98 : 100, TAIL = LEAN ? 2.4 : 2.5;
 const NT = Math.ceil((BARS * BAR + TAIL) * SR);
 const T = (b) => b * BAR;
@@ -352,7 +380,7 @@ for (let bar = 0; bar < 96; bar++) {
     if (fin) put(backBuf, CLAP2, t + 0.009 + eager(), 1.8);
   }
 }
-{ // the roll into the finale door
+if (!POCKET) { // the roll into the finale door
   const steps = [];
   for (let b = 74; b < 75; b += 0.25) steps.push(b);
   for (let b = 75; b < 76; b += 0.125) steps.push(b);
@@ -385,8 +413,39 @@ const walk = (bar) => {
   [r, third, fifth, lead].forEach((m, q) => mar({ startSec: T(bar) + q * BEAT, midi: m,
     durSec: 0.95 * BEAT, gain: q === 0 ? 0.36 : 0.3, preset: "bass", decayMul: 0.55 }, bassBuf));
 };
+// VSCO Community Edition pizzicato bass (CC0). Keep the finger attack and
+// alternate the two recorded strokes. The electronic sub still owns the octave below.
+if (PRISM) {
+  const dir = resolve(HERE, "../../gundrum/assets/upright");
+  const takes = JSON.parse(readFileSync(resolve(dir, "SOURCES.json"), "utf8")).sounds
+    .filter(take => take.file.startsWith("vsco/upright-pizz-") && take.layer === 1);
+  const notes = new Map();
+  let stroke = 0;
+  const pluck = (midi, t, beats, level) => {
+    const rr = 1 + stroke++ % 2, key = midi + ":" + rr;
+    if (!notes.has(key)) {
+      const take = takes.filter(x => x.rr === rr).reduce((a, b) =>
+        Math.abs(a.midi - midi) <= Math.abs(b.midi - midi) ? a : b);
+      const recording = readF32(resolve(dir, take.file));
+      let peak = 0;
+      for (const v of recording) peak = Math.max(peak, Math.abs(v));
+      const cents = take.measuredAttackCents ?? 0;
+      const tuned = repitch(recording, 2 ** ((midi - take.midi - Math.max(-40, Math.min(40, cents)) / 100) / 12));
+      notes.set(key, tuned.map(v => Math.tanh(1.28 * v / peak)));
+    }
+    const y = notes.get(key);
+    putf(bassBuf, y, t, level, 64, Math.min(y.length, Math.round(beats * BEAT * SR)), Math.round(SR * 0.07));
+  };
+  for (let bar = 2; bar < 96; bar++) {
+    if (inBreak(bar)) continue;
+    const root = BASSM[chord(bar)] - 12, verse = SEC(bar).startsWith("verse");
+    pluck(root, T(bar) + 0.008, verse ? 1.65 : 1.25, 0.86);
+    pluck(bar % 2 ? root + 7 : root + 12, T(bar) + (verse ? 2.04 : 1.75) * BEAT, 0.83, 0.59);
+    if (!verse && bar % 2) pluck(BASSM[chord(bar + 1)] - 12, T(bar) + 3.50 * BEAT, 0.37, 0.43);
+  }
+}
 for (let bar = 0; bar < 96; bar++) {
-  if (inBreak(bar) || QUIET("bass", bar)) continue;
+  if (PRISM || inBreak(bar) || QUIET("bass", bar)) continue;
   if (BACH && (SEC(bar) === "verse2" || SEC(bar) === "finale")) { walk(bar); continue; }
   const root = BASSM[chord(bar)];
   for (const half of [0, 2]) {
@@ -502,7 +561,7 @@ for (let e = 0; e < BARS * 8; e++) {
 
 // ── SHAKER: sixteenths, staged wide by alternating sides ──────────────
 const shakL = BUS("shakl"), shakR = BUS("shakr");
-for (let s = 0; s < 96 * 16; s++) {
+for (let s = 0; !POCKET && s < 96 * 16; s++) {
   // --bach: sixteenths swung with the drummer (the second of each pair late)
   const t = s * BEAT / 4 + (BACH && s % 2 ? (SWING - 0.5) * BEAT / 2 : 0), bar = Math.floor(t / BAR);
   if (QUIET("shak", bar)) continue;
@@ -555,6 +614,40 @@ if (BACH) {
   for (let bar = 0; bar < 96; bar++) {
     const phrase = bar % 8, sec = SEC(bar), fin = sec === "finale", verse = sec.startsWith("verse");
     const brk = inBreak(bar), chorusy = !verse && !brk;
+    if (POCKET) {
+      if (PAIRED) {
+        // Keep the half-time backbeat through all eight bars. Change the drum's
+        // color at section boundaries while the syllables keep the same pulse.
+        const sparse = bar < 4 || brk;
+        if (sparse) {
+          put(kickBuf, S.kick, on(bar, 0), 0.28);
+          put(kickBuf, S.kick, on(bar, 2), 0.17);
+        }
+        // A light sidestick on "you" answers the kick on "for".
+        if (phrase === 3 && STICK.length) putf(backBuf, STICK[0], on(bar, 0, 0.5),
+          sparse ? 0.14 : 0.21, 0, Math.round(0.06 * SR), Math.round(0.025 * SR));
+        const drum = sparse || bar < 24 || verse ? STICK : SNARE;
+        if (drum.length) putf(backBuf, pick(drum, bar % 2, 2), on(bar, 2),
+          sparse ? 0.30 : verse ? 0.54 : 0.70, 0, Math.round(0.12 * SR), Math.round(0.04 * SR));
+        continue;
+      }
+      if (bar < 8 || brk) continue;
+      const chorus = sec.startsWith("chorus") || fin;
+      // A short stick in the verse, a snare body in the hook. The floor
+      // tom takes the pickup into each chorus in place of a cymbal swell.
+      const drum = chorus ? SNARE : STICK;
+      for (const beat of [1, 3]) {
+        if (!drum.length) continue;
+        putf(backBuf, pick(drum, bar, beat), on(bar, beat) + 0.009,
+          chorus ? 0.84 : 0.60, 0, Math.round(SR * 0.125), Math.round(SR * 0.044));
+      }
+      if ((bar === 23 || bar === 55) && TOMS.length)
+        put(backBuf, TOMS.at(-1), on(bar, 3, 0.5), 0.65);
+      // A closed foot sound answers the last sung hook every other bar.
+      if (fin && bar % 2 === 1 && PEDAL.length)
+        putf(openBuf, PEDAL[0], on(bar, 3, 0.5), 0.16, 0, Math.round(SR * 0.055), Math.round(SR * 0.025));
+      continue;
+    }
     // RIDE: spang-a-lang, and each bar leaves a note out or adds one
     if (!QUIET("hat", bar) && !brk && RIDE.length) for (let beat = 0; beat < 4; beat++) {
       const k = beat * 10;
@@ -617,7 +710,7 @@ if (BACH) {
       [[3, 0], [3, 1 / 3], [3, 2 / 3]].forEach(([beat, frac], i) =>
         put(backBuf, TOMS[Math.min(TOMS.length - 1, i + (hash(bar, 500, 10) > 0.5 ? 1 : 0))], on(bar, beat, frac) + hand(bar, 500 + i), 0.55 + 0.15 * i));
   }
-  for (const door of [8, 24, 40, 56, 76]) if (CRASH.length) put(crashBuf, CRASH[door % CRASH.length], T(door) + 0.004, 0.5);
+  for (const door of [8, 24, 40, 56, 76]) if (!POCKET && CRASH.length) put(crashBuf, CRASH[door % CRASH.length], T(door) + 0.004, 0.5);
 }
 
 // ── --bach: THE HORN. A muted trumpet off to the side answers his lines,
@@ -640,6 +733,7 @@ if (BACH) {
     for (const door of [8, 24, 40, 56, 76]) for (const line of [3, 7, 11, 15]) {
       const bar = door + line;
       if (bar >= 96) continue;
+      if (POCKET && !(door === 56 && line === 7 || door === 76 && line === 7)) continue;
       FIGS[k++ % FIGS.length].forEach(([beat, frac, m], i) =>
         put(hornBuf, note(m), T(bar) + (beat - 1 + frac) * BEAT + 0.02 + (i % 2 ? 0.008 : 0), 0.5 * (i === 0 ? 1 : 0.85)));
     }
@@ -649,7 +743,7 @@ if (BACH) {
 // ── WASH: the chart's sustained-brightness bed. Band-passed noise
 // sixteenths with a long exhale — the layer our mixes never had ───────
 const washBuf = BUS("wash"), washBuf2 = BUS("wash2");
-{
+if (!POCKET) {
   // white noise → crude 5–12k bandpass (one-pole HP at 5k on noise,
   // then difference against a 12k LP); two independent hits so the two
   // sides of the stage decorrelate honestly
@@ -686,7 +780,7 @@ const washBuf = BUS("wash"), washBuf2 = BUS("wash2");
 const texSpokes = BUS("spokes"), texCards = BUS("cards");
 const texFan = BUS("fan"), texMat = BUS("mat");
 const texAir = BUS("air");
-{
+if (!POCKET) {
   const sp = existsSync(`${REAL}/spokes.wav`) ? readF32(`${REAL}/spokes.wav`) : null;
   if (sp) for (let st = 0; st < 96 * 16; st++) {
     const t = st * BEAT / 4, bar = Math.floor(t / BAR);
@@ -731,6 +825,48 @@ wob(texFan, { sampleRate: SR, target: "filter", rate: 0.13,
   depth: 0.7, baseCutoffHz: 2600 });
 wob(texSpokes, { sampleRate: SR, target: "amp", rate: 4.07, depth: 0.25 });
 
+const PIANO = resolve(REPO, "fedac/native/samples/piano"), anchors = new Map(), notes = new Map();
+const anchorOf = (m) => Math.min(96, Math.max(21, 21 + 3 * Math.round((m - 21) / 3)));
+const anchor = (a) => {
+  if (!anchors.has(a)) {
+    const b = readFileSync(resolve(PIANO, `${a}.raw`));
+    const x = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)));
+    let pk = 1e-9; for (const v of x) pk = Math.max(pk, Math.abs(v));
+    anchors.set(a, { x, pk });
+  }
+  return anchors.get(a);
+};
+// one note: the anchor repitched, held for `beats`, then damped over 0.22 s (cached by pitch and length)
+const pianoNote = (m, beats) => {
+  const key = `${m}:${beats}`;
+  if (!notes.has(key)) {
+    const a = anchorOf(m), { x, pk } = anchor(a), rate = 2 ** ((m - a) / 12), held = Math.round(beats * BEAT * SR);
+    const n = Math.min(Math.floor((x.length - 2) / rate), held + Math.round(0.9 * SR)), y = new Float32Array(Math.max(0, n));
+    for (let i = 0; i < n; i++) {
+      const p = i * rate, j = Math.floor(p), f = p - j, damp = i < held ? 1 : Math.exp(-(i - held) / (0.22 * SR));
+      y[i] = (x[j] * (1 - f) + x[j + 1] * f) / pk * damp * Math.min(1, (n - i) / (0.03 * SR));
+    }
+    notes.set(key, y);
+  }
+  return notes.get(key);
+};
+
+// A pitched piano hammer supplies both the attack and a tiny octave glint.
+// Shorten the damper envelope, then feed the last note of a phrase to a tempo delay.
+const glassNotes = new Map();
+const glass = (midi) => {
+  if (!glassNotes.has(midi)) {
+    const body = pianoNote(midi, 1.5), overtone = pianoNote(midi + 12, 0.25);
+    const n = Math.min(body.length, Math.round(0.9 * SR));
+    const y = Float32Array.from(body.subarray(0, n), (v, i) =>
+      Math.tanh(1.7 * (v + 0.16 * (overtone[i] ?? 0))) * Math.exp(-i / (0.22 * SR)));
+    glassNotes.set(midi, y);
+  }
+  return glassNotes.get(midi);
+};
+if (PRISM) {
+  for (const [name, midi] of [["C5", 72], ["G5", 79], ["C6", 84]]) XY[name] = glass(midi);
+}
 // ── XYLO CHANT: the hook cell echoed through every chorus; the finale
 // adds the LIFT answer (new material late — One Step lesson 4) ────────
 const xyloBuf = BUS("xylo");
@@ -783,7 +919,13 @@ const subject = (bar0, form, tonic, preset, gain, decayMul = 1) => {
     const step = FORMS[form](st), oct = Math.floor(step / 7);
     const midi = tonic + DIAT[((step % 7) + 7) % 7] + 12 * oct;
     const t = T(bar0 + bo) + (beat - 1) * BEAT;
-    mar({ startSec: t, midi, durSec: held * BEAT, gain: gain * gateAt(t), preset, decayMul }, glockBuf);
+    if (PRISM) {
+      const y = glass(midi);
+      const accent = beat === 1 ? 0.83 : 0.61;
+      const strike = t + (beat === 1 ? 0 : 0.009);
+      put(glockBuf, y, strike, gain * accent);
+      if (bo === 3 && beat === 4) put(glockBuf, y, strike + 0.75 * BEAT, gain * 0.23);
+    } else mar({ startSec: t, midi, durSec: held * BEAT, gain: gain * gateAt(t), preset, decayMul }, glockBuf);
   }
 };
 if (BACH) {
@@ -791,15 +933,15 @@ if (BACH) {
   // answer a fifth up two bars later (a canon), then a kalimba restates it
   // while the music box plays it upside down above
   subject(0, "subject", 84, "glockenspiel", 0.5);
-  subject(2, "answer", 72, "vibraphone_off", 0.55, 0.6);
+  if (!STORY) subject(2, "answer", 72, "vibraphone_off", 0.55, 0.6);
   subject(4, "subject", 72, "kalimba", 0.7);
   subject(4, "inverse", 84, "glockenspiel", 0.35);
   // chorus 2: the counter-subject — the hook inverted, two beats behind the voice
-  for (const b of [56, 60, 64, 68]) subject(b + 0.5, "inverse", 72, "vibraphone_off", 0.4, 0.6);
+  for (const b of (STORY ? [64] : [56, 60, 64, 68])) subject(b + 0.5, "inverse", 72, "vibraphone_off", 0.4, 0.6);
   // the break: alone over the G pedal, the subject inverted around G
   subject(72, "inverse-answer", 72, "glockenspiel", 0.55);
   // the finale is a stretto: each entry starts before the last has finished
-  for (const b of [76, 80, 84, 88]) {
+  for (const b of (POCKET ? [84] : [76, 80, 84, 88])) {
     subject(b, "subject", 84, "glockenspiel", 0.4);
     subject(b + 1, "answer", 72, "vibraphone_off", 0.4, 0.6);
     subject(b + 2, "inverse", 72, "kalimba", 0.5);
@@ -871,32 +1013,7 @@ if (BACH) for (let bar = 0; bar < 96; ) {
 // stutter, a note thrown two octaves out of place, a chromatic poke, a rest ──
 const keysBuf = BUS("keys");
 if (BACH) {
-  const PIANO = resolve(REPO, "fedac/native/samples/piano"), anchors = new Map(), notes = new Map();
-  const anchorOf = (m) => Math.min(96, Math.max(21, 21 + 3 * Math.round((m - 21) / 3)));
-  const anchor = (a) => {
-    if (!anchors.has(a)) {
-      const b = readFileSync(resolve(PIANO, `${a}.raw`));
-      const x = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)));
-      let pk = 1e-9; for (const v of x) pk = Math.max(pk, Math.abs(v));
-      anchors.set(a, { x, pk });
-    }
-    return anchors.get(a);
-  };
-  // one note: the anchor repitched, held for `beats`, then damped over 0.22 s (cached by pitch and length)
-  const note = (m, beats) => {
-    const key = `${m}:${beats}`;
-    if (!notes.has(key)) {
-      const a = anchorOf(m), { x, pk } = anchor(a), rate = 2 ** ((m - a) / 12), held = Math.round(beats * BEAT * SR);
-      const n = Math.min(Math.floor((x.length - 2) / rate), held + Math.round(0.9 * SR)), y = new Float32Array(Math.max(0, n));
-      for (let i = 0; i < n; i++) {
-        const p = i * rate, j = Math.floor(p), f = p - j, damp = i < held ? 1 : Math.exp(-(i - held) / (0.22 * SR));
-        y[i] = (x[j] * (1 - f) + x[j + 1] * f) / pk * damp * Math.min(1, (n - i) / (0.03 * SR));
-      }
-      notes.set(key, y);
-    }
-    return notes.get(key);
-  };
-  const play = (t, m, beats, vel) => put(keysBuf, note(m, beats), t, 0.32 * vel ** 1.6);
+  const play = (t, m, beats, vel) => put(keysBuf, pianoNote(m, beats), t, 0.32 * vel ** 1.6);
   const PCS = { C: [0, 4, 7], F: [5, 9, 0], G: [7, 11, 2], Am: [9, 0, 4], Dm: [2, 5, 9] };
   const pc = (m) => ((m % 12) + 12) % 12;
   const isTone = (m, ch) => PCS[ch].includes(pc(m));
@@ -909,6 +1026,31 @@ if (BACH) {
     const t0 = T(bar), loud = verse ? 0.7 : sec === "finale" ? 1 : 0.85;
     // LEFT HAND
     const root = toneNear(48, ch), third = toneNear(root + 3, ch), fifth = toneNear(root + 6, ch);
+    if (POCKET) {
+      // Leave the words exposed. The piano changes from a two-note shell
+      // to a wider chord; only the final chorus gets an octave answer.
+      if (PRISM) {
+        // The upper hand releases early to leave space for the sung line.
+        // Push the second chord of each pair into the downbeat.
+        const push = bar % 2 ? -0.25 * BEAT : 0.014;
+        if (!verse || bar % 2 === 0) {
+          play(t0 + push, root, verse ? 1.8 : 2.8, 0.55);
+          play(t0 + push + (bar % 4 ? 0.036 : 0.018), third + 12, 1.55, 0.46);
+          if (!verse) play(t0 + push + 0.048, fifth + 12, 1.9, 0.49);
+        }
+        if (sec === "finale" && bar % 2 === 1) play(t0 + 2.75 * BEAT, root + 24, 0.55, 0.54);
+        continue;
+      }
+      const held = verse ? 2.5 : 3.5;
+      if (!verse || bar % 2 === 0) {
+        play(t0, root, held, 0.53);
+        play(t0 + 0.012, third + 12, held, 0.48);
+        if (!verse) play(t0 + 0.022, fifth + 12, held, 0.46);
+      }
+      if (sec === "finale" && bar % 2 === 1)
+        play(t0 + 3 * BEAT, root + 24, 0.7, 0.53);
+      continue;
+    }
     const lh = Math.floor(h01(bar, 10) * 6);
     if (lh <= 2) [root, fifth, third, fifth, root, fifth, third, fifth].forEach((m, k) =>            // Alberti
       play(t0 + Math.floor(k / 2) * BEAT + (k % 2 ? SWING * BEAT : 0), m, 0.45, loud * (k % 2 ? 0.45 : 0.55)));
@@ -956,7 +1098,7 @@ if (BACH) {
 // m9, 9) between them: one runs up it and the other steps down in answer,
 // or they trade it note for note, or one holds the ninth while the other
 // turns round it ─────────────────────────────────────────────────────────
-if (BACH) {
+if (BACH && !POCKET) {
   const EXT = { C: [0, 4, 7, 11, 14], F: [5, 9, 12, 16, 19], G: [7, 11, 14, 17, 21], Am: [9, 12, 16, 19, 23], Dm: [2, 5, 9, 12, 16] };
   const VO = [["glockenspiel", 0.34], ["kalimba", 0.42], ["vibraphone_off", 0.36]];
   const tone = (who, t, m, beats, g = 1) => mar({ startSec: t, midi: m, durSec: beats * BEAT, gain: VO[who][1] * g * gateAt(t), preset: VO[who][0], decayMul: 0.7 }, glockBuf);
@@ -990,6 +1132,7 @@ if (LEAN) {   // the close: one held C chord that releases cleanly after the cad
 // ── DOORS: click rushes + reverse bells at the act doors ──────────────
 const clickBuf = BUS("click"), bellBuf = BUS("bell");
 const rush = (door, gain, n = 9, span = 1.25) => {
+  if (PAIRED) return;
   for (let i = 0; i < n; i++) {
     const frac = (i / (n - 1)) ** 1.6;
     put(clickBuf, S["click-door"], T(door) - span * (1 - frac) - 0.02, gain * (0.5 + 0.5 * frac));
@@ -1345,7 +1488,81 @@ if (haveVox && !BACH) {
 // rhythm at half time — eight bars a statement. Three backups sing the same
 // syllables at the same moments, each from a different take: a chord tone
 // over him, a chord tone under, and the chord's root low ─────
-if (BACH) {
+if (STORY) {
+  let source, timing;
+  if (LOOP) {
+    // This take includes the quiet "it's" pickup. Stretch the continuous performance
+    // once, so every return keeps its consonants, melody, breaths and final word.
+    let performance = resolve(OUT, "imab-set-7427025009693986079.wav");
+    source = resolve(WORK, "full-performance.wav");
+    const duration = 8 * BAR - (CLASSIC_TONE ? 0.005 : 0.45);
+    const stretchArgs = ["-q", "-3", "-D", duration.toFixed(6)];
+    if (CLASSIC_TONE) {
+      const result = sh(PY, [resolve(HERE, "oldvox_timing.py"), performance,
+        resolve(OUT, "imab-set-7427025009693986079-targets.fitted.json"),
+        resolve(OUT, "imab-sacredvox.lyrics.json"), WORK, String(duration), ...(PAIRED ? ["--paired"] : []),
+        ...(WORD_COMP ? ["--word-comp"] : [])]);
+      if (result.status !== 0) throw new Error("could not restore Oldvox lead timing");
+      performance = resolve(WORK, "take-with-rests.wav");
+      stretchArgs.push("-M", resolve(WORK, "phrase-timing.map"));
+    } else if (FLOW) {
+      // Source seconds are landmarks on this note-set WAV. Target seconds leave
+      // "a" as a pickup, hold the octave on "-ping", and breathe at phrase ends.
+      const anchors = TONE ? [
+        [0.19, 0.37], [0.55, 0.82], [0.72, 1.00], [1.42, 1.87],
+        [2.392, 3.39], [2.652, 3.91], [3.282, 4.73], [3.965, 6.19],
+        [4.96, 7.37], [5.15, 7.79], [5.249, 7.91], [5.78, 8.57],
+        [6.305, 9.22], [6.50, 9.48], [7.50, 10.78], [7.738, 11.27], [10.169, 14.58],
+      ] : [
+        [0.19, 0.16], [0.55, 0.70], [0.72, 0.84], [1.42, 1.20],
+        [2.392, 2.99], [2.652, 3.60], [3.282, 4.44], [3.965, 5.90],
+        [4.96, 7.00], [5.15, 7.56], [5.249, 7.69], [6.305, 8.72],
+        [6.50, 9.08], [7.50, 10.49], [7.738, 11.12], [10.169, 14.48],
+      ];
+      const mapFile = resolve(WORK, "phrase-timing.map");
+      const frames = anchors.map(pair => pair.map(sec => Math.round(sec * SR)).join(" "));
+      writeFileSync(mapFile, frames.join("\n") + "\n");
+      stretchArgs.push("-M", mapFile);
+    }
+    const stretch = sh("rubberband", [...stretchArgs, performance, source]);
+    if (stretch.status !== 0) throw new Error("could not fit the complete performance to eight bars");
+  } else {
+    timing = JSON.parse(readFileSync(`${OUT}/imab-sacredvox.lyrics.json`, "utf8"));
+    source = resolve(HERE, "..", timing.stem);
+  }
+  const choirFile = `${WORK}/unison.wav`;
+  const choirArgs = [resolve(HERE, "unison.py"), source, choirFile];
+  if (TONE) {
+    choirArgs.push(resolve(WORK, "carrier.wav"), String(8 * BAR), String(LOOP_PASSES.length), String(2 * BAR + TAIL), String(vocalPickup));
+    if (CLEAN) choirArgs.push("--soft-overtones");
+    if (CLASSIC_TONE) choirArgs.push("--follow-melody", resolve(WORK, "melody.json"));
+  }
+  const result = sh(PY, choirArgs);
+  if (result.status !== 0) throw new Error("could not render the Whistlegraph unison");
+  const choir = readF32(choirFile);
+  if (LOOP) {
+    if (choir.length > Math.floor((8 * BAR - vocalPickup) * SR)) throw new Error("vocal exceeds its eight-bar pass");
+    for (const [bar, gain] of LOOP_PASSES) {
+      putf(voxStem, choir, T(bar) + vocalPickup, gain, Math.round(0.005 * SR), choir.length, Math.round(0.025 * SR));
+    }
+  } else {
+    const phrase = (bar, first, last, gain) => {
+      const start = Math.round(timing.syllables[first].fromMs * SR / 1000);
+      const end = Math.round(timing.syllables[last].toMs * SR / 1000);
+      const line = choir.subarray(start, end);
+      putf(voxStem, line, T(bar), gain, Math.round(0.005 * SR), line.length, Math.round(0.025 * SR));
+    };
+    // First the costume in his room, then the butterfly he shows the audience.
+    phrase(8, 10, 13, 0.66);
+    phrase(12, 14, 19, 0.73);
+    phrase(24, 0, 19, 1);
+    phrase(40, 5, 9, 0.75);
+    phrase(44, 14, 19, 0.77);
+    phrase(56, 0, 19, 1);
+    phrase(76, 0, 19, 1.08);
+  }
+  haveVox = true;
+} else if (BACH) {
   const PCS = { C: [0, 4, 7], F: [5, 9, 0], G: [7, 11, 2], Am: [9, 0, 4], Dm: [2, 5, 9] };   // root first
   const pc = (m) => ((m % 12) + 12) % 12;
   // the classic timing: where he put each syllable in the sacred take (lyrictrack on the retimed stem,
@@ -1537,7 +1754,11 @@ const depthFilter = (m, depth) => {
   for (let i = 0; i < m.length; i++) { acc += a * (m[i] - acc); y[i] = acc; }
   return y;
 };
+// Keep the sampled pulse but leave the vowel overtones the middle of the mix.
+const toneBand = { xylo: 0.32, glock: 0.20, keys: 0.46, sine: 0.24, horn: 0.26,
+  stab: 0.54, stabecho: 0.40, back: 0.72, gun: 0.55, bell: 0.32, click: 0.55 };
 const addPlaced = (src, deg = 0, depth = 0, gain = 1, perSample = null, sideAmt = 0) => {
+  if (TONE) gain *= toneBand[busName.get(src)] ?? 1;
   if (!JS) { SCORE.push(`place ${busName.get(src)} ${deg} ${depth} ${gain} ${perSample?.tag ?? "-"} ${sideAmt}`); return; }
   let m = src;
   if (depth > 0) { m = depthFilter(m, depth); gain *= 1 - 0.25 * depth; }
@@ -1662,7 +1883,9 @@ addPlaced(texMat, -8, 0.4, 0.7, stg("mat", voxDuck), 0.2);
 addOrbit(texAir, 0.05, 36, 0.8, stg("air"), 0.5);
 
 // --bach: the voice further forward (a pop mix: "where everything sits in")
-if (haveVox && !JS) SCORE.push(`voice ${PLAIN || BACH ? 1 : 0} ${VLEAN ? 1 : 0} ${BACH ? "pumplight" : "-"} ${BACH ? 32 : PLAIN ? 20 : 10}`);
+// Lower the entire unison by 6 dB after the band's vocal-level match.
+if (STORY) SCORE.push("stage storyLead 0.5");
+if (haveVox && !JS) SCORE.push(`voice ${PLAIN || BACH ? 1 : 0} ${VLEAN ? 1 : 0} ${TONE ? "storyLead|-" : STORY ? "storyLead|pumplight" : BACH ? "pumplight" : "-"} ${BACH ? 32 : PLAIN ? 20 : 10}`);
 if (haveVox && JS) {
   const rms = (a) => { let s = 0, n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i]) > 1e-4) { s += a[i] * a[i]; n++; } return Math.sqrt(s / Math.max(1, n)); };
   const inst = new Float32Array(NT);
@@ -1741,8 +1964,15 @@ const st = new Float32Array(NT * 2);
 for (let i = 0; i < NT; i++) { st[2 * i] = L[i]; st[2 * i + 1] = R[i]; }
 writeFileSync(`${WORK}/.hitbaker.f32`, Buffer.from(st.buffer));
 }
-sh("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", String(SR), "-ac", "2",
-  "-i", `${WORK}/.hitbaker.f32`, "-c:a", "pcm_f32le", `${WORK}/hitbaker-premaster.wav`]);
+const premasterArgs = ["-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", String(SR), "-ac", "2",
+  "-i", `${WORK}/.hitbaker.f32`];
+if (TONE) {
+  // Mix the oscillator after the bar edits so its phase runs through every join.
+  premasterArgs.push("-i", `${WORK}/carrier.wav`, "-filter_complex",
+    "[1:a]pan=stereo|c0=c0|c1=c0[center];[0:a][center]amix=inputs=2:duration=first:normalize=0[mix]", "-map", "[mix]");
+}
+const print = sh("ffmpeg", [...premasterArgs, "-c:a", "pcm_f32le", `${WORK}/hitbaker-premaster.wav`]);
+if (print.status !== 0) throw new Error("could not print the premaster");
 
 // ── master: the cut-wax material chain, retuned for the chart print:
 // wider highs, more excitement, 16.5k ceiling, TARGET −8.5 ────────────
@@ -1789,7 +2019,7 @@ for (let round = 0; round < 5; round++) {
   gain += Math.max(-3, Math.min(3, TARGET - final.I)) * 0.9;
 }
 
-for (const [ext, args] of [["wav", ["-c:a", "pcm_s16le"]],
+for (const [ext, args] of [["wav", ["-c:a", STORY ? "pcm_s24le" : "pcm_s16le"]],
   ["mp3", ["-c:a", "libmp3lame", "-q:a", "2"]]])
   sh("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", `${WORK}/hitbaker-master.wav`,
     "-metadata", `title=${NAME}`, "-metadata", "artist=Whistlegraph Dot Org",
