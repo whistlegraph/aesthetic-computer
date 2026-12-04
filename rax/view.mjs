@@ -276,6 +276,7 @@ import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerL
 import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
+import { raxMark } from './rax-mark.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
@@ -6280,8 +6281,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const metrics = compactQr(matrix, pixelScale, devicePixelRatio);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
-        const unit = hud.unit, captionH = (check && check !== caption ? 19 : 10) * unit;
-        const width = Math.max(metrics.size, (Math.max(smallWidth(caption), check ? smallWidth(check) : 0) + 2) * unit);
+        // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, its X the axes, ".ac" pink and purple (rax-mark.mjs).
+        const brand = !login && raxMark({ suffix: '.ac' });
+        const unit = hud.unit, captionH = (check && check !== caption ? 19 : brand ? brand.h + 3 : 10) * unit;
+        const width = Math.max(metrics.size, (Math.max(brand ? brand.w : smallWidth(caption), check ? smallWidth(check) : 0) + 2) * unit);
         const height = metrics.size + captionH;
         const slot = (w, h) => placeMarker(W, H, { x: login ? profileLeft + W / 2 : W - hud.safeX - w, y: login ? H - hud.safeY - h : chartTop, w, h }, hudPack.taken, 2 * unit);
         const qrSlot = slot(width, height);
@@ -6300,8 +6303,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const mesh = model(({ rect, small }) => {
               if (fits) drawQr(flip(rect), matrix, left + Math.floor((at.w - metrics.size) / 2), top, metrics);
               const cx = left + at.w / 2, y = top - (fits ? metrics.size : 0) - 2 * unit;
-              small(label, cx + unit, y - unit, 0.000002, unit, INK);
-              small(label, cx, y, 0, unit, PAPER);
+              if (brand && label === caption) {
+                const paint = flip(rect), x0 = Math.round(cx - (brand.w * unit) / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
+                for (const p of brand.pixels) paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, 0.000002, unit, unit, INK); // (each pixel over its shadow, a square down and across)
+                for (const p of brand.pixels) paint(x0 + p.x * unit, y0 + (brand.h - p.y - 1) * unit, 0, unit, unit, parseInt(p.color.slice(1), 16));
+              } else {
+                small(label, cx + unit, y - unit, 0.000002, unit, INK);
+                small(label, cx, y, 0, unit, PAPER);
+              }
               if (check && check !== label) {
                 small(check, cx + unit, y - 10 * unit, 0.000002, unit, INK);
                 small(check, cx, y - 9 * unit, 0, unit, PAPER);

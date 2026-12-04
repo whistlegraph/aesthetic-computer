@@ -131,6 +131,7 @@ const assets = new Map([
     'park',
     'bop',
     'footwork', 'trick-hud',
+    'rax-mark', // 🟥🟩🟦 the rax mark, its X the axes (the invite's caption, view.mjs)
     'gait', // 🦶 a body's rig and its feet, each kept where it is put down (view.mjs)
     'schemes',
     'elevator', 'basement',
