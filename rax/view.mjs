@@ -3252,14 +3252,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (idleSeconds) {
       if (!idleWarning) {
         idleWarning = document.createElement('div');
-        idleWarning.className = 'rax-idle-warning'; idleWarning.setAttribute('role','status');
+        idleWarning.setAttribute('role','status'); // (heard, not seen: the pane draws the words itself, below)
+        idleWarning.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
         document.body.append(idleWarning);
       }
       const words = 'Move your stick to stay · ' + idleSeconds + 's';
-      if (idleWarning.textContent !== words) {
-        idleWarning.textContent = words;
-        idleWarning.style.left = canvas.clientWidth / 2 + 'px';
-      }
+      if (idleWarning.textContent !== words) idleWarning.textContent = words;
       idleWarning.hidden = false;
     } else if (idleWarning) idleWarning.hidden = true;
     const mapSeat = seats?.find(s => s?.towerMap);
@@ -6185,7 +6183,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 👋 Just signed in (2026-11-30, @jeffrey: "showing braincells when logging into ac … like when authing into rax"): the handle, big, typed in a letter at a time, and under it the braincells counting up, purple; they leave from the end, as they came.
     if (arrival) {
       const U = hud.unit, brain = ['.##.##.', '#######', '###.###', '#######', '.##.##.'];
-      const top = chunkyLine(arrival.handle), cells = Number.isFinite(arrival.cells) ? chunkyLine(`${Math.round(arrival.cells).toLocaleString('en-US')} braincells`) : null;
+      const top = chunkyLine(arrival.handle), cells = null; // (the braincells are no longer counted up big under it: 2026-12-03, @jeffrey: "no need to show braincells large when loading / logging in")
       const s1 = Math.max(U, Math.min(4 * U, Math.floor((W * 0.8) / (top.width + 2)))), s2 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / ((cells?.width || 0) + 11))));
       const kept = (i, n) => i < Math.ceil(n * (1 - arrival.out)) && arrival.t > i * 0.04;
       const m = model(({ rect: worldRect }) => {
@@ -6267,6 +6265,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
 
     }
     // The address locates the body or drone and returns to the prompt when tapped.
+    // ⏳ (FF1) A pad nobody has touched is let go after a while: the warning is in the pane, in the game's own letters, as everything else is.
+    if (idleSeconds) {
+      const line = `move your stick to stay  ${idleSeconds}s`;
+      projector.overlay(model(({ text }) => shadowed(text, line, 0, -H * 0.15, 2 * hud.unit, 0xffd485)), W, H);
+    }
     cornerRect = null;
     let cornerRows = 0;
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
