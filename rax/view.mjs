@@ -6468,27 +6468,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(m, W, H);
       }
     }
-    // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
-    if (nowPlaying && !bare && !xr && nowPlaying.out < 1) {
-      const { unit } = hud, base = -H / 2 + 62 * unit;
-      const spans = [{ text: nowPlaying.label, color: 0xffd485 }, ...(nowPlaying.title ? [{ text: '  ' + nowPlaying.title, color: PAPER }] : []), ...(nowPlaying.artist ? [{ text: '  ' + nowPlaying.artist, color: THEME.dim }] : [])];
-      const m = model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, spans, 0, base + Math.round(nowPlaying.out * 6) * unit, unit, { shadow: INK }));
-      hudOverlay('now-playing', m, W, H);
-    }
     // 💬 RAX RADIO's DJ, in words: the line being said, at the foot of the screen over the portrait, in the tower's gold (client.mjs subtitleNow).
     if (subtitle && !bare && !xr) {
-      const { unit } = hud, most = W * 0.8, lines = [];
+      // 📐 (2026-12-03, @jeffrey: "make sure the radio captions dont overlap other ui elements": asked of the HUD's pack, over the portrait and the held gun, between the corners.)
+      const { unit } = hud, most = Math.min(W * 0.8, layoutWidth * 0.5), lines = [];
+      if (!hudPack.taken.some((t) => t.id === 'held-gun')) hudPack.claim('held-gun', { x: layoutWidth / 2 - 14 * unit, y: layoutHeight - Math.round(hud.safeY) - 52 * unit, w: 64 * unit, h: 52 * unit });
       for (const word of subtitle.split(/\s+/)) {
         const tried = lines.length ? lines[lines.length - 1] + ' ' + word : word;
         if (lines.length && spanWidthOf([{ text: tried }], unit) <= most) lines[lines.length - 1] = tried;
         else lines.push(word);
       }
-      const shown = lines.slice(-2), base = -H / 2 + 42 * unit;
+      const shown = lines.slice(-2), wide = Math.max(...shown.map((line) => spanWidthOf([{ text: line }], unit)));
+      const at = hudPack.reserve('subtitle', 'bc', wide + 2 * unit, shown.length * 10 * unit), base = layoutHeight / 2 - at.y - at.h;
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        shown.forEach((line, i) => drawSpans({ rect, text, small }, [{ text: line, color: 0xffd485 }], 0, base + (shown.length - 1 - i) * 10 * unit, unit, { shadow: INK }));
+        shown.forEach((line, i) => drawSpans({ rect, text, small }, [{ text: line, color: 0xffd485 }], at.x + at.w / 2 - layoutWidth / 2, base + (shown.length - 1 - i) * 10 * unit, unit, { shadow: INK }));
       });
       hudOverlay('subtitle', m, W, H);
+    }
+    // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
+    if (nowPlaying && !bare && !xr && nowPlaying.out < 1) {
+      const { unit } = hud;
+      const spans = [{ text: nowPlaying.label, color: 0xffd485 }, ...(nowPlaying.title ? [{ text: '  ' + nowPlaying.title, color: PAPER }] : []), ...(nowPlaying.artist ? [{ text: '  ' + nowPlaying.artist, color: THEME.dim }] : [])];
+      const at = hudPack.reserve('now-playing', 'bc', spanWidthOf(spans, unit) + 2 * unit, 9 * unit), base = layoutHeight / 2 - at.y - at.h;
+      const m = model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, spans, at.x + at.w / 2 - layoutWidth / 2, base + Math.round(nowPlaying.out * 6) * unit, unit, { shadow: INK }));
+      hudOverlay('now-playing', m, W, H);
     }
     // Brief optical streak across the shooter's own view of the muzzle.
     if (muzzleGlint) {
