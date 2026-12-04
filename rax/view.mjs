@@ -3411,7 +3411,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       captionText = captionText.slice(captionText.indexOf(' ') + 1);
     }
     while (captionText && smallWidth(captionText) > captionLimit) captionText = captionText.slice(1);
-    const modeBox = modeIcon ? hudPack.reserve(modeIcon, idleCamera ? 'br' : 'tr', 11 * hud.unit, 9 * hud.unit) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
+    // 🎥 (2026-12-03, @jeffrey: "the spectator icon / camera icon … next to the handle claude badge … part of that badge set … not on bottom right but on bottom left": with a name shown it stands on the name's row, after the name and the linked-agent mark; placed there below, by the name.)
+    const modeBeside = !!modeIcon && !bare && !xr;
+    const modeBox = modeIcon ? (modeBeside ? { x: 0, y: 0, w: 11 * hud.unit, h: 9 * hud.unit, beside: true } : hudPack.reserve(modeIcon, idleCamera ? 'bl' : 'tr', 11 * hud.unit, 9 * hud.unit)) : null; // (🎥 the idle camera's mark is at the foot, so the code to join by is flush in the top corner)
     if ((face || spectator) && !bare) hudPack.claim('identity-space', {
       x: layoutWidth / 2 - 14 * hud.unit, y: layoutHeight - 35 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit,
     });
@@ -3459,7 +3461,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(mesh, width, height);
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
-    let chartTop = modeBox && !idleCamera ? modeBox.y + modeBox.h + 2 * hud.unit : clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
+    let chartTop = modeBox && !modeBox.beside && !idleCamera ? modeBox.y + modeBox.h + 2 * hud.unit : clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
     mouseLookRect = null;
     if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
     tapControlsVisible = showMouseLookShortcut;
@@ -5287,7 +5289,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
       const escHint = typing ? hintSpans('{esc} cancel', THEME.dim) : null;
       // Stack the chart below the controls while their help is visible.
-      let hintOffset = modeBox && !idleCamera ? modeBox.h + 2 * unit : 0;
+      let hintOffset = modeBox && !modeBox.beside && !idleCamera ? modeBox.h + 2 * unit : 0;
       if (buildLines.length && !prompt.open && !saying) {
         const rightWidth = Math.max(0, ...visible.map((row) => smallSpanWidth(row, unit)));
         const wireWidth = wire ? wire.text.length * 6 * unit : 0;
@@ -5383,6 +5385,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           w: (labels[0].label.length * 6 + 22) * unit, h: 20 * unit };
         // 🚁 The name bottom left (a drone's, looking on) holds its place, so a code put in that corner after it (the sign-in QR, the invite) stands clear of it (2026-12-02, @jeffrey: "the rax.ac qr code is overlapping the drone name … lets make sure that can't happen").
         hudPack.claim('handle', handleRect);
+        if (modeBox?.beside) { // (🎥 after the name and the agent's mark, on the name's row)
+          modeBox.x = Math.round(width / 2 + handleX + (labels[0].label.length * 6 + 4 + (agents ? 10 : 0)) * unit);
+          modeBox.y = Math.round(handleRect.y + (handleRect.h - modeBox.h) / 2);
+          handleRect.w += modeBox.w + 2 * unit;
+        }
       }
       const hoverX = handlePoint && handlePoint.x * width / canvas.clientWidth;
       const hoverY = handlePoint && handlePoint.y * height / canvas.clientHeight;
@@ -5390,7 +5397,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hoverY >= handleRect.y && hoverY < handleRect.y + handleRect.h);
       if (labels.length && !bare)
         ownTag = {
-          x: handleX + (labels[0].label.length * 6 + 3 + (agents ? 10 : 0)) * unit, // (past the linked-agent mark, when one stands there)
+          x: handleX + (labels[0].label.length * 6 + 3 + (agents ? 10 : 0) + (modeBox?.beside ? 13 : 0)) * unit, // (past the linked-agent mark, when one stands there)
           y: handleY - 2 * unit, // (the small letters' middle on the handle's own letters' middle: they stood two rows high)
         };
       const meter = (connection?.label || '').toLowerCase();
@@ -8158,7 +8165,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }), p.x, p.y, p.z, yaw, pitch);
     }
-    if (modeIcon) {
+    if (modeIcon && (!modeBox.beside || handleRect)) { // (beside a name only when a name is shown)
       const u = hud.unit;
       const { x, y } = modeBox;
       const icon = model(({ rect }) => {
