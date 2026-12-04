@@ -4936,7 +4936,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // 📡 While the body goes (and a moment after it stops) the left wrist is turned up low in the picture, its face a radar (hud.mjs wristRadar; drawn at the frame's end, below), in place of the corner map (2026-12-03, @jeffrey: "what if minimap is located on wrist … and wrist is turned up while moving / running in first person … so thats the default"). Standing, it goes down again; reading the wrist (`up`) or at a screen, it gives way.
             if (side === -1) {
               if (rig.amp > 0.12) rig.radarAt = now;
-              const want = sharedMap && !bare && now - (rig.radarAt ?? -Infinity) < 1400 ? 1 : 0;
+              const want = sharedMap && !bare && (heads.length > 0 || now - (rig.radarAt ?? -Infinity) < 1400) ? 1 : 0; // (and up all the while enemies are on the board, moving or not: 2026-12-03, @jeffrey: "can it always be visible so long as enemies are on the board")
               rig.radar = (rig.radar || 0) + (want - (rig.radar || 0)) * Math.min(1, (rig.dt || 0.016) * (want ? 5 : 3));
               radarUp = rig.radar * rig.radar * (3 - 2 * rig.radar) * (1 - up) * (docked ? 0 : 1);
               // (Where the face is to be, low and left of the middle, and back from it along the face's look and the bone to the wrist that puts it there: wrist.mjs wristPose.)
