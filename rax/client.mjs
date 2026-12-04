@@ -1006,7 +1006,7 @@ async function queueReload() {
   if (releasePending) return;
   releasePending = true;
   cueRelease();
-  let baseline;
+  let baseline, quietSince = null;
   async function check() {
     try {
       const res = await fetch(new URL('./release-window', import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
@@ -1014,7 +1014,9 @@ async function queueReload() {
         const play = await res.json();
         if (Number.isFinite(play.reset)) {
           baseline ??= play.reset;
-          if ((play.reset > baseline || (play.reset > 0 && Date.now() - play.reset < 5000)) && play.active === false && !(sheetOpen && scheme())) {
+          // (…or ten seconds with nothing running: a quiet room has no round to end, and a console sat on the old code for ever waiting for one. 2026-12-03.)
+          quietSince = play.active === false ? quietSince ?? Date.now() : null;
+          if ((play.reset > baseline || (play.reset > 0 && Date.now() - play.reset < 5000) || Date.now() - (quietSince ?? Infinity) > 10000) && play.active === false && !(sheetOpen && scheme())) {
             location.reload();
             return;
           }
