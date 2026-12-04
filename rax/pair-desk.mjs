@@ -1,3 +1,5 @@
+import { Controller } from './controller.mjs';
+
 // 📱 The tab's side of a pairing (pairing.mjs): while it looks on with nobody
 // signed in it keeps one live code from its socket, asked for again before
 // the code runs out, and forgets it with the socket. A code lives in this
@@ -59,11 +61,16 @@ function activePads(pads, now) {
   const warnings = window.raxIdleSeconds ??= {};
   for (const p of present) {
     let state = padActivity.get(p.index);
-    if (!state) { state = { at:now, idle:false, a:false }; padActivity.set(p.index, state); }
+    if (!state) {
+      state = { at: now, idle: false, a: false, sticks: new Controller() };
+      padActivity.set(p.index, state);
+    }
     const a = !!p.buttons[0]?.pressed;
     if (state.idle && a && !state.a) { state.idle = false; state.at = now; }
     state.a = a;
-    if (p.axes.some(v => Math.abs(v) > .20) || p.buttons.some(b => b.pressed || b.value > .25)) state.at = now;
+    // Count the two gameplay sticks relative to their learned resting points.
+    const axes = state.sticks.settle(p);
+    if (axes.some(v => Math.abs(v) > .20) || p.buttons.some(b => b.pressed || b.value > .25)) state.at = now;
   }
   let active = present.filter(p => !padActivity.get(p.index).idle).length;
   // Keep the most recently used view if both pads have been put down.

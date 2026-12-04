@@ -1696,9 +1696,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       arrive();
       void colorsFor(handle).promise.then((colors) => {
-        if (ws.readyState !== WebSocket.OPEN || !room.sessions.has(ws)) return;
-        member.colors = colors;
-        room.broadcast();
+        if (colors) for (const current of rooms.values()) current.setHandleColors(handle, colors);
       });
       return true;
     };

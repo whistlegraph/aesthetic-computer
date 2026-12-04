@@ -136,10 +136,100 @@ try {
   await tv.waitForFunction(() => window.rax?.state().connected);
   assert.deepEqual(await tv.locator('#game').evaluate(dimensions), [768, 432]);
   await tv.close();
+  await idleSeats(page);
   assert.deepEqual(errors, []);
-  console.log('FF1 split, independent controls and identities, unplug, and ordinary single view passed.');
+  console.log('FF1 split controls, profiles, unplug, idle countdown and rejoin passed.');
 } finally {
   await browser?.close();
   player.close();
   await app.close();
+}
+
+async function idleSeats(page) {
+  const home = createRaxServer({ guests: false });
+  await home.ready;
+  try {
+    home.server.listen(0, '127.0.0.1');
+    await once(home.server, 'listening');
+    const url = new URL('http://127.0.0.1:' + home.server.address().port + '/?console=ff1');
+    const profiles = [];
+    for (const handle of ['idle_one', 'idle_two']) {
+      const { owner, token } = await home.store.identity();
+      const grant = await home.store.rememberTV(owner, { sub: 'test-' + handle, handle });
+      profiles.push({ token, grant });
+    }
+    await page.addInitScript(({ origin, profiles }) => {
+      if (location.origin !== origin) return;
+      // TV grants are accepted only on Rax's secure first-party socket. Present that URL
+      // to the client while the synthetic grants and every packet stay on loopback.
+      const nativeURL = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'url').get;
+      Object.defineProperty(WebSocket.prototype, 'url', { get() {
+        const url = new URL(nativeURL.call(this));
+        return url.host === location.host ? 'wss://rax.ac' + url.pathname + url.search : url.href;
+      } });
+      if (localStorage.getItem('rax-owner')) return;
+      for (const [i, { token, grant }] of profiles.entries()) {
+        const prefix = i ? 'rax:player2:' : '';
+        localStorage.setItem(prefix + 'rax-owner', token);
+        localStorage.setItem(prefix + 'rax:tv-grant', grant);
+      }
+    }, { origin: url.origin, profiles });
+    // Drive only the split controller's clock. The game, sockets and rendering keep real time.
+    await page.route(u => u.origin === url.origin && u.pathname === '/pair-desk.mjs' && !u.searchParams.has('test-clock'), route => route.fulfill({
+      contentType: 'application/javascript',
+      body: `export * from './pair-desk.mjs?test-clock';
+        import { updateSplit as poll } from './pair-desk.mjs?test-clock';
+        export const updateSplit = (pads, room) => {
+          const now = window.splitNow ?? 0;
+          poll(pads, room, now);
+          window.splitPolled = now;
+        };`,
+    }));
+    await page.goto(url.href);
+    await page.waitForFunction(() => window.rax?.state().you.handle === 'idle_one' && window.rax.state().you.seated);
+    await page.evaluate(() => { window.pads[0] = window.testPad(0); });
+    const pane = page.locator('iframe[data-rax-second-pad="0"]');
+    await pane.waitFor();
+    const second = page.frames().find(f => f.parentFrame());
+    await second.waitForFunction(() => window.rax?.state().you.handle === 'idle_two' && window.rax.state().you.seated);
+    const warning = second.locator('.rax-idle-warning');
+    await page.evaluate(async () => {
+      window.pads[1].axes[2] = 0.7;
+      // A drifting stick can settle away from hardware zero. An unused fifth axis
+      // can stay at its endpoint even on a controller that nobody is touching.
+      window.pads[0].axes = [0.24, -0.06, -0.08, 0.06, -1];
+      window.pads[0].buttons[6].value = 0.08;
+      const { updateSplit } = await import('./pair-desk.mjs');
+      for (let sample = 0; sample < 100; sample++) updateSplit(window.pads, window.rax.state().room);
+      window.splitNow = 20000;
+    });
+    await warning.filter({hasText: 'Move your stick to stay · 10s'}).waitFor();
+    await page.evaluate(() => { window.splitNow = 29000; });
+    await warning.filter({hasText: 'Move your stick to stay · 1s'}).waitFor();
+    await page.evaluate(() => { window.pads[0].axes[0] = 0.7; });
+    await warning.waitFor({ state: 'hidden' });
+    await page.evaluate(() => { window.pads[0].axes[0] = 0.235; window.splitNow = 59000; });
+    await pane.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#game').evaluate(c => c.clientWidth), await page.evaluate(() => innerWidth));
+    await page.evaluate(() => {
+      window.pads[1].axes[2] = 0.06;
+      window.pads[0].buttons[1].pressed = true;
+      window.splitNow = 240000;
+    });
+    await page.waitForFunction(() => window.splitPolled === 240000 && window.raxIdleSeconds[0] === 0 && window.rax.state().you.seated);
+    assert.deepEqual(await page.evaluate(() => window.raxLocalSlots), [0]);
+    await page.evaluate(() => { window.pads[0].buttons[0] = { pressed: true, value: 1 }; });
+    await pane.waitFor();
+    const rejoined = page.frames().find(f => f.parentFrame());
+    await rejoined.waitForFunction(() => window.rax?.state().you.handle === 'idle_two' && window.rax.state().you.seated);
+    assert.deepEqual(await page.evaluate(() => window.raxLocalSlots), [0, 1]);
+    assert.equal(await page.evaluate(() => localStorage.getItem('rax:player2:rax-owner')), profiles[1].token);
+    // The primary client keeps the display alive when its own player leaves.
+    await page.evaluate(() => { window.splitNow = 270000; });
+    await page.waitForFunction(() => !window.rax.state().you.seated && window.raxLocalSlots.join() === '1');
+    assert.equal(await rejoined.locator('#game').evaluate(c => c.clientWidth), await page.evaluate(() => innerWidth));
+    await page.evaluate(() => { window.pads[1].buttons[0] = { pressed: true, value: 1 }; });
+    await page.waitForFunction(() => window.rax.state().you.handle === 'idle_one' && window.rax.state().you.seated);
+    assert.deepEqual(await page.evaluate(() => window.raxLocalSlots), [0, 1]);
+  } finally { await home.close(); }
 }

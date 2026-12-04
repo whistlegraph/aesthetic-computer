@@ -121,6 +121,18 @@ export class Room {
         });
     }
   }
+  setHandleColors(handle, colors) {
+    // A drone can leave its body on another floor before the palette arrives.
+    const key = handle.toLowerCase();
+    const parked = this.parked.get(key)?.about;
+    let changed = false;
+    for (const record of [...this.sessions.values(), ...this.members, parked]) {
+      if (record?.handle?.toLowerCase() !== key || record.colors === colors) continue;
+      record.colors = colors;
+      changed = true;
+    }
+    if (changed) this.broadcast();
+  }
   public(r) {
     return {
       seat: r.seat,
