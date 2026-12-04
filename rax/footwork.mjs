@@ -1,0 +1,158 @@
+// Fixed-step state travels with the player so fresh inputs, late packets and
+// reconciliation all run the same landing windows and movement impulses.
+export const FOOTWORK = Object.freeze({
+  landingWindow: 14, jumpBuffer: 5, slideSpeed: 6.5, slideTicks: 33,
+  wallSpeed: 4, wallTicks: 27, backflipTicks: 51,
+});
+
+function endPose(p) {
+  delete p.footTrick;
+  delete p.footFrames;
+  delete p.footStartSeq;
+}
+
+function startPose(p, name, cmd) {
+  p.footTrick = name;
+  p.footFrames = 0;
+  // Landings can complete while the seat is coasting without new commands.
+  p.footStartSeq = cmd.seq ?? (p.footAward?.seq ?? 0) + 1;
+}
+
+function finishPose(p) {
+  if (p.footTrick) p.footAward = { name: p.footTrick, seq: p.footStartSeq ?? (p.footAward?.seq ?? 0) + 1 };
+  endPose(p);
+}
+
+function endChain(p) {
+  delete p.hopChain;
+  delete p.hopWindow;
+}
+
+export function clearFootwork(p) {
+  endPose(p);
+  endChain(p);
+  delete p.footButtons;
+  delete p.footBuffer;
+  delete p.wallSpent;
+  delete p.footAward;
+  return p;
+}
+
+// A wall beside the shoulder, with forward velocity and input along its
+// tangent. Exclude poles, ledges, ceilings and faces touched only at a corner.
+function runningWall(p, cfg, cmd) {
+  if (!(cmd.fwd > .35)) return null;
+  const yaw = (cmd.yaw ?? p.yaw) * Math.PI / 180;
+  const forwardX = Math.sin(yaw), forwardZ = Math.cos(yaw);
+  const near = cfg.playerRadius + .15, feet = p.y - cfg.eyeHeight;
+  for (const b of cfg.obstacles) {
+    if (b.type !== 'box' || b.water || b.slab || b.yMax < feet + .85 || b.yMin > p.y - .3) continue;
+    let x = 0, z = 0;
+    if (p.z >= b.zMin && p.z <= b.zMax) {
+      if (p.x >= b.xMax && p.x - b.xMax <= near) x = 1;
+      else if (p.x <= b.xMin && b.xMin - p.x <= near) x = -1;
+    }
+    if (!x && p.x >= b.xMin && p.x <= b.xMax) {
+      if (p.z >= b.zMax && p.z - b.zMax <= near) z = 1;
+      else if (p.z <= b.zMin && b.zMin - p.z <= near) z = -1;
+    }
+    if (!(x || z) || Math.abs(forwardX * x + forwardZ * z) > .60) continue;
+    const tangentSpeed = (p.vz * x - p.vx * z) * (forwardZ * x - forwardX * z);
+    if (tangentSpeed >= FOOTWORK.wallSpeed) return { x, z };
+  }
+  return null;
+}
+
+// p and cfg belong to this invocation of world.move. Apply impulses before
+// pmove so horizontal sweeps, gravity and ceilings process every boost.
+export function prepareFootwork(p, cmd, cfg) {
+  const buttons = cmd.buttons || 0, grounded = p.onGround;
+  const jump = cmd.jumpPressed ?? !!((buttons & 1) && !(p.footButtons & 1));
+  const crouch = !!(buttons & 2);
+  const crouchStart = crouch && !(p.footButtons & 2);
+  if (!cmd.noInput) {
+    if (buttons) p.footButtons = buttons;
+    else delete p.footButtons;
+  }
+  if (p.footTrick) p.footFrames++;
+  const speed = Math.hypot(p.vx, p.vz);
+  const running = Math.hypot(cmd.fwd || 0, cmd.right || 0) > .35;
+
+  if (p.footTrick === 'slide') {
+    if (!grounded || !crouch || jump || speed < 2.6 || p.footFrames >= FOOTWORK.slideTicks) {
+      if (p.footFrames >= 6) finishPose(p);
+      else endPose(p);
+    }
+  } else if (grounded && crouchStart && !jump && running && speed >= FOOTWORK.slideSpeed) {
+    startPose(p, 'slide', cmd);
+    endChain(p);
+  }
+  if (p.footTrick === 'slide') {
+    cfg.groundFriction = 1.6;
+    cfg.groundAccel = 0;
+  }
+
+  if (!grounded && !crouch && (!p.wallSpent || p.footTrick === 'wall run') && speed >= FOOTWORK.wallSpeed) {
+    const wall = runningWall(p, cfg, cmd);
+    if (wall && p.footTrick !== 'backflip' && p.footTrick !== 'triple jump') {
+      if (p.footTrick !== 'wall run') {
+        startPose(p, 'wall run', cmd);
+        p.wallSpent = true;
+        endChain(p);
+      } else if (jump) {
+        p.vx += wall.x * 7;
+        p.vz += wall.z * 7;
+        p.vy = 9;
+        delete p.footBuffer;
+        startPose(p, 'wall jump', cmd);
+        return buttons;
+      }
+      if (p.footFrames < FOOTWORK.wallTicks) {
+        p.vy = Math.max(-.9, Math.min(3.5, p.vy));
+        cfg.gravity *= .28;
+        return buttons;
+      }
+    }
+  }
+  if (p.footTrick === 'wall run') {
+    if (p.footFrames >= 6) finishPose(p);
+    else endPose(p);
+  }
+  if (!grounded) {
+    if (jump && p.vy < 0) p.footBuffer = FOOTWORK.jumpBuffer;
+    else if (p.footBuffer && !--p.footBuffer) delete p.footBuffer;
+    return buttons;
+  }
+  delete p.wallSpent;
+  if (jump || p.footBuffer) {
+    delete p.footBuffer;
+    if (crouch && cmd.fwd < -.45 && !p.sitting) {
+      cfg.jumpVelocity = 12.4;
+      const yaw = (cmd.yaw ?? p.yaw) * Math.PI / 180;
+      p.vx = -Math.sin(yaw) * 6.2;
+      p.vz = -Math.cos(yaw) * 6.2;
+      endChain(p);
+      startPose(p, 'backflip', cmd);
+    } else if (running && !crouch) {
+      p.hopChain = p.hopWindow > 0 && p.hopChain < 3 ? p.hopChain + 1 : 1;
+      delete p.hopWindow;
+      if (p.hopChain >= 2) {
+        cfg.jumpVelocity += p.hopChain === 2 ? 1.7 : 4;
+        startPose(p, p.hopChain === 2 ? 'double jump' : 'triple jump', cmd);
+      }
+    } else endChain(p);
+    return buttons | 1;
+  }
+  if (p.hopWindow && !--p.hopWindow) endChain(p);
+  return buttons & ~1;
+}
+
+// Land only after the rest of world.move has resolved platforms and ceilings.
+export function landFootwork(p, prevGround) {
+  if (!p.onGround || prevGround) return;
+  if (p.hopChain && p.hopChain < 3) p.hopWindow = FOOTWORK.landingWindow;
+  else endChain(p);
+  if (p.footTrick === 'backflip' && p.footFrames < FOOTWORK.backflipTicks - 4) endPose(p);
+  else if (p.footTrick) finishPose(p);
+  delete p.wallSpent;
+}

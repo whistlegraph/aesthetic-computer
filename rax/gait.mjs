@@ -90,8 +90,8 @@ export function stepGait(g, b, dt) {
     feet.forEach((f, i) => Object.assign(f, { x: b.hips[i][0], z: b.hips[i][1], yaw: b.yaw, down: b.ground, air: !b.ground, lift: 0, stand: Math.floor(g.phase + i * 0.5) }));
     Object.assign(g, { set: true, x, z, vx: 0, vz: 0, moving: false, still: 0 }); far = 0;
   }
-  const k = ease(14, dt);
-  g.vx += ((x - g.x) / dt - g.vx) * k; g.vz += ((z - g.z) / dt - g.vz) * k; g.x = x; g.z = z;
+  const k = ease(14, dt), dx = x - g.x, dz = z - g.z;
+  g.vx += (dx / dt - g.vx) * k; g.vz += (dz / dt - g.vz) * k; g.x = x; g.z = z;
   const speed = (g.speed = Math.hypot(g.vx, g.vz)), was = g.moving, moving = (g.moving = speed > (was ? 0.2 : 0.4));
   const ux = moving ? g.vx / speed : 0, uz = moving ? g.vz / speed : 0;
   const stride = 2 * stepOf(speed), stance = stanceOf(speed), duty = (g.duty = stance / stride);
@@ -110,7 +110,10 @@ export function stepGait(g, b, dt) {
       // 🪂 In the air neither is down: both are drawn up under the body, and go on a little by the count.
       f.air = true; f.down = false;
       const a = Math.sin(TAU * at) * 0.18 * Math.min(1, speed / 5), e = ease(14, dt);
-      f.x = hip[0] + ox + (-b.fore.x * 0.08 + ux * a - ox) * e; f.z = hip[1] + oz + (-b.fore.z * 0.08 + uz * a - oz) * e;
+      // Carry each airborne foot with the body, then ease its pose relative to
+      // the hip. Easing world positions leaves the feet a metre behind a runner.
+      f.x = hip[0] + (ox + dx) * (1 - e) + (-b.fore.x * 0.08 + ux * a) * e;
+      f.z = hip[1] + (oz + dz) * (1 - e) + (-b.fore.z * 0.08 + uz * a) * e;
       f.lift += (0.2 + 0.05 * Math.cos(TAU * at) - f.lift) * e; f.yaw = turn(f.yaw, b.yaw, e);
       return;
     }

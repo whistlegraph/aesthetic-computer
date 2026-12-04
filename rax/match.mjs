@@ -23,7 +23,8 @@ import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
-import { BIKE, rideable, boardable } from './bike.mjs';
+import { clearFootwork } from './footwork.mjs';
+import { BIKE, bikeYaw, clearBikeTricks, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
 import { ROUND_SPEED, PICKUP, biteY, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
@@ -906,12 +907,12 @@ export class Match {
     this.parkBikes();
     for (const s of this.seats) {
       const p = s?.player;
-      if (p?.bike && p.alive && !this.bikes.some((b) => b.rider === p.seat)) this.bikes.push({ id: `bike-${++this.bikeId}`, x: p.x, y: p.y, z: p.z, yaw: p.yaw, rider: p.seat, vy: 0, lidAt: -999, home: null }); // (a body that came in already riding)
+      if (p?.bike && p.alive && !this.bikes.some((b) => b.rider === p.seat)) this.bikes.push({ id: `bike-${++this.bikeId}`, x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: p.seat, vy: 0, lidAt: -999, home: null }); // (a body that came in already riding)
     }
     const slab = this.walls.find((b) => b.slab);
     for (const b of this.bikes) {
       const p = b.rider >= 0 ? this.seats[b.rider]?.player : null;
-      if (p?.bike && p.alive) { b.x = p.x; b.y = p.y; b.z = p.z; b.yaw = p.yaw; b.vy = 0; continue; }
+      if (p?.bike && p.alive) { b.x = p.x; b.y = p.y; b.z = p.z; b.yaw = bikeYaw(p); b.vy = 0; continue; }
       if (b.rider >= 0) { b.rider = -1; b.lidAt = this.tick; }
       if (b.backAt) { if (this.tick >= b.backAt) { Object.assign(b, b.home || {}, { vy: 0, backAt: 0 }); } continue; }
       const feet = b.y - CFG.eyeHeight - BIKE.seat - BIKE.hover;
@@ -930,7 +931,11 @@ export class Match {
   // the body would not move until the new count had passed the old.
   handover(seat) {
     const s = this.seats[seat];
-    if (s) Object.assign(s, { ack: 0, queue: [], last: {} });
+    if (!s) return;
+    Object.assign(s, { ack: 0, queue: [], last: {} });
+    clearFootwork(s.player);
+    clearBikeTricks(s.player);
+    s.player.inputEpoch = (s.player.inputEpoch || 0) + 1;
   }
 
   // A departure only stops the match when it leaves one player alone.
@@ -1059,11 +1064,11 @@ export class Match {
           s.ack = c.seq;
           s.last = c;
         }
-        let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, buttons: 0 };
+        let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, buttons: 0, noInput: true };
         // 🛵 B, on foot: only beside a free bike, and it is that bike that is got in to. Riding: the bike is left where it is.
         let board = null;
         if (input.bike && !p.bike) { board = boardable(this.bikes.filter((k) => !k.owner || this.mayBoard?.(p.seat, k.owner)), p); if (!board) input = { ...input, bike: false }; } // (🤖 an owned bike only for its owner)
-        else if (input.bike && p.bike) { const b = this.bikes.find((k) => k.rider === p.seat); if (b) Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, rider: -1, vy: 0, lidAt: this.tick }); }
+        else if (input.bike && p.bike) { const b = this.bikes.find((k) => k.rider === p.seat); if (b) Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: -1, vy: 0, lidAt: this.tick }); }
         s.moves = (s.moves || 0) + 1; // ⏱️ the body's own time: one for each step it has lived (snapshot `moves`)
         // Waiting is a movement warmup; the match countdown locks both spawns.
         if (this.phase === 'playing' || this.phase === 'waiting') {

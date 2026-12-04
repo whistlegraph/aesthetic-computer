@@ -1,0 +1,161 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, move, CFG, HZ } from '../world.mjs';
+import { FOOTWORK } from '../footwork.mjs';
+import { command, reconcile } from '../net.mjs';
+import { Match } from '../match.mjs';
+
+const body = overrides => ({ ...spawn(0), x: 0, z: 0, yaw: 0, ...overrides });
+const wall = { type: 'box', xMin: -1, xMax: 0, yMin: 0, yMax: 20, zMin: -50, zMax: 50 };
+const walk = (p, cmd = {}, walls = []) => move(p, { yaw: 0, fwd: 1, right: 0, buttons: 0, ...cmd }, [], 0, walls, false, null, 128);
+const repeat = (p, n, cmd, walls) => { for (let i = 0; i < n; i++) p = walk(p, cmd, walls); return p; };
+const land = (p, cmd, walls) => {
+  let n = 0;
+  while (!p.onGround && n++ < HZ * 3) p = walk(p, cmd, walls);
+  assert.ok(p.onGround, 'lands');
+  return p;
+};
+
+test('landing taps give three different jump heights, then reset; waiting clears the chain', () => {
+  let p = repeat(body(), 16);
+  const lift = [], awarded = [];
+  for (let hop = 1; hop <= 4; hop++) {
+    p = walk(p, { buttons: 1, seq: 60 * hop });
+    assert.equal(p.hopChain, hop === 4 ? 1 : hop);
+    lift.push(p.vy);
+    p = land(p, { seq: 60 * hop + 59 });
+    awarded.push(p.footAward?.name);
+    assert.equal(p.footTrick, undefined);
+  }
+  assert.ok(lift[1] > lift[0] && lift[2] > lift[1]);
+  assert.equal(lift[3], lift[0]);
+  assert.deepEqual(awarded.slice(0, 3), [undefined, 'double jump', 'triple jump']);
+  p = repeat(p, FOOTWORK.landingWindow + 1);
+  assert.equal(walk(p, { buttons: 1 }).hopChain, 1);
+});
+
+test('a fresh tap just before landing buffers the next hop; held climbing input cannot queue it', () => {
+  let p = walk(body({ vz: 8 }), { buttons: 1 });
+  while (!(p.vy < 0 && p.y < CFG.eyeHeight + .35)) p = walk(p);
+  const waiting = walk(p, { buttons: 1, jumpPressed: true });
+  assert.equal(waiting.footBuffer, FOOTWORK.jumpBuffer);
+  const landed = land(waiting);
+  assert.equal(walk(landed).hopChain, 2);
+  const held = walk(p, { buttons: 1, jumpPressed: false });
+  assert.equal(held.footBuffer, undefined);
+  const still = walk(land(held, { buttons: 1, jumpPressed: false }), { buttons: 1, jumpPressed: false });
+  assert.ok(still.onGround);
+});
+
+test('crouch at running speed slides and slows, stops against solids and stays crouched on release of the slide', () => {
+  const sprint = repeat(body(), 16);
+  const slide = walk(sprint, { buttons: 2 });
+  assert.equal(slide.footTrick, 'slide');
+  assert.ok(slide.vz < sprint.vz && slide.vz > 9);
+  const coast = repeat(slide, 12, { buttons: 2, fwd: 0 });
+  assert.ok(coast.vz < slide.vz && coast.vz > 5);
+  const stop = { type:'box', xMin:-5, xMax:5, zMin:coast.z + 1, zMax:coast.z + 2, yMin:0, yMax:3 };
+  const stopped = repeat(coast, 45, { buttons: 2 }, [stop]);
+  assert.ok(stopped.z <= stop.zMin - CFG.playerRadius + 1e-8);
+  assert.equal(stopped.footTrick, undefined);
+  assert.equal(stopped.footAward.name, 'slide');
+  assert.ok(stopped.crouchT > .99);
+  assert.equal(walk(body(), { buttons: 2, fwd: 0, sit: true }).sitting, true);
+  assert.equal(walk(body(), { buttons: 2, fwd: .4 }).footTrick, undefined);
+});
+
+test('a crouched backward jump kicks away from facing and awards the backflip only on landing', () => {
+  const crouched = repeat(body(), 25, { buttons: 2, fwd: 0 });
+  const flip = walk(crouched, { buttons: 3, fwd: -.8, yaw: 90 });
+  assert.equal(flip.footTrick, 'backflip');
+  assert.ok(flip.vx < -5 && flip.vy > CFG.jumpVelocity);
+  assert.equal(flip.footAward, undefined);
+  assert.equal(land(flip, { fwd: 0 }).footAward.name, 'backflip');
+  const ceiling = { type: 'box', ceiling: true, xMin:-20,xMax:20,zMin:-20,zMax:20,yMin:2.4,yMax:2.6 };
+  assert.equal(land(flip, { fwd: 0 }, [ceiling]).footAward, undefined);
+});
+
+test('holding forward along a solid wall gives one short run; a fresh jump kicks away', () => {
+  const airborne = walk(body({ x:.4, vz:8 }), { buttons: 1 }, [wall]);
+  const run = repeat(airborne, 3, { buttons: 1, jumpPressed:false }, [wall]);
+  assert.equal(run.footTrick, 'wall run');
+  const held = walk(run, { buttons: 1, jumpPressed:false }, [wall]);
+  assert.equal(held.footTrick, 'wall run');
+  const kicked = walk(held, { buttons:1, jumpPressed:true }, [wall]);
+  assert.equal(kicked.footTrick, 'wall jump');
+  assert.ok(kicked.vx > 4 && kicked.vy > 7 && kicked.x > held.x);
+  assert.equal(land(kicked, {}, [wall]).footAward.name, 'wall jump');
+  const expired = repeat(run, FOOTWORK.wallTicks + 2, {}, [wall]);
+  assert.equal(expired.footTrick, undefined);
+  assert.equal(expired.wallSpent, true);
+  assert.equal(walk({ ...airborne, x:2 }, {}, [wall]).footTrick, undefined);
+  assert.equal(walk(airborne, {}, [{ ...wall, platform:true }]).footTrick, undefined);
+});
+
+test('the authority and pending command replay agree across a running slide and a backflip', () => {
+  const m = new Match(), seat = m.join();
+  const initial = body({ seat });
+  m.seats[seat].player = { ...initial };
+  m.half = 128;
+  const commands = Array.from({ length: 64 }, (_,i) => command({
+    seq:i+1, yaw:0,pitch:0,right:0,fwd:i<25 ? 1 : -1,
+    buttons:i<19 ? 0 : i===36 ? 3 : 2,
+  }));
+  let authoritative = null;
+  for (const c of commands) {
+    m.input(seat,[c]);
+    m.step();
+    if (c.seq === 24) authoritative = JSON.parse(JSON.stringify(m.snapshot().players[seat]));
+  }
+  const local = reconcile(authoritative, commands, 24, [], 24, [], false, null, m.half).player;
+  assert.equal(local.footTrick,'backflip');
+  const server = m.seats[seat].player;
+  for (const k of ['x','y','z','vx','vy','vz','footTrick','footFrames','footAward'])
+    assert.deepEqual(local[k], server[k], k);
+});
+
+test('flat arenas retain their original crouch and jump mechanics', () => {
+  const p = move(body({ vx:8 }), { fwd:-1, right:0, yaw:90, buttons:3 }, [], 0, [], true);
+  assert.equal(p.footTrick, undefined);
+  assert.equal(p.vy, CFG.jumpVelocity - CFG.gravity / HZ);
+});
+
+test('a backflip landed during a network stall retains its launch sequence and held buttons', () => {
+  const m = new Match(), seat = m.join(), slot = m.seats[seat];
+  slot.player = body({ seat, y: CFG.crouchEyeHeight, crouchT: 1, footAward: { name: 'slide', seq: 10 } });
+  const held = { fwd:-1, right:0, yaw:0, pitch:0, buttons:3 };
+  m.input(seat, [{ ...held, seq:11 }]);
+  m.step();
+  assert.equal(slot.player.footTrick, 'backflip');
+  for (let i = 0; i < HZ * 6 && !slot.player.onGround; i++) m.step();
+  assert.ok(slot.player.onGround);
+  assert.deepEqual(slot.player.footAward, { name:'backflip', seq:11 });
+  // An older client resumes with the same held levels and no jumpPressed edge.
+  m.input(seat, [{ ...held, seq:12 }]);
+  m.step();
+  assert.ok(slot.player.onGround);
+  assert.equal(slot.player.footTrick, undefined);
+  m.input(seat, [{ ...held, buttons:2, seq:13 }, { ...held, seq:14 }]);
+  m.step();
+  if (slot.ack < 14) m.step();
+  assert.equal(slot.player.footTrick, 'backflip');
+  assert.equal(slot.player.footStartSeq, 14);
+});
+
+test('connection handover resets both gesture histories while keeping the physical rider and match', () => {
+  const m = new Match(), seat = m.join(), slot = m.seats[seat];
+  Object.assign(slot, { ack: 95, queue: [{ seq: 96 }], last: { seq: 95 } });
+  const pose = { bike: true, x: 3, y: 12, z: -8, yaw: 15, bikeTurn: 130, vx: 2, vy: -1, vz: 4, score: 2 };
+  Object.assign(slot.player, pose, {
+    footTrick: 'backflip', footStartSeq: 90, footButtons: 3, footAward: { seq: 80, name: 'slide' },
+    bikeGesture: { tap: 8 }, bikeSpinLeft: 50, bikeSpinSide: 1, bikeAward: { seq: 94, name: '180' },
+  });
+  m.handover(seat);
+  assert.equal(slot.ack, 0);
+  assert.deepEqual(slot.queue, []);
+  assert.deepEqual(slot.last, {});
+  for (const [key, value] of Object.entries(pose)) assert.equal(slot.player[key], value, key);
+  for (const key of ['footTrick', 'footStartSeq', 'footButtons', 'footAward', 'bikeGesture', 'bikeSpinLeft', 'bikeSpinSide', 'bikeAward'])
+    assert.equal(slot.player[key], undefined, key);
+  assert.equal(m.snapshot().players[seat].inputEpoch, 1);
+});

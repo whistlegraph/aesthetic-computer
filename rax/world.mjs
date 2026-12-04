@@ -1,7 +1,8 @@
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
-import { BIKE, fly, rideable } from './bike.mjs';
+import { clearFootwork, landFootwork, prepareFootwork } from './footwork.mjs';
+import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
@@ -449,6 +450,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // (Getting on is judged where the body stands; once on, only water or a side-on arena takes the bike away: a roof just stops it rising.)
   const riding = cmd.bike ? !player.bike && board !== null && rideable(fixed, flat, player) : !!player.bike && !flat && !poolRoom;
   if (riding) {
+    if (!player.bike) player = clearFootwork({ ...player, sitting: false });
     // Boarding moves the rider to the parked seat. Walking momentum and flight
     // input only belong to their respective sides of that handoff.
     if (!player.bike && board) {
@@ -499,9 +501,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       next.x = clamp(next.x, -half + 0.4 - past('west'), half - 0.4 + past('east'));
       next.z = clamp(next.z, -half + 0.4 - past('south'), half - 0.4 + past('north'));
     }
-    return next;
+    return finishBikeStep(player, next);
   }
-  if (player.bike) player = { ...player, bike: false, onGround: false }; // got off (or rode somewhere a bike is not): from here the body falls
+  if (player.bike) player = clearBikeTricks({ ...player, bike: false, onGround: false }); // got off (or rode somewhere a bike is not): from here the body falls
   // (🛗 A lift's pad moves under the feet between one tick and the next: it is still what the body stands on a little way off it, and it is asked before the floor it rises from.)
   const support = ledges.find((b) => b.lift && under(b, player) && Math.abs(feet - b.yMax) < LIFT_HOLD) || [...boxes, ...ledges].find((b) => under(b, player) && Math.abs(feet - b.yMax) < 0.02);
   // 🪐 Standing on a planet: its top under the feet is the ground.
@@ -521,9 +523,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...solid, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
+  const body = { ...player, onGround: grounded };
+  const footwork = !flat && !afloat && !player.frozen && !sitting;
+  const buttons = footwork ? prepareFootwork(body, cmd, cfg) : cmd.buttons;
+  if (!footwork) clearFootwork(body);
   const next = pmove(
-    { ...player, onGround: grounded },
-    { ...cmd, right: -(cmd.right || 0), dt: DT },
+    body,
+    { ...cmd, buttons, right: -(cmd.right || 0), dt: DT },
     STEP_GRIP && grounded && !afloat ? gripped(player, cfg) : cfg,
   );
   if (sitting) next.sitting = true;
@@ -600,6 +606,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.x = clamp(next.x, -half + 0.4 - past('west'), half - 0.4 + past('east'));
     next.z = clamp(next.z, -half + 0.4 - past('south'), half - 0.4 + past('north'));
   }
+  if (footwork) landFootwork(next, grounded);
   if (poolRoom) floatInPool(player, next, cmd, DT);
   else if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; }
   if (flat) {

@@ -9,13 +9,15 @@ export function command(raw) {
     !['fwd', 'right', 'yaw', 'pitch'].every((k) => Number.isFinite(raw[k]))
   )
     return null;
+  const buttons = Number.isInteger(raw.buttons) && raw.buttons >= 0 && raw.buttons <= 3 ? raw.buttons : 0;
   return {
     seq: raw.seq,
     fwd: clamp(raw.fwd, -1, 1),
     right: clamp(raw.right, -1, 1),
     yaw: ((raw.yaw % 360) + 360) % 360,
     pitch: clamp(raw.pitch, -85, 85),
-    buttons: Number.isInteger(raw.buttons) && raw.buttons >= 0 && raw.buttons <= 3 ? raw.buttons : 0,
+    buttons,
+    ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
     fire: raw.fire === true,
     use: raw.use === true,
     ...(raw.use === true && raw.repeatUse === true ? { repeatUse: true } : {}),
@@ -97,6 +99,14 @@ function blendPose(p, q, t) {
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;
   const turn = ((q.yaw - p.yaw + 540) % 360) - 180;
   out.yaw = p.yaw + turn * t;
+  if (p.footTrick && p.footTrick === q.footTrick && Number.isFinite(p.footFrames) && Number.isFinite(q.footFrames)) {
+    out.footFrames = p.footFrames + (q.footFrames - p.footFrames) * t;
+  }
+  if (p.bike && q.bike && (p.bikeTurn || q.bikeTurn)) {
+    const before = p.bikeTurn || 0, after = q.bikeTurn || 0;
+    const delta = ((after - before) % 360 + 540) % 360 - 180;
+    out.bikeTurn = before + delta * t;
+  }
   return out;
 }
 

@@ -92,6 +92,17 @@ Chords:
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
 - L3 held + right stick, in third person, moves the camera in and out and around the body.
 
+### Movement tricks
+
+| Move | Xbox | Keyboard |
+| --- | --- | --- |
+| Double and triple jump | Run and tap A again as each jump lands. | Run and tap Space at each landing. |
+| Slide | Tap B while running. | Press Shift or Left Ctrl while running. |
+| Backflip | Crouch, pull the left stick back and tap A. | Hold Shift or Left Ctrl, hold S and tap Space. |
+| Wall run and wall jump | Jump alongside a wall and hold the left stick forward along it. Tap A again to kick away. | Jump alongside a wall and hold W along it. Tap Space again to kick away. |
+| Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
+| Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
+
 ### 5.2 Hold, tap, latch
 
 | Button | Tap | Hold | Hold time |
@@ -398,7 +409,6 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 
 | Action | Pad | Keys and mouse | Note |
 | --- | --- | --- | --- |
-| Slide | B | Shift or Left Ctrl | These controls already crouch on foot. |
 | Reload | X tap, with a gun in hand | R, and the wrist moves to another key | X tap in hand is empty for this. |
 | Melee | R3 | Mouse button 4 | R3 alone is empty for this. |
 | Weapon change | DUP next, hold Y is not available | 1 to 5 | The wheel stays the lens. |

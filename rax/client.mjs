@@ -6396,6 +6396,7 @@ function step(now, xr) {
     shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),
+    trickConfirmed: snapshot?.players?.[seat] ?? null,
     basement: room === BASEMENT,
     half: half(),
     seam: { crossing: !!held || now - crossedAt < 400, shown: statsShown && query.get('seams') === '1' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=1 opts in

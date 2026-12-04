@@ -51,6 +51,7 @@ import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from 
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
+import { trickHints, trickResult, backflipPose } from './trick-hud.mjs';
 import { towerMapRaster, towerMapSlice, drawTowerMap, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
@@ -1933,6 +1934,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const objectModels = new WeakMap(),
     previewModels = new Map();
   let promptKey, promptModel;
+  const trickNotice = {};
   let presenceKey, presenceModel;
   let clockSecond, clockText, clockTime, clockDate;
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
@@ -2797,7 +2799,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     return mesh;
   }
+  let bodyFlip = null;
   const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
+    if (bodyFlip) [x, y, z, yaw, pitch, scale, roll] = bodyFlip(x, y, z, yaw, pitch, scale, roll);
     if (filmActors && filmCopies.has(made)) {
       recorded = filmCopies.get(made);
       const skin = skinOf(made);
@@ -2821,6 +2825,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // Raised screens render the recorded world from its own camera. Distant
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
   const tapeBody = (fd, p, i, now, f, rigPrefix) => {
+    if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
+    const flip = backflipPose(p, p.y - CFG.eyeHeight);
+    if (flip) {
+      const drawPart = fd;
+      fd = (mesh, ...pose) => drawPart(mesh, ...flip(...pose));
+    }
     const yaw = (p.yaw * Math.PI) / 180, base = p.y - CFG.eyeHeight, rig = rigOf(`${rigPrefix}:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
     fd(f.torso, p.x, base, p.z, yaw, rig.lean, 1, rig.tilt);
     fd(f.head, p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
@@ -2922,7 +2932,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const d of live.drones || []) fd(droneModel(), d.x, d.y, 0, Math.sign(d.dir) * Math.PI / 2);
     for (const [index, b] of (live.bikes || []).entries()) {
       const rider = live.players[b[5]], bike = rider || { x: b[1], y: b[2], z: b[3], yaw: b[4] };
-      drawBike(bike, b[5] < 0 ? index : b[5], bike.y - CFG.eyeHeight, now, null, b[6], fd);
+      drawBike(bike.bikeTurn ? { ...bike, yaw: bike.yaw + bike.bikeTurn } : bike, b[5] < 0 ? index : b[5], bike.y - CFG.eyeHeight, now, null, b[6], fd);
     }
     const positions = new Map((live.items || []).map(it => [it.id, it]));
     for (const o of live.objects || []) {
@@ -3100,7 +3110,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     touchButtons = [],
     showMouseLookShortcut = false, mouseLookHovered = false,
     escFreesMouse = false,
-    input = 'keys',
+    input = 'keys', trickConfirmed = null,
     pointerSource = 'mouse', handlePoint = null, shareReticle = null,
     devLog = [],
     below60Ms = 0, stallNote = '', physicsDebug = null, debugRate = null,
@@ -4497,6 +4507,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Moving bodies cast from their current pose onto any surface below them.
     const castActor = (boxes, x, y, z, yaw, pitch = 0, scale = 1, roll = 0) => {
       if (!casting || !boxes || Math.hypot(x - eye.x, z - eye.z) > shadowReach * zoom) return;
+      if (bodyFlip) [x, y, z, yaw, pitch, scale, roll] = bodyFlip(x, y, z, yaw, pitch, scale, roll);
       for (const box of boxes) {
         if (Math.min(box.w, box.h, box.d) * scale < 0.025) continue;
         actorCasters.push({ box, x, y, z, yaw, pitch, scale, roll });
@@ -4514,9 +4525,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
         const length = Math.hypot(dx, dy, dz);
         if (!length) return;
-        actorCasters.push({ box: { x: 0, y: 0, z: length / 2, w: width, h: width, d: length },
-          x: from[0], y: from[1], z: from[2], yaw: Math.atan2(dx, dz),
-          pitch: -Math.atan2(dy, Math.hypot(dx, dz)), scale: 1, roll: 0 });
+        const box = { x: 0, y: 0, z: length / 2, w: width, h: width, d: length };
+        const yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, Math.hypot(dx, dz));
+        if (bodyFlip) {
+          const [x, y, z, ry, rx, scale, roll] = bodyFlip(...from, yaw, pitch);
+          actorCasters.push({ box, x, y, z, yaw: ry, pitch: rx, scale, roll });
+        } else actorCasters.push({ box, x: from[0], y: from[1], z: from[2], yaw, pitch, scale: 1, roll: 0 });
       };
       castBone(a, b);
       castBone(b, c);
@@ -4661,6 +4675,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)
+      if (p.bike && p.bikeTurn) p = { ...p, yaw: p.yaw + p.bikeTurn };
       const f = fighterFor(i, far ? far.colors : members.find(m => m.seat === i)?.colors),
         yaw = (p.yaw * Math.PI) / 180;
       let base = p.y - CFG.eyeHeight - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
@@ -4671,6 +4686,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 👟 Through its own eye a body sees itself when it looks down: its trunk, its arms and its legs, striding (no head, which the eye is in; the arm on a gun is drawn with the gun). Not in a headset, whose hands are its own.
       const whole = !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
       if (whole || (!xr && i === seat && !p.bike)) {
+        bodyFlip = whole ? backflipPose(p, base) : null;
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
         const rig = rigOf(far ? `far:${far.name || i}` : i, p, now);
         const armed = !far && items?.some(it => it.holder === i && it.kind === 'shoot');
@@ -4835,6 +4851,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const mesh = fleshMade(flesh);
         const recorded = filmActors ? { ...packBodyPose(flesh), skin: skinOf(mesh) } : mesh;
         draw(mesh, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, false, recorded);
+        bodyFlip = null;
       }
     }
     section(5);
@@ -4976,6 +4993,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else draw(blast, e.at.x, e.at.y, e.at.z, 0, 0, 0.2 + age * 1.5);
     }
     filmActors = null;
+    const completedTrick = trickResult(trickNotice, trickConfirmed, seat, now);
     if (prompt && !xr) {
       const width = layoutWidth,
         height = layoutHeight;
@@ -5193,6 +5211,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
                       : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)),
                   )),
             ];
+      if (me?.alive && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
+          !radial && !docked && !deckIn && !wristPreview && !car && !gate && !scheme?.flat &&
+          !returnToKeys && !escFreesMouse && !screenCursor && !wallCode && !building) {
+        const hints = trickHints(me, input, touch?.scheme, lockedOn);
+        for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
+        if (completedTrick) rows.push([{ text: completedTrick.toUpperCase(), color: 0x80fcd1 }]);
+      }
       const showDebugChord = !bare && !saying && !prompt.open && !replaying &&
         !!debugHold;
       if (densityHeld && !bare && !prompt.open && !saying && !replaying)

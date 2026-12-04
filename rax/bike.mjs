@@ -24,6 +24,98 @@ export const BIKE = {
   top: 120, // highest it goes over the land, metres
 };
 
+// Command steps run at 60 Hz on both ends. A lateral flick must reach the
+// outer stick, and must cross a separate inner threshold to release.
+const FLICK = .7, RELEASE = .27;
+const DOUBLE_TAP = 17, RELEASE_TICKS = 3, SPIN_WINDOW = 27, DASH_COOLDOWN = 27;
+const DASH_SPEED = 18, SPIN_DEGREES_PER_SECOND = 540;
+
+export const bikeYaw = p => (p.yaw || 0) + (p.bikeTurn || 0);
+
+export function clearBikeTricks(p) {
+  delete p.bikeGesture;
+  delete p.bikeSpinLeft;
+  delete p.bikeSpinSide;
+  if (!p.bike) delete p.bikeTurn; // A connected rider keeps the chassis heading through a handover.
+  delete p.bikeAward;
+  return p;
+}
+
+function bikeGesture(next, cmd, dt) {
+  const right = cmd.right;
+  if (!next.bikeGesture && !(Math.abs(right) >= FLICK)) return 0;
+  const g = next.bikeGesture = { ...next.bikeGesture };
+  // A missing command can advance flight; only a received stick sample can
+  // supply a new press or release.
+  let side = g.side || 0;
+  if (Math.abs(right) >= FLICK) side = Math.sign(right);
+  else if (Math.abs(right) <= RELEASE) side = 0;
+  g.tap = Math.max(0, (g.tap || 0) - 1);
+  g.chain = Math.max(0, (g.chain || 0) - 1);
+  g.cool = Math.max(0, (g.cool || 0) - 1);
+  let dash = 0;
+  if (side && side !== g.side && !next.bikeSpinLeft) {
+    if (side === g.last && g.tap && g.released >= RELEASE_TICKS && !g.cool) {
+      dash = side;
+      g.dashSeq = cmd.seq;
+      g.cool = DASH_COOLDOWN;
+      g.chain = 0;
+    } else if (side === -g.last && g.chain) {
+      g.flicks++;
+      if (g.flicks === 3) {
+        next.bikeSpinSide = side;
+        next.bikeSpinLeft = 180;
+        g.spinSeq = cmd.seq;
+        g.holding = true;
+        g.chain = 0;
+      }
+    } else {
+      g.flicks = 1;
+      g.chain = SPIN_WINDOW + 1;
+    }
+    g.last = side;
+    g.tap = DOUBLE_TAP + 1;
+  }
+  g.released = !side && Number.isFinite(right) ? Math.min(RELEASE_TICKS, (g.released || 0) + 1) : side ? 0 : g.released;
+  g.side = side;
+  if (next.bikeSpinLeft) {
+    if (side !== next.bikeSpinSide) g.holding = false;
+    const angle = Math.min(next.bikeSpinLeft, SPIN_DEGREES_PER_SECOND * dt);
+    // Positive yaw turns toward the player's left in Rax.
+    next.bikeTurn = (next.bikeTurn || 0) - next.bikeSpinSide * angle;
+    next.bikeSpinLeft -= angle;
+    if (next.bikeSpinLeft < 1e-6) {
+      if (g.holding && !g.extended) {
+        next.bikeSpinLeft = 180;
+        g.extended = true;
+      } else {
+        next.bikeAward = { name: g.extended ? '360' : '180', seq: g.spinSeq };
+        next.bikeTurn = ((next.bikeTurn % 360) + 360) % 360;
+        delete next.bikeSpinLeft;
+        delete next.bikeSpinSide;
+        delete g.holding;
+        delete g.extended;
+        delete g.spinSeq;
+      }
+    }
+  }
+  if (!side && !g.cool && !g.tap && !g.chain && !next.bikeSpinLeft) delete next.bikeGesture;
+  return dash;
+}
+
+// The authoritative collision pass has clipped the flight step. Only call
+// a dash when the bike actually moved in the requested direction.
+export function finishBikeStep(previous, next) {
+  const g = next.bikeGesture;
+  if (g?.dashSeq != null) {
+    const side = direction(next.yaw - 90);
+    const travelled = (next.x - previous.x) * side.x + (next.z - previous.z) * side.z;
+    if (travelled * g.last > .05) next.bikeAward = { name: 'Side Dash', seq: g.dashSeq };
+    delete g.dashSeq;
+  }
+  return next;
+}
+
 // 🚪 A bike is a thing in the room, not a thing called up (2026-11-28): it stands parked, a body beside it (within BOARD metres) gets in, and getting out leaves it where it is: in the air, it falls. Its cabin flips up and back on a hinge at its tail to let the body in or out: LID_TICKS of that, at the match's sixty a second.
 export const BOARD = 2.6, LID_TICKS = 54, LID_OPEN = 1.05;
 // How far open the cabin is, `since` ticks after it was let go (0 shut, 1 right up): up quickly, held, down again.
@@ -75,11 +167,17 @@ export function fly(player, cmd, floor, dt, eye = 1.7) {
     z: look.z * fwd * BIKE.cruise + side.z * right * BIKE.cruise * BIKE.strafe,
   };
   const k = 1 - Math.exp(-dt * BIKE.ease);
-  const vx = (player.vx || 0) + (want.x - (player.vx || 0)) * k;
+  let vx = (player.vx || 0) + (want.x - (player.vx || 0)) * k;
   const vy = (player.vy || 0) + (want.y - (player.vy || 0)) * k;
-  const vz = (player.vz || 0) + (want.z - (player.vz || 0)) * k;
-  const next = { ...player, yaw: cmd.yaw ?? player.yaw, pitch: cmd.pitch ?? player.pitch,
-    x: player.x + vx * dt, y: player.y + vy * dt, z: player.z + vz * dt, vx, vy, vz, onGround: false, bike: true };
+  let vz = (player.vz || 0) + (want.z - (player.vz || 0)) * k;
+  const next = { ...player, yaw: cmd.yaw ?? player.yaw, pitch: cmd.pitch ?? player.pitch, onGround: false, bike: true };
+  const dash = bikeGesture(next, cmd, dt);
+  if (dash) {
+    const impulse = DASH_SPEED * dash - (vx * side.x + vz * side.z);
+    vx += side.x * impulse;
+    vz += side.z * impulse;
+  }
+  Object.assign(next, { x: player.x + vx * dt, y: player.y + vy * dt, z: player.z + vz * dt, vx, vy, vz });
   const lowest = floor + BIKE.hover + BIKE.seat + eye, highest = Math.max(0, floor) + BIKE.top;
   if (next.y < lowest) { next.y = lowest; next.vy = Math.max(0, next.vy); }
   if (next.y > highest) { next.y = highest; next.vy = Math.min(0, next.vy); }

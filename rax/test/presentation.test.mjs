@@ -8,6 +8,15 @@ import { interpolate, reconcile, tapeFrame } from '../net.mjs';
 const pose = (x, extra = {}) => ({ ...spawn(0), x, ...extra });
 const command = (seq) => ({ seq, fwd: 1, right: 0, yaw: 0, pitch: 0, buttons: 0, fire: false });
 
+test('a remote trick rotates between snapshots without turning the rider’s camera', () => {
+  const halfway = (p, q) => interpolate([{tick: 10, players: [pose(0,p)]}, {tick: 14, players: [pose(0,q)]}], 12, 0);
+  const spin = halfway({bike: true, yaw: 15, bikeTurn: -350}, {bike: true, yaw: 15, bikeTurn: 0});
+  assert.equal(spin.yaw, 15);
+  assert.equal(spin.bikeTurn, -355);
+  const flip = halfway({footTrick: 'backflip', footFrames: 5}, {footTrick: 'backflip', footFrames: 9});
+  assert.equal(flip.footFrames, 7);
+});
+
 test('120 Hz presentation moves on every frame between 60 Hz physics steps', () => {
   const view = new LocalPresentation();
   view.reset(pose(0));
