@@ -630,6 +630,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (as Nero Marquina has) wandering across the faces, laid a hair proud of them. Seen from far off the veins are left out: a vein a pixel wide would flicker.
         if (disc) {
           const STONE = 0x0c0e13, VEIN = 0xd8dbe2, BANDS = 8, hash = (n) => ((Math.sin(n * 12.9898) * 43758.5453) % 1 + 1) % 1;
+          // 🧽 (Grime at its foot, 2026-12-03, @jeffrey: "more roughed up".) The street's dirt climbs the stone, dulling its polish to a matte brown: thickest at the
+          // pavement and gone by some twelve to forty metres up, a different height at each edge between faces, so its top is ragged, as splash and run-off leave it.
+          const GRIME = 0x3a2f24, grimed = (ink, y, e) => { const reach = 12 + 18 * hash((e % N) + 21.7) + 8 * hash(Math.floor((e % N) / 4) + 23.1); return blendInk(ink, GRIME, 0.85 * Math.max(0, 1 - (y + drop) / reach) ** 1.2); };
           for (let k = 0; k < N; k++) {
             const [x0, z0] = rim(k, shaft / 2), [x1, z1] = rim(k + 1, shaft / 2), light = Math.cos(((k + 0.5) / N) * 2 * Math.PI - 2.4);
             for (let band = 0; band < BANDS; band++) {
@@ -638,7 +641,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // (The sheen: soft pale stripes down the column, the brightest on the side to the light and three fainter round it, so from wherever it is seen some of the stone shines.)
               const facing = ((k + 0.5) / N) * 2 * Math.PI - 2.4, sheen = [[0, 1], [Math.PI / 2, 0.55], [Math.PI, 0.3], [-Math.PI / 2, 0.55]].reduce((m, [o, w]) => Math.max(m, w * Math.max(0, Math.cos(facing - o)) ** 8), 0);
               if (sheen > 0) ink = blendInk(ink, 0xb8c2d6, 0.4 * sheen * (0.55 + 0.45 * up));
-              quad([x0, b0, z0], [x1, b0, z1], [x1, b1, z1], [x0, b1, z0], ink);
+              quad([x0, b0, z0], [x1, b0, z1], [x1, b1, z1], [x0, b1, z0], [grimed(ink, b0, k), grimed(ink, b0, k + 1), grimed(ink, b1, k + 1), grimed(ink, b1, k)]);
             }
           }
           if (!evenPane) for (let v = 0; v < 90; v++) {
@@ -647,7 +650,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             for (let s = 0; s < steps; s++, k++) {
               const next = Math.max(-drop + 1, Math.min(top - 1, y + slope + (hash(v * 31 + s) - 0.5) * 1.6));
               const [x0, z0] = rim(k, shaft / 2 + 0.015), [x1, z1] = rim(k + 1, shaft / 2 + 0.015);
-              quad([x0, y, z0], [x1, next, z1], [x1, next + thick, z1], [x0, y + thick, z0], ink);
+              quad([x0, y, z0], [x1, next, z1], [x1, next + thick, z1], [x0, y + thick, z0], [grimed(ink, y, k), grimed(ink, next, k + 1), grimed(ink, next + thick, k + 1), grimed(ink, y + thick, k)]);
               slope = slope * 0.7 + (next - y) * 0.3; y = next;
             }
           }
@@ -788,10 +791,40 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (A platform's floor is one piece, edge to edge; a walled room's is the cellar's ceiling, with its stair hole.)
       // ⭕ (The plain roof is a disc, world.mjs slabOf `round`: its floor a fan of forty-eight pieces, its dots only where there is floor.)
       const disc = !walled && PLAIN_ROOF && W === STAGE_HALF, SIDES = 48, rim = (k) => [Math.sin((k / SIDES) * 2 * Math.PI) * W, Math.cos((k / SIDES) * 2 * Math.PI) * W];
-      if (disc) for (let k = 0; k < SIDES; k++) {
-        const [x0, z0] = rim(k), [x1, z1] = rim(k + 1);
-        quad([0, 0, 0], [x0, 0, z0], [x1, 0, z1], [0, 0, 0], p.floor,
-          { texture: roofMaterial, uv: [[0, 0], [x0 / 1.4, z0 / 3], [x1 / 1.4, z1 / 3], [0, 0]] });
+      if (disc) {
+        // 🧽 (Worn, 2026-12-03, @jeffrey: "more roughed up".) The fan cut into rings, so the roof can carry its weather corner by corner: broad
+        // blotches where water stood and dried and a darker band toward the edge where the dirt washes to, each fading into the clean roof,
+        // at no cost but the corners. Over it, a hair proud, scuffs where feet skidded and the rings stale puddles leave. An FF1 has fewer rings and no marks.
+        const hash = (n) => ((Math.sin(n * 12.9898) * 43758.5453) % 1 + 1) % 1, RINGS = ff1Player ? 3 : 7, DIRT = 0x3b342c;
+        const blotches = Array.from({ length: 11 }, (_, i) => { const a = hash(i + 0.3) * 2 * Math.PI, d = Math.sqrt(hash(i + 1.7)) * (W - 2); return [Math.sin(a) * d, Math.cos(a) * d, 1.8 + hash(i + 4.1) * 3.6, 0.16 + hash(i + 6.6) * 0.2]; });
+        const worn = ([x, , z]) => { let g = 0.24 * Math.max(0, (Math.hypot(x, z) - (W - 3)) / 3); for (const [bx, bz, r, d] of blotches) g += d * Math.max(0, 1 - Math.hypot(x - bx, z - bz) / r) ** 2; return blendInk(p.floor, DIRT, Math.min(0.5, g)); };
+        const at = (k, r, y = 0) => [Math.sin((k / SIDES) * 2 * Math.PI) * r, y, Math.cos((k / SIDES) * 2 * Math.PI) * r];
+        const laid = (...corners) => ({ texture: roofMaterial, uv: corners.map(([x, , z]) => [x / 1.4, z / 3]) }); // (the roof's own surface, as the floor has it)
+        for (let k = 0; k < SIDES; k++) for (let j = 0; j < RINGS; j++) {
+          const corners = [at(k, (W * j) / RINGS), at(k, (W * (j + 1)) / RINGS), at(k + 1, (W * (j + 1)) / RINGS), at(k + 1, (W * j) / RINGS)];
+          quad(...corners, corners.map(worn), laid(...corners));
+        }
+        if (!ff1Player) for (let i = 0; i < 34; i++) {
+          const y = 0.005 + i * 0.0001, a = hash(i + 11.3) * 2 * Math.PI, d = Math.sqrt(hash(i + 12.9)) * (W - 1.5), cx = Math.sin(a) * d, cz = Math.cos(a) * d;
+          if (i % 3) { // a scuff: a curving dark stroke, faint at both ends
+            let h = hash(i + 14.2) * 2 * Math.PI, x = cx, z = cz;
+            const bend = (hash(i + 15.8) - 0.5) * 0.7, step = 0.3 + hash(i + 16.4) * 0.5, wide = 0.05 + hash(i + 17.1) * 0.1, ink = (t) => blendInk(p.floor, DIRT, (0.18 + hash(i + 18.6) * 0.3) * Math.sin(Math.PI * t));
+            for (let s = 0; s < 5; s++, h += bend) {
+              const nx = x + Math.sin(h) * step, nz = z + Math.cos(h) * step, ox = Math.cos(h) * wide, oz = -Math.sin(h) * wide;
+              const corners = [[x - ox, y, z - oz], [nx - ox, y, nz - oz], [nx + ox, y, nz + oz], [x + ox, y, z + oz]];
+              quad(...corners, [ink(s / 5), ink((s + 1) / 5), ink((s + 1) / 5), ink(s / 5)], laid(...corners));
+              x = nx; z = nz;
+            }
+          } else { // a stain: a ragged ring, its rim darker than its middle, as a puddle leaves, and past the rim a halo fading into the clean roof
+            const r = 0.4 + hash(i + 19.5) * 0.9, n = 12, edge = (m, out = 1) => { const q = out * r * (0.8 + 0.35 * hash(i * 7 + (m % n))); return [cx + Math.sin((m / n) * 2 * Math.PI) * q, y, cz + Math.cos((m / n) * 2 * Math.PI) * q]; };
+            const middle = blendInk(p.floor, DIRT, 0.06), rimInk = blendInk(p.floor, DIRT, 0.16), c = [cx, y, cz];
+            for (let m = 0; m < n; m++) {
+              const e0 = edge(m), e1 = edge(m + 1), h0 = edge(m, 1.5), h1 = edge(m + 1, 1.5);
+              quad(c, e0, e1, c, [middle, rimInk, rimInk, middle], laid(c, e0, e1, c));
+              quad(e0, h0, h1, e1, [rimInk, p.floor, p.floor, rimInk], laid(e0, h0, h1, e1));
+            }
+          }
+        }
       }
       else if (!walled) quad([-W, 0, -W], [-W, 0, W], [W, 0, W], [W, 0, -W], p.floor);
       else for (const b of ceiling)
@@ -1969,6 +2002,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const AA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('aa') ? Math.max(1, Math.min(3, Number(q.get('aa')) || 1)) : 1; })();
   // 👁️ How much of the picture, from its middle out, is drawn at full sharpness (lens-host.mjs); ?fovea=0 draws all of it so, ?fovea=0.3 a smaller middle.
   const FOVEA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('fovea') ? Math.max(0, Math.min(0.9, Number(q.get('fovea')) || 0)) : 0.5; })();
+  // 🎞️ Film grain over the world (lens-host.mjs), not the HUD (2026-12-03, @jeffrey: "smoother, less pixelated … and more roughed up"): how strong at its strongest, in the middle greys. An FF1 has it lighter, its picture being drawn smaller and stretched to the TV; a headset none. ?grain=0 turns it off.
+  const GRAIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('grain') ? Math.max(0, Math.min(0.2, Number(q.get('grain')) || 0)) : 0.04; })();
   let cost = 0; // milliseconds a frame's drawing takes on this machine, eased
   let plain = 0;
   const quality = new FrameQuality();
@@ -2012,6 +2047,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let motes = null, motesAt = 0; // the air's own motes
   const rainImpacts = new Float32Array(520 * 3);
   let rain = null, rainAt = 0; // The rain that falls when it rains in Los Angeles.
+  const veiled = []; // this frame's half-clear rain and snow, laid over the world at its end (after the smoke)
   let inviteRect = null, qrRect = null, qrURL = null; // The aimed object's code tag, a button.
   let triggerAt = null; // 🔫 where the gun's card was last drawn, in the picture's pixels
   let pairAt = null; // 📱 The sign-in code in the top-right corner ({ rect }), a button too.
@@ -2343,16 +2379,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null;
+  // 🫧 (An FF1 and a console's TV keep the chunky grid, the 60 fps theirs; so does software drawing. ?smooth=0 asks any screen for it.)
+  const smoothWorld = backend !== 'canvas2d' && !ff1Player && !new URLSearchParams(location.search).has('console') && !globalThis.raxConsole && new URLSearchParams(location.search).get('smooth') !== '0';
+  let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid)
   function resizeGrid(cols, rows, cssWidth) {
     pointerBox = canvas.getBoundingClientRect();
     layoutWidth = cols;
     layoutHeight = rows;
     // The final composite can resolve a small screen more finely. World targets,
     // HUD geometry and hit testing retain the room's original pixel grid.
-    const density = readingDisplay && backend !== 'canvas2d'
-      ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : 1;
     const map = host.mapRaster;
-    const readingScale = map && readingDisplay ? Math.max(1, Math.round(cols * density / map.targetW)) : 1;
+    // 🫧 Standing alone on a screen finer than its grid, the composite is
+    // always so (2026-12-03, @jeffrey: "maybe everything in the world could be
+    // a bit smoother, less pixelated"): a whole number of buffer pixels to a
+    // grid pixel, so the HUD's pixels stay whole and square, and the world
+    // between them drawn up to twice as finely and read smoothly (lensNow
+    // `smooth`). With the tower map that number also divides the map's own
+    // texel, so the map's pixels stay whole too.
+    const most = smoothWorld && !grid ? Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows) : 1;
+    const texel = map ? Math.max(1, Math.round(map.width / map.targetW)) : 1;
+    let fine = Math.max(1, Math.floor(most));
+    while (map && fine > 1 && texel % fine) fine--;
+    const density = readingDisplay && backend !== 'canvas2d'
+      ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : fine;
+    worldFine = readingDisplay ? 1 : Math.min(2, fine);
+    const readingScale = map && readingDisplay ? Math.max(1, Math.round(cols * density / map.targetW)) : fine;
     const size = map ? [map.targetW * readingScale, map.targetH * readingScale] : [Math.round(cols * density), Math.round(rows * density)];
     // The parked world may draw slowly behind the transparent prompt.
     // Keep its presented image until the frame that replaces it.
@@ -3366,8 +3417,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
-    // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
-    if (!bare && !xr) hudPack.claim('portrait', { x: layoutWidth / 2 - 14 * hud.unit, y: layoutHeight - Math.round(hud.safeY) - 32 * hud.unit, w: 28 * hud.unit, h: 32 * hud.unit });
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
       const secondsInStage = Math.max(0, Math.floor(stageAge / 1000));
       const timer = stageAge === null ? '' : ' ' + Math.floor(secondsInStage / 60) + ':' + String(secondsInStage % 60).padStart(2, '0');
@@ -3413,6 +3462,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         w: (gunInset + Math.max(59, 22 + halfRow)) * hud.unit, h: 46 * hud.unit };
       triggerBox = hudPack.claim('trigger', placeMarker(layoutWidth, layoutHeight, desired, hudPack.taken, 2 * hud.unit));
     }
+    // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
+    if (!bare && !xr) hudPack.claim('portrait', { x: layoutWidth / 2 - 14 * hud.unit, y: layoutHeight - Math.round(hud.safeY) - 32 * hud.unit, w: 28 * hud.unit, h: 32 * hud.unit });
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const zoomBox = !(input === 'pad' && trigger && !trigger.scan) && (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
@@ -3793,7 +3844,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (ahead > .94) {
         const scale = .5 * projector.stretch * Math.min(1, 1 / (75 * camDt)) / ahead;
         const x = dotLast(right) * projector.sx * scale, y = -dotLast(up) * projector.sy * scale;
-        const pixels = Math.hypot(x * canvas.width, y * canvas.height) / projector.stretch;
+        const pixels = Math.hypot(x * layoutWidth, y * layoutHeight) / projector.stretch; // (grid pixels, however fine the buffer is)
         if (pixels > .35) {
           const cap = Math.min(1, 18 / pixels);
           smear = [x * cap, y * cap];
@@ -3805,7 +3856,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, radio, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4) } : null;
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, radio, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
@@ -6165,7 +6216,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
             small(text, pen + w / 2, y, 0, unit, ink);
             pen += w + 4 * unit;
           }
-        qrShownWide = width; // (📐 the FF1's top strip ends a margin short of it)
           if (!dealing) return;
           const first = Math.max(0, Math.min(lineup.length - slots, Math.floor(beat) - 1));
           const start = x - (slots - 1) * 7.5 * unit, staff = y - 26 * unit;
@@ -6211,6 +6261,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const height = metrics.size + captionH;
         const slot = (w, h) => placeMarker(W, H, { x: login ? profileLeft + W / 2 : W - hud.safeX - w, y: login ? H - hud.safeY - h : chartTop, w, h }, hudPack.taken, 2 * unit);
         const qrSlot = slot(width, height);
+        qrShownWide = width; // (📐 the FF1's top strip ends a margin short of it)
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
         const at = fits ? qrSlot : slot((smallWidth(label) + 2) * unit, captionH);
@@ -6972,8 +7023,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const aimingGun = flightDirection && !reticleShift && !sheetFlying && !screenCursor && (!lockCursor || gunLock);
       const impact = aimingGun ? shotPixel(projector, shotTarget, flightDirection, W, H) : null;
       const sightSpot = !flightDirection && shotTarget && !box && !shifted && !reticleShift && !sheetFlying ? projector.project(shotTarget.x, shotTarget.y, shotTarget.z) : null;
-      const cx0 = impact && !box ? impact.x : sightSpot ? Math.round(sightSpot.x*W/2) : wanderX + (shifted ? Math.round((projector.shiftX * W) / 2) : reticleShift ? reticleShift.x : cursor && !box ? Math.round(cursor.x * pxc - W / 2) : 0),
-        cy0 = impact && !box ? impact.y : sightSpot ? Math.round(sightSpot.y*H/2) : wanderY + (shifted ? Math.round((projector.shiftY * H) / 2) : reticleShift ? reticleShift.y : cursor && !box ? Math.round(H / 2 - cursor.y * pxc) : 0);
+      const cx0 = impact && !box ? impact.x : sightSpot ? Math.round(sightSpot.x*W/2) : wanderX + (shifted ? Math.round((projector.shiftX * W) / 2) : reticleShift ? Math.round(reticleShift.x * W / Math.max(1, canvas.width)) : cursor && !box ? Math.round(cursor.x * pxc - W / 2) : 0),
+        cy0 = impact && !box ? impact.y : sightSpot ? Math.round(sightSpot.y*H/2) : wanderY + (shifted ? Math.round((projector.shiftY * H) / 2) : reticleShift ? Math.round(reticleShift.y * H / Math.max(1, canvas.height)) : cursor && !box ? Math.round(H / 2 - cursor.y * pxc) : 0); // (🫧 the flight home is in buffer pixels: put on the grid's, however fine the buffer)
       let cursorX, cursorY;
       if (screenCursor) {
         const { face, cursor } = screenCursor;
@@ -7655,7 +7706,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const dt = Math.min(0.1, (now - (rainAt || now)) / 1000);
       rainAt = now;
       const r = projector.right, lean = Math.min(0.35, (weather.wind || 0) * 0.03), blown = heading(weather), count = Math.round(rain.length * worldScale * Math.min(1, 0.15 + weather.rain));
-      const cx = eye?.x || 0, cz = eye?.z || 0;
+      const cx = eye?.x || 0, cy = eye?.y || 0, cz = eye?.z || 0;
+      // 🌧️ Soft streaks (2026-12-03, @jeffrey: "less pixelated smoother rain"): on the card each drop is a tapering streak as long as it falls in a moment (and as far as the wind carries it then), its head the densest and the rest fading off in eighths behind it, laid over the world at the frame's end. An FF1 draws two steps of fade and a shorter streak; off the card, the solid dash.
+      const soft = projector.card, cuts = ff1Player ? [0, 0.4, 1] : [0, 0.18, 0.45, 1], fade = ff1Player ? [5, 2] : [6, 4, 2], shutter = ff1Player ? 0.05 : 0.065, eighths = [];
       let impacts = 0;
       const m = model(({ quad }) => {
         for (let i = 0; i < count; i++) {
@@ -7670,13 +7723,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
             rainImpacts[impacts++] = gain * (1 - pan);
             rainImpacts[impacts++] = gain * (1 + pan);
             f.y = 13 + Math.random(); f.x = (Math.random() - 0.5) * 34; f.z = (Math.random() - 0.5) * 34; }
-          const x = cx + f.x, z = cz + f.z, w = 0.02, long = 0.5;
-          quad([x - r[0] * w, f.y, z - r[2] * w], [x + r[0] * w, f.y, z + r[2] * w],
-            [x + r[0] * w - blown.x * lean * long, f.y + long, z + r[2] * w - blown.z * lean * long], [x - r[0] * w - blown.x * lean * long, f.y + long, z - r[2] * w - blown.z * lean * long], 0x5f7fb0);
+          const x = cx + f.x, z = cz + f.z;
+          if (!soft) {
+            const w = 0.02, long = 0.5;
+            quad([x - r[0] * w, f.y, z - r[2] * w], [x + r[0] * w, f.y, z + r[2] * w],
+              [x + r[0] * w - blown.x * lean * long, f.y + long, z + r[2] * w - blown.z * lean * long], [x - r[0] * w - blown.x * lean * long, f.y + long, z - r[2] * w - blown.z * lean * long], 0x5f7fb0);
+            continue;
+          }
+          // (never under about a pixel across, so a far one is a faint line and not a broken dash)
+          const far = Math.hypot(f.x, f.y - cy, f.z), w = Math.max(f.w ??= 0.008 + Math.random() * 0.008, far * 0.0022);
+          const long = f.v * shutter, ax = -blown.x * lean * long, az = -blown.z * lean * long, dim = far > 12 ? 1 : 0;
+          for (let s = 0; s < fade.length; s++) {
+            const t0 = cuts[s], t1 = cuts[s + 1], w0 = w * (1 - 0.6 * t0), w1 = w * (1 - 0.6 * t1);
+            const x0 = x + ax * t0, y0 = f.y + long * t0, z0 = z + az * t0, x1 = x + ax * t1, y1 = f.y + long * t1, z1 = z + az * t1;
+            quad([x0 - r[0] * w0, y0, z0 - r[2] * w0], [x0 + r[0] * w0, y0, z0 + r[2] * w0], [x1 + r[0] * w1, y1, z1 + r[2] * w1], [x1 - r[0] * w1, y1, z1 - r[2] * w1], 0x7088b0);
+            eighths.push(Math.max(1, fade[s] - dim));
+          }
         }
       });
       if (impacts) onRainHits?.(rainImpacts, impacts, dt);
-      draw(m, 0, 0, 0);
+      // (A quad is two triangles, six corners of six numbers: the red is the fourth, and 2k more says k - 1 eighths.)
+      eighths.forEach((k, n) => { for (let v = 0; v < 6; v++) m[(n * 6 + v) * 6 + 3] += 2 * (k + 1); });
+      if (soft) veiled.push(m);
+      else draw(m, 0, 0, 0);
     }
     // 🌬️ The air seen: pale motes that ride it (air.mjs), each drawn as a
     // short streak along the way it is going, so the wind's set, its gusts
@@ -7717,6 +7786,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const dt = Math.min(0.1, (now - (snowAt || now)) / 1000);
       snowAt = now;
       const r = projector.right, u = projector.up;
+      // ❄️ (2026-12-03) On the card a flake is a little seen through, in a faint diamond of its own glow, so it reads as a soft flake and not a hard square; an FF1 leaves the glow out.
+      const soft = projector.card, glow = soft && !ff1Player, eighths = [];
       const m = model(({ quad }) => {
         for (const f of snow) {
           f.y -= f.v * dt;
@@ -7729,10 +7800,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           const s = f.s;
           const c = (sx, sy) => [f.x + (r[0] * sx + u[0] * sy) * s, f.y + (r[1] * sx + u[1] * sy) * s, f.z + (r[2] * sx + u[2] * sy) * s];
+          if (glow) { quad(c(0, -1.9), c(1.9, 0), c(0, 1.9), c(-1.9, 0), 0xf2f6ff); eighths.push(2); }
           quad(c(-1, -1), c(1, -1), c(1, 1), c(-1, 1), 0xe6eeff);
+          if (soft) eighths.push(6);
         }
       });
-      draw(m, 0, 0, 0);
+      eighths.forEach((k, n) => { for (let v = 0; v < 6; v++) m[(n * 6 + v) * 6 + 3] += 2 * (k + 1); });
+      if (soft) veiled.push(m);
+      else draw(m, 0, 0, 0);
     }
     // Painted floor squares, rebuilt only when they change.
     const tilesKey = JSON.stringify(tiles);
@@ -8125,6 +8200,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       filmActors = null;
       smokeShown.length = 0;
     }
+    // 🌧️ Rain and snow, half-clear, over all the world and its smoke.
+    for (const m of veiled) draw(m, 0, 0, 0);
+    veiled.length = 0;
     // 🫧 The bubble's skin, from inside the planet: after all the world, so what lies beyond shows through it (lens-host.mjs).
     if (under && projector.card && skyline && !ledges && orbit < 0.6) {
       const from = host.scene.triangleCount;

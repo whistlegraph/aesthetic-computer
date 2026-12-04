@@ -156,7 +156,7 @@ const LENS_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 at;
 uniform vec2 detailCenter;
-uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan;
+uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan, filmGrain;
 uniform vec2 blur;
 uniform float qualityLevel;
 uniform float flight; // 🌀 the warp, 0 to 1
@@ -404,6 +404,13 @@ void main() {
     rgb = mix(rgb, vec3(.96, .64, .29), amber);
     rgb = mix(rgb, vec3(.38, .79, .96), blue);
   }
+  // 🎞️ Film grain over the world, not its screens (2026-12-03): a new speck every 24th of a second, strongest in the middle greys.
+  if (filmGrain > 0. && masked(within ? sharpAt : farAt, within) < .5) {
+    float tick = fract(floor(time * 24.) * .1307) * 512.;
+    float speck = hash(floor(pos) + vec2(37., 17.) * tick) + hash(floor(pos) + vec2(11., 53.) * tick + .5) - 1.;
+    float value = dot(rgb, vec3(.2126, .7152, .0722));
+    rgb += speck * filmGrain * (.25 + 3. * value * (1. - value));
+  }
   outColor = vec4(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * dither), 1.);
 }`;
 
@@ -442,7 +449,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -582,7 +589,7 @@ export class LensScene3DGL {
     const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
     const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
     const wideScale = over * (l.worldScale || 1);
-    const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster ? gridScale : 1);
+    const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster || l.smooth ? gridScale : 1); // (🫧 smooth: the world on its own grid, finer than the HUD's and coarser than the buffer: view.mjs worldFine)
     this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)]);
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, !!this.outputFrame,
@@ -661,13 +668,13 @@ export class LensScene3DGL {
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);
     gl.uniform4fv(u.screenBounds, l.screenBounds || [-1, -1, 1, 1]);
-    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.flight, l.flight || 0);
+    gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.filmGrain, l.grain || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.flight, l.flight || 0);
     gl.uniform1f(u.time, (l.time ?? performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);
     gl.uniform2f(u.blur, l.blur?.[0] || 0, l.blur?.[1] || 0); gl.uniform1f(u.focus, l.focus > 0 ? 1 / l.focus : 0); gl.uniform1f(u.dof, l.dof || 0);
     gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
-    const shown = aa > 1 ? this.smooth : this.sampler;
+    const shown = aa > 1 || l.smooth ? this.smooth : this.sampler; // (🫧 and a world drawn coarser than the buffer, read between its pixels)
     [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, shown], [u.pictureLit, this.layers[0].picture, this.sampler],
       [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, shown], [u.middleMask, this.layers[1].mask, shown],
       [u.farAir, this.layers[0].mask, this.smooth], [u.middleAir, this.layers[1].mask, this.smooth]].forEach(([at, texture, sampler], unit) => {
