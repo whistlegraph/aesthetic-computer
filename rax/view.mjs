@@ -5221,13 +5221,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ? input === 'touch' ? 'tap the ring to build here' : pad ? '[RB] lock on / then build' : '{g} build a bot here'
         : `only @${LAB_BUILDERS.join(' and @')} build here`;
       const whose = (o) =>
-        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : 'caps lock' : o.panel || o.screen
+        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? input === 'touch' ? 'tap to lock' : pad ? '[RB] lock on' : '{caps} lock' : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
         : o.wall && holding?.item === 'shoot' ? 'drop gun to build' : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
           ? pad ? `${spectator ? '[X]' : '[RB]'} ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
-          : spectator ? pad ? '[X] lock on' : 'caps lock' : o.owner === owner && holding?.item !== 'shoot'
+          : spectator ? pad ? '[X] lock on' : '{caps} lock' : o.owner === owner && holding?.item !== 'shoot'
             ? pad ? '[RB] lock on' : '{g} change / caps lock'
-            : pad ? '[RB] lock on' : 'caps lock';
+            : pad ? '[RB] lock on' : '{caps} lock';
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
       // Locked on, the top-right controls become the lock's own, row for
       // row in the hand in use (2026-11-08).
@@ -5243,13 +5243,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lockHint = lockedOn && focusObject
         ? [
             `${named(focusObject)} locked`,
-            ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : 'caps lock off']
-              : focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : 'caps lock off'] : pad
+            ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} lock off']
+              : focusObject.aimTarget ? [input === 'touch' ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} lock off'] : pad
               ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [X] unlock'] : focusObject.wall
                 ? ['[RS] cursor / [RB] unlock']
                 : ['hold [B] remove', '[RS] cursor / [DH] next', capsMode ? '[RB] unlock' : '[B] [RB] unlock']
               : focusObject.wall
-                ? ['caps lock off']
+                ? ['{caps} lock off']
                 : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / caps lock off']),
           ].join('\n')
         : null;
