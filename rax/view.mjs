@@ -6424,7 +6424,33 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const scale = canvas.clientWidth > 16 ? layoutWidth / canvas.getBoundingClientRect().width : .5;
       const width = Math.ceil(innerWidth * scale);
       const drop = Math.max(0, Math.round(hud.safeY) - 3), right = Math.round(hud.safeX);
-      const height = (width < clockFace.wide + 125 ? 28 : 16) + drop;
+      // (Where each player is, their own pane's corner says: the top left is the prompt's corner label's alone. The pads' news stands at the right, before the clock: 2026-12-03, @jeffrey.)
+      const slots = window.raxLocalSlots || [];
+      const notices = (window.raxPadNotices || []).filter(n => now - n.at < 5000);
+      const info = notices.length ? notices.map(n => {
+        const level = n.connected ? window.raxPadLevels?.[preferredPad(n.seat)] : n.level;
+        const state = n.connected ? (n.name && n.name.length <= 18 ? n.name + ' connected' : 'pad connected') : n.idle ? 'idle' : 'disconnected';
+        return 'P' + (n.seat + 1) + ' ' + state + (Number.isFinite(level) ? ' ' + level + '%' : '');
+      }).join('  ') : '';
+      const aKey = { t: 'A', c: 0x6fdc6f, key: true };
+      let parts = [];
+      if (!slots.length) {
+        const policy = document.permissionsPolicy || document.featurePolicy;
+        if (!navigator.getGamepads || policy?.allowsFeature('gamepad') === false) {
+          parts = [{ t: 'Gamepad input unavailable', c: PAPER }];
+        } else {
+          parts = [{ t: 'No pad detected. Pair a pad, then press ', c: PAPER }, aKey];
+        }
+      } else if (info) {
+        parts = [{ t: info, c: PAPER }];
+      } else if (slots.length < 3) {
+        parts = [{ t: 'press ', c: THEME.dim }, aKey, { t: ' on another pad to join', c: THEME.dim }];
+      }
+      const label = parts.map(p => p.t).join('');
+      const pen = Math.max(2, width - right - clockFace.wide);
+      const labelWidth = smallWidth(label) + (parts.includes(aKey) ? 4 : 0);
+      const ownRow = labelWidth > 0 && pen - 10 - labelWidth < 6;
+      const clockHeight = 16 + drop, height = clockHeight + (ownRow ? 13 : 0);
       if (statusCanvas.width !== width) statusCanvas.width = width;
       if (statusCanvas.height !== height) statusCanvas.height = height;
       statusCanvas.style.height = (height / scale) + 'px';
@@ -6433,29 +6459,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const ctx = statusCanvas.getContext('2d');
       ctx.clearRect(0, 0, width, height);
       ctx.shadowColor = '#111520'; ctx.shadowOffsetX = ctx.shadowOffsetY = 1;
-      // (Where each player is, their own pane's corner says: the top left is the prompt's corner label's alone. The pads' news stands at the right, before the clock: 2026-12-03, @jeffrey.)
-      const slots = window.raxLocalSlots || [];
-      const notices = (window.raxPadNotices || []).filter(n => now - n.at < 5000);
-      const info = notices.length ? notices.map(n => {
-        const level = n.connected ? window.raxPadLevels?.[preferredPad(n.seat)] : n.level;
-        return 'P' + (n.seat + 1) + (n.connected ? ' on' : n.idle ? ' idle' : ' off') + (Number.isFinite(level) ? ' ' + level + '%' : '');
-      }).join('  ') : '';
-      // The invitation, its button lit in a pad's own A green.
-      const parts = info ? [{ t: info, c: PAPER }] : slots.length < 3 ? [{ t: 'press ', c: THEME.dim }, { t: 'A', c: 0x6fdc6f, key: true }, { t: ' on another pad to join', c: THEME.dim }] : [];
-      const label = parts.map(p => p.t).join('');
-      const pen = Math.max(2, width - right - clockFace.wide);
       statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
       let aBox = null;
       model(painter => {
-        let at = Math.max(6, pen - 10 - smallWidth(label) - 4);
+        const end = ownRow ? width - right : pen - 10;
+        let at = Math.max(6, end - labelWidth);
         for (const { t, c, key } of parts) {
           if (key) at += 2;
-          painter.small(t, at + smallWidth(t) / 2, 10 - height, 0, 1, c, 4, pen - 3);
+          painter.small(t, at + smallWidth(t) / 2, 10 - height, 0, 1, c, 4, end + 1);
           if (key) aBox = [at - 2, smallWidth(t) + 3];
           at += smallWidth(t) + (key ? 2 : 0);
         }
-        paintClock(painter, pen, 10 - height);
+        paintClock(painter, pen, 10 - clockHeight);
       }, () => (x, y, _z, w, h, color) => {
         ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
         ctx.fillRect(Math.round(-x-w), Math.round(-y-h), w, h);

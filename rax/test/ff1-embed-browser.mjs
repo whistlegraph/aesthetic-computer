@@ -49,6 +49,7 @@ try {
   assert.equal(blocked, 'SecurityError');
   await artwork.waitForFunction(() => window.rax?.state().connected && document.querySelector('#game')?.raxStats?.backend);
   await artwork.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'pair'));
+  assert.match(await artwork.locator('[data-rax-status]').getAttribute('aria-label'), /Gamepad input unavailable/);
   const layout = await artwork.evaluate(() => {
     const {grid, hudRegions} = document.querySelector('#game').raxStats;
     const pair = hudRegions.find(r => r.id === 'pair');
@@ -77,6 +78,23 @@ try {
   const reopened = page.frames().find(frame => frame.parentFrame());
   await reopened.waitForFunction(name => window.rax?.state().you?.name === name, first.drone);
   assert.deepEqual(await ff1(), [first]);
+  const tv = await browser.newPage();
+  await tv.addInitScript(() => {
+    window.testPads = [];
+    Object.defineProperty(navigator, 'getGamepads', {value: () => window.testPads});
+  });
+  await tv.goto('http://127.0.0.1:' + app.server.address().port + '/?console=ff1');
+  const statusIncludes = text => document.querySelector('[data-rax-status]')?.getAttribute('aria-label').includes(text);
+  await tv.waitForFunction(statusIncludes, 'No pad detected');
+  await tv.evaluate(() => window.testPads.push({
+    id: 'Xbox Wireless Controller', index: 0, connected: true, mapping: 'standard',
+    axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed: false, value: 0})),
+  }));
+  await tv.waitForFunction(statusIncludes, 'P1 Xbox connected');
+  await tv.waitForFunction(statusIncludes, 'on another pad to join');
+  await tv.evaluate(() => window.testPads.length = 0);
+  await tv.waitForFunction(statusIncludes, 'No pad detected');
+  await tv.close();
   assert.deepEqual(errors, []);
   console.log('Cross-origin Rax connects and draws with gamepads blocked.');
 } finally {

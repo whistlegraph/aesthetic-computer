@@ -1,4 +1,4 @@
-import { Controller } from './controller.mjs';
+import { Controller, padName } from './controller.mjs';
 
 // 📱 The tab's side of a pairing (pairing.mjs): while it looks on with nobody
 // signed in it keeps one live code from its socket, asked for again before
@@ -135,7 +135,8 @@ export function updateSplit(pads, room, now = performance.now()) {
       if (s === 0 && idle) window.dispatchEvent(new Event('rax-local-idle'));
       if (s === 0 && slots[s] !== null) window.dispatchEvent(new Event('rax-local-return'));
       const notices = window.raxPadNotices ??= [];
-      notices.push({seat:s, idle, connected:slots[s] !== null, level:lastBattery[s], at:performance.now()});
+      const pad = Array.from(pads).find(p => p && p.index === slots[s]);
+      notices.push({seat:s, idle, connected:slots[s] !== null, name:pad && padName(pad.id), level:lastBattery[s], at:performance.now()});
       if (notices.length > 3) notices.shift();
       if (slots[s] !== null) lastBattery[s] = null;
     }
