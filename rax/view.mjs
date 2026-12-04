@@ -4406,7 +4406,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
           const ringed = !holder && object.item === 'shoot' && it.y > -10 && !!lensNow && projector.marks;
-          if (!holder && object.item === 'shoot' && it.y > -10 && object.code) codeTags.push({ x: at.x, y: at.y + 0.5, z: at.z, code: object.code, weapon: true });
+          if (!holder && object.item === 'shoot' && it.y > -10 && object.code) codeTags.push({ x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
           projector.ringed = ringed;
           draw(made, at.x, at.y, at.z, yaw, pitch);
           projector.ringed = false;
@@ -4575,9 +4575,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const spans = t.weapon
           ? [{ text: '$', color: [0xffd485, 0xb08a3e][dim] }, { text: t.code, color: [0xfff3b0, 0xc9b26a][dim] }]
           : [{ text: '$', color: [0xff6b6b, 0xa84444][dim] }, { text: t.code, color: [0xffb0b0, 0xc06a6a][dim] }];
-        tags.push([Math.round((s.x * layoutWidth) / 2), Math.round((s.y * layoutHeight) / 2), spans]);
+        tags.push([Math.round((s.x * layoutWidth) / 2), Math.round((s.y * layoutHeight) / 2) + (t.weapon ? -12 : 8) * unit, spans]);
       }
-      if (tags.length) projector.overlay(model(({ rect: worldRect, text }) => tags.forEach(([sx, sy, spans]) => drawSpans({ rect: (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c), text }, spans, sx, sy + 8 * unit, unit, { shadow: INK }))), layoutWidth, layoutHeight);
+      if (tags.length) projector.overlay(model(({ rect: worldRect, text }) => tags.forEach(([sx, sy, spans]) => drawSpans({ rect: (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c), text }, spans, sx, sy, unit, { shadow: INK }))), layoutWidth, layoutHeight);
     }
     codeTags.length = 0;
     // A job that ends with its object present has landed: one big burst.
