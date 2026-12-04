@@ -372,8 +372,8 @@ export function createRaxServer({
     promise.catch(() => radioNowKept.delete(station));
     return promise;
   }
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
   function listenToCaptions(feed, res) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
     res.write(': rax radio subtitles\n\n');
     for (const cue of feed.captions.queued || []) if (cue.until > Date.now()) res.write(cue.line);
     feed.captions.clients.add(res);
@@ -682,8 +682,8 @@ export function createRaxServer({
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(now || {}));
       return;
     }
-      listenToCaptions(radioFeeds.get('/rax-radio.mp3'), res);
     if (path === '/radio-captions/rax-radio' && req.method === 'GET') {
+      listenToCaptions(radioFeeds.get('/rax-radio.mp3'), res);
       return;
     }
     const timedStation = /^\/radio-sync\/(rax-radio|kpbj|r8dio)$/.exec(path);
