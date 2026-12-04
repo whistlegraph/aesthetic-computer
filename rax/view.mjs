@@ -6730,6 +6730,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const digitWidth = addressRow ? smallWidth(pair.address) : 0;
         const addressColumns = slashWidth + addressGap + digitWidth;
         const addressUnit = Math.max(1, Math.floor((metrics.size - 2 * unit) / addressColumns));
+        const spareWidth = Math.max(0, metrics.size - 2 * unit - addressColumns * addressUnit);
+        const digitSpacing = Math.min(unit, Math.floor(spareWidth / 3));
+        const pairSpacing = Math.min(unit, spareWidth - 3 * digitSpacing);
+        const addressWidth = addressColumns * addressUnit + 3 * digitSpacing + pairSpacing;
         const addressHeight = addressRow ? Math.ceil(8 * addressUnit) + 4 * unit : 0;
         const captionH = (firstRowH + (checkRow ? 10 : 0)) * unit + addressHeight;
         const captionW = brand ? brand.w * unit : smallWidth(caption) * unit;
@@ -6770,12 +6774,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
               let rowY = y - firstRowH * unit;
               if (addressRow) {
                 rowY -= 2 * unit;
-                const addressLeft = Math.round(at.x + (at.w - addressColumns * addressUnit) / 2) - W / 2;
-                const slashX = addressLeft + slashWidth * addressUnit / 2;
-                const digitsX = addressLeft + (slashWidth + addressGap + digitWidth / 2) * addressUnit;
-                for (const [word, x, ink] of [['/', slashX, 0xff83c6], [pair.address, digitsX, 0x80f4cf]]) {
-                  small(word, x + unit, rowY - unit, .000002, addressUnit, 0x151222);
-                  small(word, x, rowY, 0, addressUnit, ink);
+                let pen = Math.round(at.x + (at.w - addressWidth) / 2) - W / 2;
+                for (let i = 0; i < addressRow.length; i++) {
+                  const glyph = addressRow[i], width = smallWidth(glyph) * addressUnit;
+                  const x = pen + width / 2;
+                  const ink = i === 0 ? 0xff83c6 : i <= 2 ? 0x80f4cf : 0xa9dfff;
+                  small(glyph, x + unit, rowY - unit, .000002, addressUnit, 0x151222);
+                  small(glyph, x, rowY, 0, addressUnit, ink);
+                  pen += width + (i === 0 ? addressGap * addressUnit : addressUnit + digitSpacing);
+                  if (i === 2) pen += pairSpacing;
                 }
                 rowY -= addressHeight - 2 * unit;
               }
