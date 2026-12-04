@@ -124,6 +124,21 @@ let freeCursor = false, nativeUnlockAt = -Infinity;
 let lockGlide = null, sightGlide = null; // 🎯 a double click's ease onto the sight, and where the sight is drawn meanwhile
 let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null, sightHover = false;
 // 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there").
+// 🖱️ macOS hides the system pointer at every key press (a held key's repeats too) until the mouse moves, so with WASD held it blinked as the sight was dragged (2026-12-03, @jeffrey: "the svg cursor flickers while dragging mouse and holding wasd"). While a key is held or the sight is dragged, the same pointer is a picture on the page following the mouse, which nothing hides.
+const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
+pagePointer.setAttribute('aria-hidden', 'true');
+Object.assign(pagePointer.style, { position: 'fixed', left: '0', top: '0', width: '24px', height: '24px', pointerEvents: 'none', zIndex: '4', display: 'none' });
+document.body.appendChild(pagePointer);
+let pointerAt = null, pagePointerOn = false;
+function tendPagePointer() {
+  const on = freeCursor && !!pointerAt && (!!sightDrag || keys.size > 0);
+  if (on) pagePointer.style.transform = `translate(${pointerAt.x - 12}px, ${pointerAt.y - 12}px)`;
+  if (on === pagePointerOn) return;
+  pagePointerOn = on;
+  pagePointer.style.display = on ? 'block' : 'none';
+  canvas.style.setProperty('cursor', on ? 'none' : '', on ? 'important' : '');
+}
+window.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { pointerAt = { x: e.clientX, y: e.clientY }; if (pagePointerOn) tendPagePointer(); } }, { passive: true });
 function hoverSight(on) {
   if (sightHover === on) return;
   sightHover = on; // (the mouse's own pointer stays over it, hovered or dragged: 2026-12-03, @jeffrey: "the drag on cursor shouldnt hide svg cursor")
@@ -5649,6 +5664,7 @@ function step(now, xr) {
   const renderedHeads = creatures.sample(simNow);
   updateAimTargets(now, simNow, renderedHeads);
   const shotActors = gunHeld ? [...aimTargets.values()] : [];
+  tendPagePointer();
   sightGlide = null;
   if (lockGlide) {
     const t = Math.min(1, (now - lockGlide.at) / 280), e = 1 - (1 - t) ** 3, turn = ((lockGlide.y1 - lockGlide.y0 + 540) % 360) - 180;
