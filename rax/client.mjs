@@ -121,6 +121,7 @@ if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 300
 let sheetOpen = !hosted;
 let touchBeforeCursor = false;
 let freeCursor = false, nativeUnlockAt = -Infinity;
+let lockGlide = null, sightGlide = null; // 🎯 a double click's ease onto the sight, and where the sight is drawn meanwhile
 let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null, sightHover = false;
 // 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there").
 function hoverSight(on) {
@@ -3673,8 +3674,8 @@ canvas.addEventListener('pointerup', (e) => {
     if (tap && previous && e.timeStamp - previous.at <= 500 && Math.hypot(tap.x - previous.x, tap.y - previous.y) <= 5) {
       const ray = view.aimRay(tap.x, tap.y);
       if (ray) {
-        yaw = (Math.atan2(ray.x, ray.z) * 180 / Math.PI + 360) % 360;
-        pitch = clamp(Math.asin(clamp(ray.y, -1, 1)) * 180 / Math.PI, -85, 85);
+        // 🎯 (2026-12-03, @jeffrey: "when double clicking can the cursor animate not jump"): the look eases onto where the sight was, and the sight glides in to the middle with it.
+        lockGlide = { y0: yaw, p0: pitch, y1: (Math.atan2(ray.x, ray.z) * 180 / Math.PI + 360) % 360, p1: clamp(Math.asin(clamp(ray.y, -1, 1)) * 180 / Math.PI, -85, 85), sx: tap.x, sy: tap.y, at: performance.now() };
         canvas.focus();
         void capture(true);
       }
@@ -5648,6 +5649,14 @@ function step(now, xr) {
   const renderedHeads = creatures.sample(simNow);
   updateAimTargets(now, simNow, renderedHeads);
   const shotActors = gunHeld ? [...aimTargets.values()] : [];
+  sightGlide = null;
+  if (lockGlide) {
+    const t = Math.min(1, (now - lockGlide.at) / 280), e = 1 - (1 - t) ** 3, turn = ((lockGlide.y1 - lockGlide.y0 + 540) % 360) - 180;
+    yaw = (lockGlide.y0 + turn * e + 360) % 360;
+    pitch = lockGlide.p0 + (lockGlide.p1 - lockGlide.p0) * e;
+    if (t < 1) sightGlide = { x: lockGlide.sx + (canvas.clientWidth / 2 - lockGlide.sx) * e, y: lockGlide.sy + (canvas.clientHeight / 2 - lockGlide.sy) * e };
+    else lockGlide = null;
+  }
   const sight = freeSight();
   cursorAim = !!sight;
   let sightTarget = null;
@@ -6669,7 +6678,7 @@ function step(now, xr) {
         ? { text: `no word from the server ${((now - connection.lastSnapshot) / 1000).toFixed(1)} s`, color: 0xffe066 }
         : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 }
         : streakNote && now < streakNote.until ? streakNote : null,
-    cursor: sight,
+    cursor: sight || sightGlide,
     cursorHover: sight && (sightHover || sightDrag) ? { gun: heldKind() === 'shoot' && !!player?.alive, dragging: !!sightDrag } : null,
     pointerSource,
     handlePoint: pointer,
