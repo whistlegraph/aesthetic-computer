@@ -802,7 +802,7 @@ else
     # deploy that produced it.
     # ⏩ One zone lookup, then every purge at once (was four lookups and four
     # purges one after another, ~1 s each).
-    set -l CF_HOSTS aesthetic.computer prompt.ac danzballet.studio laklok.com
+    set -l CF_HOSTS aesthetic.computer prompt.ac rax.ac danzballet.studio laklok.com
     set -l CF_ZONES (curl -s "https://api.cloudflare.com/client/v4/zones?per_page=50" $CF_AUTH -H "content-type: application/json" | string collect)
     set -l CF_OUT (mktemp -d)
     for CF_HOST in $CF_HOSTS

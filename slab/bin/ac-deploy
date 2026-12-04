@@ -368,7 +368,7 @@ async function purgeEdge(raxPages = null) { // (given rax's pages, only their ad
   const email = lookup("CLOUDFLARE_EMAIL"), apiKey = lookup("CLOUDFLARE_API_KEY"), token = lookup("CLOUDFLARE_API_TOKEN");
   const headers = { "content-type": "application/json", ...(email && apiKey ? { "X-Auth-Email": email, "X-Auth-Key": apiKey } : token ? { Authorization: `Bearer ${token}` } : {}) };
   if (!headers["X-Auth-Key"] && !headers.Authorization) { say("·", "no Cloudflare credentials — edge not purged (its TTL still bounds staleness)"); return; }
-  const zonesToPurge = raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "prompt.ac"];
+  const zonesToPurge = raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "prompt.ac", "rax.ac"];
   await Promise.all(zonesToPurge.map(async zoneName => {
     try {
       const zones = await (await fetch(`https://api.cloudflare.com/client/v4/zones?name=${zoneName}`, { headers })).json();
