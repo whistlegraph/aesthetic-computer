@@ -31,6 +31,7 @@ export function trickHints(p, input, touchScheme, locked) {
 
 // A snapshot retains its last award. Announce it only on a new command
 // sequence in the same life; reopening a wrist or redrawing cannot replay it.
+export const TRICK_SHOWN_MS = 1600; // (a done trick's name, big in the middle: view.mjs)
 export function trickResult(state, p, seat, now) {
   const seq = Math.max(p?.bikeAward?.seq ?? -1, p?.footAward?.seq ?? -1);
   const epoch = p?.inputEpoch ?? 0;
@@ -40,7 +41,7 @@ export function trickResult(state, p, seat, now) {
   }
   if (seq > state.seq) {
     const award = p.bikeAward?.seq === seq ? p.bikeAward : p.footAward;
-    Object.assign(state, { seq, name: award.name, until: now + 1100 });
+    Object.assign(state, { seq, name: award.name, until: now + TRICK_SHOWN_MS });
   }
   return now < state.until ? state.name : null;
 }

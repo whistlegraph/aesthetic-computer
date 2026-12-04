@@ -52,7 +52,7 @@ import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from 
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
-import { trickHints, trickResult, backflipPose } from './trick-hud.mjs';
+import { trickHints, trickResult, backflipPose, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { towerMapRaster, towerMapSlice, drawTowerMap, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
@@ -5259,7 +5259,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           !returnToKeys && !escFreesMouse && !screenCursor && !wallCode && !building) {
         const hints = trickHints(me, input, touch?.scheme, lockedOn);
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
-        if (completedTrick) rows.push([{ text: completedTrick.toUpperCase(), color: 0x80fcd1 }]);
       }
       const showDebugChord = !bare && !saying && !prompt.open && !replaying &&
         !!debugHold;
@@ -6375,6 +6374,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(left + x * s, foot + sy + y * s, 0.000001, s, s, ink);
         }
         shadowed(text, 'move your stick to stay', 0, foot + (YWFT_H + 1) * s + 4 * U, 2 * U, urge > 0.6 && beat < 0.5 ? 0xff6a5a : 0xffd485);
+      }), W, H);
+    }
+    // 🛹 A trick done, big in the middle like the countdown (2026-12-03, @jeffrey: "tricks in the center of screen … like countdowns … when they are completed"): its name in YWFT Bold, punching in large, settling, then rising and fading out.
+    if (completedTrick && !bare && !xr) {
+      const U = hud.unit, age = Math.max(0, 1 - (trickNotice.until - now) / TRICK_SHOWN_MS); // 0 when done, 1 when gone
+      const line = ywftLine(completedTrick.toUpperCase());
+      const punch = 1 + 0.6 * Math.max(0, 1 - age * 6), fit = Math.max(1, Math.floor((W * 0.7) / (line.width + 2)));
+      const s = Math.max(1, Math.min(fit, Math.round(2 * U * punch)));
+      const lift = Math.round(age > 0.7 ? (age - 0.7) / 0.3 * 10 * U : 0);
+      const fade = age > 0.75 ? (age - 0.75) / 0.25 : 0;
+      const foot = Math.round(H * 0.12) + lift, left = -Math.round((line.width * s) / 2);
+      const hues = [0x80fcd1, 0xffd485, 0xff7ab8, 0x7ab8ff];
+      projector.overlay(model(({ rect: worldRect }) => {
+        const rect = flip(worldRect);
+        line.letters.forEach((pixels, i) => {
+          const ink = hues[i % hues.length];
+          pixels.forEach(([x, y], k) => {
+            if (fade && ((x * 7 + y * 13 + k) % 8) / 8 < fade) return; // (it goes out in a scatter of its own pixels)
+            rect(left + x * s + s, foot + y * s - s, 0.000002, s, s, INK);
+            rect(left + x * s, foot + y * s, 0.000001, s, s, ink);
+          });
+        });
       }), W, H);
     }
     cornerRect = null;
