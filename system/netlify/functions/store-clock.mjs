@@ -309,8 +309,9 @@ export async function handler(event, context) {
         return respond(404, { error: 'Clock not found' });
       }
 
-      // Update hit count
-      await collection.updateOne(
+      // Program preparation inspects public credits without registering a play.
+      const inspect = event.queryStringParameters?.view === "credits";
+      if (!inspect) await collection.updateOne(
         { code: code.toLowerCase() }, 
         { 
           $inc: { hits: 1 },
@@ -327,15 +328,15 @@ export async function handler(event, context) {
         }
       }
 
-      console.log(`✅ Found clock: ${code} (${doc.hits + 1} hits)`);
+      const hits = (doc.hits ?? 0) + (inspect ? 0 : 1);
       await database.disconnect();
       
       return respond(200, {
         code: doc.code,
         source: doc.source,
         when: doc.when,
-        hits: doc.hits + 1,
-        user: doc.user || null,
+        hits,
+        ...(inspect ? {} : { user: doc.user || null }),
         handle
       });
     }

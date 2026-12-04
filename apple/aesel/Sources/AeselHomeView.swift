@@ -4,8 +4,8 @@ import SwiftUI
 struct AeselHomeView: View {
     let session: Session
     let host: SessionHost
+    @Binding var tab: Int
     let resume: () -> Void
-    @State private var tab = 0
     @Environment(\.paint) private var paint
 
     private let media: [(id: String, name: String)] = [
@@ -16,9 +16,7 @@ struct AeselHomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if !session.route.isEmpty {
-                    Button("/resume", action: resume).foregroundStyle(paint.dim)
-                }
+                Button("Open notebook", action: resume).foregroundStyle(paint.ink)
                 Spacer()
                 if session.signedIn {
                     AeselHandle(handle: session.handle, colors: session.handleColors)
@@ -29,15 +27,38 @@ struct AeselHomeView: View {
             .font(Paint.font(20))
             .padding(18)
 
-            Spacer(minLength: 24)
-            AeselWordmark().scaleEffect(1.5).padding(.bottom, 36)
+            Spacer(minLength: 0)
+            if tab != 2 {
+                AeselWordmark().scaleEffect(1.5).padding(.bottom, 36)
+            }
 
             VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 18) {
+                HStack(spacing: 4) {
+                    tabButton("AC history", index: 2)
                     tabButton("New media", index: 0)
                     tabButton("Threads", index: 1)
                 }
-                if tab == 0 {
+                if tab == 2 {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            if !session.acHistoryNotice.isEmpty {
+                                Text(session.acHistoryNotice).foregroundStyle(paint.dim)
+                            }
+                            ForEach(session.acHistory.indices, id: \.self) { index in
+                                let item = session.acHistory[index]
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(item.kind + " · " + String(item.when.prefix(10)))
+                                        .font(Paint.font(15)).foregroundStyle(paint.dim)
+                                    Text(verbatim: item.text).fixedSize(horizontal: false, vertical: true)
+                                    Button("Use in new draft") {
+                                        host.newHistoryDraft("From my AC history (\(item.kind), \(item.when.prefix(10))): \(item.text)", handle: session.handle)
+                                        resume()
+                                    }.font(Paint.font(16)).disabled(session.busy)
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else if tab == 0 {
                     VStack(spacing: 3) {
                         ForEach(media, id: \.id) { medium in
                             Button {
@@ -111,7 +132,7 @@ struct AeselHomeView: View {
     private func tabButton(_ label: String, index: Int) -> some View {
         Button { tab = index } label: {
             Text(label)
-                .padding(.horizontal, 8).padding(.vertical, 7)
+                .font(Paint.font(17)).padding(.horizontal, 6).padding(.vertical, 7)
                 .foregroundStyle(tab == index ? paint.ink : paint.dim)
                 .background(tab == index ? Color(rgb: 0xc81e64) : .clear)
         }

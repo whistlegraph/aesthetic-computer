@@ -19,7 +19,7 @@ async function prepare() {
   const playlist = JSON.parse(readFileSync(process.argv[3] || here("./playlist.json"), "utf8"));
   const catalog = JSON.parse(readFileSync(here("../../system/public/pop.aesthetic.computer/releases/catalog.json"), "utf8"));
   if (!Array.isArray(playlist) || !playlist.length) throw new Error("Playlist is empty");
-  const program = playlist.map(({ track, dj, mix, delivery = "shout", source, title, artist, credits }) => {
+  function releaseItem({ track, dj, mix, delivery = "shout", source, title, artist, credits }) {
     if (source !== undefined) {
       const url = new URL(source);
       if (url.origin !== "https://assets.aesthetic.computer" || !title || !artist || !credits ||
@@ -33,7 +33,33 @@ async function prepare() {
     const release = catalog.tracks.find((entry) => entry.slug === track);
     if (!release?.audio || dj !== undefined) throw new Error(`Invalid playlist entry: ${track}`);
     return { title: release.title, url: release.audio, artist: release.artist, credits: release.credits, mix };
-  });
+  }
+  const program = [], scores = new Map();
+  let announce;
+  for (const row of playlist) {
+    if (row.clock === undefined && !row.aesel) {
+      program.push(releaseItem(row));
+      continue;
+    }
+    const { openRadioDesk, resolveClock } = await import("./dj.mjs");
+    let item, facts, credit;
+    if (row.clock !== undefined) {
+      if (Object.keys(row).some(k => !["clock", "mix"].includes(k))) throw Error("Invalid clock playlist entry");
+      const clock = await resolveClock(row.clock);
+      ({ item, facts, credit } = clock);
+      item.mix = row.mix;
+      scores.set(item.audioKey, clock.score);
+    } else {
+      if (row.dj !== undefined || row.aesel !== true) throw Error("Expected a track for the Aesel DJ");
+      item = releaseItem(row);
+      const release = catalog.tracks.find(entry => entry.slug === row.track);
+      facts = { title: item.title, artist: item.artist, credits: item.credits, album: release?.album,
+        bpm: release?.bpm, key: release?.key, meter: release?.meter, released: release?.released };
+      credit = item.title + " by " + item.artist + ".";
+    }
+    announce ||= await openRadioDesk();
+    program.push(await announce({ facts, credit }), item);
+  }
   mkdirSync(cache, { recursive: true });
   for (const item of program) {
     // The v4 model interprets inline performance tags. Repeat the direction
@@ -42,7 +68,7 @@ async function prepare() {
     const spoken = shouted ? item.dj.match(/[^.!?]+[.!?]*/g)
       .map(line => "[shouting excitedly] " + line.trim().toUpperCase()).join(" ") : item.dj;
     const direction = shouted ? ["--style", "1", "--stability", "0", "--similarity", "0.9", "--speed", "1.06"] : ["--stability", "0.55"];
-    const seed = shouted ? JSON.stringify([spoken, direction]) : item.dj || item.url;
+    const seed = shouted ? JSON.stringify([spoken, direction]) : item.dj || item.audioKey || item.url;
     const key = createHash("sha256").update(seed).digest("hex").slice(0, 24);
     item.file = key + ".mp3";
     const target = join(cache, item.file);
@@ -57,6 +83,9 @@ async function prepare() {
       if (result.error) throw result.error;
       if (result.status !== 0) throw new Error("Station ID synthesis failed");
       data = readFileSync(voice);
+    } else if (item.clock) {
+      const { renderClock } = await import("./clock.mjs");
+      data = renderClock(scores.get(item.audioKey));
     } else {
       const response = await fetch(item.url, { signal: AbortSignal.timeout(180000) });
       if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${item.title}`);

@@ -32,7 +32,7 @@ function decode(item, start, count) {
     "-k", String(start), "-n", String(count), item.path]);
   return new Int16Array(data.buffer, data.byteOffset, data.length / 2);
 }
-function encode(pcm) {
+export function encode(pcm) {
   return run("lame", ["--silent", "-r", "-s", "44.1", "--bitwidth", "16", "--little-endian",
     "-m", "s", "-b", "192", "--nores", "--noreplaygain", "-", "-"], Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
 }
@@ -177,9 +177,9 @@ export async function prepareTransitions(items, cache) {
     const before = media[(i + media.length - 1) % media.length];
     const dj = before.dj ? before : null;
     const master = await finishLink(makeLink(previous, track, dj, track.settings, false), cache);
-    const credits = [dj && "Station voice: Jeffrey (synthesized).", previous.credits, track.credits]
+    const credits = [dj && [dj.host && "DJ: " + dj.host + ".", "Station voice: Jeffrey (synthesized)."].filter(Boolean).join(" "), previous.credits, track.credits]
       .filter((credit, i, all) => credit && all.indexOf(credit) === i).join(" ");
-    const link = { title: dj ? "Jeffrey → " + track.title : previous.title + " → " + track.title,
+    const link = { title: dj ? (dj.host || "Jeffrey") + " → " + track.title : previous.title + " → " + track.title,
       artist: track.artist, credits, ...master, transition: true };
     if (dj) {
       link.dj = dj.dj;

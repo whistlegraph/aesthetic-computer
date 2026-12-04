@@ -47,7 +47,36 @@ function busy(value) {
   for(const b of $('browser-threads').querySelectorAll('button'))b.disabled=value;
   $('logout').disabled = value;
 }
+function renderACHistory(e) {
+  const owner = signedInUser?.sub;
+  if (!owner || !session?.state.accountVerified || session.state.handle !== e.handle) return;
+  $('ac-history-status').textContent = e.notice;
+  $('ac-history-list').replaceChildren(...e.items.map(item => {
+    const row = document.createElement('li'), text = document.createElement('span');
+    const date = item.when.slice(0, 10);
+    const label = document.createElement('small');
+    label.textContent = item.kind + ' · ' + date;
+    text.textContent = item.text;
+    const use = document.createElement('button');
+    use.type = 'button';
+    use.className = 'thread-link';
+    use.textContent = 'Use in draft';
+    use.onclick = () => {
+      if (signedInUser?.sub !== owner || session.state.handle !== e.handle) return;
+      const input = $('input');
+      const context = 'From my AC history (' + item.kind + ', ' + date + '): ' + item.text;
+      input.value = [input.value, context].filter(Boolean).join('\n\n');
+      input.focus();
+    };
+    row.append(label, text, use);
+    return row;
+  }));
+}
 function event(e) {
+  if(e.type === 'acHistory') renderACHistory(e);
+  if(e.type === 'signedOut' || e.type === 'accountRequired' || (e.type === 'signedIn' && $('handle').textContent !== '@'+e.handle)) {
+    $('ac-history-list').replaceChildren(); $('ac-history-status').textContent = '';
+  }
   if(e.type === 'you' || e.type === 'note' || e.type === 'bad') follow(()=>line(e.type,e.text));
   if(e.type === 'busy') busy(e.busy);
   if(e.type === 'status') $('status').textContent = e.text;
@@ -152,7 +181,7 @@ $('login').onclick=()=>{
 };
 $('logout').onclick=async()=>{
   if(session?.state.busy || session?.state.publishing) { line('note','Wait for this turn and upload to finish before signing out.');return; }
-  signedInUser=null; activity?.stop();
+  signedInUser=null; activity?.stop(); $('input').value='';
   $('account-threads').replaceChildren();$('thread-reader').replaceChildren();$('browser-threads').replaceChildren();
   $('log').replaceChildren();gate('Signing out…');
   session?.signOut();

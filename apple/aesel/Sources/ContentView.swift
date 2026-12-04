@@ -14,7 +14,7 @@ struct ContentView: View {
             host.setDraft(newValue, threadID: session.currentSessionID)
         }
     }
-    // Straight onto the notebook; /new or Settings opens the chooser.
+    @State private var homeTab = 0
     @State private var showHome = false
     @State private var showHelp = false
     @State private var showSource = false
@@ -152,7 +152,7 @@ struct ContentView: View {
                    value: session.accountReady)
         .overlay {
             if session.accountReady && showHome {
-                AeselHomeView(session: session, host: host) { showHome = false }
+                AeselHomeView(session: session, host: host, tab: $homeTab) { showHome = false }
             }
         }
         .overlay(alignment: .bottomLeading) { connectionNotices }
@@ -223,6 +223,13 @@ struct ContentView: View {
 
     private var managedSheet: some View {
         styledSheet
+        .onChange(of: session.handle, initial: true) { _, handle in
+            if session.accountReady && !handle.isEmpty {
+                homeTab = 2
+                showHome = true
+                writing = false
+            }
+        }
         .onChange(of: session.accountReady) { _, ready in
             if !ready {
                 showSettings = false
@@ -808,7 +815,7 @@ struct ContentView: View {
         if text == "/shirt star", !oskiewar.room.isEmpty { oskiewar.applyStar(); draft = ""; return }
         if text == "/disconnect" { oskiewar.disconnect(); draft = ""; return }
         switch Session.command(for: text) {
-        case "new", "home": writing = false; showHome = true
+        case "new", "home": homeTab = 0; writing = false; showHome = true
         case "publish": host.publish()
         case "login": host.signIn()
         case "logout": host.signOut()
