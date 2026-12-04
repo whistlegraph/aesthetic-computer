@@ -441,8 +441,13 @@ final class BootStatus: ObservableObject {
         LaunchPing.loaded(false)
         // Only watchdog real network loads; offline.html doesn't have JS that
         // can heartbeat back, so we'd false-alarm on the static offline page.
-        if let url = webView.url, url.scheme == "https" || url.scheme == "http" {
+        // (Only AC's own pages heartbeat: the sign-in page at hi.aesthetic.computer, or any page not AC's, would always read as stopped answering. 2026-12-03, @jeffrey: "the reloading the page has stopped answering thing is weird")
+        if let url = webView.url, url.scheme == "https" || url.scheme == "http",
+           let host = url.host?.lowercased(), ["aesthetic.computer", "rax.ac", "prompt.ac", "localhost", "127.0.0.1"].contains(host) || host.hasSuffix(".local") {
             bootStatus?.startWatchdog()
+        } else {
+            bootStatus?.stopWatchdog()
+            DispatchQueue.main.async { self.bootStatus?.stalled = false }
         }
     }
 
@@ -763,7 +768,7 @@ struct WebView: ACWebViewRepresentable {
             const acCursorStyle = document.createElement('style');
             acCursorStyle.textContent = `
               html, body, body * {
-                cursor: url('/aesthetic.computer/cursors/precise.svg') 12 12, crosshair !important;
+                cursor: url('https://aesthetic.computer/aesthetic.computer/cursors/precise.svg') 12 12, crosshair !important;
               }
             `;
             document.documentElement.appendChild(acCursorStyle);
