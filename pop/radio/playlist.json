@@ -1,9 +1,21 @@
 [
   {
+    "dj": "Here's zzzZWAP by Oskie! From wipppps! There's an AC piece that draws mazes to this one!",
+    "delivery": "shout"
+  },
+  {
     "title": "zzzZWAP",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/wipppps/zzzZWAP.wav",
-    "credits": "Music by @oskie. From wipppps."
+    "credits": "Music by @oskie. From wipppps.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
   },
   {
     "dj": "Rax Radio! This is Jeffrey! Turn it up for Marimbaba!",
@@ -21,31 +33,79 @@
     }
   },
   {
+    "dj": "This is Oskie! Every track on wipppps is named for the sound it makes! This one's BLuRP!",
+    "delivery": "shout"
+  },
+  {
     "title": "BLuRP",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/wipppps/BLuRP.wav",
-    "credits": "Music by @oskie. From wipppps."
+    "credits": "Music by @oskie. From wipppps.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
+  },
+  {
+    "dj": "GrRr, by Oskie! There's an AC piece that reads his whole Ableton project just to draw along!",
+    "delivery": "shout"
   },
   {
     "title": "GrRr",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/wipppps/GrRr.wav",
-    "credits": "Music by @oskie. From wipppps."
+    "credits": "Music by @oskie. From wipppps.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
   },
   {
     "track": "gundrumbasic"
   },
   {
+    "dj": "Next up, HoNK! Oskie, from wipppps!",
+    "delivery": "shout"
+  },
+  {
     "title": "HoNK",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/wipppps/HoNK.wav",
-    "credits": "Music by @oskie. From wipppps."
+    "credits": "Music by @oskie. From wipppps.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
+  },
+  {
+    "dj": "Of a thousand commits to AC OS this year, one is by someone else! It's this guy's! KLOnK, by Oskie!",
+    "delivery": "shout"
   },
   {
     "title": "KLOnK",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/wipppps/KLOnK.wav",
-    "credits": "Music by @oskie. From wipppps."
+    "credits": "Music by @oskie. From wipppps.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
   },
   {
     "track": "wannadash"
@@ -57,27 +117,75 @@
     }
   },
   {
+    "dj": "This one's PaFf! Oskie, off wipppps!",
+    "delivery": "shout"
+  },
+  {
     "title": "PaFf",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/wipppps/PaFf_master.wav",
-    "credits": "Music by @oskie. From wipppps."
+    "credits": "Music by @oskie. From wipppps.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
+  },
+  {
+    "dj": "WHoOSh, by Oskie! He hooked a fighting game up to Ableton so he could score it while he plays!",
+    "delivery": "shout"
   },
   {
     "title": "WHoOSh",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/wipppps/WHoOSh.wav",
-    "credits": "Music by @oskie. From wipppps."
+    "credits": "Music by @oskie. From wipppps.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
+  },
+  {
+    "dj": "Here's Oskie with Tokyo 90 BPM!",
+    "delivery": "shout"
   },
   {
     "title": "Tokyo 90 BPM",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/tokyo-90bpm.m4a",
-    "credits": "Music by @oskie."
+    "credits": "Music by @oskie.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
+  },
+  {
+    "dj": "ARrrGh, by Oskie! He writes grooveboxes for old ThinkPads too!",
+    "delivery": "shout"
   },
   {
     "title": "ARrrGh",
     "artist": "@oskie",
     "source": "https://assets.aesthetic.computer/oskie/wipppps/ARrrGh.wav",
-    "credits": "Music by @oskie. From wipppps."
+    "credits": "Music by @oskie. From wipppps.",
+    "mix": {
+      "fade": 2,
+      "duckDb": -5,
+      "bassDb": -5,
+      "midDb": -7,
+      "voiceDb": 0,
+      "bedStart": 8
+    }
   }
 ]
