@@ -7519,7 +7519,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
     if (capsMode && input === 'keys' && !bare && !xr && !prompt.open) {
-      const { unit } = hud, spans = [{ cap: 'caps', lit: true }, { text: ' lock on', color: 0xffd485 }];
+      const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' lock on', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 10 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
       projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - 8 * unit, unit, { tiny: true, shadow: INK })), W, H);
     }
