@@ -31,13 +31,6 @@ const GLYPHS = {
 const BODY = 10;
 
 const AXES = { x: '#e5322d', y: '#2fbf3a', z: '#3a5bff' };
-// (The tiny mark's letters neon: each colour lifted until its strongest channel is full. 2026-12-03, @jeffrey: "the raX label can be more bright still".)
-const bright = (hex) => {
-  const lift = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), k = 255 / Math.max(1, ...lift);
-  const c = lift.map((v) => Math.min(255, v * k)), low = Math.min(...c), push = low > 40 ? (255 - 40) / Math.max(1, 255 - low) : 1; // (… "more neon colors to make it high contrast": and as saturated as its hue allows, its weakest channel pushed down to 40)
-  return '#' + c.map((v) => Math.max(0, Math.round(255 - (255 - v) * push)).toString(16).padStart(2, '0')).join('');
-};
-const NEON = { x: '#ff2e4d', y: '#39ff6a', z: '#3d8bff' }; // (the tiny mark's axes)
 // "runs" reads a letter row by row in runs of one colour with an accent now and
 // then; "scatter" is a colour per pixel.
 const PALETTES = {
@@ -140,30 +133,28 @@ export function raxMark({ word = 'raX', suffix = '', seed = 5, glitch = 0.3, gap
 // The letters stand a pixel apart, as the face sets them, so no row slips.
 // (2026-12-03, @jeffrey: "a tiny version thats matrixchunky8 based for the qr
 // label on top right".)
-export function raxMarkTiny({ text = 'raX', suffix = '', seed = 5 } = {}) {
-  const rnd = random(seed), ascent = 8, pixels = [];
-  let pen = 0, top = ascent;
+// The tiny mark, drawn by hand for its size (2026-12-03, @jeffrey: "maybe the a and x is hard to read … we could try to do it better"): a real crossing X five wide over a three-wide lowercase on a five-row body, one neon colour a letter, so each reads as its shape.
+const TINY = {
+  r: ['#.#', '##.', '#..', '#..', '#..'],
+  a: ['##.', '..#', '###', '#.#', '###'],
+  X: ['x...z', 'x...z', '.x.z.', '..y..', '.z.x.', 'z...x', 'z...x'],
+  c: ['.##', '#..', '#..', '#..', '.##'],
+  '.': ['#'],
+};
+const TINY_INK = { r: '#ff2e4d', a: '#39ff6a', X: '#3d8bff', dot: '#ff28d5' }; // (… "maybe three colors one per character, no more per pixel": r, a and X red, green and blue, the axes' own; .ac AC pink)
+export function raxMarkTiny({ text = 'raX', suffix = '' } = {}) {
+  const H = 7, pixels = [];
+  let pen = 0;
   [...text, ...suffix].forEach((ch, i) => {
-    const [width, height, , yoff, advance, rows] = chunky[ch];
-    const role = i < text.length ? ['r', 'a', 'X'][i] : 'dot', y0 = ascent - yoff - height;
-    const cells = [];
-    rows.forEach((bits, r) => { for (let c = 0; c < width; c++) if (bits & (0x80 >> c)) cells.push([pen + c, y0 + r]); });
-    if (role === 'X') {
-      const mid = Math.floor(height / 2);
-      for (const [x, y] of cells) {
-        const c = x - pen, r = y - y0;
-        pixels.push({ x, y, role: r === mid ? 'y' : (r < mid) === (c < width / 2) ? 'x' : 'z' });
-      }
-    } else {
-      const slots = paletteSlots(cells, PALETTES[role], rnd);
-      cells.forEach(([x, y], k) => pixels.push({ x, y, role, slot: slots[k] }));
-    }
-    top = Math.min(top, y0);
-    pen += advance;
+    const rows = TINY[ch] || TINY['.'], top = H - rows.length, own = i < text.length;
+    const ink = own ? TINY_INK[ch] : TINY_INK.dot;
+    rows.forEach((row, y) => [...row].forEach((v, x) => {
+      if (v === '.') return;
+      pixels.push({ x: pen + x, y: top + y, role: own ? ch : 'dot', color: ink });
+    }));
+    pen += rows[0].length + 1;
   });
-  for (const p of pixels) p.y -= top;
-  // (At this size the axes are neon, so a three-pixel X still reads as red, green and blue: 2026-12-03, @jeffrey: "maybe x need to be more neon at that tiny scale".)
-  return { w: pen - 1, h: ascent - 1 - top, pixels: pixels.map(p => ({ ...p, color: p.slot ? bright(colorOf(p.role, p.slot)) : NEON[p.role] })) };
+  return { w: pen - 1, h: H, pixels };
 }
 
 // The CSS for raxMarkSVG's classes: each colour a variable, its default the fallback.
