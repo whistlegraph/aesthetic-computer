@@ -72,6 +72,22 @@ test('correction decay is independent of refresh rate and resets across lives an
   assert.equal(v.sample(0.2, 0).x, 9.8);
 });
 
+test('a one-tick correction at the bottom of a fall is eased, not cut: the drawn eye never stops falling', () => {
+  // (2026-12-03: at 80 m/s a tick is 1.33 m, over the old one-metre cut, and the cut held the eye still for a frame.)
+  const vy = -80, at = (k) => ({ ...spawn(0), y: -60 + vy * DT * k, vy, onGround: false });
+  const v = new LocalPresentation();
+  v.reset(at(0));
+  const drawn = [v.sample(1, DT).y];
+  for (let k = 1; k < 20; k++) {
+    v.step(at(k));
+    if (k === 8) v.correct(at(k - 1)); // the server ran one tick fewer: one tick back up
+    drawn.push(v.sample(1, DT).y);
+  }
+  for (let i = 1; i < drawn.length; i++) assert.ok(drawn[i] < drawn[i - 1] - 0.5, `frame ${i} fell ${(drawn[i - 1] - drawn[i]).toFixed(2)} m`);
+  v.correct(at(30)); // a long way at once is still a cut
+  assert.equal(v.sample(1, 0).y, at(30).y);
+});
+
 test('packet jitter cannot rewind remote playback, and starvation freezes at the latest snapshot', () => {
   const clock = new SnapshotClock();
   clock.receive(20, 0);

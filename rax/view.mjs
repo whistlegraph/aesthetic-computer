@@ -3613,10 +3613,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         swayYaw = Math.cos(bobPhase) * 0.9 * wander; swayPitch = Math.sin(bobPhase * 2) * 0.55 * wander;
         if (!third) eye = { x: origin.x + side.x * bobSide, y: origin.y + bobUp, z: origin.z + side.z * bobSide };
       }
-      // 🎥 Behind the body the camera hangs from a spot that follows it a moment late: it trails a run and catches up at a stop. (A jump of more than four metres is a new place, not a move.)
+      // 🎥 Behind the body the camera hangs from a spot that follows it a moment late: it trails a run and catches up at a stop. (A body that went more than eight metres in one frame is in a new place, not moving.)
+      // (2026-12-03, @jeffrey: "there is still skipping on the camera while falling". The new place was told by how far the camera trailed, over four metres, and a fall off the roof trails that far from about 35 m down: the camera was put back on the body, trailed off again, and was put back, a 4 m jump every fifth frame to the street. Now the body's own step tells a new place, and the trail is held to CAM_TRAIL metres, so a fast fall carries the camera that far behind it, smoothly.)
       if (third) {
-        if (!camFrom || Math.hypot(camFrom.x - origin.x, camFrom.y - origin.y, camFrom.z - origin.z) > 4) camFrom = { ...origin };
-        else { const k = 1 - Math.exp(-camDt * 11); for (const a of ['x', 'y', 'z']) camFrom[a] += (origin[a] - camFrom[a]) * k; }
+        const CAM_TRAIL = 3;
+        if (!camFrom?.body || Math.hypot(camFrom.body.x - origin.x, camFrom.body.y - origin.y, camFrom.body.z - origin.z) > 8) camFrom = { ...origin };
+        else {
+          const k = 1 - Math.exp(-camDt * 11);
+          for (const a of ['x', 'y', 'z']) camFrom[a] += (origin[a] - camFrom[a]) * k;
+          const trail = Math.hypot(camFrom.x - origin.x, camFrom.y - origin.y, camFrom.z - origin.z);
+          if (trail > CAM_TRAIL) for (const a of ['x', 'y', 'z']) camFrom[a] = origin[a] + (camFrom[a] - origin[a]) * (CAM_TRAIL / trail);
+        }
+        camFrom.body = { x: origin.x, y: origin.y, z: origin.z };
       } else camFrom = null;
       if (!third) boomWasThird = false;
       if (third) {

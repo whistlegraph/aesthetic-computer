@@ -32,12 +32,14 @@ export class LocalPresentation {
 
   correct(player, discontinuity = false) {
     const old = this.current;
+    // (A cut is a metre, or three ticks of the body's own speed if that is more: falling off the roof, at 80 m/s one tick the page and the server disagree by is 1.3 m, and a cut there held the eye still for a frame. It is eased out as a smaller one is.)
+    const far = Math.max(1, (3 * Math.hypot(player.vx || 0, player.vy || 0, player.vz || 0)) / HZ);
     if (
       !old ||
       discontinuity ||
       old.life !== player.life ||
       old.alive !== player.alive ||
-      Math.hypot(old.x - player.x, old.y - player.y, old.z - player.z) > 1
+      Math.hypot(old.x - player.x, old.y - player.y, old.z - player.z) > far
     ) {
       this.reset(player);
       return;
@@ -51,7 +53,7 @@ export class LocalPresentation {
       this.error[axis] -= delta;
     }
     this.current = player;
-    if (Math.hypot(this.error.x, this.error.y, this.error.z) > 1) this.reset(player);
+    if (Math.hypot(this.error.x, this.error.y, this.error.z) > far) this.reset(player);
   }
 
   sample(alpha, seconds) {
