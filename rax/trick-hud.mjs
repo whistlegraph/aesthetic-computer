@@ -1,6 +1,6 @@
 import { FOOTWORK } from './footwork.mjs';
 
-export function trickHints(p, input, touchScheme, locked) {
+export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (!p?.alive || p.sitting) return [];
   const pad = input === 'pad', keys = input === 'keys';
   if (p.bike) {
@@ -16,12 +16,12 @@ export function trickHints(p, input, touchScheme, locked) {
   const jump = pad ? '[A]' : '{space}', crouch = pad ? '[B]' : '{shift}';
   if (p.footTrick === 'wall run') return [jump + ' kick off wall'];
   if (p.footTrick === 'backflip' || p.footTrick === 'sideflip' || p.footTrick === 'triple jump') return [];
-  if (!p.onGround && p.vy > 1 && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.wallSpeed &&
+  if (wall && !p.onGround && p.vy > 1 && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.wallSpeed &&
       p.footTrick !== 'double jump')
     return [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'];
   if ((p.hopChain === 1 || p.hopChain === 2) && (!p.onGround || p.hopWindow > 0))
     return [jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'];
-  if (!p.onGround) return [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'];
+  if (!p.onGround) return wall ? [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'] : []; // (only with a wall at the shoulder: 2026-12-03, @jeffrey: "wall run should only show up on the wall")
   if (p.crouchT > .55 || p.footTrick === 'slide')
     return [pad ? '[LS] back + [A] backflip' : 'hold {shift}{s} + {space} backflip', pad ? '[LS] side + [A] sideflip' : 'hold {shift}{a} or {d} + {space} sideflip'];
   if ((!pad || !locked) && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.slideSpeed)

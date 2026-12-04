@@ -285,7 +285,7 @@ import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerL
 import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
-import { raxMarkTiny } from './rax-mark.mjs';
+import { raxMark, raxMarkTiny } from './rax-mark.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
@@ -406,7 +406,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, STAGE_SPEAKER, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -5370,7 +5370,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           !returnToKeys && !escFreesMouse && !screenCursor && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
-        const hints = trickHints(me, input, touch?.scheme, lockedOn).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me)).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
       }
       const showDebugChord = !bare && !saying && !prompt.open && !replaying &&
@@ -6352,7 +6352,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
         // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, tiny, in the HUD's own face: its X the axes, ".ac" pink and purple (rax-mark.mjs raxMarkTiny).
-        const brand = !login && raxMarkTiny({ suffix: '.ac' });
+        // (2026-12-03, @jeffrey: "the tiny rax label in the qr badge needs a bit more shape / scale … but not to be too wide for the qr … work more on the legibility": the full mark, in the Pixel face at eleven rows, its rows not slipped, whenever it fits the QR's own width; the tiny one only where it would not.)
+        const fullMark = !login && raxMark({ suffix: '.ac', glitch: 0 });
+        const brand = !login && (fullMark.w * hud.unit <= metrics.size ? fullMark : raxMarkTiny({ suffix: '.ac' }));
         const unit = hud.unit, captionH = (check && check !== caption ? 19 : brand ? brand.h + 3 : 10) * unit;
         const width = Math.max(metrics.size, (Math.max(brand ? brand.w : smallWidth(caption), check ? smallWidth(check) : 0) + 2) * unit);
         const height = metrics.size + captionH;
@@ -6607,6 +6609,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (introRows?.length && !bare && !xr) {
       const { unit } = hud;
       const wide = Math.ceil(Math.max(...introRows.map((row) => smallSpanWidth(row, unit)))), h = 14 * unit * introRows.length;
+      // 🧍 (2026-12-03, @jeffrey: "make sure these commands dont overlap with avatar"): in third person the body's own place on the screen is taken first, so the rows stand clear of it.
+      if (third && me?.alive) {
+        const base = me.y - CFG.eyeHeight, pts = [[0, -.1], [0, 2.05]].flatMap(([, dy]) => [[-.45, dy], [.45, dy]]).map(([dx, dy]) => projector.project(me.x + dx, base + dy, me.z)).filter(Boolean);
+        if (pts.length) {
+          const xs = pts.map((p) => (p.x + 1) / 2 * layoutWidth), ys = pts.map((p) => (1 - p.y) / 2 * layoutHeight);
+          const x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(layoutWidth, Math.max(...xs)), y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(layoutHeight, Math.max(...ys));
+          if (x1 > x0 && y1 > y0) hudPack.claim('avatar', { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+        }
+      }
       const at = hudPack.reserve('intro', 'bc', wide + 2 * unit, h), base = layoutHeight / 2 - at.y - at.h;
       const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * 14 * unit, unit, { shadow: INK, tiny: true })));
       hudOverlay('intro', m, W, H);

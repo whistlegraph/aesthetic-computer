@@ -64,6 +64,17 @@ function runningWall(p, cfg, cmd) {
   return null;
 }
 
+// 🧱 A wall at the shoulder, whichever way the body faces or moves: for the HUD's "along the wall" hint (trick-hud.mjs), never for physics.
+export function wallBeside(p, obstacles, radius) {
+  const near = radius + .35, feet = p.y - 1.6;
+  for (const b of obstacles || []) {
+    if (b.type !== 'box' || b.water || b.slab || b.yMax < feet + .85 || b.yMin > p.y - .3) continue;
+    const dx = Math.max(b.xMin - p.x, 0, p.x - b.xMax), dz = Math.max(b.zMin - p.z, 0, p.z - b.zMax);
+    if ((dx === 0) !== (dz === 0) && Math.max(dx, dz) <= near) return true;
+  }
+  return false;
+}
+
 // p and cfg belong to this invocation of world.move. Apply impulses before
 // pmove so horizontal sweeps, gravity and ceilings process every boost.
 export function prepareFootwork(p, cmd, cfg) {

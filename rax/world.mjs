@@ -1,7 +1,7 @@
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
-import { clearFootwork, landFootwork, prepareFootwork } from './footwork.mjs';
+import { clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
@@ -423,6 +423,9 @@ const CAR_DOOR = carDoor();
 const NO_HUNG = [];
 // A bike against a planet is a ball this big, its middle this far under the eyes: on top that leaves it hovering as it does over the land (bike.mjs hover + seat).
 const BIKE_MIDDLE = 1.3, BIKE_ROUND = 1.4;
+// 🧱 The solids of the last move, for asking whether a body stands by a wall (the HUD's hint, on the page; a server's last move is anyone's).
+let lastObstacles = [];
+export const besideWall = (p) => !!p && wallBeside(p, lastObstacles, CFG.playerRadius);
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board) {
   const WALLS = wallsOf(half);
   if (!player.alive) return { ...player };
@@ -523,6 +526,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...solid, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
+  lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
   const footwork = !flat && !afloat && !player.frozen && !sitting;
   const buttons = footwork ? prepareFootwork(body, cmd, cfg) : cmd.buttons;
