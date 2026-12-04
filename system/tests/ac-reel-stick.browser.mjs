@@ -11,6 +11,7 @@ const poster = await sharp(Buffer.from(`<svg width="160" height="100">
 const browser = process.env.MIME_BROWSER === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: 'chrome' });
 try {
   const page = await browser.newPage({ viewport: { width, height } });
+  page.setDefaultTimeout(20000);
   const base = 'http://localhost:4040';
   const seen = new Set();
   await page.route('https://oven.aesthetic.computer/**', route => {
@@ -25,19 +26,20 @@ try {
     }
     if (path === '/api/mime') return route.fulfill({json: {recent: ['one','two','three','four'].map(code =>
       ({code, media: {kind: 'kidlisp', code}}))}});
-    if (path === '/mime-reel') return route.fulfill({contentType: 'text/html', body: `
-      <style>*{margin:0}canvas{display:block}</style><canvas width="160" height="100"></canvas><script type="module">
+    if (path === '/mime-reel') return route.fulfill({contentType: 'text/html', body: `<!doctype html>
+      <style>html,body{height:100%}body{overflow:hidden;overscroll-behavior:none}*{margin:0}canvas{display:block}</style><canvas width="160" height="100"></canvas><script type="module">
       import * as reel from '/lib/mime-reel.mjs';
       const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
       const image = ctx.createImageData(canvas.width,canvas.height);
       const api = {screen:{width:canvas.width,height:canvas.height,pixels:image.data}, ink(){return this}, write(){return this}};
       let address, ready = false;
       reel.start({hosted:true, send: m => parent.postMessage(m.content,location.origin), needsPaint(){},
-        jump(to,accept){ if(accept()){address=to;reel.loadStarted();ready=true} }});
-      addEventListener('wheel', e => reel.scroll({x:e.deltaX,y:e.deltaY,momentum:e.momentum}));
+        jump(to,accept){ if(accept()){window.atCard=address=to;reel.loadStarted();ready=true} }});
+      import {mimeWheel} from '/lib/mime-wheel.mjs';
+      mimeWheel(y => reel.scroll({y}), cancel => reel.scroll({end:true,cancel}))(true);
       addEventListener('message', ({data}) => {
         if(data.type === 'mime:sheet') reel.setOpen(data.open);
-        if(data.type === 'mime:sheet:scroll') reel.scroll({x:0,y:data.pixels,momentum:data.momentum});
+        if(data.type === 'mime:sheet:scroll') reel.scroll({x:0,y:data.pixels,end:data.end,cancel:data.cancel});
         if(data.type === 'mime:sheet:stick') reel.stick(data);
       });
       function paint(){
@@ -51,7 +53,7 @@ try {
       }
       paint();
       </script>`});
-    return route.fulfill({contentType:'text/html',body:`<style>*{margin:0}#aesthetic-computer{height:100vh;background:#124720}</style>
+    return route.fulfill({contentType:'text/html',body:`<!doctype html><style>html,body{height:100%}body{overflow:hidden;overscroll-behavior:none}*{margin:0}#aesthetic-computer{height:100vh;background:#124720}</style>
       <div id="aesthetic-computer"></div><script type="module">
       import {mimeSheet} from '/lib/mime-sheet.mjs';
       window.mimeSheet = mimeSheet; mimeSheet({action:'armed',on:true}); mimeSheet({action:'warm'});
@@ -154,24 +156,44 @@ try {
   assert.equal(await page.evaluate(() => acMimeSheet.up), false);
   // A browser may keep its wheel target on the prompt after the iframe slides
   // under the stationary mouse. Exercise that delivery, then a native guest wheel.
-  const hostWheel = y => page.evaluate(deltaY =>
-    document.body.dispatchEvent(new WheelEvent('wheel', {deltaY, bubbles:true})), y);
   await page.emulateMedia({reducedMotion: 'no-preference'});
+  // Playwright sends a complete mouse notch. Delay its scrollend to model
+  // a trackpad that remains in contact after the same native displacement.
+  const hold = frame => frame.evaluate(() => {
+    window.addEventListener('scrollend', e => e.stopImmediatePropagation(), {
+      capture:true, signal:(window.heldEnd = new AbortController()).signal,
+    });
+  });
+  const lift = frame => frame.evaluate(() => {
+    window.heldEnd.abort();
+    document.dispatchEvent(new Event('scrollend'));
+  });
+  await hold(page);
+  await hold(guest);
   await page.mouse.wheel(0, 60);
   await page.waitForFunction(() => Math.abs(document.querySelector('iframe').getBoundingClientRect().y - 40) < 1);
-  await hostWheel(-32); // Pull back over halfway before releasing the opening gesture.
+  await page.waitForTimeout(450);
+  assert.equal(await page.locator('iframe').evaluate(el => el.getBoundingClientRect().y), 40);
+  await page.mouse.wheel(0, -32);
+  await page.waitForFunction(() => Math.abs(document.querySelector('iframe').getBoundingClientRect().y - 72) < 1);
+  await lift(page);
+  await lift(guest);
   await page.waitForFunction(() => !acMimeSheet.up);
   await page.mouse.wheel(0, 70);
   await page.waitForFunction(() => document.querySelector('iframe').style.pointerEvents === 'auto');
   assert.equal(await guest.evaluate(() => window.atCard), '$one');
-  await hostWheel(70);
-  await paints();
+  await hold(guest);
+  await hold(page);
+  await page.mouse.wheel(0, 70);
+  await guest.waitForFunction(() => document.querySelector('canvas').getContext('2d').getImageData(0,30,1,1).data[0] === 255);
+  await page.waitForTimeout(450);
   shot = await pixels();
   assert.deepEqual(rgb(shot, 0, 30), [255,220,145]);
-  assert.deepEqual(rgb(shot, 50, 29), [191,49,36]);
-  assert.deepEqual(rgb(shot, 50, 30), [22,74,128]);
+  assert.equal(await guest.evaluate(() => window.atCard), '$one');
+  await lift(page);
+  await lift(guest);
   await guest.waitForFunction(() => window.atCard === '$two');
-  await hostWheel(60);
+  await page.mouse.wheel(0, 60);
   await guest.waitForFunction(() => window.atCard === '$three');
   await page.mouse.wheel(0, 60);
   await guest.waitForFunction(() => window.atCard === '$four');

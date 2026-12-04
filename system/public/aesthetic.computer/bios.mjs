@@ -1,4 +1,5 @@
 import { createWindowColorReporter } from "./lib/native-window-color.mjs";
+import { mimeWheel } from "./lib/mime-wheel.mjs";
 import { sheetPointer } from "./lib/sheet-pointer.mjs?v=viewport-2";
 import { createRolloutOverlay } from "./lib/rollout-overlay.mjs?v=hash-2";
 import { watchConnection } from "./lib/connection-status.mjs";
@@ -5022,6 +5023,19 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const toSheet = (message) => {
     if (reelHosted) window.parent.postMessage(message, location.origin);
   };
+  // Keep the release behind the final displacement through the same worker
+  // queue, including when that displacement handed the first card to the host.
+  if (reelMode) {
+    mimeWheel(pixels => {
+      if (reelHosted && reelOpen && !reelPlaying) {
+        toSheet({ type: "mime:sheet:wheel", dy: -pixels });
+      } else {
+        send({ type: "mime:reel:scroll", content: { y: pixels / subdivisions } });
+      }
+    }, cancel => {
+      send({ type: "mime:reel:scroll", content: { end: true, cancel } });
+    })(true);
+  }
   // A quiet rubber-band tone follows the pull. A single voice bends in pitch
   // and dies away when motion stops, even if the guest is parked mid-gesture.
   let tensionVoice;
@@ -5099,7 +5113,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
     if (message.type === "mime:sheet:pull") return reelStartPull();
     if (message.type === "mime:sheet:wheel")
-      message = { type: message.type, dy: message.dy * subdivisions, mode: 0, momentum: message.momentum };
+      message = { type: message.type, dy: (message.dy || 0) * subdivisions, mode: 0, end: message.end, cancel: message.cancel };
     toSheet(message);
   };
   let raxRendition, raxCheck, raxHD, raxPosition = 0, raxRequestedTime = -1;
@@ -5186,7 +5200,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
     if (reelHosted && e.source === window.parent && e.origin === location.origin &&
         e.data?.type === "mime:sheet:scroll" && Number.isFinite(e.data.pixels)) {
-      send({ type: "mime:reel:scroll", content: { x: 0, y: e.data.pixels / subdivisions, momentum: e.data.momentum } });
+      send({ type: "mime:reel:scroll", content: { x: 0, y: e.data.pixels / subdivisions, end: e.data.end, cancel: e.data.cancel } });
       return;
     }
     // 🎮 The host's pad: its right stick pushes the reel (lib/pad-cursor.mjs).
@@ -16491,7 +16505,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "mime:sheet") {
-      const { mimeSheet } = await import("./lib/mime-sheet.mjs?v=release-1");
+      const { mimeSheet } = await import("./lib/mime-sheet.mjs?v=release-2");
       mimeSheet(content);
       return;
     }
@@ -25041,18 +25055,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   window.addEventListener(
     "wheel",
     function (event) {
+      if (reelMode && (event.ctrlKey || Math.abs(event.deltaY) >= Math.abs(event.deltaX))) return;
       if (underlayFrame) event.preventDefault(); // Tape presenting: scroll = scrub
-      if (reelMode && event.ctrlKey) return;
       const unit = !reelMode ? 1 : event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
-      if (reelHosted && reelOpen && !reelPlaying) {
-        // A wheel can stay latched to the iframe throughout its trip home.
-        toSheet({ type: "mime:sheet:wheel", dy: -event.deltaY * unit, mode: 0, momentum: event.momentum });
-        return;
-      }
       send({
         type: "scroll",
         content: {
-          ...(reelMode && { momentum: event.momentum }),
           x: event.deltaX * unit / subdivisions,
           y: event.deltaY * unit / subdivisions,
         },

@@ -24,6 +24,8 @@
 
 import { sheetPointer } from "./sheet-pointer.mjs?v=viewport-2";
 
+import { mimeWheel } from "./mime-wheel.mjs";
+
 const MEDIA = "#171526"; // mime's dark media colour, behind a guest still loading
 // The guest is the mime reel: the whole feed as one noauth AC runtime, cards
 // swiped between inside it (lib/mime-reel.mjs). localStorage "mime-classic"
@@ -44,6 +46,7 @@ let state = "cold"; // cold | parked | moving | open
 function setState(next) {
   if (next === state) return;
   state = next;
+  enableWheel(armed || state === "open" || state === "moving");
   dispatchEvent(new CustomEvent("ac:mime-sheet", { detail: { up: next === "moving" || next === "open" } }));
 }
 let pausedLoop = false;
@@ -206,10 +209,7 @@ function begin() {
 
 // Glide to 0 (open) or innerHeight (home) from wherever the sheet is now.
 function settle(target) {
-  if (wheel) {
-    clearTimeout(wheel.timer);
-    wheel = null;
-  }
+  wheel = null;
   stickTrip = false;
   const f = ensure();
   if (state === "parked" && target === 0) begin();
@@ -323,56 +323,40 @@ function grab() {
   });
 }
 
-// 🖱️ Wheels, either way. Every delta — a trackpad's stream and momentum, a
-// mouse notch, a line or page step — is so much travel, and the sheet follows
-// it; nothing jumps the sheet open. The stream ends after a short silence and
-// the halfway line decides on release.
-// `dy` > 0 always means "toward the other end".
+// The window the browser latched at gesture start owns the native scrollend,
+// even if the iframe has moved under the pointer during the gesture.
 let wheel = null;
-
-function wheelStep(from, dy, mode, momentum) {
-  if (momentum) { endWheel(); return; }
-  const px = mode === 1 ? dy * 16 : mode === 2 ? dy * innerHeight : dy;
+function wheelStep(from, px) {
   if (!wheel) {
     if (px <= 0) return;
     if (from === "home") entryMethod = "prompt_wheel";
-    begin(); // Mid-glide, this carries on from the live y.
-    wheel = { from, travel: from === "home" ? innerHeight - y : y, timer: 0 };
+    begin();
+    wheel = { from, travel: from === "home" ? innerHeight - y : y };
   }
   wheel.travel = Math.max(0, Math.min(innerHeight, wheel.travel + px));
   follow(wheel.from === "home" ? innerHeight - wheel.travel : wheel.travel);
-  clearTimeout(wheel.timer);
-  wheel.timer = setTimeout(() => endWheel(), 140);
 }
 
-function endWheel() {
+function endWheel(cancel) {
   if (!wheel) return;
-  clearTimeout(wheel.timer);
   const { from, travel } = wheel;
   wheel = null;
-  release(from, travel);
+  release(from, cancel ? 0 : travel);
 }
 
-addEventListener("wheel", (e) => {
-  if (e.ctrlKey || (!e.momentum && (!e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)))) return;
-  if (wheel?.from === "open") {
-    wheelStep("open", -e.deltaY, e.deltaMode, e.momentum);
-    return;
-  }
+const enableWheel = mimeWheel(pixels => {
+  if (wheel?.from === "open") return wheelStep("open", -pixels);
   if (reelGuest && (state === "open" || (state === "moving" && toward === 0))) {
-    // WebKit can keep targeting the prompt until the mouse moves, even with
-    // the guest focused. Wheel events delivered inside the iframe don't bubble here.
-    const pixels = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
-    post({ type: "mime:sheet:scroll", pixels, momentum: e.momentum });
-    e.stopImmediatePropagation();
-    return;
+    post({ type: "mime:sheet:scroll", pixels });
+  } else if (armed) {
+    const home = state === "cold" || state === "parked" || (state === "moving" && toward === innerHeight);
+    if (wheel?.from === "home" || (!wheel && home)) wheelStep("home", pixels);
   }
-  if (!armed) return;
-  // Parked, or easing home after a short pull: a new scroll picks it back up.
-  const home = state === "cold" || state === "parked" || (state === "moving" && toward === innerHeight);
-  if (wheel?.from === "home" || (!wheel && home))
-    wheelStep("home", e.deltaY, e.deltaMode, e.momentum);
-}, { capture: true, passive: true });
+}, cancel => {
+  // Forward the boundary in order behind the last forwarded displacement.
+  if (reelGuest) post({ type: "mime:sheet:scroll", pixels: 0, end: true, cancel });
+  endWheel(cancel);
+});
 
 // ⬆️ Up: the guest forwards what happens at the top of its first card.
 let pull = false;
@@ -407,7 +391,11 @@ addEventListener("message", (e) => {
       slideStick(d.dy);
     }
   } else if (d.type === "mime:sheet:wheel") {
-    if (wheel?.from === "open" || (!wheel && state === "open")) wheelStep("open", d.dy, d.mode, d.momentum);
+    if (d.end) endWheel(d.cancel);
+    else if (wheel?.from === "open" || (!wheel && state === "open")) {
+      const unit = d.mode === 1 ? 16 : d.mode === 2 ? innerHeight : 1;
+      wheelStep("open", d.dy * unit);
+    }
   } else if (d.type === "mime:sheet:back") {
     if (state === "open") settle(innerHeight);
   }
@@ -510,7 +498,10 @@ window.acMimeSheet = {
 //   { action: "armed", on }         the curtain is up and empty (wheel pulls)
 export function mimeSheet({ action, on } = {}) {
   if (action === "warm") warm();
-  else if (action === "armed") armed = !!on;
+  else if (action === "armed") {
+    armed = !!on;
+    enableWheel(armed || state === "open" || state === "moving");
+  }
   else if (action === "bump") {
     if (armed && (state === "cold" || state === "parked") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       stage()?.animate([{ translate: "0 0" }, { translate: "0 -4px", offset: 0.35 },

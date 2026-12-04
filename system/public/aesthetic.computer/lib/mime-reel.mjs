@@ -48,7 +48,6 @@ const FLICK = 0.0009; // screens per ms that also finish a trip...
 const FLICK_MIN = 0.06; // ...once it has gone at least this far
 const REVEAL = 180; // ms to blend a preview into its first live frames
 const GLIDE = 58; // ms time constant of a settle
-const WHEEL_REST = 140; // ms of wheel silence that ends a stream
 const LOAD_TIMEOUT = 10000; // a card that never paints still gets revealed
 const FRAMES_KEPT = 6;
 
@@ -314,10 +313,7 @@ export function pen(data, dispatch) {
   }
 
   if (name === "touch") {
-    if (wheel) {
-      clearTimeout(wheel.timer);
-      wheel = null;
-    }
+    wheel = null;
     if (phase === "settle" && toward && neighbors?.has(toward))
       go(index + toward, false, neighbors.get(toward));
     if (phase === "drag" || phase === "settle") {
@@ -435,15 +431,13 @@ function settle(dir) {
   needsPaint();
 }
 
-// 🖱️ Wheels move the reel; a stream ends after a short silence.
+// The scrolling document sends displacement and its native gesture end.
 export function scroll(content) {
   if (!open || index < 0) return false;
   const dy = content?.y || 0, dx = content?.x || 0;
-  // Browsers that identify inertia tell us when the fingers lifted. Else
-  // use a quiet interval, keeping even an irregular tail in the same drag.
-  if (content?.momentum === true) {
-    if (!wheel && Math.abs(dx) > Math.abs(dy)) return false;
-    endWheel();
+  if (content?.end) {
+    endWheel(content.cancel === true);
+    if (hosted) post({ type: "mime:sheet:wheel", end: true, cancel: content.cancel === true });
     return true;
   }
   if (!dy || Math.abs(dx) > Math.abs(dy)) return false;
@@ -466,20 +460,17 @@ export function scroll(content) {
       composed = phase !== "idle";
       frozen = true;
     }
-    wheel = { travel: offset, timer: 0 };
+    wheel = { travel: offset };
     phase = "drag";
     toward = 0;
   }
   wheel.travel = Math.max(-h, Math.min(h, wheel.travel + dy));
   follow(wheel.travel);
-  clearTimeout(wheel.timer);
-  wheel.timer = setTimeout(endWheel, WHEEL_REST);
   return true;
 }
 
 function endWheel(cancel = false) {
   if (!wheel) return;
-  clearTimeout(wheel.timer);
   wheel = null;
   const dir = Math.sign(offset);
   settle(!cancel && cards[index + dir] && Math.abs(offset) >= lastH / 2 ? dir : 0);

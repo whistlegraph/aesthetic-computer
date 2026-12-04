@@ -56,7 +56,8 @@ test('an uneven wheel stream stays reversible beyond halfway and settles only on
   const r = await reel(t);
   r.$.screen.pixels.fill(100);
   r.m.scroll({y: 65});
-  r.step(16);
+  r.step(16); r.step(3000); r.step(3000);
+  assert.deepEqual(r.jumps, ['$c0']);
   assert.equal(r.$.screen.pixels[4 * (34 * 32 + 16)], 100);
   assert.equal(r.$.screen.pixels[4 * (35 * 32 + 16)], 23);
   assert.equal(r.$.screen.pixels[4 * 35 * 32], 255, 'edge stitch follows the seam');
@@ -68,7 +69,7 @@ test('an uneven wheel stream stays reversible beyond halfway and settles only on
   r.m.scroll({y: -65}); // Reverse immediately even after pushing beyond the end.
   r.step(32);
   assert.equal(r.$.screen.pixels[4 * (64 * 32 + 16)], 100);
-  r.settle();
+  r.m.scroll({end: true}); r.settle();
   assert.deepEqual(r.jumps, ['$c0']);
   assert.equal(r.m.busy(), false);
 });
@@ -80,31 +81,26 @@ test('one unmarked momentum tail can turn at most one card, including during a s
     r.step(72);
   }
   assert.deepEqual(r.jumps, ['$c0']);
-  r.settle();
+  r.m.scroll({end: true}); r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1']);
   r.m.scroll({y: 58});
-  r.settle();
+  r.m.scroll({end: true}); r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2']);
 });
 
-test('native momentum releases at the finger position and a new touch can immediately reverse', async t => {
+test('cancellation springs back and subsequent release chooses the nearest card', async t => {
   const r = await reel(t);
-  r.m.scroll({y: 22});
-  r.step();
-  for (const dy of [45, 30, 9, 22, 1]) {
-    r.m.scroll({y: dy, momentum: true});
-    r.step();
-  }
+  r.m.scroll({y: 82});
+  r.step(2000);
+  r.m.scroll({end: true, cancel: true});
   r.settle();
   assert.deepEqual(r.jumps, ['$c0']);
   r.m.scroll({y: 63});
   r.step();
-  r.m.scroll({y: 12, momentum: true});
-  r.settle();
+  r.m.scroll({end: true}); r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1']);
   r.m.scroll({y: -68});
-  r.m.scroll({y: -10, momentum: true});
-  r.settle();
+  r.m.scroll({end: true}); r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1', '$c0']);
 });
 
