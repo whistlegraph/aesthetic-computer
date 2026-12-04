@@ -2202,6 +2202,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let aimReach = 0; // (how far from the middle the crosshair's corners went last frame: what is written round it stands clear of them)
   let callShown = null; // 📞 { text, until, since }: the line the caller's picture is up for
   let goalBand = null; // (and where the goal's own words were, for the marker's words to keep out of)
+  let lockEdge = null; // 🔴 the red screen edge while locking on, made once per screen size
   let threatK = 0, threatWas = 0, threatCore = null, threatBox = null; // 👹 how far the crosshair has gone over to a head's (0 … 1): it eases there and eases back, round the last place the head was, so nothing of it jumps when the aim comes on to a head or leaves it
   let cubeModel = null, cubeAt = 0;
   const cellBits = [];
@@ -3162,6 +3163,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     cube: cubeFaces = [],
     removeArmed = null,
     lockedOn = false,
+    lockEnemy = false, // 🎯 the lock holds an enemy (client.mjs)
     lockCursor = null,
     screenCursor = null,
     wristTab = null, // 📑 the wrist's tab now: 'replay', 'scores' or 'game' (client.mjs)
@@ -6804,11 +6806,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🎨 Aimed at a floor square that can be painted, it is the colour X would lay there (grey when X would clean it): the cursor says paintable, and what with.
       const paint = !focusObject && !lockedOn && floorAim ? ((tiles[`${floorAim.i},${floorAim.j}`] || 0) + 1) % 7 : null;
       // 👹 Over a head that is coming for you, the crosshair is a threat's: red, drawn in tight, with how far off it is under it.
-      let threat = null, core = null, threatHead = null;
+      let threat = null, core = null, threatHead = null, headsSeen = 0;
       for (const head of heads) {
         const [, hx, hy, hz] = head;
         const at = projector.project(hx, hy, hz);
         if (!at) continue;
+        if (Math.abs(at.x) <= 1 && Math.abs(at.y) <= 1) headsSeen++;
         const reach = (0.55 / at.depth) * projector.sx; // (a head's half-width, as wide as it looks from here)
         if (Math.hypot(at.x, (at.y * H) / W) < Math.max(reach, 0.02) && (!threat || at.depth < threat)) { threat = at.depth; core = at; threatHead = head; }
       }
@@ -6828,6 +6831,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const waiting = goal?.symbol === 'wait' && !afraid && threat === null && !lockedOn && !focusObject && paint === null;
       if (waiting) color = 0xffe066;
       if (!afraid && eased > 0) color = mix(color, 0xff3b3b, eased); // (toward a threat's red and back from it, from whatever it was)
+      // 🔴 Locking on with enemies in sight, the cursor is red and the whole screen is edged in a soft red (2026-12-03, @jeffrey: "when locking on / in lock on mode … the whole screen a bit outlined red … and cursor is red … when enemies are on screen").
+      const lockMode = (capsMode || lockEnemy) && headsSeen > 0 && !afraid;
+      if (lockMode) color = 0xff3b3b;
+      if (lockMode && !bare && !xr) {
+        const key = `${W}x${H}`;
+        if (lockEdge?.key !== key) {
+          const t = Math.max(1, unit);
+          lockEdge = { key, mesh: model(({ rect: worldRect }) => {
+            const rect = flip(worldRect);
+            // Three bands in from each edge: solid, every other pixel, every fourth: a red edge that softens inward.
+            for (let band = 0; band < 3; band++) {
+              const inset = band * t, keep = (i) => band === 0 || (band === 1 ? i % 2 === 0 : i % 4 === 0);
+              for (let x = 0; x < W; x += t) if (keep(x / t)) { rect(-W / 2 + x, -H / 2 + inset, 0, t, t, 0xff3b3b); rect(-W / 2 + x, H / 2 - inset - t, 0, t, t, 0xff3b3b); }
+              for (let y = t * 3; y < H - t * 3; y += t) if (keep(y / t)) { rect(-W / 2 + inset, -H / 2 + y, 0, t, t, 0xff3b3b); rect(W / 2 - inset - t, -H / 2 + y, 0, t, t, 0xff3b3b); }
+            }
+          }) };
+        }
+        hudOverlay('lock-edge', lockEdge.mesh, W, H);
+      }
       // 😱 (Falling, the face grows the whole way down: and it shakes harder as it does.)
       const fell = falling ? Math.min(1, Math.max(0, -me.y / TOWER_DROP)) : 0, faceK = 2 + Math.round(fell * 2); // (a little: two units a square at the edge, four at the street. Still a cursor. It grew to twelve, most of the screen, for an hour on 2026-11-28.)
       // 😠 With no weapon, the thing that is coming is all there is to look at (2026-11-29, @jeffrey: "enemy sprites only showing up when we are weaponless … they should replace that center weaponless cursor cuz they are about to kill u so u are only interfacing with them"): the cursor is the enemy itself, flat, its own sprite (enemies.mjs `face`, or its body, by profile.mjs) as it is this moment, on the cursor's dark plate, shaking harder the nearer it is and flashing red, the metres under it. Armed, there is no sprite: the bracket is the cursor. (Falling is still the frightened face, and so is a thing with no sprite.)

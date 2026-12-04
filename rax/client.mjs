@@ -6592,7 +6592,7 @@ function step(now, xr) {
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,
-    lockedOn: !!lockOn,
+    lockedOn: !!lockOn, lockEnemy: !!lockOn && ENEMY.test(lockOn.id),
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
     wristTab: deckOut() && !replay?.held ? wristTab : null,
