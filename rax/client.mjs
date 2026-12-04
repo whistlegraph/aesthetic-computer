@@ -48,6 +48,7 @@ import { TouchPad, touchButtons, bikeButtons, tapSteer, tapTurn, tapAngles } fro
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations } from './sfx.mjs';
 import { kick } from './rumble.mjs';
+import { trickResult } from './trick-hud.mjs';
 import { createPairDesk, ff1Player, secondPlayer, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
@@ -1864,6 +1865,13 @@ function lockScore(id, d) {
   return d + turn * 0.04 - (near ? 3 : 0);
 }
 const lockScoreOf = (id) => lockScore(id, autoLockDistance(id));
+// 🗣️ A trick done, said in @jeffrey's voice as it shows (2026-12-03, @jeffrey: "when trick is complete lets jeffrey eleven labs voice it"): rax/voice lines, matched by their words.
+const trickHeard = {}, TRICK_WORDS = { '180': 'one eighty', '360': 'three sixty' };
+function sayTrick(p) {
+  const name = trickResult(trickHeard, p, seat, performance.now());
+  if (name && trickHeard.seq !== trickHeard.saidSeq) voice.say(TRICK_WORDS[name] || String(name).toLowerCase(), { key: 'trick', priority: 2 });
+  trickHeard.saidSeq = trickHeard.seq; // (each trick once, two backflips in a row both said)
+}
 function nearestSelectable() {
   let best = null, enemy = null;
   for (const id of selectables()) {
@@ -6427,7 +6435,7 @@ function step(now, xr) {
     shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),
-    trickConfirmed: snapshot?.players?.[seat] ?? null,
+    trickConfirmed: (sayTrick(snapshot?.players?.[seat] ?? null), snapshot?.players?.[seat] ?? null),
     basement: room === BASEMENT,
     half: half(),
     seam: { crossing: !!held || now - crossedAt < 400, shown: statsShown && query.get('seams') === '1' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=1 opts in
