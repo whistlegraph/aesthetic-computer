@@ -1,0 +1,33 @@
+{
+  "name": "5/5 • The Longest Whistlegraph Ever (so far) w/ Media Archive - Artist Proof",
+  "description": "*[The Longest Whistlegraph Ever (so far)](https://sites.rhizome.org/the-longest-whistlegraph-ever-so-far/about)* is a whistlegraph commissioned by Rhizome in 2021 that debuted at the New Museum on May 14, 2022.\n\n In addition to the film, this token unlocks materials from our composition process, including manuscripts, recordings, and a full graphic score. Collectors, we encourage you to download and securely store the contents of the included [film and media archive](https://long.whistlegraph.com/unlock), accessible only to token holders.\n\n Stream an IPFS hosted copy of the [film in 4K](https://whistlegraph.mypinata.cloud/ipfs/QmPKgGWSoLrEUmuKh3HG7KgCevXiiVmkN8YF8gJVtobZj9?stream=1).\n\n Whistlegraphs are audio-visual digital artworks performed manually by drawing and singing. Every whistlegraph results in a poetic image through the performance of a graphic score.\n\n This token is reserved as an Artist Proof.",
+  "image": "ipfs://QmQ44ZwNzR6bGKT5zWFCoRwr3NZmv1THxLzu4CxYq9Pwt8",
+  "external_url": "https://sites.rhizome.org/the-longest-whistlegraph-ever-so-far/about",
+  "animation_url": "https://whistlegraph.mypinata.cloud/ipfs/QmXqT1nTRd6R5FLYj11hEDtdgd5esEUa6yciJz1tJnXM7X",
+  "attributes": [
+    {
+      "value": "Artist Proof",
+      "trait_type": "Special Edition"
+    },
+    {
+      "value": "22:00",
+      "trait_type": "Duration"
+    },
+    {
+      "value": "Rhizome",
+      "trait_type": "Patron"
+    },
+    {
+      "value": "2022",
+      "trait_type": "Year"
+    },
+    {
+      "value": "Performance",
+      "trait_type": "Media"
+    },
+    {
+      "value": "Whistlegraph",
+      "trait_type": "Artist"
+    }
+  ]
+}

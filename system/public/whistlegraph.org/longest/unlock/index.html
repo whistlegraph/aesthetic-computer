@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <title>Unlock the Media Archive - The Longest Whistlegraph Ever (so far)</title>
+  <meta charset="utf-8">
+  <meta name="description"
+    content="Holders of The Longest Whistlegraph Ever (so far) w/ Media Archive can download the film and media archive here." />
+  <meta name="og:image" content="https://whistlegraph.org/longest/assets/opengraph.jpg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="../common.css">
+  <link rel="icon" href="../assets/favicon.png" type="image/png">
+  <style>
+    body {
+      margin: 0;
+      padding: 2em 1.25em 4em;
+      background: #fff;
+      color: #222;
+      font-family: 'Roboto', sans-serif;
+      line-height: 1.5;
+    }
+    main { max-width: 34em; margin: 0 auto; }
+    h1 { margin: 0 0 1em; }
+    h1 img { max-width: 100%; height: auto; display: block; }
+    a { color: var(--linea-pink-medium); }
+    .plaque { margin-bottom: 2em; }
+    .plaque a { color: inherit; text-decoration: none; }
+    button {
+      font: inherit;
+      font-weight: 500;
+      padding: 0.6em 1.2em;
+      border: 2px solid var(--linea-pink);
+      background: var(--linea-pink);
+      color: white;
+      border-radius: 2em;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #status { min-height: 1.5em; margin: 1em 0; }
+    #status.error { color: #b02a50; }
+    #download { display: none; }
+    #download a {
+      display: inline-block;
+      font-weight: 500;
+      padding: 0.6em 1.2em;
+      border: 2px solid var(--linea-pink);
+      border-radius: 2em;
+      text-decoration: none;
+    }
+    small { color: #666; }
+    code { font-family: 'Inconsolata', monospace; word-break: break-all; }
+  </style>
+</head>
+
+<body>
+  <main>
+    <div class="plaque">
+      <a href="../">
+        <b>The Longest Whistlegraph Ever (so far)</b><br>
+        Whistlegraph<br>
+        <i>2022, 22:00 min, color, sound, 4K video documentation</i>
+      </a>
+    </div>
+
+    <h1><img src="../assets/h1-media-archive.webp" alt="Media Archive"></h1>
+
+    <p>
+      The five tokens of <i>The Longest Whistlegraph Ever (so far) w/ Media
+      Archive</i> each come with the film and the media archive: manuscripts,
+      recordings, process material and the full graphic score.
+    </p>
+    <p>
+      If you hold one, sign a message in your wallet to prove it. Signing is
+      free and does not send a transaction. You get a download link that works
+      for one hour. Please keep your own copy of the archive.
+    </p>
+
+    <p><button id="unlock" type="button">Connect wallet and unlock</button></p>
+    <div id="status" role="status" aria-live="polite"></div>
+    <p id="download"><a id="link" href="#" rel="noopener">Download the archive (9.3 GB zip)</a></p>
+
+    <p>
+      <small>
+        Contract
+        <a href="https://etherscan.io/address/0x449dc394c46eb8c15e6af7fefb0b14b95e9c1894"><code>0x449dc394…1894</code></a>
+        on Ethereum ·
+        <a href="https://opensea.io/collection/the-longest-whistlegraph-ever-so-far">OpenSea</a> ·
+        <a href="../about/">About the work</a>
+        <br>
+        This page replaces <code>long.whistlegraph.com/unlock</code>. We no
+        longer control whistlegraph.com, so ignore anything served there.
+      </small>
+    </p>
+  </main>
+
+  <script type="module">
+    const API = "https://aesthetic.computer/api/longest-unlock";
+    const button = document.getElementById("unlock");
+    const status = document.getElementById("status");
+    const download = document.getElementById("download");
+    const link = document.getElementById("link");
+
+    function say(text, error = false) {
+      status.textContent = text;
+      status.className = error ? "error" : "";
+    }
+
+    // Keep in step with unlockMessage() in longest-unlock.mjs.
+    function unlockMessage(address, issued) {
+      return [
+        "Unlock The Longest Whistlegraph Ever (so far) media archive.",
+        `Address: ${address.toLowerCase()}`,
+        `Issued: ${issued}`,
+      ].join("\n");
+    }
+
+    function toHex(text) {
+      return "0x" + Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    button.addEventListener("click", async () => {
+      const wallet = window.ethereum;
+      if (!wallet) {
+        say("No browser wallet found. Open this page in a browser with MetaMask, Rainbow or Coinbase Wallet, or in your wallet app's browser.", true);
+        return;
+      }
+      button.disabled = true;
+      download.style.display = "none";
+      try {
+        say("Connecting…");
+        const [address] = await wallet.request({ method: "eth_requestAccounts" });
+        if (!address) throw new Error("No account selected.");
+        const message = unlockMessage(address, new Date().toISOString());
+        say("Sign the message in your wallet…");
+        const signature = await wallet.request({ method: "personal_sign", params: [toHex(message), address] });
+        say("Checking the chain…");
+        const response = await fetch(API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message, signature }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Unlock failed (${response.status}).`);
+        const editions = result.tokens.map((id) => `${id + 1}/5`).join(", ");
+        say(`Thank you. This wallet holds edition ${editions}. The link below works for one hour.`);
+        link.href = result.url;
+        download.style.display = "block";
+      } catch (error) {
+        say(error?.message || String(error), true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+
+</html>
