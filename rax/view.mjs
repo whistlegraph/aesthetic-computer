@@ -6121,19 +6121,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
         return 'P' + (n.seat + 1) + (n.connected ? ' on' : n.idle ? ' idle' : ' off') + (Number.isFinite(level) ? ' ' + level + '%' : '');
       }).join('  ') : '';
       // The invitation, its button lit in a pad's own A green.
-      const parts = info ? [{ t: info, c: PAPER }] : slots.length < 3 ? [{ t: 'press ', c: THEME.dim }, { t: 'A', c: 0x6fdc6f }, { t: ' on another pad to join', c: THEME.dim }] : [];
+      const parts = info ? [{ t: info, c: PAPER }] : slots.length < 3 ? [{ t: 'press ', c: THEME.dim }, { t: 'A', c: 0x6fdc6f, key: true }, { t: ' on another pad to join', c: THEME.dim }] : [];
       const label = parts.map(p => p.t).join('');
       const pen = Math.max(2, width - right - clockFace.wide);
       statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
+      let aBox = null;
       model(painter => {
-        let at = Math.max(6, pen - 10 - smallWidth(label));
-        for (const { t, c } of parts) { painter.small(t, at + smallWidth(t) / 2, 10 - height, 0, 1, c, 4, pen - 3); at += smallWidth(t); }
+        let at = Math.max(6, pen - 10 - smallWidth(label) - 4);
+        for (const { t, c, key } of parts) {
+          if (key) at += 2;
+          painter.small(t, at + smallWidth(t) / 2, 10 - height, 0, 1, c, 4, pen - 3);
+          if (key) aBox = [at - 2, smallWidth(t) + 3];
+          at += smallWidth(t) + (key ? 2 : 0);
+        }
         paintClock(painter, pen, 10 - height);
       }, () => (x, y, _z, w, h, color) => {
         ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
         ctx.fillRect(Math.round(-x-w), Math.round(-y-h), w, h);
       });
+      // 🅰️ The pad's A outlined as a button, as the corner's keys are (2026-12-03, @jeffrey: "properly outlined like other buttons").
+      if (aBox) { ctx.shadowColor = 'transparent'; ctx.strokeStyle = '#6fdc6f'; ctx.lineWidth = 1; ctx.strokeRect(aBox[0] + 0.5, height - 12.5, aBox[1], 11); }
     }
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
