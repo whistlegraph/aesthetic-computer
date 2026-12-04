@@ -145,6 +145,7 @@ const assets = new Map([
     'sky',
     'sky-dome',
     'shadow',
+    'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
     'orbits', // 🪐 the planets going round (view.mjs's sky)
     'bike', 'bike-decor', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
@@ -1190,8 +1191,11 @@ export function createRaxServer({
     const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer', 'https://prompt.ac'].includes(origin?.origin) &&
       req.headers.dnt !== '1' && req.headers['sec-gpc'] !== '1' &&
       !automatedVisit({ userAgent: req.headers['user-agent'] });
+    // 🏳️ The country the visitor connects from, as Cloudflare says (CF-IPCountry: two letters), for the flag by their name (view.mjs). Not for a browser that asks not to be tracked, and never anything finer.
+    const country = req.headers.dnt === '1' || req.headers['sec-gpc'] === '1' ? null
+      : /^[A-Z]{2}$/.test(req.headers['cf-ipcountry'] || '') && !['XX', 'T1'].includes(req.headers['cf-ipcountry']) ? req.headers['cf-ipcountry'] : null;
     wss.handleUpgrade(req, socket, head, (ws) =>
-      wss.emit('connection', Object.assign(ws, { ip: ipOf(req) }), url, req.headers.authorization, audienceAllowed),
+      wss.emit('connection', Object.assign(ws, { ip: ipOf(req), country }), url, req.headers.authorization, audienceAllowed),
     );
   };
   const detach = [];
@@ -1433,6 +1437,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const stays = url.searchParams.get('stay') === '1';
     let passageAsked = url.searchParams.get('passage');
     const member = room.add(ws, nativeAccount || webAccount || watching || waiting);
+    member.country = ws.country || null;
     // 🚁 drone=1: this screen looks on by choice (it left as a drone and comes back as one). It is given no body until it asks (`take-body`), even when it is the handle's only screen.
     member.drone = url.searchParams.get('drone') === '1';
     // Nobody with a handle is here: say what the seat waits for, so the
@@ -2531,7 +2536,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
         if (m.seat < 0 && m.eye && m.look && m.look.at > fresh)
-          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw]); // (🚁 a handle's drone by its own name, and whose)
+          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null]); // (🚁 a handle's drone by its own name, and whose; and its flag)
       if (!at) {
         // Standalone game rooms share local drones without joining the world lattice.
         if (eyes.length || room.beyondSeen) {
@@ -2561,8 +2566,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const there of stood) {
         const di = wrap(there.at.i - here.at.i), dj = wrap(there.at.j - here.at.j);
         if (Math.abs(di) > BEYOND || Math.abs(dj) > BEYOND || overlaid(there.at, here.at)) continue;
-        for (const [id, name, x, y, z, yaw] of there.eyes)
-          drones.push([id, name, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw)]);
+        for (const [id, name, x, y, z, yaw, country] of there.eyes)
+          drones.push([id, name, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), country || null]);
         if (there === here) continue; // (its own people are in its snapshot)
         for (const [id, x, y, z, vx, vy, vz] of there.shots || [])
           shots.push([`${there.key}:${id}`, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), vx, vy, vz]);

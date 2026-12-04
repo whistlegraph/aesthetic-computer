@@ -42,6 +42,7 @@ import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry } fr
 import { ENEMIES, jawPhase } from './enemies.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { symbolSquares } from './symbols.mjs';
+import { flagSquares, FLAG_W } from './flags.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
@@ -4864,7 +4865,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const x = d.x - (d.cockpit ? ahead.x * 0.20 : 0), z = d.z - (d.cockpit ? ahead.z * 0.20 : 0);
       draw(droneFor(Math.floor(now / 40) % 2), x, y, z, yawR, lean, 1, -bank - (d.roll || 0));
       if (d.boost > 0.04) draw(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
-      if (d.name) tags.push({ label: d.name, color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d });
+      if (d.name) tags.push({ label: d.name, color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d, country: d.country });
     }
     filmActors = null;
     for (const [index, wreck] of wrecks.entries()) {
@@ -5552,6 +5553,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!point) continue;
             const member = t.label || t.spans ? null : members.find((x) => x.seat === t.seat);
             const label = t.label || (member?.handle ? `@${member.handle}` : member?.name || `guest ${t.seat + 1}`);
+            // 🏳️ Where they connect from (server.mjs, from Cloudflare): a small flag just before the name. (The US is the hand-drawn one the clock wears, symbols.mjs.)
+            const country = t.spans ? null : t.country || (t.seat >= 0 ? members.find((m) => m.seat === t.seat)?.country : null);
             const x = point.x;
             let y = point.y;
             // 🏷️ A crowd's tags never sit on one another: a tag that would
@@ -5573,6 +5576,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const right = t.at && !plainTags ? W : W / 2 + x + reach + 8 * unit;
             for (const b of blocks) if (left < b.x + b.w && right > b.x && top < b.y + b.h && top + 31 * unit > b.y) nearby.push(b);
 
+            if (country) {
+              const flagRight = x - (label.length * 6 * unit) / 2 - 3 * unit;
+              const dot = (c, r, color, w) => rect(-(flagRight - (w - c) * unit + unit), y - (r + 1) * unit, 0, unit, unit, color);
+              if (country === 'US') symbolSquares('us', PAPER, (c, r, color) => dot(c, r, color, 8));
+              else flagSquares(country, (c, r, color) => dot(c, r, color, FLAG_W));
+            }
             if (t.spans) {
               rect(-x - reach, y - 8 * unit, 0.000004, 2 * reach, 11 * unit, 0x151823);
               drawSpans({ text }, t.spans, x, y, unit, { shadow: INK });
@@ -6033,9 +6042,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const ctx = statusCanvas.getContext('2d');
       ctx.clearRect(0, 0, width, height);
       ctx.shadowColor = '#111520'; ctx.shadowOffsetX = ctx.shadowOffsetY = 1;
-      const positions = (seats ? tvWindow().raxLocalSlots.map(index => seats[index]?.position) : [ff1Player && tvWindow().raxLocalSlots?.length === 1 ? tvWindow().raxSoloPosition : worldPosition]).filter(p => p && [p.x,p.y,p.z].every(Number.isFinite));
-      const coords = positions.length ? ['x','y','z'].map(axis =>
-        (positions.reduce((sum, p) => sum + p[axis], 0) / positions.length).toFixed(1)).join(',') : '';
+      const coords = ''; // (each pane's corner says where its player is: view.mjs corner)
       const slots = window.raxLocalSlots || [];
       const notices = (window.raxPadNotices || []).filter(n => now - n.at < 5000);
       const info = notices.length ? notices.map(n => {
@@ -6267,9 +6274,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const safeX = promptX, safeY = promptY;
       const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
       const label = [];
-      // (On an FF1 the shared strip along the top says where everyone is, but only while it shows: two on one screen. Alone, the corner says it, as everywhere else.)
-      const stripShown = ff1Player && document.documentElement.matches('.rax-split:not(.rax-second-alone)');
-      if (worldPosition && (!stripShown || stats)) {
+      // (Where you are is said here, in every pane, on every screen: an FF1's strip along the top no longer says it too.)
+      if (worldPosition) {
         for (const axis of ['x', 'y', 'z']) {
           if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
           label.push({ text: worldPosition[axis].toFixed(1), color: AXIS[axis], gap: 0 });

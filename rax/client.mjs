@@ -2549,13 +2549,13 @@ function connect(adopt = null) {
       beyond = next;
       // 🚁 And who looks on from the air, each a drone (your own is not drawn).
       const eyes = new Map();
-      for (const [id, name, x, y, z, yaw] of data.drones || []) {
+      for (const [id, name, x, y, z, yaw, country] of data.drones || []) {
         if (id === myEye) continue;
         const was = drones.get(id), from = was ? droneAt(was, now) : null;
         // (How fast it goes, eased: what its lean is drawn from.)
         const vx = was ? (was.vx || 0) * 0.6 + ((x - was.x) / Math.max(0.03, (now - was.at) / 1000)) * 0.4 : 0;
         const vz = was ? (was.vz || 0) * 0.6 + ((z - was.z) / Math.max(0.03, (now - was.at) / 1000)) * 0.4 : 0;
-        eyes.set(id, { id, name, x, y, z, yaw, vx, vz, from, at: now });
+        eyes.set(id, { id, name, x, y, z, yaw, vx, vz, country, from, at: now });
       }
       drones = eyes;
       return;
