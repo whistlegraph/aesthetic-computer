@@ -13,6 +13,10 @@
 * { box-sizing: border-box; }
 body { max-width: 46rem; margin: 0 auto; padding: 12px 16px 24px; background: var(--bg); color: var(--ink); font: 16px/1.4 Georgia, "Times New Roman", serif; }
 h1 { margin: 0; color: var(--link); font: normal clamp(44px, 8vw, 64px)/1 Pixel, monospace; }
+/* The x is an axis gizmo, as on /rax/pair: Y green up-right, X red down-right,
+   Z blue down-left, the negative axes dim up-left. */
+.gizmo { background: conic-gradient(at 50% 52%, #46ff46 0 90deg, #ff3a3a 90deg 180deg, #3a7bff 180deg 270deg, #5d6474 270deg 360deg); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.x-axis { color: #ff3a3a; } .y-axis { color: #2fd02f; } .z-axis { color: #5b8cff; }
 p, figure { margin: 6px 0; }
 a, summary { color: var(--link); }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
@@ -44,8 +48,8 @@ footer { margin-top: 18px; }
 </head>
 <body>
 <header id="what">
-  <h1>raxdocs</h1>
-  <p>Random Access XYZ, a shared 3D world.</p>
+  <h1 aria-label="raxdocs">ra<span class="gizmo">x</span>docs</h1>
+  <p>Random Access <span class="x-axis">X</span><span class="y-axis">Y</span><span class="z-axis">Z</span>, a shared 3D world.</p>
   <nav aria-label="Rax links"><b><a href="/rax/">Play Rax</a></b> · <a href="#controls">Controls</a> · <a href="#addresses">Addresses</a></nav>
 </header>
 <main>
