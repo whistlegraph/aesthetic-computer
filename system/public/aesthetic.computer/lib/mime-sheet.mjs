@@ -206,6 +206,10 @@ function begin() {
 
 // Glide to 0 (open) or innerHeight (home) from wherever the sheet is now.
 function settle(target) {
+  if (wheel) {
+    clearTimeout(wheel.timer);
+    wheel = null;
+  }
   stickTrip = false;
   const f = ensure();
   if (state === "parked" && target === 0) begin();
@@ -322,11 +326,12 @@ function grab() {
 // 🖱️ Wheels, either way. Every delta — a trackpad's stream and momentum, a
 // mouse notch, a line or page step — is so much travel, and the sheet follows
 // it; nothing jumps the sheet open. The stream ends after a short silence and
-// the halfway line decides, or crossing it mid-stream finishes the trip.
+// the halfway line decides on release.
 // `dy` > 0 always means "toward the other end".
 let wheel = null;
 
-function wheelStep(from, dy, mode) {
+function wheelStep(from, dy, mode, momentum) {
+  if (momentum) { endWheel(); return; }
   const px = mode === 1 ? dy * 16 : mode === 2 ? dy * innerHeight : dy;
   if (!wheel) {
     if (px <= 0) return;
@@ -334,15 +339,9 @@ function wheelStep(from, dy, mode) {
     begin(); // Mid-glide, this carries on from the live y.
     wheel = { from, travel: from === "home" ? innerHeight - y : y, timer: 0 };
   }
-  wheel.travel = Math.max(0, wheel.travel + px);
+  wheel.travel = Math.max(0, Math.min(innerHeight, wheel.travel + px));
   follow(wheel.from === "home" ? innerHeight - wheel.travel : wheel.travel);
   clearTimeout(wheel.timer);
-  if (wheel.travel >= innerHeight * COMMIT) {
-    // The opening flick has spent its turn. Let the reel recognize its tail
-    // and the next flick, whichever window the browser sends the events to.
-    if (from === "home" && reelGuest) post({ type: "mime:sheet:scroll", pixels: px, spent: true });
-    return endWheel();
-  }
   wheel.timer = setTimeout(() => endWheel(), 140);
 }
 
@@ -355,12 +354,16 @@ function endWheel() {
 }
 
 addEventListener("wheel", (e) => {
-  if (e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  if (e.ctrlKey || (!e.momentum && (!e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)))) return;
+  if (wheel?.from === "open") {
+    wheelStep("open", -e.deltaY, e.deltaMode, e.momentum);
+    return;
+  }
   if (reelGuest && (state === "open" || (state === "moving" && toward === 0))) {
     // WebKit can keep targeting the prompt until the mouse moves, even with
     // the guest focused. Wheel events delivered inside the iframe don't bubble here.
     const pixels = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
-    post({ type: "mime:sheet:scroll", pixels });
+    post({ type: "mime:sheet:scroll", pixels, momentum: e.momentum });
     e.stopImmediatePropagation();
     return;
   }
@@ -368,7 +371,7 @@ addEventListener("wheel", (e) => {
   // Parked, or easing home after a short pull: a new scroll picks it back up.
   const home = state === "cold" || state === "parked" || (state === "moving" && toward === innerHeight);
   if (wheel?.from === "home" || (!wheel && home))
-    wheelStep("home", e.deltaY, e.deltaMode);
+    wheelStep("home", e.deltaY, e.deltaMode, e.momentum);
 }, { capture: true, passive: true });
 
 // ⬆️ Up: the guest forwards what happens at the top of its first card.
@@ -404,7 +407,7 @@ addEventListener("message", (e) => {
       slideStick(d.dy);
     }
   } else if (d.type === "mime:sheet:wheel") {
-    if (wheel?.from === "open" || (!wheel && state === "open")) wheelStep("open", d.dy, d.mode);
+    if (wheel?.from === "open" || (!wheel && state === "open")) wheelStep("open", d.dy, d.mode, d.momentum);
   } else if (d.type === "mime:sheet:back") {
     if (state === "open") settle(innerHeight);
   }

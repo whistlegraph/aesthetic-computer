@@ -47,12 +47,12 @@ const COMMIT = 0.38; // screens of deliberate travel to commit a card
 const FLICK = 0.0009; // screens per ms that also finish a trip...
 const FLICK_MIN = 0.06; // ...once it has gone at least this far
 const REVEAL = 180; // ms to blend a preview into its first live frames
-const GLIDE = 35; // ms time constant of a settle
+const GLIDE = 58; // ms time constant of a settle
 const WHEEL_REST = 140; // ms of wheel silence that ends a stream
 const LOAD_TIMEOUT = 10000; // a card that never paints still gets revealed
 const FRAMES_KEPT = 6;
 
-let send, jump, needsPaint, preload;
+let send, jump, needsPaint, preload, createPreview;
 let hosted = false; // Inside the prompt's mime sheet.
 let open = true; // Hosted reels start parked until the sheet opens.
 
@@ -84,11 +84,8 @@ let firstCard = false; // The first card's reveal tells the host we're ready.
 let lastW = 0, lastH = 0; // Screen height at the last drawn frame.
 
 let gesture = null; // { mode: "pending" | "reel" | "piece" | "eat", ... }
-let wheel = null; // { travel, timer }
-let wheelCommitted = false;
-let lastWheelAt = -Infinity;
-let wheelLow = Infinity; // Lowest delta on the fading tail of a committed turn.
-let wheelLast = 0, wheelSign = 0; // The stream's last move: how big, and which way.
+let wheel = null; // One bounded, reversible drag until release.
+let pullNote = 0; // Signed pitch step last sent to the speaker.
 let pad = null; // { travel }: a pad's stick is pushing the reel.
 let pulling = false; // A downward drag on the first card went to the host.
 
@@ -99,7 +96,7 @@ let blank = null; // { w, h, pixels } in MEDIA
 
 // 🚪 Called by disk once, when the runtime boots in reel mode.
 export function start(options) {
-  ({ send, jump, needsPaint, preload } = options);
+  ({ send, jump, needsPaint, preload, createPreview } = options);
   hosted = options.hosted === true;
   open = !hosted;
   if (hosted) post({ type: "mime:sheet:hello" });
@@ -116,6 +113,7 @@ export function setOpen(on) {
     pad = null;
     if (wheel) endWheel(true);
     else if (phase === "drag") settle(0);
+    soundPull(0);
   } else if (index >= 0) at();
 }
 
@@ -237,13 +235,11 @@ function reveal(screen) {
 }
 
 // 🖼️ Images that stand in for a card.
-function remember(card, screen) {
-  if (!card || !screen?.pixels) return;
+function remember(card, frame) {
+  if (!card || !frame?.pixels) return;
   frames.delete(card.key);
   frames.set(card.key, {
-    w: screen.width,
-    h: screen.height,
-    pixels: new Uint8ClampedArray(screen.pixels),
+    w: frame.w, h: frame.h, pixels: frame.pixels,
   });
   while (frames.size > FRAMES_KEPT) frames.delete(frames.keys().next().value);
 }
@@ -318,6 +314,10 @@ export function pen(data, dispatch) {
   }
 
   if (name === "touch") {
+    if (wheel) {
+      clearTimeout(wheel.timer);
+      wheel = null;
+    }
     if (phase === "settle" && toward && neighbors?.has(toward))
       go(index + toward, false, neighbors.get(toward));
     if (phase === "drag" || phase === "settle") {
@@ -427,6 +427,7 @@ function release(v = 0) {
 }
 
 function settle(dir) {
+  soundPull(0);
   toward = dir;
   goal = dir * (lastH || 1);
   phase = "settle";
@@ -438,65 +439,50 @@ function settle(dir) {
 export function scroll(content) {
   if (!open || index < 0) return false;
   const dy = content?.y || 0, dx = content?.x || 0;
-  if (Math.abs(dx) > Math.abs(dy) || !dy) return false;
-  const now = performance.now();
-  const mag = Math.abs(dy), sign = Math.sign(dy);
-  const elapsed = now - lastWheelAt;
-  if (wheelCommitted && mag < wheelLast) wheelLow = Math.min(wheelLow, mag);
-  // Momentum deltas arrive a frame apart and taper. A pause, reversal or
-  // renewed acceleration can start a flick before the old tail goes quiet.
-  if (elapsed > 60 || sign !== wheelSign || mag > wheelLow * 1.5 + 1) wheelCommitted = false;
-  wheelLast = mag;
-  wheelSign = sign;
-  lastWheelAt = now;
-  if (content.spent) {
-    wheelCommitted = true;
-    wheelLow = Infinity;
+  // Browsers that identify inertia tell us when the fingers lifted. Else
+  // use a quiet interval, keeping even an irregular tail in the same drag.
+  if (content?.momentum === true) {
+    if (!wheel && Math.abs(dx) > Math.abs(dy)) return false;
+    endWheel();
+    return true;
   }
-  if (wheelCommitted) return true;
-  if ((phase === "waiting" || phase === "jumping" || phase === "loading") && !canSwipePreview()) return true;
+  if (!dy || Math.abs(dx) > Math.abs(dy)) return false;
+  if (gesture || pad) return true;
+  if (arrival && !canSwipePreview()) return true;
+  const h = lastH || 1;
   if (!wheel) {
-    if (phase === "settle" && toward && cards[index + toward]) {
-      const preview = neighbors?.get(toward) || blankFor(lastW, lastH);
-      go(index + toward, false, preview);
-    }
-    if (dy < 0 && index === 0) {
+    if (dy < 0 && index === 0 && !offset) {
       if (hosted) post({ type: "mime:sheet:wheel", dy: -dy });
       return true;
     }
-    wheel = { travel: phase === "settle" ? offset : 0, timer: 0 };
-    if (phase !== "drag" && phase !== "settle") {
+    if (phase === "settle" && toward === Math.sign(dy) && sized(neighbors?.get(toward), lastW, lastH)) {
+      // Move the origin to the incoming card without moving either image.
+      const dir = toward, previous = current, position = offset - dir * h;
+      go(index + dir, false, neighbors.get(dir));
+      neighbors = neighborImages(lastW, h);
+      neighbors.set(-dir, previous);
+      offset = position;
+    } else if (phase !== "drag" && phase !== "settle") {
       composed = phase !== "idle";
       frozen = true;
     }
+    wheel = { travel: offset, timer: 0 };
     phase = "drag";
     toward = 0;
   }
-  wheel.travel += dy;
+  wheel.travel = Math.max(-h, Math.min(h, wheel.travel + dy));
   follow(wheel.travel);
   clearTimeout(wheel.timer);
-  const fraction = offset / (lastH || 1);
-  const fast = elapsed > 0 && elapsed < 64 && Math.abs(fraction) >= 0.16 &&
-    sign === Math.sign(fraction) && mag / Math.max(8, elapsed) / (lastH || 1) > FLICK;
-  if (Math.abs(fraction) >= COMMIT || fast) {
-    wheelCommitted = true;
-    wheelLow = Infinity;
-    clearTimeout(wheel.timer);
-    wheel = null;
-    release(fast ? dy / Math.max(8, elapsed) : 0);
-    return true;
-  }
-  wheel.timer = setTimeout(() => endWheel(), WHEEL_REST);
+  wheel.timer = setTimeout(endWheel, WHEEL_REST);
   return true;
 }
 
-function endWheel(quiet = false) {
+function endWheel(cancel = false) {
   if (!wheel) return;
   clearTimeout(wheel.timer);
   wheel = null;
-  if (quiet) return settle(0);
-  release(0);
-  needsPaint();
+  const dir = Math.sign(offset);
+  settle(!cancel && cards[index + dir] && Math.abs(offset) >= lastH / 2 ? dir : 0);
 }
 
 // 🎮 A pad's stick pushes the reel as a finger that never lifts would: `dy` is
@@ -661,10 +647,8 @@ export function draw($, overlays = {}) {
     // screen before moving it, then suppress the stationary copies below.
     if (!composed) for (const overlay of Object.values(overlays)) composite(current, overlay);
     composed = false;
-    if (!arrival) remember(cards[index], { width: w, height: h, pixels: current.pixels });
-    neighbors = new Map([-1, 1].map(dir => [dir,
-      liveFor($, cards[index + dir], w, h) || imageFor(cards[index + dir], w, h) || blankFor(w, h)]));
-    warm();
+    if (!arrival) remember(cards[index], current);
+    neighbors = neighborImages(w, h);
   }
 
   if (phase === "settle") {
@@ -678,15 +662,16 @@ export function draw($, overlays = {}) {
 
   // Only neighbors ready when the gesture began can turn live: a late fetch
   // must not replace a poster halfway through a swipe.
-  if (current?.live || ((phase === "drag" || phase === "settle") && objects.has(cards[index]?.address))) {
-    const live = liveFor($, cards[index], w, h);
+  const o = Math.round(offset);
+  if (Math.abs(o) < h && (current?.live || ((phase === "drag" || phase === "settle") && objects.has(cards[index]?.address)))) {
+    const live = liveFor(cards[index], w, h, current);
     if (live) current = { ...live, backing: current?.backing };
   }
-  for (const dir of [-1, 1]) if (neighbors?.get(dir)?.live && Math.sign(offset) === dir) {
-    const live = liveFor($, cards[index + dir], w, h);
+  const dir = Math.sign(o);
+  if (neighbors?.get(dir)?.live) {
+    const live = liveFor(cards[index + dir], w, h, neighbors.get(dir));
     if (live) neighbors.set(dir, live);
   }
-  const o = Math.round(offset);
   const here = sized(current, w, h) || imageFor(cards[index], w, h) || blankFor(w, h);
   blit(px, w, h, here, -o);
   const next = sized(neighbors?.get(1), w, h) || blankFor(w, h);
@@ -697,6 +682,20 @@ export function draw($, overlays = {}) {
   caption($, cards[index], -o, h, here);
   if (o > 0) caption($, cards[index + 1], h - o, h, next);
   if (o < 0) caption($, cards[index - 1], -h - o, h, previous);
+  if (phase === "drag" || phase === "settle") {
+    // A short stitch at each edge rides the seam. It brightens past halfway
+    // and disappears when the two cards no longer share the screen.
+    if (o && Math.abs(o) < h) {
+      const seam = o > 0 ? h - o : -o;
+      const length = Math.min(w >> 1, 2 + Math.round(5 * Math.sin(Math.PI * Math.abs(o) / h)));
+      const color = Math.abs(o) >= h / 2 ? [255, 220, 145, 255] : [166, 193, 225, 255];
+      for (let x = 0; x < length; x++) {
+        px.set(color, (seam * w + x) * 4);
+        px.set(color, (seam * w + w - 1 - x) * 4);
+      }
+    }
+    if (phase === "drag") soundPull(Math.round(offset / h * 16));
+  }
   // The translated image already owns these layers, even on the frame that
   // settles or starts loading. BIOS must not paint another HUD over it.
   consume(overlays);
@@ -714,6 +713,21 @@ export function draw($, overlays = {}) {
       go(next, false, preview);
     }
   } else if (phase !== "idle") needsPaint();
+}
+
+function soundPull(step) {
+  if (pullNote === step) return;
+  pullNote = step;
+  post({ type: "mime:sheet:tension", step });
+}
+
+function neighborImages(w, h) {
+  return new Map([-1, 1].map(dir => {
+    const card = cards[index + dir];
+    // Pin eligibility now, render only when this side becomes visible.
+    const frame = imageFor(card, w, h) || blankFor(w, h);
+    return [dir, objects.has(card?.address) ? { ...frame, live: true } : frame];
+  }));
 }
 
 function sized(image, w, h) {
@@ -765,10 +779,11 @@ function composite(frame, overlay) {
 
 // Render only visible model neighbors. The same renderer, camera and animation
 // clock are used by the active piece; no second runtime or audio is booted.
-function liveFor($, card, w, h) {
+function liveFor(card, w, h, previous) {
   const entry = objects.get(card?.address);
-  if (!entry || !$.painting) return null;
-  const rendered = $.painting(w, h, api => {
+  if (!entry || !createPreview) return null;
+  const paint = sized(previous, w, h)?.paint || createPreview(w, h);
+  const rendered = paint(api => {
     entry.piece.paint(api);
     const saved = hudFrames.get(card.key);
     if (saved?.w === w && saved.h === h) {
@@ -777,14 +792,25 @@ function liveFor($, card, w, h) {
     } else {
       // The active corner label uses the default font_1, already loaded by disk.
       api.ink(230, 232, 240).write(card.address, { x: 6, y: 10 }, undefined, undefined, false);
-      const cells = entry.qr ||= qr("https://prompt.ac/" + card.address, { errorCorrectLevel: ErrorCorrectLevel.M }).modules;
-      const x0 = w - cells.length - 5, y0 = h - cells.length - 6;
-      for (let y = 0; y < cells.length; y++) for (let x = 0; x < cells.length; x++)
-        api.ink(cells[y][x] ? "black" : "white").box(x0 + x, y0 + y, 1, 1);
+      const badge = entry.qr ||= qrImage(card.address);
+      const x0 = w - badge.width - 5, y0 = h - badge.height - 6;
+      api.paste(badge, x0, y0);
       const tw = card.address.length * 4;
       api.ink("black").box(w - tw - 6, y0 - 9, tw + 2, 9);
       api.ink("white").write(card.address, { x: w - tw - 5, y: y0 - 9 }, undefined, undefined, false, "MatrixChunky8");
     }
   });
-  return rendered?.pixels ? { w, h, pixels: rendered.pixels, live: true } : null;
+  return rendered?.pixels ? { w, h, pixels: rendered.pixels, live: true, paint } : null;
+}
+
+// The address never changes. Paste its opaque badge as one image each frame.
+function qrImage(address) {
+  const rows = qr("https://prompt.ac/" + address, { errorCorrectLevel: ErrorCorrectLevel.M }).modules;
+  const size = rows.length, pixels = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4;
+    pixels.fill(rows[y][x] ? 0 : 255, i, i + 3);
+    pixels[i + 3] = 255;
+  }
+  return { width: size, height: size, pixels };
 }

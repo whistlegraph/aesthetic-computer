@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 async function reel(t, count = 20, deferPosters = false) {
   let now = 0;
+  t.mock.timers.enable({apis: ['setTimeout']});
   t.mock.method(performance, 'now', () => now);
   const posters = [];
   let releasePosters;
@@ -30,7 +31,7 @@ async function reel(t, count = 20, deferPosters = false) {
     ink() { return this; }, write(text, position) { writes.push({text, ...position}); return this; }};
   const loaded = (finish = true) => { m.loadStarted(); m.hold(true, $.screen); if (finish) { now += 200; if (m.busy()) m.draw($, overlays); m.hold(true, $.screen); } };
   m.draw($); loaded(); writes.length = 0;
-  const step = (ms = 16) => { now += ms; if (m.busy()) m.draw($, overlays); };
+  const step = (ms = 16) => { now += ms; t.mock.timers.tick(ms); if (m.busy()) m.draw($, overlays); };
   const settle = () => { for (let i = 0; i < 60; i++) step(); };
   return {m, jumps, warmed, posters, loaded, step, settle, flush, $, overlays, writes, releasePosters};
 }
@@ -51,19 +52,60 @@ test('neighbors are warmed before the next swipe and decoded posters stay bounde
   assert.equal(new Set(r.warmed).size, r.warmed.length);
 });
 
-test('trackpad momentum settles one card and a fresh gesture advances again', async t => {
+test('an uneven wheel stream stays reversible beyond halfway and settles only on release', async t => {
   const r = await reel(t);
-  r.m.scroll({y: 60});
-  for (let i = 0; i < 60; i++) {
-    r.step();
-    r.m.scroll({y: 8});
-    if (r.jumps.length === 2) r.loaded(false);
+  r.$.screen.pixels.fill(100);
+  r.m.scroll({y: 65});
+  r.step(16);
+  assert.equal(r.$.screen.pixels[4 * (34 * 32 + 16)], 100);
+  assert.equal(r.$.screen.pixels[4 * (35 * 32 + 16)], 23);
+  assert.equal(r.$.screen.pixels[4 * 35 * 32], 255, 'edge stitch follows the seam');
+  for (const dy of [40, 100, 3, 11, -8, 9]) {
+    r.step(75);
+    r.m.scroll({y: dy});
   }
-  assert.deepEqual(r.jumps, ['$c0', '$c1']);
+  assert.deepEqual(r.jumps, ['$c0']);
+  r.m.scroll({y: -65}); // Reverse immediately even after pushing beyond the end.
+  r.step(32);
+  assert.equal(r.$.screen.pixels[4 * (64 * 32 + 16)], 100);
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0']);
   assert.equal(r.m.busy(), false);
-  r.step(160);
-  r.m.scroll({y: 60}); r.settle();
+});
+
+test('one unmarked momentum tail can turn at most one card, including during a slow load', async t => {
+  const r = await reel(t);
+  for (const dy of [18, 36, 48, 22, 11, 3, 16, 7, 1, -2, 3]) {
+    r.m.scroll({y: dy});
+    r.step(72);
+  }
+  assert.deepEqual(r.jumps, ['$c0']);
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0', '$c1']);
+  r.m.scroll({y: 58});
+  r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2']);
+});
+
+test('native momentum releases at the finger position and a new touch can immediately reverse', async t => {
+  const r = await reel(t);
+  r.m.scroll({y: 22});
+  r.step();
+  for (const dy of [45, 30, 9, 22, 1]) {
+    r.m.scroll({y: dy, momentum: true});
+    r.step();
+  }
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0']);
+  r.m.scroll({y: 63});
+  r.step();
+  r.m.scroll({y: 12, momentum: true});
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0', '$c1']);
+  r.m.scroll({y: -68});
+  r.m.scroll({y: -10, momentum: true});
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0', '$c1', '$c0']);
 });
 
 test('a short drag cancels and a subsequent flick advances', async t => {
@@ -148,23 +190,4 @@ test('the preview blends into the live frame and its HUD, then restores clean pi
   assert.equal(r.m.busy(), false);
   r.m.hold(true, r.$.screen);
   assert.ok(r.$.screen.pixels.every(value => value === 100));
-});
-
-test('a fresh flick inside the momentum tail advances without waiting for it to die', async t => {
-  const r = await reel(t);
-  r.m.scroll({y: 60});
-  for (let i = 0; i < 20; i++) {
-    r.step();
-    r.m.scroll({y: Math.max(1, 30 - i * 2)}); // a fading tail
-    if (r.jumps.length === 2) r.loaded(false);
-  }
-  assert.deepEqual(r.jumps, ['$c0', '$c1']);
-  // No rest: the fingers come down again while the tail is still running.
-  r.step(); r.m.scroll({y: 60});
-  for (let i = 0; i < 60; i++) {
-    r.step();
-    r.m.scroll({y: Math.max(1, 30 - i * 2)});
-    if (r.jumps.length === 3) r.loaded(false);
-  }
-  assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2']);
 });

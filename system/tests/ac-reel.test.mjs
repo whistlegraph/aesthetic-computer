@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 async function reel(t, count = 20, deferPosters = false, objectSource = null, deferJumps = false) {
   let now = 0;
+  t.mock.timers.enable({apis: ['setTimeout']});
   t.mock.method(performance, 'now', () => now);
   t.mock.method(Date, 'now', () => now);
   const posters = [];
@@ -21,9 +22,23 @@ async function reel(t, count = 20, deferPosters = false, objectSource = null, de
   });
   const m = await import(`../public/aesthetic.computer/lib/mime-reel.mjs?test=${Math.random()}`);
   const jumps = [], warmed = [], callbacks = [];
-  const turns = [];
-  m.start({send(message) { if (message.content?.type === "mime:sheet:turn") turns.push(message.content.direction); }, needsPaint() {}, preload: async address => { warmed.push(address); return objectSource; },
-    jump(address, ready) { jumps.push(address); callbacks.push(ready); if (!deferJumps || jumps.length === 1) ready(); }});
+  const turns = [], tension = [];
+  const buffers = [];
+  m.start({
+    send({content}) {
+      if (content.type === "mime:sheet:turn") turns.push(content.direction);
+      if (content.type === "mime:sheet:tension") tension.push(content.step);
+    },
+    needsPaint() {},
+    preload: async address => { warmed.push(address); return objectSource; },
+    jump(address, ready) { jumps.push(address); callbacks.push(ready); if (!deferJumps || jumps.length === 1) ready(); },
+    createPreview(width, height) {
+      const screen = {width, height, pixels: new Uint8ClampedArray(width * height * 4)};
+      buffers.push(screen);
+      const api = {screen, ink: () => api, write: () => api, box: () => api, paste: () => api};
+      return draw => { draw(api); return screen; };
+    },
+  });
   const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   const writes = [];
@@ -32,9 +47,9 @@ async function reel(t, count = 20, deferPosters = false, objectSource = null, de
     ink() { return this; }, write(text, position) { writes.push({text, ...position}); return this; }};
   const loaded = (finish = true) => { m.loadStarted(); m.hold(true, $.screen); if (finish) { now += 200; if (m.busy()) m.draw($, overlays); m.hold(true, $.screen); } };
   m.draw($); loaded(); writes.length = 0;
-  const step = (ms = 16) => { now += ms; if (m.busy()) m.draw($, overlays); };
+  const step = (ms = 16) => { now += ms; t.mock.timers.tick(ms); if (m.busy()) m.draw($, overlays); };
   const settle = () => { for (let i = 0; i < 60; i++) step(); };
-  return {m, jumps, turns, callbacks, warmed, posters, loaded, step, settle, flush, $, overlays, writes, releasePosters};
+  return {m, jumps, turns, tension, buffers, callbacks, warmed, posters, loaded, step, settle, flush, $, overlays, writes, releasePosters};
 }
 
 // Node may not expose this browser API.
@@ -53,55 +68,64 @@ test('neighbors are warmed before the next swipe and decoded posters stay bounde
   assert.equal(new Set(r.warmed).size, r.warmed.length);
 });
 
-test('trackpad momentum settles one card and a fresh gesture advances again', async t => {
+test('an uneven wheel stream stays reversible beyond halfway and settles only on release', async t => {
   const r = await reel(t);
-  r.m.scroll({y: 60});
-  for (let i = 0; i < 60; i++) {
-    r.step();
-    r.m.scroll({y: 8});
-    if (r.jumps.length === 2) r.loaded(false);
+  r.$.screen.pixels.fill(100);
+  r.m.scroll({y: 65});
+  r.step(16);
+  assert.equal(r.$.screen.pixels[4 * (34 * 32 + 16)], 100);
+  assert.equal(r.$.screen.pixels[4 * (35 * 32 + 16)], 23);
+  assert.equal(r.$.screen.pixels[4 * 35 * 32], 255, 'edge stitch follows the seam');
+  for (const dy of [40, 100, 3, 11, -8, 9]) {
+    r.step(75);
+    r.m.scroll({y: dy});
   }
-  assert.deepEqual(r.jumps, ['$c0', '$c1']);
+  assert.deepEqual(r.jumps, ['$c0']);
+  r.m.scroll({y: -65}); // Reverse immediately even after pushing beyond the end.
+  r.step(32);
+  assert.equal(r.$.screen.pixels[4 * (64 * 32 + 16)], 100);
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0']);
   assert.equal(r.m.busy(), false);
-  r.step(160);
-  r.m.scroll({y: 60}); r.settle();
+  assert.ok(r.tension.includes(16));
+  assert.equal(r.tension.at(-1), 0);
+  assert.deepEqual(r.turns, []);
+});
+
+test('one unmarked momentum tail can turn at most one card, including during a slow load', async t => {
+  const r = await reel(t);
+  for (const dy of [18, 36, 48, 22, 11, 3, 16, 7, 1, -2, 3]) {
+    r.m.scroll({y: dy});
+    r.step(72);
+  }
+  assert.deepEqual(r.jumps, ['$c0']);
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0', '$c1']);
+  r.m.scroll({y: 58});
+  r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2']);
 });
 
-test('successive wheel flicks can overtake the settle and pending card load', async t => {
-  const r = await reel(t, 8, false, null, true);
-  const wheel = (ms, y) => { r.step(ms); r.m.scroll({y}); };
-  r.m.scroll({y: 60, spent: true}); // The curtain consumed the opening flick.
-  for (const y of [32, 16, 8, 4]) wheel(12, y);
-  assert.deepEqual(r.jumps, ['$c0']);
-  for (let i = 0; i < 3; i++) {
-    wheel(75, 48); // Same mouse position and strength each time.
-    wheel(12, 8);
+test('native momentum releases at the finger position and a new touch can immediately reverse', async t => {
+  const r = await reel(t);
+  r.m.scroll({y: 22});
+  r.step();
+  for (const dy of [45, 30, 9, 22, 1]) {
+    r.m.scroll({y: dy, momentum: true});
+    r.step();
   }
   r.settle();
-  assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2', '$c3']);
-  assert.equal(r.callbacks[1](), false);
-  assert.equal(r.callbacks[3](), true);
-});
-
-test('a short trackpad flick turns once, and only a committed turn requests a sound', async t => {
-  const r = await reel(t);
-  assert.deepEqual(r.turns, []);
-  r.m.scroll({ y: 8 });
-  r.step(12);
-  r.m.scroll({ y: 10 });
+  assert.deepEqual(r.jumps, ['$c0']);
+  r.m.scroll({y: 63});
+  r.step();
+  r.m.scroll({y: 12, momentum: true});
   r.settle();
   assert.deepEqual(r.jumps, ['$c0', '$c1']);
-  r.loaded();
-  r.m.pen({ name: 'touch', x: 4, y: 40, isPrimary: true }, () => {});
-  r.m.pen({ name: 'draw', x: 4, y: 52, isPrimary: true }, () => {});
-  r.step(150);
-  r.m.pen({ name: 'lift', x: 4, y: 52, isPrimary: true }, () => {});
-  r.settle();
   assert.deepEqual(r.turns, [1]);
-  r.m.key({ name: 'keyboard:down', key: 'PageUp' });
+  r.m.scroll({y: -68});
+  r.m.scroll({y: -10, momentum: true});
   r.settle();
-  assert.deepEqual(r.turns, [1, -1]);
+  assert.deepEqual(r.jumps, ['$c0', '$c1', '$c0']);
 });
 
 test('a short drag cancels and a subsequent flick advances', async t => {
@@ -196,17 +220,15 @@ test('a prepared model animates during the swipe and the same instance survives 
   const paint = next.paint;
   let renders = 0;
   next.paint = api => { renders++; paint(api); };
-  r.$.painting = (width, height, draw) => {
-    const screen = {width, height, pixels: new Uint8ClampedArray(width * height * 4)};
-    const api = {screen, ink: () => api, write: () => api, box: () => api};
-    draw(api);return screen;
-  };
+
   r.m.pen({name: 'touch', x: 10, y: 90, isPrimary: true}, () => {});
   r.m.pen({name: 'draw', x: 10, y: 30, isPrimary: true}, () => {});
   r.step();
+  assert.equal(renders, 1);
   const a = new Uint8ClampedArray(r.$.screen.pixels);
   for (let i=0;i<12;i++) r.step();
   assert.ok(renders >= 12, 'incoming model keeps painting while the swipe is held');
+  assert.equal(r.buffers.length, 1, 'all incoming frames share one native buffer');
   assert.notDeepEqual(r.$.screen.pixels, a, 'incoming rendered pose changes');
   r.m.pen({name: 'lift', x: 10, y: 30, isPrimary: true}, () => {});
   r.settle();
@@ -219,14 +241,47 @@ test('a prepared model animates during the swipe and the same instance survives 
 });
 
 
+test('only the two visible models paint when leaving the middle of the reel', async t => {
+  const source = '(ink 255 90 150) (slab -.2 0 -.1 .2 3 .1)';
+  const r = await reel(t, 5, false, source);
+  r.m.key({ name: 'keyboard:down', key: 'PageDown' });
+  r.settle();
+  r.loaded();
+  r.m.objectPiece(source, '$c0').paint = () => assert.fail('hidden previous card painted');
+  const before = r.buffers.length;
+  r.m.scroll({y: 55});
+  r.step();
+  r.step();
+  assert.equal(r.buffers.length - before, 2);
+});
+
+test('catching a forward glide preserves the seam and supersedes the pending load', async t => {
+  const r = await reel(t, 5, false, null, true);
+  r.$.screen.pixels.fill(100);
+  r.m.scroll({y: 60});
+  r.step(16);
+  r.m.scroll({y: 1, momentum: true});
+  r.step(16);
+  const seam = () => {
+    for (let y = 0; y < 100; y++) if (r.$.screen.pixels[4 * (32 * y + 16)] !== 100) return y;
+    return 100;
+  };
+  const previous = seam();
+  assert.ok(previous > 0 && previous < 40);
+  r.m.scroll({y: 4});
+  r.step();
+  assert.equal(seam(), previous - 4);
+  r.m.scroll({y: 90});
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2']);
+  assert.equal(r.callbacks[1](), false);
+  assert.equal(r.callbacks[2](), true);
+});
+
 test('rapid swipes advance live cards during loading and cancel obsolete queued jumps', async t => {
   const source = '(ink 255 90 150) (slab -.2 0 -.1 .2 3 .1)';
   const r = await reel(t, 8, false, source, true);
-  r.$.painting = (width, height, draw) => {
-    const screen = {width, height, pixels: new Uint8ClampedArray(width * height * 4)};
-    const api = {screen, ink: () => api, write: () => api, box: () => api};
-    draw(api);return screen;
-  };
+
   const pen = (name, y) => r.m.pen({name, x: 10, y, isPrimary: true}, () => assert.fail('loading card input reached old piece'));
   pen('touch',90);pen('draw',25);r.step();pen('lift',25);r.step();
   // Second finger lands before the first slide has finished settling.
@@ -246,11 +301,7 @@ test('rapid swipes advance live cards during loading and cancel obsolete queued 
 test('a slow earlier load cannot reveal the wrong model after a faster swipe', async t => {
   const source = '(ink 255 90 150) (slab -.2 0 -.1 .2 3 .1)';
   const r = await reel(t, 8, false, source, true);
-  r.$.painting = (width, height, draw) => {
-    const screen = {width, height, pixels: new Uint8ClampedArray(width * height * 4)};
-    const api = {screen, ink: () => api, write: () => api, box: () => api};
-    draw(api);return screen;
-  };
+
   r.m.key({name:'keyboard:down',key:'PageDown'});r.settle();
   assert.equal(r.callbacks[1](),true);
   r.m.key({name:'keyboard:down',key:'PageDown'});r.settle();

@@ -11273,7 +11273,7 @@ async function makeFrame({ data: { type, content } }) {
     globalThis.MIME_MODE = content.mime === true && content.noauth === true;
     // 🎞️ The mime feed as one runtime: cards are pieces, swiped between here.
     if (globalThis.MIME_MODE && content.reel === true && !reel) {
-      import("./mime-reel.mjs?v=live-8").then((module) => {
+      import("./mime-reel.mjs?v=live-9").then((module) => {
         reel = module;
         const reelJump = (to, jumped) => {
           // The feed can arrive before the initial slot has booted. Starting
@@ -11287,6 +11287,20 @@ async function makeFrame({ data: { type, content } }) {
           send,
           hosted: content.reelHosted === true,
           jump: reelJump,
+          // Live model previews repaint the same native pixels throughout a
+          // drag. Each visible card owns its buffer until the preview is dropped.
+          createPreview(w, h) {
+            const layer = new Painting(), api = layer.api;
+            api.screen = { width: w, height: h };
+            const buffer = graph.makeBuffer(w, h);
+            return draw => {
+              const outer = $activePaintApi;
+              $activePaintApi = api;
+              try { graph.fillBuffer(buffer, draw, layer, api); }
+              finally { $activePaintApi = outer; }
+              return buffer;
+            };
+          },
           preload: (address) => address.startsWith("$")
             ? getCachedCodeMultiLevel(address.slice(1)) : Promise.resolve(),
           needsPaint: () => $commonApi.needsPaint(),

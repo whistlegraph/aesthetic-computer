@@ -34,10 +34,10 @@ try {
       let address, ready = false;
       reel.start({hosted:true, send: m => parent.postMessage(m.content,location.origin), needsPaint(){},
         jump(to,accept){ if(accept()){address=to;reel.loadStarted();ready=true} }});
-      addEventListener('wheel', e => reel.scroll({x:e.deltaX,y:e.deltaY}));
+      addEventListener('wheel', e => reel.scroll({x:e.deltaX,y:e.deltaY,momentum:e.momentum}));
       addEventListener('message', ({data}) => {
         if(data.type === 'mime:sheet') reel.setOpen(data.open);
-        if(data.type === 'mime:sheet:scroll') reel.scroll({x:0,y:data.pixels,spent:data.spent});
+        if(data.type === 'mime:sheet:scroll') reel.scroll({x:0,y:data.pixels,momentum:data.momentum});
         if(data.type === 'mime:sheet:stick') reel.stick(data);
       });
       function paint(){
@@ -158,14 +158,22 @@ try {
     document.body.dispatchEvent(new WheelEvent('wheel', {deltaY, bubbles:true})), y);
   await page.emulateMedia({reducedMotion: 'no-preference'});
   await page.mouse.wheel(0, 60);
-  await page.waitForFunction(() => acMimeSheet.up);
-  await hostWheel(6); // Momentum from opening must leave the first card in place.
-  await hostWheel(60); // Fresh acceleration over the same point.
-  await guest.waitForFunction(() => window.atCard === '$two');
+  await page.waitForFunction(() => Math.abs(document.querySelector('iframe').getBoundingClientRect().y - 40) < 1);
+  await hostWheel(-32); // Pull back over halfway before releasing the opening gesture.
+  await page.waitForFunction(() => !acMimeSheet.up);
+  await page.mouse.wheel(0, 70);
   await page.waitForFunction(() => document.querySelector('iframe').style.pointerEvents === 'auto');
+  assert.equal(await guest.evaluate(() => window.atCard), '$one');
+  await hostWheel(70);
+  await paints();
+  shot = await pixels();
+  assert.deepEqual(rgb(shot, 0, 30), [255,220,145]);
+  assert.deepEqual(rgb(shot, 50, 29), [191,49,36]);
+  assert.deepEqual(rgb(shot, 50, 30), [22,74,128]);
+  await guest.waitForFunction(() => window.atCard === '$two');
   await hostWheel(60);
   await guest.waitForFunction(() => window.atCard === '$three');
   await page.mouse.wheel(0, 60);
   await guest.waitForFunction(() => window.atCard === '$four');
-  console.log(browser.browserType().name(), 'verified stick and swipe transitions and consecutive wheel flicks at a stationary cursor.');
+  console.log(browser.browserType().name(), 'verified reversible wheel travel, edge feedback and one landing per gesture.');
 } finally { await browser.close(); }

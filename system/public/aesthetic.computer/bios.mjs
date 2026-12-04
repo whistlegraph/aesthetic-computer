@@ -5022,7 +5022,45 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const toSheet = (message) => {
     if (reelHosted) window.parent.postMessage(message, location.origin);
   };
+  // A quiet rubber-band tone follows the pull. A single voice bends in pitch
+  // and dies away when motion stops, even if the guest is parked mid-gesture.
+  let tensionVoice;
+  function reelTension(step) {
+    const a = audioContext;
+    if (!a || a.state !== "running" || !speakerGain || !reelPlaying || !masterVolume) step = 0;
+    if (!step && !tensionVoice) return;
+    const now = a.currentTime;
+    if (!tensionVoice) {
+      const tone = a.createOscillator(), gain = a.createGain();
+      tone.type = "triangle";
+      tone.frequency.value = 110;
+      gain.gain.value = 0;
+      tone.connect(gain).connect(speakerGain);
+      tensionVoice = { tone, gain };
+      tone.onended = () => {
+        if (tensionVoice?.tone === tone) tensionVoice = null;
+        tone.disconnect();
+        gain.disconnect();
+      };
+      tone.start(now);
+    }
+    const { tone, gain } = tensionVoice;
+    if (gain.gain.cancelAndHoldAtTime) gain.gain.cancelAndHoldAtTime(now);
+    else gain.gain.cancelScheduledValues(now);
+    if (step) {
+      const pull = Math.min(1, Math.abs(step) / 16);
+      tone.frequency.setTargetAtTime(110 * 2 ** (pull * 1.6), now, 0.022);
+      gain.gain.setTargetAtTime(0.026 * masterVolume, now, 0.012);
+      gain.gain.setTargetAtTime(0, now + 0.045, 0.025);
+      tone.stop(now + 0.18);
+    } else {
+      gain.gain.setTargetAtTime(0, now, 0.009);
+      tone.stop(now + 0.045);
+      tensionVoice = null;
+    }
+  }
   const reelPlayback = () => {
+    if (!reelPlaying) reelTension(0);
     applyMasterVolume(reelPlaying ? 1 : 0);
     if (reelPlaying) {
       window.acRESUME?.();
@@ -5041,6 +5079,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       reelReady = true;
       reelPlayback();
     }
+    if (message.type === "mime:sheet:tension") return reelTension(message.step);
     if (message.type === "mime:sheet:turn") {
       if (!reelPlaying || !masterVolume || audioContext?.state !== "running" || !speakerGain) return;
       const now = audioContext.currentTime;
@@ -5060,7 +5099,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
     if (message.type === "mime:sheet:pull") return reelStartPull();
     if (message.type === "mime:sheet:wheel")
-      message = { type: message.type, dy: message.dy * subdivisions, mode: 0 };
+      message = { type: message.type, dy: message.dy * subdivisions, mode: 0, momentum: message.momentum };
     toSheet(message);
   };
   let raxRendition, raxCheck, raxHD, raxPosition = 0, raxRequestedTime = -1;
@@ -5147,7 +5186,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
     if (reelHosted && e.source === window.parent && e.origin === location.origin &&
         e.data?.type === "mime:sheet:scroll" && Number.isFinite(e.data.pixels)) {
-      send({ type: "mime:reel:scroll", content: { x: 0, y: e.data.pixels / subdivisions, spent: e.data.spent === true } });
+      send({ type: "mime:reel:scroll", content: { x: 0, y: e.data.pixels / subdivisions, momentum: e.data.momentum } });
       return;
     }
     // 🎮 The host's pad: its right stick pushes the reel (lib/pad-cursor.mjs).
@@ -16452,7 +16491,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "mime:sheet") {
-      const { mimeSheet } = await import("./lib/mime-sheet.mjs?v=wheel-2");
+      const { mimeSheet } = await import("./lib/mime-sheet.mjs?v=release-1");
       mimeSheet(content);
       return;
     }
@@ -25005,9 +25044,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (underlayFrame) event.preventDefault(); // Tape presenting: scroll = scrub
       if (reelMode && event.ctrlKey) return;
       const unit = !reelMode ? 1 : event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
+      if (reelHosted && reelOpen && !reelPlaying) {
+        // A wheel can stay latched to the iframe throughout its trip home.
+        toSheet({ type: "mime:sheet:wheel", dy: -event.deltaY * unit, mode: 0, momentum: event.momentum });
+        return;
+      }
       send({
         type: "scroll",
         content: {
+          ...(reelMode && { momentum: event.momentum }),
           x: event.deltaX * unit / subdivisions,
           y: event.deltaY * unit / subdivisions,
         },
