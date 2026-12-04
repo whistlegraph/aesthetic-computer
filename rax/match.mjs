@@ -24,6 +24,7 @@ import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
+import { WINGS, wingHit } from './wings.mjs';
 import { BIKE, bikeYaw, clearBikeTricks, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
 import { ROUND_SPEED, PICKUP, biteY, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
@@ -288,6 +289,7 @@ export class Match {
           stageSlot: o.stageSlot, id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
           x: o.x, y: 0, z: o.z,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
+          ...(o.item === 'wings' ? { wearer: -1, hp: WINGS.hp } : {}),
         });
     }
     for (const id of this.items.keys()) if (!ids.has(id)) this.items.delete(id);
@@ -310,6 +312,27 @@ export class Match {
   held(seat) {
     for (const it of this.items.values()) if (it.holder === seat) return it;
     return null;
+  }
+  // 🦋 The bag on a body's back (wings.mjs): apart from the hand, so a body holds a gun and wears wings at once.
+  worn(seat) {
+    for (const it of this.items.values()) if (it.wearer === seat && seat >= 0) return it;
+    return null;
+  }
+  // …let go off the back, a little behind and up. The body's wings go with it.
+  unwear(it, p) {
+    const f = direction(p.yaw);
+    Object.assign(it, { wearer: -1, x: p.x - f.x * 0.4, y: Math.max(0.05, p.y - 0.6), z: p.z - f.z * 0.4,
+      vx: -f.x * 1.5 + (p.vx || 0) * 0.5, vy: 1, vz: -f.z * 1.5 + (p.vz || 0) * 0.5, spin: 0 });
+    it.cool[p.seat] = this.tick + HZ;
+    delete p.wings; delete p.flaps; delete p.glide;
+  }
+  // …and shot: a round through the wings, or a blast by them, takes a hit off them. At none the bag is ruined: worn, dropped or picked up again, it neither flaps nor glides (until it goes back to its place on the roof and is mended).
+  tearWings(q, attacker, at, n = 1) {
+    const it = this.worn(q.seat);
+    if (!(it?.hp > 0)) return;
+    it.hp = Math.max(0, it.hp - n);
+    q.wings = it.hp;
+    this.emit('wingtear', { seat: q.seat, attacker, hp: it.hp, at: { x: at.x, y: at.y, z: at.z } });
   }
 
   // The hand: a little right of and ahead of the eye, below it.
@@ -350,13 +373,16 @@ export class Match {
   useItem(s, c) {
     const p = s.player,
       it = this.held(p.seat);
-    if (!it || !p.alive) return;
+    if (!p.alive) return;
     if (c.drop) {
-      this.release(it, p, 1.5, 1);
-      this.emit('drop', { seat: p.seat, item: it.id });
+      // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag")
+      const bag = !it && this.worn(p.seat);
+      if (it) this.release(it, p, 1.5, 1);
+      else if (bag) this.unwear(bag, p);
+      if (it || bag) this.emit('drop', { seat: p.seat, item: (it || bag).id });
       return;
     }
-    if (!c.use) return;
+    if (!it || !c.use) return;
     if (it.kind === 'shoot' && it.ammo === 0) {
       if (c.repeatUse) return;
       it.spent = true;
@@ -564,8 +590,17 @@ export class Match {
         zombie = z;
       }
     }
+    // 🦋 Wings out behind a back (wings.mjs wingHit). A round that meets them and not the body they are on is spent on them; one through them into that body ends the body and tears them too (`tore`).
+    let wing = null, tore = null;
+    for (const s of this.seats) {
+      const q = s?.player;
+      if (!q?.alive || q.seat === ignoreSeat || !(q.wings > 0)) continue;
+      const d = wingHit(q, from, dir, at);
+      if (q === body) { if (d < at) tore = q; }
+      else if (d < at) { at = d; body = target = watcher = zombie = tore = null; wing = q; }
+    }
     const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab);
-    return { body, target, watcher, zombie, surface, at };
+    return { body, target, watcher, zombie, wing, tore, surface, at };
   }
 
   hitCreature(zombie, b, dir) {
@@ -610,6 +645,7 @@ export class Match {
 
   stepItems() {
     const G = 22, time = this.tick / HZ;
+    for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat)) { delete s.player.wings; delete s.player.flaps; delete s.player.glide; } // (🦋 wings only with a bag on: not brought in from another room)
     for (const it of this.items.values()) {
       if (it.awayUntil) {
         if (this.tick < it.awayUntil) continue;
@@ -628,7 +664,7 @@ export class Match {
       }
       // 🔫 A house gun (armory.mjs) left lying away from its slot goes back to
       // it; 🎒 a thing carried in from another room, left lying, goes home there.
-      if ((it.house || it.carried) && it.holder < 0) {
+      if ((it.house || it.carried) && it.holder < 0 && !(it.wearer >= 0)) {
         const away = it.carried || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.05 || it.y > 0.01;
         if (!away) it.lyingSince = 0;
         else if (!it.lyingSince) it.lyingSince = this.tick;
@@ -641,10 +677,23 @@ export class Match {
         } else if (!it.carried && this.tick - it.lyingSince > RACK_RETURN_SECONDS * HZ) {
           this.emit('dust', { at: { x: it.x, y: it.y, z: it.z } });
           Object.assign(it, { x: it.home.x, y: 0, z: it.home.z, vx: 0, vy: 0, vz: 0, spin: 0, thrownBy: -1, lyingSince: 0 });
+          if (it.kind === 'wings') it.hp = WINGS.hp; // (🦋 back in its place, mended)
           this.emit('dust', { at: { x: it.x, y: 0.2, z: it.z } });
           if (it.twin) this.deal(it);
           continue;
         }
+      }
+      if (it.wearer >= 0) {
+        const p = this.seats[it.wearer]?.player;
+        if (!p?.alive) {
+          // A wearer who leaves or falls lets the bag go.
+          if (p) this.unwear(it, p);
+          else it.wearer = -1;
+          continue;
+        }
+        Object.assign(it, { x: p.x, y: p.y - 0.6, z: p.z, vx: 0, vy: 0, vz: 0 });
+        p.wings = it.hp;
+        continue;
       }
       if (it.holder >= 0) {
         const p = this.seats[it.holder]?.player;
@@ -666,7 +715,7 @@ export class Match {
         const wall = contact.surface;
         const wallFirst = wall && wall.t < contact.at - .01;
         Object.assign(it, along(it, dir, wall ? Math.min(wall.t, contact.at) : contact.at));
-        if (wall || contact.body || contact.target || contact.watcher || contact.zombie)
+        if (wall || contact.body || contact.target || contact.watcher || contact.zombie || contact.wing)
           this.breakGun(it, wallFirst ? {} : contact, dir);
         else if (it.y < -100) this.breakGun(it, null, dir);
         continue;
@@ -736,13 +785,14 @@ export class Match {
             }
           }
       }
-      // Run over it to pick it up, one item per hand (not while its fuse burns).
+      // Run over it to pick it up, one item per hand (not while its fuse burns). 🦋 Wings go on the back, one bag a back, whatever is in the hand.
       if (!it.fuseAt && !it.spent && it.y < PICKUP.under && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
-          const q = o.player;
-          if (!q.alive || this.held(q.seat) || this.tick < (it.cool[q.seat] || 0)) continue;
+          const q = o.player, bag = it.kind === 'wings';
+          if (!q.alive || (bag ? this.worn(q.seat) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
           if (Math.hypot(q.x - it.x, q.z - it.z) < PICKUP.reach) {
-            it.holder = q.seat;
+            if (bag) { it.wearer = q.seat; q.wings = it.hp; }
+            else it.holder = q.seat;
             it.thrownBy = -1;
             this.emit('pickup', { seat: q.seat, item: it.id });
             break;
@@ -761,14 +811,16 @@ export class Match {
       if (!wall.water && !wall.slab) travel = Math.min(travel, rayBox(from, dir, wall, travel));
     }
     const contact = this.projectileContact(from, dir, travel, this.tick / HZ, owner);
-    const { surface, at, target, watcher, zombie } = contact;
-    const blocked = surface && (target || watcher || zombie ? surface.t < at - 0.01 : surface.t <= at);
+    const { surface, at, target, watcher, zombie, wing } = contact;
+    const blocked = surface && (target || watcher || zombie || wing ? surface.t < at - 0.01 : surface.t <= at);
     const end = along(from, dir, blocked ? surface.t : at);
     if (!blocked) this.roundImpact({ ...end, owner }, dir, contact);
     return end;
   }
 
-  roundImpact(b, dir, { body, target, watcher, zombie }) {
+  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore }) {
+    if (wing) { this.tearWings(wing, b.owner, b); b.dead = true; }
+    if (tore) this.tearWings(tore, b.owner, b);
     if (target) {
       // The top of it is its head: a round there counts for everything.
       const head = b.y > target.box.yMax - 0.35;
@@ -817,9 +869,9 @@ export class Match {
         const dir = { x: b.vx / speed, y: b.vy / speed, z: b.vz / speed },
           travel = (speed * DT) / steps;
         const contact = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null);
-        const { target, watcher, surface, at, zombie } = contact;
+        const { target, watcher, surface, at, zombie, wing } = contact;
         // (A target is solid too: met at the same spot, the target takes the round.)
-        if (surface && (target || watcher || zombie ? surface.t < at - 0.01 : surface.t <= at)) {
+        if (surface && (target || watcher || zombie || wing ? surface.t < at - 0.01 : surface.t <= at)) {
           Object.assign(b, along(b, dir, Math.max(0, surface.t - 0.02)));
           const v = reflect({ x: b.vx, y: b.vy, z: b.vz }, surface.normal);
           Object.assign(b, { vx: v.x, vy: v.y, vz: v.z });
@@ -1442,6 +1494,7 @@ export class Match {
       )
         continue;
       const force = Math.max(0, 1 - distance / 4);
+      if (p.wings > 0) this.tearWings(p, r.owner, r, distance < 2 ? 2 : 1); // 🦋
       p.vx += dir.x * force * 15;
       p.vz += dir.z * force * 15;
       p.vy += Math.max(0.3, dir.y) * force * 15;
@@ -1492,14 +1545,14 @@ export class Match {
   // Time stands still in between. Nobody's seat is remembered: a round
   // that flies again is nobody's.
   flight() {
-    const loose = [...this.items.values()].filter((it) => it.holder < 0 && !it.awayUntil &&
+    const loose = [...this.items.values()].filter((it) => it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
       (it.y > 0 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
     if (!this.rockets.length && !this.bullets.length && !loose.length) return null;
     return {
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
       bullets: this.bullets.map((b) => ({ x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces })),
       items: loose.map((it) => ({ id: it.id, x: it.x, y: it.y, z: it.z, vx: it.vx, vy: it.vy, vz: it.vz, spin: it.spin,
-        ...(it.spent ? { spent: true } : {}), ...(it.kind === 'shoot' && it.ammo === 0 ? { ammo: 0 } : {}), fuse: it.fuseAt ? Math.max(1, it.fuseAt - this.tick) : 0 })),
+        ...(it.spent ? { spent: true } : {}), ...(it.kind === 'shoot' && it.ammo === 0 ? { ammo: 0 } : {}), ...(it.kind === 'wings' && it.hp < WINGS.hp ? { hp: it.hp } : {}), fuse: it.fuseAt ? Math.max(1, it.fuseAt - this.tick) : 0 })),
     };
   }
   resume(kept) {
@@ -1519,7 +1572,8 @@ export class Match {
           if (other) Object.assign(other, { awayUntil: Infinity, rackAt: null, y: -50 });
         }
         Object.assign(it, { x: k.x, y: k.y, z: k.z, vx: k.vx, vy: k.vy, vz: k.vz, spin: k.spin || 0, holder: -1, thrownBy: -1,
-          awayUntil: 0, rackAt: null, spent: k.spent === true, ...(k.spent || k.ammo === 0 ? { ammo: 0 } : {}), fuseAt: k.fuse ? this.tick + k.fuse : 0 });
+          awayUntil: 0, rackAt: null, spent: k.spent === true, ...(k.spent || k.ammo === 0 ? { ammo: 0 } : {}), fuseAt: k.fuse ? this.tick + k.fuse : 0,
+          ...(it.kind === 'wings' ? { wearer: -1, hp: Number.isInteger(k.hp) ? Math.max(0, Math.min(WINGS.hp, k.hp)) : WINGS.hp } : {}) });
       }
     }
   }
@@ -1553,6 +1607,7 @@ export class Match {
       items: [...this.items.values()].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.awayUntil ? { away: true } : {}),
         ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
+        ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
       })),
       bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz })),
       events: this.events.map((e) => ({ ...e })),

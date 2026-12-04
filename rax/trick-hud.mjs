@@ -1,4 +1,5 @@
 import { FOOTWORK } from './footwork.mjs';
+import { WINGS } from './wings.mjs';
 
 export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (!p?.alive || p.sitting) return [];
@@ -19,6 +20,8 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (wall && !p.onGround && p.vy > 1 && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.wallSpeed &&
       p.footTrick !== 'double jump')
     return [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'];
+  // 🦋 Wings on the back, in the air: a press flaps while flaps are left; held, it glides (wings.mjs). Ruined wings say nothing.
+  if (p.wings > 0 && !p.onGround) return (p.flaps || 0) < WINGS.flaps ? [jump + ' flap', 'hold ' + jump + ' glide'] : ['hold ' + jump + ' glide'];
   if ((p.hopChain === 1 || p.hopChain === 2) && (!p.onGround || p.hopWindow > 0))
     return [jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'];
   if (!p.onGround) return wall ? [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'] : []; // (only with a wall at the shoulder: 2026-12-03, @jeffrey: "wall run should only show up on the wall")

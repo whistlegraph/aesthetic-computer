@@ -1161,6 +1161,36 @@ export class Sfx {
     o.connect(g).connect(this.output); o.start(t); o.stop(t + 0.19);
     this.noise(0.03, { volume: 0.02, from: 2600, to: 900 });
   }
+  // 🦋 A flap of the wings (wings.mjs): a soft whoosh down through the air and a low push under it, each flap of a run a little lower and softer.
+  flap(n = 1) {
+    const k = hold(n, [1, 4], 1) - 1;
+    this.noise(0.22, { volume: 0.026 - k * 0.004, from: 1500 - k * 150, to: 260 });
+    this.voice(150 - k * 12, 0.16, { type: 'sine', slide: 0.6, volume: 0.022 - k * 0.003 });
+  }
+  // …and gliding, a light flutter for as long as it lasts: soft noise through a band, its loudness beaten quickly by a low oscillator.
+  flutter(on) {
+    if (!this.ready) return;
+    const a = this.audio, t = a.currentTime;
+    if (on && !this.fluttering) {
+      const buffer = a.createBuffer(1, Math.ceil(a.sampleRate * 0.5), a.sampleRate), data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const src = a.createBufferSource(), band = a.createBiquadFilter(), g = a.createGain(), beat = a.createOscillator(), depth = a.createGain();
+      src.buffer = buffer; src.loop = true;
+      band.type = 'bandpass'; band.frequency.value = 900; band.Q.value = 1.2;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012 * MASTER, t + 0.08);
+      beat.frequency.value = 17; depth.gain.value = 0.009 * MASTER;
+      beat.connect(depth).connect(g.gain);
+      src.connect(band).connect(g).connect(this.output);
+      src.start(t); beat.start(t);
+      this.fluttering = { src, beat, g };
+    } else if (!on && this.fluttering) {
+      const { src, beat, g } = this.fluttering;
+      this.fluttering = null;
+      holdGain(g.gain, t);
+      g.gain.linearRampToValueAtTime(0, t + 0.12);
+      src.stop(t + 0.15); beat.stop(t + 0.15);
+    }
+  }
   // 🦶 Coming down from a jump or a drop: a low thud and a scuff, heavier the harder the landing (`hard`, 0 to 1).
   land(hard = 0) {
     this.voice(118, 0.11, { slide: 0.45, volume: 0.02 + 0.02 * hard });

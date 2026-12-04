@@ -1,3 +1,5 @@
+import { flap, glide } from './wings.mjs';
+
 // Fixed-step state travels with the player so fresh inputs, late packets and
 // reconciliation all run the same landing windows and movement impulses.
 export const FOOTWORK = Object.freeze({
@@ -36,6 +38,8 @@ export function clearFootwork(p) {
   delete p.footBuffer;
   delete p.wallSpent;
   delete p.footAward;
+  delete p.flaps;
+  delete p.glide;
   return p;
 }
 
@@ -87,6 +91,7 @@ export function prepareFootwork(p, cmd, cfg) {
     else delete p.footButtons;
   }
   if (p.footTrick) p.footFrames++;
+  delete p.glide;
   const speed = Math.hypot(p.vx, p.vz);
   const running = Math.hypot(cmd.fwd || 0, cmd.right || 0) > .35;
 
@@ -131,11 +136,15 @@ export function prepareFootwork(p, cmd, cfg) {
     else endPose(p);
   }
   if (!grounded) {
-    if (jump && p.vy < 0) p.footBuffer = FOOTWORK.jumpBuffer;
+    // 🦋 Wearing wings (wings.mjs): jump pressed in the air flaps, held while falling glides. A wall run's kick comes first, above.
+    const flapped = jump && flap(p);
+    if (!flapped && p.wings > 0 && (buttons & 1) && !crouch && p.vy < 0) glide(p, cfg);
+    if (jump && p.vy < 0 && !flapped) p.footBuffer = FOOTWORK.jumpBuffer;
     else if (p.footBuffer && !--p.footBuffer) delete p.footBuffer;
     return buttons;
   }
   delete p.wallSpent;
+  delete p.flaps;
   if (jump || p.footBuffer) {
     delete p.footBuffer;
     if (crouch && cmd.fwd < -.45 && !p.sitting) {
@@ -176,4 +185,6 @@ export function landFootwork(p, prevGround) {
   if (p.footTrick === 'backflip' && p.footFrames < FOOTWORK.backflipTicks - 4) endPose(p);
   else if (p.footTrick) finishPose(p);
   delete p.wallSpent;
+  delete p.flaps;
+  delete p.glide;
 }

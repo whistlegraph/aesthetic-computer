@@ -1,6 +1,6 @@
 import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './item-words.mjs';
 import { guestName } from './guest-name.mjs';
-import { rackFor } from './armory.mjs';
+import { rackFor, wingsFor } from './armory.mjs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -175,7 +175,7 @@ export class ObjectStore {
   }
   objects(room) {
     const here = (o) => { const c = this.carried.get(o.id); return !c || c.room === room; };
-    return this.stored(room).concat(rackFor(room, this.stageSlots)).filter(here) // (the lobby's house guns, armory.mjs)
+    return this.stored(room).concat(rackFor(room, this.stageSlots), wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));
   }
   // 🎒 A held thing goes over a seam with whoever holds it: listed in `room`

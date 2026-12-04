@@ -105,8 +105,25 @@ const RAILGUN = `; Railgun
   (slab -.007 .38 .65 .007 .42 .68))`;
 let railGeometry;
 
+// 🦋 The butterfly-wing backpack (wings.mjs): a purple pack, two orange wings a side, upper and lower. Worn on the back, not held; view.mjs draws it from wings.mjs, this is what the store lists and the lens scans.
+const WINGS = `; Wings
+(ink 91 58 140)
+(slab -.13 0 -.06 .13 .34 .06)
+(ink 255 122 26)
+(slab .15 .2 -.01 .75 .7 .01)
+(slab -.75 .2 -.01 -.15 .7 .01)
+(slab .15 -.2 -.01 .55 .15 .01)
+(slab -.55 -.2 -.01 -.15 .15 .01)
+(ink 27 20 36)
+(slab .13 .15 -.015 .17 .7 .015)
+(slab -.17 .15 -.015 -.13 .7 .015)
+(ink 255 50 150)
+(slab .2 .25 -.015 .3 .35 .015)
+(slab -.3 .25 -.015 -.2 .35 .015)`;
+let wingsGeometry;
+
 // Authored KidLisp sources for the house rack.
-export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN, railgun: RAILGUN };
+export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN, railgun: RAILGUN, wings: WINGS };
 let geometry = null, burst = null, pump = null;
 const shotgun = () => (pump ||= sourceGeometry({ name: 'Shotgun', source: fitItemSource(SHOTGUN) }));
 const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
@@ -196,5 +213,11 @@ export function rackFor(room, stageSlots = [0]) {
     });
   }
   return [];
+}
+// 🦋 A room's house wing bags (wings.mjs), listed with its rack (object-store.mjs objects): one on the round roof, off to a side of the guns' shaft.
+export function wingsFor(room) {
+  if (room !== STAGE) return [];
+  return [{ id: 'house-wings-stage', x: 4, z: -4, owner: HOUSE, item: 'wings', effect: null, house: true, version: 1, code: null, first: 'butterfly wings',
+    geometry: wingsGeometry ||= sourceGeometry({ name: 'Wings', source: WINGS }) }];
 }
 export const isHouse = (id) => typeof id === 'string' && id.startsWith('house-');

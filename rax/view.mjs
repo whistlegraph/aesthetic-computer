@@ -21,6 +21,7 @@ import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { skyDome } from './sky-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
+import { WINGS, wingModel, packModel } from './wings.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
 // solids that share volume are named once in the console, and the ones that
 // would flicker are drawn magenta.
@@ -2697,6 +2698,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const open = lidAt(since), up = open * open * (3 - 2 * open) * LID_OPEN;
     renderBike(bikeFor(key, body, [], 'lid'), p.x + ahead.x * HINGE.z, base + bob + HINGE.y, p.z + ahead.z * HINGE.z, yawR, lean - up, 1, -bank);
   }
+  // 🦋 The wing bag (wings.mjs) from its hinge at (x, y, z): the pack, and each side's two wings turned back about it by `fold` (0 spread, about 1.4 folded flat behind) and tipped up by `lift`. `lost`: hits the wings have taken.
+  function drawWings(x, y, z, yaw, pitch, fold, lift, lost) {
+    draw(packModel(model), x, y, z, yaw, pitch);
+    for (const side of [1, -1]) {
+      draw(wingModel(model, 'upper', side, lost), x, y, z, yaw + side * fold, pitch, 1, side * lift);
+      draw(wingModel(model, 'lower', side, lost), x, y, z, yaw + side * fold * 0.8, pitch, 1, -side * lift * 0.4);
+    }
+  }
+  // …on a body's back, as its trunk is turned and leaned: folded and breathing on the ground, spread in the air, one beat back and out at each flap, a fast flutter while it glides, and hanging shut when ruined.
+  const wingBeats = new Map();
+  function wornWings(p, i, base, yaw, lean, now) {
+    const w = wingBeats.get(i) || { fold: 1, flaps: 0, beatAt: -Infinity, t: now };
+    const dt = Math.min(0.1, Math.max(0, (now - w.t) / 1000)), beat = (now - w.beatAt) / 320, ruined = !(p.wings > 0);
+    if ((p.flaps || 0) > w.flaps) w.beatAt = now;
+    w.flaps = p.flaps || 0; w.t = now;
+    let want = ruined ? 1.4 : p.onGround ? 1.05 + 0.07 * Math.sin(now / 640) : 0.35, quick = !ruined && (p.glide || beat < 1);
+    if (!ruined && p.glide) want = 0.32 + 0.3 * Math.sin((now / 1000) * 2 * Math.PI * 9);
+    if (!ruined && beat >= 0 && beat < 1) want = 0.15 + 1.15 * Math.sin(Math.PI * beat);
+    w.fold += (want - w.fold) * Math.min(1, dt * (quick ? 40 : 8));
+    wingBeats.set(i, w);
+    const h = 1.08, d = -0.27, up = h * Math.cos(lean) - d * Math.sin(lean), ahead = h * Math.sin(lean) + d * Math.cos(lean);
+    drawWings(p.x + Math.sin(yaw) * ahead, base + up, p.z + Math.cos(yaw) * ahead, yaw, lean, w.fold, ruined ? -0.45 : 0.22, WINGS.hp - Math.max(0, p.wings || 0));
+  }
   // 🚁 A looker-on's drone: a small body, four arms to four rotors (two
   // frames of them, turned, for the blur), a light at the nose.
   const wreckShell = model(({ box }) => box(0, 0, 0.035, 0.64, 0.38, 0.06, 0x354052, 0x191923, 0x4a5265));
@@ -4348,6 +4372,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (object.item) {
         const it = poses.get(object.id) || (!items && { x: object.x, y: object.y || 0, z: object.z, holder: -1 });
         if (!it) continue;
+        // 🦋 A wing bag lying loose lies open, face up, breathing; worn, it is drawn on the back (wornWings).
+        if (object.item === 'wings') {
+          if (!(it.wearer >= 0) && it.y > -10) drawWings(it.x, it.y + 0.14 + 0.02 * Math.sin(now / 500), it.z, 0.6, Math.PI / 2, 0.3 + 0.12 * Math.sin(now / 700), 0, WINGS.hp - (it.hp ?? WINGS.hp));
+          continue;
+        }
         // In hand: follow the holder's aim; loose: tumble with its spin.
         const onRack = roomKey === STAGE && it.holder < 0 && object.house && object.item === 'shoot' && it.x === 0 && it.z === 0 && it.y > -2 && !it.spin;
         let at = onRack ? { ...it, y: it.y + .22 + .023 * Math.sin(worldTime * 2.8) } : it, yaw = (now / 1000) * (it.spin || 0), pitch = 0;
@@ -4958,6 +4987,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (headed) draw(f.head, p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6, false);
         castActor(boxesOf(f.head), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         castActor(boxesOf(f.torso), p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
+        if (whole && p.wings !== undefined && !p.bike) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now);
         if (headed) draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
         // Name tags are screen text drawn after the world (see below), so
         // they stay crisp and never fight the scene for depth.

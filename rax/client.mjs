@@ -3108,6 +3108,8 @@ function menuItems() {
 function holding() {
   return !!snapshot?.items?.some((it) => it.holder === seat && seat >= 0);
 }
+// 🦋 Wings on this body's back (wings.mjs): X drops them once the hand is empty (match.mjs useItem).
+const wearing = () => seat >= 0 && !!snapshot?.items?.some((it) => it.wearer === seat);
 // What the held item is: 'shoot', 'poke', 'throw' (or null).
 // 🚁 What a drone has locked on to (or looks at), shown where a held gun's card is: a gun drawn as held, greyed, that a drone cannot fire; a thing with a $code, its code. (view.mjs triggerBox.)
 function droneCard() {
@@ -5626,7 +5628,7 @@ function step(now, xr) {
   }
   // ❎ X with a thing in hand: held for HOLD_MS.drop, with the meter, it drops it; tapped it does nothing (2026-11-29: a tap dropped the gun, and X is reload under every thumb that has played a shooter). A pad with no sticks has no X to hold (its X is its other half, and is X only as it is let go: controller.mjs), so there the tap still drops.
   {
-    const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && holding();
+    const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && (holding() || wearing());
     if (padHold('drop', holds.drop, gamepad.paintHeld && mine && controller.layout === 'standard', HOLD_MS.drop).fired) dropQueued = true;
     if (gamepad.prompt && mine) { if (controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
   }
@@ -6291,10 +6293,14 @@ function step(now, xr) {
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
     if (continuous && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike) sfx.hop(); // 🐇 (leaving the ground upward: a jump, not a step off an edge)
     if (continuous && prev.aloftAt != null && !aloft && movingBody.onGround && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
-    lastMotionLook = { room, seat, life: movingBody.life, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
+    // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).
+    if (continuous && (movingBody.flaps || 0) > (prev.flaps || 0)) sfx.flap(movingBody.flaps);
+    sfx.flutter(seat >= 0 && !!movingBody.glide);
+    lastMotionLook = { room, seat, life: movingBody.life, flaps: movingBody.flaps || 0, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
   } else if (lastMotionLook) {
     lastMotionLook = null;
     sfx.motion();
+    sfx.flutter(false);
   }
   // The listener is wherever the camera is, facing where it looks. (🎥 Not while the idle camera has drawn back to film a player who has put the controls down, 2026-12-03, @jeffrey: "keep the audio as what the player would be hearing there": then it stays in the body's head, facing the body's way.)
   {
