@@ -21,7 +21,7 @@
 // { part, seat, x, y, z, yaw, pitch, roll, scale }. `part` is one of torso,
 // head, limb, hand (a ragdoll's, drawn from their joints), gib-torso, gib-head,
 // gib-limb, gib-hand, gib-meat (flying, centred), drop, splat0, splat1, splat2.
-import { surfaceHit } from './world.mjs';
+import { surfaceHit, TOWER_DROP } from './world.mjs';
 
 const G = 18; // A little over the world's gravity: a body falls heavily.
 const SUB = 3; // Physics steps a frame (verlet holds together better in short steps).
@@ -105,12 +105,13 @@ export class Gore {
     this.spurts = [];
     this.drops = [];
     this.splats = [];
+    this.fountains = [];
     this.time = 0;
     this.events = [];
   }
 
   clear() {
-    this.dolls = []; this.gibs = []; this.spurts = []; this.drops = []; this.splats = []; this.events = [];
+    this.dolls = []; this.gibs = []; this.spurts = []; this.drops = []; this.splats = []; this.fountains = []; this.events = [];
   }
 
   // 🔊 What was heard since last asked (the simulation has no sound of its own: whoever owns it and the sound plays these, client.mjs):
@@ -205,6 +206,17 @@ export class Gore {
     }
   }
 
+  // ⛲ Jets of blood out of one point (2026-12-03, @jeffrey: a fall death "more spurty / explosive"): `jets` streams, each its own way up and out,
+  // pulsing fast and weakening over `seconds`, as a stump's spurt does but with no body to hang from. `drops` a jet each emission.
+  fountain(at, { jets = 5, seconds = 1.4, speed = 11, drops = 2, size = 1, spread = 0.55 } = {}) {
+    const turn = this.random() * Math.PI * 2;
+    for (let k = 0; k < jets; k++) {
+      const a = turn + (k / jets) * Math.PI * 2 + (this.random() - 0.5) * 0.8, out = spread * (0.6 + this.random() * 0.8);
+      this.fountains.push({ at: { ...at }, dir: unit(v(Math.cos(a) * out, 1, Math.sin(a) * out)), born: this.time, next: 0, seconds, speed: speed * (0.8 + this.random() * 0.4), drops, size, phase: this.random() });
+    }
+    this.hear('spurt', at, speed, 1);
+  }
+
   // A blast: every part its own piece, and meat besides.
   explode(joints, hit, dir, carry, seat, deathTick) {
     const out = (at, k = 1) => add(add(carry, unit(add(sub(at, hit), dir, 0.6)), (6 + this.random() * 7) * k), v(0, 4 + this.random() * 5, 0));
@@ -258,12 +270,14 @@ export class Gore {
     for (let s = 0; s < SUB; s++) for (const d of this.dolls) this.stepDoll(d, h, solids, half);
     for (const g of this.gibs) this.stepGib(g, dt, solids, half);
     for (const sp of this.spurts) this.stepSpurt(sp);
+    for (const f of this.fountains) this.stepFountain(f);
     for (const d of this.drops) this.stepDrop(d, dt, solids, half);
     this.drops = this.drops.filter((d) => !d.dead && this.time - d.born < 4);
     this.gibs = this.gibs.filter((g) => this.time - g.born < (g.life || GIB_SECONDS));
     this.dolls = this.dolls.filter((d) => this.time - d.born < CORPSE_SECONDS);
     this.spurts = this.spurts.filter((sp) => this.time - sp.born < SPURT_SECONDS && this.dolls.includes(sp.doll));
     this.splats = this.splats.filter((p) => this.time - p.born < SPLAT_SECONDS);
+    this.fountains = this.fountains.filter((f) => this.time - f.born < f.seconds);
   }
 
   stepDoll(d, h, solids, half) {
@@ -317,7 +331,7 @@ export class Gore {
     if (g.resting) return;
     g.vel.y -= G * dt;
     const speed = len(g.vel), dist = speed * dt;
-    const hit = dist > 1e-5 ? surfaceHit(g.at, unit(g.vel), dist, solids, 0, half, null, this.slab) : null;
+    const hit = dist > 1e-5 ? this.hit(g.at, unit(g.vel), dist, solids, half) : null;
     if (hit) {
       g.at = add(g.at, unit(g.vel), Math.max(0, hit.t - 0.02));
       const n = hit.normal, d = dot(g.vel, n);
@@ -336,6 +350,23 @@ export class Gore {
       g.trail = 0;
       this.drop(g.at, add(g.vel, v((this.random() - 0.5) * 0.6, 0, (this.random() - 0.5) * 0.6), 0.2), 0.6);
     }
+  }
+
+  // What a piece or a drop meets on its way: what world.mjs surfaceHit finds, and round a roof the street far below (🏙️ until 2026-12-03 a fall's gore went on down through it).
+  hit(at, dir, dist, solids, half) {
+    const hit = surfaceHit(at, dir, dist, solids, 0, half, null, this.slab);
+    if (!this.slab || dir.y >= 0 || at.y < -TOWER_DROP) return hit;
+    const t = (-TOWER_DROP - at.y) / dir.y;
+    return t <= dist && (!hit || t < hit.t) ? { t, normal: v(0, 1, 0) } : hit;
+  }
+
+  stepFountain(f) {
+    const age = this.time - f.born, strength = Math.max(0, 1 - age / f.seconds);
+    // (Quick beats, about five a second: a jet that throbs, harder at first.)
+    if (((age * 5 + f.phase) % 1) > 0.5 || this.time < f.next) return;
+    f.next = this.time + 0.03;
+    for (let k = 0; k < f.drops; k++)
+      this.drop(f.at, add(v((this.random() - 0.5) * 1.2, (this.random() - 0.5) * 1.2, (this.random() - 0.5) * 1.2), f.dir, f.speed * (0.45 + 0.55 * strength) * (0.8 + this.random() * 0.4)), f.size);
   }
 
   stepSpurt(sp) {
@@ -358,7 +389,7 @@ export class Gore {
     d.vel.y -= 22 * dt;
     d.vel = v(d.vel.x * (1 - 0.6 * dt), d.vel.y, d.vel.z * (1 - 0.6 * dt)); // (air: BloodSpurt's mAirResistance)
     const speed = len(d.vel), dist = speed * dt;
-    const hit = dist > 1e-5 ? surfaceHit(d.at, unit(d.vel), dist, solids, 0, half, null, this.slab) : null;
+    const hit = dist > 1e-5 ? this.hit(d.at, unit(d.vel), dist, solids, half) : null;
     if (hit) {
       d.dead = true;
       this.hear('patter', d.at, speed, d.size);

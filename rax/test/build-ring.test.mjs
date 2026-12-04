@@ -128,19 +128,19 @@ test('the join code is a corner badge that a phone can read', () => {
   assert.ok(hudLayout(1024, 600, cells, 1).qrSize <= 600 * 0.3);
 });
 
-test('compact HUD codes use the smallest whole grid module and keep two white modules on every side', () => {
+test('compact HUD codes use the smallest whole grid module and keep one white module on every side', () => {
   const cells = joinCode('https://rax.ac/');
   for (const [css, dpr, pitch] of [[1, 1, 3], [1, 2, 2], [1.83, 2, 1], [3, 1, 1], [0.5, 2, 3]]) {
     const metrics = compactQr(cells, css, dpr);
     assert.equal(metrics.module, pitch);
-    assert.equal(metrics.size, (cells.length + 4) * pitch);
+    assert.equal(metrics.size, (cells.length + 2) * pitch);
     const boxes = [];
     drawQr((...args) => boxes.push(args), cells, 0, metrics.size, metrics);
     const [, , , w, h, white] = boxes.shift();
     assert.deepEqual([w, h, white], [metrics.size, metrics.size, 0xffffff]);
     for (const [x, y, , width, height] of boxes) {
-      assert.ok(x >= 2 * pitch && y >= 2 * pitch);
-      assert.ok(x + width <= w - 2 * pitch && y + height <= h - 2 * pitch);
+      assert.ok(x >= pitch && y >= pitch);
+      assert.ok(x + width <= w - pitch && y + height <= h - pitch);
     }
   }
 });

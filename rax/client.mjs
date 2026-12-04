@@ -19,7 +19,7 @@ import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where 
 import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -732,6 +732,8 @@ function hungHere() {
 }
 let slabFor = null, slabKept = NO_BOXES;
 const platformSlab = () => (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
+// 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
+const streetStop = (p) => p && p.alive !== false && p.y < FALL_Y ? { ...p, y: FALL_Y, vy: 0 } : p;
 function fixedBoxes() {
   if (scheme()?.ledges) return scheme().ledges;
   // 🧱 A platform's block (world.mjs slabOf), as the server has it: the room's one solid.
@@ -5101,7 +5103,7 @@ function applyPrediction() {
     }
   }
   pending = result.pending;
-  player = predictsMovement(data.phase) ? result.player : { ...own };
+  player = predictsMovement(data.phase) ? streetStop(result.player) : { ...own };
   presentation.correct(player, (changedLife && !held?.walk) || resetPrediction);
   resetPrediction = false;
   // 👀 A body set down where it was left looks where it was looking (the eye is this page's own; the server's word on facing is for a body it has put somewhere new).
@@ -6029,7 +6031,7 @@ function step(now, xr) {
       const before = player;
       const worldTick = snapshot.tick + pending.length;
       const obstacles = solids(), fixed = fixedBoxes();
-      player = move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined);
+      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined));
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
       const speed = Math.hypot(player.vx, player.vz);

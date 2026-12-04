@@ -2500,10 +2500,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }) });
         if (streetMarks.length > 16) streetMarks.shift();
+        // 💥 (2026-12-03, @jeffrey: "a cooler fall death gib … more spurty / explosive"): a blast's flash and fire on the street, meat thrown up and out hard off the street, and jets of blood that throb for a second and a half. An FF1 gets fewer of each.
+        const street = { x: e.at.x, y: -TOWER_DROP + 0.15, z: e.at.z }, cheap = !!ff1Player;
+        if (effects.length >= 24) effects.shift();
+        effects.push({ at: street, born: performance.now(), size: 1.4 });
+        burstColor(street.x, street.y + 0.3, street.z, cheap ? 8 : 24, flameChips);
+        gore.firework(street, { dir: { x: 0, y: 1, z: 0 }, count: cheap ? 6 : 16, blood: cheap ? 20 : 60, speed: 13, parts: ['meat'], seat: e.seat, sound: 0 });
+        gore.fountain(street, { jets: cheap ? 2 : 6, drops: cheap ? 1 : 2, size: 1.8, speed: 14, seconds: 1.5 });
       }
       // 🩸 The body comes down as a ragdoll or comes apart (gore.mjs), from how it last stood.
       const was = e.zombie ? null : lastPose.get(e.seat), fresh = was && performance.now() - was.at < 1500; // (a zombie shares a seat's colour, not its pose)
-      gore.gib(e, fresh ? was : { x: e.at.x, base: e.at.y - 0.9, z: e.at.z, yaw: 0, pitch: 0 });
+      // (A fall's pieces go up off the street, not on down into it at the speed it hit: its burst points up and the fall's speed is left out.)
+      const body = fresh ? (e.fell ? { ...was, vy: 0 } : was) : { x: e.at.x, base: e.at.y - 0.9, z: e.at.z, yaw: 0, pitch: 0 };
+      gore.gib(e.fell ? { ...e, dir: { x: 0, y: 1, z: 0 } } : e, body);
       // (Meat thrown out round it, that falls and lands: gore.mjs firework. A blast's body is already all pieces. Until 2026-11-28 a puff of squares that curled upward.)
       if (e.kind !== 'blast') gore.firework({ x: e.at.x, y: e.at.y + 0.3, z: e.at.z }, { dir: e.dir, count: 5, blood: 0, speed: 5, parts: ['meat'], seat: e.seat, sound: 0 });
     }
@@ -5158,7 +5167,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const e = effects[i],
         age = (now - e.born) / 180;
       if (age > 1) effects.splice(i, 1);
-      else draw(blast, e.at.x, e.at.y, e.at.z, 0, 0, 0.2 + age * 1.5);
+      else draw(blast, e.at.x, e.at.y, e.at.z, 0, 0, (0.2 + age * 1.5) * (e.size || 1));
     }
     filmActors = null;
     const completedTrick = trickResult(trickNotice, trickConfirmed, seat, now);
