@@ -147,7 +147,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32 }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -183,13 +183,19 @@ fn air(at: vec2f, within: bool) -> f32 {
   let distance = .5 / max(g * g, .00001);
   return (1. - exp2(-max(distance - 25., 0.) / 160.)) * step(masked(at, within), .5) * u.mist;
 }
-fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
+// 🎥 glide: how the eye's own travel moves what is here, for each unit of nearness (the fragment's, from u.slide).
+fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   var c = look(at, within);
   var n = 1.;
-  let turn = u.blur * select(1., 1. / max(u.fovea, .0001), within);
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
   let depth = nearness(at, within);
-  let travel = length(turn / max(px, vec2f(.00001)));
+  // 🎥 The smear is the turn and the travel both, each thing by its own distance (2026-12-03, @jeffrey: "especially in 3rd person id say motion blur is less convincing"): a far thing moves on the screen by the turn alone, a near one by the travel too, so a camera swung round the body (u.pivot metres off) leaves the body still and streaks what is past it. What stands at the body's distance goes with it (the body, and a run's own motion, are carried), and what is nearer than a metre or so is the hands, carried with the eye, so they are not smeared by the turn either. The whole is held to u.reach pixels of the screen, however far in the lens is.
+  let carried = 1. - smoothstep(1., 1.6, depth);
+  let held = select(1., smoothstep(.1, .4, abs(1. - depth * u.pivot)), u.pivot > 0.);
+  var turn = (u.blur + glide * depth) * carried * held * select(1., 1. / max(u.fovea, .0001), within);
+  let stroke = length(turn / max(px, vec2f(.00001)));
+  if (stroke > u.reach) { turn *= u.reach / stroke; }
+  let travel = min(stroke, u.reach);
   let off = max(0., abs(depth - u.focus) - .1);
   // 🌫️ (Far off, whatever the focus, the air softens a thing by up to a pixel and a half: in 1/z everything past the focus lies together, so the focus alone left the far world as hard as the near.)
   // (The cleared sky, and what is past the stored root's reach (the moon, the stars), is neither softened nor coloured itself: so it is not spread over what stands before it, a thing's own edge is softened into the sky from the thing's side, and the moon keeps its white.)
@@ -227,6 +233,11 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32) -> vec3f {
       }
       var w = 1. - select(0., .65 * t, travel > .35);
       if (share > 0. && aperture > .4) { w *= max(1. - share, air(sampleAt, useMiddle)); }
+      // 🎥 (A trail across the body, nearer than what streaks behind it, does not take the body's colour: the background streaks, the body keeps its edge.)
+      if (u.pivot > 0. && travel > .35 && u.qualityLevel < 2.) {
+        let there = nearness(sampleAt, useMiddle);
+        if (there > depth * 1.15 && abs(1. - there * u.pivot) < .4) { w *= .1; }
+      }
       c += look(sampleAt, useMiddle) * w;
       n += w;
     }
@@ -354,11 +365,42 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     detail = smoothstep(0., 3., min(edge.x, edge.y)) * masked(sharpAt, true);
     within = within && detail > 0.;
   }
-  let light = select(lit(picture, farAt), lit(middle, sharpAt), within);
+  // 📻 The radio's waves in the world (2026-12-03, @jeffrey: "chromatic abberation / distortion … by the radio waves … in the world like surface bubbling"): while the link is late (u.radio.x) or uneven (u.radio.y) the world is seen as through boiling glass. Each pixel is read from a little way off, by a field of slow swells some eighteen of the screen's pixels across, each surface boiling on its own beat (the phase is its distance), so the edges between near and far shimmer apart; an uneven link boils faster. Measured in the screen's pixels (u.unit), so the lens closed on a thing does not swell it. Never a screen in the world, and never the HUD (drawn after, straight).
+  var bend = vec2f(0.);
+  let storm = clamp(u.radio.x * .8 + u.radio.y, 0., 1.);
+  if (storm > .02) {
+    let here = select(farAt, sharpAt, within);
+    if (masked(here, within) < .5) {
+      let cell = in.position.xy / (u.unit * 18.);
+      let clock = u.time * (1.1 + 2.4 * u.radio.y);
+      let phase = sqrt(nearness(here, within)) * 11.;
+      bend = vec2f(sin(cell.y * 1.7 + clock * 2.3 + phase + 1.3 * sin(cell.x * 1.1 - clock)),
+        cos(cell.x * 1.9 - clock * 1.9 + phase + 1.3 * sin(cell.y * 1.3 + clock * .7))) * storm * 2.5 * u.unit;
+    }
+  }
+  let farBent = farAt + bend * farWidth;
+  let sharpBent = sharpAt + bend * farWidth / max(u.fovea, .0001);
+  let light = select(lit(picture, farBent), lit(middle, sharpBent), within);
   // (One screen pixel in the measure of whichever picture this pixel is read from.)
   let px0 = fwidth(farAt) * select(1., 1. / max(u.fovea, .0001), within);
-  var rgb = soft(select(farAt, sharpAt, within), px0, within, length(in.at));
-  if (within && detail < 1.) { rgb = mix(soft(farAt, farWidth, false, length(in.at)), rgb, detail); }
+  // 🎥 What the eye's travel this frame (u.slide: right, up and ahead, in metres) does to a thing here one metre off: the sideways part moves it against the travel, the ahead part out from the middle. Not on the weakest card.
+  let glide = select(vec2f(0.), vec2f((flat.x * u.slide.z - u.slide.x) * u.sx, (u.slide.y - flat.y * u.slide.z) * u.sy) * .5 * u.wide, u.qualityLevel < 2.5);
+  var rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), glide);
+  if (within && detail < 1.) { rgb = mix(soft(farBent, farWidth, false, length(in.at), glide), rgb, detail); }
+  // 🌈 Red and blue apart. A wide lens's own (u.chroma, in the screen's pixels at the corners): nothing in the middle half, so the middle and what is read there stay sharp, growing out to the corners. And the radio's: along the boil, and a little sideways, more the worse the link. Read from the colours as drawn, so the shading and the grade still fall on them.
+  var split = vec2f(0.);
+  let rim = length(in.at);
+  if (u.chroma > 0. && u.qualityLevel < 2. && rim > .55) { split = vec2f(in.at.x, -in.at.y) * u.chroma * u.unit * smoothstep(.55, 1.45, rim); }
+  if (storm > .02 && u.qualityLevel < 3.) { split += bend * .6 + vec2f(1.4 * storm * u.unit, 0.); }
+  if (dot(split, split) > .0625) {
+    let p = select(farBent, sharpBent, within);
+    if (masked(p, within) < .5) {
+      let d = split * px0;
+      let raw = look(p, within);
+      rgb.r += look(p + d, within).r - raw.r;
+      rgb.b += look(p - d, within).b - raw.b;
+    }
+  }
   if (u.glaze > 0.) {
     // 📺 The screens and the world, glazed apart (glazed() and graded() below).
     let at = select(farAt, sharpAt, within);
@@ -420,8 +462,8 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let beat = floor(u.time * 10.);
     let grain = hash(pixel + vec2f(29., 13.) * beat);
     let row = hash(vec2f(floor(pixel.y / 2.), beat));
-    let amber = .065 * u.radio.x * step(.978 - .025 * u.radio.x, row);
-    let blue = .095 * u.radio.y * step(.999 - .025 * u.radio.y, grain);
+    let amber = .035 * u.radio.x * step(.978 - .025 * u.radio.x, row);
+    let blue = .05 * u.radio.y * step(.999 - .025 * u.radio.y, grain);
     rgb = mix(rgb, vec3f(.96, .64, .29), amber);
     rgb = mix(rgb, vec3f(.38, .79, .96), blue);
   }
@@ -559,7 +601,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
-    this.uniform = device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = device.createBuffer({ size: 192, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, solidPipe, markPipe]) => {
@@ -670,7 +712,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         if (textured) device.queue.writeBuffer(this.uvBuffer, to * 48, scene.uvs, from * 12, count * 12);
       });
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
-    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0]));
+    device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
+      l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0]));
     const m = lens && metal?.layer >= 0 ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer]));

@@ -1978,6 +1978,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const FOVEA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('fovea') ? Math.max(0, Math.min(0.9, Number(q.get('fovea')) || 0)) : 0.5; })();
   // 🎞️ Film grain over the world (lens-host.mjs), not the HUD (2026-12-03, @jeffrey: "smoother, less pixelated … and more roughed up"): how strong at its strongest, in the middle greys. An FF1 has it lighter, its picture being drawn smaller and stretched to the TV; a headset none. ?grain=0 turns it off.
   const GRAIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('grain') ? Math.max(0, Math.min(0.2, Number(q.get('grain')) || 0)) : 0.04; })();
+  // 🌈 How far a wide lens parts red from blue at the picture's corners, in the screen's pixels (2026-12-03, @jeffrey: "and lens effects"): nothing in the middle half. ?chroma=0 takes it away.
+  const CHROMA = 1.1;
   let cost = 0; // milliseconds a frame's drawing takes on this machine, eased
   let plain = 0;
   const quality = new FrameQuality();
@@ -2222,6 +2224,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let brokeAt = 0; // 💥 when this body came apart: its crosshair comes apart with it
   // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
   let camAt = 0, camDt = 0, camFrom = null, bobPhase = 0, bobAmount = 0, bobUp = 0, bobSide = 0, swayYaw = 0, swayPitch = 0, bobCalm = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
+  let smearEye = null; // 🎥 where the eye was last frame (the lens smears by how far it has gone, as well as turned)
   const displayedGuns = new Map();
   let aimMeet = 20; // (how far along the body's sightline the third-person camera looks, eased)
   let aimReach = 0; // (how far from the middle the crosshair's corners went last frame: what is written round it stands clear of them)
@@ -2541,7 +2544,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const volumeFloats = new Float32Array(Math.max(VOLUME_TRIANGLES, SLAB_TRIANGLES) * 18); // one box's solid at a time
   const SOLIDS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('volumes');
   // (?lens=0.3, ?planet=0: for looking at what each bend does to the picture.)
-  const TRY = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new Map(); const n = (k) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null); return { lens: n('lens'), planet: n('planet'), smear: n('smear') }; })();
+  const TRY = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new Map(); const n = (k) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null); return { lens: n('lens'), planet: n('planet'), smear: n('smear'), radio: n('radio'), chroma: n('chroma') }; })();
   const MOON_SHADE = [0.9, 0.91, 0.95]; // how dark the moon's shadows are, beside the sun's (shadow.mjs shadeFor)
   const SUN_AT = typeof location !== 'undefined' && new URLSearchParams(location.search).has('sun') ? Number(new URLSearchParams(location.search).get('sun')) : null; // (?sun=0.42: a fixed time of day to light by)
   let shadowReach = 45, reachCut = 0; // metres from the eye a box still casts now (SHADOW_SIGHT at the most), and the frame it was last drawn in
@@ -3837,26 +3840,39 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const inPlay = !!me && !camera && orbit <= 0;
     const tracking = inPlay && !asleep && !xr && wristK < .01;
     const f = projector.forward, right = projector.right, up = projector.up;
-    let smear = null;
+    let smear = null, slide = null;
+    // 🔎 (2026-12-03, @jeffrey: "we should consider our zoom level in our post processing alot": the lens closed on a thing, a small turn sweeps many pixels, so the most a smear may run is held in the screen's pixels and shortened as the lens closes; the colour split and the radio's boil are measured in the screen's pixels too, a little finer as it closes.)
+    const smearMost = 18 / Math.sqrt(zoom);
     if (tracking && lastForward && camDt > 0 && camDt < .1) {
       const dotLast = axis => lastForward[0] * axis[0] + lastForward[1] * axis[1] + lastForward[2] * axis[2];
-      const ahead = dotLast(f);
+      const ahead = dotLast(f), shutter = Math.min(1, 1 / (75 * camDt));
       if (ahead > .94) {
-        const scale = .5 * projector.stretch * Math.min(1, 1 / (75 * camDt)) / ahead;
+        const scale = .5 * projector.stretch * shutter / ahead;
         const x = dotLast(right) * projector.sx * scale, y = -dotLast(up) * projector.sy * scale;
         const pixels = Math.hypot(x * layoutWidth, y * layoutHeight) / projector.stretch; // (grid pixels, however fine the buffer is)
         if (pixels > .35) {
-          const cap = Math.min(1, 18 / pixels);
+          const cap = Math.min(1, smearMost / pixels);
           smear = [x * cap, y * cap];
         }
       }
+      // 🎥 And how far the eye went, along its own right, up and ahead (the lens moves each pixel by it over its distance: lens-host.mjs soft). Swung round the body in third person, this is most of what moves. A step of more than two metres is a new place, not a move.
+      if (smearEye) {
+        const d = [eye.x - smearEye[0], eye.y - smearEye[1], eye.z - smearEye[2]];
+        const along = (axis) => (d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]) * shutter;
+        if (Math.hypot(...d) < 2) slide = [along(right), along(up), along(f)];
+      }
     }
     lastForward = tracking ? [f[0], f[1], f[2]] : null;
+    smearEye = tracking ? [eye.x, eye.y, eye.z] : null;
     if (TRY.smear) smear = [TRY.smear, 0]; // (?smear=0.05: a fixed smear, for looking at what the lens does with one)
+    // 🎥 In third person, how far ahead of the eye the body stands: what is that far off is carried with the camera, not smeared.
+    const pivot = tracking && third && me ? Math.max(0, (me.x - eye.x) * f[0] + (me.y - 0.5 - eye.y) * f[1] + (me.z - eye.z) * f[2]) : 0;
+    // 📻 (?radio=0.8: the link as bad as that, for looking at the world's boil; its unevenness a little less.)
+    const radioSeen = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, radio, flight: hyperspace, blur: smear, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, radio: radioSeen, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     if (!projector.card) {
       const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';

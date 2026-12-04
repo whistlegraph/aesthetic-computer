@@ -162,6 +162,8 @@ uniform float qualityLevel;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec4 screenBounds, glassBounds;
 uniform vec2 radio;
+uniform float pivot, reach, unit, chroma; // 🎥 the body's distance (0: the eye's own), the smear's most in pixels; 🌈 one of the screen's pixels, and the lens's colour split (lens-host.mjs)
+uniform vec3 slide; // 🎥 the eye's travel this frame: right, up, ahead
 uniform float reading;
 uniform vec4 ring; // ✏️ the line round a ringed shape: its colour, and how much of it (0: none)
 uniform vec3 shade, haze;
@@ -187,12 +189,17 @@ float air(vec2 p, bool within) {
   float distanceToEye = .5 / max(g * g, .00001);
   return (1. - exp2(-max(distanceToEye - 25., 0.) / 160.)) * step(masked(p, within), .5) * mist;
 }
-vec3 soft(vec2 p, vec2 px, bool within, float rim) {
+vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   vec3 c = look(p, within);
   float n = 1.;
-  vec2 turn = blur * (within ? 1. / max(fovea, .0001) : 1.);
   float depth = nearness(p, within);
-  float travel = length(turn / max(px, vec2(.00001)));
+  // 🎥 The turn and the travel, each thing by its own distance; the body and the hands carried (2026-12-03: lens-host.mjs soft).
+  float carried = 1. - smoothstep(1., 1.6, depth);
+  float held = pivot > 0. ? smoothstep(.1, .4, abs(1. - depth * pivot)) : 1.;
+  vec2 turn = (blur + glide * depth) * carried * held * (within ? 1. / max(fovea, .0001) : 1.);
+  float stroke = length(turn / max(px, vec2(.00001)));
+  if (stroke > reach) turn *= reach / stroke;
+  float travel = min(stroke, reach);
   float off = max(0., abs(depth - focus) - .1);
   float fog = air(p, within) * step(1e-6, depth);
   float blurred = fog * 1.5;
@@ -227,6 +234,10 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim) {
       }
       float w = travel > .35 ? 1. - .65 * t : 1.;
       if (share > 0. && aperture > .4) { w *= max(1. - share, air(sampleAt, useMiddle)); }
+      if (pivot > 0. && travel > .35 && qualityLevel < 2.) {
+        float there = nearness(sampleAt, useMiddle);
+        if (there > depth * 1.15 && abs(1. - there * pivot) < .4) w *= .1;
+      }
       c += look(sampleAt, useMiddle) * w;
       n += w;
     }
@@ -337,10 +348,41 @@ void main() {
     detail = smoothstep(0., 3., min(edge.x, edge.y)) * masked(sharpAt, true);
     within = within && detail > 0.;
   }
-  float light = lit(within, within ? sharpAt : farAt);
+  // 📻 The radio's waves in the world, as through boiling glass (2026-12-03: lens-host.mjs, line for line).
+  vec2 bend = vec2(0.);
+  float storm = clamp(radio.x * .8 + radio.y, 0., 1.);
+  if (storm > .02) {
+    vec2 here = within ? sharpAt : farAt;
+    if (masked(here, within) < .5) {
+      vec2 cell = pos / (unit * 18.);
+      float clock = time * (1.1 + 2.4 * radio.y);
+      float phase = sqrt(nearness(here, within)) * 11.;
+      bend = vec2(sin(cell.y * 1.7 + clock * 2.3 + phase + 1.3 * sin(cell.x * 1.1 - clock)),
+        cos(cell.x * 1.9 - clock * 1.9 + phase + 1.3 * sin(cell.y * 1.3 + clock * .7))) * storm * 2.5 * unit;
+    }
+  }
+  vec2 farBent = farAt + bend * farWidth;
+  vec2 sharpBent = sharpAt + bend * farWidth / max(fovea, .0001);
+  float light = lit(within, within ? sharpBent : farBent);
   // (Taken outside the branches: a slope asked for inside one is not promised to be right.)
-  vec3 rgb = soft(within ? sharpAt : farAt, farWidth * (within ? 1. / max(fovea, .0001) : 1.), within, length(at));
-  if (within && detail < 1.) rgb = mix(soft(farAt, farWidth, false, length(at)), rgb, detail);
+  vec2 px0 = farWidth * (within ? 1. / max(fovea, .0001) : 1.);
+  vec2 glide = qualityLevel < 2.5 ? vec2((straight.x * slide.z - slide.x) * sx, (slide.y - straight.y * slide.z) * sy) * .5 * wide : vec2(0.);
+  vec3 rgb = soft(within ? sharpBent : farBent, px0, within, length(at), glide);
+  if (within && detail < 1.) rgb = mix(soft(farBent, farWidth, false, length(at), glide), rgb, detail);
+  // 🌈 Red and blue apart: the wide lens's own toward the corners, and the radio's (lens-host.mjs).
+  vec2 split = vec2(0.);
+  float rim = length(at);
+  if (chroma > 0. && qualityLevel < 2. && rim > .55) split = vec2(at.x, -at.y) * chroma * unit * smoothstep(.55, 1.45, rim);
+  if (storm > .02 && qualityLevel < 3.) split += bend * .6 + vec2(1.4 * storm * unit, 0.);
+  if (dot(split, split) > .0625) {
+    vec2 p = within ? sharpBent : farBent;
+    if (masked(p, within) < .5) {
+      vec2 d = split * px0;
+      vec3 raw = look(p, within);
+      rgb.r += look(p + d, within).r - raw.r;
+      rgb.b += look(p - d, within).b - raw.b;
+    }
+  }
   if (glaze > 0.) {
     // 📺 The screens and the world, glazed apart.
     vec2 p = within ? sharpAt : farAt;
@@ -399,8 +441,8 @@ void main() {
     float beat = floor(time * 10.);
     float grain = hash(pixel + vec2(29., 13.) * beat);
     float row = hash(vec2(floor(pixel.y / 2.), beat));
-    float amber = .065 * radio.x * step(.978 - .025 * radio.x, row);
-    float blue = .095 * radio.y * step(.999 - .025 * radio.y, grain);
+    float amber = .035 * radio.x * step(.978 - .025 * radio.x, row);
+    float blue = .05 * radio.y * step(.999 - .025 * radio.y, grain);
     rgb = mix(rgb, vec3(.96, .64, .29), amber);
     rgb = mix(rgb, vec3(.38, .79, .96), blue);
   }
@@ -449,7 +491,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -664,6 +706,8 @@ export class LensScene3DGL {
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
     gl.uniform2f(u.radio, l.radio?.delay || 0, l.radio?.uneven || 0);
+    gl.uniform1f(u.pivot, l.pivot || 0); gl.uniform1f(u.reach, l.reach > 0 ? l.reach * this.canvas.width : 1e4); gl.uniform1f(u.unit, (l.unit || 1 / 320) * this.canvas.width);
+    gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);
