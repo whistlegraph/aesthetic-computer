@@ -5236,7 +5236,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             for (let k = 0; k < 3; k++) { to[k] += (read[k] - to[k]) * up; pole[k] += (low[k] - pole[k]) * up; }
           }
           // 🙌 Out of its own eye, a body's empty hands are held up where it sees them: low at the left and the right of the picture, the elbows down and out, riding its step a little (2026-11-29, @jeffrey: "if no gun is held then hands still appear … on left and right of screen … in fps pov"). They go where the eye looks, as a held thing does. The left one gives way to the wrist as that comes up.
-          let ready = 0;
+          let ready = 0, restingForearm = null;
           if (!whole && !far && i === seat && !flail && !wall && !xr && me && me.alive !== false) {
             // 🖥️ (In at a screen they go down out of the picture, as the gun does, and come back up as the eye leaves it: 2026-11-30, @jeffrey: the arm was drawn over the screen.)
             rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((docked ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (docked ? 14 : 7));
@@ -5259,12 +5259,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const halfW = WRIST.w * projector.sx * w / (4 * depth);
               const halfH = WRIST.h * projector.sy * h / (4 * depth);
               const cx = Math.min(w * .30, hud.safeX + halfW + 3 * hud.unit);
-              const cy = Math.max(halfH + hud.safeY, Math.min(h * .53, profileTop - halfH - 12 * hud.unit));
+              const cy = Math.max(halfH + hud.safeY, Math.min(h * .70, profileTop - halfH - 4 * hud.unit));
               const across = (2 * cx / w - 1) * depth / projector.sx;
               const above = (1 - 2 * cy / h) * depth / projector.sy;
               const face = eyeV.map((v, k) => v + fw[k] * depth + rt[k] * across + uv[k] * (above + step * .3));
-              const look = face.map((v, k) => v - eyeV[k]), ll = Math.hypot(...look), fore = [0, 1, 2].map((k) => rt[k] * 0.9 + fw[k] * 0.35 + uv[k] * 0.05), fl = Math.hypot(...fore);
-              const hold = face.map((v, k) => v + (look[k] / ll) * WRIST.proud + (fore[k] / fl) * WRIST.back), bent = [-rt[0] - fw[0] * 0.3, -0.15, -rt[2] - fw[2] * 0.3];
+              const look = face.map((v, k) => v - eyeV[k]), ll = Math.hypot(...look);
+              const fore = rt.map((v, k) => v * .72 + fw[k] * .60 - uv[k] * .35);
+              const fl = Math.hypot(...fore);
+              restingForearm = fore.map(v => v / fl);
+              const hold = face.map((v, k) => v + (look[k] / ll) * WRIST.proud + restingForearm[k] * WRIST.back), bent = [-rt[0] - fw[0] * 0.3, -0.15, -rt[2] - fw[2] * 0.3];
               for (let k = 0; k < 3; k++) { to[k] += (hold[k] - to[k]) * wristHold; pole[k] += (bent[k] - pole[k]) * wristHold; }
             }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
@@ -5282,13 +5285,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
             for (let k = 0; k < 3; k++) to[k] += (grasp[k] - to[k]) * grip.reach;
           }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
-          // Looking steeply up puts the view's watch beyond the resting shoulder's reach.
-          // Carry the solved forearm to its grip point, keeping the band and hand together.
-          if (side === -1 && !far && i === seat && wristHold && !(p.balloonGrip > 0)) {
+          // Bring the solved arm toward the resting grip with its fingertips pointing forward and down.
+          if (restingForearm && wristHold && !(p.balloonGrip > 0)) {
             for (let k = 0; k < 3; k++) {
               const lift = (to[k] - wrist[k]) * wristHold;
-              elbow[k] += lift;
               wrist[k] += lift;
+              elbow[k] += lift;
+              elbow[k] += (wrist[k] - restingForearm[k] * ARM[1] - elbow[k]) * wristHold;
             }
           }
           const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;

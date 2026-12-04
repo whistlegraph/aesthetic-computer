@@ -38,6 +38,7 @@ try {
       return {glass: hud.wornWrist.glass, grid: hud.grid, profile: hud.hudRegions.filter(r => ['handle', 'portrait'].includes(r.id))};
     });
     assert(placement.profile.length);
+    assert(placement.glass.y > placement.grid.height / 2, 'resting watch clears the crosshair');
     assert(placement.glass.w > placement.grid.width * .12);
     assert(placement.glass.x + placement.glass.w / 2 < placement.grid.width * .36);
     for (const r of placement.profile) assert(placement.glass.y + placement.glass.h < r.y, 'watch sits above the identity HUD ' + JSON.stringify(placement));
