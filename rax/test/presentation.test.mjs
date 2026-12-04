@@ -318,3 +318,13 @@ test('a second player joining and leaving preserves the first player’s fractio
   assert.equal(predictsMovement('countdown'), false);
   assert.equal(predictsMovement('finished'), false);
 });
+
+test('a winding-up enemy immediately occupies its authoritative contact point and stays there through a packet gap', () => {
+  const h = new HeadPresentation();
+  h.receive([['h', 0, 1, 0, 0]], 1, 0);
+  h.receive([['h', .16, 1, 0, 0]], 2, 18);
+  h.receive([['h', .3, 1, 0, 0, 'head', 0, 1, 0]], 3, 40);
+  assert.equal(h.sample(40)[0][1], .3);
+  assert.equal(h.sample(180)[0][1], .3);
+  assert.equal(h.sample(180)[0][8], 0);
+});

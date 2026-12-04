@@ -634,7 +634,8 @@ function beyondAt(b, now) {
   turn -= Math.round(turn / 360) * 360;
   return { ...b, x: f.x + (b.x - f.x) * k, y: f.y + (b.y - f.y) * k, z: f.z + (b.z - f.z) * k, yaw: f.yaw + turn * k, pitch: f.pitch + (b.pitch - f.pitch) * k, from: null };
 }
-const askWeather = () => fetch(new URL('./weather', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((w) => { if (w) { weather = w; sunTimes(w.rise, w.set); } }).catch(() => {});
+let filmWeather = false; // 🎬 a film that sets the sky itself (film/stage.mjs `weather`) is not overruled by the real one
+const askWeather = () => filmWeather ? undefined : fetch(new URL('./weather', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((w) => { if (w) { weather = w; sunTimes(w.rise, w.set); } }).catch(() => {});
 void askWeather();
 setInterval(askWeather, 5 * 60 * 1000);
 function plazaFrom() {
@@ -650,6 +651,7 @@ let film = null;
 if (query.has('film'))
   void import('./film/stage.mjs').then((m) => {
     film = m.stage({ canvas, travel: (to, riding) => travel(to, true, null, riding || null),
+      weather: (w) => { filmWeather = true; weather = { rain: 0, snow: 0, cloud: 0, wind: 0, gust: 0, from: 270, rise: 0.25, set: 0.75, ...weather, ...w, at: Date.now() }; sunTimes(weather.rise, weather.set); },
       world: () => ({ room, members, players: filmPlayers, connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
   }).catch(() => {});
 let filmPlayers = [], filmRide = null;
@@ -1296,7 +1298,7 @@ function headTones(heads) {
       const rate = kind === 'gnat' ? 18 : kind === 'anvil' ? 3 : kind === 'brass-molar' ? [2, 5, 11][stage] || 2 : 2;
       const base = (kind === 'gnat' ? 200 : kind === 'bishop' ? 150 : 70) + (n * 11 % 35);
       const pulse = red ? t => munchEnvelope(jawPhase(t, n)) : t => (1 + Math.sin(t * rate)) / 2;
-      voice = { kind, stage, wave: kind === 'bishop' ? 'triangle' : 'sawtooth',
+      voice = ENEMIES[kind]?.voice ? { kind, stage, ...ENEMIES[kind].voice } : { kind, stage, wave: kind === 'bishop' ? 'triangle' : 'sawtooth',
         frequency: t => base + (red ? 260 : base * 0.35) * pulse(t),
         gain: t => 0.45 + (red ? 2.1 : 0.9) * pulse(t) };
       headVoices.set(id, voice);
@@ -1527,13 +1529,13 @@ function droneGunFocus(object) {
 }
 // Namespaced separately from player builds. Positions follow the latest room snapshot.
 const aimTargets = new Map();
-function updateAimTargets(now, simNow) {
+function updateAimTargets(now, simNow, shownHeads) {
   aimTargets.clear();
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
-  for (const [id, x, y, z, , kind, stage] of snapshot?.heads || []) {
-    const at = { x, y, z };
+  for (const [id, x, y, z, , kind, stage] of shownHeads) {
+    const at = { x, y, z, ...creatures.motion(id) };
     add('head:' + id, kind || 'head', at, actorBox(at, headRadius(kind, stage)));
   }
   // 🤖 The lab's bays (world.mjs LAB_BAYS), from in the lab: locked on to, they say whose they are and, to its builders, how to build there.
@@ -2866,6 +2868,9 @@ function connect(adopt = null) {
       if (event.type === 'shot' && event.seat === seat) ownShotAt = performance.now(); // 🔥 (when this body's gun last went off, by the room: its cooling starts there)
       if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, beam: event.beam, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
       if (event.type === 'shot') sfx.shot(event.arp, !!event.scatter, event.seat !== seat ? event.at : null, event.seat === seat ? shotDynamics() : null, !!event.beam);
+      if (event.type === 'bitewarn' && event.seat === seat) {
+        sfx.voice(420, 0.11, { place: event.at, type: 'triangle', slide: 1.8, volume: 0.085 });
+      }
       if (event.type === 'poke') sfx.poke();
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
@@ -5569,7 +5574,8 @@ function step(now, xr) {
   moveTargetCursor(elapsed);
   if (screenPress) pointScreen('draw');
   const yawBefore = yaw, pitchBefore = pitch;
-  updateAimTargets(now, simNow);
+  const renderedHeads = creatures.sample(simNow);
+  updateAimTargets(now, simNow, renderedHeads);
   const shotActors = gunHeld ? [...aimTargets.values()] : [];
   const sight = freeSight();
   cursorAim = !!sight;
@@ -5913,7 +5919,7 @@ function step(now, xr) {
     }
     jumpQueued = useQueued = dropQueued = bikeQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
-    if (c.use && sightTarget) c.sight = sightTarget;
+    if (c.use && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
     pending.push(c);
     if (carrying) {
@@ -5999,7 +6005,7 @@ function step(now, xr) {
   // snapshots land unevenly, and snapping to each one made motion stutter.
   const tick = playback.sample(simNow);
   const worldTime = tick / HZ;
-  const shownHeads = creatures.sample(simNow);
+  const shownHeads = renderedHeads;
   focusObject = null;
   // 🚁 Someone looking on aims too (their drone's eye): to scan what stands there and lock on to it.
   const aimer = player || (seat < 0 && !held && snapshot && sheetOpen ? freecam : null), hand = seat >= 0 ? seat : -2;
@@ -6349,7 +6355,7 @@ function step(now, xr) {
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
   view.render({
-    towerMap: room === STAGE && seat >= 0 && sheetOpen && !xr && !film && (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? { players: shownPlayers, heads: shownHeads, items: snapshot.items } : null,
+    towerMap: room === STAGE && seat >= 0 && sheetOpen && !xr && !film && (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? { players: shownPlayers, heads: shownHeads, items: snapshot.items, half: half() } : null,
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,
@@ -6448,7 +6454,7 @@ function step(now, xr) {
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
     debugHold, densityHeld: gamepad.densityHeld,
-    gunLock: sightTarget || (lockOn?.aimTarget && seat >= 0 ? aimTargets.get(lockOn.id) : null),
+    gunLock: (lockOn?.aimTarget && seat >= 0 ? aimTargets.get(lockOn.id) : null) || sightTarget,
     deaths: deathCount,
     arrival: arrivalShown(performance.now()),
     realPlace: realPlaceHere(),

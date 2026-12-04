@@ -49,7 +49,7 @@ import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from 
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
-import { paintTowerMap, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { towerMapSlice, drawTowerMap, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { glide } from './dock.mjs';
@@ -1962,7 +1962,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const frameChart = createFrameChart();
   let idleWarning = null;
-  let mapCanvas = null;
+  let mapDescription = null;
   let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
@@ -2006,6 +2006,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     tri(left, right, tip, color == null ? 0xa89893 : tint(color, .65));
     quad([-0.036, -0.017, 0], [-0.021, -0.01, -0.006], [0.021, -0.01, -0.006], [0.036, -0.017, 0], color == null ? 0xb59294 : tint(color, .7));
     tri([-0.036, -0.017, 0], [0, -0.026, -0.007], [0.036, -0.017, 0], color == null ? 0xcca6a3 : tint(color, .79));
+  });
+  const biteWarning = model(({ box }) => {
+    const amber = 0xffbc28;
+    box(0, 0.13, 0, 0.12, 0.31, 0.12, amber, amber, amber);
+    box(0, -0.15, 0, 0.12, 0.10, 0.12, amber, amber, amber);
   });
   const enemyArrivalMesh = model(({ box }) => {
     for (let i = 0; i < 8; i++) {
@@ -2900,7 +2905,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
       if (formed < 1) fd(enemyArrivalMesh, hx, hy, hz, formed * 2.2, 0, 2 - formed);
       const own = kind ? enemyBody(kind, stage || 0) : null, n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
-      if (own) fd(sourceFrame(own, worldTime).vertices, hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed);
+      if (own) fd(sourceFrame(own, worldTime).vertices, hx, hy - (ENEMIES[kind].centerY || 0) * formed, hz, (hyaw * Math.PI) / 180, 0, formed);
       else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
     }
     for (const g of live.parts || []) {
@@ -3255,19 +3260,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       idleWarning.hidden = false;
     } else if (idleWarning) idleWarning.hidden = true;
-    const sharedMap = seats ? (!secondPlayer && seats.find(s => s?.towerMap)?.towerMap) : towerMap;
-    const showMap = sharedMap && !bare && !document.hidden && !(ff1Player && !secondPlayer && document.documentElement.classList.contains('rax-second-alone'));
-    if (showMap) {
-      if (!mapCanvas) {
-        mapCanvas = document.createElement('canvas');
-        mapCanvas.dataset.raxMap = '';
-        mapCanvas.width = mapCanvas.height = 320;
-        mapCanvas.setAttribute('role', 'img');
-        document.body.append(mapCanvas);
-      }
-      mapCanvas.hidden = false;
-      paintTowerMap(mapCanvas, sharedMap, half, seatColor);
-    } else if (!showMap && mapCanvas) mapCanvas.hidden = true;
+    const sharedMap = seats ? seats.find(s => s?.towerMap)?.towerMap : towerMap;
+    let mapSlice = null;
+    const paneActive = !ff1Player || !tvWindow().raxLocalSlots?.length || tvWindow().raxLocalSlots.includes(side);
+    if (sharedMap && paneActive && (seats || !bare) && !xr && !document.hidden) {
+      const display = tvWindow(), outer = secondPlayer ? window.frameElement : canvas;
+      const pane = seats ? outer.getBoundingClientRect() : { left: 0, top: 0, width: canvas.clientWidth, height: canvas.clientHeight };
+      const screenW = seats ? display.innerWidth : pane.width, screenH = seats ? display.innerHeight : pane.height;
+      const top = ff1Player ? (display.raxStatusHeight || 0) + 4 : Math.max(4, screenH * 0.025);
+      mapSlice = towerMapSlice(screenW, screenH, pane, layoutWidth, layoutHeight, top);
+    }
+    const describeMap = mapSlice && (!seats || side === tvWindow().raxLocalSlots[0]);
+    const description = describeMap ? `North-up tower map, ${sharedMap.players.filter(p => p?.alive).length} players, ${sharedMap.heads.length} enemies, ${sharedMap.items.filter(it => it.kind === 'shoot' && !it.away).length} guns` : null;
+    if (mapDescription !== description) {
+      mapDescription = description;
+      if (description) canvas.setAttribute('aria-description', description);
+      else canvas.removeAttribute('aria-description');
+    }
     const primaryHud = !seats || side === tvWindow().raxLocalSlots.find(id => seats[id]?.visible);
     const roomHud = !seats || side === tvWindow().raxLocalSlots.find(id => seats[id]?.room === roomKey);
 
@@ -3288,6 +3297,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare && scheme ? 'spectator' : null; // (🛸 a drone is drawn in the frame at the foot, where your picture would be; its mark in the corner is for a game's own screen, which has no frame)
     // 📐 One safe zone for every edge (hud.mjs SAFE_ZONE): what stands in the right corners is as far in from the edge as what stands in the left ones. The right's were four pixels in whatever the screen, and sat on the edge of a large one.
     const hudPack = createPack(layoutWidth, layoutHeight, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
+    if (mapSlice) hudPack.claim('tower-map', mapSlice.bounds);
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
     const second = Math.floor(Date.now() / 1000);
@@ -3511,7 +3521,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const gun = items?.find(it => it.holder === seat && it.kind === 'shoot');
         if (gun && shotPose) {
           const muzzle = muzzleAt(shotPose, heldMuzzle);
-          flightDirection = shotDirection(shotPose, direction(shotPose.yaw, shotPose.pitch), muzzle, shotHeads, gunLock);
+          flightDirection = shotDirection(shotPose, direction(shotPose.yaw, shotPose.pitch), muzzle, shotHeads, gunLock, gun.rail ? Infinity : undefined);
           shotTarget = shotContact(muzzle, flightDirection, { objects: solidObjects, time: worldTime,
             half, open: shotOpen, slab: shotSlab, actors: shotActors, players, seat });
         } else if (!boomOrbit) shotTarget = along(origin, dir, sight);
@@ -4504,7 +4514,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     };
     section(3);
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
-    for (const [id, hx, hy, hz, hyaw, kind, stage, age] of heads) {
+    for (const [id, hx, hy, hz, hyaw, kind, stage, age, biteSeat] of heads) {
+      if (biteSeat != null) {
+        const radius = ENEMIES[kind]?.stages?.[stage]?.r || ENEMIES[kind]?.r || ENEMIES.head.r;
+        draw(biteWarning, hx, hy + radius + 0.36, hz, 0, 0, 1, 0, false);
+      }
       const formed = age == null ? 1 : Math.min(1, 0.15 + age * 2.3);
       if (formed < 1) draw(enemyArrivalMesh, hx, hy, hz, formed * 2.2, 0, 2 - formed);
       // 🦷 One with a body of its own is that body, turned the way it goes; while nothing can hurt it (a stage of it has just broken) it shows every other tenth of a second.
@@ -4512,7 +4526,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (own) {
         if (!(boss?.guarded && Math.floor(now / 100) % 2)) {
           const frame = sourceFrame(own, worldTime);
-          drawActor(filmSource(own, worldTime, frame.vertices), hx, hy, hz, (hyaw * Math.PI) / 180, 0, formed, 0, frame.boxes);
+          drawActor(filmSource(own, worldTime, frame.vertices), hx, hy - (ENEMIES[kind].centerY || 0) * formed, hz, (hyaw * Math.PI) / 180, 0, formed, 0, frame.boxes);
         }
         continue;
       }
@@ -5506,6 +5520,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           }
         }
+        if (globalThis.raxBareTags) tags.length = 0; // 🎬 a film that wants no names over anyone (film/stage.mjs `tags`)
         if (orbit <= 0.5) for (const t of tags) {
           if (!t.pop) continue;
           const point = visibleTag(t);
@@ -5571,6 +5586,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // ordinary faces are mirrored, as in the presence layer.
     const flip = (worldRect) => (x, y, z, w, h, color) =>
       worldRect(-x - w, y, z, w, h, color);
+    if (mapSlice) {
+      const mesh = model(({ rect }) => drawTowerMap(mapSlice, sharedMap, sharedMap.half, seatColor, markerFace,
+        (x, y, w, h, color, z) => rect(W / 2 - x - w, H / 2 - y - h, z, w, h, color)));
+      projector.overlay(mesh, W, H);
+    }
     const shadowed = (text, line, x, y, unit, color) => {
       text(line, x + unit, y - unit, 0.000002, unit, INK);
       text(line, x, y, 0, unit, color);
@@ -6002,7 +6022,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (statusCanvas.width !== width) statusCanvas.width = width;
       if (statusCanvas.height !== height) statusCanvas.height = height;
       statusCanvas.style.height = (height / scale) + 'px';
-      document.documentElement.style.setProperty('--rax-bar-height', (height / scale) + 'px');
+      window.raxStatusHeight = height / scale;
       const ctx = statusCanvas.getContext('2d');
       ctx.clearRect(0, 0, width, height);
       ctx.shadowColor = '#111520'; ctx.shadowOffsetX = ctx.shadowOffsetY = 1;

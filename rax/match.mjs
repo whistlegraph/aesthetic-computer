@@ -22,10 +22,10 @@ import {
 import { command } from './net.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
-import { ENEMIES, STAGE_GUARD, bossFor, waveOf } from './enemies.mjs';
+import { ENEMIES, STAGE_GUARD, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { BIKE, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
-import { PICKUP, BITE, biteReach, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
+import { ROUND_SPEED, PICKUP, biteY, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
 // Input from a real network arrives late and in bursts. A batch carries the
 // newest commands again so a dropped message costs nothing; the queue holds
@@ -41,7 +41,7 @@ const clipOf = (it) => (it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.aut
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 export const STAINS = 240; // 🩸 the most stains and marks a floor keeps
 // 👹 A flying head: its size, its speed (and the fastest a late wave flies), how near it must come to bite, how far outside the room it comes from, the seconds between two of a wave and between waves, how many the first wave has less one, and how long a bitten body lies before it stands again.
-export const HEAD = { r: ENEMIES.head.r, speed: 3.2, fastest: 7, bite: BITE.least, from: 14, gap: 0.9, rest: 4, first: 1, down: 5, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
+export const HEAD = { r: ENEMIES.head.r, speed: 3.2, fastest: 7, bite: biteReach({}), from: 14, gap: 0.9, rest: 4, first: 1, down: 5, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
 export const INPUT_BATCH = 12, INPUT_QUEUE = HORIZON, INPUT_GRACE = HORIZON, INPUT_SLACK = 3;
 // 🩸 Where on a body a round struck (gore.mjs takes it apart there): the
 // head, an arm or leg by side, or the torso. Heights from the feet, as the
@@ -373,7 +373,7 @@ export class Match {
       if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
       const h = muzzleAt(p, it.muzzle); // (out of the barrel's end, where the model shows its hole)
       // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
-      const g = sightDirection(c.sight, h) || (c.lock && this.lockAim(c.lock, p, f, h)) || this.aimFrom(p, f, h);
+      const g = (c.lock && this.lockAim(c.lock, p, f, h, it.rail ? Infinity : ROUND_SPEED)) || sightDirection(c.sight, h) || this.aimFrom(p, f, h);
       if (it.rail) {
         const end = this.railShot(h, g, p.seat);
         this.emit('shot', { seat: p.seat, at: h, beam: end });
@@ -389,7 +389,7 @@ export class Match {
           const yaw = Math.atan2(g.x, g.z) + (this.random() * 2 - 1) * SCATTER_SPREAD, pitch = Math.asin(Math.max(-1, Math.min(1, g.y))) + (this.random() * 2 - 1) * SCATTER_SPREAD * 0.7;
           d = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
         }
-        this.bullets.push({ ...h, vx: d.x * 32, vy: d.y * 32, vz: d.z * 32, owner: p.seat, born: this.tick,
+        this.bullets.push({ ...h, vx: d.x * ROUND_SPEED, vy: d.y * ROUND_SPEED, vz: d.z * ROUND_SPEED, owner: p.seat, born: this.tick,
           safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally });
       }
       while (this.bullets.length > 36) this.bullets.shift();
@@ -423,7 +423,7 @@ export class Match {
   }
 
   // The way from the barrel's end `h` to the head the eye at `p`, looking along `f`, has in its crosshair; with no head there, `f` as it always was (level with the aim, from the hand: what the room's other shooting is tuned to).
-  lockAim(lock, eye, facing, muzzle) {
+  lockAim(lock, eye, facing, muzzle, speed) {
     const [kind, id] = lock.split(':');
     let target;
     if (kind === 'head') target = this.heads.find(p => String(p.id) === id);
@@ -436,7 +436,7 @@ export class Match {
       const zombie = this.zombies.find(p => String(p.id) === id);
       if (zombie) target = { ...zombie, y: (zombie.box.yMax + zombie.box.yMin)/2 };
     }
-    return lockDirection(target, eye, facing, muzzle);
+    return lockDirection(target, eye, facing, muzzle, speed);
   }
   aimFrom(p, f, h) {
     return gunAim(p, f, h, this.heads);
@@ -1232,7 +1232,8 @@ export class Match {
     for (const h of this.heads) {
       // Heads close the distance faster outside the arena.
       R = h.r || HEAD.r;
-      const speed = (h.boss ? h.speed : cruise * (h.pace || 1)) * (Math.max(Math.abs(h.x), Math.abs(h.z)) > this.half + 6 ? 3 : 1);
+      let speed = (h.boss ? h.speed : cruise * (h.pace || 1)) * (Math.max(Math.abs(h.x), Math.abs(h.z)) > this.half + 6 ? 3 : 1);
+      if (h.bite) continue; // hold the position shown during the windup
       let to = null, near = Infinity;
       for (const p of bodies) { if (!p.alive) continue; const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z); if (d < near) { near = d; to = p; } }
       if (!to) break;
@@ -1240,6 +1241,8 @@ export class Match {
       // 🧭 Where it makes for, by its law (enemies.mjs): the body itself (seek); a place over the body's head until it is over it, then down (drift); a ring round the body, and every six seconds in at it for a second and a half (orbit).
       let ax = dx, ay = dy, az = dz;
       if (h.move === 'drift' && Math.hypot(dx, dz) > 2.2) ay = dy + 3.4;
+      else if (h.move === 'swoop') ay += kiteStroke(this.tick / HZ) * Math.min(5, Math.hypot(dx, dz) * 0.7);
+      else if (h.move === 'pulse') speed *= 0.7 + bellStrike(this.tick / HZ);
       else if (h.move === 'weave') { const w = Math.sin(this.tick / HZ * 5 + (h.x + h.z)) * 0.9, n = Math.hypot(dx, dz) || 1; ax = dx + (-dz / n) * w * Math.min(4, d); az = dz + (dx / n) * w * Math.min(4, d); } // (across its own way and back, less as it closes)
       else if (h.move === 'orbit' && (this.tick % (HZ * 6)) > HZ * 1.5) { const a = (this.tick / HZ) * 0.9; ax = dx + Math.sin(a) * 8; az = dz + Math.cos(a) * 8; ay = dy + 3.5; }
       // (Going round something: it makes for the edge it chose until it is there, or for a few seconds.)
@@ -1287,16 +1290,6 @@ export class Match {
         if (best) { h.round = { x: best.x, y: best.y, z: best.z, then: best.then, until: this.tick + Math.round(HZ * 6) }; h.rounded.push({ s, until: this.tick + HZ * 12 }); }
       }
       h.yaw = (Math.atan2(h.vx, h.vz) * 180) / Math.PI;
-      if (near < biteReach(h) && to.alive) {
-        const dir = { x: dx / d, y: dy / d, z: dz / d };
-        this.hit(to, -1, 100, dir, 6, null);
-        if (!to.alive) {
-          to.gibbed = true;
-          this.stain(to.x, to.z, 1.4, dir);
-          this.emit('gib', { seat: to.seat, attacker: -1, kind: 'head', zone: 'head', at: { x: to.x, y: to.y - 0.8, z: to.z }, hit: { x: h.x, y: h.y, z: h.z }, dir });
-        }
-        if (!h.boss) h.done = true;
-      }
     }
     // 🎱 Heads do not pass through one another: two that meet are put apart and each takes the other's push along the line between them, so a pack jostles and spreads instead of flying as one.
     for (let a = 0; a < this.heads.length; a++)
@@ -1317,6 +1310,45 @@ export class Match {
           if (closing > HEAD.knock) { const at = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 }; knock(p, at, { x: -nx, y: -ny, z: -nz }); knock(q, at, { x: nx, y: ny, z: nz }); }
         }
       }
+    // Damage is decided after walls and other heads have displaced the enemy.
+    // A dodged bite cannot transfer to a teammate without a fresh warning.
+    let scenery;
+    for (const h of this.heads) {
+      if (h.burst) continue;
+      const reach = biteReach(h);
+      const distance = p => Math.hypot(p.x - h.x, biteY(p) - h.y, p.z - h.z);
+      let to = null, near = reach;
+      for (const p of bodies) {
+        if (!p.alive || (h.bite && (h.bite.seat !== p.seat || h.bite.life !== p.life))) continue;
+        const d = distance(p);
+        if (d <= near) { near = d; to = p; }
+      }
+      if (!to) { h.bite = null; continue; }
+      const d = near || 1, dir = { x: (to.x - h.x) / d, y: (biteY(to) - h.y) / d, z: (to.z - h.z) / d };
+      scenery ||= [...solids, ...objectBoxes(this.objects, this.tick / HZ)];
+      const blocked = scenery.some(box => {
+        const t = rayBox(h, dir, box, near);
+        return t < near && (!box.round || onSlab(box, h.x + dir.x * t, h.z + dir.z * t));
+      });
+      if (blocked) { h.bite = null; continue; }
+      if (!h.bite) {
+        const link = this.seats[to.seat]?.link;
+        const ticks = Math.ceil(biteWindupMs(link?.rtt, link?.jitter) * HZ / 1000);
+        h.bite = { seat: to.seat, life: to.life, until: this.tick + ticks };
+        h.vx = h.vy = h.vz = 0;
+        this.emit('bitewarn', { seat: to.seat, at: { x: h.x, y: h.y, z: h.z } });
+        continue;
+      }
+      if (this.tick < h.bite.until) continue;
+      h.bite = null;
+      this.hit(to, -1, 100, dir, 6, null);
+      if (!to.alive) {
+        to.gibbed = true;
+        this.stain(to.x, to.z, 1.4, dir);
+        this.emit('gib', { seat: to.seat, attacker: -1, kind: 'head', zone: 'head', at: { x: to.x, y: to.y - 0.8, z: to.z }, hit: { x: h.x, y: h.y, z: h.z }, dir });
+      }
+      if (!h.boss) h.done = true;
+    }
     if (!bodies.some(p => p.alive)) this.resetWaves();
     else if (this.heads.some(h => h.burst || h.done)) this.heads = this.heads.filter(h => !h.burst && !h.done);
   }
@@ -1495,7 +1527,7 @@ export class Match {
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
       ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1, ...(b.rider >= 0 && b.from && this.tick - b.lidAt < 60 ? b.from.map((v) => Math.round(v * 100) / 100) : [])]) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are.
-      ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...(this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max, guard }) => ({ kind, stage, hp, max, guarded: this.tick < (guard || 0) }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || this.openingWaveAt !== null || this.hasHeldGun(), waveCount: this.openingWaveAt === null ? 0 : Math.max(0, Math.ceil((this.openingWaveAt - this.tick) / HZ)) } : {}),
+      ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...(h.bite ? [h.kind || 'head', h.stage || 0, 1, h.bite.seat] : this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max, guard }) => ({ kind, stage, hp, max, guarded: this.tick < (guard || 0) }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || this.openingWaveAt !== null || this.hasHeldGun(), waveCount: this.openingWaveAt === null ? 0 : Math.max(0, Math.ceil((this.openingWaveAt - this.tick) / HZ)) } : {}),
       // 🩸 (All the stains, every two seconds and whenever one was just made: the events carry them as they happen, this is for whoever was not here.)
       ...((this.stains.length && this.tick % 120 === 0 || this.stainsNew) ? { stains: (this.stainsNew = false, this.stains) } : {}),
       acks: this.seats.map((s) => s?.ack || 0),

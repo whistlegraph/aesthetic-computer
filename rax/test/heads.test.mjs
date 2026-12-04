@@ -346,14 +346,14 @@ test('a teammate surviving a bite keeps the wave until the last player falls', (
   const wave = m.wave, owed = m.headsOwed;
   const bite = (h, p) => Object.assign(h, { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0 });
   bite(m.heads[0], m.seats[seat].player);
-  m.step();
+  for (let k = 0; k < HZ && m.seats[seat].player.alive; k++) m.step();
   assert.equal(m.seats[seat].player.alive, false);
   assert.equal(m.seats[other].player.alive, true);
   assert.equal(m.wave, wave);
   assert.equal(m.headsOwed, owed);
   while (!m.heads.length) m.step();
   bite(m.heads[0], m.seats[other].player);
-  m.step();
+  for (let k = 0; k < HZ && m.seats[other].player.alive; k++) m.step();
   assert.equal(m.wave, 0);
 });
 
@@ -375,4 +375,40 @@ test('respawn seats the survivor and movement releases the seated pose', () => {
   m.input(seat, [{seq:1, fwd:1, right:0, yaw:0, pitch:0, buttons:0}]);
   m.step();
   assert.ok(!m.seats[seat].player.sitting);
+});
+
+test('a bite warns the target, holds at contact through network delay, and a last-tick dodge cancels it', () => {
+  const { m, seat } = stage();
+  firstHead(m);
+  const p = m.seats[seat].player, h = m.heads[0];
+  m.seats[seat].link = { rtt: 145, jitter: 20 };
+  m.heads = [h]; m.headsOwed = 0;
+  Object.assign(h, { x: p.x, y: p.y - 0.11, z: p.z + .5, vx: 0, vy: 0, vz: 0 });
+  m.step();
+  const deadline = h.bite.until, z = h.z;
+  assert.equal(deadline - m.tick, Math.ceil(.35 * HZ));
+  assert.equal(m.snapshot().heads[0][8], seat);
+  assert.ok(m.events.some(e => e.type === 'bitewarn' && e.seat === seat));
+  while (m.tick < deadline - 1) m.step();
+  assert.equal(p.alive, true);
+  assert.equal(h.z, z);
+  m.seats[seat].player.x += 1.5;
+  m.step();
+  assert.equal(m.seats[seat].player.alive, true);
+  assert.equal(h.bite, null);
+  assert.equal(m.snapshot().heads[0][8], undefined);
+});
+
+test('a head displaced from contact this tick cannot bite across a wall', () => {
+  const { m, seat } = stage();
+  firstHead(m);
+  const p = m.seats[seat].player, h = m.heads[0];
+  m.heads = [h]; m.headsOwed = 0;
+  Object.assign(h, { x: p.x, y: p.y - .11, z: p.z + .5, vx: 0, vy: 0, vz: 0 });
+  m.step();
+  assert.ok(h.bite);
+  m.setWalls([{ xMin: -2, xMax: 2, yMin: 0, yMax: 4, zMin: .21, zMax: .29 }]);
+  for (let k = 0; k < HZ; k++) m.step();
+  assert.equal(m.seats[seat].player.alive, true);
+  assert.equal(h.bite, null);
 });

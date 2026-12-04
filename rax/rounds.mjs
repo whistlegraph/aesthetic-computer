@@ -9,10 +9,10 @@
 // it at once, and when the server's round for that shot arrives it is
 // hidden behind this one, which ends when the server's does.
 import { direction, surfaceHit, reflect, rayBox, muzzleAt } from './world.mjs';
-import { shotDirection, sightDirection } from './hitboxes.mjs';
+import { ROUND_SPEED, shotDirection, sightDirection } from './hitboxes.mjs';
 import { objectBoxes } from './objects.mjs';
 
-export const ROUND_SPEED = 32; // (match.mjs useItem: f * 32)
+export { ROUND_SPEED };
 const COOLDOWN_MS = 300; // (match.mjs: ready after HZ * 0.3)
 const FREE_FLIGHT_MS = 600; // How long a round flies on with no word of it.
 const UNCLAIMED_MS = 1200; // A shot of ours the server never answered was refused.

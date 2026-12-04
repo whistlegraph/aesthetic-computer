@@ -165,7 +165,10 @@ test('rocket travel, cooldown, respawn and first-to-ten match', () => {
   assert.equal(m.seats[1].player.health, 100);
   assert.equal(m.seats[1].player.alive, true);
   m.seats[0].player.score = FRAG_LIMIT - 1;
-  shoot(m);
+  // A respawned rival is seated. Aim into its current body for the last frag.
+  const [shooter, rival] = m.seats.map(s => s?.player);
+  const pitch = Math.atan2(rival.y - 0.3 - shooter.y, Math.hypot(rival.x - shooter.x, rival.z - shooter.z)) * 180 / Math.PI;
+  shoot(m, 0, { pitch });
   while (m.phase === 'playing' && m.rockets.length) m.step();
   assert.equal(m.phase, 'finished'); assert.equal(m.winner, 0);
   for (let i = 0; i < HZ * 5; i++) m.step();

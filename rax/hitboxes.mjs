@@ -17,9 +17,15 @@ import { ENEMIES } from './enemies.mjs';
 export const PICKUP = { reach: 1.1, under: 1.2, slow: 6 };
 // 🚁 Someone looking on, to a round: this far to each side of their eye, and this far over and under it.
 export const WATCHER = { half: 0.4, tall: 0.25 };
-// 🦷 How near its middle a head must come to a body's eye to end it: a boss by its size, anything else by its size or `bite` (the plain head's), whichever is more.
-export const BITE = { boss: 0.45, own: 0.33, least: 0.75 };
-export const biteReach = (h) => (h.boss ? h.r + BITE.boss : Math.max(BITE.least, (h.r || 0) + BITE.own));
+// The player's head is 0.42 m across, centred 1.59 m above the feet
+// (view.mjs fighter head). Enemy sizes come from their own records.
+export const SKULL_RADIUS = 0.21;
+export const biteY = p => p.y - (CFG.eyeHeight - 1.59);
+export const biteReach = h => (h.r || ENEMIES.head.r) + SKULL_RADIUS;
+// Allow the warning to arrive, then a dodge to come back. Limit the network
+// allowance even when a snapshot or a heartbeat is held for several seconds.
+export const biteWindupMs = (rtt = 90, jitter = 0) =>
+  180 + Math.min(170, Math.max(0, rtt) + 2 * Math.max(0, jitter));
 
 // A box `r` to every side of a point: what a head is to a round (match.mjs stepHeads, aimFrom).
 export const cube = (p, r) => ({ xMin: p.x - r, xMax: p.x + r, yMin: p.y - r, yMax: p.y + r, zMin: p.z - r, zMax: p.z + r });
@@ -29,18 +35,30 @@ export const watcherBox = (w) => ({ xMin: w.x - WATCHER.half, xMax: w.x + WATCHE
 // the eye ray meets a head. Third-person projection uses the same convergence.
 export function gunAim(origin, forward, muzzle, heads) {
   let near = Infinity;
-  for (const head of heads) near = Math.min(near, rayBox(origin, forward, cube(head, ENEMIES.head.r), 80));
+  for (const head of heads) near = Math.min(near, rayBox(origin, forward, head.box || cube(head, head.r || headRadius(head.kind, head.stage)), 80));
   if (!(near < 80)) return forward;
   const t = near + 0.05;
   const dx = origin.x + forward.x*t - muzzle.x, dy = origin.y + forward.y*t - muzzle.y, dz = origin.z + forward.z*t - muzzle.z;
   const len = Math.hypot(dx,dy,dz);
   return len > 0.2 ? { x: dx/len, y: dy/len, z: dz/len } : forward;
 }
-export function lockDirection(target, eye, facing, muzzle) {
+export const ROUND_SPEED = 32;
+export function lockDirection(target, eye, facing, muzzle, speed = ROUND_SPEED) {
   if (!target) return null;
   const ex = target.x - eye.x, ey = target.y - eye.y, ez = target.z - eye.z;
-  if (ex * facing.x + ey * facing.y + ez * facing.z < Math.hypot(ex, ey, ez) * 0.92) return null;
-  return sightDirection(target, muzzle);
+  const distance = Math.hypot(ex, ey, ez);
+  const enemy = target.head || String(target.id).startsWith('head:');
+  const nearEnemy = enemy && distance <= 18 && Math.abs(ey) <= 4;
+  if (!nearEnemy && ex * facing.x + ey * facing.y + ez * facing.z < distance * 0.92) return null;
+  if (!enemy || !Number.isFinite(speed)) return sightDirection(target, muzzle);
+  // Solve where a straight round and a moving target meet, from the barrel.
+  const vx = target.vx || 0, vy = target.vy || 0, vz = target.vz || 0;
+  const dx = target.x - muzzle.x, dy = target.y - muzzle.y, dz = target.z - muzzle.z;
+  const a = speed * speed - vx * vx - vy * vy - vz * vz;
+  if (a <= 0 || !(vx || vy || vz)) return sightDirection(target, muzzle);
+  const dot = dx * vx + dy * vy + dz * vz;
+  const flight = Math.min(.65, (dot + Math.sqrt(dot * dot + a * (dx * dx + dy * dy + dz * dz))) / a);
+  return sightDirection({ x: target.x + flight * vx, y: target.y + flight * vy, z: target.z + flight * vz }, muzzle);
 }
 
 export function sightDirection(target, muzzle) {
@@ -50,8 +68,8 @@ export function sightDirection(target, muzzle) {
   return length > 0.1 ? { x: dx / length, y: dy / length, z: dz / length } : null;
 }
 
-export function shotDirection(eye, facing, muzzle, heads, lock) {
-  return lockDirection(lock, eye, facing, muzzle) || gunAim(eye, facing, muzzle, heads);
+export function shotDirection(eye, facing, muzzle, heads, lock, speed = ROUND_SPEED) {
+  return lockDirection(lock, eye, facing, muzzle, speed) || gunAim(eye, facing, muzzle, heads);
 }
 
 // First contact in the current room. An unobstructed ray has a vanishing

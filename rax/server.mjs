@@ -143,6 +143,7 @@ const assets = new Map([
     'ac-window', // 🪟 whole AC pages on world panels
     'solids',
     'sky',
+    'sky-dome',
     'shadow',
     'orbits', // 🪐 the planets going round (view.mjs's sky)
     'bike', 'bike-decor', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
@@ -1765,13 +1766,28 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     let windowAt = performance.now(),
       messages = 0,
       alive = true;
-    ws.on('pong', () => {
+    let pingAt = 0, link = null;
+    const probe = () => {
+      pingAt = performance.now();
+      ws.ping(String(pingAt));
+    };
+    ws.on('pong', payload => {
       alive = true;
+      if (!pingAt || payload.toString() !== String(pingAt)) return;
+      const sample = Math.max(0, performance.now() - pingAt);
+      pingAt = 0;
+      if (!link) link = { rtt: sample, jitter: 0 };
+      else {
+        link.jitter += (Math.abs(sample - link.rtt) - link.jitter) * 0.25;
+        link.rtt += (sample - link.rtt) * 0.25;
+      }
+      if (room.match.seats[member.seat]) room.match.seats[member.seat].link = link;
     });
+    probe();
     const heartbeat = setInterval(() => {
       if (!alive) return ws.terminate();
       alive = false;
-      ws.ping();
+      probe();
     }, 10000);
     ws.on('error', () => ws.terminate());
     ws.on('message', (raw) => {

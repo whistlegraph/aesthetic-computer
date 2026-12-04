@@ -184,7 +184,7 @@ export class HeadPresentation {
         this.tracks.set(row[0], track);
       } else {
         sampleHead(track, now);
-        const near = steps <= 6 && Math.hypot(track.pose[1] - row[1], track.pose[2] - row[2], track.pose[3] - row[3]) < 1.5;
+        const near = row[8] == null && track.row[8] == null && steps <= 6 && Math.hypot(track.pose[1] - row[1], track.pose[2] - row[2], track.pose[3] - row[3]) < 1.5;
         for (let i = 0; i < 4; i++) {
           const previous = track.row[i + 1], shown = track.pose[i + 1], value = row[i + 1];
           const delta = i === 3 ? headTurn(previous, value) : value - previous;
@@ -203,6 +203,10 @@ export class HeadPresentation {
       this.rows.push(track.pose);
     }
     for (const [id, track] of this.tracks) if (track.tick !== tick) this.tracks.delete(id);
+  }
+  motion(id) {
+    const v = this.tracks.get(id)?.velocity;
+    return v && { vx: v[0] * HZ, vy: v[1] * HZ, vz: v[2] * HZ };
   }
   sample(now) {
     for (const track of this.tracks.values()) sampleHead(track, now);

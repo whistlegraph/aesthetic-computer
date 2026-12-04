@@ -19,6 +19,10 @@
 export const jawPhase = (time, number) => (time + number * 0.37) * 9;
 export const munchEnvelope = phase => Math.exp(-5 * ((phase + Math.PI) % (2 * Math.PI)));
 
+const KITE_RATE = 4.2, BELL_RATE = 2.8;
+export const kiteStroke = time => Math.sin(time * KITE_RATE);
+export const bellStrike = time => ((1 + Math.sin(time * BELL_RATE)) / 2) ** 8;
+
 export const BOSS_EVERY = 3;
 export const STAGE_GUARD = 1.5; // seconds a boss cannot be hurt after a stage of it breaks
 
@@ -119,6 +123,44 @@ const ANVIL = `; Anvil Jaw
   (slab -.4 -.2 .44 -.25 -.08 .5)
   (slab -.1 -.2 .44 .1 -.08 .5)
   (slab .25 -.2 .44 .4 -.08 .5))`;
+const KITE = `; Ribbon Kite
+(ink 40 49 101)
+(slab -.08 .28 -.35 .08 .42 .28)
+(ink 240 68 152)
+(move 0 .30 0
+  (rotate z (+ .24 (* .7 (sin (* time ${KITE_RATE}))))
+    (slab .04 -.01 -.14 .67 .14 .16)
+    (slab .19 -.04 -.35 .44 .14 -.13))
+  (rotate z (- -.24 (* .7 (sin (* time ${KITE_RATE}))))
+    (slab -.67 -.01 -.14 -.04 .14 .16)
+    (slab -.44 -.04 -.35 -.19 .14 -.13)))
+(ink 255 222 94)
+(move 0 .31 0 (rotate z .785 (slab -.16 -.16 .16 .16 .16 .34)))
+(ink 40 49 101)
+(slab -.075 .30 .33 .075 .35 .36)`;
+const KITE_FACE = `; Ribbon Kite face
+(move 0 .48 0
+  (rotate z .785
+    (ink 240 68 152)
+    (slab -.31 -.31 0 .31 .31 .05)
+    (ink 255 222 94)
+    (slab -.16 -.16 .05 .16 .16 .08))
+  (ink 40 49 101)
+  (move 0 (* .025 (sin (* time ${KITE_RATE}))) 0
+    (slab -.13 -.065 .08 .13 .065 .11)))`;
+const BELL = `; Toll Bell
+(ink 111 71 47)
+(slab -.23 .64 -.23 .23 .81 .23)
+(ink 226 153 56)
+(slab -.36 .40 -.30 .36 .65 .30)
+(ink 255 195 72)
+(slab -.5 .32 -.36 .5 .42 .36)
+(ink 47 35 63)
+(slab -.48 .1 -.29 -.40 .34 .29)
+(slab .40 .1 -.29 .48 .34 .29)
+(move (* .28 (sin (* time ${BELL_RATE}))) 0 0
+  (ink 90 226 218)
+  (orb 0 .15 .16 .12 6))`;
 const BISHOP = `; Glass Bishop
 (move 0 (* .1 (sin (* time 2))) 0
   (ink 120 200 230)
@@ -138,8 +180,12 @@ export const ENEMIES = {
   head: { id: 'head', tier: 'fodder', name: 'red head', hp: 1, r: 0.42, move: 'seek', body: null, face: HEAD_FACE },
   // Fodder, the second kind: small and quick, and it does not come straight (it weaves across its way).
   gnat: { id: 'gnat', tier: 'fodder', name: 'gnat', hp: 1, r: 0.3, pace: 1.35, move: 'weave', body: GNAT },
+  kite: { id: 'kite', tier: 'fodder', name: 'Ribbon Kite', hp: 1, r: 0.42, pace: 1, move: 'swoop', body: KITE, face: KITE_FACE, centerY: 0.42,
+    voice: { wave: 'triangle', frequency: t => 370 + 105 * kiteStroke(t), gain: t => 0.53 + 0.38 * kiteStroke(t) } },
   // Tough: slow and heavy; three rounds, each of which stops in it.
   anvil: { id: 'anvil', tier: 'tough', name: 'Anvil Jaw', hp: 3, r: 0.6, pace: 0.75, move: 'drift', body: ANVIL },
+  bell: { id: 'bell', tier: 'tough', name: 'Toll Bell', hp: 3, r: 0.6, pace: 0.85, move: 'pulse', body: BELL, centerY: 0.42,
+    voice: { wave: 'sine', frequency: t => 172 + 48 * bellStrike(t), gain: t => 0.12 + 1.4 * bellStrike(t) } },
   // Elite: named, with a bar of its own at the top while it is out; eight rounds; it goes round and comes in.
   bishop: { id: 'bishop', tier: 'elite', name: 'Glass Bishop', symbol: 'skull', hp: 8, r: 0.8, pace: 1.1, move: 'orbit', body: BISHOP },
   'brass-molar': {
@@ -160,8 +206,14 @@ export function waveOf(wave, count = wave + 1, random = Math.random) {
   while (elite + tough > count / 2 && tough > 0) tough--;
   while (elite > count / 2 && elite > 0) elite--;
   const fodder = count - elite - tough, list = [];
-  for (let n = 0; n < fodder; n++) list.push(wave >= 2 && n % 2 === 1 ? 'gnat' : 'head');
-  for (let n = 0; n < tough; n++) list.splice(Math.min(list.length, 1 + Math.floor(random() * list.length)), 0, 'anvil');
+  for (let n = 0; n < fodder; n++) {
+    if (wave >= 3 && n % 4 === 2) list.push('kite');
+    else list.push(wave >= 2 && n % 2 === 1 ? 'gnat' : 'head');
+  }
+  for (let n = 0; n < tough; n++) {
+    const kind = wave >= 4 && (wave + n) % 2 === 0 ? 'bell' : 'anvil';
+    list.splice(Math.min(list.length, 1 + Math.floor(random() * list.length)), 0, kind);
+  }
   for (let n = 0; n < elite; n++) list.push('bishop');
   return list;
 }

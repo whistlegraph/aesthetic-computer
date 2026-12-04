@@ -257,6 +257,23 @@ test('chase sight and local round agree with a Match shot across the continuous 
   }
 });
 
+test('a snapped shot leads a crossing enemy from the muzzle even as the camera is still turning', () => {
+  const { m, seat } = armed();
+  const shooter = m.seats[seat], p = shooter.player;
+  Object.assign(p, { x: 0, y: 2, z: 0, yaw: 90, pitch: 0 });
+  const enemy = { id: 'crossing', head: true, x: 0, y: 2, z: 10, vx: 6, vy: 0, vz: 0, r: .32 };
+  m.heads = [enemy];
+  m.useItem(shooter, { use: true, lock: 'head:crossing', sight: { x: 20, y: 2, z: 0 } });
+  const b = m.bullets[0], flight = (enemy.z - b.z) / b.vz;
+  assert.ok(flight > 0 && flight < .65);
+  assert.ok(Math.abs(b.x + b.vx * flight - (enemy.x + enemy.vx * flight)) < .001);
+  assert.ok(Math.abs(b.y + b.vy * flight - enemy.y) < .001);
+  const muzzle = muzzleAt(p, m.held(seat).muzzle);
+  const laser = m.lockAim('head:crossing', p, direction(90, 0), muzzle, Infinity);
+  const range = (enemy.z - muzzle.z) / laser.z;
+  assert.ok(Math.abs(muzzle.x + laser.x * range - enemy.x) < .001);
+});
+
 test('an open shot uses the camera vanishing point and hides behind the camera', () => {
   const dir = direction(0, 0), camera = new Projector({});
   const contact = shotContact({ x: 1, y: 4, z: 0 }, dir, { objects: [], actors: [], players: [],

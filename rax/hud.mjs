@@ -1,3 +1,4 @@
+import { symbolSquares } from './symbols.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 
 const codes = new Map();
@@ -121,50 +122,72 @@ export function fitHudScreen(width, height, aspect, regions, gap = 2) {
   return best;
 }
 
-// A single north-up map uses the room snapshot, including both local seats.
-export function paintTowerMap(canvas, snapshot, half, seatColor) {
-  const ctx = canvas.getContext('2d'), size = 80, mid = size / 2;
-  ctx.setTransform(canvas.width / size, 0, 0, canvas.height / size, 0, 0);
-  const span = half + 10, scale = (mid - 4) / span;
-  const point = (x, z) => {
-    const keep = Math.min(1, span / (Math.hypot(x, z) || 1));
-    return [mid + x * scale * keep, mid - z * scale * keep];
+// The map is positioned once in display CSS pixels. Each camera gets the
+// intersecting rectangle in its own HUD units, including a short third pane.
+const MAP_SIDE = 96;
+export function towerMapSlice(screenW, screenH, pane, width, height, top) {
+  const size = Math.min(screenW * 0.52, screenH * 0.34);
+  const left = (screenW - size) / 2;
+  if (size <= 0 || !pane.width || !pane.height || left >= pane.left + pane.width ||
+      left + size <= pane.left || top >= pane.top + pane.height || top + size <= pane.top) return null;
+  const sx = width / pane.width, sy = height / pane.height;
+  const x = (left - pane.left) * sx, y = (top - pane.top) * sy;
+  const dx = size * sx / MAP_SIDE, dy = size * sy / MAP_SIDE;
+  const l = Math.max(0, x), t = Math.max(0, y);
+  return { x, y, dx, dy, width, height, bounds: { x: l, y: t,
+    w: Math.min(width, x + MAP_SIDE * dx) - l, h: Math.min(height, y + MAP_SIDE * dy) - t } };
+}
+
+// Raw map coordinates run east to the right and north (+z) to the top.
+// Pixel rectangles share the game's overlay mesh and its depth layers.
+export function drawTowerMap(slice, snapshot, half, seatColor, face, rect) {
+  const { x, y, dx, dy, width, height } = slice;
+  const paint = (col, row, w, h, ink, z = 0) => {
+    const l = Math.max(0, x + col * dx), r = Math.min(width, x + (col + w) * dx);
+    const t = Math.max(0, y + row * dy), b = Math.min(height, y + (row + h) * dy);
+    if (r > l && b > t) rect(l, t, r - l, b - t, ink, z);
   };
-  ctx.clearRect(0, 0, size, size);
-  ctx.beginPath();
-  ctx.arc(mid, mid, mid - 1, 0, 2 * Math.PI);
-  ctx.fillStyle = 'rgba(13,19,27,.78)';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(mid, mid, half * scale, 0, 2 * Math.PI);
-  ctx.strokeStyle = '#83919d';
-  ctx.stroke();
-  const guns = (snapshot.items || []).filter(i => i.kind === 'shoot' && !i.away);
-  ctx.fillStyle = '#ffd275';
-  for (const gun of guns) {
-    const held = gun.holder >= 0 ? snapshot.players[gun.holder] : null;
-    const [x, y] = point(held?.x ?? gun.x, held?.z ?? gun.z);
-    const dx = Math.round(x) + (held ? 4 : -2), dy = Math.round(y) - 2;
-    ctx.fillRect(dx, dy, 5, 2);
-    ctx.fillRect(dx, dy + 2, 2, 2);
+  const mid = MAP_SIDE / 2, radius = 36;
+  const point = (x, z) => {
+    const distance = Math.hypot(x, z);
+    // The playable roof gets most of the map. Incoming heads approach through the outer band.
+    const k = distance > half ? (radius + Math.min(8, (distance - half) * .8)) / distance : radius / half;
+    return [Math.round(mid + x * k), Math.round(mid - z * k)];
+  };
+  // A stepped roof rim leaves the game visible through it.
+  for (let row = -radius; row <= radius; row++) {
+    const extent = Math.sqrt(radius * radius - row * row);
+    const inner = Math.sqrt(Math.max(0, (radius - 1) ** 2 - row * row));
+    const edge = Math.round(extent), run = Math.max(1, edge - Math.round(inner) + 1);
+    paint(mid - edge, mid + row, run, 1, 0x8eb2b8, 0.000004);
+    if (edge) paint(mid + edge - run + 1, mid + row, run, 1, 0x8eb2b8, 0.000004);
   }
-  ctx.fillStyle = '#ff6769';
-  for (const [, x,, z] of snapshot.heads || []) {
-    const [px, py] = point(x, z);
-    ctx.beginPath();
-    ctx.moveTo(px, py - 2.5); ctx.lineTo(px + 2, py);
-    ctx.lineTo(px, py + 2.5); ctx.lineTo(px - 2, py);
-    ctx.fill();
+  paint(mid - 1, mid - radius - 2, 3, 2, 0xf3f8de, 0.000003);
+  for (const it of snapshot.items || []) {
+    if (it.kind !== 'shoot' || it.away) continue;
+    const held = it.holder >= 0 ? snapshot.players[it.holder] : null;
+    const [px, py] = point(held?.x ?? it.x, held?.z ?? it.z);
+    const symbol = it.rail ? 'railgun' : it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol';
+    const left = px + (held ? 4 : -4);
+    symbolSquares(symbol, 0xffcc63, (c, r, ink) => paint(left + c, py - 3 + r, 1, 1, ink, 0.000002));
   }
-  const players = snapshot.players.filter(p => p?.alive);
-  for (const p of players) {
-    const [x, y] = point(p.x, p.z);
-    ctx.save(); ctx.translate(x, y); ctx.rotate((p.yaw || 0) * Math.PI / 180);
-    ctx.fillStyle = '#' + seatColor(p.seat).toString(16).padStart(6, '0');
-    ctx.strokeStyle = '#fafafa'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, -3.7); ctx.lineTo(2.6, 2.5);
-    ctx.lineTo(-2.6, 2.5); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  for (const [, x,, z,, kind = 'head', stage = 0] of snapshot.heads || []) {
+    const [px, py] = point(x, z), pixels = face(kind, stage);
+    if (!pixels) { paint(px - 2, py - 2, 4, 4, 0xff6769, 0.000001); continue; }
+    for (let r = 0; r < 10; r++) for (let c = 0; c < 10;) {
+      const start = c++, color = pixels[r * 10 + start];
+      while (c < 10 && pixels[r * 10 + c] === color) c++;
+      if (color >= 0) paint(px - 5 + start, py - 5 + r, c - start, 1, color, 0.000001);
+    }
   }
-  const label = `Tower map, ${players.length} players, ${snapshot.heads?.length || 0} enemies, ${guns.length} guns`;
-  if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label);
+  for (const p of snapshot.players || []) {
+    if (!p?.alive) continue;
+    const [px, py] = point(p.x, p.z), yaw = (p.yaw || 0) * Math.PI / 180;
+    const ink = seatColor(p.seat);
+    paint(px - 2, py - 3, 5, 5, 0x141926);
+    paint(px - 1, py - 2, 3, 3, ink, -0.000001);
+    paint(px - 1, py - 1, 3, 1, 0xfff0cf, -0.000002);
+    paint(px - 3, py + 2, 7, 2, ink, -0.000001);
+    paint(px + Math.round(5 * Math.sin(yaw)), py - Math.round(5 * Math.cos(yaw)), 2, 2, 0xffffff, -0.000001);
+  }
 }
