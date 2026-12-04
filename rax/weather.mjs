@@ -31,3 +31,19 @@ export function read(json, now = Date.now()) {
     // 🌅 When the sun really comes up and goes down there today (sky.mjs keeps the day by them).
     rise: share(json?.daily?.sunrise?.[0], 0.25), set: share(json?.daily?.sunset?.[0], 0.75), at: now };
 }
+
+// Passing fronts use the shared world clock in seconds. A player joining
+// mid-shower sees the same intensity and wind as everyone already outside.
+export function weatherAt(base, seconds) {
+  const front = .5 + .30 * Math.sin(seconds * 2 * Math.PI / 211)
+    + .20 * Math.sin(seconds * 2 * Math.PI / 389);
+  const gust = .5 + .5 * Math.sin(seconds * 2 * Math.PI / 43);
+  const bounded = value => Math.min(1, Math.max(0, value));
+  const cloud = bounded(base.cloud * (.65 + .35 * front) + .28 * front);
+  const shower = Math.max(0, (front - .60) / .40) * cloud;
+  const wind = base.wind * (.8 + .4 * front) + 2.5 * front;
+  return { ...base, cloud, wind, gust: Math.max(wind, base.gust * (.8 + .4 * gust) + 2 * front),
+    from: (base.from + 18 * Math.sin(seconds * 2 * Math.PI / 307) + 360) % 360,
+    snow: bounded(base.snow * (.75 + .25 * front)),
+    rain: base.snow ? 0 : bounded(base.rain * (.75 + .25 * front) + .5 * shower) };
+}

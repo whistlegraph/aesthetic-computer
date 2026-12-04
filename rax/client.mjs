@@ -57,6 +57,7 @@ import { pickGoreSounds } from './gore.mjs';
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
+import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -548,7 +549,7 @@ function carScreen(rideNow) {
 // 🌧️ What falls over Los Angeles falls here: asked of the server now and
 // every five minutes (weather.mjs).
 const placeOf = (id) => { const c = cellOf(id); return c ? { x: c.i * SPAN, z: c.j * SPAN } : null; };
-let weather = null;
+let weather = null, localForecast = null, weatherSecond = -1;
 // 👀 The people in the rooms around this one (the server's `beyond`), eased
 // from where each was last drawn to where they were last heard of.
 // 🛫 The idle flyover (flyover.mjs): the tour, where on it this drone is, and when anyone last touched a control.
@@ -635,7 +636,7 @@ function beyondAt(b, now) {
   return { ...b, x: f.x + (b.x - f.x) * k, y: f.y + (b.y - f.y) * k, z: f.z + (b.z - f.z) * k, yaw: f.yaw + turn * k, pitch: f.pitch + (b.pitch - f.pitch) * k, from: null };
 }
 let filmWeather = false; // 🎬 a film that sets the sky itself (film/stage.mjs `weather`) is not overruled by the real one
-const askWeather = () => filmWeather ? undefined : fetch(new URL('./weather', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((w) => { if (w) { weather = w; sunTimes(w.rise, w.set); } }).catch(() => {});
+const askWeather = () => filmWeather ? undefined : fetch(new URL('./weather', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((w) => { if (w && !filmWeather) { localForecast = w; weatherSecond = -1; sunTimes(w.rise, w.set); } }).catch(() => {});
 void askWeather();
 setInterval(askWeather, 5 * 60 * 1000);
 function plazaFrom() {
@@ -5159,7 +5160,13 @@ function step(now, xr) {
   const padFocused = !document.hidden && (document.hasFocus() || ff1Player);
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
-  stepLifts(Date.now() + (clockOffset || 0)); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
+  const worldClock = Date.now() + (clockOffset || 0);
+  const second = Math.floor(worldClock / 1000);
+  if (!filmWeather && localForecast && second !== weatherSecond) {
+    weather = weatherAt(localForecast, second);
+    weatherSecond = second;
+  }
+  stepLifts(worldClock); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
   const connectedPads = readGamepads(padBrowser());
   updateSplit(connectedPads, room);
   const pads = playerPads(connectedPads);

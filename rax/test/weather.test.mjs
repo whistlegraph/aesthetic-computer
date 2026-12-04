@@ -1,7 +1,7 @@
 // 🌧️ Open-Meteo's answer as what the room draws.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { read, CLEAR } from '../weather.mjs';
+import { read, CLEAR, weatherAt } from '../weather.mjs';
 
 const answer = (precipitation, weather_code, snowfall = precipitation.map(() => 0)) => ({
   current: { cloud_cover: 100, wind_speed_10m: 18, wind_gusts_10m: 36, wind_direction_10m: 200 },
@@ -24,4 +24,17 @@ test('snow falls as snow, not rain, and nothing heard is a clear sky', () => {
   const w = read(answer([1, 1, 1], [73, 73, 73], [0.6, 0.4, 0]));
   assert.ok(w.snow > 0 && w.rain === 0);
   assert.deepEqual({ ...read(null, 0) }, { ...CLEAR });
+});
+
+test('a passing front is shared on join, moves smoothly, and preserves snow and daylight', () => {
+  const base = { ...CLEAR, cloud: .8, wind: 2, gust: 5, rise: .3 };
+  const minutes = Array.from({ length: 420 }, (_, s) => weatherAt(base, 1700000000 + s));
+  assert.deepEqual(minutes[180], weatherAt({ ...base }, 1700000180));
+  assert.ok(minutes.some(w => w.rain === 0) && minutes.some(w => w.rain > .15));
+  for (const [i, w] of minutes.entries()) {
+    assert.ok(w.gust >= w.wind && w.cloud <= 1 && w.rise === .3);
+    if (i) assert.ok(Math.abs(w.rain - minutes[i-1].rain) < .04);
+  }
+  assert.ok(weatherAt({ ...base, snow: .8 }, 1700000180).snow > 0);
+  assert.equal(weatherAt({ ...base, snow: .8 }, 1700000180).rain, 0);
 });
