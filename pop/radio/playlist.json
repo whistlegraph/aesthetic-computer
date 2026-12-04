@@ -1,5 +1,11 @@
 [
   {
+    "title": "zzzZWAP",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/wipppps/zzzZWAP.wav",
+    "credits": "Music by @oskie. From wipppps."
+  },
+  {
     "dj": "Rax Radio! This is Jeffrey! Turn it up for Marimbaba!",
     "delivery": "shout"
   },
@@ -15,7 +21,31 @@
     }
   },
   {
+    "title": "BLuRP",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/wipppps/BLuRP.wav",
+    "credits": "Music by @oskie. From wipppps."
+  },
+  {
+    "title": "GrRr",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/wipppps/GrRr.wav",
+    "credits": "Music by @oskie. From wipppps."
+  },
+  {
     "track": "gundrumbasic"
+  },
+  {
+    "title": "HoNK",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/wipppps/HoNK.wav",
+    "credits": "Music by @oskie. From wipppps."
+  },
+  {
+    "title": "KLOnK",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/wipppps/KLOnK.wav",
+    "credits": "Music by @oskie. From wipppps."
   },
   {
     "track": "wannadash"
@@ -25,5 +55,29 @@
     "mix": {
       "fade": 6
     }
+  },
+  {
+    "title": "PaFf",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/wipppps/PaFf_master.wav",
+    "credits": "Music by @oskie. From wipppps."
+  },
+  {
+    "title": "WHoOSh",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/wipppps/WHoOSh.wav",
+    "credits": "Music by @oskie. From wipppps."
+  },
+  {
+    "title": "Tokyo 90 BPM",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/tokyo-90bpm.m4a",
+    "credits": "Music by @oskie."
+  },
+  {
+    "title": "ARrrGh",
+    "artist": "@oskie",
+    "source": "https://assets.aesthetic.computer/oskie/wipppps/ARrrGh.wav",
+    "credits": "Music by @oskie. From wipppps."
   }
 ]

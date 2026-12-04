@@ -7,7 +7,7 @@ import { stationFeeds } from "../../system/public/aesthetic.computer/lib/station
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,13 @@ async function prepare() {
   const playlist = JSON.parse(readFileSync(process.argv[3] || here("./playlist.json"), "utf8"));
   const catalog = JSON.parse(readFileSync(here("../../system/public/pop.aesthetic.computer/releases/catalog.json"), "utf8"));
   if (!Array.isArray(playlist) || !playlist.length) throw new Error("Playlist is empty");
-  const program = playlist.map(({ track, dj, mix, delivery = "shout" }) => {
+  const program = playlist.map(({ track, dj, mix, delivery = "shout", source, title, artist, credits }) => {
+    if (source !== undefined) {
+      const url = new URL(source);
+      if (url.origin !== "https://assets.aesthetic.computer" || !title || !artist || !credits ||
+          track !== undefined || dj !== undefined) throw new Error("Invalid guest track: " + title);
+      return { title, artist, credits, url: url.href, mix };
+    }
     if (typeof dj === "string" && dj.trim() && !track) {
       if (delivery && delivery !== "shout") throw Error("Unknown DJ delivery: " + delivery);
       return { title: "Jeffrey · Station ID", dj, delivery };
@@ -52,9 +58,22 @@ async function prepare() {
       if (result.status !== 0) throw new Error("Station ID synthesis failed");
       data = readFileSync(voice);
     } else {
-      const response = await fetch(item.url, { signal: AbortSignal.timeout(60000) });
+      const response = await fetch(item.url, { signal: AbortSignal.timeout(180000) });
       if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${item.title}`);
       data = Buffer.from(await response.arrayBuffer());
+      if (!new URL(item.url).pathname.toLowerCase().endsWith(".mp3")) {
+        // Some M4A masters keep their sample table after the audio and require seeking.
+        const sourceFile = join(cache, randomUUID() + ".source");
+        try {
+          writeFileSync(sourceFile, data);
+          const encoded = spawnSync("ffmpeg", ["-v", "error", "-nostdin", "-i", sourceFile, "-vn",
+            "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "192k", "-reservoir", "0",
+            "-f", "mp3", "pipe:1"], { maxBuffer: 64 * 1024 * 1024 });
+          if (encoded.error || encoded.status !== 0)
+            throw encoded.error || new Error(`Encoding ${item.title}: ${encoded.stderr}`);
+          data = encoded.stdout;
+        } finally { rmSync(sourceFile, { force: true }); }
+      }
     }
     indexAudio(data);
     const tmp = target + "." + randomUUID();
