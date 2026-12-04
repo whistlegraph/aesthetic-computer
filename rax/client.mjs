@@ -3765,22 +3765,29 @@ document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
   if (locked()) {
     if (freeCursor) resumeKeyboard();
-    mouseTakenAt = performance.now();
+    mouseTakenAt = performance.now(); firstLockedMove = true;
     if (appHoldsMouse && !escHinted) { escHinted = true; escHintUntil = mouseTakenAt + 4000; }
+    return;
   }
+  // 🪟 A lock lost to ⌘-Tab, another tab or another window is not Escape (2026-12-03, @jeffrey: "when tabbing in and out our mouse cursor doesnt snap"). The page can still say it has focus as the lock ends (the Mac app lets go on resigning active, before WebKit tells the page), and read as Escape it went to the free cursor with Escape's flash and note, or asked for the lock again and the app froze the pointer over the app just switched to. So what the unlock meant is decided a moment later, once focus has settled: gone away, nothing, and the click that comes back takes the mouse again.
+  const at = performance.now();
+  setTimeout(() => { if (!locked() && document.hasFocus() && !document.hidden) unlocked(at); }, 100);
+});
+let firstLockedMove = false;
+function unlocked(at) {
   // ⎋ (Gone in to the wrist with the mouse held, Escape is the wrist's: wrist.mjs escapeStep. A browser ends the lock on Escape by itself and nothing can stop it, and some never hand the key over: so a lock that ends with the deck out puts the deck away, and that is all the press did. The lock is asked for again at once; where the browser will not give it back without a click, the next click takes it as any click does.)
-  if (!locked() && deckOut() && document.hasFocus()) {
+  if (deckOut()) {
     stowDeck(true); sfx.ringBack();
     if (!prompt.open && !chat.open) Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {});
     return;
   }
-  if (!locked() && performance.now() - deckStowedAt < 450 && !prompt.open && !chat.open && document.hasFocus()) { Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {}); return; }
-  if (!locked() && !freeCursor && sheetOpen && !closingAt && !typing() && !radial.open && !inHeadset && document.hasFocus()) {
+  if (at - deckStowedAt < 450 && !prompt.open && !chat.open) { Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {}); return; }
+  if (!freeCursor && sheetOpen && !closingAt && !typing() && !radial.open && !inHeadset) {
     // The browser can consume Escape itself, or deliver its keydown just after unlocking.
-    nativeUnlockAt = performance.now();
     setFreeCursor(true);
+    nativeUnlockAt = at;
   }
-});
+}
 function moveWristPointer(dx, dy, width, height) {
   const gain = trackpadActive() ? TRACKPAD_GAIN : 1;
   wristCursor = {
@@ -3810,6 +3817,8 @@ document.addEventListener('mousemove', (e) => {
   if (prompt.open) return;
   if (downed() && !deckOut()) return;
   if (performance.now() - mouseTakenAt < 120 || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+  // (And the first move after taking it, however late it comes: Chrome can put in it the cursor's whole way from where it last stood.)
+  if (firstLockedMove && (firstLockedMove = false, Math.abs(e.movementX) > 80 || Math.abs(e.movementY) > 80)) return;
   if (deckOut()) { moveWristPointer(e.movementX, e.movementY, canvas.clientWidth, canvas.clientHeight); return; }
   // 🎯 The lens closed, the mouse turns the eye as much less as the stick does (2026-11-29: it did not, so at 2.5x a mouse was two and a half times as quick as the picture). Not at a screen gone in to, where the mouse is that screen's pointer.
   const turn = lookGain(e) / (dock ? 1 : focusZoom);
@@ -5052,7 +5061,7 @@ addEventListener('wheel', (e) => {
 canvas.addEventListener('touchstart', (e) => { e.preventDefault(); if (!typing()) canvas.focus({ preventScroll: true }); }, { passive: false });
 for (const type of ['selectstart', 'dragstart', 'gesturestart'])
   document.addEventListener(type, (e) => e.preventDefault());
-window.addEventListener('blur', () => { stalls.begin(performance.now(), false); releaseInput(); liftPieceKeys(); });
+window.addEventListener('blur', () => { stalls.begin(performance.now(), false); releaseInput(); liftPieceKeys(); if (freeCursor) touch.reset(); }); // (a mouse held down on the free cursor, its look or its run, is let go: its release lands in the other app)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stalls.begin(performance.now(), false);
   notepatScreen.visibility();
