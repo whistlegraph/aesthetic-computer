@@ -4974,7 +4974,13 @@ window.addEventListener('ac:caption', ({ detail }) => {
   const text = typeof detail?.text === 'string' ? detail.text.trim() : '';
   if (text) micCaption = { text, until: performance.now() + 6500 };
 });
+// The optional FF1 mixer talks to loopback. Opening its streams can trigger a
+// browser permission dialog, so start them only on a configured installation.
+let ff1Mixer = false;
 if (ff1Player && !secondPlayer) {
+  try { ff1Mixer = localStorage.getItem('rax:ff1-mixer') === '1'; } catch {}
+}
+if (ff1Mixer) {
   // Identical Xbox pads expose the same browser ID. Match their live buttons
   // before assigning a Linux battery reading to a browser slot.
   const bindings = new Map();

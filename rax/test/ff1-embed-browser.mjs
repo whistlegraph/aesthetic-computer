@@ -32,6 +32,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem('ac:fps-hud', '1');
+    localStorage.setItem('rax:ff1-mixer', '1');
     window.EventSource = class extends EventTarget {
       constructor(url) {
         super();
@@ -79,6 +80,8 @@ try {
   await reopened.waitForFunction(name => window.rax?.state().you?.name === name, first.drone);
   assert.deepEqual(await ff1(), [first]);
   const tv = await browser.newPage();
+  const mixerRequests = [];
+  tv.on('request', req => { if (new URL(req.url()).port === '18789') mixerRequests.push(req.url()); });
   await tv.addInitScript(() => {
     window.testPads = [];
     Object.defineProperty(navigator, 'getGamepads', {value: () => window.testPads});
@@ -94,6 +97,7 @@ try {
   await tv.waitForFunction(statusIncludes, 'on another pad to join');
   await tv.evaluate(() => window.testPads.length = 0);
   await tv.waitForFunction(statusIncludes, 'No pad detected');
+  assert.deepEqual(mixerRequests, []);
   await tv.close();
   assert.deepEqual(errors, []);
   console.log('Cross-origin Rax connects and draws with gamepads blocked.');
