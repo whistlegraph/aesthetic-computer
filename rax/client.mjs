@@ -1742,17 +1742,17 @@ function padTargetDistance(id) {
   return distance;
 }
 // (🚁 With no enemy about, a drone looking on: RB locks on to it from a body as well, 2026-12-03, @jeffrey: "can rb also lock on drones … as a person".)
-function nearestEnemy() {
+function nearestEnemy(drones = false) {
   let best = null, nearest = Infinity, drone = null, droneNear = Infinity;
   for (const t of aimTargets.values()) {
     const enemy = /^(head|bot|zombie):/.test(t.id);
-    if (!enemy && !t.id.startsWith('eye:')) continue;
-    const d = padTargetDistance(t.id);
+    if (!enemy && !(drones && t.id.startsWith('eye:'))) continue;
+    const d = enemy ? lockScore(t.id, padTargetDistance(t.id)) : padTargetDistance(t.id);
     if (d === null) continue;
     if (enemy && d < nearest) { best = t; nearest = d; }
     if (!enemy && d < droneNear) { drone = t; droneNear = d; }
   }
-  return best || drone;
+  return best || drone; // (a drone only when asked by hand and no enemy is about)
 }
 function pressLock() {
   if (dock) comeOut();
@@ -1850,14 +1850,30 @@ function autoLockDistance(id) {
   if (Math.abs(elevation) > 65 && Math.abs(elevation - pitch) > 25) return null;
   return Math.hypot(horizontal, dy);
 }
+// 🎯 Which enemy the lock goes to (2026-12-03, @jeffrey: "always auto swap to enemy closest to player or last enemy killed … in an intelligent algorithm"):
+// metres away, plus a little for every degree the view would have to turn to face it, less a few for one near where the last locked enemy fell, so the lock
+// works through a pack instead of whipping across the roof. A drone is never auto-locked ("dont autolock switch to drone EVER").
+const ENEMY = /^(head|bot|zombie):/;
+let lockFell = null; // { x, z, at }: where the enemy last locked on went down
+function lockScore(id, d) {
+  if (d == null || !Number.isFinite(d) || !ENEMY.test(id)) return d;
+  const from = seat < 0 ? freecam : player, p = spotOf(id);
+  if (!from || !p) return d;
+  const turn = Math.abs((((Math.atan2(p.x - from.x, p.z - from.z) * 180) / Math.PI - yaw + 540) % 360) - 180);
+  const near = lockFell && performance.now() - lockFell.at < 5000 && Math.hypot(p.x - lockFell.x, p.z - lockFell.z) < 6;
+  return d + turn * 0.04 - (near ? 3 : 0);
+}
+const lockScoreOf = (id) => lockScore(id, autoLockDistance(id));
 function nearestSelectable() {
-  let best = null;
+  let best = null, enemy = null;
   for (const id of selectables()) {
-    if (faceOf(id)) continue;
-    const d = autoLockDistance(id);
-    if (d != null && Number.isFinite(d) && (!best || d < best.d)) best = { id, d };
+    if (faceOf(id) || id.startsWith('eye:')) continue;
+    const d = lockScoreOf(id);
+    if (d == null || !Number.isFinite(d)) continue;
+    if (ENEMY.test(id)) { if (!enemy || d < enemy.d) enemy = { id, d }; }
+    else if (!best || d < best.d) best = { id, d };
   }
-  return best;
+  return enemy || best; // (enemies about, nothing else is chosen)
 }
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
 function cycleLock(dir, keyboard = false) {
@@ -5412,7 +5428,7 @@ function step(now, xr) {
   if (seat >= 0 && player?.alive && canLock) {
     if (gamepad.focus) { combatHoldAt = now; combatHeld = false; }
     if (gamepad.focusHeld && combatHoldAt !== null && now - combatHoldAt >= 180 && !dock) {
-      const target = nearestEnemy();
+      const target = nearestEnemy(true);
       if (target && lockOn?.id !== target.id) {
         selectTarget(target.id, false, true);
         const dx = target.x-player.x, dy = target.y-player.y, dz = target.z-player.z;
@@ -6135,11 +6151,20 @@ function step(now, xr) {
         if (i >= 0 && i < 18 && j >= 0 && j < 18 && inside(i) && inside(j)) floorAim = { i, j };
       }
     }
+    if (lockOn && ENEMY.test(lockOn.id)) {
+      const t = aimTargets.get(lockOn.id);
+      if (t) lockOn.lastSpot = { x: t.x, z: t.z };
+      else if (lockOn.lastSpot && !lockOn.fell) {
+        lockOn.fell = true; lockFell = { ...lockOn.lastSpot, at: performance.now() }; capsHeldUntil = 0;
+        // (Locked on by hand, the lock goes on to the next enemy all the same, or lets go.)
+        if (!autoLocking() && seat >= 0 && player?.alive) { const next = nearestEnemy(); selectTarget(next?.id || null, false, true); }
+      }
+    }
     // ⇪ Caps lock on, the lock is always on the nearest thing (2026-12-02, @jeffrey: "when caps lock is on it should always lock to the closest object"). It moves on only when another is clearly nearer (by CAPS_SWITCH metres), so two at about the same distance do not trade it back and forth; a step with [ or ] holds where it was put for CAPS_HOLD_MS.
     if (!sight && autoLocking() && sheetOpen &&
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
-        !chalkMode && !dock && (!lockOn || lockOn.keyboard) && performance.now() > capsHeldUntil) {
-      const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
+        !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell) && performance.now() > capsHeldUntil) {
+      const nearest = nearestSelectable(), current = lockOn && lockScoreOf(lockOn.id);
       if (!nearest && lockOn && current == null) selectTarget(null);
       if (nearest && nearest.id !== lockOn?.id && (current == null || nearest.d < current - CAPS_SWITCH)) {
         const was = !!lockOn;

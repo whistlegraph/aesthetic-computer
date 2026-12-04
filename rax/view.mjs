@@ -6262,7 +6262,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 👋 Just signed in (2026-11-30, @jeffrey: "showing braincells when logging into ac … like when authing into rax"): the handle, big, typed in a letter at a time, and under it the braincells counting up, purple; they leave from the end, as they came.
-    if (arrival) {
+    // (Not drawn since 2026-12-03, @jeffrey: "lets lose the large name on center of screen when loading … its not necessary".)
+    if (arrival && false) {
       const U = hud.unit, brain = ['.##.##.', '#######', '###.###', '#######', '.##.##.'];
       const top = ywftLine(arrival.handle), cells = null; // (🔤 in YWFT Processing Bold, AC's own face, as its handles are on the web: 2026-12-03) // (the braincells are no longer counted up big under it: 2026-12-03, @jeffrey: "no need to show braincells large when loading / logging in")
       const s1 = Math.max(1, Math.min(U, Math.floor((W * 0.8) / (top.width + 2)))), s2 = Math.max(U, Math.min(2 * U, Math.floor((W * 0.8) / ((cells?.width || 0) + 11))));
