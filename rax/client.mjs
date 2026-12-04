@@ -121,7 +121,13 @@ if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 300
 let sheetOpen = !hosted;
 let touchBeforeCursor = false;
 let freeCursor = false, nativeUnlockAt = -Infinity;
-let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null;
+let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null, sightHover = false;
+// 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there"): over the sight the mouse's own pointer steps aside for it.
+function hoverSight(on) {
+  if (sightHover === on) return;
+  sightHover = on;
+  canvas.style.setProperty('cursor', on ? 'none' : '', on ? 'important' : '');
+}
 function freeSight() {
   if (!freeCursor || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
       deckOut() || dock || replay || fixedCamera() || !snapshot || !canvas.clientWidth) return null;
@@ -3398,7 +3404,7 @@ const visibleHeight = () => {
 };
 const ringCap = { name: 'ring', color: 0x9be7a0, act: () => { softKeys.blur(); openRadial(); } };
 const activeTouchMode = () => touch.active && (touchMode() || (freeCursor ? 'play' : null));
-const showMouseLookShortcut = () => freeCursor && activeTouchMode() === 'play' && !radial.open && !down && !deckOut();
+const showMouseLookShortcut = () => false; // (no 'click to look' button: the sight is double-clicked to lock in, 2026-12-03, @jeffrey: "the whole click to look on bottom right we can disable now")
 const shownButtons = (includeShortcut = true) => {
   const mode = activeTouchMode();
   if (!mode) return [];
@@ -3639,8 +3645,10 @@ canvas.addEventListener('pointermove', (e) => {
     wristCursor = view.wristPoint(e.offsetX, e.offsetY, true) || wristCursor;
     reel.pointer('draw', wristCursor); return;
   }
+  if (e.pointerType === 'mouse') { const sight = freeSight(); hoverSight(!!sight && Math.hypot(e.offsetX - sight.x, e.offsetY - sight.y) <= 15); }
   if (touchy(e) && !trackScreenFinger(e)) touch.move(e, canvas.clientWidth, canvas.clientHeight);
 });
+canvas.addEventListener('pointerleave', () => hoverSight(false));
 // The prompt and its room share an origin. Subscribe in the visible top-level page on phones.
 const motionHost = hosted && document.referrer && new URL(document.referrer).origin === location.origin ? window.parent : window;
 const gyro = gyroLook(motionHost,
@@ -3671,6 +3679,10 @@ canvas.addEventListener('pointerup', (e) => {
         canvas.focus();
         void capture(true);
       }
+    } else if (tap && heldKind() === 'shoot' && player?.alive) {
+      // 🔫 Once: a shot where the sight is (the second of a double click locks in, above).
+      const ray = view.aimRay(tap.x, tap.y), from = view.aimOrigin();
+      if (ray && from) { tapShot = { point: { x: from.x + ray.x * 30, y: from.y + ray.y * 30, z: from.z + ray.z * 30 }, until: performance.now() + 2300 }; tapWalk = null; inputAt = performance.now(); }
     }
     sightClick = true;
     return;
@@ -6659,6 +6671,7 @@ function step(now, xr) {
         : rebooted && now < rebooted.until ? { text: rebooted.text, color: 0x3fb950 }
         : streakNote && now < streakNote.until ? streakNote : null,
     cursor: sight,
+    cursorHover: sight && (sightHover || sightDrag) ? { gun: heldKind() === 'shoot' && !!player?.alive, dragging: !!sightDrag } : null,
     pointerSource,
     handlePoint: pointer,
     freeCursor,

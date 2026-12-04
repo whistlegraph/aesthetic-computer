@@ -3283,6 +3283,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     builder = false,
     builderNames = [],
     cursor = null, // The mouse, in CSS pixels, when it (not the lock) is the aim.
+    cursorHover = null, // 🎯 the mouse over that sight (or dragging it): { gun, dragging }
     freeCursor = false,
     reticle = false, // Draw the reticle even while bare: the paper is moving.
     reticleShift = null, // On the way home, where the reticle has flown to (buffer px, y up).
@@ -6948,12 +6949,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
       const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);
       const u = hud.unit;
-      const cross = model(({ rect: worldRect }) => {
+      // 🎯 Under the mouse it is a thing to take hold of: its arms drawn out in gold, a bracket at each corner, and what it does said under it (drag to look, click to fire, double-click to lock in), until it is let go of.
+      const hot = cursorHover, open = hot ? 2 : 0, ink = hot ? 0xffd485 : 0x00ffff;
+      const rows = hot && !hot.dragging ? [
+        hintSpans('drag: look', THEME.text),
+        ...(hot.gun ? [hintSpans('click: fire', THEME.text)] : []),
+        hintSpans('double-click: lock in', THEME.text),
+      ].map((spans) => spans.map((sp, i) => (i === 0 ? { ...sp, color: 0xffd485 } : sp))) : [];
+      const cross = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        for (const [dx, dy, w, h] of [[-6, 0, 4, 1], [3, 0, 4, 1], [0, -6, 1, 4], [0, 3, 1, 4]]) {
+        for (const [dx, dy, w, h] of [[-6 - open, 0, 4, 1], [3 + open, 0, 4, 1], [0, -6 - open, 1, 4], [0, 3 + open, 1, 4]]) {
           rect(x + (dx + 1)*u, y + (dy - 1)*u, 0.000002, w*u, h*u, INK);
-          rect(x + dx*u, y + dy*u, 0, w*u, h*u, 0x00ffff);
+          rect(x + dx*u, y + dy*u, 0, w*u, h*u, ink);
         }
+        if (hot) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          const cx = x + sx * 9 * u - (sx < 0 ? 0 : 2 * u) , cy = y + sy * 9 * u - (sy < 0 ? 0 : 2 * u);
+          for (const [bx, by, w, h] of [[0, sy < 0 ? 0 : 2, 3, 1], [sx < 0 ? 0 : 2, 0, 1, 3]]) {
+            rect(cx + (bx + 1 - (sx > 0 ? 0 : 0)) * u, cy + (by - 1) * u, 0.000002, w * u, h * u, INK);
+            rect(cx + bx * u, cy + by * u, 0, w * u, h * u, 0x00ffff);
+          }
+        }
+        rows.forEach((spans, i) => drawSpans({ rect, text, small }, spans, x, y - (20 + i * 11) * u, u, { shadow: INK, tiny: true }));
       });
       projector.overlay(cross, W, H);
     }
