@@ -55,7 +55,9 @@ export function objectPiece(source, label = "", options = {}) {
   // (2026-11-03). In this projection a NEGATIVE pitch is above: positive
   // looks up from underneath.
   let yaw = options.yaw ?? 0.6, pitch = options.pitch ?? -0.95, dragging = !!options.still;
-  let depth, size = [0, 0];
+  let depth, backgroundRow, staticHair;
+  const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0];
+  const rgb = [0, 0, 0];
   let preview = options.preview === true;
   let center = { x: 0, y: 0.5, z: 0 }, radius = 1;
   const BG = sourceBackground(source) || DEFAULT_BG;
@@ -87,17 +89,17 @@ export function objectPiece(source, label = "", options = {}) {
   function paint({ ink, screen }) {
     const { width: w, height: h, pixels } = screen;
     // Clear and draw everything here, in order, so nothing else overwrites it.
-    for (let i = 0; i < w * h; i++) {
-      pixels[i * 4] = BG[0]; pixels[i * 4 + 1] = BG[1]; pixels[i * 4 + 2] = BG[2]; pixels[i * 4 + 3] = 255;
+    if (backgroundRow?.length !== w * 4) {
+      backgroundRow = new Uint8ClampedArray(w * 4);
+      const rgba = [...BG, 255];
+      for (let x = 0; x < w; x++) backgroundRow.set(rgba, x * 4);
     }
+    for (let y = 0; y < h; y++) pixels.set(backgroundRow, y * backgroundRow.length);
     if (!shape) {
       ink(255, 120, 120).write(error || "not an object", { x: 6, y: h - 16 });
       return;
     }
-    if (size[0] !== w || size[1] !== h) {
-      depth = new Float32Array(w * h);
-      size = [w, h];
-    }
+    if (depth?.length !== w * h) depth = new Float32Array(w * h);
     depth.fill(Infinity);
     const nowMs = Date.now();
     const t = options.time ?? (nowMs - start) / 1000;
@@ -109,7 +111,7 @@ export function objectPiece(source, label = "", options = {}) {
     else if (!dragging) yaw += elapsed * Math.PI * 2 / OBJECT_TURN_SECONDS;
 
     const v = sourceFrame(shape, t).vertices;
-    if (v.length) {
+    if (shape.animated && v.length) {
       const now = extent(v).center;
       for (const k of ["x", "y", "z"]) center[k] += (now[k] - center[k]) * 0.15;
     }
@@ -121,11 +123,13 @@ export function objectPiece(source, label = "", options = {}) {
     const focal = preview
       ? Math.min(w, h) * 0.44 * Math.sqrt(distance * distance - radius * radius) / radius
       : Math.min(w, h) * 0.9;
-    const project = (x, y, z) => {
+    const project = (out, x, y, z) => {
       const dx = x - center.x, dy = y - center.y, dz = z - center.z;
       const rx = dx * cy - dz * sy, rz = dx * sy + dz * cy;
       const ry = dy * cp - rz * sp, d = dy * sp + rz * cp + distance;
-      return [w / 2 + (rx * focal) / d, h / 2 - (ry * focal) / d, d];
+      out[0] = w / 2 + (rx * focal) / d;
+      out[1] = h / 2 - (ry * focal) / d;
+      out[2] = d;
     };
     const near = 0.1;
 
@@ -139,19 +143,24 @@ export function objectPiece(source, label = "", options = {}) {
       pixels[i * 4] = rgb[0]; pixels[i * 4 + 1] = rgb[1]; pixels[i * 4 + 2] = rgb[2];
     };
     for (let i = 0; i < v.length; i += 18) {
-      const a = project(v[i], v[i + 1], v[i + 2]);
-      const b = project(v[i + 6], v[i + 7], v[i + 8]);
-      const c = project(v[i + 12], v[i + 13], v[i + 14]);
+      project(a, v[i], v[i + 1], v[i + 2]);
+      project(b, v[i + 6], v[i + 7], v[i + 8]);
+      project(c, v[i + 12], v[i + 13], v[i + 14]);
       if (a[2] < near || b[2] < near || c[2] < near) continue;
-      fill(pixels, depth, w, h, a, b, c, [v[i + 3] * 255, v[i + 4] * 255, v[i + 5] * 255]);
+      rgb[0] = v[i + 3] * 255;
+      rgb[1] = v[i + 4] * 255;
+      rgb[2] = v[i + 5] * 255;
+      fill(pixels, depth, w, h, a, b, c, rgb);
     }
     // Fur: single aliased lines out of the surface, depth tested.
-    const hair = sourceHair(shape, t);
+    const hair = shape.animated ? sourceHair(shape, t) : (staticHair ??= sourceHair(shape, 0));
     for (let i = 0; i < hair.length; i += 9) {
-      const a = project(hair[i], hair[i + 1], hair[i + 2]),
-        b = project(hair[i + 3], hair[i + 4], hair[i + 5]);
+      project(a, hair[i], hair[i + 1], hair[i + 2]);
+      project(b, hair[i + 3], hair[i + 4], hair[i + 5]);
       if (a[2] < near || b[2] < near) continue;
-      const rgb = [hair[i + 6] * 255, hair[i + 7] * 255, hair[i + 8] * 255];
+      rgb[0] = hair[i + 6] * 255;
+      rgb[1] = hair[i + 7] * 255;
+      rgb[2] = hair[i + 8] * 255;
       const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
       for (let s = 0; s <= n; s++) {
         const k = s / n;

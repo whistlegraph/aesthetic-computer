@@ -93,6 +93,15 @@ test('an uneven wheel stream stays reversible beyond halfway and settles only on
   assert.deepEqual(r.turns, []);
 });
 
+test('drag audio follows input and releases even when no frame painted between events', async t => {
+  const r = await reel(t);
+  r.m.scroll({y: 25});
+  assert.deepEqual(r.tension, [4]);
+  r.m.scroll({y: 1}); // Still in the same pitch step.
+  r.m.scroll({end: true});
+  assert.deepEqual(r.tension, [4, 0]);
+});
+
 test('one unmarked momentum tail can turn at most one card, including during a slow load', async t => {
   const r = await reel(t);
   for (const dy of [18, 36, 48, 22, 11, 3, 16, 7, 1, -2, 3]) {

@@ -14,7 +14,7 @@
 // move, a lift or a still hold (HOLD ms) hands the held events to the piece in
 // order. So taps, sideways drags and press-and-hold drawing all reach the card.
 
-import { objectPiece as makeObject, isObjectLisp } from "./object/viewer.mjs?v=live-5";
+import { objectPiece as makeObject, isObjectLisp } from "./object/viewer.mjs?v=live-6";
 import { qrcode as qr, ErrorCorrectLevel } from "../dep/@akamfoad/qr/qr.mjs";
 
 const objects = new Map(); // address → prepared module; bounded to nearby cards
@@ -33,11 +33,21 @@ export function objectPiece(source, address) {
 // Save complete native overlays for revisits and for the outgoing live frame.
 export function observe(overlays, screen) {
   if (phase !== "idle" || !cards[index] || !objects.has(cards[index].address)) return;
-  hudFrames.set(cards[index].key, {
-    w: screen.width, h: screen.height,
-    layers: Object.values(overlays).filter(o => o?.img?.pixels)
-      .map(o => ({ ...o, img: { ...o.img, pixels: new Uint8ClampedArray(o.img.pixels) } })),
-  });
+  const key = cards[index].key;
+  let hud = hudFrames.get(key);
+  if (!hud) hudFrames.set(key, hud = { layers: [] });
+  hud.w = screen.width;
+  hud.h = screen.height;
+  let count = 0;
+  for (const overlay of Object.values(overlays)) {
+    const img = overlay?.img;
+    if (!img?.pixels) continue;
+    let pixels = hud.layers[count]?.img.pixels;
+    if (pixels?.length !== img.pixels.length) pixels = new Uint8ClampedArray(img.pixels.length);
+    pixels.set(img.pixels); // Disk may transfer or repaint its source after this frame.
+    hud.layers[count++] = { ...overlay, img: { ...img, pixels } };
+  }
+  hud.layers.length = count;
 }
 
 const MEDIA = [23, 21, 38, 255]; // mime's dark media colour
@@ -76,6 +86,7 @@ let loadSince = 0;
 let revealSince = 0;
 let gpuPreviewSent = false;
 let neighbors = null; // Fixed for one gesture, including its loading handoff.
+let revealBacking = null; // One clean frame for the duration of a reveal.
 let restore = null; // Clean piece pixels to resume after a cancelled swipe.
 
 let frozen = false; // The next frame is captured as `current` before drawing.
@@ -407,6 +418,7 @@ function follow(next) {
   if (o > 0 && index === cards.length - 1) o *= 0.3;
   goal = Math.max(-h, Math.min(h, o));
   offset = goal; // A finger is followed exactly.
+  soundPull(Math.round(offset / h * 16)); // Follow input even when a paint is late.
   needsPaint();
 }
 
@@ -605,7 +617,9 @@ export function draw($, overlays = {}) {
   if (phase === "reveal") {
     // Let the piece paint normally, then blend complete AC frames so its HUD
     // appears with the artwork. Restore its clean backing before the next paint.
-    restore = { w, h, pixels: new Uint8ClampedArray(px) };
+    if (!sized(revealBacking, w, h)) revealBacking = { w, h, pixels: new Uint8ClampedArray(px.length) };
+    revealBacking.pixels.set(px);
+    restore = revealBacking;
     const live = { w, h, pixels: px };
     for (const overlay of Object.values(overlays)) composite(live, overlay);
     const t = Math.min(1, (performance.now() - revealSince) / REVEAL);
@@ -618,15 +632,21 @@ export function draw($, overlays = {}) {
       gpuPreviewSent = true;
     } else if (sized(current, w, h)) {
       gpuPreviewSent = false;
-      for (let i = 0; i < px.length; i++) px[i] = current.pixels[i] * (1 - amount) + px[i] * amount;
+      const incoming = Math.round(amount * 256), outgoing = 256 - incoming;
+      const preview = current.pixels;
+      if (!incoming) px.set(preview);
+      else if (outgoing) {
+        for (let i = 0; i < px.length; i++) px[i] = (preview[i] * outgoing + px[i] * incoming + 128) >> 8;
+      }
     }
     consume(overlays);
-    if (t === 1) { phase = "idle"; current = null; }
+    if (t === 1) { phase = "idle"; current = null; revealBacking = null; }
     needsPaint();
     return;
   }
 
   if (frozen) {
+    revealBacking = null;
     frozen = false;
     // A second flick can adopt a neighbor before the previous slide lands.
     // The screen still contains strips of two cards; go() kept the complete one.
@@ -685,7 +705,6 @@ export function draw($, overlays = {}) {
         px.set(color, (seam * w + w - 1 - x) * 4);
       }
     }
-    if (phase === "drag") soundPull(Math.round(offset / h * 16));
   }
   // The translated image already owns these layers, even on the frame that
   // settles or starts loading. BIOS must not paint another HUD over it.
