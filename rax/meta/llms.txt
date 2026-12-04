@@ -4,10 +4,11 @@
 
 ## What you do there
 
-- Hold the rooftop against waves of enemies with the other players who are there.
-- Ride the glass elevator up a tower. Every Aesthetic Computer handle has its own floor.
+- Everyone arrives at the origin: the round roof on top of the rax tower, high over a small planet.
+- Pick up the gun in the middle of the roof and the heads fly in, in waves. Hold the roof with whoever is there.
+- The sky and the weather follow Los Angeles: the real time of day, cloud, rain and wind.
+- The old plaza, with its glass elevator up a tower where every handle has a floor, is at https://rax.ac/~plaza.
 - Build objects by asking an AI builder (Aesel), and play screens and instruments in the world.
-- Take a basement stair down to an inner sea, swim, and row a boat.
 - Visit as a guest drone, or sign in with an Aesthetic Computer handle to walk, fight and keep a floor.
 
 ## How it plays
@@ -20,5 +21,6 @@
 ## Links
 
 - Play: https://rax.ac/
+- Trailer: https://assets.aesthetic.computer/rax/og/rax-trailer-20261203.mp4
 - Also inside Aesthetic Computer: https://aesthetic.computer/rax
 - Aesthetic Computer: https://aesthetic.computer
