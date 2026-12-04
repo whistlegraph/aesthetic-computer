@@ -88,15 +88,15 @@ try {
   });
   await tv.goto('http://127.0.0.1:' + app.server.address().port + '/?console=ff1');
   const statusIncludes = text => document.querySelector('[data-rax-status]')?.getAttribute('aria-label').includes(text);
-  await tv.waitForFunction(statusIncludes, 'No pad detected');
+  await tv.waitForFunction(statusIncludes, 'connect a pad to join');
   await tv.evaluate(() => window.testPads.push({
-    id: 'Xbox Wireless Controller', index: 0, connected: true, mapping: 'standard',
+    id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, mapping: 'standard',
     axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed: false, value: 0})),
   }));
-  await tv.waitForFunction(statusIncludes, 'P1 Xbox connected');
-  await tv.waitForFunction(statusIncludes, 'on another pad to join');
+  await tv.waitForFunction(statusIncludes, 'P1 Xbox Bluetooth');
+  await tv.waitForFunction(statusIncludes, 'connect pad to splitscreen');
   await tv.evaluate(() => window.testPads.length = 0);
-  await tv.waitForFunction(statusIncludes, 'No pad detected');
+  await tv.waitForFunction(statusIncludes, 'connect a pad to join');
   assert.deepEqual(mixerRequests, []);
   await tv.close();
   assert.deepEqual(errors, []);

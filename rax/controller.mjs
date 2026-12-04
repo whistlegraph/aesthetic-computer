@@ -40,6 +40,13 @@ const FOUR_FACED = /054c|057e|wireless controller|pro controller|dualshock|duals
 export const padLayout = (id) => (/8bitdo m30/i.test(id || '') ? 'm30' : 'standard');
 // A pad's name as a person would say it: the browser's, without what it adds, and the maker's name for the ones that only give a number.
 const MAKES = [[/054c.*0ce6|dualsense/i, 'DualSense'], [/054c.*(05c4|09cc)|dualshock 4/i, 'DualShock 4'], [/057e.*2009|pro controller/i, 'Switch Pro'], [/045e|xbox|xinput/i, 'Xbox']];
+// Some browsers include the transport in the ID. The Series pad also has
+// distinct USB and Bluetooth product IDs, including the FF1's BLE model.
+export function padTransport(id = '') {
+  if (/bluetooth|vendor:\s*045e\s+product:\s*0b13/i.test(id)) return 'Bluetooth';
+  if (/\busb\b|vendor:\s*045e\s+product:\s*0b12/i.test(id)) return 'USB';
+  return '';
+}
 export function padName(id = '', layout = padLayout(id)) {
   const said = String(id).replace(/\s*\((STANDARD GAMEPAD)?[^)]*\)\s*$/i, '').replace(/\s+gamepad$/i, '').trim();
   if (padLayout(id) === 'm30') return PROFILES.m30.name;

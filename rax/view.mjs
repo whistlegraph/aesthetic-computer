@@ -280,7 +280,7 @@ import {
   drawSpans,
   smallSpanWidth,
 } from './highlight.mjs';
-import { PROFILES } from './controller.mjs';
+import { PROFILES, padName, readGamepads, padTransport } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
 import { countdownPixels } from './shout.mjs';
 
@@ -5726,6 +5726,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (labels.length && !bare)
         ownTag = {
           x: handleX + (labels[0].label.length * 6 + 3 + (agents ? 10 : 0) + (modeBox?.beside ? 13 : 0)) * unit, // (past the linked-agent mark, when one stands there)
+          baseline: handleY,
           y: handleY - 2 * unit, // (the small letters' middle on the handle's own letters' middle: they stood two rows high)
         };
       const meter = (connection?.label || '').toLowerCase();
@@ -5851,11 +5852,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const m = model(({ rect: worldRect, text, handleText, small }) => {
         const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
         const system = [...(charge && !clockBox && !seats ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
-        // 👥 Who else is here, small, after your handle: one by name, more by their number. (A list in the top corner until 2026-11-29: the foot of the screen is where you are, and who is with you.)
-        const mineIs = self?.handle?.toLowerCase() || null, here = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mineIs : m.owner !== self?.owner));
-        if (here.length) system.push([here.length === 1 ? `+ ${(here[0].handle ? `@${here[0].handle}` : here[0].name || 'guest').slice(0, 20)}` : `+ ${here.length} others`, THEME.dim]);
         if (ownTag && !scheme) {
-          const end = place(small, null, ownTag.x, ownTag.y, me ? bops[seat] || 0 : 0, system);
+          const mine = self?.handle?.toLowerCase();
+          const peers = members.filter(m => m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner);
+          let left = ownTag.x;
+          if (peers.length) {
+            const name = peers.length === 1 ? (peers[0].handle ? '@' + peers[0].handle : peers[0].name || 'guest') : peers.length + ' others';
+            const available = Math.max(0, Math.floor((W / 2 - hud.safeX - left) / (6 * unit)));
+            const label = ('+ ' + name).slice(0, Math.min(22, available));
+            if (label.length > 2) {
+              const width = (label.length * 6 - 1) * unit;
+              const center = left + width / 2;
+              text(label, center + unit, ownTag.baseline - unit, 0.000002, unit, INK);
+              text(label, center, ownTag.baseline, 0, unit, PAPER);
+              left += width + 4 * unit;
+            }
+          }
+          const end = place(small, null, left, ownTag.y, me ? bops[seat] || 0 : 0, system);
           if (end > ownTag.x) markerObstacles.push({ x: W / 2 + ownTag.x, y: H / 2 - ownTag.y - 4 * unit, w: end - ownTag.x, h: 12 * unit });
         }
         // 🎮 In a game the score is the headline: top centre, large. A
@@ -6426,29 +6439,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const drop = Math.max(0, Math.round(hud.safeY) - 3), right = Math.round(hud.safeX);
       // (Where each player is, their own pane's corner says: the top left is the prompt's corner label's alone. The pads' news stands at the right, before the clock: 2026-12-03, @jeffrey.)
       const slots = window.raxLocalSlots || [];
-      const notices = (window.raxPadNotices || []).filter(n => now - n.at < 5000);
-      const info = notices.length ? notices.map(n => {
-        const level = n.connected ? window.raxPadLevels?.[preferredPad(n.seat)] : n.level;
-        const state = n.connected ? (n.name && n.name.length <= 18 ? n.name + ' connected' : 'pad connected') : n.idle ? 'idle' : 'disconnected';
-        return 'P' + (n.seat + 1) + ' ' + state + (Number.isFinite(level) ? ' ' + level + '%' : '');
-      }).join('  ') : '';
-      const aKey = { t: 'A', c: 0x6fdc6f, key: true };
-      let parts = [];
+      const pads = readGamepads(navigator);
+      const parts = slots.map(seat => {
+        const index = preferredPad(seat), pad = pads.find(p => p?.index === index);
+        const name = padName(pad?.id).slice(0, 22), transport = padTransport(pad?.id);
+        const level = window.raxPadLevels?.[index];
+        const t = ['P' + (seat + 1), name, transport, Number.isFinite(level) && level + '%'].filter(Boolean).join(' ');
+        return { icon: true, t, c: PAPER };
+      });
       if (!slots.length) {
         const policy = document.permissionsPolicy || document.featurePolicy;
-        if (!navigator.getGamepads || policy?.allowsFeature('gamepad') === false) {
-          parts = [{ t: 'Gamepad input unavailable', c: PAPER }];
-        } else {
-          parts = [{ t: 'No pad detected. Pair a pad, then press ', c: PAPER }, aKey];
-        }
-      } else if (info) {
-        parts = [{ t: info, c: PAPER }];
+        const blocked = !navigator.getGamepads || policy?.allowsFeature('gamepad') === false;
+        parts.push({ t: blocked ? 'Gamepad input unavailable' : 'connect a pad to join', c: PAPER });
       } else if (slots.length < 3) {
-        parts = [{ t: 'press ', c: THEME.dim }, aKey, { t: ' on another pad to join', c: THEME.dim }];
+        parts.push({ t: 'connect pad to splitscreen', c: THEME.dim });
       }
-      const label = parts.map(p => p.t).join('');
+      const label = parts.map(p => p.t).join('  ');
       const pen = Math.max(2, width - right - clockFace.wide);
-      const labelWidth = smallWidth(label) + (parts.includes(aKey) ? 4 : 0);
+      const labelWidth = parts.reduce((w, p) => w + smallWidth(p.t) + (p.icon ? 11 : 0), (parts.length - 1) * 5);
       const ownRow = labelWidth > 0 && pen - 10 - labelWidth < 6;
       const clockHeight = 16 + drop, height = clockHeight + (ownRow ? 13 : 0);
       if (statusCanvas.width !== width) statusCanvas.width = width;
@@ -6461,23 +6469,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ctx.shadowColor = '#111520'; ctx.shadowOffsetX = ctx.shadowOffsetY = 1;
       statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
-      let aBox = null;
       model(painter => {
         const end = ownRow ? width - right : pen - 10;
         let at = Math.max(6, end - labelWidth);
-        for (const { t, c, key } of parts) {
-          if (key) at += 2;
+        for (const { t, c, icon } of parts) {
+          if (icon) {
+            drawSymbol(flip(painter.rect), 'pad', at, 10 - height + 1, 1, 0x79dfc4);
+            at += 11;
+          }
           painter.small(t, at + smallWidth(t) / 2, 10 - height, 0, 1, c, 4, end + 1);
-          if (key) aBox = [at - 2, smallWidth(t) + 3];
-          at += smallWidth(t) + (key ? 2 : 0);
+          at += smallWidth(t) + 5;
         }
         paintClock(painter, pen, 10 - clockHeight);
       }, () => (x, y, _z, w, h, color) => {
         ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
         ctx.fillRect(Math.round(-x-w), Math.round(-y-h), w, h);
       });
-      // 🅰️ The pad's A outlined as a button, as the corner's keys are (2026-12-03, @jeffrey: "properly outlined like other buttons").
-      if (aBox) { ctx.shadowColor = 'transparent'; ctx.strokeStyle = '#6fdc6f'; ctx.lineWidth = 1; ctx.strokeRect(aBox[0] + 0.5, height - 12.5, aBox[1], 11); }
+
     }
     let qrObstacles = hudPack.taken;
     if (ff1Player) {
@@ -6573,21 +6581,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const matrix = login || inviteCode;
         const metrics = compactQr(matrix, pixelScale, devicePixelRatio);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
-        const addressRow = ff1Player && login && pair.address;
+        const addressRow = ff1Player && login && pair.address ? '/' + pair.address : '';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
         // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, tiny, in the HUD's own face: its X the axes, ".ac" pink and purple (rax-mark.mjs raxMarkTiny).
         // (2026-12-03, @jeffrey: "the tiny rax label in the qr badge needs a bit more shape / scale … but not to be too wide for the qr … work more on the legibility": the full mark, in the Pixel face at eleven rows, its rows not slipped, whenever it fits the QR's own width; the tiny one only where it would not.)
         // (… "can rax.ac label be larger to be more readable": the tallest of the two marks, at a whole number of its pixels to each of the HUD's, that the QR's width holds.)
         // (🔑 The sign-in code is branded too: the mark, then its "/number" in the HUD's small face after it. 2026-12-03, @jeffrey: "notice the rax.ac login qr / isnt branded".)
-        const tail = login && pair.address ? (addressRow ? '/' : '/' + pair.address) : '', tailW = tail ? (smallWidth(tail) + 1) * hud.unit : 0;
-        const brand = (!login || tail) && (() => {
+        const tail = login && pair.address && !addressRow ? '/' + pair.address : '', tailW = tail ? (smallWidth(tail) + 1) * hud.unit : 0;
+        const brand = (!login || pair.address) && (() => {
           const full = raxMark({ suffix: '.ac', glitch: 0 }), tiny = raxMarkTiny({ suffix: '.ac' });
           const fit = [[full, 2], [tiny, 3], [tiny, 2], [full, 1], [tiny, 1]].find(([m, k]) => m.w * k * hud.unit + tailW <= metrics.size) || [tiny, 1];
           const [m, k] = fit;
           return k === 1 ? m : { w: m.w * k, h: m.h * k, pixels: m.pixels.flatMap((p) => Array.from({ length: k * k }, (_, i) => ({ ...p, x: p.x * k + (i % k), y: p.y * k + Math.floor(i / k) }))) };
         })();
         const unit = hud.unit, firstRowH = brand ? brand.h + 3 : 10;
-        const checkRow = check && check !== caption && check !== addressRow ? check : null;
+        const checkRow = check && check !== caption && (!addressRow || check !== pair.address) ? check : null;
         const captionH = (firstRowH + (addressRow ? 10 : 0) + (checkRow ? 10 : 0)) * unit;
         const captionW = brand ? brand.w * unit + tailW : smallWidth(caption) * unit;
         const width = Math.max(metrics.size, 2 * unit + Math.max(captionW, smallWidth(addressRow || '') * unit, smallWidth(checkRow || '') * unit));
@@ -6622,7 +6630,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
               for (const row of [addressRow, checkRow]) {
                 if (!row) continue;
                 small(row, cx + unit, rowY - unit, 0.000002, unit, INK);
-                small(row, cx, rowY, 0, unit, PAPER);
+                if (row === addressRow) {
+                  const slashW = smallWidth('/') * unit, left = cx - smallWidth(row) * unit / 2;
+                  small('/', left + slashW / 2, rowY, 0, unit, 0xff83c6);
+                  small(pair.address, cx + slashW / 2, rowY, 0, unit, 0x80f4cf);
+                } else small(row, cx, rowY, 0, unit, PAPER);
                 rowY -= 10 * unit;
               }
             });
