@@ -279,6 +279,14 @@ export function createRaxServer({
   const rooms = new Map();
   // 🚪 Drones the keeper has sent away, by name (a browser's own, kept across its reconnects), until the server starts again (2026-12-03, @jeffrey: "can we kick siya drone? … close it").
   const barredDrones = new Set();
+  // 📺 An FF1 runs rax twice: the page on the TV and a second, unseen one (2026-12-03: siya, then cuno). The unseen one, signed out and on the same
+  // network as a signed-in FF1 page, is told to keep out (4005): no drone, no name, nobody looking on. A second pad's page and a second FF1 that signs in still come in.
+  const shadowFF1 = () => {
+    const seen = [];
+    for (const r of rooms.values()) for (const [ws, m] of r.sessions) if (m.ff1 && m.ff1Where === 'top' && m.ip) seen.push([ws, m]);
+    for (const [ws, m] of seen)
+      if (!m.handle && !m.signedIn && seen.some(([, o]) => o !== m && o.handle && o.ip === m.ip) && ws.readyState === WebSocket.OPEN) { send(ws, { type: 'kicked', shadow: true }); ws.close(4005, 'shadow'); }
+  };
   let roundResetAt = 0;
   const runningScheme = () => Array.from(rooms).some(([key, room]) =>
     (schemeFor(key) && room.match.count > 0) || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
@@ -1698,6 +1706,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const takeover = !!incumbent;
       member.handle = handle;
       member.accountId = account.sub;
+      if (member.ff1) setTimeout(shadowFF1, 0);
       // 🏢 Its floor of the tower is its home, held for good from now on.
       // (Homes on the park's lots stay where they stand; none are added.)
       void tower.change((t) => t.arrive(handle, account.sub)).then(() => {
@@ -1960,7 +1969,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'identity' && !owner && !identifying) {
         identifying = true;
         member.ff1 = data.surface === 'ff1';
-        member.ff1Where = typeof data.where === 'string' ? data.where.slice(0, 16) : null; member.ip = ws.ip; // (🔎 which of an FF1's pages: its top one, a second pad's, or framed)
+        member.ff1Where = typeof data.where === 'string' ? data.where.slice(0, 16) : null; member.ip = ws.ip; setTimeout(shadowFF1, 4000); // (📺 after an account, if one comes, has had time to settle) // (🔎 which of an FF1's pages: its top one, a second pad's, or framed)
         member.linkId ||= randomUUID();
         worldIdentity(ws, data.token)
           .then((identity) => {
