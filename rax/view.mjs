@@ -1380,7 +1380,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
-  const RADAR_HOLD = [0.34, -0.2, -0.19]; // 📡 where the radar's face is held, from the eye: ahead, right and up, in metres
+  const RADAR_HOLD = [0.36, -0.2, -0.13]; // 📡 where the radar's face is held, from the eye: ahead, right and up, in metres
   let radarUp = 0, radarAt = null, radarNear = null; // 📡 the wrist radar: how far it is up, its face's pose this frame, and the nearest enemy's distance on it (metres, or null)
   let wornSpots = null, wornHitBox = null; // (👆 the worn watch's corners this frame, and the box a finger opens it in)
   // 📐 A pose (wrist.mjs's shape) turned to face along `n`, its middle at `at`.
