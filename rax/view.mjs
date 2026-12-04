@@ -588,6 +588,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   function drawWindowFigures(eye, me, half) {
     const radius = half - 0.6, disc = PLAIN_ROOF && half === STAGE_HALF;
     const top = (PLAIN_ROOF ? (disc && LAB_OPEN ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22) - 2; // (🤖 under the round roof the figures start below the lab, as the shaft's panes do)
+    if (disc) return; // (🖤 the round tower is black stone, with no windows to stand in)
     const nearFloor = Math.round((top - eye.y) / 3.4);
     const angle = Math.atan2(eye.x, eye.z);
     const window = (x, y, z, yaw, floor, pane) => {
@@ -624,12 +625,35 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? (W === STAGE_HALF && LAB_OPEN ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22; // (🤖 under the round roof, from under the lab's floor: buildCity 'lab' draws the storey over it) // (from under the office's floor down; on a plain roof, from under the roof's own block)
         // ⭕ (Under a round roof the tower is round: thirty-two sides from the street up, each as light as it faces the light, and a pane to a side on every storey.)
         const disc = PLAIN_ROOF && W === STAGE_HALF, N = 32, rim = (k, radius) => [Math.sin((k / N) * 2 * Math.PI) * radius, Math.cos((k / N) * 2 * Math.PI) * radius];
-        if (disc) for (let k = 0; k < N; k++) {
-          const [x0, z0] = rim(k, shaft / 2), [x1, z1] = rim(k + 1, shaft / 2);
-          quad([x0, -drop, z0], [x1, -drop, z1], [x1, top, z1], [x0, top, z0], tint(0x2a2f3c, 0.72 + 0.28 * Math.cos(((k + 0.5) / N) * 2 * Math.PI - 2.4)));
+        // 🖤 (Glossy black marble, flat, no windows: 2026-12-03, @jeffrey: "the surface of the tower a glossy black marble … the sides more flat and less like windows".) Each face is polished
+        // black stone: the sky in it more toward its edges and up its height (a glancing look takes more of what is mirrored), a white sheen on the faces turned to the light, and pale veins
+        // (as Nero Marquina has) wandering across the faces, laid a hair proud of them. Seen from far off the veins are left out: a vein a pixel wide would flicker.
+        if (disc) {
+          const STONE = 0x0c0e13, VEIN = 0xd8dbe2, BANDS = 8, hash = (n) => ((Math.sin(n * 12.9898) * 43758.5453) % 1 + 1) % 1;
+          for (let k = 0; k < N; k++) {
+            const [x0, z0] = rim(k, shaft / 2), [x1, z1] = rim(k + 1, shaft / 2), light = Math.cos(((k + 0.5) / N) * 2 * Math.PI - 2.4);
+            for (let band = 0; band < BANDS; band++) {
+              const b0 = -drop + ((top + drop) * band) / BANDS, b1 = -drop + ((top + drop) * (band + 1)) / BANDS, up = (band + 0.5) / BANDS;
+              let ink = blendInk(STONE, p.sky, 0.14 + 0.26 * (1 - Math.abs(light)) ** 2 + 0.16 * up);
+              // (The sheen: soft pale stripes down the column, the brightest on the side to the light and three fainter round it, so from wherever it is seen some of the stone shines.)
+              const facing = ((k + 0.5) / N) * 2 * Math.PI - 2.4, sheen = [[0, 1], [Math.PI / 2, 0.55], [Math.PI, 0.3], [-Math.PI / 2, 0.55]].reduce((m, [o, w]) => Math.max(m, w * Math.max(0, Math.cos(facing - o)) ** 8), 0);
+              if (sheen > 0) ink = blendInk(ink, 0xb8c2d6, 0.4 * sheen * (0.55 + 0.45 * up));
+              quad([x0, b0, z0], [x1, b0, z1], [x1, b1, z1], [x0, b1, z0], ink);
+            }
+          }
+          if (!evenPane) for (let v = 0; v < 90; v++) {
+            let k = Math.floor(hash(v + 1) * N), y = -drop + 4 + hash(v + 7.1) * (top + drop - 8), slope = (hash(v + 3.3) - 0.5) * 3;
+            const steps = 6 + Math.floor(hash(v + 5.7) * 14), thick = 0.04 + hash(v + 9.2) * 0.07, ink = blendInk(STONE, VEIN, 0.3 + hash(v + 2.4) * 0.4);
+            for (let s = 0; s < steps; s++, k++) {
+              const next = Math.max(-drop + 1, Math.min(top - 1, y + slope + (hash(v * 31 + s) - 0.5) * 1.6));
+              const [x0, z0] = rim(k, shaft / 2 + 0.015), [x1, z1] = rim(k + 1, shaft / 2 + 0.015);
+              quad([x0, y, z0], [x1, next, z1], [x1, next + thick, z1], [x0, y + thick, z0], ink);
+              slope = slope * 0.7 + (next - y) * 0.3; y = next;
+            }
+          }
         }
         else box(0, top - (drop + top) / 2, 0, shaft, drop + top, shaft, 0x2a2f3c, 0x232733, 0x1d2029);
-        for (let y = top - 2; y > -drop + 2; y -= 3.4) {
+        for (let y = top - 2; !disc && y > -drop + 2; y -= 3.4) { // (🖤 none on the round tower: it is stone now)
           if (disc) {
             for (let k = 0; k < N; k++) {
               const [x0, z0] = rim(k + 0.2, shaft / 2 + 0.02), [x1, z1] = rim(k + 0.8, shaft / 2 + 0.02);
