@@ -3,6 +3,11 @@
 #
 # Usage:
 #   slab-call-record start [title]   begin recording → ~/Documents/Shelf/meetings/<ts>.wav
+#   slab-call-record start --mic [title]       same, but the built-in mic (in-person)
+#   slab-call-record start --private [title]   in-person + private: built-in mic →
+#       5-min FLAC segments in a chmod-700 dir under meetings/private/<date>-<slug>/,
+#       plus slab-call-transcribe writing transcript.txt there every 60 s, all
+#       local (whisper-cli). Nothing goes to cloud STT; stop skips ingest.
 #   slab-call-record stop             stop active recording + hand off to meetings/cli.mjs
 #   slab-call-record status           print "recording" or "idle"
 #   slab-call-record path             print the active WAV path (when recording)
@@ -11,17 +16,19 @@
 #   { "pid": 12345, "wav": "/path/to.wav", "startedAt": "2026-05-27T19:00:00Z",
 #     "title": "untitled", "device": "MacBook Neo Microphone" }
 #
-# Capture device: prefers an aggregate device named "Meeting" (BlackHole +
+# Capture device (call mode): prefers an aggregate device named "Meeting" (BlackHole +
 # mic combo) if present, falls back to mic-only with a notification. The
 # user is responsible for wiring the aggregate device — slab-call-record
 # never installs system audio plumbing.
 
 set -uo pipefail
 
-STATE_FILE="$HOME/.ac-meeting-recording.json"
-SHELF_DIR="$HOME/Documents/Shelf/meetings"
+STATE_FILE="${SLAB_CALL_STATE:-$HOME/.ac-meeting-recording.json}"
+SHELF_DIR="${SLAB_CALL_SHELF:-$HOME/Documents/Shelf/meetings}"
 LOG_FILE="$HOME/Library/Logs/slab-call-record.log"
 REPO="/Users/jas/aesthetic-computer"
+FFMPEG=/opt/homebrew/bin/ffmpeg   # never the PATH shim: its utility QoS drops live audio
+BIN="$(cd "$(dirname "$0")" && pwd)"
 
 mkdir -p "$SHELF_DIR" "$(dirname "$LOG_FILE")"
 
@@ -35,7 +42,7 @@ notify() {
 # because it can also pick up system audio (the other side of the call).
 pick_device() {
   local devices
-  devices="$(ffmpeg -f avfoundation -list_devices true -i "" 2>&1 | grep -E '^\[AVFoundation' | grep -i 'audio devices' -A 20 | grep -E '\[[0-9]+\]')"
+  devices="$("$FFMPEG" -f avfoundation -list_devices true -i "" 2>&1 | grep -E '^\[AVFoundation' | grep -i 'audio devices' -A 20 | grep -E '\[[0-9]+\]')"
   # Prefer "Meeting" aggregate (user-named), then BlackHole, then default mic.
   if echo "$devices" | grep -qi "Meeting"; then
     echo "Meeting"
@@ -44,15 +51,30 @@ pick_device() {
   elif echo "$devices" | grep -qi "BlackHole"; then
     echo "$devices" | grep -i "BlackHole" | head -1 | sed -E 's/.*\] //; s/ +$//'
   else
-    # Fall back to system default mic. ":0" addresses the first input device.
-    echo ":default"
+    # Fall back to the built-in mic (":0" may be a virtual device).
+    pick_mic
   fi
+}
+
+# The built-in mic by name (":0" can be a virtual device). SLAB_CALL_MIC overrides.
+pick_mic() {
+  [[ -n "${SLAB_CALL_MIC:-}" ]] && { echo "$SLAB_CALL_MIC"; return; }
+  local name
+  name="$("$FFMPEG" -f avfoundation -list_devices true -i "" 2>&1 \
+    | sed -n '/audio devices/,$p' | grep -E '\[[0-9]+\]' | sed -E 's/.*\] //; s/ +$//' \
+    | grep -iE 'MacBook.*Microphone|Built-in' | head -1)"
+  echo "${name:-:default}"
+}
+
+json_field() {
+  /usr/bin/awk -F"\"$1\":" 'NF>1{print $2}' "$STATE_FILE" \
+    | /usr/bin/sed -E 's/^[[:space:]]*"?//; s/"?,?[[:space:]]*$//'
 }
 
 cmd_status() {
   if [[ -f "$STATE_FILE" ]]; then
     local pid
-    pid="$(/usr/bin/awk -F'"pid":' '{print $2}' "$STATE_FILE" | /usr/bin/awk -F'[,}]' '{print $1+0}')"
+    pid="$(json_field pid)"
     if [[ -n "$pid" && "$pid" != "0" ]] && kill -0 "$pid" 2>/dev/null; then
       echo recording
       return 0
@@ -64,8 +86,7 @@ cmd_status() {
 
 cmd_path() {
   [[ -f "$STATE_FILE" ]] || { echo ""; return 0; }
-  /usr/bin/awk -F'"wav":' '{print $2}' "$STATE_FILE" \
-    | /usr/bin/sed -E 's/^[[:space:]]*"//; s/".*$//'
+  json_field wav
 }
 
 cmd_start() {
@@ -74,7 +95,15 @@ cmd_start() {
     log "start blocked: already recording"
     exit 1
   fi
-  local title="${1:-untitled}"
+  local mode=call
+  while [[ "${1:-}" == -* ]]; do
+    case "$1" in
+      --private|-p) mode=private ;;
+      --mic|--in-person) mode=mic ;;
+    esac
+    shift
+  done
+  local title="${*:-untitled}"
   local safe_title
   safe_title="$(echo "$title" | tr -c 'A-Za-z0-9' '-' | tr -s '-' | sed -E 's/^-|-$//g')"
   [[ -z "$safe_title" ]] && safe_title="untitled"
@@ -82,19 +111,20 @@ cmd_start() {
   stamp="$(date +%Y-%m-%d-%H%M%S)"
   local wav="$SHELF_DIR/${stamp}-${safe_title}.wav"
   local device
-  device="$(pick_device)"
+  if [[ "$mode" == call ]]; then device="$(pick_device)"; else device="$(pick_mic)"; fi
+  [[ "$mode" == private ]] && { start_private "$title" "$safe_title" "$device"; return; }
 
   log "start: device='$device' wav='$wav' title='$title'"
 
   # Run ffmpeg detached, redirect all I/O so the menubar can't keep an
   # implicit handle. nohup + setsid combo survives parent exit.
   if [[ "$device" == ":default" ]]; then
-    nohup /opt/homebrew/bin/ffmpeg -nostdin -hide_banner -loglevel warning \
+    nohup "$FFMPEG" -nostdin -hide_banner -loglevel warning \
       -f avfoundation -i ":0" \
       -ar 48000 -ac 2 -c:a pcm_s16le "$wav" \
       </dev/null >>"$LOG_FILE" 2>&1 &
   else
-    nohup /opt/homebrew/bin/ffmpeg -nostdin -hide_banner -loglevel warning \
+    nohup "$FFMPEG" -nostdin -hide_banner -loglevel warning \
       -f avfoundation -i ":$device" \
       -ar 48000 -ac 2 -c:a pcm_s16le "$wav" \
       </dev/null >>"$LOG_FILE" 2>&1 &
@@ -122,6 +152,43 @@ cmd_start() {
   echo "$wav"
 }
 
+# Private, in-person: mic → FLAC segments in a 700 dir + rolling local transcript.
+start_private() {
+  local title="$1" slug="$2" device="$3"
+  local dir="$SHELF_DIR/private/$(date +%Y-%m-%d)-$slug"
+  [[ -e "$dir" ]] && dir="$dir-$(date +%H%M%S)"
+  mkdir -p "$SHELF_DIR/private" && chmod 700 "$SHELF_DIR/private"
+  mkdir -m 700 "$dir" || exit 1
+  umask 077
+  local input=":$device"; [[ "$device" == ":default" ]] && input=":0"
+
+  log "start private: device='$device' dir='$dir'"
+  (cd "$dir" && exec nohup "$FFMPEG" -nostdin -hide_banner -loglevel warning \
+    -f avfoundation -i "$input" -ac 1 -ar 48000 -c:a flac \
+    -f segment -segment_time 300 -reset_timestamps 1 -strftime 1 'seg-%H%M%S.flac' \
+    </dev/null >>"$dir/ffmpeg.log" 2>&1) &
+  local pid=$!
+  disown "$pid" 2>/dev/null || true
+  echo "$pid" > "$dir/ffmpeg.pid"
+
+  sleep 0.5
+  if ! kill -0 "$pid" 2>/dev/null; then
+    notify "slab" "recorder died — see $dir/ffmpeg.log"
+    log "start private failed: pid $pid gone"
+    exit 1
+  fi
+  # Transcriber at low priority so it never competes with capture.
+  nohup nice -n 10 "$BIN/slab-call-transcribe" "$dir" </dev/null >>"$dir/transcript.log" 2>&1 &
+  local tpid=$!
+  disown "$tpid" 2>/dev/null || true
+
+  /usr/bin/printf '{\n  "pid": %d,\n  "transcriberPid": %d,\n  "dir": "%s",\n  "private": true,\n  "startedAt": "%s",\n  "title": "%s",\n  "device": "%s"\n}\n' \
+    "$pid" "$tpid" "$dir" "$(ts)" "$title" "$device" > "$STATE_FILE"
+  chmod 600 "$STATE_FILE"
+  notify "slab" "private recording → $device"
+  echo "$dir"
+}
+
 cmd_stop() {
   if [[ ! -f "$STATE_FILE" ]]; then
     notify "slab" "no active recording"
@@ -129,8 +196,11 @@ cmd_stop() {
     exit 0
   fi
   local pid wav
-  pid="$(/usr/bin/awk -F'"pid":' '{print $2}' "$STATE_FILE" | /usr/bin/awk -F'[,}]' '{print $1+0}')"
+  pid="$(json_field pid)"
   wav="$(cmd_path)"
+  local dir tpid
+  dir="$(json_field dir)"
+  tpid="$(json_field transcriberPid)"
 
   if [[ -n "$pid" && "$pid" != "0" ]]; then
     # ffmpeg flushes the WAV header on SIGINT (q-key equivalent). Don't SIGKILL.
@@ -142,6 +212,14 @@ cmd_stop() {
     kill -0 "$pid" 2>/dev/null && kill -TERM "$pid" 2>/dev/null || true
   fi
   rm -f "$STATE_FILE"
+  if [[ -n "$dir" ]]; then
+    # Wake the transcriber: it does a final pass over the tail, then exits.
+    [[ -n "$tpid" ]] && kill -USR1 "$tpid" 2>/dev/null
+    log "stop private: dir='$dir'"
+    notify "slab" "stopped — transcript finishing in $(basename "$dir")"
+    echo "$dir"
+    return 0
+  fi
   log "stop: wav='$wav'"
   if [[ -n "$wav" && -f "$wav" ]]; then
     notify "slab" "saved $(basename "$wav")"
@@ -161,9 +239,9 @@ case "${1:-status}" in
   start)   shift; cmd_start "$@" ;;
   stop)    cmd_stop ;;
   status)  cmd_status ;;
-  path)    cmd_path ;;
+  path)    p="$(cmd_path)"; [[ -z "$p" && -f "$STATE_FILE" ]] && p="$(json_field dir)"; echo "$p" ;;
   *)
-    echo "usage: $(basename "$0") {start [title]|stop|status|path}" >&2
+    echo "usage: $(basename "$0") {start [--private|--mic] [title]|stop|status|path}" >&2
     exit 2
     ;;
 esac

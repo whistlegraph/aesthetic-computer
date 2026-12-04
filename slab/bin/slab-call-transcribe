@@ -1,0 +1,66 @@
+#!/bin/bash
+# slab-call-transcribe — rolling local transcript for a segmented recording.
+#
+# Usage: slab-call-transcribe <dir> [interval-seconds]
+#
+# <dir> holds seg-*.flac (written by `slab-call-record start --private`) and
+# ffmpeg.pid. Every interval (default 60 s) it transcribes only the audio
+# added since the last pass and appends it to <dir>/transcript.txt. When
+# ffmpeg exits it does one last pass and writes "done". SIGUSR1 skips the
+# current wait, so `stop` gets the tail at once.
+#
+# Everything runs on this Mac (whisper-cli + ggml-base.en). No audio or
+# text leaves the machine; the only network use is the one-time model
+# download from Hugging Face when the model is missing.
+
+set -uo pipefail
+umask 077
+
+D="${1:?usage: slab-call-transcribe <dir> [interval]}"
+INTERVAL="${2:-${SLAB_CALL_INTERVAL:-60}}"
+FF=/opt/homebrew/bin/ffmpeg
+FP=/opt/homebrew/bin/ffprobe
+WHISPER=/opt/homebrew/bin/whisper-cli
+M="${SLAB_WHISPER_MODEL:-$HOME/.cache/whisper-cpp/ggml-base.en.bin}"
+MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$(basename "$M")"
+
+cd "$D" || exit 1
+touch offsets transcript.txt
+echo $$ > transcriber.pid
+
+if [[ ! -s "$M" ]]; then
+  mkdir -p "$(dirname "$M")"
+  echo "[$(date +%H:%M:%S)] downloading $(basename "$M")" >> transcript.log
+  curl -fsSL -o "$M.part" "$MODEL_URL" && mv "$M.part" "$M" \
+    || { echo "model download failed" >> transcript.log; exit 1; }
+fi
+
+recording() { kill -0 "$(cat ffmpeg.pid 2>/dev/null)" 2>/dev/null; }
+
+pass() {
+  local f off dur txt
+  for f in seg-*.flac; do
+    [[ -f "$f" ]] || continue
+    off=$(awk -v f="$f" '$1==f{print $2}' offsets); off=${off:-0}
+    "$FF" -nostdin -v error -ss "$off" -i "$f" -ar 16000 -ac 1 -y chunk.wav 2>/dev/null || continue
+    dur=$("$FP" -v error -show_entries format=duration -of csv=p=0 chunk.wav)
+    # Skip slivers while recording; take whatever is left at the end.
+    if recording; then awk "BEGIN{exit !($dur>5)}" || continue
+    else awk "BEGIN{exit !($dur>0.5)}" || continue; fi
+    txt=$("$WHISPER" -m "$M" -f chunk.wav -nt -np 2>/dev/null | tr -s ' \n' ' ')
+    echo "[$(date +%H:%M:%S) $f+${off}s] $txt" >> transcript.txt
+    { awk -v f="$f" '$1!=f' offsets; echo "$f $(awk "BEGIN{print $off+$dur}")"; } > o.tmp
+    mv o.tmp offsets
+  done
+  rm -f chunk.wav
+}
+
+trap ':' USR1
+while recording; do
+  pass
+  sleep "$INTERVAL" & wait $!
+  { kill $! && wait $!; } 2>/dev/null
+done
+pass
+echo "[$(date +%H:%M:%S)] done" >> transcript.txt
+rm -f transcriber.pid
