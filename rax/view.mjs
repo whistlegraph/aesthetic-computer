@@ -6749,12 +6749,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const left = at.x - W / 2, top = H / 2 - at.y;
             const mesh = model(({ rect, small }) => {
               if (fits) drawQr(flip(rect), matrix, left + Math.floor((at.w - metrics.size) / 2), top, metrics);
-              const cx = left + at.w / 2, y = top - (fits ? metrics.size : 0) - 2 * unit;
+              const captionTop = top - (fits ? metrics.size : 0);
+              flip(rect)(left, captionTop - captionH, .000004, at.w, captionH, 0x29334a);
+              const cx = left + at.w / 2, y = captionTop - 2 * unit;
               if (brand && label === caption) {
                 const paint = flip(rect), x0 = Math.round(cx - brand.w * unit / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
                 for (const p of brand.pixels) {
-                  const axis = addressRow && ['X','x','y','z'].includes(p.role);
-                  paint(x0 + (p.x + (axis ? 0 : 1)) * unit, y0 + (brand.h - p.y - (axis ? 1.5 : 2)) * unit, .000002, unit, unit, INK);
+                  paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, .000002, unit, unit, 0x080b12);
                 }
                 for (const p of brand.pixels) paint(x0 + p.x * unit, y0 + (brand.h - p.y - 1) * unit, 0, unit, unit, parseInt(p.color.slice(1), 16));
               } else {
@@ -9140,7 +9141,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     },
     pairHit(cssX, cssY) {
       if (!pairAt) return false;
-      const px = layoutWidth / Math.max(1, canvas.clientWidth), x = cssX * px, y = cssY * px, r = pairAt.rect;
+      const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight, r = pairAt.rect;
       return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     },
     linkAt(cssX, cssY) {

@@ -116,15 +116,25 @@ export async function finishPairLogin(code) {
   const back = await (await client()).handleRedirectCallback();
   if (!code || back?.appState?.pair !== code) throw Error('Pair transaction mismatch');
 }
-export function askAccount(needs = 'account') {
+export function warmSignIn() {
+  if (document.querySelector('link[data-rax-sign-in]')) return;
+  const link = document.createElement('link');
+  link.rel = 'preconnect';
+  link.href = 'https://hi.aesthetic.computer';
+  link.dataset.raxSignIn = '';
+  document.head.append(link);
+  if (OWN && !secondPlayer) void import('./auth0.js').catch(() => {});
+}
+
+export function askAccount(needs = 'account', mode = 'signup') {
   if (secondPlayer) return; // Player two signs in through their own on-screen pairing code.
   const h = sameOriginHost();
-  if (needs === 'account' && typeof h?.acLOGIN === 'function') return void h.acLOGIN('signup');
+  if (needs === 'account' && typeof h?.acLOGIN === 'function') return void h.acLOGIN(mode);
   // On rax.ac the sign-in is this page's own.
   if (needs === 'account' && OWN) {
-    return void client().then((auth) => auth.loginWithRedirect({ authorizationParams: { screen_hint: 'signup' } }));
+    return void client().then((auth) => auth.loginWithRedirect(mode === 'signup' ? { authorizationParams: { screen_hint: 'signup' } } : {}));
   }
-  const to = needs === 'account' ? 'https://aesthetic.computer/?signup' : 'https://aesthetic.computer/prompt';
+  const to = needs === 'account' ? (mode === 'login' ? 'https://aesthetic.computer/hi' : 'https://aesthetic.computer/?signup') : 'https://aesthetic.computer/prompt';
   try {
     (window.top || window).location.href = to;
   } catch {

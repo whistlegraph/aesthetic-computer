@@ -40,7 +40,7 @@ import { REEL_FPS } from './reel-format.mjs';
 import { deathCuts, prepareDeathTape, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
-import { accountToken, accountExpected, askAccount, sameOriginHost } from './account.mjs';
+import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { createBuilds } from './build-line.mjs';
@@ -137,12 +137,14 @@ Object.assign(pagePointer.style, { position: 'fixed', left: '0', top: '0', width
 document.body.appendChild(pagePointer);
 let pointerAt = null, pagePointerOn = false;
 function tendPagePointer() {
-  const on = freeCursor && !!pointerAt && (!!sightDrag || keys.size > 0);
+  const badge = !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
+  const on = !badge && freeCursor && !!pointerAt && (!!sightDrag || keys.size > 0);
   if (on) pagePointer.style.transform = `translate(${pointerAt.x - 12}px, ${pointerAt.y - 12}px)`;
+  const cursor = badge ? 'pointer' : on ? 'none' : '';
+  if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
   if (on === pagePointerOn) return;
   pagePointerOn = on;
   pagePointer.style.display = on ? 'block' : 'none';
-  canvas.style.setProperty('cursor', on ? 'none' : '', on ? 'important' : '');
 }
 window.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { pointerAt = { x: e.clientX, y: e.clientY }; if (pagePointerOn) tendPagePointer(); } }, { passive: true });
 function hoverSight(on) {
@@ -2561,7 +2563,11 @@ function connect(adopt = null) {
       if (authState === 'failed' && seat < 0 && authTries < 2) { authTries++; setTimeout(() => { if (socket === ws && seat < 0 && authState === 'failed') { authState = 'again'; socket.close(4000, 'SIGNING IN AGAIN'); connect(); } }, 3500); }
     }
     if ((data.type === 'welcome' || data.type === 'role') && data.seat >= 0) { authState = null; authTries = 0; }
-    if (data.type === 'pair') return void pairDesk.hear(socket, data);
+    if (data.type === 'pair') {
+      pairDesk.hear(socket, data);
+      if (data.code) warmSignIn();
+      return;
+    }
     if (data.type === 'gate' && seat < 0) {
       gate = data.needs === 'handle' ? 'handle' : 'account';
       joiningUntil = 0; // Not joining: looking.
@@ -3065,6 +3071,13 @@ canvas.addEventListener('click', (e) => {
     return;
   }
   if (performance.now() - headsetTappedAt < 450) return;
+  if (!locked() && view.pairHit(e.offsetX, e.offsetY)) {
+    if (secondPlayer) {
+      const pair = pairDesk.want(ws, true);
+      if (pair) window.open(pair.url, '_blank', 'noopener');
+    } else askAccount('account', 'login');
+    return;
+  }
   if (freeCursor && touch.buttonAt(shownButtons(), e.offsetX, e.offsetY)?.mouseLook) {
     canvas.focus();
     return void capture(true);
@@ -3076,8 +3089,6 @@ canvas.addEventListener('click', (e) => {
   // The invite and object code each open their own destination.
   const link = !locked() && view.linkAt(e.offsetX, e.offsetY);
   if (link) return void window.open(link, '_blank', 'noopener');
-  // 📱 The sign-in code is a button as well: sign in here, the ordinary way.
-  if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return askAccount('account');
   if (!freeCursor) void capture();
 });
 canvas.addEventListener('paste', (e) => {
@@ -3630,6 +3641,7 @@ function trackScreenFinger(e, lift = false) {
 canvas.addEventListener('pointerdown', (e) => {
   if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
   sightClick = false;
+  if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return; // Activate on click for both mouse and touch.
   const sight = e.pointerType === 'mouse' && freeSight();
   if (sight && Math.hypot(e.offsetX - sight.x, e.offsetY - sight.y) <= 15) {
     sightDrag = { id: e.pointerId, startX: e.offsetX, startY: e.offsetY, moved: false, dx: sight.x - e.offsetX, dy: sight.y - e.offsetY };
@@ -3669,7 +3681,6 @@ canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (view.cornerHit(e.offsetX, e.offsetY)) return leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
-  if (view.pairHit(e.offsetX, e.offsetY)) return askAccount('account');
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
   if (touch.scheme === 'tap' && !third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
