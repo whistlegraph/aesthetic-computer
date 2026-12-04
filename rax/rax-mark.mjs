@@ -15,6 +15,8 @@
 //   --raxmark-x, --raxmark-y, --raxmark-z an axis; --raxmark-r-b0 … one palette slot;
 //   --raxmark-shadow the drop shadow (transparent for none).
 
+import { glyphs as chunky } from './chunky-font.mjs';
+
 // Each glyph is a cell 6 wide on a 10-row body; lowercase sits on its baseline.
 const GLYPHS = {
   R: ['#####.', '#....#', '#....#', '#....#', '#####.', '#..#..', '#...#.', '#...#.', '#....#', '#....#'],
@@ -123,6 +125,37 @@ export function raxMark({ word = 'raX', suffix = '', seed = 5, glitch = 0.3, gap
 
   const pixels = letters.flatMap(l => l.pixels).map(p => ({ ...p, color: colorOf(p.role, p.slot) }));
   return { w: pen - (suffix ? 1 : gap) + reach, h: BODY + reach, pixels };
+}
+
+// 🔬 The tiny mark, in MatrixChunky8 (the HUD's small face, chunky-font.mjs):
+// "rax.ac" at seven rows. Its X is three wide, so a bar across would make it an
+// H: there the green Y is the one pixel where "\" (red) crosses "/" (blue).
+// The letters stand a pixel apart, as the face sets them, so no row slips.
+// (2026-12-03, @jeffrey: "a tiny version thats matrixchunky8 based for the qr
+// label on top right".)
+export function raxMarkTiny({ text = 'raX', suffix = '', seed = 5 } = {}) {
+  const rnd = random(seed), ascent = 8, pixels = [];
+  let pen = 0, top = ascent;
+  [...text, ...suffix].forEach((ch, i) => {
+    const [width, height, , yoff, advance, rows] = chunky[ch];
+    const role = i < text.length ? ['r', 'a', 'X'][i] : 'dot', y0 = ascent - yoff - height;
+    const cells = [];
+    rows.forEach((bits, r) => { for (let c = 0; c < width; c++) if (bits & (0x80 >> c)) cells.push([pen + c, y0 + r]); });
+    if (role === 'X') {
+      const mid = Math.floor(height / 2);
+      for (const [x, y] of cells) {
+        const c = x - pen, r = y - y0;
+        pixels.push({ x, y, role: r === mid ? 'y' : (r < mid) === (c < width / 2) ? 'x' : 'z' });
+      }
+    } else {
+      const slots = paletteSlots(cells, PALETTES[role], rnd);
+      cells.forEach(([x, y], k) => pixels.push({ x, y, role, slot: slots[k] }));
+    }
+    top = Math.min(top, y0);
+    pen += advance;
+  });
+  for (const p of pixels) p.y -= top;
+  return { w: pen - 1, h: ascent - 1 - top, pixels: pixels.map(p => ({ ...p, color: colorOf(p.role, p.slot) })) };
 }
 
 // The CSS for raxMarkSVG's classes: each colour a variable, its default the fallback.

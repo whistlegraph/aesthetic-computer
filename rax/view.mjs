@@ -285,7 +285,7 @@ import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerL
 import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth } from './paint.mjs';
-import { raxMark } from './rax-mark.mjs';
+import { raxMarkTiny } from './rax-mark.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
@@ -6350,8 +6350,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const metrics = compactQr(matrix, pixelScale, devicePixelRatio);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
-        // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, its X the axes, ".ac" pink and purple (rax-mark.mjs).
-        const brand = !login && raxMark({ suffix: '.ac' });
+        // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, tiny, in the HUD's own face: its X the axes, ".ac" pink and purple (rax-mark.mjs raxMarkTiny).
+        const brand = !login && raxMarkTiny({ suffix: '.ac' });
         const unit = hud.unit, captionH = (check && check !== caption ? 19 : brand ? brand.h + 3 : 10) * unit;
         const width = Math.max(metrics.size, (Math.max(brand ? brand.w : smallWidth(caption), check ? smallWidth(check) : 0) + 2) * unit);
         const height = metrics.size + captionH;
