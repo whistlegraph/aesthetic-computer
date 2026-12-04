@@ -46,7 +46,13 @@ const KIT = resolve(HERE, "../samples/kit");
 // --story uses the original Whistlegraph performance as one unison choir.
 // --pocket plays the same vocal and form with a smaller rhythm section.
 // --prism plays the pocket edit with plucked contrabass and a resampled piano hook.
-const WORD_COMP = process.argv.includes("--word-comp");
+// --closure-gate is the word comp with the carrier and choir doubles gated off
+// around each stop consonant, so only the lead sounds the closure and burst.
+// --closure-air adds the gate and lets the lead's unvoiced consonants keep
+// their full top end (the >5.2 kHz shelf still applies to vowels).
+const CLOSURE_AIR = process.argv.includes("--closure-air");
+const CLOSURE_GATE = CLOSURE_AIR || process.argv.includes("--closure-gate");
+const WORD_COMP = CLOSURE_GATE || process.argv.includes("--word-comp");
 const PAIRED = WORD_COMP || process.argv.includes("--paired");
 const CLASSIC_TONE = PAIRED || process.argv.includes("--oldvox-tone");
 const CLEAN = CLASSIC_TONE || process.argv.includes("--tone-clean");
@@ -56,7 +62,7 @@ const LOOP = FLOW || process.argv.includes("--loop");
 const PRISM = LOOP || process.argv.includes("--prism");
 const POCKET = PRISM || process.argv.includes("--pocket");
 const STORY = POCKET || process.argv.includes("--story");
-const WORK = resolve(process.env.HOME, ".cache/ac/imab", WORD_COMP ? "word-comp" : PAIRED ? "paired" : CLASSIC_TONE ? "oldvox-tone" : CLEAN ? "tone-clean" : TONE ? "tone" : FLOW ? "flow" : LOOP ? "loop" : PRISM ? "prism" : POCKET ? "pocket" : STORY ? "story" : ".");
+const WORK = resolve(process.env.HOME, ".cache/ac/imab", CLOSURE_AIR ? "word-comp-air" : CLOSURE_GATE ? "word-comp-gate" : WORD_COMP ? "word-comp" : PAIRED ? "paired" : CLASSIC_TONE ? "oldvox-tone" : CLEAN ? "tone-clean" : TONE ? "tone" : FLOW ? "flow" : LOOP ? "loop" : PRISM ? "prism" : POCKET ? "pocket" : STORY ? "story" : ".");
 mkdirSync(WORK, { recursive: true });
 const sh = (cmd, args, opts = {}) => spawnSync(cmd, args, { stdio: ["ignore", "ignore", "inherit"], ...opts });
 
@@ -112,7 +118,7 @@ for (const [start] of LOOP_PASSES) {
 LOOP_BARS.at(-1)[1] += 2; // Let the band's cadence ring after the last "room".
 if (STORY && JS) throw new Error("--story requires the C engine for its bar edits");
 const RELEASE_BARS = LOOP ? LOOP_BARS : STORY ? STORY_BARS : TWO ? [[0, 9], [21, 44], [52, 56], [72, 88], [92, 98]] : [[0, 16], [20, 48], [52, 84], [88, 98]];
-const NAME = process.env.IMAB_NAME || (WORD_COMP ? "imab-hitbaker-word-comp" : PAIRED ? "imab-hitbaker-paired" : CLASSIC_TONE ? "imab-hitbaker-oldvox-tone" : CLEAN ? "imab-hitbaker-tone-clean" : TONE ? "imab-hitbaker-tone" : FLOW ? "imab-hitbaker-flow" : LOOP ? "imab-hitbaker-loop" : PRISM ? "imab-hitbaker-prism" : POCKET ? "imab-hitbaker-pocket" : STORY ? "imab-hitbaker-story" : TWO ? "imab-hitbaker-release2min" : RELEASE ? "imab-hitbaker-release1" : BACH ? "imab-hitbaker-bach8" : OLDVOX ? "imab-hitbaker-oldvox1" : PLAIN ? "imab-hitbaker-plain1" : LEAN ? "imab-hitbaker-angel1" : "imab-hitbaker-demo1");
+const NAME = process.env.IMAB_NAME || (CLOSURE_AIR ? "imab-hitbaker-word-comp-air" : CLOSURE_GATE ? "imab-hitbaker-word-comp-gate" : WORD_COMP ? "imab-hitbaker-word-comp" : PAIRED ? "imab-hitbaker-paired" : CLASSIC_TONE ? "imab-hitbaker-oldvox-tone" : CLEAN ? "imab-hitbaker-tone-clean" : TONE ? "imab-hitbaker-tone" : FLOW ? "imab-hitbaker-flow" : LOOP ? "imab-hitbaker-loop" : PRISM ? "imab-hitbaker-prism" : POCKET ? "imab-hitbaker-pocket" : STORY ? "imab-hitbaker-story" : TWO ? "imab-hitbaker-release2min" : RELEASE ? "imab-hitbaker-release1" : BACH ? "imab-hitbaker-bach8" : OLDVOX ? "imab-hitbaker-oldvox1" : PLAIN ? "imab-hitbaker-plain1" : LEAN ? "imab-hitbaker-angel1" : "imab-hitbaker-demo1");
 const BARS = LEAN ? 98 : 100, TAIL = LEAN ? 2.4 : 2.5;
 const NT = Math.ceil((BARS * BAR + TAIL) * SR);
 const T = (b) => b * BAR;
@@ -1536,6 +1542,8 @@ if (STORY) {
     choirArgs.push(resolve(WORK, "carrier.wav"), String(8 * BAR), String(LOOP_PASSES.length), String(2 * BAR + TAIL), String(vocalPickup));
     if (CLEAN) choirArgs.push("--soft-overtones");
     if (CLASSIC_TONE) choirArgs.push("--follow-melody", resolve(WORK, "melody.json"));
+    if (CLOSURE_GATE) choirArgs.push("--closure-gate");
+    if (CLOSURE_AIR) choirArgs.push("--consonant-air");
   }
   const result = sh(PY, choirArgs);
   if (result.status !== 0) throw new Error("could not render the Whistlegraph unison");

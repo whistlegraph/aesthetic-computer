@@ -38,7 +38,7 @@ def vocal_control(melody_file, audio, rate, t, f0):
 
 
 def write_carrier(path, period, passes, tail, pickup, rate, t, f0, envelope, analysis_rate, *, soft=False,
-                  melody_file=None, key_audio=None):
+                  melody_file=None, key_audio=None, gate=None):
     # C3's fourth harmonic becomes 528 Hz in the retuned master. Every
     # harmonic keeps its phase as it moves between the hum and the vowels.
     root = 440 * 2 ** (-21 / 12)
@@ -82,4 +82,6 @@ def write_carrier(path, period, passes, tail, pickup, rate, t, f0, envelope, ana
             fade = np.minimum(np.clip(times / 0.12, 0, 1), np.clip((end - times) / 1.45, 0, 1))
             if melody_file:
                 wave *= np.interp(local, t, duck, left=1, right=1)
+            if gate is not None:
+                wave *= np.interp(local, t, gate, left=1, right=1)
             out.write((0.125 if soft else 0.145) * fade * wave)
