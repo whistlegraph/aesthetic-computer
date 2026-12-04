@@ -192,28 +192,38 @@ export function keyEvent(way, e) {
   return { name, device: 'keyboard', key, code: e.code, repeat: !!e.repeat, shift: !!e.shiftKey, alt: !!e.altKey, ctrl: !!e.ctrlKey, meta: !!e.metaKey,
     caps: !!e.getModifierState?.('CapsLock'), velocity: e.velocity ?? 127, is: (q) => (q.split(':').length > 2 ? name === q : name.startsWith(q)) };
 }
-export function panelHit(panel, origin, dir, reach = Infinity) {
+// A panel leant back by `pitch` degrees (its face up, a lectern's: the view
+// turns it as project.mjs turns a model) is met in its own tilted frame.
+const panelAxes = (panel) => {
   const a = ((panel.yaw || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
-  const local = (x, z) => [x * c - z * s, x * s + z * c];
-  const [ox, oz] = local(origin.x - panel.x, origin.z - panel.z), [dx, dz] = local(dir.x, dir.z);
+  const p = ((panel.pitch || 0) * Math.PI) / 180, cp = Math.cos(p), sp = Math.sin(p);
+  // (Its across, up and through, in the room: project.mjs's columns for yaw then pitch.)
+  return { across: [c, 0, -s], up: [s * sp, cp, c * sp], through: [s * cp, -sp, c * cp] };
+};
+const dot = (v, x, y, z) => v[0] * x + v[1] * y + v[2] * z;
+export function panelHit(panel, origin, dir, reach = Infinity) {
+  const { across, up, through } = panelAxes(panel);
+  const rx = origin.x - panel.x, ry = origin.y - panel.y, rz = origin.z - panel.z;
+  const ox = dot(across, rx, ry, rz), oy = dot(up, rx, ry, rz), oz = dot(through, rx, ry, rz);
+  const dx = dot(across, dir.x, dir.y, dir.z), dy = dot(up, dir.x, dir.y, dir.z), dz = dot(through, dir.x, dir.y, dir.z);
   if (!(dz > 1e-6) || oz >= 0) return null;
   const t = -oz / dz;
   if (t > reach) return null;
   const x = ((panel.w / 2 - (ox + dx * t)) / panel.w) * panel.cols;
-  const y = ((panel.h / 2 - (origin.y + dir.y * t - panel.y)) / panel.h) * panel.rows;
+  const y = ((panel.h / 2 - (oy + dy * t)) / panel.h) * panel.rows;
   return x >= 0 && y >= 0 && x < panel.cols && y < panel.rows ? { t, x, y } : null;
 }
 
 // A tracked fingertip touches the glass from its front. Once down, a wider
 // release band lets it slide without chattering as tracking depth fluctuates.
 export function fingertipHit(face, tip, eye, held = false) {
-  const a = (face.yaw || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-  const dx = tip.x - face.x, dz = tip.z - face.z;
-  const depth = dx*s + dz*c;
-  if ((eye.x-face.x)*s + (eye.z-face.z)*c >= 0) return null;
+  const { across, up, through } = panelAxes(face);
+  const dx = tip.x - face.x, dy = tip.y - face.y, dz = tip.z - face.z;
+  const depth = dot(through, dx, dy, dz);
+  if (dot(through, eye.x - face.x, eye.y - face.y, eye.z - face.z) >= 0) return null;
   if (depth < -tip.radius - (held ? 0.022 : 0.003) || depth > (held ? 0.085 : 0.025)) return null;
-  const x = (0.5 - (dx*c - dz*s) / face.w) * face.cols;
-  const y = (0.5 - (tip.y - face.y) / face.h) * face.rows;
+  const x = (0.5 - dot(across, dx, dy, dz) / face.w) * face.cols;
+  const y = (0.5 - dot(up, dx, dy, dz) / face.h) * face.rows;
   return x >= 0 && x < face.cols && y >= 0 && y < face.rows ? {x, y, t: Math.abs(depth)} : null;
 }
 

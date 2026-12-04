@@ -54,6 +54,8 @@ try {
     await browser.close(); await app.close(); process.exit(0);
   }
   // (LOOK_YAW=270 LOOK_PITCH=10: stand and look that way instead of walking to the gun.)
+  // (LOOK_AT=2.6,-2.4: walk there first, to look at something close.)
+  if (process.env.LOOK_AT) { const [x, z] = process.env.LOOK_AT.split(',').map(Number); await page.evaluate(([x, z]) => window.rax.walkTo({ x, z }, { within: 0.2, seconds: 10 }), [x, z]).catch(() => {}); }
   if (process.env.LOOK_YAW) { await page.evaluate(([y, p]) => window.rax.look({ yaw: y, pitch: p }), [Number(process.env.LOOK_YAW), Number(process.env.LOOK_PITCH || 0)]); for (let s = 1; s <= seconds; s++) { await delay(1000); await shot(`${String(s).padStart(2, '0')}-look`); } console.log(JSON.stringify({ errors: [...new Set(errors)].slice(0, 8), walls: await page.evaluate(() => window.raxDebug?.()?.walls ?? null) }, null, 1)); await browser.close(); await app.close(); process.exit(0); }
   void page.evaluate(() => window.rax.walkTo({ x: 0, z: 0 }, { within: 0.4, seconds: 12 }));
   for (let s = 1; s <= seconds; s++) {

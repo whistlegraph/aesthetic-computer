@@ -270,3 +270,19 @@ test('two local fingers have independent held state and drag deltas', () => {
   panel.act('lift', 7, 11, 'touch', 2);
   assert.equal(panel.pen.down, false);
 });
+
+test('a panel leant back like a lectern is met on its tilted face, pixel for pixel', () => {
+  const panel = { x: 2, y: 1, z: -1, yaw: 0, pitch: 35, w: 0.6, h: 0.8, cols: 60, rows: 80 };
+  const p = 35 * Math.PI / 180;
+  // A spot on the face: a quarter of the way up its (tilted) height and a sixth to the reader's right.
+  const up = 0.2, right = -0.1; // (the face's x runs from its right edge as read: panelHit's w/2 - x)
+  const spot = { x: panel.x + right, y: panel.y + up * Math.cos(p), z: panel.z + up * Math.sin(p) };
+  const eye = { x: 2.3, y: 1.7, z: -1.9 };
+  const d = { x: spot.x - eye.x, y: spot.y - eye.y, z: spot.z - eye.z }, n = Math.hypot(d.x, d.y, d.z);
+  const hit = panelHit(panel, eye, { x: d.x / n, y: d.y / n, z: d.z / n });
+  assert.ok(hit, 'the tilted face is hit');
+  assert.ok(Math.abs(hit.x - ((0.3 - right) / 0.6) * 60) < 1e-6);
+  assert.ok(Math.abs(hit.y - ((0.4 - up) / 0.8) * 80) < 1e-6);
+  // From behind and below its back, it is not.
+  assert.equal(panelHit(panel, { x: 2, y: 0.5, z: 0 }, { x: 0, y: 0.3, z: -0.95 }), null);
+});

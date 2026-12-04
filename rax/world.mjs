@@ -44,6 +44,8 @@ export const PLAZA = 'lobby', PLAZA_WORD = 'plaza';
 // there was taken out once (server.mjs, kept by the store) and its AC windows stand in the studio.
 export const STAGE = HOME_ROOM;
 export const STAGE_SPEAKER = Object.freeze({ x: 0, y: 3.1, z: 0 });
+// 📻 The tower's dial (pieces/tower-dial.mjs) on a podium of its own on the stage's roof, off to the tower's side and clear of the gun in its middle, its screen leant back like a lectern's (pitch: degrees, face up). (2026-12-03, @jeffrey: "move radio display to a plinth … slanted a bit like a pedestal / podium … not in front of gun".)
+export const TOWER_DIAL = Object.freeze({ x: 2.6, y: 1.02, z: -0.9, yaw: 0, pitch: 35 });
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
 // stands this long and is gone (the keeper's stays: the room is theirs to furnish).
 export const CONJURE_MS = 60_000;

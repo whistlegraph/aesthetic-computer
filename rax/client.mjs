@@ -19,7 +19,7 @@ import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where 
 import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -243,7 +243,7 @@ let towerChannel = wristStations[0];
 try { const kept = localStorage.getItem('rax:tower-radio'); if (kept !== null) towerChannel = wristStations.find(s => s.id === kept) || null; } catch {}
 const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
-  x: STAGE_SPEAKER.x, y: 1.35, z: STAGE_SPEAKER.z - 0.8, yaw: 0, w: 0.6, h: 0.73, cols: 64, rows: 78, deep: 0.06,
+  ...TOWER_DIAL, w: 0.6, h: 0.73, cols: 64, rows: 78, deep: 0.06, // (on its podium, leant back: world.mjs TOWER_DIAL, drawn by view.mjs)
   host: {
     radio: {
       stations: () => wristStations,

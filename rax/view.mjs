@@ -385,7 +385,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  slabOf, eyeHeightOf, STAGE_HALF, STAGE, STAGE_SPEAKER, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -1852,6 +1852,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     box(0, needleTip - needleHeight / 2, 0, .065, needleHeight, .065, 0xffd485, 0xa87342, 0xc99352);
     for (let i = 0; i < 4; i++) box(0, y + .8 + .82 * i, 0, 1.14 - .25 * i, .034, .034, 0xbfc9dc, 0x667386, 0x909bae);
     box(0, .025, 0, 1.78, .05, 1.46, 0x18202b, 0x383e4b, 0x383e4b);
+  });
+  // 📻 The dial's podium (world.mjs TOWER_DIAL): a base and a column in the tower's greys, standing on the roof under the leant-back screen, whose own slab is its top.
+  const dialPodium = model(({ box }) => {
+    box(0, .03, .1, .7, .06, .56, 0x18202b, 0x383e4b, 0x383e4b);
+    box(0, .5, .14, .42, 1.0, .28, 0x59616f, 0x20242d, 0x393e4a);
+    box(0, .97, .14, .48, .05, .34, 0x8792a4, 0x464e60, 0x65758a);
   });
   const wavefront = model(({ quad }) => {
     const rim = (angle, radius) => [Math.cos(angle) * radius, (1 - radius) * .45, Math.sin(angle) * radius];
@@ -4110,6 +4116,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const poses = new Map(items?.map(it => [it.id, it]));
     if (roomKey === STAGE) {
       draw(towerRadio);
+      draw(dialPodium, TOWER_DIAL.x, 0, TOWER_DIAL.z, (TOWER_DIAL.yaw * Math.PI) / 180);
       const WAVE_MS = 1400, { x: sx, y: sy, z: sz } = STAGE_SPEAKER;
       while (stationWaves.length && now - stationWaves[0].start >= WAVE_MS) stationWaves.shift();
       if (stationLevel > .025 && now - waveAt > 520 - stationLevel * 260) {
@@ -7873,8 +7880,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         kept.face = gridModel(cols === p.cols ? p.pixels : kept.pixels, cols, rows, p.w, p.h, -p.h / 2, glass);
       }
       kept.slab ||= model(({ box }) => box(0, 0, 0.004 + p.deep / 2, p.w + 0.06, p.h + 0.06, p.deep, 0x2a2d3a, 0x22252f, 0x2a2d3a));
-      draw(kept.slab, p.x, p.y, p.z, yaw);
-      draw(kept.face, p.x, p.y, p.z, yaw);
+      const pitch = ((p.pitch || 0) * Math.PI) / 180; // (leant back, face up: a lectern's screen, panel.mjs panelHit)
+      draw(kept.slab, p.x, p.y, p.z, yaw, pitch);
+      draw(kept.face, p.x, p.y, p.z, yaw, pitch);
       if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       if (!p.cursor || pointerSource === 'touch') continue;
       // The mouse: AC's one software cursor (lib/cursor-shape.mjs, the same mark a pad's stick moves on the prompt's paper), laid on the panel's own pixels a hair proud of the face: a soft dab of light, and over it a dot and four arms on their shadow; closed up and yellow while pressed.
@@ -7892,7 +7900,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const x = p.w / 2 - (mx + dx + 0.5) * cell, y = p.h / 2 - (my + dy + 0.5) * row;
           quad([x + cell / 2, y - row / 2, z], [x - cell / 2, y - row / 2, z], [x - cell / 2, y + row / 2, z], [x + cell / 2, y + row / 2, z], (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b));
         }
-      }), p.x, p.y, p.z, yaw);
+      }), p.x, p.y, p.z, yaw, pitch);
     }
     if (modeIcon) {
       const u = hud.unit;
