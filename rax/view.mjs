@@ -147,6 +147,13 @@ const WRIST_LEGEND = {
   ],
   touch: [],
 };
+// 🧭 Coming in, the one line to start with and where the rest are, at the foot of the screen for INTRO_MS (2026-12-03): every other key is said where it acts (an aimed thing's offer under the crosshair, the gun's over its card) and all of them are listed in at the wrist.
+const INTRO_MS = 9000, BIKE_KEYS_MS = 6000, RUN_TIP_MS = 5000;
+const introLines = (input) => input === 'pad'
+  ? PROFILES[padLayoutShown()]
+    ? ['[D+] move / [A] jump', '[START] wrist: every button']
+    : ['[LS] move / [RS] look / [A] jump', 'tap [LB] wrist: every button']
+  : input === 'keys' ? ['{w}{a}{s}{d} move / {space} jump', '{tab} wrist: every key'] : [];
 // 🚁 A drone's controls (looking on), in the same shape.
 const DRONE_LEGEND = {
   keys: [
@@ -1991,6 +1998,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let wristHitBox = null;
   let mouseLookRect = null;
   let tapControlsVisible = false, keymapOpenedAt = -Infinity;
+  // 🧭 No stack of keys in the corner (2026-12-03, @jeffrey: "less of a stack of buttons in corner … nothing in corner other than the tricks"): a key is said where it acts, while it does. Coming in, a short line says how to move and where the rest are (the wrist), and goes; getting on a bike its keys stand a few seconds; the jump's tip comes after a run, a few times.
+  let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null;
   let cornerRect = null; // The prompt label, in buffer pixels from the top left.
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
   let natural = null; // 🖥️ The picture's scale last frame before any zoom a camera asked for: what going in to a screen works its own zoom from (dock.mjs).
@@ -3428,6 +3437,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const desired = { x: layoutWidth / 2 + 16 * hud.unit, y: layoutHeight - hud.safeY - 46 * hud.unit,
         w: (gunInset + Math.max(59, 22 + halfRow)) * hud.unit, h: 46 * hud.unit };
       triggerBox = hudPack.claim('trigger', placeMarker(layoutWidth, layoutHeight, desired, hudPack.taken, 2 * hud.unit));
+    }
+    // 🔫 The gun's keys stand over its card while it is in hand, not in a corner (2026-12-03, @jeffrey: "contextually put possible button combos on screen"). A finger on the card fires on a phone, so no line there.
+    let cardKeys = null, cardKeysBox = null;
+    if (triggerBox && input !== 'touch') {
+      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / hold [X] drop' : 'click or {enter} fire / {q} drop', THEME.dim);
+      const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
+      cardKeysBox = hudPack.claim('trigger-keys', placeMarker(layoutWidth, layoutHeight, { x: triggerBox.x, y: triggerBox.y - h - 2 * hud.unit, w, h }, hudPack.taken, hud.unit));
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     if (!bare && !xr) hudPack.claim('portrait', { x: layoutWidth / 2 - 14 * hud.unit, y: layoutHeight - Math.round(hud.safeY) - 32 * hud.unit, w: 28 * hud.unit, h: 32 * hud.unit });
@@ -5086,7 +5102,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           ? `[RT] ${verb} / hold [X] drop`
           : input === 'touch'
             ? null
-            : verb === 'shoot' ? 'enter or click to fire / q drop' : `f or click ${verb} / q drop`
+            : verb === 'shoot' ? 'click or {enter} fire / {q} drop' : `click or {f} ${verb} / {q} drop`
         : null;
       const drawing = chalkMode
         ? pad
@@ -5105,7 +5121,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : spectator ? pad ? '[X] lock on' : 'caps lock' : o.owner === owner && holding?.item !== 'shoot'
             ? pad ? '[RB] lock on' : '{g} change / caps lock'
             : pad ? '[RB] lock on' : 'caps lock';
-      const paintHint = !stage && !focusObject && floorAim && !holding && input !== 'touch' ? (pad ? '[X] paint the floor' : '{x} paints the floor') : null;
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
       // Locked on, the top-right controls become the lock's own, row for
       // row in the hand in use (2026-11-08).
@@ -5148,12 +5163,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const waterHint = basement && me && (me.boat ? 'move to row / jump to swim'
         : me.y < POOL.level + 2 && berths.some(b => Math.hypot(me.x-b.x,me.z-b.z)<0.86) ? 'jump to board'
         : me.swimming ? 'look down and swim to dive' : null);
-      const hint = waterHint || (localOffer ? null : objectHint) || drawing || carry || (panels.some((p) => p.cursor) // 🖼️ the aim is a world panel's mouse
-          ? input === 'touch' ? 'tap the screen' : pad ? '[A] or [RT] push' : '{enter} or click: press'
-        : car
+      // 🧭 What can be done here and now is said under the crosshair, as a thing aimed at says its offer: the water, a world panel's press, what is in the hand when it is no gun (a gun's keys are over its card). The corner keeps only a mode's own (locked on, in at a screen, chalk, the lift). The floor's paint and the build key are on the wrist's list, not standing in a corner (2026-12-03).
+      const panelPush = panels.some((p) => p.cursor) ? (input === 'touch' ? 'tap the screen' : pad ? '[A] or [RT] push' : '{enter} or click: press') : null; // 🖼️ the aim is a world panel's mouse
+      const here = waterHint || panelPush || (carry && !cardKeys ? carry : null);
+      if (!objectHintSpans && here && !(localOffer ? null : objectHint) && !prompt.open && !saying && !radial) objectHintSpans = hintSpans(here, THEME.text);
+      const hint = (localOffer ? null : objectHint) || drawing || (car
           ? pad ? '[DV] tap a floor / hold for roof or B1' : '{enter} pick a floor'
-        : paintHint ? paintHint
-        : pad || stage ? null : '{g} to build');
+        : null);
       const building = jobs.find((j) => j.owner === owner) || jobs[0];
       const elapsed = building
         ? Math.max(0, Math.floor((Date.now() - building.startedAt) / 1000))
@@ -5183,10 +5199,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // something to pick up: with a gun in hand or in the crosshair you still
       // walk, jump and build, so the legend stays and the item's line joins it.
       const moded = !!(objectHint || drawing || carry);
+      // 🧭 (When the body was sat down in, and got on its bike: the first line and the bike's keys are timed from these.)
+      if (legend && me?.alive) seatedAt ??= now; else if (!me) seatedAt = null;
+      if (me?.bike) bikedAt ??= now; else bikedAt = null;
       // (Only looking at a thing, a screen among them, is not a mode either: the legend stays and the thing's line joins it. Locked on or gone in, its own controls take over.)
       const itemOnly = !drawing && (!objectHint || (!lockedOn && !docked));
       const showLegend = legend && (!moded || itemOnly) && !spectator && !wallCode && !prompt.open && !building;
       const returnToKeys = showMouseLookShortcut && !bare && !prompt.open && !saying;
+      // 🧭 The first line, for its few seconds, drawn at the foot of the screen (below, by the radio's words), not in the corner.
+      introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.bike && me?.alive && !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && now - seatedAt < INTRO_MS
+        ? introLines(input).map((line) => colourRow(hintSpans(line, THEME.text))) : null;
       const rows = bare
         ? []
         : returnToKeys ? [[{ cap: 'click to look', color: mouseLookHovered ? THEME.verb : THEME.text }]] // (a button, bottom right. 'lock mouse' named the mechanism; the call names what the click gives, as a browser game's "click to play" does. 2026-12-02, @jeffrey)
@@ -5236,8 +5258,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 : []),
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
-              ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []), // ⌚ (always shown while in at the wrist: it is a different way of holding the controls)
-              ...(showLegend && !(wristIn > 0.6 && !xr) ? legendRows(input, held, scheme?.legend || (me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND)).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
+              ...(wristIn > 0.6 && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying && wristTab === 'front' ? legendRows(input, held, me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
+              // (A game's legend is its whole hint, and stays; a bike's keys stand a few seconds after getting on.)
+              ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (me?.bike && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || BIKE_LEGEND) : []),
               ...(spectator
                 ? [
                     // Looking on. (No way in is offered here: signing up
@@ -5259,7 +5284,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (me?.alive && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
           !radial && !docked && !deckIn && !wristPreview && !car && !gate && !scheme?.flat &&
           !returnToKeys && !escFreesMouse && !screenCursor && !wallCode && !building) {
-        const hints = trickHints(me, input, touch?.scheme, lockedOn);
+        // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
+        if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
+        const hints = trickHints(me, input, touch?.scheme, lockedOn).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
       }
       const showDebugChord = !bare && !saying && !prompt.open && !replaying &&
@@ -5280,7 +5307,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ).map((r) => clipSpans(brief && r.legend ? briefRow(r) : r, columns)).filter((r) => r.length);
       // 📐 The controls give way to a small screen (a narrow window, a page zoomed in): while they are wider than two fifths of it, or taller than a third, the top rows go, down to the last (the hint for what is aimed at). They come back as the screen grows.
       if (!prompt.open && !saying)
-        while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * 0.4 || visible.length * 14 * unit > height / 3)) visible = visible.slice(1);
+        while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * 0.4 || visible.length * 14 * unit > height / (wristIn > 0.6 && !xr ? 1.35 : 3))) visible = visible.slice(1); // (⌚ in at the wrist the whole list stands: it is asked for there)
       if (input === 'keys' && !prompt.open && !saying && showLegend && now - keymapOpenedAt < 200)
         visible = visible.slice(-Math.max(1, Math.ceil(visible.length * (now - keymapOpenedAt) / 200)));
       promptRows = prompt.open || saying ? visible.length : 0;
@@ -6480,6 +6507,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('subtitle', m, W, H);
     }
+    // 🧭 The first line coming in (introRows, set with the controls): how to move and where every other key is, at the foot of the screen, going the way it came for its last half second.
+    if (introRows?.length && !bare && !xr) {
+      const { unit } = hud, out = Math.max(0, Math.min(1, (now - seatedAt - (INTRO_MS - 500)) / 500));
+      const wide = Math.ceil(Math.max(...introRows.map((row) => smallSpanWidth(row, unit)))), h = 14 * unit * introRows.length;
+      const at = hudPack.reserve('intro', 'bc', wide + 2 * unit, h), base = layoutHeight / 2 - at.y - at.h;
+      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * 14 * unit - Math.round(out * h / unit) * unit, unit, { shadow: INK, tiny: true })));
+      hudOverlay('intro', m, W, H);
+    }
     // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
     if (nowPlaying && !bare && !xr && nowPlaying.out < 1) {
       const { unit } = hud;
@@ -7303,6 +7338,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
       });
       projector.overlay(m, W, H);
+      if (cardKeysBox) {
+        const at = cardKeysBox, { unit: u } = hud;
+        projector.overlay(model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, colourRow(cardKeys), at.x + at.w / 2 - W / 2, H / 2 - at.y - at.h + 3 * u, u, { shadow: INK, tiny: true })), W, H);
+      }
     }
     // 🔎 How far the lens is closed, at the bottom of the screen in the middle while it is (it stood under the reticle, in the way of the aim, until 2026-11-27): a bar that
     // fills as the trigger (or Z) is pressed home, and the power beside it. An
