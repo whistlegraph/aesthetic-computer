@@ -6353,8 +6353,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
         // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, tiny, in the HUD's own face: its X the axes, ".ac" pink and purple (rax-mark.mjs raxMarkTiny).
         // (2026-12-03, @jeffrey: "the tiny rax label in the qr badge needs a bit more shape / scale … but not to be too wide for the qr … work more on the legibility": the full mark, in the Pixel face at eleven rows, its rows not slipped, whenever it fits the QR's own width; the tiny one only where it would not.)
-        const fullMark = !login && raxMark({ suffix: '.ac', glitch: 0 });
-        const brand = !login && (fullMark.w * hud.unit <= metrics.size ? fullMark : raxMarkTiny({ suffix: '.ac' }));
+        // (… "can rax.ac label be larger to be more readable": the tallest of the two marks, at a whole number of its pixels to each of the HUD's, that the QR's width holds.)
+        const brand = !login && (() => {
+          const full = raxMark({ suffix: '.ac', glitch: 0 }), tiny = raxMarkTiny({ suffix: '.ac' });
+          const fit = [[full, 2], [tiny, 3], [tiny, 2], [full, 1], [tiny, 1]].find(([m, k]) => m.w * k * hud.unit <= metrics.size) || [tiny, 1];
+          const [m, k] = fit;
+          return k === 1 ? m : { w: m.w * k, h: m.h * k, pixels: m.pixels.flatMap((p) => Array.from({ length: k * k }, (_, i) => ({ ...p, x: p.x * k + (i % k), y: p.y * k + Math.floor(i / k) }))) };
+        })();
         const unit = hud.unit, captionH = (check && check !== caption ? 19 : brand ? brand.h + 3 : 10) * unit;
         const width = Math.max(metrics.size, (Math.max(brand ? brand.w : smallWidth(caption), check ? smallWidth(check) : 0) + 2) * unit);
         const height = metrics.size + captionH;

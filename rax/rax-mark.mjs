@@ -31,6 +31,7 @@ const GLYPHS = {
 const BODY = 10;
 
 const AXES = { x: '#e5322d', y: '#2fbf3a', z: '#3a5bff' };
+const NEON = { x: '#ff2e4d', y: '#39ff6a', z: '#3d8bff' }; // (the tiny mark's axes)
 // "runs" reads a letter row by row in runs of one colour with an accent now and
 // then; "scatter" is a colour per pixel.
 const PALETTES = {
@@ -155,7 +156,8 @@ export function raxMarkTiny({ text = 'raX', suffix = '', seed = 5 } = {}) {
     pen += advance;
   });
   for (const p of pixels) p.y -= top;
-  return { w: pen - 1, h: ascent - 1 - top, pixels: pixels.map(p => ({ ...p, color: colorOf(p.role, p.slot) })) };
+  // (At this size the axes are neon, so a three-pixel X still reads as red, green and blue: 2026-12-03, @jeffrey: "maybe x need to be more neon at that tiny scale".)
+  return { w: pen - 1, h: ascent - 1 - top, pixels: pixels.map(p => ({ ...p, color: p.slot ? colorOf(p.role, p.slot) : NEON[p.role] })) };
 }
 
 // The CSS for raxMarkSVG's classes: each colour a variable, its default the fallback.
