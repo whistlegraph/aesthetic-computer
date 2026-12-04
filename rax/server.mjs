@@ -338,8 +338,7 @@ export function createRaxServer({
       }
     } catch { /* The station went quiet or the last listener left. */ }
   }
-  function listenToCaptions(feed, res) {
-  const radioNowKept = new Map(); // station → { at, promise }
+  const radioNowKept = new Map(); // station → { at, promise } (a failed read is forgotten at once, so the next page asks again)
   function radioNow(station) {
     const kept = radioNowKept.get(station);
     if (kept && Date.now() - kept.at < 20000) return kept.promise;
@@ -373,6 +372,7 @@ export function createRaxServer({
     return promise;
   }
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+  function listenToCaptions(feed, res) {
     res.write(': rax radio subtitles\n\n');
     for (const cue of feed.captions.queued || []) if (cue.until > Date.now()) res.write(cue.line);
     feed.captions.clients.add(res);
@@ -674,7 +674,6 @@ export function createRaxServer({
       res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
       return;
     }
-    if (path === '/radio-captions/rax-radio' && req.method === 'GET') {
     // 📻 What each station is playing (2026-12-03, @jeffrey: "the radio metadata info … for all stations"): RAX RADIO's track from its own station, the others' StreamTitle from their streams' ICY metadata. Read at most every twenty seconds a station, and only when a page asks.
     const nowStation = /^\/radio-now\/(rax-radio|kpbj|r8dio)$/.exec(path);
     if (nowStation && req.method === 'GET') {
@@ -683,6 +682,7 @@ export function createRaxServer({
       return;
     }
       listenToCaptions(radioFeeds.get('/rax-radio.mp3'), res);
+    if (path === '/radio-captions/rax-radio' && req.method === 'GET') {
       return;
     }
     const timedStation = /^\/radio-sync\/(rax-radio|kpbj|r8dio)$/.exec(path);
