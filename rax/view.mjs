@@ -6712,16 +6712,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const matrix = login || inviteCode;
         const metrics = compactQr(matrix, pixelScale, devicePixelRatio);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
-        const addressRow = ff1Player && login && pair.address ? '/' + pair.address : '';
+        const addressRow = login && pair.address ? '/' + pair.address : '';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
         // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, tiny, in the HUD's own face: its X the axes, ".ac" pink and purple (rax-mark.mjs raxMarkTiny).
         // (2026-12-03, @jeffrey: "the tiny rax label in the qr badge needs a bit more shape / scale … but not to be too wide for the qr … work more on the legibility": the full mark, in the Pixel face at eleven rows, its rows not slipped, whenever it fits the QR's own width; the tiny one only where it would not.)
         // (… "can rax.ac label be larger to be more readable": the tallest of the two marks, at a whole number of its pixels to each of the HUD's, that the QR's width holds.)
-        // (🔑 The sign-in code is branded too: the mark, then its "/number" in the HUD's small face after it. 2026-12-03, @jeffrey: "notice the rax.ac login qr / isnt branded".)
-        const tail = login && pair.address && !addressRow ? '/' + pair.address : '', tailW = tail ? (smallWidth(tail) + 1) * hud.unit : 0;
         const brand = (!login || pair.address) && (() => {
           const full = raxMark({ suffix: '.ac', glitch: 0 }), tiny = raxMarkTiny({ suffix: '.ac' });
-          const fit = [[full, 2], [tiny, 3], [tiny, 2], [full, 1], [tiny, 1]].find(([m, k]) => m.w * k * hud.unit + tailW <= metrics.size) || [tiny, 1];
+          const fit = [[full, 2], [tiny, 3], [tiny, 2], [full, 1], [tiny, 1]].find(([m, k]) => m.w * k * hud.unit <= metrics.size) || [tiny, 1];
           const [m, k] = fit;
           return k === 1 ? m : { w: m.w * k, h: m.h * k, pixels: m.pixels.flatMap((p) => Array.from({ length: k * k }, (_, i) => ({ ...p, x: p.x * k + (i % k), y: p.y * k + Math.floor(i / k) }))) };
         })();
@@ -6733,20 +6731,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const addressUnit = addressRow ? (metrics.size - 2 * unit) / (slashWidth + addressGap + digitWidth) : 0;
         const addressHeight = addressRow ? Math.ceil(8 * addressUnit) + 4 * unit : 0;
         const captionH = (firstRowH + (checkRow ? 10 : 0)) * unit + addressHeight;
-        const captionW = brand ? brand.w * unit + tailW : smallWidth(caption) * unit;
+        const captionW = brand ? brand.w * unit : smallWidth(caption) * unit;
         const width = Math.max(metrics.size, 2 * unit + Math.max(captionW, smallWidth(addressRow || '') * unit, smallWidth(checkRow || '') * unit));
         const height = metrics.size + captionH;
-        const topCorner = ff1Player || !login;
-        const slot = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: topCorner ? chartTop : H - hud.safeY - h, w, h }, qrObstacles, 2 * unit);
+        const slot = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: chartTop, w, h }, qrObstacles, 2 * unit);
         const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
-        const at = fits ? qrSlot : slot((smallWidth(label) + 2) * unit, captionH);
+        const at = fits ? qrSlot : slot(addressRow ? width : (smallWidth(label) + 2) * unit, captionH);
         if (at) {
           hudPack.claim(login ? 'pair' : fits ? 'invite' : 'invite-link', at);
           if (login) pairAt = { rect: at };
           else inviteRect = at;
-          if (topCorner) chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
+          chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
           const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
@@ -6754,13 +6751,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (fits) drawQr(flip(rect), matrix, left + Math.floor((at.w - metrics.size) / 2), top, metrics);
               const cx = left + at.w / 2, y = top - (fits ? metrics.size : 0) - 2 * unit;
               if (brand && label === caption) {
-                const paint = flip(rect), x0 = Math.round(cx - (brand.w * unit + tailW) / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
+                const paint = flip(rect), x0 = Math.round(cx - brand.w * unit / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
                 for (const p of brand.pixels) {
                   const axis = addressRow && ['X','x','y','z'].includes(p.role);
                   paint(x0 + (p.x + (axis ? 0 : 1)) * unit, y0 + (brand.h - p.y - (axis ? 1.5 : 2)) * unit, .000002, unit, unit, INK);
                 }
                 for (const p of brand.pixels) paint(x0 + p.x * unit, y0 + (brand.h - p.y - 1) * unit, 0, unit, unit, parseInt(p.color.slice(1), 16));
-                if (tail) { const tx = x0 + brand.w * unit + tailW / 2, ty = y0 + 5 * unit; small(tail, tx + unit, ty - unit, 0.000002, unit, INK); small(tail, tx, ty, 0, unit, PAPER); }
               } else {
                 small(label, cx + unit, y - unit, 0.000002, unit, INK);
                 small(label, cx, y, 0, unit, PAPER);
