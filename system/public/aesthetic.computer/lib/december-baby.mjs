@@ -344,27 +344,52 @@ function drawFairy($, { x, y, w, h }, u, now, mood, flying, targetId, wings = 1)
   if (f && w >= FACE_W * u && h >= FACE_H * u && wings > 0.15) $.paste(f, Math.round(x + w / 2 - (FACE_W * u) / 2), Math.round(y + h / 2 - (FACE_H * u) / 2), u);
 }
 
-// Keep the tail inside the same packed rectangle as the body and lettering.
+// 💬 A comic balloon: rounded corners, and a wedge tail that leaves the side
+// facing the fairy and leans toward it. The tail stays in the packed
+// rectangle's three-pixel margin, reaching past it only into clear air.
+const CORNER = [3, 1, 1], CORNER_IN = [2, 1];
+function roundBox($, x, y, w, h, insets) {
+  for (let k = 0; k < h; k++) {
+    const i = insets[Math.min(k, h - 1 - k)] ?? 0;
+    if (w - 2 * i > 0) $.box(x + i, y + k, w - 2 * i, 1);
+  }
+}
+
 function drawBubble($, spot, landing) {
   const x = spot.x + 3, y = spot.y + 3, w = spot.w - 6, h = spot.h - 6;
   const paper = [22, 25, 46, 247], edge = [155, 223, 233];
-  $.ink(...paper).box(x, y, w, h);
-  $.ink(...edge).box(x, y, w, h, "outline");
+  $.ink(...edge); roundBox($, x, y, w, h, CORNER);
+  $.ink(...paper); roundBox($, x + 1, y + 1, w - 2, h - 2, CORNER_IN);
+
   const tx = landing.x + landing.w / 2, ty = landing.y + landing.h / 2;
   const dx = tx - x - w / 2, dy = ty - y - h / 2;
   const vertical = Math.abs(dy) * w >= Math.abs(dx) * h;
-  const along = vertical
-    ? Math.max(x + 3, Math.min(x + w - 4, Math.round(tx)))
-    : Math.max(y + 3, Math.min(y + h - 4, Math.round(ty)));
+  const span = vertical ? w : h, start = vertical ? x : y;
+  const half = Math.min(3, Math.floor((span - 2 * CORNER.length - 2) / 2));
+  if (half < 1) return;
+  const aim = vertical ? tx : ty;
+  // The root sits across from the fairy, kept off the corners and leaning
+  // toward the middle so the wedge reads as coming out of the balloon.
+  const lo = start + CORNER.length + half, hi = start + span - 1 - CORNER.length - half;
+  const along = Math.max(lo, Math.min(hi, Math.round(lerp(start + span / 2, aim, 0.6))));
   const side = Math.sign(vertical ? dy : dx) || 1;
   const base = vertical ? (side > 0 ? y + h - 1 : y) : (side > 0 ? x + w - 1 : x);
-  for (let i = 0; i < 3; i++) {
-    const radius = 2 - i, at = base + i * side;
-    const strip = (color, r) => vertical
-      ? $.ink(...color).box(along - r, at, 2 * r + 1, 1)
-      : $.ink(...color).box(at, along - r, 1, 2 * r + 1);
-    strip(edge, radius);
-    if (radius) strip(paper, radius - 1);
+  const clear = vertical
+    ? (side > 0 ? landing.y - base : base - (landing.y + landing.h))
+    : (side > 0 ? landing.x - base : base - (landing.x + landing.w));
+  const length = Math.max(3, Math.min(6, clear - 2));
+  const tip = along + Math.max(-4, Math.min(4, Math.round((aim - along) * 0.5)));
+  const strip = (at, a, b) => vertical ? $.box(a, at, b - a + 1, 1) : $.box(at, a, 1, b - a + 1);
+  // Each edge joins the row before it, so a leaning tail has no gaps.
+  let pa = along - half, pb = along + half;
+  for (let i = 0; i <= length; i++) {
+    const p = i / length, c = lerp(along, tip, p), r = half * (1 - p);
+    const a = Math.round(c - r), b = Math.round(c + r), at = base + i * side;
+    const a0 = Math.min(a, pa + 1), a1 = Math.max(a, pa - 1);
+    const b0 = Math.min(b, pb + 1), b1 = Math.max(b, pb - 1);
+    if (i > 0) { $.ink(...edge); strip(at, a0, a1); strip(at, b0, b1); }
+    if (b0 - a1 >= 2) { $.ink(...paper); strip(at, a1 + 1, b0 - 1); }
+    pa = a; pb = b;
   }
 }
 
