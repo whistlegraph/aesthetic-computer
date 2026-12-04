@@ -24,7 +24,7 @@ import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
-import { WINGS, wingHit } from './wings.mjs';
+import { WINGS, endWings, wingHit } from './wings.mjs';
 import { BIKE, bikeYaw, clearBikeTricks, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
 import { ROUND_SPEED, PICKUP, biteY, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
@@ -324,7 +324,7 @@ export class Match {
     Object.assign(it, { wearer: -1, x: p.x - f.x * 0.4, y: Math.max(0.05, p.y - 0.6), z: p.z - f.z * 0.4,
       vx: -f.x * 1.5 + (p.vx || 0) * 0.5, vy: 1, vz: -f.z * 1.5 + (p.vz || 0) * 0.5, spin: 0 });
     it.cool[p.seat] = this.tick + HZ;
-    delete p.wings; delete p.flaps; delete p.glide;
+    delete p.wings; endWings(p);
   }
   // …and shot: a round through the wings, or a blast by them, takes a hit off them. At none the bag is ruined: worn, dropped or picked up again, it neither flaps nor glides (until it goes back to its place on the roof and is mended).
   tearWings(q, attacker, at, n = 1) {
@@ -645,7 +645,7 @@ export class Match {
 
   stepItems() {
     const G = 22, time = this.tick / HZ;
-    for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat)) { delete s.player.wings; delete s.player.flaps; delete s.player.glide; } // (🦋 wings only with a bag on: not brought in from another room)
+    for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat)) { delete s.player.wings; endWings(s.player); } // (🦋 wings only with a bag on: not brought in from another room)
     for (const it of this.items.values()) {
       if (it.awayUntil) {
         if (this.tick < it.awayUntil) continue;

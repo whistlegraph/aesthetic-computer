@@ -49,6 +49,7 @@ import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations } from './sfx.mjs';
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
+import { flutterLevel } from './wings.mjs';
 import { createPairDesk, ff1Player, secondPlayer, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
@@ -6295,7 +6296,8 @@ function step(now, xr) {
     if (continuous && prev.aloftAt != null && !aloft && movingBody.onGround && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).
     if (continuous && (movingBody.flaps || 0) > (prev.flaps || 0)) sfx.flap(movingBody.flaps);
-    sfx.flutter(seat >= 0 && !!movingBody.glide);
+    const flutterNow = seat >= 0 ? flutterLevel(movingBody) : 0; // (🎚️ as loud as the flutter's envelope pushes, over the glide's own hum)
+    sfx.flutter(seat >= 0 && (!!movingBody.glide || flutterNow > 0), flutterNow);
     lastMotionLook = { room, seat, life: movingBody.life, flaps: movingBody.flaps || 0, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
   } else if (lastMotionLook) {
     lastMotionLook = null;

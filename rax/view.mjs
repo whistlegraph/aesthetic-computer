@@ -21,7 +21,7 @@ import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { skyDome } from './sky-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
-import { WINGS, wingModel, packModel } from './wings.mjs';
+import { WINGS, wingModel, packModel, iridBin, IRID_BINS, flutterLevel } from './wings.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
 // solids that share volume are named once in the console, and the ones that
 // would flicker are drawn magenta.
@@ -2699,28 +2699,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const open = lidAt(since), up = open * open * (3 - 2 * open) * LID_OPEN;
     renderBike(bikeFor(key, body, [], 'lid'), p.x + ahead.x * HINGE.z, base + bob + HINGE.y, p.z + ahead.z * HINGE.z, yawR, lean - up, 1, -bank);
   }
-  // 🦋 The wing bag (wings.mjs) from its hinge at (x, y, z): the pack, and each side's two wings turned back about it by `fold` (0 spread, about 1.4 folded flat behind) and tipped up by `lift`. `lost`: hits the wings have taken.
-  function drawWings(x, y, z, yaw, pitch, fold, lift, lost) {
+  // 🦋 The wing bag (wings.mjs) from its hinge at (x, y, z): the pack, and each side's two wings turned back about it by `fold` (0 spread, about 1.4 folded flat behind) and tipped up by `lift`. `lost`: hits the wings have taken. Each wing's colour goes by how face-on the eye sees it (iridBin), `shimmer` bins either way while it beats; an FF1 draws one cheap colour.
+  function drawWings(x, y, z, yaw, pitch, fold, lift, lost, shimmer = 0) {
     draw(packModel(model), x, y, z, yaw, pitch);
-    for (const side of [1, -1]) {
-      draw(wingModel(model, 'upper', side, lost), x, y, z, yaw + side * fold, pitch, 1, side * lift);
-      draw(wingModel(model, 'lower', side, lost), x, y, z, yaw + side * fold * 0.8, pitch, 1, -side * lift * 0.4);
+    const e = projector.eye;
+    for (const side of [1, -1]) for (const [part, turn, tip] of [['upper', 1, lift], ['lower', 0.8, -lift * 0.4]]) {
+      const wy = yaw + side * fold * turn, bin = ff1Player ? 0 : (iridBin(e, x, y, z, wy, pitch) + Math.round(shimmer * Math.sin(performance.now() / 70 + side + turn * 3)) + IRID_BINS) % IRID_BINS;
+      draw(wingModel(model, part, side, lost, bin, !!ff1Player), x, y, z, wy, pitch, 1, side * tip);
     }
   }
-  // …on a body's back, as its trunk is turned and leaned: folded and breathing on the ground, spread in the air, one beat back and out at each flap, a fast flutter while it glides, and hanging shut when ruined.
+  // …on a body's back, as its trunk is turned and leaned: folded and breathing on the ground, spread in the air, one beat back and out at each flap with its tips kicked up, a fast flutter while it glides or flutters (faster on the envelope's push), and hanging shut when ruined.
   const wingBeats = new Map();
   function wornWings(p, i, base, yaw, lean, now) {
     const w = wingBeats.get(i) || { fold: 1, flaps: 0, beatAt: -Infinity, t: now };
     const dt = Math.min(0.1, Math.max(0, (now - w.t) / 1000)), beat = (now - w.beatAt) / 320, ruined = !(p.wings > 0);
     if ((p.flaps || 0) > w.flaps) w.beatAt = now;
     w.flaps = p.flaps || 0; w.t = now;
-    let want = ruined ? 1.4 : p.onGround ? 1.05 + 0.07 * Math.sin(now / 640) : 0.35, quick = !ruined && (p.glide || beat < 1);
-    if (!ruined && p.glide) want = 0.32 + 0.3 * Math.sin((now / 1000) * 2 * Math.PI * 9);
-    if (!ruined && beat >= 0 && beat < 1) want = 0.15 + 1.15 * Math.sin(Math.PI * beat);
+    const push = ruined ? 0 : flutterLevel(p), flutters = !ruined && (p.glide || push > 0), beating = !ruined && beat >= 0 && beat < 1;
+    let want = ruined ? 1.4 : p.onGround ? 1.05 + 0.07 * Math.sin(now / 640) : 0.35, quick = flutters || beating;
+    if (flutters) want = 0.32 + (0.3 + 0.25 * push) * Math.sin((now / 1000) * 2 * Math.PI * (9 + 5 * push)); // (faster and wider on the flutter's push)
+    if (beating) want = 0.15 + 1.15 * Math.sin(Math.PI * beat);
     w.fold += (want - w.fold) * Math.min(1, dt * (quick ? 40 : 8));
     wingBeats.set(i, w);
     const h = 1.08, d = -0.27, up = h * Math.cos(lean) - d * Math.sin(lean), ahead = h * Math.sin(lean) + d * Math.cos(lean);
-    drawWings(p.x + Math.sin(yaw) * ahead, base + up, p.z + Math.cos(yaw) * ahead, yaw, lean, w.fold, ruined ? -0.45 : 0.22, WINGS.hp - Math.max(0, p.wings || 0));
+    const kick = beating ? 0.55 * Math.sin(Math.PI * Math.min(1, beat * 1.6)) : 0; // (a flap's tips kick up as it pushes down)
+    drawWings(p.x + Math.sin(yaw) * ahead, base + up, p.z + Math.cos(yaw) * ahead, yaw, lean, w.fold, ruined ? -0.45 : 0.22 + kick, WINGS.hp - Math.max(0, p.wings || 0), flutters || beating ? 1 : 0);
   }
   // 🚁 A looker-on's drone: a small body, four arms to four rotors (two
   // frames of them, turned, for the blur), a light at the nose.

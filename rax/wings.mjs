@@ -2,35 +2,80 @@
 // The body carries `wings` (the wings' hits left, 0 when ruined) while it wears one, `flaps` (spent since it left the ground) and `glide` (gliding this step). match.mjs owns the bag; footwork.mjs flies it on both sides; view.mjs draws it.
 export const WINGS = Object.freeze({
   hp: 3, // hits the wings take before the bag is ruined
-  flaps: 4, // in one time in the air; the ground gives them back
-  flap: 7, // the first flap's upward speed, m/s (a jump is 10)
-  fade: 0.8, // each flap after is this much of the one before
+  lifts: [5, 4.5, 4, 3.5, 3], // what each flap of a time in the air adds to the rise, m/s; the ground gives them all back
+  rise: 6, over: 0.35, // no flap pushes the rise past this (a jump is 10), but one on a rise already past it still adds `over` of its lift
+  floor: -1, // a flap from a fall starts from no worse than this, so it always lifts
+  float: 0.5, // seconds after a flap the body hangs: gravity at `floatGravity`, a fall damped
+  floatGravity: 0.6,
+  gravity: 0.6, // gravity in the air with whole wings on: easier to gain height than to lose it (2026-12-03, @jeffrey: "so it's easier to gain altitude than it is to lose it")
+  refill: 1.5, // seconds of gliding that give one flap back
   glideAccel: 14, glideWish: 6, // gliding, any way pushed is had toward 6 m/s (promode air is put aside)
 });
-const STRENGTH = [0, 0.5, 0.75, 1], FALL = [Infinity, 6, 4, 2.4]; // (by hits left: a torn wing lifts less and lets the body down faster)
+// 🎚️ Holding jump in the air flutters, its push shaped as an envelope (2026-12-03, @jeffrey: "more just at the start, then it can have a decay like an ADSR envelope"): up to `push` m/s² of lift over `attack` s, down to none over `decay`, and let go, what is left fades over `release`. The sustain is the glide's held fall (FALL). Each flutter after the first in one time in the air pushes `retrigger` as hard as the one before.
+export const FLUTTER = Object.freeze({ attack: 0.1, decay: 0.8, release: 0.15, push: 26, retrigger: 0.7 });
+const STRENGTH = [0, 0.5, 0.75, 1], FALL = [Infinity, 4, 2.2, 1]; // (by hits left: a torn wing lifts less and lets the body down faster)
 
-export const flapLift = (p, n = p.flaps || 0) => WINGS.flap * WINGS.fade ** n * STRENGTH[p.wings] || 0;
+export const flapLift = (p, n = p.flaps || 0) => (WINGS.lifts[n] ?? 0) * (STRENGTH[p.wings] || 0);
 export const glideFall = (p) => FALL[p.wings] ?? Infinity;
+const AIR = ['flaps', 'glide', 'floating', 'glided', 'flutterT', 'flutters', 'flutterOut', 'flutterFrom'];
+// Down, or the bag off: the wings' count for this time in the air starts over.
+export function endWings(p) { for (const k of AIR) delete p[k]; }
 
-// Jump pressed in the air: one flap, if there are any left. Its lift is a
-// floor under the body's own rise, so a flap at the top of a jump floats it
-// on and one pressed on the way up is wasted.
-export function flap(p) {
-  if (!(p.wings > 0) || (p.flaps || 0) >= WINGS.flaps) return false;
-  p.vy = Math.max(p.vy, flapLift(p));
+// Jump pressed in the air: one flap, if there are any left. It adds to the
+// rise (a flap from a fall first stops most of it), up to `rise`, and the
+// body floats a moment after it.
+export function flap(p, cfg) {
+  if (!(p.wings > 0) || (p.flaps || 0) >= WINGS.lifts.length) return false;
+  const lift = flapLift(p);
+  p.vy = Math.min(Math.max(WINGS.rise, p.vy + lift * WINGS.over), Math.max(p.vy, WINGS.floor) + lift);
   p.flaps = (p.flaps || 0) + 1;
+  p.floating = Math.round(WINGS.float * (cfg.simHz || 60));
   return true;
 }
 
-// Jump held while falling: the wings flutter and hold the fall to a walk.
+// In the air with wings on, every step: lighter, and lighter still while a flap's float lasts.
+export function wingAir(p, cfg) {
+  if (!(p.wings > 0)) return endWings(p);
+  const k = STRENGTH[p.wings];
+  cfg.gravity *= 1 - (1 - WINGS.gravity) * k;
+  if (p.floating > 0) {
+    cfg.gravity *= 1 - (1 - WINGS.floatGravity) * k;
+    if (p.vy < 0) p.vy *= 1 - 0.06 * k;
+    if (!--p.floating) delete p.floating;
+  }
+}
+
+// Jump held while falling: the wings hold the fall to a walk. Glided long enough, a flap comes back.
 export function glide(p, cfg) {
-  const fall = glideFall(p);
+  const fall = glideFall(p), hz = cfg.simHz || 60;
   if (p.vy <= -fall) { p.vy = -fall; cfg.gravity = 0; }
-  else cfg.gravity = Math.min(cfg.gravity * 0.45, (p.vy + fall) * (cfg.simHz || 60)); // (eased into it, never past it)
+  else cfg.gravity = Math.min(cfg.gravity * 0.45, (p.vy + fall) * hz); // (eased into it, never past it)
   cfg.promode = null;
   cfg.airAccel = WINGS.glideAccel;
   cfg.airCapSpeed = WINGS.glideWish;
   p.glide = true;
+  if (p.flaps > 0 && (p.glided = (p.glided || 0) + 1) >= WINGS.refill * hz) { p.flaps--; delete p.glided; }
+}
+
+// The flutter's envelope now, 0 to 1 (also how loud it is: client.mjs).
+export function flutterLevel(p, hz = 60) {
+  const { attack, decay, release } = FLUTTER;
+  if (p?.flutterT !== undefined) { const t = p.flutterT / hz; return t < attack ? t / attack : Math.max(0, 1 - (t - attack) / decay); }
+  if (p?.flutterOut !== undefined) return (p.flutterFrom || 0) * Math.max(0, 1 - p.flutterOut / hz / release);
+  return 0;
+}
+// Every step in the air: a hold that starts (a press, or a hold from the jump once it falls) sets the envelope off; let go, it is released.
+export function flutter(p, cfg, held, pressed) {
+  if (!(p.wings > 0)) return;
+  const hz = cfg.simHz || 60, { attack, decay, release } = FLUTTER;
+  if (held && (pressed || (p.flutterT === undefined && p.vy < 0))) {
+    p.flutterT = 0; p.flutters = (p.flutters || 0) + 1;
+    delete p.flutterOut; delete p.flutterFrom;
+  } else if (held && p.flutterT !== undefined) p.flutterT = Math.min(p.flutterT + 1, Math.round((attack + decay) * hz));
+  else if (!held && p.flutterT !== undefined) { p.flutterFrom = flutterLevel(p, hz); delete p.flutterT; p.flutterOut = 1; }
+  else if (p.flutterOut !== undefined && ++p.flutterOut >= release * hz) { delete p.flutterOut; delete p.flutterFrom; }
+  const level = flutterLevel(p, hz);
+  if (level > 0) cfg.gravity -= level * FLUTTER.push * STRENGTH[p.wings] * FLUTTER.retrigger ** ((p.flutters || 1) - 1);
 }
 
 // Where along a ray a body's wings are met (Infinity if not): a slab behind
@@ -53,26 +98,56 @@ export function wingHit(p, from, dir, travel) {
   return near;
 }
 
-// 🎨 How it is drawn (view.mjs), from pixels of colour: two wings to a side, the upper rising from the pack and the lower hanging, each row a line of cells out from the hinge. Built with paint.mjs `model`, handed in, so the server never loads it.
-const INKS = { k: 0x1b1424, o: 0xff7a1a, y: 0xffe066, w: 0xfff6e8, p: 0xff3296, c: 0x3fe0d0 };
-const UPPER = ['...kkk', '..kyok', '.kooowk', 'kpooook', 'kpcok..'], LOWER = ['kpok..', 'kocok.', '.kowk.', '..kk..'];
-const CELL = 0.12, THIN = 0.02, DARK = 0x2a2226;
+// 🎨 How it is drawn (view.mjs): two wings to a side, the upper broad and rounded, the lower smaller with a tail, each a fan of triangles from its middle out to a curved edge, with a thin dark rim and veins (2026-12-03, @jeffrey: "the butterfly wings could be less pixelated more iridescent"). Built with paint.mjs `model`, handed in, so the server never loads it.
+// The outlines, the body's left (+x), out from the hinge at the origin.
+const UPPER = [[0.03, 0], [0.1, 0.2], [0.22, 0.42], [0.4, 0.58], [0.6, 0.66], [0.76, 0.63], [0.86, 0.52], [0.86, 0.38], [0.78, 0.26], [0.62, 0.15], [0.42, 0.07], [0.2, 0.01]];
+const LOWER = [[0.03, -0.02], [0.2, -0.05], [0.38, -0.12], [0.52, -0.22], [0.57, -0.34], [0.5, -0.44], [0.42, -0.5], [0.4, -0.7], [0.33, -0.52], [0.22, -0.44], [0.1, -0.3], [0.04, -0.14]];
+// Morpho blue, by the angle the wing is seen at (`bin`, 0 edge-on to IRID_BINS - 1 face-on): cyan, violet, magenta, gold, round again.
+export const IRID_BINS = 8;
+const IRID = [0x3fe8ff, 0x4a7dff, 0x8a4dff, 0xe04dff, 0xff4fb0, 0xffb347, 0xfff07a, 0x6fffd0];
+const DARK = 0x2a2226, RIM = 0x15101c, ROOT = 0x1d1640;
 const mix = (a, b, t) => [16, 8, 0].reduce((c, s) => c | Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s, 0);
+const ink = (t) => { const u = ((t % 1) + 1) % 1 * IRID.length, i = Math.floor(u); return mix(IRID[i], IRID[(i + 1) % IRID.length], u - i); };
 const kept = new Map();
-// `side` 1 is the body's left (a model's +x), -1 its right. `lost`: hits taken (WINGS.hp is ruined), each tearing cells out and dulling the rest.
-export function wingModel(model, part, side, lost) {
-  const key = `${part}:${side}:${lost}`;
-  if (!kept.has(key)) kept.set(key, model(({ box }) => {
-    const rows = part === 'upper' ? UPPER : LOWER;
-    rows.forEach((row, r) => [...row].forEach((ch, c) => {
-      if (!INKS[ch]) return;
-      const torn = ((r * 7 + c * 13 + (part === 'upper' ? 3 : 11) + (side > 0 ? 5 : 0)) * 37 % 100) / 100;
-      if (torn < lost * 0.17 && c > 0) return;
-      const y = part === 'upper' ? (rows.length - 1 - r) * CELL + CELL / 2 : -(r * CELL + CELL / 2);
-      box(side * (c * CELL + CELL / 2 + 0.02), y, 0, CELL, CELL, THIN, mix(INKS[ch], DARK, lost >= WINGS.hp ? 0.75 : lost * 0.22));
-    }));
-  }));
-  return kept.get(key);
+// `side` 1 is the body's left (a model's +x), -1 its right. `lost`: hits taken (WINGS.hp is ruined): each bites notches out of the edge and dulls the sheen, and ruined it is dark with none. `cheap` (an FF1): half the edge, no veins, one colour whatever the angle.
+export function wingModel(model, part, side, lost, bin = 0, cheap = false) {
+  const key = `${part}:${side}:${lost}:${cheap ? 0 : bin}:${cheap ? 1 : 0}`;
+  if (kept.has(key)) return kept.get(key);
+  const ruined = lost >= WINGS.hp, dull = ruined ? 0.8 : lost * 0.25, sheen = ruined ? 0 : 1 - lost * 0.3;
+  let edge = (part === 'upper' ? UPPER : LOWER).map(([x, y], i) => {
+    const bite = ((i * 37 + (part === 'upper' ? 11 : 3) + (side > 0 ? 7 : 0)) * 53 % 100) / 100 < lost * 0.22 && i > 1;
+    return bite ? [x * 0.62, y * 0.62] : [x, y];
+  });
+  if (cheap) edge = edge.filter((_, i) => i % 2 === 0);
+  const mid = edge.reduce((m, [x, y]) => [m[0] + x / edge.length, m[1] + y / edge.length], [0, 0]);
+  const at = ([x, y], z = 0) => [side * x, y, z];
+  const t0 = bin / IRID_BINS + (part === 'upper' ? 0 : 0.12);
+  const made = model(({ tri, quad }) => {
+    for (let i = 0; i < edge.length; i++) {
+      const a = edge[i], b = edge[(i + 1) % edge.length];
+      const shade = (k) => mix(cheap ? ink(part === 'upper' ? 0.1 : 0.3) : mix(ink(t0 + k * 0.025), 0xffffff, 0.08), DARK, dull);
+      const core = mix(mix(ROOT, ink(t0 + 0.4), sheen * 0.35), DARK, dull);
+      tri(at(mid), at(a), at(b), cheap ? [core, shade(0), shade(0)] : [core, shade(i * sheen), shade((i + 1) * sheen)]);
+      // (the rim: a thin dark band just inside the edge)
+      if (!cheap) {
+        const inA = [a[0] + (mid[0] - a[0]) * 0.06, a[1] + (mid[1] - a[1]) * 0.06], inB = [b[0] + (mid[0] - b[0]) * 0.06, b[1] + (mid[1] - b[1]) * 0.06];
+        quad(at(a, 0.004), at(b, 0.004), at(inB, 0.004), at(inA, 0.004), RIM);
+      }
+    }
+    // (veins: from the hinge out to every third point of the edge)
+    if (!cheap) for (let i = 2; i < edge.length - 1; i += 3) {
+      const [x, y] = edge[i], l = Math.hypot(x, y) || 1, nx = (-y / l) * 0.007, ny = (x / l) * 0.007;
+      quad(at([0.03 + nx, ny], 0.005), at([x * 0.9 + nx, y * 0.9 + ny], 0.005), at([x * 0.9 - nx, y * 0.9 - ny], 0.005), at([0.03 - nx, -ny], 0.005), RIM);
+    }
+  });
+  kept.set(key, made);
+  return made;
+}
+// Which bin a wing is in, seen from `eye`: its face-on-ness, from the normal (+z of the model as turned by `pitch` then `yaw`).
+export function iridBin(eye, x, y, z, yaw, pitch) {
+  const nx = Math.sin(yaw) * Math.cos(pitch), ny = -Math.sin(pitch), nz = Math.cos(yaw) * Math.cos(pitch);
+  const vx = eye.x - x, vy = eye.y - y, vz = eye.z - z, l = Math.hypot(vx, vy, vz) || 1;
+  return Math.min(IRID_BINS - 1, Math.floor((Math.abs(nx * vx + ny * vy + nz * vz) / l) * IRID_BINS));
 }
 // The pack, its hinge at the origin: the body's back is ahead of it (+z), the straps over the shoulders.
 export function packModel(model) {

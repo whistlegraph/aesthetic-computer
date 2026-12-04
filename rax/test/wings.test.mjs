@@ -4,7 +4,7 @@ import { Match } from '../match.mjs';
 import { HZ, CFG, move, spawn } from '../world.mjs';
 import { rackFor, wingsFor } from '../armory.mjs';
 import { STAGE } from '../world.mjs';
-import { WINGS, flapLift } from '../wings.mjs';
+import { WINGS, FLUTTER, flapLift, flutterLevel } from '../wings.mjs';
 
 const bagOf = () => wingsFor(STAGE)[0];
 const [gunOf] = rackFor('lobby');
@@ -46,48 +46,99 @@ test('X drops the gun first, then the bag', () => {
   assert.equal(m.events.filter((e) => e.type === 'drop').length, 2);
 });
 
-test('flaps lift less each time, four to a time in the air, given back on landing', () => {
-  let p = walk(body({ wings: WINGS.hp }), { buttons: 1 });
-  const lifts = [];
-  for (let k = 0; k < 5; k++) {
-    p = until(p, (q) => q.vy < 0);
-    p = walk(p, { buttons: 1, jumpPressed: true });
-    lifts.push(p.vy);
+// A jump with the bag on, `plan(t)` giving the buttons each step after: how high it went, how long up and how long down.
+function flight(wings, plan) {
+  let p = walk(body(wings === undefined ? {} : { wings }), { buttons: 1 }), top = p.y, topT = 0, t = 1, was = 1;
+  for (; t < HZ * 30 && !p.onGround; t++) {
+    const b = plan(t, p);
+    p = walk(p, { buttons: b, jumpPressed: !!(b & 1) && !(was & 1) });
+    was = b;
+    if (p.y > top) { top = p.y; topT = t; }
   }
-  assert.ok(lifts[0] > 6 && lifts[0] < WINGS.flap + 0.01, 'a float, not a rocket: under a jump');
-  for (let k = 1; k < 4; k++) assert.ok(lifts[k] < lifts[k - 1] && lifts[k] > 0, 'each a bit weaker');
-  assert.ok(lifts[4] < 0, 'the fifth does nothing');
-  assert.equal(p.flaps, WINGS.flaps);
-  // Higher than a jump alone.
-  const peak = (q) => { let top = q.y; for (let n = 0; n < HZ * 4 && !q.onGround; n++) { q = walk(q); top = Math.max(top, q.y); } return top; };
-  let high = walk(body({ wings: WINGS.hp }), { buttons: 1 }), top = 0;
-  for (let k = 0; k < 4; k++) { high = until(high, (q) => q.vy < 0); top = Math.max(top, high.y); high = walk(high, { buttons: 1, jumpPressed: true }); }
-  assert.ok(peak(high) > peak(walk(body(), { buttons: 1 })) + 1, 'four flaps float well over a jump');
+  return { peak: top - CFG.eyeHeight, up: topT / HZ, down: (t - topT) / HZ };
+}
+const tap = (t) => (t % 27 < 3 && t < 27 * 6 ? 1 : 0); // (a press every 0.45 s, five of them)
+
+test('a flap always lifts, each a bit less, five to a time in the air, given back on landing', () => {
+  let p = until(walk(body({ wings: WINGS.hp }), { buttons: 1 }), (q) => q.vy < 0);
+  const lifts = [];
+  for (let k = 0; k < 6; k++) {
+    const before = p.vy;
+    p = walk(p, { buttons: 1, jumpPressed: true });
+    lifts.push(p.vy - Math.max(before, WINGS.floor));
+    p = until(walk(p), (q) => q.vy < 0);
+  }
+  for (let k = 0; k < 5; k++) assert.ok(Math.abs(lifts[k] - Math.min(flapLift({ wings: WINGS.hp }, k), WINGS.rise)) < 0.6, `flap ${k + 1}: ${lifts[k]}`);
+  for (let k = 1; k < 5; k++) assert.ok(lifts[k] < lifts[k - 1], 'each a bit weaker');
+  assert.ok(lifts[5] < 0, 'the sixth does nothing');
+  // Pressed while still rising, it adds to the rise.
+  const rising = walk(body({ wings: WINGS.hp }), { buttons: 1 });
+  assert.ok(walk(rising, { buttons: 1, jumpPressed: true }).vy > rising.vy + 1);
   p = until(p, (q) => q.onGround);
   assert.equal(p.flaps, undefined);
   p = until(walk(p, { buttons: 1 }), (q) => q.vy < 0);
-  assert.ok(walk(p, { buttons: 1, jumpPressed: true }).vy > 6, 'flaps again after landing');
+  assert.ok(walk(p, { buttons: 1, jumpPressed: true }).vy > 3, 'flaps again after landing');
   // Without the bag a press in the air is the landing buffer it always was.
   const bare = until(walk(body(), { buttons: 1 }), (q) => q.vy < 0);
   const pressed = walk(bare, { buttons: 1, jumpPressed: true });
   assert.ok(pressed.vy < 0 && pressed.footBuffer > 0 && pressed.flaps === undefined);
 });
 
-test('jump held while falling glides: the fall is held to a walk, and a torn wing falls faster', () => {
+test('easier to gain height than to lose it: five flaps climb far over a jump, and gliding down takes several times as long', () => {
+  const jump = flight(undefined, () => 0), climb = flight(WINGS.hp, (t) => (t < 27 * 6 ? tap(t) : 1));
+  assert.ok(climb.peak > jump.peak + 6, `${climb.peak.toFixed(1)} m against a jump's ${jump.peak.toFixed(1)}`);
+  assert.ok(climb.down > climb.up * 3, `up ${climb.up.toFixed(1)} s, down ${climb.down.toFixed(1)} s`);
+  assert.ok(flight(1, (t) => (t < 27 * 6 ? tap(t) : 1)).peak < climb.peak / 2, 'torn wings climb far less');
+});
+
+test('jump held while falling glides: the fall is held to a walk, a torn wing falls faster, and gliding gives a flap back', () => {
   const fall = (wings, buttons) => {
-    let p = body({ y: 40, onGround: false, vy: 0, ...(wings === undefined ? {} : { wings }) }), most = 0;
-    for (let n = 0; n < HZ * 2; n++) { p = walk(p, { buttons, fwd: 1 }); most = Math.max(most, -p.vy); }
+    let p = body({ y: 60, onGround: false, vy: 0, ...(wings === undefined ? {} : { wings }) }), most = 0;
+    for (let n = 0; n < HZ * 3; n++) { p = walk(p, { buttons, fwd: 1 }); if (n > HZ * 1.2) most = Math.max(most, -p.vy); }
     return { most, p };
   };
   const glide = fall(WINGS.hp, 1);
-  assert.ok(glide.most <= 2.4 + 1e-9 && glide.most > 2, `held near 2.4 m/s (${glide.most})`);
+  assert.ok(glide.most <= 1 + 1e-9 && glide.most > 0.5, `held near 1 m/s (${glide.most})`);
   assert.ok(glide.p.glide);
   assert.ok(Math.hypot(glide.p.vx, glide.p.vz) > 4, 'and carried on across');
-  assert.ok(fall(WINGS.hp, 0).most > 20, 'let go, it falls');
+  assert.ok(fall(WINGS.hp, 0).most > 10, 'let go, it falls');
   assert.ok(fall(undefined, 1).most > 20, 'no bag, no glide');
   const torn = fall(1, 1).most;
-  assert.ok(torn > glide.most && torn <= 6 + 1e-9);
+  assert.ok(torn > glide.most && torn <= 4 + 1e-9);
   assert.ok(fall(0, 1).most > 20, 'ruined: no glide');
+  let p = body({ y: 60, onGround: false, vy: 0, wings: WINGS.hp, flaps: WINGS.lifts.length });
+  for (let n = 0; n < HZ * (WINGS.refill + 1.2); n++) p = walk(p, { buttons: 1 });
+  assert.equal(p.flaps, WINGS.lifts.length - 1);
+});
+
+test('the flutter is an envelope: a push at the start, decaying to the glide, faded on letting go, and weaker each time it is pressed again', () => {
+  const hz = HZ, levels = [];
+  let p = body({ y: 60, onGround: false, vy: -0.5, wings: WINGS.hp }), vys = [];
+  for (let n = 0; n < hz * 1.5; n++) { p = walk(p, { buttons: 1, jumpPressed: n === 0 }); levels.push(flutterLevel(p, hz)); vys.push(p.vy); }
+  const peakAt = levels.indexOf(Math.max(...levels)) / hz;
+  assert.ok(Math.abs(peakAt - FLUTTER.attack) < 0.03, `peaks at ${peakAt} s`);
+  assert.ok(Math.max(...vys) > 0.5, 'a little climb');
+  const risesTo = vys.indexOf(Math.max(...vys)) / hz;
+  assert.ok(risesTo < FLUTTER.attack + FLUTTER.decay, 'early');
+  assert.equal(levels.at(-1), 0, 'decayed away');
+  assert.ok(Math.abs(vys.at(-1) + 1) < 1e-6, 'and the glide holds the fall');
+  // Let go mid-push: it fades over the release.
+  let q = body({ y: 60, onGround: false, vy: -0.5, wings: WINGS.hp });
+  for (let n = 0; n < hz * 0.2; n++) q = walk(q, { buttons: 1, jumpPressed: n === 0 });
+  const held = flutterLevel(q, hz);
+  q = walk(q);
+  assert.ok(flutterLevel(q, hz) > 0 && flutterLevel(q, hz) < held);
+  for (let n = 0; n < hz * FLUTTER.release; n++) q = walk(q);
+  assert.equal(flutterLevel(q, hz), 0);
+  // Pressed again (no flaps left, so only the flutter): each push less than the one before.
+  const climb = (r) => { let top = -Infinity; for (let n = 0; n < hz * 0.6; n++) { r = walk(r, { buttons: 1, jumpPressed: n === 0 }); top = Math.max(top, r.vy); } for (let n = 0; n < 3; n++) r = walk(r); return [top, r]; };
+  let r = body({ y: 60, onGround: false, vy: -1, wings: WINGS.hp, flaps: WINGS.lifts.length }), tops = [];
+  for (let k = 0; k < 3; k++) { const [top, next] = climb({ ...r, vy: -1 }); tops.push(top); r = next; }
+  assert.ok(tops[1] < tops[0] && tops[2] < tops[1], tops.join(' '));
+  // Torn wings push less.
+  const [whole] = climb(body({ y: 60, onGround: false, vy: -1, wings: WINGS.hp, flaps: WINGS.lifts.length }));
+  const [torn] = climb(body({ y: 60, onGround: false, vy: -1, wings: 1, flaps: WINGS.lifts.length }));
+  assert.ok(torn < whole);
 });
 
 test('shot wings fly worse, and at none the bag is ruined, dropped or worn again', () => {
@@ -103,7 +154,7 @@ test('shot wings fly worse, and at none the bag is ruined, dropped or worn again
   m.roundImpact({ ...beside(), owner: shooter }, west, contact);
   assert.equal(p().wings, 2);
   assert.ok(p().alive && p().health === 100);
-  assert.ok(flapLift(p(), 0) < WINGS.flap);
+  assert.ok(flapLift(p(), 0) < WINGS.lifts[0]);
   // Straight in from behind it meets the wings, then the body: it ends the body and tears them too.
   const behind = { x: p().x, y: p().y - 0.5, z: p().z - 5 };
   contact = m.projectileContact(behind, { x: 0, y: 0, z: 1 }, 10, 0, shooter);

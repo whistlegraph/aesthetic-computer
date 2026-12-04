@@ -1167,10 +1167,11 @@ export class Sfx {
     this.noise(0.22, { volume: 0.026 - k * 0.004, from: 1500 - k * 150, to: 260 });
     this.voice(150 - k * 12, 0.16, { type: 'sine', slide: 0.6, volume: 0.022 - k * 0.003 });
   }
-  // …and gliding, a light flutter for as long as it lasts: soft noise through a band, its loudness beaten quickly by a low oscillator.
-  flutter(on) {
+  // …and fluttering, a light flutter for as long as it lasts, louder as its envelope pushes (wings.mjs FLUTTER): soft noise through a band, its loudness beaten quickly by a low oscillator.
+  flutter(on, push = 0) {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime;
+    if (on && this.fluttering) this.fluttering.g.gain.setTargetAtTime((0.012 + 0.02 * unit(push)) * MASTER, t, 0.03); // (louder on the envelope's push)
     if (on && !this.fluttering) {
       const buffer = a.createBuffer(1, Math.ceil(a.sampleRate * 0.5), a.sampleRate), data = buffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
