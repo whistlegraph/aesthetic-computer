@@ -1527,6 +1527,12 @@ function readCapsLock(event) {
   try { localStorage.setItem('rax:caps-lock', enabled ? 'on' : 'off'); } catch {}
   if (event.code === 'CapsLock') sfx.capsLock(enabled); // (only the key itself: a state first read off another key is not a change you made)
   if (!enabled && lockOn?.keyboard) selectTarget(null);
+  // ⇪ Turned on, it snaps at once to the nearest, whatever was locked by hand before (2026-12-03, @jeffrey: "caps lock when u enter lock on mode should snap to nearest lock on / and always be available").
+  if (enabled && event.code === 'CapsLock' && !typing() && !keyPanel()) {
+    capsHeldUntil = 0;
+    const nearest = nearestSelectable();
+    if (nearest) { const was = !!lockOn; selectTarget(nearest.id, true, padRemembered && seat >= 0); if (was) sfx.ringMove(0); else sfx.ringOpen(); }
+  }
 }
 for (const type of ['keydown', 'keyup']) window.addEventListener(type, readCapsLock, true);
 let lockOn = null,
@@ -6241,7 +6247,7 @@ function step(now, xr) {
       }
     }
     // ⇪ Caps lock on, the lock is always on the nearest thing (2026-12-02, @jeffrey: "when caps lock is on it should always lock to the closest object"). It moves on only when another is clearly nearer (by CAPS_SWITCH metres), so two at about the same distance do not trade it back and forth; a step with [ or ] holds where it was put for CAPS_HOLD_MS.
-    if (!sight && autoLocking() && sheetOpen &&
+    if (autoLocking() && sheetOpen && // (with the mouse free too: caps is always lock on)
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
         !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell) && performance.now() > capsHeldUntil) {
       const nearest = nearestSelectable(), current = lockOn && lockScoreOf(lockOn.id);
@@ -6580,7 +6586,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, subtitle: null, // (💬 the DJ's captions are on the wrist's radio face now) nowPlaying: null, // (📻 the ticker is on the wrist's radio face now, not the screen) stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
