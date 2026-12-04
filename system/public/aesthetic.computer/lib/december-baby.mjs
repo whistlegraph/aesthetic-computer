@@ -395,7 +395,8 @@ function drawBubble($, spot, landing) {
 
 function captionLayout(screen, message, width, landing, regions, held) {
   const occupied = [...regions, landing];
-  const inset = 6; // Three pixels for the tail and three for the border and text padding.
+  // Three pixels for the tail, one for the border, and four of paper round the words on every side (2026-12-03, @jeffrey: "needs proper padding, uniform with the text on all sides").
+  const PAD = 4, inset = 3 + 1 + PAD;
   const gap = 5;
   const maxWidth = Math.min(screen.width - 2 * (inset + gap) - 1, 144);
   for (const wrap of [maxWidth, Math.floor(maxWidth * 0.67), Math.floor(maxWidth * 0.45)]) {
@@ -403,7 +404,7 @@ function captionLayout(screen, message, width, landing, regions, held) {
     if (!lines.length) continue;
     const w = Math.max(...lines.map(line => line.width)) + 1 + 2 * inset; // includes the shadow
     for (let rows = lines.length; rows > 0; rows--) {
-      const h = rows * 10 + 2 * inset;
+      const h = rows * 10 - 1 + 2 * inset; // (the last line is nine tall with its shadow, not ten)
       const spot = placeMarker(screen.width, screen.height, {
         x: Math.round(landing.x + (landing.w - w) / 2), y: landing.y - h - 3, w, h,
       }, occupied, gap);
