@@ -452,9 +452,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       const [x, y, z, yaw] = Array.isArray(board) ? board.slice(1, 5) : [board.x, board.y, board.z, board.yaw];
       return { ...player, x, y, z, yaw, vx: 0, vy: 0, vz: 0, bike: true, onGround: false };
     }
+    const buildings = slab ? cityBoxes(half) : [];
     const keel = feet - (player.bike ? BIKE.hover + BIKE.seat : 0);
-    let below = slab && (!onSlab(slab, player.x, player.z) || keel < slab.yMax - 0.3) ? FALL_Y : 0;
-    for (const b of [...boxes, ...fixed]) if (!b.ceiling && under(b, player) && b.yMax <= keel + 0.3) below = Math.max(below, b.yMax);
+    let below = slab && (!onSlab(slab, player.x, player.z) || keel < slab.yMax - 0.3) ? -TOWER_DROP : 0;
+    for (const b of [...boxes, ...fixed, ...buildings]) if (!b.ceiling && under(b, player) && b.yMax <= keel + 0.3) below = Math.max(below, b.yMax);
     // 🪐 Over a planet's top, that is what it hovers on (so it comes down to rest there, and does not slide off the round of it).
     for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && player.y - BIKE_MIDDLE > b.y) below = Math.max(below, top); }
     const next = fly(player, cmd, below, DT, CFG.eyeHeight);
@@ -462,7 +463,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     // A move is refused only if it comes nearer than the bike's half-width to
     // one, or goes further in; along a wall it slides, and away it is free
     // (so a bike that drifted in close is never stuck there).
-    const walls = [...boxes, ...solid.filter((b) => !b.water)];
+    const walls = [...buildings, ...boxes, ...solid.filter((b) => !b.water)];
     const depth = (b, q) => Math.max(b.xMin - 0.6 - q.x, q.x - b.xMax - 0.6, b.zMin - 0.6 - q.z, q.z - b.zMax - 0.6);
     const level = (b, q) => q.y - CFG.eyeHeight - 0.9 < b.yMax - 0.3 && q.y + 0.3 > b.yMin;
     const blocked = (q) => walls.some((b) => level(b, q) && depth(b, q) < 0 && depth(b, q) < depth(b, player) - 1e-9);
@@ -489,9 +490,11 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       next.x = b.x + nx * need; next.y = b.y + ny * need + BIKE_MIDDLE; next.z = b.z + nz * need;
       if (into < 0) { next.vx -= into * nx; next.vy -= into * ny; next.vz -= into * nz; }
     }
-    const past = (side) => (open?.includes(side) ? OVERRUN : 0);
-    next.x = clamp(next.x, -half + 0.4 - past('west'), half - 0.4 + past('east'));
-    next.z = clamp(next.z, -half + 0.4 - past('south'), half - 0.4 + past('north'));
+    if (!slab) {
+      const past = (side) => open?.includes(side) ? OVERRUN : 0;
+      next.x = clamp(next.x, -half + 0.4 - past('west'), half - 0.4 + past('east'));
+      next.z = clamp(next.z, -half + 0.4 - past('south'), half - 0.4 + past('north'));
+    }
     return next;
   }
   if (player.bike) player = { ...player, bike: false, onGround: false }; // got off (or rode somewhere a bike is not): from here the body falls

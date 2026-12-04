@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Expose the FF1 output level to its Rax iframe and handle BlackShark volume keys."""
 import array
+import fcntl
 import json
 import math
 import os
@@ -66,9 +67,64 @@ def watch_wheel():
         time.sleep(2)
 
 
+# Device generation IDs last only until the controller disconnects.
+pad_levels = {}
+
+def xbox_inputs():
+    for js in Path("/sys/class/input").glob("js*"):
+        device = (js / "device").resolve()
+        if "xbox" in (device / "name").read_text().lower():
+            yield device
+
+def watch_pad_levels():
+    global pad_levels
+    while True:
+        try:
+            devices = list(xbox_inputs())
+            fresh = {}
+            if devices:
+                bus = ["busctl", "--timeout=2", "--json=short", "call", "org.bluez"]
+                raw = subprocess.check_output(bus + ["/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"])
+                objects = json.loads(raw)["data"][0]
+                for device in devices:
+                    mac = (device / "uniq").read_text().strip().upper().replace(":", "_")
+                    root = "/org/bluez/hci0/dev_" + mac
+                    level = objects.get(root, {}).get("org.bluez.Battery1", {}).get("Percentage", {}).get("data")
+                    if level is None:
+                        for path, obj in objects.items():
+                            ch = obj.get("org.bluez.GattCharacteristic1", {})
+                            if path.startswith(root + "/") and ch.get("UUID", {}).get("data", "").startswith("00002a19-"):
+                                raw = subprocess.check_output(bus + [path, "org.bluez.GattCharacteristic1", "ReadValue", "a{sv}", "0"])
+                                level = json.loads(raw)["data"][0][0]
+                                break
+                    if isinstance(level, int) and 0 <= level <= 100:
+                        fresh[device.name] = level
+            pad_levels = fresh
+        except (OSError, ValueError, IndexError, KeyError, subprocess.SubprocessError):
+            pad_levels = {}
+        time.sleep(10)
+
+def pad_status():
+    rows = []
+    for device in xbox_inputs():
+        event = next(device.glob("event*"), None)
+        if not event:
+            continue
+        try:
+            with open("/dev/input/" + event.name, "rb", buffering=0) as fd:
+                bits = bytearray(96)
+                fcntl.ioctl(fd, 0x80604518, bits)  # EVIOCGKEY(96)
+            codes = (304, 305, 307, 308, 310, 311, 314, 315)
+            mask = sum(((bits[key // 8] >> (key % 8)) & 1) << i for i, key in enumerate(codes))
+            rows.append({"key": device.name, "mask": mask, "level": pad_levels.get(device.name)})
+        except OSError:
+            continue
+    return rows
+
+
 class Handler(BaseHTTPRequestHandler):
     def allowed(self):
-        return (self.path in ("/volume", "/volume/events", "/mic/events") and
+        return (self.path in ("/volume", "/volume/events", "/mic/events", "/pads") and
                 self.headers.get("Host") == f"127.0.0.1:{PORT}" and
                 self.headers.get("Origin") in ORIGINS)
 
@@ -96,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             self.stream_levels()
             return
         try:
-            body = output_level()
+            body = json.dumps(pad_status()).encode() if self.path == "/pads" else output_level()
         except (OSError, ValueError, subprocess.SubprocessError):
             return self.send_error(503)
         self.send_response(200)
@@ -197,5 +253,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=watch_pad_levels, daemon=True).start()
     threading.Thread(target=watch_wheel, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

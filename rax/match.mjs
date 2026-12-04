@@ -1117,6 +1117,12 @@ export class Match {
     return [...this.items.values()].some(it => it.kind === 'shoot' && it.holder >= 0);
   }
 
+  resetWaves() {
+    if (this.seats.some(Boolean)) this.clearOnNextRun = true;
+    this.heads = []; this.headsOwed = 0; this.wave = 0;
+    this.headQueue = []; this.bossOwed = null; this.headAt = 0; this.openingWaveAt = null;
+  }
+
   stepHeads() {
     const shot = this.heads.filter((h) => !this.zombies.includes(h));
     if (shot.length) {
@@ -1125,7 +1131,7 @@ export class Match {
     }
     const bodies = this.seats.filter(Boolean).map((s) => s.player).filter((p) => p.alive);
     // Nobody to come for: the sky empties and the count starts over.
-    if (!bodies.length) { if (this.seats.some(Boolean)) this.clearOnNextRun = true; this.heads = []; this.wave = 0; this.headsOwed = 0; this.bossOwed = null; this.headAt = 0; this.openingWaveAt = null; return; }
+    if (!bodies.length) { this.resetWaves(); return; }
     if (this.clearOnNextRun) this.clearDecals();
     // One pickup starts the room's count. Dropping or passing the gun cannot restart it.
     if (!this.wave && this.openingWaveAt === null && this.hasHeldGun()) this.openingWaveAt = this.tick + 3 * HZ;
@@ -1194,7 +1200,8 @@ export class Match {
       R = h.r || HEAD.r;
       const speed = (h.boss ? h.speed : cruise * (h.pace || 1)) * (Math.max(Math.abs(h.x), Math.abs(h.z)) > this.half + 6 ? 3 : 1);
       let to = null, near = Infinity;
-      for (const p of bodies) { const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z); if (d < near) { near = d; to = p; } }
+      for (const p of bodies) { if (!p.alive) continue; const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z); if (d < near) { near = d; to = p; } }
+      if (!to) break;
       const dx = to.x - h.x, dy = to.y - h.y, dz = to.z - h.z, d = near || 1;
       // 🧭 Where it makes for, by its law (enemies.mjs): the body itself (seek); a place over the body's head until it is over it, then down (drift); a ring round the body, and every six seconds in at it for a second and a half (orbit).
       let ax = dx, ay = dy, az = dz;
@@ -1255,7 +1262,7 @@ export class Match {
           this.stain(to.x, to.z, 1.4, dir);
           this.emit('gib', { seat: to.seat, attacker: -1, kind: 'head', zone: 'head', at: { x: to.x, y: to.y - 0.8, z: to.z }, hit: { x: h.x, y: h.y, z: h.z }, dir });
         }
-        h.done = true;
+        if (!h.boss) h.done = true;
       }
     }
     // 🎱 Heads do not pass through one another: two that meet are put apart and each takes the other's push along the line between them, so a pack jostles and spreads instead of flying as one.
@@ -1277,13 +1284,8 @@ export class Match {
           if (closing > HEAD.knock) { const at = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 }; knock(p, at, { x: -nx, y: -ny, z: -nz }); knock(q, at, { x: nx, y: ny, z: nz }); }
         }
       }
-    if (this.heads.some((h) => h.burst)) this.heads = this.heads.filter((h) => !h.burst); // 💢 (knocked to pieces)
-    if (this.heads.some((h) => h.done)) {
-      // It got someone: the wave is over and the count starts again, after a breath.
-      this.clearOnNextRun = true;
-      this.heads = []; this.headsOwed = 0; this.wave = 0; this.bossOwed = null; this.headQueue = [];
-      this.headAt = 0;
-    }
+    if (!bodies.some(p => p.alive)) this.resetWaves();
+    else if (this.heads.some(h => h.burst || h.done)) this.heads = this.heads.filter(h => !h.burst && !h.done);
   }
 
   shoot(s) {
@@ -1472,7 +1474,7 @@ export class Match {
       drones: this.drones.filter((d) => d.alive).map((d) => ({ id: d.id, x: Math.round(d.x * 1000) / 1000, y: d.y, dir: d.dir })),
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
-        id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin,
+        id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.awayUntil ? { away: true } : {}),
         ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
       })),
       bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz })),

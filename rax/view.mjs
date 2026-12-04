@@ -39,7 +39,7 @@ try {
 } catch {}
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
 import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry } from './object-language.mjs';
-import { ENEMIES } from './enemies.mjs';
+import { ENEMIES, jawPhase } from './enemies.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
@@ -49,7 +49,7 @@ import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from 
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
-import { joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { paintTowerMap, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { glide } from './dock.mjs';
@@ -1859,19 +1859,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     box(0, .5, .14, .42, 1.0, .28, 0x59616f, 0x20242d, 0x393e4a);
     box(0, .97, .14, .48, .05, .34, 0x8792a4, 0x464e60, 0x65758a);
   });
-  const wavefront = model(({ quad }) => {
-    const rim = (angle, radius) => [Math.cos(angle) * radius, (1 - radius) * .45, Math.sin(angle) * radius];
-    for (let i = 0; i < 24; i++) {
-      if (i % 8 >= 5) continue;
-      const a = i * Math.PI / 12, b = (i + 1) * Math.PI / 12;
-      quad(rim(a, 1), rim(b, 1), rim(b, .91), rim(a, .91), 0x81d9e4);
-    }
-  });
-  // 〰️ The tower's own waveform (2026-12-02, @jeffrey: "can the raxradio tower show actual waveforms … entering the tower … then get transmitted out from speaker"): the live trace falls from the sky into the needle (below), and each ring that leaves the needle carries the shape it left with.
-  const waveBit = model(({ box }) => box(0, 0, 0, .045, .045, .045, 0x81d9e4, 0x81d9e4, 0x81d9e4));
-  const waveHot = model(({ box }) => box(0, 0, 0, .045, .045, .045, 0xffd485, 0xffd485, 0xffd485));
-  const stationWaves = [];
-  let waveAt = -Infinity;
   const skySlices = []; // (the live waveform on its way down to the needle)
   let sliceAt = -Infinity;
   const rackDoor = model(({ box }) => box(0, 0, 0, .84, .06, 1.36, 0x798599, 0x485363, 0x556676));
@@ -1966,6 +1953,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1.875;
   };
   const frameChart = createFrameChart();
+  let mapCanvas = null, mapPaintAt = -Infinity;
   let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
@@ -3165,7 +3153,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, stationLevel = 0, subtitle = null, stationWave = null, capsMode = false, myHandle = null,
+    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, stationWave = null, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -3204,7 +3192,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     jobs = [],
     builds = [], // 🧱 this page's own builds, each with its state (client.mjs buildRows): { state, text, note, phase, parts, seconds, tries, name, where, version }
     worldTime = 0,
-    locked = false,
+    locked = false, bikeLock = null, towerMap = null,
     shotFlashes = [], // 💥 the last moments' shots (client.mjs)
     flash = null, // ⎋ { color, at }: a step of Escape just taken, shown around the screen
     legend = false,
@@ -3242,7 +3230,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lastChartFrame = now;
     const topConnection = connection;
     const seats = splitSeats(), side = Number(secondPlayer);
-    if (seats) seats[side] = { room: roomKey, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
+    if (seats) seats[side] = { room: roomKey, position: worldPosition, towerMap, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
+    const sharedMap = seats ? (!secondPlayer && (seats[0]?.towerMap || seats[1]?.towerMap)) : towerMap;
+    const showMap = sharedMap && !bare && !document.hidden && !(ff1Player && !secondPlayer && document.documentElement.classList.contains('rax-second-alone'));
+    if (showMap && (!mapCanvas || mapCanvas.hidden || now - mapPaintAt >= 125)) {
+      if (!mapCanvas) {
+        mapCanvas = document.createElement('canvas');
+        mapCanvas.dataset.raxMap = '';
+        mapCanvas.width = mapCanvas.height = 80;
+        mapCanvas.setAttribute('role', 'img');
+        document.body.append(mapCanvas);
+      }
+      mapCanvas.hidden = false;
+      paintTowerMap(mapCanvas, sharedMap, half, seatColor);
+      mapPaintAt = now;
+    } else if (!showMap && mapCanvas) mapCanvas.hidden = true;
     const primaryHud = !seats || !secondPlayer || !seats[0]?.visible;
     const roomHud = primaryHud || seats[0]?.room !== roomKey;
 
@@ -4117,99 +4119,42 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (roomKey === STAGE) {
       draw(towerRadio);
       draw(dialPodium, TOWER_DIAL.x, 0, TOWER_DIAL.z, (TOWER_DIAL.yaw * Math.PI) / 180);
-      const WAVE_MS = 1400, { x: sx, y: sy, z: sz } = STAGE_SPEAKER;
-      while (stationWaves.length && now - stationWaves[0].start >= WAVE_MS) stationWaves.shift();
-      if (stationLevel > .025 && now - waveAt > 520 - stationLevel * 260) {
-        stationWaves.push({ start: now, reach: 2.5 + stationLevel * 4, wave: stationWave && Array.from(stationWave) });
-        waveAt = now;
-      }
-      // In, from outer space, as one line (2026-12-02, @jeffrey: "it should be one stretched waveform line … straight down … like lightning
-      // striking the antenna … could be more dramatic"): the station's waveform as one bolt hanging from SPACE metres over the needle into its
-      // tip, time running down it and loudness across it. Each frame adds six real samples of the newest sound at the top (sfx.mjs towerWave)
-      // and the whole bolt falls, FALL_MS from the top to the tip. Where the sound is loud a fork breaks off it and falls with it; when a loud
-      // stretch reaches the tip, the needle flashes, a star as big as that moment is loud. One mesh, square to the eye: a dark band, a line
-      // coloured by loudness and a white core, so it reads on any sky.
-      const SPACE = 220, FALL_MS = 1600;
-      while (skySlices.length && now - skySlices[0].at >= FALL_MS) skySlices.shift();
-      if (stationWave && now - sliceAt >= 12) {
-        const n = stationWave.length, vals = [];
-        for (let j = 0; j < 6; j++) vals.push(stationWave[Math.min(n - 1, Math.floor(((j + 0.5) / 6) * n))]);
-        const loud = Math.max(...vals.map(Math.abs));
-        // (A fork: from one of its samples, out and down in a few jagged steps, metres along and below, kept as drawn while it falls.)
-        let fork = null;
-        if (loud > 0.55 && Math.random() < 0.28) {
-          const side = Math.random() < 0.5 ? -1 : 1, steps = [];
-          for (let k = 0, u = 0, d = 0, n = 3 + Math.floor(Math.random() * 4); k < n; k++) steps.push([(u += side * (0.5 + Math.random() * 1.4)), (d += 1.2 + Math.random() * 2.6)]);
-          fork = { j: Math.floor(Math.random() * 6), steps };
-        }
-        skySlices.push({ at: now, span: Math.min(40, now - sliceAt), vals, loud, fork }); sliceAt = now;
+      // Sample the broadcast once for each new stretch of the falling trace.
+      const { x: sx, z: sz } = STAGE_SPEAKER, fallMs = 1600, height = 220;
+      while (skySlices.length && now - skySlices[0].at >= fallMs) skySlices.shift();
+      if (stationWave?.length && now - sliceAt >= 32) {
+        const n = stationWave.length;
+        const vals = [0.17, 0.5, 0.83].map(t => stationWave[Math.floor(t * n)]);
+        skySlices.push({ at: now, span: Math.min(50, now - sliceAt), vals });
+        sliceAt = now;
       }
       if (skySlices.length > 1) {
-        const fx = sx - eye.x, fz = sz - eye.z, flat = Math.hypot(fx, fz) || 1, hx = -fz / flat, hz = fx / flat; // (across: level, square to the eye)
-        const at = (u, y) => [sx + hx * u, y, sz + hz * u];
-        const pts = [], louds = [], forks = [];
-        let tipLoud = 0;
-        for (const sl of skySlices) {
-          const sliceAge = (now - sl.at) / FALL_MS;
-          if (sliceAge > 0.93) tipLoud = Math.max(tipLoud, sl.loud);
-          for (let j = 0; j < sl.vals.length; j++) { // (top first, down to the tip: the newest stretch is highest)
-            const age = (now - sl.at + ((sl.vals.length - 1 - j) / sl.vals.length) * sl.span) / FALL_MS;
-            if (age > 1) continue;
-            const v = sl.vals[j], y = needleTip + SPACE * (1 - age), wide = 0.8 + 14 * (1 - age); // (wider up high, where it is far off)
-            pts.unshift(at(v * wide, y)); louds.unshift(Math.abs(v));
-            if (sl.fork?.j === j) { const k = 1 + 2.2 * (1 - age); let from = at(v * wide, y); for (const [du, dv] of sl.fork.steps) { const to = at(v * wide + du * k, Math.max(needleTip, y - dv * k)); forks.push([from, to]); from = to; } }
-          }
-        }
-        draw(model(({ quad }) => {
-          // A stroke from a to b, `scale` thick: a dark band behind, a coloured line, and a white core before it.
-          const stroke = (a, b, ink, scale = 1) => {
-            const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, mz = (a[2] + b[2]) / 2;
-            const ex = mx - eye.x, ey = my - eye.y, ez = mz - eye.z, far = Math.hypot(ex, ey, ez) || 1;
-            const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-            let cx = dy * ez - dz * ey, cy2 = dz * ex - dx * ez, cz = dx * ey - dy * ex; const cl = Math.hypot(cx, cy2, cz) || 1; cx /= cl; cy2 /= cl; cz /= cl;
-            const step = 0.005 * far, px0 = ex / far * step, py0 = ey / far * step, pz0 = ez / far * step;
-            for (const [t, colour, push] of [[0.011 * far * scale, 0x07080d, 1], [0.0055 * far * scale, ink, 0], [0.0018 * far * scale, 0xffffff, -1]]) {
-              const ox = cx * t, oy = cy2 * t, oz = cz * t, px = px0 * push, py = py0 * push, pz = pz0 * push;
-              quad([a[0] - ox + px, a[1] - oy + py, a[2] - oz + pz], [b[0] - ox + px, b[1] - oy + py, b[2] - oz + pz], [b[0] + ox + px, b[1] + oy + py, b[2] + oz + pz], [a[0] + ox + px, a[1] + oy + py, a[2] + oz + pz], colour);
-            }
-          };
-          const inkOf = (loud) => (loud > 0.8 ? 0xff3df2 : loud > 0.45 ? 0xffe14a : 0x3ff0ff);
-          for (let i = 0; i < pts.length - 1; i++) stroke(pts[i], pts[i + 1], inkOf(louds[i]), 1 + louds[i] * 0.8);
-          for (const [a, b] of forks) stroke(a, b, 0xffe14a, 0.6);
-          // The strike: a star from the needle's tip, jagged afresh each frame, as big as the stretch arriving there is loud.
-          if (tipLoud > 0.5) {
-            const reach = 1.2 + (tipLoud - 0.5) * 9;
-            for (let r = 0; r < 9; r++) {
-              const th = (r / 9) * Math.PI * 2 + Math.random() * 0.3, cu = Math.cos(th), cv = Math.sin(th);
-              let from = at(0, needleTip);
-              for (let k = 1; k <= 3; k++) {
-                const len = (reach * k) / 3, jag = (Math.random() - 0.5) * reach * 0.25;
-                const to = at(cu * len - cv * jag, needleTip + cv * len + cu * jag);
-                stroke(from, to, k === 1 ? 0xffffff : 0xffe14a, 1.1 - k * 0.2);
-                from = to;
-              }
+        const dx = sx - eye.x, dz = sz - eye.z, distance = Math.hypot(dx, dz);
+        const rightX = distance > 0.01 ? -dz / distance : 1, rightZ = distance > 0.01 ? dx / distance : 0;
+        const ribbon = model(({ quad }) => {
+          let previous = null;
+          for (const slice of skySlices) {
+            for (let j = 0; j < slice.vals.length; j++) {
+              const age = (now - slice.at + (1 - (j + 1) / slice.vals.length) * slice.span) / fallMs;
+              if (age >= 1) continue;
+              const y = needleTip + height * (1 - age);
+              const offset = slice.vals[j] * (0.6 + 8 * (1 - age));
+              const width = Math.max(0.04, Math.hypot(distance, y - eye.y) * 0.0026);
+              const edge = w => [sx + rightX * (offset + w), y, sz + rightZ * (offset + w)];
+              const next = [edge(-width), edge(width)];
+              if (previous) quad(previous[0], next[0], next[1], previous[1], 0x91dce2);
+              previous = next;
             }
           }
-        }), 0, 0, 0, 0, 0, 1, 0, false);
-      }
-      // Out: each ring spreads from the needle with the waveform it was sent with, flattening as it goes.
-      for (const pulse of stationWaves) {
-        const age = (now - pulse.start) / WAVE_MS, r = .3 + pulse.reach * age, lift = .5 * (1 - age);
-        if (!pulse.wave) { draw(wavefront, sx, needleTip + lift, sz, .35, .18, .06 + r, 0, false); continue; }
-        const n = pulse.wave.length, scale = 1 - age * .6;
-        for (let i = 0; i < n; i += 4) { // (one point in four: a ring is a rough shape, and towerWave is 192 long)
-          const a = i / n * Math.PI * 2, v = pulse.wave[i];
-          if (!Number.isFinite(v)) continue;
-          draw(waveBit, sx + Math.cos(a) * r, needleTip + lift + v * .45 * (1 - age), sz + Math.sin(a) * r, 0, 0, scale, 0, false);
-        }
+        });
+        draw(ribbon, 0, 0, 0, 0, 0, 1, 0, false);
       }
       const rack = items?.find(it => it.rack != null)?.rack ?? 1;
       const open = Math.max(0, Math.min(1, rack / .22, (1 - rack) / .16));
       for (const side of [-1, 1]) draw(rackDoor, side * (.43 + .83 * open), .085, 0);
-    } else if (stationWaves.length || skySlices.length) {
-      stationWaves.length = 0;
+    } else if (skySlices.length) {
       skySlices.length = 0;
-      waveAt = -Infinity;
+      sliceAt = -Infinity;
     }
     filmActors = filmSample?.actors;
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
@@ -4548,7 +4493,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // (Each its own: the jaw works, it rolls from side to side as it comes, the light inside it flickers through its eyes and mouth, and it leaves a trail of colour behind it.)
       const n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
-      const jaw = Math.sin(t * 9) > 0 ? 1 : 0, hot = Math.sin(t * 23) > 0.2 ? 1 : 0;
+      const jaw = Math.sin(jawPhase(worldTime, n)) > 0 ? 1 : 0, hot = Math.sin(t * 23) > 0.2 ? 1 : 0;
       const y = hy + Math.sin(now / 130 + hx) * 0.06, yaw = (hyaw * Math.PI) / 180;
       drawActor(enemyHeads[jaw * 2 + hot], hx, y, hz, yaw, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
       if (sparkles.length < 380 && Math.random() < 0.55)
@@ -5155,7 +5100,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : [
               // 🎮 The pad in the hand, over its controls: a drawing of it (pad-art.mjs, its held buttons lit) and, just after it is first touched, its name.
               ...(padSaid && input === 'pad'
-                ? [[{ art: padArt(padSaid.id, padSaid.layout, held.pad || []) }, ...(padSaid.text ? [{ text: padSaid.text, color: 0x8fd3ff }] : [])]]
+                ? [[{ art: padArt(padSaid.id, padSaid.layout, held.pad || []) }, ...(Number.isFinite(padSaid.battery) ? [{ text: padSaid.battery + '%', color: padSaid.battery <= 20 ? 0xff6b6b : 0xa4dba7 }] : []), ...(padSaid.text ? [{ text: padSaid.text, color: 0x8fd3ff }] : [])]]
                 : []),
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
@@ -6015,8 +5960,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const ctx = statusCanvas.getContext('2d');
       ctx.fillStyle = '#141720';
       ctx.fillRect(0, 0, width, height);
-      const leftRoom = seats[0]?.room || roomKey, rightRoom = seats[1]?.room;
-      const label = rightRoom && leftRoom !== rightRoom ? 'P1 ' + leftRoom + '   P2 ' + rightRoom : leftRoom;
+      const positions = seats.map(s => s?.position).filter(p => p && [p.x,p.y,p.z].every(Number.isFinite));
+      const label = positions.length ? ['x','y','z'].map(axis =>
+        (positions.reduce((sum, p) => sum + p[axis], 0) / positions.length).toFixed(1)).join(',') : '';
       const pen = Math.max(2, width - 6 - clockFace.wide);
       statusCanvas.setAttribute('aria-label', [label, ...clockFace.line.map(part => part.t || part.label || part.badge || '')].filter(Boolean).join(' '));
       // Reuse the HUD's glyphs, symbols and badge on the single display-wide strip.
@@ -6597,6 +6543,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       });
       projector.overlay(mesh, W, H);
+    }
+    if (bikeLock && me?.alive && !bare && !radial && !replaying && wristIn < 0.3) {
+      const d = [bikeLock.x - eye.x, bikeLock.y - eye.y, bikeLock.z - eye.z];
+      const dot = axis => d[0]*axis[0] + d[1]*axis[1] + d[2]*axis[2];
+      const s = projector.project(bikeLock.x, bikeLock.y, bikeLock.z), u = hud.unit;
+      let x = s ? s.x * W/2 : dot(projector.right) * W;
+      let y = s ? s.y * H/2 : dot(projector.up) * H;
+      if (!s || dot(projector.forward) <= 0) {
+        x = dot(projector.right) * W;
+        y = -Math.max(1, Math.abs(dot(projector.up)) * H);
+        const edge = Math.max(Math.abs(x) / (W/2), Math.abs(y) / (H/2)) || 1;
+        x /= edge; y /= edge;
+      }
+      const fit = Math.max(1, Math.abs(x) / Math.max(1,W/2-9*u), Math.abs(y) / Math.max(1,H/2-9*u));
+      x = Math.round(x / fit); y = Math.round(y / fit);
+      const mark = model(({ rect: worldRect }) => {
+        const rect = flip(worldRect);
+        for (const a of [-1, 1]) for (const b of [-1, 1]) {
+          const cx = x + a * 5*u, cy = y + b * 5*u;
+          rect(Math.min(cx, cx-a*3*u)-u, cy-u, 0.000002, 5*u, 3*u, INK);
+          rect(cx-u, Math.min(cy, cy-b*3*u)-u, 0.000002, 3*u, 5*u, INK);
+          rect(Math.min(cx, cx-a*3*u), cy, 0, 3*u, u, 0xffdf72);
+          rect(cx, Math.min(cy, cy-b*3*u), 0, u, 3*u, 0xffdf72);
+        }
+      });
+      projector.overlay(mark, W, H);
     }
     const stamp = shareReticle ? [] : null;
     let sheetAim = null;

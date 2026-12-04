@@ -420,8 +420,8 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let beat = floor(u.time * 10.);
     let grain = hash(pixel + vec2f(29., 13.) * beat);
     let row = hash(vec2f(floor(pixel.y / 2.), beat));
-    let amber = .23 * u.radio.x * step(.94 - .06 * u.radio.x, row);
-    let blue = .37 * u.radio.y * step(.997 - .09 * u.radio.y, grain);
+    let amber = .065 * u.radio.x * step(.978 - .025 * u.radio.x, row);
+    let blue = .095 * u.radio.y * step(.999 - .025 * u.radio.y, grain);
     rgb = mix(rgb, vec3f(.96, .64, .29), amber);
     rgb = mix(rgb, vec3f(.38, .79, .96), blue);
   }
@@ -740,10 +740,12 @@ const splitShader = `
   let uv = p.xy / screen.xy;
   if (screen.w == 0.) { return textureSampleLevel(leftEye, pixel, uv, 0.); }
   let seam = screen.z;
-  let left = textureSampleLevel(leftEye, pixel, vec2f(uv.x / seam, uv.y), 0.);
-  let right = textureSampleLevel(rightEye, pixel, vec2f((uv.x - seam) / (1. - seam), uv.y), 0.);
-  let grain = fract(52.9829189 * fract(dot(floor(p.xy), vec2f(.06711056, .00583715))));
-  let blend = smoothstep(-2., 2., (uv.x - seam) * screen.x + grain * 2. - 1.);
+  let band = .024;
+  let time = abs(screen.w) - 1.;
+  let flow = band * (.25 * sin(uv.y * 7. + time) + .12 * sin(uv.y * 13. - time * .7));
+  let blend = smoothstep(seam - band + flow, seam + band + flow, uv.x);
+  let left = textureSampleLevel(leftEye, pixel, vec2f(uv.x / (seam + band * 1.4), uv.y), 0.);
+  let right = textureSampleLevel(rightEye, pixel, vec2f((uv.x - seam + band * 1.4) / (1. - seam + band * 1.4), uv.y), 0.);
   return mix(left, right, blend);
 }`;
 
@@ -765,6 +767,7 @@ export async function createSplitDisplay(layout, options) {
   const cameras = [null, null];
   let divider = .5, target = .5, last = 0, group, boundLeft, boundRight;
 
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   function compose(now) {
     const first = document.documentElement.classList.contains('rax-second-alone') ? null : cameras[0];
     const second = document.querySelector('iframe[data-rax-second-pad]') && cameras[1];
@@ -777,7 +780,7 @@ export async function createSplitDisplay(layout, options) {
       target = next;
       document.documentElement.style.setProperty('--rax-divider', (target * 100) + '%');
     }
-    divider += (target - divider) * (1 - Math.exp(-Math.min(100, now - last) / 90));
+    divider += (target - divider) * (1 - Math.exp(-Math.min(100, now - last) / 220));
     last = now;
     const height = Math.max(left.height, right.height);
     const width = Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
@@ -788,7 +791,7 @@ export async function createSplitDisplay(layout, options) {
         { binding: 2, resource: renderer.sampler }, { binding: 3, resource: { buffer: uniform } }] });
       boundLeft = left; boundRight = right;
     }
-    device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, divider, Number(both)]));
+    device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, divider, both ? 1 + (reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI)) : 0]));
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(),
       loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });

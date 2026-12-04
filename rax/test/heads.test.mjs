@@ -337,3 +337,22 @@ test('a new round publishes an empty floor and excludes its predecessor’s stai
   m.stain(1, 2);
   assert.ok(m.events.at(-1).id > fresh.decalStartId);
 });
+
+test('a teammate surviving a bite keeps the wave until the last player falls', () => {
+  const { m, seat } = stage();
+  const other = m.join();
+  Object.assign(m.seats[other].player, { x: 7, z: 7 });
+  firstHead(m);
+  const wave = m.wave, owed = m.headsOwed;
+  const bite = (h, p) => Object.assign(h, { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0 });
+  bite(m.heads[0], m.seats[seat].player);
+  m.step();
+  assert.equal(m.seats[seat].player.alive, false);
+  assert.equal(m.seats[other].player.alive, true);
+  assert.equal(m.wave, wave);
+  assert.equal(m.headsOwed, owed);
+  while (!m.heads.length) m.step();
+  bite(m.heads[0], m.seats[other].player);
+  m.step();
+  assert.equal(m.wave, 0);
+});

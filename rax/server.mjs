@@ -295,6 +295,12 @@ export function createRaxServer({
     feed.listeners.clear();
   }
   async function followCaptions(feed, signal) {
+    while (!signal.aborted) {
+      await readCaptions(feed, signal);
+      if (!signal.aborted) await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+  }
+  async function readCaptions(feed, signal) {
     try {
       const upstream = await fetch(feed.captions.url, { signal });
       if (!upstream.ok || !upstream.body) return;
@@ -310,7 +316,10 @@ export function createRaxServer({
           let cue;
           try { cue = JSON.parse(data.slice(6)); } catch { continue; }
           if (typeof cue?.text !== 'string' || !Number.isFinite(cue.ms)) continue;
-          const line = 'data: ' + JSON.stringify({ text: cue.text.slice(0, 200), ms: Math.min(cue.ms, 15000), utc: Math.max(feed.edge, Date.now()) }) + '\n\n';
+          const utc = Math.max(feed.edge, Date.now()), ms = Math.min(cue.ms, 15000);
+          const line = 'data: ' + JSON.stringify({ text: cue.text.slice(0, 200), ms, utc }) + '\n\n';
+          const queued = (feed.captions.queued || []).filter(c => c.until > Date.now());
+          feed.captions.queued = [...queued.slice(-7), { line, until: utc + ms }];
           for (const out of feed.captions.clients) {
             if (out.writableLength > 64 * 1024) out.destroy();
             else out.write(line);
@@ -322,6 +331,7 @@ export function createRaxServer({
   function listenToCaptions(feed, res) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
     res.write(': rax radio subtitles\n\n');
+    for (const cue of feed.captions.queued || []) if (cue.until > Date.now()) res.write(cue.line);
     feed.captions.clients.add(res);
     res.on('close', () => feed.captions.clients.delete(res));
   }

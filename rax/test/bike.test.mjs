@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { move, spawn, CFG } from '../world.mjs';
+import { move, spawn, CFG, slabOf } from '../world.mjs';
 import { command } from '../net.mjs';
 import { BIKE, rideable } from '../bike.mjs';
 import { POOL } from '../basement.mjs';
@@ -84,4 +84,12 @@ test('a bike drifted in close to a wall slides along it and gets away, never stu
   assert.ok(away.z < -2, `got away to z ${away.z.toFixed(2)}`);
   const into = run(p, cmd({ fwd: 1, yaw: 0 }), 60, [], 0, [wall]); // north, into it
   assert.ok(into.z <= 0.8 + 1e-6, 'no further in');
+});
+
+test('a bike can cross the exposed rooftop rim in either direction', () => {
+  const roof = [slabOf(10)], start = { ...spawn(0), x: 0, y: 8, z: 0, bike: true };
+  const outside = run(start, cmd({ fwd: 1 }), 180, [], 0, roof, false, null, 10);
+  assert.ok(outside.z > 12);
+  const back = run(outside, cmd({ fwd: 1, yaw: 180 }), 240, [], 0, roof, false, null, 10);
+  assert.ok(back.z < 9);
 });

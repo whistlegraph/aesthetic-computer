@@ -399,8 +399,8 @@ void main() {
     float beat = floor(time * 10.);
     float grain = hash(pixel + vec2(29., 13.) * beat);
     float row = hash(vec2(floor(pixel.y / 2.), beat));
-    float amber = .23 * radio.x * step(.94 - .06 * radio.x, row);
-    float blue = .37 * radio.y * step(.997 - .09 * radio.y, grain);
+    float amber = .065 * radio.x * step(.978 - .025 * radio.x, row);
+    float blue = .095 * radio.y * step(.999 - .025 * radio.y, grain);
     rgb = mix(rgb, vec3(.96, .64, .29), amber);
     rgb = mix(rgb, vec3(.38, .79, .96), blue);
   }

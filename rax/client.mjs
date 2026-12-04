@@ -6,7 +6,7 @@ import { actionShot, flyover } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable } from './bike.mjs';
-import { ENEMIES } from './enemies.mjs';
+import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
 import { DRONE, NAME as BOP_NAME } from './bop.mjs';
@@ -27,7 +27,7 @@ import { hopFoot, projectHop } from './hop-preview.mjs';
 import { MicMeter } from './mic-meter.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
-import { bodyBox, direction, rayBox, wallDistance, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
+import { bodyBox, direction, rayBox, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
@@ -1278,16 +1278,21 @@ const rotorGain = t => .5 + .16 * Math.sin(t * 46);
 function headTones(heads) {
   const out = [];
   const live = new Set();
-  for (const [id, x, y, z] of heads) {
+  for (const [id, x, y, z, , kind = 'head', stage = 0] of heads) {
     live.add(id);
-    if (!headVoices.has(id)) {
-      const n = Number(String(id).replace(/\D/g, '')) || 0, base = 54 + ((n * 11) % 47), pace = 5 + (n % 4) * 1.3, phase = n * 1.7;
-      headVoices.set(id, {
-        frequency: (t) => base * (1 + 0.04 * Math.sin(t * 5 + phase)),
-        gain: (t) => 0.55 + 0.25 * Math.sin(t * pace + phase),
-      });
+    let voice = headVoices.get(id);
+    if (!voice || voice.kind !== kind || voice.stage !== stage) {
+      const n = Number(String(id).replace(/\D/g, '')) || 0;
+      const red = kind === 'head' && !String(id).startsWith('bot:');
+      const rate = kind === 'gnat' ? 18 : kind === 'anvil' ? 3 : kind === 'brass-molar' ? [2, 5, 11][stage] || 2 : 2;
+      const base = (kind === 'gnat' ? 200 : kind === 'bishop' ? 150 : 70) + (n * 11 % 35);
+      const pulse = red ? t => munchEnvelope(jawPhase(t, n)) : t => (1 + Math.sin(t * rate)) / 2;
+      voice = { kind, stage, wave: kind === 'bishop' ? 'triangle' : 'sawtooth',
+        frequency: t => base + (red ? 260 : base * 0.35) * pulse(t),
+        gain: t => 0.45 + (red ? 2.1 : 0.9) * pulse(t) };
+      headVoices.set(id, voice);
     }
-    out.push({ key: `head:${id}`, wave: 'sawtooth', x, y, z, ...headVoices.get(id) });
+    out.push({ key: 'head:' + id, x, y, z, ...voice });
   }
   for (const id of headVoices.keys()) if (!live.has(id)) headVoices.delete(id);
   return out;
@@ -1597,7 +1602,7 @@ const farThings = new Map();
 function selectables() {
   return [...aimTargets.keys(), ...objects.map((o) => o.id), ...walls.map((w) => `wall:${w.code}`), ...screens.map((s) => `screen:${s.id}`), ...panels.list.filter((p) => !p.hidden && p.label).map((p) => `panel:${p.id}`)];
 }
-function selectTarget(id, keyboard = false) {
+function selectTarget(id, keyboard = false, pad = false) {
   if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
   const face = id && faceOf(id);
   if (face && !goIn(id, face)) return;
@@ -1607,7 +1612,7 @@ function selectTarget(id, keyboard = false) {
     if (seat >= 0 && !aimTargets.has(id)) third = true;
   }
   if ((!id || face) && lockOn) third = thirdBeforeLock;
-  lockOn = id && !face ? { id, keyboard, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
+  lockOn = id && !face ? { id, keyboard, pad, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
   lockedAt = performance.now();
   nearing = lockOn && seat < 0 ? approach(id) : null;
 }
@@ -1702,14 +1707,31 @@ function pointScreen(name) {
 }
 // RB on foot, X in a drone, or Z on the keyboard.
 let combatHoldAt = null, combatHeld = false;
+const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
+function padTargetDistance(id) {
+  const point = spotOf(id);
+  if (!player || !point || (combatRoom() && !/^(head|bot|zombie):/.test(id))) return null;
+  const dx = point.x - player.x, dy = point.y - player.y, dz = point.z - player.z;
+  const distance = Math.hypot(dx, dy, dz);
+  if (!distance || distance > 18 || Math.abs(dy) > 4) return null;
+  const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
+  const slab = platformSlab();
+  const obstruction = surfaceHit(player, dir, distance, solids().filter(o => o.id !== id),
+    (snapshot?.tick || 0) / HZ, half(), openEdges(), slab);
+  if (obstruction && obstruction.t < distance - 0.02) return null;
+  for (const b of fixedBoxes()) {
+    if (b.slab || b.water) continue;
+    if (b.ball ? droneSolidHit(player, point, [b], 0) : rayBox(player, dir, b, distance) < distance - 0.02) return null;
+  }
+  if (slab && cityBoxes(half()).some(b => rayBox(player, dir, b, distance) < distance - 0.02)) return null;
+  return distance;
+}
 function nearestEnemy() {
   let best = null, nearest = Infinity;
   for (const t of aimTargets.values()) {
     if (!/^(head|bot|zombie):/.test(t.id)) continue;
-    const dx=t.x-player.x, dy=t.y-player.y, dz=t.z-player.z, d=Math.hypot(dx,dy,dz);
-    if (d > 0 && d < nearest && airFrom(player,{x:dx/d,y:dy/d,z:dz/d},d) >= d-0.01) {
-      best = t; nearest = d;
-    }
+    const d = padTargetDistance(t.id);
+    if (d !== null && d < nearest) { best = t; nearest = d; }
   }
   return best;
 }
@@ -1800,6 +1822,7 @@ function carry(elapsed, now, turned) {
 const CAPS_SWITCH = 0.75, CAPS_HOLD_MS = 4000;
 let capsHeldUntil = 0;
 function autoLockDistance(id) {
+  if (padRemembered && seat >= 0) return padTargetDistance(id);
   const from = seat < 0 ? freecam : player, point = from && spotOf(id);
   if (!point) return null;
   const horizontal = Math.hypot(point.x - from.x, point.z - from.z), dy = point.y - from.y;
@@ -1829,14 +1852,16 @@ function cycleLock(dir, keyboard = false) {
     const p = spotOf(id);
     return p ? (((Math.atan2(p.x - from.x, p.z - from.z) * 180) / Math.PI - head + 540) % 360) - 180 : null;
   };
+  const fromPad = !keyboard && seat >= 0;
   const list = selectables()
+    .filter(id => !fromPad || padTargetDistance(id) !== null)
     .filter(id => !keyboard || keyboardLockEnabled || faceOf(id))
     .map((id) => ({ id, b: bearing(id) }))
     .filter((x) => x.b !== null)
     .sort((a, b) => a.b - b.b);
   const at = list.findIndex((x) => x.id === current.id);
   if (list.length < 2 || at < 0) return;
-  selectTarget(list[(at - dir + list.length) % list.length].id, keyboard);
+  selectTarget(list[(at - dir + list.length) % list.length].id, keyboard, fromPad);
   sfx.ringMove(at);
 }
 // Removing takes two presses: the first arms it for two seconds.
@@ -4767,6 +4792,41 @@ window.addEventListener('ac:caption', ({ detail }) => {
   if (text) micCaption = { text, until: performance.now() + 6500 };
 });
 if (ff1Player && !secondPlayer) {
+  // Identical Xbox pads expose the same browser ID. Match their live buttons
+  // before assigning a Linux battery reading to a browser slot.
+  const bindings = new Map();
+  window.addEventListener('gamepaddisconnected', e => {
+    bindings.delete(e.gamepad.index);
+    delete window.raxPadLevels?.[e.gamepad.index];
+  });
+  const pollPads = async () => {
+    let next = 4000;
+    try {
+      const response = await fetch('http://127.0.0.1:18789/pads', { signal: AbortSignal.timeout(1800) });
+      if (!response.ok) throw Error('pad bridge offline');
+      const rows = await response.json();
+      const pads = Array.from(readGamepads(navigator)).filter(p => p?.connected && /xbox/i.test(p.id));
+      for (const [index, key] of bindings)
+        if (!pads.some(p => p.index === index) || !rows.some(row => row.key === key)) bindings.delete(index);
+      const levels = {};
+      if (pads.length === rows.length) {
+        const mask = p => [0, 1, 2, 3, 4, 5, 8, 9].reduce((m, b, i) => m | (Number(!!p.buttons[b]?.pressed) << i), 0);
+        for (const pad of pads) {
+          if (bindings.has(pad.index)) continue;
+          const remaining = rows.filter(row => ![...bindings.values()].includes(row.key));
+          const matches = remaining.filter(row => row.mask === mask(pad));
+          if (remaining.length === 1) bindings.set(pad.index, remaining[0].key);
+          else if (mask(pad) && matches.length === 1 && pads.filter(p => mask(p) === mask(pad)).length === 1)
+            bindings.set(pad.index, matches[0].key);
+        }
+        for (const [index, key] of bindings) levels[index] = rows.find(row => row.key === key)?.level;
+        if (bindings.size < pads.length) next = 200;
+      }
+      window.raxPadLevels = levels;
+    } catch { window.raxPadLevels = {}; }
+    if (!window.closed) setTimeout(pollPads, next);
+  };
+  void pollPads();
   const changes = new EventSource('http://127.0.0.1:18789/volume/events');
   changes.onmessage = ({ data }) => {
     try { volumeHud.update(JSON.parse(data), performance.now()); } catch {}
@@ -5278,7 +5338,7 @@ function step(now, xr) {
     if (gamepad.focusHeld && combatHoldAt !== null && now - combatHoldAt >= 180 && !dock) {
       const target = nearestEnemy();
       if (target && lockOn?.id !== target.id) {
-        selectTarget(target.id);
+        selectTarget(target.id, false, true);
         const dx = target.x-player.x, dy = target.y-player.y, dz = target.z-player.z;
         yaw = (Math.atan2(dx,dz)*180/Math.PI + 360) % 360;
         pitch = clamp(Math.atan2(dy,Math.hypot(dx,dz))*180/Math.PI,-85,85);
@@ -5288,7 +5348,7 @@ function step(now, xr) {
     if (!gamepad.focusHeld && combatHoldAt !== null) {
       if (!combatHeld && padFocused) {
         // 🎮 RB tapped: auto-lock on or off; on, and locked on to a screen, it goes in (as F does).
-        if (padLockMode && (dock || (lockOn && faceOf(lockOn.id)))) pressLock();
+        if (!combatRoom() && padLockMode && (dock || (lockOn && faceOf(lockOn.id)))) pressLock();
         else {
           padLockMode = !padLockMode;
           try { localStorage.setItem('rax:pad-lock', padLockMode ? 'on' : 'off'); } catch {}
@@ -5477,6 +5537,7 @@ function step(now, xr) {
       half: half(), open: openEdges(), slab: platformSlab(), actors: shotActors, players: snapshot.players, seat }) || along(origin, ray, 160);
   }
   const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:'));
+  if (lockOn?.pad && padTargetDistance(lockOn.id) === null) selectTarget(null);
   if (lockOn && (player || seat < 0)) {
     const target = spotOf(lockOn.id), from = player || freecam; // (a drone turns its eye to it)
     if (!target) selectTarget(null);
@@ -5975,7 +6036,7 @@ function step(now, xr) {
       if (!nearest && lockOn && current == null) selectTarget(null);
       if (nearest && nearest.id !== lockOn?.id && (current == null || nearest.d < current - CAPS_SWITCH)) {
         const was = !!lockOn;
-        selectTarget(nearest.id, true);
+        selectTarget(nearest.id, true, padRemembered && seat >= 0);
         if (was) sfx.ringMove(0); else sfx.ringOpen();
       }
     }
@@ -6225,7 +6286,9 @@ function step(now, xr) {
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
   view.render({
+    towerMap: room === STAGE && seat >= 0 && sheetOpen && !xr && !film && (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? snapshot : null,
     filmSample: sample,
+    bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     splitAlive: seat < 0 || player?.alive !== false,
     shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
@@ -6295,9 +6358,9 @@ function step(now, xr) {
     controller: controller.id,
     padLayout: controller.layout,
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
-    padSaid: controller.id ? { id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
+    padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, stationLevel: sfx.towerLevel(), subtitle: subtitleNow(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, subtitle: subtitleNow(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.

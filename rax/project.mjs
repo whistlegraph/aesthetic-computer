@@ -81,6 +81,22 @@ export class Projector {
       [wx, wy, wz] = bend(wx, up, wz, R, E);
       if (up + r > 0) r *= 1 + (up + r) / R; // (the ball spreads what stands high on it)
     }
+    if ((!this.planet || !this.bends) && (this.card || !this.lens) && !this.warpStrength) {
+      // A sphere outside any plane of the flat camera can be skipped before
+      // touching its triangles. This matters for each narrow split viewport.
+      const z = wx * f[0] + wy * f[1] + wz * f[2];
+      if (z + r < NEAR) return true;
+      const right = this.right, up = this.up, stretch = this.card ? this.stretch || 1 : 1;
+      const sx = this.sx * stretch, sy = this.sy * stretch;
+      const ox = this.shiftX || 0, oy = this.shiftY || 0;
+      const x = (wx * right[0] + wy * right[1] + wz * right[2]) * sx + ox * z;
+      const y = (wx * up[0] + wy * up[1] + wz * up[2]) * sy + oy * z;
+      // Squared plane distance avoids normalizing the four planes per mesh.
+      const dx = Math.abs(x) - z, dy = Math.abs(y) - z;
+      const nx = 1 - (x < 0 ? -ox : ox), ny = 1 - (y < 0 ? -oy : oy);
+      return (dx > 0 && dx * dx > r * r * (sx * sx + nx * nx)) ||
+        (dy > 0 && dy * dy > r * r * (sy * sy + ny * ny));
+    }
     const far = Math.hypot(wx, wy, wz);
     if (far <= r) return false;
     const a = this.wide() + Math.asin(r / far);
@@ -432,14 +448,14 @@ export class Projector {
     bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y);
     bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y);
   }
-  emit(ax, ay, z0, bx, by, z1, cx, cy, z2, k0, k1, k2, shade = 1) {
+  emit(ax, ay, z0, bx, by, z1, cx, cy, z2, k0, k1, k2, shade = 1, A = this.attr) {
     // Over budget: drop the rest of this frame's geometry, never throw
     // (a throw here stops the frame loop and freezes the game).
     if (this.scene.triangleCount >= this.scene.maxTriangles) {
       this.overflow = true;
       return;
     }
-    const v = this.scene.vertices, range = this.range, split = range.split, open = range.open, A = this.attr;
+    const v = this.scene.vertices, range = this.range, split = range.split, open = range.open;
     // Each corner's own colour (its record), lit as the shape is.
     let r0 = A[k0] * shade, g0 = A[k0 + 1] * shade, b0 = A[k0 + 2] * shade;
     let r1 = A[k1] * shade, g1 = A[k1 + 1] * shade, b1 = A[k1 + 2] * shade;
@@ -566,16 +582,14 @@ export class Projector {
       m[k + 2] = (ahead * cp - axis[1] * sp) * scale;
       m[k + 3] = dx * axis[0] + dy * axis[1] + dz * axis[2];
     }
+    // For a flat, untextured mesh the input already holds the three colours.
+    // The perspective divide goes directly to the output when no edge needs clipping.
+    const flat = !halvings && !skin && !this.decay && (this.card || !this.lens) && vertices instanceof Float32Array;
+    const stretch = this.card ? this.stretch || 1 : 1;
+    const scaleX = this.sx * stretch, scaleY = this.sy * stretch;
+    const shiftX = this.shiftX || 0, shiftY = this.shiftY || 0;
+    this.layer = -1;
     for (let i = 0; i < vertices.length; i += 18) {
-      // The triangle's three corners: records 0, 5 and 10 (their colours, and their places on its texture if it wears one).
-      const s = skin ? (i / 18) * SKIN_FLOATS : -1;
-      this.layer = s >= 0 && skin[s] >= 0 ? this.textures(skin[s]) : -1;
-      for (let j = 0; j < 3; j++) {
-        const k = i + j * 6, o = j * ATTR;
-        A[o] = vertices[k + 3]; A[o + 1] = vertices[k + 4]; A[o + 2] = vertices[k + 5];
-        A[o + 3] = this.layer >= 0 ? skin[s + 1 + j * 2] : 0; A[o + 4] = this.layer >= 0 ? skin[s + 2 + j * 2] : 0;
-      }
-      this.top = 3 * ATTR;
       for (let j = 0; j < 3; j++) {
         const k = i + j * 6, lx = vertices[k], ly = vertices[k + 1], lz = vertices[k + 2];
         a[j * 3] = lx * m[0] + ly * m[1] + lz * m[2] + m[3];
@@ -593,13 +607,33 @@ export class Projector {
         }
       }
       if (this.cut && this.veils(a)) continue;
+      const z0 = a[2], z1 = a[5], z2 = a[8];
+      if (!whole && z0 < near && z1 < near && z2 < near) continue;
+      if (flat && z0 >= near && z1 >= near && z2 >= near) {
+        const ax = a[0] * scaleX / z0 + shiftX, ay = a[1] * scaleY / z0 + shiftY;
+        const bx = a[3] * scaleX / z1 + shiftX, by = a[4] * scaleY / z1 + shiftY;
+        const cx = a[6] * scaleX / z2 + shiftX, cy = a[7] * scaleY / z2 + shiftY;
+        if ((ax < -1 && bx < -1 && cx < -1) || (ax > 1 && bx > 1 && cx > 1) ||
+            (ay < -1 && by < -1 && cy < -1) || (ay > 1 && by > 1 && cy > 1)) continue;
+        if (this.scene.triangleCount >= this.scene.maxTriangles) { this.overflow = true; return; }
+        this.emit(ax, ay, z0, bx, by, z1, cx, cy, z2, i + 3, i + 9, i + 15, 1, vertices);
+        continue;
+      }
+      // The triangle's three corners: records 0, 5 and 10 (their colours, and their places on its texture if it wears one).
+      const s = skin ? (i / 18) * SKIN_FLOATS : -1;
+      this.layer = s >= 0 && skin[s] >= 0 ? this.textures(skin[s]) : -1;
+      for (let j = 0; j < 3; j++) {
+        const k = i + j * 6, o = j * ATTR;
+        A[o] = vertices[k + 3]; A[o + 1] = vertices[k + 4]; A[o + 2] = vertices[k + 5];
+        A[o + 3] = this.layer >= 0 ? skin[s + 1 + j * 2] : 0; A[o + 4] = this.layer >= 0 ? skin[s + 2 + j * 2] : 0;
+      }
+      this.top = 3 * ATTR;
       // Only triangles that straddle the plane need a clipping polygon.
       if (whole || (a[2] >= near && a[5] >= near && a[8] >= near)) {
         if (this.scene.triangleCount >= this.scene.maxTriangles) { this.overflow = true; return; }
         this.put(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], 0, ATTR, 2 * ATTR, halvings);
         continue;
       }
-      if (a[2] < near && a[5] < near && a[8] < near) continue;
       let count = 0;
       const ba = this.clipAttr;
       for (let j = 0; j < 3; j++) {

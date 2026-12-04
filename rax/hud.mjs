@@ -120,3 +120,49 @@ export function fitHudScreen(width, height, aspect, regions, gap = 2) {
   }
   return best;
 }
+
+// A single north-up map uses the room snapshot, including both local seats.
+export function paintTowerMap(canvas, snapshot, half, seatColor) {
+  const ctx = canvas.getContext('2d'), size = canvas.width, mid = size / 2;
+  const span = half + 10, scale = (mid - 4) / span;
+  const point = (x, z) => {
+    const keep = Math.min(1, span / (Math.hypot(x, z) || 1));
+    return [mid + x * scale * keep, mid - z * scale * keep];
+  };
+  ctx.clearRect(0, 0, size, size);
+  ctx.beginPath();
+  ctx.arc(mid, mid, mid - 1, 0, 2 * Math.PI);
+  ctx.fillStyle = 'rgba(13,19,27,.78)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(mid, mid, half * scale, 0, 2 * Math.PI);
+  ctx.strokeStyle = '#83919d';
+  ctx.stroke();
+  const guns = (snapshot.items || []).filter(i => i.kind === 'shoot' && !i.away);
+  ctx.fillStyle = '#ffd275';
+  for (const gun of guns) {
+    const held = gun.holder >= 0 ? snapshot.players[gun.holder] : null;
+    const [x, y] = point(held?.x ?? gun.x, held?.z ?? gun.z);
+    const dx = Math.round(x) + (held ? 4 : -2), dy = Math.round(y) - 2;
+    ctx.fillRect(dx, dy, 5, 2);
+    ctx.fillRect(dx, dy + 2, 2, 2);
+  }
+  ctx.fillStyle = '#ff6769';
+  for (const [, x,, z] of snapshot.heads || []) {
+    const [px, py] = point(x, z);
+    ctx.beginPath();
+    ctx.moveTo(px, py - 2.5); ctx.lineTo(px + 2, py);
+    ctx.lineTo(px, py + 2.5); ctx.lineTo(px - 2, py);
+    ctx.fill();
+  }
+  const players = snapshot.players.filter(p => p?.alive);
+  for (const p of players) {
+    const [x, y] = point(p.x, p.z);
+    ctx.save(); ctx.translate(x, y); ctx.rotate((p.yaw || 0) * Math.PI / 180);
+    ctx.fillStyle = '#' + seatColor(p.seat).toString(16).padStart(6, '0');
+    ctx.strokeStyle = '#fafafa'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, -3.7); ctx.lineTo(2.6, 2.5);
+    ctx.lineTo(-2.6, 2.5); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  canvas.setAttribute('aria-label', `Tower map, ${players.length} players, ${snapshot.heads?.length || 0} enemies, ${guns.length} guns`);
+}

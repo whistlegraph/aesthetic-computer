@@ -60,6 +60,24 @@ test('geometry behind the camera or wholly outside the viewport does not consume
   p.draw(triangle([10, 0, 2], [12, 1, 2], [11, 0, 2]));
   assert.equal(scene.triangleCount, 0);
 });
+test('a shifted split camera culls complete meshes and keeps the faces crossing its edges', () => {
+  const { p, scene } = setup(32);
+  p.camera({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, 0.5);
+  Object.assign(p, { card: true, stretch: 1.25, shiftX: .4, shiftY: -.25 });
+  const face = triangle([-.2, -.2, 0], [.2, -.2, 0], [0, .2, 0]);
+  const mesh = new Float32Array(12 * face.length);
+  for (let i = 0; i < mesh.length; i += face.length) mesh.set(face, i);
+  for (const [x, y] of [[-2.2, 0], [4.6, 0], [0, -4.1], [0, 7.1], [0, 0]]) {
+    for (let i = 0; i < 12; i++) p.draw(face, x, y, 5);
+    const expected = scene.frameVertices().slice();
+    scene.beginFrame();
+    p.draw(mesh, x, y, 5);
+    assert.deepEqual(scene.frameVertices(), expected);
+    scene.beginFrame();
+  }
+  assert.equal(p.unseen(mesh, 15, 0, 5, 0, 0, 1, 0), true);
+});
+
 test('model placement and camera position agree, and overflow is explicit', () => {
   const { scene, p } = setup(1),
     face = triangle([-0.1, 0, 0], [0.1, 0.1, 0], [0.1, 0, 0]);

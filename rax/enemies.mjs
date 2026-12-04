@@ -15,6 +15,10 @@
 // Step 1 (2026-11-28): the red head is record zero and is drawn as it always
 // was (no body here); one boss, made by hand, closes every third wave. Nothing
 // is generated yet.
+// The red head closes its jaw at phase π. The audible attack uses the same clock as the mesh.
+export const jawPhase = (time, number) => (time + number * 0.37) * 9;
+export const munchEnvelope = phase => Math.exp(-5 * ((phase + Math.PI) % (2 * Math.PI)));
+
 export const BOSS_EVERY = 3;
 export const STAGE_GUARD = 1.5; // seconds a boss cannot be hurt after a stage of it breaks
 
