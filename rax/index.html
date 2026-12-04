@@ -86,8 +86,14 @@
     if (location.hostname === 'rax.ac' && /[?&]state=/.test(q) && /[?&](code|error)=/.test(q)) {
       const back = sessionStorage.getItem('rax-asked-hi-back');
       const pairing = sessionStorage.getItem('rax-pair') && (sessionStorage.getItem('rax-pair-login') || sessionStorage.getItem('rax-pair-signed'));
-      const to = pairing ? '/pair' : back ? new URL(back, location.origin).pathname : '/';
-      if (to !== location.pathname) location.replace(to + q);
+      const to = new URL(pairing ? '/pair' : back || '/', location.origin);
+      if (to.origin === location.origin) {
+        // Modules read console and render flags at import time. Restore the entry
+        // address now, keeping the callback parameters for the account module.
+        for (const [key, value] of new URLSearchParams(q)) to.searchParams.set(key, value);
+        if (to.pathname !== location.pathname) location.replace(to.href);
+        else if (to.href !== location.href) history.replaceState(history.state, '', to.href);
+      }
     }
   } catch {}
 </script>

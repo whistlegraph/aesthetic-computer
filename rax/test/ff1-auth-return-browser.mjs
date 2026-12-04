@@ -1,0 +1,59 @@
+// Run with node. Both the callback and the SDK fixture stay inside Chromium.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { chromium } from 'playwright';
+
+const origin = 'https://rax.ac';
+const root = new URL('../', import.meta.url);
+const browser = await chromium.launch({ channel: 'chrome' });
+try {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    assert.equal(url.origin, origin);
+    const path = url.pathname;
+    if (path === '/seed') return route.fulfill({contentType:'text/html', body:'<title>Entry fixture</title>'});
+    if (path === '/client.mjs') return route.fulfill({contentType:'text/javascript', body:`
+      import { ff1Player } from './pair-desk.mjs';
+      import './account.mjs';
+      window.result = { ff1Player, entry: window.initialEntry, callback: window.checked };
+    `});
+    if (path === '/auth0.js') return route.fulfill({contentType:'text/javascript', body:`
+      window.auth0 = { Auth0Client: class {
+        handleRedirectCallback() {
+          const q = new URLSearchParams(location.search);
+          window.checked = [q.get('code'), q.get('state')];
+          return {};
+        }
+      }};
+    `});
+    const html = path === '/' || path === '/~origin';
+    const file = html ? 'index.html' : path === '/gamepad.mjs' ? '../system/public/aesthetic.computer/lib/gamepad.mjs' : path.slice(1);
+    if (!html && !file.endsWith('.mjs')) return route.abort();
+    let source = await readFile(new URL(file, root), 'utf8');
+    if (path === '/pair-desk.mjs') source += '\nwindow.initialEntry = location.pathname + location.search + location.hash;';
+    return route.fulfill({contentType:html ? 'text/html' : 'text/javascript', body:source});
+  });
+  for (const [callback, saved] of [
+    ['error=login_required&state=anonymous', '/?console=ff1&gl#spot'],
+    ['code=fixture&state=signed', '/~origin?console=ff1&gl#spot'],
+  ]) {
+    await page.goto(origin + '/seed');
+    await page.evaluate(back => sessionStorage.setItem('rax-asked-hi-back', back), saved);
+    await page.goto(origin + '/?' + callback, {waitUntil:'commit'});
+    await page.waitForFunction(() => window.result);
+    const result = await page.evaluate(() => window.result);
+    assert.equal(result.ff1Player, true);
+    const entry = new URL(result.entry, origin);
+    assert.equal(entry.searchParams.get('console'), 'ff1');
+    assert(entry.searchParams.has('gl'));
+    assert.equal(entry.hash, '#spot');
+    assert.equal(page.url(), origin + saved);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('rax-asked-hi-back')), null);
+    assert.deepEqual(result.callback, callback.startsWith('code') ? ['fixture','signed'] : undefined);
+  }
+  assert.deepEqual(errors, []);
+  console.log('FF1 layout and entry flags survive anonymous and successful auth callbacks.');
+} finally { await browser.close(); }

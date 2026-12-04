@@ -25,6 +25,7 @@ try {
       }
       return route.fulfill({ contentType: 'text/html', body: '<title>Hosted login fixture</title>' });
     }
+    if (['image', 'font'].includes(req.resourceType())) return route.abort();
     assert.equal(url.origin, base);
     if (req.method() === 'POST') {
       if (url.pathname === '/pair/locate') return route.fulfill({ json: mode === 'device' ? { url: hi + '/activate' } : req.postDataJSON().check === '1234' ? { code: 'testQR7' } : { check: true } });
@@ -36,7 +37,8 @@ try {
     }
     const path = url.pathname.slice(1);
     if (path === 'client.mjs') return route.fulfill({ body: '', contentType: 'text/javascript' });
-    const file = path === 'auth0.js' ? '../../system/public/aesthetic.computer/dep/auth0-spa-js.production.js'
+    const file = path === 'system/public/aesthetic.computer/lib/gamepad.mjs' ? '../../' + path
+      : path === 'auth0.js' ? '../../system/public/aesthetic.computer/dep/auth0-spa-js.production.js'
       : '../' + ({ pair: 'pair.html', '': 'index.html' }[path] || path);
     return route.fulfill({ contentType: file.endsWith('.html') ? 'text/html' : 'text/javascript',
       body: await readFile(new URL(file, import.meta.url)) });
