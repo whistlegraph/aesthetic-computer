@@ -4454,6 +4454,27 @@ function tendCaptions() {
     captionCues = [];
   }
 }
+// 📻 What the heard station is playing (server.mjs radioNow), asked every twenty seconds while one is heard; shown for a while when the station or its title changes (view.mjs nowPlaying).
+const NOW_SHOWN_MS = 9000;
+let nowPlaying = null, nowAskedAt = 0, nowFor = null; // { station, label, title, artist, at }
+function tendNowPlaying() {
+  const heard = ['wrist', 'tower'].map((k) => sfx.radios?.get(k)).find((r) => r?.playing && r.channel);
+  const station = heard?.channel || null;
+  if (!station) { nowFor = null; return; }
+  const key = station.id === 'ac' ? 'rax-radio' : station.id;
+  if (nowFor === key && performance.now() - nowAskedAt < 20000) return;
+  nowFor = key; nowAskedAt = performance.now();
+  fetch(new URL('./radio-now/' + key, import.meta.url)).then((r) => r.json()).then((d) => {
+    if (nowFor !== key) return;
+    const same = nowPlaying?.station === key && nowPlaying.title === (d.title || '');
+    if (!same) nowPlaying = { station: key, label: station.label, title: d.title || '', artist: d.artist || '', at: performance.now() };
+  }).catch(() => {});
+}
+function nowPlayingShown() {
+  if (!nowPlaying || nowFor !== nowPlaying.station) return null;
+  const age = performance.now() - nowPlaying.at;
+  return age < NOW_SHOWN_MS ? { ...nowPlaying, out: Math.max(0, (age - (NOW_SHOWN_MS - 600)) / 600) } : null;
+}
 function subtitleNow() {
   if (!captionSource) return null;
   const now = Date.now() + (clockOffset || 0);
@@ -6167,9 +6188,10 @@ function step(now, xr) {
     lastMotionLook = null;
     sfx.motion();
   }
-  // The listener is wherever the camera is, facing where it looks.
+  // The listener is wherever the camera is, facing where it looks. (🎥 Not while the idle camera has drawn back to film a player who has put the controls down, 2026-12-03, @jeffrey: "keep the audio as what the player would be hearing there": then it stays in the body's head, facing the body's way.)
   {
-    const at = view.aimOrigin() || (seat < 0 ? freecam : displayed || player);
+    const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
+    const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     const wrist = listening && radioChannel && seat >= 0 && player?.alive ? view.wristSpeaker() : null;
     const nearTower = listening && room === STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
@@ -6177,8 +6199,9 @@ function step(now, xr) {
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
     tendCaptions();
+    tendNowPlaying();
     if (at) {
-      const f = view.aimForward() || direction(yaw, pitch);
+      const f = (!filmingIdle && view.aimForward()) || direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));
       const enemies = shownHeads.slice();
       for (const d of snapshot?.drones || []) enemies.push(['bot:' + d.id, d.x, d.y, 0]);
@@ -6189,7 +6212,7 @@ function step(now, xr) {
       for (const [id, d] of drones) if (now - d.at < 1500) {
         sources.push({ key: 'rotor:' + id, x: d.x, y: d.y, z: d.z, wave: 'triangle', frequency: rotorFrequency, gain: rotorGain });
       }
-      tones.update(sources, { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z, up: view.cameraUp() }, worldTime, beat);
+      tones.update(sources, { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z, up: filmingIdle ? [0, 1, 0] : view.cameraUp() }, worldTime, beat);
       // 🌬️ The air: how fast the body goes over the ground, how fast the head turns (eased, so a flick is a gust and not a click), and how fast it rises or falls off the ground.
       {
         const nowMs = performance.now(), dt = Math.max(0.004, Math.min(0.1, (nowMs - windAt) / 1000));
@@ -6440,7 +6463,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, subtitle: subtitleNow(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, subtitle: subtitleNow(), nowPlaying: nowPlayingShown(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.

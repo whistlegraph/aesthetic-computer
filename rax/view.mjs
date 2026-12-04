@@ -3169,7 +3169,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, stationWave = null, capsMode = false, myHandle = null,
+    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, stationWave = null, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -6351,6 +6351,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         projector.overlay(m, W, H);
       }
+    }
+    // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
+    if (nowPlaying && !bare && !xr && nowPlaying.out < 1) {
+      const { unit } = hud, base = -H / 2 + 62 * unit;
+      const spans = [{ text: nowPlaying.label, color: 0xffd485 }, ...(nowPlaying.title ? [{ text: '  ' + nowPlaying.title, color: PAPER }] : []), ...(nowPlaying.artist ? [{ text: '  ' + nowPlaying.artist, color: THEME.dim }] : [])];
+      const m = model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, spans, 0, base + Math.round(nowPlaying.out * 6) * unit, unit, { shadow: INK }));
+      hudOverlay('now-playing', m, W, H);
     }
     // 💬 RAX RADIO's DJ, in words: the line being said, at the foot of the screen over the portrait, in the tower's gold (client.mjs subtitleNow).
     if (subtitle && !bare && !xr) {
