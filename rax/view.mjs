@@ -1990,7 +1990,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const frameChart = createFrameChart();
   let idleWarning = null;
   let mapDescription = null;
-  let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity, qrShownWide = 0;
+  let lastChartFrame = null, statusCanvas = null, statusPaintAt = -Infinity, qrShownWide = 0, qrShownLast = 0;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
   let panelTop = null;
@@ -3341,6 +3341,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📐 One safe zone for every edge (hud.mjs SAFE_ZONE): what stands in the right corners is as far in from the edge as what stands in the left ones. The right's were four pixels in whatever the screen, and sat on the edge of a large one.
     const hudPack = createPack(layoutWidth, layoutHeight, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
     if (mapSlice) hudPack.claim('tower-map', mapSlice.bounds);
+    qrShownLast = qrShownWide; qrShownWide = 0; // (📐 the QR's width as last drawn, for the FF1's strip, which paints before it)
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
     const second = Math.floor(Date.now() / 1000);
@@ -6088,7 +6089,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const scale = canvas.clientWidth > 16 ? layoutWidth / canvas.clientWidth : .5;
       const width = Math.round(innerWidth * scale);
       // 📐 (On the HUD's own margins, 2026-12-03, @jeffrey: "uniform margining please!": its line on the corner label's and the QR's top, its right end a margin short of the QR.)
-      const drop = Math.max(0, Math.round(hud.safeY) - 3), right = Math.round(hud.safeX + (qrShownWide ? qrShownWide + hud.safeX : 0));
+      const drop = Math.max(0, Math.round(hud.safeY) - 3), right = Math.round(hud.safeX + (qrShownLast ? qrShownLast + 6 : 0)); // (as near the QR as its own parts stand to each other)
       const height = (width < clockFace.wide + 125 ? 28 : 16) + drop;
       if (statusCanvas.width !== width) statusCanvas.width = width;
       if (statusCanvas.height !== height) statusCanvas.height = height;
@@ -6154,7 +6155,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const slots = Math.min(6, lineup.length, Math.max(1, Math.floor(W / unit / 30)));
         const width = Math.max(labelWidth, dealing ? slots * 15 : 0);
         const at = hudPack.reserve('enemies-left', 'tc', (width + 2) * unit, (dealing ? 29 : 10) * unit);
-      qrShownWide = 0;
         const x = at.x + at.w / 2 - W / 2, y = H / 2 - at.y - unit;
         const count = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
