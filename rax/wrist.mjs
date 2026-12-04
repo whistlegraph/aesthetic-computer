@@ -165,7 +165,7 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${data.radioStatus || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${data.radioStatus || ''}|${data.radioNow ? data.radioNow.title + '/' + data.radioNow.artist : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
@@ -198,6 +198,20 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
         for (const d of dots) ink(...rgbOf(d.ink ?? PALE)).box(Math.round(cx + (d.x * side) / 2 - (d.big ? 2 * r : r)), Math.round(cy - (d.y * side) / 2 - (d.big ? 2 * r : r)), (d.big ? 4 : 2) * r, (d.big ? 4 : 2) * r);
       } else if (data.tab === 'radio') {
         title(data.radioStatus || 'off');
+        // 📻 What the station plays, under its name: the title in paper, the artist dim, each cut to the face's width.
+        const fit = (value) => { let v = String(value || ''); while (v.length > 1 && text.width(v, size) > W - 8) v = v.slice(0, -1); return v.length < String(value || '').length ? v.slice(0, -1) + '…' : v; };
+        if (data.radioNow?.title) words(PALE, fit(data.radioNow.title), 4, 3 + lh);
+        if (data.radioNow?.artist) words(0x9aa0b0, fit(data.radioNow.artist), 4, 3 + 2 * lh);
+        // 💬 The DJ's line being said, in the tower's gold, wrapped word by word over the lines left above the tabs.
+        if (data.caption) {
+          const lines = [];
+          for (const word of String(data.caption).split(/\s+/)) {
+            const next = lines.length ? lines[lines.length - 1] + ' ' + word : word;
+            if (lines.length && text.width(next, size) <= W - 8) lines[lines.length - 1] = next; else lines.push(word);
+          }
+          const room = Math.max(1, Math.floor((foot - (3 + 3 * lh) - 2) / lh));
+          lines.slice(-room).forEach((line, k) => words(0xffd485, fit(line), 4, 3 + (3 + k) * lh));
+        }
       } else if (data.tab === 'time') {
         title('time warp');
       } else if (data.tab === 'game') {

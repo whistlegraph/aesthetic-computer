@@ -2417,7 +2417,7 @@ function tendWarm() {
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false) {
   sfx.quiet();
-  replayLog = []; pendingDeaths.clear(); replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
+  replayLog = []; pendingDeaths.clear(); replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
   history = [];
   hop = null;
   pending = [];
@@ -3015,7 +3015,7 @@ function connect(adopt = null) {
     prediction = null;
     resetPrediction = false;
     pending = [];
-    replayLog = []; pendingDeaths.clear(); replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'front';
+    replayLog = []; pendingDeaths.clear(); replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
     history = [];
     presentation.reset(null);
     playback.reset();
@@ -3630,7 +3630,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
   if (touch.scheme === 'tap' && !third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
-    touch.active = true; toggleWristPage('front'); return;
+    touch.active = true; toggleWristPage('radio'); return;
   }
   if (!typing() && !chalkMode && !radial.open && beginScreenFinger(e)) {
     touch.active = true;
@@ -3939,7 +3939,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (!e.repeat && !prompt.open && !radial.open) toggleWristPage('front');
+    if (!e.repeat && !prompt.open && !radial.open) toggleWristPage('radio');
     return;
   }
   const dollar = e.key === '$' && !prompt.open;
@@ -4467,7 +4467,7 @@ let lastTape = null, wristOut = false, wristEntry = null;
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
-let wristTab = 'front', wristPage = 0, matchStatus = '';
+let wristTab = 'radio', wristPage = 0, matchStatus = '';
 const pendingDeaths = new Set();
 const reel = wristVideo(sfx);
 const watchingDeath = () => !!replay?.held && !replay.whole;
@@ -4514,7 +4514,6 @@ function tendCaptions() {
   }
 }
 // 📻 What the heard station is playing (server.mjs radioNow), asked every six seconds while one is heard; shown for a while when the station or its title changes (view.mjs nowPlaying).
-const NOW_SHOWN_MS = 9000;
 let nowPlaying = null, nowAskedAt = 0, nowFor = null; // { station, label, title, artist, at }
 function tendNowPlaying() {
   const heard = ['wrist', 'tower'].map((k) => sfx.radios?.get(k)).find((r) => r?.playing && r.channel);
@@ -4528,11 +4527,6 @@ function tendNowPlaying() {
     const same = nowPlaying?.station === key && nowPlaying.title === (d.title || '');
     if (!same) nowPlaying = { station: key, label: station.label, title: d.title || '', artist: d.artist || '', at: performance.now() };
   }).catch(() => {});
-}
-function nowPlayingShown() {
-  if (!nowPlaying || nowFor !== nowPlaying.station) return null;
-  const age = performance.now() - nowPlaying.at;
-  return age < NOW_SHOWN_MS ? { ...nowPlaying, out: Math.max(0, (age - (NOW_SHOWN_MS - 600)) / 600) } : null;
 }
 function subtitleNow() {
   if (!captionSource) return null;
@@ -4556,7 +4550,8 @@ function wristButtons() {
     ...(!replay.whole && replay.cuts?.length ? [{ id: 'download', label: replay.saving ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
-  return [{ id: 'front', label: 'front' }, { id: 'orbit', label: 'orbit' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'radio', label: 'radio' }, { id: 'scores', label: 'scores' }, { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : []), { id: 'history', label: 'builds' }];
+  // (2026-12-03, @jeffrey: "get rid of front, orbit, scores, and builds tabs in the wrist panel": the wrist opens on the radio; $ / start / right on the pad still open the builds.)
+  return [{ id: 'radio', label: 'radio' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0;
@@ -4594,7 +4589,9 @@ function wristMenuNow() {
   }
   wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus, radioStatus: tab === 'radio' ? ((!radioChannel ? 'off' :
     sfx.radios?.get('wrist')?.playing ? radioChannel.label :
-    sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning') + ' ' + wristVolume + '%') : '' });
+    sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning') + ' ' + wristVolume + '%') : '',
+    radioNow: tab === 'radio' && nowPlaying && nowFor === nowPlaying.station ? { title: nowPlaying.title, artist: nowPlaying.artist } : null,
+    caption: tab === 'radio' ? subtitleNow() : null }); // (💬 the DJ's words too: "radio metadata and captions can be on radio tab") // (📻 what it plays, on the wrist: 2026-12-03, @jeffrey: "can our radio ticker be on the wrist instead of main screen?")
   wristPointer(wristMenuPiece, 'move', wristCursor);
   return wristMenuPiece;
 }
@@ -4653,7 +4650,7 @@ function finishWristHold(now) {
 }
 function toggleWristPage(tab) {
   if (!standingBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
-  if (deckOut() && (tab === 'front' || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
+  if (deckOut() && (tab === 'radio' || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
   if (replay?.held) replay = null;
   wristEntry = null;
   wristOut = true;
@@ -4663,7 +4660,7 @@ function watchTape(source) {
   if (deckOut()) { stowDeck(); return true; }
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
-  wristTab = 'front';
+  wristTab = 'radio';
   if (source === 'pad') wristOut = true;
   else { wristEntry = { at: performance.now() }; sfx.sleeve(); }
   return true;
@@ -6541,7 +6538,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, subtitle: subtitleNow(), nowPlaying: nowPlayingShown(), stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, subtitle: null, // (💬 the DJ's captions are on the wrist's radio face now) nowPlaying: null, // (📻 the ticker is on the wrist's radio face now, not the screen) stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.

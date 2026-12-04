@@ -5378,7 +5378,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
               // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
-              ...(wristIn > 0.6 && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying && wristTab === 'front' ? legendRows(input, held, me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(wristIn > 0.6 && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying && wristTab === 'radio' ? legendRows(input, held, me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
               // (A game's legend is its whole hint, and stays; a bike's keys stand a few seconds after getting on.)
               ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (me?.bike && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || BIKE_LEGEND) : []),
