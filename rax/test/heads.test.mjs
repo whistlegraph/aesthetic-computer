@@ -279,7 +279,7 @@ test('every third wave ends with a boss: it comes when the heads are down, takes
   const boss = m.heads.find((h) => h.boss), record = ENEMIES['brass-molar'];
   assert.ok(boss && m.events.some((e) => e.type === 'boss')); assert.equal(m.heads.length, 1);
   assert.deepEqual([m.snapshot().boss.kind, m.snapshot().boss.stage, m.snapshot().boss.max], ['brass-molar', 0, record.stages[0].hp]);
-  assert.deepEqual(m.snapshot().heads[0].slice(5), ['brass-molar', 0, 0]);
+  assert.deepEqual(m.snapshot().heads[0].slice(5), ['brass-molar', 0, 0, null, record.stages[0].hp, record.stages[0].hp]); // (🩹 just made, and whole)
   assert.ok(boss.y >= 8 && Math.hypot(boss.x, boss.z) > m.half, 'materializes in the sky beyond the roof');
   const hit = () => { m.bullets.push({ x: boss.x, y: boss.y, z: boss.z - boss.r - 0.3, vx: 0, vy: 0, vz: 32, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 8000 + m.tick, tally: { n: 0 } }); far(); m.step(); };
   hit(); assert.equal(boss.hp, record.stages[0].hp, 'nothing hurts it as it comes out');
@@ -322,7 +322,11 @@ test('the ladder: a wave is made of tiers, a tough one takes its rounds and stop
   const bishop = { ...h, born: m.tick - HZ, id: 'head-e', kind: 'bishop', tier: 'elite', r: 0.8, pace: 1.1, move: 'orbit', shots: 8, max: 8, x: 4, y: 4, z: 6 };
   m.heads = [bishop];
   assert.deepEqual(m.snapshot().elite, { kind: 'bishop', stage: 0, hp: 8, max: 8 });
-  assert.deepEqual(m.snapshot().heads[0].slice(5), ['bishop', 0]);
+  assert.deepEqual(m.snapshot().heads[0].slice(5), ['bishop', 0, 1, null, 8, 8]); // (🩹 its hits left and whole, for its bar over it)
+  bishop.shots = 5;
+  assert.deepEqual(m.snapshot().heads[0].slice(9), [5, 8]);
+  m.heads = [{ ...h, born: m.tick - HZ, id: 'head-p' }];
+  assert.equal(m.snapshot().heads[0].length, 5, 'a one-hit head carries nothing more');
 });
 
 test('a new round publishes an empty floor and excludes its predecessor’s stain events', () => {

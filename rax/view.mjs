@@ -56,6 +56,7 @@ import { trickHints, trickResult, backflipPose, flipTurn, TRICK_SHOWN_MS } from 
 import { wristRadar, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
+import { unifontLine } from './unifont.mjs';
 import { glide } from './dock.mjs';
 import { cursorOver, cursorCells, INKS as cursorInks } from './ac/lib/cursor-shape.mjs';
 
@@ -291,6 +292,7 @@ import { spanWidth as spanWidthOf } from './highlight.mjs';
 
 const inviteCode = joinCode('https://rax.ac/', ErrorCorrectLevel.L);
 // 👋 One line in the chunky font: each letter's pixels as [x, y], y up from the line's foot, and the line's width.
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]; // 🔤 (the order a label's pixels go in, near the eye)
 const chunkyLine = (text) => {
   let pen = 0;
   const letters = Array.from(text, (ch) => {
@@ -2032,6 +2034,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const handleColorsOf = (handle, colors) => (Array.isArray(colors) && colors.length ? colors.slice(0, String(handle).length + 1) : null) || [];
   const codeTags = []; // 🏷️ (this frame's $codes over things: loose guns, enemies)
+  const tagFaces = new Map(), hitFlash = new Map(); // 🔤 (each label's face last frame, by what it names; 🩹 each enemy's hits left as last seen, and when they last fell)
   let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null, movedAt = -Infinity;
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
@@ -4421,7 +4424,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
           const ringed = !holder && object.item === 'shoot' && it.y > -10 && !!lensNow && projector.marks;
-          if (!holder && object.item === 'shoot' && it.y > -10 && object.code) codeTags.push({ x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
+          if (!holder && object.item === 'shoot' && it.y > -10 && object.code) codeTags.push({ id: 'g' + it.id, x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
           projector.ringed = ringed;
           draw(made, at.x, at.y, at.z, yaw, pitch);
           projector.ringed = false;
@@ -4575,24 +4578,106 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(m, W, H);
     }
     // 🏷️ What can be picked up and what is coming for you, named by its $code over it, coloured by what it is (2026-12-03, @jeffrey: "can guns have contextual $labels syntax highlighted … in-world … as pickupable or weapons … and enemies … as enemies, cuz they are lisp codes too"): a gun lying loose in gold, an enemy in red; near ones only, the nearer the brighter.
-    for (const [, hx, hy, hz, , kind, stage, , biteSeat] of heads) {
+    for (const [id, hx, hy, hz, , kind, stage, , biteSeat, left, most] of heads) {
       const record = ENEMIES[kind], at = record?.stages ? record.stages[stage || 0] : record;
-      if (at?.code) codeTags.push({ x: hx, y: hy + (at.r || record.r || .5) + (biteSeat != null ? .75 : .3), z: hz, code: at.code, weapon: false });
+      const code = at?.code || null, hits = most > 1 ? { left, most, boss: !!record?.stages } : null; // (🩹 `left`/`most`: a head that takes more than one hit, match.mjs snapshot)
+      if (code || hits) codeTags.push({ id: 'h' + id, x: hx, y: hy + (at?.r || record?.r || .5) + (biteSeat != null ? .75 : .3), z: hz, code, weapon: false, hits });
     }
     if (codeTags.length) {
-      const e = projector.eye, { unit } = hud, tags = [];
+      // 🔤 Each $label in a face for how near it is (2026-12-03, @jeffrey: "tiny matrix chunky font and can increase in font as getting closer to normal then gnu unifont before dithering closer to the view frustum"): MatrixChunky8 far, the HUD's own letters between, GNU Unifont near (unifont.mjs), and nearer still it drops out by an ordered dither, a pixel at a time. A label changes face a tenth past where it would, so one on the line holds still.
+      // 🩹 Under an enemy's label, its hits left (2026-12-03, @jeffrey: "show hitbars on enemies"): a boss's always, an elite's once it has been hit (at full health its label says enough).
+      const e = projector.eye, { unit } = hud, tags = [], u = unit;
+      const seen = new Map();
       for (const t of codeTags) {
         const far = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z), reach = t.weapon ? 14 : 32;
         if (far > reach || far < .6) continue;
         const s = projector.project(t.x, t.y, t.z);
         if (!s || Math.abs(s.x) > 1.05 || Math.abs(s.y) > 1.05) continue;
+        const was = t.id && tagFaces.get(t.id);
+        const fade = Math.max(0, Math.min(1, (far - .7) / 1.1)); // (1 out to 1.8 m, none at 0.7 m)
+        const tinyAt = reach * .45, bigAt = reach * .16, slack = (v, w) => (was === undefined ? v : v * (1 + .1 * w));
+        const face = fade < 1 ? 2 : (was === 0 ? far > slack(tinyAt, -1) : far > slack(tinyAt, was > 0 ? 1 : 0)) ? 0 : (was === 2 ? far < slack(bigAt, 1) : far < slack(bigAt, -1)) ? 2 : 1;
+        if (t.id) seen.set(t.id, face);
+        const level = Math.round(fade * 16);
+        if (!level) continue;
         const dim = far > reach * .6 ? 1 : 0; // (far ones in the darker pair)
-        const spans = t.weapon
+        const spans = !t.code ? [] : t.weapon
           ? [{ text: '$', color: [0xffd485, 0xb08a3e][dim] }, { text: t.code, color: [0xfff3b0, 0xc9b26a][dim] }]
           : [{ text: '$', color: [0xff6b6b, 0xa84444][dim] }, { text: t.code, color: [0xffb0b0, 0xc06a6a][dim] }];
-        tags.push([Math.round((s.x * layoutWidth) / 2), Math.round((s.y * layoutHeight) / 2) + (t.weapon ? -12 : 8) * unit, spans]);
+        const line = face === 2 && t.code ? unifontLine('$' + t.code) : null;
+        const w = !t.code ? 0 : face === 0 ? Math.ceil(smallSpanWidth(spans, u)) : face === 1 ? Math.ceil(spanWidthOf(spans, u)) : line.width * u;
+        // (Where the letters stand, as `y` in each face's own terms, and the box they fill, top and foot, in screen units up from the middle: an enemy's grow up from the foot, a gun's down from the top.)
+        const sx = Math.round((s.x * layoutWidth) / 2), sy = Math.round((s.y * layoutHeight) / 2);
+        let y = sy + (t.weapon ? -12 : 8) * u;
+        if (face === 2) y += (t.weapon ? 3 : 6) * u;
+        let top = !t.code ? sy : face === 2 ? y : y + u, foot = !t.code ? sy : face === 2 ? y - 15 * u : y - 8 * u;
+        let bar = null;
+        if (t.hits && (t.hits.boss || t.hits.left < t.hits.most)) {
+          const { left, most } = t.hits, segs = most <= 12, bw = segs ? most * 4 - 1 : 24;
+          const was = t.id && hitFlash.get(t.id);
+          const at = !was ? -Infinity : left < was.left ? now : left > was.left ? -Infinity : was.at; // (a stage begun anew does not flash)
+          if (t.id) hitFlash.set(t.id, { left, at, seen: now });
+          bar = { w: (bw + 2) * u, left, most, segs, bw, flash: now - at < 150 };
+        }
+        if (bar) bar.top = t.code ? foot - 2 * u : sy;
+        const wide = Math.max(w, bar ? bar.w : 0), low = bar ? bar.top - 4 * u : foot;
+        tags.push({ far, sx, sy, y, top, low, wide, spans, line, face, level, bar, weapon: t.weapon });
       }
-      if (tags.length) projector.overlay(model(({ rect: worldRect, text }) => tags.forEach(([sx, sy, spans]) => drawSpans({ rect: (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c), text }, spans, sx, sy, unit, { shadow: INK }))), layoutWidth, layoutHeight);
+      for (const [id] of tagFaces) if (!seen.has(id)) tagFaces.delete(id);
+      for (const [id, k] of seen) tagFaces.set(id, k);
+      for (const [id, f] of hitFlash) if (now - f.seen > 2000) hitFlash.delete(id);
+      // 📐 Clear of the HUD (what it held last frame), of the crosshair (a label over it steps up past it, a gun's down), and of each other (the nearer kept).
+      tags.sort((a, b) => a.far - b.far);
+      const kept = [], hold = 2 * u, cross = 16 * u; // (`cross`: the crosshair at its widest, locked on)
+      const box = (t) => ({ x: layoutWidth / 2 + t.sx - t.wide / 2 - hold, y: layoutHeight / 2 - t.top - hold, w: t.wide + 2 * hold, h: t.top - t.low + 2 * hold });
+      const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      for (const t of tags) {
+        if (Math.abs(t.sx) < cross + t.wide / 2 && t.low < cross && t.top > -cross) {
+          const shift = t.weapon ? -cross - t.top : cross - t.low;
+          t.sy += shift; t.y += shift; t.top += shift; t.low += shift;
+          if (t.bar) t.bar.top += shift;
+        }
+        const b = box(t);
+        if (b.x < hud.safeX || b.y < hud.safeY || b.x + b.w > layoutWidth - hud.safeX || b.y + b.h > layoutHeight - hud.safeY) continue;
+        if (previousRegions.some((r) => r.w && r.h && meets(b, r)) || kept.some((k) => meets(b, k.b))) continue;
+        t.b = b;
+        kept.push(t);
+      }
+      if (kept.length) projector.overlay(model(({ rect: worldRect, text, small }) => {
+        const mirror = (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c);
+        for (const t of kept) {
+          // (Near the eye a cell of the label at a time is let go, by its place in a four by four Bayer square, not faded: crisp to the last pixel.)
+          const rect = t.level >= 16 ? mirror : (x, y, z, w, h, c) => {
+            for (let i = 0; i < w; i += u) for (let j = 0; j < h; j += u) {
+              const cx = Math.round((x + i) / u), cy = Math.round((y + j) / u);
+              if (BAYER4[(cx & 3) + ((cy & 3) << 2)] < t.level) mirror(x + i, y + j, z, u, u, c);
+            }
+          };
+          if (t.line) {
+            let pen = t.sx - Math.round(t.line.width / 2) * u, i = 0;
+            const inks = [t.spans[0].color, ...Array.from(t.spans[1]?.text || '', () => t.spans[1].color)];
+            for (const pixels of t.line.letters) {
+              const ink = inks[i++] ?? inks[inks.length - 1];
+              for (const [x, y] of pixels) {
+                rect(pen + x * u + u, t.y - y * u - u, 0.000002, u, u, INK);
+                rect(pen + x * u, t.y - y * u, 0.000001, u, u, ink);
+              }
+            }
+          } else if (t.spans.length) drawSpans({ rect: mirror, text, small }, t.spans, t.sx, t.y, u, { shadow: INK, tiny: t.face === 0 });
+          if (t.bar) {
+            const { w, bw, left, most, segs, flash } = t.bar, x0 = t.sx - Math.round(w / 2 / u) * u, y0 = t.bar.top - 4 * u, f = Math.max(0, left / most);
+            const mix = (a, b, k) => [16, 8, 0].reduce((c, sh) => c | (Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * k) << sh), 0);
+            const ink = flash ? 0xffffff : f > .5 ? mix(0xffd33d, 0x3fb950, (f - .5) * 2) : mix(0xff4d4d, 0xffd33d, f * 2);
+            rect(x0, y0, 0.000003, w, 4 * u, INK);
+            if (segs) for (let k = 0; k < most; k++) rect(x0 + (1 + 4 * k) * u, y0 + u, 0.000002, 3 * u, 2 * u, k < left ? ink : 0x3a2a2e);
+            else {
+              const on = Math.round(bw * f);
+              if (on) rect(x0 + u, y0 + u, 0.000002, on * u, 2 * u, ink);
+              if (bw - on) rect(x0 + (1 + on) * u, y0 + u, 0.000002, (bw - on) * u, 2 * u, 0x3a2a2e);
+            }
+          }
+        }
+      }), layoutWidth, layoutHeight);
     }
     codeTags.length = 0;
     // A job that ends with its object present has landed: one big burst.
