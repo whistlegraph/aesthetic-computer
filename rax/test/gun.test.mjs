@@ -334,3 +334,22 @@ test('railgun pulses hit immediately and stop at cover, with one charge per cool
   assert.equal(held.ammo, 2);
   assert.equal(m.bullets.length, 0);
 });
+
+// 🔫 (2026-12-03, @jeffrey: "the railgun isnt doing damage": a rail's pulse ends a head on the command, before the heads are stood among what a round can meet again; it stayed ended.)
+test('a railgun pulse ends a flying head for good', () => {
+  const m = new Match(), seat = m.join(), s = m.seats[seat];
+  const gun = rackFor('origin').find(g => g.rail);
+  m.setObjects([gun]);
+  m.items.get(gun.id).holder = seat;
+  m.nearOpponent = true;
+  Object.assign(s.player, { x: 0, z: 0, yaw: 0, pitch: 0 });
+  const h = { id: 77, x: 0, y: 1.4, z: 7, r: 0.45, kind: 'head', stage: 0, head: true, vx: 0, vy: 0, vz: 0,
+    box: { xMin: -0.45, xMax: 0.45, yMin: 0.95, yMax: 1.85, zMin: 6.55, zMax: 7.45 } };
+  m.heads = [h];
+  m.zombies = [h];
+  m.useItem(s, { use: true, sight: { x: 0, y: 1.4, z: 7 } });
+  m.aimHeads();
+  m.stepHeads();
+  assert.equal(m.heads.length, 0);
+  assert.ok(m.events.some(e => e.type === 'headpop'));
+});

@@ -576,6 +576,7 @@ export class Match {
     if (zombie) {
       // 🧟 Any round ends a zombie: it comes down or comes apart like a body (seat 3's green).
       this.zombies = this.zombies.filter((z) => z !== zombie);
+      zombie.shot = true; // (🔫 marked, so a head ended between steps (a rail's pulse, on the command) is not stood back up by aimHeads before stepHeads takes it away: 2026-12-03, @jeffrey: "the railgun isnt doing damage")
       this.zombieKills.push(zombie.id);
       this.streak(b);
       if (this.seats[b.owner]) this.seats[b.owner].kills = (this.seats[b.owner].kills || 0) + 1;
@@ -1138,7 +1139,7 @@ export class Match {
   // 👹 Before the rounds fly: the heads stand among what a round can meet (as the horde's walkers do).
   aimHeads() {
     for (const h of this.heads) h.box = cube(h, h.r || HEAD.r); // (a boss is as big as its stage: enemies.mjs)
-    this.zombies = [...this.zombies.filter((z) => !z.head), ...this.heads];
+    this.zombies = [...this.zombies.filter((z) => !z.head), ...this.heads.filter((h) => !h.shot)];
   }
   // …and after: the ones a round met are gone; the rest fly on, each at the nearest living body.
   skyArrival() {
