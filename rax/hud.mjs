@@ -397,7 +397,7 @@ function controlAction(key, c) {
       return c.docked ? 'look' : c.rope ? 'climb / steer' : c.crown ? 'steer' : c.bike || c.drone ? 'fly' : 'move';
     case 'left': case 'right': return c.docked ? 'cursor' : c.locked ? 'switch target' : 'look';
     case 'RS': case 'up': case 'down': return c.docked || c.locked ? 'cursor' : 'look';
-    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.gun ? 'fire' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
+    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
     case 'LT': case 'z': return 'zoom';
     case 'RB': return c.docked ? 'leave screen' : 'auto-lock';
     case 'caps': return 'auto-lock';
@@ -423,7 +423,7 @@ function controlAction(key, c) {
     case 'e': case 'f':
       if (c.drone && key === 'e') return 'boost';
       return c.docked ? 'leave screen' : c.screen ? 'enter screen' : c.drone ? 'full screen' :
-        c.gun ? 'fire' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
+        c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
     case 'enter': return c.docked || c.panel ? 'push' : !c.drone && c.gun ? 'fire' : null;
     case '[': case ']': return c.locked || c.docked ? 'switch target' : null;
     case 'esc': return c.docked ? 'leave screen' : c.locked ? 'release' : null;

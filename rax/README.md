@@ -11,7 +11,8 @@ pop it, or jump onto its string to climb. A rider can pull a loose balloon down.
 
 The free edge of the flag near the middle of the roof points downwind, showing where loose balloons will drift.
 
-The nade table just west of the rack holds smoke, flash and bang. Reach or walk up to take one, then press RT, E or left click again to throw. Its plume, amber star or expanding rings appear for everyone. The slot refills three seconds later.
+The nade table just west of the rack holds smoke, flash and bang. After pickup, hold RT, E or the left mouse button to draw back and see the throw arc. Release to throw. A longer hold sends the nade farther, up to a full pull at three quarters of a second. Each slot refills after its effect. The bang ripples through nearby surfaces, pushes loose items, breaks rack guns and pops exposed balloons. Solid cover shields players and objects.
+
 
 ```sh
 npm run rax
@@ -19,6 +20,8 @@ npm run rax
 
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
+The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
+
 The server also serves the guide at `/manual.json`. At the AC prompt, type
 `raxdocs` for the guide alongside the live map and tape archive.
 

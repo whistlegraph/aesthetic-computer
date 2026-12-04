@@ -1,3 +1,4 @@
+import { BANG_RADIUS } from './bang-nade.mjs';
 import { buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, NADE_SLOTS, nadeSlotX, tableNade, STAGE_GUN_NAMES, rackSlotX } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
@@ -51,7 +52,8 @@ import { flagSquares, FLAG_W } from './flags.mjs';
 import { ywftLine, HEIGHT as YWFT_H } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
-import { SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
+import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
+import { smokeCloud, cloudCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
 import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
@@ -407,7 +409,7 @@ import {
   CFG,
   direction,
   muzzleOf, muzzleAt,
-  wallDistance,
+  wallDistance, rayBox, roofBoxes,
   along,
   clamp,
   PLATFORM_DEPTH,
@@ -1396,7 +1398,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
-  const RADAR_HOLD = [0.36, -0.2, -0.13]; // 📡 where the radar's face is held, from the eye: ahead, right and up, in metres
   let wristHold = 0, radarActive = false, radarAt = null, radarNear = null; // 📡 the wrist radar: how far it is up, its face's pose this frame, and the nearest enemy's distance on it (metres, or null)
   const radarKept = { detail: -1, at: -Infinity, made: null }; // 📡 the face as last made (wristRadar), its tier (hud.mjs radarDetail) and when
   let wornSpots = null, wornHitBox = null; // (👆 the worn watch's corners this frame, and the box a finger opens it in)
@@ -1916,7 +1917,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const nadeTable = model(({box}) => buildNadeTable(box));
   const nadeSigns = NADE_SLOTS.map(slot => model(({small}) => small(slot.effect, 0, 0, 0, .026, slot.color)));
   const nadeFlash = model(({box}) => {
-    for (const [w,h,d] of [[1,.13,.13],[.13,1,.13],[.13,.13,1]]) box(0,0,0,w,h,d,0xd6b670);
+    box(0, 0, 0, .25, .25, .25, 0xfff6bd);
+    for (const [w,h,d] of [[1,.065,.065],[.065,1,.065],[.065,.065,1]]) box(0,0,0,w,h,d,0xffd876);
   });
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
   const gunRack = model(({ box }) => buildGunRack(box));
@@ -1989,7 +1991,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
   let netSince = null; // When the connection went down, for the log's typing.
   // 🔭 The lens: how much of it (1: straight lines near the edge bow a good deal), and how much larger the middle is drawn under all of it. It is done to the finished picture on the card (lens-host.mjs): corner by corner it could not keep two things that lie on one another in order, and holes opened in them.
-  let lensNow = null; // what the card is told of the lens this frame
+  let lensNow = null, radioLook = null; // what the card is told of the lens this frame
   // 🪶 Anti-aliasing: the world drawn twice as fine each way as it is shown, and averaged (lens-host.mjs). ?aa=1 turns it off, ?aa=3 is finer still.
   const AA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('aa') ? Math.max(1, Math.min(3, Number(q.get('aa')) || 1)) : 1; })();
   // 👁️ How much of the picture, from its middle out, is drawn at full sharpness (lens-host.mjs); ?fovea=0 draws all of it so, ?fovea=0.3 a smaller middle.
@@ -2507,7 +2509,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   addEventListener('resize', () => grid && resize());
   resize();
   let lastBalloonCut = -Infinity;
+  let flashPulse = null;
   function effect(e) {
+    if (e.type === 'nade' && e.effect === 'flash' && e.at) {
+      const now = performance.now();
+      if (!flashPulse || now - flashPulse.born >= 1400) flashPulse = { born: now, at: e.at, peak: null };
+    }
     if (e.type === 'ballooncut') lastBalloonCut = performance.now();
     if (e.type === 'balloonpop' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, balloonScraps(e.balloon));
     // Spending braincells: a purple puff from the brain.
@@ -3323,7 +3330,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
+    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -3961,16 +3968,43 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🎥 In third person, how far ahead of the eye the body stands: what is that far off is carried with the camera, not smeared.
     const pivot = tracking && third && me ? Math.max(0, (me.x - eye.x) * f[0] + (me.y - 0.5 - eye.y) * f[1] + (me.z - eye.z) * f[2]) : 0;
     // 📻 (?radio=0.8: the link as bad as that, for looking at the world's boil; its unevenness a little less.)
-    const radioSeen = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
+    const linkRadio = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
+    const radioSeen = roomKey === STAGE && !xr && !reducedMotion?.matches
+      ? { delay: linkRadio?.delay || 0, uneven: linkRadio?.uneven || 0, pressure: speakerPressure,
+        clock: radioClock(worldTime), origin: STAGE_SPEAKER } : null;
+    radioLook = radioSeen;
+    const worldWaves = { ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, radio: radioSeen, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
-    if (!projector.card) {
-      const grade = idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
-      if (canvas.style.filter !== grade) canvas.style.filter = grade;
+    // One exposure at detonation. Turning or uncovering the source during
+    // the decay cannot produce another pulse. The room also draws its star.
+    let flashWash = 0;
+    if (flashPulse && roomKey === STAGE && !xr && !reducedMotion?.matches) {
+      const age = Math.max(0, now - flashPulse.born);
+      if (age < 650) {
+        if (flashPulse.peak === null) {
+          const at = flashPulse.at, dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z;
+          const distance = Math.hypot(dx, dy, dz);
+          flashPulse.peak = 0;
+          if (distance < 19) {
+            const divisor = Math.max(.0001, distance);
+            const dir = { x: dx / divisor, y: dy / divisor, z: dz / divisor };
+            const solids = [...roofBoxes(half, STAGE), ...objectBoxes(solidObjects, worldTime)];
+            const blocked = solids.some(b => rayBox(eye, dir, b, distance) < distance - .015);
+            const facing = clamp(dir.x*f[0] + dir.y*f[1] + dir.z*f[2], 0, 1);
+            if (!blocked) flashPulse.peak = .62 * (1 - distance / 19) ** 1.35 * (.22 + .78 * facing);
+          }
+        }
+        flashWash = flashPulse.peak * (1 - age / 650) ** 2;
+      }
     }
+    let grade = !projector.card && idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
+    if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
+    grade = grade.trim();
+    if (canvas.style.filter !== grade) canvas.style.filter = grade;
     section(0);
     // 🌍 No planet (2026-11-30, @jeffrey: "lets make the planet not a thing anymore"): the world is flat at every height, as a real place needs its skyline to stand where it stands. Only the prompt's globe still bends it, as rax goes in to the prompt or comes out (orbit).
     projector.planet = orbit <= 0 ? 0 :
@@ -4354,6 +4388,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         );
       } else draw(cached.model, ox + object.x, oy, oz + object.z);
     };
+    if (nadeArcDots && !bare) for (const point of nadeArcDots) {
+      draw(tracer, point.x, point.y, point.z, 0, 0, .6, 0, false);
+    }
     const gripOf = new Map();
     let muzzleGlint = null, gunSight = null;
     const poses = new Map(items?.map(it => [it.id, it]));
@@ -4388,9 +4425,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const age = (now - slice.at + (1 - (j + 1) / slice.vals.length) * slice.span) / fallMs;
               if (age >= 1) continue;
               const y = needleTip + height * (1 - age);
-              const offset = slice.vals[j] * .78 * Math.min(1, (1 - age) * 6);
+              const above = y - needleTip;
+              const offset = slice.vals[j] * .78 * Math.min(1, above * 4) * radioFalloff(above, height);
+              const ox = Math.sin(radioTurn + above * .23) * offset, oz = Math.cos(radioTurn + above * .23) * offset;
               const width = Math.max(0.018, Math.min(1, age * 6) * Math.max(0.04, Math.hypot(distance, y - eye.y) * 0.0026));
-              const edge = w => [sx + rightX * (offset + w), y, sz + rightZ * (offset + w)];
+              const edge = w => [sx + ox + rightX * w, y, sz + oz + rightZ * w];
               const next = [edge(-width), edge(width)];
               if (previous) quad(previous[0], next[0], next[1], previous[1], 0x91dce2);
               previous = next;
@@ -4467,6 +4506,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
+        }
+        if (holder && tableNade(object)) {
+          const pull = it.holder === seat ? nadeDraw : it.pull;
+          if (pull != null) {
+            const forward = direction(holder.yaw, holder.pitch), side = direction(holder.yaw - 90);
+            const back = .06 + .25 * pull;
+            at = {x:at.x - forward.x * back + side.x * .08 * pull, y:at.y + .08 + .15 * pull,
+              z:at.z - forward.z * back + side.z * .08 * pull};
+            pitch -= .55 * pull;
+          }
         }
         if (object.item === 'shoot' || tableNade(object)) {
           if (object.item === 'shoot' && gunLock && it.holder === seat && !xr) {
@@ -5127,7 +5176,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
               radarActive = towerMap && !bare && (heads.length > 0 || now - (rig.radarAt ?? -Infinity) < 1400);
               wristHold = bare ? 0 : ready;
               // (Where the face is to be, low and left of the middle, and back from it along the face's look and the bone to the wrist that puts it there: wrist.mjs wristPose.)
-              const uv = projector.up, eyeV = [at0.x, at0.y, at0.z], face = [0, 1, 2].map((k) => eyeV[k] + fw[k] * RADAR_HOLD[0] + rt[k] * RADAR_HOLD[1] + uv[k] * (RADAR_HOLD[2] + step * 0.6));
+              const uv = projector.up, eyeV = [at0.x, at0.y, at0.z];
+              const w = layoutWidth, h = layoutHeight;
+              // Reserve the lower-left portrait, handle and vitals before placing the forearm.
+              const profileTop = h - hud.safeY - 37 * hud.unit;
+              const depth = Math.max(.17, Math.min(.34, WRIST.w * projector.sx / .48));
+              const halfW = WRIST.w * projector.sx * w / (4 * depth);
+              const halfH = WRIST.h * projector.sy * h / (4 * depth);
+              const cx = Math.min(w * .34, Math.max(w * .20, hud.safeX + halfW + 4 * hud.unit));
+              const cy = Math.max(halfH + hud.safeY, Math.min(h * .53, profileTop - halfH - 12 * hud.unit));
+              const across = (2 * cx / w - 1) * depth / projector.sx;
+              const above = (1 - 2 * cy / h) * depth / projector.sy;
+              const face = eyeV.map((v, k) => v + fw[k] * depth + rt[k] * across + uv[k] * (above + step * .3));
               const look = face.map((v, k) => v - eyeV[k]), ll = Math.hypot(...look), fore = [0, 1, 2].map((k) => rt[k] * 0.9 + fw[k] * 0.35 + uv[k] * 0.05), fl = Math.hypot(...fore);
               const hold = face.map((v, k) => v + (look[k] / ll) * WRIST.proud + (fore[k] / fl) * WRIST.back), bent = [-rt[0] - fw[0] * 0.3, -0.15, -rt[2] - fw[2] * 0.3];
               for (let k = 0; k < 3; k++) { to[k] += (hold[k] - to[k]) * wristHold; pole[k] += (bent[k] - pole[k]) * wristHold; }
@@ -5253,24 +5313,42 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (phase < 0 || phase >= 1) continue;
       const { x, y, z } = fx.at;
       if (fx.effect === 'smoke') {
-        // Each eye reconstructs the same plume from the room clock, even after joining mid-puff.
-        const density = Math.min(1, phase * 12) * (1 - phase);
-        for (let i = 0; i < 7; i++) {
-          const a = i * 2.4, radius = .15 + phase * (.55 + i * .08);
-          const px = x + Math.cos(a) * radius, pz = z + Math.sin(a) * radius;
-          const py = y + .08 * i + phase * (1 + i * .23);
-          const far = Math.hypot(px - eye.x, py - eye.y, pz - eye.z), wide = .3 + phase * 2.8;
-          const puff = smokeModels[i % 3];
-          if (projector.card) smokeShown.push([far, puff.clear[smokeStepOf(density)], px, py, pz, wide, 0]);
-          else draw(puff.lattice[wide > SMOKE_NEAR * far ? 1 : 0][smokeLevel(density)], px, py, pz, faceYaw, facePitch, wide);
+        const life = (fx.end - fx.start) / HZ;
+        const parcels = smokeCloud(fx, phase * life, life);
+        for (const [i, p] of parcels.entries()) {
+          const far = (p.x - eye.x) * projector.forward[0] + (p.y - eye.y) * projector.forward[1] + (p.z - eye.z) * projector.forward[2];
+          if (far < -p.size * .5) continue;
+          if (projector.card || backend === 'canvas2d') {
+            // Close up, the far half remains around the camera as it passes through the near half.
+            const inside = Math.max(0, Math.min(1, 1.5 - Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) / p.size));
+            if (inside) smokeShown.push([far + p.size * .15, cloudCap(p.flow, p.density * inside * .5, true), p.x, p.y, p.z, p.size, 0]);
+            smokeShown.push([far - p.size * .15, cloudCap(p.flow, p.density * (1 - .45 * inside)), p.x, p.y, p.z, p.size, 0]);
+          } else {
+            const puff = smokeModels[i % 3], roll = Math.sin(p.flow) * .25;
+            draw(puff.lattice[p.size > SMOKE_NEAR * far ? 1 : 0][smokeLevel(p.density)], p.x, p.y, p.z, faceYaw, facePitch, p.size, roll);
+          }
         }
       } else if (fx.effect === 'flash') {
-        const scale = reducedMotion?.matches ? .3 : .2 + .65 * Math.sin(Math.PI * phase);
+        const scale = reducedMotion?.matches || xr ? .75 : .35 + 1.45 * (1 - phase) ** 2;
         const distance = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
-        draw(nadeFlash, x, y, z, .4, 0, Math.min(scale, distance * .16));
+        draw(nadeFlash, x, y, z, .4, 0, Math.min(scale, distance * .22));
       } else if (fx.effect === 'bang') {
-        for (const offset of [0, .18]) if (phase > offset && phase < .85 + offset)
-          draw(transportRing, x, y + offset, z, 0, 0, .25 + 3 * (phase - offset), 0, false);
+        const radius = BANG_RADIUS * (1 - (1 - phase) ** 2);
+        draw(transportRing, x, y, z, 0, 0, radius, 0, false);
+        if (phase < .68) {
+          draw(transportRing, x, y, z, 0, Math.PI / 2, radius * .9, 0, false);
+          draw(transportRing, x, y, z, Math.PI / 2, Math.PI / 2, radius * .9, 0, false);
+        }
+        if (!reducedMotion?.matches && !xr) {
+          const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z, distance = Math.hypot(dx,dy,dz);
+          const dir = { x:dx/(distance || 1), y:dy/(distance || 1), z:dz/(distance || 1) };
+          const cover = [...(roomKey === STAGE ? roofBoxes(half,STAGE) : []), ...objectBoxes(solidObjects,worldTime)];
+          if (!cover.some(box => rayBox(eye,dir,box,distance) < distance - .025)) {
+            const dot = axis => dx*axis[0] + dy*axis[1] + dz*axis[2];
+            worldWaves.bang = [dot(projector.right), dot(projector.up), dot(projector.forward), radius];
+            if (lensNow) lensNow.bang = worldWaves.bang;
+          }
+        }
       }
     }
     // 🌫️ The smoke is stepped here, in the air as it is where each puff is (as the drones feel it), in steps no longer than a twentieth of a second; a page that was away does not catch up.
@@ -5285,7 +5363,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (smokeGone(s)) { smokes.splice(i, 1); continue; }
         // (It sways a little and does not turn right over, so its light side stays up; it is drawn as wide as it is.)
         const wide = 1.7 * s.size, far = Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z), thin = smokeDensity(s) * (0.75 + 0.5 * Math.abs(s.spin) / 0.8), roll = Math.sin(s.age * 0.5 + s.spin * 9) * 0.3;
-        if (projector.card) smokeShown.push([far, s.model.clear[smokeStepOf(thin)], s.x, s.y, s.z, wide, roll]);
+        if (projector.card) smokeShown.push([(s.x - eye.x) * projector.forward[0] + (s.y - eye.y) * projector.forward[1] + (s.z - eye.z) * projector.forward[2], s.model.clear[smokeStepOf(thin)], s.x, s.y, s.z, wide, roll]);
         else draw(s.model.lattice[wide > SMOKE_NEAR * far ? 1 : 0][smokeLevel(thin)], s.x, s.y, s.z, faceYaw, facePitch, wide, roll);
       }
     }
@@ -7794,10 +7872,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           px(sx + 1 + from + n, 10 + Math.min(h, was), 1, Math.abs(h - was) + 1, ink, 0);
         });
       });
+      markerObstacles.push(hudBounds(m, W, H));
       projector.overlay(m, W, H);
       if (cardKeysBox) {
         const at = cardKeysBox, { unit: u } = hud;
-        projector.overlay(model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, colourRow(cardKeys), at.x + at.w / 2 - W / 2, H / 2 - at.y - at.h + 3 * u, u, { shadow: INK, tiny: true })), W, H);
+        const labels = model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, colourRow(cardKeys), at.x + at.w / 2 - W / 2, H / 2 - at.y - at.h + 3 * u, u, { shadow: INK, tiny: true }));
+        markerObstacles.push(hudBounds(labels, W, H));
+        projector.overlay(labels, W, H);
       }
     }
     // 🔎 How far the lens is closed, at the bottom of the screen in the middle while it is (it stood under the reticle, in the way of the aim, until 2026-11-27): a bar that
@@ -8718,11 +8799,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (targetHintMesh?.length) placeHint('target-hint', targetHintMesh, hudBounds(targetHintMesh, W, H));
       if (cornerHint) {
-        const at = placeHint('controls', cornerHint.mesh, cornerHint.box);
+        const rect = hudBounds(cornerHint.mesh, W, H);
+        const at = placeHint('controls', cornerHint.mesh, rect);
         if (!at) mouseLookRect = null;
         else if (mouseLookRect) {
-          mouseLookRect.x += at.x - cornerHint.box.x;
-          mouseLookRect.y += at.y - cornerHint.box.y;
+          mouseLookRect.x += at.x - rect.x;
+          mouseLookRect.y += at.y - rect.y;
         }
       }
     }
@@ -8886,7 +8968,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else if (host.present({ hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
+    else if (host.present({ worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
     onSubmit?.();
     metalNow = null;
     roofLayer = -1;
@@ -8903,7 +8985,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     canvas.raxStats = {
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
-      headsetRects, headsetMessage: headsetControls?.message || '',
+      flashWash, headsetRects, headsetMessage: headsetControls?.message || '',
       bare,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',
@@ -8921,6 +9003,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       })),
       promptOpen: !!prompt?.open,
       radial,
+      ...(nadeArcDots ? {nadeTrajectory:{dots:nadeArcDots.length, pull:nadeDraw}} : {}),
       wornWrist: wornGlass && { glass: wornGlass, face: radarAt ? 'radar' : wristFaces.get('me')?.tab, updated: radarAt ? radarKept.at : wristFaces.get('me')?.at },
       grid: { width: layoutWidth, height: layoutHeight }, screenFrame, hudRegions: stats ? hudPack.taken : undefined,
       input,
@@ -8963,7 +9046,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     },
     effect,
-    clearGore: () => { gore.clear(); lastPose.clear(); displayedGuns.clear(); }, // 🩸 (a room left: what fell there stays there)
+    clearGore: () => { flashPulse = null; gore.clear(); lastPose.clear(); displayedGuns.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures,
@@ -8986,7 +9069,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         focus: lensNow?.focus ?? 8, dof: lensNow?.dof ?? 1, blur: lensNow?.blur, glaze: host.glaze,
         asleep: lensNow?.asleep, scan: lensNow?.scan, flight: lensNow?.flight,
         idle: lensNow?.idle, dither: lensNow?.dither,
-        radio: lensNow?.radio && { delay: lensNow.radio.delay, uneven: lensNow.radio.uneven } };
+        bang: lensNow?.bang || null,
+        radio: radioLook };
     },
     replayTargets() { return gore.cameraTargets(); },
     // Fill the static scene on the first world draw after a death.

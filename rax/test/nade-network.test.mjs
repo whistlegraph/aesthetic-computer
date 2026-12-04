@@ -50,6 +50,7 @@ test('the thrower, watcher and late arrival see the same burst and replenishment
     const effect = seen.nadeEffects[0];
     assert.deepEqual(player.frames.get(seen.tick).nadeEffects, [effect]);
     assert.equal(effect.effect, 'smoke');
+    assert.ok(['x', 'y', 'z'].every(axis => Number.isFinite(effect.wind[axis])), 'release wind is part of the shared burst');
     await until(() => [...watcher.frames.keys()].some(tick => tick >= effect.start + 6));
     const late = await connect(true);
     const shared = await until(() => [...late.frames.values()].find(s => s.tick > effect.start && s.nadeEffects?.length && watcher.frames.has(s.tick)));

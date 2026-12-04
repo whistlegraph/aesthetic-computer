@@ -47,6 +47,13 @@ try {
     await page.evaluate(() => { window.trigger(false); window.raxLook({yaw:0,pitch:7}); });
     await delay(160);
     await page.evaluate(() => window.trigger(true));
+    await page.waitForFunction(() => raxDebug().nadeDrawing);
+    await delay(350);
+    const preview = await page.evaluate(() => document.querySelector('#game').raxStats.nadeTrajectory);
+    assert(preview?.dots > 2 && preview.pull > .2, 'the world view draws the charged arc');
+    assert.equal(match.items.get(nade.id).holder, seat, 'winding up keeps the prop in hand');
+    assert.equal(match.seats[seat].drawNade?.id, nade.id);
+    await page.evaluate(() => window.trigger(false));
     const end = Date.now()+2800;
     while (Date.now() < end && !match.nadeEffects.some(fx=>fx.effect === nade.effect)) await delay(20);
     assert(match.nadeEffects.some(fx=>fx.effect === nade.effect), nade.effect + ' burst');
@@ -54,7 +61,7 @@ try {
     await delay(180);
   }
   assert.deepEqual(errors, []);
-  console.log('Aiming and pressing RT takes each labeled pickup. Releasing and squeezing throws it; each shared effect renders without a page error.');
+  console.log('Aiming and pressing RT takes each labeled pickup. The next squeeze pulls back and shows the arc, release throws it; each shared effect renders without a page error.');
 } finally {
   await browser?.close();
   await app.close();

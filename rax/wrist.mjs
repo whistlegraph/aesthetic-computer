@@ -21,6 +21,7 @@
 // This file is what can be worked out without a card: where the screen is on
 // the arm and which way it faces, where the eye stands to read it, how fine
 // its grid is, and its pixels.
+import { paintRozWallpaper, rozFrame } from './roz-wallpaper.mjs';
 import { SCREEN_SPAN, screenDetail, screenRows } from './screen-lod.mjs';
 import { painter, pointerEvent } from './panel.mjs'; // 🧩 (the menu's piece paints and is pointed at as a world panel's is)
 
@@ -165,13 +166,14 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: () => `${data.playback || ''}|${data.matchStatus || ''}|${data.radioStatus || ''}|${data.radioNow ? data.radioNow.title + '/' + data.radioNow.artist : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now) : ''}|${data.playback || ''}|${data.matchStatus || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? data.radioNow.title + '/' + data.radioNow.artist : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
       const words = (color, value, x, y, scale = size) => ink(...rgbOf(color)).write(value, { x, y, size: scale });
       const foot = Math.floor(py(-0.46)); // (the body of the tab is above the row of tabs)
       wipe(...rgbOf(GROUND));
+      if (data.tab === 'radio') paintRozWallpaper(screen);
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
       if (data.time && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
       const title = (label, color = 0xffe066) => words(color, label, 4, 3);
@@ -197,7 +199,32 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
         ink(...rgbOf(TRACK)).box(Math.floor(cx - side / 2), Math.floor(cy - side / 2), Math.floor(side), Math.floor(side), 'outline');
         for (const d of dots) ink(...rgbOf(d.ink ?? PALE)).box(Math.round(cx + (d.x * side) / 2 - (d.big ? 2 * r : r)), Math.round(cy - (d.y * side) / 2 - (d.big ? 2 * r : r)), (d.big ? 4 : 2) * r, (d.big ? 4 : 2) * r);
       } else if (data.tab === 'radio') {
-        title(data.radioStatus || 'off');
+        const status = data.radioStatus || 'off';
+        title(status);
+        const x0 = 4 + text.width(status, size) + 3 * size;
+        const x1 = W - 4 - (data.time ? text.width('00:00', size) + 3 * size : 0);
+        const mid = 3 + Math.floor(text.height(size) / 2), amp = Math.max(2, mid - 3);
+        const lane = Math.floor((x1 - x0 - 3 * size) / 2);
+        for (let ear = 0; ear < 2 && lane > 1; ear++) {
+          const x = x0 + ear * (lane + 3 * size), trace = data.radioWave?.channels[ear];
+          const count = Math.min(lane, trace ? trace.length / 2 : 1);
+          ink(...rgbOf(ear ? 0xff79cf : 0x62f9ff));
+          let last = null;
+          for (let i = 0; i < count; i++) {
+            let hi = 0, lo = 0;
+            if (trace) {
+              const bins = trace.length / 2, start = Math.floor(i * bins / count), end = Math.floor((i + 1) * bins / count);
+              hi = trace[2 * start]; lo = trace[2 * start + 1];
+              for (let j = start + 1; j < end; j++) { hi = Math.max(hi, trace[2 * j]); lo = Math.min(lo, trace[2 * j + 1]); }
+            }
+            let top = mid - Math.round(hi * amp / 15), bottom = mid - Math.round(lo * amp / 15);
+            const next = Math.round((top + bottom) / 2);
+            if (last !== null) { top = Math.min(last, top); bottom = Math.max(last, bottom); }
+            const start = Math.floor(i * lane / count);
+            box(x + start, top, Math.floor((i + 1) * lane / count) - start, bottom - top + size);
+            last = next;
+          }
+        }
         // 📻 What the station plays, under its name: the title in paper, the artist dim, each cut to the face's width.
         const fit = (value) => { let v = String(value || ''); while (v.length > 1 && text.width(v, size) > W - 8) v = v.slice(0, -1); return v.length < String(value || '').length ? v.slice(0, -1) + '…' : v; };
         if (data.radioNow?.title) words(PALE, fit(data.radioNow.title), 4, 3 + lh);

@@ -158,3 +158,41 @@ test('zooming toward any corner keeps the raised casing inside its HUD frame', a
     }
   }
 });
+
+test('raised and worn radio faces show both real traces in the top row and flatten in silence', () => {
+  const piece = wristPiece().set({ tab: 'radio', radioStatus: 'tower RAX RADIO', time: { h: 23, m: 59 } });
+  const scope = { revision: 1, channels: [new Int8Array(96), new Int8Array(96)] };
+  for (let i = 0; i < 96; i++) scope.channels[0][i] = Math.round(14 * Math.sin((i >> 1) * .3));
+  const colors = [0x62f9ff, 0xff79cf];
+  function lines(cols) {
+    const { pixels } = wristPiecePixels(piece, cols);
+    const traces = colors.map(() => ({ x: new Set(), y: new Set() }));
+    for (let i = 0; i < pixels.length; i += 4) {
+      const trace = traces[colors.indexOf((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2])];
+      if (trace) { trace.x.add(i / 4 % cols); trace.y.add(Math.floor(i / 4 / cols)); }
+    }
+    return traces;
+  }
+  for (const cols of [128, 384]) {
+    piece.set({ radioWave: null });
+    const quiet = lines(cols), sig = piece.sig();
+    piece.set({ radioWave: scope });
+    assert.notEqual(piece.sig(), sig);
+    const live = lines(cols);
+    assert.ok(live[0].y.size > quiet[0].y.size + 2);
+    assert.deepEqual(live[1], quiet[1], 'silent right channel stays flat');
+    assert.ok(Math.max(...live[0].x) < Math.min(...live[1].x));
+    for (const trace of live) {
+      assert.ok(trace.x.size >= 15);
+      assert.ok(Math.max(...trace.y) < cols * .1);
+    }
+  }
+});
+
+test('the radio wallpaper refreshes at six frames a second even with a silent receiver', () => {
+  const piece = wristPiece().set({ tab: 'radio' });
+  assert.equal(piece.sig(0), piece.sig(160));
+  assert.notEqual(piece.sig(0), piece.sig(167));
+  piece.set({ tab: 'history' });
+  assert.equal(piece.sig(0), piece.sig(1000));
+});

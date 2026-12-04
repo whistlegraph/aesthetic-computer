@@ -1,3 +1,4 @@
+import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
   HZ,
   DT,
@@ -19,8 +20,10 @@ import {
   stepLifts,
   cityBoxes,
  HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
+import { airAt } from './air.mjs';
 import { tableNade } from './stage-furniture.mjs';
 import { command } from './net.mjs';
+import { burstBang } from './bang-nade.mjs';
 import { rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
@@ -341,13 +344,7 @@ export class Match {
 
   // The hand: a little right of and ahead of the eye, below it.
   hand(p) {
-    const f = direction(p.yaw, p.pitch),
-      r = direction(p.yaw - 90);
-    return {
-      x: p.x + r.x * 0.3 + f.x * 0.45,
-      y: p.y - 0.55 + f.y * 0.45,
-      z: p.z + r.z * 0.3 + f.z * 0.45,
-    };
+    return itemHand(p);
   }
 
   release(it, p, speed, lift, f = direction(p.yaw, p.pitch)) {
@@ -437,7 +434,14 @@ export class Match {
       this.release(it, p, 17, 3.5);
       it.thrownBy = p.seat;
       it.owner = p.seat;
-      if (tableNade(it)) it.fuseAt = this.tick + Math.round(HZ * .85);
+      if (tableNade(it)) {
+        if (c.nadeThrow || s.drawNade?.id === it.id) {
+          const elapsed = s.drawNade?.id === it.id ? (this.tick - s.drawNade.tick) * 1000 / HZ : 0;
+          Object.assign(it, nadeLaunch(p, nadePower(elapsed)));
+        }
+        s.drawNade = null;
+        it.fuseAt = this.tick + Math.round(HZ * NADE_FUSE_SECONDS);
+      }
       else if (it.effect === 'explode') it.fuseAt = this.tick + Math.round(HZ * 1.6);
       this.emit('throw', { seat: p.seat, item: it.id });
     } else {
@@ -565,8 +569,11 @@ export class Match {
     const slot = tableNade(it);
     if (slot) {
       const at = { x: it.x, y: it.y + .2, z: it.z };
-      this.nadeEffects.push({ effect: slot.effect, at, start: this.tick, end: this.tick + Math.round(HZ * slot.seconds) });
+      const effect = { effect: slot.effect, at, start: this.tick, end: this.tick + Math.round(HZ * slot.seconds) };
+      if (slot.effect === 'smoke') effect.wind = airAt(this.weather, at.x, at.y, at.z, this.now() / 1000);
+      this.nadeEffects.push(effect);
       this.emit('nade', { effect: slot.effect, at, seat: it.owner, item: it.id });
+      if (slot.effect === 'bang') burstBang(this, at, it);
     } else this.explode({ x: it.x, y: it.y + 0.2, z: it.z, owner: it.owner ?? -1 }, -1);
     Object.assign(it, { fuseAt: 0, thrownBy: -1, holder: -1, vx: 0, vy: 0, vz: 0, spin: 0 });
     it.awayUntil = this.tick + 3 * HZ;
@@ -726,7 +733,7 @@ export class Match {
 
   stepItems() {
     if (this.nadeEffects.length) this.nadeEffects = this.nadeEffects.filter(fx => this.tick < fx.end);
-    const G = 22, time = this.tick / HZ;
+    const G = ITEM_GRAVITY, time = this.tick / HZ;
     for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat)) { delete s.player.wings; endWings(s.player); } // (🦋 wings only with a bag on: not brought in from another room)
     for (const it of this.items.values()) {
       if (it.awayUntil) {
@@ -816,7 +823,7 @@ export class Match {
           if (sp < 0.01) break;
           const dir = { x: it.vx / sp, y: it.vy / sp, z: it.vz / sp },
             travel = (sp * DT) / steps;
-          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half);
+          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, null, tableNade(it) ? this.walls.filter(b => !b.slab && !b.water) : []);
           if (hit) {
             Object.assign(it, along(it, dir, Math.max(0, hit.t - 0.02)));
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
@@ -1254,6 +1261,10 @@ export class Match {
         s.player = p;
         // Checked after every command, so a late burst cannot fall through a head.
         if (this.phase === 'playing' || this.phase === 'waiting') this.bop(s);
+        if (c && c.nadePull) {
+          const held = this.held(p.seat);
+          if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};
+        } else if (c && !c.use) s.drawNade = null;
         if (c && (c.use || c.drop)) this.useItem(s, c);
         if (c) {
           const drawing = !!c.chalk && this.held(p.seat)?.kind !== 'shoot';
@@ -1712,7 +1723,8 @@ export class Match {
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.awayUntil ? { away: true } : {}),
-        ...(tableNade(it) ? { effect: it.effect } : {}),
+        ...(tableNade(it) ? { effect: it.effect, ...(this.seats[it.holder]?.drawNade?.id === it.id
+          ? {pull: nadePower((this.tick - this.seats[it.holder].drawNade.tick) * 1000 / HZ)} : {}) } : {}),
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
         ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),

@@ -95,3 +95,100 @@ export function through(lobes, x, y) {
   }
   return widest ? sum / widest : 0;
 }
+
+// The can emits parcels over the first third of its life. Wind is sampled by
+// the room at release. A late viewer can reconstruct the plume at any tick.
+export function smokeCloud(fx, age, life) {
+  if (!(age > 0 && age < life)) return [];
+  const parcels = [], wind = fx.wind || { x: 0, y: 0, z: 0 };
+  for (let i = 0; i < 11; i++) {
+    const t = age - i / 10 * life * .32;
+    if (t <= 0) break;
+    const turn = i * 2.39996 + (fx.start % 97) * .19;
+    const spread = (1 - Math.exp(-t * 2.6)) * (.34 + .07 * (i % 4)) + .08 * t;
+    // Integrate the velocity of smoke entrained by a steady local wind.
+    const drift = t - .85 * (1 - Math.exp(-t / .85));
+    const fade = Math.min(1, (life - age) / (life * .35));
+    parcels.push({
+      x: fx.at.x + Math.cos(turn) * spread + wind.x * drift,
+      y: fx.at.y + .14 + .5 * t + .24 * Math.sin(turn + .6 * t) * spread + Math.max(-.15, wind.y) * drift,
+      z: fx.at.z + Math.sin(turn) * spread + wind.z * drift,
+      size: .45 + 1.2 * Math.sqrt(t) + .17 * Math.sin(turn),
+      density: Math.min(1, t * 5) * fade * (.76 - .06 * t),
+      flow: (i * 11 + fx.start % 37) + t * .85,
+    });
+  }
+  return parcels;
+}
+
+// A shallow cap gives each parcel a real front and a receding rim in the depth buffer.
+// Red below -8 is this material. Green and blue carry its local horizontal/vertical coordinates.
+const capTemplate = (() => {
+  const n = 12, mesh = new Float32Array(n * 18);
+  for (let i = 0; i < n; i++) {
+    const a = i * 2 * Math.PI / n, b = (i + 1) * 2 * Math.PI / n;
+    const ax = .5 * Math.cos(a), ay = .5 * Math.sin(a), bx = .5 * Math.cos(b), by = .5 * Math.sin(b);
+    mesh.set([0, 0, .24, 0, 0, 0, ax, ay, 0, 0, ax, ay, bx, by, 0, 0, bx, by], i * 18);
+  }
+  return mesh;
+})();
+const caps = new Map();
+export function cloudCap(flow, density, back = false) {
+  const tick = Math.floor(flow * 24), coverage = Math.round(64 * Math.min(1, Math.max(0, density)));
+  const key = (tick * 65 + coverage) * 2 + Number(back);
+  if (caps.has(key)) return caps.get(key);
+  const marker = -8 - tick - .125 - .75 * coverage / 64;
+  const mesh = capTemplate.slice();
+  for (let i = 3; i < mesh.length; i += 6) {
+    mesh[i] = marker;
+    if (back) mesh[i - 1] = -mesh[i - 1];
+  }
+  // Immutable cap frames can be shared by the two eyes and retained by the replay.
+  if (caps.size >= 128) caps.delete(caps.keys().next().value);
+  caps.set(key, mesh);
+  return mesh;
+}
+
+// Software counterpart of the two lens fragments. The rasterizer supplies the
+// same interpolated local coordinates and performs its regular scene depth test.
+export function cloudPixel(t, strength, x, y, pixelX, pixelY, out) {
+  x *= 2; y *= 2;
+  const bend = Math.sin(x * 3.1 + y * 1.8 + t * .63);
+  const roll = Math.sin(y * 4.9 - x * 1.7 - t * .9 + 2.2 * bend);
+  const ripple = Math.sin(x * 8.2 + y * 6.3 + t * .8 + 2.7 * roll);
+  const fine = Math.sin(y * 17 - x * 13 - t * 1.2 + 2 * ripple);
+  const billow = .5 + .24 * bend + .16 * roll + .075 * ripple + .025 * fine;
+  const edge = Math.max(0, Math.min(1, (Math.sqrt(x*x + y*y) + .35 * (.5 - billow) - .20) / .74));
+  const rim = 1 - edge * edge * (3 - 2 * edge);
+  const alpha = (1 - Math.exp(-strength * rim * (.25 + 2.7 * billow))) * .88;
+  const hash = pixelX * .06711056 + pixelY * .00583715, grain = 52.9829189 * (hash - Math.floor(hash));
+  const light = .13 + .4 * billow + .08 * y + .035 * ripple;
+  out[0] = light * .90; out[1] = light * .98; out[2] = light * 1.07 + .02;
+  out[3] = Math.floor(alpha * 16 + grain - Math.floor(grain)) / 16;
+  return out;
+}
+
+// The same small fragment material on WebGPU and WebGL. Its bands warp one another
+// and advect at different rates. The native pixel grid dithers optical coverage.
+export function cloudShader(wgsl) {
+  const vec2 = wgsl ? 'vec2f' : 'vec2', vec4 = wgsl ? 'vec4f' : 'vec4', f = wgsl ? 'let' : 'float';
+  const decl = wgsl ? 'fn cloudPixel(mark: f32, p: vec2f, pixel: vec2f) -> vec4f'
+    : 'vec4 cloudPixel(float mark, vec2 p, vec2 pixel)';
+  return `${decl} {
+    ${f} code = -mark - 8.;
+    ${f} t = floor(code) / 24.;
+    ${f} strength = clamp((fract(code) - .125) / .75, 0., 1.);
+    ${f} x = p.x * 2.;
+    ${f} y = p.y * 2.;
+    ${f} bend = sin(x * 3.1 + y * 1.8 + t * .63);
+    ${f} roll = sin(y * 4.9 - x * 1.7 - t * .9 + 2.2 * bend);
+    ${f} ripple = sin(x * 8.2 + y * 6.3 + t * .8 + 2.7 * roll);
+    ${f} fine = sin(y * 17. - x * 13. - t * 1.2 + 2. * ripple);
+    ${f} billow = .5 + .24 * bend + .16 * roll + .075 * ripple + .025 * fine;
+    ${f} rim = 1. - smoothstep(.20, .94, length(${vec2}(x,y)) + .35 * (.5 - billow));
+    ${f} alpha = (1. - exp(-strength * rim * (.25 + 2.7 * billow))) * .88;
+    ${f} grain = fract(52.9829189 * fract(dot(floor(pixel), ${vec2}(.06711056, .00583715))));
+    ${f} light = .13 + .4 * billow + .08 * y + .035 * ripple;
+    return ${vec4}(light * .90, light * .98, light * 1.07 + .02, floor(alpha * 16. + grain) / 16.);
+  }`;
+}

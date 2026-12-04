@@ -17,6 +17,7 @@ try {
   for (const flags of ['', '&console=ff1']) {
     const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
     page.setDefaultTimeout(8000);
+    await page.addInitScript(() => localStorage.setItem('rax-stats', '1'));
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + flags);
@@ -31,6 +32,16 @@ try {
     });
     await page.waitForFunction(() => window.raxDebug?.().alive);
     await shows('radio');
+    await page.waitForTimeout(450);
+    const placement = await page.evaluate(() => {
+      const hud = document.querySelector('#game').raxStats;
+      return {glass: hud.wornWrist.glass, grid: hud.grid, profile: hud.hudRegions.filter(r => ['handle', 'portrait'].includes(r.id))};
+    });
+    assert(placement.profile.length);
+    assert(placement.glass.w > placement.grid.width * .12);
+    assert(placement.glass.x + placement.glass.w / 2 < placement.grid.width * .36);
+    for (const r of placement.profile) assert(placement.glass.y + placement.glass.h < r.y, 'watch sits above the identity HUD ' + JSON.stringify(placement));
+    if (process.env.RAX_RADIO_WRIST_CAPTURE && !flags) await page.screenshot({path: process.env.RAX_RADIO_WRIST_CAPTURE});
     const faceStamp = () => page.evaluate(() => document.querySelector('#game').raxStats.wornWrist?.updated);
     const beforeClock = await faceStamp();
     await page.clock.setFixedTime(new Date(Date.now() + 60000));

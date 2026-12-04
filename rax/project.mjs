@@ -1,5 +1,6 @@
 // Project/clamp at the camera near plane, then write directly into Oskiewar's
 // reusable scene buffer. Every face and letter participates in the depth test.
+import { projectRadio } from './radio-field.mjs';
 import { bend, sight, hidden, depthRange, lensWide, widest, ballOf, NEAR, FAR, SPLIT, SHARE } from './planet.mjs';
 import { skinOf, SKIN_FLOATS } from './skin.mjs';
 // 📺 Screens: models whose pixels are a picture shown, not a thing lit. The
@@ -171,7 +172,7 @@ export class Projector {
     this.halvings = 3;
     if (!gpu) this.nearest = 0; // The software post pass reconstructs distance from this single depth range.
     this.frame();
-    return { ...look, sx: this.sx, sy: this.sy, wide: this.stretch, lens: this.lens,
+    return { ...look, ...projectRadio(this, look?.radio), sx: this.sx, sy: this.sy, wide: this.stretch, lens: this.lens,
       focus: look?.focus ?? 8, dof: look?.dof ?? 1, range: this.range, aa: 2 };
   }
   replaySky(layers) {

@@ -22,6 +22,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem('rax-stats', '1');
     const buttons = Array.from({ length: 18 }, () => ({ pressed: false, value: 0 }));
     const pad = { id: 'rack-test', index: 0, mapping: 'standard', connected: true, axes: [0, 0, 0, 0], buttons };
     Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
@@ -45,6 +46,14 @@ try {
   const rounds = smg.ammo;
   await page.evaluate(() => setRT(1));
   await page.waitForFunction(() => rax.state().you.holding === 'house-smg-stage');
+  await page.waitForFunction(() => {
+    const r = document.querySelector('#game').raxStats.hudRegions;
+    return ['controls', 'trigger', 'trigger-keys'].every(id => r?.some(b => b.id === id));
+  });
+  const hud = await page.evaluate(() => document.querySelector('#game').raxStats.hudRegions);
+  const hints = hud.find(r => r.id === 'controls');
+  for (const r of hud.filter(r => ['trigger', 'trigger-keys', 'worn-wrist', 'sight-control'].includes(r.id)))
+    assert(hints.x + hints.w <= r.x || r.x + r.w <= hints.x || hints.y + hints.h <= r.y || r.y + r.h <= hints.y, 'quick controls overlap ' + r.id);
   const gun = match.held(player.seat);
   assert.equal(gun?.id, 'house-smg-stage');
   await page.waitForFunction(t => raxDebug().tick > t, match.tick + 12);

@@ -96,6 +96,7 @@ const assets = new Map([
   ...[
     'pair',
     'pair-number',
+    'nade-throw',
     'pair-badge',
     'reticle',
     'pair-desk',
@@ -132,9 +133,10 @@ const assets = new Map([
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'death-reel', 'demo-camera', 'reel-format', 'reel-player',
     'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
-    'kidlisp-wall',
+    'kidlisp-wall', 'roz-wallpaper',
     'screen-lod',
     'ball',
+    'bang-nade',
     'balloons', 'balloon-props', 'stage-flag',
     'weather',
     'air',
@@ -143,6 +145,7 @@ const assets = new Map([
     'flyover', // 🛫 a drone's idle tour // 🔭 the lens on the card // 🌍 the small planet's sums (project.mjs, view.mjs, freecam.mjs)
     'diagnostics-client',
     'stalls',
+    'radio-field',
     'smoke', // 🌫️ a puff as hot air in the wind, and how much shows through it
     'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
     'rounds', // 🔫 rounds in flight, flown on and fired at once

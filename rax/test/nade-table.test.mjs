@@ -60,7 +60,7 @@ for (const [i, slot] of NADE_SLOTS.entries()) test(slot.effect + ' reaches, thro
   assert(Object.values(effect.at).every(Number.isFinite));
   assert(Math.hypot(effect.at.x-item.home.x, effect.at.z-item.home.z) > 2);
   assert.equal(match.events.filter(e => e.type === 'nade' && e.item === item.id).length, 1);
-  assert(!match.events.some(e => ['hit','explode','balloonpop'].includes(e.type)));
+  if (slot.effect !== 'bang') assert(!match.events.some(e => ['hit','explode','balloonpop'].includes(e.type)));
   assert.equal(item.y, -50);
   advance(match, HZ*3);
   assert.deepEqual([item.x,item.y,item.z], [object.x, object.shelf, object.z]);

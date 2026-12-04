@@ -17,6 +17,7 @@
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 
+import { cloudShader } from './smoke.mjs';
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
 
 const WORLD_VERTEX = `#version 300 es
@@ -78,6 +79,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
   m += sky.rgb * .3 * step(.72, 1. - max(dot(-v, face), 0.)); // (a face seen nearly edge on takes the sky)
   return clamp(m, vec3(0.), vec3(1.));
 }
+${cloudShader(false)}
 void main() {
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
   float bevel = 0.;
@@ -93,6 +95,13 @@ void main() {
   vec3 c = vColor;
   float screen = 0.;
   vec2 slope = vec2(dFdx(vTex.z), dFdy(vTex.z)) / vec2(dFdx(vAt.x), dFdy(vAt.y)); // ✨ (taken outside the branches, as the lens's are)
+  if (c.r < -8.) {
+    outColor = cloudPixel(c.r, c.gb, gl_FragCoord.xy);
+    if (outColor.a <= 0.) discard;
+    float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
+    outScreen = vec4(0., hi, 0., (nv - hi) * 255.);
+    return;
+  }
   bool textured = c.b > 7.5;
   if (textured) c.b -= 8.;
   float ring = 0.; // ✏️ (lens-host.mjs: a blue over 3.5, under the texture's 8, is a shape the lens rings)
@@ -162,6 +171,8 @@ uniform float qualityLevel;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec4 screenBounds, glassBounds;
 uniform vec2 radio;
+uniform vec4 radioSource, radioProject;
+uniform vec4 bang;
 uniform float pivot, reach, unit, chroma; // 🎥 the body's distance (0: the eye's own), the smear's most in pixels; 🌈 one of the screen's pixels, and the lens's colour split (lens-host.mjs)
 uniform vec3 slide; // 🎥 the eye's travel this frame: right, up, ahead
 uniform float reading;
@@ -348,17 +359,49 @@ void main() {
     detail = smoothstep(0., 3., min(edge.x, edge.y)) * masked(sharpAt, true);
     within = within && detail > 0.;
   }
-  // 📻 The radio's waves in the world, as through boiling glass (2026-12-03: lens-host.mjs, line for line).
-  vec2 bend = vec2(0.);
+  vec2 radioBend = vec2(0.);
+  float radioStrength = 0.;
   float storm = clamp(radio.x * .8 + radio.y, 0., 1.);
-  if (storm > .02) {
+  if (radioSource.w > 0.) {
     vec2 here = within ? sharpAt : farAt;
-    if (masked(here, within) < .5) {
-      vec2 cell = pos / (unit * 18.);
-      float clock = time * (1.1 + 2.4 * radio.y);
-      float phase = sqrt(nearness(here, within)) * 11.;
-      bend = vec2(sin(cell.y * 1.7 + clock * 2.3 + phase + 1.3 * sin(cell.x * 1.1 - clock)),
-        cos(cell.x * 1.9 - clock * 1.9 + phase + 1.3 * sin(cell.y * 1.3 + clock * .7))) * storm * 2.5 * unit;
+    float near = nearness(here, within);
+    if (near > .00001 && masked(here, within) < .5) {
+      vec2 ray = straight - radioProject.xy;
+      vec3 surface = vec3(ray, 1.) / near;
+      vec3 delta = surface - radioSource.xyz;
+      float dist = length(delta);
+      if (dist < radioSource.w && dist > .001) {
+        float fade = 1. - smoothstep(0., radioSource.w, dist);
+        float phase = dist * 5.8 - radioProject.w * 6.;
+        float travel = fade * (.115 * storm * (.85 * sin(phase) + .15 * radio.y * sin(phase * 2.)) + .078 * radioProject.z * cos(phase * .72));
+        vec3 moved = surface + delta * (travel / dist);
+        vec2 uv = (moved.xy / max(.1, moved.z) - ray) * vec2(sx, -sy) * .5 * wide;
+        vec2 probe = here + uv / (within ? max(fovea,.0001) : 1.);
+        float other = nearness(probe, within);
+        if (other > .00001 && abs(1./other - surface.z) < max(.35, surface.z * .12) && masked(probe, within) < .5) {
+          radioBend = uv / max(farWidth, vec2(.000001));
+          radioStrength = fade * storm;
+        }
+      }
+    }
+  }
+  vec2 bend = radioBend;
+  if (bang.w > 0.) {
+    vec2 here = within ? sharpAt : farAt;
+    float invZ = nearness(here, within);
+    if (invZ > .0001 && masked(here, within) < .5) {
+      vec2 ray = straight - radioProject.xy;
+      vec3 surface = vec3(ray, 1.) / invZ;
+      vec3 delta = surface - bang.xyz;
+      float front = 1. - smoothstep(0., .30 + bang.w * .06, abs(length(delta) - bang.w));
+      vec2 lateral = delta.xy - ray * delta.z;
+      float push = front * (1. - bang.w / 5.) * min(1., 12. * invZ) * 9.;
+      vec2 offset = vec2(lateral.x, -lateral.y) / max(.01, length(lateral)) * push * unit;
+      vec2 probe = here + offset * farWidth / (within ? max(fovea,.0001) : 1.);
+      float other = nearness(probe, within);
+      if (other > .00001 && abs(1./other - surface.z) < max(.35, surface.z * .12) && masked(probe, within) < .5) {
+        bend += offset;
+      }
     }
   }
   vec2 farBent = farAt + bend * farWidth;
@@ -373,7 +416,7 @@ void main() {
   vec2 split = vec2(0.);
   float rim = length(at);
   if (chroma > 0. && qualityLevel < 2. && rim > .55) split = vec2(at.x, -at.y) * chroma * unit * smoothstep(.55, 1.45, rim);
-  if (storm > .02 && qualityLevel < 3.) split += bend * .6 + vec2(1.4 * storm * unit, 0.);
+  if (radioStrength > .02 && qualityLevel < 3.) split += radioBend * .38;
   if (dot(split, split) > .0625) {
     vec2 p = within ? sharpBent : farBent;
     if (masked(p, within) < .5) {
@@ -436,13 +479,13 @@ void main() {
     float thing = step(.2, ringed(within ? sharpAt : farAt, within));
     rgb = mix(rgb, camera * vignette + vec3(.17, .46, .36) * edge * .6 + vec3(.01, .06, .05) * sweep * .6, scan * .55 * (1. - thing));
   }
-  if (max(radio.x, radio.y) > .02 && masked(within ? sharpAt : farAt, within) < .5) {
+  if (radioStrength > .02) {
     vec2 pixel = floor(pos);
     float beat = floor(time * 10.);
     float grain = hash(pixel + vec2(29., 13.) * beat);
     float row = hash(vec2(floor(pixel.y / 2.), beat));
-    float amber = .035 * radio.x * step(.978 - .025 * radio.x, row);
-    float blue = .05 * radio.y * step(.999 - .025 * radio.y, grain);
+    float amber = .035 * radioStrength * radio.x * step(.978 - .025 * radio.x, row);
+    float blue = .05 * radioStrength * radio.y * step(.999 - .025 * radio.y, grain);
     rgb = mix(rgb, vec3(.96, .64, .29), amber);
     rgb = mix(rgb, vec3(.38, .79, .96), blue);
   }
@@ -491,7 +534,7 @@ export class LensScene3DGL {
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -706,6 +749,9 @@ export class LensScene3DGL {
     gl.useProgram(this.lensProgram.made);
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
+    gl.uniform4fv(u.bang, l.bang || [0, 0, 0, 0]);
+    gl.uniform4fv(u.radioSource, l.radioSource || [0, 0, 0, 0]);
+    gl.uniform4fv(u.radioProject, l.radioProject || [0, 0, 0, 0]);
     gl.uniform2f(u.radio, l.radio?.delay || 0, l.radio?.uneven || 0);
     gl.uniform1f(u.pivot, l.pivot || 0); gl.uniform1f(u.reach, l.reach > 0 ? l.reach * this.canvas.width : 1e4); gl.uniform1f(u.unit, (l.unit || 1 / 320) * this.canvas.width);
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);

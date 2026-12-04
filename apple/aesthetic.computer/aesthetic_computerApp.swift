@@ -880,10 +880,19 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     private static var observers: [NSObjectProtocol] = []
     private static var dx = 0.0, dy = 0.0, flushing = false
 
+    // A local playtest opts in to one loopback server at launch.
+    private static let previewPort: Int = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "--rax-preview-port"), i + 1 < args.count,
+              let port = Int(args[i + 1]), (1...65535).contains(port) else { return 0 }
+        return port
+    }()
     static let script = """
         (() => {
           const bridge = window.webkit?.messageHandlers?.acPointerLock;
-          if (!bridge) return;
+          const trusted = ['https://aesthetic.computer', 'https://rax.ac'].includes(location.origin);
+          const preview = \(previewPort) > 0 && location.origin === 'http://127.0.0.1:\(previewPort)';
+          if (!bridge || !(trusted || preview)) return;
           let locked = null;
           Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get: () => locked });
           const change = () => document.dispatchEvent(new Event('pointerlockchange'));
@@ -910,8 +919,10 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         """
 
     static func handle(_ message: WKScriptMessage) {
-        guard message.frameInfo.securityOrigin.protocol == "https",
-              message.frameInfo.securityOrigin.host == "aesthetic.computer",
+        let origin = message.frameInfo.securityOrigin
+        let trusted = origin.protocol == "https" && ["aesthetic.computer", "rax.ac"].contains(origin.host) && [0, 443].contains(origin.port)
+        let preview = previewPort > 0 && origin.protocol == "http" && origin.host == "127.0.0.1" && origin.port == previewPort
+        guard trusted || preview,
               let body = message.body as? [String: Any], let on = body["on"] as? Bool else { return }
         if on, let view = message.webView { lock(view, frame: message.frameInfo) }
         else if !on { release(notifyPage: false) }

@@ -701,10 +701,10 @@ export function wallDistance(origin, dir, max = 1000, objects = [], time = 0, ha
 // no wall stands there, so a round flies on through (match.mjs hands it over).
 // `slab`: the room is a platform (slabOf): no walls stand round it and the
 // only floor is its block, which a round meets on any face.
-export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half = WORLD, open = null, slab = null) {
+export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half = WORLD, open = null, slab = null, extraBoxes = []) {
   let best = null;
   const walls = slab ? [slab] : open?.length ? wallsOf(half).filter((_, k) => !open.includes(SIDES[k])) : wallsOf(half);
-  for (const b of [...walls, ...objectBoxes(objects, time)]) {
+  for (const b of [...walls, ...objectBoxes(objects, time), ...extraBoxes]) {
     let near = -Infinity, far = max, axis = null, sign = 0;
     let miss = false;
     for (const k of ['x', 'y', 'z']) {

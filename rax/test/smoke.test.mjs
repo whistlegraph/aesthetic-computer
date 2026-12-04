@@ -63,3 +63,30 @@ test('the screen is sixteen even steps', () => {
   const all = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) all.push(screenAt(i, j));
   assert.deepEqual(all.sort((a, b) => a - b).map((v) => Math.round(v * 32)), Array.from({ length: 16 }, (_, n) => 2 * n + 1));
 });
+
+test('the shared plume emits in sequence, travels downwind and dissipates on the room clock', async () => {
+  const { smokeCloud } = await import('../smoke.mjs');
+  const fx = { at: {x: 1, y: .2, z: 3}, start: 48, wind: {x: 2, y: 0, z: -1} };
+  const calm = {...fx, wind: null}, life = 4.5;
+  const early = smokeCloud(fx, .12, life), active = smokeCloud(fx, 2, life), still = smokeCloud(calm, 2, life);
+  assert.equal(early.length, 1);
+  assert.equal(active.length, 11);
+  assert.deepEqual(active, smokeCloud(JSON.parse(JSON.stringify(fx)), 2, life));
+  for (let i = 0; i < active.length; i++) {
+    assert.ok(active[i].x > still[i].x && active[i].z < still[i].z);
+    assert.ok(active[i].size > early[0].size);
+  }
+  assert.ok(smokeCloud(fx, life - .001, life).every(p => p.density < .001));
+  assert.deepEqual(smokeCloud(fx, life, life), []);
+});
+
+test('pixel coverage has a soft, porous rim, changes over time and clears at zero density', async () => {
+  const { cloudPixel } = await import('../smoke.mjs');
+  const sample = (t, d, x, y, i) => cloudPixel(t,d,x,y,i,7,new Float32Array(4));
+  const center = sample(0,.85,0,0,1), outer = sample(0,.85,.48,.1,1);
+  assert.ok(center[3] > .5 && outer[3] < .13);
+  assert.equal(sample(0,0,0,0,1)[3], 0);
+  assert.notDeepEqual(sample(1,.85,0,0,1), center);
+  const coverage = new Set(Array.from({length:64}, (_,i) => sample(.5,.75,.12,.04,i)[3]));
+  assert.equal(coverage.size, 2);
+});

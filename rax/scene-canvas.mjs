@@ -2,17 +2,14 @@
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
+import { unlens } from './planet.mjs';
+import { radioTravel } from './radio-field.mjs';
+import { cloudPixel } from './smoke.mjs';
+
 const smoothstep = (a, b, v) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-
-// Deterministic noise for the radio shader's scan lines and blue speckles.
-function radioNoise(x, y, beat) {
-  let value = Math.imul(x, 0x1f1f1f1f) ^ Math.imul(y, 0x45d9f3b) ^ Math.imul(beat, 0x27d4eb2d);
-  value = Math.imul(value ^ (value >>> 16), 0x45d9f3b);
-  return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
-}
 
 // Only one of two adjacent triangles owns pixels exactly on their common edge.
 const topLeft = (x, y, winding) => y === 0 ? x * winding > 0 : y * winding < 0;
@@ -69,14 +66,21 @@ export class CanvasScene {
     };
   }
 
-  present({ clear, flight = 0, lens, overlay }) {
+  present({ clear, flight = 0, lens, worldWaves, overlay }) {
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
     for (let p = 0; p < data.length; p += 4) {
       data[p] = red; data[p + 1] = green; data[p + 2] = blue; data[p + 3] = 255;
     }
+    const waves = worldWaves || lens;
+    const spatial = !!(waves?.radioSource || waves?.bang?.[3]);
+    if (spatial) {
+      if (this.worldNear?.length !== width * height) this.worldNear = new Float32Array(width * height);
+      else this.worldNear.fill(0);
+    }
     this.depth.fill(Infinity);
     const { vertices, uvs, triangleCount } = this.scene;
+    const smokeColor = new Float32Array(4);
     for (let tri = 0; tri < triangleCount; tri++) {
       const a = tri * 18, b = a + 6, c = b + 6;
       const ax = (1 + vertices[a]) * width / 2, ay = (1 - vertices[a + 1]) * height / 2;
@@ -96,7 +100,9 @@ export class CanvasScene {
       const uv = tri * 12, textured = vertices[a + 5] > 7.5;
       const picture = textured && this.pictures[Math.round(uvs[uv + 3])];
       const opacityMark = vertices[a + 3] > 1.5 ? Math.floor(vertices[a + 3] * 0.5 + 0.25) : 0;
-      const alpha = opacityMark > 1 ? (opacityMark - 1) / 8 : opacityMark ? 0.42 : 1;
+      const smoke = vertices[a + 3] < -8;
+      const code = -vertices[a + 3] - 8, flow = Math.floor(code) / 24, strength = (code - Math.floor(code) - .125) / .75;
+      const materialAlpha = opacityMark > 1 ? (opacityMark - 1) / 8 : opacityMark ? 0.42 : 1;
       const screenMark = vertices[a + 4] > 3.5 ? 4 : 0;
       for (let y = y0; y <= y1; y++) {
         const dy = y + 0.5 - cy, dx = x0 + 0.5 - cx;
@@ -110,6 +116,13 @@ export class CanvasScene {
           let r = (u * vertices[a + 3] + v * vertices[b + 3] + w * vertices[c + 3] - 2 * opacityMark) * 255;
           let g = (u * vertices[a + 4] + v * vertices[b + 4] + w * vertices[c + 4] - screenMark) * 255;
           let bl = (u * vertices[a + 5] + v * vertices[b + 5] + w * vertices[c + 5] - (textured ? 8 : 0)) * 255;
+          let alpha = materialAlpha;
+          if (smoke) {
+            cloudPixel(flow, strength, g / 255, bl / 255, x, y, smokeColor);
+            alpha = smokeColor[3];
+            if (!alpha) continue;
+            r = smokeColor[0] * 255; g = smokeColor[1] * 255; bl = smokeColor[2] * 255;
+          }
           if (picture) {
             const invZ = u * uvs[uv + 2] + v * uvs[uv + 6] + w * uvs[uv + 10];
             let s = (u * uvs[uv] + v * uvs[uv + 4] + w * uvs[uv + 8]) / invZ;
@@ -122,6 +135,8 @@ export class CanvasScene {
             r *= picture.pixels[texel] / 255; g *= picture.pixels[texel + 1] / 255; bl *= picture.pixels[texel + 2] / 255;
           }
           this.depth[index] = z;
+          if (spatial) this.worldNear[index] = z < -.5 || screenMark ? 0
+            : u * uvs[uv + 2] + v * uvs[uv + 6] + w * uvs[uv + 10];
           const p = index * 4;
           data[p] += (r - data[p]) * alpha;
           data[p + 1] += (g - data[p + 1]) * alpha;
@@ -129,10 +144,60 @@ export class CanvasScene {
         }
       }
     }
+    if (spatial) this.warpWorld(waves);
     if (lens) this.gradeReplay(lens, clear);
     if (lens?.flight > 0 || flight > 0) this.drawFlight(lens?.flight || flight, lens?.time);
     overlay?.(this.image);
     this.context.putImageData(this.image, 0, 0);
+  }
+
+  // The winning triangle supplies reciprocal optical depth. Sample only another
+  // pixel on that surface so a wave behind the watch or a wall cannot pull it along.
+  warpWorld(waves) {
+    const {width, height, data} = this.image;
+    const {radioSource, radioProject = [0,0,0,0], bang, sx, sy, lens = 0} = waves;
+    if (this.wavePicture?.length !== data.length) this.wavePicture = new Uint8ClampedArray(data.length);
+    const src = this.wavePicture;
+    src.set(data);
+    const near = this.worldNear, storm = Math.min(1, .8 * (waves.radio?.delay || 0) + (waves.radio?.uneven || 0));
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (near[i] <= .00001) continue;
+      const z = 1 / near[i];
+      if ((!radioSource || Math.abs(z - radioSource[2]) > radioSource[3]) && !bang?.[3]) continue;
+      const qx = (2 * (x + .5) / width - 1) / sx - radioProject[0];
+      const qy = (1 - 2 * (y + .5) / height) / sy - radioProject[1];
+      const r = Math.hypot(qx,qy), k = lens && r ? unlens(r, lens) / r : 1;
+      const rayX = qx * k, rayY = qy * k;
+      let offsetX = 0, offsetY = 0;
+      if (radioSource) {
+        const dx = rayX * z - radioSource[0], dy = rayY * z - radioSource[1], dz = z - radioSource[2];
+        const dist = Math.hypot(dx,dy,dz);
+        if (dist < radioSource[3] && dist > .001) {
+          const travel = radioTravel(dist, storm, radioProject[2], radioProject[3], waves.radio?.uneven || 0) / dist;
+          const invZ = 1 / Math.max(.1,z + dz * travel);
+          const nx = (rayX * z + dx * travel) * invZ, ny = (rayY * z + dy * travel) * invZ;
+          const bend = lens ? 1 + (2 / (1 + Math.sqrt(1 + nx*nx + ny*ny)) - 1) * lens : 1;
+          offsetX += (nx * bend - qx) * sx * width * .5;
+          offsetY -= (ny * bend - qy) * sy * height * .5;
+        }
+      }
+      if (bang?.[3]) {
+        const dx = rayX * z - bang[0], dy = rayY * z - bang[1], dz = z - bang[2];
+        const front = 1 - smoothstep(0, .30 + bang[3] * .06, Math.abs(Math.hypot(dx, dy, dz) - bang[3]));
+        const lx = dx - rayX * dz, ly = dy - rayY * dz;
+        const push = front * (1 - bang[3] / 5) * Math.min(1, 12 / z) * 9
+          * (waves.unit || 1 / 320) * width / Math.max(.01, Math.hypot(lx, ly));
+        offsetX += lx * push;
+        offsetY -= ly * push;
+      }
+      const nextX = Math.round(x + offsetX), nextY = Math.round(y + offsetY);
+      if ((nextX === x && nextY === y) || nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;
+      const j = nextY * width + nextX;
+      if (near[j] <= .00001 || Math.abs(1 / near[j] - z) >= Math.max(.35,z * .12)) continue;
+      const to = i * 4, from = j * 4;
+      data[to] = src[from]; data[to+1] = src[from+1]; data[to+2] = src[from+2];
+    }
   }
 
   // Software counterpart of the live lens for the wrist, ZIP and Oven.
@@ -154,13 +219,7 @@ export class CanvasScene {
     const dx = Math.round((lens.blur?.[0] || 0) * width / 2);
     const dy = Math.round((lens.blur?.[1] || 0) * height / 2);
     const hazeR = sky[0] * 255, hazeG = sky[1] * 255, hazeB = sky[2] * 255;
-    const delay = lens.radio?.delay || 0, uneven = lens.radio?.uneven || 0;
-    const beat = Math.floor((lens.time || 0) * 10);
-    // Keep radio noise on the preview's pixel grid when Oven renders in HD.
-    const radioScale = Math.max(1, Math.min(width, height) / 144);
     for (let y = 0; y < height; y++) {
-      const radioY = Math.floor(y / radioScale);
-      const amber = delay > .02 && radioNoise(0, radioY >> 1, beat) >= .94 - .06 * delay ? .23 * delay : 0;
       for (let x = 0; x < width; x++) {
         const i = y * width + x, p = i * 4, depth = this.depth[i];
         const near = depth < 1 - 3 / 0x400000 ? Math.max(0, (a - depth) / b) : 0;
@@ -182,13 +241,6 @@ export class CanvasScene {
           r = (8.925 + (.12*luma + .88*r) * (.96 + .08*warm) * .965) * rim;
           g = (8.925 + (.12*luma + .88*g) * (.99 + .01*warm) * .965) * rim;
           blue = (8.925 + (.12*luma + .88*blue) * (1.05 - .1*warm) * .965) * rim;
-        }
-        if (amber) {
-          r += (245 - r) * amber; g += (163 - g) * amber; blue += (74 - blue) * amber;
-        }
-        if (uneven > .02 && radioNoise(Math.floor(x / radioScale), radioY, beat) >= .997 - .09 * uneven) {
-          const noise = .37 * uneven;
-          r += (97 - r) * noise; g += (201 - g) * noise; blue += (245 - blue) * noise;
         }
         data[p] = r; data[p+1] = g; data[p+2] = blue;
       }

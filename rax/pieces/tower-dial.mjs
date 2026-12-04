@@ -15,21 +15,54 @@ const keyAt = (list, x, y) => list.find((k) => x >= k.x && x < k.x + k.w && y >=
 let over = null, down = null;
 function boot() { over = down = null; }
 
-function paint({ wipe, ink, write, text, screen, radio }) {
-  wipe(16, 20, 30);
-  const on = radio.current();
-  // The readout follows the receiver while it tunes.
-  ink(8, 10, 16).box(3, 3, screen.width - 6, 11);
-  const status = radio.status();
-  ink(status === 'off' ? [120, 130, 150] : status === 'tuning' || status === 'retrying' ? [255, 159, 67] : [129, 217, 228])
-    .write(status, { x: 6, y: 5 });
+// The analyzer supplies peak/trough pairs. Combine every source column covered
+// by a screen pixel, including brief peaks that would disappear when sampled once.
+function drawWave(ink, samples, x, y, width, color) {
+  const bins = samples.length >> 1;
+  let lastTop = y, lastBottom = y;
+  const pen = ink(color);
+  for (let col = 0; col < width; col++) {
+    const first = Math.floor(col * bins / width);
+    const end = Math.min(bins, Math.max(first + 1, Math.floor((col + 1) * bins / width)));
+    let high = samples[first * 2], low = samples[first * 2 + 1];
+    for (let b = first + 1; b < end; b++) {
+      high = Math.max(high, samples[b * 2]);
+      low = Math.min(low, samples[b * 2 + 1]);
+    }
+    const top = y - Math.round(high * 5), bottom = y - Math.round(low * 5);
+    // Join disjoint neighbours so low notes still read as one line.
+    const from = col ? Math.min(top, lastBottom) : top;
+    const to = col ? Math.max(bottom, lastTop) : bottom;
+    pen.box(x + col, from, 1, to - from + 1);
+    lastTop = top;
+    lastBottom = bottom;
+  }
+}
+const stationInk = { ac: '#ff7dc2', kpbj: '#5cede5', r8dio: '#ffbb65', off: '#b4a5c8' };
+function paint({ wipe, ink, text, screen, radio }) {
+  wipe('#170e2a');
+  radio.wallpaper?.(screen);
+  const on = radio.current(), status = radio.status(), samples = radio.waveform?.();
+  const scopeWidth = screen.width - 8, center = 8;
+  ink('#130c21', 226).box(2, 1, screen.width - 4, 14);
+  if (on && samples?.length >= 2) {
+    ink('#4c385d').box(4, center, scopeWidth, 1);
+    drawWave(ink, samples, 4, center, scopeWidth, stationInk[on.id] || '#5cede5');
+  } else {
+    ink(on ? '#ffcf7b' : '#c2aeca').write(status, { x: 5, y: 4 });
+  }
   for (const k of keys(radio)) {
-    const lit = k.id === 'off' ? !on : on?.id === k.id, pressed = down?.id === k.id && over?.id === k.id;
-    ink(pressed ? [255, 224, 102] : lit ? [255, 212, 133] : over?.id === k.id ? [70, 84, 116] : [44, 52, 74])
-      .box(k.x, k.y + (pressed ? 1 : 0), k.w, k.h - 1);
-    if (!pressed) ink(8, 10, 16).box(k.x, k.y + k.h - 1, k.w, 1);
-    ink(pressed || lit ? [16, 20, 30] : [220, 226, 240])
-      .write(k.label, { x: k.x + Math.floor((k.w - text.width(k.label)) / 2), y: k.y + 3 + (pressed ? 1 : 0) });
+    const selected = k.id === (on?.id || 'off'), hover = over?.id === k.id, pressed = hover && down?.id === k.id;
+    const color = stationInk[k.id] || '#5cede5';
+    const top = k.y + Number(pressed);
+    ink(pressed ? '#fff4cc' : selected ? color : hover ? '#654770' : '#362541', selected || hover ? 255 : 178)
+      .box(k.x, top, k.w, k.h - 1);
+    ink(color).box(k.x, top, 2, k.h - 1);
+    if (selected) {
+      ink('#281630').box(k.x + 4, top + 4, 1, 5).box(k.x + 5, top + 5, 1, 3).box(k.x + 6, top + 6, 1, 1);
+    }
+    ink(pressed || selected ? '#201224' : '#fff1ff')
+      .write(k.label, { x: k.x + Math.floor((k.w - text.width(k.label)) / 2), y: top + 3 });
   }
 }
 

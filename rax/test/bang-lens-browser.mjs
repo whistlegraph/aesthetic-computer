@@ -1,0 +1,63 @@
+// node rax/test/bang-lens-browser.mjs
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
+import { createRaxServer } from '../server.mjs';
+const app = createRaxServer({guests:true});
+await app.ready;
+app.server.listen(0,'127.0.0.1');
+await once(app.server,'listening');
+const browser = await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu']});
+try {
+  for (const backend of ['Canvas','WebGPU','WebGL']) {
+    const page = await browser.newPage();
+    await page.route('**/lens-test', route=>route.fulfill({contentType:'text/html',body:'<canvas></canvas>'}));
+    await page.goto('http://127.0.0.1:'+app.server.address().port+'/lens-test');
+    await page.evaluate(async backend=>{
+      const canvas = document.querySelector('canvas');
+      const host = backend === 'Canvas' ? new (await import('./scene-canvas.mjs')).CanvasScene(canvas, {maxTriangles: 256})
+        : await (backend === 'WebGPU' ? (await import('./lens-host.mjs')).LensScene3D : (await import('./lens-host-gl.mjs')).LensScene3DGL).create(canvas);
+      host.resize(128,96);
+      window.picture = ({bang, depth})=>{
+        host.beginFrame();
+        const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
+        tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
+        for(let x=4;x<128;x+=8) {
+          tri([x,0],[x+3,0],[x,96]); tri([x,96],[x+3,0],[x+3,96]);
+        }
+        for(let i=2;i<host.scene.triangleCount*12;i+=4) {
+          host.scene.uvs[i] = depth > 0 ? 1/depth : 0;
+          host.scene.uvs[i+1] = -1;
+        }
+        const lens = {sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang};
+        host.present({clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
+        return host.canvas.toDataURL();
+      };
+    },backend);
+    const frame = async (bang,depth) => PNG.sync.read(Buffer.from((await page.evaluate(input=>window.picture(input),{bang,depth})).split(',')[1],'base64'));
+    for (const centerX of [0,1.15]) {
+      const centerZ = 6, worldRadius = 2.5;
+      for (const surfaceDepth of [0,2,6,15]) {
+        const still = await frame([0,0,0,0],surfaceDepth);
+        const pulse = await frame([centerX,0,centerZ,worldRadius],surfaceDepth);
+        let shell = 0, elsewhere = 0;
+        for(let y=0;y<96;y++) for(let x=0;x<128;x++) {
+          const i=4*(128*y+x);
+          if (Math.abs(still.data[i]-pulse.data[i]) < 15) continue;
+          const fx = ((x+.5)/64-1)*surfaceDepth - centerX, fy = (1-(y+.5)/48)*surfaceDepth;
+          const distance = Math.hypot(fx,fy,surfaceDepth-centerZ);
+          if (Math.abs(distance-worldRadius)<.66) shell++;
+          else elsewhere++;
+        }
+        if (surfaceDepth===6) assert(shell>22 && elsewhere<12,backend+' intersecting surface '+shell+'/'+elsewhere);
+        else assert.equal(shell+elsewhere,0,backend+' foreground/sky/distant surface at '+surfaceDepth);
+      }
+    }
+    console.log(backend+' warped only surfaces intersecting the 3D wave at centred and offset views.');
+    await page.close();
+  }
+} finally {
+  await browser.close();
+  await app.close();
+}

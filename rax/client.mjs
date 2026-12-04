@@ -1,3 +1,4 @@
+import { nadePower, nadeArc } from './nade-throw.mjs';
 import { tableNade } from './stage-furniture.mjs';
 import { BASEMENT, DEPTH, cellarFixtures } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
@@ -20,6 +21,7 @@ import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorSte
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
+import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame, sampleBalloons } from './net.mjs';
@@ -48,7 +50,7 @@ import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull, fro
 import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, bikeButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
-import { Sfx, SpatialTones, wristStations } from './sfx.mjs';
+import { Sfx, SpatialTones, wristStations, radioPreview } from './sfx.mjs';
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
@@ -266,14 +268,16 @@ const carPad = panels.mount({
   },
 });
 // The rooftop dial follows the world's saved station.
-let towerChannel = wristStations[0];
+let towerChannel = wristStations[0], towerSamples = null;
 const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
   ...TOWER_DIAL, deep: .018,
   host: {
     radio: {
+      wallpaper: paintRozWallpaper,
       stations: () => wristStations,
       current: () => towerChannel,
+      waveform: () => towerSamples,
       status: () => {
         if (!towerChannel) return 'off';
         const on = sfx.radios?.get('tower');
@@ -2156,6 +2160,7 @@ if (query.has('debug'))
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled,
+    nadeDrawing: nadeGrip?.since != null,
     lockCursor: lockOn?.cursor || null,
     dock: dock ? { id: dock.id, pixel: screenInstances.get(room + '/' + dock.id.slice(7))?.program?.pixels?.slice(0, 3), t: dock.t, way: dock.way, cursor: dock.cursor, to: dock.to, hot: panels.hot ? { id: panels.hot.panel.id, x: panels.hot.x, y: panels.hot.y } : null } : null,
     fov: (dock?.eye.zoom || 1) * focusZoom,
@@ -3679,7 +3684,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const first = !touch.active;
   // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
   if (!wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || touch.pinch || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
-    touch.active = true; gunFinger = e.pointerId; mouseFiring = heldKind() === 'shoot'; useQueued = true;
+    touch.active = true; gunFinger = e.pointerId; mouseFiring = holding(); useQueued = true;
     if (first) void capture();
     return;
   }
@@ -3770,6 +3775,7 @@ canvas.addEventListener('pointercancel', (e) => {
 });
 canvas.addEventListener('lostpointercapture', e => { if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  nadeGrip = null;
   sightDrag = null; sightClick = false; lastSightTap = null;
   endReelPointer('ui:cancel-interactions');
   headsetTap = null;
@@ -4032,7 +4038,7 @@ document.addEventListener('keydown', (e) => {
   if (enter) {
     e.preventDefault();
     if (e.repeat) return;
-    if (!typing() && !radial.open && !chalkMode && !dock && !wristControls() && heldKind() === 'shoot') {
+    if (!typing() && !radial.open && !chalkMode && !dock && !wristControls() && (heldKind() === 'shoot' || tableNade(snapshot?.items?.find(it => it.holder === seat)))) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || !player?.alive) return;
       keys.add(e.code);
       firingKeys.add(e.code);
@@ -4481,6 +4487,7 @@ function safetyClick(now) {
   safetyAt = now;
   sfx.safetyClick();
 }
+let nadeGrip = null;
 let rtArmed = true, rtFiredAt = -Infinity, rtCurve = [];
 let shotFlashes = [], ownShotAt = -Infinity; // 💥 the shots of the last moments, to be seen at the screen's edges: { at, own, x, y, z, scatter, auto }
 // 🎚️ How the trigger was pulled for the shot now going, where a trigger has a travel (2026-11-29, @jeffrey: "can the pressure curve of the shooting of the guns affect the envelope / adsr of the shot … lovely dynamics on shots from all the guns"). `speed`: 1 for a snatch (the pressure up from nothing in a couple of frames), 0 for a squeeze of a third of a second or more; held down, as an SMG's is, it is how hard it is held. `press`: how far past its break the trigger is. Null where there is no travel (a click, a key): the shot is then as it is made.
@@ -4545,7 +4552,7 @@ async function saveReelTape(tape) {
 // 💬 RAX RADIO's DJ lines, as subtitles (server.mjs listenToCaptions): followed only while that station is heard, from the tower or the wrist, each line shown from when the audio it came beside plays.
 let captionSource = null, captionCues = [];
 function tendCaptions() {
-  const heard = ['tower', 'wrist'].some((k) => { const r = sfx.radios?.get(k); return r?.playing && r.channel === wristStations[0]; });
+  const heard = radioPreview(sfx.radios, radioChannel, towerChannel)?.channel === wristStations[0];
   if (heard && !captionSource) {
     captionSource = new EventSource(new URL('./radio-captions/rax-radio', import.meta.url));
     captionSource.onmessage = (e) => {
@@ -4563,7 +4570,7 @@ function tendCaptions() {
 // 📻 What the heard station is playing (server.mjs radioNow), asked every six seconds while one is heard; shown for a while when the station or its title changes (view.mjs nowPlaying).
 let nowPlaying = null, nowAskedAt = 0, nowFor = null; // { station, label, title, artist, at }
 function tendNowPlaying() {
-  const heard = ['wrist', 'tower'].map((k) => sfx.radios?.get(k)).find((r) => r?.playing && r.channel);
+  const heard = radioPreview(sfx.radios, radioChannel, towerChannel);
   const station = heard?.channel || null;
   if (!station) { nowFor = null; return; }
   const key = station.id === 'ac' ? 'rax-radio' : station.id;
@@ -4640,11 +4647,16 @@ function wristMenuNow() {
         selected: rate === simulationRate, x0, x1: x0 + 0.89, y1, y0: y1 - 0.43 });
     }
   }
-  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus, radioStatus: tab === 'radio' ? ((!radioChannel ? 'off' :
-    sfx.radios?.get('wrist')?.playing ? radioChannel.label :
-    sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning') + ' ' + wristVolume + '%') : '',
-    radioNow: tab === 'radio' && nowPlaying && nowFor === nowPlaying.station ? { title: nowPlaying.title, artist: nowPlaying.artist } : null,
-    caption: tab === 'radio' ? subtitleNow() : null }); // (💬 the DJ's words too: "radio metadata and captions can be on radio tab") // (📻 what it plays, on the wrist: 2026-12-03, @jeffrey: "can our radio ticker be on the wrist instead of main screen?")
+  const preview = tab === 'radio' ? radioPreview(sfx.radios, radioChannel, towerChannel) : null;
+  const fromTower = preview && !radioChannel;
+  const station = preview?.channel.id === 'ac' ? 'rax-radio' : preview?.channel.id;
+  const status = preview ? (fromTower ? 'tower ' : '') + preview.channel.label : !radioChannel ? 'off' : !wristVolume ? radioChannel.label
+    : sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning';
+  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus,
+    radioStatus: tab === 'radio' ? status + (fromTower ? '' : ' ' + wristVolume + '%') : '',
+    radioWave: sfx.radioWave(preview, performance.now(), deckOut() && !ff1Player ? 20 : 10),
+    radioNow: preview && nowPlaying?.station === station ? nowPlaying : null,
+    caption: preview?.channel === wristStations[0] ? subtitleNow() : null });
   wristPointer(wristMenuPiece, 'move', deckOut() ? wristCursor : null);
   return wristMenuPiece;
 }
@@ -5357,7 +5369,7 @@ function step(now, xr) {
   gamepad = controller.sample(down || xr || !sheetOpen ? [] : pads, padFocused);
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
-    screen: !!(focusObject?.panel || focusObject?.screen), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw',
+    screen: !!(focusObject?.panel || focusObject?.screen), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike,
     nearBike: seat >= 0 && player && !!nearbyBike(player), canTake: !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
@@ -5691,6 +5703,23 @@ function step(now, xr) {
   if (gamepad.use && !screenHasControls && seat >= 0 && !typing() && !radial.open && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
   // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS). The trigger is down from its break until it is back under its reset, the same two points as a single shot's (2026-11-29: it also went on from 0.5, the browser's "pressed"); the key only if its press was a use and not a lock.
+  const nade = seat >= 0 && player?.alive && snapshot?.items?.find(it => it.holder === seat && tableNade(it));
+  if (!nade || screenHasControls || typing() || radial.open || chalkMode || down || dropQueued || !sheetOpen) nadeGrip = null;
+  else {
+    const pulling = !!(firingKeys.size || mouseFiring || rt > TRIGGER_BREAK);
+    const released = !firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET;
+    if (nadeGrip?.id !== nade.id) nadeGrip = {id:nade.id, armed:released, since:null, released:false};
+    if (released) {
+      if (nadeGrip.since !== null) nadeGrip.released = true;
+      nadeGrip.since = null;
+      nadeGrip.armed = true;
+    } else if (pulling && nadeGrip.armed && nadeGrip.since === null && !nadeGrip.released) {
+      nadeGrip.since = now;
+      nadeGrip.armed = false;
+    }
+  }
+  const pullingNade = nadeGrip?.since != null;
+  const drawPower = pullingNade ? nadePower(now - nadeGrip.since) : 0;
   const continuingFire = gunHeld && !emptyGun && !safety && !safetyHeld && !screenHasControls && heldAuto() &&
     !typing() && !radial.open && !chalkMode && !dock && (firingKeys.size || mouseFiring || (controller.id && rtState.down));
   if (safety) {
@@ -6025,7 +6054,11 @@ function step(now, xr) {
       const aim = error => Math.sign(error) * Math.min(Math.abs(error), 150 * Math.min(elapsed, 0.1));
       yaw = (yaw + aim(turn.yaw) + 360) % 360;
       pitch = clamp(pitch + aim(turn.pitch), -85, 85);
-      if (Math.max(Math.abs(turn.yaw), Math.abs(turn.pitch)) < 1) { useQueued = true; tapShot = null; }
+      if (Math.max(Math.abs(turn.yaw), Math.abs(turn.pitch)) < 1) {
+        if (nade && nadeGrip) nadeGrip.released = true;
+        else useQueued = true;
+        tapShot = null;
+      }
     }
   }
   let tapped = tapWalkStep(now, elapsed, manualMove || !playing);
@@ -6084,7 +6117,9 @@ function step(now, xr) {
       ) * aimPace,
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || player?.onGround === false)) ? 1 : 0,
-      use: (useQueued || !!continuingFire) && !safety && !screenHasControls,
+      use: (nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety && !screenHasControls,
+      ...(pullingNade ? {nadePull:true} : {}),
+      ...(nadeGrip?.released ? {nadeThrow:true} : {}),
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
       ...((useQueued || continuingFire) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
       drop: dropQueued,
@@ -6116,6 +6151,7 @@ function step(now, xr) {
       flatJumpHeld = up || lift > 0.6;
       Object.assign(c, { yaw, pitch, fwd: Math.abs(along), right: 0, buttons: c.buttons || jump ? 1 : 0, duck: down || lift < -0.6 });
     }
+    if (nadeGrip) nadeGrip.released = false;
     jumpQueued = useQueued = dropQueued = bikeQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (c.use && sightTarget && !c.lock) c.sight = sightTarget;
@@ -6456,6 +6492,8 @@ function step(now, xr) {
   // 🖼️ The car's pad rides with the car; every panel's piece steps and paints.
   carPad.hidden = !hasCar() || !!scheme()?.ledges;
   towerDialPanel.hidden = room !== STAGE || !!scheme()?.ledges;
+  // The dial, cone and antenna draw the same signed receiver samples this frame.
+  towerSamples = !towerDialPanel.hidden && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   // 🧩 The yard's pieces stand on the plaza only, and are asked for when it is first seen: by a body standing there or by a drone over it.
   const yardDistance = sky ? Math.hypot(sky.dx - (displayed || freecam).x, sky.dy - (displayed || freecam).y, sky.dz - (displayed || freecam).z) / focusZoom : Infinity;
   if (sky) void mountYard();
@@ -6640,7 +6678,9 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: room === STAGE ? sfx.towerWave() : null, speakerPressure: sfx.towerPressure || 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
+    nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.

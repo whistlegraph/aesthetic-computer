@@ -230,6 +230,12 @@ export const wristStations = [
   { id: 'r8dio', label: 'r8Dio', url: new URL('./radio-sync/r8dio', import.meta.url).href },
 ];
 
+// A wrist tuning to its own station never borrows the nearby tower's picture.
+export function radioPreview(radios, selected, tower) {
+  const radio = radios?.get(selected ? 'wrist' : 'tower');
+  return radio?.playing && radio.volume > 0 && radio.channel === (selected || tower) ? radio : null;
+}
+
 // Convert a speaker deadline to the audio context's render timeline. Keep
 // adjacent blocks touching while gently correcting small clock differences.
 export function radioTiming(audio, utc, clock, next, duration, limiterFrames, now = performance.now()) {
@@ -745,6 +751,50 @@ export class Sfx {
     }
     return out;
   }
+  // Read the selected receiver after its volume control, before HRTF folds it to mono.
+  radioWave(radio, now, hz) {
+    if (!radio?.playing || !radio.volume || !this.ready) return null;
+    let scope = radio.scope;
+    if (!scope) {
+      const splitter = this.audio.createChannelSplitter(2);
+      radio.level.connect(splitter);
+      const meters = [0, 1].map(channel => {
+        const meter = this.audio.createAnalyser();
+        meter.fftSize = 512;
+        splitter.connect(meter, channel);
+        return meter;
+      });
+      scope = radio.scope = { splitter, meters, samples: meters.map(m => new Float32Array(m.fftSize)),
+        channels: meters.map(() => new Int8Array(96)), at: -Infinity, revision: 0, audible: false };
+    }
+    if (now - scope.at < 1000 / hz) return scope.audible ? scope : null;
+    scope.at = now;
+    scope.meters.forEach((m, i) => m.getFloatTimeDomainData(scope.samples[i]));
+    const [left, right] = scope.samples, span = left.length / 2;
+    // Trigger both channels together, using the stronger channel as the reference.
+    const peaks = scope.samples.map(s => s.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0));
+    const reference = peaks[0] >= peaks[1] ? left : right;
+    let start = 0;
+    for (let i = 1; i < span; i++) if (reference[i - 1] < 0 && reference[i] >= 0) { start = i; break; }
+    scope.peak = Math.max(...peaks, (scope.peak || 0) * .96);
+    const gain = 15 / Math.max(.15, scope.peak);
+    let changed = false, audible = false;
+    for (let ear = 0; ear < 2; ear++) {
+      const samples = scope.samples[ear], trace = scope.channels[ear], cols = trace.length / 2;
+      for (let col = 0; col < cols; col++) {
+        const end = start + Math.floor((col + 1) * span / cols);
+        let j = start + Math.floor(col * span / cols), lo = samples[j], hi = lo;
+        while (++j < end) { lo = Math.min(lo, samples[j]); hi = Math.max(hi, samples[j]); }
+        lo = Math.round(lo * gain); hi = Math.round(hi * gain);
+        if (lo || hi) audible = true;
+        if (trace[col * 2] !== hi || trace[col * 2 + 1] !== lo) changed = true;
+        trace[col * 2] = hi; trace[col * 2 + 1] = lo;
+      }
+    }
+    if (changed) scope.revision++;
+    scope.audible = audible;
+    return audible ? scope : null;
+  }
   stopRadio(speaker = 'wrist') {
     const radio = this.radios?.get(speaker);
     if (!radio) return;
@@ -752,6 +802,8 @@ export class Sfx {
     radio.abort.abort();
     for (const source of radio.sources) { source.stop(); source.disconnect(); }
     radio.meter?.disconnect();
+    radio.scope?.splitter.disconnect();
+    radio.scope?.meters.forEach(meter => meter.disconnect());
     radio.level.disconnect();
     radio.pan.disconnect();
   }
@@ -776,6 +828,8 @@ export class Sfx {
     Object.assign(pan, { channelCount: 1, channelCountMode: 'explicit', panningModel: 'HRTF',
       distanceModel: 'inverse', refDistance: speaker === 'tower' ? 3 : .7, rolloffFactor: 1.25 });
     pan.setPosition(at.x, at.y, at.z);
+    // Duplicate mono broadcasts into L/R while retaining native stereo for the wrist scope.
+    level.channelCount = 2; level.channelCountMode = 'explicit';
     level.gain.value = gain;
     level.connect(pan).connect(this.monitor);
     const radio = { channel, pan, level, volume, abort: new AbortController(), sources: new Set(), playing: false };
