@@ -62,6 +62,12 @@ struct SourceRevision: Identifiable {
     let at: String
 }
 
+struct ACActivity {
+    let kind: String
+    let text: String
+    let when: String
+}
+
 struct SessionSummary: Identifiable {
     let id: String
     let title: String
@@ -102,6 +108,8 @@ final class Session {
     var notices: [String: SessionNotice] = [:]
     var entries: [Entry] = []
     var history: [SessionSummary] = []
+    var acHistory: [ACActivity] = []
+    var acHistoryNotice = ""
     var medium = "piece"
     var model = ""
     var modelChoices: [ModelChoice] = []
@@ -310,10 +318,22 @@ final class Session {
             purchasedDollars = nil
             creditsStatus = "Loading braincells"
             signedIn = true
-            handle = event["handle"] as? String ?? ""
+            let next = event["handle"] as? String ?? ""
+            if next != handle { acHistory = []; acHistoryNotice = "" }
+            handle = next
             accessNotice = handle.isEmpty ? "Claim an AC @handle to use Aesel." : ""
 
+        case "acHistory":
+            guard accountReady, event["handle"] as? String == handle else { break }
+            acHistoryNotice = event["notice"] as? String ?? ""
+            acHistory = (event["items"] as? [[String: String]] ?? []).compactMap { item in
+                guard let kind = item["kind"], let text = item["text"], let when = item["when"] else { return nil }
+                return ACActivity(kind: kind, text: text, when: when)
+            }
+
         case "accountRequired":
+            acHistory = []
+            acHistoryNotice = ""
             signedIn = event["signedIn"] as? Bool ?? false
             handle = ""
             accessNotice = event["text"] as? String ?? "An AC account and @handle are required."
@@ -322,6 +342,8 @@ final class Session {
             if event["handle"] as? String == handle { handleColors = event["colors"] as? [String] ?? [] }
 
         case "signedOut":
+            acHistory = []
+            acHistoryNotice = ""
             accessNotice = "An AC account and @handle are required."
             braincells = nil
             braincellDollars = nil

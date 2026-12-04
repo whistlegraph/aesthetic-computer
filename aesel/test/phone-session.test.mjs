@@ -179,9 +179,9 @@ test('publication never marks newer draft or unverified bytes public',async()=>{
 });
 
 test('portable notebooks roundtrip source/history without credentials, host identity or publication',async()=>{
- const session=signedInSession();await session.open();session.setAutoPublish(false);
+ const session=signedInSession({publishStarter:false});session.state.handle='private-owner';await session.open();session.setAutoPublish(false);
  await session.editSource('export function paint(){return 42}');session.setDraft('unsent');
- session.state.token='never-export';session.state.handle='private-owner';
+ session.state.token='never-export';
  session.state.engine={threadId:'private-provider-state'};session.state.transcript=[{type:'you',text:'draw a circle'},{type:'bridge',method:'item/agentMessage/delta',params:{delta:'Done'}}];
  const json=session.exportNotebook();assert.ok(!json.includes('never-export'));assert.ok(!json.includes('private-owner'));assert.ok(!json.includes('private-provider-state'));
  const previous=session.state.id;await session.importNotebook(json);
@@ -495,4 +495,59 @@ test('logout wins delayed token renewal without losing the notebook',async()=>{
  const source=session.state.file,id=session.state.id;
  const pending=session.publish();session.signOut();finish('late-token');await pending;
  assert.equal(session.state.token,'');assert.equal(session.state.id,id);assert.equal(session.state.file,source);
+});
+
+test('login history uses the verified handle, drops late replies and stays outside the notebook', async () => {
+  const events = [];
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const accountFetch = async (address, options) => {
+    const url = new URL(address);
+    if (url.pathname === '/userinfo') return Response.json({sub: options.headers.Authorization.slice(7)});
+    if (url.pathname === '/handle') return Response.json({handle: url.searchParams.get('for')});
+    assert.equal(url.pathname, '/api/profile-card');
+    assert.equal(options.credentials, 'omit');
+    const handle = '@' + url.searchParams.get('handle');
+    if (handle === '@alice') await delayed;
+    const when = '2026-10-01T00:00:00Z';
+    return Response.json(url.searchParams.has('kind') ? {handle, posts:[
+      {name:handle, text:'Public post', when},
+      {name:'@other', text:'Excluded', when},
+    ]} : {handle, mood:{text:'My mood', when}});
+  };
+  const session = createSession({accountFetch, publishStarter:false, emit:e => events.push(e)});
+  await session.adoptToken('alice');
+  session.signOut();
+  await session.adoptToken('bob');
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  const completed = events.filter(e => e.type === 'acHistory' && e.items.length);
+  assert.deepEqual(completed.map(e => e.handle), ['bob']);
+  assert.deepEqual(completed[0].items.map(i => i.text), ['My mood', 'Public post']);
+  assert.deepEqual(session.state.transcript, []);
+  await assert.rejects(session.newSession('piece', 'Old item', 'alice'), /account changed/);
+});
+
+test('another login on this device cannot restore a named notebook or draft created from AC history', async () => {
+  const session = createSession({publishStarter:false, accountFetch:async (address, options) => {
+    const url = new URL(address);
+    if (url.pathname === '/userinfo') return Response.json({sub:options.headers.Authorization.slice(7)});
+    if (url.pathname === '/handle') return Response.json({handle:url.searchParams.get('for')});
+    return Response.json({handle:'@' + url.searchParams.get('handle'), posts:[]});
+  }});
+  await session.adoptToken('alice');
+  await session.newSession('piece', 'From my AC history: My mood', 'alice');
+  const id = session.state.id;
+  session.signOut();
+  await session.adoptToken('bob');
+  await session.open();
+  assert.notEqual(session.state.id, id);
+  assert.equal(session.state.composer, '');
+  assert(!session.history().some(item => item.id === id));
+  await assert.rejects(session.resumeSession(id), /could not be found/);
+  session.signOut();
+  await session.adoptToken('alice');
+  await session.open();
+  assert.equal(session.state.id, id);
+  assert.equal(session.state.composer, 'From my AC history: My mood');
 });

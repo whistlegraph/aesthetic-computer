@@ -129,6 +129,9 @@ final class SessionHost: NSObject {
     func stop() { call("void aesel.stop();") }
     func newPiece() { newSession(medium: "piece") }
     func newSession(medium: String) { call("void aesel.newPiece(\(quote(medium)));") }
+    func newHistoryDraft(_ text: String, handle: String) {
+        call("void aesel.newPiece('piece', \(quote(text)), \(quote(handle)));")
+    }
     /// Any signed-in window's token, for reports that are not tied to one window.
     static func currentToken() -> String? { instances.allObjects.lazy.compactMap { $0.store.token() }.first }
 

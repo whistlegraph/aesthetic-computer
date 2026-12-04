@@ -20,6 +20,7 @@ import { fetchHandleColors, handleCharacterColors } from "/easel/src/handle-colo
 import { isTransientNetworkError, withNetworkDeadline, httpError } from "/easel/src/network.mjs";
 import { publishPiece } from "/easel/src/publish.mjs";
 import * as vfs from "/easel/phone/shim/fs.mjs";
+import { readACHistory } from "./ac-history.mjs";
 import { createCredits } from "./credits.mjs";
 import {revisionSummary} from "/easel/src/revision-summary.mjs";
 import {migrateRevisionCheckpoints} from "./revision-history.mjs";
@@ -171,8 +172,11 @@ export function createSession({ storage = memoryStore(), emit = () => {}, hostRP
     emit(event);
   };
 
+  // Old, unowned local drafts can still be claimed by their first signed-in
+  // editor. Named notebooks belong to their handle even on a shared device.
+  const ownThread = item => !state.accountVerified || !item.handle || item.handle === state.handle;
   function history() {
-    return readThreads().sort((a, b) => b.savedAt.localeCompare(a.savedAt)).map(item => ({
+    return readThreads().filter(ownThread).sort((a, b) => b.savedAt.localeCompare(a.savedAt)).map(item => ({
       id: item.id, title: item.title || item.slug, medium: item.medium,
       route: item.handle ? `@${item.handle}/${item.slug}` : item.slug,
       updatedAt: item.savedAt,
@@ -257,11 +261,14 @@ export function createSession({ storage = memoryStore(), emit = () => {}, hostRP
   }
 
   async function resumeSession(id) {
-    let item = readThreads().find(entry => entry.id === id);
+    let item = readThreads().find(entry => entry.id === id && ownThread(entry));
     if (!item) throw new Error("That saved thread could not be found.");
     if (item.medium !== "piece") throw new Error("This medium is not supported on iPhone yet.");
+    const epoch = accountEpoch;
     await settleCurrent();
-    item = readThreads().find(entry => entry.id === id);
+    if (epoch !== accountEpoch) throw Error("Your AC account changed.");
+    item = readThreads().find(entry => entry.id === id && ownThread(entry));
+    if (!item) throw Error("That saved thread could not be found.");
     loadThread(item);
     emit({type: "history", items: history()});
     await prepublishBlank();
@@ -280,11 +287,14 @@ export function createSession({ storage = memoryStore(), emit = () => {}, hostRP
     return blankPublication;
   }
 
-  async function newSession(medium = "piece") {
+  async function newSession(medium = "piece", composer = "", owner = state.handle) {
     if (medium !== "piece") throw new Error("This medium is not supported on iPhone yet.");
+    const epoch = accountEpoch;
+    if (owner !== state.handle) throw Error("Your AC account changed.");
     await settleCurrent();
+    if (epoch !== accountEpoch || owner !== state.handle) throw Error("Your AC account changed.");
     const slug = freshSlug();
-    loadThread({id: `${Date.now()}-${slug}`, slug, medium, source: STARTER, events: [], published: false});
+    loadThread({id: `${Date.now()}-${slug}`, slug, medium, composer, source: STARTER, events: [], published: false});
     saveCurrent();
     await prepublishBlank();
   }
@@ -692,6 +702,8 @@ export function createSession({ storage = memoryStore(), emit = () => {}, hostRP
     try {
       const {account,token} = await verifiedToken();
       if (epoch !== accountEpoch || token !== state.token) throw new Error("Your AC account changed. Sign in again.");
+      if (state.accountVerified && state.handle && state.handle !== account.handle)
+        throw Error("Your AC account changed. Reopen your desk.");
       state.accountVerified = true;
       state.handle = account.handle;
       write({handle:account.handle});
@@ -715,6 +727,25 @@ export function createSession({ storage = memoryStore(), emit = () => {}, hostRP
     say("handleColors", {handle, colors: colors.map(rgb => "#" + rgb.map(n => n.toString(16).padStart(2, "0")).join(""))});
   }
 
+  async function loadACHistory(handle, epoch) {
+    if (!handle) return;
+    say("acHistory", {handle, items: [], notice: "Loading your AC history…"});
+    const result = await readACHistory(handle, accountFetch);
+    if (epoch === accountEpoch && state.accountVerified && state.handle === handle) {
+      say("acHistory", {handle, ...result});
+    }
+  }
+
+  function selectAccountThread() {
+    const saved = read(), threads = readThreads();
+    const previous = threads.find(item => item.id === saved.threadID);
+    if (ownThread(state.id ? {handle: state.owner} : previous || saved)) return;
+    const latest = threads.filter(ownThread).sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0];
+    const slug = freshSlug();
+    loadThread(latest || {id: `${Date.now()}-${slug}`, slug, source: STARTER, events: []});
+    saveCurrent();
+  }
+
   async function adoptToken(token) {
     const epoch = ++accountEpoch;
     const handle = await resolveHandle(token);
@@ -722,9 +753,11 @@ export function createSession({ storage = memoryStore(), emit = () => {}, hostRP
     state.accountVerified = true;
     state.token = token;
     state.handle = handle;
+    selectAccountThread();
     write({ token, handle });
     say("signedIn", { handle });
     void loadHandleColors(handle);
+    void loadACHistory(handle, epoch);
     void credits.refresh();
     await prepublishBlank();
     return handle;
@@ -744,9 +777,11 @@ export function createSession({ storage = memoryStore(), emit = () => {}, hostRP
       if (epoch !== accountEpoch) return false;
       state.accountVerified = true;
       state.handle = handle;
+      selectAccountThread();
       write({ handle: state.handle });
       say("signedIn", { handle: state.handle });
       void loadHandleColors(state.handle);
+      void loadACHistory(handle, epoch);
       void credits.refresh();
       await prepublishBlank();
       return true;

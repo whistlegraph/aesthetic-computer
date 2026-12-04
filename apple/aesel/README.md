@@ -4,6 +4,8 @@
 `ApplePlatform.swift` adapts WebKit hosting and native image drawing to UIKit or
 AppKit. Both run the bundled JavaScript session, notebook renderer, and AC piece
 preview; the Mac target does not use Electron or start a Node process.
+After sign-in or account restoration, AC history shows up to five recent public posts, media, and the latest mood from your handle. Open notebook returns to your work. Use in new draft copies one item into an editable notebook. Sending that draft passes the text to the selected provider.
+
 The live WebKit preview stays in the upper-right corner, including for new
 pieces and thread changes, and can expand to fill the workspace.
 The animated title and version share a fixed top strip with the Mac window

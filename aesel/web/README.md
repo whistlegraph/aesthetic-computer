@@ -2,6 +2,8 @@
 
 The illustrated guide is `aesel.app` itself (`/about/` redirects there). The account desk lives at `aesel.app/try/` and also opens from `try.aesel.app`.
 
+The signed-in desk opens with up to five recent public posts, media, and the latest mood from the verified AC handle. Use in draft copies one item into the composer for editing before sending.
+
 ## Dash
 
 `aesel.app/dash/` shows what Aesel keeps for a signed-in account. It lists

@@ -15,19 +15,25 @@ await context.route('**/*',async route=>{
   if(url.pathname==='/try/auth0.js') return route.fulfill({contentType:'text/javascript',body:`window.auth0={Auth0Client:class {
     async checkSession(){} async isAuthenticated(){return !localStorage.getItem('signedOut');}
     async getUser(){return {sub:localStorage.getItem('testAccount') || 'auth0|alice'};}
-    async getTokenSilently(){return 'test-only-token';}
+    async getTokenSilently(){return (await this.getUser()).sub==='auth0|alice' ? 'test-only-token' : 'test-bob-token';}
     async logout(){localStorage.setItem('signedOut','yes');location.reload();}
     async loginWithRedirect(){localStorage.removeItem('signedOut');location.reload();}
   }};`});
   if(url.hostname==='localhost') return route.continue();
   requests.push({url:url.href,method:route.request().method()});
-  if(url.pathname==='/userinfo')return json(route,{sub:'auth0|alice'});
-  if(url.pathname==='/handle')return json(route,{handle:'alice'});
+  if(url.pathname==='/userinfo')return json(route,{sub:route.request().headers().authorization==='Bearer test-bob-token'?'auth0|bob':'auth0|alice'});
+  if(url.pathname==='/handle')return json(route,{handle:url.searchParams.get('for').split('|').pop()});
+  if(url.pathname==='/api/profile-card'){
+    const handle='@'+url.searchParams.get('handle');
+    assert.equal(route.request().headers().authorization,undefined);
+    if(url.searchParams.has('kind'))return json(route,{handle,posts:[]});
+    return json(route,{handle,mood:handle==='@alice'?{text:'Stars <img>',when:'2026-11-20T12:00:00Z'}:null});
+  }
   if(url.pathname==='/api/easel-credits')return json(route,{remaining:500,purchased:0});
   if(url.pathname==='/api/easel-transcripts'){
     assert.equal(url.searchParams.get('scope'),'mine');
     assert.equal(url.searchParams.has('owner'),false);
-    assert.equal(route.request().headers().authorization,'Bearer test-only-token');
+    assert.match(route.request().headers().authorization,/^Bearer test-(only|bob)-token$/);
     if(url.searchParams.has('sessionId'))return json(route,{records:[{type:'message',role:'user',text:'A saved field chime <img>'}],nextAfterSeq:null});
     return json(route,{threads:[{id:'thread-1',title:'Field chime',medium:'sound',createdAt:'2026-11-20T00:00:00.000Z'}],nextBefore:null});
   }
@@ -55,6 +61,11 @@ await context.route('**/*',async route=>{
 try {
   await page.goto('http://localhost:8771/try/');
   await page.locator('#workspace').waitFor({state:'visible'});
+  await page.locator('#ac-history-list').getByText('Stars <img>',{exact:true}).waitFor();
+  assert.equal(await page.locator('#ac-history-list img').count(),0);
+  await page.getByRole('button',{name:'Use in draft'}).click();
+  assert.match(await page.locator('#input').inputValue(),/Stars <img>/);
+  assert.equal(rounds,0);
   await page.getByRole('button',{name:'Field chime',exact:true}).click();
   await page.getByText('A saved field chime <img>',{exact:false}).waitFor();
   assert.equal(await page.locator('#thread-reader img').count(),0);
@@ -89,6 +100,8 @@ try {
   await page.evaluate(()=>{localStorage.setItem('testAccount','auth0|bob');localStorage.removeItem('signedOut');});
   await page.reload();
   await page.locator('#workspace').waitFor({state:'visible'});
+  await page.getByText('No public AC history yet.').waitFor();
+  assert.equal(await page.locator('#ac-history-list li').count(),0);
   assert(!((await page.locator('#log').innerText()).includes('pink circle')));
   assert.equal(await page.locator('#browser-threads button').count(),1);
   assert.deepEqual(errors,[]);
