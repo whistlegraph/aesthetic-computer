@@ -8021,6 +8021,22 @@ function sim($) {
     }
   }
 
+  // A session that lands after boot with no fresh handle (the /handle fetch
+  // failed, or the handle was already known, so `handle:received` never
+  // comes) still clears the signed-out buttons: a signed-in user is never
+  // offered Log in. 2026-12-03, the Mac app's handed login showed Log in
+  // beside window.acUSER after the 120-frame boot safety net let the prompt
+  // boot first.
+  if ($.user && (login || signup) && !$.store["handle:received"]) {
+    login = undefined;
+    signup = undefined;
+    // The profile is built just below once a handle is known (now, or when
+    // a later `handle:received` lands). Not fetchUser here: on finding a
+    // handle it jumps to chat to announce it, which is for a new handle.
+    if ($.handle()) $.store["handle:received"] = true;
+    $.needsPaint();
+  }
+
   if ($.store["handle:received"]) {
     const hand = $.handle();
     profile = new $.ui.TextButton(hand, welcomePos($.screen));
@@ -8384,7 +8400,22 @@ function act({
       login.btn.act(e, {
         down: () => downSound(),
         push: () => {
+          // The hosted sign-in page takes seconds to answer, and a web view
+          // keeps showing this page until it does: say the tap was taken.
+          const asked = login;
+          if (asked.opening) return; // One tap is enough.
           pushSound();
+          asked.opening = true;
+          asked.replaceLabel("Opening...");
+          positionWelcomeButtons(screen, net.iframe);
+          needsPaint();
+          setTimeout(() => {
+            if (login !== asked) return;
+            asked.opening = false;
+            asked.replaceLabel(currentLang().login);
+            positionWelcomeButtons(screen, net.iframe);
+            needsPaint();
+          }, 15000);
           net.login();
           // if (net.iframe) jump("login-wait");
         },

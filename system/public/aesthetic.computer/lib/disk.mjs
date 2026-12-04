@@ -18255,8 +18255,12 @@ async function makeFrame({ data: { type, content } }) {
     // 🛡️ Safety net: if session:started was never received (auth failure, network issue,
     // or race condition in boot.mjs), force-proceed after ~2 seconds (120 frames at 60fps)
     // to prevent the system from being stuck on noise16 forever.
+    // Frames alone made it ~1 s on a 120 Hz display, shorter than a handed
+    // session's check (the Mac app's shared login), so the prompt booted
+    // signed out beside a live session (2026-12-03): wait 2.5 s as well.
     if (
       paintCount > 120n &&
+      performance.now() - diskTimingStart > 2500 &&
       !sessionStarted &&
       !PREVIEW_OR_ICON &&
       !$commonApi.net.sandboxed &&
