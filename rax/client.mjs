@@ -2928,6 +2928,7 @@ function connect(adopt = null) {
   };
   socket.onclose = (e) => {
     if (socket !== ws) return;
+    if (e?.code === 4003) { sfx.quiet(); document.title = 'rax · closed'; ws = null; return; } // (🚪 sent away by the keeper: no coming back on its own)
     sfx.quiet();
     notepatScreen.leave();
     if (parked || socket.left) {

@@ -277,6 +277,8 @@ export function createRaxServer({
     throw new Error('Invalid mount path');
   let simulationRate = 1;
   const rooms = new Map();
+  // 🚪 Drones the keeper has sent away, by name (a browser's own, kept across its reconnects), until the server starts again (2026-12-03, @jeffrey: "can we kick siya drone? … close it").
+  const barredDrones = new Set();
   let roundResetAt = 0;
   const runningScheme = () => Array.from(rooms).some(([key, room]) =>
     (schemeFor(key) && room.match.count > 0) || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
@@ -1965,6 +1967,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             if (ws.readyState === WebSocket.OPEN && room.sessions.has(ws)) {
               member.owner = owner;
               member.droneName = identity.droneName;
+              if (!member.handle && barredDrones.has(String(identity.droneName || '').toLowerCase())) { send(ws, { type: 'kicked' }); ws.close(4003, 'kicked'); return; }
               member.homeToken = identity.token;
               room.assign(member.handle);
               arrive();
@@ -2316,6 +2319,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         // Dust the chalk around where the server has this player, not where it says it is.
         const p = room.match.seats[member.seat]?.player;
         if (p) room.match.dustChalk(p.x, p.z, 0.5);
+      }
+      // 🚪 The keeper sends a drone away (one looking on, signed out): its page is told and closed, and its name kept out until the server starts again.
+      if (data?.type === 'kick' && typeof data.drone === 'string' && member.handle?.toLowerCase() === keeper) {
+        const name = data.drone.toLowerCase().replace(/^@/, '').slice(0, 40);
+        barredDrones.add(name);
+        let closed = 0;
+        for (const r of rooms.values()) for (const [other, m] of r.sessions) if (!m.handle && String(m.droneName || '').toLowerCase() === name && other.readyState === WebSocket.OPEN) { send(other, { type: 'kicked' }); other.close(4003, 'kicked'); closed++; }
+        send(ws, { type: 'kick', drone: name, closed });
+        return;
       }
       if (data?.type === 'clear-room' && member.seat >= 0) void builders.clearRoom(key);
       // LB: take an object out of the room (it stays in the $ history).
