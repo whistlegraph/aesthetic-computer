@@ -8,6 +8,65 @@ export function buildFlagMast(box) {
   box(0, .06, 0, .30, .12, .30, 0x586878, 0x455562, 0x8492a2);
   box(0, height, 0, .17, .14, .17, 0xe7bd72, 0xb5884d, 0xffdf8c);
 }
+export const WAVE_FALL_Y = 3; // Eye height where a fall from the elevated combat deck disappears into cloud.
+
+// Face on the south side of the pedestal, in world metres.
+export const SCHEME_SWITCH = Object.freeze({ x: -5.5, y: 1.12, z: -3.5, face: .20, reach: 2.5 });
+export function buildSchemeSwitch(box) {
+  box(0, .08, 0, .76, .16, .66, 0x576273);
+  box(0, .59, 0, .46, .89, .4, 0x3d4855);
+  box(0, 1.16, -.02, .95, .61, .32, 0x352a43);
+  box(0, SCHEME_SWITCH.y, .165, .66, .20, .07, 0xa64a58);
+}
+export function reachesSchemeSwitch(p, facing) {
+  if (!p || facing.z >= -.001) return false;
+  const t = (SCHEME_SWITCH.z + SCHEME_SWITCH.face - p.z) / facing.z;
+  return t >= 0 && t <= SCHEME_SWITCH.reach &&
+    Math.abs(p.x + t * facing.x - SCHEME_SWITCH.x) <= .5 &&
+    Math.abs(p.y + t * facing.y - SCHEME_SWITCH.y) <= .32;
+}
+// Each wave moves the steelwork over the same 48 simulation ticks on every client.
+export const WAVE_PLATFORM_TICKS = 48;
+const waveShape = wave => (Math.max(1, Math.trunc(wave) || 1) - 1) % 6;
+const deckY = [6.5, 7.1, 7.55, 6.85, 6.35, 7.2];
+function waveMotion(wave, ticks) {
+  const t = Math.min(1, Math.max(0, Math.floor(ticks) / WAVE_PLATFORM_TICKS));
+  return { old: waveShape(wave - 1), next: waveShape(wave), blend: t * t * (3 - 2 * t) };
+}
+export function wavePlatformTop(wave, elapsedTicks = WAVE_PLATFORM_TICKS) {
+  const { old, next, blend } = waveMotion(wave, elapsedTicks);
+  return deckY[old] + (deckY[next] - deckY[old]) * blend;
+}
+const platformFrames = new Map();
+export function wavePlatforms(wave = 0, elapsedTicks = WAVE_PLATFORM_TICKS) {
+  const { old, next, blend } = waveMotion(wave, elapsedTicks);
+  const frame = blend === 1 || old === next ? WAVE_PLATFORM_TICKS : Math.max(0, Math.floor(elapsedTicks));
+  const key = (old === next ? 6 : next) * (WAVE_PLATFORM_TICKS + 1) + frame;
+  if (platformFrames.has(key)) return platformFrames.get(key);
+  const top = wavePlatformTop(wave, elapsedTicks), boards = [];
+  function board(id, x, z, w, d, h, y, color) {
+    boards.push({type:'box', platform:true, lift:true, wavePlatform:id, color,
+      xMin:x-w/2, xMax:x+w/2, zMin:z-d/2, zMax:z+d/2, yMin:y-h, yMax:y});
+  }
+  // The central deck always supports the entire 32-place spiral of gun elevators.
+  board('deck', 0, 0, 19.4, 19.4, .62, top, 0x61788b);
+  for (let i = 0; i < 8; i++) {
+    const axis = i >> 1, lane = i % 2 ? 1 : -1;
+    const satellite = phase => {
+      const angle = phase * Math.PI / 3 + i * Math.PI / 4;
+      return { height: .15 + Math.sin(angle) * .85, span: 5.1 + Math.cos(angle) * 1.8,
+        depth: 2.8 + .72 * Math.sin(angle) };
+    };
+    const a = satellite(old), b = satellite(next);
+    const mix = field => a[field] + (b[field] - a[field]) * blend;
+    const radius = 12, parallel = lane * 5.1, span = mix('span'), depth = mix('depth');
+    const ns = axis % 2 === 0, side = axis < 2 ? 1 : -1;
+    board('step-' + i, ns ? parallel : side*radius, ns ? side*radius : parallel,
+      ns ? span : depth, ns ? depth : span, .37, top+mix('height'), i%2 ? 0x729b99 : 0x8b87a1);
+  }
+  platformFrames.set(key, boards);
+  return boards;
+}
 export const STAGE_RADIO = Object.freeze({ x: 7.8, z: 1.5, yaw: 90 });
 export const BALLOON_NOZZLE = Object.freeze({ x: 0, y: 1, z: 9 });
 export const STAGE_GUN_NAMES = ['pistol', 'smg', 'shotgun', 'railgun'];
@@ -69,7 +128,7 @@ export function buildDispenser(box) {
   box(0, 0.94, 0, 0.18, 0.12, 0.18, 0xffeb9d);
 }
 
-export function stageFurnitureBoxes() {
+export function stageFurnitureBoxes(practice = true) {
   const boxes = [];
   function place(fixture, build, ox, oy, oz, yaw = 0) {
     const radians = yaw * Math.PI / 180, c = Math.cos(radians), s = Math.sin(radians);
@@ -80,6 +139,8 @@ export function stageFurnitureBoxes() {
       boxes.push({ type: 'box', fixture, xMin: cx-rx, xMax: cx+rx, yMin: oy+y-h/2, yMax: oy+y+h/2, zMin: cz-rz, zMax: cz+rz });
     });
   }
+  place('schemeSwitch', buildSchemeSwitch, SCHEME_SWITCH.x, 0, SCHEME_SWITCH.z);
+  if (!practice) return boxes;
   place('flagpole', buildFlagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
   place('nadeTable', buildNadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);
   place('rack', buildGunRack, 0, 0, STAGE_RACK.z);

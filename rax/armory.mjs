@@ -189,7 +189,7 @@ const RANGE_ZOMBIES = [-5, -3].map((z, i) => ({ id: `house-zombie-${i + 1}`, x: 
 const RANGE_TARGETS = [-6.7, -1.3].map((z, i) => ({ id: `house-target-${i + 1}`, x: 7, z }));
 
 // A room's house things, shaped as the store lists a room's things.
-export function rackFor(room) {
+export function rackFor(room, combatSlots = null) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
   const auto = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', auto: true, effect: null, house: true,
@@ -205,6 +205,13 @@ export function rackFor(room) {
   if (room === 'east') return [gun(EAST[0]), auto(EAST[1]), scatter(EAST[2]), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
   if (room === STAGE) {
+    if (combatSlots) return combatSlots.flatMap(slot => {
+      const angle = slot * Math.PI * (3 - Math.sqrt(5)), radius = 1.6 * Math.sqrt(slot);
+      const at = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+      const variants = [gun, auto, scatter, railgun].map((make, i) =>
+        make({ ...at, id: 'house-wave-' + ['pistol','smg','shotgun','railgun'][i] + '-' + slot }));
+      return variants.map(o => ({ ...o, stageSlot: slot, twin: variants.filter(t => t !== o).map(t => t.id) }));
+    });
     return [gun, auto, scatter, railgun].map((make, i) => ({
       ...make({ id: ['house-gun-stage', 'house-smg-stage', 'house-shotgun-stage', 'house-railgun-stage'][i],
         x: rackSlotX(i), z: STAGE_RACK.z }),

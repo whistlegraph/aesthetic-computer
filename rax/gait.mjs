@@ -24,7 +24,7 @@ export const jointOf = (s, g, l1, l2, pole) => {
 //   bob     it rises over each planted foot at a walk and off the ground between them at a run, dips on landing and comes back up, and breathes when it stands
 //   twist   shoulders against hips, and the arms against the legs
 //   gait    its feet (stepGait, below)
-export const newRig = (p, now) => ({ at: now - 16, dt: 0, x: p.x, z: p.z, yaw: (p.yaw * Math.PI) / 180, phase: 0, hip: 0, vf: 0, vs: 0, lean: 0, leanV: 0, tilt: 0, tiltV: 0, dip: 0, dipV: 0, air: false, vy: 0, amp: 0, gait: newGait() });
+export const newRig = (p, now) => ({ at: now - 16, dt: 0, x: p.x, z: p.z, yaw: (p.yaw * Math.PI) / 180, phase: 0, hip: 0, vf: 0, vs: 0, lean: 0, leanV: 0, tilt: 0, tiltV: 0, dip: 0, dipV: 0, air: false, vy: 0, amp: 0, slide: 0, slideLead: 1, gait: newGait() });
 export function stepRig(r, p, now) {
   if (now === r.at) return r; // (asked twice in one frame)
   const yaw = (p.yaw * Math.PI) / 180, dt = Math.min(0.05, Math.max(0.001, (now - r.at) / 1000));
@@ -34,6 +34,18 @@ export function stepRig(r, p, now) {
   if (Math.hypot(vx, vz) > 30) vx = vz = 0; // (set down somewhere else: not a stride)
   r.x = p.x; r.z = p.z;
   const vf = vx * fwd.x + vz * fwd.z, vs = vx * right.x + vz * right.z, k = Math.min(1, dt * 12);
+  // The slide carries both feet along the actual velocity, including a sideways or backward entry.
+  const sliding = p.footTrick === 'slide' && p.onGround !== false && !p.bike;
+  if (sliding) {
+    const travel = Math.hypot(p.vx || 0, p.vz || 0);
+    if (travel > .1) {
+      r.slideX = p.vx / travel; r.slideZ = p.vz / travel;
+      if (!r.wasSliding) r.slideLead = (r.slideX * right.x + r.slideZ * right.z) < -.25 ? -1 : 1;
+    }
+  }
+  r.wasSliding = sliding;
+  r.slide += ((sliding ? 1 : 0) - r.slide) * (1 - Math.exp(-dt * (sliding ? 22 : 16)));
+  if (!sliding && r.slide < .002) r.slide = 0;
   const wasF = r.vf, wasS = r.vs;
   r.vf += (vf - r.vf) * k; r.vs += (vs - r.vs) * k;
   const speed = Math.hypot(r.vf, r.vs), ground = p.onGround !== false && !p.bike;
@@ -46,8 +58,13 @@ export function stepRig(r, p, now) {
   // Springs: how far a thing is from where it is wanted pulls it there, and its own speed holds it back, a little less than would stop it dead.
   const spring = (at, v, to, pull, hold) => { const nv = v + ((to - at) * pull - v * hold) * dt; return [at + nv * dt, nv]; };
   const accF = (r.vf - wasF) / dt, accS = (r.vs - wasS) / dt;
-  [r.lean, r.leanV] = spring(r.lean, r.leanV, Math.max(-0.3, Math.min(0.42, r.vf * 0.024 + accF * 0.011)), 70, 9);
-  [r.tilt, r.tiltV] = spring(r.tilt, r.tiltV, Math.max(-0.2, Math.min(0.2, r.vs * 0.016 + accS * 0.005 + (turned / dt) * 0.03 * Math.min(1, speed / 4))), 70, 9);
+  const runLean = r.vf * .024 + accF * .011;
+  const runTilt = r.vs * .016 + accS * .005 + (turned / dt) * .03 * Math.min(1, speed / 4);
+  const forwardTravel = (r.slideX || 0) * fwd.x + (r.slideZ || 0) * fwd.z;
+  const lean = runLean * (1 - r.slide) - .39 * forwardTravel * r.slide;
+  const tilt = runTilt * (1 - r.slide) - .18 * r.slideLead * r.slide;
+  [r.lean, r.leanV] = spring(r.lean, r.leanV, Math.max(-.30, Math.min(.42, lean)), 70, 9);
+  [r.tilt, r.tiltV] = spring(r.tilt, r.tiltV, Math.max(-.20, Math.min(.20, tilt)), 70, 9);
   if (r.air && ground) r.dipV -= Math.min(2.4, Math.abs(r.vy) * 0.13); // (landed: it gives at the knees)
   [r.dip, r.dipV] = spring(r.dip, r.dipV, 0, 110, 12);
   r.air = !ground; r.vy = p.vy || 0; r.ground = ground;
@@ -165,7 +182,8 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) 
   const hips = [-1, 1].map((side) => [p.x + right.x * HIP_WIDE * side + lx * HIP_HIGH, p.z + right.z * HIP_WIDE * side + lz * HIP_HIGH]);
   if (r.dt > 0) { stepGait(g, { x: p.x, z: p.z, hips, yaw: (p.yaw * Math.PI) / 180 - r.hip, fore: go, ground: r.ground, high: base + top - floor - ANKLE }, r.dt); r.dt = 0; }
   r.phase = TAU * g.phase + Math.PI * (1 - g.duty); // (the arms, the twist and the bob go by the same count: π is the left foot under the body)
-  base -= g.sink;
+  base -= g.sink * (1 - r.slide);
+  base += (Math.max(floor + .19 - top, base - .13) - base) * r.slide;
   const y = base + top;
   const legs = hips.map((h, i) => {
     const f = g.feet[i], hip = [h[0], y, h[1]], want = [f.x, Math.min(y - 0.12, floor + ANKLE + f.lift), f.z];
@@ -174,8 +192,17 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) 
       if (d > REACH * 0.97) { const s = (REACH * 0.97) / d; want[0] = h[0] + (f.x - h[0]) * s; want[2] = h[1] + (f.z - h[1]) * s; d = REACH * 0.97; }
       want[1] = Math.min(y - 0.12, Math.max(want[1], y - Math.sqrt(REACH * REACH - d * d)));
     }
+    let shoeYaw = f.yaw;
+    if (r.slide > 0) {
+      const lead = (i ? 1 : -1) === r.slideLead;
+      const length = lead ? .61 : -.15, apart = (i ? 1 : -1) * .08;
+      const dx = r.slideX ?? go.x, dz = r.slideZ ?? go.z;
+      const toe = [hip[0] + dx * length + right.x * apart, floor + ANKLE + (lead ? 0 : .035), hip[2] + dz * length + right.z * apart];
+      for (let k = 0; k < 3; k++) want[k] += (toe[k] - want[k]) * r.slide;
+      shoeYaw = turn(shoeYaw, Math.atan2(dx,dz), r.slide);
+    }
     const [knee, ankle] = jointOf(hip, want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
-    return { hip, knee, ankle, yaw: f.yaw, down: f.down, lift: ankle[1] - floor - ANKLE };
+    return { hip, knee, ankle, yaw: shoeYaw, down: f.down, lift: ankle[1] - floor - ANKLE };
   });
   return { base, legs };
 }

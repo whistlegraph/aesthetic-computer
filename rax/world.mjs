@@ -1,4 +1,4 @@
-import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes } from './stage-furniture.mjs';
+import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -266,11 +266,18 @@ export function labBoxes() {
   }
   return (labSolids = list);
 }
-const roofs = new Map(), stageRoofs = new Map();
-export function roofBoxes(half = WORLD, room) {
+const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
+export const stagePractice = (room, scheme) => room === STAGE && scheme !== 'flying-heads';
+export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === STAGE) {
-    if (!stageRoofs.has(half)) stageRoofs.set(half, [...roofBoxes(half), ...stageFurnitureBoxes()]);
-    return stageRoofs.get(half);
+    if (practice) {
+      if (!practiceRoofs.has(half)) practiceRoofs.set(half, [...roofBoxes(half), ...stageFurnitureBoxes()]);
+      return practiceRoofs.get(half);
+    }
+    if (!combatRoofs.has(half)) combatRoofs.set(half, { base:[...roofBoxes(half), ...stageFurnitureBoxes(false)], frames:new WeakMap() });
+    const { base, frames } = combatRoofs.get(half), decks = wavePlatforms(wave, elapsedTicks);
+    if (!frames.has(decks)) frames.set(decks,[...base, ...decks]);
+    return frames.get(decks);
   }
   if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
   if (!roofs.has(half)) {
@@ -532,7 +539,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
   const footwork = !flat && !afloat && !player.frozen && !sitting;
-  const buttons = footwork ? prepareFootwork(body, cmd, cfg) : cmd.buttons;
+  const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
   if (!footwork) clearFootwork(body);
   const next = pmove(
     body,

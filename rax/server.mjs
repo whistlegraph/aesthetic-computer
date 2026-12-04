@@ -12,7 +12,6 @@ import { resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { attachSocketRoute } from '../lith/socket-routing.mjs';
 import { Room } from './room.mjs';
-import { BalloonDispenser } from './balloons.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
@@ -580,7 +579,25 @@ export function createRaxServer({
   const wallsFor = (key) => [...(key === BASEMENT ? cellarFixtures : []), ...(hasCar(key) ? carWalls() : []), ...(key === GROUND ? [...lobbyWalls(), DISPENSER_WALL, atriumRoof()] : key === ROOF ? roofWalls() : isFloorRoom(key) ? storeyWindows() : [])];
   // 🪐 …and the planets hung over the plaza and the blocks (orbits.mjs): what a body there meets, besides the room's own boxes.
   // (🧱 A room that is no place in the world and no game stands on a platform: its block is its one solid, and its only ground.)
-  const solidsFor = (key) => [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i: 0, j: 0 } : parseBlock(key)) : []), ...(!worldPlace(key) && !schemeFor(key) ? roofBoxes(halfOf(key), key) : [])];
+  const solidsFor = (key) => {
+    const match = rooms.get(key)?.match;
+    const roof = !worldPlace(key) && !schemeFor(key)
+      ? roofBoxes(halfOf(key), key, match?.stageScheme !== 'flying-heads', match?.wave || 0,
+        match?.waveChangedAt != null ? match.tick - match.waveChangedAt : undefined) : [];
+    return [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i:0, j:0 } : parseBlock(key)) : []), ...roof];
+  };
+  // Keep one old gun elevator per seated player, retaining occupied slots first.
+  function syncStageLoadout(match) {
+    let slots = null;
+    if (match.waves) {
+      const occupied = new Set([...match.items.values()].filter(it => it.stageSlot != null &&
+        it.holder >= 0 && match.seats[it.holder]).map(it => it.stageSlot));
+      slots = (store.combatSlots || []).slice().sort((a,b) => Number(occupied.has(b)) - Number(occupied.has(a)) || a-b).slice(0, match.count);
+      for (let i = 0; slots.length < match.count; i++) if (!slots.includes(i)) slots.push(i);
+    }
+    store.combatSlots = slots;
+    builders.broadcast(STAGE);
+  }
   const sendTower = (ws, key, member) => {
     const t = tower.tower, here = t.forRoom(key);
     // Every room hears how tall the tower is: it stands on the skyline.
@@ -1472,7 +1489,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       };
       { const made = rooms.get(key); made.match.nameOf = (seat) => { const m = made.members?.[seat]; return m ? (m.handle ? `@${m.handle}` : m.name || null) : null; }; }
       rooms.get(key).match.half = halfOf(key);
-      if (key === STAGE) opened.match.balloons = new BalloonDispenser();
+      if (key === STAGE) {
+        opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));
+        opened.match.stageChanged = () => {
+          syncStageLoadout(opened.match);
+          opened.match.setWalls(solidsFor(key));
+        };
+        opened.match.setStageScheme('practice');
+      }
       if (flights.has(key)) {
         rooms.get(key).match.setObjects(store.objects(key));
         rooms.get(key).match.resume(flights.get(key));
@@ -2131,7 +2155,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       if (data?.type === 'tower-station') {
-        if (key !== STAGE || (member.seat < 0 && !droneAtPanel(TOWER_DIAL)) || !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
+        if (key !== STAGE || room.match.stageScheme === 'flying-heads' || (member.seat < 0 && !droneAtPanel(TOWER_DIAL)) || !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
         const now = Date.now();
         if (now - (member.tunedAt || 0) < 200) return;
         member.tunedAt = now;
@@ -2734,6 +2758,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (Date.now() - awaySwept > 5000) sweepAway();
       if (Date.now() - flightAt > 2000) keepFlights();
       for (const [key, room] of rooms) {
+        if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.look && Date.now() - m.look.at < 3000)
           .map((m) => ({ eye: m.eye, x: m.look.x, y: m.look.y, z: m.look.z }));
@@ -2745,7 +2770,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             room.weatherSecond = second;
           }
         }
-        else if (horde) room.match.zombies = horde.inRoom(key);
+        else if (horde && key !== STAGE) room.match.zombies = horde.inRoom(key);
         const wasRun = room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null);
         const wasFinished = room.match.phase === 'finished';
         room.match.step();

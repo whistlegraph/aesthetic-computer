@@ -385,7 +385,7 @@ export function wristRadar(model, snapshot, { at, ahead, right, seat = -1, time 
 // share a row (e.g. W+D), while moving, looking and boosting can each stay lit.
 const KEY_CONTROLS = {
   KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
-  Space: 'space', ShiftLeft: 'shift', ShiftRight: 'shift', ControlLeft: 'ctrl', CapsLock: 'caps',
+  Space: 'space', ShiftLeft: 'shift', ShiftRight: 'shift', ControlLeft: 'ctrl', AltLeft: 'alt', AltRight: 'alt', KeyC: 'c', CapsLock: 'caps',
   KeyE: 'e', KeyF: 'f', KeyQ: 'q', KeyX: 'x', KeyZ: 'z', KeyV: 'v',
   KeyB: 'b', KeyO: 'o', KeyP: 'p', KeyR: 'r', Tab: 'tab', Enter: 'enter',
   Escape: 'esc', BracketLeft: '[', BracketRight: ']',
@@ -414,6 +414,8 @@ function controlAction(key, c) {
     case 'D<': return c.docked || c.locked ? 'previous target' : c.bike || c.nearBike ? 'bike' : null;
     case 'D>': return c.docked || c.locked ? 'next target' : 'wrist history';
     case 'D^': case 'Dv': return c.car ? 'floor' : null;
+    case 'alt': return !c.drone && !c.bike && !c.docked ? 'walk' : null;
+    case 'c': return !c.drone && !c.bike && !c.docked ? (c.crown ? 'squat' : 'crouch') : null;
     case 'shift': case 'ctrl': return c.drone ? null : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
     case 'b': return c.drone ? (c.peer ? 'warp to drone' : 'warp home') : c.bike || c.nearBike ? 'bike' : null;
     case 'o': return c.drone && c.locked ? 'orbit' : null;

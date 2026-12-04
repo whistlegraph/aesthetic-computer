@@ -159,3 +159,17 @@ test('connection handover resets both gesture histories while keeping the physic
     assert.equal(slot.player[key], undefined, key);
   assert.equal(m.snapshot().players[seat].inputEpoch, 1);
 });
+
+test('pressing crouch in the air flips once toward the input without a second jump impulse', () => {
+  for (const [fwd, right, name, side] of [[1,0,'frontflip'], [-1,0,'backflip'], [0,0,'backflip'], [0,-1,'sideflip',-1], [0,1,'sideflip',1]]) {
+    const airborne = walk(body(), { buttons: 1, fwd: 0 });
+    const flip = walk(airborne, { buttons: 2, fwd, right, seq: 21 });
+    assert.equal(flip.footTrick, name);
+    assert.equal(flip.flipSide, side);
+    assert.equal(flip.vy, walk(airborne, { buttons: 0, fwd, right }).vy);
+    assert.ok(flip.flipTicks > 0 && flip.flipTicks <= FOOTWORK.backflipTicks);
+    const pressedAgain = walk(walk(flip, { buttons: 0 }), { buttons: 2, fwd, right, seq: 23 });
+    assert.equal(pressedAgain.footStartSeq, 21);
+    assert.equal(land(pressedAgain, { buttons: 0 }).footAward?.name, name);
+  }
+});

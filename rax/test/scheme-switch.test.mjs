@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Match } from '../match.mjs';
+import { SCHEME_SWITCH, reachesSchemeSwitch } from '../stage-furniture.mjs';
+import { direction, HZ, roofBoxes, STAGE_HALF, STAGE } from '../world.mjs';
+import { rackFor } from '../armory.mjs';
+
+test('the flying heads switch requires a fresh, reachable, unobstructed front-face use', () => {
+  const m = new Match(),
+    seat = m.join(),
+    s = m.seats[seat];
+  m.refreshWaveWalls = () =>
+    m.setWalls(
+      roofBoxes(STAGE_HALF, STAGE, !m.waves, m.wave, m.tick - m.waveChangedAt),
+    );
+  m.stageChanged = m.refreshWaveWalls;
+  const pose = {
+    x: SCHEME_SWITCH.x,
+    y: 1.7,
+    z: SCHEME_SWITCH.z + 1.7,
+    yaw: 180,
+    pitch: -21,
+  };
+  m.setWalls(roofBoxes(STAGE_HALF, STAGE));
+  Object.assign(s.player, pose);
+  m.useItem(s, { use: true });
+  assert.equal(m.waves, false, 'switch is absent in other rooms');
+  m.setStageScheme('practice');
+  for (const [changes, cmd] of [
+    [{ z: 2 }, { use: true }],
+    [{ yaw: 0 }, { use: true }],
+    [{ alive: false }, { use: true }],
+    [{}, { use: true, repeatUse: true }],
+    [{}, { drop: true }],
+    [{ z: SCHEME_SWITCH.z - 1, yaw: 0 }, { use: true }],
+  ]) {
+    Object.assign(s.player, pose, { alive: true }, changes);
+    m.useItem(s, cmd);
+    assert.equal(m.stageScheme, 'practice');
+  }
+  Object.assign(s.player, pose);
+  const cover = {
+    xMin: -6,
+    xMax: -5,
+    yMin: 0,
+    yMax: 3,
+    zMin: -2.8,
+    zMax: -2.7,
+  };
+  m.setWalls([cover]);
+  m.useItem(s, { use: true });
+  assert.equal(m.stageScheme, 'practice');
+  m.setWalls(roofBoxes(STAGE_HALF, STAGE));
+  assert(
+    reachesSchemeSwitch(s.player, direction(s.player.yaw, s.player.pitch)),
+  );
+  m.useItem(s, { use: true });
+  const start = m.tick + 3 * HZ;
+  assert.equal(m.snapshot().schemeStartTick, start);
+  assert.equal(m.stageScheme, 'flying-heads');
+  assert.equal(m.balloons, null);
+  for (let i = 0; i < 3 * HZ; i++) m.step();
+  assert.equal(m.wave, 1);
+  const two = m.join();
+  m.damage(seat, 150, -1);
+  m.step();
+  assert.equal(m.stageScheme, 'flying-heads');
+  m.damage(two, 150, -1);
+  m.step();
+  assert.equal(m.snapshot().stageScheme, 'practice');
+  assert(m.balloons && !m.wave && !m.heads.length);
+  for (let i = 0; i < 5 * HZ; i++) m.step();
+  assert.equal(m.stageScheme, 'practice');
+});
+
+test('combat elevator deals one original weapon per slot and never shares an ID with practice gear', () => {
+  const elevators = rackFor(STAGE, [0, 1]),
+    practice = new Set(rackFor(STAGE).map((o) => o.id));
+  const m = new Match({ random: () => 0.25 });
+  m.setObjects(elevators);
+  assert.equal(elevators.length, 8);
+  assert(!elevators.some((o) => practice.has(o.id)));
+  for (const slot of [0, 1]) {
+    const options = elevators.filter((o) => o.stageSlot === slot);
+    assert.deepEqual(
+      options.map((o) => o.code),
+      ['m6e', '754', 'wvj', '867'],
+    );
+    assert.equal(options.filter((o) => !m.items.get(o.id).awayUntil).length, 1);
+  }
+});
+
+test('elevated weapons settle on the deck, can be picked up, and a cloud fall wipes a solo run', () => {
+  const m = new Match();
+  m.half = STAGE_HALF;
+  m.refreshWaveWalls = () =>
+    m.setWalls(
+      roofBoxes(STAGE_HALF, STAGE, !m.waves, m.wave, m.tick - m.waveChangedAt),
+    );
+  m.stageChanged = () => {
+    m.refreshWaveWalls();
+    m.setObjects(rackFor(STAGE, m.waves ? [0] : null));
+  };
+  const seat = m.join();
+  m.setStageScheme('flying-heads');
+  const s = m.seats[seat];
+  assert(s.player.y > 7);
+  for (let i = 0; i < HZ; i++) m.step();
+  const gun = [...m.items.values()].find(
+    (it) => it.stageSlot === 0 && !it.awayUntil,
+  );
+  assert.equal(gun.y, m.waveDeckHeight());
+  Object.assign(s.player, { x: gun.x, z: gun.z });
+  m.step();
+  assert.equal(gun.holder, seat);
+  Object.assign(s.player, { x: 12, y: 2.9, z: 8, vy: -8, onGround: false });
+  m.step();
+  assert.equal(m.stageScheme, 'practice');
+  const frag = m.events.find((e) => e.type === 'frag' && e.seat === seat);
+  assert(frag?.cloudFall && frag.at.y < 3);
+  assert.equal(s.player.cloudFall, true);
+  assert(!m.events.some((e) => e.type === 'gib'));
+  assert(![...m.items.values()].some((it) => it.stageSlot != null));
+  assert(m.items.has('house-gun-stage'));
+  m.roofBound = true;
+  s.player.respawnAt = m.tick + 1;
+  m.step();
+  assert(s.player.alive);
+  assert.equal(m.toRoof.length, 0);
+});

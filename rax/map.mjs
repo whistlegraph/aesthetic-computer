@@ -18,7 +18,7 @@
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
 import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, STAGE_FLAG, STAGE_RADIO, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
-import { NADE_TABLE } from './stage-furniture.mjs';
+import { NADE_TABLE, SCHEME_SWITCH } from './stage-furniture.mjs';
 import { BALLOON_NOZZLE } from './balloons.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { BASEMENT, DEPTH } from './basement.mjs';
@@ -103,9 +103,9 @@ export function contentShapes(block, room = {}) {
 // `annex`: none on a plain roof), the `tower` under it, the `clock` tower
 // with its `cap` and `spire`, any other `building`, and the `street`. The
 // clock's `face` is a panel on the side that looks at the roof.
-export function stageShapes(half = halfOf(STAGE)) {
+export function stageShapes(half = halfOf(STAGE), practice = true, wave = 0, elapsedTicks) {
   const c = CLOCK, over = (b, x, z) => b.xMin <= x && b.xMax >= x && b.zMin <= z && b.zMax >= z;
-  const out = roofBoxes(half, STAGE).filter((b) => !b.lab).map((b) => solid(b.slab ? 'roof' : b.fixture || (b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
+  const out = roofBoxes(half, STAGE, practice, wave, elapsedTicks).filter((b) => !b.lab).map((b) => solid(b.slab ? 'roof' : b.fixture || (b.wavePlatform ? 'wavePlatform' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
   if (roofBoxes(half).some((b) => b.lab)) out.push(solid('lab', { type: 'box', xMin: -LAB.radius, xMax: LAB.radius, yMin: LAB.floor, yMax: -PLATFORM_DEPTH, zMin: -LAB.radius, zMax: LAB.radius })); // 🤖 (the penthouse, one shape: its floor, wall and stair are the room's to walk, not the map's to list)
   for (const b of cityBoxes(half)) {
     const role = b.rim ? 'spire' : b.yMax <= -TOWER_DROP ? 'street'
@@ -119,11 +119,18 @@ export function stageShapes(half = halfOf(STAGE)) {
 // The stage as it stands: its shapes, how far down the street is, and
 // `extent`, the space everything but the street stands in (the street runs
 // far past it; a reader frames by this).
-export function stageMap(half = halfOf(STAGE)) {
-  const shapes = stageShapes(half), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
+export function stageMap(half = halfOf(STAGE), practice = true, wave = 0, elapsedTicks) {
+  const shapes = stageShapes(half, practice, wave, elapsedTicks), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
   const least = (k) => Math.min(...stands.map((s) => s[k])), most = (k) => Math.max(...stands.map((s) => s[k]));
-  const fixtures = { nadeTable: { x: NADE_TABLE.x, y: NADE_TABLE.height, z: NADE_TABLE.z }, flagpole: STAGE_FLAG, rack: { x: 0, y: STAGE_RACK.height, z: STAGE_RACK.z }, dispenser: BALLOON_NOZZLE, radio: { x: STAGE_RADIO.x, z: STAGE_RADIO.z } };
-  return { room: STAGE, scheme: 'balloons', fixtures, half, drop: TOWER_DROP, extent: { x0: least('x0'), z0: least('z0'), y0: least('y0'), x1: most('x1'), z1: most('z1'), y1: most('y1') }, shapes };
+  const fixtures = { schemeSwitch: SCHEME_SWITCH };
+  if (practice) Object.assign(fixtures, {
+    nadeTable: { x: NADE_TABLE.x, y: NADE_TABLE.height, z: NADE_TABLE.z },
+    flagpole: STAGE_FLAG,
+    rack: { x: 0, y: STAGE_RACK.height, z: STAGE_RACK.z },
+    dispenser: BALLOON_NOZZLE,
+    radio: { x: STAGE_RADIO.x, z: STAGE_RADIO.z },
+  });
+  return { room: STAGE, scheme: practice ? 'balloons' : 'flying-heads', fixtures, half, drop: TOWER_DROP, extent: { x0: least('x0'), z0: least('z0'), y0: least('y0'), x1: most('x1'), z1: most('z1'), y1: most('y1') }, shapes };
 }
 // ⚡ The stage this instant, from its match: every body standing (`y` its
 // feet, `tall` its height, `color` its seat's, `handle` if it has one:
@@ -141,8 +148,8 @@ export function stageNow(match, names = new Map()) {
     id: h.id, x: round(h.x), y: round(h.y), z: round(h.z), r: h.r || ENEMIES.head.r, yaw: Math.round(h.yaw || 0),
     ...(h.boss ? { boss: h.kind, stage: h.stage, hp: h.hp, max: h.max } : {}),
   }));
-  const balloons = match?.balloons?.snapshot().map(({ id, x, y, z, r, tethered }) => ({ id, x, y, z, r, tethered }));
-  return { ...(balloons ? { balloons } : {}), wave: match?.wave || 0, left: heads.length + (match?.headsOwed || 0) + (match?.bossOwed ? 1 : 0), bodies, heads };
+  const balloons = match?.stageScheme === 'flying-heads' ? [] : match?.balloons?.snapshot().map(({ id, x, y, z, r, tethered }) => ({ id, x, y, z, r, tethered }));
+  return { ...(match?.stageScheme ? { stageScheme: match.stageScheme } : {}), ...(balloons ? { balloons } : {}), wave: match?.wave || 0, left: heads.length + (match?.headsOwed || 0) + (match?.bossOwed ? 1 : 0), bodies, heads };
 }
 
 // Where a body in `room` at its own (x, y, z) stands in the world, or null
@@ -184,7 +191,7 @@ export function worldMap({ geography, tower = null, contents = () => ({}), seate
     census: { settled: census.settled, opened: census.opened, across: census.span.metres },
     tower: { floors: tower?.count || 0, top, atrium: ATRIUM, storey: STOREY, height: roofOf(top) },
     // 🏙️ Where everyone is now: the roof, its tower and the clock tower, and who and what is on and over it.
-    stage: { ...stageMap(), ...stageNow(match, names) },
+    stage: { ...stageMap(halfOf(STAGE), match?.stageScheme !== 'flying-heads', match?.wave, (match?.tick || 0) - (match?.waveChangedAt || 0)), ...stageNow(match, names) },
     structure: [...landShapes(geography), solid('dispenser', DISPENSER_WALL), ...towerShapes(top)],
     content: census.blocks.flatMap((b) => contentShapes(b, contents(b.id))),
     people: seated.flatMap((s) => {

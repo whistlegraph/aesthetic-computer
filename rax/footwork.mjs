@@ -9,6 +9,7 @@ export const FOOTWORK = Object.freeze({
 
 function endPose(p) {
   delete p.flipSide;
+  delete p.flipTicks;
   delete p.footTrick;
   delete p.footFrames;
   delete p.footStartSeq;
@@ -80,7 +81,7 @@ export function wallBeside(p, obstacles, radius) {
 
 // p and cfg belong to this invocation of world.move. Apply impulses before
 // pmove so horizontal sweeps, gravity and ceilings process every boost.
-export function prepareFootwork(p, cmd, cfg) {
+export function prepareFootwork(p, cmd, cfg, dt) {
   const buttons = cmd.buttons || 0, grounded = p.onGround;
   const jump = cmd.jumpPressed ?? !!((buttons & 1) && !(p.footButtons & 1));
   const crouch = !!(buttons & 2);
@@ -110,7 +111,7 @@ export function prepareFootwork(p, cmd, cfg) {
 
   if (!grounded && !crouch && (!p.wallSpent || p.footTrick === 'wall run') && speed >= FOOTWORK.wallSpeed) {
     const wall = runningWall(p, cfg, cmd);
-    if (wall && p.footTrick !== 'backflip' && p.footTrick !== 'triple jump') {
+    if (wall && !['backflip', 'frontflip', 'sideflip', 'triple jump'].includes(p.footTrick)) {
       if (p.footTrick !== 'wall run') {
         startPose(p, 'wall run', cmd);
         p.wallSpent = true;
@@ -135,6 +136,17 @@ export function prepareFootwork(p, cmd, cfg) {
     else endPose(p);
   }
   if (!grounded) {
+    if (crouchStart && !cmd.noInput && !['backflip', 'frontflip', 'sideflip'].includes(p.footTrick)) {
+      const forward = cmd.fwd || 0, side = cmd.right || 0;
+      const sideways = Math.abs(side) > .2 && Math.abs(side) > Math.abs(forward);
+      startPose(p, sideways ? 'sideflip' : forward > .2 ? 'frontflip' : 'backflip', cmd);
+      if (sideways) p.flipSide = Math.sign(side);
+      // Time the tuck to the remaining flight without adding a second jump impulse.
+      const height = Math.max(0, p.y - cfg.eyeHeight - cfg.groundY);
+      const seconds = (p.vy + Math.sqrt(p.vy * p.vy + 2 * cfg.gravity * height)) / cfg.gravity;
+      p.flipTicks = Math.max(6, Math.min(FOOTWORK.backflipTicks, Math.floor(seconds / dt) - 1));
+      endChain(p);
+    }
     // 🦋 Wearing wings (wings.mjs): jump pressed in the air flaps, held while falling glides. A wall run's kick comes first, above.
     const flapped = jump && flap(p, cfg), held = !!(buttons & 1) && !crouch;
     wingAir(p, cfg);
@@ -183,7 +195,7 @@ export function landFootwork(p, prevGround) {
   if (!p.onGround || prevGround) return;
   if (p.hopChain && p.hopChain < 3) p.hopWindow = FOOTWORK.landingWindow;
   else endChain(p);
-  if (p.footTrick === 'backflip' && p.footFrames < FOOTWORK.backflipTicks - 4) endPose(p);
+  if (p.footTrick === 'backflip' && p.footFrames < (p.flipTicks || FOOTWORK.backflipTicks) - 4) endPose(p);
   else if (p.footTrick) finishPose(p);
   delete p.wallSpent;
   endWings(p);

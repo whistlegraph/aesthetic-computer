@@ -16,15 +16,15 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (!pad && !keys) return [];
   const jump = pad ? '[A]' : '{space}', crouch = pad ? '[B]' : '{shift}';
   if (p.footTrick === 'wall run') return [jump + ' kick off wall'];
-  if (p.footTrick === 'backflip' || p.footTrick === 'sideflip' || p.footTrick === 'triple jump') return [];
+  if (p.footTrick === 'backflip' || p.footTrick === 'frontflip' || p.footTrick === 'sideflip' || p.footTrick === 'triple jump') return [];
   if (wall && !p.onGround && p.vy > 1 && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.wallSpeed &&
       p.footTrick !== 'double jump')
     return [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'];
   // 🦋 Wings on the back, in the air: a press flaps while flaps are left; held, it glides (wings.mjs). Ruined wings say nothing.
   if (p.wings > 0 && !p.onGround) return (p.flaps || 0) < WINGS.lifts.length ? [jump + ' flap', 'hold ' + jump + ' glide'] : ['hold ' + jump + ' glide'];
   if ((p.hopChain === 1 || p.hopChain === 2) && (!p.onGround || p.hopWindow > 0))
-    return [jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'];
-  if (!p.onGround) return wall ? [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'] : []; // (only with a wall at the shoulder: 2026-12-03, @jeffrey: "wall run should only show up on the wall")
+    return [...(!p.onGround ? [pad ? 'direction + [B] flip' : 'direction + {c} flip'] : []), jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'];
+  if (!p.onGround) return [pad ? 'direction + [B] flip' : 'direction + {c} flip']; // (only with a wall at the shoulder: 2026-12-03, @jeffrey: "wall run should only show up on the wall")
   if (p.crouchT > .55 || p.footTrick === 'slide')
     return [pad ? '[LS] back + [A] backflip' : 'hold {shift}{s} + {space} backflip', pad ? '[LS] side + [A] sideflip' : 'hold {shift}{a} or {d} + {space} sideflip'];
   if ((!pad || !locked) && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.slideSpeed)
@@ -53,11 +53,11 @@ export function trickResult(state, p, seat, now) {
 // projector applies Z roll, then X pitch, then Y yaw to its mesh.
 // 🤸 How far over a flip is (0 … 1), and which way: a backflip turns over the body's right side, a sideflip over its front (2026-12-03). null when no flip is on.
 export function flipTurn(p) {
-  if (p?.footTrick !== 'backflip' && p?.footTrick !== 'sideflip') return null;
-  const t = Math.max(0, Math.min(1, p.footFrames / FOOTWORK.backflipTicks));
+  if (!['backflip', 'frontflip', 'sideflip'].includes(p?.footTrick)) return null;
+  const t = Math.max(0, Math.min(1, p.footFrames / (p.flipTicks || FOOTWORK.backflipTicks)));
   if (!t || t === 1) return null;
   const eased = t * t * (3 - 2 * t);
-  return p.footTrick === 'backflip' ? { pitch: -2 * Math.PI * eased, roll: 0 } : { pitch: 0, roll: 2 * Math.PI * eased * (p.flipSide || 1) };
+  return p.footTrick !== 'sideflip' ? { pitch: (p.footTrick === 'frontflip' ? 2 : -2) * Math.PI * eased, roll: 0 } : { pitch: 0, roll: 2 * Math.PI * eased * (p.flipSide || 1) };
 }
 // A positive body roll sends the head right. Projector.camera measures a positive
 // roll by raising its right axis, so a pilot banking right uses the opposite sign.

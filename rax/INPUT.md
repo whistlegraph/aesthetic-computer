@@ -101,8 +101,9 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | Move | Xbox | Keyboard |
 | --- | --- | --- |
 | Double and triple jump | Run and tap A again as each jump lands. | Run and tap Space at each landing. |
-| Slide | Tap B while running. | Press Shift or Left Ctrl while running. |
-| Backflip | Crouch, pull the left stick back and tap A. | Hold Shift or Left Ctrl, hold S and tap Space. |
+| Slide | Tap B while running. | Press C, Shift or Left Ctrl while running. |
+| Air flip | In the air, press B with a direction. | In the air, press C, Shift or Left Ctrl with a direction. Forward, back or either side selects the flip. |
+| Backflip | Crouch, pull the left stick back and tap A. | Hold C, Shift or Left Ctrl, hold S and tap Space. |
 | Wall run and wall jump | Jump alongside a wall and hold the left stick forward along it. Tap A again to kick away. | Jump alongside a wall and hold W along it. Tap Space again to kick away. |
 | Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
 | Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
@@ -159,7 +160,8 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | Q | press | Drop the item in hand. |
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
-| Left Ctrl | hold | Crouch on foot. Release to stand. |
+| Alt / Option | hold with WASD | Walk upright. |
+| C or Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing with the gun put away. |
 | M, Mac | hold | Push to talk. While M is held, the AC Mac app recognizes speech and shows the words in a bubble above your avatar. |
 | C | hold | Draw chalk. |
@@ -279,7 +281,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Sprint from rest | 10 m/s in 7 ticks | test/gait.test.mjs | `a sprint is 10 m/s in seven ticks` |
 | Stop from a sprint | 0.81 m | test/gait.test.mjs | `stops in 0.81 m` |
 
-- WASD moves at full speed while standing. Holding either Shift uses the crouched pace.
+- WASD moves at full speed while standing. Alt walks upright. C or either Shift crouches.
 - The latch of L3 gives the full speed in each direction of the stick.
 - The pace with a gun applies only when the item in hand is a gun.
 
@@ -347,7 +349,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 - R1. The core MUST agree with the genre. The core is this list:
   - Pad: the left stick moves, the right stick looks, LT aims, RT fires, A jumps.
-  - Keys: W A S D moves, Space jumps, hold Shift to crouch, Escape goes back.
+  - Keys: W A S D moves, Space jumps, hold Alt to walk or C to crouch, Escape goes back.
   - Mouse: the mouse looks, the left button fires, the right button aims.
 - R2. A bare press of X, B or START MUST NOT destroy, drop or leave. These buttons are reflexes in other games. The destructive action needs a hold with a meter.
 - R3. Each binding that a legend shows MUST be read by code. Each binding that code reads MUST be in this file.
@@ -397,7 +399,7 @@ Keys and mouse:
 | Aim | RMB | RMB | RMB | RMB | RMB | RMB | RMB, Z | Same |
 | Jump | Space | Space | Space | Space | Space | Space | Space | Same |
 | Shift | sprint | sprint | sprint | sprint | sprint | walk | crouch | Standing uses the top speed. |
-| Crouch | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | Shift or Left Ctrl | Hold to crouch. |
+| Crouch | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | C, Shift or Left Ctrl | Hold to crouch. |
 | Reload | R | R | R | R | R | R | none. R is the wrist. | Different |
 | Interact | F | E | E | E | E | E | F, E | Same |
 | Melee | V | F | V | F | C | none | none | Reserved |

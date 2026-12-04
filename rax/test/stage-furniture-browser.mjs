@@ -45,7 +45,7 @@ try {
   for (const [room, clientBoxes] of Object.entries(geometry))
     assert.deepEqual(app.rooms.get(room).match.walls.filter(b => b.fixture), clientBoxes);
   assert.deepEqual([...new Set(geometry[STAGE].map(b => b.fixture))].sort(),
-    ['dispenser', 'flagpole', 'nadeTable', 'rack', 'radio']);
+    ['dispenser', 'flagpole', 'nadeTable', 'rack', 'radio', 'schemeSwitch']);
   assert.deepEqual(geometry.studio, []);
 
   const pose = { x: 0, y: STAGE_RACK.height - 0.10, z: STAGE_RACK.z - 3, yaw: 0, pitch: 0 };
@@ -60,7 +60,7 @@ try {
   assert(crash?.eye, 'the other socket saw the drone go down on the approach side of the rack');
   assert(events.some(e => e.type === 'blast' && e.tick === crash.tick && e.at.z === crash.at.z));
   assert.deepEqual(errors, []);
-  console.log('Five stage fixtures matched on both peers. Flying into the rack broadcast a solid collision, blast and downed drone.');
+  console.log('Stage fixtures matched on both peers. Flying into the rack broadcast a solid collision, blast and downed drone.');
 } finally {
   await browser?.close();
   for (const ws of sockets) ws.terminate();

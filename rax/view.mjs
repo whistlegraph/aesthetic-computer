@@ -1,5 +1,5 @@
 import { BANG_RADIUS } from './bang-nade.mjs';
-import { buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, NADE_SLOTS, nadeSlotX, tableNade, STAGE_GUN_NAMES, rackSlotX } from './stage-furniture.mjs';
+import { wavePlatforms, wavePlatformTop, WAVE_FALL_Y, buildSchemeSwitch, SCHEME_SWITCH, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, NADE_SLOTS, nadeSlotX, tableNade, STAGE_GUN_NAMES, rackSlotX } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
@@ -414,7 +414,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -1914,6 +1914,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
       quad(edge(a,1), edge(b,1), edge(b,.94), edge(a,.94), 0xa8e6eb);
     }
   });
+  const schemePedestal = model(({box}) => buildSchemeSwitch(box));
+  const schemeSigns = ['FLYING HEADS', 'E / RT', 'ACTIVE'].map((s,i) => model(({small}) => small(s,0,0,0,.014,i ? 0xffecba : 0xffc8df)));
+  const platformModels = new WeakMap();
+  function waveDecks(boards) {
+    if (!platformModels.has(boards)) platformModels.set(boards, model(({box}) => {
+      for (const b of boards) {
+        const cx=(b.xMax+b.xMin)/2, cz=(b.zMax+b.zMin)/2, w=b.xMax-b.xMin, d=b.zMax-b.zMin;
+        box(cx,(b.yMax+b.yMin)/2,cz,w,b.yMax-b.yMin,d,b.color,0x344552,0x475867);
+        const ink = b.wavePlatform==='deck' ? 0xc4ac79 : 0xa2dcde;
+        for (const side of [-1,1]) {
+          box(cx,b.yMax+.008,cz+side*(d/2-.1),w-.10,.014,.07,ink);
+          box(cx+side*(w/2-.1),b.yMax+.008,cz,.07,.014,d-.10,ink);
+        }
+      }
+    }));
+    return platformModels.get(boards);
+  }
+  const elevatorDoor = model(({box}) => box(0,0,0,.84,.06,1.36,0x798599,0x485363,0x556676));
   const nadeTable = model(({box}) => buildNadeTable(box));
   const nadeSigns = NADE_SLOTS.map(slot => model(({small}) => small(slot.effect, 0, 0, 0, .026, slot.color)));
   const nadeFlash = model(({box}) => {
@@ -2510,7 +2528,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   resize();
   let lastBalloonCut = -Infinity;
   let flashPulse = null;
+  const cloudFalls = new Map();
+  let fallCloudMeshes, fallWash = 0, fallWashAt = 0;
   function effect(e) {
+    if (e.type === 'frag' && e.cloudFall && e.at) {
+      cloudFalls.set(e.seat, {x:e.at.x, y:e.at.y, z:e.at.z, born:performance.now()});
+      return;
+    }
     if (e.type === 'nade' && e.effect === 'flash' && e.at) {
       const now = performance.now();
       if (!flashPulse || now - flashPulse.born >= 1400) flashPulse = { born: now, at: e.at, peak: null };
@@ -2983,7 +3007,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const drawPart = fd;
       fd = (mesh, ...pose) => drawPart(mesh, ...flip(...pose));
     }
-    const yaw = (p.yaw * Math.PI) / 180, base = p.y - CFG.eyeHeight, rig = rigOf(`${rigPrefix}:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
+    const yaw = (p.yaw * Math.PI) / 180, rig = rigOf(`${rigPrefix}:${i}`, p, now), right = direction(p.yaw - 90), ahead = direction(p.yaw);
+    const sliding = rig.slide > 0 ? standOf(rig, p, p.y - CFG.eyeHeight, now, i, false, p.y - eyeHeightOf(p)) : null;
+    const base = sliding?.base ?? p.y - CFG.eyeHeight;
     fd(f.torso, p.x, base, p.z, yaw, rig.lean, 1, rig.tilt);
     fd(f.head, p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
     fd(eyeFor(p, i, now, null), p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
@@ -2991,9 +3017,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const side of [-1, 1]) {
       const turn = rig.phase + (side === 1 ? Math.PI : 0), swing = Math.sin(turn) * rig.amp * (rig.back ? -1 : 1), lift = rig.ground === false ? 0.2 : Math.max(0, Math.cos(turn)) * rig.amp * 0.17;
       const hip = [p.x + right.x * 0.125 * side, base + 0.74, p.z + right.z * 0.125 * side], foot = [hip[0] + ahead.x * swing * 0.36, base + 0.075 + lift, hip[2] + ahead.z * swing * 0.36];
-      const [knee, ankle] = jointOf(hip, foot, LEG[0], LEG[1], [ahead.x, 0.25, ahead.z]);
-      bone(f.thigh, hip, knee); bone(f.shin, knee, ankle);
-      fd(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], yaw, Math.min(0.9, lift * 3.2));
+      const leg = sliding?.legs[side === 1 ? 1 : 0];
+      const [knee, ankle] = leg ? [leg.knee, leg.ankle] : jointOf(hip, foot, LEG[0], LEG[1], [ahead.x, 0.25, ahead.z]);
+      bone(f.thigh, leg?.hip || hip, knee); bone(f.shin, knee, ankle);
+      fd(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], leg?.yaw ?? yaw, Math.min(0.9, (leg?.lift ?? lift) * 3.2));
       const S = [p.x + right.x * 0.27 * side, base + 1.27, p.z + right.z * 0.27 * side], hang = ARM[0] + ARM[1] - 0.05, pitch = -0.3 - swing * 0.6;
       const to = [S[0] - Math.sin(yaw) * Math.sin(pitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(pitch) * hang, S[2] - Math.cos(yaw) * Math.sin(pitch) * hang + right.z * 0.04 * side];
       const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side]);
@@ -3243,7 +3270,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, nadeEffects = [],
+    rockets = [], balloons = null, nadeEffects = [], stageScheme = 'practice',
     status = '',
     members = [],
     self = null,
@@ -3328,7 +3355,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
+    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -3616,7 +3643,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     casting = !!shade;
     let eye = { x: 15, y: 19, z: -22 },
       aim = { x: 0, y: 0, z: 0 };
-    let shotTarget = null, flightDirection = null;
+    let shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
     let through = false; // The third-person camera, looking through what hides you.
     if (me) {
@@ -3628,7 +3655,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       camDt = Math.max(0, Math.min(0.1, (now - (camAt || now)) / 1000)); camAt = now;
       // 🚶 Through the body's own eye a walk is felt: the eye rises and falls twice a stride and sways once, more the faster it goes, and not at all in the air or on a bike.
       {
-        const speed = Math.hypot(me.vx || 0, me.vz || 0), raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), stride = third || me.onGround === false || me.bike ? 0 : Math.min(1, speed / 6) * (1 - raised), side = direction(me.yaw - 90); // (the gun brought up to the eye is a still eye: the bob goes as the lens closes, and is gone with it shut)
+        const pose = rigOf(seat, me, now);
+        const slideWeight = !third && !xr && !camera && !wristIn && !orbit && !reducedMotion?.matches ? pose.slide : 0;
+        const speed = Math.hypot(me.vx || 0, me.vz || 0), raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), stride = third || me.onGround === false || me.bike ? 0 : Math.min(1, speed / 6) * (1 - raised) * (1 - pose.slide), side = direction(me.yaw - 90); // (the gun brought up to the eye is a still eye: the bob goes as the lens closes, and is gone with it shut)
         bobAmount += (stride - bobAmount) * Math.min(1, camDt * 8);
         // (The eye goes up and down by the body's own steps, the same count its feet are on (gait.mjs): up over each planted foot. Where the body is not drawn, in a headset, by the clock as it did.)
         const own = rigs.get(seat);
@@ -3639,7 +3668,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         bobCalm = Math.max(0, Math.min(1, Math.max(steady, (nearZoom - 1) / 1.2)));
         const wander = !third && trigger && !trigger.unusable && !xr ? bobAmount /* (a drone's lock card is no gun in hand: its crosshair does not sway) */ * (1 - bobCalm) : 0;
         swayYaw = Math.cos(bobPhase) * 0.9 * wander; swayPitch = Math.sin(bobPhase * 2) * 0.55 * wander;
-        if (!third) eye = { x: origin.x + side.x * bobSide, y: origin.y + bobUp, z: origin.z + side.z * bobSide };
+        // Sink onto the trailing hip and bank toward it, leaving look and shot direction in the player's hands.
+        const hipShift = -.065 * pose.slideLead * slideWeight * (1 - raised);
+        slideBank = .055 * pose.slideLead * slideWeight * (1 - raised);
+        if (!third) eye = { x: origin.x + side.x * (bobSide + hipShift), y: origin.y + bobUp - .105 * slideWeight * (1 - raised), z: origin.z + side.z * (bobSide + hipShift) };
       }
       // 🎥 Behind the body the camera hangs from a spot that follows it a moment late: it trails a run and catches up at a stop. (A body that went more than eight metres in one frame is in a new place, not moving.)
       // (2026-12-03, @jeffrey: "there is still skipping on the camera while falling". The new place was told by how far the camera trailed, over four metres, and a fall off the roof trails that far from about 35 m down: the camera was put back on the body, trailed off again, and was put back, a 4 m jump every fifth frame to the street. Now the body's own step tells a new place, and the trail is held to CAM_TRAIL metres, so a fast fall carries the camera that far behind it, smoothly.)
@@ -3860,7 +3892,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🤸 In first person a flip turns the view with the body (2026-12-03, @jeffrey: "rotate camera in first person"): a backflip up and over backwards, a sideflip rolling the way it leaps.
     const flipping = firstPersonFlip(!third && !xr && orbit <= 0 && me?.alive ? me : null);
     sideBank = flipping.bank;
-    let camAim = aim, camRoll = roll + sideBank;
+    let camAim = aim, camRoll = roll + sideBank + slideBank;
     if (flipping.pitch) {
       const dx = aim.x - eye.x, dy = aim.y - eye.y, dz = aim.z - eye.z, reach = Math.hypot(dx, dy, dz) || 1;
       let h = Math.atan2(dx, dz), a = Math.atan2(dy, Math.hypot(dx, dz)) - flipping.pitch;
@@ -3969,7 +4001,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const pivot = tracking && third && me ? Math.max(0, (me.x - eye.x) * f[0] + (me.y - 0.5 - eye.y) * f[1] + (me.z - eye.z) * f[2]) : 0;
     // 📻 (?radio=0.8: the link as bad as that, for looking at the world's boil; its unevenness a little less.)
     const linkRadio = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
-    const radioSeen = roomKey === STAGE && !xr && !reducedMotion?.matches
+    const practice = stagePractice(roomKey, stageScheme);
+    const radioSeen = practice && !xr && !reducedMotion?.matches
       ? { delay: linkRadio?.delay || 0, uneven: linkRadio?.uneven || 0, pressure: speakerPressure,
         clock: radioClock(worldTime), origin: STAGE_SPEAKER } : null;
     radioLook = radioSeen;
@@ -3979,10 +4012,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    const waveDeck = roomKey === STAGE && stageScheme === 'flying-heads';
+    if (roomKey !== STAGE) { cloudFalls.clear(); fallWash = 0; }
+    let cloudDepth = waveDeck && me?.alive && seat >= 0 && !replaying && !me.onGround && (me.vy || 0) < 0
+      ? clamp((WAVE_FALL_Y + 1.5 - me.y) / 1.5, 0, 1) : 0;
+    for (const [fallen, cloud] of cloudFalls) {
+      const age = (now - cloud.born) / 1000;
+      if (age > 1.6) { cloudFalls.delete(fallen); continue; }
+      if (seat === fallen && !replaying) cloudDepth = Math.max(cloudDepth, clamp((1.25 - age) / .75, 0, 1));
+      fallCloudMeshes ??= Array.from({length:12}, (_,i) => smokeClear(9, [[0,0,.31],[-.21,.03,.21],[.17,-.03,.24]], [0x99aeb7,0xc3d1d3,0xdbe3dd], 1-i/12, 18));
+      const index = Math.min(11,Math.floor(Math.max(0,age) / 1.6 * 12));
+      for (let k = 0; k < 3; k++) {
+        const angle = fallen * 2.4 + k * Math.PI * 2 / 3;
+        const radius = .25 + age * .5, x = cloud.x + Math.cos(angle)*radius, z = cloud.z + Math.sin(angle)*radius;
+        const y = cloud.y - .3 + k*.12 + age*.32, size = 1.5 + age*.9;
+        const far = (x-eye.x)*projector.forward[0] + (y-eye.y)*projector.forward[1] + (z-eye.z)*projector.forward[2];
+        if (far > .05) smokeShown.push([far,fallCloudMeshes[index],x,y,z,size,0]);
+      }
+    }
+    const fadeTime = Math.min(.1, Math.max(0,(now-fallWashAt)/1000));
+    fallWashAt = now;
+    fallWash += (cloudDepth - fallWash) * (1-Math.exp(-fadeTime * (cloudDepth > fallWash ? 11 : 6)));
+    if (fallWash < .001) fallWash = 0;
     // One exposure at detonation. Turning or uncovering the source during
     // the decay cannot produce another pulse. The room also draws its star.
     let flashWash = 0;
-    if (flashPulse && roomKey === STAGE && !xr && !reducedMotion?.matches) {
+    if (flashPulse && practice && !xr && !reducedMotion?.matches) {
       const age = Math.max(0, now - flashPulse.born);
       if (age < 650) {
         if (flashPulse.peak === null) {
@@ -4003,6 +4058,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     let grade = !projector.card && idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
     if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
+    if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash * .9}) brightness(${1 + fallWash * .38})`;
     grade = grade.trim();
     if (canvas.style.filter !== grade) canvas.style.filter = grade;
     section(0);
@@ -4394,8 +4450,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const gripOf = new Map();
     let muzzleGlint = null, gunSight = null;
     const poses = new Map(items?.map(it => [it.id, it]));
-    if (balloons) drawBalloons(draw, balloons, now - lastBalloonCut);
+    if (balloons && (roomKey !== STAGE || practice)) drawBalloons(draw, balloons, now - lastBalloonCut);
     if (roomKey === STAGE) {
+      const {x, y, z, face} = SCHEME_SWITCH;
+      draw(schemePedestal, x, 0, z);
+      draw(schemeSigns[0], x, y+.21, z+face+.008, Math.PI);
+      draw(schemeSigns[practice ? 1 : 2], x, y, z+face+.01, Math.PI);
+      if (!practice) {
+        const boards = wavePlatforms(wave, waveElapsed);
+        draw(waveDecks(boards),0,0,0);
+        if (scenery) scenery.wavePlatforms = boards;
+        const doorHeight = wavePlatformTop(wave, waveElapsed);
+        const doors = new Map();
+        for (const o of objects) if (o.stageSlot != null && !doors.has(o.stageSlot)) doors.set(o.stageSlot, o);
+        for (const [slot, at] of doors) {
+          const progress = items.find(it => it.stageSlot === slot && it.rack != null)?.rack ?? 1;
+          const open = Math.max(0, Math.min(1, progress / .22, (1-progress) / .16));
+          for (const side of [-1, 1]) draw(elevatorDoor, at.x + side * (.43+.83*open), doorHeight+.085, at.z);
+        }
+      }
+    }
+    if (practice) {
       draw(flagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
       const day = sun(phase());
       const cloth = stageFlag.update(windSeconds, t => airAt(weather,
@@ -4466,7 +4541,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           continue;
         }
         // In hand: follow the holder's aim; loose: tumble with its spin.
-        const onRack = roomKey === STAGE && it.holder < 0 && object.shelf && it.x === object.x && it.z === object.z && Math.abs(it.y - object.shelf) < .02;
+        const onRack = practice && it.holder < 0 && object.shelf && it.x === object.x && it.z === object.z && Math.abs(it.y - object.shelf) < .02;
         let at = it, yaw = onRack ? Math.PI / 2 : (now / 1000) * (it.spin || 0), pitch = 0;
         const holder = it.holder >= 0 ? (it.holder === seat && me ? me : players[it.holder]) : null;
         // The wearer lowers the weapon as the wrist comes up. Other players
@@ -5068,7 +5143,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const lookingDown = Math.max(0, Math.min(1, -(p.pitch || 0) / 80)), tuck = 0.12 * lookingDown * lookingDown;
         if (!whole) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
-        const flail = roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
+        const flail = !waveDeck && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
         const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY);
@@ -5097,7 +5172,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!whole) { /* no tag over your own eye */ }
         else if (far) { if (far.name) tags.push({ label: far.name, seat: i, x: p.x, y: base + 2.15, z: p.z, at: p }); }
         else if (i !== seat) tags.push({ seat: i, x: p.x, y: base + 2.15, z: p.z, at: p });
-        const stride = p.bike ? 0 : rig.amp,
+        const stride = p.bike ? 0 : rig.amp * (1 - rig.slide),
           right = direction(p.yaw - 90), ahead = direction(p.yaw);
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
         const hipDeg = p.yaw - (rig.hip * 180) / Math.PI, hipRight = direction(hipDeg - 90), legYaw = yaw - rig.hip;
@@ -5180,10 +5255,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const w = layoutWidth, h = layoutHeight;
               // Reserve the lower-left portrait, handle and vitals before placing the forearm.
               const profileTop = h - hud.safeY - 37 * hud.unit;
-              const depth = Math.max(.17, Math.min(.34, WRIST.w * projector.sx / .48));
+              const depth = Math.max(.17, Math.min(.40, WRIST.w * projector.sx / .39));
               const halfW = WRIST.w * projector.sx * w / (4 * depth);
               const halfH = WRIST.h * projector.sy * h / (4 * depth);
-              const cx = Math.min(w * .34, Math.max(w * .20, hud.safeX + halfW + 4 * hud.unit));
+              const cx = Math.min(w * .30, hud.safeX + halfW + 3 * hud.unit);
               const cy = Math.max(halfH + hud.safeY, Math.min(h * .53, profileTop - halfH - 12 * hud.unit));
               const across = (2 * cx / w - 1) * depth / projector.sx;
               const above = (1 - 2 * cy / h) * depth / projector.sy;
@@ -5308,7 +5383,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (roof) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
     // (A puff is flat on the picture, whichever way the eye looks: all of them lie in planes that never cross, so one hides another cleanly. 2026-11-29)
     const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
-    for (const fx of nadeEffects) {
+    for (const fx of roomKey !== STAGE || practice ? nadeEffects : []) {
       const phase = (worldTime * HZ - fx.start) / (fx.end - fx.start);
       if (phase < 0 || phase >= 1) continue;
       const { x, y, z } = fx.at;
@@ -5342,7 +5417,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!reducedMotion?.matches && !xr) {
           const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z, distance = Math.hypot(dx,dy,dz);
           const dir = { x:dx/(distance || 1), y:dy/(distance || 1), z:dz/(distance || 1) };
-          const cover = [...(roomKey === STAGE ? roofBoxes(half,STAGE) : []), ...objectBoxes(solidObjects,worldTime)];
+          const cover = [...(roomKey === STAGE ? roofBoxes(half,STAGE,practice,wave,waveElapsed) : []), ...objectBoxes(solidObjects,worldTime)];
           if (!cover.some(box => rayBox(eye,dir,box,distance) < distance - .025)) {
             const dot = axis => dx*axis[0] + dy*axis[1] + dz*axis[2];
             worldWaves.bang = [dot(projector.right), dot(projector.up), dot(projector.forward), radius];
@@ -6359,7 +6434,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // (Round the crosshair, where the eye is, and small: what to do over it; how many are left up its right side and what else there is to say up its left, turned a quarter round; thin rules from each toward the middle. The corner at the top left keeps saying what its button does. It was beside the corner block, 2026-11-28.)
     goalBand = null;
     // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
-    const fallingNow = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
+    const fallingNow = !waveDeck && roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
     const faceCorners = deckIn && wristDrawn && !xr ? wristCorners(wristDrawn, 0).map(v => projector.project(...v, EYE_NEAR)) : null;
     if (readingDisplay && lensNow) {
       // The sharp pass runs before the wide-angle lens. Locate the glass
@@ -7409,7 +7484,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (It does not jump: over a fifth of a second the cyan turns red and the corners open out from the middle to the head.)
       // 😟 With no gun in hand a head is not a target, it is a thing coming for you: no bracket closes on it. The crosshair's point is a small unhappy face, and under it how near the head is.
       // 😱 Off the roof and falling, the crosshair is a face that screams, all the way down.
-      const falling = roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
+      const falling = !waveDeck && roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
       const armed = Number.isFinite(ammo), afraid = falling || (threat !== null && !armed);
       // (On to a head in a fifth of a second and off it in a sixth: red, the corners out round it, the point on its way. Leaving it went back at once, which read as the view jumping; 2026-11-29.)
       { const dt = Math.min(100, Math.max(0, now - threatWas)); threatWas = now; threatK = threat !== null && armed ? Math.min(1, threatK + dt / 200) : Math.max(0, threatK - dt / 160); }

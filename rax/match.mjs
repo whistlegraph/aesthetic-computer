@@ -21,10 +21,10 @@ import {
   cityBoxes,
  HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
 import { airAt } from './air.mjs';
-import { tableNade } from './stage-furniture.mjs';
+import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, WAVE_FALL_Y, WAVE_PLATFORM_TICKS, wavePlatformTop } from './stage-furniture.mjs';
 import { command } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
-import { rayBalloon } from './balloons.mjs';
+import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { ENEMIES, STAGE_GUARD, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
@@ -150,6 +150,7 @@ export class Match {
     const p = spawn(seat, life, this.half);
     // A room with fixed things in it (the tower's car) says where bodies land.
     if (this.spawnAt) Object.assign(p, this.spawnAt(seat));
+    if (this.stageScheme === 'flying-heads') Object.assign(p, this.waveSpawn(seat));
     return this.arena ? Object.assign(p, arenaSpawn(seat, life)) : p;
   }
   // 🔗 One more bop in the air: the k-th of a chain is worth k.
@@ -288,12 +289,12 @@ export class Match {
     for (const o of list.filter((o) => o.item)) {
       ids.add(o.id);
       const it = this.items.get(o.id);
-      const shelf = o.house ? o.shelf || 0 : 0;
-      if (it) Object.assign(it, { kind: o.item, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
+      const shelf = o.stageSlot != null ? this.waveDeckHeight() : o.house ? o.shelf || 0 : 0;
+      if (it) Object.assign(it, { kind: o.item, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
       else
         this.items.set(o.id, {
           muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter,
-          id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
+          id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
           x: o.x, y: shelf, z: o.z, shelf,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
           ...(o.item === 'wings' ? { wearer: -1, hp: WINGS.hp } : {}),
@@ -313,7 +314,7 @@ export class Match {
     const out = all[Math.min(all.length - 1, Math.floor(this.random() * all.length))];
     const rest = { vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, lyingSince: 0, spent: false, dealt: true };
     for (const bench of all) if (bench !== out) Object.assign(bench, rest, { x: bench.home.x, y: -50, z: bench.home.z, awayUntil: Infinity, rackAt: null });
-    Object.assign(out, rest, { x: out.home.x, y: -1, z: out.home.z, rackAt: this.tick + wait, awayUntil: wait ? this.tick + wait : 0, ammo: clipOf(out) });
+    Object.assign(out, rest, { x: out.home.x, y: (out.shelf || 0) - 1, z: out.home.z, rackAt: this.tick + wait, awayUntil: wait ? this.tick + wait : 0, ammo: clipOf(out) });
   }
 
   held(seat) {
@@ -372,10 +373,55 @@ export class Match {
     s.nextSafetyClick = this.tick + Math.ceil(HZ / 3);
     this.emit('safety', { seat: s.player.seat });
   }
+  waveDeckHeight() {
+    return this.stageScheme === 'flying-heads' ? wavePlatformTop(this.wave, this.tick - this.waveChangedAt) : 0;
+  }
+  waveSpawn(seat) {
+    const y = this.waveDeckHeight() + CFG.eyeHeight;
+    return { x: (seat % 4 - 1.5) * 1.15, y, z: -3 + Math.floor(seat / 4) * 1.15,
+      yaw: 0, pitch: 0, onGround: true, vx: 0, vy: 0, vz: 0 };
+  }
+  setStageScheme(mode) {
+    this.stageScheme = mode;
+    this.waves = mode === 'flying-heads';
+    this.waveChangedAt = this.tick;
+    for (const s of this.seats.filter(Boolean)) {
+      const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
+      if (balloon) this.balloons.release(s.player, balloon);
+      delete s.player.balloonVault;
+      delete s.drawNade;
+      delete s.grab;
+      if (this.waves && s.player.alive) {
+        if (s.player.bike) { s.player.bike = false; clearBikeTricks(s.player); }
+        Object.assign(s.player, this.waveSpawn(s.player.seat));
+      }
+    }
+    this.balloons = this.waves ? null : new BalloonDispenser();
+    this.nadeEffects = [];
+    this.bullets = [];
+    this.rockets = [];
+    this.zombies = this.zombies.filter(z => !z.head);
+    if (this.waves) {
+      this.clearDecals();
+      this.openingWaveAt = this.tick + 3 * HZ;
+    }
+    this.stageChanged?.();
+  }
   useItem(s, c) {
     const p = s.player,
       it = this.held(p.seat);
     if (!p.alive) return;
+    if (this.stageScheme === 'practice' && c.use && !c.repeatUse && !c.drop && !p.bike) {
+      const f = direction(p.yaw, p.pitch);
+      if (reachesSchemeSwitch(p, f)) {
+        const limit = (SCHEME_SWITCH.z + SCHEME_SWITCH.face - p.z) / f.z;
+        const boxes = [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)];
+        if (!boxes.some(b => b.fixture !== 'schemeSwitch' && rayBox(p, f, b, limit) < limit)) {
+          this.setStageScheme('flying-heads');
+          return;
+        }
+      }
+    }
     if (c.drop) {
       // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag")
       const bag = !it && this.worn(p.seat);
@@ -734,8 +780,13 @@ export class Match {
   stepItems() {
     if (this.nadeEffects.length) this.nadeEffects = this.nadeEffects.filter(fx => this.tick < fx.end);
     const G = ITEM_GRAVITY, time = this.tick / HZ;
+    const waveDeck = this.waveDeckHeight();
     for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat)) { delete s.player.wings; endWings(s.player); } // (🦋 wings only with a bag on: not brought in from another room)
     for (const it of this.items.values()) {
+      if (it.stageSlot != null) {
+        if (it.holder < 0 && !it.awayUntil && it.rackAt == null && it.x === it.home.x && it.z === it.home.z && Math.abs(it.y - it.shelf) < .09) it.y = waveDeck;
+        it.shelf = waveDeck;
+      }
       if (it.awayUntil) {
         if (this.tick < it.awayUntil) continue;
         if (it.carried && tableNade(it)) {
@@ -747,7 +798,7 @@ export class Match {
       if (it.rackAt != null) {
         const progress = Math.min(1, (this.tick - it.rackAt) / (HZ * .8));
         const lift = Math.max(0, Math.min(1, (progress - .22) / .62));
-        it.y = -1 + lift * lift * (3 - 2 * lift);
+        it.y = (it.shelf || 0) - 1 + lift * lift * (3 - 2 * lift);
         if (progress < 1) continue;
         it.rackAt = null;
       }
@@ -823,7 +874,7 @@ export class Match {
           if (sp < 0.01) break;
           const dir = { x: it.vx / sp, y: it.vy / sp, z: it.vz / sp },
             travel = (sp * DT) / steps;
-          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, null, tableNade(it) ? this.walls.filter(b => !b.slab && !b.water) : []);
+          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, null, tableNade(it) || it.stageSlot != null ? this.walls.filter(b => !b.slab && !b.water) : []);
           if (hit) {
             Object.assign(it, along(it, dir, Math.max(0, hit.t - 0.02)));
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
@@ -882,10 +933,11 @@ export class Match {
       }
       // Run over it to pick it up, one item per hand (not while its fuse burns). 🦋 Wings go on the back, one bag a back, whatever is in the hand.
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
-      if (!it.fuseAt && !it.spent && it.y < PICKUP.under && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
+      if (!it.fuseAt && !it.spent && (it.stageSlot != null || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.kind === 'wings';
           if (!q.alive || (bag ? this.worn(q.seat) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
+          if (it.stageSlot != null && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
           if (Math.hypot(q.x - it.x, q.z - it.z) < PICKUP.reach) {
             if (bag) { it.wearer = q.seat; q.wings = it.hp; }
             else it.holder = q.seat;
@@ -1096,7 +1148,10 @@ export class Match {
     this.seats[seat] = null;
     this.rockets = this.rockets.filter((r) => r.owner !== seat);
     for (const it of this.items.values()) if (it.holder === seat) it.holder = -1;
-    if (!this.count) this.clearDecals();
+    if (!this.count) {
+      if (this.stageScheme === 'flying-heads') this.resetWaves();
+      this.clearDecals();
+    }
     if (this.count >= 2 || this.arena) return;
     this.phase = 'waiting';
     this.winner = null;
@@ -1164,6 +1219,7 @@ export class Match {
 
   step() {
     this.tick++;
+    if (this.stageScheme === 'flying-heads' && this.tick - this.waveChangedAt <= WAVE_PLATFORM_TICKS) this.refreshWaveWalls?.();
     for (const b of this.walls) if (b.lift) { stepLifts(this.now()); break; } // 🛗 the annex's lift, where the clock has it
     if (this.phase === 'finished' && this.tick >= this.until) this.reset();
     if (this.phase === 'countdown' && this.tick >= this.until) this.phase = 'playing';
@@ -1198,13 +1254,14 @@ export class Match {
       while (s.queue.length > INPUT_SLACK) s.ack = s.queue.shift().seq;
       let p = s.player;
       if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt) {
-        if (p.gibbed && this.roofBound && !p.roofAsked) {
+        if (p.gibbed && this.roofBound && !p.roofAsked && !p.cloudFall && !s.combatRespawn) {
           // Up to the roof (the server moves the seat after this tick); if it
           // cannot, the body comes back here a second later all the same.
           p.roofAsked = true;
           p.respawnAt = this.tick + HZ;
           this.toRoof.push(p.seat);
         } else {
+          s.combatRespawn = false;
           p = { ...this.fresh(p.seat, p.life + 1), score: p.score, respawnTick: this.tick };
           if (!this.arena) p.sitting = true;
           s.last = {};
@@ -1245,13 +1302,14 @@ export class Match {
           if (left && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
-          if (p.alive && p.y < FALL_Y) {
+          const cloudFall = this.stageScheme === 'flying-heads' && p.y < WAVE_FALL_Y;
+          if (p.alive && (p.y < FALL_Y || cloudFall)) {
             const impactSpeed = Math.max(0, -p.vy); // Speed into the street before the body stops.
-            p = { ...p, y: FALL_Y, health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + (this.waves ? this.waveRespawnTicks() : Math.round(HZ * 2.5)) };
+            p = { ...p, y: cloudFall ? p.y : FALL_Y, ...(cloudFall ? {cloudFall:true} : {}), health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + (this.waves ? this.waveRespawnTicks() : Math.round(HZ * 2.5)) };
             this.deaths.push({ seat: p.seat, attacker: -1, fell: true });
             s.deaths = (s.deaths || 0) + 1;
-            this.emit('frag', { seat: p.seat, attacker: -1 });
-            this.emit('gib', { seat: p.seat, attacker: -1, kind: 'blast', zone: 'legs', fell: 1, impactSpeed, at: { x: p.x, y: p.y - 0.8, z: p.z }, hit: { x: p.x, y: p.y - 1.6, z: p.z }, dir: { x: 0, y: -1, z: 0 } }); // (`fell`: on the street, from the roof: the page makes it a big one and marks the street)
+            this.emit('frag', { seat: p.seat, attacker: -1, ...(cloudFall ? {cloudFall:true, at:{x:p.x,y:p.y,z:p.z}} : {}) });
+            if (!cloudFall) this.emit('gib', { seat: p.seat, attacker: -1, kind: 'blast', zone: 'legs', fell: 1, impactSpeed, at: { x: p.x, y: p.y - 0.8, z: p.z }, hit: { x: p.x, y: p.y - 1.6, z: p.z }, dir: { x: 0, y: -1, z: 0 } }); // (`fell`: on the street, from the roof: the page makes it a big one and marks the street)
             s.last = {};
           }
         } else if (c) {
@@ -1322,6 +1380,7 @@ export class Match {
     if (this.seats.some(Boolean)) this.clearOnNextRun = true;
     this.heads = []; this.headsOwed = 0; this.wave = 0;
     this.headQueue = []; this.bossOwed = null; this.headAt = 0; this.openingWaveAt = null;
+    if (this.stageScheme === 'flying-heads') this.setStageScheme('practice');
   }
 
   stepHeads() {
@@ -1349,6 +1408,8 @@ export class Match {
     if (ready && !this.heads.length && !this.headsOwed && !this.bossOwed) {
       this.openingWaveAt = null;
       this.wave++;
+      this.waveChangedAt = this.tick;
+      this.refreshWaveWalls?.();
       this.headsOwed = HEAD.first + this.wave;
       this.headQueue = waveOf(this.wave, this.headsOwed, this.random); // 🪜 which kind each of them is, in the order they come (enemies.mjs)
       this.bossOwed = bossFor(this.wave);
@@ -1563,6 +1624,7 @@ export class Match {
     p.health = Math.max(0, p.health - amount);
     if (p.health) return;
     p.alive = false;
+    this.seats[seat].combatRespawn = this.stageScheme === 'flying-heads';
     p.respawnAt = this.tick + (this.waves ? this.waveRespawnTicks() : HZ); // (at the stage every death is seen again before the body stands: client.mjs replay)
     const killer = this.seats[attacker]?.player;
     if (killer) killer.score += attacker === seat ? -1 : 1;
@@ -1700,6 +1762,7 @@ export class Match {
       epoch: Date.now(),
       phase: this.phase,
       ...(this.nadeEffects.length ? { nadeEffects: this.nadeEffects.slice() } : {}),
+      ...(this.stageScheme ? { stageScheme: this.stageScheme, ...(this.waves ? { waveChangedAt: this.waveChangedAt } : {}), ...(this.openingWaveAt !== null ? { schemeStartTick: this.openingWaveAt } : {}) } : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
@@ -1726,7 +1789,7 @@ export class Match {
         ...(tableNade(it) ? { effect: it.effect, ...(this.seats[it.holder]?.drawNade?.id === it.id
           ? {pull: nadePower((this.tick - this.seats[it.holder].drawNade.tick) * 1000 / HZ)} : {}) } : {}),
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
-        ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
+        ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
       })),
       bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz })),

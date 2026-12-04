@@ -1,5 +1,5 @@
 import { nadePower, nadeArc } from './nade-throw.mjs';
-import { tableNade } from './stage-furniture.mjs';
+import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, WAVE_FALL_Y } from './stage-furniture.mjs';
 import { BASEMENT, DEPTH, cellarFixtures } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
@@ -23,7 +23,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame, sampleBalloons } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -739,14 +739,27 @@ function hungHere() {
   if (hungFor_ !== room) { hungFor_ = room; const cell = cellOf(room); hungKept = cell ? hungFor(cell) : NO_BOXES; if (!hungKept.length) hungKept = NO_BOXES; }
   return hungKept;
 }
-let slabFor = null, slabKept = NO_BOXES;
+let slabFor = null, slabKept = NO_BOXES, slabRoom = null;
+const practiceHere = () => stagePractice(room, snapshot?.stageScheme);
+const onWavePlatforms = () => room === STAGE && snapshot?.stageScheme === 'flying-heads';
+const schemeSwitchInReach = () => practiceHere() && seat >= 0 && player?.alive && !player.bike &&
+  reachesSchemeSwitch(player, direction(yaw, pitch));
 const platformSlab = () => (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
-const streetStop = (p) => p && p.alive !== false && p.y < FALL_Y ? { ...p, y: FALL_Y, vy: 0 } : p;
-function fixedBoxes() {
+const streetStop = (p) => {
+  const stop = onWavePlatforms() ? WAVE_FALL_Y : FALL_Y;
+  return p && p.alive !== false && p.y < stop ? { ...p, y: stop, vy: 0 } : p;
+};
+function fixedBoxes(worldTick = snapshot?.tick) {
   if (scheme()?.ledges) return scheme().ledges;
   // 🧱 A platform's block (world.mjs slabOf), as the server has it: the room's one solid.
-  if (platformSlab()) { if (slabFor !== room) { slabFor = room; slabKept = [...hungHere(), ...roofBoxes(half(), room)]; } return slabKept; }
+  if (platformSlab()) {
+    const roof = roofBoxes(half(), room, practiceHere(), snapshot?.wave, worldTick - (snapshot?.waveChangedAt ?? 0));
+    if (slabFor !== roof || slabRoom !== room) {
+      slabFor = roof; slabRoom = room; slabKept = [...hungHere(), ...roof];
+    }
+    return slabKept;
+  }
   if (!hasCar()) return hungHere();
   // (Rebuilt when the room changes: only the plaza has the lobby, only the roof its parapet.)
   if (carBoxesFor !== room) { carBoxesFor = room; carBoxes = null; }
@@ -1981,9 +1994,9 @@ const locked = () => document.pointerLockElement === canvas;
 let keyboardMode = false;
 const engaged = () => locked() || keyboardMode;
 const CONTROL_KEYS = [
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ControlLeft', 'ShiftLeft', 'ShiftRight', 'KeyV', 'KeyX',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ControlLeft', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'KeyC', 'KeyV', 'KeyX',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'KeyB', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
+  'KeyB', 'KeyE', 'KeyF', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
 ];
 let lastStamp, stampAt = -Infinity;
 // The renderer samples its own ink at most eight times a second. Send only changes.
@@ -2144,7 +2157,7 @@ if (query.has('debug'))
     holding: snapshot?.items?.find(it => it.holder === seat && seat >= 0)?.id,
     seat,
     builds: builds.rows(),
-    room, park, home, tower, ride,
+    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme,
     player: player ? { x: player.x, y: player.y, z: player.z } : null,
     yaw,
     pitch,
@@ -2882,7 +2895,18 @@ function connect(adopt = null) {
       waveScore = null;
       view.clearGore();
     }
+    // Recover a death transition when its short-lived event did not arrive in time.
+    if (snapshot) for (const [i, p] of data.players.entries()) {
+      if (!p?.cloudFall || snapshot.players[i]?.cloudFall || data.events.some(e =>
+        e.type === 'frag' && e.seat === i && data.tick - e.tick <= 15 && e.id > eventId)) continue;
+      view.effect({type:'frag', seat:i, cloudFall:true, at:p});
+    }
     snapshot = data;
+    if (room === STAGE && !practiceHere()) {
+      towerDialPanel.hidden = true;
+      if (dock?.id === 'panel:tower-dial') { comeOut(); dock = null; }
+      if (lockOn?.id === 'panel:tower-dial' || lockOn?.id.startsWith('balloon:')) selectTarget(null);
+    }
     latestAt = performance.now();
     const simAt = simulationTime(latestAt);
     rounds.heard(data.bullets, seat, simAt);
@@ -2916,6 +2940,16 @@ function connect(adopt = null) {
       if (data.tick - event.tick > 15) continue;
       dealt.push(event);
       const currentDecals = event.id > (data.decalStartId || 0);
+      if (event.type === 'frag' && (event.cloudFall || data.players[event.seat]?.cloudFall)) {
+        // A wipe may already have replaced the deck and cleared the decal epoch.
+        const at = event.at || data.players[event.seat];
+        if (at) {
+          view.effect({...event, cloudFall:true, at});
+          sfx.cloudFall(at);
+        }
+        if (event.seat === seat) { wristOut = false; wristEntry = null; replay = null; }
+        continue;
+      }
       if (event.type === 'downed') drones.delete(event.eye);
       if (currentDecals) {
         view.effect(event);
@@ -3089,6 +3123,10 @@ canvas.addEventListener('click', (e) => {
   // The invite and object code each open their own destination.
   const link = !locked() && view.linkAt(e.offsetX, e.offsetY);
   if (link) return void window.open(link, '_blank', 'noopener');
+  if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
+      !typing() && !dock && !radial.open && player?.alive && !player.bike) {
+    tapOrder(e.offsetX, e.offsetY, performance.now(), true);
+  }
   if (!freeCursor) void capture();
 });
 canvas.addEventListener('paste', (e) => {
@@ -3380,14 +3418,14 @@ function railStep(target, elapsed) {
   const direction = tapSteer(player, yaw, target), pace = Math.min(0.42, gap);
   return { fwd: direction.fwd * pace, right: direction.right * pace };
 }
-function tapOrder(x, y, now) {
+function tapOrder(x, y, now, pickupOnly = false) {
   if (down || dock || typing() || chalkMode) return;
   const ray = view.aimRay(x, y), from = view.aimOrigin() || player;
   if (!ray || !from) return;
   const near = (to) => { const d = [to.x - from.x, to.y - from.y, to.z - from.z], n = Math.hypot(...d) || 1; return (d[0] * ray.x + d[1] * ray.y + d[2] * ray.z) / n; }; // (the cosine of how far off the tap a thing is)
   tapShot = null;
   const throwable = heldKind() === 'throw';
-  const actor = aimedActor(from, ray, 60, 0.992)?.target;
+  const actor = !pickupOnly && aimedActor(from, ray, 60, 0.992)?.target;
   if (actor) {
     if (lockOn?.id !== actor.id) selectTarget(actor.id);
     if (seat >= 0 && player && (heldKind() === 'shoot' || throwable)) {
@@ -3397,7 +3435,7 @@ function tapOrder(x, y, now) {
     inputAt = now;
     return;
   }
-  if (lockOn?.aimTarget) selectTarget(null);
+  if (!pickupOnly && lockOn?.aimTarget) selectTarget(null);
   if (seat < 0 || !player) return;
   if (heldKind() === 'shoot' || throwable) {
     // 🔫 No head there, and the tap above the ground (or on it far off): a shot where it was tapped (2026-12-01, @jeffrey: "tap anywhere in space to shoot"). The ground near the body is still a walk.
@@ -3410,7 +3448,7 @@ function tapOrder(x, y, now) {
     }
   }
   // 🛵 A free bike tapped: walked to, and got in to.
-  for (const b of snapshot?.bikes || []) if (b[5] < 0 && mayBoardBike(b) && !player.bike && near({ x: b[1], y: b[2] - 0.9, z: b[3] }) > 0.99) {
+  for (const b of snapshot?.bikes || []) if (!pickupOnly && b[5] < 0 && mayBoardBike(b) && !player.bike && near({ x: b[1], y: b[2] - 0.9, z: b[3] }) > 0.99) {
     tapWalk = { x: b[1], z: b[3], y: b[2] - eyeHeight(), grab: true, board: b[0], until: now + 15000, last: { x: player.x, z: player.z }, stuckAt: now };
     inputAt = now; return;
   }
@@ -3425,6 +3463,17 @@ function tapOrder(x, y, now) {
       if (cosine > closest) { closest = cosine; gun = point; }
     }
   }
+  if (gun && room === STAGE && !holding() && !player.bike &&
+      Math.hypot(gun.x - player.x, gun.y - player.y, gun.z - player.z) <= 2.4) {
+    const facing = tapAngles(player, gun, yaw, pitch);
+    yaw += facing.yaw;
+    pitch = clamp(pitch + facing.pitch, -85, 85);
+    useQueued = true;
+    tapWalk = null;
+    inputAt = now;
+    return;
+  }
+  if (pickupOnly) return;
   const feet = player.y - eyeHeight();
   if (gun && near(gun) > 0.985) tapWalk = { x: gun.x, z: gun.z, y: feet, grab: true };
   else if (ray.y < -0.03) {
@@ -3750,6 +3799,8 @@ canvas.addEventListener('pointerup', (e) => {
         canvas.focus();
         void capture(true);
       }
+    } else if (tap && room === STAGE && player?.alive && !holding() && !player.bike) {
+      tapOrder(tap.x, tap.y, now);
     } else if (tap && heldKind() === 'shoot' && player?.alive) {
       // 🔫 Once: a shot where the sight is (the second of a double click locks in, above).
       const ray = view.aimRay(tap.x, tap.y), from = view.aimOrigin();
@@ -4132,6 +4183,7 @@ document.addEventListener('keydown', (e) => {
   // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
     if (wristControls()) { if (deckOut()) pressWrist(); }
+    else if (!dock && schemeSwitchInReach()) useQueued = true;
     else if (dock || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
     else if (focusObject && faceOf(focusObject.id)) pressLock();
@@ -4896,7 +4948,10 @@ function replaySounds(again) {
     else if (e.type === 'nade') sfx.nade(e.effect, view.wristSpeaker());
     else if (e.type === 'balloonpop') sfx.balloonPop(view.wristSpeaker());
     else if (e.type === 'hit') sfx.hit(e.seat === seat);
-    else if (e.type === 'frag') sfx.frag(e.attacker === seat);
+    else if (e.type === 'frag') {
+      if (e.cloudFall) sfx.cloudFall(view.wristSpeaker());
+      else sfx.frag(e.attacker === seat);
+    }
     else if (e.type === 'headshot') sfx.headshot();
     else if (e.type === 'ricochet') sfx.ricochet(1, view.wristSpeaker());
     else if (e.type === 'gib') soundGib(e, view.wristSpeaker());
@@ -5192,7 +5247,7 @@ function applyPrediction() {
       crouchToggled = false; sitPressAt = null; sitQueued = false;
     }
   }
-  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes(), flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes));
+  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes));
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
   if (player && !changedLife) {
@@ -5680,13 +5735,13 @@ function step(now, xr) {
     }
   }
   // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
-  if (seat >= 0 && player?.alive !== false && platformSlab() && player && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
+  if (seat >= 0 && player?.alive !== false && !onWavePlatforms() && platformSlab() && player && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
     const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     const depth = Math.min(1, -player.y / TOWER_DROP);
     if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else { screamStep = -1; sfx.fallScream(null); }
-  sfx.otherFalls(sheetOpen && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
+  sfx.otherFalls(sheetOpen && !onWavePlatforms() && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
@@ -5699,7 +5754,8 @@ function step(now, xr) {
     useQueued = mouseFiring = false;
     if (rt > TRIGGER_RESET) safetyHeld = true;
   }
-  const canReach = room === STAGE && seat >= 0 && !holding() && player?.alive && !player.bike;
+  const schemeAtHand = schemeSwitchInReach();
+  const canReach = practiceHere() && seat >= 0 && (!holding() || schemeAtHand) && player?.alive && !player.bike;
   if ((gunHeld || canReach) && controller.id && !screenHasControls) {
     if (trigger(rtState, rt).fired && !safetyHeld && !typing() && !radial.open && !chalkMode) {
       useQueued = true;
@@ -5714,7 +5770,7 @@ function step(now, xr) {
   if (gamepad.use && !screenHasControls && seat >= 0 && !typing() && !radial.open && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
   // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS). The trigger is down from its break until it is back under its reset, the same two points as a single shot's (2026-11-29: it also went on from 0.5, the browser's "pressed"); the key only if its press was a use and not a lock.
-  const nade = seat >= 0 && player?.alive && snapshot?.items?.find(it => it.holder === seat && tableNade(it));
+  const nade = !schemeAtHand && seat >= 0 && player?.alive && snapshot?.items?.find(it => it.holder === seat && tableNade(it));
   if (!nade || screenHasControls || typing() || radial.open || chalkMode || down || dropQueued || !sheetOpen) nadeGrip = null;
   else {
     const pulling = !!(firingKeys.size || mouseFiring || rt > TRIGGER_BREAK);
@@ -5809,7 +5865,7 @@ function step(now, xr) {
   if (screenPress) pointScreen('draw');
   const yawBefore = yaw, pitchBefore = pitch;
   const tick = playback.sample(simNow);
-  const renderedBalloons = sampleBalloons(history, tick);
+  const renderedBalloons = practiceHere() ? sampleBalloons(history, tick) : null;
   const renderedHeads = creatures.sample(simNow);
   updateAimTargets(now, simNow, renderedHeads, renderedBalloons);
   const shotActors = gunHeld ? [...aimTargets.values()] : [];
@@ -6098,7 +6154,11 @@ function step(now, xr) {
   if (player?.sitting && (walkFwd || walkRight || jumpQueued || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
     crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
-  const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (crouchToggled || shiftHeld || keys.has('ControlLeft'));
+  const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (crouchToggled || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
+  const keyFwd = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+  const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  const walking = !player?.bike && !dock && (keys.has('AltLeft') || keys.has('AltRight'));
+  const keyPace = walking ? CFG.walkSpeed / CFG.runSpeed / Math.max(1, Math.hypot(keyFwd, keyRight)) : 1;
   const firstSequence = seq;
   while (debt >= DT) {
     debt -= DT;
@@ -6115,14 +6175,12 @@ function step(now, xr) {
       yaw,
       pitch,
       fwd: clamp(
-        Number(keys.has('KeyW')) - Number(keys.has('KeyS')) +
-          walkFwd,
+        keyFwd * keyPace + walkFwd,
         -1,
         1,
       ) * aimPace,
       right: clamp(
-        Number(keys.has('KeyD')) - Number(keys.has('KeyA')) +
-          walkRight,
+        keyRight * keyPace + walkRight,
         -1,
         1,
       ) * aimPace,
@@ -6176,7 +6234,7 @@ function step(now, xr) {
     if (predictsMovement(snapshot.phase) && !player.balloon) {
       const before = player;
       const worldTick = snapshot.tick + pending.length;
-      const obstacles = solids(), fixed = fixedBoxes();
+      const obstacles = solids(), fixed = fixedBoxes(worldTick);
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined));
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
@@ -6421,7 +6479,7 @@ function step(now, xr) {
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     const wrist = listening && radioChannel && seat >= 0 && player?.alive ? view.wristSpeaker() : null;
-    const nearTower = listening && room === STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
+    const nearTower = listening && practiceHere() && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
@@ -6502,7 +6560,7 @@ function step(now, xr) {
   const lift = liftAt(now), sky = plazaFrom();
   // 🖼️ The car's pad rides with the car; every panel's piece steps and paints.
   carPad.hidden = !hasCar() || !!scheme()?.ledges;
-  towerDialPanel.hidden = room !== STAGE || !!scheme()?.ledges;
+  towerDialPanel.hidden = !practiceHere() || !!scheme()?.ledges;
   // The dial, cone and antenna draw the same signed receiver samples this frame.
   towerSamples = !towerDialPanel.hidden && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   // 🧩 The yard's pieces stand on the plaza only, and are asked for when it is first seen: by a body standing there or by a drone over it.
@@ -6639,7 +6697,7 @@ function step(now, xr) {
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
     onVitals: sheetShown && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
-    heads: then ? then.heads || [] : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: snapshot?.wave || 0, boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
+    heads: then ? then.heads || [] : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
@@ -6656,6 +6714,7 @@ function step(now, xr) {
       : signingIn() ? { text: authState === 'slow' ? 'still signing in' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
       : asleep ? null
       : restartAt > now ? { text: 'room restarting', silent: true, whole: true, count: `${Math.ceil((restartAt - now) / 1000)}s`, color: 0xffdf78 }
+      : schemeAtHand ? { text: 'start flying heads', at: { x: SCHEME_SWITCH.x, y: SCHEME_SWITCH.y, z: SCHEME_SWITCH.z + SCHEME_SWITCH.face }, tag: 'flying heads', verb: 'start', color: 0xffadab, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
@@ -6724,6 +6783,7 @@ function step(now, xr) {
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
+    stageScheme: (then || snapshot)?.stageScheme,
     balloons: then ? then.balloons : renderedBalloons,
     nadeEffects: (then || snapshot)?.nadeEffects,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)

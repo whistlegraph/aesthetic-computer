@@ -42,7 +42,9 @@ Leaving the world or hiding the page releases the mic.
 Every binding and every number that defines the feel is laid down in
 [INPUT.md](INPUT.md), The Rax Input Decree; the notes here are a summary of it.
 
-WASD moves at full speed. Hold either Shift to crouch and release it to stand. The mouse aims, the left button
+Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Guns rise on the center deck. The surrounding platforms change height with each wave. Falling into the cloud layer is lethal. When the last player falls, the room returns to balloon practice.
+
+WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to crouch and release to stand. Tap crouch in midair with a direction to flip. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. Caps Lock tracks the nearest eligible target until switched off. F or E
 enters a screen or uses the item in hand. Q drops, X paints the floor, G opens

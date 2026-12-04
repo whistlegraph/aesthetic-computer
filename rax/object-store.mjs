@@ -181,7 +181,7 @@ export class ObjectStore {
         LAB_BAYS.some(b => Math.abs(o.x - b.x) <= b.w / 2 && Math.abs(o.z - b.z) <= b.d / 2);
       return !closedBay;
     };
-    return this.stored(room).concat(rackFor(room), nadesFor(room), wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
+    return this.stored(room).concat(rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));
   }
   // 🎒 A held thing goes over a seam with whoever holds it: listed in `room`
@@ -213,7 +213,7 @@ export class ObjectStore {
   }
   whereIs(id) {
     for (const [room, list] of Object.entries(this.data.rooms)) if (list.some((o) => o.id === id)) return room;
-    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room).concat(nadesFor(room)).some((o) => o.id === id)) return room;
+    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room, this.combatSlots).concat(nadesFor(room)).some((o) => o.id === id)) return room;
     return null;
   }
   stored(room) {

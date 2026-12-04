@@ -40,7 +40,11 @@ export function command(raw) {
 export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor) {
   const remaining = pending.filter((c) => c.seq > ack);
   return {
-    player: remaining.reduce((p, c, i) => move(p, c, objects, (tick + i + 1) / HZ, fixed, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined), {
+    player: remaining.reduce((p, c, i) => {
+      const stepTick = tick + i + 1;
+      const walls = typeof fixed === 'function' ? fixed(stepTick) : fixed;
+      return move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined);
+    }, {
       ...authority,
     }),
     pending: remaining,

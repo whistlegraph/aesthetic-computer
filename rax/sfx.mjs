@@ -918,6 +918,9 @@ export class Sfx {
     this.noise(0.016, { volume: 0.05, from: step < 0 ? 1800 : 2800, to: step < 0 ? 900 : 1600 });
     this.noise(0.02, { volume: 0.04, at: 0.045, from: step < 0 ? 1200 : 3400, to: step < 0 ? 600 : 2000 });
   }
+  cloudFall(at) {
+    this.noise(.65, { place: at, from: 1250, to: 270, volume: .025 });
+  }
   sleeve(lowering = false) {
     this.noise(0.14, { from: lowering ? 1300 : 560, to: lowering ? 460 : 1500, volume: 0.016 });
     this.noise(0.09, { at: 0.07, from: 900, to: 380, volume: 0.009 });
