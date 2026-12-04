@@ -508,6 +508,37 @@ export class Projector {
         return;
       }
     }
+    // 🪡 A thing thinner than a pixel (a rail, a rung, a post far off) fell between the pixels' middles and was drawn in some and not others, so it broke up and crawled as the eye moved. Such a sliver is widened across its length to `thin.least` of the picture's pixels, about its own middle, so it stays one unbroken hard line; its corners keep their depths, colours and places on a texture. What is wide enough is not touched. (`thin`: view.mjs, from the size the card drew the world at last frame; the middle of the picture is drawn finer, so its pixels are smaller.)
+    const thin = this.thin;
+    if (thin) {
+      const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3;
+      const middle = thin.fovea > 0 && Math.abs(mx - thin.cx) < thin.fovea && Math.abs(my - thin.cy) < thin.fovea;
+      const px = middle ? thin.mx : thin.fx, py = middle ? thin.my : thin.fy, least = thin.least;
+      // (In pixels, from the middle.)
+      const x0 = (ax - mx) / px, y0 = (ay - my) / py, x1 = (bx - mx) / px, y1 = (by - my) / py, x2 = (cx - mx) / px, y2 = (cy - my) / py;
+      const e01 = (x1 - x0) ** 2 + (y1 - y0) ** 2, e12 = (x2 - x1) ** 2 + (y2 - y1) ** 2, e20 = (x0 - x2) ** 2 + (y0 - y2) ** 2;
+      const long = e01 > e12 ? (e01 > e20 ? e01 : e20) : e12 > e20 ? e12 : e20;
+      const twice = Math.abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)); // the width across the longest edge is twice / its length
+      // (Only a face turned to the eye: one seen edge on, as a box's side beside its front or the land at the horizon, is thin for how it lies, not for how small it is, and widened it fought the face beside it for the same pixels.)
+      let facing = false;
+      if (long > least * least && twice * twice < least * least * long && twice > 1e-9 * long) {
+        const wide = this.card ? this.stretch || 1 : 1, kx = 1 / (this.sx * wide), ky = 1 / (this.sy * wide), ox = this.shiftX || 0, oy = this.shiftY || 0;
+        const X0 = (ax - ox) * kx * z0, Y0 = (ay - oy) * ky * z0, X1 = (bx - ox) * kx * z1, Y1 = (by - oy) * ky * z1, X2 = (cx - ox) * kx * z2, Y2 = (cy - oy) * ky * z2;
+        const ux = X1 - X0, uy = Y1 - Y0, uz = z1 - z0, vx = X2 - X0, vy = Y2 - Y0, vz = z2 - z0;
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const sx = X0 + X1 + X2, sy = Y0 + Y1 + Y2, sz = z0 + z1 + z2, along = nx * sx + ny * sy + nz * sz;
+        facing = along * along > thin.facing * thin.facing * (nx * nx + ny * ny + nz * nz) * (sx * sx + sy * sy + sz * sz);
+      }
+      if (facing) {
+        const length = Math.sqrt(long);
+        const ex = (long === e01 ? x1 - x0 : long === e12 ? x2 - x1 : x0 - x2) / length, ey = (long === e01 ? y1 - y0 : long === e12 ? y2 - y1 : y0 - y2) / length;
+        const grow = (least * length) / twice - 1; // each corner's offset across the line, from the middle, is this much more
+        const d0 = (y0 * ex - x0 * ey) * grow, d1 = (y1 * ex - x1 * ey) * grow, d2 = (y2 * ex - x2 * ey) * grow;
+        ax -= ey * d0 * px; ay += ex * d0 * py;
+        bx -= ey * d1 * px; by += ex * d1 * py;
+        cx -= ey * d2 * px; cy += ex * d2 * py;
+      }
+    }
     // Depth (planet.mjs depthAt): all one part, or the eye's own few metres and then the far.
     const a = range.a, b = range.b;
     let d0, d1, d2;

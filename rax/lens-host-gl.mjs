@@ -633,6 +633,7 @@ export class LensScene3DGL {
     const wideScale = over * (l.worldScale || 1);
     const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster || l.smooth ? gridScale : 1); // (🫧 smooth: the world on its own grid, finer than the HUD's and coarser than the buffer: view.mjs worldFine)
     this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)]);
+    this.worldPixels = { far: [this.layers[0].width, this.layers[0].height], middle: [this.layers[1].width, this.layers[1].height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (lens-host.mjs)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, !!this.outputFrame,
       (to, from, count, textured) => {

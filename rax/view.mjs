@@ -1987,6 +1987,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const GRAIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('grain') ? Math.max(0, Math.min(0.2, Number(q.get('grain')) || 0)) : 0.04; })();
   // 🌈 How far a wide lens parts red from blue at the picture's corners, in the screen's pixels (2026-12-03, @jeffrey: "and lens effects"): nothing in the middle half. ?chroma=0 takes it away.
   const CHROMA = 1.1;
+  // 🪡 How wide, in the world picture's pixels, the thinnest thing is drawn (project.mjs `thin`): a rail or a rung far off is widened to it rather than broken into dashes as it falls between pixels. ?thin=0 turns it off (as it is on an FF1 and in software), ?thin=1.5 widens more.
+  const THIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('thin') ? Math.max(0, Math.min(3, Number(q.get('thin')) || 0)) : 1.2; })();
   let cost = 0; // milliseconds a frame's drawing takes on this machine, eased
   let plain = 0;
   const quality = new FrameQuality();
@@ -3920,6 +3922,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (plain < 3 && cost > [7, 10, 14][plain]) plain++;
     else if (plain > 0 && cost < [4.5, 6.5, 9][plain - 1]) plain--;
     projector.fine = Math.max(lensFull < 0.3 ? 0.16 : lensFull < 0.55 ? 0.22 : 0.3, [0, 0.24, 0.34, 0.5][plain]);
+    // 🪡 (The world's pixels as the card last drew them, in the picture's measure: the whole picture's, and its finer middle's.)
+    const drawn = THIN > 0 && !ff1Player && projector.card && !xr ? host.worldPixels : null;
+    projector.thin = drawn ? { least: THIN, facing: 0.45, fx: 2 / drawn.far[0], fy: 2 / drawn.far[1], fovea: drawn.fovea, mx: 2 * drawn.fovea / drawn.middle[0], my: 2 * drawn.fovea / drawn.middle[1], cx: drawn.center[0], cy: drawn.center[1] } : null;
     // The land lies at the plaza's height (far below, seen from a floor of the tower).
     projector.ground = ground;
     projector.frame();
@@ -8575,6 +8580,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       castOrder.sort((p, q) => castFar[p] - castFar[q]);
       projector.overflow = false;
       projector.horizon = Infinity; // (a solid is counted where it lies behind what is seen: its faces over the horizon are part of the count)
+      projector.thin = null; // 🪡 (a solid's faces are counted in and out, pixel by pixel: one widened would count wrong)
       const lightYaw = Math.atan2(lamp.x, lamp.z), lightPitch = Math.acos(Math.min(1, lamp.y));
       for (let i = 0; i < ballCasters.length; i += 3) {
         const before = host.scene.triangleCount;

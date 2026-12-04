@@ -705,6 +705,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const wideScale = over * (l.worldScale || 1);
     const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster || l.smooth ? gridScale : 1); // (🫧 smooth: the world on its own grid, finer than the HUD's and coarser than the buffer: view.mjs worldFine)
     this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1 || !!l.smooth);
+    this.worldPixels = { far: [this.layers[0].picture.width, this.layers[0].picture.height], middle: [this.layers[1].picture.width, this.layers[1].picture.height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (what the world was drawn at: view.mjs widens slivers to its pixels)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, worldOnly,
       (to, from, count, textured) => {
