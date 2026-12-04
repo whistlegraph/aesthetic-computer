@@ -69,7 +69,8 @@
     }
   },
   {
-    "track": "gundrumbasic"
+    "track": "gundrumbasic",
+    "aesel": true
   },
   {
     "dj": "Next up, HoNK! Oskie, from wipppps!",
@@ -106,6 +107,9 @@
       "voiceDb": 0,
       "bedStart": 8
     }
+  },
+  {
+    "clock": "*sid9"
   },
   {
     "track": "wannadash"

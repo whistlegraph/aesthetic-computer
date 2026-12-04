@@ -144,6 +144,7 @@ const EXPORT = [
 // tokens, signed payloads or mint capabilities. An allowlist also keeps
 // future provider credentials out of this download.
 const PRIVATE_EXPORT = [
+  ["account-memories", "_id.owner", [["_id", ["scope"]], "notes"]],
   ["oskiewar-fighters", "owner", ["fighter", "acceptedAt", "expiresAt"]],
   ["nopaint-move-requests", "user", ["_id", "model", "braincells", "charged", "free", "paid", "status", "startedAt", "finishedAt"]],
   ["whistlegraph-speech-requests", "user", ["_id", "braincells", "charged", "free", "paid", "status", "startedAt", "finishedAt"]],
@@ -346,6 +347,7 @@ export async function handleQuarantined(db, handle, now = new Date()) {
 // Records keyed to the account that are deleted outright.
 // [collection, query(sub, ctx)]
 const DELETE = [
+  ["account-memories", (sub) => ({ "_id.owner": sub })],
   ["oskie-games", (sub) => ({ owner: sub })],
   ["oskie-revisions", (sub) => ({ owner: sub })],
   ["oskie-previews", (sub) => ({ owner: sub })],
