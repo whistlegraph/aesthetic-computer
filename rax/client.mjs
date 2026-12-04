@@ -6309,7 +6309,6 @@ function step(now, xr) {
     towerMap: room === STAGE && seat >= 0 && sheetOpen && !xr && !film && (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? { players: shownPlayers, heads: shownHeads, items: snapshot.items } : null,
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
-    splitAlive: seat < 0 || player?.alive !== false,
     shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),

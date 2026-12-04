@@ -120,8 +120,8 @@ export function updateSplit(pads, room) {
     if (frame) frame.dataset.raxSecondPad = String(slots[s]);
     const el = frame || document.getElementById('game'), pos = shown.indexOf(s);
     if (!el) continue;
-    const left = pos < 1 ? '0px' : 'var(--rax-divider, 50%)';
-    const width = pos < 0 ? '1px' : shown.length === 1 ? '100%' : pos === 0 ? 'var(--rax-divider, 50%)' : 'calc(100% - var(--rax-divider, 50%))';
+    const left = pos < 1 ? '0px' : '50%';
+    const width = pos < 0 ? '1px' : shown.length === 1 ? '100%' : pos === 0 ? '50%' : '50%';
     for (const [k,val] of Object.entries({left, width, top:pos === 2 ? '50%' : '0px', height:shown.length === 3 && pos > 0 ? '50%' : '100%'}))
       el.style.setProperty('--rax-pane-' + k, val);
   }

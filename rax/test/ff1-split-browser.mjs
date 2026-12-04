@@ -85,10 +85,11 @@ try {
   match.phase = 'playing';
   match.damage(two, 100, 0);
   match.seats[two].player.respawnAt = match.tick + 600;
-  await first.waitForFunction(() => document.documentElement.style.getPropertyValue('--rax-divider') === '64%');
+  await first.waitForFunction(() => window.pulses.some(p => p.index === 0 && p.duration === 650));
+  assert.equal(await first.locator('#game').evaluate(c => c.clientWidth), 480);
   assert.ok(await first.evaluate(() => window.pulses.some(p => p.index === 0 && p.duration === 650)));
   match.seats[two].player.respawnAt = match.tick;
-  await first.waitForFunction(() => document.documentElement.style.getPropertyValue('--rax-divider') === '50%');
+  assert.equal(await second.locator('#game').evaluate(c => c.clientWidth), 480);
   const yaw = frame => frame.evaluate(() => window.rax.state().you.yaw);
   const [firstYaw, secondYaw] = await Promise.all([yaw(first), yaw(second)]);
   await first.evaluate(() => { window.pads[0].axes[2] = 0.8; });

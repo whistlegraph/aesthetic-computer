@@ -806,7 +806,7 @@ export async function createSplitDisplay(layout, options) {
   layout.before(surface);
   const uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const cameras = [null, null, null];
-  let divider = .5, target = .5, last = 0, group, bound = [];
+  let last = 0, group, bound = [];
 
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   function compose(now) {
@@ -814,13 +814,6 @@ export async function createSplitDisplay(layout, options) {
     const views = slots.map(id => cameras[id]);
     const ready = views.find(camera => camera?.image);
     if (!ready) return;
-    const [first, second] = views;
-    const next = views.length === 2 && first && second && first.alive !== second.alive ? (first.alive ? .64 : .36) : .5;
-    if (next !== target) {
-      target = next;
-      document.documentElement.style.setProperty('--rax-divider', (target * 100) + '%');
-    }
-    divider += (target - divider) * (1 - Math.exp(-Math.min(100, now - last) / 220));
     last = now;
     const height = Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 3 && i > 0 ? 2 : 1)));
     const width = Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
@@ -834,7 +827,7 @@ export async function createSplitDisplay(layout, options) {
         { binding: 2, resource: renderer.sampler }, { binding: 3, resource: { buffer: uniform } }] });
       bound = bindings;
     }
-    device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, divider, views.length,
+    device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, .5, views.length,
       reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI), ...[0,1,2].map(i => Number(!!views[i]?.image))]));
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(),
@@ -846,7 +839,7 @@ export async function createSplitDisplay(layout, options) {
   function attach(canvas, index, onDeviceLost) {
     const host = index ? renderer.secondCamera(canvas) : renderer;
     host.canvas = canvas;
-    const camera = { alive: true, image: null };
+    const camera = { image: null };
     cameras[index] = camera;
     const present = host.present.bind(host);
     host.present = (frame) => {
@@ -862,7 +855,6 @@ export async function createSplitDisplay(layout, options) {
         host.splitHudView = camera.hud.createView();
         host.outputView = camera.image.createView();
       }
-      camera.alive = frame.splitAlive;
       present(frame);
       const now = performance.now();
       if (index === (window.raxLocalSlots?.at(-1) ?? 0) || now - last > 24) compose(now);

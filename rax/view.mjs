@@ -3043,7 +3043,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   function render({
     filmSample = null,
-    splitAlive = true,
     xr = null, headset = false, headsetControls = null,
     players = [],
     me,
@@ -8038,7 +8037,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     casting = false;
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1);
-    else if (host.present({ hudRuns: projector.hudRuns, splitAlive, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
+    else if (host.present({ hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer }) === false) return;
     onSubmit?.();
     metalNow = null;
     roofLayer = -1;
