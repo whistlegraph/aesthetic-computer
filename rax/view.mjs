@@ -149,11 +149,20 @@ const WRIST_LEGEND = {
 };
 // 🧭 Coming in, the one line to start with and where the rest are, at the foot of the screen for INTRO_MS (2026-12-03): every other key is said where it acts (an aimed thing's offer under the crosshair, the gun's over its card) and all of them are listed in at the wrist.
 const INTRO_MS = 9000, BIKE_KEYS_MS = 6000, RUN_TIP_MS = 5000;
+// (2026-12-03, @jeffrey: "id prefer move and stuff stay on screen when user is idle … and then jump and duck and stuff be when they are moving … more wise contextual hints there"): standing still, how to move and where every key is, for as long as they stand; moving, the next thing to try (jump, then duck), each until it has been done once.
 const introLines = (input) => input === 'pad'
   ? PROFILES[padLayoutShown()]
-    ? ['[D+] move / [A] jump', '[START] wrist: every button']
-    : ['[LS] move / [RS] look / [A] jump', 'tap [LB] wrist: every button']
-  : input === 'keys' ? ['{w}{a}{s}{d} move / {space} jump', '{tab} wrist: every key'] : [];
+    ? ['[D+] move', '[START] wrist: every button']
+    : ['[LS] move / [RS] look', 'tap [LB] wrist: every button']
+  : input === 'keys' ? ['{w}{a}{s}{d} move / mouse look', '{tab} wrist: every key'] : [];
+const movingLines = (input, tried) => {
+  const pad = input === 'pad', jump = pad ? '[A]' : '{space}', duck = pad ? '[B]' : '{shift}';
+  if (input !== 'pad' && input !== 'keys') return [];
+  if (!tried.jump) return [jump + ' jump'];
+  if (!tried.duck) return ['hold ' + duck + ' duck / running: slide'];
+  return [];
+};
+const STILL_MS = 2500; // (how long without moving is standing still)
 // 🚁 A drone's controls (looking on), in the same shape.
 const DRONE_LEGEND = {
   keys: [
@@ -2002,7 +2011,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let mouseLookRect = null;
   let tapControlsVisible = false, keymapOpenedAt = -Infinity;
   // 🧭 No stack of keys in the corner (2026-12-03, @jeffrey: "less of a stack of buttons in corner … nothing in corner other than the tricks"): a key is said where it acts, while it does. Coming in, a short line says how to move and where the rest are (the wrist), and goes; getting on a bike its keys stand a few seconds; the jump's tip comes after a run, a few times.
-  let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null;
+  const codeTags = []; // 🏷️ (this frame's $codes over things: loose guns, enemies)
+  let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null, movedAt = -Infinity;
+  const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
   let dronedAt = null, crossRows = null, reticleFoot = null;
   let cornerRect = null; // The prompt label, in buffer pixels from the top left.
@@ -4365,6 +4376,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
           const ringed = !holder && object.item === 'shoot' && it.y > -10 && !!lensNow && projector.marks;
+          if (!holder && object.item === 'shoot' && it.y > -10 && object.code) codeTags.push({ x: at.x, y: at.y + 0.5, z: at.z, code: object.code, weapon: true });
           projector.ringed = ringed;
           draw(made, at.x, at.y, at.z, yaw, pitch);
           projector.ringed = false;
@@ -4517,6 +4529,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
       );
       projector.overlay(m, W, H);
     }
+    // 🏷️ What can be picked up and what is coming for you, named by its $code over it, coloured by what it is (2026-12-03, @jeffrey: "can guns have contextual $labels syntax highlighted … in-world … as pickupable or weapons … and enemies … as enemies, cuz they are lisp codes too"): a gun lying loose in gold, an enemy in red; near ones only, the nearer the brighter.
+    for (const [, hx, hy, hz, , kind, stage, , biteSeat] of heads) {
+      const record = ENEMIES[kind], at = record?.stages ? record.stages[stage || 0] : record;
+      if (at?.code) codeTags.push({ x: hx, y: hy + (at.r || record.r || .5) + (biteSeat != null ? .75 : .3), z: hz, code: at.code, weapon: false });
+    }
+    if (codeTags.length) {
+      const e = projector.eye, { unit } = hud, tags = [];
+      for (const t of codeTags) {
+        const far = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z), reach = t.weapon ? 14 : 32;
+        if (far > reach || far < .6) continue;
+        const s = projector.project(t.x, t.y, t.z);
+        if (!s || Math.abs(s.x) > 1.05 || Math.abs(s.y) > 1.05) continue;
+        const dim = far > reach * .6 ? 1 : 0; // (far ones in the darker pair)
+        const spans = t.weapon
+          ? [{ text: '$', color: [0xffd485, 0xb08a3e][dim] }, { text: t.code, color: [0xfff3b0, 0xc9b26a][dim] }]
+          : [{ text: '$', color: [0xff6b6b, 0xa84444][dim] }, { text: t.code, color: [0xffb0b0, 0xc06a6a][dim] }];
+        tags.push([Math.round((s.x * layoutWidth) / 2), Math.round((s.y * layoutHeight) / 2), spans]);
+      }
+      if (tags.length) projector.overlay(model(({ rect: worldRect, text }) => tags.forEach(([sx, sy, spans]) => drawSpans({ rect: (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c), text }, spans, sx, sy + 8 * unit, unit, { shadow: INK }))), layoutWidth, layoutHeight);
+    }
+    codeTags.length = 0;
     // A job that ends with its object present has landed: one big burst.
     for (const [id] of partCounts)
       if (!jobs.some((j) => j.id === id)) partCounts.delete(id);
@@ -5227,8 +5260,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const showLegend = legend && (!moded || itemOnly) && !spectator && !wallCode && !prompt.open && !building;
       const returnToKeys = showMouseLookShortcut && !bare && !prompt.open && !saying;
       // 🧭 The first line, for its few seconds, drawn at the foot of the screen (below, by the radio's words), not in the corner.
-      introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.bike && me?.alive && !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && now - seatedAt < INTRO_MS
-        ? introLines(input).map((line) => colourRow(hintSpans(line, THEME.text))) : null;
+      if (me?.alive) {
+        if (Math.hypot(me.vx || 0, me.vz || 0) > .4 || me.onGround === false) movedAt = now;
+        if (me.onGround === false && (me.vy || 0) > 1) tried.jump = true;
+        if ((me.crouchT || 0) > .5) tried.duck = true;
+      }
+      const still = now - movedAt > STILL_MS;
+      const footLines = still ? introLines(input) : movingLines(input, tried);
+      introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.bike && me?.alive && !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
+        ? footLines.map((line) => colourRow(hintSpans(line, THEME.text))) : null;
       const rows = bare
         ? []
         : returnToKeys ? [[{ cap: 'click to look', color: mouseLookHovered ? THEME.verb : THEME.text }]] // (a button, bottom right. 'lock mouse' named the mechanism; the call names what the click gives, as a browser game's "click to play" does. 2026-12-02, @jeffrey)

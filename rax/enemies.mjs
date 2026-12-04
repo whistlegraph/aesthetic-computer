@@ -175,25 +175,26 @@ const BISHOP = `; Glass Bishop
   (orb -.12 .36 .26 .06 6)
   (orb .12 .36 .26 .06 6))`;
 
+// (code: each body published to AC's KidLisp store as @jeffrey, 2026-12-03, so an enemy is named by its $code in the world as a gun is: re-publish and change it when a body changes.)
 export const ENEMIES = {
   // Record zero: what the tower has always thrown. One round, and it is drawn by the page's own head (no body).
   head: { id: 'head', tier: 'fodder', name: 'red head', hp: 1, r: 0.42, move: 'seek', body: null, face: HEAD_FACE },
   // Fodder, the second kind: small and quick, and it does not come straight (it weaves across its way).
-  gnat: { id: 'gnat', tier: 'fodder', name: 'gnat', hp: 1, r: 0.3, pace: 1.35, move: 'weave', body: GNAT },
-  kite: { id: 'kite', tier: 'fodder', name: 'Ribbon Kite', hp: 1, r: 0.42, pace: 1, move: 'swoop', body: KITE, face: KITE_FACE, centerY: 0.42,
+  gnat: { id: 'gnat', tier: 'fodder', name: 'gnat', hp: 1, r: 0.3, pace: 1.35, move: 'weave', body: GNAT, code: '4ai' },
+  kite: { id: 'kite', tier: 'fodder', name: 'Ribbon Kite', hp: 1, r: 0.42, pace: 1, move: 'swoop', body: KITE, code: 'ld2', face: KITE_FACE, centerY: 0.42,
     voice: { wave: 'triangle', frequency: t => 370 + 105 * kiteStroke(t), gain: t => 0.53 + 0.38 * kiteStroke(t) } },
   // Tough: slow and heavy; three rounds, each of which stops in it.
-  anvil: { id: 'anvil', tier: 'tough', name: 'Anvil Jaw', hp: 3, r: 0.6, pace: 0.75, move: 'drift', body: ANVIL },
-  bell: { id: 'bell', tier: 'tough', name: 'Toll Bell', hp: 3, r: 0.6, pace: 0.85, move: 'pulse', body: BELL, centerY: 0.42,
+  anvil: { id: 'anvil', tier: 'tough', name: 'Anvil Jaw', hp: 3, r: 0.6, pace: 0.75, move: 'drift', body: ANVIL, code: 'dwc' },
+  bell: { id: 'bell', tier: 'tough', name: 'Toll Bell', hp: 3, r: 0.6, pace: 0.85, move: 'pulse', body: BELL, code: 'dpi', centerY: 0.42,
     voice: { wave: 'sine', frequency: t => 172 + 48 * bellStrike(t), gain: t => 0.12 + 1.4 * bellStrike(t) } },
   // Elite: named, with a bar of its own at the top while it is out; eight rounds; it goes round and comes in.
-  bishop: { id: 'bishop', tier: 'elite', name: 'Glass Bishop', symbol: 'skull', hp: 8, r: 0.8, pace: 1.1, move: 'orbit', body: BISHOP },
+  bishop: { id: 'bishop', tier: 'elite', name: 'Glass Bishop', symbol: 'skull', hp: 8, r: 0.8, pace: 1.1, move: 'orbit', body: BISHOP, code: 'uoc' },
   'brass-molar': {
     id: 'brass-molar', tier: 'boss', name: 'Brass Molar', symbol: 'tooth',
     stages: [
-      { name: 'whole', hp: 12, r: 1.5, move: 'drift', speed: 2.4, body: MOLAR_WHOLE },
-      { name: 'cracked', hp: 8, r: 1.2, move: 'orbit', speed: 5, body: MOLAR_CRACKED },
-      { name: 'core', hp: 4, r: 0.7, move: 'seek', speed: 6.5, body: MOLAR_CORE },
+      { name: 'whole', hp: 12, r: 1.5, move: 'drift', speed: 2.4, body: MOLAR_WHOLE, code: '7xv' },
+      { name: 'cracked', hp: 8, r: 1.2, move: 'orbit', speed: 5, body: MOLAR_CRACKED, code: 'dc2' },
+      { name: 'core', hp: 4, r: 0.7, move: 'seek', speed: 6.5, body: MOLAR_CORE, code: 'qhk' },
     ],
   },
 };
