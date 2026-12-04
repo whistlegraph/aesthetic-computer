@@ -1,10 +1,4 @@
-// Tower dial, 2026.12.03
-// 📻 The radio tower's screen (panel.mjs), at the foot of the tower on the
-// stage: the wrist's stations (sfx.mjs wristStations), one key each, and
-// `off`. Point at a key and press it; the tower plays what is lit. The
-// world keeps the choice for everyone who visits.
-// (2026-12-03, @jeffrey: "a little ac piece / screen there and a user can swap
-// stations … to r8dio etc. / the same station list on the wrist")
+// The tabletop radio on the stage shares its station selection across listeners.
 const TOP = 16, KEY_H = 13, GAP = 2;
 
 function keys(radio) {
@@ -19,7 +13,7 @@ function boot() { over = down = null; }
 function paint({ wipe, ink, write, text, screen, radio }) {
   wipe(16, 20, 30);
   const on = radio.current();
-  // The readout: what the tower is playing, or that it is finding it.
+  // The readout follows the receiver while it tunes.
   ink(8, 10, 16).box(3, 3, screen.width - 6, 11);
   const status = radio.status();
   ink(status === 'off' ? [120, 130, 150] : status === 'tuning' || status === 'retrying' ? [255, 159, 67] : [129, 217, 228])

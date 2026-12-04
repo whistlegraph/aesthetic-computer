@@ -2,7 +2,8 @@
 // once per world tick; clients draw the same knot positions from its snapshot.
 import { airAt, sun } from './air.mjs';
 import { clock, skyOf } from './sky.mjs';
-import { CFG, DT, HZ, direction } from './world.mjs';
+import { CFG, DT, HZ, direction, eyeHeightOf } from './world.mjs';
+import { endWings } from './wings.mjs';
 
 export const BALLOON_NOZZLE = Object.freeze({ x: 0, y: 1, z: 9 });
 const RADIUS = 1.05,
@@ -14,18 +15,35 @@ const limit = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const round = (n) => Math.round(n * 1000) / 1000;
 const xyz = (p) => ({ x: p.x, y: p.y, z: p.z });
 
-// Entry along a unit ray, including starting inside the envelope.
+// Compress the vertical axis and conserve the gas volume by widening both others.
+export function balloonRadii(b) {
+  const height = 1 - limit(b.squash || 0, -0.2, 0.43);
+  return { horizontal: b.r / Math.sqrt(height), vertical: b.r * height };
+}
+
+// Scale the ray into the unit sphere. Its parameter still measures world metres.
 export function rayBalloon(from, dir, b, far) {
-  const x = from.x - b.x,
-    y = from.y - b.y,
-    z = from.z - b.z;
-  const outside = x * x + y * y + z * z - b.r * b.r;
+  const { horizontal: h, vertical: v } = balloonRadii(b);
+  const x = (from.x - b.x) / h, y = (from.y - b.y) / v, z = (from.z - b.z) / h;
+  const dx = dir.x / h, dy = dir.y / v, dz = dir.z / h;
+  const outside = x * x + y * y + z * z - 1;
   if (outside <= 0) return 0;
-  const along = -(x * dir.x + y * dir.y + z * dir.z);
-  const discriminant = along * along - outside;
-  if (along < 0 || discriminant < 0) return Infinity;
-  const entry = along - Math.sqrt(discriminant);
+  const along = -(x * dx + y * dy + z * dz);
+  const speed = dx * dx + dy * dy + dz * dz;
+  const disc = along * along - speed * outside;
+  if (along <= 0 || disc < 0) return Infinity;
+  const entry = outside / (along + Math.sqrt(disc));
   return entry <= far ? entry : Infinity;
+}
+
+function radiusAlong(b, ny) {
+  const { horizontal, vertical } = balloonRadii(b);
+  return 1 / Math.sqrt((1 - ny * ny) / horizontal ** 2 + ny * ny / vertical ** 2);
+}
+
+function exciteSkin(b, speed, ny) {
+  // A pole strike flattens the envelope. A side strike stretches it upward.
+  b.squashSpeed += limit(speed, 0, 12) * (1.15 * ny * ny - 0.32);
 }
 
 function makeBalloon(id, tick, nozzle) {
@@ -43,6 +61,10 @@ function makeBalloon(id, tick, nozzle) {
     vy: 0,
     vz: 0,
     r: 0.13,
+    floatY: nozzle.y + 0.21,
+    floatVy: 0,
+    squash: 0,
+    squashSpeed: 0,
     tethered: true,
     rope,
   };
@@ -52,7 +74,7 @@ function stepRope(b, nozzle, wind, length, seats) {
   const rope = b.rope,
     tip = rope[LINKS],
     knot = rope[0];
-  Object.assign(knot, { x: b.x, y: b.y - b.r, z: b.z });
+  Object.assign(knot, { x: b.x, y: b.y - balloonRadii(b).vertical, z: b.z });
   for (let i = 1; i <= LINKS; i++) {
     const p = rope[i],
       prev = xyz(p);
@@ -114,17 +136,19 @@ function bumpBalloons(balls) {
         dy = b.y - a.y,
         dz = b.z - a.z;
       const distance = Math.hypot(dx, dy, dz);
-      const overlap = a.r + b.r - distance;
-      if (overlap <= 0) continue;
       const nx = distance ? dx / distance : 1,
         ny = distance ? dy / distance : 0,
         nz = distance ? dz / distance : 0;
+      const overlap = radiusAlong(a, ny) + radiusAlong(b, ny) - distance;
+      if (overlap <= 0) continue;
       const ma = 0.25 + a.r ** 3,
         mb = 0.25 + b.r ** 3;
       const aShare = mb / (ma + mb),
         bShare = 1 - aShare;
       const speed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz;
       const impulse = Math.max(0, -1.35 * speed);
+      exciteSkin(a, impulse * aShare, ny);
+      exciteSkin(b, impulse * bShare, ny);
       a.x -= nx * overlap * aShare;
       a.y -= ny * overlap * aShare;
       a.z -= nz * overlap * aShare;
@@ -138,6 +162,85 @@ function bumpBalloons(balls) {
       b.vy += ny * impulse * bShare;
       b.vz += nz * impulse * bShare;
     }
+}
+
+// The carrier height follows lift, drag and the mass actually hanging from it.
+// The envelope can overshoot that moving height after an impact or change of load.
+function floatBalloon(b, seats, wind, age) {
+  let load = 0, compression = 0;
+  for (const s of seats) {
+    const p = s?.player;
+    if (!p?.alive || p.balloon !== b.id) continue;
+    const crown = !p.balloonGrip && !p.balloonVault;
+    const crouch = p.crouchT || 0;
+    p.crouchT = crouch + ((crown && s.balloonDuck ? 1 : 0) - crouch) * CFG.crouchLerp;
+    const squat = p.crouchT - crouch;
+    if (crown) {
+      compression += 0.135 + p.crouchT * 0.165;
+      b.vy -= squat * 1.55;
+      b.squashSpeed += squat * 2.6;
+      load++;
+    } else {
+      // Feet on the floor carry some of a hanging rider's weight. As the rope
+      // rises clear of the floor their full weight transfers to the envelope.
+      const hand = ropePoint(b, p.balloonGrip);
+      const supported = p.balloonVault ? 1 : limit((hand.y - 0.15 - eyeHeightOf(p)) / 0.4, 0.14, 1);
+      compression -= 0.055 * supported;
+      load += supported;
+    }
+  }
+  b.squashSpeed += (84 * (limit(compression, -0.15, 0.36) - b.squash) - 5.8 * b.squashSpeed) * DT;
+  b.squash += b.squashSpeed * DT;
+  if (b.squash < -0.2 || b.squash > 0.43) {
+    b.squash = limit(b.squash, -0.2, 0.43);
+    b.squashSpeed *= -0.2;
+  }
+  const volume = (b.r / RADIUS) ** 3;
+  // Above the range, free balloons settle into a wind-borne hover.
+  const lift = 2.85 * volume - 0.58 * Math.max(0, b.floatY - 7) - 5.2 * load
+    + wind.y * 0.5 - 1.25 * b.floatVy;
+  b.floatVy += lift * DT;
+  b.floatY += b.floatVy * DT;
+  const wake = Math.sin(age * DT * 3.5 + b.id * 2.4) * volume * (b.tethered ? 0.45 : 1.55);
+  b.vy += (lift + 12 * (b.floatY - b.y) + 2.05 * (b.floatVy - b.vy) + wake) * DT;
+}
+
+function contactPlayer(b, s, p) {
+  const { horizontal: h, vertical: v } = balloonRadii(b);
+  const feet = p.y - eyeHeightOf(p);
+  const dx = p.x - b.x, dz = p.z - b.z;
+  const radial = (dx * dx + dz * dz) / (h * h);
+  const relativeVy = p.vy - b.vy;
+  if (b.r > 0.55 && radial < 0.82 ** 2 && relativeVy <= 0) {
+    const surface = b.y + v * Math.sqrt(1 - radial);
+    if (feet <= surface + 0.07 && feet - relativeVy * DT >= surface - 0.14) {
+      b.vy += relativeVy * 0.47;
+      exciteSkin(b, -relativeVy, 1);
+      p.balloon = b.id;
+      p.balloonGrip = 0;
+      s.crownX = dx / h;
+      s.crownZ = dz / h;
+      endWings(p);
+      return;
+    }
+  }
+  // A capsule around the torso makes an upward head bump compress the pole
+  // and transfers a running player's horizontal speed to the sidewall.
+  const dy = limit(b.y, feet + 0.15, p.y) - b.y;
+  const distance = Math.hypot(dx, dy, dz);
+  if (distance < 1e-6) return;
+  const nx = dx / distance, ny = dy / distance, nz = dz / distance;
+  const overlap = radiusAlong(b, ny) + 0.23 - distance;
+  if (overlap <= 0) return;
+  const closing = Math.max(0, (b.vx - p.vx) * nx + (b.vy - p.vy) * ny + (b.vz - p.vz) * nz);
+  const impulse = Math.min(12, closing * 0.56 + Math.min(18, overlap * 22) * DT);
+  b.vx -= nx * impulse;
+  b.vy -= ny * impulse;
+  b.vz -= nz * impulse;
+  p.vx += nx * closing * 0.25;
+  p.vy += ny * closing * 0.25;
+  p.vz += nz * closing * 0.25;
+  exciteSkin(b, impulse, ny);
 }
 
 export class BalloonDispenser {
@@ -170,7 +273,10 @@ export class BalloonDispenser {
     if (!p.alive || p.bike) return false;
     const held = !!(c.buttons & 1);
     const jump = fresh && held && !s.balloonJump;
-    if (fresh) s.balloonJump = held;
+    if (fresh) {
+      s.balloonJump = held;
+      s.balloonDuck = !!(c.duck || (c.buttons & 2));
+    }
     let b = this.balls.find((b) => b.id === p.balloon);
     if (!b && p.balloon) {
       delete p.balloon;
@@ -183,6 +289,13 @@ export class BalloonDispenser {
         best = null;
       for (const candidate of this.balls) {
         if (candidate.r < 0.45) continue;
+        const bottom = candidate.y - balloonRadii(candidate).vertical;
+        const headGap = bottom - p.y;
+        if ((p.vy > 2 || (p.onGround && jump)) && headGap >= -0.12 && headGap < 0.50 &&
+            Math.hypot(p.x - candidate.x, p.z - candidate.z) < 0.48) {
+          s.balloonCatch = 0;
+          return false; // Jump directly into the underside. Catch the trailing rope from farther down.
+        }
         for (let i = 0; i <= LINKS; i++) {
           const q = candidate.rope[i];
           const d = Math.hypot(p.x - q.x, p.y + 0.15 - q.y, p.z - q.z);
@@ -194,8 +307,11 @@ export class BalloonDispenser {
       }
       if (!best) return false;
       s.balloonCatch = 0;
+      s.crownX = 0;
+      s.crownZ = 0;
       p.balloon = best.b.id;
       p.balloonGrip = best.grip;
+      endWings(p);
       p.onGround = false;
       return true;
     }
@@ -208,6 +324,8 @@ export class BalloonDispenser {
       } else {
         this.release(p, b);
         p.vy += 6.2;
+        b.vy -= 1.7;
+        exciteSkin(b, 2.3, 1);
         const f = direction(p.yaw);
         p.vx += 2.0 * f.x;
         p.vz += 2.0 * f.z;
@@ -217,7 +335,7 @@ export class BalloonDispenser {
     }
     if (!p.balloonVault && p.balloonGrip > 0)
       p.balloonGrip = limit(p.balloonGrip - (c.fwd || 0) * 4.5 * DT, 0.15, LINKS);
-    else if (!p.balloonVault && (c.duck || (c.buttons & 2))) {
+    else if (!p.balloonVault && s.balloonDuck && c.fwd < -0.4) {
       p.balloonGrip = 0.3;
       p.balloonVault = -1;
     }
@@ -249,18 +367,26 @@ export class BalloonDispenser {
         emit('ballooncut', { balloon: b.id, at: xyz(this.nozzle) });
       }
       const wind = airAt(weather, b.x, b.y, b.z, seconds, { day });
-      let load = 0;
-      for (const s of seats) if (s?.player.alive && s.player.balloon === b.id) load++;
-      b.vx += (wind.x * 0.62 - b.vx) * 0.62 * DT;
-      b.vz += (wind.z * 0.62 - b.vz) * 0.62 * DT;
-      b.vy += (2.85 * (b.r / RADIUS) ** 3 - load * 1.85 + wind.y * 0.5 - 0.8 * b.vy) * DT;
+      floatBalloon(b, seats, wind, age);
+      const { horizontal, vertical } = balloonRadii(b);
+      b.vx += (wind.x * 0.66 - b.vx) * 0.62 * DT;
+      b.vz += (wind.z * 0.66 - b.vz) * 0.62 * DT;
       b.x += b.vx * DT;
       b.y += b.vy * DT;
       b.z += b.vz * DT;
-      b.y = Math.max(b.r + 0.12, b.y);
+      const floor = vertical + 0.12;
+      if (b.y <= floor) {
+        exciteSkin(b, -b.vy, 1);
+        b.y = floor;
+        b.vy = Math.max(b.vy, -0.35 * b.vy);
+      }
+      if (b.floatY < floor) {
+        b.floatY = floor;
+        b.floatVy = Math.max(0, b.floatVy);
+      }
       if (b.tethered) {
         const dx = b.x - this.nozzle.x,
-          dy = b.y - b.r - this.nozzle.y,
+          dy = b.y - vertical - this.nozzle.y,
           dz = b.z - this.nozzle.z;
         const dist = Math.hypot(dx, dy, dz);
         if (dist > length) {
@@ -273,47 +399,27 @@ export class BalloonDispenser {
           b.vx -= n[0] * separating;
           b.vy -= n[1] * separating;
           b.vz -= n[2] * separating;
+          if (b.floatY > b.y) {
+            b.floatY = b.y;
+            b.floatVy = Math.min(b.vy, b.floatVy);
+          }
         }
       }
       stepRope(b, this.nozzle, wind, length, seats);
       for (const s of seats) {
         const p = s?.player;
         if (!p?.alive || p.bike || (p.balloon && p.balloon !== b.id)) continue;
-        if (!p.balloon && !s.balloonGrace) {
-          const feet = p.y - CFG.eyeHeight,
-            top = b.y + b.r;
-          const dx = p.x - b.x,
-            dz = p.z - b.z,
-            flat = Math.hypot(dx, dz);
-          if (
-            b.r > 0.55 &&
-            flat < b.r * 0.8 &&
-            p.vy <= b.vy &&
-            feet >= top - 0.22 &&
-            feet <= top + 0.12
-          ) {
-            p.balloon = b.id;
-            p.balloonGrip = 0;
-          } else {
-            const dy = limit(b.y, feet + 0.15, p.y) - b.y,
-              dist = Math.hypot(dx, dy, dz);
-            if (dist < b.r + 0.25 && dist > 0.001) {
-              const shove = Math.min(18, (b.r + 0.25 - dist) * 22);
-              b.vx -= (dx / dist) * shove * DT;
-              b.vy -= (dy / dist) * shove * DT;
-              b.vz -= (dz / dist) * shove * DT;
-            }
-          }
-        }
+        if (!p.balloon && !s.balloonGrace) contactPlayer(b, s, p);
         if (p.balloon !== b.id) continue;
-        const top = p.balloonGrip === 0,
-          q = top ? b : ropePoint(b, p.balloonGrip);
+        const top = p.balloonGrip === 0;
+        const u = s.crownX || 0, w = s.crownZ || 0;
+        const q = top
+          ? { x: b.x + horizontal * u, y: b.y + vertical * Math.sqrt(1 - u * u - w * w), z: b.z + horizontal * w }
+          : ropePoint(b, p.balloonGrip);
+        const eye = eyeHeightOf(p);
         const old = xyz(p);
         Object.assign(p, {
-          x: q.x,
-          y: Math.max(CFG.eyeHeight, q.y + (top ? b.r + CFG.eyeHeight : -0.15)),
-          z: q.z,
-          onGround: top,
+          x: q.x, y: Math.max(eye, q.y + (top ? eye : -0.15)), z: q.z, onGround: top,
         });
         // Swing around the skin from the knot onto the crown.
         if (p.balloonVault) {
@@ -321,16 +427,23 @@ export class BalloonDispenser {
           const fraction = sign > 0 ? 1 - p.balloonVault : -p.balloonVault;
           const angle = Math.PI * fraction;
           const away = direction(p.yaw + 180);
-          const offset = Math.sin(angle) * (b.r + 0.35);
+          const offset = Math.sin(angle) * (horizontal + 0.35);
           p.x = b.x + away.x * offset;
           p.z = b.z + away.z * offset;
           p.y = Math.max(
-            CFG.eyeHeight,
-            b.y - Math.cos(angle) * b.r + fraction * CFG.eyeHeight - (1 - fraction) * 0.15,
+            eye,
+            b.y - Math.cos(angle) * vertical + fraction * eye - (1 - fraction) * 0.15,
           );
           p.onGround = false;
           p.balloonVault -= sign * DT / 0.48;
-          if (p.balloonVault * sign <= 0) delete p.balloonVault;
+          if (p.balloonVault * sign <= 0) {
+            delete p.balloonVault;
+            if (sign > 0) {
+              endWings(p);
+              b.vy -= 1.25;
+              exciteSkin(b, 2, 1);
+            }
+          }
         }
         p.vx = limit((p.x - old.x) / DT, -12, 12);
         p.vy = limit((p.y - old.y) / DT, -12, 12);
@@ -347,6 +460,7 @@ export class BalloonDispenser {
       y: round(b.y),
       z: round(b.z),
       r: round(b.r),
+      squash: round(b.squash),
       tethered: b.tethered,
       rope: b.rope.map((p) => [round(p.x), round(p.y), round(p.z)]),
     }));

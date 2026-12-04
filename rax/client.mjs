@@ -1,6 +1,7 @@
 import { BASEMENT, DEPTH, cellarFixtures } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
+import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
 import { actionShot, flyover } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
@@ -20,7 +21,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { schemeFor } from './schemes.mjs';
 import { HZ, DT, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, CLOCK, BILLBOARD, STAGE, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
-import { reconcile, interpolate, tapeFrame } from './net.mjs';
+import { reconcile, interpolate, tapeFrame, sampleBalloons } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { hopFoot, projectHop } from './hop-preview.mjs';
@@ -266,7 +267,7 @@ const carPad = panels.mount({
 let towerChannel = wristStations[0];
 const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
-  ...TOWER_DIAL, w: 0.6, h: 0.73, cols: 64, rows: 78, deep: 0.06, // (on its podium, leant back: world.mjs TOWER_DIAL, drawn by view.mjs)
+  ...TOWER_DIAL, w: .38, h: .463, cols: 64, rows: 78, deep: .018,
   host: {
     radio: {
       stations: () => wristStations,
@@ -1563,12 +1564,18 @@ function gunFocus(object) {
 }
 // Namespaced separately from player builds. Positions follow the latest room snapshot.
 const aimTargets = new Map();
-function updateAimTargets(now, simNow, shownHeads) {
+function updateAimTargets(now, simNow, shownHeads, balloons) {
   aimTargets.clear();
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
-  for (const b of snapshot?.balloons || []) add('balloon:' + b.id, 'balloon', { x: b.x, y: b.y, z: b.z }, actorBox(b, b.r));
+  for (const b of balloons || []) {
+    const { horizontal, vertical } = balloonRadii(b);
+    const box = actorBox(b, horizontal);
+    box.yMin = b.y - vertical;
+    box.yMax = b.y + vertical;
+    add('balloon:' + b.id, 'balloon', { x: b.x, y: b.y, z: b.z }, box);
+  }
   for (const [id, x, y, z, , kind, stage] of shownHeads) {
     const at = { x, y, z, ...creatures.motion(id) };
     add('head:' + id, kind || 'head', at, actorBox(at, headRadius(kind, stage)));
@@ -5729,8 +5736,10 @@ function step(now, xr) {
   moveTargetCursor(elapsed);
   if (screenPress) pointScreen('draw');
   const yawBefore = yaw, pitchBefore = pitch;
+  const tick = playback.sample(simNow);
+  const renderedBalloons = sampleBalloons(history, tick);
   const renderedHeads = creatures.sample(simNow);
-  updateAimTargets(now, simNow, renderedHeads);
+  updateAimTargets(now, simNow, renderedHeads, renderedBalloons);
   const shotActors = gunHeld ? [...aimTargets.values()] : [];
   tendPagePointer();
   sightGlide = null;
@@ -6169,7 +6178,6 @@ function step(now, xr) {
                   : '');
   // Animate objects on the smoothed playback clock, not the raw snapshot tick:
   // snapshots land unevenly, and snapping to each one made motion stutter.
-  const tick = playback.sample(simNow);
   const worldTime = tick / HZ;
   const shownHeads = renderedHeads;
   focusObject = null;
@@ -6613,7 +6621,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: room === STAGE ? sfx.towerWave() : null, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: room === STAGE ? sfx.towerWave() : null, speakerPressure: sfx.towerPressure || 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
@@ -6646,7 +6654,7 @@ function step(now, xr) {
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
-    balloons: (then || snapshot)?.balloons,
+    balloons: then ? then.balloons : renderedBalloons,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
     bullets: then ? (then.bullets || []).map((b) => { const t = (shown - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
       ...farShots.map((b) => { const t = Math.min(0.12, (simNow - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],

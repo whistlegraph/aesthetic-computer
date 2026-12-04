@@ -1,5 +1,5 @@
 import { model, tint } from './paint.mjs';
-import { BALLOON_NOZZLE } from './balloons.mjs';
+import { BALLOON_NOZZLE, balloonRadii } from './balloons.mjs';
 
 const colors = [0xff546e, 0x53dbfa, 0xffc533, 0xa189ff];
 const scraps = colors.map(color => [0.08, 0.12, 0.16].map(size =>
@@ -24,6 +24,23 @@ const skins = colors.map(color => model(({ quad, box }) => {
   }
   box(0, -1.01, 0, 0.10, 0.12, 0.10, color);
 }));
+// Retained film frames can reference the same mesh. Keep each shape immutable.
+const shapes = skins.map(skin => new Map([[0, skin]]));
+function envelope(b) {
+  const color = b.id % skins.length;
+  const step = Math.round((b.squash || 0) * 64);
+  const cache = shapes[color];
+  if (cache.has(step)) return cache.get(step);
+  const { horizontal, vertical } = balloonRadii({ r: 1, squash: step / 64 });
+  const mesh = skins[color].slice();
+  for (let i = 0; i < mesh.length; i += 6) {
+    mesh[i] *= horizontal;
+    mesh[i + 1] *= vertical;
+    mesh[i + 2] *= horizontal;
+  }
+  cache.set(step, mesh);
+  return mesh;
+}
 const thread = model(({ box }) => box(0, 0, 0.5, 0.10, 0.10, 1, 0xffe9a6, 0xa17e52, 0xf9df99));
 const base = model(({ box }) => {
   box(0, 0.13, 0, 1.9, 0.26, 1.55, 0x426073, 0x253a4a, 0x2d475b);
@@ -42,7 +59,7 @@ export function drawBalloons(draw, balloons, sinceCut) {
   const scissors = 0.13 + 0.36 * Math.min(1, Math.abs(sinceCut - 90) / 90);
   for (const sign of [-1, 1]) draw(blade, nozzle.x - 0.27, nozzle.y + sign * 0.027, nozzle.z, sign * scissors);
   for (const b of balloons) {
-    draw(skins[b.id % skins.length], b.x, b.y, b.z, 0, 0, b.r, 0, false);
+    draw(envelope(b), b.x, b.y, b.z, 0, 0, b.r, 0, false);
     const line = b.rope;
     for (let i = 1; i < line.length; i++) {
       const p = line[i - 1], q = line[i], dx = q[0]-p[0], dy = q[1]-p[1], dz = q[2]-p[2];

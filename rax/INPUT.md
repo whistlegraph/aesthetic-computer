@@ -175,7 +175,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | During play the first press gives the mouse the touch controls. Select `use [wasd]` at bottom right to restore mouse look and expand the keymap, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
 
-- On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Shift or Left Ctrl lowers you from the crown.
+- On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Crouch on the crown to squash the balloon. Release to rebound, or move backward while crouched to climb down.
 - Acquiring a target with Caps Lock MUST NOT fire. Only a use press repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.

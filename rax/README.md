@@ -7,7 +7,7 @@ their owners can arrange them.
 On the origin roof, choose a pistol, SMG, shotgun or railgun from the south rack. Squeeze
 RT or press E to reach for it. Walk across its slot for a quick grab. Across the
 roof, a dispenser inflates balloons and scissors cut them loose. Shoot one to
-pop it, or jump onto its string to climb and drift with the wind.
+pop it, or jump onto its string to climb. A rider can pull a loose balloon down. Land on its crown or crouch there to squash it, and jump into its underside to bat it back up.
 
 ```sh
 npm run rax

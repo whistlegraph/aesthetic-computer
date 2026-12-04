@@ -3,7 +3,7 @@ import test from 'node:test';
 import { LocalPresentation, SnapshotClock, HeadPresentation, predictsMovement } from '../presentation.mjs';
 import { DT, HZ, HORIZON, INTERP_TICKS, OVERRUN, WORLD, move, spawn } from '../world.mjs';
 import { Match } from '../match.mjs';
-import { interpolate, reconcile, tapeFrame } from '../net.mjs';
+import { interpolate, reconcile, tapeFrame, sampleBalloons } from '../net.mjs';
 
 const pose = (x, extra = {}) => ({ ...spawn(0), x, ...extra });
 const command = (seq) => ({ seq, fwd: 1, right: 0, yaw: 0, pitch: 0, buttons: 0, fire: false });
@@ -352,4 +352,21 @@ test('a winding-up enemy immediately occupies its authoritative contact point an
   assert.equal(h.sample(40)[0][1], .3);
   assert.equal(h.sample(180)[0][1], .3);
   assert.equal(h.sample(180)[0][8], 0);
+});
+
+test('the balloon skin and rope interpolate together without bringing back popped balloons', () => {
+  const old = { id: 1, x: 2, y: 5, z: 0, r: 1, rope: [[2, 4, 0]] };
+  const next = { ...old, y: 3, squash: .4, rope: [[2, 2.4, 0]] };
+  const popped = { ...old, id: 2 };
+  const history = [
+    { tick: 10, balloons: [old, popped] },
+    { tick: 14, balloons: [next, popped] },
+    { tick: 18, balloons: [next] },
+  ];
+  const halfway = sampleBalloons(history, 12);
+  assert.equal(halfway.length, 1);
+  assert.equal(halfway[0].y, 4);
+  assert.equal(halfway[0].squash, .2);
+  assert.deepEqual(halfway[0].rope, [[2, 3.2, 0]]);
+  assert.deepEqual(sampleBalloons([...history, { tick: 22, balloons: [] }], 12), []);
 });

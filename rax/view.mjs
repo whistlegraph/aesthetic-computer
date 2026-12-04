@@ -410,7 +410,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, STAGE_SPEAKER, STAGE_RACK, TOWER_DIAL, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 // Handle glyphs take one colour per character, '@' included.
@@ -1882,27 +1882,41 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_BITS = [0xb3202a, 0x7d141c, 0xb3202a, 0xf2f2f2, 0x10131c, 0xfff3c4].map((c) => model(({ box }) => box(0, 0, 0, 0.13, 0.13, 0.13, c, c, c)));
   // (They fly as gore's pieces: gib-bit0 … gib-bit5.)
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
-  const needleHeight = 4;
-  const needleTip = STAGE_SPEAKER.y + .18 + needleHeight;
-  const towerRadio = model(({ box }) => {
-    const { y } = STAGE_SPEAKER;
-    for (const side of [-1, 1]) {
-      box(side * 1.12, y / 2, 0, .09, y, .09, 0x78839b, 0x4c5467, 0x8993a4);
+  const radioTurn = STAGE_RADIO.yaw * Math.PI / 180;
+  const antenna = { x: STAGE_RADIO.x + .09, y: 1.98, z: STAGE_RADIO.z + .49 };
+  const tabletopRadio = model(({ box }) => {
+    for (const x of [-.81, .81]) for (const z of [-.30, .30])
+      box(x, .395, z, .072, .79, .072, 0x64747a, 0x465357, 0x94a1a4);
+    box(0, .79, 0, 1.86, .09, .84, 0x8a5b3d, 0x633f31, 0xba8a5f);
+    for (const x of [-.47, .47])
+      box(x, .852, 0, .16, .034, .31, 0x20252b);
+    box(0, 1.14, 0, 1.24, .545, .39, 0xc98243, 0x90502d, 0xeab478);
+    box(0, 1.14, -.197, 1.19, .49, .014, 0x273a42);
+    // Handle, antenna socket and telescoping rod.
+    for (const x of [-.24, .24]) box(x, 1.465, .03, .047, .125, .055, 0x37424a, 0x59626a, 0x9aa4a7);
+    box(0, 1.53, .03, .52, .041, .061, 0x35424a, 0x48565c, 0x6c787a);
+    box(-.49, 1.43, .09, .065, .047, .068, 0x586870);
+    box(-.49, 1.55, .09, .028, .24, .028, 0xb9c9cd);
+    box(-.49, 1.82, .09, .016, .3, .016, 0xe0eaea);
+    box(-.49, 1.97, .09, .036, .023, .036, 0xf2cc88);
+  });
+  // Only the diaphragm travels. Each mesh shares the bolted rim and changes the
+  // depth of the paper cone and dust cap according to signed speaker pressure.
+  const speakerCones = Array.from({ length: 33 }, (_, index) => model(({ quad, tri }) => {
+    const excursion = (index - 16) / 16 * .044;
+    const rings = [[.225, -.025], [.206, -.049], [.185, -.047], [.077, -.007 + excursion], [.048, -.022 + excursion]];
+    const colors = [0xa5aebb, 0x29323b, 0x60727c, 0x879ba1];
+    const point = ([r, z], i) => [Math.cos(i * Math.PI / 12) * r, Math.sin(i * Math.PI / 12) * r, z];
+    for (let i = 0; i < 24; i++) {
+      const angle = (i + .5) * Math.PI / 12;
+      for (let r = 0; r < rings.length - 1; r++) {
+        const dr = rings[r][0] - rings[r + 1][0], dz = rings[r + 1][1] - rings[r][1];
+        const light = .62 + (.4 * dr + .48 * Math.sin(angle - .45) * dz) / Math.hypot(dr, dz);
+        quad(point(rings[r], i), point(rings[r], i + 1), point(rings[r + 1], i + 1), point(rings[r + 1], i), tint(colors[r], light));
+      }
+      tri(point(rings[4], i), point(rings[4], i + 1), [0, 0, -.039 + excursion], 0xb7c4c8);
     }
-    box(0, y, 0, 2.32, .13, .13, 0x8792a4, 0x464e60, 0x65758a);
-    box(0, y, 0, .88, .55, .46, 0x59616f, 0x20242d, 0x393e4a);
-    for (const side of [-1, 1]) for (let i = -2; i <= 2; i++)
-      box(0, y + i * .075, side * .237, .71, .025, .014, 0x939eb4, 0x415062, 0x606d7f);
-    box(0, needleTip - needleHeight / 2, 0, .065, needleHeight, .065, 0xffd485, 0xa87342, 0xc99352);
-    for (let i = 0; i < 4; i++) box(0, y + .8 + .82 * i, 0, 1.14 - .25 * i, .034, .034, 0xbfc9dc, 0x667386, 0x909bae);
-    box(0, .025, 0, 1.78, .05, 1.46, 0x18202b, 0x383e4b, 0x383e4b);
-  });
-  // 📻 The dial's podium (world.mjs TOWER_DIAL): a base and a column in the tower's greys, standing on the roof under the leant-back screen, whose own slab is its top.
-  const dialPodium = model(({ box }) => {
-    box(0, .03, .1, .7, .06, .56, 0x18202b, 0x383e4b, 0x383e4b);
-    box(0, .5, .14, .42, 1.0, .28, 0x59616f, 0x20242d, 0x393e4a);
-    box(0, .97, .14, .48, .05, .34, 0x8792a4, 0x464e60, 0x65758a);
-  });
+  }));
   const skySlices = []; // (the live waveform on its way down to the needle)
   let sliceAt = -Infinity;
   const transportRing = model(({quad}) => {
@@ -3329,7 +3343,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, stationWave = null, capsMode = false, myHandle = null,
+    shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -4364,10 +4378,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const poses = new Map(items?.map(it => [it.id, it]));
     if (balloons) drawBalloons(draw, balloons, now - lastBalloonCut);
     if (roomKey === STAGE) {
-      draw(towerRadio);
-      draw(dialPodium, TOWER_DIAL.x, 0, TOWER_DIAL.z, (TOWER_DIAL.yaw * Math.PI) / 180);
+      draw(tabletopRadio, STAGE_RADIO.x, 0, STAGE_RADIO.z, radioTurn);
+      const cone = speakerCones[16 + Math.round(clamp(speakerPressure, -1, 1) * 16)];
+      draw(cone, STAGE_SPEAKER.x, STAGE_SPEAKER.y, STAGE_SPEAKER.z, radioTurn, 0, 1, 0, false);
       // Sample the broadcast once for each new stretch of the falling trace.
-      const { x: sx, z: sz } = STAGE_SPEAKER, fallMs = 800, height = 24;
+      const { x: sx, y: needleTip, z: sz } = antenna, fallMs = 850, height = 14;
       while (skySlices.length && now - skySlices[0].at >= fallMs) skySlices.shift();
       if (stationWave?.length && now - sliceAt >= 32) {
         const n = stationWave.length;
@@ -4387,7 +4402,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const age = (now - slice.at + (1 - (j + 1) / slice.vals.length) * slice.span) / fallMs;
               if (age >= 1) continue;
               const y = needleTip + height * (1 - age);
-              const offset = slice.vals[j] * 3.2 * Math.min(1, (1 - age) * 6);
+              const offset = slice.vals[j] * .78 * Math.min(1, (1 - age) * 6);
               const width = Math.max(0.018, Math.min(1, age * 6) * Math.max(0.04, Math.hypot(distance, y - eye.y) * 0.0026));
               const edge = w => [sx + rightX * (offset + w), y, sz + rightZ * (offset + w)];
               const next = [edge(-width), edge(width)];

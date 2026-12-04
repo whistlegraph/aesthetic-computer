@@ -713,6 +713,7 @@ export class Sfx {
   // by the loudest the station has been lately, not boosted into a clip. Nothing playing, null.
   towerWave(n = 192) {
     const radio = this.radios?.get('tower');
+    this.towerPressure = 0;
     if (!radio?.playing) return null;
     radio.meter.getFloatTimeDomainData(radio.samples);
     const s = radio.samples, span = s.length >> 1, cols = n >> 1, out = new Float32Array(cols * 2);
@@ -722,6 +723,12 @@ export class Sfx {
     for (let i = from; i < from + span; i++) loud = Math.max(loud, Math.abs(s[i]));
     radio.peak = Math.max(loud, (radio.peak || 0) * 0.997); // (slow to come back up: a quiet stretch draws thin)
     const gain = 0.9 / Math.max(0.06, radio.peak), step = span / cols;
+    // Cone travel follows the most recent signed pressure, independent of the
+    // ribbon's phase-locked window. Average two milliseconds to favor the bass.
+    const tail = Math.min(s.length, Math.max(1, Math.round(this.audio.sampleRate * .002)));
+    let pressure = 0;
+    for (let j = s.length - tail; j < s.length; j++) pressure += s[j];
+    this.towerPressure = Math.max(-1, Math.min(1, pressure / tail * gain));
     for (let c = 0; c < cols; c++) {
       let hi = -Infinity, lo = Infinity;
       for (let j = from + Math.floor(c * step), end = from + Math.floor((c + 1) * step); j < end; j++) { if (s[j] > hi) hi = s[j]; if (s[j] < lo) lo = s[j]; }

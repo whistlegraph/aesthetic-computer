@@ -17,7 +17,7 @@
 // A shape may carry a `color` (0xrrggbb) and a `label`.
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
-import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
+import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, STAGE_RADIO, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
 import { BALLOON_NOZZLE } from './balloons.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { BASEMENT, DEPTH } from './basement.mjs';
@@ -121,7 +121,7 @@ export function stageShapes(half = halfOf(STAGE)) {
 export function stageMap(half = halfOf(STAGE)) {
   const shapes = stageShapes(half), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
   const least = (k) => Math.min(...stands.map((s) => s[k])), most = (k) => Math.max(...stands.map((s) => s[k]));
-  const fixtures = { rack: { x: 0, y: STAGE_RACK.height, z: STAGE_RACK.z }, dispenser: BALLOON_NOZZLE };
+  const fixtures = { rack: { x: 0, y: STAGE_RACK.height, z: STAGE_RACK.z }, dispenser: BALLOON_NOZZLE, radio: { x: STAGE_RADIO.x, z: STAGE_RADIO.z } };
   return { room: STAGE, scheme: 'balloons', fixtures, half, drop: TOWER_DROP, extent: { x0: least('x0'), z0: least('z0'), y0: least('y0'), x1: most('x1'), z1: most('z1'), y1: most('y1') }, shapes };
 }
 // ⚡ The stage this instant, from its match: every body standing (`y` its

@@ -8,9 +8,10 @@ export const manual = {
       entries: [
         { title: 'Take a gun', text: 'Approach the rack empty-handed. Look at the pistol, SMG, shotgun or railgun and squeeze RT to reach for it. Walking directly over one makes a quicker grab. Release the trigger, then aim at a balloon and fire. Drop the gun to try another.' },
         { title: 'Hear the rack', text: 'Fire the pistol once and let the pipe resonance decay. The SMG plays shorter, pitched bursts of that sound. The shotgun excites a metal grate. Listen from the other side of the roof to hear a shot from the rack and the snap of a balloon in different places.' },
-        { title: 'Catch a ride', text: 'Jump beside a string to grab it. Move forward to climb toward the balloon or backward to slide down. Steer sideways to lean into the wind. Another player can catch the same balloon. Each rider adds weight and slows its rise.' },
-        { title: 'Get on top', text: 'Climb to the knot, release jump and press it again to vault onto the crown. Crouch to go back underneath. Jump from the crown or lower string to let go.' },
-        { title: 'Pop and repeat', text: 'Bump a balloon to push it. Hit its round body with a shot to pop it and drop its riders. Popping a balloon still on the nozzle frees the dispenser for the next one. Loose balloons drift with the wind.' },
+        { title: 'Tune the radio', text: 'On the east side of the roof, use the station screen on the tabletop radio. The waveform runs down into the antenna and the speaker cone beside the screen moves with the bass.' },
+        { title: 'Catch a ride', text: 'Jump beside a string to grab it. Move forward to climb toward the balloon or backward to slide down. Steer sideways to lean into the wind. Another player can catch the same balloon. One rider pulls a loose balloon down. A second rider makes it sink faster.' },
+        { title: 'Get on top', text: 'Climb to the knot, release jump and press it again to vault onto the crown. Crouch on top to press the balloon flat, then stand to let it spring back. Hold crouch and move backward to slip onto the string. Jump from the crown or lower string to let go.' },
+        { title: 'Pop and repeat', text: 'Jump into the underside to bat it up, or land on the crown to squash it. Hit its round body with a shot to pop it and drop its riders. Popping a balloon still on the nozzle frees the dispenser for the next one. Loose balloons drift with the wind.' },
       ],
     },
     {

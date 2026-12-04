@@ -57,6 +57,10 @@ test('two seats see one rope, one pop and the same replacement as a late joiner'
     two.ws.send(JSON.stringify({ type: 'input', commands: [{ seq: 1, fwd: 0, right: 0, buttons: 1, yaw: 0, pitch: 0 }] }));
     const aboard = await until(() => [...one.frames.values()].find(f => f.players[two.seat]?.balloon === b.id && two.frames.has(f.tick)));
     assert.deepEqual(aboard.players[two.seat], two.frames.get(aboard.tick).players[two.seat]);
+    // A hanging rider stretches the skin; both clients receive its signed shape.
+    const stretched = await until(() => [...one.frames.values()].find(f =>
+      f.balloons?.some(x => x.id === b.id && x.squash < -0.004) && two.frames.has(f.tick)));
+    assert.deepEqual(stretched.balloons, two.frames.get(stretched.tick).balloons);
     // Put the shooter within walkover reach, then fire an ordinary input packet.
     const gun = match.items.get('house-gun-stage');
     const player = match.seats[one.seat].player;

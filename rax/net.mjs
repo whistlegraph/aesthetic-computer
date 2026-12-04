@@ -135,3 +135,24 @@ export function tapeFrame(history, tick, whole = true) {
   });
   return { snap, next, players };
 }
+
+// Render envelope and string on the same clock. Spawns and pops take effect
+// immediately, even when interpolation is a few ticks behind the server.
+export function sampleBalloons(history, tick) {
+  const latest = history.at(-1)?.balloons;
+  if (!latest?.length) return latest;
+  const { snap, next } = tapeFrame(history, tick, false);
+  if (!next || !snap.balloons) return latest;
+  const t = clamp((tick - snap.tick) / (next.tick - snap.tick), 0, 1);
+  const mix = (a, b) => a + (b - a) * t;
+  return latest.map(balloon => {
+    const a = snap.balloons.find(b => b.id === balloon.id);
+    const b = next.balloons?.find(b => b.id === balloon.id);
+    if (!a || !b || a.rope.length !== b.rope.length) return balloon;
+    return {
+      ...balloon, x: mix(a.x, b.x), y: mix(a.y, b.y), z: mix(a.z, b.z),
+      r: mix(a.r, b.r), squash: mix(a.squash || 0, b.squash || 0),
+      rope: a.rope.map((joint, i) => joint.map((v, j) => mix(v, b.rope[i][j]))),
+    };
+  });
+}
