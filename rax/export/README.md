@@ -70,3 +70,16 @@ recorded radius; `--flat` leaves it out). Small models that come back each
 frame with new colours only (a rolling ball rax re-lights) are one model.
 On jastow (RTX 3070, Blender 5.2) a 1280×720 frame at 16 samples takes about
 3.7 s. Linux Chrome has a GPU only in a window: hence `xvfb-run`.
+
+## Offline WebGPU reels
+
+Render an existing film take directly with the rax projector, sky dome and WebGPU lens. On Jastow, run Chrome on a private X display with the NVIDIA Vulkan driver available. Playwright supplies browser automation and FFmpeg encodes the silent H.264 output.
+
+```sh
+xvfb-run -a node rax/export/webgpu.mjs bikes.raxrec lift.mp4 \
+  --start 3.2 --duration 10 --size 720x1280 --fps 24
+```
+
+Start and duration are seconds from the first recorded frame. Output frames sample the last recorded pose at or before each timestamp. Changing aspect keeps the recorded vertical field of view. The renderer reads local meshes and modules, logs the hardware adapter and writes a new output file on success. Allow scratch space beside the output for one PNG per frame.
+
+A take carries world geometry, vertex colors and camera poses. The sky is rebuilt from its recorded phase. HUD, shadow volumes, material textures and sound are absent from this recording format.
