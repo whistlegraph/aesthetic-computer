@@ -2877,10 +2877,12 @@ function connect(adopt = null) {
     playback.receive(data.tick, simAt);
     bodies.receive(data.moves, data.players, simAt);
     if (notice === 'CONNECTING') notice = '';
+    const dealt = []; // (🔔 this message's fresh events, for one hit ding after them: hitDing)
     for (const event of data.events) {
       if (event.id <= eventId) continue;
       eventId = event.id;
       if (data.tick - event.tick > 15) continue;
+      dealt.push(event);
       const currentDecals = event.id > (data.decalStartId || 0);
       if (event.type === 'downed') drones.delete(event.eye);
       if (currentDecals) {
@@ -2970,6 +2972,7 @@ function connect(adopt = null) {
         if (event.seat === seat) { face.hurtAt = performance.now(); face.hurtSide = 0; }
       }
     }
+    hitDing(dealt, seat);
     diagnostics.max('messageMaxMs', performance.now() - messageAt);
     stalls.handled(data.type, performance.now() - messageAt);
   };
@@ -4811,8 +4814,10 @@ function replaySounds(again) {
   }
   replayHeard.tick = again;
   sfx.rate = Math.max(0.12, replayPass.rate);
+  const dealt = [];
   while (replayHeard.index < replayHeard.events.length && replayHeard.events[replayHeard.index].tick <= again) {
     const e = replayHeard.events[replayHeard.index++];
+    dealt.push(e);
     if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, view.wristSpeaker(), null, !!e.beam);
     else if (e.type === 'hit') sfx.hit(e.seat === seat);
     else if (e.type === 'frag') sfx.frag(e.attacker === seat);
@@ -4825,7 +4830,27 @@ function replaySounds(again) {
     else if (e.type === 'launch') sfx.launch();
     else if (e.type === 'bounce') sfx.bounce();
   }
+  hitDing(dealt, replay.seat ?? seat); // (🔔 its dings, slowed with it)
   sfx.rate = 1;
+}
+// 🔔 What one of the room's events dealt from this page's seat, for the hit ding (sfx.mjs hitDing): { dmg, kill }, or null when it is not this seat's own. A body, a target, a head, an elite, a boss, a drone.
+function dealtBy(e, me) {
+  if (!(me >= 0) || e.attacker !== me) return null;
+  if (e.type === 'hit') return e.seat === me ? null : { dmg: e.dmg ?? 34 };
+  if (e.type === 'dealt' || e.type === 'bosshit') return { dmg: e.dmg ?? 34 };
+  if (e.type === 'damage') return { dmg: e.amount };
+  if (e.type === 'headpop' || e.type === 'bossdown' || e.type === 'downed') return { kill: true };
+  if (e.type === 'gib' || e.type === 'frag') return e.seat === me && !e.zombie ? null : { kill: true };
+  return null;
+}
+// (Of a tick's events, one ding: the hardest, a kill over all.)
+function hitDing(events, me) {
+  let most = null;
+  for (const e of events) {
+    const d = dealtBy(e, me);
+    if (d && (!most || d.kill || (!most.kill && (d.dmg || 0) > (most.dmg || 0)))) most = d;
+  }
+  if (most) sfx.hitDing(most.dmg, !!most.kill);
 }
 function soundGib(event, at) {
   if (event.fell) sfx.streetHit(at, event.impactSpeed);

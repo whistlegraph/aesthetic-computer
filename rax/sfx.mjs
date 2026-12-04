@@ -24,6 +24,15 @@ export const AMBIENT_RANGE = {
 const fin = (v, or = 0) => (typeof v === 'number' && v - v === 0 ? v : or);
 const hold = (v, [lo, hi], or = lo) => Math.max(lo, Math.min(hi, fin(v, or)));
 const unit = (v, or = 0) => hold(v, [0, 1], or);
+// 🔔 The hit ding's notes (Sfx.hitDing), the CPMA way: the more a hit took, the lower it rings. Under 25, under 50, under 75, and 75 on (an instagib round is 100); a kill is two, lower still, a fourth apart. Only finite numbers come out, whatever goes in.
+export const DING_STEPS = [[25, 587], [50, 494], [75, 415], [Infinity, 349]];
+export const DING_KILL = [330, 247];
+export const DING_GAP = 0.06;
+export function dingNotes(dmg, kill = false) {
+  if (kill) return [{ f: DING_KILL[0], at: 0, lasts: 0.14 }, { f: DING_KILL[1], at: 0.075, lasts: 0.22 }];
+  const d = fin(dmg, 34);
+  return [{ f: DING_STEPS.find(([under]) => d < under)[1], at: 0, lasts: 0.18 }];
+}
 const validPoint = p => p && [p.x, p.y, p.z].every(v => Number.isFinite(v) && Number.isFinite(Math.fround(v)));
 const ease = (v) => { const x = unit(v); return x * x * (3 - 2 * x); };
 export function ambientMix(s = {}) {
@@ -1253,7 +1262,18 @@ export class Sfx {
     this.voice(mine ? 120 : 180, 0.16, { slide: 0.6, volume: 0.05, type: 'square' });
     this.noise(0.1, { volume: 0.04, from: 1200, to: 200 });
   }
-  // 🍄 A bop: a rubbery boing for the one who landed it, a flat thud under it.
+  // 🔔 Your own hit landing (2026-12-03, @jeffrey: "a nice low pitch ding ala unreal tournament promode / q3 promode hit dings … based on damage dealt"): not placed, it is yours. A clean sine and a quiet triangle an octave up, lower the harder (dingNotes); a kill rings twice. One a pull: a second inside DING_GAP is let through only if it is a kill and the first was not.
+  hitDing(dmg, kill = false) {
+    if (!this.ready) return;
+    const now = this.audio.currentTime, last = this.lastDing;
+    if (last && now - last.at < DING_GAP && (last.kill || !kill)) return;
+    this.lastDing = { at: now, kill: !!kill };
+    for (const { f, at, lasts } of dingNotes(dmg, kill)) {
+      this.voice(f, lasts, { type: 'sine', volume: 0.06, at });
+      this.voice(f * 2, lasts * 0.45, { type: 'triangle', volume: 0.014, at });
+    }
+  }
+  // 🍄 A bop:a rubbery boing for the one who landed it, a flat thud under it.
   // Each bop of a chain rings a step higher.
   bop(mine, combo = 1) {
     this.voice((mine ? 330 : 220) * 2 ** (Math.min(12, combo - 1) / 12), 0.16, { slide: 1.9, volume: 0.05, type: 'square' });

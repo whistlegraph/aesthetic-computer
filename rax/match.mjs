@@ -469,7 +469,7 @@ export class Match {
     const at = { x: b.x, y: b.y, z: b.z };
     if (this.tick < (h.guard || 0)) return void this.emit('ricochet', { at });
     h.hp--;
-    this.emit('bosshit', { at, hp: h.hp });
+    this.emit('bosshit', { at, hp: h.hp, attacker: b.owner, dmg: Math.round(100 / Math.max(1, h.max || 1)) }); // (🔔 `attacker`, `dmg`: the shooter's page dings, lower the harder: one round's share of the stage, of 100)
     if (h.hp > 0) return;
     const record = ENEMIES[h.kind], next = record.stages[h.stage + 1];
     this.emit('headpop', { at: { x: h.x, y: h.y, z: h.z }, attacker: b.owner, dir: { x: dir.x, y: dir.y, z: dir.z }, yaw: h.yaw || 0, off: { x: 0, y: 0, z: 0 } });
@@ -512,7 +512,7 @@ export class Match {
     q.vz += dir.z * force;
     q.vy += Math.max(0.3, dir.y) * force * 0.6;
     q.onGround = false;
-    this.emit('hit', { seat: q.seat, attacker, item, at: { x: q.x, y: q.y - 0.5, z: q.z } });
+    this.emit('hit', { seat: q.seat, attacker, item, dmg: amount, at: { x: q.x, y: q.y - 0.5, z: q.z } });
     this.damage(q.seat, amount, attacker);
   }
 
@@ -572,7 +572,7 @@ export class Match {
     // 🦷 A boss is not ended by a round: it takes it (one off this stage's count), and the round stops there.
     if (zombie?.boss) { this.hurtBoss(zombie, b, dir); return true; }
     // 🪜 …and what takes more than one round (a tough one, an elite) takes this one, and the round stops in it; its last round ends it as any head's does.
-    else if (zombie && (zombie.shots || 1) > 1) { zombie.shots--; this.emit('bosshit', { at: { x: b.x, y: b.y, z: b.z }, hp: zombie.shots }); return true; }
+    else if (zombie && (zombie.shots || 1) > 1) { zombie.shots--; this.emit('bosshit', { at: { x: b.x, y: b.y, z: b.z }, hp: zombie.shots, attacker: b.owner, dmg: Math.round(100 / Math.max(1, zombie.max || 1)) }); return true; }
     if (zombie) {
       // 🧟 Any round ends a zombie: it comes down or comes apart like a body (seat 3's green).
       this.zombies = this.zombies.filter((z) => z !== zombie);
@@ -1446,7 +1446,9 @@ export class Match {
       p.vz += dir.z * force * 15;
       p.vy += Math.max(0.3, dir.y) * force * 15;
       p.onGround = false;
-      this.damage(p.seat, p.seat === direct ? 100 : Math.ceil(80 * force), r.owner);
+      const dmg = p.seat === direct ? 100 : Math.ceil(80 * force);
+      this.damage(p.seat, dmg, r.owner);
+      if (dmg > 0 && r.owner >= 0 && r.owner !== p.seat) this.emit('dealt', { attacker: r.owner, dmg }); // (🔔 a blast's hurt has no 'hit': this says it to the shooter's page, for its ding)
       // 🩸 Close to a blast, a body comes all apart (gore.mjs); further off, it is thrown.
       if (!p.alive && !p.gibbed) {
         p.gibbed = true;
