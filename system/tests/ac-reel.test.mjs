@@ -68,6 +68,22 @@ test('trackpad momentum settles one card and a fresh gesture advances again', as
   assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2']);
 });
 
+test('successive wheel flicks can overtake the settle and pending card load', async t => {
+  const r = await reel(t, 8, false, null, true);
+  const wheel = (ms, y) => { r.step(ms); r.m.scroll({y}); };
+  r.m.scroll({y: 60, spent: true}); // The curtain consumed the opening flick.
+  for (const y of [32, 16, 8, 4]) wheel(12, y);
+  assert.deepEqual(r.jumps, ['$c0']);
+  for (let i = 0; i < 3; i++) {
+    wheel(75, 48); // Same mouse position and strength each time.
+    wheel(12, 8);
+  }
+  r.settle();
+  assert.deepEqual(r.jumps, ['$c0', '$c1', '$c2', '$c3']);
+  assert.equal(r.callbacks[1](), false);
+  assert.equal(r.callbacks[3](), true);
+});
+
 test('a short trackpad flick turns once, and only a committed turn requests a sound', async t => {
   const r = await reel(t);
   assert.deepEqual(r.turns, []);

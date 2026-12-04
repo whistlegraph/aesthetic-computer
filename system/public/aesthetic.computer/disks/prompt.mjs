@@ -80,8 +80,9 @@ const forgetful = true;
 const BARE_KIDLISP_CODE = /^[0-9A-Za-z]{3,64}$/;
 
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
-import { createReleaseBadge } from "../lib/release-badge.mjs";
-const drawReleaseBadge = createReleaseBadge();
+import { badgeHeight, badgeWidth, createVersionBadge, updateSlotWidth } from "../lib/release-badge.mjs?v=hash-2";
+const drawReleaseBadge = createVersionBadge();
+let releaseLayoutKey = "";
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 import { validateHandle } from "../lib/text.mjs";
@@ -5720,6 +5721,8 @@ function paint($) {
 
   const { screen, ink, history, net, help } = $;
   const curtain = curtainClear ? createPack(screen.width, screen.height) : null;
+  let releaseSlot;
+  const updating = !!(versionInfo?.deploying || $.system.update.ready);
   const debugChart = $.hud?.frameChartBounds?.();
   curtain?.claim("performance", debugChart, "how fast this window draws");
 
@@ -6954,7 +6957,7 @@ function paint($) {
     // 📦 Commit hash button - shows version status / update availability
     // Hide commits button when KidLisp button is active (they share the same screen area)
     // Also part of flair — hidden (along with the notepat button) when flair is off.
-    if (flairEnabled && versionInfo?.deployed && !versionInfo.deploying && !$.system.update.ready) {
+    if (flairEnabled && versionInfo?.deployed) {
       const commitText = versionInfo.running || versionInfo.deployed;
       const commit = versionInfo.commit?.hash === commitText ? versionInfo.commit : recentCommits.find(c => c.hash === commitText && c.date);
       // Create button using TextButtonSmall (MatrixChunky8 font) in the top-right
@@ -6965,86 +6968,24 @@ function paint($) {
         commitBtn.reposition({ center: "x", y: buttonY, screen }, commitText);
         commitBtn.btn.disabled = false;
       }
-      // TextButtonSmall sizes w as text.length * 4; MatrixChunky8 is proportional
-      // so spaces/parens overshoot. Tighten to the real rendered width and recenter.
-      const commitTextWidth = $.text.box(
-        commitText, undefined, undefined, undefined, undefined, "MatrixChunky8",
-      ).box.width;
-      commitBtn.btn.box.w = commitTextWidth + 4; // padL + padR
-      commitBtn.btn.box.x = screen.width - commitBtn.btn.box.w - 6;
       const cBox = commitBtn.btn.box;
+      cBox.w = updating ? updateSlotWidth : badgeWidth(commitText);
+      cBox.h = badgeHeight;
+      cBox.x = screen.width - cBox.w - 6;
       const slot = curtain ? placeMarker(screen.width, screen.height, cBox, curtain.taken) : cBox;
-      commitBtn.btn.disabled = !slot;
+      commitBtn.btn.disabled = !slot || updating;
       if (slot) {
         cBox.x = slot.x;
         cBox.y = slot.y;
-        const isHover = commitBtn.btn.over && !commitBtn.btn.down;
-
-        const colors = versionInfo.status === "behind"
-            ? isHover
-              ? [
-                  [110, 70, 25, 200],   // fill: vivid orange on hover
-                  [255, 165, 50, 230],  // outline: bright orange
-                  240,                  // text alpha
-                  [110, 70, 25, 200]
-                ]
-              : [
-                  [80, 50, 15, 170],    // fill: orange (behind)
-                  [220, 130, 30, 200],  // outline: bright orange
-                  230,                  // text alpha
-                  [80, 50, 15, 170]
-                ]
-            : isHover
-              ? [
-                  [35, 42, 50, 160],    // fill: brighter blue/gray on hover
-                  [70, 84, 100, 180],   // outline: much brighter blue/gray
-                  255,                  // text alpha brighter
-                  [35, 42, 50, 160]
-                ]
-              : darkPaper
-                ? [
-                    [20, 25, 30, 128],    // fill: dark blue/gray (up-to-date)
-                    [40, 50, 60, 128],    // outline: lighter blue/gray
-                    255,                  // text alpha
-                    [20, 25, 30, 128]
-                  ]
-                : [
-                    [255, 253, 236, 215], // fill: a slip of light paper (up-to-date, by day)
-                    [96, 104, 120, 200],  // outline: slate
-                    255,
-                    [255, 253, 236, 215]
-                  ];
-        // The hash's letters are drawn here instead, metallic: a hue taken
-        // from the hash's own first six hex digits, a bright sheen sweeping
-        // across them (2026-11-03).
         curtain?.claim("commit", cBox, ["want to see what changed?", "peek under the hood\nat the latest edits"]);
-        // The marquee owns the lettering in every button state.
-        $.ink(colors[0]).box(cBox, "fill").ink(colors[1]).box(cBox, "outline");
-        {
-          const hex = (commitText || "").replace(/[^0-9a-f]/gi, "").padEnd(6, "8").slice(0, 6);
-          const r0 = parseInt(hex.slice(0, 2), 16), g0 = parseInt(hex.slice(2, 4), 16), b0 = parseInt(hex.slice(4, 6), 16);
-          const top = Math.max(r0, g0, b0, 1);
-          // Bright on the night's dark slip; by day dark ink on light paper,
-          // the sheen a brighter run of the same hue and the shadow a pale
-          // emboss, so the letters hold their edges.
-          const lit = darkPaper || versionInfo.status === "behind";
-          const base = [r0, g0, b0].map((v) => (lit ? 110 + Math.round((v / top) * 120) : 18 + Math.round((v / top) * 92))); // keeps the hash's hue
-          const tt = performance.now();
-          $.mask({ x: cBox.x + 2, y: cBox.y + 1, width: commitTextWidth, height: cBox.h - 2 });
-          drawReleaseBadge(commitText, commit, commitTextWidth, tt,
-            ch => $.text.box(ch, undefined, undefined, undefined, undefined, "MatrixChunky8").box.width,
-            (ch, offset, ink, i) => {
-            const tx = cBox.x + 2 + offset;
-            const band = Math.pow(Math.max(0, Math.cos((i * 0.9 - tt / 160) * 0.5)), 6);
-            const shade = 0.7 + 0.3 * Math.sin(i * 1.7 + tt / 900);
-            const col = base.map((v) => Math.min(255, Math.round(v * shade + ((lit ? 255 : Math.min(255, v * 2.1)) - v * shade) * band)));
-            $.ink(...(lit ? [0, 0, 0, 160] : [255, 255, 255, 230])).write(ch, { x: tx + 1, y: cBox.y + 3 }, undefined, undefined, false, "MatrixChunky8");
-            $.ink(...(ink === undefined ? col : [ink >> 16, ink >> 8 & 255, ink & 255])).write(ch, { x: tx, y: cBox.y + 2 }, undefined, undefined, false, "MatrixChunky8");
-          }, lit);
-          $.unmask();
+        if (updating) {
+          releaseSlot = { x: cBox.x, y: cBox.y, w: cBox.w, h: cBox.h };
+        } else {
+          drawReleaseBadge({ text: commitText, commit, time: performance.now(), dark: darkPaper,
+            behind: versionInfo.status === "behind", hover: commitBtn.btn.over && !commitBtn.btn.down },
+            (x, y, w, h, color) => $.ink(color >> 16, color >> 8 & 255, color & 255).box(cBox.x + x, cBox.y + y, w, h, "fill"));
           $.needsPaint?.();
         }
-
       }
       versionCommit = versionInfo.deployed;
     } else {
@@ -7528,6 +7469,17 @@ function paint($) {
   }
   //}
 
+  // The host can keep painting while a sheet has paused the prompt.
+  // Give its badge the same reserved place as the commit button.
+  if (updating || releaseLayoutKey) {
+    const layout = updating ? { slot: releaseSlot, dark: darkPaper,
+      regions: curtain?.taken.filter(r => r.id !== "commit").map(({x, y, w, h}) => ({x, y, w, h})) || [] } : null;
+    const key = layout ? JSON.stringify(layout) : "";
+    if (key !== releaseLayoutKey) {
+      releaseLayoutKey = key;
+      $.send({ type: "update:layout", content: layout });
+    }
+  }
   if (curtain && debugChart) {
     for (const { x, y, w, h } of curtain.taken) {
       $.ink(85, 195, 205, 100).box(x, y, w, h, "outline");
@@ -9213,6 +9165,8 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
+  if (releaseLayoutKey) api?.send?.({ type: "update:layout", content: null });
+  releaseLayoutKey = "";
   weatherRequest?.abort();
   weatherRequest = null;
   decemberBaby.rest(api);

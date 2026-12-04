@@ -1,6 +1,6 @@
 import { poolFloor, poolView } from './pool-view.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
-import { createReleaseBadge, deploySteps } from './ac/lib/release-badge.mjs';
+import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { ff1Player, localSeat, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
@@ -500,7 +500,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   canvas.after(pointerLayer);
   const pointerInk = pointerLayer.getContext('2d');
   let pointerFill = -1, pointerBox;
-  const drawReleaseBadge = createReleaseBadge();
+  const drawReleaseBadge = createVersionBadge();
   function showWristPointer(hit, corners, pressure) {
     if (!hit || !corners?.every(Boolean)) {
       if (pointerLayer.style.display !== 'none') pointerLayer.style.display = 'none';
@@ -3271,7 +3271,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     roomName = null, worldPosition = null,
     outputVolume = null,
     consoleMode = false,
-    commit = null, deployPhase = 0, stageAge = null,
+    commit = null, deployPhase = 0,
     version = null, // 🏷️ the build served (client.mjs servedVersion), first on the top line
     droneBoost = 0, droneChase = 0,
     micLevel = null,
@@ -3455,16 +3455,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (half) clockTime.push({ t: half, c: byDay ? 0xffb86b : 0xb46bff, gap: 0 });
       }
     }
+    let hostUpdate;
+    if (HOSTED) {
+      // Third-party embeddings cannot read the AC parent.
+      try { hostUpdate = window.parent.acReleaseUpdate; } catch {}
+      if (!ff1Player && !secondPlayer) window.acReleasePainted = null;
+    }
     const clockFace = (() => {
       const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
-      const secondsInStage = Math.max(0, Math.floor(stageAge / 1000));
-      const timer = stageAge === null ? '' : ' ' + Math.floor(secondsInStage / 60) + ':' + String(secondsInStage % 60).padStart(2, '0');
-      const stageLabel = (deploySteps[deployPhase - 1] || 'deploying') + timer;
+      const phase = hostUpdate?.phase || deployPhase;
+      const text = phase ? updateLabel(phase, hostUpdate?.label) : version;
       const line = [
-        ...(deployPhase ? [{ stage: deployPhase, label: stageLabel, w: Math.max(47, smallWidth(stageLabel) + 4), gap: 6 }] : version ? [{ badge: version, w: smallWidth(version) + 5, gap: 6 }] : []), // 🏷️ (the build, as the prompt's commit badge is: prompt.mjs)
+        ...(text ? [{ badge: text, hash: hostUpdate?.hash || version, commit: phase ? null : commit, w: badgeWidth(text), gap: 6 }] : []),
         // 🎮 The pad in the hand and its charge, up here with the machine's own (2026-12-03, @jeffrey: "the xbox controller icon and percentage should be in top bar").
         ...(padSaid && input === 'pad' ? (() => { const art = padArt(padSaid.id, padSaid.layout, held.pad || []), b = padSaid.battery; return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
@@ -3476,14 +3481,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ];
       const widthOf = parts => parts.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < parts.length - 1 ? part.gap : 0), 0);
       const wide = widthOf(line);
-      if (deployPhase && wide * hud.unit > layoutWidth - 2 * hud.safeX) {
+      if (text && wide * hud.unit > layoutWidth - 2 * hud.safeX) {
         const compact = [line[0], ...clockTime];
         if (widthOf(compact) * hud.unit > layoutWidth - 2 * hud.safeX) return { line: [line[0]], wide: line[0].w };
         return { line: compact, wide: widthOf(compact) };
       }
       return { line, wide };
     })();
-    const clockBox = ff1Player || seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (deployPhase ? 12 : 8) * hud.unit);
+    const clockBox = ff1Player || seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (clockFace.line[0]?.badge ? badgeHeight : 8) * hud.unit);
     let captionText = (micCaption || '').trim().replace(/\s+/g, ' ').slice(-180);
     const captionLimit = Math.min(180, Math.floor((layoutWidth * 0.55) / hud.unit));
     while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
@@ -6321,16 +6326,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           });
           rect(pen + (part.w - 2) * unit, foot + 2 * unit, 0, 2 * unit, unit, PAPER);
           pen += (part.w + part.gap) * unit;
-        } else if (part.stage) {
-          rect(pen, top - 9 * unit, 0.000003, part.w * unit, 12 * unit, 0x191320);
-          const label = part.label;
-          small(label, pen + (2 + smallWidth(label) / 2) * unit, top + 2 * unit, 0, unit, 0xffd463);
-          deploySteps.forEach((_, i) => {
-            const active = 0xff004b | (Math.round(150 + 80 * Math.sin(now / 240)) << 8);
-            rect(pen + (2 + i * 9) * unit, top - 8 * unit, 0, 8 * unit, 2 * unit,
-              i < part.stage - 1 ? 0x75d3a9 : i === part.stage - 1 ? active : 0x49414f);
-          });
-          pen += (part.w + part.gap) * unit;
         } else if (part.art) {
           // 🎮 The pad in the hand, drawn (pad-art.mjs), its rows hung from the line's top.
           part.art.rows.forEach((row, r) => [...row].forEach((ch, c) => {
@@ -6341,18 +6336,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }));
           pen += (part.w + part.gap) * unit;
         } else if (part.badge) {
-          // 🏷️ The build as a badge, as the prompt has it (prompt.mjs commitBtn, 2026-11-30, @jeffrey: "color the version string the same way … the nice badgy coloring"): a dark slip, and the hash's letters in a hue taken from its own first six hex digits, a bright sheen sweeping across them.
-          const v = part.badge, hex = v.replace(/[^0-9a-f]/gi, '').padEnd(6, '8').slice(0, 6), rgb0 = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16)), most = Math.max(...rgb0, 1);
-          const base = rgb0.map((x) => 110 + Math.round((x / most) * 120)), tt = performance.now();
-          rect(pen - unit, top - 8 * unit, 0.000004, part.w * unit, 10 * unit, 0x28323c); rect(pen, top - 7 * unit, 0.000003, (part.w - 2) * unit, 8 * unit, 0x14191e);
-          const left = pen + unit, right = left + (part.w - 4) * unit;
-          drawReleaseBadge(v, commit, part.w - 4, tt, ch => smallWidth(ch) + 1, (ch, offset, ink, i) => {
-            const band = Math.pow(Math.max(0, Math.cos((i * 0.9 - tt / 160) * 0.5)), 6), shade = 0.7 + 0.3 * Math.sin(i * 1.7 + tt / 900);
-            const [r, g, b] = base.map((c) => Math.min(255, Math.round(c * shade + (255 - c * shade) * band)));
-            const cx = left + (offset + smallWidth(ch) / 2) * unit;
-            small(ch, cx + unit, top - unit, 0.000002, unit, INK, left, right);
-            small(ch, cx, top, 0, unit, ink ?? ((r << 16) | (g << 8) | b), left, right);
-          });
+          drawReleaseBadge({ text: part.badge, hash: part.hash, commit: part.commit, time: now },
+            (x, y, w, h, ink, layer) => rect(pen + x * unit, top - (y + h) * unit, layer * .000001, w * unit, h * unit, ink));
+          if (HOSTED) window.acReleasePainted = hostUpdate;
           pen += (part.w + part.gap) * unit;
         } else if (part.symbol) {
           // 🔋🇺🇸 (A symbol stands where the letters do: a letter's top row is the one over `top`, so the battery and the flag, drawn in their own top seven rows, are put one up, on the digits' middle and not one row under it: 2026-11-29, @jeffrey: "the battery up top should be more vertically centered".)

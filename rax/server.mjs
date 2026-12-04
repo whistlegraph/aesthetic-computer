@@ -113,7 +113,6 @@ const assets = new Map([
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'death-reel', 'demo-camera', 'reel-format', 'reel-player',
     'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
-    'chunky-font',
     'kidlisp-wall',
     'screen-lod',
     'ball',
@@ -168,7 +167,7 @@ const assets = new Map([
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
   ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
-  ...['gamepad', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack'].map(name => [
+  ...['chunky-font', 'gamepad', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack'].map(name => [
     `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
   ]),
   ['/system/public/aesthetic.computer/lib/gamepad.mjs', ['../system/public/aesthetic.computer/lib/gamepad.mjs', 'text/javascript']],

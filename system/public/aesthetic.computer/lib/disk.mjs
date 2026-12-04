@@ -11273,7 +11273,7 @@ async function makeFrame({ data: { type, content } }) {
     globalThis.MIME_MODE = content.mime === true && content.noauth === true;
     // 🎞️ The mime feed as one runtime: cards are pieces, swiped between here.
     if (globalThis.MIME_MODE && content.reel === true && !reel) {
-      import("./mime-reel.mjs?v=live-7").then((module) => {
+      import("./mime-reel.mjs?v=live-8").then((module) => {
         reel = module;
         const reelJump = (to, jumped) => {
           // The feed can arrive before the initial slot has booted. Starting
@@ -11734,9 +11734,8 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   // Capture the browser scroll wheel / scroll effect.
-  if (type === "scroll") {
-    if (!cachedAPI) return; // Guard against undefined cachedAPI
-    if (reel?.scroll(content)) return; // 🎞️ Wheels move the mime reel.
+  if (type === "scroll" || type === "mime:reel:scroll") {
+    if (reel?.scroll(content) || type === "mime:reel:scroll" || !cachedAPI) return;
     const $api = cachedAPI;
     const data = { ...content };
     Object.assign(data, {

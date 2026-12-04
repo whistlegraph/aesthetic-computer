@@ -87,6 +87,7 @@ let gesture = null; // { mode: "pending" | "reel" | "piece" | "eat", ... }
 let wheel = null; // { travel, timer }
 let wheelCommitted = false;
 let lastWheelAt = -Infinity;
+let wheelLow = Infinity; // Lowest delta on the fading tail of a committed turn.
 let wheelLast = 0, wheelSign = 0; // The stream's last move: how big, and which way.
 let pad = null; // { travel }: a pad's stick is pushing the reel.
 let pulling = false; // A downward drag on the first card went to the host.
@@ -441,20 +442,24 @@ export function scroll(content) {
   const now = performance.now();
   const mag = Math.abs(dy), sign = Math.sign(dy);
   const elapsed = now - lastWheelAt;
-  if (now - lastWheelAt > WHEEL_REST) wheelCommitted = false;
-  // 🤏 A fresh flick inside the last one's momentum: a tail only ever fades,
-  // so a move well above the one before it, or one that turns round, is the
-  // fingers again. Without this every card forced a wait for the tail to die
-  // (a second or more on a trackpad) before the next flick counted.
-  else if (wheelCommitted && (mag > wheelLast * 1.8 + 4 || sign !== wheelSign)) wheelCommitted = false;
+  if (wheelCommitted && mag < wheelLast) wheelLow = Math.min(wheelLow, mag);
+  // Momentum deltas arrive a frame apart and taper. A pause, reversal or
+  // renewed acceleration can start a flick before the old tail goes quiet.
+  if (elapsed > 60 || sign !== wheelSign || mag > wheelLow * 1.5 + 1) wheelCommitted = false;
   wheelLast = mag;
   wheelSign = sign;
   lastWheelAt = now;
-  // One trackpad stream commits one card; momentum must not grab the settle
-  // again or spill into the following card after loading completes.
+  if (content.spent) {
+    wheelCommitted = true;
+    wheelLow = Infinity;
+  }
   if (wheelCommitted) return true;
   if ((phase === "waiting" || phase === "jumping" || phase === "loading") && !canSwipePreview()) return true;
   if (!wheel) {
+    if (phase === "settle" && toward && cards[index + toward]) {
+      const preview = neighbors?.get(toward) || blankFor(lastW, lastH);
+      go(index + toward, false, preview);
+    }
     if (dy < 0 && index === 0) {
       if (hosted) post({ type: "mime:sheet:wheel", dy: -dy });
       return true;
@@ -475,6 +480,7 @@ export function scroll(content) {
     sign === Math.sign(fraction) && mag / Math.max(8, elapsed) / (lastH || 1) > FLICK;
   if (Math.abs(fraction) >= COMMIT || fast) {
     wheelCommitted = true;
+    wheelLow = Infinity;
     clearTimeout(wheel.timer);
     wheel = null;
     release(fast ? dy / Math.max(8, elapsed) : 0);

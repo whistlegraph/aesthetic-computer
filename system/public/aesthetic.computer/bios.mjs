@@ -1,6 +1,6 @@
 import { createWindowColorReporter } from "./lib/native-window-color.mjs";
-import { sheetPointer } from "./lib/sheet-pointer.mjs";
-import { createRolloutOverlay } from "./lib/rollout-overlay.mjs";
+import { sheetPointer } from "./lib/sheet-pointer.mjs?v=viewport-2";
+import { createRolloutOverlay } from "./lib/rollout-overlay.mjs?v=hash-2";
 import { watchConnection } from "./lib/connection-status.mjs";
 import { NOPAINT_SESSION_SEED_KEY, noPaintHistoryTarget } from "./lib/nopaint-navigation.mjs";
 import { visitMediaAction } from "./lib/visit-model.mjs";
@@ -5015,7 +5015,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     style.textContent = '@media (any-pointer:fine) { html, body, body * { cursor:url("/aesthetic.computer/cursors/precise.svg") 12 12,crosshair !important } }';
     document.head.append(style);
   }
-  const followReelPointer = reelHosted ? sheetPointer() : null;
+  // Express a drag in the prompt viewport as this iframe moves under it.
+  const followReelPointer = reelHosted
+    ? sheetPointer(e => e.clientY + (window.frameElement?.getBoundingClientRect().top || 0))
+    : null;
   const toSheet = (message) => {
     if (reelHosted) window.parent.postMessage(message, location.origin);
   };
@@ -5140,6 +5143,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           setTimeout(() => { if (!reelPlaying) window.acPAUSE?.(); }, 500);
         }
       }
+      return;
+    }
+    if (reelHosted && e.source === window.parent && e.origin === location.origin &&
+        e.data?.type === "mime:sheet:scroll" && Number.isFinite(e.data.pixels)) {
+      send({ type: "mime:reel:scroll", content: { x: 0, y: e.data.pixels / subdivisions, spent: e.data.spent === true } });
       return;
     }
     // 🎮 The host's pad: its right stick pushes the reel (lib/pad-cursor.mjs).
@@ -8195,7 +8203,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     if (type === "update:rollout") {
       if (!content.ready) {
-        if (!pendingRevision && (content.phase || showRollout)) updateBadge(content.phase);
+        if (!pendingRevision && (content.phase || showRollout)) updateBadge(content.phase, "", content.deployed);
         return;
       }
       pendingRevision = content.deployed;
@@ -16444,13 +16452,18 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "mime:sheet") {
-      const { mimeSheet } = await import("./lib/mime-sheet.mjs");
+      const { mimeSheet } = await import("./lib/mime-sheet.mjs?v=wheel-2");
       mimeSheet(content);
       return;
     }
 
     // 🎯 The rax world under the prompt's paper (lib/rax-sheet.mjs).
+    if (type === "update:layout") {
+      window.acReleaseLayout = content;
+      return;
+    }
     if (type === "fps:hud:box") {
+      window.acReleaseMeter = content;
       Glaze.hud?.(content); // A cached, older glaze module has no hud yet.
       return;
     }
@@ -24990,11 +25003,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     "wheel",
     function (event) {
       if (underlayFrame) event.preventDefault(); // Tape presenting: scroll = scrub
+      if (reelMode && event.ctrlKey) return;
+      const unit = !reelMode ? 1 : event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
       send({
         type: "scroll",
         content: {
-          x: event.deltaX / subdivisions,
-          y: event.deltaY / subdivisions,
+          x: event.deltaX * unit / subdivisions,
+          y: event.deltaY * unit / subdivisions,
         },
       });
     },

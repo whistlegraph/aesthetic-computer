@@ -22,7 +22,7 @@
 // a screen down), so its first appearance costs no paint. The address bar
 // follows the card's piece address and Back closes.
 
-import { sheetPointer } from "./sheet-pointer.mjs";
+import { sheetPointer } from "./sheet-pointer.mjs?v=viewport-2";
 
 const MEDIA = "#171526"; // mime's dark media colour, behind a guest still loading
 // The guest is the mime reel: the whole feed as one noauth AC runtime, cards
@@ -53,7 +53,7 @@ let swallowPop = false;
 let lastAddress = null;
 let promptTitle = null;
 let lastPermalink = null; // The guest's card on screen, as last announced.
-let lastWheelAt = 0;
+const reelGuest = GUEST.startsWith("/mime-reel?");
 let entryMethod = "prompt_key";
 let trackingOpen = false;
 let armed = false; // The prompt says its curtain is up and empty.
@@ -256,15 +256,8 @@ function opened() {
   const gz = document.querySelector('canvas[data-type="glaze"]');
   if (gz) gz.style.visibility = "hidden";
   meterGuest();
-  // Take input once a trackpad's momentum has died down, or its tail would
-  // scroll straight past the first card.
-  const take = () => {
-    if (state !== "open") return;
-    if (performance.now() - lastWheelAt < 220) return setTimeout(take, 60);
-    frame.style.pointerEvents = "auto";
-    frame.contentWindow?.focus();
-  };
-  take();
+  frame.style.pointerEvents = "auto";
+  frame.contentWindow?.focus();
 }
 
 // 📊 The Mac app's frame meter counts the piece's painted frames, which stop
@@ -334,7 +327,6 @@ function grab() {
 let wheel = null;
 
 function wheelStep(from, dy, mode) {
-  lastWheelAt = performance.now();
   const px = mode === 1 ? dy * 16 : mode === 2 ? dy * innerHeight : dy;
   if (!wheel) {
     if (px <= 0) return;
@@ -345,7 +337,12 @@ function wheelStep(from, dy, mode) {
   wheel.travel = Math.max(0, wheel.travel + px);
   follow(wheel.from === "home" ? innerHeight - wheel.travel : wheel.travel);
   clearTimeout(wheel.timer);
-  if (wheel.travel >= innerHeight * COMMIT) return endWheel();
+  if (wheel.travel >= innerHeight * COMMIT) {
+    // The opening flick has spent its turn. Let the reel recognize its tail
+    // and the next flick, whichever window the browser sends the events to.
+    if (from === "home" && reelGuest) post({ type: "mime:sheet:scroll", pixels: px, spent: true });
+    return endWheel();
+  }
   wheel.timer = setTimeout(() => endWheel(), 140);
 }
 
@@ -358,9 +355,16 @@ function endWheel() {
 }
 
 addEventListener("wheel", (e) => {
-  lastWheelAt = performance.now();
-  if (!armed || e.ctrlKey) return; // ctrl+wheel is pinch-zoom
-  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  if (e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  if (reelGuest && (state === "open" || (state === "moving" && toward === 0))) {
+    // WebKit can keep targeting the prompt until the mouse moves, even with
+    // the guest focused. Wheel events delivered inside the iframe don't bubble here.
+    const pixels = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
+    post({ type: "mime:sheet:scroll", pixels });
+    e.stopImmediatePropagation();
+    return;
+  }
+  if (!armed) return;
   // Parked, or easing home after a short pull: a new scroll picks it back up.
   const home = state === "cold" || state === "parked" || (state === "moving" && toward === innerHeight);
   if (wheel?.from === "home" || (!wheel && home))

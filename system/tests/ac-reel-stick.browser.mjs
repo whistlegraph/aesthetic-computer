@@ -1,14 +1,14 @@
 // Exercise the prompt host and the reel with two native-size frames in Chromium.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import sharp from 'sharp';
 
 const width = 160, height = 100;
 const poster = await sharp(Buffer.from(`<svg width="160" height="100">
   <rect width="160" height="100" fill="#164a80"/><rect x="112" width="8" height="100" fill="#ffdf42"/>
 </svg>`)).png().toBuffer();
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = process.env.MIME_BROWSER === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: 'chrome' });
 try {
   const page = await browser.newPage({ viewport: { width, height } });
   const base = 'http://localhost:4040';
@@ -23,7 +23,7 @@ try {
       return route.fulfill({contentType: 'text/javascript',
         path: fileURLToPath(new URL('../public/aesthetic.computer' + path, import.meta.url))});
     }
-    if (path === '/api/mime') return route.fulfill({json: {recent: ['one','two'].map(code =>
+    if (path === '/api/mime') return route.fulfill({json: {recent: ['one','two','three','four'].map(code =>
       ({code, media: {kind: 'kidlisp', code}}))}});
     if (path === '/mime-reel') return route.fulfill({contentType: 'text/html', body: `
       <style>*{margin:0}canvas{display:block}</style><canvas width="160" height="100"></canvas><script type="module">
@@ -34,8 +34,10 @@ try {
       let address, ready = false;
       reel.start({hosted:true, send: m => parent.postMessage(m.content,location.origin), needsPaint(){},
         jump(to,accept){ if(accept()){address=to;reel.loadStarted();ready=true} }});
+      addEventListener('wheel', e => reel.scroll({x:e.deltaX,y:e.deltaY}));
       addEventListener('message', ({data}) => {
         if(data.type === 'mime:sheet') reel.setOpen(data.open);
+        if(data.type === 'mime:sheet:scroll') reel.scroll({x:0,y:data.pixels,spent:data.spent});
         if(data.type === 'mime:sheet:stick') reel.stick(data);
       });
       function paint(){
@@ -121,10 +123,49 @@ try {
     const {right, top} = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(right - 5, top + 5));
   }));
+  // A control in the visible guest occupies the badge's preferred corner.
+  const control = await guest.evaluateHandle(() => {
+    const el = document.createElement('button');
+    el.style.cssText = 'position:fixed;right:0;top:0;width:90px;height:32px';
+    el.textContent = 'menu';
+    document.body.append(el);
+    return el;
+  });
+  await page.waitForFunction(() => {
+    const r = document.querySelector('a[href="/commits"]').getBoundingClientRect();
+    return r.bottom <= 0 || r.top >= 32 || r.right <= innerWidth - 90;
+  });
+  const canvas = badge.locator('canvas');
+  const ink = await canvas.evaluate(el => {
+    const data = el.getContext('2d').getImageData(0, 0, el.width, el.height).data;
+    const colors = new Set();
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] !== 255) return null;
+      colors.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+    }
+    return { colors: colors.size, height: el.height, width: el.width };
+  });
+  assert.ok(ink && ink.colors > 2 && ink.height === 11 && ink.width < 48);
+  await control.evaluate(el => el.remove());
   await page.evaluate(() => rollout(0));
   assert.equal(await badge.count(), 0);
   await page.emulateMedia({reducedMotion: 'reduce'});
   await page.evaluate(() => acMimeSheet.home());
   assert.equal(await page.evaluate(() => acMimeSheet.up), false);
-  console.log('Chromium rendered the prompt and reel at the stick position in both directions. The incoming eight-pixel stripe stayed eight pixels wide.');
+  // A browser may keep its wheel target on the prompt after the iframe slides
+  // under the stationary mouse. Exercise that delivery, then a native guest wheel.
+  const hostWheel = y => page.evaluate(deltaY =>
+    document.body.dispatchEvent(new WheelEvent('wheel', {deltaY, bubbles:true})), y);
+  await page.emulateMedia({reducedMotion: 'no-preference'});
+  await page.mouse.wheel(0, 60);
+  await page.waitForFunction(() => acMimeSheet.up);
+  await hostWheel(6); // Momentum from opening must leave the first card in place.
+  await hostWheel(60); // Fresh acceleration over the same point.
+  await guest.waitForFunction(() => window.atCard === '$two');
+  await page.waitForFunction(() => document.querySelector('iframe').style.pointerEvents === 'auto');
+  await hostWheel(60);
+  await guest.waitForFunction(() => window.atCard === '$three');
+  await page.mouse.wheel(0, 60);
+  await guest.waitForFunction(() => window.atCard === '$four');
+  console.log(browser.browserType().name(), 'verified stick and swipe transitions and consecutive wheel flicks at a stationary cursor.');
 } finally { await browser.close(); }
