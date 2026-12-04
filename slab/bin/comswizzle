@@ -23,7 +23,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, statSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, symlinkSync, realpathSync } from "node:fs";
+import { existsSync, statSync, mkdirSync, chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, symlinkSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +52,7 @@ const git = (args, opts = {}) => execFileSync("git", ["-C", ROOT, ...args], { en
 const gitIx = (args, opts = {}) => git(args, { env, ...opts });
 const blob = (content) => git(["hash-object", "-w", "--stdin"], { input: content });
 const put = (path, content, mode = "100644") => gitIx(["update-index", "--add", "--cacheinfo", `${mode},${blob(content)},${path}`]);
-const indexed = (path) => { try { return execFileSync("git", ["-C", ROOT, "show", `:${path}`], { env, maxBuffer: 1 << 28 }); } catch { return null; } };
+const indexed = (path) => { try { return execFileSync("git", ["-C", ROOT, "show", `:${path}`], { env, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
 const sha12 = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 12);
 
 // Paths are given from the repo root or from where comswizzle runs.
@@ -160,7 +160,62 @@ function rebuildWorker(touched) {
 }
 
 const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
-let base = git(["rev-parse", "HEAD"]), sha = null;
+const ancestor = (a, b) => spawnSync("git", ["-C", ROOT, "merge-base", "--is-ancestor", a, b]).status === 0;
+const blobAt = (rev, path) => { try { return git(["rev-parse", "-q", "--verify", `${rev}:${path}`]); } catch { return null; } };
+const modeAt = (rev, path) => git(["ls-tree", rev, "--", path]).split(" ")[0] || "100644";
+const workBlob = (path) => existsSync(join(ROOT, path)) ? git(["hash-object", "--", path]) : null;
+
+// ⬇️ Build on the knot's main when it is ahead (another machine pushed), so the
+// hook's push is a fast-forward and never has to rebase a busy checkout.
+function where() {
+  const head = git(["rev-parse", "HEAD"]);
+  const fetched = spawnSync("git", ["-C", ROOT, "fetch", "-q", "origin", branch], { timeout: 20000, killSignal: "SIGKILL" });
+  if (fetched.status !== 0) { say("·", "could not reach the knot; building on local HEAD"); return { head, base: head }; }
+  const remote = git(["rev-parse", `refs/remotes/origin/${branch}`]);
+  if (remote === head || ancestor(remote, head)) return { head, base: head };
+  if (!ancestor(head, remote)) fail(`local ${branch} has unpushed commits and the knot has others: they need a real rebase first (git log origin/${branch}...${branch})`);
+  say("↓", `the knot is ${git(["rev-list", "--count", `${head}..${remote}`])} commit(s) ahead; building on ${remote.slice(0, 10)}`);
+  return { head, base: remote };
+}
+
+// A whole file taken from the working copy would undo a change the knot made
+// to it that the copy lacks.
+function guard(head, base) {
+  if (head === base) return;
+  const upstream = new Set(git(["diff", "--name-only", head, base]).split("\n").filter(Boolean));
+  for (const { path, ranges } of parsed) {
+    if (ranges || !upstream.has(path)) continue;
+    if (workBlob(path) === blobAt(base, path)) continue;
+    fail(`${path} changed on the knot and your copy does not match it; commit it by lines (${path}:FROM-TO) so the knot's change stays`);
+  }
+}
+
+// Bring the shared index and untouched working files up to the commits that
+// came from the knot. A file someone is editing is left as it is, and named.
+function catchUp(head, base) {
+  const paths = git(["diff", "--name-only", "--no-renames", head, base]).split("\n").filter(Boolean);
+  const busy = [];
+  for (const path of paths) {
+    const was = blobAt(head, path), now = blobAt(base, path);
+    let staged = null;
+    try { staged = git(["rev-parse", "-q", "--verify", `:${path}`]); } catch {}
+    if (staged === was) {
+      if (now) git(["update-index", "--add", "--cacheinfo", `${modeAt(base, path)},${now},${path}`]);
+      else git(["update-index", "--force-remove", "--", path]);
+    }
+    const work = workBlob(path);
+    if (work === now) continue;
+    if (work === was) {
+      const abs = join(ROOT, path);
+      if (now) { mkdirSync(dirname(abs), { recursive: true }); writeFileSync(abs, execFileSync("git", ["-C", ROOT, "cat-file", "blob", now], { maxBuffer: 1 << 28 })); chmodSync(abs, modeAt(base, path) === "100755" ? 0o755 : 0o644); }
+      else rmSync(abs, { force: true });
+    } else busy.push(path);
+  }
+  say("↓", `caught up ${paths.length} file(s) from the knot${busy.length ? `; edited here, so left alone (they now differ from the knot's version): ${busy.join(", ")}` : ""}`);
+}
+
+let { head, base } = where(), sha = null;
+guard(head, base);
 for (let attempt = 0; attempt < 4 && !sha; attempt++) {
   build(base);
   const tree = gitIx(["write-tree"]);
@@ -171,12 +226,13 @@ for (let attempt = 0; attempt < 4 && !sha; attempt++) {
     process.exit(0);
   }
   const commit = git(["commit-tree", tree, "-p", base, "-m", message]);
-  // Compare-and-swap: lands only if the branch is still where we built on.
-  const ok = spawnSync("git", ["-C", ROOT, "update-ref", "-m", `comswizzle: ${message.split("\n")[0]}`, `refs/heads/${branch}`, commit, base], { encoding: "utf8" });
+  // Compare-and-swap: lands only if the branch is still where we read it.
+  const ok = spawnSync("git", ["-C", ROOT, "update-ref", "-m", `comswizzle: ${message.split("\n")[0]}`, `refs/heads/${branch}`, commit, head], { encoding: "utf8" });
   if (ok.status === 0) sha = commit;
-  else { say("·", "another commit landed meanwhile; rebuilding on top of it"); base = git(["rev-parse", "HEAD"]); }
+  else { say("·", "another commit landed meanwhile; rebuilding on top of it"); ({ head, base } = where()); guard(head, base); }
 }
 if (!sha) fail("main kept moving; try again");
+if (base !== head) catchUp(head, base);
 
 // The shared index still holds the old HEAD for these paths. Where nobody had
 // staged anything there, bring it up to the commit so they do not read as
