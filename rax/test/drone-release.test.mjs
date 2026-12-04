@@ -49,12 +49,15 @@ test('mini frame chart uses render intervals and retains a missed frame', () => 
   chart.reset(); assert.equal(chart.fps,0);
 });
 
-test('a selected enemy receives muzzle convergence only in the facing direction', () => {
+test('a nearby locked head keeps muzzle convergence through a turn, while a distant lock needs facing', () => {
   const match = new Match(), p={x:0,y:1.7,z:0}, f={x:0,y:0,z:1}, m={x:0.3,y:1.1,z:0.6};
   match.heads.push({ id:10,x:0.75,y:2,z:4 });
   const ray=match.lockAim('head:10',p,f,m);
   assert.ok(ray.x>0 && ray.y>0);
+  assert.deepEqual(match.lockAim('head:10',p,{...f,z:-1},m),ray);
+  match.heads[0].z = 20;
   assert.equal(match.lockAim('head:10',p,{...f,z:-1},m),null);
+  assert.ok(match.lockAim('head:10',p,f,m)?.z > 0);
   assert.equal(match.lockAim('head:999',p,f,m),null);
   assert.deepEqual(match.aimFrom(p,f,m),f);
 });

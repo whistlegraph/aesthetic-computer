@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-ff1-test-'));
@@ -66,6 +67,16 @@ try {
   assert.ok(layout.pair.y >= layout.barHeight && layout.pair.y < layout.grid.height / 4);
   assert.equal(layout.grid.width - layout.pair.x - layout.pair.w, safeRight);
   assert.ok(Math.abs(layout.rightInset - safeRight) <= 3, JSON.stringify(layout));
+  const game = await artwork.locator('#game').boundingBox();
+  const scale = game.width / layout.grid.width;
+  const badge = PNG.sync.read(await page.screenshot({clip: {
+    x: game.x + layout.pair.x * scale, y: game.y + layout.pair.y * scale,
+    width: layout.pair.w * scale, height: layout.pair.h * scale,
+  }}));
+  const slash = inkBounds(badge, [255, 131, 198]), digits = inkBounds(badge, [128, 244, 207]);
+  assert(digits.right - slash.left >= badge.width * .80, 'the address spans the QR');
+  assert(digits.left - slash.right >= 2 * scale, 'the slash stands apart from the digits');
+  assert(digits.top > badge.width && digits.bottom < badge.height, 'the full address sits under the QR');
   // Send the caption with no mic level: it alone makes the profile overlay appear.
   await artwork.evaluate(() => window.testMicCaption());
   await artwork.waitForFunction(() => document.querySelector('#game')?.raxStats?.hudRegions?.some(r => r.id === 'profile-mic'));
@@ -106,4 +117,18 @@ try {
   player.close();
   await app.close();
   await rm(dir, { recursive: true, force: true });
+}
+
+function inkBounds(image, color) {
+  const bounds = { left: image.width, right: -1, top: image.height, bottom: -1 };
+  for (let y = image.width; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+    const offset = 4 * (y * image.width + x);
+    if (!color.every((channel, i) => Math.abs(image.data[offset + i] - channel) <= 3)) continue;
+    bounds.left = Math.min(bounds.left, x);
+    bounds.right = Math.max(bounds.right, x);
+    bounds.top = Math.min(bounds.top, y);
+    bounds.bottom = Math.max(bounds.bottom, y);
+  }
+  assert(bounds.right >= 0, 'the requested ink is visible under the QR');
+  return bounds;
 }

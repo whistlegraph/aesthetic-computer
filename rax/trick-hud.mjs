@@ -59,6 +59,22 @@ export function flipTurn(p) {
   const eased = t * t * (3 - 2 * t);
   return p.footTrick === 'backflip' ? { pitch: -2 * Math.PI * eased, roll: 0 } : { pitch: 0, roll: 2 * Math.PI * eased * (p.flipSide || 1) };
 }
+// A positive body roll sends the head right. Projector.camera measures a positive
+// roll by raising its right axis, so a pilot banking right uses the opposite sign.
+const levelView = Object.freeze({ pitch: 0, bank: 0, spread: 0 });
+export function firstPersonFlip(p) {
+  const turn = flipTurn(p);
+  if (!turn) return levelView;
+  const bank = -turn.roll;
+  return { pitch: turn.pitch, bank, spread: 2 * Math.sin(Math.abs(bank) / 2) };
+}
+
+// Keep a free-aim sight in its original world direction while the view banks.
+export function unbankSight(x, y, bank) {
+  const c = Math.cos(bank), s = Math.sin(bank);
+  return [c * x + s * y, -s * x + c * y];
+}
+
 export function backflipPose(p, base) {
   const turn = flipTurn(p);
   if (!turn) return null;

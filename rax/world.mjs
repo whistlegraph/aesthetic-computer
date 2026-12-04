@@ -685,7 +685,7 @@ export function droneSolidHit(from, to, boxes, radius = CFG.playerRadius) {
   }
   return Number.isFinite(first) ? along(from, dir, first) : null;
 }
-export const DRONE_RESPAWN_MS = 5000;
+export const DRONE_RESPAWN_MS = 2000;
 
 export function wallDistance(origin, dir, max = 1000, objects = [], time = 0, half = WORLD) {
   let hit = max;

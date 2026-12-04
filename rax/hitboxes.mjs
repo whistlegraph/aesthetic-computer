@@ -43,11 +43,10 @@ export function gunAim(origin, forward, muzzle, heads) {
   return len > 0.2 ? { x: dx/len, y: dy/len, z: dz/len } : forward;
 }
 export const ROUND_SPEED = 32;
-export function lockDirection(target, eye, facing, muzzle, speed = ROUND_SPEED) {
+export function lockDirection(target, eye, facing, muzzle, speed = ROUND_SPEED, enemy = target?.head || /^(head|balloon):/.test(target?.id)) {
   if (!target) return null;
   const ex = target.x - eye.x, ey = target.y - eye.y, ez = target.z - eye.z;
   const distance = Math.hypot(ex, ey, ez);
-  const enemy = target.head || String(target.id).startsWith('head:');
   const nearEnemy = enemy && distance <= 18 && Math.abs(ey) <= 4;
   if (!nearEnemy && ex * facing.x + ey * facing.y + ez * facing.z < distance * 0.92) return null;
   if (!enemy || !Number.isFinite(speed)) return sightDirection(target, muzzle);

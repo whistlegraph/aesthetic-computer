@@ -16,7 +16,7 @@ transaction with the draft applied before publishing only `--only template`.
 
 Rax device pairing uses the application metadata `rax_pair=device`. The shared
 browser client selects the same styling with the literal `ext-rax=pair`.
-Both select static markup around Auth0's widget. The template receives no Rax
+Browser pairing also passes the socket’s public drone name as `ext-rax-drone`. The hosted badge uses the room’s drone sprite and font_1, embedded at build time. The template receives no Rax
 pairing secret and performs no approval.
 
 For a live preview, open a fresh sign-in through AC (so Auth0 owns the transaction), find that exact tab with `puppet list`, then run:

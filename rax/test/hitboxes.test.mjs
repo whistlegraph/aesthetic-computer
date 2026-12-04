@@ -126,3 +126,13 @@ test('lines: a box is twelve edges, a flat one eight, a ring its chords, a ball 
   const eye = { x: 0, y: 0, z: -50 };
   assert.equal(lines([crate], { eye, far: 49 }).length, 0); assert.equal(lines([crate], { eye, far: 51 }).length, 12);
 });
+
+test('a gun leads a floating balloon like a moving enemy and a rail aims directly', () => {
+  const m = new Match();
+  m.balloons = { balls: [{ id: 7, x: 2, y: 2, z: 8, vx: 3, vy: 1, vz: 0 }] };
+  const origin = { x: 0, y: 2, z: 0 }, facing = { x: 1, y: 0, z: 0 };
+  const shot = m.lockAim('balloon:7', origin, facing, origin, 24);
+  const rail = m.lockAim('balloon:7', origin, facing, origin, Infinity);
+  assert(shot.x > rail.x && shot.y > rail.y);
+  assert.equal(m.lockAim('balloon:8', origin, facing, origin, 24), null);
+});

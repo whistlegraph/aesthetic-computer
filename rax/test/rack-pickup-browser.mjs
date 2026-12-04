@@ -25,6 +25,11 @@ try {
     const buttons = Array.from({ length: 18 }, () => ({ pressed: false, value: 0 }));
     const pad = { id: 'rack-test', index: 0, mapping: 'standard', connected: true, axes: [0, 0, 0, 0], buttons };
     Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+    const read = KeyboardEvent.prototype.getModifierState;
+    KeyboardEvent.prototype.getModifierState = function(key) {
+      return key === 'CapsLock' ? !!window.testCaps : read.call(this, key);
+    };
+    window.setRB = value => { buttons[5].value = value; buttons[5].pressed = !!value; };
     window.setRT = value => { buttons[7].value = value; buttons[7].pressed = value > .5; };
   });
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug');
@@ -46,9 +51,36 @@ try {
   assert.equal(gun.ammo, rounds, 'holding pickup through the reach cannot fire the SMG');
   await page.evaluate(() => setRT(0));
   await page.waitForFunction(t => raxDebug().tick > t, match.tick + 6);
+  // The nearer rack is directly in front. The training balloon is behind us.
+  const balloon = match.balloons.balls.find(b => b.tethered) || match.balloons.balls[0];
+  assert(balloon);
+  const awayYaw = Math.atan2(player.x - balloon.x, player.z - balloon.z) * 180 / Math.PI;
+  await page.evaluate(yaw => { raxLook({ yaw, pitch: 0 }); window.testCaps = true; }, awayYaw);
+  await page.keyboard.press('CapsLock');
+  await page.waitForFunction(() => raxDebug().lock?.startsWith('balloon:'));
+  assert.equal(gun.ammo, rounds, 'acquiring an enemy never fires');
+  await page.evaluate(() => { window.testCaps = false; });
+  await page.keyboard.press('CapsLock');
+  await page.waitForFunction(() => !raxDebug().lock);
+  await page.evaluate(async yaw => {
+    raxLook({ yaw, pitch: 0 });
+    setRB(1);
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    setRB(0);
+  }, awayYaw);
+  await page.waitForFunction(() => raxDebug().lock?.startsWith('balloon:'));
+  const lock = await page.evaluate(() => raxDebug().lock);
+  const target = match.balloons.balls.find(b => 'balloon:' + b.id === lock);
+  assert(target);
+  await page.waitForFunction(({x,z}) => {
+    const {player: p, yaw: degrees} = raxDebug(), yaw = degrees * Math.PI / 180;
+    return ((x-p.x)*Math.sin(yaw) + (z-p.z)*Math.cos(yaw)) / Math.hypot(x-p.x,z-p.z) > .95;
+  }, target);
   await page.evaluate(() => setRT(1));
   await page.waitForFunction(t => raxDebug().tick > t, match.tick + 18);
   assert(gun.ammo < rounds, 'the next RT squeeze fires');
+  await page.waitForFunction(id => raxDebug().lock !== id, lock);
+  assert(!match.balloons.balls.includes(target), 'a locked SMG burst pops the target');
   assert.deepEqual(errors, []);
   console.log('RT selected the SMG, reached, and fired on the next squeeze.');
 } finally {

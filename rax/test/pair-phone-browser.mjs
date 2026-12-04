@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { glyphRows } from '../handle-font.mjs';
+import { symbolSquares } from '../symbols.mjs';
 
 const base = 'https://rax.ac', hi = 'https://hi.aesthetic.computer';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -29,7 +31,7 @@ try {
     assert.equal(url.origin, base);
     if (req.method() === 'POST') {
       if (url.pathname === '/pair/locate') return route.fulfill({ json: mode === 'device' ? { url: hi + '/activate' } : req.postDataJSON().check === '1234' ? { code: 'testQR7' } : { check: true } });
-      if (url.pathname === '/pair/scan') return route.fulfill({ json: { screen: 'FF1 · nori' } });
+      if (url.pathname === '/pair/scan') return route.fulfill({ json: { screen: 'FF1 · nori', drone: 'nori' } });
       if (url.pathname === '/pair/device') return route.fulfill({ json: mode === 'device'
         ? { url: hi + '/activate?user_code=ABCD-EFGH' } : { mode } });
       if (url.pathname === '/pair') approvals++;
@@ -38,6 +40,7 @@ try {
     const path = url.pathname.slice(1);
     if (path === 'client.mjs') return route.fulfill({ body: '', contentType: 'text/javascript' });
     const file = path === 'system/public/aesthetic.computer/lib/gamepad.mjs' ? '../../' + path
+      : path === 'handle-font.mjs' ? '../../system/public/aesthetic.computer/lib/pixel-font-data.mjs'
       : path === 'auth0.js' ? '../../system/public/aesthetic.computer/dep/auth0-spa-js.production.js'
       : '../' + ({ pair: 'pair.html', '': 'index.html' }[path] || path);
     return route.fulfill({ contentType: file.endsWith('.html') ? 'text/html' : 'text/javascript',
@@ -54,6 +57,7 @@ try {
   await page.waitForURL(hi + '/authorize**');
   assert.equal(authorization.get('code_challenge_method'), 'S256');
   assert.equal(authorization.get('ext-rax'), 'pair');
+  assert.equal(authorization.get('ext-rax-drone'), 'nori');
   assert.ok(!authorization.toString().includes('testQR7'));
 
   await page.goto(base + '/?state=wrong&code=invalid');
@@ -67,11 +71,26 @@ try {
   await button.waitFor();
   assert.equal(page.url(), base + '/pair');
   assert.equal(await page.locator('#number').isVisible(), false);
-  await page.getByText('Pair @jo with FF1 · nori?').waitFor();
+  await page.getByText('Pair @jo with FF1?').waitFor();
+  const badge = page.getByRole('img', { name: 'Drone nori' });
+  await badge.waitFor();
+  const rows = await badge.evaluate(c => {
+    const ctx = c.getContext('2d'), cell = 4;
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    return Array.from({ length: c.height / cell }, (_, y) => Array.from({ length: c.width / cell }, (_, x) => {
+      const i = ((y * cell + 1) * c.width + x * cell + 1) * 4;
+      return data[i] << 16 | data[i + 1] << 8 | data[i + 2];
+    }));
+  });
+  symbolSquares('drone', 0x72f2ec, (x, y, ink) => assert.equal(rows[3 + y][3 + x], ink));
+  for (const [i, letter] of Array.from('nori').entries()) for (const [y, bits] of glyphRows[letter].entries())
+    for (let x = 0; x < 6; x++) assert.equal(rows[2 + y][15 + 6 * i + x], bits & (1 << x) ? 0xe7bedf : 0x141720);
+  if (process.env.RAX_PAIR_CAPTURE) await page.screenshot({ path: process.env.RAX_PAIR_CAPTURE });
   assert.equal(approvals, 0);
   await button.click();
   await page.getByText('Paired as @jo.', { exact: false }).waitFor();
   assert.equal(approvals, 1);
+  assert.equal(await badge.count(), 0);
   mode = 'device';
   await page.goto(base + '/pair#9411');
   await page.waitForURL(hi + '/activate**');

@@ -19,6 +19,7 @@ try {
   await once(app.server, 'listening');
   browser = await chromium.launch(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {});
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  page.on('pageerror', err => console.error(err));
   await page.addInitScript(() => {
     const pad = { id: 'Xbox Wireless Controller', connected: true, index: 0, mapping: 'standard',
       buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })), axes: [0, 0, 0, 0] };
@@ -31,10 +32,13 @@ try {
     window.pressPad(button, down);
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   }, [index, pressed]);
+  await page.evaluate(() => raxLook({ x: 7, y: 20, z: -70, yaw: 180, pitch: 0 }));
+  await page.waitForFunction(() => !raxDebug().lock && raxDebug().eye.z < -60);
   await set(5, true);
   assert.equal(await page.evaluate(() => localStorage.getItem('rax:pad-lock')), null);
   await set(5, false);
   await page.waitForFunction(() => localStorage.getItem('rax:pad-lock') === 'on' && window.raxDebug().lock);
+  assert(await page.evaluate(() => !raxDebug().nearing && !raxDebug().dock && raxDebug().eye.z < -55), 'tracking a distant target leaves the drone in place');
   const locked = await page.evaluate(() => window.raxDebug().lock);
   await set(2, true);
   await set(2, false);

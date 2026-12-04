@@ -3,9 +3,13 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRaxServer } from '../server.mjs';
 
-const app = createRaxServer({ listHandles: async () => [] });
+const dir = await mkdtemp(join(tmpdir(), 'rax-release-'));
+const app = createRaxServer({ stateDir: dir, guests: false, listHandles: async () => [] });
 let browser;
 try {
   await app.ready;
@@ -21,9 +25,12 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   let scene = 'a', active = true, loads = 0;
-  await page.route(/\/\?console=ff1&debug$/, async route => {
-    loads++;
-    await route.fulfill({ contentType: 'text/html', body: html.replace(`content="${initial.pageBuild}"`, `content="${scene}"`) });
+  page.on('request', request => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads++; });
+  // Leave top-level navigation on the real local origin so Chromium grants its socket access.
+  await page.route(/\/client\.mjs\?v=/, async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('const loadedPage =', `document.querySelector('meta[name="rax-build"]').content = ${JSON.stringify(scene)}; const loadedPage =`);
+    await route.fulfill({ response, body });
   });
   await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4 } }));
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: active ? 0 : Date.now() } }));
@@ -38,18 +45,15 @@ try {
   await page.goto(base + '/?console=ff1&debug', {waitUntil: 'domcontentloaded'});
   const joined = () => page.waitForFunction(() => window.raxDebug?.().tick > 4 && !!window.releaseShown);
   await joined();
-  console.log('joined', loads);
   assert.deepEqual(await page.evaluate(() => window.updateSounds || []), []);
   const room = [...app.rooms.values()].find(room => room.clients.size);
   const socket = [...room.clients.keys()][0];
   socket.send(JSON.stringify({ type: 'restart', seconds: 5 }));
   await page.waitForFunction(() => releaseShown.goal === 'room restarting');
-  console.log('restart notice seen');
   socket.terminate();
   await page.waitForFunction(() => window.releaseShown.goal !== 'room restarting' && raxDebug().tick > 4);
   assert.equal(loads, 1);
   assert.deepEqual(await page.evaluate(() => window.updateSounds || []), []);
-  console.log('rejoined');
   scene = 'b';
   await page.waitForFunction(() => releaseShown.wire?.includes('update ready'));
   assert.equal(loads, 1);
@@ -57,12 +61,10 @@ try {
   active = false;
   await page.waitForFunction(() => document.querySelector('meta[name="rax-build"]').content === 'b');
   await joined();
-  console.log('joined', loads);
   await page.waitForFunction(() => releaseShown.wire === 'rax updated');
   assert.equal(loads, 2);
   await page.reload();
   await joined();
-  console.log('joined', loads);
   assert.equal(await page.evaluate(() => releaseShown.wire === 'rax updated'), false);
   assert.deepEqual(await page.evaluate(() => window.updateSounds || []), []);
   assert.deepEqual(errors, []);
@@ -70,4 +72,5 @@ try {
 } finally {
   await browser?.close();
   await app.close();
+  await rm(dir, { recursive: true, force: true });
 }

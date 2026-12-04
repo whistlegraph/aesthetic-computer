@@ -100,6 +100,7 @@ export const neutralPad = () => ({
   fwd: 0,
   lookX: 0,
   lookY: 0,
+  analog: null,
   jump: false,
   prompt: false,
   hold: false,
@@ -388,6 +389,8 @@ export class Controller {
       // Analog trigger pressure, including LT focus zoom.
       result.lt = pad.buttons[6]?.value ?? Number(buttons[6]);
       result.rt = pad.buttons[7]?.value ?? Number(buttons[7]);
+      // Show physical travel after calibration, before gait, look acceleration or wrist remapping.
+      result.analog = { LS: reach, RS: right, LT: result.lt, RT: result.rt };
     }
     if (!buttons[8] && !buttons[9]) this.both = false;
     this.previous = buttons;

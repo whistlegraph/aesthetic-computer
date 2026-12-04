@@ -69,7 +69,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
 | Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
-| RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Auto-lock on and locked on to a screen: tap goes in. Hold: lock on to the nearest enemy. |
+| RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. An equipped gun prefers enemies, including balloons. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Hold to aim. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | On the balloon stage, reach for the gun or nade in view. Release and squeeze again to fire or throw it. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
@@ -155,7 +155,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |
 | Wheel, third person | analog | Move the camera in and out. |
-| Caps Lock | on / off | On tracks the nearest eligible target. Look up or down to acquire a target nearly overhead or underfoot. Your own held item is excluded. Off releases the keyboard lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
+| Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | Q | press | Drop the item in hand. |
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |

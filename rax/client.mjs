@@ -1310,8 +1310,8 @@ function aimedWarpPeer() {
   const id = lockOn?.id || focusObject?.id;
   return id?.startsWith('eye:') ? id : null;
 }
-function startWarp(peerId = null) {
-  if (seat >= 0 || warp || crashed || scheme() || !sheetOpen || ws?.readyState !== WebSocket.OPEN || !snapshot) return;
+function startWarp(peerId = null, respawning = false) {
+  if (seat >= 0 || warp || crashed || (!respawning && scheme()) || !sheetOpen || ws?.readyState !== WebSocket.OPEN || !snapshot) return;
   warp = { at: performance.now(), moved: false, peerId, room };
   if (peerId) {
     orbiting = nearing = followFlight = touring = null;
@@ -1349,8 +1349,25 @@ function stepWarp(now) {
   return 0.9 * Math.sin(Math.PI * t);
 }
 // 💥 A drone that flies into something goes up (2026-11-30, @jeffrey: "if the drone contacts objects it explodes … and counts as a death"): the land, a building's or a room's solid, a thing lying about, a body or another drone. The room is told (server.mjs 'crash'): it bursts for everyone, is counted under the drone's name, and the eye waits where it hit for two seconds before it is warped home.
-const CRASH_MS = DRONE_RESPAWN_MS, DRONE_R = 0.35; // (the drone's own reach: its rotors)
-let crashed = null; // { at, x, y, z } while a drone lies wrecked
+const DRONE_R = 0.35;
+let crashed = null;
+function watchDroneDeath(point, now, impact) {
+  if (crashed || seat >= 0 || !point) return;
+  // Detach every camera that could otherwise carry this eye past its own explosion.
+  comeOut();
+  pointScreen('lift');
+  releaseInput();
+  selectTarget(null);
+  orbiting = nearing = followFlight = touring = warp = null;
+  if (following) { following = false; followSaid = null; send({ type: 'follow', on: false }); }
+  const heading = yaw;
+  const out = direction(heading + 180, 22);
+  const distance = Math.max(.15, airFrom(point, out, 2.4) - .05);
+  crashed = { at: now, camera: { ...along(point, out, distance), yaw: heading, pitch: -22, roll: 0, zoom: 1 } };
+  freecam = { ...freecam, x: point.x, y: point.y, z: point.z, vx: 0, vy: 0, vz: 0 };
+  inputAt = flownAt = now;
+  notice = impact ? 'CRASHED' : 'SHOT DOWN';
+}
 function droneObstacles() {
   const slab = platformSlab(), time = (snapshot?.tick || 0) / HZ;
   const boxes = [...fixedBoxes(), ...objectBoxes(solids(), time)];
@@ -1508,7 +1525,7 @@ function readCapsLock(event) {
   if (enabled && event.code === 'CapsLock' && !typing() && !keyPanel()) {
     capsHeldUntil = 0;
     const nearest = nearestSelectable();
-    if (nearest) { const was = !!lockOn; selectTarget(nearest.id, true, padRemembered && seat >= 0); if (was) sfx.ringMove(0); else sfx.ringOpen(); }
+    if (nearest) { const was = !!lockOn; selectTarget(nearest.id, true, padRemembered, true); if (was) sfx.ringMove(0); else sfx.ringOpen(); }
   }
 }
 for (const type of ['keydown', 'keyup']) window.addEventListener(type, readCapsLock, true);
@@ -1609,7 +1626,7 @@ function spotOf(id) {
     }
     const it = snapshot?.items?.find((x) => x.id === id);
     if (seat >= 0 && it?.holder === seat) return null;
-    return { x: it ? it.x : o.x, y: (it ? it.y : 0) + 1, z: it ? it.z : o.z };
+    return { x: it ? it.x : o.x, y: (it ? it.y : o.y || 0) + 1, z: it ? it.z : o.z };
   }
   const w = walls.find((x) => `wall:${x.code}` === id);
   if (w) return w.face === 'north' ? { x: 0, y: 10, z: SCREEN } : { x: -SCREEN, y: 10, z: 0 };
@@ -1633,9 +1650,10 @@ const farThings = new Map();
 function selectables() {
   return [...aimTargets.keys(), ...objects.map((o) => o.id), ...walls.map((w) => `wall:${w.code}`), ...screens.map((s) => `screen:${s.id}`), ...panels.list.filter((p) => !p.hidden && p.label).map((p) => `panel:${p.id}`)];
 }
-function selectTarget(id, keyboard = false, pad = false) {
+function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
+  if (id && crashed) return;
   if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
-  const face = id && faceOf(id);
+  const face = id && !trackOnly && faceOf(id);
   if (face && !goIn(id, face)) return;
   if (!face) dock = null;
   if (id && !face && !lockOn) {
@@ -1645,7 +1663,7 @@ function selectTarget(id, keyboard = false, pad = false) {
   if ((!id || face) && lockOn) third = thirdBeforeLock;
   lockOn = id && !face ? { id, keyboard, pad, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
   lockedAt = performance.now();
-  nearing = lockOn && seat < 0 ? approach(id) : null;
+  nearing = lockOn && seat < 0 && !trackOnly ? approach(id) : null;
 }
 // A screen carries the eye square to its face. The body can walk independently.
 let dock = null,
@@ -1681,7 +1699,7 @@ const airBefore = (face, most) => {
 function goIn(id, face) {
   const zoomFrom = dock?.eye.zoom || 1;
   const scale = view.scale(), at = view.aimOrigin(), f = view.aimForward();
-  if (!scale || !at || !f || fixedCamera() || held) return false;
+  if (crashed || !scale || !at || !f || fixedCamera() || held) return false;
   const to = dockPose(face, scale, { clear: airBefore(face, 14) });
   if (!to) return false;
   const from = { x: at.x, y: at.y, z: at.z, yaw: ((Math.atan2(f.x, f.z) * 180) / Math.PI + 360) % 360, pitch: (Math.asin(clamp(f.y, -1, 1)) * 180) / Math.PI, zoom: zoomFrom };
@@ -1738,14 +1756,15 @@ function pointScreen(name) {
 }
 // RB shares its tap and hold between the body and the drone.
 let combatHoldAt = null, combatHeld = false;
+const ENEMY = /^(head|bot|zombie|balloon):/;
 const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
 function padTargetDistance(id) {
   const from = seat < 0 ? freecam : player, point = spotOf(id);
   const eye = id.startsWith('eye:'); // (a drone: anywhere in the air near enough, as it is seen)
-  if (!from || !point || (combatRoom() && !eye && !/^(head|bot|zombie):/.test(id))) return null;
+  if (!from || !point || (combatRoom() && !eye && !ENEMY.test(id))) return null;
   const dx = point.x - from.x, dy = point.y - from.y, dz = point.z - from.z;
   const distance = Math.hypot(dx, dy, dz);
-  if (!distance || distance > (eye ? 30 : 18) || (!eye && Math.abs(dy) > 4)) return null;
+  if (!distance || (!id.startsWith('balloon:') && (distance > (eye ? 30 : 18) || (!eye && Math.abs(dy) > 4)))) return null;
   const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
   const slab = platformSlab();
   const obstruction = surfaceHit(from, dir, distance, solids().filter(o => o.id !== id),
@@ -1762,14 +1781,16 @@ function padTargetDistance(id) {
 function nearestEnemy(drones = false) {
   let best = null, nearest = Infinity, drone = null, droneNear = Infinity;
   for (const t of aimTargets.values()) {
-    const enemy = /^(head|bot|zombie):/.test(t.id);
+    const enemy = ENEMY.test(t.id);
     if (!enemy && !(drones && t.id.startsWith('eye:'))) continue;
     const d = enemy ? lockScore(t.id, padTargetDistance(t.id)) : padTargetDistance(t.id);
     if (d === null) continue;
     if (enemy && d < nearest) { best = t; nearest = d; }
     if (!enemy && d < droneNear) { drone = t; droneNear = d; }
   }
-  return best || drone; // (a drone only when asked by hand and no enemy is about)
+  // A deliberate hold beside a peer still enables warp on the balloon range.
+  if (drones && drone && best?.id.startsWith('balloon:') && droneNear < nearest) return drone;
+  return best || drone;
 }
 function pressLock() {
   if (dock) comeOut();
@@ -1858,19 +1879,13 @@ function carry(elapsed, now, turned) {
 const CAPS_SWITCH = 0.75, CAPS_HOLD_MS = 4000;
 let capsHeldUntil = 0;
 function autoLockDistance(id) {
-  if (padRemembered && seat >= 0) return padTargetDistance(id);
   const from = seat < 0 ? freecam : player, point = from && spotOf(id);
   if (!point) return null;
-  const horizontal = Math.hypot(point.x - from.x, point.z - from.z), dy = point.y - from.y;
-  const elevation = Math.atan2(dy, horizontal) * 180 / Math.PI;
-  // Acquire a steep target only when the player is already looking toward it.
-  if (Math.abs(elevation) > 65 && Math.abs(elevation - pitch) > 25) return null;
-  return Math.hypot(horizontal, dy);
+  return Math.hypot(point.x - from.x, point.y - from.y, point.z - from.z);
 }
 // 🎯 Which enemy the lock goes to (2026-12-03, @jeffrey: "always auto swap to enemy closest to player or last enemy killed … in an intelligent algorithm"):
 // metres away, plus a little for every degree the view would have to turn to face it, less a few for one near where the last locked enemy fell, so the lock
 // works through a pack instead of whipping across the roof. A drone is never auto-locked ("dont autolock switch to drone EVER").
-const ENEMY = /^(head|bot|zombie):/;
 let lockFell = null; // { x, z, at }: where the enemy last locked on went down
 function lockScore(id, d) {
   if (d == null || !Number.isFinite(d) || !ENEMY.test(id)) return d;
@@ -1880,7 +1895,6 @@ function lockScore(id, d) {
   const near = lockFell && performance.now() - lockFell.at < 5000 && Math.hypot(p.x - lockFell.x, p.z - lockFell.z) < 6;
   return d + turn * 0.04 - (near ? 3 : 0);
 }
-const lockScoreOf = (id) => lockScore(id, autoLockDistance(id));
 // 🗣️ A trick done, said in @jeffrey's voice as it shows (2026-12-03, @jeffrey: "when trick is complete lets jeffrey eleven labs voice it"): rax/voice lines, matched by their words.
 const trickHeard = {}, TRICK_WORDS = { '180': 'one eighty', '360': 'three sixty' };
 function sayTrick(p) {
@@ -1889,15 +1903,16 @@ function sayTrick(p) {
   trickHeard.saidSeq = trickHeard.seq; // (each trick once, two backflips in a row both said)
 }
 function nearestSelectable() {
+  const armed = heldKind() === 'shoot';
   let best = null, enemy = null;
   for (const id of selectables()) {
-    if (faceOf(id) || id.startsWith('eye:')) continue;
-    const d = lockScoreOf(id);
-    if (d == null || !Number.isFinite(d)) continue;
-    if (ENEMY.test(id)) { if (!enemy || d < enemy.d) enemy = { id, d }; }
-    else if (!best || d < best.d) best = { id, d };
+    if (id.startsWith('eye:')) continue; // Peer drones are selected deliberately with a hold.
+    const d = autoLockDistance(id);
+    if (d === null || !Number.isFinite(d)) continue;
+    if (!best || d < best.d) best = { id, d };
+    if (armed && ENEMY.test(id) && (!enemy || d < enemy.d)) enemy = { id, d };
   }
-  return enemy || best; // (enemies about, nothing else is chosen)
+  return enemy || best;
 }
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
 function cycleLock(dir, keyboard = false) {
@@ -2137,7 +2152,8 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPoint: wristCursor, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
-    focus: focusObject?.id || null, warpPeer: warp?.peerId || null,
+    focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warping: !!warp,
+    droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled,
     lockCursor: lockOn?.cursor || null,
@@ -2504,6 +2520,7 @@ function connect(adopt = null) {
       seat = data.seat;
       if (seat >= 0) {
         lastSeat = seat;
+        crashed = null;
         gate = null;
       }
       if (seat < 0 && !held) {
@@ -2862,18 +2879,20 @@ function connect(adopt = null) {
     history.push(data);
     history = history.slice(-64);
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
-    const eye = view.aimOrigin(), ray = view.aimForward();
-    const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null;
-    const previousFrame = replayLog.at(-1);
-    if (previousFrame && data.tick <= previousFrame.tick) replayLog = [];
-    const tapeFrame = { ...data, pov, members, objects, visual: replayLog.at(-1)?.visual, balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
-    replayLog.push(tapeFrame);
-    while (replayLog.length > 1 && replayLog[1].tick < data.tick - (REPLAY_BACK + .5) * HZ) replayLog.shift();
-    // 🎞️ (The replay keeps its own: what the room said up to the death and a moment past it, and nothing after. The log goes on forgetting its oldest, and a replay read from it lost its beginning a little more each time round, then stopped being shown at all: 2026-11-28.)
-    for (const tape of pendingDeaths) {
-      if (!tape.full) tape.log.push(tapeFrame);
-      if (data.tick >= tape.tick + REPLAY_ON * HZ + 2) tape.full = true;
-    }
+    if (seat >= 0 || pendingDeaths.size) {
+      const eye = view.aimOrigin(), ray = view.aimForward();
+      const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null;
+      const previousFrame = replayLog.at(-1);
+      if (previousFrame && data.tick <= previousFrame.tick) replayLog = [];
+      const tapeFrame = { ...data, pov, members, objects, visual: replayLog.at(-1)?.visual, balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
+      replayLog.push(tapeFrame);
+      while (replayLog.length > 1 && replayLog[1].tick < data.tick - (REPLAY_BACK + .5) * HZ) replayLog.shift();
+      // 🎞️ (The replay keeps its own: what the room said up to the death and a moment past it, and nothing after. The log goes on forgetting its oldest, and a replay read from it lost its beginning a little more each time round, then stopped being shown at all: 2026-11-28.)
+      for (const tape of pendingDeaths) {
+        if (!tape.full) tape.log.push(tapeFrame);
+        if (data.tick >= tape.tick + REPLAY_ON * HZ + 2) tape.full = true;
+      }
+    } else if (replayLog.length) replayLog = [];
     if (Array.isArray(data.stains)) stains = data.stains;
     creatures.receive(data.heads, data.tick, simAt);
     playback.receive(data.tick, simAt);
@@ -2967,12 +2986,7 @@ function connect(adopt = null) {
       if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
-      if (event.type === 'downed' && event.eye === myEye && seat < 0 && crashed) {} // (💥 a crash of its own: the eye waits where it hit, above, then warps home; its burst is heard above)
-      else if (event.type === 'downed' && event.eye === myEye && seat < 0) {
-        crashed = { ...event.at, at: performance.now() };
-        freecam = { ...freecam, ...event.at, vx: 0, vy: 0, vz: 0 };
-        notice = event.crash ? 'CRASHED' : 'SHOT DOWN';
-      }
+      if (event.type === 'downed' && event.eye === myEye) watchDroneDeath(event.at, performance.now(), !!event.crash);
       if (event.type === 'bop') {
         sfx.bop(event.attacker === seat, event.combo);
         if (event.attacker === seat) face.grinAt = performance.now();
@@ -4587,12 +4601,18 @@ function wristButtons() {
   return [{ id: 'radio', label: 'radio' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
-let wristPresses = 0;
+let wristPresses = 0, wornMenuAt = -Infinity;
 const wristMenuPiece = wristPiece({ hover: slot => sfx.ringMove(slot), press: (id) => { wristPresses++; wristAction(id); } });
 wristMenuPiece.boot();
 // What it shows now, and where the pointer is on it. → the piece, for the view
 function wristMenuNow() {
   if (watchingDeath() && reel.active) return reel;
+  if (deckOut()) wornMenuAt = -Infinity;
+  else {
+    const now = performance.now();
+    if (now - wornMenuAt < 100) return wristMenuPiece;
+    wornMenuAt = now;
+  }
   const tab = replay?.held ? null : wristTab;
   const rows = [], history = tab === 'history' ? menuItems() : [];
   if (history.length) {
@@ -4625,7 +4645,7 @@ function wristMenuNow() {
     sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning') + ' ' + wristVolume + '%') : '',
     radioNow: tab === 'radio' && nowPlaying && nowFor === nowPlaying.station ? { title: nowPlaying.title, artist: nowPlaying.artist } : null,
     caption: tab === 'radio' ? subtitleNow() : null }); // (💬 the DJ's words too: "radio metadata and captions can be on radio tab") // (📻 what it plays, on the wrist: 2026-12-03, @jeffrey: "can our radio ticker be on the wrist instead of main screen?")
-  wristPointer(wristMenuPiece, 'move', wristCursor);
+  wristPointer(wristMenuPiece, 'move', deckOut() ? wristCursor : null);
   return wristMenuPiece;
 }
 // A button pressed (a click, or the use button on a pad): it does its thing and says it did. → true when the pointer was on one.
@@ -5550,15 +5570,16 @@ function step(now, xr) {
     }
     if (!gamepad.focusHeld && combatHoldAt !== null) {
       if (!combatHeld && padFocused) {
-        // 🎮 RB tapped: auto-lock on or off; on, and locked on to a screen, it goes in (as F does).
-        if (dock || (!combatRoom() && padLockMode && lockOn && faceOf(lockOn.id))) pressLock();
+        // A tap toggles tracking. X enters a screen.
+        if (dock) pressLock();
         else {
           padLockMode = !padLockMode;
           try { localStorage.setItem('rax:pad-lock', padLockMode ? 'on' : 'off'); } catch {}
           sfx.capsLock(padLockMode);
           if (padLockMode) {
-            const target = seat >= 0 && combatRoom() ? nearestEnemy() : nearestSelectable();
-            if (target) selectTarget(target.id, true, true);
+            capsHeldUntil = 0;
+            const target = nearestSelectable();
+            if (target) selectTarget(target.id, true, true, true);
           }
           if (!padLockMode && lockOn) selectTarget(null);
         }
@@ -5765,12 +5786,12 @@ function step(now, xr) {
   cursorAim = !!sight;
   let sightTarget = null;
   if (sight && gunHeld) {
-    const ray = view.aimRay(sight.x, sight.y), origin = view.aimOrigin();
+    const ray = view.aimRay(sight.x, sight.y, true), origin = view.aimOrigin();
     if (origin && ray) sightTarget = shotContact(origin, ray, { objects: solids(), time: snapshot.tick / HZ,
       half: half(), open: openEdges(), slab: platformSlab(), actors: shotActors, players: snapshot.players, seat }) || along(origin, ray, 160);
   }
   const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:'));
-  if (lockOn?.pad && padTargetDistance(lockOn.id) === null) selectTarget(null);
+  if (lockOn?.pad && !lockOn.keyboard && padTargetDistance(lockOn.id) === null) selectTarget(null);
   if (lockOn && (player || seat < 0)) {
     const target = spotOf(lockOn.id), from = player || freecam; // (a drone turns its eye to it)
     if (!target) selectTarget(null);
@@ -5806,7 +5827,7 @@ function step(now, xr) {
   }
   let spectatorShot = null;
   let droneThrust = 0, manualFlight = false;
-  if (seat < 0 && connected && !joining()) {
+  if (seat < 0 && !crashed && connected && !joining()) {
     // 🛫 Nobody at the stick for a while, over the plaza: the drone takes itself on its tour (flyover.mjs). Any key, stick or look gives it back.
     const moving = keys.size || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || gamepad.focusHeld || gamepad.lt > 0.06 || gamepad.rt > 0.06 || gamepad.hold || pad.fwd || pad.right || pad.dx || pad.dy;
     if (moving) inputAt = now;
@@ -5955,10 +5976,8 @@ function step(now, xr) {
       // 💥 (Only a drone flown: not on its way home, docked, warping, in a headset or a game's own screen.)
       const hit = !crashed && !warp && !dock && !xr && !scheme() && connected && droneHit(was, freecam);
       if (hit) {
-        crashed = { at: now, ...hit };
-        freecam = { ...freecam, x: hit.x, y: hit.y, z: hit.z, vx: 0, vy: 0, vz: 0 };
+        watchDroneDeath(hit, now, true);
         send({ type: 'crash', x: hit.x, y: hit.y, z: hit.z, solid: !!hit.solid });
-        notice = 'CRASHED';
       }
 
     }
@@ -6193,7 +6212,7 @@ function step(now, xr) {
     // The aim ray: from the camera, through the free mouse or along the
     // camera's own centre (the crosshair's normal), never from the player's
     // position with the raw yaw and pitch.
-    const ray = sight ? view.aimRay(sight.x, sight.y) : view.aimForward();
+    const ray = sight ? view.aimRay(sight.x, sight.y, true) : view.aimForward();
     const origin = ray ? view.aimOrigin() || aimer : aimer;
     const dir = ray || direction(yaw, pitch);
     let nearest = wallDistance(origin, dir, 60, [], 0, half());
@@ -6289,11 +6308,11 @@ function step(now, xr) {
     if (autoLocking() && sheetOpen && // (with the mouse free too: caps is always lock on)
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
         !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell) && performance.now() > capsHeldUntil) {
-      const nearest = nearestSelectable(), current = lockOn && lockScoreOf(lockOn.id);
+      const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
       if (!nearest && lockOn && current == null) selectTarget(null);
-      if (nearest && nearest.id !== lockOn?.id && (current == null || nearest.d < current - CAPS_SWITCH)) {
+      if (nearest && nearest.id !== lockOn?.id && (current == null || (heldKind() === 'shoot' && ENEMY.test(nearest.id) && !ENEMY.test(lockOn.id)) || nearest.d < current - CAPS_SWITCH)) {
         const was = !!lockOn;
-        selectTarget(nearest.id, true, padRemembered && seat >= 0);
+        selectTarget(nearest.id, true, padRemembered, true);
         if (was) sfx.ringMove(0); else sfx.ringOpen();
       }
     }
@@ -6521,15 +6540,10 @@ function step(now, xr) {
   }
   const outputVolume = volumeHud.frame(now);
   if (outputVolume?.tick && sheetOpen && !document.hidden) sfx.volumeTick(outputVolume.percent, outputVolume.tick);
-  if (crashed && now - crashed.at >= CRASH_MS) {
+  if (crashed && now - crashed.at >= DRONE_RESPAWN_MS) {
     crashed = null;
     if (notice === 'CRASHED' || notice === 'SHOT DOWN') notice = '';
-    startWarp();
-  }
-  const deadEye = crashed && along(crashed, direction(yaw), -2.1);
-  if (deadEye) {
-    deadEye.y += 0.9;
-    deadEye.yaw = yaw; deadEye.pitch = -18; deadEye.roll = 0;
+    startWarp(null, true);
   }
   const warpStrength = stepWarp(now);
   const flight = Math.max(joinFlight(now), now >= timeWarpAt && now < timeWarpAt + 400 ? 0.3 * Math.sin(Math.PI * (now - timeWarpAt) / 400) : 0);
@@ -6550,8 +6564,8 @@ function step(now, xr) {
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
   view.render({
-    towerMap: room === STAGE && sheetOpen && !xr && !film && // (a drone looking on has it too: 2026-12-03)
-      (snapshot?.wave > 0 || snapshot?.waveCount > 0) ? { players: shownPlayers, heads: shownHeads, items: snapshot.items, half: half() } : null,
+    towerMap: room === STAGE && sheetOpen && !xr && !film && snapshot
+      ? { players: shownPlayers, heads: shownHeads, items: snapshot.items, half: half() } : null,
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,
@@ -6616,7 +6630,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: xr ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}), ...(deadEye || {}) } : null),
+    camera: crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
@@ -6728,15 +6742,15 @@ function step(now, xr) {
     lockedOn: !!lockOn, lockEnemy: !!lockOn && ENEMY.test(lockOn.id),
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
-    wristTab: deckOut() && !replay?.held ? wristTab : null,
+    wristTab: !replay?.held ? wristTab : null,
     wristCursor: (deckOut() !== wristCursorFor && (wristCursorFor = deckOut()) && (wristCursor = { x: 0, y: 0 }), deckOut() ? wristCursor : null),
     wristPressure: wristInput ? rt : 0,
     wristPushHint: wristInput && now < wristHintUntil && Math.floor((wristHintUntil - now) / 200) % 2 === 0
       ? (controller.layout.startsWith('m30') ? 'C push' : 'RT push') : '',
-    wristPiece: (deckOut() || worn) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
+    wristPiece: (deckOut() || worn || (seat >= 0 && player?.alive && !third && !dock && !xr && !fixedCamera())) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
     zoomClickAge: !third && !wristControls() ? now - wheelClickAt : Infinity,
-    nearZoom: spectatorShot || wristControls() ? 1 : focusZoom,
+    nearZoom: crashed || spectatorShot || wristControls() ? 1 : focusZoom,
     wristMagnification,
     scanner: seat < 0 && sheetOpen && !droneView && !spectatorShot && !touring && !dock && !nearing && !held && !film && !typing() && focusZoom > 1.05,
     steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)
@@ -6812,6 +6826,7 @@ function step(now, xr) {
       keys: [...keys],
       pad: controller.layout !== 'standard' ? controller.held : heldPadControls,
       logical: heldPadControls,
+      analog: gamepad.analog,
       context: hintContext,
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },

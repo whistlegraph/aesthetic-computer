@@ -46,7 +46,7 @@ try {
   await page.goto('http://127.0.0.1:8080/');
   const first = page.frames().find(f => f.parentFrame());
   await first.waitForFunction(() => window.rax?.state().you.seated && localStorage.getItem('rax-owner'));
-  assert.equal(await first.locator('#game').evaluate(c => c.width), 640);
+  await checkRaster(first, { css: [960, 540], grid: [480, 270] });
   const owner = await first.evaluate(() => localStorage.getItem('rax-owner'));
   assert.equal(first.childFrames().length, 0);
   // A lower-numbered slot joining later must not take the running player's view.
@@ -129,13 +129,13 @@ try {
   const tv = await browser.newPage({ viewport: { width: 3840, height: 2160 } });
   await tv.goto(`http://127.0.0.1:${app.server.address().port}/?console=ff1`);
   await tv.waitForFunction(() => window.rax?.state().connected);
-  const dimensions = c => [c.width, c.height];
-  assert.deepEqual(await tv.locator('#game').evaluate(dimensions), [640, 360]);
+  await checkRaster(tv, { css: [3840, 2160], grid: [640, 360] });
   await tv.evaluate(() => localStorage.setItem('ac-density', '5'));
   await tv.reload();
   await tv.waitForFunction(() => window.rax?.state().connected);
-  assert.deepEqual(await tv.locator('#game').evaluate(dimensions), [768, 432]);
+  await checkRaster(tv, { css: [3840, 2160], grid: [768, 432] });
   await tv.close();
+  await nativePads(page, app.server.address().port);
   await idleSeats(page);
   assert.deepEqual(errors, []);
   console.log('FF1 split controls, profiles, unplug, idle countdown and rejoin passed.');
@@ -143,6 +143,51 @@ try {
   await browser?.close();
   player.close();
   await app.close();
+}
+
+// The CSS viewport, logical HUD grid and renderer backing store are different measurements.
+async function checkRaster(frame, {css, grid}) {
+  await frame.waitForFunction(() => document.querySelector('#game')?.raxStats?.grid?.width > 1);
+  const measured = await frame.locator('#game').evaluate(c => ({
+    css: [c.clientWidth, c.clientHeight],
+    grid: [c.raxStats.grid.width, c.raxStats.grid.height],
+    backing: [c.width, c.height],
+    dpr: devicePixelRatio,
+    backend: c.raxStats.backend,
+  }));
+  assert.equal(measured.dpr, 1);
+  assert.deepEqual(measured.css, css);
+  const expected = measured.backend === 'canvas2d' ? [480, 270] : grid;
+  assert.deepEqual(measured.grid, expected);
+  assert.deepEqual(measured.backing, measured.grid, 'FF1 presents one backing pixel per logical grid pixel');
+}
+
+async function nativePads(page, port) {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.goto('http://127.0.0.1:' + port + '/?console=ff1');
+  async function verify(slots, boxes) {
+    await page.waitForFunction(({slots, boxes}) => {
+      const status = document.querySelector('[data-rax-status]')?.getAttribute('aria-label') || '';
+      if (window.raxLocalSlots?.join() !== slots.join()) return false;
+      if (!slots.every(seat => status.includes('P' + (seat + 1) + ' Xbox'))) return false;
+      if (!slots.length && !status.includes('connect a pad to join')) return false;
+      if (slots.length && status.includes('connect pad to splitscreen') !== (slots.length < 3)) return false;
+      const panes = [document.querySelector('#game'), ...document.querySelectorAll('iframe[data-rax-seat]')];
+      return panes.length === boxes.length && boxes.every(([width, height], i) =>
+        panes[i].clientWidth === width && panes[i].clientHeight === height);
+    }, {slots, boxes}, {timeout: 6000});
+  }
+  await verify([0], [[960, 540]]);
+  await page.evaluate(() => { window.pads[0] = window.testPad(0); });
+  await verify([0, 1], [[480, 540], [480, 540]]);
+  await page.evaluate(() => { window.pads[2] = window.testPad(2); });
+  await verify([0, 1, 2], [[480, 540], [480, 270], [480, 270]]);
+  await page.evaluate(() => { window.pads[2] = null; });
+  await verify([0, 1], [[480, 540], [480, 540]]);
+  await page.evaluate(() => { window.pads[0] = null; });
+  await verify([0], [[960, 540]]);
+  await page.evaluate(() => { window.pads[1] = null; });
+  await verify([], [[960, 540]]);
 }
 
 async function idleSeats(page) {
@@ -192,7 +237,7 @@ async function idleSeats(page) {
     await pane.waitFor();
     const second = page.frames().find(f => f.parentFrame());
     await second.waitForFunction(() => window.rax?.state().you.handle === 'idle_two' && window.rax.state().you.seated);
-    const warning = second.locator('.rax-idle-warning');
+    const warning = second.getByRole('status').filter({hasText: 'Move your stick to stay'});
     await page.evaluate(async () => {
       window.pads[1].axes[2] = 0.7;
       // A drifting stick can settle away from hardware zero. An unused fifth axis

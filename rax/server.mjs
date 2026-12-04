@@ -96,6 +96,7 @@ const assets = new Map([
   ...[
     'pair',
     'pair-number',
+    'pair-badge',
     'reticle',
     'pair-desk',
     'pair-view',
@@ -1464,9 +1465,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (!m) return;
         const now = Date.now();
         m.respawnAt = now + DRONE_RESPAWN_MS;
-        event.path = (m.flightPath || []).filter(p => now - p.t < 3000);
-        event.path.push({ ...event.at, yaw: m.look?.yaw || 0, pitch: m.look?.pitch || 0, t: now });
-        m.flightPath = []; m.look = null;
+        m.look = null;
       };
       { const made = rooms.get(key); made.match.nameOf = (seat) => { const m = made.members?.[seat]; return m ? (m.handle ? `@${m.handle}` : m.name || null) : null; }; }
       rooms.get(key).match.half = halfOf(key);
@@ -2067,7 +2066,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           if (ok && phoneToken) void braincellsWith(phoneToken).then((b) => b && send(ws, { type: 'braincells', ...b }));
           return ok;
         };
-        void pairing.create(ws, ws.ip, approve, [member.ff1 ? 'FF1' : 'Rax', member.droneName || key].join(' · ')).then((made) => send(ws, { type: 'pair', ...made }));
+        void pairing.create(ws, ws.ip, approve, [member.ff1 ? 'FF1' : 'Rax', member.droneName || key].join(' · '), member.droneName).then((made) => send(ws, { type: 'pair', ...made }));
         return;
       }
       // 💬 Room chat: a seated player's line goes to everyone in the room.
@@ -2413,11 +2412,6 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         member.look = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, -50000, 50000), z: clamp(data.z, -4000, 4000), yaw: data.yaw % 360, pitch: clamp(Number(data.pitch) || 0, -90, 90), at: Date.now() };
         const match = room.match;
         if (!waiting) match.balloons?.droneContact(member, member.look, data.flight, b => match.popBalloon(b, -1));
-        const path = member.flightPath ||= [];
-        if (!path.length || member.look.at - path.at(-1).t >= 90) {
-          path.push({ x: member.look.x, y: member.look.y, z: member.look.z, yaw: member.look.yaw, pitch: member.look.pitch, t: member.look.at });
-          if (path.length > 34) path.shift();
-        }
         // 🧍 (Back at the page: a drone whose person's idle body went while they were away has it stood again.)
         const who = member.handle?.toLowerCase();
         if (who && member.ready && member.drone && !room.counterpart(who, member, true) && ![...rooms.values()].some((r) => r.parked.has(who)) && room.stand(member)) room.assign(member.handle);

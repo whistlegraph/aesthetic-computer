@@ -476,7 +476,7 @@ export class Match {
       const zombie = this.zombies.find(p => String(p.id) === id);
       if (zombie) target = { ...zombie, y: (zombie.box.yMax + zombie.box.yMin)/2 };
     }
-    return lockDirection(target, eye, facing, muzzle, speed);
+    return lockDirection(target, eye, facing, muzzle, speed, kind === 'balloon' || kind === 'head');
   }
   aimFrom(p, f, h) {
     if (this.balloons) {

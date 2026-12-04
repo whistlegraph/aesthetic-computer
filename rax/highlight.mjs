@@ -39,8 +39,11 @@ const STICKLESS = {
   dpad: { ...BUTTONS, L: GREY, R: GREY },
 };
 STICKLESS.m30bt = STICKLESS.m30;
-let layout = 'standard';
-export const setPadLayout = (name) => { layout = STICKLESS[name] ? name : 'standard'; };
+let layout = 'standard', analog = null;
+export function setPadLayout(name, sample = null) {
+  layout = STICKLESS[name] ? name : 'standard';
+  analog = layout === 'standard' ? sample : null;
+}
 export const padLayoutShown = () => layout;
 const inks = (badge) => (STICKLESS[layout] || BUTTONS)[badge] || GREY;
 // A badge lights white while its button is held.
@@ -57,7 +60,27 @@ function drawDpad(rect, name, left, top, unit, z, step, shadow, held) {
   for (const [arm, [x, y, w, h]] of Object.entries(DPAD_ARMS)) part(x, y, w, h, lit.includes(arm) ? on : body, step);
   part(3, 3, 1, 1, 0x2c3040, 0);
 }
-const badgeWidth = (b) => (DPAD.test(b) ? 7 : b.length * 6 + 4);
+const stickSpace = (name) => name === 'LS' || name === 'RS' ? 8 : 0;
+const badgeWidth = (b) => DPAD.test(b) ? 7 : b.length * 6 + 4 + stickSpace(b);
+
+// Both label fonts use the same pixel travel and pressure scale. The well sits beside the
+// letters; the trigger ink stays white over both the empty background and the blue fill.
+function drawBadgeFace(rect, span, left, bottom, width, height, unit, z, step) {
+  const name = span.badge, trigger = name === 'LT' || name === 'RT';
+  const { fill, ink } = span.lit && !trigger ? LIT : inks(name);
+  rect(left, bottom, z + step, width, height, fill);
+  if (stickSpace(name)) {
+    const [x, y] = analog?.[name] || [0, 0];
+    const cx = left + 4 * unit, cy = bottom + Math.floor(height / unit / 2) * unit;
+    rect(cx - 3 * unit, cy - 3 * unit, z, 7 * unit, 7 * unit, 0x222b3c);
+    rect(cx + Math.round(x * 3) * unit, cy - Math.round(y * 3) * unit,
+      z - step, unit, unit, x || y ? 0x91f5ff : 0xb4c9de);
+  } else if (trigger) {
+    const pressure = Math.max(0, Math.min(1, analog?.[name] || 0));
+    if (pressure) rect(left, bottom, z + step / 2, width * pressure, height, 0x15699a);
+  }
+  return ink;
+}
 
 const TOKEN =
   /("(?:[^"\\]|\\.)*"?)|(-?\d+(?:\.\d+)?)|([()[\]{}])|([A-Za-z_][\w-]*)(?=\s*")?|(\s+)|([^\s])/g;
@@ -177,7 +200,7 @@ function inkRows(name) {
 export const smallSpanWidth = (spans, unit) =>
   spans.reduce(
     (w, s) =>
-      w + (s.badge ? smallBoxWidth(s.badge) + 1 : s.cap ? smallBoxWidth(s.cap) + 1 : s.art ? s.art.rows[0].length + 2 : s.text ? smallWidth(s.text) + 1 : 0) * unit,
+      w + (s.badge ? smallBoxWidth(s.badge) + stickSpace(s.badge) + 1 : s.cap ? smallBoxWidth(s.cap) + 1 : s.art ? s.art.rows[0].length + 2 : s.text ? smallWidth(s.text) + 1 : 0) * unit,
     0,
   );
 
@@ -222,16 +245,16 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
       if (s.badge && DPAD.test(s.badge)) { drawDpad(rect, s.badge, left, y, unit, z, step, shadow, s.lit); left += 8 * unit; continue; }
       if (s.badge || s.cap) {
         const name = s.badge || s.cap;
-        const bw = smallBoxWidth(name) * unit;
+        const stick = stickSpace(s.badge);
+        const bw = (smallBoxWidth(name) + stick) * unit;
         // Sized to the label's own ink: outline, one clear pixel, the ink,
         // one clear pixel, outline — the same on every side.
         const [top, low] = inkRows(name);
         const bottom = y - (low + 2) * unit, bh = (low - top + 5) * unit;
-        const textX = left + 2 * unit + (smallWidth(name) * unit) / 2; // ink starts two in.
+        const textX = left + (2 + stick) * unit + (smallWidth(name) * unit) / 2; // ink starts two in.
         if (s.badge) {
-          const { fill, ink } = s.lit ? LIT : inks(s.badge);
           if (shadow !== null) rect(left + unit, bottom - unit, z + 2 * step, bw, bh, shadow);
-          rect(left, bottom, z + step, bw, bh, fill);
+          const ink = drawBadgeFace(rect, s, left, bottom, bw, bh, unit, z, step);
           small(name, textX, y, z, unit, ink);
         } else {
           // A coloured cap (the legend's action colour) outlines in its colour;
@@ -272,11 +295,10 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
     if (s.art) { left += (s.art.rows[0].length + 2) * unit; continue; } // (drawn only in the small rows)
     if (s.badge && DPAD.test(s.badge)) { drawDpad(rect, s.badge, left, y + unit, unit, z, step, shadow, s.lit); left += 8 * unit; continue; }
     if (s.badge) {
-      const { fill, ink } = s.lit ? LIT : inks(s.badge);
       const bw = badgeWidth(s.badge) * unit;
       if (shadow !== null) rect(left + unit, y - 8 * unit, z + 2 * step, bw, 9 * unit, shadow);
-      rect(left, y - 7 * unit, z + step, bw, 9 * unit, fill);
-      text(s.badge, left + bw / 2, y - unit, z, unit, ink, true);
+      const ink = drawBadgeFace(rect, s, left, y - 7 * unit, bw, 9 * unit, unit, z, step);
+      text(s.badge, left + (bw + stickSpace(s.badge) * unit) / 2, y - unit, z, unit, ink, true);
       left += bw + unit;
       continue;
     }

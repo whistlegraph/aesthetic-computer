@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backflipPose, trickHints, trickResult, TRICK_SHOWN_MS } from '../trick-hud.mjs';
+import { Projector } from '../project.mjs';
+import { direction, rayBox } from '../world.mjs';
+import { backflipPose, firstPersonFlip, unbankSight, trickHints, trickResult, TRICK_SHOWN_MS } from '../trick-hud.mjs';
 import { FOOTWORK } from '../footwork.mjs';
 
 const player = { life: 1, alive: true, onGround: true, vx: 0, vz: 0 };
@@ -49,4 +51,36 @@ test('a sideflip turns the body over its front, its top going the way it leaps',
   assert.ok(head[1] < feet[1], 'upside down halfway');
   const quarter = backflipPose({ ...p, footFrames: Math.round(FOOTWORK.backflipTicks * 0.35) }, 1.2)(0, 3, 0);
   assert.ok(quarter[0] < 0, 'its top goes to its right, (-cos, sin) of its yaw');
+});
+
+test('left and right side flips bank toward travel and preserve the centre and free-aim hit rays', () => {
+  const dot = (a, b) => a.reduce((v, n, i) => v + n * b[i], 0);
+  const eye = { x: 0, y: 2, z: 0 };
+  for (const yaw of [0, 75, 178, 248]) for (const side of [-1, 1]) {
+    const base = { ...player, footTrick: 'sideflip', flipSide: side };
+    const dir = direction(yaw, 22), to = { x: dir.x, y: eye.y + dir.y, z: dir.z };
+    const camera = new Projector({});
+    camera.camera(eye, to, 1.6);
+    const right = camera.right, up = camera.up, forward = camera.forward;
+    for (const step of [0, .25, .5, .75, 1]) {
+      const result = firstPersonFlip({ ...base, footFrames: step * FOOTWORK.backflipTicks });
+      camera.camera(eye, to, 1.6, result.bank);
+      if (step === .25) assert(dot(camera.up, right) * side > .6, 'head tips toward strafe');
+      if (step === 0 || step === 1) assert.equal(result.spread, 0);
+      if (step === .5) assert.equal(result.spread, 2);
+      assert.deepEqual(camera.forward, forward);
+      for (const [x, y] of [[0, 0], [.18, -.11]]) {
+        const [dx, dy] = unbankSight(x, y, result.bank);
+        const ray = forward.map((v,i) => v + dx * camera.right[i] + dy * camera.up[i]);
+        const want = forward.map((v,i) => v + x * right[i] + y * up[i]);
+        assert(ray.every((v,i) => Math.abs(v - want[i]) < 1e-12));
+        const box = {};
+        for (const [i, axis] of ['x', 'y', 'z'].entries()) {
+          box[axis + 'Min'] = eye[axis] + 15 * want[i] - .1;
+          box[axis + 'Max'] = eye[axis] + 15 * want[i] + .1;
+        }
+        assert(rayBox(eye, {x:ray[0],y:ray[1],z:ray[2]}, box, 25) < 16);
+      }
+    }
+  }
 });

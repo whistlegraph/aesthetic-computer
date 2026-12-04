@@ -32,7 +32,7 @@ try {
       return draw.call(this, source, ...args);
     };
   });
-  await page.goto('http://127.0.0.1:' + room.server.address().port + '/?debug');
+  await page.goto('http://127.0.0.1:' + room.server.address().port + '/?debug&smooth=0');
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('#game').dataset.engine === 'webgpu');
   await page.bringToFront();
   await page.mouse.click(320, 200);
@@ -66,7 +66,8 @@ try {
     assert.deepEqual([raised[block].w, raised[block].h], [lowered[block].w, lowered[block].h], block + ' keeps its dimensions');
   }
   assert.deepEqual(raised.handle, lowered.handle, 'the handle stays at the prompt anchor');
-  assert.ok(Math.abs((raised.portrait.x + raised.portrait.w / 2) - raised.grid.width / 2) < 2);
+  assert.deepEqual(raised.portrait, lowered.portrait, 'the portrait stays beside the handle when the wrist opens');
+  assert.ok(raised.portrait.x < raised.handle.x);
   assert.ok(raised.stats.y + raised.stats.h <= raised.handle.y);
   await page.keyboard.press('r');
   await page.waitForFunction(() => !raxDebug().wristOpen && !raxDebug().wristBounds);
@@ -81,17 +82,13 @@ try {
   await page.waitForFunction(yaw => Math.abs(raxDebug().yaw - yaw) > 3 && !raxDebug().locked, startYaw);
   // Chromium enforces a cooldown after a user exits pointer lock.
   await page.waitForTimeout(1500);
-  const returnButton = await page.evaluate(() => raxDebug().touchButtons.find(b => b.name === 'use [wasd]'));
-  assert.ok(returnButton, 'mouse-look return button is visible');
-  const rightMargin = 640 - returnButton.x - returnButton.w;
-  const bottomMargin = 400 - returnButton.y - returnButton.h;
-  assert.ok(rightMargin >= 0 && rightMargin < 24, 'within the right safe area');
-  assert.ok(bottomMargin >= 0 && bottomMargin < 28, 'within the bottom safe area');
-  await page.mouse.click(returnButton.x + returnButton.w / 2, returnButton.y + returnButton.h / 2);
+  const sight = await page.evaluate(() => raxDebug().sight);
+  assert.ok(sight, 'the free cursor displays the sight that recaptures the mouse');
+  await page.mouse.dblclick(sight.x, sight.y);
   await page.waitForFunction(() => raxDebug().locked && !document.documentElement.classList.contains('free-cursor'));
   await page.waitForFunction(() => {
     const regions = document.querySelector('#game').raxStats.hudRegions;
-    return regions.some(r => r.id === 'controls') && !regions.some(r => r.id === 'tap-controls');
+    return document.querySelector('#game').raxStats.input === 'keys' && !regions.some(r => r.id === 'tap-controls');
   });
   // A remote drone enters the sights, moves while locked, then leaves the room.
   const observer = [...room.rooms.get(STAGE).clients.keys()][0];
@@ -102,7 +99,8 @@ try {
   const drone = ['test-eye', 'vemi', aim.x, aim.y, aim.z, 0];
   const bodyAt = await page.evaluate(() => raxDebug().player);
   const overhead = ['overhead', 'overhead', bodyAt.x, bodyAt.y + 1, bodyAt.z, 0];
-  const publish = () => observer.send(JSON.stringify({ type: 'beyond', people: [], drones: [drone, overhead] }));
+  let peers = [drone, overhead];
+  const publish = () => observer.send(JSON.stringify({ type: 'beyond', people: [], drones: peers }));
   const broadcast = setInterval(publish, 60);
   try {
     publish();
@@ -116,16 +114,31 @@ try {
       };
     });
     await page.keyboard.press('CapsLock');
+    await page.waitForFunction(() => raxDebug().keyboardLockEnabled && !!raxDebug().lock);
+    assert(!String(await page.evaluate(() => raxDebug().lock)).startsWith('eye:'), 'automatic tracking leaves peer drones for deliberate selection');
+    await page.evaluate(() => { window.testCaps = false; });
+    await page.keyboard.press('CapsLock');
+    await page.waitForFunction(() => !raxDebug().keyboardLockEnabled);
+    peers = [drone];
+    publish();
+    await page.evaluate(() => {
+      const pad = { index: 0, id: 'Xbox Controller', connected: true, mapping: 'standard', axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) };
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [pad], configurable: true });
+      window.holdTarget = down => Object.assign(pad.buttons[5], { pressed: down, value: Number(down) });
+    });
+    await page.waitForTimeout(100);
+    await page.evaluate(() => holdTarget(true));
     await page.waitForFunction(() => raxDebug().lock === 'eye:test-eye');
-    const pitch = await page.evaluate(() => raxDebug().pitch);
+    await page.evaluate(() => holdTarget(false));
+    await page.waitForTimeout(250);
+    const before = await page.evaluate(() => raxDebug().pitch);
     drone[3] += 1.2;
-    await page.waitForFunction(before => raxDebug().pitch > before + 4, pitch);
+    await page.waitForFunction(pitch => raxDebug().pitch > pitch + 4, before);
   } finally { clearInterval(broadcast); }
   observer.send(JSON.stringify({ type: 'beyond', people: [], drones: [] }));
-  await page.waitForFunction(() => !raxDebug().lock);
-  await page.evaluate(() => { window.testCaps = false; });
-  await page.keyboard.press('CapsLock');
-  await page.waitForFunction(() => !raxDebug().keyboardLockEnabled);
+  await page.waitForFunction(() => raxDebug().lock !== 'eye:test-eye');
+  await page.evaluate(() => { delete navigator.getGamepads; });
   await page.keyboard.press('Backquote');
   const levels = await page.evaluate(async () => {
     const { FrameQuality } = await import('./lens-host.mjs');

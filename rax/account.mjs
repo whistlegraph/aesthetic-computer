@@ -105,10 +105,10 @@ export async function accountToken() {
 // 🪪 The way to a seat. Under the prompt the host's own sign-up opens; a
 // page on its own goes to the prompt, where an account or a handle is made.
 // 📱 A phone on rax.ac's pair page with no sign-in goes straight to hi.aesthetic.computer (sign in, or make an account), and comes back to the page with its code (land, above).
-export async function signInToPair(code) {
+export async function signInToPair(code, drone) {
   if (!OWN) return false;
   sessionStorage.setItem('rax-pair-login', '1');
-  await (await client()).loginWithRedirect({ appState: { pair: code }, authorizationParams: { 'ext-rax': 'pair' } });
+  await (await client()).loginWithRedirect({ appState: { pair: code }, authorizationParams: { 'ext-rax': 'pair', ...(/^[a-z0-9-]{1,24}$/i.test(drone || '') ? { 'ext-rax-drone': drone } : {}) } });
   return true;
 }
 // Only a checked SDK transaction can resume this tab's scanned code.

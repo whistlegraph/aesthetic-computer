@@ -15,7 +15,10 @@ const widget = `<main><section class="_prompt-box-outer"><header id="screen-head
 <button data-provider="apple">Continue with Apple</button><div id="challenge"></div></section></main>`;
 // Auth0 resolves the Liquid branch before delivering HTML. Exercise the
 // taller Rax variant here, including its heading inside the measured stage.
-const rendered = template.replace(/{%- assign rax_pair = false -%}[\s\S]*?{%- endif -%}/, '')
+const rendered = template
+  .replace(/{% if rax_pair and transaction.params.ext-rax-drone %}([\s\S]*?){% endif %}/, '$1')
+  .replace('{{ transaction.params.ext-rax-drone | escape }}', 'nori')
+  .replace(/{%- assign rax_pair = false -%}[\s\S]*?{%- endif -%}/, '')
   .replace(/{% if rax_pair or prompt.name == 'device-flow' %}([\s\S]*?){% endif %}/g, '$1');
 const html = rendered.replace('{%- auth0:head -%}', `<style>
 body{margin:0}main{display:flex;justify-content:center}.\_prompt-box-outer{box-sizing:border-box;padding:40px;background:white}

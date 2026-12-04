@@ -160,6 +160,7 @@ test('a phone signs a looking-on screen in: seated under its handle, for that so
     await once(ws, 'open');
     await wait(() => messages.some((m) => m.type === 'gate'));
     ws.send(JSON.stringify({ type: 'identity' }));
+    await wait(() => messages.some(m => m.type === 'identity'));
     return { ws, messages, raw };
   };
   const post = async (path, body, headers = {}) => {
@@ -183,6 +184,9 @@ test('a phone signs a looking-on screen in: seated under its handle, for that so
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     assert.match(await page.text(), /pair\.mjs/);
+    const drone = tv.messages.find(m => m.type === 'identity').droneName;
+    assert.ok(drone);
+    assert.deepEqual(await post('/pair/scan', { code }), { status: 200, screen: 'Rax · ' + drone, drone });
     assert.deepEqual(await post('/pair/device', { code }), { status: 200, mode: 'browser' });
     assert.equal((await post('/pair/device', { code }, { Origin: 'https://elsewhere.example' })).status, 403);
     assert.deepEqual(await post('/pair/who', { accessToken: 'phone-token' }), { status: 200, ok: true, handle: 'jo' });

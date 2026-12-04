@@ -131,3 +131,5 @@ body.ac-device { margin: 0; }
   font-family: ac-device-processing, ulp-font, system-ui, sans-serif !important;
 }
 .ac-device #screen-header h1 { font-size: 1.55rem; line-height: 1.2; }
+
+#rax-pair-drone:not([hidden]) { display: block; max-width: 100%; height: auto; margin: 0 auto 8px; image-rendering: pixelated; }

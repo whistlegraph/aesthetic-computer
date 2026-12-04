@@ -1,9 +1,14 @@
 // A scan starts authentication. Confirming the matching screen authorizes it.
 import { accountToken, finishPairLogin, signInToPair } from './account.mjs';
 import { CODE } from './pair-number.mjs';
+import { symbolSquares } from './symbols.mjs';
+import { paintDroneBadge } from './pair-badge.mjs';
+import { glyphRows } from './handle-font.mjs';
 
 const status = document.getElementById('say');
 const number = document.getElementById('number');
+const drone = document.getElementById('drone');
+
 const button = document.getElementById('pair');
 const check = document.getElementById('check');
 const retry = 'Open the current address on your Rax screen or scan its QR.';
@@ -27,7 +32,7 @@ function forget() {
 }
 function finish(message) {
   forget();
-  check.hidden = true;
+  drone.hidden = check.hidden = true;
   button.hidden = number.hidden = true;
   status.textContent = message;
 }
@@ -86,10 +91,13 @@ async function start() {
 
   const scan = await post('./pair/scan', { code });
   if (!scan.screen) return finish(why[scan.error] || retry);
+  const sprite = [];
+  symbolSquares('drone', 0x72f2ec, (x, y, ink) => sprite.push([x, y, ink]));
+  paintDroneBadge(drone, scan.drone, glyphRows, sprite);
   const login = async () => {
     if (callback) return finish('Sign-in ended. Scan the screen again.');
     status.textContent = 'Opening Aesthetic Computer login…';
-    if (!(await signInToPair(code))) {
+    if (!(await signInToPair(code, scan.drone))) {
       forget();
       location.replace('https://rax.ac/pair#' + code);
     }
@@ -100,7 +108,9 @@ async function start() {
   if (me.error === 'account') return login();
   if (!me.ok) return finish(why[me.error] || 'Couldn’t check your account. Scan the screen again.');
 
-  status.textContent = 'Pair @' + me.handle + ' with ' + scan.screen + '?';
+  const display = scan.drone && scan.screen.endsWith(' · ' + scan.drone)
+    ? scan.screen.slice(0, -(' · ' + scan.drone).length) : scan.screen;
+  status.textContent = 'Pair @' + me.handle + ' with ' + display + '?';
   button.hidden = false;
   button.onclick = async () => {
     button.disabled = true;
@@ -115,5 +125,6 @@ async function start() {
 window.addEventListener('hashchange', () => { if (location.hash) location.reload(); });
 start().catch(() => {
   try { forget(); } catch {}
+  drone.hidden = true;
   status.textContent = 'Pairing was interrupted. Scan the screen again.';
 });
