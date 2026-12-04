@@ -1771,6 +1771,41 @@ if (!sandboxed && !skipAuth) {
   // 🛡️ Track whether session:started was sent in the auth flow
   // Hoisted so .catch() can use it as a fallback
   let _authSessionSent = false;
+  // 🪪 A session already held (the Mac app hands its shared login over in
+  // session-aesthetic) is checked now, alongside loading Auth0 rather than
+  // after it, and reaches the disk as soon as /api/authorized says yes: a
+  // prompt that boots before it lands offers Log in to someone signed in
+  // (2026-12-03). A sign-in callback or an email-code session (renewed
+  // below, after Auth0) waits for the full flow.
+  const handed = (() => {
+    if (previewOrIcon || parseQuery(location.search).state !== undefined) return null;
+    if (safeLocalStorageGet("ac-otp-session")) return null;
+    let param = extractLegitimateParams(window.location.href).get("session-aesthetic");
+    if (param === "null") return null;
+    if (param === "retrieve" || param === null) param = safeLocalStorageGet("session-aesthetic");
+    if (!param || param === "null") return null;
+    let session;
+    try { session = JSON.parse(atob(decodeURIComponent(param))); } catch { return null; }
+    if (!session?.accessToken || !session?.account) return null;
+    const authorized = fetch("/api/authorized", { headers: { Authorization: `Bearer ${session.accessToken}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => !!j?.authorized)
+      .catch(() => false);
+    return { param, session, authorized, sent: false };
+  })();
+  handed?.authorized.then((ok) => {
+    if (!ok || _authSessionSent) return;
+    window.acTOKEN = handed.session.accessToken;
+    window.acUSER = { email: handed.session.account.label, sub: handed.session.account.id };
+    handed.sent = _authSessionSent = true;
+    bootLog("handed session confirmed before auth0");
+    // (bios.mjs may not have loaded yet: queue the way it does.)
+    if (!window.acDISK_SEND) {
+      const q = (window._acDiskSendQ ||= { sends: [], consumed: false });
+      window.acDISK_SEND = (message) => (!q.consumed ? q.sends.push(message) : window.acSEND(message));
+    }
+    window.acDISK_SEND({ type: "session:started", content: { user: window.acUSER } });
+  });
   window.acAuthTiming.auth0ScriptLoadStart = performance.now();
   bootLog("loading auth0 script");
   loadAuth0Script()
@@ -1871,7 +1906,9 @@ if (!sandboxed && !skipAuth) {
         // console.log("🥀 Session data:", session);
         if (session.accessToken && session.account) {
           // 🟩 Confirm the session access token and data is live here...
-          try {
+          if (handed && handed.param === encodedSession) {
+            pickedUpSession = await handed.authorized; // (asked at boot, above)
+          } else try {
             const response = await fetch("/api/authorized", {
               method: "GET",
               headers: {
@@ -1919,11 +1956,13 @@ if (!sandboxed && !skipAuth) {
           };
           // Will get passed to the first message by the piece runner.
           // console.log("🌻 Picked up session!", window.acTOKEN, window.acUSER);
-          _authSessionSent = true;
-          window.acDISK_SEND({
-            type: "session:started",
-            content: { user: window.acUSER },
-          });
+          if (!handed?.sent) { // (unless it already went, as soon as it was confirmed)
+            _authSessionSent = true;
+            window.acDISK_SEND({
+              type: "session:started",
+              content: { user: window.acUSER },
+            });
+          }
         }
 
         if (sessionParams) {
