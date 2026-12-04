@@ -1741,14 +1741,18 @@ function padTargetDistance(id) {
   if (slab && cityBoxes(half()).some(b => rayBox(player, dir, b, distance) < distance - 0.02)) return null;
   return distance;
 }
+// (🚁 With no enemy about, a drone looking on: RB locks on to it from a body as well, 2026-12-03, @jeffrey: "can rb also lock on drones … as a person".)
 function nearestEnemy() {
-  let best = null, nearest = Infinity;
+  let best = null, nearest = Infinity, drone = null, droneNear = Infinity;
   for (const t of aimTargets.values()) {
-    if (!/^(head|bot|zombie):/.test(t.id)) continue;
+    const enemy = /^(head|bot|zombie):/.test(t.id);
+    if (!enemy && !t.id.startsWith('eye:')) continue;
     const d = padTargetDistance(t.id);
-    if (d !== null && d < nearest) { best = t; nearest = d; }
+    if (d === null) continue;
+    if (enemy && d < nearest) { best = t; nearest = d; }
+    if (!enemy && d < droneNear) { drone = t; droneNear = d; }
   }
-  return best;
+  return best || drone;
 }
 function pressLock() {
   if (dock) comeOut();
