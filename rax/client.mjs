@@ -122,11 +122,10 @@ let sheetOpen = !hosted;
 let touchBeforeCursor = false;
 let freeCursor = false, nativeUnlockAt = -Infinity;
 let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null, sightHover = false;
-// 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there"): over the sight the mouse's own pointer steps aside for it.
+// 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there").
 function hoverSight(on) {
   if (sightHover === on) return;
-  sightHover = on;
-  canvas.style.setProperty('cursor', on ? 'none' : '', on ? 'important' : '');
+  sightHover = on; // (the mouse's own pointer stays over it, hovered or dragged: 2026-12-03, @jeffrey: "the drag on cursor shouldnt hide svg cursor")
 }
 function freeSight() {
   if (!freeCursor || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
