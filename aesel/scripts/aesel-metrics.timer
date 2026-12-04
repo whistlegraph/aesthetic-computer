@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Aesel harness metrics hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

@@ -17,22 +17,51 @@ const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? 
 const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'}) : '';
 const bytes = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 
-let metricsRead = 0;
+let metricsGeneration = 0, metricsTimer, metricsPending = false, renderedThrough;
+function scheduleMetrics(wait) {
+  clearTimeout(metricsTimer);
+  if (!document.hidden && !$('dash').hidden)
+    metricsTimer = setTimeout(loadMetrics,wait);
+}
 async function loadMetrics() {
-  const read = ++metricsRead;
-  const output = $('metrics-report');
+  if (metricsPending || document.hidden || $('dash').hidden) return;
+  const generation = metricsGeneration;
+  metricsPending = true;
+  const output = $('metrics-report'), status = $('metrics-status');
   try {
     const {report} = await account('/api/aesel-harness-metrics');
-    if (read !== metricsRead) return;
-    if (report) output.innerHTML = metricsHTML(report);
-    else output.textContent = 'No harness report has been shared with your account.';
+    if (generation !== metricsGeneration) return;
+    if ((await auth.getUser())?.sub !== user.sub) throw Error('Your account changed. Reload the dash.');
+    if (generation !== metricsGeneration) return;
+    if (report) {
+      const through = report.window.until;
+      if (renderedThrough !== through) output.innerHTML = metricsHTML(report);
+      renderedThrough = through;
+      const sampled = new Date(through);
+      const current = Date.now()-sampled < 90000;
+      status.textContent = (current && report.threads ? 'Live' : 'Last report') + ' · ' + sampled.toLocaleString();
+    } else {
+      renderedThrough = null;
+      output.replaceChildren();
+      status.textContent = 'No harness report has been shared with your account.';
+    }
   } catch (error) {
-    if (read === metricsRead) output.textContent = error.message;
+    if (generation === metricsGeneration) {
+      renderedThrough = null;
+      output.replaceChildren();
+      status.textContent = error.message;
+    }
+  } finally {
+    metricsPending = false;
+    scheduleMetrics(4000);
   }
 }
-
+document.addEventListener('visibilitychange',()=>scheduleMetrics(0));
 function gate(message, error = false) {
-  ++metricsRead;
+  ++metricsGeneration;
+  clearTimeout(metricsTimer);
+  renderedThrough = null;
+  $('metrics-status').textContent = '';
   $('metrics-report').replaceChildren();
   $('gate').hidden = false; $('dash').hidden = true;
   $('gate-status').textContent = message;

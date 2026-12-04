@@ -20,12 +20,19 @@ snapshot. It contains counts, reported prices, durations and fixed tool
 categories. The window end is the collection time, including when a seat
 has stopped reporting.
 
-The scheduler reads `~/.local/share/aesel/metrics/latest.json` and runs
-`aesel/scripts/publish-dash-metrics.mjs` with its existing Aesel sign-in.
-To link a scheduler, store the SHA-256 hex digest of the intended Auth0
-subject in its private `~/.config/aesel/dash-owner.sha256`. The API verifies
-the destination against the bearer token. The `aesel-dash-publish` systemd
-user units deliver hourly. The server keeps the newest report per account.
+On an opted-in seat, `aesel/scripts/live-dash-metrics.mjs` watches transcript
+changes and sends the latest measurements directly to the signed-in dash.
+The visible page checks every four seconds. The table shows up to 100 recent
+threads by their generated Prox names. An open turn has no recorded finish.
+Token and cost figures advance when the engine records usage. The publisher
+filters to the linked handle and skips private threads.
+
+The publisher requires the local detailed-metrics flag and a private
+`~/.config/aesel/dash-owner.sha256` containing the SHA-256 hex digest of the
+intended Auth0 subject. The API checks that binding against the bearer token.
+The `aesel-metrics` systemd user timer on the scheduler archives the signed-in
+dash hourly with `archive-metrics.mjs --hosted`. This uses the scheduler’s
+own sign-in and needs no incoming connection to the seat.
 
 The `/try/` client uses `phone/session.mjs` and the shared AC engine. The first
 release makes JavaScript pieces using hosted AC braincells, publishes edits to

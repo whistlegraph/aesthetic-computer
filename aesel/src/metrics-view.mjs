@@ -42,7 +42,13 @@ export function metricsHTML(report) {
     versions.map(([version,v]) => [version,count(v.turns),ratio(v.completed,v.turns),
       v.turnsWithTokens ? count(Math.round(v.tokens/v.turnsWithTokens)) : "—", ratio(v.turnsWithUSD,v.turns),
       ms(v.submitToFinish.p50Ms),count(v.submitToFinish.samples)])) : "";
-  return "<p>" + period + "</p>" + table(["Metric","Observed","Coverage"],summary) +
+  const recent = report.threads?.length ? "<h3>Threads</h3>" + table(
+    ["Thread","Latest turn","Last event (UTC)","Turns","Tool calls","Observed tokens","Reported cost"],
+    report.threads.map(t => [t.name, t.status === "open" ? "Open" : t.status,
+      new Date(t.lastAt).toISOString().slice(5,19).replace("T"," "), count(t.turns), count(t.tools),
+      t.turnsWithTokens ? count(t.tokens) : "—", t.turnsWithUSD ? "$"+Number(t.reportedUSD).toFixed(5) : "—"])) +
+    (c.sessionsWithTurns > report.threads.length ? "<p>Showing the 100 most recently active threads.</p>" : "") : "";
+  return "<p>" + period + "</p>" + table(["Metric","Observed","Coverage"],summary) + recent +
     "<h3>Tool use</h3><p>" + sourceTotals + "</p><p>" + count(c.detailedToolCalls) + " detailed calls · " +
     count(c.legacyToolCalls) + " older calls without origin · " + count(c.privateSkipped) + " private sessions skipped</p>" +
     (byTool.length ? table(["Tool","Source","Calls","p50","p95","Timed","Failed / known","Repeated / known","Result bytes"],

@@ -1,0 +1,9 @@
+[Unit]
+Description=Archive the Aesel harness metrics snapshot
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node %h/.local/lib/aesel-metrics/scripts/archive-metrics.mjs --hosted
+TimeoutStartSec=120

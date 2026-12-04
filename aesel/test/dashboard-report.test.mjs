@@ -44,3 +44,32 @@ test("the authenticated subject controls reads and writes; late uploads preserve
   assert.equal(JSON.parse((await req("GET","alice")).body).report.window.until,latest.window.until);
   assert.equal((await handler({httpMethod:"GET",headers:{authorization:"bob"},queryStringParameters:{owner:"alice"}})).statusCode,400);
 });
+
+test("live rows follow an open turn through receipts and completion and scope by account and privacy", async t=>{
+  const {mkdtempSync,writeFileSync,appendFileSync,mkdirSync,rmSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os"),{join}=await import("node:path");
+  const {weekSnapshot}=await import("../src/metrics-cli.mjs");
+  const root=mkdtempSync(join(tmpdir(),"aesel-live-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const now=Date.now(), id="private-local-id", start={kind:"turn",status:"started",id:"a",ts:now-1000};
+  for (const [name,handle,hidden] of [[id,"alice",false],["second","bob",false],["hidden","alice",true]]) {
+    mkdirSync(join(root,name));
+    writeFileSync(join(root,name,"meta.json"),JSON.stringify({session_id:name,handle,private:hidden,subject:"secret"}));
+    writeFileSync(join(root,name,"events.jsonl"),JSON.stringify(start)+"\n");
+  }
+  const read=()=>dashboardReport(weekSnapshot(now,root,{handleFilter:"alice",threadName:()=>"sokot"}));
+  const append=e=>appendFileSync(join(root,id,"events.jsonl"),JSON.stringify(e)+"\n");
+  assert.equal(read().threads.length,1);
+  assert.equal(read().threads[0].status,"open");
+  append({kind:"tool_receipt",turnId:"a",toolId:"t",tool:"bash",origin:"host",ts:now-500});
+  append({kind:"response_receipt",turnId:"a",roundId:"r",input:10,output:4,costUSD:.02,ts:now-400});
+  assert.equal(read().threads[0].tools,1);
+  assert.equal(read().threads[0].tokens,14);
+  append({...start,ts:now-100,status:"completed"});
+  const report=read();
+  assert.equal(report.threads[0].status,"completed");
+  assert.equal(report.threads[0].lastAt,now-100);
+  assert.equal(report.totals.turns,1);
+  assert.match(metricsHTML(report),/sokot/);
+  assert.doesNotMatch(JSON.stringify(report),/private-local-id|secret|alice|bob/);
+});

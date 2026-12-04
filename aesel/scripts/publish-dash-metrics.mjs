@@ -5,18 +5,30 @@ import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
 import {ACSession, USER_AGENT} from "../src/ac-session.mjs";
+import {fileURLToPath} from "node:url";
 import {dashboardReport} from "../src/dashboard-report.mjs";
-const destination = readFileSync(join(homedir(),".config","aesel","dash-owner.sha256"),"utf8").trim();
-const session = new ACSession();
-if (!/^[a-f0-9]{64}$/.test(destination) ||
-    createHash("sha256").update(session.read()?.user?.sub || "").digest("hex") !== destination)
-  throw Error("Sign in with the account linked to the dash collector");
-const report = dashboardReport(JSON.parse(readFileSync(join(homedir(),".local/share/aesel/metrics/latest.json"),"utf8")));
-const token = await session.token();
-const response = await fetch("https://aesthetic.computer/api/aesel-harness-metrics",{
-  method:"POST",redirect:"error",signal:AbortSignal.timeout(30000),
-  headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","User-Agent":USER_AGENT},
-  body:JSON.stringify({destination,report}),
-});
-if (!response.ok) throw Error("Dash upload failed (HTTP " + response.status + ")");
-console.log("Shared harness metrics through " + report.window.until);
+export function linkedSession() {
+  const destination = readFileSync(join(homedir(),".config","aesel","dash-owner.sha256"),"utf8").trim();
+  const session = new ACSession();
+  if (!/^[a-f0-9]{64}$/.test(destination) ||
+      createHash("sha256").update(session.read()?.user?.sub || "").digest("hex") !== destination)
+    throw Error("Sign in with the account linked to the dash collector");
+  return {session,destination};
+}
+
+export async function publish(report, {session,destination}) {
+  const token = await session.token();
+  const response = await fetch("https://aesthetic.computer/api/aesel-harness-metrics",{
+    method:"POST",redirect:"error",signal:AbortSignal.timeout(30000),
+    headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","User-Agent":USER_AGENT},
+    body:JSON.stringify({destination,report:dashboardReport(report)}),
+  });
+  if (!response.ok) throw Error("Dash upload failed (HTTP " + response.status + ")");
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const link = linkedSession();
+  const report = JSON.parse(readFileSync(join(homedir(),".local/share/aesel/metrics/latest.json"),"utf8"));
+  await publish(report,link);
+  console.log("Shared harness metrics through " + report.window.until);
+}

@@ -1,5 +1,5 @@
 // The hosted dash accepts only the measurements it displays. Shell fragments,
-// prompts, paths, tool results and identifiers have no representation here.
+// prompts, paths, tool results and raw session identifiers have no representation here.
 const toolNames = new Set([
   "bash","search","lookup_file","read_file","write_file","edit_file","aesel_settings",
   "ac_api","ac_frame","ac_preview","ac_outline","ac_symbol","ac_references","edit_piece",
@@ -34,7 +34,17 @@ export function dashboardReport(input, now = Date.now()) {
   });
   const byVersion = Object.entries(input.byVersion).filter(([v]) => version.test(v));
   if (byVersion.length > 128) throw Error("Too many versions");
-  return {schema:1,window:{from:new Date(from).toISOString(),until:new Date(until).toISOString()},
+  let threads;
+  if (input.threads !== undefined) {
+    if (!Array.isArray(input.threads) || input.threads.length > 100) throw Error("Invalid thread list");
+    threads = input.threads.map(t => {
+      if (typeof t.name !== "string" || !/^(?:[bdfgklmnprstvz][aeiou]){1,3}[bdfgklmnprstvz]?$/.test(t.name) ||
+          t.name.length < 3 || t.name.length > 6 ||
+          !["open","completed","failed","interrupted"].includes(t.status)) throw Error("Invalid thread");
+      return {name:t.name,status:t.status,...fields(t,"turns tools tokens turnsWithTokens reportedUSD turnsWithUSD lastAt")};
+    });
+  }
+  return {schema:1,...(threads && {threads}),window:{from:new Date(from).toISOString(),until:new Date(until).toISOString()},
     coverage:fields(input.coverage,"sessionsWithTurns turnsWithPartialUSD detailedToolCalls legacyToolCalls privateSkipped"),
     totals:bucket(input.totals),byTool,byVersion:Object.fromEntries(byVersion.map(([v,t]) => [v,bucket(t)])),
     leadingCommands:Object.fromEntries(Object.entries(input.leadingCommands)
