@@ -14,6 +14,19 @@ artifacts), `easel-credits` and the public `media-collection`. Sign-in uses the
 same Auth0 client and needs `https://aesel.app/dash/` (and
 `http://localhost:8771/dash/` for local use) in its callback and logout URLs. All sign-ins and browser drafts use the original apex origin.
 
+The dash also reads the latest seven-day harness report from
+`/api/aesel-harness-metrics` after sign-in. Each account can see its own
+snapshot. It contains counts, reported prices, durations and fixed tool
+categories. The window end is the collection time, including when a seat
+has stopped reporting.
+
+The scheduler reads `~/.local/share/aesel/metrics/latest.json` and runs
+`aesel/scripts/publish-dash-metrics.mjs` with its existing Aesel sign-in.
+To link a scheduler, store the SHA-256 hex digest of the intended Auth0
+subject in its private `~/.config/aesel/dash-owner.sha256`. The API verifies
+the destination against the bearer token. The `aesel-dash-publish` systemd
+user units deliver hourly. The server keeps the newest report per account.
+
 The `/try/` client uses `phone/session.mjs` and the shared AC engine. The first
 release makes JavaScript pieces using hosted AC braincells, publishes edits to
 the signed-in handle and embeds the public piece. It does not run a local CLI.

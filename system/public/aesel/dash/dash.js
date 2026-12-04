@@ -1,6 +1,8 @@
 // Aesel dash: what Aesel keeps for one signed-in AC account, and the means to
 // delete it. Every account read derives ownership from the token on the server;
 // this page never asks for data by handle except public published pieces.
+import {metricsHTML} from './metrics-view.js';
+
 const API = 'https://aesthetic.computer';
 const callback = `${location.origin}/dash/`;
 const $ = id => document.getElementById(id);
@@ -15,7 +17,23 @@ const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? 
 const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'}) : '';
 const bytes = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 
+let metricsRead = 0;
+async function loadMetrics() {
+  const read = ++metricsRead;
+  const output = $('metrics-report');
+  try {
+    const {report} = await account('/api/aesel-harness-metrics');
+    if (read !== metricsRead) return;
+    if (report) output.innerHTML = metricsHTML(report);
+    else output.textContent = 'No harness report has been shared with your account.';
+  } catch (error) {
+    if (read === metricsRead) output.textContent = error.message;
+  }
+}
+
 function gate(message, error = false) {
+  ++metricsRead;
+  $('metrics-report').replaceChildren();
   $('gate').hidden = false; $('dash').hidden = true;
   $('gate-status').textContent = message;
   $('gate-status').className = error ? 'error' : '';
@@ -190,6 +208,7 @@ async function enter() {
   if (!user?.sub) throw Error('Sign in again to open your dash.');
   $('gate').hidden = true; $('dash').hidden = false; $('logout').hidden = false;
   renderBrowser();
+  void loadMetrics();
   const cells = loadCells();
   await loadThreads(true); // Artifacts name their conversation, so titles come first.
   const [handle] = await Promise.all([cells, loadSummary()]);

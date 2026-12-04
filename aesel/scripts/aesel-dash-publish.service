@@ -1,0 +1,8 @@
+[Unit]
+Description=Share the latest Aesel harness report with its linked account
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node %h/.local/lib/aesel-metrics/scripts/publish-dash-metrics.mjs
+TimeoutStartSec=90

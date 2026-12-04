@@ -32,3 +32,7 @@ thead th{background:var(--shade);font-size:13px;border-top:0}
 #reader li.revision{color:var(--muted);font-style:italic}
 code{font:12.5px/1.35 "Berkeley Mono Variable",ui-monospace,Menlo,monospace}
 @media(max-width:560px){.ledger th{width:auto;display:block;border-top:1px solid var(--edge)}.ledger td{display:block;border-top:0}}
+
+#metrics-report>p,#metrics-report>h3{margin:8px 12px}
+#metrics-report table{font-variant-numeric:tabular-nums}
+#metrics-report thead th{white-space:nowrap}
