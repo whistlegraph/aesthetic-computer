@@ -170,7 +170,7 @@ Tap **A** or **Space** with the metronome at 120 BPM. The green bead falls onto 
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
 | Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. |
-| Free mouse crosshair | drag | Aim at a spot on screen. Double-click the crosshair to face that spot and resume mouse-look. |
+| Free mouse look control | Drag or double-click | Drag the mint brackets (the crosshair with a gun) to choose a spot. Double-click there to face it and resume mouse-look. |
 | Right mouse button | hold | Close the lens. |
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |

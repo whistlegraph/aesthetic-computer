@@ -7880,7 +7880,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const stamp = gunEquipped && shareReticle ? [] : null;
     let sheetAim = null;
     const sheetFlying = sheetCursor?.traveling;
-    if (gunEquipped && cursor && !cursorHover?.dragging && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
+    if ((freeCursor || gunEquipped) && cursor && !cursorHover?.dragging && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
       const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
       const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);
       const u = hud.unit;
@@ -7889,19 +7889,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const rows = hot ? [
         hintSpans('drag: look', THEME.text),
         ...(hot.gun ? [hintSpans('click: fire', THEME.text)] : []),
-        hintSpans('double-click: lock in', THEME.text),
+        hintSpans('double-click: mouse-look', THEME.text),
       ].map((spans) => spans.map((sp, i) => (i === 0 ? { ...sp, color: 0xffd485 } : sp))) : [];
       const cross = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        for (const [dx, dy, w, h] of [[-6 - open, 0, 4, 1], [3 + open, 0, 4, 1], [0, -6 - open, 1, 4], [0, 3 + open, 1, 4]]) {
+        const pixelBar = (dx, dy, w, h, color) => {
           rect(x + (dx + 1)*u, y + (dy - 1)*u, 0.000002, w*u, h*u, INK);
-          rect(x + dx*u, y + dy*u, 0, w*u, h*u, ink);
+          rect(x + dx*u, y + dy*u, 0, w*u, h*u, color);
+        };
+        if (gunEquipped) {
+          for (const bar of [[-6 - open, 0, 4, 1], [3 + open, 0, 4, 1], [0, -6 - open, 1, 4], [0, 3 + open, 1, 4]]) {
+            pixelBar(...bar, ink);
+          }
         }
-        if (hot) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-          const cx = x + sx * 9 * u - (sx < 0 ? 0 : 2 * u) , cy = y + sy * 9 * u - (sy < 0 ? 0 : 2 * u);
-          for (const [bx, by, w, h] of [[0, sy < 0 ? 0 : 2, 3, 1], [sx < 0 ? 0 : 2, 0, 1, 3]]) {
-            rect(cx + (bx + 1 - (sx > 0 ? 0 : 0)) * u, cy + (by - 1) * u, 0.000002, w * u, h * u, INK);
-            rect(cx + bx * u, cy + by * u, 0, w * u, h * u, 0x00ffff);
+        if (hot || !gunEquipped) {
+          const radius = gunEquipped ? 9 : 5;
+          const color = gunEquipped ? 0x00ffff : hot ? 0xffd485 : 0x92e8d2;
+          for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+            pixelBar(sx * radius - (sx > 0 ? 2 : 0), sy * radius, 3, 1, color);
+            pixelBar(sx * radius, sy * radius - (sy > 0 ? 2 : 0), 1, 3, color);
           }
         }
         rows.forEach((spans, i) => drawSpans({ rect, text, small }, spans, x, y - (20 + i * 11) * u, u, { shadow: INK, tiny: true }));

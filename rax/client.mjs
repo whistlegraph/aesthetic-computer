@@ -137,7 +137,7 @@ let sheetOpen = !hosted;
 let touchBeforeCursor = false;
 let freeCursor = false, nativeUnlockAt = -Infinity;
 let lockGlide = null, sightGlide = null; // 🎯 a double click's ease onto the sight, and where the sight is drawn meanwhile
-let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null, sightHover = false;
+let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null;
 // 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there").
 // Draw the unlocked pointer on the page so macOS key repeats cannot hide a stationary cursor.
 const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
@@ -166,19 +166,18 @@ canvas.addEventListener('pointermove', e => {
   pointerAt = { x: e.clientX, y: e.clientY };
   if (pagePointerOn) positionPagePointer();
 }, { passive: true });
-function hoverSight(on) {
-  if (sightHover === on) return;
-  sightHover = on; // (the mouse's own pointer stays over it, hovered or dragged: 2026-12-03, @jeffrey: "the drag on cursor shouldnt hide svg cursor")
+function overSight(sight, x, y) {
+  return sight && Math.hypot(x - sight.x, y - sight.y) <= 15;
 }
 function freeSight() {
-  if (!freeCursor || heldKind() !== 'shoot' || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
+  if (!freeCursor || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
       deckOut() || dock || replay || fixedCamera() || !snapshot || !canvas.clientWidth) return null;
   return { x: sightX * canvas.clientWidth, y: sightY * canvas.clientHeight };
 }
 function setFreeCursor(on) {
   if (freeCursor === on) return;
   freeCursor = on;
-  sightX = sightY = 0.5; sightDrag = null; sightClick = false;
+  sightX = sightY = 0.5; sightDrag = null; sightClick = false; lastSightTap = null;
   document.documentElement.classList.toggle('free-cursor', on);
   if (on) {
     touchBeforeCursor = touch.active;
@@ -3820,7 +3819,7 @@ canvas.addEventListener('pointerdown', (e) => {
   sightClick = false;
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return; // Activate on click for both mouse and touch.
   const sight = e.pointerType === 'mouse' && freeSight();
-  if (sight && Math.hypot(e.offsetX - sight.x, e.offsetY - sight.y) <= 15) {
+  if (overSight(sight, e.offsetX, e.offsetY)) {
     sightDrag = { id: e.pointerId, startX: e.offsetX, startY: e.offsetY, moved: false, dx: sight.x - e.offsetX, dy: sight.y - e.offsetY };
     e.preventDefault(); captureFinger(e.pointerId);
     if (lockOn) selectTarget(null);
@@ -3914,10 +3913,8 @@ canvas.addEventListener('pointermove', (e) => {
     wristCursor = view.wristPoint(e.offsetX, e.offsetY, true) || wristCursor;
     reel.pointer('draw', wristCursor); return;
   }
-  if (e.pointerType === 'mouse') { const sight = freeSight(); hoverSight(!!sight && Math.hypot(e.offsetX - sight.x, e.offsetY - sight.y) <= 15); }
   if (touchy(e) && !trackScreenFinger(e)) touch.move(e, canvas.clientWidth, canvas.clientHeight);
 });
-canvas.addEventListener('pointerleave', () => hoverSight(false));
 // The prompt and its room share an origin. Subscribe in the visible top-level page on phones.
 const motionHost = hosted && document.referrer && new URL(document.referrer).origin === location.origin ? window.parent : window;
 const gyro = gyroLook(motionHost,
@@ -7207,7 +7204,7 @@ function step(now, xr) {
         : connected && now < updatedUntil ? { text: 'rax updated', color: 0x3fb950 }
         : streakNote && now < streakNote.until ? streakNote : null,
     cursor: sight || sightGlide,
-    cursorHover: sight && (sightHover || sightDrag) ? { gun: heldKind() === 'shoot' && !!player?.alive, dragging: !!sightDrag } : null,
+    cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, dragging: !!sightDrag } : null,
     pointerSource,
     handlePoint: pointer,
     freeCursor,

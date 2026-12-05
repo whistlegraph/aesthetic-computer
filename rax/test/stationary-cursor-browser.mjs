@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
 import { STAGE } from '../world.mjs';
 import { createRaxServer } from '../server.mjs';
 
@@ -22,7 +23,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug');
-  await page.waitForFunction(() => window.raxDebug?.().player);
+  await page.waitForFunction(() => window.rax?.state().you?.seated && window.raxDebug?.().player);
   const cursor = page.locator('img[src="./precise.svg"]');
   async function stationaryPointer(x, y) {
     await page.mouse.move(x, y);
@@ -42,10 +43,34 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => raxDebug().freeCursor && !raxDebug().locked);
   await stationaryPointer(140, 160);
+  const handle = await page.evaluate(() => raxDebug().sight);
+  assert.deepEqual(handle, { x: 380, y: 240 }, 'empty hands have a centered mouse-look control');
+  const clip = { x: handle.x - 32, y: handle.y - 32, width: 64, height: 64 };
+  const pixels = PNG.sync.read(await page.screenshot({ clip })).data;
+  const corners = new Set();
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i] === 0x92 && pixels[i+1] === 0xe8 && pixels[i+2] === 0xd2) {
+      corners.add(((i / 4) % clip.width < 32 ? 'l' : 'r') + (i / 4 < 32 * clip.width ? 't' : 'b'));
+    }
+  }
+  assert.equal(corners.size, 4, 'the four mint brackets are visible before hovering');
+  // Headless Chrome on macOS cannot capture the native pointer. Record the request and
+  // exercise the retry path a browser takes when it declines capture.
+  await page.evaluate(() => {
+    const canvas = document.querySelector('#game');
+    window.lookRequests = 0;
+    canvas.requestPointerLock = () => {
+      window.lookRequests++;
+      return Promise.reject(new DOMException('Capture declined', 'NotAllowedError'));
+    };
+  });
+  await page.mouse.dblclick(handle.x, handle.y, { delay: 25 });
+  assert.equal(await page.evaluate(() => window.lookRequests), 1, 'unarmed double-click requests mouse-look');
+  assert.equal(await page.evaluate(() => raxDebug().freeCursor), true, 'a declined capture keeps the handle available');
   const seat = await page.evaluate(() => raxDebug().seat);
   const gun = app.rooms.get(STAGE).match.items.get('house-railgun-stage');
   gun.holder = seat;
-  await page.waitForFunction(() => raxDebug().sight);
+  await page.waitForFunction(id => raxDebug().holding === id && raxDebug().sight, gun.id);
   const sight = await page.evaluate(() => raxDebug().sight);
   const x = sight.x + 6, y = sight.y + 3;
   await page.mouse.move(x, y);
@@ -67,7 +92,7 @@ try {
   }
   assert.equal(await page.evaluate(() => raxDebug().freeCursor), true);
   assert.deepEqual(errors, []);
-  console.log('One SVG follows the mouse through a sight drag and stays visible during stationary WASD.');
+  console.log('Unarmed brackets request mouse-look. The SVG tracks armed drags and stays visible during WASD.');
 } finally {
   await browser?.close();
   await app.close();
