@@ -356,6 +356,7 @@ async function handleRequest(event, context, claimed) {
 
       // Insert or update the handle using the `provider|id` key from auth0.
       let atprotoSync; // Declare outside try block to avoid ReferenceError
+      let announce; // { text, action, quiet }: what the log says once the handle is saved
       try {
         let sub = user.sub;
         if (tenant === "sotce") sub = "sotce-" + user.sub;
@@ -409,14 +410,7 @@ async function handleRequest(event, context, claimed) {
           }
 
           await handles.updateOne({ _id: primarySub }, { $set: { handle, updatedAt: new Date() } });
-
-          if (!primarySub.startsWith("sotce-")) {
-            await logger.log(`@${existingUser.handle} is now @${handle}`, {
-              user: primarySub,
-              action: "handle:update",
-              value: handle,
-            }); // 🪵
-          }
+          announce = { text: `@${existingUser.handle} is now @${handle}`, action: "handle:update" };
         } else {
           // Check for handle existence with case-insensitive search
           const existingHandle = await handles.findOne({ 
@@ -431,23 +425,22 @@ async function handleRequest(event, context, claimed) {
           await handles.insertOne({ _id: primarySub, handle, createdAt: new Date(), updatedAt: new Date(),
             ...(claimed?.unverified ? { unverifiedAt: new Date() } : {}) });
 
-          if (!primarySub.startsWith("sotce-")) {
-            await logger.log(`hi @${handle}`, {
-              user: primarySub,
-              action: "handle:create",
-              value: handle,
-              quiet: true, // recorded, no longer announced in chat
-            }); // 🪵 Log initial handle creation.
-          }
+          // 🪵 Recorded, no longer announced in chat.
+          announce = { text: `hi @${handle}`, action: "handle:create", quiet: true };
         }
         await releaseHold(database.db, handle);
-        atprotoSync = await updateAtprotoHandle(database, primarySub, handle);
+
+        // The handle is saved. Everything from here tells the rest of the
+        // system, and the caches come first: a rename once saved and then
+        // failed before reaching them, so every lookup by account (and the
+        // chat rooms, which ask that way) kept the old name.
         // Update the redis handle <-> userID cache...
         if (existingUser?.handle)
           await KeyValue.del("@handles", existingUser.handle);
 
         await KeyValue.set("@handles", handle, primarySub);
         await KeyValue.set("userIDs", sub, handle);
+        if (primarySub !== sub) await KeyValue.set("userIDs", primarySub, handle);
 
         if (otherSub) {
           await KeyValue.set("userIDs", otherSub, handle);
@@ -467,6 +460,26 @@ async function handleRequest(event, context, claimed) {
           "handle:update",
           JSON.stringify({ user: primarySub, handle }),
         );
+
+        // 🪵 Tell the chat rooms, then the PDS. Neither may undo a rename that
+        // is already saved and cached, so a failure here is logged, not thrown.
+        if (announce && !primarySub.startsWith("sotce-")) {
+          try {
+            await logger.log(announce.text, {
+              user: primarySub,
+              action: announce.action,
+              value: handle,
+              ...(announce.quiet ? { quiet: true } : {}),
+            });
+          } catch (error) {
+            shell.log("👱 Handle log failed:", error.message);
+          }
+        }
+        try {
+          atprotoSync = await updateAtprotoHandle(database, primarySub, handle);
+        } catch (error) {
+          shell.log("👱 Handle ATProto sync failed:", error.message);
+        }
 
         //  - [-] `world` needs to pick this up somehow.
         //    - [] handle changes from others
