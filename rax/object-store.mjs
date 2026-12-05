@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { geometry, MAX_OBJECTS, MAX_VERSIONS } from './objects.mjs';
-import { STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, BARE_LAMP, halfOf } from './world.mjs';
+import { STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, halfOf } from './world.mjs';
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 // Builds placed when the room was larger come inside the walls: the whole
 // room scales about its centre until the farthest build stands within
@@ -181,8 +181,10 @@ export class ObjectStore {
         LAB_BAYS.some(b => Math.abs(o.x - b.x) <= b.w / 2 && Math.abs(o.z - b.z) <= b.d / 2);
       return !closedBay;
     };
-    // 🪨 The bare roof: what was on it is kept, not shown (world.mjs BARE_STAGE), but the headphones, on the stones in the lamp's light (2026-12-05, @jeffrey: "can we have headphones on the floor by the lamp too").
-    if (room === STAGE && BARE_STAGE) return phonesFor(room).map((o, i) => ({ ...o, x: BARE_LAMP.x + 1.1 + i * .55, z: BARE_LAMP.z + .9 - i * .35, shelf: 0 }));
+    if (room === STAGE && BARE_STAGE) {
+      const [phones] = phonesFor(room);
+      return here(phones) ? [{ ...phones, x: -2.5, z: -2.3, shelf: 0 }] : [];
+    }
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
     return this.stored(room).concat(rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));

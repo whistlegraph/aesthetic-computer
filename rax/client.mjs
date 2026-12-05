@@ -5,6 +5,7 @@ import { BowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
+import { landingCameraYaw } from './skateboard.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
@@ -901,9 +902,8 @@ let chalkStrokes = [[], []],
 const holds = { drop: {}, remove: {}, start: {} };
 let holdBusy = false;
 const firingKeys = new Set(); // Only presses consumed by the held item sustain automatic fire.
-let punchQueued = 0, kickQueued = false;
-// 🛹 On the skateboard X pushes and B, in the air, kickflips (skateboard.mjs): one command each.
-let pushQueued = false, flipQueued = false;
+let punchQueued = 0;
+let flipQueued = false;
 const skating = () => seat >= 0 && player?.alive && player.monowheel?.type === 'skateboard';
 const ltPunchState = {};
 const rtState = {}; // 🔫 the right trigger's break and reset (controller.mjs trigger)
@@ -4203,6 +4203,7 @@ document.addEventListener('mousemove', (e) => {
   if (deckOut()) { moveWristPointer(e.movementX, e.movementY, canvas.clientWidth, canvas.clientHeight); return; }
   // 🎯 The lens closed, the mouse turns the eye as much less as the stick does (2026-11-29: it did not, so at 2.5x a mouse was two and a half times as quick as the picture). Not at a screen gone in to, where the mouse is that screen's pointer.
   const turn = lookGain(e) / (dock ? 1 : focusZoom);
+  if (player?.monowheel && (e.movementX || e.movementY)) manualOrbitUntil = performance.now() + 900;
   yaw = (yaw - e.movementX * turn + 360) % 360;
   pitch = clamp(pitch - e.movementY * turn, -85, 85);
 });
@@ -4486,8 +4487,7 @@ document.addEventListener('keydown', (e) => {
     } else if (focusObject && !focusObject.wall) removeAimed();
   }
   if (seat >= 0 && e.code === 'KeyX' && !e.repeat && !chalkMode) {
-    if (skating()) pushQueued = true;
-    else if (!holding()) paintSquare();
+    if (!skating() && !holding()) paintSquare();
   }
   if (e.code === 'KeyC' && !e.repeat && !typing() && !chalkMode && skating()) flipQueued = true;
 });
@@ -4704,7 +4704,7 @@ function stickCameraZoom(axis, dt, at, gun) {
   }
 }
 // 🎠 …and left and right swing the camera round the body, which keeps facing where it faced: a free look. Let go of L3 and the camera comes back behind.
-let skateOrbitX = 0, skateOrbitY = 0;
+let skateOrbitX = 0, skateOrbitY = 0, manualOrbitUntil = 0, landingFollowUntil = 0;
 let boomOrbit = 0; // degrees round the body from straight behind
 const keepBoom = () => {
   clearTimeout(boomSaveTimer);
@@ -6190,7 +6190,7 @@ function step(now, xr) {
   const canPunch = emptyHandsOnFoot() && !player.balloon && (controller.id || officeFists()) && sheetOpen && !down && !away &&
     !resting && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !xr;
   const leftBreak = trigger(ltPunchState, gamepad.lt || 0).fired;
-  if (!canPunch) { punchQueued = 0; kickQueued = false; }
+  if (!canPunch) punchQueued = 0;
   else if (leftBreak) punchQueued |= 1;
   if ((gunHeld || canReach || canPunch) && controller.id && !screenHasControls) {
     if (trigger(rtState, rt).fired && !safetyHeld && !typing() && !radial.open && !chalkMode) {
@@ -6232,23 +6232,15 @@ function step(now, xr) {
     if (firingKeys.size || mouseFiring || rtState.down) safetyHeld = true;
     useQueued = false;
   }
-  // 🛹 (On the skateboard a press of X is a push, a thing in hand or not; held, it still drops the thing.)
-  if (gamepad.prompt && skating() && !prompt.open && !chalkMode && !radial.open) { pushQueued = true; gamepad.prompt = false; }
   // ❎ X with a thing in hand: held for HOLD_MS.drop, with the meter, it drops it; tapped it does nothing (2026-11-29: a tap dropped the gun, and X is reload under every thumb that has played a shooter). A pad with no sticks has no X to hold (its X is its other half, and is X only as it is let go: controller.mjs), so there the tap still drops.
   {
     const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && (holding() || wearing());
     const dropGesture = padHold('drop', holds.drop, gamepad.paintHeld && mine && controller.layout === 'standard', HOLD_MS.drop);
     if (dropGesture.fired) dropQueued = true;
-    // A worn bag still has a long-press drop. Resolve a short press on release there.
-    const kickPress = mine ? controller.layout === 'standard' && dropGesture.tap : gamepad.prompt;
-    if (canPunch && !prompt.open && kickPress) {
-      kickQueued = true;
-      gamepad.prompt = false;
-    }
     if (gamepad.prompt && mine) { if (controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
   }
   if (gamepad.prompt && seat >= 0 && !prompt.open && !chalkMode) {
-    paintSquare();
+    if (!skating() && !canPunch) paintSquare();
     gamepad.prompt = false;
   }
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
@@ -6297,6 +6289,11 @@ function step(now, xr) {
     const arrowDt = Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
     yaw = (yaw - turnX * 130 * arrowDt + 360) % 360;
     pitch = clamp(pitch - turnY * 90 * arrowDt, -85, 85);
+    if (player?.monowheel?.type === 'skateboard' && player.alive && third && !xr && !dock && !lockOn && !deckOut() && !radial.open && !replay && !lockGlide && !reducedMotion.matches) {
+      if (gamepad.lookX || gamepad.lookY || pad.dx || pad.dy || turnX || turnY || cameraStick) manualOrbitUntil = now + 900;
+      if (!player.onGround) landingFollowUntil = now + 450;
+      if (now < landingFollowUntil && now > manualOrbitUntil) yaw = landingCameraYaw(player, yaw, Math.min(.1, elapsed));
+    }
     if (seat >= 0 && gamepad.jump && !dock && !radial.open) {
       queueJump();
       if (!player?.trampolineBeat) sfx.jump();
@@ -6663,7 +6660,6 @@ function step(now, xr) {
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety && !screenHasControls,
-      ...(canPunch && kickQueued && !dropQueued && !pendingScheme ? {kick:true} : {}),
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
@@ -6683,7 +6679,6 @@ function step(now, xr) {
       })(),
       bike: bikeQueued && !!vehicleAction(), // 🛵 (on foot: only beside a free bike, as the room judges it)
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
-      ...(pushQueued && skating() ? { push: true } : {}),
       ...(flipQueued && skating() ? { flip: true } : {}),
     };
     if (pendingScheme && !c.drop) {
@@ -6720,8 +6715,7 @@ function step(now, xr) {
     }
     if (nadeGrip) nadeGrip.released = false;
     punchQueued = 0;
-    kickQueued = false;
-    jumpQueued = useQueued = dropQueued = bikeQueued = pushQueued = flipQueued = false;
+    jumpQueued = useQueued = dropQueued = bikeQueued = flipQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
@@ -6738,7 +6732,7 @@ function step(now, xr) {
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline));
       predictedTrampoline?.step(snapshot.players, 1/HZ, player);
       if (player.monowheel && !before.monowheel) {
-        third = true; yaw = player.yaw; pitch = -8; skateOrbitX = skateOrbitY = 0;
+        third = true; yaw = player.yaw; pitch = -8; skateOrbitX = skateOrbitY = 0; landingFollowUntil = manualOrbitUntil = 0;
       }
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
@@ -7261,7 +7255,7 @@ function step(now, xr) {
       : officePatrol && seat >= 0 && inTowerOffice(player) ? {
         text:officePatrol.phase === 'cleared' ? 'Office clear' : 'Office patrol', silent:true, whole:true,
         count:officePatrol.phase === 'active' ? String(officePatrol.soldiers.length) : '',
-        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'LT / RT punch · X kick' : 'click / E punch') : '',
+        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'LT / RT punch' : 'click / E punch') : '',
         color:officePatrol.phase === 'cleared' ? 0xa6f5cf : 0xffce85 }
       : schemeAtHand ? { text: schemeAtHand.label + (schemeAtHand.mode === snapshot?.stageScheme ? ' · active' : pointerSource === 'pad' ? ' · RT' : freeCursor ? ' · click' : ' · E'), at: schemeAtHand.at, tag: schemeAtHand.label, verb: 'select', color: 0xabffe0, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }

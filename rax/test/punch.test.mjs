@@ -70,7 +70,7 @@ test('the wire accepts only hand bits and contact is canceled on death', () => {
   assert.equal(m.seats[1].player.health,100);
 });
 
-test('X alternates the replicated foot only on an accepted kick, with one hit at full extension', () => {
+test('a legacy kick command alternates the replicated foot only on an accepted kick, with one hit at full extension', () => {
   const m = fixture(1.4);
   press(m, undefined, {kick:true});
   assert.equal(m.snapshot().players[0].kickSide,-1);

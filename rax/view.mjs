@@ -9,7 +9,7 @@ import { flagstones } from './flagstones.mjs';
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
-import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
+import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, flagstoneTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
 import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, buildGearTable, GEAR_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
@@ -122,7 +122,6 @@ export const LEGEND = {
     'zoom in: eye, then gun sights',
     'hold [Y] drone',
     '[RT] use / hold [X] drop',
-    'empty: [X] kick',
     '[RB] auto-lock on/off / go in',
     '[B] crouch / hold to sit',
     'locked: [D<][D>] switch',
@@ -147,11 +146,10 @@ const WHEEL_LEGEND = {
   pad: ['[LS] steer', '[RS] orbit', '[B] pump', '[A] jump', '[Y] step off'],
   touch: [],
 };
-// 🛹 (2026-12-05, @jeffrey: "it should be x to kick no ?" and "b could be like for kick flips when in air".)
 const SKATE_LEGEND = {
-  keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' tail'], [['x', 'KeyX'], ' push, tap fast'],
+  keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' tail'], [['w', 'KeyW'], ' push'],
     [['space', 'Space'], ' ollie / ', ['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] tilt · flick in air: tricks', '[RS] orbit', '[X] push, tap fast', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
+  pad: ['[LS] forward: push · sides: carve', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
@@ -229,7 +227,7 @@ const sticklessLegend = (p) => [
   `[A] jump / [Y] ride or camera / [${p.use}] use`,
   `[${p.lock}] lock or go in`,
   '[B] let go / hold [B] remove',
-  '[X] kick or drop',
+  '[X] drop',
   ...START_ROWS.map((row) => row.replace(' / [D>] $ wrist', '').replace('[D>] ', '')),
   'hold [X]: [L] build / [R] zoom',
   PLAIN_ROOF ? 'hold [X]: [D>] $ wrist' : 'hold [X]: [D>] $ wrist / [D<] bike',
@@ -449,7 +447,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, BARE_LAMP, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 const identitySprite = name => {
@@ -591,6 +589,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const textures = createTextures({ host, layers: BANK_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const cloudBed = createCloudBed(model);
   textures.register('stone',stoneTexture);
+  textures.register('flagstone', flagstoneTexture);
   textures.register('cloudbed',cloudTexture);
   textures.register('cloudhaze',cloudHazeTexture);
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
@@ -635,6 +634,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     make('bone', (x, y) => { const v = 228 + noise(x, y, 4.4) * 18 + (soft(x, y, 20, 1.9) - 0.5) * 22; return [v, v - 2, v - 8]; });
   }
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
+  const flagstoneMaterial = keyOf('fn:flagstone:256');
   const roofMaterial = keyOf('fn:roof:256'), stoneMaterial=keyOf('fn:stone:256');
   let roofLayer = -1, stoneLayer=-1;
   projector.textures = (key) => {
@@ -897,7 +897,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const rim = (k,r=W) => [Math.sin(k*2*Math.PI/sides)*r,Math.cos(k*2*Math.PI/sides)*r];
       // 🪨 The bare roof's floor: flagstones, a Voronoi cell each, no two alike and no gap between (flagstones.mjs; 2026-12-05, @jeffrey: "can we make the floor not marble … more plain … panels … voronoi style … no gap … no regularity so its like a stone wall").
       if (disc && BARE_STAGE) {
-        for (const [a, b, c, colors] of flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT })) tri(a, b, c, colors);
+        for (const [a, b, c, colors, uv] of flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT })) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
       }
       else if (disc) {
         const rings = bowl ? [...new Set([0,...bowlRings(W),W])].sort((a,b)=>a-b) : [0,W];
@@ -1958,15 +1958,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
   const stageFlag = new StageFlag();
   const flagMast = model(({ box }) => buildFlagMast(box));
-  // 💡 The bare roof's lamp post (world.mjs BARE_LAMP): a dark iron post, an arm and a hood, and under the hood the lamp itself, pale and warm.
-  const lampPost = model(({ box }) => {
-    const h = BARE_LAMP.height;
-    box(0, .06, 0, .32, .12, .32, 0x26282c); // the foot
-    box(0, h / 2, 0, .09, h, .09, 0x2e3136); // the post
-    box(.22, h + .02, 0, .5, .06, .07, 0x2e3136); // the arm
-    box(.44, h - .04, 0, .26, .1, .26, 0x23252a); // the hood
-    box(.44, h - .13, 0, .16, .08, .16, 0xfff0c4); // the lamp
-  });
   const radioTurn = STAGE_RADIO.yaw * Math.PI / 180;
   const antenna = { x: STAGE_RADIO.x + .09, y: STAGE_RADIO.faceY + .84, z: STAGE_RADIO.z + .49 };
   const tabletopRadio = model(({ box }) => buildRadioTable(box));
@@ -4394,14 +4385,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
-    // 💡 The bare roof's lamp, in the eye's own metres for the lens (lens-host.mjs u.lamp): warm, stronger by night, and never quite steady.
-    if (lensNow && roomKey === STAGE && BARE_STAGE && !xr) {
-      const L = BARE_LAMP, dx = L.x + .44 - projector.eye.x, dy = L.height - .2 - projector.eye.y, dz = L.z - projector.eye.z;
-      const along = (axis) => dx * axis[0] + dy * axis[1] + dz * axis[2];
-      const night = 1 - sun(phase()), flicker = 1 + .05 * Math.sin(now / 90) + .03 * Math.sin(now / 37 + 1.3);
-      lensNow.lamp = [along(projector.right), along(projector.up), along(projector.forward), L.reach];
-      lensNow.lampColor = [1, .8, .55, (.35 + .95 * night) * flicker];
-    }
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
@@ -4926,10 +4909,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
     // 🪨 The bare roof (world.mjs BARE_STAGE): nothing of the stage is drawn on it, only the disc.
-    if (roomKey === STAGE && BARE_STAGE) draw(lampPost, BARE_LAMP.x, 0, BARE_LAMP.z);
-    else if (towerMat && trampoline != null) {
+    if (!(roomKey === STAGE && BARE_STAGE) && towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
-    } else if (practice && trampoline != null) {
+    } else if (!(roomKey === STAGE && BARE_STAGE) && practice && trampoline != null) {
       drawTrampoline(draw, trampoline);
       if (casting) casters.push(trampolineShadow, TRAMPOLINE.x, 0, TRAMPOLINE.z, 0, 1);
     }

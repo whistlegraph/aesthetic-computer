@@ -68,7 +68,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
 | B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to crouch. An ollie from the crouch goes higher. |
-| X | 2 | prompt | press | Tap empty-handed on foot to kick. Successive kicks alternate feet. With an item in hand, hold to drop it. On the skateboard, tap to push. |
+| X | 2 | prompt | hold | Hold to drop a carried item, including on the skateboard. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
@@ -130,7 +130,7 @@ Choosing a different row stops the current arrangement and starts the selected o
 
 ### Office patrol
 
-Walk to the southeast lip of the roof and cross the stair bridge. Follow the stairs down the outside of the building and turn through the doorway on the bottom landing. Entering starts a shared fight with three office soldiers. Teammates can join by walking in. Use your equipped gun, or get close and punch with **LT** and **RT**, **E**, or a click. Tap controller **X** for an alternating kick while empty-handed. Defeat all three to clear the office, then take the same stairs back up. After everyone leaves, entering again starts another patrol. The stairway is open in all three roof arrangements.
+Walk to the southeast lip of the roof and cross the stair bridge. Follow the stairs down the outside of the building and turn through the doorway on the bottom landing. Entering starts a shared fight with three office soldiers. Teammates can join by walking in. Use your equipped gun, or get close and punch with **LT** and **RT**, **E**, or a click. Defeat all three to clear the office, then take the same stairs back up. After everyone leaves, entering again starts another patrol. The stairway is open in all three roof arrangements.
 
 ### Sidewalk chalk
 
@@ -196,7 +196,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | Q | press | Drop the item in hand. |
-| X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. On the skateboard: push. |
+| X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
 | Alt / Option | hold with WASD | Walk upright. |
 | C or Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing with the gun put away. |
@@ -493,11 +493,11 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 Two monowheels and a four-wheel skateboard park on the west side of the practice bowl. Approach one and tap **Y**, D-pad left or keyboard **B** to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
 
-Point the left stick or **WASD** toward your destination on screen. The board carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
+On a monowheel, point the left stick or **WASD** toward your destination on screen. The monowheel carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
 
 On a monowheel, hold controller **B** or keyboard **Shift** through a curved bank to pump for speed. Sustained speed charges turbo, which carries through jumps. Slowing down on the ground clears turbo.
 
-The skateboard does not drive itself. Press controller **X** or keyboard **X** to push off with a foot. Each tap kicks. Tap fast to gain a lot of speed. There is no push in the air or up a steep bank.
+On the skateboard, hold the left stick forward or **W** to push at a steady cadence on flat ground. Center it to coast. There is no push in the air or up a steep bank.
 
 The stick tilts the board. Push it left or right to lean and carve. The board carves tighter when slow and wider when fast. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
 
@@ -505,7 +505,7 @@ Hold controller **B** or **Shift** to crouch. An ollie from the crouch goes high
 
 In the air, flick the stick out from the middle to do a trick: left for a kickflip, right for a heelflip, back for a 360 shove-it, forward for a 360 flip. Keyboard **C** also does a kickflip. Land the trick all the way round and it counts. A trick caught half way is a bail: you lose most of your speed and cannot push for a moment.
 
-On the skateboard, go off the lip of the bowl at any angle and the board locks to the bowl. It goes up, comes back down into the bowl and carries on round the rim. Press **A** or **Space** again in the air to break the lock and fly out over the edge.
+On the skateboard, go off the lip of the bowl at any angle and the board locks to the bowl. It goes up, comes back down into the bowl and carries on round the rim. In the air the camera eases toward the landing line. Manual orbit takes priority, and reduced motion keeps the camera manual. Press **A** or **Space** again in the air to break the lock and fly out over the edge.
 
 On a monowheel, ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. On a monowheel, stick input along the pipe pushes or brakes. Press **B** or **Shift** during an air to break out and carve freely.
 

@@ -11,6 +11,8 @@ export const SKATE = {
   // (2026-12-05, @jeffrey: "tap x fast to gain loads of speed": a stroke is short, a tap mid-stroke kicks again at once.)
   stroke: .26, // seconds of one push, foot down to foot back on the deck
   kickAt: .25, // where in the stroke the foot meets the ground and the board goes
+  cruiseSpeed: 7, // m/s on flat ground while holding forward
+  cruiseCadence: .56, // seconds between automatic foot pushes
   kick: 2.4, // m/s a push adds
   pushTop: 15, // a push adds nothing past this; a bank can take it further
   fade: .55, // a push past half of pushTop adds this much less, down to it at the top
@@ -42,7 +44,7 @@ export const TRICKS = {
 };
 const flicked = (fwd, right) => Math.abs(right) >= Math.abs(fwd) ? (right < 0 ? 'left' : 'right') : (fwd < 0 ? 'back' : 'fwd');
 
-// `cmd.push` (X) is a press, one command each; `cmd.flip` (C on the keys) a kickflip press; `cmd.duck` (B held) the crouch.
+// `cmd.push` is a legacy press, one command each; `cmd.flip` (C on the keys) a kickflip press; `cmd.duck` (B held) the crouch.
 export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   const old = p.monowheel, r = Math.hypot(p.x, p.z);
   const fwd = cmd.fwd || 0, right = cmd.right || 0;
@@ -59,11 +61,15 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   const cap = p.onGround ? groundSpeed + SKATE.kick + .6 : Infinity;
   let speed = Math.sign(old.speed || 0) * Math.min(Math.abs(old.speed || 0), cap);
   const way = speed < -.5 ? -1 : 1;
-  // 🦶 X: a push. A press late in a stroke is kept for the next.
+  // Keep explicit push commands from older clients compatible with held-forward strokes.
   const bail = Math.max(0, (old.bail || 0) - dt);
   const footing = p.onGround && !pipe?.air && Math.abs(grade) < .4 && !bail;
   let stroke = old.stroke || 0, queued = !!old.queued;
-  if (cmd.push) {
+  let cadence = Math.max(0, (old.cadence || 0) - dt);
+  const cruisePush = footing && !stroke && !cadence && fwd > .48 &&
+    Math.abs(grade) <= .18 && Math.abs(speed) < SKATE.cruiseSpeed && !cmd.duck;
+  if (cruisePush || cmd.push) {
+    if (footing) cadence = SKATE.cruiseCadence;
     if ((!stroke || stroke > SKATE.kickAt) && footing) stroke = 1e-3; // (past its kick, a tap starts the next stroke now)
     else if (stroke) queued = true;
   }
@@ -121,6 +127,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
       turbo: false,
       slope: p.onGround ? Math.atan(grade) : old.slope || 0,
       roll: old.roll || 0,
+      ...(cadence ? { cadence } : {}),
       ...(stroke ? { stroke } : {}),
       ...(queued ? { queued: true } : {}),
       ...(flip ? { flip, flips, flipSeq, trick } : {}),
@@ -138,6 +145,22 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
       sit: false,
     },
   };
+}
+
+// Follow the landing line independently of deck rotation during a trick.
+export function landingCameraYaw(player, yaw, dt) {
+  let { vx, vz } = player;
+  const pipe = player.monowheel?.pipe;
+  if (pipe) {
+    const r = Math.hypot(player.x, player.z);
+    if (!r) return yaw;
+    vx = (-player.x * pipe.out - player.z * pipe.along) / r;
+    vz = (-player.z * pipe.out + player.x * pipe.along) / r;
+  }
+  if (Math.hypot(vx, vz) < .8) return yaw;
+  const delta = wrap(Math.atan2(vx, vz) / rad - yaw);
+  const step = Math.min(Math.abs(delta) * (1 - Math.exp(-5 * dt)), 195 * dt);
+  return (yaw + Math.sign(delta) * step + 360) % 360;
 }
 
 // Touchdown, after the step: a flip all but round is landed (and named, for

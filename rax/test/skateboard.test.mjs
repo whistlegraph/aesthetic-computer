@@ -1,9 +1,7 @@
-// 🛹 The skateboard (skateboard.mjs): X pushes in strokes, the stick carves toward
-// a camera-relative heading, B in the air kickflips, and the bowl is pumped.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CFG, move, spawn, STAGE_HALF, slabOf } from '../world.mjs';
-import { SKATE } from '../skateboard.mjs';
+import { SKATE, landingCameraYaw } from '../skateboard.mjs';
 import { command } from '../net.mjs';
 import { trickHints } from '../trick-hud.mjs';
 import { skateParts, poseSkateboard } from '../skateboard-model.mjs';
@@ -16,11 +14,17 @@ const mount = (x = 0, z = 0, yaw = 0, fixed = [], half = 180) =>
     ['skateboard-1', x, CFG.eyeHeight, z, yaw, -1, -1]);
 const run = (p, n, cmd = {}, ...rest) => { for (let i = 0; i < n; i++) p = advance(p, typeof cmd === 'function' ? cmd(i, p) : cmd, ...rest); return p; };
 
-test('X is a push: a tap kicks at once, taps fast stack up speed, none in the air', () => {
+test('held forward pushes in strokes, release coasts, and older push commands still work', () => {
   let p = mount();
   assert.equal(p.monowheel.type, 'skateboard');
-  p = run(p, 30, { fwd: 1, yaw: 0 });
-  assert.equal(p.monowheel.speed, 0, 'the stick alone does not drive the board');
+  const still = run(p, 60, { fwd: .2 });
+  assert.equal(still.monowheel.speed, 0);
+  const cruise = run(p, 180, { fwd: 1 });
+  assert.ok(cruise.monowheel.speed >= SKATE.cruiseSpeed - .8);
+  assert.ok(cruise.monowheel.speed < SKATE.cruiseSpeed + SKATE.kick);
+  const coast = run(cruise, 120);
+  assert.ok(coast.monowheel.speed < cruise.monowheel.speed && coast.monowheel.speed > 4);
+  assert.equal(run(mount(), 60, { fwd: 1, duck: true }).monowheel.speed, 0);
   p = advance(p, { push: true, yaw: 0 });
   assert.ok(p.monowheel.stroke > 0 && p.monowheel.speed === 0, 'the foot is on its way down');
   p = run(p, Math.ceil(SKATE.kickAt * SKATE.stroke * 60) + 1, { yaw: 0 });
@@ -116,13 +120,13 @@ test('the bowl, Tony Hawk style: off the lip the board is locked, comes back in 
   for (let i = 0; i < 60; i++) p = advance(p, { yaw: 0 }, [slab], STAGE_HALF);
   assert.ok(Math.hypot(p.x, p.z) > STAGE_HALF, 'out over the edge');
 });
-test('push and flip cross the wire as presses; the hints say X, tricks and the bowl', () => {
+test('push and flip cross the wire as presses; the hints show forward, tricks and the bowl', () => {
   const c = command({ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, push: true, flip: true });
   assert.ok(c.push && c.flip);
   assert.ok(!('push' in command({ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, push: 1 })));
   const p = { ...spawn(0), alive: true, bike: true, onGround: true, monowheel: { type: 'skateboard', speed: 0 } };
-  assert.deepEqual(trickHints(p, 'pad'), ['[X] push (tap fast)']);
-  assert.deepEqual(trickHints(p, 'keys'), ['{x} push (tap fast)']);
+  assert.deepEqual(trickHints(p, 'pad'), ['[LS] forward to skate']);
+  assert.deepEqual(trickHints(p, 'keys'), ['{w} forward to skate']);
   assert.deepEqual(trickHints({ ...p, onGround: false }, 'pad'), ['flick [LS]: tricks']);
   assert.deepEqual(trickHints({ ...p, onGround: false, monowheel: { ...p.monowheel, pipe: { air: 5 } } }, 'pad'), ['locked to the bowl · [A] break free']);
 });
@@ -135,4 +139,14 @@ test('the model: built once, a deck, two trucks and four wheels posed without ne
   assert.equal(drawn.filter(([m]) => m === a.wheel).length, 4);
   // Half way through a flip the wheels are up over the deck.
   assert.ok(drawn.filter(([m]) => m === a.wheel).every(([, , y]) => y > .2));
+});
+
+test('the air camera follows the landing tangent, takes a short arc, and holds on vertical airs', () => {
+  const rider = { x: 0, z: 10, vx: 0, vz: 0, monowheel: { pipe: { out: 5, along: 0 } } };
+  assert.ok(landingCameraYaw(rider, 170, .05) > 170);
+  assert.ok(landingCameraYaw(rider, 170, .05) < 180);
+  delete rider.monowheel.pipe;
+  assert.equal(landingCameraYaw(rider, 72, .05), 72);
+  rider.vz = 5;
+  assert.ok(landingCameraYaw(rider, 355, .05) > 355);
 });

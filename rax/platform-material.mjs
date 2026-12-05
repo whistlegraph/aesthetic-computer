@@ -64,6 +64,14 @@ export function nextDeckReflection(boards, projector, stamps, now) {
   return best;
 }
 export function stoneTexture(pixels, w, h) {
+  basaltPixels(pixels, w, h, false);
+}
+export function flagstoneTexture(pixels, w, h) {
+  basaltPixels(pixels, w, h, true);
+}
+flagstoneTexture.still = true;
+
+function basaltPixels(pixels, w, h, flagstone) {
   // A repeating, honed basalt tile with fine aggregate and broken mineral seams.
   const wave = (x, y) => Math.sin(2 * Math.PI * x) * Math.cos(2 * Math.PI * y);
   const noise = (x, y) => {
@@ -84,9 +92,18 @@ export function stoneTexture(pixels, w, h) {
       const flake = grain > 0.965 ? 24 : grain < 0.085 ? -15 : 0;
       const gray = 79 + coal * 12 + grain * 14 + flake + vein * 24,
         i = 4 * (x + y * w);
-      pixels[i] = gray * 0.91;
-      pixels[i + 1] = gray * 0.98;
-      pixels[i + 2] = gray * 1.05;
+      // The bowl mesh supplies the individual stones' albedo. Modulate it with
+      // iron-dark grains, pale inclusions and the cut through the mineral bands.
+      if (flagstone) {
+        const value = 212 + (gray - 87) * 1.15;
+        pixels[i] = value + coal * 3;
+        pixels[i + 1] = value;
+        pixels[i + 2] = value - coal * 4;
+      } else {
+        pixels[i] = gray * 0.91;
+        pixels[i + 1] = gray * 0.98;
+        pixels[i + 2] = gray * 1.05;
+      }
       pixels[i + 3] = 255;
     }
 }

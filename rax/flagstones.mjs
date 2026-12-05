@@ -95,23 +95,41 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone = 0
     // Corners in the order the floor turns (as view.mjs's rings were): by angle about the stone's middle.
     poly.sort((p, q) => Math.atan2(p[0] - cu, p[1] - cv) - Math.atan2(q[0] - cu, q[1] - cv));
     const f = .84 + .26 * hash(seed.i, seed.k, 3), warm = .97 + .06 * hash(seed.i, seed.k, 4);
-    const base = shade(stone, f), middle = shade(base, 1.07), edge = shade(base, .78);
+    const base = shade(stone, f), middle = shade(base, 1.025), edge = shade(base, .72);
     const tinted = (c) => { const r = Math.min(255, Math.round(((c >> 16) & 255) * warm)); return (r << 16) | (c & 0xffff); };
-    const mid = tinted(middle), rimInk = tinted(edge), half_ = tinted(shade(base, .93));
+    const mid = tinted(middle), rimInk = tinted(edge), face = tinted(base);
     const onBank = rOf(Math.hypot(cu, cv)) > court - size;
+    const angle = 2 * Math.PI * hash(seed.i, seed.k, 5);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const offsets = [hash(seed.i, seed.k, 6), hash(seed.i, seed.k, 7)];
+    const emit = (a, b, c, colors) => {
+      const uv = [a, b, c].map(([u, v]) => [
+        offsets[0] + (cos * (u - cu) - sin * (v - cv)) / 1.7,
+        offsets[1] + (sin * (u - cu) + cos * (v - cv)) / 1.7,
+      ]);
+      triangles.push([place(...a), place(...b), place(...c), colors, uv]);
+    };
     for (let j = 0; j < poly.length; j++) {
       const p = poly[j], q = poly[(j + 1) % poly.length];
-      if (!onBank) {
-        triangles.push([place(cu, cv), place(p[0], p[1]), place(q[0], q[1]), [mid, rimInk, rimInk]]);
-        continue;
+      // A narrow worn arris separates flush stones. The broad face stays level.
+      const center = [cu, cv];
+      const inset = ([u, v]) => [u + (cu - u) * .045, v + (cv - v) * .045];
+      const ip = inset(p), iq = inset(q);
+      if (onBank) {
+        // Split the edge on curved sections so adjacent stones meet on the bank.
+        const edgeMid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        const innerMid = inset(edgeMid);
+        emit(center, ip, innerMid, [mid, face, face]);
+        emit(center, innerMid, iq, [mid, face, face]);
+        emit(ip, p, edgeMid, [face, rimInk, rimInk]);
+        emit(ip, edgeMid, innerMid, [face, rimInk, face]);
+        emit(innerMid, edgeMid, q, [face, rimInk, rimInk]);
+        emit(innerMid, q, iq, [face, rimInk, face]);
+      } else {
+        emit(center, ip, iq, [mid, face, face]);
+        emit(ip, p, q, [face, rimInk, rimInk]);
+        emit(ip, q, iq, [face, rimInk, face]);
       }
-      // On the bank, each fan triangle in four, so the stone bends with the bowl.
-      const c = [cu, cv], cp = [(cu + p[0]) / 2, (cv + p[1]) / 2], cq = [(cu + q[0]) / 2, (cv + q[1]) / 2], pq = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-      const P = (a) => place(a[0], a[1]);
-      triangles.push([P(c), P(cp), P(cq), [mid, half_, half_]]);
-      triangles.push([P(cp), P(p), P(pq), [half_, rimInk, rimInk]]);
-      triangles.push([P(cp), P(pq), P(cq), [half_, rimInk, half_]]);
-      triangles.push([P(cq), P(pq), P(q), [half_, rimInk, rimInk]]);
     }
   }
   return triangles;
