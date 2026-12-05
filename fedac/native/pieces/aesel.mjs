@@ -18,6 +18,7 @@ import {
   Bridge, DEFAULT_MODEL, blankPiece, compact, creatureLook, creatureSeed, dollars, instructionsFor,
   keyColor, markdown, petName, pieceFactory, pipedCommand, randomSlug, toolLabel, turnUsageText, uuid, wrapRows,
 } from "../lib/aesel-bridge.mjs";
+import { draftInstructions, draftPath, drawDraft, kinds as raxKinds, objectSource, parseDraft, starter } from "../lib/rax-assets.mjs";
 import { AC_MODELS, AcBridge, DEFAULT_AC_MODEL, acModelLabel, resolveAcModel, streamFile } from "../lib/aesel-ac.mjs";
 
 // The terminal Aesel's palette (aesel/src/render.mjs, after the AC prompt's
@@ -77,7 +78,7 @@ const SHIFT_MAP = {
 // The one-row guy from aesel/src/mascot.mjs.
 const GUY_DANCE = ["//(o.o)>", "//(o.o)>", "\\\\(o.o)>", "//(^.^)>", "//(o.o)>", "//(-.-)>"];
 
-const HELP = "/ask [on|off] · /provider ac|claude · /model [name] · /new · /clear · /latest · /run · /preview · /piece [name] · /versions · /rollback vN · /retry · /whoami · /energy · /quit   ctrl-c interrupts a running turn · pgup/pgdn scroll · ↑↓ history";
+const HELP = "/rax [gun|enemy|export] · /braincells · /ask [on|off] · /provider ac|claude · /model [name] · /new · /clear · /latest · /run · /preview · /piece [name] · /versions · /rollback vN · /retry · /whoami · /energy · /quit   ctrl-c interrupts a running turn · pgup/pgdn scroll · ↑↓ history";
 
 // Session state lives on globalThis so it survives a jump to the prompt or
 // to the piece being written; the module itself is re-evaluated on return.
@@ -127,7 +128,7 @@ function blankSession() {
     lastTurn: "",    // how the last turn ended, for the page colour
     autoAllow: false,
     turn: null,      // {startedAt, lastEventAt, tools, feed, tokens, usd}
-    spend: { tokens: 0, usd: 0, turns: 0 },
+    spend: { tokens: 0, usd: 0, turns: 0, braincells: 0 },
     versions: [],
     pieceDirty: false,
     preview: true,   // the piece, live, in the transcript's top-left corner
@@ -254,7 +255,7 @@ function perfFrame(paintMs, previewMs) {
 function writeState(system) {
   const last = S.entries[S.entries.length - 1];
   const t = S.turn;
-  const sig = [S.status, S.entries.length, last && last.text.length, S.slug, S.model, S.approvals.length, t && t.tools.size, t && t.feed.length, S.lastTurn].join("|");
+  const sig = [S.status, S.entries.length, last && last.text.length, S.slug, S.model, S.approvals.length, S.spend.braincells, t && t.tools.size, t && t.feed.length, S.lastTurn].join("|");
   if (sig === stateSig) return;
   stateSig = sig;
   const state = {
@@ -307,10 +308,16 @@ function spawnBridge(system, screen, resume = "") {
       transport: acTransport(),
       token: S.token,
       model: S.model,
-      instructions: instructionsFor({ handle: S.handle, slug: S.slug, file: S.file, screen, writeTool: true }),
+      instructions: S.raxKind ? draftInstructions(S.raxKind) : instructionsFor({ handle: S.handle, slug: S.slug, file: S.file, screen, writeTool: true }),
       file: S.file,
       readPiece: () => LIVE.system.readFile(S.file) || "",
-      writePiece: (source) => LIVE.system.writeFile(S.file, source) === true,
+      writePiece: (source) => {
+        if (S.raxKind) {
+          try { source = JSON.stringify(parseDraft(source)) + "\n"; }
+          catch (error) { note(error.message, "error"); return false; }
+        }
+        return LIVE.system.writeFile(S.file, source) === true;
+      },
     });
     S.bridge.launch();
     S.bridge.handshake();
@@ -400,6 +407,9 @@ function absorb(event) {
     case "tool":
       closeAgent();
       tool(event);
+      return;
+    case "braincells":
+      S.spend.braincells = (S.spend.braincells || 0) + event.charged;
       return;
     case "usage":
       if (S.turn) { S.turn.tokens += event.tokens; S.turn.usd += event.usd; }
@@ -510,10 +520,51 @@ function command(line, system, screen) {
     case "help":
       note(HELP);
       return;
+    case "rax": {
+      if (busy() || S.queued.length) { note("Finish the current turn before opening Rax."); return; }
+      const [kind, ...description] = rest;
+      if (!kind || kind === "room" || kind === "view") {
+        system.writeFile("/tmp/rax-view", "room", false);
+        system.jump("rax"); return;
+      }
+      if (kind === "export") {
+        if (!S.raxKind) { note("Open /rax gun or /rax enemy first."); return; }
+        const path = draftPath(S.raxKind).replace(/\.json$/, ".lisp");
+        try {
+          const source = objectSource(parseDraft(system.readFile(S.file)));
+          if (!system.writeFile(path, source)) throw Error("Could not write " + path);
+          note("Exported Rax object source to " + path);
+        } catch (error) { note(error.message, "error"); }
+        return;
+      }
+      if (!raxKinds.includes(kind)) { note("Use /rax, /rax gun, /rax enemy or /rax export."); return; }
+      const file = draftPath(kind);
+      let source = system.readFile(file);
+      if (!source) {
+        source = JSON.stringify(starter(kind)) + "\n";
+        if (!system.writeFile(file, source)) { note("Could not save " + file, "error"); return; }
+      }
+      try { parseDraft(source); } catch (e) { note(file + " · " + e.message, "error"); return; }
+      S.raxKind = kind;
+      S.slug = "rax-" + kind;
+      S.file = file;
+      S.pieceDirty = false;
+      S.versions = [{source, note:"opened"}];
+      if (S.backend !== "ac") { S.backend = "ac"; S.model = DEFAULT_AC_MODEL; }
+      P = null;
+      spawnBridge(system, screen);
+      note("Editing " + file + " · describe a change · tab to inspect");
+      if (description.length) { setInput(description.join(" ")); submit(system, screen); }
+      return;
+    }
+    case "braincells":
+      note((S.spend.braincells || 0) + " braincells charged in this session");
+      return;
     case "backend":
     case "provider":
     case "engine": {
       const target = arg === "aesthetic" || arg === "hosted" || arg === "free" ? "ac" : arg;
+      if (S.raxKind && target === "claude") { note("Rax uses Aesthetic inference. Use /piece to switch workspaces."); return; }
       if (target !== "ac" && target !== "claude") { note(`engine ${S.backend === "ac" ? "aesthetic" : "claude"} · /backend ac|claude`); return; }
       if (target === S.backend) { note(`already on ${target}`); return; }
       S.backend = target;
@@ -544,6 +595,8 @@ function command(line, system, screen) {
     case "piece":
       if (!arg) { note(`Working on ${S.file}`); return; }
       if (!/^[a-z0-9-]+$/.test(arg)) { note("usage: /piece <name> · lowercase letters, digits, dashes", "error"); return; }
+      S.raxKind = null;
+      P = null;
       S.slug = arg;
       S.file = `${PIECES}/${arg}.mjs`;
       S.pieceDirty = false;
@@ -622,7 +675,8 @@ function clock(ms) {
 function runPiece(system) {
   if (!system.readFile(S.file)) { note("nothing to run yet", "error"); return; }
   S.pieceDirty = false;
-  system.jump(S.slug);
+  if (S.raxKind) system.writeFile("/tmp/rax-view", S.raxKind, false);
+  system.jump(S.raxKind ? "rax" : S.slug);
 }
 
 function submit(system, screen) {
@@ -1067,7 +1121,7 @@ function paintSession(api) {
   ink(...C.stroke);
   box(margin, ruleY, W - 2 * margin, stroke);
   const account = S.handle ? `@${S.handle}` : "";
-  const spend = S.spend.tokens ? `${compact(S.spend.tokens)} tok${S.spend.usd > 0 ? ` · ${dollars(S.spend.usd)}` : ""}` : "";
+  const spend = S.spend.braincells ? S.spend.braincells + " braincells" : S.spend.tokens ? `${compact(S.spend.tokens)} tok${S.spend.usd > 0 ? ` · ${dollars(S.spend.usd)}` : ""}` : "";
   const flashing = S.flash && S.flash.until > now ? S.flash.text : "";
   const guy = GUY_DANCE[Math.floor(now / 320) % GUY_DANCE.length];
   const statusCols = Math.floor((W - 2 * margin) / cw);
@@ -1210,6 +1264,7 @@ function paintSession(api) {
 // keyboard back and tab still runs the piece full-screen. Returns true when
 // the event was the preview's.
 function playPreview(api, e) {
+  if (S.raxKind) return false;
   const r = P.rect;
   const pointer = e.is("touch") || e.is("draw") || e.is("lift") || e.is("move");
   if (pointer && r) {
@@ -1263,19 +1318,28 @@ function drawPreview(api, x0, y0, m) {
       P.count = 0;
       page(P.buf).wipe(0, 0, 0);
       page();
-      const made = pieceFactory(source);
-      if (made.error) P.error = made.error;
-      else {
-        P.api = previewApi(api, w, h);
+      if (S.raxKind) {
         try {
-          P.piece = made.make();
+          const draft = parseDraft(source);
           page(P.buf);
-          if (P.piece.boot) P.piece.boot({ ...P.api, params: [] });
-        } catch (err) {
-          P.piece = null;
-          P.error = String(err && err.message || err);
-        } finally {
-          page();
+          drawDraft(api, draft, w, h);
+        } catch (err) { P.error = String(err.message || err); }
+        finally { page(); }
+      } else {
+        const made = pieceFactory(source);
+        if (made.error) P.error = made.error;
+        else {
+          P.api = previewApi(api, w, h);
+          try {
+            P.piece = made.make();
+            page(P.buf);
+            if (P.piece.boot) P.piece.boot({ ...P.api, params: [] });
+          } catch (err) {
+            P.piece = null;
+            P.error = String(err && err.message || err);
+          } finally {
+            page();
+          }
         }
       }
     }

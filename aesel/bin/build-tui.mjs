@@ -17,6 +17,19 @@ function loadEsbuild(){
   }
   throw new Error('esbuild not found: run npm ci in aesel/web');
 }
+// Ship the same native pieces the OS image builds. Each piece carries its
+// imports so a new shell can run on an older image without replacing /lib.
+export async function buildNativePieces(outdir) {
+  const pieces = resolve(root, '../fedac/native/pieces');
+  const {outputFiles} = await loadEsbuild().build({
+    entryPoints: ['aesel', 'rax'].map(name => resolve(pieces, name + '.mjs')),
+    outdir, outExtension: {'.js': '.mjs'}, bundle: true, write: false,
+    format: 'esm', platform: 'neutral', target: 'es2020',
+  });
+  for (const file of outputFiles) {
+    await writeFile(file.path, '// aesel-native sha256 ' + digest(file.contents) + '\n' + file.text);
+  }
+}
 export async function buildTui(){
   const {build}=loadEsbuild();
   // These objects are also used by the host and integration fixtures. Preserve

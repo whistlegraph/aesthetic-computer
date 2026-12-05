@@ -1,7 +1,7 @@
-{ config, pkgs, lib, gitHash ? "unknown", version ? "dev", nativeSrc, kidlispSrc ? null, ... }:
+{ config, pkgs, lib, gitHash ? "unknown", version ? "dev", nativeSrc, kidlispSrc ? null, raxSrc, ... }:
 
 let
-  ac-native = pkgs.callPackage ../packages/ac-native { inherit gitHash version nativeSrc kidlispSrc; };
+  ac-native = pkgs.callPackage ../packages/ac-native { inherit gitHash version nativeSrc kidlispSrc raxSrc; };
   write-breadcrumb = pkgs.writeShellScript "ac-native-write-breadcrumb" ''
     set -u
 

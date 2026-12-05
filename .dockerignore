@@ -21,6 +21,10 @@
 
 *
 !fedac/native
+# Sources linked by the native Rax viewer.
+!rax/flagstones.mjs
+!rax/skate-bowl.mjs
+!rax/symbols.mjs
 !system/public/aesthetic.computer/lib
 !system/public/aesthetic.computer/dep
 !system/public/aesthetic.computer/disks

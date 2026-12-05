@@ -272,3 +272,15 @@ test("the response file is read past the runtime's 64 KB readFile tail", () => {
   u.read(); next = enc("x\n");
   assert.equal(u.read(), "x\n");
 });
+
+test("hosted braincell charges are delivered once across repeated stream polls", () => {
+  const { bridge, transport } = make();
+  bridge.launch();
+  bridge.handshake();
+  bridge.take();
+  bridge.say("edit the draft");
+  transport.text = sse([{ type: "braincells", charged: 0 }, { type: "braincells", charged: 14 }, { type: "braincells", charged: -1 }]);
+  bridge.tick();
+  bridge.tick();
+  assert.deepEqual(bridge.take().filter(e => e.type === "braincells").map(e => e.charged), [0, 14]);
+});

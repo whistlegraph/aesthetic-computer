@@ -27,7 +27,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -176,7 +175,7 @@ export async function applyUpdate({ fetch = globalThis.fetch, site = SITE, manif
     throw new Error(`checksum mismatch — refusing to install (expected ${release.sha256.slice(0, 12)}…, got ${got.slice(0, 12)}…)`);
   }
 
-  const work = mkdtempSync(join(tmpdir(), "aesel-update-"));
+  const work = mkdtempSync(join(dirname(target), ".aesel-update-"));
   try {
     const archive = join(work, "aesel.tar.gz");
     writeFileSync(archive, bytes);

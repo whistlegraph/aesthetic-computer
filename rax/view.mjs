@@ -67,7 +67,7 @@ import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
 import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry } from './object-language.mjs';
 import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
-import { mapIconSquares, symbolSquares } from './symbols.mjs';
+import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
 import { flagSquares, FLAG_W } from './flags.mjs';
 import { ywftLine, HEIGHT as YWFT_H } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
@@ -2177,7 +2177,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lastDrillResult = null, drillResultAt = -Infinity;
   let headlineKey = null, headlineAt = 0;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
-  const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
   let panelTop = null;
   let objectHintSpans = null; // What the highlighted object offers, drawn at the object.
   let previousRegions = [], screenFrame = null, frameLayoutKey = '', handleRect = null;

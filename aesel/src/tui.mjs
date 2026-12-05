@@ -3064,6 +3064,13 @@ async function submitInput(submittedText, submittedMessages = null) {
       }
       return redraw();
     }
+    if (command === "/rax") {
+      try {
+        const { openNative } = await import("./ac-os.mjs");
+        openNative(rest.trim() || "room");
+      } catch (error) { addEntry("error", error.message); }
+      return redraw();
+    }
     if (command === "/home") return requestDesktop("home");
     if ((command === "/restart" || command === "/reify") && ["watch", "watch off"].includes(rest.trim())) {
       setReifyWatch(rest.trim() === "watch" && !reifyWatching());
@@ -4018,6 +4025,12 @@ async function autoUpdate(update, { asked = false } = {}) {
 // Poll the path, since the installer replaces its parent directory by rename.
 watchFile(new URL("../package.json", import.meta.url), { persistent: false, interval: 1500 }, noticeInstalledVersion);
 noticeInstalledVersion();
+// A release reifies here after an upgrade. Refresh the native pieces on the
+// boot drive without taking the display away from a running session.
+if (process.platform === "linux" && installed() && existsSync("/ac-native")) {
+  void import("./ac-os.mjs").then(({ syncNativePieces }) => syncNativePieces())
+    .catch(error => { addEntry("error", error.message); redraw(); });
+}
 // The feed check also covers a release that has yet to reach this machine.
 void lookForUpdate(installed());
 setInterval(() => void lookForUpdate(installed()), installed() ? 30 * 60 * 1000 : 60 * 1000).unref();

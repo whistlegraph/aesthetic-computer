@@ -25,6 +25,10 @@ if(['--help','-h','help'].includes(args[0])){
   process.stdout.write(readFileSync(join(root,'terminal-help.txt'),'utf8'));
 }else if(['--version','-V','version'].includes(args[0])){
   out(`aesel ${version}`);
+}else if(args[0]==='--ac-os'){
+  if(args.length>2)fail('use --ac-os [aesel|room|gun|enemy]');
+  const {openNative}=await import('./ac-os.mjs');
+  try{openNative(args[1]);}catch(error){fail(error.message);}
 }else if(args[0]==='doctor'){
   if(args.length!==1)fail('doctor takes no arguments');
   const available=command=>(process.env.PATH||'').split(delimiter).some(dir=>{

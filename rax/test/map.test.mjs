@@ -192,13 +192,15 @@ test('the stage is on the map: every box a body or a head is stopped by there, u
   assert.deepEqual(worldMap({ geography, tower }).stage, { ...stage, wave: 0, left: 0, bodies: [], heads: [] });
 });
 
-test('the default plain roof maps the tower and street with its hangar sealed', () => {
+test('the bare Origin map exposes the disc, tower and street; the furnished stage includes its fixtures', () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT; delete env.RAX_FULL_ROOF;
-  const out = execFileSync(process.execPath, ['--input-type=module', '-e',
-    `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`], { env, encoding: 'utf8' });
-  const roles = JSON.parse(out);
-  const fixtures = ['flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'gearTable', 'schemeSwitch', 'trampolineStep', 'trampolinePost'];
+  const stageRoles = (full) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+    `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`],
+    { env: { ...env, RAX_FULL_STAGE: full ? '1' : '0' }, encoding: 'utf8' }));
+  assert.deepEqual(stageRoles(false), ['roof', 'tower', 'street']);
+  const roles = stageRoles(true);
+  const fixtures = ['office', 'cleanPad', 'flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'gearTable', 'schemeSwitch', 'trampolineStep', 'trampolinePost'];
   for (const feature of fixtures) assert.ok(roles.includes(feature), feature);
   assert.equal(roles.filter(role => role === 'trampolineStep').length, 10);
   assert.equal(roles.filter(role => role === 'trampolinePost').length, 4);

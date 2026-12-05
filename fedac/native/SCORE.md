@@ -222,6 +222,23 @@ keeps the piece its `/mnt/config.json` names — switch one over ssh with
 `sed -i 's/"piece":"[a-z-]*"/"piece":"aesel"/' /mnt/config.json`, or type
 `aesel` at the prompt.
 
+In native Aesel, `/rax` opens a top-down spectator socket to Origin. Seats show handles and
+spectator drones show their broadcast names. The floor uses the game’s
+flagstone mesh and the live stage footprint. The upper-left coordinates follow
+the selected actor in world metres. Tab selects another actor. Arrow keys pan,
+`+` and `-` zoom, and Escape returns to Aesel. Use `/rax gun` or
+`/rax enemy` to open the corresponding model on the boot drive. Describe an
+edit using Aesthetic inference, inspect the preview with Tab, and return with
+Escape. `/braincells` shows the relay charges recorded this session. Drafts
+at `/mnt/rax-gun.json` and `/mnt/rax-enemy.json` use Rax box geometry.
+`/rax export` writes the active draft as Rax KidLisp object source beside
+its JSON. The multiplayer room is read-only in this viewer.
+
+On AC OS the terminal shell also accepts `/rax [room|gun|enemy]`, or
+`a --ac-os [aesel|room|gun|enemy]` from a command line. Its release tarball
+includes both native pieces. Opening one of these commands applies the
+installed release to the boot drive and hands the display to AC OS.
+
 How it is built:
 
 - **Bridge**: `/bin/claude --print --input-format stream-json --output-format

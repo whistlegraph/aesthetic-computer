@@ -264,7 +264,7 @@ export class AcBridge {
       max_tokens: MAX_TOKENS,
     };
     this.round = { offset: 0, text: "", blocks: [], partials: new Map(), stop: "end_turn", failed: false, usage: {} };
-    const ok = this.transport.start(JSON.stringify(body), { Authorization: `Bearer ${this.token}` });
+    const ok = this.transport.start(JSON.stringify(body), { Authorization: `Bearer ${this.token}`, "x-ac-client": "ac-native-aesel" });
     if (!ok) this.#fail("another request is already in flight on this device; try again in a moment");
   }
 
@@ -272,7 +272,9 @@ export class AcBridge {
     // Counts arrive on message_start and grow on message_delta; the last word wins.
     const counts = event.usage || event.message?.usage;
     if (counts) Object.assign(round.usage, counts);
-    if (event.type === "content_block_start") {
+    if (event.type === "braincells" && Number.isFinite(event.charged) && event.charged >= 0) {
+      this.#emit({ type: "braincells", charged: event.charged });
+    } else if (event.type === "content_block_start") {
       const block = event.content_block;
       if (block?.type === "tool_use") round.partials.set(event.index, { id: block.id, name: block.name, json: "" });
     } else if (event.type === "content_block_delta") {

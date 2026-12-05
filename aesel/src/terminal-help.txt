@@ -6,6 +6,7 @@ Usage: a [directory] [--runtime mjs|lisp|p5|l5]
                       [--pro] [--private]
        aesthetic [directory]
        (ac and easel are the same command as a)
+       a --ac-os [aesel|room|gun|enemy]
        aesthetic doctor
        aesthetic login | logout | whoami
        aesthetic publish <file> [slug]

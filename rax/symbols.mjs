@@ -6,6 +6,7 @@
 //   #  the symbol's own colour, handed in where it is drawn
 //   o  white     k  dark     r  red     b  blue     y  yellow     g  grey
 // Add one by drawing it here. Nothing else needs to know its name.
+export const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
 export const SYMBOL_INKS = { o: 0xffffff, k: 0x10131c, r: 0xff5a5f, b: 0x3b6cff, y: 0xffe066, g: 0x8b90a0, w: 0x966034, p: 0xff78c8, c: 0x41f8f9, t: 0x287592, a: 0xf2a34c, m: 0xc34e77, n: 0x343451, l: 0xafeee4 }; // (w: a shotgun's wood; p: an SMG's stripe)
 export const SYMBOLS = {
   // a gun, from its side: to be taken up

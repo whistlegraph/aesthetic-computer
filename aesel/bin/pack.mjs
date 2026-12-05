@@ -15,10 +15,11 @@
 // that is the file an older updater checks for before it will install.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {buildTui} from './build-tui.mjs';
+import { tmpdir } from 'node:os';
+import {buildNativePieces, buildTui} from './build-tui.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const aesel = join(HERE, "..");
@@ -59,14 +60,22 @@ try {
   extraFlags = ["--no-mac-metadata", "--no-xattrs"];
 } catch {}
 
-execFileSync("tar", [
+const stage = mkdtempSync(join(tmpdir(), "aesel-pack-"));
+try {
+  const native = join(stage, "ac-os");
+  mkdirSync(native);
+  await buildNativePieces(native);
+  execFileSync("tar", [
   ...extraFlags,
   "-czf", OUT,
   "-C", aesel,
   ...INCLUDE,
-], { stdio: "inherit" });
-
-rmSync(STAMP, { force: true });
+  "-C", stage, "ac-os",
+  ], { stdio: "inherit" });
+} finally {
+  rmSync(stage, { recursive: true, force: true });
+  rmSync(STAMP, { force: true });
+}
 
 const bytes = readFileSync(OUT);
 const sha256 = createHash("sha256").update(bytes).digest("hex");

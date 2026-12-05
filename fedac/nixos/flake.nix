@@ -32,7 +32,13 @@
         if nativeSrcPath != "" && builtins.pathExists (acWebPath + "/lib/kidlisp.mjs") then
           builtins.path { path = acWebPath; name = "ac-web-source"; }
         else null;
-      specialArgs = { inherit self gitHash version nativeSrc kidlispSrc; };
+      raxSrc = builtins.path {
+        path = nativeSrcPath + "/../../rax";
+        name = "ac-native-rax-assets";
+        filter = path: type: type == "directory" ||
+          builtins.elem (builtins.baseNameOf path) [ "flagstones.mjs" "skate-bowl.mjs" "symbols.mjs" ];
+      };
+      specialArgs = { inherit self gitHash version nativeSrc kidlispSrc raxSrc; };
       runtimeModules = [ ./configuration.nix ];
       imageModules = runtimeModules ++ [ ./modules/image.nix ];
       evalConfig = import "${nixpkgs}/nixos/lib/eval-config.nix";
@@ -52,7 +58,7 @@
       # The ac-native binary as a standalone package
       packages.${system} = {
         ac-native = pkgs.callPackage ./packages/ac-native {
-          inherit gitHash version nativeSrc kidlispSrc;
+          inherit gitHash version nativeSrc kidlispSrc raxSrc;
         };
 
         # Bootable raw disk image with BIOS + UEFI bootloader install.

@@ -2,6 +2,7 @@
 , libdrm, alsa-lib, flite, openssl, curl
 , ffmpeg, esbuild
 , nativeSrc
+, raxSrc
 , kidlispSrc ? null
 , gitHash ? "unknown", version ? "dev"
 }:
@@ -74,6 +75,16 @@ stdenv.mkDerivation {
     # All pieces
     cp pieces/*.mjs $out/share/ac-native/pieces/ 2>/dev/null || true
     cp pieces/*.lisp $out/share/ac-native/pieces/ 2>/dev/null || true
+
+    # /pieces is installed on its own on NixOS. Carry each native entry's
+    # imports with it, resolving Rax's shared files from the same checkout.
+    for name in flagstones skate-bowl symbols; do
+      cp --remove-destination "${raxSrc}/$name.mjs" "lib/rax-$name.mjs"
+    done
+    for piece in aesel rax; do
+      esbuild "pieces/$piece.mjs" --bundle --format=esm --platform=neutral --target=es2020 \
+        --outfile="$out/share/ac-native/pieces/$piece.mjs"
+    done
 
     # KidLisp bundle — ac-native loads /jslib/kidlisp-bundle.js at init.
     # kidlispSrc is the aesthetic.computer web tree; entry point is lib/kidlisp.mjs.
