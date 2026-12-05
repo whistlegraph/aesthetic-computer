@@ -64,7 +64,7 @@ export class Rounds {
   fire(p, now = performance.now(), muzzle = null, cooldown = COOLDOWN_MS, heads = [], lock = null, sight = null) {
     if (now < this.readyAt || !p) return false;
     this.readyAt = now + cooldown;
-    const h = muzzleAt(p, muzzle);
+    const h = muzzleAt(p, muzzle, sight);
     const f = sightDirection(sight, h) || shotDirection(p, direction(p.yaw, p.pitch), h, heads, lock);
     this.mine.push({ id: `mine-${++this.count}`, ...h, vx: f.x * ROUND_SPEED, vy: f.y * ROUND_SPEED, vz: f.z * ROUND_SPEED,
       bornAt: now, bounces: 0, flown: true });

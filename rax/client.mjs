@@ -776,7 +776,7 @@ function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
   const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage);
   if (Math.hypot(player.x-screen.x,player.z-screen.z) > screen.reach + .6) return null;
   const row = schemeScreenRow(screen,eye,ray);
-  if (!row) return null;
+  if (!row || (BARE_STAGE && (stage !== 'drone-training' || !['practice','drone-training'].includes(row.mode)))) return null;
   const turn = tapAngles(player,row.at,0,0), aim = direction(turn.yaw,turn.pitch);
   if (!reachesSchemeSwitch(player,aim,stage)) return null;
   const distance=Math.hypot(row.at.x-player.x,row.at.y-player.y,row.at.z-player.z);
@@ -914,6 +914,7 @@ function padHold(label, state, held, ms) {
 }
 let useQueued = false,
   dropQueued = false,
+  throwQueued = false, dropConsumed = false, keyDrop = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
 let posturePressQueued = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
@@ -3066,7 +3067,7 @@ function connect(adopt = null) {
       }
     } else if (replayLog.length) replayLog = [];
     if (Array.isArray(data.stains)) stains = data.stains;
-    creatures.receive(data.heads, data.tick, simAt);
+    creatures.receive(data.practiceDrone ? [data.practiceDrone] : data.heads, data.tick, simAt);
     playback.receive(data.tick, simAt);
     bodies.receive(data.moves, data.players, simAt);
     if (notice === 'CONNECTING') notice = '';
@@ -4470,7 +4471,7 @@ document.addEventListener('keydown', (e) => {
     else if (officeFists()) punchQueued |= 2;
     else { if (holding()) firingKeys.add(e.code); useQueued = true; }
   }
-  if (seat >= 0 && e.code === 'KeyQ' && !e.repeat) dropQueued = true;
+  if (seat >= 0 && e.code === 'KeyQ' && !e.repeat && !typing()) keyDrop = true;
   // 🛵 B: on or off your cabin bike (bike.mjs). Space lifts it, shift lets it sink.
   if (seat >= 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) bikeQueued = true;
   // Locked on (F, as the pad's RB: 2026-11-08), [ and ] change it like the
@@ -4536,6 +4537,13 @@ document.addEventListener('keyup', (e) => {
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
   if (e.code === 'KeyR' && wristEntry) finishWristHold(performance.now());
+  if (e.code === 'KeyQ' && keyDrop) {
+    if (!dropConsumed && !typing()) {
+      dropQueued = true;
+      if (firingKeys.size || mouseFiring || rtState.down) throwQueued = true;
+    }
+    keyDrop = false;
+  }
   keys.delete(e.code);
   firingKeys.delete(e.code);
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
@@ -4870,7 +4878,7 @@ addEventListener('mouseup', (e) => {
   if (mouseFiring && canMarkBowl()) chalkEdges.push(null);
   mouseFiring = false;
 });
-addEventListener('blur', () => { wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
+addEventListener('blur', () => { keyDrop = false; wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
 let phonesEars = null, wristBlare = null;
 let heardShotAt = -Infinity, heardRun = 0, heardShots = []; // 🔊 (own shots already heard here, waiting for the room's word of them)
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
@@ -5320,6 +5328,7 @@ function replaySounds(again) {
     else if (e.type === 'shot') sfx.shot(e.arp, !!e.scatter, view.wristSpeaker(), null, !!e.beam);
     else if (e.type === 'nade') sfx.nade(e.effect, view.wristSpeaker());
     else if (e.type === 'balloonpop') sfx.balloonPop(view.wristSpeaker());
+    else if (e.type === 'practiceHit') sfx.hit(false);
     else if (e.type === 'hit') sfx.hit(e.seat === seat);
     else if (e.type === 'frag') {
       if (e.cloudFall) sfx.cloudFall(view.wristSpeaker());
@@ -5345,7 +5354,7 @@ function dealtBy(e, me) {
   if (e.type === 'hit') return e.seat === me ? null : { dmg: e.dmg ?? 34 };
   if (e.type === 'dealt' || e.type === 'bosshit' || e.type === 'soldierHit') return { dmg: e.dmg ?? 34 };
   if (e.type === 'damage') return { dmg: e.amount };
-  if (e.type === 'soldierDown' || e.type === 'headpop' || e.type === 'bossdown' || e.type === 'downed') return { kill: true };
+  if (e.type === 'practiceDown' || e.type === 'soldierDown' || e.type === 'headpop' || e.type === 'bossdown' || e.type === 'downed') return { kill: true };
   if (e.type === 'gib' || e.type === 'frag') return e.seat === me && !e.zombie ? null : { kill: true };
   return null;
 }
@@ -5384,7 +5393,7 @@ function beginBuild() {
 let deathCount = null;
 function holdOn(label, since, ms, now = performance.now()) {
   const progress = Math.min(1, (now - since) / ms);
-  if (now - since < 110) return false; // (a tap is not a hold: nothing shows or sounds for it)
+  if (now - since < 110 && !label.startsWith('drop ')) return false; // (a tap is not a hold: nothing shows or sounds for it)
   holdMeter = { label, progress };
   const step = Math.floor(progress * 5);
   if (step !== holdStep) { holdStep = step; if (step < 5) sfx.ringMove(step * 2); else sfx.ringPick(4); }
@@ -6234,9 +6243,23 @@ function step(now, xr) {
   }
   // ❎ X with a thing in hand: held for HOLD_MS.drop, with the meter, it drops it; tapped it does nothing (2026-11-29: a tap dropped the gun, and X is reload under every thumb that has played a shooter). A pad with no sticks has no X to hold (its X is its other half, and is X only as it is let go: controller.mjs), so there the tap still drops.
   {
-    const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && (holding() || wearing());
-    const dropGesture = padHold('drop', holds.drop, gamepad.paintHeld && mine && controller.layout === 'standard', HOLD_MS.drop);
-    if (dropGesture.fired) dropQueued = true;
+    const gear = snapshot?.items || [];
+    const carried = seat < 0 ? null : gear.find(it => it.holder === seat) ||
+      gear.find(it => it.wearer === seat && it.kind === 'wings') || gear.find(it => it.wearer === seat);
+    const mine = !!carried && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
+    const dropHeld = keyDrop || (controller.layout === 'standard' && gamepad.paintHeld);
+    if (!dropHeld) dropConsumed = false;
+    const definition = mine && dropHeld && objects.find(o => o.id === carried.id);
+    const name = definition?.geometry?.name || definition?.name || (carried?.kind === 'shoot'
+      ? carried.rail ? 'Railgun' : carried.scatter ? 'Shotgun' : carried.auto ? 'SMG' : 'Pistol'
+      : carried?.kind === 'phones' ? 'Headphones' : carried?.kind || '');
+    const dropGesture = padHold('drop ' + name, holds.drop, mine && dropHeld && !dropConsumed, HOLD_MS.drop);
+    if (mine && dropHeld && !dropConsumed && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
+      throwQueued = dropQueued = dropConsumed = true;
+      useQueued = false;
+      nadeGrip = null;
+      holdMeter = null;
+    } else if (dropGesture.fired) dropQueued = dropConsumed = true;
     if (gamepad.prompt && mine) { if (controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
   }
   if (gamepad.prompt && seat >= 0 && !prompt.open && !chalkMode) {
@@ -6659,7 +6682,7 @@ function step(now, xr) {
       ) * aimPace,
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
-      use: (nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety && !screenHasControls,
+      use: (throwQueued || ((nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety)) && !screenHasControls,
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
@@ -6715,7 +6738,7 @@ function step(now, xr) {
     }
     if (nadeGrip) nadeGrip.released = false;
     punchQueued = 0;
-    jumpQueued = useQueued = dropQueued = bikeQueued = flipQueued = false;
+    jumpQueued = useQueued = dropQueued = throwQueued = bikeQueued = flipQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
@@ -6755,7 +6778,7 @@ function step(now, xr) {
         }
       }
     }
-    if (c.use && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
+    if (c.use && !c.drop && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
       lastShotAt = performance.now();
       // 🔊 Your own shot is heard as the trigger breaks, not a round trip later when the room says it went off (2026-12-04, @jeffrey: "why do bullet sounds feel delayed when i shoot"). Not a coded gun's (the room picks its note) nor the rail's; the room's echo of it is then not played again.
       const cool = heldScatter() ? 800 : heldAuto() ? 90 : 300, coded = objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code;
@@ -7235,7 +7258,7 @@ function step(now, xr) {
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
-    heads: then ? then.heads || [] : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
+    heads: then ? (then.practiceDrone ? [then.practiceDrone] : then.heads || []) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
@@ -7324,7 +7347,7 @@ function step(now, xr) {
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
-    stageScheme: (then || snapshot)?.stageScheme,
+    stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training,
     balloons: then ? then.balloons : renderedBalloons,
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
     nadeEffects: (then || snapshot)?.nadeEffects,

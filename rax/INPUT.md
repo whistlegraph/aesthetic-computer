@@ -68,7 +68,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
 | B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to crouch. An ollie from the crouch goes higher. |
-| X | 2 | prompt | hold | Hold to drop a carried item, including on the skateboard. |
+| X | 2 | prompt | hold | Hold to see the item name and drop it. Press RT during the hold to throw it, even with the safety on. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
@@ -491,7 +491,7 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 ### Skateboards and monowheels
 
-The bare bowl has a skateboard near the center and an SMG beside the headphones. In the full practice setup, two monowheels and a skateboard park on the west side. Approach one and tap **Y**, D-pad left or keyboard **B** to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
+The bare bowl has a skateboard near the center and an SMG beside the headphones. Picking up the SMG starts drone practice. The drone dodges approaching rounds, then pauses between dodges. Four hits take it down. It reassembles elsewhere in three seconds, even if you drop the SMG. An empty magazine prompts the drone to dispense a fresh SMG. The counter tracks your own finishes. Down three drones, finish two while moving, then finish one with a thrown item. The drills repeat. Select Sampler on the scheme screen to leave. In the full practice setup, two monowheels and a skateboard park on the west side. Approach one and tap **Y**, D-pad left or keyboard **B** to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
 
 On a monowheel, point the left stick or **WASD** toward your destination on screen. The monowheel carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
 

@@ -113,7 +113,7 @@ export function shotPixel(projector, contact, dir, width, height) {
     y: Math.round(p.y * height / 2 - (height % 2) / 2) };
 }
 
-export const headRadius = (kind, stage = 0) => { const rec = ENEMIES[kind || 'head'] || ENEMIES.head; return rec.stages?.[stage]?.r ?? rec.r ?? ENEMIES.head.r; };
+export const headRadius = (kind, stage = 0) => { if (kind === 'practice-drone') return .48; const rec = ENEMIES[kind || 'head'] || ENEMIES.head; return rec.stages?.[stage]?.r ?? rec.r ?? ENEMIES.head.r; };
 // One box round all of a target's parts: what a round, a poke or a throw meets (match.mjs setObjects). null for a thing with no parts.
 export function targetBox(o) {
   const boxes = objectBoxes([o], 0);

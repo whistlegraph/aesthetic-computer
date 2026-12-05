@@ -1,3 +1,4 @@
+import { TRAINING, drillFor } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
@@ -10,7 +11,7 @@ import { flagstones } from './flagstones.mjs';
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
-import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, flagstoneTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
+import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, flagstoneTexture, masonryTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
 import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, buildGearTable, GEAR_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
@@ -321,7 +322,7 @@ function colourRow(spans) {
   return out;
 }
 import { radialSlots, ringGeometry } from './radial.mjs';
-import { aimedGrip, carryPose, gripPoint } from './sights.mjs';
+import { aimedGrip, carryPose, flippingGun, gripPoint } from './sights.mjs';
 import { profile } from './profile.mjs';
 import {
   THEME,
@@ -611,6 +612,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const cloudBed = createCloudBed(model);
   textures.register('stone',stoneTexture);
   textures.register('flagstone', flagstoneTexture);
+  textures.register('masonry', masonryTexture);
   textures.register('cloudbed',cloudTexture);
   textures.register('cloudhaze',cloudHazeTexture);
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
@@ -655,7 +657,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     make('bone', (x, y) => { const v = 228 + noise(x, y, 4.4) * 18 + (soft(x, y, 20, 1.9) - 0.5) * 22; return [v, v - 2, v - 8]; });
   }
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
-  const flagstoneMaterial = keyOf('fn:flagstone:256');
+  const flagstoneMaterial = keyOf('fn:flagstone:256'), masonryMaterial = keyOf('fn:masonry:256');
   const roofMaterial = keyOf('fn:roof:256'), stoneMaterial=keyOf('fn:stone:256');
   let roofLayer = -1, stoneLayer=-1;
   projector.textures = (key) => {
@@ -951,8 +953,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (disc) for (let k=0;k<sides;k++) {
           const [x0,z0]=rim(k),[x1,z1]=rim(k+1),y0=-.06-PLATFORM_DEPTH;
           const top=bowl ? bowlHeight(x0,z0,W) : 0, lit=.72+.28*Math.cos((k+.5)*2*Math.PI/sides-2.4);
-          quad([x0,y0,z0],[x1,y0,z1],[x1,top,z1],[x0,top,z0],tint(k%2 ? p.walls.east : p.walls.north,lit));
-          tri([0,y0,0],[x1,y0,z1],[x0,y0,z0],tint(p.floor,.6));
+          if (BARE_STAGE) {
+            // Unwrap the wall by arc length; use a whole number of repeats at the seam.
+            const repeats = Math.round(2*Math.PI*W/6.5), u = k*repeats/sides, v = (k+1)*repeats/sides;
+            quad([x0,y0,z0],[x1,y0,z1],[x1,top,z1],[x0,top,z0],tint(0x827e77,lit),
+              {texture:masonryMaterial, uv:[[u,0],[v,0],[v,(top-y0)/6.5],[u,(top-y0)/6.5]]});
+            tri([0,y0,0],[x1,y0,z1],[x0,y0,z0],0x706d69,
+              {texture:masonryMaterial, uv:[[0,0],[x1/6.5,z1/6.5],[x0/6.5,z0/6.5]]});
+          } else {
+            quad([x0,y0,z0],[x1,y0,z1],[x1,top,z1],[x0,top,z0],tint(k%2 ? p.walls.east : p.walls.north,lit));
+            tri([0,y0,0],[x1,y0,z1],[x0,y0,z0],tint(p.floor,.6));
+          }
           // A narrow steel cap follows the actual lip all the way around.
           const [a0,c0]=rim(k,W-.16),[a1,c1]=rim(k+1,W-.16);
           const inner=(bowl ? bowlHeight(a0,c0,W) : 0)+.012;
@@ -2014,8 +2025,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const schemeSigns = new Map(SCHEME_ROWS.map(active => [active.mode, model(({box, small}) => {
     box(0, 0, .006, .91, .545, .01, 0x182b31);
     for (const row of SCHEME_ROWS) {
+      if (BARE_STAGE && active.mode === TRAINING && row.mode !== 'practice' && row.mode !== TRAINING) continue;
       const current = row === active;
-      if (current) box(0,row.offset,0,.87,.15,.004,0x275c52);
+      if (current) box(0,row.offset,0,.87,.105,.004,0x275c52);
       small(row.label,0,row.offset+.025,-.007,.0115,current ? 0xabffe0 : 0xf0dcaf);
       if (current) small('>',-.39,row.offset+.025,-.007,.0115,0xabffe0);
     }
@@ -2746,8 +2758,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🚁 A drone shot down or flown into something comes apart: its arms, shell and eye thrown out, tumbling, landing where they land (gore.mjs).
     if (e.type === 'downed' && e.at && e.solid) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 10, blood: 0, speed: 4.5, parts: ['chip', 'stone', 'chip', 'stone', 'chip'], seat: -1, sound: 0, dry: true }); // 🧱 (what it hit chips)
-    if (e.type === 'downed' && e.at) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 9, blood: 0, speed: 6, parts: ['rotor', 'plate', 'rotor', 'plate', 'eye', 'rotor', 'plate', 'rotor', 'plate'], seat: -1, sound: 0, dry: true });
-    if (e.type === 'downed' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, flameChips);
+    if ((e.type === 'downed' || e.type === 'practiceDown') && e.at) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 9, blood: 0, speed: 6, parts: ['rotor', 'plate', 'rotor', 'plate', 'eye', 'rotor', 'plate', 'rotor', 'plate'], seat: -1, sound: 0, dry: true });
+    if ((e.type === 'downed' || e.type === 'practiceDown') && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, flameChips);
     if (e.type === 'blast' && e.item && e.at) {
       gore.firework(e.at, { count: 7, blood: 0, speed: 4, parts: ['barrel', 'grip', 'plate', 'chip'], seat: -1, sound: 0, dry: true });
       burstColor(e.at.x, e.at.y, e.at.z, 8, flameChips);
@@ -2947,15 +2959,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // frames of them, turned, for the blur), a light at the nose.
   const droneModels = [];
   const droneFor = (frame) => (droneModels[frame] ||= model(({ box, quad }) => {
-    const shell = 0x2a2d3a, arm = 0x4a4f63, blade = frame ? 0xcfd6ea : 0x9aa3bd;
+    const shell = 0x2a2d3a, arm = 0x4a4f63, blade = (frame & 1) ? 0xcfd6ea : 0x9aa3bd;
     box(0, 0, 0, 0.26, 0.09, 0.34, shell, tint(shell, 0.8), tint(shell, 1.2));
-    box(0, 0.02, 0.18, 0.08, 0.05, 0.04, 0x00ffff, 0x00ffff, 0x00ffff); // the eye, at the nose
+    const gap = (frame >> 2)/15;
+    box(0, 0.02+gap*.45, 0.18+gap*.8, 0.08, 0.05, 0.04, frame & 2 ? 0xff584d : 0x00ffff); // the eye, at the nose
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const x = sx * 0.24, z = sz * 0.24;
+      const x = sx * (0.24+gap*1.1), z = sz * (0.24+gap*1.1);
       box(x / 2, 0.01, z / 2, 0.05, 0.03, 0.05, arm, arm, arm);
       box(x, 0.03, z, 0.06, 0.07, 0.06, arm, tint(arm, 0.8), arm);
       // The rotor: a thin cross, turned an eighth between the two frames.
-      const a = frame ? Math.PI / 4 : 0, R = 0.15, w = 0.025, top = 0.075;
+      const a = (frame & 1) ? Math.PI / 4 : 0, R = 0.15, w = 0.025, top = 0.075;
       for (const t of [a, a + Math.PI / 2]) {
         const c = Math.cos(t), s = Math.sin(t);
         const p = (u, v) => [x + c * u - s * v, top, z + s * u + c * v];
@@ -3522,7 +3535,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice',
+    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null,
     status = '',
     members = [],
     self = null,
@@ -4947,11 +4960,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (casting) casters.push(trampolineShadow, TRAMPOLINE.x, 0, TRAMPOLINE.z, 0, 1);
     }
     if (balloons && (roomKey !== STAGE || practice) && !(roomKey === STAGE && BARE_STAGE)) drawBalloons(draw, balloons, now - lastBalloonCut);
-    if (roomKey === STAGE && !BARE_STAGE) {
-      drawOffice(draw,eye);
+    if (roomKey === STAGE && (!BARE_STAGE || stageScheme === TRAINING)) {
       const {x,y,z,face} = schemeSwitchFor(stageScheme);
       draw(schemePedestal,x,y-SCHEME_SWITCH.y,z);
       draw(schemeSigns.get(stageScheme) || schemeSigns.get('practice'),x,y,z+face+.025,Math.PI);
+    }
+    if (roomKey === STAGE && !BARE_STAGE) {
+      drawOffice(draw,eye);
       if (combatRoof) {
         const boards = wavePlatforms(wave,waveElapsed);
         if(boards!==stoneBoards){for(const b of boards)stoneCoordinates(b,deckRows);stoneBoards=boards;}
@@ -5073,7 +5088,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // First person: keep your own item out of the middle of the view.
           if (it.holder === seat && !third) at = { x: at.x, y: at.y - 0.03 * (1 - ads), z: at.z };
           // 🎯 Brought all the way up, a gun is held by its own sights (sights.mjs): from the eye the picture is drawn through, wherever that is in the head, with the gun's front post just under the line of sight and nothing of it on the middle. (It was hung a fixed way under the body's own place, and a tall gun's sights crossed the middle.)
-          if (own && ads > 0 && object.item === 'shoot' && object.geometry?.format === OBJECT_FORMAT) {
+          if (own && ads > 0 && !backflipPose(holder, holder.y-CFG.eyeHeight) && object.item === 'shoot' && object.geometry?.format === OBJECT_FORMAT) {
             const to = aimedGrip(sourceFrame(object.geometry, worldTime).vertices, projector.eye, projector.forward, projector.up), mix = (a, b) => a + (b - a) * ads;
             at = { x: mix(at.x, to.x), y: mix(at.y, to.y), z: mix(at.z, to.z) };
             yaw += Math.atan2(Math.sin(to.yaw - yaw), Math.cos(to.yaw - yaw)) * ads; pitch = mix(pitch, to.pitch);
@@ -5081,6 +5096,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
         }
+        let gunRoll = 0;
         let chalkShape;
         if (object.item === 'chalk') {
           chalkShape=chalkForm(sourceFrame(object.geometry,worldTime).vertices,it.chalkLeft,it.chalkColor);
@@ -5185,6 +5201,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           } else drawChalk();
           continue;
         }
+        if (holder && object.item === 'shoot' && !(it.holder===seat && xr?.heldAt)) {
+          const pose = flippingGun(holder, holder.y-CFG.eyeHeight, at, it.holder===seat ? gunLock : null);
+          at = pose;
+          displayedGuns.get(object.id).renderPose = pose;
+          yaw = pose.yaw; pitch = pose.pitch; gunRoll = pose.roll || 0;
+        }
         if ((holder || it.spin || object.item === 'shoot' || tableNade(object)) && object.geometry.format === OBJECT_FORMAT) {
           // Animation moves the corners while their texture coordinates stay on the material.
           // sourceFrame reuses its vertex buffer, so sample the rest pose before the live pose.
@@ -5202,7 +5224,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const ringed = loosePickup && !!lensNow && projector.marks;
           if (loosePickup && object.code) codeTags.push({compact:object.item!=='shoot', id: 'g' + it.id, x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
           projector.ringed = ringed;
-          draw(made, at.x, at.y, at.z, yaw, pitch);
+          draw(made, at.x, at.y, at.z, yaw, pitch, 1, gunRoll);
           projector.ringed = false;
           if (ringed) {
             // (It glistens, its yellow going to white and back; and now and then, for a blink, it glitches to cyan and magenta.)
@@ -5214,8 +5236,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (it.holder === seat && input === 'pad' && !xr && !bare) {
               const tip = muzzleOf(frame);
               if (tip) {
-                const depth = tip.y*Math.sin(pitch) + tip.z*Math.cos(pitch);
-                gunSight = projector.project(at.x+depth*Math.sin(yaw),at.y+tip.y*Math.cos(pitch)-tip.z*Math.sin(pitch),at.z+depth*Math.cos(yaw));
+                gunSight = projector.project(...gripPoint(at, [0,tip.y,tip.z]));
               }
             }
             const shot = shotFlashes.findLast(f => f.seat === it.holder);
@@ -5223,10 +5244,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const age = (now - shot.at) / (shot.scatter ? 175 : shot.auto ? 85 : 125);
               const tip = age >= 0 && age < 1 && muzzleOf(frame);
               if (tip) {
-                const depth = tip.y * Math.sin(pitch) + tip.z * Math.cos(pitch);
-                const height = tip.y * Math.cos(pitch) - tip.z * Math.sin(pitch);
                 const size = (shot.scatter ? 1.35 : shot.auto ? 0.75 : 1) * (1 - age * age);
-                const x = at.x + depth * Math.sin(yaw), y = at.y + height, z = at.z + depth * Math.cos(yaw);
+                const [x,y,z] = gripPoint(at, [0,tip.y,tip.z]);
                 draw(muzzleFlare, x, y, z, yaw, pitch, size);
                 if (it.holder === seat && !third && !xr && !camera && age < 0.65) {
                   const point = projector.project(x, y, z);
@@ -5566,7 +5585,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     };
     section(3);
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
-    for (const [id, hx, hy, hz, hyaw, kind, stage, age, biteSeat] of heads) {
+    if (training?.rebuild) {
+      const {x,y,z,progress} = training.rebuild;
+      const apart = Math.round(15*(1-progress)**2);
+      drawActor(droneFor((apart << 2) | 2),x,y,z,(1-progress)*Math.PI,0,1.4);
+    }
+    for (const [id, hx, hy, hz, hyaw, kind, stage, age, biteSeat, hp] of heads) {
+      if (kind === 'practice-drone') {
+        if ((lockedOn && focusObject?.id === 'head:'+id) || (!lockedOn && aimHeadId === 'head:'+id))
+          lockedHead = {name:'Training drone', hp, max:4,x:hx,y:hy,z:hz};
+        drawActor(droneFor(2 + (Math.floor(now/70) % 2)), hx, hy, hz, hyaw*Math.PI/180, 0, 1.4);
+        continue;
+      }
       if (biteSeat != null) {
         const radius = ENEMIES[kind]?.stages?.[stage]?.r || ENEMIES[kind]?.r || ENEMIES.head.r;
         draw(biteWarning, hx, hy + radius + 0.36, hz, 0, 0, 1, 0, false);
@@ -7723,12 +7753,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const widths = [speedDigits * 5 * size, (rpmDigits * 5 + 4) * size, Math.max(12, smallWidth(feet)) * size];
       const gap = 6 * unit, pad = 4 * unit;
       const w = widths.reduce((a,b) => a+b) + 2 * (gap+pad), h = 8 * size + 13 * unit;
-      const at = placeMarker(W, H, { x: Math.round((W-w)/2), y: Math.round(H*.87-h/2), w, h }, hudPack.taken, 2*unit);
+      const at = placeMarker(W, H, { x: Math.round((W-w)/2), y: Math.round(H*.92-h/2), w, h }, hudPack.taken, 2*unit);
       if (at) {
         hudPack.claim('drone-gauges', at);
         const left = at.x-W/2, top = H/2-at.y;
-        const mesh = model(({ rect, small }) => {
-          rect(-left-w, top-h, .000004, w, h, 0x18212b);
+        const backing = model(({ rect }) => {
+          rect(-left-w+2*unit, top-h, .000004, w-4*unit, h, 0x18212b);
+          for (const x of [-left-w, -left-unit]) rect(x, top-h+2*unit, .000004, unit, h-4*unit, 0x18212b);
+          for (const x of [-left-w+unit, -left-2*unit]) rect(x, top-h+unit, .000004, unit, h-2*unit, 0x18212b);
+        });
+        projector.overlay(backing,W,H,true);
+        const mesh = model(({ small }) => {
           let x = left + pad;
           for (const [i, label] of ['mph', 'rpm', 'ft'].entries()) {
             const center = x + widths[i]/2, y = top-3*unit;
@@ -8687,6 +8722,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
+    if (training && seat >= 0 && !xr && !prompt.open) {
+      const score = training.scores?.[seat] || {round:0,count:0,kills:0};
+      const drill = drillFor(score.round), unit = hud.unit;
+      const spans = [{text:drill.label+' ',color:PAPER},{text:score.count+'/'+drill.goal,color:0xffd485},
+        {text:'  Kills '+score.kills,color:0x85e1de}];
+      const w = Math.ceil(smallSpanWidth(spans, unit)), h = 10*unit;
+      const box = hudPack.reserve('drone-training','tl',w,h);
+      projector.overlay(model(({rect,small,text}) => drawSpans({rect:flip(rect),small,text},spans,
+        box.x-W/2+w/2,H/2-box.y-8*unit,unit,{tiny:true,shadow:INK})),W,H);
+    }
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
       const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' auto-track', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 10 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
@@ -9940,7 +9985,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The camera's eye and the unit ray through a CSS point on the canvas,
     // so a free mouse aims where it points instead of at the view's centre.
     hudPixel: () => canvas.clientWidth / Math.max(1, layoutWidth),
-    gunPose: id => displayedGuns.get(id)?.pose,
+    gunPose: id => displayedGuns.get(id)?.renderPose || displayedGuns.get(id)?.pose,
     aimOrigin() {
       return lastEye;
     },

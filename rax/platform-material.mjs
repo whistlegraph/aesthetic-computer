@@ -71,6 +71,31 @@ export function flagstoneTexture(pixels, w, h) {
 }
 flagstoneTexture.still = true;
 
+// The outside wall and soffit are simple faces. Bake the joints into a
+// periodic tile so they can share the stone finish without more arena geometry.
+export function masonryTexture(pixels, w, h) {
+  flagstoneTexture(pixels,w,h);
+  const count = 5, seeds = [];
+  const noise = n => { const f = Math.sin(n*127.1+.8)*43758.5453; return f-Math.floor(f); };
+  for (let i=0;i<count*count;i++) seeds.push({
+    x:.13+.74*noise(i*3), y:.13+.74*noise(i*3+1), shade:.76+.23*noise(i*3+2)
+  });
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const u=x*count/w, v=y*count/h, cx=Math.floor(u), cy=Math.floor(v);
+    let near=Infinity, next=Infinity, shade=1;
+    for(let j=cy-1;j<=cy+1;j++) for(let i=cx-1;i<=cx+1;i++) {
+      const seed=seeds[(i+count)%count+count*((j+count)%count)];
+      const d=(u-i-seed.x)**2+(v-j-seed.y)**2;
+      if (d<near) {next=near; near=d; shade=seed.shade;}
+      else if (d<next) next=d;
+    }
+    const edge=Math.min(1,(Math.sqrt(next)-Math.sqrt(near))*20);
+    const light=shade*(.59+.41*edge), at=4*(y*w+x);
+    for(let k=0;k<3;k++) pixels[at+k]*=light;
+  }
+}
+masonryTexture.still = true;
+
 function basaltPixels(pixels, w, h, flagstone) {
   // A repeating, honed basalt tile with fine aggregate and broken mineral seams.
   const wave = (x, y) => Math.sin(2 * Math.PI * x) * Math.cos(2 * Math.PI * y);

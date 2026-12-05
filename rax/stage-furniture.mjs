@@ -1,3 +1,4 @@
+import { TRAINING } from './drone-training.mjs';
 import { TOWER_TRAMPOLINE, TRAMPOLINE_STEPS, TRAMPOLINE_POSTS } from './trampoline.mjs';
 // Stage furniture is built from the same local boxes for rendering and collision.
 export const STAGE_RACK = Object.freeze({ z: -8, height: 0.92, spacing: 1.65 });
@@ -221,10 +222,10 @@ export function stageFurnitureBoxes(practice = true) {
   return boxes;
 }
 
-// Three lines on the same front face. The middle line preserves the original
-// level-sight activation of Flying Heads.
+// Flying Heads keeps its original level-sight activation.
 export const SCHEME_ROWS = Object.freeze([
-  {mode:'practice', label:'Sampler', offset:.18},
+  {mode:TRAINING, label:'Drone Training', offset:.23},
+  {mode:'practice', label:'Sampler', offset:.11},
   {mode:'flying-heads', label:'Flying Heads', offset:0},
   {mode:'tower-trampoline', label:'Tower Trampoline', offset:-.18},
 ]);
@@ -235,6 +236,7 @@ export function schemeScreenRow(screen, eye, ray) {
   if (t < 0) return null;
   const x = eye.x + t * ray.x, y = eye.y + t * ray.y;
   if (Math.abs(x-screen.x) > .47 || Math.abs(y-screen.y) > .28) return null;
-  const row = SCHEME_ROWS[y > screen.y + .09 ? 0 : y < screen.y - .09 ? 2 : 1];
+  const offset = y-screen.y;
+  const row = SCHEME_ROWS.reduce((best,r) => Math.abs(r.offset-offset) < Math.abs(best.offset-offset) ? r : best);
   return {...row, at:{x, y, z:screen.z + screen.face}};
 }

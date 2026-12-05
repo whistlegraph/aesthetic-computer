@@ -1,3 +1,4 @@
+import { backflipPose, firstPersonFlip } from './trick-hud.mjs';
 // 🎯 Aiming down a gun's own sights. With the lens closed a gun in hand is
 // held under the eye (view.mjs), and it is put there by its own shape: the
 // highest thing on its centre line, the front post, sits just under the line
@@ -41,8 +42,23 @@ export function aimedGrip(vertices, eye, forward, up) {
 export function gripPoint(pose, [x, y, z]) {
   const cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);
   const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch);
+  if (pose.roll) {
+    const c = Math.cos(pose.roll), s = Math.sin(pose.roll);
+    [x, y] = [x*c-y*s, x*s+y*c];
+  }
   const depth = y * sp + z * cp;
   return [pose.x + x * cy + depth * sy, pose.y + y * cp - z * sp, pose.z - x * sy + depth * cy];
+}
+
+// Rotate the hand about the same hip as the character, then sight from the
+// moving hand. An end-over-end flip and the line of fire are independent.
+export function flippingGun(player, base, pose, aim) {
+  const turn = backflipPose(player, base);
+  if (!turn) return pose;
+  const [x,y,z] = turn(pose.x,pose.y,pose.z);
+  const yaw = aim ? Math.atan2(aim.x-x,aim.z-z) : pose.yaw;
+  const pitch = aim ? -Math.atan2(aim.y-y,Math.hypot(aim.x-x,aim.z-z)) : pose.pitch;
+  return { x,y,z,yaw,pitch,roll:-firstPersonFlip(player).bank };
 }
 
 // Carry one visible model through a change of ownership. A rapid second

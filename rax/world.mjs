@@ -1,3 +1,5 @@
+import { TRAINING } from './drone-training.mjs';
+import { flippingGun, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, trampolineContact } from './trampoline.mjs';
@@ -344,17 +346,21 @@ function officeRoof(half) {
     [{...common[0],towerOffice:true}, ...common.slice(1), ...towerOfficeBoxes()]);
   return officeRoofs.get(half);
 }
-const trampolineRoofs = new Map();
+const trampolineRoofs = new Map(), trainingRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
-export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice');
+export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice' || scheme === TRAINING);
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
-  if (room === STAGE && BARE_STAGE) return officeRoof(half);
+  if (room === STAGE && BARE_STAGE) {
+    if (practice !== TRAINING) return officeRoof(half);
+    if (!trainingRoofs.has(half)) trainingRoofs.set(half,[...officeRoof(half), ...stageFurnitureBoxes(TRAINING)]);
+    return trainingRoofs.get(half);
+  }
   if (room === STAGE) {
     if (practice === 'tower-trampoline') {
       if (!trampolineRoofs.has(half)) trampolineRoofs.set(half,[...officeRoof(half), ...stageFurnitureBoxes(practice)]);
       return trampolineRoofs.get(half);
     }
-    if (practice === true || practice === 'practice') {
+    if (practice === true || practice === 'practice' || practice === TRAINING) {
       if (!practiceRoofs.has(half)) practiceRoofs.set(half, [...officeRoof(half), ...stageFurnitureBoxes()]);
       return practiceRoofs.get(half);
     }
@@ -987,12 +993,13 @@ export function muzzleOf(geometry) {
   return best;
 }
 // The hand (match.mjs hand(), view.mjs draws the thing there), and from it the muzzle: up the thing's own up, out along the aim.
-export function muzzleAt(p, muzzle = null) {
+export function muzzleAt(p, muzzle = null, aim = null) {
   const f = direction(p.yaw, p.pitch), r = direction(p.yaw - 90);
   const h = { x: p.x + r.x * 0.3 + f.x * 0.45, y: p.y - 0.55 + f.y * 0.45, z: p.z + r.z * 0.3 + f.z * 0.45 };
-  if (!muzzle) return h;
-  const u = { x: -f.y * r.z, y: f.x * r.z - f.z * r.x, z: f.y * r.x };
-  return { x: h.x + u.x * muzzle.y + f.x * muzzle.z, y: h.y + u.y * muzzle.y + f.y * muzzle.z, z: h.z + u.z * muzzle.y + f.z * muzzle.z };
+  const pose = flippingGun(p, p.y-CFG.eyeHeight, { ...h, yaw:p.yaw*Math.PI/180, pitch:-p.pitch*Math.PI/180 }, aim);
+  if (!muzzle) return {x:pose.x,y:pose.y,z:pose.z};
+  const [x,y,z] = gripPoint(pose, [0,muzzle.y,muzzle.z]);
+  return {x,y,z};
 }
 
 // Reflect velocity v about normal n, keeping `bounce` of the normal part
