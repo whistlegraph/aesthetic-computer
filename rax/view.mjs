@@ -1943,7 +1943,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const stageFlag = new StageFlag();
   const flagMast = model(({ box }) => buildFlagMast(box));
   const radioTurn = STAGE_RADIO.yaw * Math.PI / 180;
-  const antenna = { x: STAGE_RADIO.x + .09, y: 1.98, z: STAGE_RADIO.z + .49 };
+  const antenna = { x: STAGE_RADIO.x + .09, y: STAGE_RADIO.faceY + .84, z: STAGE_RADIO.z + .49 };
   const tabletopRadio = model(({ box }) => buildRadioTable(box));
   // Only the diaphragm travels. Each mesh shares the bolted rim and changes the
   // depth of the paper cone and dust cap according to signed speaker pressure.

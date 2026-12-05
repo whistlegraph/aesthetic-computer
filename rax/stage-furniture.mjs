@@ -17,12 +17,15 @@ export function buildCleanPad(box) {
 }
 export const STAGE_CLOUD_TOP = -22, STAGE_CLOUD_BOTTOM = -34;
 
+// Both front panels meet a standing player's level sightline on the flat court.
+const standingScreenY = 1.7;
 // Face on the south side of the pedestal, in world metres.
-export const SCHEME_SWITCH = Object.freeze({ x: -5.5, y: 1.12, z: -3.5, face: .20, reach: 2.5 });
+export const SCHEME_SWITCH = Object.freeze({ x: -5.5, y: standingScreenY, z: -3.5, face: .20, reach: 2.5 });
 export function buildSchemeSwitch(box) {
   box(0, .08, 0, .76, .16, .66, 0x576273);
-  box(0, .59, 0, .46, .89, .4, 0x3d4855);
-  box(0, 1.16, -.02, .95, .61, .32, 0x352a43);
+  const housingY = SCHEME_SWITCH.y + .04, housingBottom = housingY - .305;
+  box(0, (.16 + housingBottom) / 2, 0, .46, housingBottom - .16, .4, 0x3d4855);
+  box(0, housingY, -.02, .95, .61, .32, 0x352a43);
   box(0, SCHEME_SWITCH.y, .165, .66, .20, .07, 0xa64a58);
 }
 export function reachesSchemeSwitch(p, facing) {
@@ -115,7 +118,7 @@ export function wavePlatforms(wave = 0, elapsedTicks = WAVE_PLATFORM_TICKS) {
   platformFrames.set(key, boards);
   return boards;
 }
-export const STAGE_RADIO = Object.freeze({ x: 7.8, z: 1.5, yaw: 90 });
+export const STAGE_RADIO = Object.freeze({ x: 7.8, z: 1.5, yaw: 90, faceY: standingScreenY });
 export const BALLOON_NOZZLE = Object.freeze({ x: 0, y: 1, z: 9 });
 export const STAGE_GUN_NAMES = ['pistol', 'smg', 'shotgun', 'railgun'];
 export const rackSlotX = index => (index - (STAGE_GUN_NAMES.length - 1) / 2) * STAGE_RACK.spacing;
@@ -135,20 +138,21 @@ export function buildNadeTable(box) {
 }
 
 export function buildRadioTable(box) {
+  const y = STAGE_RADIO.faceY, tabletop = y - .35;
   for (const x of [-.81, .81]) for (const z of [-.30, .30])
-    box(x, .395, z, .072, .79, .072, 0x64747a, 0x465357, 0x94a1a4);
-  box(0, .79, 0, 1.86, .09, .84, 0x8a5b3d, 0x633f31, 0xba8a5f);
+    box(x, tabletop / 2, z, .072, tabletop, .072, 0x64747a, 0x465357, 0x94a1a4);
+  box(0, tabletop, 0, 1.86, .09, .84, 0x8a5b3d, 0x633f31, 0xba8a5f);
   for (const x of [-.47, .47])
-    box(x, .852, 0, .16, .034, .31, 0x20252b);
-  box(0, 1.14, 0, 1.24, .545, .39, 0xc98243, 0x90502d, 0xeab478);
-  box(0, 1.14, -.197, 1.19, .49, .014, 0x273a42);
+    box(x, y - .288, 0, .16, .034, .31, 0x20252b);
+  box(0, y, 0, 1.24, .545, .39, 0xc98243, 0x90502d, 0xeab478);
+  box(0, y, -.197, 1.19, .49, .014, 0x273a42);
   // Handle, antenna socket and telescoping rod.
-  for (const x of [-.24, .24]) box(x, 1.465, .03, .047, .125, .055, 0x37424a, 0x59626a, 0x9aa4a7);
-  box(0, 1.53, .03, .52, .041, .061, 0x35424a, 0x48565c, 0x6c787a);
-  box(-.49, 1.43, .09, .065, .047, .068, 0x586870);
-  box(-.49, 1.55, .09, .028, .24, .028, 0xb9c9cd);
-  box(-.49, 1.82, .09, .016, .3, .016, 0xe0eaea);
-  box(-.49, 1.97, .09, .036, .023, .036, 0xf2cc88);
+  for (const x of [-.24, .24]) box(x, y + .325, .03, .047, .125, .055, 0x37424a, 0x59626a, 0x9aa4a7);
+  box(0, y + .39, .03, .52, .041, .061, 0x35424a, 0x48565c, 0x6c787a);
+  box(-.49, y + .29, .09, .065, .047, .068, 0x586870);
+  box(-.49, y + .41, .09, .028, .24, .028, 0xb9c9cd);
+  box(-.49, y + .68, .09, .016, .3, .016, 0xe0eaea);
+  box(-.49, y + .83, .09, .036, .023, .036, 0xf2cc88);
 }
 
 export function buildGunRack(box) {

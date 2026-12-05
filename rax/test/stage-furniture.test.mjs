@@ -1,8 +1,10 @@
 import test from 'node:test';
 import { reconcile } from '../net.mjs';
 import assert from 'node:assert/strict';
-import { STAGE, halfOf, roofBoxes, droneSolidHit, move, spawn, eyeHeightOf } from '../world.mjs';
+import { STAGE, halfOf, roofBoxes, droneSolidHit, move, spawn, eyeHeightOf, TOWER_DIAL, STAGE_SPEAKER, rayBox } from '../world.mjs';
 import { STAGE_RADIO, STAGE_RACK, STAGE_FLAG, BALLOON_NOZZLE, NADE_TABLE, wavePlatforms, wavePlatformTop, WAVE_PLATFORM_TICKS } from '../stage-furniture.mjs';
+
+import { panelHit, PANEL_REACH } from '../panel.mjs';
 
 const boxes = roofBoxes(halfOf(STAGE), STAGE);
 const acrossX = (at, y, solids = boxes) => droneSolidHit(
@@ -12,13 +14,13 @@ const acrossZ = (x, y, z, solids = boxes) => droneSolidHit({ x, y, z: z - 2 }, {
 test('stage-only fittings meet a drone at the mast, rack, cabinet, dispenser and grenade stand', () => {
   const rack = acrossZ(0, STAGE_RACK.height - 0.08, STAGE_RACK.z);
   assert(rack && rack.z < STAGE_RACK.z, 'the rack stops a rotor at its front edge');
-  for (const [at, y] of [[STAGE_RADIO, 1.14], [STAGE_FLAG, 2.8], [BALLOON_NOZZLE, 0.55]])
+  for (const [at, y] of [[STAGE_RADIO, STAGE_RADIO.faceY], [STAGE_FLAG, 2.8], [BALLOON_NOZZLE, 0.55]])
     assert(acrossX(at, y)?.x < at.x);
   assert(acrossZ(NADE_TABLE.x, NADE_TABLE.height - 0.06, NADE_TABLE.z)?.z < NADE_TABLE.z);
   for (const room of ['lobby', 'studio', 'roof']) {
     const other = roofBoxes(halfOf(STAGE), room);
     assert(!other.some(box => box.fixture));
-    assert.equal(acrossX(STAGE_RADIO, 1.14, other), null);
+    assert.equal(acrossX(STAGE_RADIO, STAGE_RADIO.faceY, other), null);
     assert.equal(acrossZ(0, STAGE_RACK.height - 0.08, STAGE_RACK.z, other), null);
   }
 });
@@ -26,15 +28,26 @@ test('stage-only fittings meet a drone at the mast, rack, cabinet, dispenser and
 test('a drone fits below the rack and between the radio-table legs; its top and legs remain solid', () => {
   assert.equal(acrossZ(0, 0.35, STAGE_RACK.z), null);
   assert.equal(acrossX(STAGE_RADIO, 0.35), null);
-  assert(acrossX(STAGE_RADIO, 0.79), 'radio tabletop');
+  assert(acrossX(STAGE_RADIO, STAGE_RADIO.faceY - .35), 'radio tabletop');
   assert(acrossX({ x: STAGE_RADIO.x, z: STAGE_RADIO.z + 0.81 }, 0.35), 'radio leg rotated into world coordinates');
+});
+
+test('a standing player looking level reaches the centre of the radio glass before the cabinet', () => {
+  const at = {x:TOWER_DIAL.x-1.5, y:eyeHeightOf(spawn(0)), z:TOWER_DIAL.z};
+  const forward = {x:1, y:0, z:0};
+  const hit = panelHit(TOWER_DIAL, at, forward, PANEL_REACH);
+  assert.deepEqual(hit, {t:1.5, x:TOWER_DIAL.cols/2, y:TOWER_DIAL.rows/2});
+  const cabinet = boxes.filter(b => b.fixture === 'radio');
+  const casing = Math.min(...cabinet.map(b => rayBox(at, forward, b, PANEL_REACH)));
+  assert(casing > hit.t && casing < hit.t + .04);
+  assert.equal(STAGE_SPEAKER.y, TOWER_DIAL.y);
 });
 
 test('combat clears all five practice fittings and reuses the same roof and switch on return', () => {
   const half = halfOf(STAGE), combat = roofBoxes(half, STAGE, false);
   assert.deepEqual(new Set(combat.filter(b => b.fixture).map(b => b.fixture)), new Set(['schemeSwitch']));
   assert.deepEqual(combat.filter(b => !b.fixture && !b.wavePlatform), boxes.filter(b => !b.fixture));
-  for (const [at, y] of [[STAGE_RADIO,1.14], [STAGE_FLAG,2.8], [BALLOON_NOZZLE,.55]]) {
+  for (const [at, y] of [[STAGE_RADIO,STAGE_RADIO.faceY], [STAGE_FLAG,2.8], [BALLOON_NOZZLE,.55]]) {
     assert.equal(acrossX(at,y,combat),null);
     assert(acrossX(at,y,roofBoxes(half,STAGE,true)));
   }

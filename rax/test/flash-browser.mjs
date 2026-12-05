@@ -1,4 +1,5 @@
 // node rax/test/flash-browser.mjs
+import { STAGE_RADIO } from '../stage-furniture.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -74,8 +75,8 @@ try {
   assert(far[0] > 0.02 && far[0] < near[0] / 2);
   // The radio cabinet sits across this sightline.
   const covered = await burst(
-    { x: 5.8, y: 1.14, z: 1.5, yaw: 90, pitch: 0 },
-    { x: 9.8, y: 1.14, z: 1.5 },
+    { x: 5.8, y: STAGE_RADIO.faceY, z: 1.5, yaw: 90, pitch: 0 },
+    { x: 9.8, y: STAGE_RADIO.faceY, z: 1.5 },
   );
   assert.deepEqual(covered, []);
   await page.emulateMedia({ reducedMotion: 'reduce' });

@@ -19,7 +19,7 @@ test('the flying heads switch requires a fresh, reachable, unobstructed front-fa
     y: 1.7,
     z: SCHEME_SWITCH.z + 1.7,
     yaw: 180,
-    pitch: -21,
+    pitch: 0,
   };
   m.setWalls(roofBoxes(STAGE_HALF, STAGE));
   Object.assign(s.player, pose);

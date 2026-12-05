@@ -48,8 +48,8 @@ export const HOME_ROOM = 'origin';
 export const PLAZA = 'lobby', PLAZA_WORD = 'plaza';
 // Home's circular stage. The gun rack on the south side faces the floor.
 export const STAGE = HOME_ROOM;
-export const STAGE_SPEAKER = Object.freeze({ x: STAGE_RADIO.x - .26, y: 1.14, z: STAGE_RADIO.z + .285 });
-export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: 1.14, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0, w: .38, h: .463, cols: 64, rows: 78 });
+export const STAGE_SPEAKER = Object.freeze({ x: STAGE_RADIO.x - .26, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z + .285 });
+export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0, w: .38, h: .463, cols: 64, rows: 78 });
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
 // stands this long and is gone (the keeper's stays: the room is theirs to furnish).
 export const CONJURE_MS = 60_000;

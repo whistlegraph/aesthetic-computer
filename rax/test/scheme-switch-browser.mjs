@@ -71,14 +71,14 @@ try {
       y: 1.7,
       z: SCHEME_SWITCH.z + 1.7,
       yaw: 180,
-      pitch: -21,
+      pitch: 0,
       vx: 0,
       vy: 0,
       vz: 0,
       onGround: true,
     });
     await page.waitForFunction((x) => {
-      raxLook({ yaw: 180, pitch: -21 });
+      raxLook({ yaw: 180, pitch: 0 });
       return Math.abs((raxDebug().player?.x ?? 0) - x) < 0.15;
     }, SCHEME_SWITCH.x);
   }
