@@ -190,7 +190,8 @@ test('turbo feedback leaves the mount controls clear', () => {
   assert.deepEqual(trickHints(p, 'pad'), ['turbo']);
 });
 
-for (const type of ['monowheel', 'skateboard'])
+// (The skateboard is pushed and pumped instead, and steered off the line: test/skateboard.test.mjs.)
+for (const type of ['monowheel'])
   test(type + ' captures a chord, airs at both lips and escapes', () => {
     const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF };
     const at = { ...board, id: type + '-1', x: 6, z: 2, yaw: 90 };

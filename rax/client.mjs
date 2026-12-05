@@ -5,6 +5,7 @@ import { BowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
+import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
 import { pickupAvailable, platformTopRay, schemeScreenRow, schemeSwitchFor, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
@@ -901,6 +902,9 @@ const holds = { drop: {}, remove: {}, start: {} };
 let holdBusy = false;
 const firingKeys = new Set(); // Only presses consumed by the held item sustain automatic fire.
 let punchQueued = 0, kickQueued = false;
+// 🛹 On the skateboard X pushes and B, in the air, kickflips (skateboard.mjs): one command each.
+let pushQueued = false, flipQueued = false;
+const skating = () => seat >= 0 && player?.alive && player.monowheel?.type === 'skateboard';
 const ltPunchState = {};
 const rtState = {}; // 🔫 the right trigger's break and reset (controller.mjs trigger)
 function padHold(label, state, held, ms) {
@@ -4482,8 +4486,10 @@ document.addEventListener('keydown', (e) => {
     } else if (focusObject && !focusObject.wall) removeAimed();
   }
   if (seat >= 0 && e.code === 'KeyX' && !e.repeat && !chalkMode) {
-    if (!holding()) paintSquare();
+    if (skating()) pushQueued = true;
+    else if (!holding()) paintSquare();
   }
+  if (e.code === 'KeyC' && !e.repeat && !typing() && !chalkMode && skating()) flipQueued = true;
 });
 // Paint the floor square the aim ray lands on, never
 // the one underfoot (2026-11-03).
@@ -4511,7 +4517,7 @@ function layTile(at, colour) {
 function dragBrush() {
   if (!brush) return;
   if (heldKind() === 'shoot') return void (brush = null);
-  if (!(keys.has('KeyX') || gamepad.paintHeld) || seat < 0 || chalkMode) return void (brush = null);
+  if (!(keys.has('KeyX') || gamepad.paintHeld) || seat < 0 || chalkMode || player?.monowheel) return void (brush = null);
   const at = floorAim && !focusObject ? floorAim : null;
   if (!at) return;
   const key = `${at.i},${at.j}`;
@@ -6115,6 +6121,10 @@ function step(now, xr) {
     if (gamepad.cancel) backRadial();
     gamepad.jump = gamepad.select = gamepad.prompt = gamepad.cancel = false;
   }
+  if (gamepad.cancel && skating() && !prompt.open && !radial.open && !chalkMode && !typing() && !dock && !wristInput) {
+    flipQueued = true;
+    gamepad.cancel = false;
+  }
   if (gamepad.cancel) {
     // B cancels your build while its square or object is highlighted.
     const highlighted = jobs.some((j) => j.owner === owner && ((focusObject && focusObject.id === j.objectId) || (floorAim && Math.hypot(-18 + floorAim.i * 2 + 1 - j.x, -18 + floorAim.j * 2 + 1 - j.z) < 2.5)));
@@ -6225,6 +6235,8 @@ function step(now, xr) {
     if (firingKeys.size || mouseFiring || rtState.down) safetyHeld = true;
     useQueued = false;
   }
+  // 🛹 (On the skateboard a press of X is a push, a thing in hand or not; held, it still drops the thing.)
+  if (gamepad.prompt && skating() && !prompt.open && !chalkMode && !radial.open) { pushQueued = true; gamepad.prompt = false; }
   // ❎ X with a thing in hand: held for HOLD_MS.drop, with the meter, it drops it; tapped it does nothing (2026-11-29: a tap dropped the gun, and X is reload under every thumb that has played a shooter). A pad with no sticks has no X to hold (its X is its other half, and is X only as it is let go: controller.mjs), so there the tap still drops.
   {
     const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && (holding() || wearing());
@@ -6673,7 +6685,9 @@ function step(now, xr) {
         return at;
       })(),
       bike: bikeQueued && !!vehicleAction(), // 🛵 (on foot: only beside a free bike, as the room judges it)
-      duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
+      duck: !!player?.bike && (shiftHeld || (gamepad.backHeld && !skating())),
+      ...(pushQueued && skating() ? { push: true } : {}),
+      ...(flipQueued && skating() ? { flip: true } : {}),
     };
     if (pendingScheme && !c.drop) {
       c.use = true;
@@ -6710,7 +6724,7 @@ function step(now, xr) {
     if (nadeGrip) nadeGrip.released = false;
     punchQueued = 0;
     kickQueued = false;
-    jumpQueued = useQueued = dropQueued = bikeQueued = false;
+    jumpQueued = useQueued = dropQueued = bikeQueued = pushQueued = flipQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
@@ -6945,6 +6959,15 @@ function step(now, xr) {
   const displayed = presentation.sample(debt / DT, elapsed);
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
+  // 🛹 Every ridden skateboard in the room rolls on its four wheels where it is (skate-sfx.mjs); your own as predicted.
+  if (connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut()) {
+    const riders = snapshot?.players || [];
+    for (let i = 0; i < riders.length; i++) {
+      const q = i === seat && player ? player : riders[i];
+      if (q?.alive && q.monowheel?.type === 'skateboard') skateRoll(sfx, i, q, q.y - CFG.eyeHeight);
+    }
+  }
+  skateRollEnd(sfx);
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;

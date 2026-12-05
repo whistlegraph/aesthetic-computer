@@ -1,4 +1,5 @@
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
+import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
@@ -146,6 +147,14 @@ const WHEEL_LEGEND = {
   pad: ['[LS] steer', '[RS] orbit', '[B] pump', '[A] jump', '[Y] step off'],
   touch: [],
 };
+// 🛹 (2026-12-05, @jeffrey: "it should be x to kick no ?" and "b could be like for kick flips when in air".)
+const SKATE_LEGEND = {
+  keys: [[['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' carve'], [['x', 'KeyX'], ' push'],
+    [['space', 'Space'], ' ollie / ', ['c', 'KeyC'], ' kickflip in air'], [['b', 'KeyB'], ' step off']],
+  pad: ['[LS] carve', '[RS] orbit', '[X] push', '[A] ollie', '[B] kickflip in air', '[Y] step off'],
+  touch: [],
+};
+const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
 const BIKE_LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' fly / mouse aim'],
@@ -2841,13 +2850,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return made;
   }
   // (`since`: ticks since its cabin was let go, as the room says of it (bike.mjs lidAt), or -1: shut.)
-  const boardDeckHeight = ride => ride.type === 'skateboard' ? .189 : .367;
+  // (A kickflip lifts the rider off the deck as it turns over under the feet.)
+  const boardDeckHeight = ride => ride.type === 'skateboard' ? DECK_UP + .014 + (ride.flip ? .16 * Math.sin(Math.PI * ride.flip) : 0) : .367;
   function drawBike(p, i, base, now, handle, since = -1, renderBike = draw) {
     if (p.monowheel) {
-      const type = p.monowheel.type || 'monowheel', asset = BOARD_ASSETS[type], parts = boardMeshes(type, p.monowheel.turbo);
+      const type = p.monowheel.type || 'monowheel', asset = BOARD_ASSETS[type], parts = type === 'skateboard' ? null : boardMeshes(type, p.monowheel.turbo);
       const heading = p.yaw * Math.PI/180;
       const slope = p.monowheel.slope ?? Math.atan(wheelGrade(p.x,p.z,p.yaw,STAGE_HALF));
       const bank = (p.monowheel.lean || 0) * .23;
+      if (type === 'skateboard') return poseSkateboard(renderBike, p.x, base, p.z, heading, slope, p.monowheel);
       renderBike(parts.deck,p.x,base+asset.radius,p.z,heading,-slope,1,bank);
       for (const offset of asset.axles) {
         const along = offset*Math.cos(slope);
@@ -5829,6 +5840,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
             const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + (flail ? 0.2 : 0)), p.z + hipRight.z * 0.125 * side + go.z * reach];
+            // 🦶 A push (skateboard.mjs stroke): the back foot steps off beside the deck, down to the ground, back past the tail and up again.
+            const stroke = side === -1 && p.monowheel?.stroke;
+            if (stroke) {
+              const sweep = Math.min(1, Math.max(0, (stroke - .1) / .7)), down = Math.min(1, 1.6 * Math.sin(Math.PI * Math.min(1, stroke / .9)));
+              const along = .15 - .65 * sweep + .125; // (from where the foot stood, .125 behind the middle)
+              want[0] += hipRight.x * along + go.x * .17 * down;
+              want[2] += hipRight.z * along + go.z * .17 * down;
+              want[1] -= (boardDeckHeight(p.monowheel) - .02) * down;
+            }
             if (wall) {
               want[0] += wall.x * 0.33;
               want[1] = floorY + 0.29 - 0.16 * reachBeat;
@@ -6376,10 +6396,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
               // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
-              ...(wristIn > 0.6 && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying && wristTab === 'radio' ? legendRows(input, held, me?.monowheel ? WHEEL_LEGEND : me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(wristIn > 0.6 && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying && wristTab === 'radio' ? legendRows(input, held, me?.monowheel ? rideLegend(me) : me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
               // (A game's legend is its whole hint, and stays; a bike's keys stand a few seconds after getting on.)
-              ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (me?.bike && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || (me?.monowheel ? WHEEL_LEGEND : BIKE_LEGEND)) : []),
+              ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (me?.bike && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || (me?.monowheel ? rideLegend(me) : BIKE_LEGEND)) : []),
               // 🧭 (Looking on as a drone, locked on, in at a screen, chalk in hand or riding the lift: none of it is said here any more. A mode's keys stand at the foot of the screen (footRows), what is locked on or aimed at says its keys under the crosshair (crossRows), 2026-12-03, @jeffrey: "should go too".)
             ];
       const modeLines = (text, lead) => text.split('\n').map((l, i) => i === 0 && lead && text.includes('\n') ? [{ text: l, color: THEME.verb }] : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)));

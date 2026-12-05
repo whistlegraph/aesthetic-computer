@@ -3,6 +3,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, trampolineContact } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
+import { skateDrive, skateLand, SKATE } from './skateboard.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
@@ -685,7 +686,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (wheel) {
     const grade = wheelGrade(player.x,player.z,player.yaw,slab?.round);
-    const drive = wheelDrive(player, cmd, DT, grade, slab?.round);
+    const drive = (player.monowheel.type === 'skateboard' ? skateDrive : wheelDrive)(player, cmd, DT, grade, slab?.round);
     if (player.monowheel.pipe?.air && !drive.state.pipe) {
       const f = direction(player.yaw);
       player = {...player, vx:f.x*player.monowheel.speed, vz:f.z*player.monowheel.speed};
@@ -834,8 +835,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // toward the stick, so both simulation peers keep the same planted turn.
   if (wheel) {
     const distance = Math.hypot(next.x-player.x, next.z-player.z) * Math.sign(player.monowheel.speed);
-    next.monowheel = {...player.monowheel, roll: (player.monowheel.roll + distance / (player.monowheel.type === 'skateboard' ? .083 : WHEEL_RADIUS)) % (Math.PI * 2)};
+    const skate = player.monowheel.type === 'skateboard';
+    next.monowheel = {...player.monowheel, roll: (player.monowheel.roll + distance / (skate ? SKATE.wheel : WHEEL_RADIUS)) % (Math.PI * 2)};
     advancePipe(player,next,slab?.round);
+    if (skate) skateLand(player, next);
   }
   if (freeWalk) {
     const moving = cmd.fwd || cmd.right;
