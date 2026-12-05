@@ -2514,6 +2514,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const consoleDisplay = displayOptions.has('console') ? displayOptions.get('console') !== '0' : (globalThis.raxConsole ?? ff1Player);
   const smoothWorld = backend !== 'canvas2d' && !consoleDisplay && displayOptions.get('smooth') !== '0';
   let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid)
+  // 📄 The prompt's paper lies over the world: what shows in its corner is drawn on the paper's own pixels, no finer, as the prompt is (2026-12-04, @jeffrey: "in the page flip corner view can we make sure the pixels match and aren't higher resolution in webgpu too"). Lifted, the world takes its finer picture again.
+  let paperParked = true;
   function resizeGrid(cols, rows, cssWidth) {
     pointerBox = canvas.getBoundingClientRect();
     layoutWidth = cols;
@@ -2524,7 +2526,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The host owns the logical pixel grid. The same device-pixel budget
     // resolves the world inside it when embedded, standalone, or reloaded.
     const devicePixels = Math.round((devicePixelRatio || 1) * cssWidth / cols);
-    const most = smoothWorld ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
+    const most = smoothWorld && !(grid && paperParked) ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
     const texel = map ? Math.max(1, Math.round(map.width / map.targetW)) : 1;
     let fine = Math.max(1, Math.floor(most));
     while (map && fine > 1 && texel % fine) fine--;
@@ -9758,6 +9760,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wristWarning() {
       const at=wristDrawn || wristSeen;
       return at && wristAlerts?.nearest != null ? {at,near:wristAlerts.nearest} : null;
+    },
+    paper(open) {
+      if (paperParked === !open) return;
+      paperParked = !open;
+      if (grid) resize();
     },
     grid(g) {
       const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height } : null;

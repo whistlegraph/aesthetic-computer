@@ -7508,6 +7508,7 @@ if (hosted) {
     if (!('open' in e.data)) { syncMic(); headset.show(sheetOpen && sheetShown); return; }
     const opening = !sheetOpen && e.data.open === true;
     sheetOpen = e.data.open === true;
+    view.paper(sheetOpen); // 📄 (parked under the paper: the prompt's own pixels)
     if (!sheetOpen || opening) setFreeCursor(false);
     if (!sheetOpen) sfx.quiet();
     // Back on the curtain you are not in the room (2026-11-03): the seat is
