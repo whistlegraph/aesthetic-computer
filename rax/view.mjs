@@ -3146,6 +3146,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let bankReflection, bankDrawing = false;
   const BANK_BUDGET = 2; // ms of tracing a frame for the bowl's reflection
   let mirrorSurface, mirrorView, mirrorDrawing = false, mirrorReady = false, mirrorAt = -Infinity;
+  // 🪞 The mirror's eye is under the court, so whatever stands under the court (the floors of the tower below, seen since its offices were opened) stood between it and the glass and showed in the reflection as if the roof were open. Only what is over the court is drawn for it, cut along the court (platform-material.mjs aboveDeck); a cut is kept for as long as its thing stands as it did, as the tower's do. (2026-12-04, @jeffrey: "the reflection … we can see through from the roof")
+  const MIRROR_FLOOR = 0.002, mirrorCuts = new WeakMap();
+  const overMirror = (made, y, pitch, scale, roll) => {
+    const kept = mirrorCuts.get(made);
+    if (kept && kept.y === y && kept.pitch === pitch && kept.scale === scale && kept.roll === roll) return kept.out;
+    const out = aboveDeck(made, MIRROR_FLOOR, y, pitch, scale, roll);
+    if (out !== made) mirrorCuts.set(made, { y, pitch, scale, roll, out }); // (a whole one, over the court, costs nothing to find again)
+    return out;
+  };
   let bodyFlip = null;
   const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
     if (bodyFlip) [x, y, z, yaw, pitch, scale, roll] = bodyFlip(x, y, z, yaw, pitch, scale, roll);
@@ -3170,7 +3179,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (clipped) deckView.draw(clipped,x,y,z,yaw,pitch,scale,roll);
     }
     if (bankDrawing) bankReflection.add(made, x, y, z, yaw, pitch, scale, roll);
-    if (mirrorDrawing) mirrorView.draw(made, x, y, z, yaw, pitch, scale, roll);
+    if (mirrorDrawing) { const kept = overMirror(made, y, pitch, scale, roll); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); }
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll);
     if (casting && staticShadow && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
