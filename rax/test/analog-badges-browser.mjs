@@ -77,6 +77,10 @@ try {
         center = idle.rects.at(-1);
       assert.deepEqual([dot[0] - center[0], dot[1] - center[1]], [dx, dy]);
       assert(dot[0] < active.labels[0][1]);
+      const part = await render('[' + key + ']', tiny, { ...rest, [key]: [.5, 0] });
+      const lit = part.rects.slice(-2);
+      assert.deepEqual(lit.map(r=>r[0]-center[0]),[1,2]);
+      assert.equal(lit[0][5],lit[1][5]);
       assert.deepEqual(idle.labels, active.labels);
     }
     for (const key of ['LT', 'RT']) {

@@ -1,12 +1,12 @@
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { BowlPaint } from './bowl-paint.mjs';
-import { MatClock, scheduleMatRelease } from './trampoline-clock.mjs';
+import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
-import { platformTopRay, SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
+import { pickupAvailable, platformTopRay, SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
 import { BASEMENT, DEPTH, cellarFixtures, canUseBoat, mooredBoats } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
@@ -163,6 +163,7 @@ function positionPagePointer() {
 }
 canvas.addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') return;
+  if (!pointerAt || pointerAt.x !== e.clientX || pointerAt.y !== e.clientY || e.movementX || e.movementY) useControls('mouse');
   pointerAt = { x: e.clientX, y: e.clientY };
   if (pagePointerOn) positionPagePointer();
 }, { passive: true });
@@ -170,7 +171,7 @@ function overSight(sight, x, y) {
   return sight && Math.hypot(x - sight.x, y - sight.y) <= 15;
 }
 function freeSight() {
-  if (!freeCursor || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
+  if (pointerSource === 'pad' || !freeCursor || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
       deckOut() || dock || replay || fixedCamera() || !snapshot || !canvas.clientWidth) return null;
   return { x: sightX * canvas.clientWidth, y: sightY * canvas.clientHeight };
 }
@@ -452,12 +453,8 @@ async function mountYard() {
 const screenFingers = new Map(); // Browser pointer id → captured screen and piece pointer.
 // 🤖 Agents linked to this handle (the presence relay AC's own pages join: lib/agent-presence.mjs). rax takes a place in the handle's room itself and draws the mark after the name, on its own grid: no page element over the picture.
 const matClock = new MatClock();
-let matClick = null, matReleaseAt = null;
+let matSoundPhase = null;
 function queueJump() { jumpQueued = true; }
-function releaseMat(stamp) {
-  const now = performance.now();
-  matReleaseAt = stamp > 0 && stamp <= now && now - stamp < 200 ? stamp : now;
-}
 const agentLink = { room: null, socket: null, agents: 0, tryAt: 0 };
 function linkAgents(handle, now) {
   const room = String(handle || '').toLowerCase().replace(/^@/, '');
@@ -1162,9 +1159,31 @@ if (touch.active && touch.scheme === 'tap') third = true;
 const keptHands = () => { try { return localStorage.getItem('rax-hands'); } catch { return null; } };
 let padRemembered = keptHands() === 'pad';
 const keepHands = (hands) => { padRemembered = hands === 'pad'; try { if (keptHands() !== hands) localStorage.setItem('rax-hands', hands); } catch {} };
-let pointerSource = touch.active ? 'touch' : padRemembered ? 'pad' : 'mouse';
+let pointerSource = padRemembered ? 'pad' : touch.active ? 'touch' : 'mouse';
+if (padRemembered) touch.active = false;
+const controlMode = () => pointerSource === 'pad' ? 'pad' : touch.active ? 'touch' : 'keys';
+function useControls(source) {
+  if (pointerSource === source) return;
+  pointerSource = source;
+  keepHands(source === 'pad' ? 'pad' : 'keys');
+  if (source === 'pad') {
+    for (const button of touch.pressed.values()) if (button.code) pressKey('keyup', button.code, button.key);
+    touch.reset();
+    touch.active = false;
+    tapWalk = tapShot = null;
+    sightDrag = null;
+    clearMouseHover();
+  } else if (source === 'mouse') {
+    touch.active = freeCursor;
+  }
+}
+let lastPadButtons = 0;
+const lastPadAxes = [0, 0, 0, 0, 0, 0];
 for (const type of ['pointerdown', 'pointermove']) {
-  canvas.addEventListener(type, e => { pointerSource = e.pointerType === 'mouse' ? 'mouse' : 'touch'; if (e.pointerType === 'mouse' && type === 'pointerdown') keepHands('keys'); });
+  canvas.addEventListener(type, e => {
+    if (type === 'pointermove' && !e.movementX && !e.movementY) return;
+    useControls(e.pointerType === 'mouse' ? 'mouse' : 'touch');
+  });
 }
 const playVitals = (beat, inhale, bpm) => sfx.vitals(beat, inhale, bpm);
 const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden, clock: () => Date.now() + (clockOffset || 0) });
@@ -1566,7 +1585,7 @@ function fullScreen() {
   }
 // Lock-on: the view eases to keep this object centred, in third person;
 // null when free. The d-pad moves the lock around you.
-let keyboardLockEnabled = false;
+let keyboardLockEnabled = false, waitForCapsOff = false;
 // 🎮 RB as caps lock (2026-12-02, @jeffrey: "the rb button on controller is the same functionality as capslock … auto locks lets you switch targets"): tapped, it turns auto-lock on or off for the pad.
 let padLockMode = false;
 try { padLockMode = localStorage.getItem('rax:pad-lock') === 'on'; } catch {}
@@ -1576,9 +1595,10 @@ function readCapsLock(event) {
   if (!event.isTrusted || typeof event.getModifierState !== 'function') return;
   const enabled = event.getModifierState('CapsLock');
   if (event.code === 'CapsLock' && !typing() && !keyPanel()) {
-    keepHands('keys');
-    pointerSource = 'mouse';
+    useControls('mouse');
   }
+  if (waitForCapsOff && enabled) return;
+  waitForCapsOff = false;
   if (enabled === keyboardLockEnabled) return;
   keyboardLockEnabled = enabled;
   try { localStorage.setItem('rax:caps-lock', enabled ? 'on' : 'off'); } catch {}
@@ -1598,7 +1618,7 @@ let lockOn = null,
 function gunFocus(object) {
   if ((seat >= 0 && room !== STAGE) || (object?.item !== 'shoot' && object?.item !== 'chalk' && !tableNade(object))) return null;
   const item = snapshot?.items?.find(it => it.id === object.id);
-  if (!item || item.y < -2 || item.holder >= 0) return null;
+  if (!pickupAvailable(item)) return null;
   const pose = view.gunPose(object.id), at = pose || item;
   // 🎯 Its own parts, turned as it is drawn (pitch, then yaw: project.mjs draw), and the box round them a hand's breadth proud (2026-11-30, @jeffrey: "the $m6e feels like its bounding box is wrong"; it was a fixed 0.9 m block round where it lay).
   const parts = object.geometry?.boxes || [];
@@ -1687,7 +1707,8 @@ function aimedActor(from, ray, reach, minCosine = 0.9986) {
   return best;
 }
 function wornTarget(id) {
-  if(snapshot?.items?.some(it=>it.id===id && (it.wearer>=0 || it.holder>=0 && (it.kind==='chalk' || it.effect)))) return true;
+  const item = snapshot?.items?.find(it => it.id === id);
+  if (item && (item.wearer >= 0 || ((item.kind === 'shoot' || item.kind === 'chalk' || item.effect) && !pickupAvailable(item)))) return true;
   if(snapshot?.bikes?.some(row=>row[0]===id && (row[5]>=0 || seat>=0 && !mayBoardBike(row)))) return true;
   return id?.startsWith('rowboat-') && !mooredBoats(snapshot?.players||[]).some(b=>b.id===id);
 }
@@ -1978,16 +1999,17 @@ function sayTrick(p) {
   trickHeard.saidSeq = trickHeard.seq; // (each trick once, two backflips in a row both said)
 }
 function nearestSelectable() {
-  const armed = heldKind() === 'shoot';
+  const combat = seat >= 0 && snapshot?.stageScheme === 'flying-heads';
+  const preferEnemies = combat || heldKind() === 'shoot';
   let best = null, enemy = null;
   for (const id of selectables()) {
     if (id.startsWith('eye:')) continue; // Peer drones are selected deliberately with a hold.
     const d = autoLockDistance(id);
     if (d === null || !Number.isFinite(d)) continue;
     if (!best || d < best.d) best = { id, d };
-    if (armed && ENEMY.test(id) && (!enemy || d < enemy.d)) enemy = { id, d };
+    if (preferEnemies && ENEMY.test(id) && (!enemy || d < enemy.d)) enemy = { id, d };
   }
-  return enemy || best;
+  return enemy || (combat && snapshot.heads?.length ? null : best);
 }
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
 function cycleLock(dir, keyboard = false) {
@@ -2219,7 +2241,7 @@ if (query.has('debug'))
     yaw,
     pitch,
     locked: locked(),
-    freeCursor, touchButtons: shownButtons().map(({ name, x, y, w, h }) => ({ name, x, y, w, h })),
+    freeCursor, controlMode:controlMode(), pointerSource, touchButtons: shownButtons().map(({ name, x, y, w, h }) => ({ name, x, y, w, h })),
     origin: view.aimOrigin(),
     forward: view.aimForward(),
     floorAim,
@@ -2557,7 +2579,7 @@ function connect(adopt = null) {
   // your face, your ping and the roster stay up until the next room speaks.
   if (held?.walk) { connection.pending.clear(); connection.next = 0; }
   else {
-    connection.reset(); matClock.reset(); matClick=null;
+    connection.reset(); matClock.reset(); matSoundPhase=null;
     members = [];
     selfMember = null;
   }
@@ -3017,6 +3039,17 @@ function connect(adopt = null) {
     for (const event of data.events) {
       if (event.id <= eventId) continue;
       eventId = event.id;
+      if ((event.type === 'throw' || event.type === 'drop') && event.seat === seat && seat >= 0 &&
+          data.items?.some(it => it.id === event.item && it.kind === 'shoot')) {
+        waitForCapsOff ||= keyboardLockEnabled;
+        keyboardLockEnabled = padLockMode = false;
+        capsHeldUntil = 0;
+        try {
+          localStorage.setItem('rax:caps-lock', 'off');
+          localStorage.setItem('rax:pad-lock', 'off');
+        } catch {}
+        if (lockOn) selectTarget(null);
+      }
       if (data.tick - event.tick > 15) continue;
       dealt.push(event);
       const currentDecals = event.id > (data.decalStartId || 0);
@@ -3104,7 +3137,7 @@ function connect(adopt = null) {
       if (event.type === 'gib') soundGib(event, event.seat === seat ? null : event.at);
       if (event.type === 'headpop') sfx.duckEnvironment();
       if (event.type === 'headbump' && event.at) sfx.headBump(event.at);
-      if (event.type === 'bosshit') sfx.ricochet(0.55, event.at);
+      if (event.type === 'bosshit' && event.hp > 0) sfx.creatureDink(event);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
       if (event.type === 'downed' && event.eye === myEye) watchDroneDeath(event.at, performance.now(), !!event.crash);
@@ -3264,7 +3297,11 @@ function chalkPoint() {
   if (canMarkBowl()) {
     if (chalkPointer?.follow) return null;
     if (chalkEdges.length) return chalkEdges.shift();
-    if (chalkPointer || mouseFiring || gamepad?.triggerHeld) return markOnBowl(chalkPointer);
+    if (chalkPointer || mouseFiring) return markOnBowl(chalkPointer);
+    if (gamepad?.rt > .03 && pointerSource === 'pad') {
+      const at = markOnBowl(null);
+      return at && { ...at, pressure: gamepad.rt };
+    }
     return null;
   }
   chalkPointer=null; chalkEdges.length=0;
@@ -3337,17 +3374,17 @@ function heldMuzzle() {
 }
 // 🎯 Where the stage's goals are: the nearest gun lying loose, the nearest head to this body.
 function goalGun() {
-  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10);
+  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && pickupAvailable(i));
   return it ? { x: it.x, y: it.y + 0.6, z: it.z } : null;
 }
 // 🔫 (Which gun it is, for its own mark: symbols.mjs pistol, smg, shotgun.)
 function goalGunKind() {
-  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10);
+  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && pickupAvailable(i));
   return it?.rail ? 'railgun' : it?.scatter ? 'shotgun' : it?.auto ? 'smg' : 'pistol';
 }
 // (The gun by its own name: the $code it was made as, said as code is.)
 function goalGunCode() {
-  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && i.holder < 0 && i.y > -10), o = it && objects.find((x) => x.id === it.id);
+  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && pickupAvailable(i)), o = it && objects.find((x) => x.id === it.id);
   // (Always by its code: the one lying loose, or else any gun the room has, as while the only one is away being loaded again.)
   if (it?.rail && !o?.code) return 'railgun';
   const code = o?.code || objects.find((x) => x.item === 'shoot' && x.code)?.code;
@@ -3584,7 +3621,7 @@ function tapOrder(x, y, now, pickupOnly = false) {
     gun = null;
     let closest = 0.985;
     for (const it of snapshot?.items || []) {
-      if ((it.kind !== 'shoot' && !tableNade(it)) || it.holder >= 0 || it.y < -0.1 || it.grabber != null) continue;
+      if ((it.kind !== 'shoot' && !tableNade(it)) || !pickupAvailable(it)) continue;
       const point = { x: it.x, y: it.y + 0.16, z: it.z };
       const cosine = near(point);
       if (cosine > closest) { closest = cosine; gun = point; }
@@ -3641,9 +3678,31 @@ function tapWalkStep(now, elapsed, stick) {
 const canBike = () => !!player && rideable(fixedBoxes(), flat(), player);
 // The home bar's inset, measured once from a probe (env() has no script API).
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
-insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none;';
+insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none;';
 document.body.append(insetProbe);
-const bottomInset = () => insetProbe.offsetHeight || 0;
+let fullscreenInsets = null, homeInset = 0;
+const fullscreenDisplay = matchMedia('(display-mode: fullscreen)');
+function readDisplayInsets() {
+  const css = getComputedStyle(insetProbe);
+  homeInset = parseFloat(css.height) || 0;
+  let host = window;
+  try { if (window.top.document) host = window.top; } catch {}
+  // The native Mac window can go borderless without entering DOM fullscreen.
+  const borderless = window.webkit?.messageHandlers?.fullscreen &&
+    Math.abs(host.innerWidth - screen.width) <= 1 && Math.abs(host.innerHeight - screen.height) <= 1;
+  const full = ff1Player || fullscreenDisplay.matches || document.fullscreenElement || document.webkitFullscreenElement ||
+    host.document.fullscreenElement || host.document.webkitFullscreenElement || borderless;
+  fullscreenInsets = full ? {
+    x: Math.max(parseFloat(css.paddingLeft) || 0, parseFloat(css.paddingRight) || 0),
+    y: Math.max(parseFloat(css.paddingTop) || 0, homeInset),
+  } : null;
+}
+readDisplayInsets();
+window.addEventListener('resize',readDisplayInsets);
+document.addEventListener('fullscreenchange',readDisplayInsets);
+document.addEventListener('webkitfullscreenchange',readDisplayInsets);
+fullscreenDisplay.addEventListener('change',readDisplayInsets);
+const bottomInset = () => homeInset;
 // What the phone's keyboard leaves in view.
 const visibleHeight = () => {
   const v = window.visualViewport;
@@ -4061,6 +4120,7 @@ canvas.addEventListener('pointerleave', leaveMouseCanvas);
 window.addEventListener('blur', leaveMouseCanvas);
 document.addEventListener('pointerlockchange', clearMouseHover);
 document.addEventListener('mousemove', (e) => {
+  if (locked() && (e.movementX || e.movementY)) useControls('mouse');
   if (e.movementX || e.movementY) inputAt = performance.now(); // (a hand on the mouse: not idle)
   if (!locked()) {
     // A free mouse: remember where it is; the aim ray goes through it.
@@ -4106,6 +4166,7 @@ function lookGain(e) {
 }
 if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
+  if (e.isTrusted && !e.repeat && CONTROL_KEYS.includes(e.code)) useControls('mouse');
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   if (macMic?.enabled && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
       e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -4409,7 +4470,6 @@ document.addEventListener('keyup', (e) => {
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
   if (e.code === 'KeyR' && wristEntry) finishWristHold(performance.now());
-  if (e.code === 'Space' && keys.has(e.code)) releaseMat(e.timeStamp);
   keys.delete(e.code);
   firingKeys.delete(e.code);
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
@@ -5163,6 +5223,7 @@ function replaySounds(again) {
       else sfx.frag(e.attacker === seat);
     }
     else if (e.type === 'headshot') sfx.headshot();
+    else if (e.type === 'bosshit' && e.hp > 0) sfx.creatureDink(e, view.wristSpeaker());
     else if (e.type === 'ricochet') sfx.ricochet(1, view.wristSpeaker());
     else if (e.type === 'gib') soundGib(e, view.wristSpeaker());
     else if (e.type === 'blast' || e.type === 'bossdown') sfx.blast();
@@ -5699,13 +5760,19 @@ function step(now, xr) {
     inputAt = flownAt = now;
     if (!down) Object.assign(gamepad, { right: xr.right, fwd: xr.fwd || (xr.walkPinch && !screenFingers.size ? 0.42 : 0), jump: xr.jump });
   }
-  if (gamepad.jumpReleased) releaseMat(gamepad.releaseAt);
-  if (gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY ||
-      Array.from(pads || []).some(p => p?.connected && p.buttons.some(b => b.pressed || b.value > 0.08))) {
-    pointerSource = 'pad';
-    inputAt = now;
-    keepHands('pad');
-  } else if (keys.size) { inputAt = now; keepHands('keys'); }
+  // A held button or a resting stick must not take control back from a moving mouse.
+  const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
+  let padMoved = false;
+  [gamepad.right, gamepad.fwd, gamepad.lookX, gamepad.lookY, gamepad.lt, gamepad.rt].forEach((axis, i) => {
+    if (!axis) lastPadAxes[i] = 0;
+    else if (Math.abs(axis - lastPadAxes[i]) > (i >= 4 ? .03 : .08)) {
+      lastPadAxes[i] = axis;
+      padMoved = true;
+    }
+  });
+  if (padFocused && (padMoved || (padButtons & ~lastPadButtons))) useControls('pad');
+  lastPadButtons = padButtons;
+  if (padButtons || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || keys.size) inputAt = now;
   if (seat < 0 && selfMember?.canTakeBody && gamepad.zoomClick && !dock && !typing()) takeBody();
   const buildReady = buildBodyReady();
   if (seat >= 0 && !buildReady) {
@@ -6469,7 +6536,7 @@ function step(now, xr) {
       ...(pullingNade ? {nadePull:true} : {}),
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
-      ...((useQueued || continuingFire) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
+      ...((useQueued || continuingFire || (dropQueued && gunHeld)) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
       drop: dropQueued,
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
@@ -6487,11 +6554,6 @@ function step(now, xr) {
     };
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
-    if (!(c.buttons & 1) && matReleaseAt!=null && player?.trampoline?.held) {
-      const captured=matClock.tick(matReleaseAt);
-      if (captured!=null) c.matReleaseTick=Math.round(captured*100)/100;
-    }
-    matReleaseAt=null;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     if (crouching) c.buttons |= 2;
     if (sitQueued) { c.sit = true; c.buttons |= 2; sitQueued = false; }
@@ -6514,7 +6576,7 @@ function step(now, xr) {
     punchQueued = 0;
     jumpQueued = useQueued = dropQueued = bikeQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
-    if (c.use && sightTarget && !c.lock) c.sight = sightTarget;
+    if ((c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
     pending.push(c);
     if (carrying) {
@@ -6709,8 +6771,8 @@ function step(now, xr) {
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
         !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell) && performance.now() > capsHeldUntil) {
       const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
-      if (!nearest && lockOn && current == null) selectTarget(null);
-      if (nearest && nearest.id !== lockOn?.id && (current == null || (heldKind() === 'shoot' && ENEMY.test(nearest.id) && !ENEMY.test(lockOn.id)) || nearest.d < current - CAPS_SWITCH)) {
+      if (!nearest && lockOn && (current == null || (snapshot.stageScheme === 'flying-heads' && snapshot.heads?.length && !ENEMY.test(lockOn.id)))) selectTarget(null);
+      if (nearest && nearest.id !== lockOn?.id && (current == null || (ENEMY.test(nearest.id) && !ENEMY.test(lockOn.id) && (heldKind() === 'shoot' || snapshot.stageScheme === 'flying-heads')) || nearest.d < current - CAPS_SWITCH)) {
         const was = !!lockOn;
         selectTarget(nearest.id, true, padRemembered, true);
         if (was) sfx.ringMove(0); else sfx.ringOpen();
@@ -6972,9 +7034,9 @@ function step(now, xr) {
   const contact = seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampoline : null;
   const matTick=matClock.tick(now);
   const matPhase=contact?.origin != null && matTick!=null ? Math.max(1,matTick-contact.origin+1) : null;
-  matClick=scheduleMatRelease(matClick,contact,matPhase,now,HZ*simulationRate,sfx);
+  matSoundPhase=soundMat(matSoundPhase, contact, seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampolineBeat : null, sfx);
   view.render({
-    matPhase,
+    fullscreenInsets, matPhase,
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,
@@ -6997,7 +7059,7 @@ function step(now, xr) {
     courtyard: sky,
     drones: shownDrones,
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
-    onVitals: sheetShown && !xr && !film && !document.hidden ? playVitals : null,
+    onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     heads: then ? then.heads || [] : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
@@ -7018,7 +7080,7 @@ function step(now, xr) {
       : restartAt > now ? { text: 'room restarting', silent: true, whole: true, count: `${Math.ceil((restartAt - now) / 1000)}s`, color: 0xffdf78 }
       : schemeAtHand ? { text: 'start flying heads', at: { x: SCHEME_SWITCH.x, y: SCHEME_SWITCH.y, z: SCHEME_SWITCH.z + SCHEME_SWITCH.face }, tag: 'flying heads', verb: 'start', color: 0xffadab, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }
-      : snapshot?.heads && seat >= 0 ? (!snapshot.armed ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
+      : snapshot?.heads && seat >= 0 ? (!snapshot.armed && goalGun() ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }
       : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), beat: Math.max(0, Math.min(1, (tick - waveBeatTick) / HZ)), color: 0xffe066, tag: 'clock', reducedMotion: reducedMotion.matches, edgeOnly: true } : null) : null),
@@ -7143,7 +7205,7 @@ function step(now, xr) {
     escFreesMouse: locked() && performance.now() < escHintUntil,
     mouseLookHovered: !!hovered?.mouseLook,
     touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
-    input: touch.active ? 'touch' : padRemembered ? 'pad' : 'keys', // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
+    input: controlMode(), // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,
     debugRate: debugClock ? simulationRate : null,
@@ -7217,7 +7279,7 @@ function step(now, xr) {
     cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, dragging: !!sightDrag } : null,
     pointerSource,
     handlePoint: pointer,
-    freeCursor,
+    freeCursor: freeCursor && pointerSource !== 'pad',
     reticle: !xr && hosted && sheetOpen && !down && !idleShot,
     reticleShift: reticleShift(now),
     orbit: xr ? 0 : orbit,

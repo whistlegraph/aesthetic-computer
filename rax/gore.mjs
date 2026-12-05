@@ -267,6 +267,15 @@ export class Gore {
     return g;
   }
 
+  creatureHit({ at, dir, material, hp, max }) {
+    // Flakes leave from the struck face, towards the incoming round.
+    const outward = v(-(dir?.x || 0), -(dir?.y || 0), -(dir?.z || 0));
+    const parts = material === 'glass' ? ['glass'] : material === 'brass' || material === 'core' ? ['brass'] :
+      material === 'iron' ? ['plate'] : ['meat'];
+    this.firework(at, {dir:outward, count:hp <= max / 3 ? 3 : 2, blood:0, speed:3.8, parts, dry:true, sound:0});
+    if (material === 'core' || material === 'flesh') this.bloodBurst(at, outward, 6);
+  }
+
   bloodBurst(at, dir, count) {
     for (let k = 0; k < count; k++)
       this.drop(at, add(v((this.random() - 0.5) * 5, this.random() * 4, (this.random() - 0.5) * 5), dir, 2 + this.random() * 4));

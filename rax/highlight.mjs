@@ -61,6 +61,13 @@ function drawDpad(rect, name, left, top, unit, z, step, shadow, held) {
   part(3, 3, 1, 1, 0x2c3040, 0);
 }
 const stickSpace = (name) => name === 'LS' || name === 'RS' ? 8 : 0;
+// Quantize below one HUD pixel, so stationary caps can reuse their mesh.
+export function badgeTravel(name) {
+  const value = analog?.[name];
+  if (value == null) return undefined;
+  if (stickSpace(name)) return value.map(axis => Math.round(axis * 24) / 8);
+  return Math.round(value * 64) / 64;
+}
 const badgeWidth = (b) => DPAD.test(b) ? 7 : b.length * 6 + 4 + stickSpace(b);
 
 // Both label fonts use the same pixel travel and pressure scale. The well sits beside the
@@ -70,13 +77,20 @@ function drawBadgeFace(rect, span, left, bottom, width, height, unit, z, step) {
   const { fill, ink } = span.lit && !trigger ? LIT : inks(name);
   rect(left, bottom, z + step, width, height, fill);
   if (stickSpace(name)) {
-    const [x, y] = analog?.[name] || [0, 0];
+    const [x, y] = badgeTravel(name) || [0, 0];
     const cx = left + 4 * unit, cy = bottom + Math.floor(height / unit / 2) * unit;
     rect(cx - 3 * unit, cy - 3 * unit, z, 7 * unit, 7 * unit, 0x222b3c);
-    rect(cx + Math.round(x * 3) * unit, cy - Math.round(y * 3) * unit,
-      z - step, unit, unit, x || y ? 0x91f5ff : 0xb4c9de);
+    // Share the dot between neighbouring pixels as it crosses the grid.
+    const ix = Math.floor(x), iy = Math.floor(y);
+    for (let px = ix; px <= ix + 1; px++) for (let py = iy; py <= iy + 1; py++) {
+      const weight = (1 - Math.abs(x - px)) * (1 - Math.abs(y - py));
+      if (weight <= 0) continue;
+      const color = x || y ? (Math.round(34 + 111 * weight) << 16) |
+        (Math.round(43 + 202 * weight) << 8) | Math.round(60 + 195 * weight) : 0xb4c9de;
+      rect(cx + px * unit, cy - py * unit, z - step, unit, unit, color);
+    }
   } else if (trigger) {
-    const pressure = Math.max(0, Math.min(1, analog?.[name] || 0));
+    const pressure = badgeTravel(name) || 0;
     if (pressure) rect(left, bottom, z + step / 2, width * pressure, height, 0x15699a);
   }
   return ink;

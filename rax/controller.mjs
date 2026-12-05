@@ -380,8 +380,6 @@ export class Controller {
       // Consume both individual releases after the debug chord.
       const letGo = (i) => !buttons[i] && !!this.previous[i] && !this.both && !changed && this.focused;
       result.cameraRelease = letGo(3);
-      result.jumpReleased = letGo(0);
-      if (result.jumpReleased) result.releaseAt = Math.max(0,...pads.map(p => p.timestamp || 0));
       result.start = letGo(9); // (let go: the client makes a tap of it, or a hold: holdTap)
       result.startHeld = !!buttons[9] && !buttons[8] && !this.both && !changed && this.focused;
       result.swap ||= letGo(8) && !this.viewUsed;

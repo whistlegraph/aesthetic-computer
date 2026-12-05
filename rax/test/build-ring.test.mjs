@@ -128,6 +128,12 @@ test('the join code is a corner badge that a phone can read', () => {
   assert.ok(hudLayout(1024, 600, cells, 1).qrSize <= 600 * 0.3);
 });
 
+test('fullscreen leaves room for rounded corners and platform insets on the same HUD grid', () => {
+  const normal=hudLayout(640,360,null,2), full=hudLayout(640,360,null,2,0,{x:0,y:40});
+  assert.deepEqual([normal.safeX,normal.safeY],[4,4]);
+  assert.deepEqual([full.safeX,full.safeY,full.unit],[13,24,normal.unit]);
+});
+
 test('compact HUD codes use the smallest whole grid module and keep one white module on every side', () => {
   const cells = joinCode('https://rax.ac/');
   for (const [css, dpr, pitch] of [[1, 1, 3], [1, 2, 2], [1.83, 2, 1], [3, 1, 1], [0.5, 2, 3]]) {

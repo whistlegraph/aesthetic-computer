@@ -70,48 +70,16 @@ try {
       document.querySelector('#game').raxStats?.hudRegions?.some((b) => b.id === 'trampoline-timing')
   );
   await page.keyboard.down('Space');
-  await page.waitForFunction(() => document.querySelector('#game').raxStats?.matPhase >= 10);
-  await page.keyboard.up('Space');
-  await page.waitForFunction(() => window.beat?.launch > 10);
+  await page.waitForFunction(() => window.beat?.streak === 1 && beat.phase === 'rise');
   const start = await page.evaluate(() => beat.launch);
-  async function releaseAt(tick) {
-    await page.evaluate(async target => {
-      press(true);
-      const until=performance.now()+4500;
-      for (;;) {
-        await new Promise(requestAnimationFrame);
-        const phase=document.querySelector('#game').raxStats?.matPhase;
-        if (phase != null && phase >= target) { press(false); return; }
-        if (performance.now()>until) throw Error('No loaded contact');
-      }
-    }, tick);
-  }
-  await releaseAt(13);
   await page.waitForFunction(() => window.beat?.streak === 2 && beat.phase === 'rise');
-  const good = await page.evaluate(() => beat.launch);
-  assert(good > start && app.rooms.get(STAGE).match.seats[seat].player.trampolineBeat.streak === 2);
-  if (process.env.RAX_TRAMPOLINE_TIMING_CAPTURE)
-    await page.screenshot({ path: process.env.RAX_TRAMPOLINE_TIMING_CAPTURE + '-good.png' });
-  await releaseAt(4);
-  await page.waitForFunction(() => window.beat?.result === 'early' && beat.phase === 'rise');
-  const early = await page.evaluate(() => beat.launch);
-  assert(early < good);
-  if (process.env.RAX_TRAMPOLINE_TIMING_CAPTURE)
-    await page.screenshot({ path: process.env.RAX_TRAMPOLINE_TIMING_CAPTURE + '-early.png' });
-  // The late window is intentionally brief. Arm the real pad on the server's phase transition.
-  await releaseAt(22);
-  await page.waitForFunction(() => window.beat?.result === 'late' && beat.phase === 'rise');
-  assert((await page.evaluate(() => beat.launch)) < early);
+  const next = await page.evaluate(() => beat.launch);
+  await page.keyboard.up('Space');
+  assert(next > start);
+  await page.waitForFunction(() => window.beat?.result === 'miss' && beat.phase === 'rise');
+  assert((await page.evaluate(() => beat.launch)) < next);
   assert.deepEqual(errors, []);
-  console.log(
-    'Space starts the bounce. The live Xbox A timing window raised launch speed from ' +
-      start.toFixed(1) +
-      ' to ' +
-      good.toFixed(1) +
-      ' m/s; an early release reduced it to ' +
-      early.toFixed(1) +
-      '.'
-  );
+  console.log('Holding Space builds successive rebounds. Letting go gives a passive bounce.');
 } finally {
   await browser?.close();
   await app.close();

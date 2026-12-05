@@ -58,6 +58,8 @@ Claim format: `Rax Input Decree '26: Pad + Keys + Glass + Feel`.
 
 ### 5.1 Button table
 
+Press a controller button or move a stick to switch to controller controls and hints. Moving the mouse restores your previous mouse-look or free-cursor mode.
+
 The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` reads each index.
 `BUTTON` in that file has the same names and the same indexes as this table.
 `Field` is the field of the sample that the button sets. `Edge` is the moment when the field is set.
@@ -69,7 +71,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
-| RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. An equipped gun prefers enemies, including balloons. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
+| RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Punch with the left hand when empty on foot. With an item, hold to aim and release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Punch with the right hand when empty on foot. An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
@@ -118,13 +120,13 @@ The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boa
 
 Jump onto the mint **CLEAN** pad beside the chalk to wipe chalk, blood and skid marks from the shared marble roof.
 
-Choose a stick from the two rows of cream, coral, gold, mint, sky, lilac and rose chalk northwest of the practice bowl’s center. Walk over it or reach with **RT** or keyboard **E**. In Flying Heads the seven sticks ride the center deck. Marks on each of the nine stone tops move with that platform. Aim at nearby marble or stone, hold **RT** and move the right stick to draw. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. In third person with a free mouse pointer, drag a path across the bowl. Your character runs along it and finishes the stroke after you release. Use a movement key to take over. Lift between strokes. Each stick keeps its pigment and wears independently. Other players can pick up a different color and draw alongside you. Hold **X** or press **Q** to drop the chalk.
+Choose a stick from the two rows of cream, coral, gold, mint, sky, lilac and rose chalk northwest of the practice bowl’s center. Walk over it or reach with **RT** or keyboard **E**. In Flying Heads the seven sticks ride the center deck. Marks on each of the nine stone tops move with that platform. Aim at nearby marble or stone, squeeze **RT** and move the right stick to draw. A light squeeze leaves a faint line and a full squeeze deposits dense pigment. Mouse and touch draw at full pressure. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. In third person with a free mouse pointer, drag a path across the bowl. Your character runs along it and finishes the stroke after you release. Use a movement key to take over. Lift between strokes. Each stick keeps its pigment and wears independently. Other players can pick up a different color and draw alongside you. Hold **X** or press **Q** to drop the chalk.
 
 Chalk settles into the marble grain across the floor, banks and lip. Cross chalk colours to brighten the overlap. Rubber scuffs darken what lies beneath. Footprints, blood and rubber collect in the order they land. Slide on foot to leave two scuffs. Brake or carve hard on a monowheel for a single tyre track, or on the skateboard for a pair. Everyone sees the same painted surface when they enter the bowl, including after a server restart.
 
 ### Trampoline
 
-Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Hold **A** or **Space** to load the mat. You can begin holding as you fall. The timing bar starts when your feet touch the surface. Release while the marker is in the green band to spring higher. Each landing gives you one release. Letting go early, holding too long, or riding the mat passively gives a lower bounce. The centre gives the most lift. Crouch on the mat and release crouch for a higher starting bounce.
+Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Hold **A** or **Space** as your feet touch the mat. The bar fills as the cloth compresses, and the mat springs back automatically. Catch the start of contact for maximum lift. A later squeeze gives a smaller push. You can keep holding through successive landings to climb higher. Listen for the downward pitch on compression and the wobble on rebound. The centre gives the most lift. Crouch on the mat and release crouch for a higher starting bounce.
 
 ### 5.2 Hold, tap, latch
 
@@ -331,7 +333,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Camera distances, third person | 2, 4, 7, 11 m | client.mjs | `BOOM_STEPS = [2, 4, 7, 11]` |
 
 - The lens divides the turn rate of the stick, the mouse, the arrow keys, the finger and the gyro by the zoom.
-- The final round leaves an empty gun in hand. The clip flashes `THROW!` until a fresh use press throws it.
+- The final round leaves an empty gun in hand. The clip flashes `THROW!` until a fresh use press throws it. In Flying Heads, the drop control tosses a loaded gun too. A thrown gun damages the enemy it hits and ends your lock.
 - LT is analog. The zoom follows the pressure. Z and the right mouse button give the full pressure.
 - A gun fires when RT passes the break. It does not fire again until RT is below the reset.
 - An SMG repeats while RT stays above the reset after a break.

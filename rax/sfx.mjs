@@ -284,6 +284,11 @@ export class Sfx {
             volume.gain.setTargetAtTime(unit(e.data.value), a.currentTime, 0.01);
         });
         this.monitor = a.createGain();
+        // Broadcast is monitor-only. Keep its pulse gain separate from the recorded room mix.
+        this.pulseMusic = a.createGain();
+        this.pulseMusic.connect(this.monitor);
+        this.pulseAir = a.createGain();
+        this.pulseAir.connect(this.output);
         this.mix = a.createGain();
         this.mix.gain.value = 0;
         this.output.connect(this.monitor).connect(this.mix);
@@ -430,10 +435,29 @@ export class Sfx {
     o.start(t);
     o.stop(t + duration + 0.02);
   }
+  matRebound(speed, load) {
+    const a = this.audio, now = a.currentTime;
+    const strength = Math.min(1, speed / 32), duration = .22 + strength * .26;
+    const root = 76 + 70 * strength, curve = new Float32Array(64);
+    for (let i = 0; i < curve.length; i++) {
+      const t = i / (curve.length - 1);
+      curve[i] = root * (1 + (.38 + .42 * load) * Math.exp(-4 * t) * Math.sin(t * 19 - 1));
+    }
+    const spring = a.createOscillator(), envelope = a.createGain();
+    spring.type = 'triangle';
+    spring.frequency.setValueCurveAtTime(curve, now, duration);
+    envelope.gain.setValueAtTime(.0001, now);
+    envelope.gain.exponentialRampToValueAtTime((.06 + .05 * strength) * MASTER, now + .009);
+    envelope.gain.exponentialRampToValueAtTime(.0001, now + duration);
+    spring.connect(envelope).connect(this.output);
+    spring.start(now);
+    spring.stop(now + duration);
+    this.voice(root * 2.7, .12 + load * .10, {type:'sine', slide:.54, volume:.024});
+  }
   environmentOutput() {
     if (!this.environment) {
       this.environment = this.audio.createGain();
-      this.environment.connect(this.output);
+      this.environment.connect(this.pulseAir);
     }
     return this.environment;
   }
@@ -892,7 +916,7 @@ export class Sfx {
     // Duplicate mono broadcasts into L/R while retaining native stereo for the wrist scope.
     level.channelCount = 2; level.channelCountMode = 'explicit';
     level.gain.value = gain;
-    level.connect(pan).connect(this.monitor);
+    level.connect(pan).connect(this.pulseMusic);
     const radio = { channel, pan, level, volume, abort: new AbortController(), sources: new Set(), playing: false };
     if (speaker === 'tower') {
       radio.meter = a.createAnalyser();
@@ -1468,6 +1492,17 @@ export class Sfx {
     this.voice(mine ? 120 : 180, 0.16, { slide: 0.6, volume: 0.05, type: 'square' });
     this.noise(0.1, { volume: 0.04, from: 1200, to: 200 });
   }
+  creatureDink(e, place = e.at) {
+    if (!this.ready) return;
+    // Pellets striking the same surface in one instant excite one resonance.
+    const now = this.audio.currentTime;
+    if (this.lastCreatureDink?.target === e.target && now - this.lastCreatureDink.at < .035) return;
+    this.lastCreatureDink = {target:e.target, at:now};
+    const pitch = ({brass:580, iron:390, glass:1060, core:330})[e.material] || 230;
+    const f = pitch * (1 + .24 * (1 - e.hp / (e.max || (e.hp + 1))));
+    this.voice(f, .105, {type:'triangle', volume:.075, slide:.91, place});
+    this.voice(f * 2.65, .19, {type:'sine', volume:.027, slide:.985, place});
+  }
   // 🔔 Your own hit landing (2026-12-03, @jeffrey: "a nice low pitch ding ala unreal tournament promode / q3 promode hit dings … based on damage dealt"): not placed, it is yours. A clean sine and a quiet triangle an octave up, lower the harder (dingNotes); a kill rings twice. One a pull: a second inside DING_GAP is let through only if it is a kill and the first was not.
   hitDing(dmg, kill = false) {
     if (!this.ready) return;
@@ -1661,8 +1696,18 @@ export class Sfx {
     if (!this.ready) return;
     const effort = Math.min(1, Math.max(0, (bpm - 68) / 65));
     if (beat) {
-      this.voice(80, 0.09, { type: 'sine', slide: 0.6, volume: 0.009 + effort * 0.02 });
-      this.voice(66, 0.075, { type: 'sine', slide: 0.65, volume: 0.006 + effort * 0.014, at: 0.1 });
+      const now = this.audio.currentTime, dub = .115 - .025 * effort;
+      for (const [bus, depth] of [[this.pulseMusic, .18 + .10 * effort], [this.pulseAir, .09 + .05 * effort]]) {
+        const gain = bus.gain;
+        holdGain(gain, now);
+        gain.linearRampToValueAtTime(1 - depth, now + .012);
+        gain.linearRampToValueAtTime(1 - depth * .28, now + dub - .01);
+        gain.linearRampToValueAtTime(1 - depth * .65, now + dub + .012);
+        gain.linearRampToValueAtTime(1, now + dub + .13);
+      }
+      this.voice(112, .13, {type:'triangle', slide:.55, volume:.068 + .04 * effort});
+      this.voice(172, .048, {type:'sine', slide:.72, volume:.025 + .012 * effort});
+      this.voice(96, .105, {type:'triangle', slide:.65, volume:.044 + .028 * effort, at:dub});
     }
     if (inhale && effort > 0.15) this.wet(this.positionedOutput(null), this.audio.currentTime, 0.48, { from: 760, to: 1280, q: 0.6, volume: 0.018 * effort, attack: 0.14 });
   }

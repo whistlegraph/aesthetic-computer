@@ -65,8 +65,7 @@ test('feet follow loaded cloth, a central crouch charges a 10 m launch and a hel
   for (let i = 0; i < 90; i++) step(2);
   assert.equal(p.trampoline.charge, 1);
   assert.ok(trampolineHeight(bed, mat.x, mat.z) < loaded - 0.05);
-  for (let i=0; i<12; i++) step(3);
-  step(2); // release jump while keeping the charged tuck
+  for (let i=0; i<TRAMPOLINE_TIMING.release; i++) step(3);
   assert.equal(p.onGround, false);
   assert.ok(p.vy >= 23.8 && p.vy <= 26);
   let peak = 0,
@@ -262,10 +261,10 @@ test('the west treads reach the full mat from the flat court and walking off ret
 function bounceChain(offset = 0) {
   const bed = new Trampoline();
   let p = body(0, offset, 3), seq = 0;
-  return (releaseAt, airOnly = false) => {
+  return (startAt) => {
     for (let i = 0; i < 400; i++) {
       const prior = p.trampoline;
-      const held = prior ? !airOnly && releaseAt !== null && prior.ticks + 1 < releaseAt : airOnly ? p.y > mat.height + 2.4 && i % 2 === 0 : releaseAt !== null;
+      const held = startAt != null && (prior ? prior.ticks + 1 >= startAt : startAt === 0);
       p = advance(bed, p, cmd(++seq, Number(held)));
       bed.step([p], DT);
       if (prior && !p.trampoline && p.vy > 0) return p.trampolineBeat;
@@ -273,23 +272,20 @@ function bounceChain(offset = 0) {
     assert.fail('expected rebound');
   };
 }
-test('one held release per contact earns lift; airborne taps, a passive landing and holding too long cannot score', () => {
+test('the mat releases on its own; contact timing, repeated pushes and edge position affect lift', () => {
   const chain = bounceChain();
-  const first = chain(12), second = chain(12);
-  assert.equal(first.result, 'good');
-  assert.equal(second.streak, 2);
+  const first = chain(0), second = chain(0);
+  assert.equal(first.load,1);
+  assert.equal(second.streak,2);
   assert(second.launch > first.launch);
-  for (const tick of [TRAMPOLINE_TIMING.open,TRAMPOLINE_TIMING.close]) assert.equal(bounceChain()(tick).result,'good');
-  for (const [tick, grade] of [[3,'early'],[21,'late'],[100,'late'],[null,'miss']]) {
-    const bounce = bounceChain()(tick);
-    assert.equal(bounce.result, grade);
-    assert(bounce.launch < first.launch);
-  }
-  assert.equal(bounceChain()(null,true).result,'miss');
-  assert(bounceChain(mat.half-.2)(12).launch < first.launch);
+  const late = bounceChain()(9), idle = bounceChain()(null);
+  assert.equal(late.result,'partial');
+  assert(first.launch > late.launch && late.launch > idle.launch);
+  assert.equal(idle.result,'miss');
+  assert(bounceChain(mat.half-.2)(0).launch < first.launch);
 });
 
-test('prediction from a mid-compression snapshot agrees on a timed release, takeoff and streak', () => {
+test('prediction from a mid-compression snapshot agrees on automatic takeoff and streak', () => {
   const m = new Match();
   m.half = 16;
   m.setStageScheme('practice');
@@ -303,7 +299,7 @@ test('prediction from a mid-compression snapshot agrees on a timed release, take
   }
   const snap = m.snapshot();
   assert.equal(snap.players[seat].trampolineBeat.phase, 'compress');
-  const pending = Array.from({length:24},(_,i)=>cmd(++seq,Number(i<11)));
+  const pending = Array.from({length:24},()=>cmd(++seq,1));
   const bed = new Trampoline(snap.trampoline);
   const predicted = reconcile(
     snap.players[seat],

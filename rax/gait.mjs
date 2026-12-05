@@ -96,8 +96,11 @@ export function stepRig(r, p, now) {
 }
 
 // Run both oscillators continuously so a changing pulse never jumps a breath.
-export function stepVitals(r, seat, armed, firing, health = 100) {
-  const dt = r.dt, rest = 66 + (seat % 4) * 2;
+export function stepVitals(r, seat, armed, firing, health = 100, now = r.at) {
+  // Pose smoothing caps its delta at 50 ms. Pulse follows elapsed time even on a slow display.
+  const dt = Number.isFinite(now) && Number.isFinite(r.vitalsAt) ? Math.max(0, Math.min(.4, (now - r.vitalsAt) / 1000)) : r.dt;
+  r.vitalsAt = now;
+  const rest = 66 + (seat % 4) * 2;
   r.bpm ??= rest;
   r.heartPhase ??= (seat * 0.31) % 1;
   r.breathPhase ??= (seat * 0.47) % 1;

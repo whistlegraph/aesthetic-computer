@@ -156,20 +156,18 @@ export function bounceCue(p, input, matPhase) {
   if (!p?.alive || p.bike || p.balloon || (!beat && !near)) {
     return null;
   }
-  const phase = beat?.phase || 'ready', result = beat?.result;
+  const result = beat?.result;
   const label = input === 'pad' ? 'A' : input === 'touch' ? 'jump' : 'Space';
   const contact = p.trampoline?.origin != null;
   const ticks = contact ? (matPhase ?? p.trampoline.ticks) : 0;
-  const {open, close} = TRAMPOLINE_TIMING;
-  const inWindow = contact && ticks >= open && ticks <= close;
-  const title = p.trampoline?.held && inWindow ? 'release ' + label : 'hold ' + label;
-  const state = contact ? (ticks > close ? 'late' : '') : phase === 'ready' ? 'ready' : result || '';
-  return {title, state, contact, ticks, inWindow};
+  const title = 'hold ' + label;
+  const state = contact ? '' : result === 'good' ? 'full' : result === 'miss' ? '' : result || '';
+  return {title, state, contact, ticks, load:beat?.load || 0};
 }
 export function bounceChart(cue, at, W, H, U) {
-  const {open, close, release} = TRAMPOLINE_TIMING;
+  const {release} = TRAMPOLINE_TIMING;
   const charcoal = 0x18252d, green = 0x74dfac, gold = 0xffc66a, white = 0xf3f1df;
-  const bar = at.w - 4 * U, ink = cue.state === 'good' ? green : gold;
+  const bar = at.w - 4 * U, ink = cue.state === 'full' ? green : gold;
   return model(({ rect, small }) => {
     const pixel = (x, y, w, h, color, depth = 0.000002) =>
       rect(W / 2 - at.x - x - w, H / 2 - at.y - y - h, depth, w, h, color);
@@ -181,7 +179,7 @@ export function bounceChart(cue, at, W, H, U) {
       gy = 14 * U;
     pixel(gx, gy, bar, 3 * U, 0x556673, 0.000003);
     const atTick = tick => gx + Math.round((bar - U) * Math.min(1, tick / release));
-    pixel(atTick(open), gy - U, atTick(close) - atTick(open) + U, 5 * U, 0x40745e);
-    if (cue.contact) pixel(atTick(cue.ticks), gy - 3 * U, U, 9 * U, cue.inWindow ? green : white, .000001);
+    if (cue.contact && cue.load) pixel(gx, gy, bar * cue.load, 3 * U, green);
+    if (cue.contact) pixel(atTick(cue.ticks), gy - 3 * U, U, 9 * U, white, .000001);
   });
 }

@@ -127,7 +127,7 @@ export class BowlPaint {
         const along = length ? Math.max(0, Math.min(1, t + (s * dx + h * dz) / (length * length))) : 0;
         if (Math.min(sections - 1, Math.floor(along * sections)) !== n) return;
         const d = Math.hypot(s + (t - along) * dx, h + (t - along) * dz);
-        if (d <= radius + .015) paint(u,v,d);
+        if (d <= radius + .015) paint(u,v,d,along);
       });
     }
     this.finish();
@@ -138,13 +138,13 @@ export class BowlPaint {
       this.pixel(u,v,color,Math.round(opacity*edge*(.58+.42*hash(u,v,seed))),mode);
     });
   }
-  chalk(from, to, swatch, seat, speed = 2) {
+  chalk(from, to, swatch, seat, speed = 2, pressure = 1, previousPressure = pressure) {
     const red = Math.round((swatch >> 16) * 0.64 + 255 * 0.36);
     const green = Math.round(((swatch >> 8) & 255) * 0.64 + 250 * 0.36);
     const blue = Math.round((swatch & 255) * 0.64 + 229 * 0.36);
     const color=(red<<16)|(green<<8)|blue;
     const fast=Math.max(0,Math.min(1,speed/9));
-    this.segmentPixels(from || to,to,.113,(u,v,d)=>{
+    this.segmentPixels(from || to,to,.113,(u,v,d,along)=>{
       // A patch spans about four pixels of marble. The surrounding teeth
       // break the powder into irregular islands without moving the core.
       const cluster = hash(u>>2,v>>2,seat+31);
@@ -162,7 +162,8 @@ export class BowlPaint {
         if (grain>proximity*(.11+.31*cluster+.14*fast)) return;
         opacity=(45+44*cluster)*proximity;
       }
-      this.pixel(u,v,color,Math.round(opacity),'screen');
+      const load = previousPressure + (pressure - previousPressure) * along;
+      this.pixel(u,v,color,Math.round(opacity * load),'screen');
     });
   }
   blood(x, z, size, shade) {

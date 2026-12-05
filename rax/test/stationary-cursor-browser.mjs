@@ -19,6 +19,9 @@ try {
   browser = await chromium.launch({ channel: existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined, args: ['--enable-unsafe-webgpu'] });
   const page = await browser.newPage({ viewport: { width: 760, height: 480 } });
   page.setDefaultTimeout(30000);
+  // Chrome exposes Blueberry's physical gamepad to the test after user activation.
+  // This fixture exercises mouse and keyboard exclusively, including a stationary pointer.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [] }));
   await page.route('**/health', route => route.fulfill({ json: {} }));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

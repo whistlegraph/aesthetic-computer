@@ -221,6 +221,20 @@ test('arming and firing raise pulse and breathing, then recover with continuous 
   assert.ok(sample(false, false, 40).bpm < rest.bpm + 1);
 });
 
+test('an irregular 10–20 fps display still produces the heartbeat shown in BPM', () => {
+  const rig = {dt:.05, vf:0, vs:0}, times=[];
+  let now = 0;
+  for (let frame=0; now < 30000; frame++) {
+    stepVitals(rig, 0, false, false, 100, now);
+    if (rig.beat) times.push(now);
+    now += [100,50,60,90][frame % 4];
+  }
+  assert.equal(rig.bpm, 66);
+  assert.equal(times.length, Math.floor((rig.vitalsAt / 1000 + rig.dt) * rig.bpm / 60));
+  const average = (times.at(-1) - times[0]) / (times.length - 1);
+  assert(Math.abs(60000 / average - rig.bpm) < .3);
+});
+
 test('a neutral airborne tuck visibly draws both ankles up and forward and releases', () => {
   const base={...spawn(0),onGround:false,x:0,y:12,z:0,yaw:0,vy:0};
   const pose = buttons => drawn(Array.from({length:45},(_,i)=>({...base,footButtons:buttons(i),now:1000+i*16}))).at(-1);

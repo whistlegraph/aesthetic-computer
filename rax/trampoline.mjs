@@ -3,7 +3,7 @@
 export const TRAMPOLINE = Object.freeze({ x: 3.6, z: 3.6, half: 2.7, height: 2.55, size: 7 });
 const { x: cx, z: cz, half, height, size } = TRAMPOLINE;
 // Fixed simulation ticks since the feet first loaded the bed.
-export const TRAMPOLINE_TIMING = Object.freeze({ open: 8, close: 18, release: 27 });
+export const TRAMPOLINE_TIMING = Object.freeze({ release: 16 });
 const tread = 0.36,
   rim = half + 0.22;
 export const TRAMPOLINE_STEPS = Array.from({ length: 10 }, (_, i) => {
@@ -103,7 +103,9 @@ export class Trampoline {
     this.active = true;
   }
   load(p) {
-    if (p?.alive && p.trampoline && !p.bike && !p.balloon) this.press(p.x, p.z, -25 - 20 * p.trampoline.charge - (p.trampoline.held ? 18 : 0));
+    if (!p?.alive || !p.trampoline || p.bike || p.balloon) return;
+    const push = p.trampolineBeat?.load || 0;
+    this.press(p.x, p.z, -25 - 20 * p.trampoline.charge - 38 * push);
   }
   step(players, dt, local) {
     for (const p of players) if (!local || p?.seat !== local.seat) this.load(p);
@@ -121,8 +123,8 @@ export class Trampoline {
     let moving = false;
     for (let k = 0; k < h.length; k++) {
       h[k] += v[k] * dt;
-      if (h[k] < -0.6 || h[k] > 0.35) {
-        h[k] = clamp(h[k], -0.6, 0.35);
+      if (h[k] < -0.78 || h[k] > 0.42) {
+        h[k] = clamp(h[k], -0.78, 0.42);
         v[k] *= -0.2;
       }
       if (Math.abs(h[k]) > 0.00045 || Math.abs(v[k]) > 0.004) moving = true;
@@ -152,11 +154,7 @@ const timing = TRAMPOLINE_TIMING;
 function releaseSpeed(impact, spring, charge, result, streak) {
   if (result === 'start' || result === 'charged') return 9 + 5 * spring + charge * (7 + 5 * spring);
   if (result === 'good') return impact * (0.76 + 0.17 * spring) + 3 + 2.4 * spring + Math.min(streak, 6) * 0.6;
-  if (result === 'early' || result === 'late') return impact * (0.44 + 0.17 * spring);
   return impact * (0.55 + 0.32 * spring);
-}
-function timingOf(ticks) {
-  return ticks < timing.open ? 'compress' : ticks <= timing.close ? 'push' : 'release';
 }
 export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTick) {
   delete next.trampoline;
@@ -166,7 +164,7 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
     feet = prev.y - oldEye;
   const prior = prev.trampoline,
     last = prev.trampolineBeat;
-  const held = cmd.noInput ? !!prior?.held : !!(cmd.buttons & 1);
+  const held = cmd.noInput ? !!(prior?.held ?? last?.held) : !!(cmd.buttons & 1);
   const stepOn = prev.onGround && !inside(prev.x, prev.z) && feet >= top - 0.29 && feet <= top + 0.03;
   const stood = prev.onGround && Math.abs(feet - top) < 0.015;
   if (!prior && !stepOn && !stood && (prev.vy > 0 || feet < top - 0.08 || next.y - eye > top + 0.012)) {
@@ -187,7 +185,7 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
     next.trampolineBeat = {
       phase: rising ? 'rise' : 'fall',
       progress: clamp(rising ? 1 - next.vy / launch : -next.vy / launch, 0, 1),
-      result:last.result, streak:last.streak, launch,
+      result:last.result, streak:last.streak, held, launch, load:last.load,
     };
     return;
   }
@@ -206,28 +204,27 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   const pump = !bouncing && !held && !cmd.noInput && !crouch && charge > 0.12;
   const clothSpeed = prior ? (top - prior.top) / dt : 0;
   const sharedLift = !bouncing && origin == null && clothSpeed > 1.65;
-  // A missing command keeps the grip. Only a held-to-up edge on this contact scores.
-  const released = prior?.held && !held && !cmd.noInput;
+  // The bed releases itself. Only time spent pushing against cloth stores energy.
+  const pushTicks = held ? (prior?.pushTicks || 0) + 1 : 0;
+  const load = Math.min(1, pushTicks / (timing.release - 2));
   next.y = top + eye;
-  if (released || ticks >= timing.release || pump || sharedLift) {
-    let result = held ? 'late' : 'miss';
-    if (released) {
-      const age = Number.isFinite(cmd.matReleaseTick) ? cmd.matReleaseTick - origin + 1 : ticks;
-      result = age < timing.open ? 'early' : age <= timing.close ? 'good' : 'late';
-    } else if (pump) result = 'charged';
+  if (ticks >= timing.release || pump || sharedLift) {
+    const result = pump ? 'charged' : load === 1 ? 'good' : load > 0 ? 'partial' : 'miss';
     const streak = result === 'good' ? (last?.streak || 0) + 1 : 0;
+    const passive = releaseSpeed(impact, spring, charge, 'miss', 0);
+    const full = releaseSpeed(impact, spring, charge, 'good', streak);
     const startSpeed = releaseSpeed(0, spring, charge, 'start', 0);
-    const kick = sharedLift ? clothSpeed * 1.15 : bouncing ? releaseSpeed(impact, spring, charge, result, streak)
-      : startSpeed * (result === 'good' || pump ? 1 : .65);
+    const kick = sharedLift ? clothSpeed * 1.15 : bouncing ? passive + (full - passive) * load
+      : startSpeed * (pump ? 1 : .65 + .35 * load);
     next.vy = clamp(kick, 1, 36);
     next.onGround = false;
     bed.press(next.x, next.z, -next.vy * .16 / dt);
-    next.trampolineBeat = { phase: 'rise', progress: 0, result, streak, launch: next.vy };
+    next.trampolineBeat = { phase: 'rise', progress: 0, result, streak, load, held, launch: next.vy };
     return;
   }
   next.vy = 0;
   next.onGround = true;
-  next.trampoline = {impact: bouncing ? impact : 0, ticks, charge, top, held, origin};
-  next.trampolineBeat = {phase: origin == null ? 'ready' : timingOf(ticks), progress: ticks / timing.release,
+  next.trampoline = {impact: bouncing ? impact : 0, ticks, charge, top, held, origin, pushTicks};
+  next.trampolineBeat = {phase: origin == null ? 'ready' : 'compress', progress: ticks / timing.release, load,
     result: last?.result || null, streak: last?.streak || 0, launch: last?.launch || 0};
 }

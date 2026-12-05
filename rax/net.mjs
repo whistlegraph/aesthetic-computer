@@ -20,14 +20,13 @@ export function command(raw) {
     buttons,
     ...(raw.posturePress === true ? { posturePress:true } : {}),
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
-    ...(!(buttons & 1) && Number.isFinite(raw.matReleaseTick) && raw.matReleaseTick >= 0 ? {matReleaseTick:raw.matReleaseTick} : {}),
     fire: raw.fire === true,
     ...(Number.isInteger(raw.punch) && raw.punch >= 1 && raw.punch <= 3 ? { punch: raw.punch } : {}),
     use: raw.use === true,
     ...(raw.use === true && raw.repeatUse === true ? { repeatUse: true } : {}),
-    ...(raw.use === true && raw.sight && ['x', 'y', 'z'].every(k => Number.isFinite(raw.sight[k]) && Math.abs(raw.sight[k]) < 1e7)
+    ...((raw.use === true || raw.drop === true) && raw.sight && ['x', 'y', 'z'].every(k => Number.isFinite(raw.sight[k]) && Math.abs(raw.sight[k]) < 1e7)
       ? { sight: { x: raw.sight.x, y: raw.sight.y, z: raw.sight.z } } : {}),
-    ...(raw.use === true && typeof raw.lock === 'string' && /^(head|bot|eye|zombie|balloon):[a-zA-Z0-9-]{1,32}$/.test(raw.lock) ? { lock: raw.lock } : {}),
+    ...((raw.use === true || raw.drop === true) && typeof raw.lock === 'string' && /^(head|bot|eye|zombie|balloon):[a-zA-Z0-9-]{1,32}$/.test(raw.lock) ? { lock: raw.lock } : {}),
     ...(raw.use === true && raw.nadeThrow === true ? {nadeThrow:true} : {}),
     ...(raw.nadePull === true ? {nadePull:true} : {}),
     drop: raw.drop === true,
@@ -36,7 +35,8 @@ export function command(raw) {
     bike: raw.bike === true, // 🛵 get on or off the cabin bike (bike.mjs)
     chalk:
       raw.chalk && ['x', 'y', 'z'].every((k) => Number.isFinite(raw.chalk[k]))
-        ? { x: clamp(raw.chalk.x, -MAX_HALF, MAX_HALF), y: clamp(raw.chalk.y, 0, 30), z: clamp(raw.chalk.z, -MAX_HALF, MAX_HALF) }
+        ? { x: clamp(raw.chalk.x, -MAX_HALF, MAX_HALF), y: clamp(raw.chalk.y, 0, 30), z: clamp(raw.chalk.z, -MAX_HALF, MAX_HALF),
+            ...(Number.isFinite(raw.chalk.pressure) ? {pressure: clamp(raw.chalk.pressure, 0, 1)} : {}) }
         : null,
   };
 }

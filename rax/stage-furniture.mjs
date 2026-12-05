@@ -75,6 +75,12 @@ export function platformTopRay(walls,eye,dir,limit) {
   return best;
 }
 
+// A loose pickup can be targeted once the elevator has finished presenting it.
+export function pickupAvailable(item) {
+  return !!item && item.holder < 0 && !(item.wearer >= 0) && item.y > -10 &&
+    !item.away && !item.inFlight && item.rack == null && item.grabber == null;
+}
+
 export function wavePlatformTop(wave, elapsedTicks = WAVE_PLATFORM_TICKS) {
   const { old, next, blend } = waveMotion(wave, elapsedTicks);
   return deckY[old] + (deckY[next] - deckY[old]) * blend;

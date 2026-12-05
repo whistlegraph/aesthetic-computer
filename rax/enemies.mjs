@@ -183,17 +183,17 @@ export const ENEMIES = {
   kite: { id: 'kite', tier: 'fodder', name: 'Ribbon Kite', hp: 1, r: 0.42, pace: 1, move: 'swoop', body: KITE, code: 'ld2', face: KITE_FACE, centerY: 0.42,
     voice: { wave: 'triangle', frequency: t => 370 + 105 * kiteStroke(t), gain: t => 0.53 + 0.38 * kiteStroke(t) } },
   // Tough: slow and heavy; three rounds, each of which stops in it.
-  anvil: { id: 'anvil', tier: 'tough', name: 'Anvil Jaw', hp: 3, r: 0.6, pace: 0.75, move: 'drift', body: ANVIL, code: 'dwc' },
-  bell: { id: 'bell', tier: 'tough', name: 'Toll Bell', hp: 3, r: 0.6, pace: 0.85, move: 'pulse', body: BELL, code: 'dpi', centerY: 0.42,
+  anvil: { id: 'anvil', material: 'iron', tier: 'tough', name: 'Anvil Jaw', hp: 3, r: 0.6, pace: 0.75, move: 'drift', body: ANVIL, code: 'dwc' },
+  bell: { id: 'bell', material: 'brass', tier: 'tough', name: 'Toll Bell', hp: 3, r: 0.6, pace: 0.85, move: 'pulse', body: BELL, code: 'dpi', centerY: 0.42,
     voice: { wave: 'sine', frequency: t => 172 + 48 * bellStrike(t), gain: t => 0.12 + 1.4 * bellStrike(t) } },
   // Elite: named, with a bar of its own at the top while it is out; eight rounds; it goes round and comes in.
-  bishop: { id: 'bishop', tier: 'elite', name: 'Glass Bishop', symbol: 'skull', hp: 8, r: 0.8, pace: 1.1, move: 'orbit', body: BISHOP, code: 'uoc' },
+  bishop: { id: 'bishop', material: 'glass', tier: 'elite', name: 'Glass Bishop', symbol: 'skull', hp: 8, r: 0.8, pace: 1.1, move: 'orbit', body: BISHOP, code: 'uoc' },
   'brass-molar': {
-    id: 'brass-molar', tier: 'boss', name: 'Brass Molar', symbol: 'tooth',
+    id: 'brass-molar', material: 'brass', tier: 'boss', name: 'Brass Molar', symbol: 'tooth',
     stages: [
       { name: 'whole', hp: 12, r: 1.5, move: 'drift', speed: 2.4, body: MOLAR_WHOLE, code: '7xv' },
       { name: 'cracked', hp: 8, r: 1.2, move: 'orbit', speed: 5, body: MOLAR_CRACKED, code: 'dc2' },
-      { name: 'core', hp: 4, r: 0.7, move: 'seek', speed: 6.5, body: MOLAR_CORE, code: 'qhk' },
+      { name: 'core', material: 'core', hp: 4, r: 0.7, move: 'seek', speed: 6.5, body: MOLAR_CORE, code: 'qhk' },
     ],
   },
 };

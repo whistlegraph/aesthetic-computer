@@ -1,4 +1,3 @@
-import { matStrikeTick } from './trampoline-clock.mjs';
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline } from './trampoline.mjs';
@@ -212,7 +211,7 @@ export class Match {
   }
 
   bowlChalk(p, at) {
-    if (!p.alive || !this.stageScheme || this.held(p.seat)?.kind !== 'chalk') return null;
+    if (at.pressure === 0 || !p.alive || !this.stageScheme || this.held(p.seat)?.kind !== 'chalk') return null;
     const x = Math.round(at.x * 100) / 100, z = Math.round(at.z * 100) / 100;
     const board=this.stageScheme === 'flying-heads' ? paintPlatformAt(this.walls,x,z,at.y,.18) : null;
     const y = board ? board.yMax : bowlHeight(x,z,this.half);
@@ -225,7 +224,7 @@ export class Match {
     const before = distance-.03;
     const boxes = [...this.walls, ...objectBoxes(this.objects,this.tick/HZ)];
     if (boxes.some(b => !b.slab && rayBox(p,dir,b,before) < before)) return null;
-    return {x,y,z,...(board ? {platform:board.wavePlatform} : {})};
+    return {x,y,z,...(at.pressure != null ? {pressure:at.pressure} : {}),...(board ? {platform:board.wavePlatform} : {})};
   }
   addChalk(seat, at, stick = null) {
     const p = this.seats[seat]?.player;
@@ -254,15 +253,15 @@ export class Match {
         delete stick.chalkTip;
       }
     }
-    const point = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, z: Math.round(at.z * 100) / 100, ...(stick ? {color:stick.chalkColor ?? CHALK_COLORS[0]} : {}), ...(at.platform ? {platform:at.platform} : {}) };
+    const point = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, z: Math.round(at.z * 100) / 100, ...(stick ? {color:stick.chalkColor ?? CHALK_COLORS[0]} : {}), ...(at.platform ? {platform:at.platform} : {}), ...(at.pressure != null ? {pressure:at.pressure} : {}) };
     const board = at.platform && this.walls.find(b=>b.wavePlatform===at.platform);
     const paint = board ? this.platformPaint : this.bowlPaint;
     if (this.stageScheme && paint) {
       const color = stick ? stick.chalkColor ?? CHALK_COLORS[0] : seatColor(seat);
       const elapsed = Math.max(1,this.tick-(stick?.paintAt ?? this.tick)) / HZ;
       const speed = last ? Math.hypot(point.x-last.x,point.y-last.y,point.z-last.z)/elapsed : 0;
-      if (board) paint.chalk(last && platformPaintPoint(board,last.x,last.z),platformPaintPoint(board,point.x,point.z),color,seat,speed);
-      else paint.chalk(last,point,color,seat,speed);
+      if (board) paint.chalk(last && platformPaintPoint(board,last.x,last.z),platformPaintPoint(board,point.x,point.z),color,seat,speed,point.pressure,last?.pressure);
+      else paint.chalk(last,point,color,seat,speed,point.pressure,last?.pressure);
       if (stick) stick.paintAt=this.tick;
     }
     stroke.push(point);
@@ -418,6 +417,20 @@ export class Match {
     it.cool[p.seat] = this.tick + HZ; // no instant re-pickup
   }
 
+  throwGun(it, p, c) {
+    const hand = this.hand(p), facing = direction(p.yaw, p.pitch), speed = 17;
+    const target = c.lock?.startsWith('head:') && this.heads.find(h => 'head:' + h.id === c.lock);
+    const locked = target && this.lockAim(c.lock, p, facing, hand, speed);
+    const aim = locked || sightDirection(c.sight, hand) || this.aimFrom(p, facing, hand);
+    const point = locked ? target : c.sight;
+    const travel = point ? Math.hypot(point.x-hand.x, point.y-hand.y, point.z-hand.z) / speed : 0;
+    const lift = travel ? Math.min(8, ITEM_GRAVITY * (travel + DT) / 2) : 2;
+    this.release(it, p, speed, lift, aim);
+    it.spent = it.ammo === 0;
+    it.thrownBy = p.seat;
+    this.emit('throw', { seat:p.seat, item:it.id });
+  }
+
   get gunSafe() {
     if (this.phase === 'countdown' || this.phase === 'finished') return true;
     if (this.balloons) return false;
@@ -487,6 +500,7 @@ export class Match {
     if (c.drop) {
       // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag")
       const bag = !it && this.worn(p.seat);
+      if (it?.kind === 'shoot' && this.waves) return this.throwGun(it, p, c);
       if (it) this.release(it, p, 1.5, 1);
       else if (bag) this.unwear(bag, p);
       if (it || bag) this.emit('drop', { seat: p.seat, item: (it || bag).id });
@@ -508,10 +522,7 @@ export class Match {
     it.justGrabbed = false;
     if (it.kind === 'shoot' && it.ammo === 0) {
       if (c.repeatUse) return;
-      it.spent = true;
-      this.release(it, p, 17, 2);
-      it.thrownBy = p.seat;
-      this.emit('throw', { seat: p.seat, item: it.id });
+      this.throwGun(it, p, c);
       return;
     }
     if (it.kind === 'shoot' && this.gunSafe) return this.safetyClick(s);
@@ -634,11 +645,19 @@ export class Match {
     if (++b.tally.n >= 2) this.emit('streak', { seat: b.owner, n: b.tally.n });
   }
 
+  creatureImpact(h, b, dir, hp) {
+    const record = ENEMIES[h.kind];
+    this.emit('bosshit', {
+      at: {x:b.x, y:b.y, z:b.z}, dir: {x:dir.x, y:dir.y, z:dir.z},
+      target:h.id, material:record?.stages?.[h.stage]?.material || record?.material || 'flesh',
+      hp, max:h.max || 1, attacker:b.owner, dmg:Math.round(100 / Math.max(1,h.max || 1)),
+    });
+  }
+
   // 🦷 A round into a boss (enemies.mjs): one off the stage it is in. Spent, the stage breaks: it bursts, the next stands in its place (smaller, quicker, by another law) and immediately takes the next hit. The last stage ends it.
   hurtBoss(h, b, dir) {
-    const at = { x: b.x, y: b.y, z: b.z };
     h.hp--;
-    this.emit('bosshit', { at, hp: h.hp, attacker: b.owner, dmg: Math.round(100 / Math.max(1, h.max || 1)) }); // (🔔 `attacker`, `dmg`: the shooter's page dings, lower the harder: one round's share of the stage, of 100)
+    this.creatureImpact(h, b, dir, h.hp);
     if (h.hp > 0) return;
     const record = ENEMIES[h.kind], next = record.stages[h.stage + 1];
     this.emit('headpop', { at: { x: h.x, y: h.y, z: h.z }, attacker: b.owner, dir: { x: dir.x, y: dir.y, z: dir.z }, yaw: h.yaw || 0, off: { x: 0, y: 0, z: 0 } });
@@ -778,7 +797,11 @@ export class Match {
     // 🦷 A boss is not ended by a round: it takes it (one off this stage's count), and the round stops there.
     if (zombie?.boss) { this.hurtBoss(zombie, b, dir); return true; }
     // 🪜 …and what takes more than one round (a tough one, an elite) takes this one, and the round stops in it; its last round ends it as any head's does.
-    else if (zombie && (zombie.shots || 1) > 1) { zombie.shots--; this.emit('bosshit', { at: { x: b.x, y: b.y, z: b.z }, hp: zombie.shots, attacker: b.owner, dmg: Math.round(100 / Math.max(1, zombie.max || 1)) }); return true; }
+    if (zombie && (zombie.shots || 1) > 1) {
+      zombie.shots--;
+      this.creatureImpact(zombie, b, dir, zombie.shots);
+      return true;
+    }
     if (zombie) {
       // 🧟 Any round ends a zombie: it comes down or comes apart like a body (seat 3's green).
       this.zombies = this.zombies.filter((z) => z !== zombie);
@@ -966,17 +989,25 @@ export class Match {
       const previousY = it.y;
       it.vy -= G * DT;
       const speed = Math.hypot(it.vx, it.vy, it.vz);
-      if (it.spent) {
+      if (it.spent || (it.kind === 'shoot' && it.thrownBy >= 0 && speed >= 5)) {
         const dir = speed ? { x: it.vx / speed, y: it.vy / speed, z: it.vz / speed } : { x: 0, y: -1, z: 0 };
         const contact = this.projectileContact(it, dir, speed * DT, time, it.thrownBy);
-        const wall = contact.surface;
-        const wallFirst = wall && wall.t < contact.at - .01;
-        Object.assign(it, along(it, dir, wall ? Math.min(wall.t, contact.at) : contact.at));
-        if (contact.balloon && !wallFirst) this.popBalloon(contact.balloon, it.thrownBy);
-        if (wall || contact.body || contact.target || contact.watcher || contact.zombie || contact.wing || contact.balloon)
-          this.breakGun(it, wallFirst ? {} : contact, dir);
-        else if (it.y < -100) this.breakGun(it, null, dir);
-        continue;
+        const wall = contact.surface, wallFirst = wall && wall.t < contact.at - .01;
+        if (it.spent) {
+          Object.assign(it, along(it, dir, wall ? Math.min(wall.t, contact.at) : contact.at));
+          if (contact.balloon && !wallFirst) this.popBalloon(contact.balloon, it.thrownBy);
+          if (wall || contact.body || contact.target || contact.watcher || contact.zombie || contact.wing || contact.balloon)
+            this.breakGun(it, wallFirst ? {} : contact, dir);
+          else if (it.y < -100) this.breakGun(it, null, dir);
+          continue;
+        }
+        if (contact.zombie && !wallFirst) {
+          Object.assign(it, along(it, dir, contact.at));
+          this.hitCreature(contact.zombie, {...it, owner:it.thrownBy}, dir);
+          it.thrownBy = -1;
+          it.vx *= -.3; it.vz *= -.3; it.vy *= .3;
+          continue;
+        }
       }
       if (speed > 0.01) {
         // Sub-stepped swept motion; each contact reflects about the face it
@@ -987,7 +1018,7 @@ export class Match {
           if (sp < 0.01) break;
           const dir = { x: it.vx / sp, y: it.vy / sp, z: it.vz / sp },
             travel = (sp * DT) / steps;
-          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round ? this.slab : null, tableNade(it) || it.stageSlot != null ? this.walls.filter(b => !b.slab && !b.water) : it.kind === 'chalk' ? this.waveSolids : []);
+          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round ? this.slab : null, tableNade(it) || it.stageSlot != null ? this.walls.filter(b => !b.slab && !b.water) : (it.kind === 'chalk' || it.kind === 'shoot') ? this.waveSolids : []);
           if (hit) {
             Object.assign(it, along(it, dir, Math.max(0, hit.t - 0.02)));
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
@@ -997,7 +1028,7 @@ export class Match {
           } else Object.assign(it, along(it, dir, travel));
         }
       }
-      const support = it.kind === 'chalk' && paintPlatformAt(this.waveSolids,it.x,it.z,previousY,Infinity);
+      const support = (it.kind === 'chalk' || it.kind === 'shoot') && paintPlatformAt(this.waveSolids,it.x,it.z,previousY,Infinity);
       const ground = this.slab?.round ? bowlHeight(it.x, it.z, this.slab.round) : 0;
       const terrain = Math.max(ground,support?.yMax ?? ground);
       const restY = it.x === it.home.x && it.z === it.home.z ? Math.max(terrain, it.shelf || 0) : terrain;
@@ -1326,7 +1357,6 @@ export class Match {
         s.queue.some((q) => q.seq === c.seq)
       )
         continue;
-      if (c.matReleaseTick != null) c.matReleaseTick = matStrikeTick(c.matReleaseTick,this.tick,s.link);
       s.queue.push(c);
     }
     s.queue.sort((a, b) => a.seq - b.seq);
@@ -2001,7 +2031,7 @@ export class Match {
     // Migrate the previous capped stroke ledger once, before the first raster checkpoint.
     if (this.bowlPaint && !this.bowlPaint.epoch && !this.bowlPaint.tiles.size && Array.isArray(kept?.chalk)) {
       for (const [seat,strokes] of this.chalk.entries()) for (const stroke of strokes) {
-        for (let i=0;i<stroke.length;i++) if (!stroke[i].platform && Math.abs(stroke[i].y-bowlHeight(stroke[i].x,stroke[i].z,this.half))<.16) this.bowlPaint.chalk(stroke[i-1],stroke[i],stroke[i].color ?? seatColor(seat),seat);
+        for (let i=0;i<stroke.length;i++) if (!stroke[i].platform && Math.abs(stroke[i].y-bowlHeight(stroke[i].x,stroke[i].z,this.half))<.16) this.bowlPaint.chalk(stroke[i-1],stroke[i],stroke[i].color ?? seatColor(seat),seat,2,stroke[i].pressure,stroke[i-1]?.pressure);
       }
     }
     for (const r of kept?.rockets || [])
@@ -2060,7 +2090,7 @@ export class Match {
       drones: this.drones.filter((d) => d.alive).map((d) => ({ id: d.id, x: Math.round(d.x * 1000) / 1000, y: d.y, dir: d.dir })),
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
-        id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.awayUntil ? { away: true } : {}),
+        id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' && (it.spent || it.thrownBy >= 0) ? {inFlight:true} : {}), ...(it.awayUntil ? { away: true } : {}),
         ...(it.kind === 'chalk' ? { chalkLeft:it.chalkLeft ?? 1, chalkColor:it.chalkColor ?? CHALK_COLORS[0],
           ...(it.holder >= 0 && it.chalkTip && this.tick-it.tipAt <= 12 ? {chalkTip:{...it.chalkTip}} : {}) } : {}),
         ...(tableNade(it) ? { effect: it.effect, ...(this.seats[it.holder]?.drawNade?.id === it.id

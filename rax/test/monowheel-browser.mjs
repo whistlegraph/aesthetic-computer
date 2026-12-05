@@ -85,6 +85,25 @@ try {
   assert.equal((await tap(3)).third,initial);
   await page.waitForFunction(before => raxDebug().third !== before, initial);
   await stand(board.x,board.z - .5);
+  async function hint(label) {
+    await page.waitForFunction(wanted => document.querySelector('#game').raxStats?.rideHint === wanted, label, {timeout:3500})
+      .catch(async err => { throw Error(JSON.stringify(await page.evaluate(() => {
+        const {controlMode,freeCursor,pointerSource} = raxDebug();
+        return {controlMode,freeCursor,pointerSource,hint:document.querySelector('#game').raxStats?.rideHint};
+      })) + ' expected ' + label, {cause:err}); });
+  }
+  await hint('[Y] ride board');
+  await page.mouse.move(120, 150);
+  await hint('{B} ride board');
+  await page.keyboard.press('Escape');
+  await hint('click board to ride');
+  await button(10, true);
+  await hint('[Y] ride board');
+  assert.equal(await page.evaluate(() => raxDebug().touchButtons.length), 0);
+  await page.mouse.move(150, 150);
+  await hint('click board to ride');
+  await button(10, false);
+  await hint('click board to ride');
   await button(3,true);
   await page.waitForFunction(() => raxDebug().seat < 0);
   assert.equal(await page.evaluate(() => raxDebug().droneView), false);

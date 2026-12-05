@@ -99,9 +99,10 @@ try {
       const flying = bounds();
       view.grid(null);
       view.render(state);
-      return {parked, flying};
+      return {parked, flying, standalone: bounds()};
     });
-    assert.deepEqual(orbitSizes.parked, [0, 0, 1280, 800, 640, 400], 'the globe is drawn on the full Prompt pixel grid');
+    assert.deepEqual(orbitSizes.parked, [0, 0, 1280, 800, 1280, 800], 'the globe resolves two backing pixels per prompt grid pixel');
+    assert.deepEqual(orbitSizes.flying, orbitSizes.standalone, 'the host and standalone resolve the same world at the same logical density');
     assert.deepEqual(orbitSizes.flying, orbitSizes.parked, 'the globe and the flight share one pixel grid');
     const spin = await page.evaluate(async () => {
       let clock = 5400;

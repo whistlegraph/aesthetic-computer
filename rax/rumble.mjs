@@ -2,7 +2,8 @@ import { padBrowser, playerPads, splitActive } from './pair-desk.mjs';
 // 🫨 Rumble: what the room does to your body is felt in the controller's motors.
 //
 // In the AC Mac app the page asks the app (webkit.messageHandlers.acRumble, the app's
-// Rumble class), which plays through GameController's haptics: the two handles and,
+// Rumble class), which drives the Ultimate 2 Wireless Bluetooth handles over HID
+// or plays through GameController's haptics: the two handles and,
 // where the controller has them, the trigger motors. WebKit's gamepads have no motors
 // on macOS, and no page reaches the triggers. Everywhere else (Chrome on the FF1 or a
 // Mac) a pad's own vibrationActuator plays it: 'trigger-rumble' where the browser

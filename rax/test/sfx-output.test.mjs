@@ -69,3 +69,25 @@ test('the audio clock fades stalled simulation frames to zero and parking preven
   await sfx.wake();
   assert.equal(sfx.ready, false);
 });
+
+test('the audible heartbeat ducks radio and air on the same two strokes and returns both to unity', () => {
+  const room = new Sfx(), tones = [];
+  room.audio = {state:'running', currentTime:3};
+  function bus() {
+    const events = [];
+    return {events, gain:{cancelAndHoldAtTime(){}, linearRampToValueAtTime:(v,t)=>events.push([v,t])}};
+  }
+  room.pulseMusic = bus(); room.pulseAir = bus();
+  room.voice = (hz, duration, envelope) => tones.push(envelope);
+  room.vitals(true,false,68);
+  assert.equal(tones.length,3);
+  assert(tones[2].at > .09);
+  const {events} = room.pulseMusic;
+  assert(events[0][0] < room.pulseAir.events[0][0]);
+  assert(events[2][0] < events[1][0]);
+  assert(Math.abs(events[2][1] - (3 + tones[2].at + .012)) < 1e-6);
+  for (const bus of [room.pulseMusic,room.pulseAir]) assert.equal(bus.events.at(-1)[0],1);
+  room.audio.state = 'suspended';
+  room.vitals(true,false,120);
+  assert.equal(tones.length,3);
+});

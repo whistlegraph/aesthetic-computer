@@ -107,6 +107,22 @@ test('only the holder marks visible local marble, including the curved bank, wit
   m.setStageScheme('flying-heads');
   assert.deepEqual(m.bowlChalk(p,dest),dest,'marble remains writable beneath the raised platforms');
 });
+test('RT squeeze changes deposited alpha and survives a tile round trip', () => {
+  function coverage(pressure) {
+    const m=stage(), p=m.seats[0].player;
+    place(p,0,0);
+    m.items.get(chalk.id).holder=0;
+    m.input(0,[input(1,{chalk:{...point(.4),pressure}})]);
+    m.step();
+    const peer=new BowlPaint();
+    for(const id of m.bowlPaint.tiles.keys()) peer.apply(m.bowlPaint.packet(id));
+    return Array.from(peer.tiles.values()).reduce((sum,t)=>sum+t.bytes.reduce((n,v,i)=>n+(i%4===3?v:0),0),0);
+  }
+  const light=coverage(.15), half=coverage(.5), full=coverage(1);
+  assert(0 < light && light < half && half < full);
+  assert.equal(coverage(0),0);
+  assert.equal(coverage(undefined),full);
+});
 test('seven physical pigments retain separate wear across scheme changes, old saves and restock', () => {
   const m = stage();
   assert.equal(new Set(chalkSticks.map(o=>o.chalkColor)).size,7);

@@ -1,5 +1,4 @@
 // All stamps here use the browser's monotonic time origin. Only room ticks cross the wire.
-import {TRAMPOLINE_TIMING} from './trampoline.mjs';
 import {HZ} from './world.mjs';
 export class MatClock {
   constructor() { this.reset(); }
@@ -25,26 +24,12 @@ export class MatClock {
   }
 }
 
-// This runs only at input receipt on the authoritative room. Its allowance
-// comes from the socket's own ping/pong measurements, not a client's RTT claim.
-export function matStrikeTick(stamp, receipt, link) {
-  const rtt=link?.rtt ?? 50, jitter=link?.jitter || 0;
-  const past=Math.min(12,Math.ceil((rtt/2+jitter)*HZ/1000)+3);
-  return Math.min(receipt+1,Math.max(receipt-past,stamp));
-}
-
-// Schedule against the output timestamp so the audible attack and the visible
-// crossing share time, including the hardware's audio buffer when available.
-export function scheduleMatRelease(previous, contact, phase, now, hz, sfx) {
-  if (contact?.origin == null || !sfx.ready || !Number.isFinite(phase)) return null;
-  if (previous === contact.origin) return previous;
-  const centre = (TRAMPOLINE_TIMING.open + TRAMPOLINE_TIMING.close) / 2;
-  const lead = (centre - phase) / hz;
-  if (lead > .12 || lead < -.04) return previous;
-  const audio = sfx.audio, output = audio.getOutputTimestamp?.();
-  const when = output?.performanceTime > 0 && output.contextTime > 0
-    ? output.contextTime + (now + 1000 * lead - output.performanceTime) / 1000 - audio.currentTime
-    : lead - (audio.outputLatency || 0);
-  sfx.voice(720, .045, {type:'triangle', slide:.67, volume:.04, at:Math.max(0,when)});
-  return contact.origin;
+// Sound each stroke of the bed once, including when snapshots repeat.
+export function soundMat(previous, contact, beat, sfx) {
+  const phase = contact?.held ? 'load' : beat?.phase === 'rise' ? 'rebound' : null;
+  if (phase && phase !== previous && sfx.ready) {
+    if (phase === 'load') sfx.voice(142, .20, {type:'triangle', slide:.43, volume:.055});
+    else sfx.matRebound(beat.launch, beat.load || 0);
+  }
+  return phase;
 }

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
-import { dingNotes, DING_STEPS } from '../sfx.mjs';
+import { Gore } from '../gore.mjs';
+import { Sfx, dingNotes, DING_STEPS } from '../sfx.mjs';
 
 // 🔔 The hit ding (sfx.mjs hitDing, client.mjs dealtBy): the room says whose hit it was and how hard.
 const two = () => {
@@ -32,6 +33,36 @@ test('an elite and a boss taking a round say whose it was and its share of their
   m.hurtBoss(boss, { x: 0, y: 3, z: 0, owner: a }, dir);
   const hit = m.events.find((e) => e.type === 'bosshit');
   assert.equal(hit.attacker, a); assert.equal(hit.dmg, 10);
+});
+
+test('two surviving hits eject local chips and ring at the struck surface, with wet impacts on the core', () => {
+  const {m, a} = two();
+  const boss = {id:'molar', kind:'brass-molar', boss:true, stage:0, hp:12, max:12};
+  const at = {x:1, y:3, z:5}, b = {...at, owner:a};
+  const gore = new Gore({random:() => .5}), tones = [];
+  const audio = {ready:true, audio:{currentTime:2}, voice:(f, duration, params) => tones.push({f, ...params})};
+  for (const hp of [11, 10]) {
+    assert.equal(m.hitCreature(boss, b, dir), true);
+    const e = m.events.at(-1);
+    assert.deepEqual([e.type,e.target,e.material,e.hp,e.max], ['bosshit','molar','brass',hp,12]);
+    assert.deepEqual(e.at,at);
+    assert.deepEqual(e.dir,dir);
+    gore.creatureHit(e);
+    Sfx.prototype.creatureDink.call(audio,e);
+    Sfx.prototype.creatureDink.call(audio,e);
+    audio.audio.currentTime += .1;
+  }
+  assert.equal(gore.gibs.length,4);
+  assert.equal(gore.drops.length,0);
+  assert(gore.gibs.every(g => g.part === 'gib-brass' && Math.hypot(g.at.x-at.x,g.at.y-at.y,g.at.z-at.z) < .16));
+  assert.equal(tones.length,4);
+  assert(tones[2].f > tones[0].f);
+  assert(tones.every(t => t.place.x === at.x && t.place.z === at.z));
+  Object.assign(boss,{stage:2, hp:2,max:4});
+  m.hitCreature(boss,b,dir);
+  gore.creatureHit(m.events.at(-1));
+  assert.equal(gore.gibs.length,7);
+  assert.equal(gore.drops.length,6);
 });
 
 test('a blast says what it dealt to another body, and nothing for its own', () => {

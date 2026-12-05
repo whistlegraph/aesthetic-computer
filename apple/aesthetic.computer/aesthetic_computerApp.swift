@@ -5,6 +5,8 @@ import WebKit
 import AppKit
 import GameController
 import CoreHaptics
+import IOKit.hid
+import OSLog
 import Speech
 import AVFoundation
 import UniformTypeIdentifiers
@@ -211,27 +213,94 @@ struct aesthetic_computerApp: App {
     }
 }
 
-/// 🫨 Rumble. A page asks (`webkit.messageHandlers.acRumble.postMessage({strong, weak,
-/// left, right, ms})`, rax/rumble.mjs) and the app plays it through GameController's
-/// haptics: `strong` on the left handle, `weak` on the right, `left` and `right` in the
-/// triggers. WebKit's own gamepads have no motors on macOS, and no page can reach the
-/// trigger motors at all. A controller without haptics (an 8BitDo over Bluetooth) is
-/// passed over without a word.
+// This BLE profile exposes its handle motors as HID output report 5 even when
+// GameController supplies no GCDeviceHaptics. All I/O and pulse expiry share a serial queue.
+private final class Ultimate2Rumble: @unchecked Sendable {
+    static let name = "8BitDo Ultimate 2 Wireless"
+    private let queue = DispatchQueue(label: "computer.aesthetic.ultimate2-rumble")
+    private let manager: IOHIDManager
+    private var active: IOHIDDevice?
+    private var generation = 0
+    private var lastStatus = ""
+    private let logger = Logger(subsystem: "aesthetic.computer", category: "controller-rumble")
+
+    private func status(_ message: String) {
+        if lastStatus != message { logger.notice("\(message, privacy: .public)"); lastStatus = message }
+    }
+
+    init() {
+        manager = IOHIDManagerCreate(kCFAllocatorDefault, 0)
+        let match: [String: Any] = [kIOHIDVendorIDKey: 0x2dc8, kIOHIDProductIDKey: 0x6012,
+                                    kIOHIDTransportKey: "Bluetooth Low Energy",
+                                    kIOHIDPrimaryUsagePageKey: 1, kIOHIDPrimaryUsageKey: 5]
+        IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
+        IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+    }
+
+    private func write(_ pad: IOHIDDevice, _ strong: UInt8, _ weak: UInt8) -> IOReturn {
+        let report: [UInt8] = [5, strong, weak, 0, 0]
+        return IOHIDDeviceSetReport(pad, kIOHIDReportTypeOutput, 5, report, report.count)
+    }
+
+    private func stop() {
+        if let pad = active {
+            _ = write(pad, 0, 0)
+            IOHIDDeviceClose(pad, 0)
+            active = nil
+        }
+    }
+
+    func stopForQuit() { queue.sync { stop() } }
+
+    func play(_ strong: Float, _ weak: Float, seconds: Double) {
+        queue.async { [self] in
+            guard let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>,
+                  devices.count == 1, let pad = devices.first else { stop(); status("No unique Ultimate 2 HID device"); return }
+            if active != pad {
+                stop()
+                let opened = IOHIDDeviceOpen(pad, 0)
+                guard opened == kIOReturnSuccess else { status("Ultimate 2 HID open failed (\(opened))"); return }
+                active = pad
+            }
+            generation += 1
+            let pulse = generation
+            let result = write(pad, UInt8((strong * 100).rounded()), UInt8((weak * 100).rounded()))
+            status(result == kIOReturnSuccess ? "Ultimate 2 Bluetooth rumble sent" : "Ultimate 2 Bluetooth write failed (\(result))")
+            guard result == kIOReturnSuccess else { stop(); return }
+            queue.asyncAfter(deadline: .now() + seconds) { [self] in
+                if generation == pulse { stop() }
+            }
+        }
+    }
+}
+
+/// The page's rumble bridge plays on the pads assigned to its window.
 @MainActor final class Rumble {
     static let shared = Rumble()
+    private let ultimate2 = Ultimate2Rumble()
+    func stopForQuit() { ultimate2.stopForQuit() }
     private var engines: [ObjectIdentifier: [GCHapticsLocality: CHHapticEngine]] = [:]
     private var players: [ObjectIdentifier: [GCHapticsLocality: CHHapticPatternPlayer]] = [:]
 
     func handle(_ message: WKScriptMessage) {
         guard let body = message.body as? [String: Any] else { return }
-        let n = { (key: String) in Float(truncating: (body[key] as? NSNumber) ?? 0).clamped(0, 1) }
+        let n = { (key: String) in
+            let value = Float(truncating: (body[key] as? NSNumber) ?? 0)
+            return value.isFinite ? value.clamped(0, 1) : 0
+        }
         let ms = Double(truncating: (body["ms"] as? NSNumber) ?? 120).clamped(10, 2000)
+        guard ms.isFinite else { return }
         play(strong: n("strong"), weak: n("weak"), left: n("left"), right: n("right"), seconds: ms / 1000, on: PadRouter.shared.pads(for: message.webView))
     }
 
     func play(strong: Float, weak: Float, left: Float, right: Float, seconds: Double, on pads: [GCController]) {
         for pad in pads {
-            guard let haptics = pad.haptics else { continue }
+            guard let haptics = pad.haptics else {
+                if pad.vendorName == Ultimate2Rumble.name {
+                    ultimate2.play(max(strong, left * 0.5), max(weak, right * 0.5), seconds: seconds)
+                }
+                continue
+            }
             let has = haptics.supportedLocalities
             // Handles apart where they can be, both together where they cannot.
             var parts: [(GCHapticsLocality, Float)] = has.contains(.leftHandle) && has.contains(.rightHandle)
@@ -520,6 +589,8 @@ class AppDelegate: NSObject, ACApplicationDelegate {
     #if os(macOS)
     var openPromptWindow: (() -> Void)?
     private var awaitingPromptWindow = false
+
+    func applicationWillTerminate(_ notification: Notification) { Rumble.shared.stopForQuit() }
 
     func promptWindowAttached() { awaitingPromptWindow = false }
 

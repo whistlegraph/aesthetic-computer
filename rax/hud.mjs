@@ -43,11 +43,14 @@ export function drawQr(rect, cells, left, top, { module, size, margin = QR_MARGI
   });
 }
 
-// Four HUD pixels between the picture edge and each corner, in every viewport.
+// Keep the HUD on the world pixel grid, including the curved-corner inset.
 const EDGE_INSET = 4;
-export function hudLayout(width, height, cells, scale = 1, fixedUnit = 0) {
+export function hudLayout(width, height, cells, scale = 1, fixedUnit = 0, fullscreenInsets = null) {
   const unit = fixedUnit > 0 ? fixedUnit : 1;
-  const safeX = EDGE_INSET * unit, safeY = EDGE_INSET * unit;
+  const edge = EDGE_INSET * unit;
+  const curve = fullscreenInsets ? Math.max(4 * unit, Math.ceil(Math.min(width,height) * .025)) : 0;
+  const safeX = edge + Math.max(curve, Math.ceil((fullscreenInsets?.x || 0) / scale));
+  const safeY = edge + Math.max(curve, Math.ceil((fullscreenInsets?.y || 0) / scale));
   const across = cells ? cells.length + 2 * QR_MARGIN : 0;
   const module = cells ? Math.min(compactQr(cells, scale).module, Math.max(1, Math.floor(Math.min(width, height) / (2 * across)))) : 0;
   const qrSize = across * module;

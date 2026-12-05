@@ -441,3 +441,25 @@ test('an empty gun thrown at a head ends it, though the server stands the heads 
   }
   assert.ok(m.events.some(e => e.type === 'headpop'));
 });
+
+test('both a loaded toss and an empty throw hit the elevated Brass Molar once and respect cover', () => {
+  for (const ammo of [0, 4]) for (const blocked of [false, true]) {
+    const {m,seat,it}=armed();
+    m.waves = true;
+    m.tick = 120;
+    const shooter = m.seats[seat];
+    Object.assign(shooter.player, {x:0,y:9,z:0,yaw:0,pitch:0});
+    Object.assign(it,{ammo,holder:seat});
+    const boss = { id:'tooth',head:true,kind:'brass-molar',boss:true,stage:0,
+      hp:8,max:8,x:0,y:10,z:8,yaw:0,born:0 };
+    m.heads=[boss];
+    m.aimHeads();
+    if (blocked) m.setWalls([{type:'box', wavePlatform:'test',xMin:-3,xMax:3,yMin:6,yMax:15,zMin:3,zMax:3.5}]);
+    m.useItem(shooter,{use:!ammo,drop:!!ammo,lock:'head:tooth'});
+    assert.equal(it.holder,-1);
+    for (let i=0;i<50;i++) { m.tick++; m.stepItems(); }
+    assert.equal(boss.hp,blocked ? 8 : 7,JSON.stringify({ammo,blocked}));
+    assert.equal(m.events.filter(e=>e.type==='bosshit').length,blocked ? 0 : 1);
+    if (ammo) assert.equal(it.ammo,ammo);
+  }
+});

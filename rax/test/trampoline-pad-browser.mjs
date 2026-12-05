@@ -24,7 +24,7 @@ try {
     window.clicks=[];
     const set=AudioParam.prototype.setValueAtTime;
     AudioParam.prototype.setValueAtTime=function(f,t) {
-      if (f===720 || f===1000) clicks.push({f,t});
+      if (f===142 || f===1000) clicks.push({f,t});
       return set.call(this,f,t);
     };
     const pad = {
@@ -90,8 +90,6 @@ try {
   await page.evaluate(() => press(1, true));
   await page.waitForFunction(() => rx.at(-1).players[raxDebug().seat]?.trampoline?.charge >= 0.999);
   await page.evaluate(() => press(0, true));
-  await page.waitForFunction(() => document.querySelector('#game').raxStats?.matPhase >= 10);
-  await page.evaluate(() => press(0, false));
   await page.waitForFunction(() => rx.at(-1).players[raxDebug().seat].vy > 18);
   await page.evaluate(() => { press(0, false); steer(.55); });
   await page.waitForFunction(() =>
@@ -104,14 +102,6 @@ try {
   await page.evaluate(() => { press(1, false); steer(0); });
   // Begin a fresh series, from a settled bed and without the crouch assist.
   const match = app.rooms.get(STAGE).match;
-  const captured=[];
-  const input=match.input;
-  match.input=function(s,cs) {
-    // Emulated browser delays sit above localhost WebSocket ping frames.
-    if(process.env.RAX_TRAMPOLINE_NET && this.seats[s]) this.seats[s].link={rtt:149,jitter:18};
-    for(const c of cs || []) if(Number.isFinite(c.matReleaseTick)) captured.push(this.tick-c.matReleaseTick);
-    return input.call(this,s,cs);
-  };
   const rider = match.seats[seat].player;
   match.trampoline = new Trampoline();
   delete rider.trampoline;
@@ -134,35 +124,23 @@ try {
     rider.life,
   );
   const played = await page.evaluate(async () => {
-    const launches=[], struck=[], end=performance.now()+8500;
-    let previousOrigin=null;
+    const launches=[], end=performance.now()+12000;
+    press(0,true);
     while (performance.now()<end && launches.length<2) {
-      const stats=document.querySelector('#game').raxStats, phase=stats?.trampolineBeat?.phase;
-      if (phase==='ready' || phase==='fall') press(0,true);
-      if (stats?.matPhase>=12 && stats.matPhase<=17 && previousOrigin!==rx.at(-1).players[raxDebug().seat].trampoline?.origin) {
-        previousOrigin=rx.at(-1).players[raxDebug().seat].trampoline?.origin;
-        struck.push(phase); press(0,false);
-      }
       const server=rx.at(-1).players[raxDebug().seat].trampolineBeat;
       if (server?.phase==='rise' && server.streak===launches.length+1) launches.push(server.launch);
       await new Promise(requestAnimationFrame);
     }
     press(0,false);
-    return {launches,struck,clicks,hud:document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='trampoline-timing')};
+    return {launches,clicks,hud:document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='trampoline-timing')};
   });
   assert.equal(played.launches.length,2,JSON.stringify(played));
   assert(played.launches[1]>played.launches[0]);
-  assert(played.hud && played.clicks.some(c=>c.f===720));
-  assert(played.struck.length>=2 && captured.length>=2);
-  if(process.env.RAX_TRAMPOLINE_NET) {
-    const ordered=[...captured].sort((a,b)=>a-b), median=ordered[Math.floor(ordered.length/2)];
-    assert(median>=2 && median<10,JSON.stringify(captured));
-    console.log('Delayed physical A edges ('+captured.length+'), median capture-to-room receipt '+Math.round(median*1000/60)+' ms. Rebound speeds '+played.launches.map(n=>n.toFixed(1)).join(', ')+' m/s.');
-  }
+  assert(played.hud && played.clicks.some(c=>c.f===142));
   if(process.env.RAX_TRAMPOLINE_CAPTURE) await page.screenshot({path:process.env.RAX_TRAMPOLINE_CAPTURE});
   assert.deepEqual(errors, []);
   console.log(
-    'Xbox B charges the shared bed, A launches it, and an uninterrupted B tuck lands a triple, and timed A releases on the mat build two stronger rebounds.',
+    'Xbox B charges the shared bed, A launches it, and an uninterrupted B tuck lands a triple, and holding A across contacts builds two stronger rebounds.',
   );
 } finally {
   await browser?.close();

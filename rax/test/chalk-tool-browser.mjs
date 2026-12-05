@@ -50,7 +50,7 @@ try {
     Object.defineProperty(navigator, 'getGamepads', { value: () => [p] });
     window.pad = p;
     window.rt = (v) => {
-      p.buttons[7] = { pressed: v, value: Number(v) };
+      p.buttons[7] = { pressed: Number(v) >= .5, value: Number(v) };
     };
   });
   await page.goto(url,{waitUntil:"domcontentloaded",timeout:30000});
@@ -72,7 +72,7 @@ try {
   await page.evaluate(() => rax.look({ yaw: 0, pitch: -54 }));
   await page.waitForTimeout(160);
   await page.evaluate(() => {
-    rt(true);
+    rt(.22);
     pad.axes[2] = 0.52;
   });
   await verifyWitness(() => seen.filter(o=>o[0]===seat && o[1]===0).length>=5);
@@ -100,6 +100,8 @@ try {
   assert.equal(item.holder,seat);
   const lines = match.chalk[seat];
   assert.equal(lines.length, 2);
+  assert(lines[0].every(p=>p.pressure===.22));
+  assert(lines[1].every(p=>p.pressure==null));
   for (const line of lines) {
     assert(line.length >= 3);
     for (const v of line) assert(Math.abs(v.y - bowlHeight(v.x, v.z, STAGE_HALF)) < 0.06);
