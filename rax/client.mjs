@@ -2646,7 +2646,7 @@ function connect(adopt = null) {
     const messageAt = performance.now();
     const data = JSON.parse(e.data);
     if (data.type==='training-reply') {
-      if (data.message==='Training started') trainingMenu.open=false;
+      if (data.message==='Training started') {trainingMenu.open=false;trainingMenu.departAt=performance.now();}
       trainingMenu.note=data.message;
       if (seat>=0 && data.message===TRAINING_SIGN_IN) streakNote={text:data.message,until:performance.now()+2200,color:0xffd069};
       if (data.body) {trainingMenu.open=false;takeBody();}
@@ -4254,7 +4254,7 @@ document.addEventListener('keydown', (e) => {
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   if (trainingAvailable() && (trainingMenu.open || e.code==='KeyT') && !e.metaKey && !e.ctrlKey && !e.altKey) {
     const action=trainingMenu.open?({Escape:'close',KeyT:'close',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'choose',NumpadEnter:'choose'}[e.code]):'open';
-    if (action && (!e.repeat || ['left','right'].includes(action))) trainingInput(action);
+    if (action && (!e.repeat || ['up','down'].includes(action))) trainingInput(action);
     e.preventDefault();return;
   }
   if (macMic?.enabled && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
@@ -4760,7 +4760,7 @@ function pinchBoom(amount) {
   keepBoom();
 }
 // 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (P, or Y held on a pad) and take the body again (P, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
-const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,note:''};
+const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,note:'',departAt:-Infinity};
 function trainingAvailable() {
   return room===STAGE && seat<0 && snapshot && ['practice',TRAINING].includes(snapshot.stageScheme) &&
     !down && sheetOpen && !dock && !radial.open && !prompt.open && !typing() && !deckOut() && !replay;
@@ -4780,8 +4780,9 @@ function trainingInput(action) {
     return;
   }
   if (action==='close') {m.open=false;return;}
-  if (action==='up' || action==='down') {m.row=(m.row+(action==='up'?3:1))%4;return;}
-  const delta=action==='left'?-1:1;
+  if (action==='left' || action==='right') {m.row=(m.row+(action==='left'?3:1))%4;return;}
+  if (action==='choose' && m.row<2) {m.row++;return;}
+  const delta=action==='down'?-1:1;
   const cycle=(arr,v)=>arr[(arr.indexOf(v)+delta+arr.length)%arr.length];
   if (m.row===0) m.weapon=cycle(Object.keys(WEAPONS),m.weapon);
   else if (m.row===1) m.goal=Math.min(99,Math.max(1,m.goal+delta));
@@ -4798,7 +4799,7 @@ canvas.addEventListener('pointerdown',e=>{
   if (!hit) return;
   e.preventDefault();e.stopImmediatePropagation();
   if (!trainingMenu.open) trainingInput('open');
-  else {trainingMenu.row=hit.row;trainingInput(hit.row<2 ? hit.left?'left':'right' : 'choose');}
+  else {trainingMenu.row=hit.row;trainingInput(hit.row<2 && selfMember?.signedIn ? hit.left?'down':'up' : 'choose');}
 },true);
 let droneWanted = false, cameraHeldAt = null;
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
@@ -7435,6 +7436,7 @@ function step(now, xr) {
     items: (then || snapshot)?.items,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training,
     trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
+    trainingDepartAt:trainingMenu.departAt, pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,
     trainingResult:(then || snapshot)?.trainingResults?.[seat], trainingMenu:trainingAvailable()?trainingMenu:null,
     balloons: then ? then.balloons : renderedBalloons,
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),

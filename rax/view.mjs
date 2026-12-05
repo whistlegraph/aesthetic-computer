@@ -1,6 +1,6 @@
 import {FAN_SLOTS,damagedFlight} from './drone-parts.mjs';
-import { schemeHeadline, schemeLine, drawSchemeLine } from './scheme-line.mjs';
-import { TRAINING, TRAINING_SIGN_IN, isSchemeDrone, isThreat } from './drone-training.mjs';
+import { schemeHeadline, schemeLine, schemeSetupLine, drawSchemeLine } from './scheme-line.mjs';
+import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
@@ -268,7 +268,7 @@ const ACTION_COLORS = {
   camera: 0xb46bff, build: 0xffe066, builds: 0xffe066, use: 0xff9f43, drop: 0xff6b6b,
   cursor: 0x00ffff, paint: 0xff7ac8, chalk: 0xe8e8e8, rooms: 0x2ec4b6, 'lock on': 0x00ffff, lock: 0x00ffff, remove: 0xff6b6b, cancel: 0xff6b6b, prompt: 0xb0b0ff, '$ list': 0xffd28a, list: 0xffd28a, chat: 0x9be7a0,
   change: 0xffe066, next: 0x00ffff, unlock: 0x00ffff,
-  up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, boost: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
+  Train: 0xd7a6ff, up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, boost: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
 };
 const actionColor = (text) => {
   const word = text.replace(/^[\s:]*(drag to )?/, '').trim();
@@ -2207,7 +2207,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
   let dronedAt = null, crossRows = null, reticleFoot = null;
-  let flightDash = null, trainingHitBox = null;
+  let flightDash = null, trainingHits = [], lastSetup = null;
   let cornerRect = null; // The prompt label, in buffer pixels from the top left.
   let sideBank = 0;
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
@@ -3552,7 +3552,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, trainingMenu = null, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, trainingMenu = null, trainingDepartAt = -Infinity, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [],
     self = null,
@@ -6490,6 +6490,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(now - (dronedAt ?? now) < INTRO_MS && input !== 'touch' ? legendRows(input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND) : []),
         ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] or [L3] take body' : '{p} take body', THEME.text))] : []),
       ] : [];
+      if (spectator && sayHere && trainingMenu) {
+        if (trainingMenu.open) {
+          droneRows.length=0;
+          if (input!=='touch' && self?.signedIn) droneRows.push(colourRow(hintSpans(pad ?
+            '[DH] field / [DV] value / [A] choose' : '{left}{right} field / {up}{down} value / {enter} choose',THEME.dim)));
+        } else {
+          const row=droneRows.find(r=>r.some(s=>s.text?.includes('warp'))) || droneRows.at(-1) || [];
+          if (!droneRows.length) droneRows.push(row);
+          if (row.length) row.push({text:' / ',color:THEME.dim});
+          row.trainStart=row.length;
+          row.push(...colourRow(hintSpans(pad?'[D^] Train':input==='touch'?'Train':'{t} Train',THEME.dim)));
+        }
+      }
       const targetHint = spectator ? (!localOffer && objectHint && (warpOffer || focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint : null)
         : deckIn || wristPreview || !me || (scheme && !moded) ? null : hint;
       // (In at a screen, chalk and the lift are modes: their keys at the foot. Locked on, a thing to remove, a thing aimed at with the mouse free: under the crosshair.)
@@ -7845,6 +7858,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('subtitle', m, W, H);
     }
     // 🧭 At the foot of the screen (introRows, set with the controls): the first line coming in (how to move and where every other key is), a drone's keys, and a mode's own (in at a screen, chalk, the lift).
+    trainingHits=[];
     if (introRows?.length && !bare && !xr) {
       const { unit } = hud;
       const wide = Math.ceil(Math.max(...introRows.map((row) => smallSpanWidth(row, unit)))), h = 14 * unit * introRows.length;
@@ -7860,6 +7874,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lift = 16 * unit; // (raised off the foot: 2026-12-03, @jeffrey: "controls that are centered can be more up")
       const at = hudPack.reserve('intro', 'bc', wide + 2 * unit, h + lift), base = layoutHeight / 2 - at.y - at.h + lift;
       const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * 14 * unit, unit, { shadow: INK, tiny: true })));
+      introRows.forEach((row,i)=>{
+        if (row.trainStart==null) return;
+        const w=smallSpanWidth(row.slice(row.trainStart),unit);
+        const right=at.x+(at.w+smallSpanWidth(row,unit))/2;
+        trainingHits.push({x:right-w-2*unit,y:at.y+(14*i+7)*unit,w:w+4*unit,h:14*unit,row:-1,W,H});
+      });
       hudOverlay('intro', m, W, H);
     }
     // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
@@ -8757,47 +8777,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
-    trainingHitBox=null;
-    if (trainingMenu && !xr) {
-      const m=trainingMenu, u=hud.unit, line=13*u;
-      const locked=m.open && !self?.signedIn;
-      const rows=locked ? [[TRAINING_SIGN_IN]] : m.open ? [['Weapon',m.weapon],['Gibs',String(m.goal)],
-        [m.restart?'Restart scheme':'Start scheme'],[m.restart?'Finish scheme':'Back']] :
-        [[input==='pad'?'[D^]':'{t}','Drone training']];
+    if (trainingMenu?.open && !xr) {
+      const u=hud.unit, m=trainingMenu;
+      const line=schemeSetupLine(m,self?.signedIn,W-2*hud.safeX,u,input==='touch');
       const dash=hudPack.taken.find(r=>r.id==='drone-gauges');
-      const w=Math.min(W-4*u,Math.max(dash?.w || 0,100*u,(smallWidth(m.note || '')+12)*u));
-      const h=(rows.length+(m.open && m.note ? 1 : 0))*line;
-      const x=dash ? dash.x+(dash.w-w)/2 : (W-w)/2, y=(dash?.y ?? H*.90)-h-3*u;
-      const at=placeMarker(W,H,{x:Math.round(x),y:Math.round(y),w,h},hudPack.taken,2*u);
+      const at=placeMarker(W,H,{x:Math.round((W-line.width)/2),y:Math.round((dash?.y ?? H*.88)-line.height-5*u),
+        w:line.width,h:line.height},hudPack.taken,2*u);
       if (at) {
-        hudPack.claim('training-menu',at);
-        trainingHitBox={...at,W,H,line,rows:rows.length};
-        const left=at.x-W/2, top=H/2-at.y;
-        projector.overlay(model(({rect,text,small})=>{
+        hudPack.claim('scheme-setup',at);
+        if (self?.signedIn) lastSetup={line,cx:(at.x+at.w/2)/W,y:at.y/H};
+        const left=at.x-W/2,top=H/2-at.y;
+        projector.overlay(model(({rect})=>{
           const fill=flip(rect);
-          const labelAt=(s,x,y,color)=>drawSpans({rect:fill,text,small},[{text:s,color}],x,y,u,{tiny:true,shadow:INK});
-          rows.forEach(([label,value],i)=>{
-            const selected=m.open && !locked && m.row===i, rowTop=top-i*line;
-            if (selected) {
-              fill(left+2*u,rowTop-line+2*u,.000002,u,line-4*u,0x75dce8);
-            }
-            const y=rowTop-3*u;
-            if (!m.open) {
-              const caps=hintSpans(label,PAPER);
-              drawSpans({rect:fill,text,small},caps,left+7*u+smallSpanWidth(caps,u)/2,y,u,{tiny:true});
-            } else labelAt(label,locked?left+w/2:left+(7+smallWidth(label)/2)*u,y,locked?THEME.verb:selected?PAPER:0xa8b8c6);
-            if (value) labelAt(value,left+w-(7+smallWidth(value)/2)*u,y,0x75dce8);
-            if (selected) {
-              const cap=value ? (input==='pad'?'[DH]':'{left} {right}') : (input==='pad'?'[A]':'{enter}');
-              const spans=hintSpans(cap,PAPER), end=left+w-(7+(value?smallWidth(value)+5:0))*u;
-              drawSpans({rect:fill,text,small},spans,end-smallSpanWidth(spans,u)/2,y,u,{tiny:true});
-            }
-          });
-          if (m.open && m.note && !locked) labelAt(m.note,left+w/2,top-rows.length*line-3*u,0xffd069);
+          drawSchemeLine(fill,line,left,top,INK);
+          const focus=line.fields.find(f=>f.index===m.row);
+          if (focus) fill(left+focus.x,top-line.height+u,0,focus.w,u,THEME.head);
         }),W,H);
+        const fields=line.fields.length ? line.fields : [{index:0,x:0,w:at.w}];
+        trainingHits=fields.map(f=>({x:at.x+f.x,y:at.y-2*u,w:f.w,h:at.h+4*u,row:f.index,W,H}));
+        if (self?.signedIn && m.note) {
+          projector.overlay(model(({small})=>shadowed(small,m.note,left+at.w/2,top+10*u,u,THEME.verb)),W,H);
+        }
       }
     }
-    const activeDrill = training?.seat===seat && training.phase!=='victory';
+    const activeDrill = !!training && (training.seat===seat || pilotOwnsScheme) && training.phase!=='victory';
     const result = trainingResult?.result;
     if (activeDrill && !replaying) lastDrillResult=null;
     const canShowResult = result && me?.alive && !replaying && !deathLeave && !prompt.open && !xr && seat>=0 && !activeDrill;
@@ -8806,21 +8809,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drillResultAt=now;
     }
     const resultNotice = canShowResult && now-drillResultAt<6000;
-    if (seat>=0 && !xr && !replaying && !prompt.open && (activeDrill || resultNotice)) {
+    const travel=reducedMotion?.matches ? 1 : Math.min(1,Math.max(0,(now-trainingDepartAt)/480));
+    const movingSetup=lastSetup && travel<1;
+    if (!trainingMenu?.open && !xr && !replaying && !prompt.open && (activeDrill || resultNotice || movingSetup)) {
       const run=activeDrill?training:trainingResult;
-      const heldGun=items?.some(it=>it.holder===seat && it.kind==='shoot');
-      const headline=schemeHeadline(run,resultNotice ? result : null,heldGun);
-      const key=[run.startedAt,run.endedAt,run.kills,headline.phase,headline.action].join('|');
-      if (key!==headlineKey) { headlineKey=key; headlineAt=now; }
-      const line=schemeLine(run,headline,{
-        age:now-headlineAt, elapsedTicks:trainingTick-run.startedAt, result:resultNotice,
-        reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, unit:hud.unit,
-      });
+      const heldGun=items?.some(it=>it.holder===training?.seat && it.kind==='shoot');
+      let line=lastSetup?.line;
+      if ((!movingSetup || travel>=.75) && run) {
+        const headline=schemeHeadline(run,resultNotice ? result : null,heldGun);
+        const key=[run.startedAt,run.endedAt,run.kills,headline.phase,headline.action].join('|');
+        if (key!==headlineKey) { headlineKey=key; headlineAt=now; }
+        line=schemeLine(run,headline,{
+          age:now-headlineAt, elapsedTicks:trainingTick-run.startedAt, result:resultNotice,
+          reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, unit:hud.unit,
+        });
+      }
       const center=W/2+(reticleTop?.x || 0);
       const above=H/2-(reticleTop?.y ?? 7*hud.unit)-8*hud.unit-line.height;
+      const glide=travel*travel*(3-2*travel);
+      const cx=movingSetup ? lastSetup.cx*W+(center-lastSetup.cx*W)*glide : center;
+      const y=movingSetup ? lastSetup.y*H+(above-lastSetup.y*H)*glide : above;
       const box=hudPack.claim('scheme-line',{
-        x:Math.round(Math.max(hud.safeX,Math.min(center-line.width/2,W-hud.safeX-line.width))),
-        y:Math.round(Math.max(hud.safeY,Math.min(above,H-hud.safeY-line.height))),
+        x:Math.round(Math.max(hud.safeX,Math.min(cx-line.width/2,W-hud.safeX-line.width))),
+        y:Math.round(Math.max(hud.safeY,Math.min(y,H-hud.safeY-line.height))),
         w:line.width,h:line.height,
       });
       projector.overlay(model(({rect})=>drawSchemeLine(flip(rect),line,box.x-W/2,H/2-box.y,INK)),W,H);
@@ -10098,12 +10109,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       return headsetRects.find(r => x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h)?.mode;
     },
     trainingHit(cssX,cssY) {
-      const b=trainingHitBox;
-      if (!b) return null;
-      const x=cssX*b.W/canvas.clientWidth-b.x, y=cssY*b.H/canvas.clientHeight-b.y;
-      if (x<0 || x>=b.w || y<0 || y>=b.h) return null;
-      const row=Math.floor(y/b.line);
-      return row<b.rows ? {row,left:x<b.w/2} : null;
+      for (const b of trainingHits) {
+        const x=cssX*b.W/canvas.clientWidth-b.x, y=cssY*b.H/canvas.clientHeight-b.y;
+        if (x>=0 && x<b.w && y>=0 && y<b.h) return {row:b.row,left:x<b.w/2};
+      }
+      return null;
     },
     handleHit(cssX, cssY) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;

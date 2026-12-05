@@ -1,3 +1,4 @@
+import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs, HEIGHT } from './ywft-hud.mjs';
 import { HZ } from './world.mjs';
@@ -52,6 +53,44 @@ export function schemeLine(run, headline, {age,elapsedTicks,result,reduced,pulse
   const shown=!reduced && open ? fitted.slice(0,Math.max(1,Math.floor(age/22)+1)) : fitted;
   const spans=[...prefix,token(shown,actionInk),cursor];
   return {spans,unit,width:measure(fitted),height:(HEIGHT+1)*unit,visibleWidth:lineWidth(spans)*unit};
+}
+
+// Keep editable fields on one baseline. A narrow split follows the selected field.
+export function schemeSetupLine(menu,signedIn,width,unit,touch=false) {
+  const field=(text,color)=>({text,color});
+  const divider=field(' | ',0x93a1ab);
+  if (!signedIn) {
+    const spans=[field(TRAINING_SIGN_IN,THEME.verb)];
+    return {spans,unit,width:lineWidth(spans)*unit,height:(HEIGHT+3)*unit,fields:[]};
+  }
+  const choices=[
+    [field('Weapon ',THEME.key),field(menu.weapon,THEME.string)],
+    [field('Gibs ',THEME.key),field(String(menu.goal),THEME.number)],
+    [field(menu.restart?'Restart':'Start',THEME.string)],
+    [field(menu.restart?'Finish':'Back',THEME.text)],
+  ];
+  if (touch) for (const parts of choices.slice(0,2)) {
+    parts.unshift(field('- ',THEME.dim));
+    parts.push(field(' +',THEME.dim));
+  }
+  let first=0,last=choices.length-1;
+  const prefix=[field('SET',THEME.head),divider];
+  const advance=parts=>(lineWidth(parts)-1)*unit;
+  const size=()=>advance(prefix)+choices.slice(first,last+1).reduce((w,parts)=>w+advance(parts),0)+(last-first)*advance([divider])+unit;
+  while (size()>width && first<last) {
+    if (menu.row-first>last-menu.row) first++; else last--;
+  }
+  if (size()>width) prefix.length=0;
+  const spans=[...prefix],fields=[];
+  let pen=advance(prefix);
+  for (let i=first;i<=last;i++) {
+    if (i>first) {spans.push(divider);pen+=advance([divider]);}
+    const w=advance(choices[i]);
+    fields.push({index:i,x:pen,w});
+    spans.push(...choices[i]);
+    pen+=w;
+  }
+  return {spans,fields,unit,width:pen+unit,height:(HEIGHT+3)*unit};
 }
 
 // Keep the native YWFT advances and batch each horizontal stroke into one rectangle.

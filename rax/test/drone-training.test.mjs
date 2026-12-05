@@ -4,7 +4,7 @@ import { Match, AUTO_CLIP } from '../match.mjs';
 import { HZ, STAGE, STAGE_HALF, slabOf, muzzleAt } from '../world.mjs';
 import { houseSmg, rackFor } from '../armory.mjs';
 import { TRAINING, TRAINING_GUN, trainingLoan, WEAPONS } from '../drone-training.mjs';
-import { schemeHeadline, schemeLine } from '../scheme-line.mjs';
+import { schemeHeadline, schemeLine, schemeSetupLine } from '../scheme-line.mjs';
 import { FAN_SLOTS, droneContact } from '../drone-parts.mjs';
 import { moveFreecam } from '../freecam.mjs';
 import { backflipPose } from '../trick-hud.mjs';
@@ -223,4 +223,20 @@ test('the headline settles to a timer and action, expands on events, and keeps r
   assert.match(words(line(4500,'won')), /WON.*Free skate/);
   assert(line(500,null,{width:85}).width<=85);
   assert.equal(schemeHeadline(run,null,false).action,'Pick up SMG');
+});
+
+test('Train edits one line at HUD size and keeps the selected field in a narrow split',()=>{
+  const menu={weapon:'Shotgun',goal:12,row:2};
+  const full=schemeSetupLine(menu,true,640,1);
+  assert.equal(full.spans.map(s=>s.text).join(''),'SET | Weapon Shotgun | Gibs 12 | Start | Back');
+  assert.deepEqual(full.fields.map(f=>f.index),[0,1,2,3]);
+  for (const row of [0,1,2,3]) {
+    const line=schemeSetupLine({...menu,row,restart:true},true,120,1,true);
+    assert.equal(line.unit,1);
+    assert(line.width<=120 && line.fields.some(f=>f.index===row));
+    assert(line.fields.every((f,i)=>!i || f.x>=line.fields[i-1].x+line.fields[i-1].w));
+  }
+  const locked=schemeSetupLine(menu,false,120,1);
+  assert.equal(locked.spans[0].text,'Sign in to train');
+  assert.equal(locked.fields.length,0);
 });
