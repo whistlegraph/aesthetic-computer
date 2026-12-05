@@ -18,7 +18,7 @@ window.frame = async (host,login) => {
       camera:{x:0,y:1.7,z:0,yaw:0,pitch:0},pair:login?{url:'https://rax.ac/1234',address:'1234'}:null });
     await new Promise(requestAnimationFrame);
   }
-  return { grid:canvas.raxStats.grid, regions:canvas.raxStats.hudRegions, backing:canvas.width };
+  return { grid:canvas.raxStats.grid, regions:canvas.raxStats.hudRegions };
 };`;
 const app=createRaxServer({guests:false,listHandles:async()=>[]}); let browser;
 try {
@@ -32,7 +32,7 @@ try {
     await page.goto('http://127.0.0.1:'+app.server.address().port+'/?grain=0&lens=0');
     await page.waitForFunction(()=>window.frame);
     for(const login of [false,true]){
-      const {grid,regions,backing}=await page.evaluate(([g,l])=>frame(g,l),[host,login]);
+      const {grid,regions}=await page.evaluate(([g,l])=>frame(g,l),[host,login]);
       const region=id=>regions.find(r=>r.id===id);
       const badge=region(login?'pair':'invite'), face=region('portrait'), clock=region('clock');
       const chart=region('debug-chart');
@@ -42,11 +42,13 @@ try {
         'portrait, status and QR share safe edges '+name+' '+JSON.stringify([face,clock,badge]));
       const bounds=await page.locator('#game').boundingBox(), scale=bounds.width/grid.width;
       const cells=joinCode(login?'https://rax.ac/1234':'https://rax.ac/',ErrorCorrectLevel.L);
-      const m=joinPatchQr(cells,scale,dpr,grid.width,grid.height,Math.max(1,Math.floor(backing/grid.width)));
-      const frameUnit=Math.min(1,m.module);
-      const old=joinPatchQr(cells,scale,dpr,grid.width,grid.height);
-      if(!host) assert(m.size<=old.size*.8,'desktop QR shrank '+name+' '+JSON.stringify([m,old]));
-      assert(badge.h<badge.w*(login?1.72:1.42),'compact caption '+name);
+      const m=joinPatchQr(cells,scale,dpr,grid.width,grid.height,true);
+      const frameUnit=1;
+      assert.equal(m.module,1);
+      assert.equal(badge.w,cells.length+2*4+2*frameUnit);
+      assert.equal(badge.y-(clock.y+clock.h),4);
+      assert(chart.y>=badge.y+badge.h+4);
+      assert(badge.h<badge.w*(login?1.8:1.5),'compact caption '+name);
       const tag=name+'-'+(login?'pair':'join');
       const shot=await page.screenshot(process.env.RAX_JOIN_CAPTURE ? {path:process.env.RAX_JOIN_CAPTURE+'-'+tag+'.png'} : {});
       const img=PNG.sync.read(shot);

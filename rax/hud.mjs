@@ -25,16 +25,12 @@ export function compactQr(cells, cssPerUnit, deviceScale = 1) {
 }
 
 // The room's corner patch is read from across the room. Keep a full four-module quiet zone inside its frame.
-export function joinPatchQr(cells, cssPerUnit, deviceScale, width, height, closeRaster = 0) {
+export function joinPatchQr(cells, cssPerUnit, deviceScale, width, height, closeDisplay = false) {
   const margin = 4, across = cells.length + 2 * margin;
-  // A laptop is read at arm’s length. Use whole framebuffer pixels so a
-  // Retina HUD tile can hold several smaller QR modules without losing rows.
-  const raster = Math.max(1, Math.floor(closeRaster));
-  const preferred = closeRaster
-    ? Math.max(1, Math.round(Math.max(1.5, 2 / deviceScale) * raster / cssPerUnit)) / raster
-    : Math.max(1, Math.ceil(3.25 / (deviceScale * cssPerUnit)));
+  // Keep the desk badge on the game's logical pixel grid at every display density.
+  const preferred = closeDisplay ? 1 : Math.ceil(3.25 / (deviceScale * cssPerUnit));
   const available = Math.min(width * .4, height * .36);
-  const module = Math.min(preferred, Math.max(1, Math.floor(available * raster / across)) / raster);
+  const module = Math.max(1, Math.min(preferred, Math.floor(available / across)));
   return { module, margin, size: across * module };
 }
 

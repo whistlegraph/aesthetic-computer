@@ -7184,9 +7184,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (login || (self && !scheme)) {
         const matrix = login || inviteCode;
         const compact = closeDisplay;
-        const raster = Math.max(1, Math.floor((pendingGridSize?.[0] || canvas.width) / W));
-        const metrics = joinPatchQr(matrix, pixelScale, devicePixelRatio, W, H, compact ? raster : 0);
-        const unit = compact ? Math.min(hud.unit, metrics.module) : hud.unit;
+        const metrics = joinPatchQr(matrix, pixelScale, devicePixelRatio, W, H, compact);
+        const unit = hud.unit;
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const addressRow = login && pair.address ? '/' + pair.address : '';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
@@ -7223,10 +7222,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           if (line.trim()) checkLines.push(line.trim());
         }
-        const captionH = (firstRowH + 10 * checkLines.length + 1) * unit + addressHeight;
+        const captionH = (firstRowH + 10 * checkLines.length + (compact ? 3 : 1)) * unit + addressHeight;
         const width = metrics.size + 2 * unit, height = unit + metrics.size + captionH;
-        const slot = (w,h) => w <= W-2*hud.safeX && chartTop+h <= H-hud.safeY
-          ? {x:W-hud.safeX-w,y:chartTop,w,h} : null;
+        const badgeGap = compact ? 4 * unit : 2 * unit;
+        const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
+        const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
+          ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
         const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
@@ -7235,7 +7236,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           hudPack.claim(login ? 'pair' : fits ? 'invite' : 'invite-link', at);
           if (login) pairAt = { rect: at };
           else inviteRect = at;
-          chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
+          chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
           const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
@@ -7256,7 +7257,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               }
               const cx = left + at.w / 2, y = captionTop - 2 * unit;
               if (brand && label === caption) {
-                const paint = flip(rect), x0 = Math.round(cx - brand.w * unit / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
+                const paint = flip(rect), x0 = left + Math.round((at.w - brand.w * unit) / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
                 for (const p of brand.pixels) {
                   paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, .000002, unit, unit, 0x080b12);
                 }
