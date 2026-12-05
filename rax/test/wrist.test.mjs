@@ -185,7 +185,8 @@ test('no tape puts the room away: by hand or a death\'s own, the page hands the 
   // The page uses that plan and nothing else for these, and no code is left that could draw the dark set.
   const client = await readFile(new URL('../client.mjs', import.meta.url), 'utf8'), view = await readFile(new URL('../view.mjs', import.meta.url), 'utf8');
   assert.match(client, /replaying: plan\.replaying,/);
-  assert.match(client, /shown = null;/, 'no moment of a tape is ever shown as the room');
+  // (Only a death seen from heaven shows its tape as the room: death-show.mjs. Everything else stays on the wrist.)
+  assert.match(client, /const shown = deathShow && again !== null \? again : null;/, 'a tape is shown as the room only while a death is watched');
   assert.match(client, /deckIn: plan\.deckIn/);
   assert.doesNotMatch(client, /replaying: (again|shown) !== null/);
   for (const gone of ['tapeOut', 'tapeHeld', 'tapeK', 'television in the dark', 'dark = 0x05060a']) assert.ok(!view.includes(gone), `view.mjs has no ${gone}`);
