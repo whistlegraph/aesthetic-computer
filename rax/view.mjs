@@ -1,6 +1,7 @@
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
+import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { BOWL_SIDES, bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -574,7 +575,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const screenBounds = projector.screenBounds = new Float32Array(4);
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
-  const textures = createTextures({ host, layers: DECK_MIRROR_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const textures = createTextures({ host, layers: BANK_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const cloudBed = createCloudBed(model);
   textures.register('stone',stoneTexture);
   textures.register('cloudbed',cloudTexture);
@@ -2489,7 +2490,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null;
   // 🫧 (An FF1 and a console's TV keep the chunky grid, the 60 fps theirs; so does software drawing. ?smooth=0 asks any screen for it.)
-  const smoothWorld = backend !== 'canvas2d' && !ff1Player && !new URLSearchParams(location.search).has('console') && !globalThis.raxConsole && new URLSearchParams(location.search).get('smooth') !== '0';
+  const consoleDisplay = !!ff1Player || !!globalThis.raxConsole || new URLSearchParams(location.search).has('console');
+  const closeDisplay = !consoleDisplay && !matchMedia('(pointer: coarse)').matches;
+  const smoothWorld = backend !== 'canvas2d' && !consoleDisplay && new URLSearchParams(location.search).get('smooth') !== '0';
   let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid)
   function resizeGrid(cols, rows, cssWidth) {
     pointerBox = canvas.getBoundingClientRect();
@@ -3113,6 +3116,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const deckRows=new Float32Array(DECK_COUNT*16), deckStamps=[];
   let stoneBoards=null,deckSurface,deckView,deckReceiver=null,deckAt=-Infinity,deckTriangles=0;
+  let bankReflection, bankDrawing = false;
   let mirrorSurface, mirrorView, mirrorDrawing = false, mirrorReady = false, mirrorAt = -Infinity;
   let bodyFlip = null;
   const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
@@ -3137,6 +3141,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const clipped=aboveDeck(made,deckReceiver.yMax+.002,y,pitch,scale,roll);
       if (clipped) deckView.draw(clipped,x,y,z,yaw,pitch,scale,roll);
     }
+    if (bankDrawing) bankReflection.add(made, x, y, z, yaw, pitch, scale, roll);
     if (mirrorDrawing) mirrorView.draw(made, x, y, z, yaw, pitch, scale, roll);
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll);
@@ -3619,7 +3624,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     hud.safeY += bump;
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare && scheme ? 'spectator' : null; // (🛸 a drone is drawn in the frame at the foot, where your picture would be; its mark in the corner is for a game's own screen, which has no frame)
     // 📐 One safe zone for every edge (hud.mjs SAFE_ZONE): what stands in the right corners is as far in from the edge as what stands in the left ones. The right's were four pixels in whatever the screen, and sat on the edge of a large one.
-    const hudPack = createPack(layoutWidth, layoutHeight, { safeX: grid ? 6 + bump : hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
+    const hudPack = createPack(layoutWidth, layoutHeight, { safeX: hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
     const second = Math.floor(Date.now() / 1000);
@@ -3756,6 +3761,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudPack.claim('ff1-status', statusPane.bounds);
     }
     const clockBox = ff1Player || seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (badgeHeight + 1) * hud.unit);
+    let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
+    if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
+    const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
+    inviteRect = null;
+    pairAt = null;
+    const haveJoinPatch = (!bare || idleCamera) && !xr && !radial && layoutJoinPatch(layoutWidth,layoutHeight);
     let captionText = (micCaption || '').trim().replace(/\s+/g, ' ').slice(-180);
     const captionLimit = Math.min(180, Math.floor((layoutWidth * 0.55) / hud.unit));
     while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
@@ -3796,13 +3807,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
-    if (!bare && !xr) hudPack.claim('portrait', { x: (grid ? paperLeft : 0) + 4 * hud.unit, y: layoutHeight - Math.round(hud.safeY) - 32 * hud.unit, w: 28 * hud.unit, h: 32 * hud.unit });
+    if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - Math.round(hud.safeY) - 32 * hud.unit, w: 28 * hud.unit, h: 32 * hud.unit });
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const zoomBox = !(input === 'pad' && trigger && !trigger.scan) && (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
       ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('9.9x')) * hud.unit, 10 * hud.unit) : null;
-    inviteRect = null;
-    pairAt = null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
     let clockInk = null;
     const markers = [], markerObstacles = [], nameBounds = [];
@@ -3830,7 +3839,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(mesh, width, height);
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
-    let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
     mouseLookRect = null;
     if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
     tapControlsVisible = showMouseLookShortcut;
@@ -3840,7 +3848,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hudPack.claim('touch-' + b.name, { x: b.x * sx, y: b.y * sy, w: b.w * sx, h: b.h * sy });
       }
     }
-    const promptX = grid ? 6 + bump : hud.safeX, promptY = grid ? 6 + bump : hud.safeY;
+    const promptX = hud.safeX, promptY = grid ? 6 + bump : hud.safeY;
     const columns = Math.max(1, Math.floor((layoutWidth - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
     const buildWidth = Math.max(0, ...buildLines.map((row) => spanWidthOf(row, hud.unit)));
@@ -4589,6 +4597,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     roomRec = null;
     const mirrorVisible = roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
       backend !== 'canvas2d' && eye.y > 0 && eye.y < 75 && Math.hypot(eye.x, eye.z) < half + 45;
+    bankDrawing = (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
+      eye.y > 0 && eye.y < 75 && Math.hypot(eye.x,eye.z)<half+45));
+    if (bankDrawing) bankReflection ??= new BankReflection(undefined,textures.picture);
     if (!mirrorVisible) mirrorReady = false;
     // Feed posed meshes directly while their animation buffers are current.
     // The terrain was already drawn above, so it cannot reflect itself.
@@ -5606,20 +5617,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const visible = Math.min(1, (-p.pitch - 48) / 30), depth = 0.21;
           const drop = depth * (1.43 - 0.43 * visible) / projector.sy;
           const fwd = projector.forward, up = projector.up;
-          const reflecting = mirrorDrawing, stoneReceiver=deckReceiver;
+          const reflecting = mirrorDrawing, bankWasDrawing=bankDrawing, stoneReceiver=deckReceiver;
           deckReceiver=null;
-          mirrorDrawing = false; // The camera-space chin is only for the direct first-person view.
+          bankDrawing = false; mirrorDrawing = false; // The camera-space chin is only for the direct first-person view.
           draw(f.lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
             eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible / projector.sy);
-          mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
+          bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
-        if ((mirrorDrawing || deckReceiver) && !headed) {
+        if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed) {
           // The head mesh is rooted at the feet. Tilt it about the neck and lean
           // over the polished surface so the eyes can be seen past the chest.
           const nod = Math.max(0, -p.pitch * Math.PI / 180) * .9;
           const offset = .38 * Math.sin(nod) - 1.52 * Math.sin(nod);
           const x = p.x + Math.sin(trunkYaw) * offset, z = p.z + Math.cos(trunkYaw) * offset;
           const y = base + 1.52 * (1 - Math.cos(nod));
+          if (bankDrawing) {
+            bankReflection.add(f.head,x,y,z,trunkYaw,nod);
+            bankReflection.add(eyeFor(p,i,now,face),x,y,z,trunkYaw,nod);
+          }
           for (const camera of [mirrorDrawing && mirrorView, deckReceiver && deckView]) if(camera) {
             camera.draw(f.head,x,y,z,trunkYaw,nod);
             camera.draw(eyeFor(p,i,now,face),x,y,z,trunkYaw,nod);
@@ -5971,6 +5986,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       deckStamps[index]=now;deckAt=now;deckTriangles=deckSurface.scene.triangleCount;
       deckReceiver=null;
     }
+    const bankReady=bankDrawing;
+    if (bankDrawing) {
+      bankDrawing=false;
+      host.texture(BANK_LAYER,bankReflection.render(projector,backend==='canvas2d'));
+    }
     if (mirrorDrawing) {
       mirrorDrawing = false;
       mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
@@ -6023,7 +6043,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const verb = holding ? { shoot: 'shoot', poke: 'poke', throw: 'throw' }[holding.item] : null;
       const carry = holding && !docked && !deckIn && !wristPreview
         ? holding.item === 'chalk'
-          ? pad ? '[RT] draw / tap [X] color' : input === 'touch' ? 'drag to draw / tap chalk for color' : 'drag to draw / X color'
+          ? pad ? '[RT] draw' : third && freeCursor && pointerSource==='mouse' ? 'drag a chalk path' : 'drag to draw'
           : pad
           ? `[RT] ${verb} / hold [X] drop`
           : input === 'touch'
@@ -6350,10 +6370,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else hudOverlay('controls', promptModel, width, height);
     }
     section(7);
-    // Prompt's profile button has a six-pixel margin, four pixels of padding,
-    // and a ten-row font. handleText places row zero one unit above its origin.
-    // Match the paper only during its transition. In the room, use the visible viewport.
-    const profileLeft = -layoutWidth / 2 + (grid ? paperLeft : 0) + 10 * hud.unit;
+    // The portrait frame extends one pixel left of the image. Put its visible
+    // edge on the same grid column as the right edge of the status and QR.
+    const profileLeft = -layoutWidth / 2 + hud.safeX + 5 * hud.unit;
     const handleY = -layoutHeight / 2 + (grid ? paperBottom : 0) + 19 * hud.unit;
     const handleX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (beside the portrait, in the corner)
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
@@ -6857,10 +6876,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(buttons, W, H);
     }
-    const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
-    const codeURL = focusObject?.code && !radial && !bare && (!spectator || scanner)
+    const codeURL = spectator && scanner && focusObject?.code && !radial && !bare
       ? `https://${focusObject.vehicle ? 'aesthetic.computer' : 'prompt.ac'}/$${focusObject.code}` : null;
-    const codeTag = codeURL && !showPair ? joinCode(codeURL) : null;
+    const codeTag = codeURL ? joinCode(codeURL) : null;
     const codeSize = codeTag && compactQr(codeTag, pixelScale, devicePixelRatio);
     const codeLabel = codeURL && '$' + focusObject.code;
     const labelWidth = codeLabel ? (smallWidth(codeLabel) + 2) * hud.unit : 0;
@@ -7097,8 +7115,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (statusPane?.mesh) projector.overlay(statusPane.mesh, W, H);
-    if (statusPane?.bounds) chartTop = Math.max(chartTop, statusPane.bounds.y + statusPane.bounds.h + 2 * hud.unit);
-    const qrObstacles = hudPack.taken;
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
@@ -7158,12 +7174,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats || drawWorldNames || markers.length) clockInk = hudBounds(m, W, H);
         projector.overlay(m, W, H);
       }
-      // 📨 Nobody else here: a code to hand someone, that brings them to this room.
-      // 📱 Signed out, the corner is the sign-in code instead, whoever else is here: a phone signed in to AC scans it and this screen is theirs (pairing.mjs). It is the only code on the screen then; the face's place bottom left keeps the drone.
+      if (haveJoinPatch) {
+        projector.overlay(inviteMesh.backing,W,H,true);
+        projector.overlay(inviteMesh.mesh,W,H);
+      }
+    }
+    function layoutJoinPatch(W,H) {
       const login = showPair && joinCode(pair.url, ErrorCorrectLevel.L);
-      if (login || (!codeAt && !others.length && self && !scheme)) {
+      if (login || (self && !scheme)) {
         const matrix = login || inviteCode;
-        const metrics = joinPatchQr(matrix, pixelScale, devicePixelRatio, W, H);
+        const compact = closeDisplay;
+        const raster = Math.max(1, Math.floor((pendingGridSize?.[0] || canvas.width) / W));
+        const metrics = joinPatchQr(matrix, pixelScale, devicePixelRatio, W, H, compact ? raster : 0);
+        const unit = compact ? Math.min(hud.unit, metrics.module) : hud.unit;
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const addressRow = login && pair.address ? '/' + pair.address : '';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
@@ -7172,17 +7195,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (… "can rax.ac label be larger to be more readable": the tallest of the two marks, at a whole number of its pixels to each of the HUD's, that the QR's width holds.)
         const brand = (!login || pair.address) && (() => {
           const full = raxMark({ suffix: '.ac', glitch: 0 }), tiny = raxMarkTiny({ suffix: '.ac' });
-          const fit = [[full, 2], [tiny, 3], [tiny, 2], [full, 1], [tiny, 1]].find(([m, k]) => m.w * k * hud.unit <= metrics.size) || [tiny, 1];
+          const candidates = compact ? [[tiny,1]] : [[full,2],[tiny,3],[tiny,2],[full,1],[tiny,1]];
+          const fit = candidates.find(([m,k]) => m.w*k*unit <= metrics.size) || [tiny,1];
           const [m, k] = fit;
           return k === 1 ? m : { w: m.w * k, h: m.h * k, pixels: m.pixels.flatMap((p) => Array.from({ length: k * k }, (_, i) => ({ ...p, x: p.x * k + (i % k), y: p.y * k + Math.floor(i / k) }))) };
         })();
-        const unit = hud.unit, firstRowH = brand ? brand.h + 3 : 10;
+        const firstRowH = brand ? brand.h + (compact ? 1 : 3) : 10;
         const checkRow = check && check !== caption && (!addressRow || check !== pair.address) ? check : null;
         // Give each bitmap digit its native proportions and keep two clear columns after the slash.
         const slashWidth = smallWidth('/'), addressGap = 2;
         const digitWidth = addressRow ? smallWidth(pair.address) : 0;
         const addressColumns = slashWidth + addressGap + digitWidth;
-        const addressUnit = Math.max(1, Math.floor((metrics.size - 2 * unit) / addressColumns));
+        const addressUnit = compact ? unit : Math.max(1, Math.floor((metrics.size - 2 * unit) / addressColumns));
         const spareWidth = Math.max(0, metrics.size - 2 * unit - addressColumns * addressUnit);
         const digitSpacing = Math.min(unit, Math.floor(spareWidth / 3));
         const pairSpacing = Math.min(unit, spareWidth - 3 * digitSpacing);
@@ -7201,7 +7225,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         const captionH = (firstRowH + 10 * checkLines.length + 1) * unit + addressHeight;
         const width = metrics.size + 2 * unit, height = unit + metrics.size + captionH;
-        const slot = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: chartTop, w, h }, qrObstacles, 2 * unit);
+        const slot = (w,h) => w <= W-2*hud.safeX && chartTop+h <= H-hud.safeY
+          ? {x:W-hud.safeX-w,y:chartTop,w,h} : null;
         const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
@@ -7263,10 +7288,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             });
             inviteMesh = { key, backing, mesh };
           }
-          projector.overlay(inviteMesh.backing, W, H, true);
-          projector.overlay(inviteMesh.mesh, W, H);
+          return true;
         }
       }
+      return false;
     }
     // 👋 Just signed in (2026-11-30, @jeffrey: "showing braincells when logging into ac … like when authing into rax"): the handle, big, typed in a letter at a time, and under it the braincells counting up, purple; they leave from the end, as they came.
     // (Not drawn since 2026-12-03, @jeffrey: "lets lose the large name on center of screen when loading … its not necessary".)
@@ -7337,7 +7362,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 📐 (It ends over the controls. In a short window it ran down on to the legend's top rows; the room it is given is now only as far as the legend's top where the two share a column, and it leaves out the rows, and then the graph, that will not fit there.)
       const legendBox = cornerHint?.box, under = legendBox && legendBox.x + legendBox.w > W - (frameChart.width + 12) * unit ? legendBox.y - 2 * unit : H;
       // The same widget as every AC piece's (frame-chart.mjs), in hud units.
-      let fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit });
+      let fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit, margin:hud.safeX / unit });
       if (stallNote) {
         let line = '';
         for (const word of stallNote.split(' ')) {
@@ -7348,7 +7373,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           line += (line ? ' ' : '') + word;
         }
         rows.push(line);
-        fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit });
+        fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit, margin:hud.safeX / unit });
       }
       const left = fit.left * unit - W / 2, top = H / 2 - fit.top * unit;
       const m = model(({ rect: worldRect, small }) => {
@@ -7655,7 +7680,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (offline) {
       const { unit } = hud;
       netSince ??= now;
-      const safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
+      const safeX = hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
       const cols = Math.max(12, Math.min(48, Math.floor((W - 2 * safeX) / (6 * unit))));
       // Only this outage: from the first bad word after the last good one
       // that came before it.
@@ -7696,7 +7721,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📞 A line is being said: the speaker's picture comes up at the top left, under the corner's own line, with the words beside it, and stays a moment after the last word (caller.mjs). Always with its words: a line heard is a line read.
     if (call) callShown = { text: call, until: now + 450, since: callShown && now < callShown.until ? callShown.since : now };
     if (callShown && now < callShown.until && !bare && !xr && !prompt?.open) {
-      const { unit } = hud, safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
+      const { unit } = hud, safeX = hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
       const left = -W / 2 + safeX + unit, top = H / 2 - safeY - Math.max(28, cornerRows * 10 + 2) * unit, open = !!call && Math.floor(now / 110) % 2 === 0;
       const lines = callerLines(callShown.text), coming = Math.min(1, (now - callShown.since) / 160); // (it opens from a line, as a set switched on)
       const m = model(({ rect: worldRect, small }) => {
@@ -7721,7 +7746,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📟 Not down, but worth a word: one line where the outage's log goes.
     if (wire && !offline && !prompt.open) {
       const { unit } = hud;
-      const safeX = grid ? 6 + bump : hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
+      const safeX = hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect);
         const spans = [{ text: wire.text, color: wire.color ?? THEME.text }];
@@ -8289,7 +8314,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           paint(x+(col+Number(shadow))*u,y+(row-Number(shadow))*u,shadow?.000002:0,width*u,u,shadow?INK:ink);
         if(grinding) for(let j=0;j<3;j++){
           const t=(Math.floor(now/50)+j*2)%6;
-          paint(x+(5+Math.round((chalkHudForm.nibZ-CHALK_BUTT)*47)+j)*u,y+(6+Math.round((chalkHudForm.nibZ-CHALK_BUTT)*11)-t+j)*u,0,u,u,0xe7ceab);
+          paint(x+(5+Math.round((chalkHudForm.nibZ-CHALK_BUTT)*47)+j)*u,y+(6+Math.round((chalkHudForm.nibZ-CHALK_BUTT)*11)-t+j)*u,0,u,u,blendInk(chalkHudForm.color,0xfffae5,.2));
         }
       }),W,H);
     }
@@ -9008,7 +9033,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!cached || cached.practice !== practice || cached.half !== half || cached.length !== points.length ||
             cached.first !== points[0] || cached.last !== points.at(-1) || cached.seat !== seatIndex) {
           cached = { practice, half, seat:seatIndex, length:points.length, first:points[0], last:points.at(-1),
-            model:chalkMesh(points, chalkInk(seatIndex)) };
+            model:chalkMesh(points, points[0].color ?? chalkInk(seatIndex)) };
           chalkModels.set(key, cached);
         }
         draw(cached.model,0,0,0);
@@ -9018,7 +9043,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (chalkLocal.length && seat >= 0) {
       const mine = chalkLocalContinues && chalk[seat]?.at(-1)?.at(-1);
       const tail = mine ? [mine,...chalkLocal] : chalkLocal;
-      draw(chalkMesh(tail,practice ? (items.find(i=>i.holder===seat && i.kind==='chalk')?.chalkColor ?? 0xfff2d5) : chalkInk(seat)),0,0,0);
+      draw(chalkMesh(tail,roomKey===STAGE ? (items.find(i=>i.holder===seat && i.kind==='chalk')?.chalkColor ?? 0xfff2d5) : chalkInk(seat)),0,0,0);
     }
     // The KidLisp cube: six programs on six faces, turning slowly above the
     // middle of the room. Rebuilt ten times a second; turned every frame.
@@ -9511,7 +9536,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       metalNow.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady }) === false) return;
+    else if (host.present({ portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);
@@ -9663,10 +9688,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     headsetHit(cssX, cssY) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       return headsetRects.find(r => x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h)?.mode;
-    },
-    chalkColorHit(cssX, cssY) {
-      const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
-      return previousRegions.some(r => r.id === 'chalk' && x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h);
     },
     handleHit(cssX, cssY) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;

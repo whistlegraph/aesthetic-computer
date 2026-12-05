@@ -87,7 +87,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
       }
       if (at < 0) return -1; // every layer is on screen this frame
       const old = sources.get(resident[at]);
-      old.layer = -1; totals.evictions++;
+      old.layer = -1; old.latest = null; totals.evictions++;
     }
     resident[at] = s.key;
     s.layer = at;
@@ -95,6 +95,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
   }
   function send(s, picture) {
     if (s.layer < 0 && claim(s) < 0) return 0;
+    s.latest = picture;
     const bytes = host?.texture?.(s.layer, picture) || 0;
     totals.uploads++; totals.bytes += bytes;
     return bytes;
@@ -121,6 +122,10 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
   return {
     config,
     keyOf,
+    picture(key) {
+      const s = sources.get(key);
+      return s?.layer >= 0 ? s.latest : null;
+    },
     stillPictures() {
       return new Map([...sources.values()].filter(s => s.layer >= 0 && s.picture && (s.held || s.still))
         .map(s => [s.key, s.picture]));
@@ -176,7 +181,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
       }
       // Long unseen: the layer goes back (the picture is kept, so it comes back cheaply).
       for (const s of sources.values())
-        if (s.layer >= 0 && s.usedAt < frame - config.keepFrames) { resident[s.layer] = null; s.layer = -1; }
+        if (s.layer >= 0 && s.usedAt < frame - config.keepFrames) { resident[s.layer] = null; s.layer = -1; s.latest = null; }
       frame++; // (what is asked and hinted from here is the next frame's)
       return bytes;
     },

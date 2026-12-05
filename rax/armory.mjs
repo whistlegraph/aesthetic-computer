@@ -1,3 +1,4 @@
+import { CHALK_COLORS } from './bowl-chalk.mjs';
 import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX } from './stage-furniture.mjs';
 // 🔫 The rack beside the ball dispenser (ball.mjs DISPENSER): house guns
 // anyone can pick up to try. They belong to the house, so nobody edits or
@@ -255,9 +256,17 @@ export function nadesFor(room) {
   });
 }
 
+const chalkNames = ['cream', 'coral', 'gold', 'mint', 'sky', 'lilac', 'rose'];
 export function chalkFor(room) {
-  return room === STAGE ? [{ id: 'house-chalk-stage', owner: HOUSE, x: -4.2, z: 4.6,
-    item: 'chalk', first: '$vwh', geometry: chalkGeometry(), house: true, version: 2, code: 'vwh' }] : [];
+  if (room !== STAGE) return [];
+  // Keep the cream pickup at its original spot and leave the trampoline entrance clear.
+  const columns = [0, 1, 2, -1, -.5, .5, 1.5];
+  return chalkNames.map((name, i) => ({
+    id: i ? 'house-chalk-stage-' + name : 'house-chalk-stage',
+    owner: HOUSE, house: true, item: 'chalk', chalkColor: CHALK_COLORS[i],
+    x: -4.2 + columns[i] * 1.25, z: 4.6 + (i >= 4 ? 1.55 : 0),
+    first: '$vwh', geometry: { ...chalkGeometry(), name: name + ' chalk' }, version: 2, code: 'vwh',
+  }));
 }
 export function wingsFor(room) {
   if (room !== STAGE) return [];

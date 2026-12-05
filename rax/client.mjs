@@ -1,4 +1,5 @@
-import { bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
+import { ChalkTrail } from './chalk-trail.mjs';
+import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { BowlPaint } from './bowl-paint.mjs';
 import { MatClock, scheduleMatBeat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline } from './trampoline.mjs';
@@ -103,6 +104,7 @@ setInterval(() => tellApp('boot:heartbeat'), 8000);
 const stalls = new Stalls({ send: (m) => send(m) });
 const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt));
 bootMark('view');
+const chalkTrail = new ChalkTrail();
 const canvas = view.canvas,
   keys = new Set();
 const query = new URLSearchParams(location.search);
@@ -888,7 +890,7 @@ function padHold(label, state, held, ms) {
 let useQueued = false,
   dropQueued = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
-let posturePressQueued = false, chalkColorQueued = false;
+let posturePressQueued = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
 let jumpQueued = false,
   audio,
@@ -2801,9 +2803,9 @@ function connect(adopt = null) {
       }
     }
     if (data.type === 'chalk-ops' && Array.isArray(data.ops)) {
-      for (const [s, k, x, y, z] of data.ops) {
+      for (const [s, k, x, y, z, color, platform] of data.ops) {
         const strokes = (chalkStrokes[s] ||= []);
-        (strokes[k] ||= []).push({ x, y, z });
+        (strokes[k] ||= []).push({ x, y, z, ...(Number.isInteger(color) && {color}), ...(platform && {platform}) });
         if (s === seat) chalkLocal = [];
       }
       chalkVersion++;
@@ -3219,34 +3221,46 @@ function canMarkBowl() {
   return room === STAGE && heldKind() === 'chalk' && seat >= 0 && player?.alive && !player.bike &&
     sheetOpen && !down && !away && !typing() && !radial.open && !wristControls() && !dock && !replay;
 }
-// Pick through the active camera, then verify the point is reachable from the body.
-function markOnBowl(pointer) {
-  const eye = view.aimOrigin(), ray = pointer ? view.aimRay(pointer.x, pointer.y) : view.aimForward();
+// Capture a surface point while the pointer and camera still describe the same frame.
+function chalkSurface(pointer, distant = false) {
+  const eye = view.aimOrigin(), ray = pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
   if (!eye || !ray) return null;
-  const reach = Math.hypot(eye.x-player.x,eye.y-player.y,eye.z-player.z) + BOWL_CHALK_REACH;
-  const walls=fixedBoxes(), marble=bowlRay(eye,ray,reach,half());
-  const stone=platformTopRay(walls,eye,ray,marble?.t ?? reach);
-  const hit=stone || marble;
+  const reach = Math.hypot(eye.x-player.x,eye.y-player.y,eye.z-player.z) +
+    (distant ? half()*2 : BOWL_CHALK_REACH);
+  const walls = fixedBoxes(), marble = bowlRay(eye,ray,reach,half());
+  const stone = platformTopRay(walls,eye,ray,marble?.t ?? reach);
+  const hit = stone || marble;
   if (!hit || (!stone && hit.normal.y<=0)) return null;
-  const at=along(eye,ray,hit.t);
+  const blockers = [...walls,...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)];
+  if (blockers.some(b=>!b.slab && rayBox(eye,ray,b,hit.t)<hit.t-.03)) return null;
+  return {at:along(eye,ray,hit.t),stone};
+}
+function markOnBowl(pointer) {
+  const surface = chalkSurface(pointer);
+  return surface && chalkContact(surface.at,surface.stone);
+}
+function chalkContact(at,stone) {
   const dx=at.x-player.x, dy=at.y-player.y, dz=at.z-player.z, distance=Math.hypot(dx,dy,dz);
   if (distance < .01 || distance > BOWL_CHALK_REACH) return null;
   const dir={x:dx/distance,y:dy/distance,z:dz/distance};
+  const walls=fixedBoxes();
   const reachable=stone ? platformTopRay(walls,player,dir,BOWL_CHALK_REACH) : bowlChalkPoint(player,dir,half());
   if (!reachable || Math.hypot(reachable.x-at.x,reachable.z-at.z) > .06) return null;
   const blockers=[...walls, ...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)];
-  if (blockers.some(b => !b.slab && (rayBox(player,dir,b,distance) < distance-.03 || rayBox(eye,ray,b,hit.t) < hit.t-.03))) return null;
+  if (blockers.some(b => !b.slab && (rayBox(player,dir,b,distance) < distance-.03))) return null;
   return {x:reachable.x,y:reachable.y,z:reachable.z};
 }
-function releaseChalkPointer(id) {
+function releaseChalkPointer(id, cancel = false) {
   if (!chalkPointer || chalkPointer.id !== id) return false;
+  if (cancel) chalkTrail.clear();
+  if (!chalkPointer.follow) chalkEdges.push(null);
   chalkPointer = null;
-  chalkEdges.push(null);
   return true;
 }
 // The build tool can also sketch freely in space when enabled.
 function chalkPoint() {
   if (canMarkBowl()) {
+    if (chalkPointer?.follow) return null;
     if (chalkEdges.length) return chalkEdges.shift();
     if (chalkPointer || mouseFiring || gamepad?.triggerHeld) return markOnBowl(chalkPointer);
     return null;
@@ -3851,14 +3865,15 @@ canvas.addEventListener('pointerdown', (e) => {
     void sfx.wake();
     return;
   }
-  if (canMarkBowl() && view.chalkColorHit(e.offsetX,e.offsetY)) {
-    chalkColorQueued = true;
-    e.preventDefault();
-    return;
-  }
   if (canMarkBowl() && !chalkPointer) {
     chalkPointer = {id:e.pointerId,x:e.offsetX,y:e.offsetY};
-    chalkEdges.push(markOnBowl(chalkPointer));
+    chalkTrail.clear();
+    const surface = e.pointerType==='mouse' && third && freeCursor && chalkSurface(chalkPointer,true);
+    if (surface && !surface.stone) {
+      chalkPointer.follow = true;
+      chalkEdges.length = 0;
+      chalkTrail.add(surface.at);
+    } else chalkEdges.push(markOnBowl(chalkPointer));
     captureFinger(e.pointerId);
     tapWalk = tapShot = null;
     return;
@@ -3877,7 +3892,14 @@ canvas.addEventListener('pointerdown', (e) => {
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (chalkPointer?.id === e.pointerId) { chalkPointer.x=e.offsetX; chalkPointer.y=e.offsetY; inputAt=performance.now(); return; }
+  if (chalkPointer?.id === e.pointerId) {
+    chalkPointer.x=e.offsetX; chalkPointer.y=e.offsetY;
+    if (chalkPointer.follow) {
+      const surface=chalkSurface(chalkPointer,true);
+      chalkTrail.add(surface && !surface.stone ? surface.at : null);
+    }
+    inputAt=performance.now(); return;
+  }
   if (sightDrag?.id === e.pointerId) {
     if (Math.hypot(e.offsetX - sightDrag.startX, e.offsetY - sightDrag.startY) > 4) sightDrag.moved = true;
     sightX = clamp((e.offsetX + sightDrag.dx) / canvas.clientWidth, 0, 1);
@@ -3950,7 +3972,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
-  if (releaseChalkPointer(e.pointerId)) return;
+  if (releaseChalkPointer(e.pointerId,true)) return;
   if (e.pointerId === reelPointer) { endReelPointer('ui:cancel-interactions'); return; }
   if (headsetTap?.id === e.pointerId) headsetTap = null;
   if (!touchy(e)) return;
@@ -3961,9 +3983,10 @@ canvas.addEventListener('pointercancel', (e) => {
   fingerSound(had);
   if (held?.code) pressKey('keyup', held.code, held.key);
 });
-canvas.addEventListener('lostpointercapture', e => { releaseChalkPointer(e.pointerId); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
+canvas.addEventListener('lostpointercapture', e => { releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
-  chalkPointer = null; chalkEdges.length = 0; chalkLocal = []; chalkColorQueued = false;
+  chalkTrail.clear();
+  chalkPointer = null; chalkEdges.length = 0; chalkLocal = [];
   nadeGrip = null;
   sightDrag = null; sightClick = false; lastSightTap = null;
   endReelPointer('ui:cancel-interactions');
@@ -4338,8 +4361,7 @@ document.addEventListener('keydown', (e) => {
     } else if (focusObject && !focusObject.wall) removeAimed();
   }
   if (seat >= 0 && e.code === 'KeyX' && !e.repeat && !chalkMode) {
-    if (canMarkBowl()) chalkColorQueued = true;
-    else if (!holding()) paintSquare();
+    if (!holding()) paintSquare();
   }
 });
 // Paint the floor square the aim ray lands on, never
@@ -6025,7 +6047,6 @@ function step(now, xr) {
     const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && (holding() || wearing());
     const dropGesture = padHold('drop', holds.drop, gamepad.paintHeld && mine && controller.layout === 'standard', HOLD_MS.drop);
     if (dropGesture.fired) dropQueued = true;
-    else if (dropGesture.tap && mine && canMarkBowl()) chalkColorQueued = true;
     if (gamepad.prompt && mine) { if (controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
   }
   if (gamepad.prompt && seat >= 0 && !prompt.open && !chalkMode) {
@@ -6401,7 +6422,8 @@ function step(now, xr) {
     !flat() && !fixedCamera() && !(platformSlab() && inOffice(player, half())) &&
     !driven && !tapped && !keyFwd && !keyRight && !pad.fwd && !pad.right;
   if (unarmedPad && !padWalkCameraChosen && (gamepad.fwd || gamepad.right)) chooseThird(true);
-  const freeWalk = unarmedPad && third;
+  if (chalkTrail.points.length && (!playing || !third || !freeCursor || manualMove || !canMarkBowl())) chalkTrail.clear();
+  const freeWalk = third && (unarmedPad || chalkTrail.points.length>0);
   const firstSequence = seq;
   while (debt >= DT) {
     debt -= DT;
@@ -6413,18 +6435,20 @@ function step(now, xr) {
       if (player) presentation.step(player);
       continue;
     }
+    const trailStep = chalkTrail.step(player,yaw+boomOrbit,now,point=>
+      chalkContact({...point,y:bowlHeight(point.x,point.z,half())},false));
     const c = {
       seq: ++seq,
       yaw: freeWalk || player?.monowheel ? (yaw + boomOrbit + 360) % 360 : yaw,
       ...(freeWalk && { freeWalk: true }),
       pitch,
       fwd: clamp(
-        keyFwd * keyPace + walkFwd,
+        keyFwd * keyPace + walkFwd + (trailStep?.fwd || 0),
         -1,
         1,
       ) * aimPace,
       right: clamp(
-        keyRight * keyPace + walkRight,
+        keyRight * keyPace + walkRight + (trailStep?.right || 0),
         -1,
         1,
       ) * aimPace,
@@ -6437,9 +6461,8 @@ function step(now, xr) {
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
       ...((useQueued || continuingFire) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
       drop: dropQueued,
-      ...(chalkColorQueued && canMarkBowl() ? {chalkNext:true} : {}),
       chalk: (() => {
-        const at = chalkPoint();
+        const at = trailStep ? trailStep.mark : chalkPoint();
         if (at) {
           const last = chalkLocal.at(-1);
           const gap = last ? Math.hypot(at.x-last.x, at.y-last.y, at.z-last.z) : 0;
@@ -6479,7 +6502,7 @@ function step(now, xr) {
     }
     if (nadeGrip) nadeGrip.released = false;
     punchQueued = 0;
-    jumpQueued = useQueued = dropQueued = bikeQueued = chalkColorQueued = false;
+    jumpQueued = useQueued = dropQueued = bikeQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (c.use && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }

@@ -1,3 +1,4 @@
+import { BANK_LAYER } from './bank-reflection.mjs';
 // A depth-buffered triangle sink for browsers that decline both GPU contexts.
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
 import { DECK_MIRROR_LAYER } from './platform-material.mjs';
@@ -99,7 +100,7 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ clear, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
+  present({ clear, bankReady=false, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
@@ -176,6 +177,15 @@ export class CanvasScene {
             const texel = (row * picture.width + col) * 4;
             if (picture.pixels[texel + 3] < 128) continue;
             r *= picture.pixels[texel] / 255; g *= picture.pixels[texel + 1] / 255; bl *= picture.pixels[texel + 2] / 255;
+            if (bowl && bankReady) {
+              const ref=this.pictures[BANK_LAYER];
+              const rx=Math.min(ref.width-1,Math.max(0,Math.floor(pu*ref.width)));
+              const ry=Math.min(ref.height-1,Math.max(0,Math.floor(pv*ref.height)));
+              const i=4*(ry*ref.width+rx);
+              if(ref.pixels[i+3]) {
+                r+=(ref.pixels[i]-r)*.6;g+=(ref.pixels[i+1]-g)*.6;bl+=(ref.pixels[i+2]-bl)*.6;
+              }
+            }
             if(onStone && deckRows?.[slab*12+3]) {
               const i=slab*12,ref=this.pictures[DECK_MIRROR_LAYER+slab];
               const depth=deckRows[i+8]*pu+deckRows[i+9]*pv+deckRows[i+10];

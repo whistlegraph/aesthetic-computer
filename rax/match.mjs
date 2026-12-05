@@ -212,7 +212,7 @@ export class Match {
   }
 
   bowlChalk(p, at) {
-    if (!p.alive || !this.stageScheme || this.held(p.seat)?.id !== 'house-chalk-stage') return null;
+    if (!p.alive || !this.stageScheme || this.held(p.seat)?.kind !== 'chalk') return null;
     const x = Math.round(at.x * 100) / 100, z = Math.round(at.z * 100) / 100;
     const board=this.stageScheme === 'flying-heads' ? paintPlatformAt(this.walls,x,z,at.y,.18) : null;
     const y = board ? board.yMax : bowlHeight(x,z,this.half);
@@ -232,7 +232,7 @@ export class Match {
     if (!p || Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z) > 9) return;
     const strokes = this.chalk[seat];
     const tail = strokes.at(-1)?.at(-1);
-    const gap = this.stageScheme && tail && (tail.platform !== at.platform || Math.hypot(tail.x-at.x,tail.y-at.y,tail.z-at.z)>1);
+    const gap = this.stageScheme && tail && (tail.platform !== at.platform || tail.color !== stick?.chalkColor || Math.hypot(tail.x-at.x,tail.y-at.y,tail.z-at.z)>1);
     if (!this.chalking[seat] || !strokes.length || gap) strokes.push([]);
     const stroke = strokes[strokes.length - 1];
     const last = stroke[stroke.length - 1];
@@ -254,7 +254,7 @@ export class Match {
         delete stick.chalkTip;
       }
     }
-    const point = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, z: Math.round(at.z * 100) / 100, ...(at.platform ? {platform:at.platform} : {}) };
+    const point = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, z: Math.round(at.z * 100) / 100, ...(stick ? {color:stick.chalkColor ?? CHALK_COLORS[0]} : {}), ...(at.platform ? {platform:at.platform} : {}) };
     const board = at.platform && this.walls.find(b=>b.wavePlatform===at.platform);
     const paint = board ? this.platformPaint : this.bowlPaint;
     if (this.stageScheme && paint) {
@@ -266,7 +266,7 @@ export class Match {
       if (stick) stick.paintAt=this.tick;
     }
     stroke.push(point);
-    this.chalkOps.push([seat, strokes.length - 1, point.x, point.y, point.z]);
+    this.chalkOps.push([seat, strokes.length - 1, point.x, point.y, point.z, ...(stick ? [point.color, ...(point.platform ? [point.platform] : [])] : [])]);
     // Keep the newest 800 points per player.
     let total = strokes.reduce((n, s) => n + s.length, 0);
     while (total > 800 && strokes.length) {
@@ -344,13 +344,14 @@ export class Match {
     for (const o of list.filter((o) => o.item)) {
       ids.add(o.id);
       const it = this.items.get(o.id);
+      const pigment = o.item === 'chalk' ? {chalkColor:o.chalkColor ?? CHALK_COLORS[0]} : {};
       const shelf = o.stageSlot != null || (this.waves && o.item==='chalk') ? this.waveDeckHeight() : o.house ? o.shelf || 0 : 0;
       if (it?.kind==='chalk' && it.holder<0 && !it.awayUntil && it.x===it.home.x && it.z===it.home.z && Math.abs(it.y-it.shelf)<.08) it.y=shelf;
-      if (it) Object.assign(it, { kind: o.item, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
+      if (it) Object.assign(it, { ...pigment, kind: o.item, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
       else
         this.items.set(o.id, {
           muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter,
-          id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
+          ...pigment, id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, fuseAt: 0, awayUntil: 0,
           x: o.x, y: shelf, z: o.z, shelf,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
           ...(o.item === 'wings' ? { wearer: -1, hp: WINGS.hp } : {}),
@@ -1490,12 +1491,6 @@ export class Match {
         } else if (c && !c.use) s.drawNade = null;
         if (c && (c.use || c.drop || c.punch)) this.useItem(s, c);
         if (c) {
-          const heldChalk = c.chalkNext && p.alive && this.stageScheme && this.held(p.seat);
-          if (heldChalk?.kind === 'chalk') {
-            const previous = heldChalk.chalkColor ?? CHALK_COLORS[0];
-            heldChalk.chalkColor = CHALK_COLORS[(CHALK_COLORS.indexOf(previous)+1)%CHALK_COLORS.length];
-            this.chalking[p.seat] = false;
-          }
           const point = c.chalk && (this.stageScheme ? this.bowlChalk(p,c.chalk) :
             this.held(p.seat)?.kind !== 'shoot' && c.chalk);
           const stick = this.stageScheme && this.held(p.seat);
@@ -1941,12 +1936,16 @@ export class Match {
     const loose = [...this.items.values()].filter((it) => it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
       (Math.abs(it.y - (it.shelf || 0)) > 0.01 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
     const chalk = this.stageScheme && this.chalk.some(strokes => strokes.length) ? this.chalk : null;
-    const stick = this.items.get('house-chalk-stage');
-    const supply = stick && (stick.chalkLeft < 1 || stick.chalkColor != null) ? {left:stick.chalkLeft ?? 1, color:stick.chalkColor, wait:Math.max(0,stick.awayUntil-this.tick)} : null;
-    if (!this.rockets.length && !this.bullets.length && !loose.length && !chalk && !supply) return null;
+    const chalkStock = [];
+    for (const it of this.items.values()) {
+      if (it.kind === 'chalk' && (it.chalkLeft < 1 || it.awayUntil > this.tick)) {
+        chalkStock.push({id:it.id, left:it.chalkLeft ?? 1, wait:Math.max(0,it.awayUntil-this.tick)});
+      }
+    }
+    if (!this.rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
     return {
       ...(chalk ? { chalk } : {}),
-      ...(supply ? {chalkSupply:supply} : {}),
+      ...(chalkStock.length ? {chalkStock} : {}),
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
       bullets: this.bullets.map((b) => ({ x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces })),
       items: loose.map((it) => ({ id: it.id, x: it.x, y: it.y, z: it.z, vx: it.vx, vy: it.vy, vz: it.vz, spin: it.spin,
@@ -1955,12 +1954,19 @@ export class Match {
   }
   resume(kept) {
     const real = (o, keys) => !!o && keys.every((k) => Number.isFinite(o[k]));
-    const stick = this.items.get('house-chalk-stage'), supply = kept?.chalkSupply;
-    if (stick && Number.isFinite(supply?.left) && supply.left >= 0 && supply.left <= 1) {
-      stick.chalkLeft = supply.left;
-      if (CHALK_COLORS.includes(supply.color)) stick.chalkColor = supply.color;
-      if (!supply.left) {
-        stick.awayUntil = this.tick + Math.max(1,Math.min(3*HZ,Number(supply.wait) || 1));
+    // A legacy stick could change pigment. Keep its remaining length and loose
+    // pose with the stick of that pigment, leaving the other six at full stock.
+    const oldSupply = kept?.chalkSupply;
+    const legacy = !Array.isArray(kept?.chalkStock) && oldSupply
+      ? [...this.items.values()].find(it => it.kind === 'chalk' && it.chalkColor === oldSupply.color)
+        ?? this.items.get('house-chalk-stage') : null;
+    const stock = Array.isArray(kept?.chalkStock) ? kept.chalkStock : legacy ? [{...oldSupply,id:legacy.id}] : [];
+    for (const entry of stock) {
+      const stick = this.items.get(entry?.id);
+      if (stick?.kind !== 'chalk' || !Number.isFinite(entry.left) || entry.left < 0 || entry.left > 1) continue;
+      stick.chalkLeft = entry.left;
+      if (!entry.left || entry.wait > 0) {
+        stick.awayUntil = this.tick + Math.max(1, Math.min(3*HZ, Number(entry.wait) || 1));
         stick.y = -50;
       }
     }
@@ -1980,7 +1986,7 @@ export class Match {
     // Migrate the previous capped stroke ledger once, before the first raster checkpoint.
     if (this.bowlPaint && !this.bowlPaint.tiles.size && Array.isArray(kept?.chalk)) {
       for (const [seat,strokes] of this.chalk.entries()) for (const stroke of strokes) {
-        for (let i=0;i<stroke.length;i++) if (!stroke[i].platform && Math.abs(stroke[i].y-bowlHeight(stroke[i].x,stroke[i].z,this.half))<.16) this.bowlPaint.chalk(stroke[i-1],stroke[i],seatColor(seat),seat);
+        for (let i=0;i<stroke.length;i++) if (!stroke[i].platform && Math.abs(stroke[i].y-bowlHeight(stroke[i].x,stroke[i].z,this.half))<.16) this.bowlPaint.chalk(stroke[i-1],stroke[i],stroke[i].color ?? seatColor(seat),seat);
       }
     }
     for (const r of kept?.rockets || [])
@@ -1991,7 +1997,7 @@ export class Match {
         this.bullets.push({ x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, owner: -1, born: this.tick, safeUntil: 0,
           bounces: b.bounces || 0, id: ++this.eventId });
     for (const k of kept?.items || []) {
-      const it = this.items.get(k.id);
+      const it = this.items.get(legacy && k.id === 'house-chalk-stage' ? legacy.id : k.id);
       if (it && real(k, ['x', 'y', 'z', 'vx', 'vy', 'vz'])) {
         if (it.twin) for (const id of [].concat(it.twin)) {
           const other = this.items.get(id);

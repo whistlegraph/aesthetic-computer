@@ -270,7 +270,7 @@ test('house pickup codes distinguish loose tools, moored boats and boardable veh
   const {rideSource}=await import('../ride-geometry.mjs');
   const {sourceGeometry}=await import('../object-language.mjs');
   const objects=[...chalkFor('origin'),...nadesFor('origin')];
-  assert.deepEqual(objects.map(o=>[o.code,o.first]),[['vwh','$vwh'],['3mv','$3mv'],['5sn','$5sn'],['dwz','$dwz']]);
+  assert.deepEqual(objects.map(o=>[o.code,o.first]),[...Array(7).fill(['vwh','$vwh']),['3mv','$3mv'],['5sn','$5sn'],['dwz','$dwz']]);
   for(const [type,code] of [['monowheel','6oj'],['skateboard','mq3'],[null,'te7']]){
     const row=['vehicle',0,1.7,0,0,-1];
     assert.equal(boardObject(row,type,1.7).code,code);

@@ -40,6 +40,15 @@ Projector.prototype.overlay=function(mesh,w,h,...rest) {
   }
   return overlay.call(this,mesh,w,h,...rest);
 };
+window.scanLayout=(spectator,scanner,object,login=false)=>{
+  const self={handle:'pilot',name:'pilot',owner:'local',seat:spectator?-1:0};
+  const code=object?{id:'wheel',code:'6oj',vehicle:true,name:'monowheel',x:3,y:1,z:3}:null;
+  view.render({camera:{x:0,y:3,z:0,yaw:0,pitch:0},players:[],seat:self.seat,
+    spectator,scanner,focusObject:code,self,members:[self,{owner:'peer',seat:2}],stats:true,
+    pair:login?{url:'https://rax.ac/1234',address:'1234'}:null,shadows:false});
+  const regions=canvas.raxStats.hudRegions;
+  return {join:regions.find(r=>r.id===(login?'pair':'invite')),object:regions.find(r=>r.id==='code')||null};
+};
 window.drawProfile=async({handle,name,agents,mode})=>{
   row=null;
   const self={handle,name,seat:-1,owner:'local',colors:Array.from({length:handle.length+1},()=>({r:108,g:221,b:84}))};
@@ -49,6 +58,7 @@ window.drawProfile=async({handle,name,agents,mode})=>{
     deployPhase:mode==="ordinary"?1:0,seat:-1,spectator:true,self,owner:'local',members:[peer,self],agents,shadows:false,
     scheme:mode==='spectator'?{}:null,bare:mode==='cinematic',idleCamera:mode==='cinematic'?{...camera,weight:1}:null};
   for(let i=0;i<4;i++){view.render(state);await new Promise(requestAnimationFrame);}
+  await new Promise(r=>setTimeout(r,135));view.render(state);
   const rects=window.raxStatusStrip.rects;
   const center=ink=>{
     const faces=rects.filter(r=>r[5]===ink);
@@ -70,6 +80,15 @@ try {
   await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:probe}));
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/?console=ff1&grain=0');
   await page.waitForFunction(()=>window.drawProfile);
+  for (const login of [false,true]) {
+    const anchor=(await page.evaluate(l=>scanLayout(false,false,false,l),login)).join;
+    assert(anchor && anchor.x>0);
+    for(const [drone,scan,focus] of [[false,false,true],[false,true,true],[true,false,true],[true,true,true],[true,true,false]]) {
+      const layout=await page.evaluate(args=>scanLayout(...args),[drone,scan,focus,login]);
+      assert.deepEqual(layout.join,anchor);
+      assert.equal(!!layout.object,drone && scan && focus);
+    }
+  }
   const rows=[];
   for(const [handle,name,agents,mode] of [
     ['jeffrey','',0,'cinematic'],['jeffrey','',2,'cinematic'],['jeffrey','nori',1,'spectator'],

@@ -19,7 +19,8 @@ const { bowlHeight, bowlChalkPoint } = await import('../skate-bowl.mjs');
 const { createRaxServer } = await import('../server.mjs');
 if (runner !== undefined) process.env.NODE_TEST_CONTEXT = runner;
 
-const [chalk] = chalkFor(STAGE);
+const chalkSticks = chalkFor(STAGE);
+const [chalk, coral] = chalkSticks;
 const input = (seq, options = {}) => ({ seq, buttons: 0, yaw: 0, pitch: -55, fwd: 0, right: 0, ...options });
 const point = (x, z = 0) => ({ x, y: bowlHeight(x, z, STAGE_HALF), z });
 const place = (p, x, z) =>
@@ -30,7 +31,7 @@ function stage() {
   m.bowlPaint = new BowlPaint();
   m.setStageScheme('practice');
   m.setWalls(roofBoxes(STAGE_HALF, STAGE));
-  m.setObjects([chalk]);
+  m.setObjects(chalkSticks);
   m.join();
   m.join();
   m.phase = 'playing';
@@ -105,6 +106,39 @@ test('only the holder marks visible local marble, including the curved bank, wit
   assert.equal(m.chalk[0].flat().length, 800);
   m.setStageScheme('flying-heads');
   assert.deepEqual(m.bowlChalk(p,dest),dest,'marble remains writable beneath the raised platforms');
+});
+test('seven physical pigments retain separate wear across scheme changes, old saves and restock', () => {
+  const m = stage();
+  assert.equal(new Set(chalkSticks.map(o=>o.chalkColor)).size,7);
+  for(const a of chalkSticks) for(const b of chalkSticks) {
+    if (a!==b) assert(Math.hypot(a.x-b.x,a.z-b.z)>1.12, 'walkover reach circles are separate');
+  }
+  const pose = {id:chalk.id,x:2,y:.1,z:-3,vx:0,vy:0,vz:0};
+  m.resume({chalkSupply:{color:coral.chalkColor,left:.35,wait:0},items:[pose]});
+  const scarlet=m.items.get(coral.id), cream=m.items.get(chalk.id);
+  assert.equal(scarlet.x,2);
+  assert.equal(scarlet.chalkLeft,.35);
+  assert.equal(cream.chalkLeft ?? 1,1);
+  assert.equal(cream.x,chalk.x);
+  cream.chalkLeft=.74;
+  const saved=m.flight();
+  assert.equal(saved.chalkStock.length,2);
+  const fresh=stage();
+  fresh.resume(saved);
+  assert.equal(fresh.items.get(coral.id).chalkLeft,.35);
+  assert.equal(fresh.items.get(chalk.id).chalkLeft,.74);
+  m.setStageScheme('flying-heads');
+  m.setObjects(chalkSticks);
+  for(const it of m.items.values()) {
+    assert.equal(it.shelf,m.waveDeckHeight());
+    assert.equal(it.chalkColor,chalkSticks.find(c=>c.id===it.id).chalkColor);
+  }
+  const dry=stage();
+  dry.resume({chalkSupply:{color:coral.chalkColor,left:0,wait:2}});
+  assert.equal(dry.items.get(coral.id).y,-50);
+  dry.step();dry.step();
+  assert.equal(dry.items.get(coral.id).chalkLeft,1);
+  assert.equal(dry.items.get(chalk.id).awayUntil,0);
 });
 test('all nine moving stone tops keep their own paint coordinates and block shots', () => {
   const m = stage();
@@ -185,7 +219,7 @@ test('live witnesses agree with a late join and restored room after server resta
         else peer.strokes = m.strokes;
       }
       if (m.type === 'chalk-ops')
-        for (const [s, k, x, y, z] of m.ops) ((peer.strokes[s] ||= [])[k] ||= []).push({ x, y, z });
+        for (const [s,k,x,y,z,color,platform] of m.ops) ((peer.strokes[s] ||= [])[k] ||= []).push({x,y,z,...(Number.isInteger(color) && {color}),...(platform && {platform})});
     });
     await until(
       'welcome, initial chalk and snapshot',
@@ -206,8 +240,8 @@ test('live witnesses agree with a late join and restored room after server resta
     );
     place(m.seats[a.seat].player, 11.65, 0);
     place(m.seats[b.seat].player, 11.65, 0.8);
-    const draw = (peer, x, seq) =>
-      peer.ws.send(JSON.stringify({ type: 'input', commands: [input(seq, { chalk: point(x) })] }));
+    const draw = (peer, x, seq, z=0) =>
+      peer.ws.send(JSON.stringify({ type: 'input', commands: [input(seq, { chalk: point(x,z) })] }));
     draw(b, 12.4, 1);
     draw(a, 12.4, 1);
     draw(a, 12.6, 2);
@@ -217,8 +251,19 @@ test('live witnesses agree with a late join and restored room after server resta
     );
     assert.deepEqual(a.strokes, b.strokes);
     assert.deepEqual(a.strokes[b.seat], []);
+    place(m.seats[b.seat].player,coral.x,coral.z);
+    await until('two players hold different physical chalk',()=>a.snap.items.find(i=>i.id===coral.id)?.holder===b.seat &&
+      b.snap.items.find(i=>i.id===chalk.id)?.holder===a.seat);
+    place(m.seats[b.seat].player,-2,-2);
+    draw(b,-2,2,-1.7);draw(b,-1.7,3,-1.7);
+    await until('both see the second stroke and its fixed color',()=>[a,b].every(peer=>
+      peer.strokes[b.seat]?.[0]?.length===2 && peer.strokes[b.seat][0].every(p=>p.color===coral.chalkColor)));
+    assert.equal(a.strokes[a.seat][0][0].color,chalk.chalkColor);
+    const coralLeft=m.items.get(coral.id).chalkLeft;
+    assert(coralLeft<1);
     const late = await connect(true);
     assert.deepEqual(late.strokes, a.strokes);
+    assert.equal(late.snap.items.find(i=>i.id===coral.id).holder,b.seat);
     const stock = m.items.get(chalk.id).chalkLeft;
     assert.ok(stock < 1 && stock > .9);
     assert.equal(late.snap.items.find(i => i.kind === 'chalk').chalkLeft, stock);
@@ -256,7 +301,8 @@ test('live witnesses agree with a late join and restored room after server resta
     await until('separate stone checkpoint restored',()=>back.stone.tiles.size===stonePixels.length);
     assert.deepEqual(rows(back.stone),stonePixels);
     assert.equal(back.snap.items.find((i) => i.kind === 'chalk').holder, -1);
-    assert.equal(back.snap.items.find(i => i.kind === 'chalk').chalkLeft, stock);
+    assert.equal(back.snap.items.find(i=>i.id===coral.id).chalkLeft,coralLeft);
+    assert.equal(back.snap.items.find(i=>i.id===chalk.id).chalkLeft,stock);
   } finally {
     for (const w of sockets) w.terminate();
     if (app) await app.close();

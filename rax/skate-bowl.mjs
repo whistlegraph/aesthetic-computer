@@ -2,6 +2,12 @@
 // conical bands used by the renderer, wheel contact and ray intersection.
 export const BOWL_SIDES = 96;
 const court = 10.3, bankWidth = 3.3, lipHeight = 2.1, lipAngle = 1.25;
+export const BOWL_COURT = court, BOWL_LIP = court + bankWidth;
+export function bowlGrade(radius) {
+  if (radius <= court || radius >= BOWL_LIP) return 0;
+  const sine = (radius-court)*Math.sin(lipAngle)/bankWidth;
+  return lipHeight*Math.sin(lipAngle)/(bankWidth*(1-Math.cos(lipAngle))) * sine/Math.sqrt(1-sine*sine);
+}
 const profile = [[0, 0]];
 for (let i = 0; i <= 8; i++) {
   const a = i / 8 * lipAngle;

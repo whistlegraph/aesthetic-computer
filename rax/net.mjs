@@ -31,7 +31,6 @@ export function command(raw) {
     ...(raw.use === true && raw.nadeThrow === true ? {nadeThrow:true} : {}),
     ...(raw.nadePull === true ? {nadePull:true} : {}),
     drop: raw.drop === true,
-    ...(raw.chalkNext === true ? {chalkNext:true} : {}),
     duck: raw.duck === true,
     ...(raw.sit === true ? { sit: true } : {}),
     bike: raw.bike === true, // 🛵 get on or off the cabin bike (bike.mjs)

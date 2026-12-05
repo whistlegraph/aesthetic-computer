@@ -17,7 +17,8 @@ import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
-import { marbleNormalShader } from './skate-bowl.mjs';
+import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
+import { BANK_LAYER } from './bank-reflection.mjs';
 import { cloudShader } from './smoke.mjs';
 const MASK = 'rgba8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
 // 🖼️ Textures: one array of square layers, each holding one picture (a
@@ -171,7 +172,12 @@ ${cloudShader(true)}
       let lampColor = mix(vec3f(.65,.76,1.), vec3f(1.,.89,.67), step(.75,layer.sky.a));
       var environment = skyColor;
       var polish = fresnel;
-      if (layer.zenith.a > .5) {
+      let radius = length(uv)*15.;
+      if (layer.zenith.a > .5 && bowl && radius > ${BOWL_COURT}) {
+        let hit=textureSampleLevel(pictures, pixel, clamp(uv*(15./28.)+.5,vec2f(0.),vec2f(1.)), ${BANK_LAYER}, 0.);
+        environment=mix(skyColor,hit.rgb,hit.a);
+        polish=mix(fresnel,.54+.28*pow(1.-height,3.),hit.a);
+      } else if (layer.zenith.a > .5) {
         let v = reflect(reflected, layer.up);
         let p = v.xy / max(.001,v.z) * layer.scale + vec2f(layer.shiftX,layer.shiftY);
         let coverage = smoothstep(0.,.075,1.-max(abs(p.x),abs(p.y))) * step(.001,v.z);

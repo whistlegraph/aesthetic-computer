@@ -1,4 +1,3 @@
-import { blockGlyphs } from './engine/block-font.mjs';
 import { glyphRows as sharedGlyphRows } from './handle-font.mjs';
 // The shared AC font plus the arrow keys, for the controls legend. Rows are
 // ten tall and bit 1 is the left column. (handle-font.mjs is served as the
@@ -49,34 +48,38 @@ export const boxesOf = (made) => BOXES.get(made) || null;
 import { SKIN_FLOATS, setSkin } from './skin.mjs';
 export { skinOf } from './skin.mjs';
 
-// Build the small HUD font's flat faces once. Matching runs in consecutive
-// rows are one rectangle, with the same pixel edges at every drawing scale.
-const smallGlyphs = Object.fromEntries(Object.entries(chunky).map(([ch, glyph]) => {
-  const [width, height, xoff, yoff, advance, rows] = glyph;
+// Build pixel rectangles once for both typefaces. Identical horizontal runs
+// in adjacent rows share a face, keeping the same raster at any integer scale.
+function glyphFaces(rows, width, xoff, top, mask) {
   const rects = [];
   let previous = new Map();
   rows.forEach((bits, row) => {
     const current = new Map();
     for (let col = 0; col < width;) {
-      if (!(bits & (0x80 >> col))) { col++; continue; }
+      if (!(bits & mask(col))) { col++; continue; }
       const start = col++;
-      while (col < width && (bits & (0x80 >> col))) col++;
+      while (col < width && (bits & mask(col))) col++;
       const key = start * (width + 1) + col;
-      const bottom = yoff + height - 8 - row;
       let face = previous.get(key);
       if (face) {
-        face.y = bottom;
+        face.y = top - row;
         face.h++;
       } else {
-        face = { left: xoff + start, right: xoff + col, y: bottom, h: 1 };
+        face = { left: xoff + start, right: xoff + col, y: top - row, h: 1 };
         rects.push(face);
       }
       current.set(key, face);
     }
     previous = current;
   });
-  return [ch, { advance, rects }];
+  return rects;
+}
+const smallGlyphs = Object.fromEntries(Object.entries(chunky).map(([ch, glyph]) => {
+  const [width, height, xoff, yoff, advance, rows] = glyph;
+  return [ch, { advance, rects: glyphFaces(rows, width, xoff, yoff + height - 8, col => 0x80 >> col) }];
 }));
+const textGlyphs = Object.fromEntries(Object.entries(glyphRows).map(([ch, rows]) =>
+  [ch, glyphFaces(rows, 6, 0, 0, col => 1 << col)]));
 
 export const smallWidth = (value) => {
   let width = -1;
@@ -91,25 +94,6 @@ export const rgb = (color) => [
   ((color >> 8) & 255) / 255,
   (color & 255) / 255,
 ];
-const glyphs = {
-  ...blockGlyphs,
-  '@': [14, 17, 23, 21, 23, 16, 14],
-  _: [0, 0, 0, 0, 0, 0, 31],
-  '>': [16, 8, 4, 2, 4, 8, 16],
-  '<': [1, 2, 4, 8, 4, 2, 1],
-  "'": [4, 4, 0, 0, 0, 0, 0],
-  '"': [10, 10, 0, 0, 0, 0, 0],
-  '(': [2, 4, 8, 8, 8, 4, 2],
-  ')': [8, 4, 2, 2, 2, 4, 8],
-  '+': [0, 4, 4, 31, 4, 4, 0],
-  '=': [0, 0, 31, 0, 31, 0, 0],
-  '|': [4, 4, 4, 4, 4, 4, 4],
-  ';': [0, 4, 4, 0, 4, 4, 8],
-  '{': [3, 4, 4, 8, 4, 4, 3],
-  '}': [24, 4, 4, 2, 4, 4, 24],
-  '[': [14, 8, 8, 8, 8, 8, 14],
-  ']': [14, 2, 2, 2, 2, 2, 14],
-};
 const tones = new Map();
 export const tint = (color, light) => {
   const channels = [16, 8, 0].map((shift) =>
@@ -213,6 +197,10 @@ export function model(build, decorateRects) {
     quad([a, c, g], [b, c, g], [b, c, f], [a, c, f], side);
   };
   // AC's font_1, lowercase as written: 6 columns, 10 rows, bit 0 leftmost.
+  const letterAt = (faces, left, y, z, unit, color) => {
+    for (const face of faces)
+      rect(-left - face.right * unit, y + face.y * unit, z, (face.right - face.left) * unit, face.h * unit, color);
+  };
   const text = (value, x, y, z, unit, color, keepCase = false) => {
     const string = String(value)
       .replaceAll('·', '-')
@@ -220,26 +208,7 @@ export function model(build, decorateRects) {
     let left = x - ((string.length * 6 - 1) * unit) / 2;
     for (const raw of string) {
       const letter = keepCase ? raw : raw.toLowerCase();
-      const rows = glyphRows[letter] || glyphRows[raw] || glyphRows['?'];
-      rows.forEach((bits, row) => {
-        // Adjacent pixels are a single plane; no texture filtering or font rasterizer.
-        for (let col = 0; col < 6; ) {
-          if (!(bits & (1 << col))) {
-            col++;
-            continue;
-          }
-          const start = col++;
-          while (col < 6 && bits & (1 << col)) col++;
-          rect(
-            -left - col * unit,
-            y - (row - 1) * unit,
-            z,
-            (col - start) * unit,
-            unit,
-            color,
-          );
-        }
-      });
+      letterAt(textGlyphs[letter] || textGlyphs[raw] || textGlyphs['?'], left, y + unit, z, unit, color);
       left += 6 * unit;
     }
   };
@@ -269,18 +238,7 @@ export function model(build, decorateRects) {
         ? [saved.r, saved.g, saved.b]
         : channel.map((v) => Math.round((v + m) * 255));
       const color = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
-      (glyphRows[letter] || glyphRows['?']).forEach((bits, row) => {
-        for (let col = 0; col < 6; col++)
-          if (bits & (1 << col))
-            rect(
-              -left - (col + 1) * unit,
-              y - row * unit,
-              z,
-              unit,
-              unit,
-              color,
-            );
-      });
+      letterAt(textGlyphs[letter] || textGlyphs['?'], left, y, z, unit, color);
       left += 6 * unit;
     });
   };

@@ -5,11 +5,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import WebSocket from 'ws';
+import {setTimeout as delay} from 'node:timers/promises';
 import { createRaxServer } from '../server.mjs';
-import { STAGE, STAGE_HALF } from '../world.mjs';
+import { STAGE, STAGE_HALF, PROTOCOL } from '../world.mjs';
 import { CHALK_COLORS } from '../bowl-chalk.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
-const id = 'house-chalk-stage',
+const id = 'house-chalk-stage-coral',
   dir = await mkdtemp(join(tmpdir(), 'rax-pastel-'));
 const app = createRaxServer({ stateDir: dir, guests: true, listHandles: async () => [] });
 let browser;
@@ -22,25 +24,20 @@ try {
   const page = await browser.newPage({ viewport: { width: 720, height: 450 } }),
     errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.setDefaultTimeout(7500);
-  const observer = await browser.newPage({ viewport: { width: 480, height: 320 } });
-  await observer.addInitScript(() => {
-    window.seen = []; window.stock = null;
-    const WS = window.WebSocket;
-    window.WebSocket = class extends WS {
-      constructor(...a) {
-        super(...a);
-        this.addEventListener('message', ({ data }) => {
-          const p = JSON.parse(data);
-          if (p.type === 'chalk-ops') seen.push(...p.ops);
-          if (p.items) window.stock = p.items.find(i=>i.kind==='chalk');
-        });
-      }
-    };
+  page.setDefaultTimeout(20000);
+  const witness = new WebSocket('ws://127.0.0.1:' + app.server.address().port + '/play?room=' + STAGE + '&protocol=' + PROTOCOL + '&watch=1');
+  let stock;
+  const seen=[];
+  witness.on('message', raw=>{
+    const packet=JSON.parse(raw);
+    if(packet.type==='snapshot') stock=packet.items.find(i=>i.id===id);
+    if(packet.type==='chalk-ops') seen.push(...packet.ops);
   });
-  observer.setDefaultTimeout(7000);
-  await observer.goto(url);
-  await observer.waitForFunction(() => window.rax?.state().connected);
+  const verifyWitness = async pred => {
+    const end=Date.now()+15000;
+    while(!pred() && Date.now()<end) await delay(20);
+    assert(pred(),'observer received the authoritative chalk state');
+  };
   await page.addInitScript(() => {
     const p = {
       id: 'Xbox Controller',
@@ -56,21 +53,21 @@ try {
       p.buttons[7] = { pressed: v, value: Number(v) };
     };
   });
-  await page.goto(url);
-  await page.waitForFunction(() => window.raxDebug?.().player);
+  await page.goto(url,{waitUntil:"domcontentloaded",timeout:30000});
+  await page.waitForFunction(() => window.raxDebug?.().player,null,{polling:100,timeout:30000});
   const seat = await page.evaluate(() => raxDebug().seat),
     match = app.rooms.get(STAGE).match,
     item = match.items.get(id);
   const body = match.seats[seat].player;
   Object.assign(body, { x: item.x, z: item.z - 0.22, y: 1.7, vx: 0, vy: 0, vz: 0, onGround: true });
   body.life++;
-  await page.waitForFunction((id) => raxDebug().holding === id, id);
+  await page.waitForFunction(id => raxDebug().holding === id,id,{polling:100});
   await page.evaluate(async()=>{
     pad.buttons[2] = {pressed:true,value:1};
     await new Promise(resolve=>setTimeout(resolve,90));
     pad.buttons[2] = {pressed:false,value:0};
   });
-  await observer.waitForFunction(expected=>window.stock?.chalkColor===expected,CHALK_COLORS[1]);
+  await verifyWitness(()=>stock?.holder===seat && stock.chalkColor===CHALK_COLORS[1]);
   assert.equal(item.holder,seat);
   await page.evaluate(() => rax.look({ yaw: 0, pitch: -54 }));
   await page.waitForTimeout(160);
@@ -78,7 +75,7 @@ try {
     rt(true);
     pad.axes[2] = 0.52;
   });
-  await observer.waitForFunction((seat) => seen.filter((o) => o[0] === seat && o[1] === 0).length >= 5, seat);
+  await verifyWitness(() => seen.filter(o=>o[0]===seat && o[1]===0).length>=5);
   await page.evaluate(() => {
     rt(false);
     pad.axes[2] = 0;
@@ -97,9 +94,9 @@ try {
     await page.waitForTimeout(22);
   }
   await page.mouse.up();
-  await observer.waitForFunction((seat) => seen.filter((o) => o[0] === seat && o[1] === 1).length >= 3, seat);
+  await verifyWitness(() => seen.filter(o=>o[0]===seat && o[1]===1).length>=3);
   await page.keyboard.press('x');
-  await observer.waitForFunction(expected=>window.stock?.chalkColor===expected,CHALK_COLORS[2]);
+  await verifyWitness(()=>stock?.holder===seat && stock.chalkColor===CHALK_COLORS[1]);
   assert.equal(item.holder,seat);
   const lines = match.chalk[seat];
   assert.equal(lines.length, 2);
@@ -107,6 +104,7 @@ try {
     assert(line.length >= 3);
     for (const v of line) assert(Math.abs(v.y - bowlHeight(v.x, v.z, STAGE_HALF)) < 0.06);
   }
+  assert(lines.every(line=>line.every(p=>p.color===CHALK_COLORS[1])));
   assert.deepEqual(errors, []);
   if (process.env.RAX_CHALK_CAPTURE) await page.screenshot({ path: process.env.RAX_CHALK_CAPTURE });
   console.log(
