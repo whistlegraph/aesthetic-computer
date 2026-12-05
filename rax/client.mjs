@@ -6320,6 +6320,7 @@ function step(now, xr) {
       ? carried.rail ? 'Railgun' : carried.scatter ? 'Shotgun' : carried.auto ? 'SMG' : 'Pistol'
       : carried?.kind === 'phones' ? 'Headphones' : carried?.kind || '');
     const dropGesture = padHold('drop ' + name, holds.drop, mine && dropHeld && !dropConsumed, HOLD_MS.drop);
+    if (dropGesture.since != null) holdMeter.throwControl = keyDrop ? '{f}' : '[RT]';
     if (mine && dropHeld && !dropConsumed && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
       throwQueued = dropQueued = dropConsumed = true;
       useQueued = false;

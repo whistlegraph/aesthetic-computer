@@ -6283,7 +6283,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       const named = (o) => (o.code ? `$${o.code}` : o.geometry.name);
       const verb = holding ? { shoot: 'shoot', poke: 'poke', throw: 'throw' }[holding.item] : null;
-      const carry = holding && !docked && !deckIn && !wristPreview
+      const carry = holding && !hold?.throwControl && !docked && !deckIn && !wristPreview
         ? holding.item === 'chalk'
           ? pad ? '[RT] draw' : third && freeCursor && pointerSource==='mouse' ? 'drag a chalk path' : 'drag to draw'
           : pad
@@ -6521,6 +6521,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : { ...span, color: span.text.includes('+') ? 0xffe066 : PAPER });
         rows.push([{ ...chord[0], debugChord: true }, ...chord.slice(1), { text: ' ' + (debugHold?.label || 'debug'), color: PAPER }]);
       }
+      if (hold?.throwControl && !bare && !replaying)
+        rows.push(colourRow(hintSpans(hold.throwControl + ' throw', THEME.text)));
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * 0.26;
       let visible = rows.slice(
