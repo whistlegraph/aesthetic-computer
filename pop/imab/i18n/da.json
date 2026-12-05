@@ -1,0 +1,47 @@
+{
+  "lang": "da",
+  "name": "jeg er en sommerfugl",
+  "_": "imab in Danish (@jeffrey 2026-12-04: \"can we work out a danish translated version of this track … the whole thing translated … and have an internationalization path for it\"). One file per language: `node pop/imab/bin/hitbaker.mjs --reveal --lang da`. The lead is one line per phrase of the tune, with exactly the syllable count of the English phrase it replaces (5 5 4 3 3, the melody's 20 notes).",
+  "lead": [
+    {
+      "en": "i'm a butterfly",
+      "text": "jeg er sommerfugl",
+      "syllables": 5
+    },
+    {
+      "en": "flapping for you guys",
+      "text": "flagrende for jer",
+      "syllables": 5,
+      "say": "fla-gren-de... for... jer"
+    },
+    {
+      "en": "just a costume",
+      "text": "mit kostume",
+      "syllables": 4
+    },
+    {
+      "en": "i put on",
+      "text": "jeg ta'r på",
+      "syllables": 3
+    },
+    {
+      "en": "in my room",
+      "text": "i mit rum",
+      "syllables": 3
+    }
+  ],
+  "intro": "Hej allesammen! Hvis I vil lære at lave butterfly cosplayer whistlegraphen, så er her trinnene.",
+  "stamp": "whistlegraph punktum org",
+  "adlibs": {
+    "now": "NU!",
+    "squeal": "iiiiiiik!! åh nej, nej, nej!",
+    "askF": "starter den igen?",
+    "yesF": "ja, ja... jeg fikser den nu... så kører vi!",
+    "rev": "åh mand... jeg giver den mere gas!",
+    "around": "og rundt... og rundt... og rundt vi går!",
+    "planet": "nu whistlegrapher hele planeten! bliv ved med at whistlegraphe!",
+    "loop": "bliv ved med at loope! hold den på loopet nu!",
+    "end": "wow... den må jeg virkelig lære."
+  },
+  "_say": "`say`, where set, is what jeffrey-pvc is asked to say for a lead line (a respelling for pronunciation, or breaks so bin/lingua.py can find the syllables); the lyric stays `text`. bin/hearing.mjs says which words need one."
+}

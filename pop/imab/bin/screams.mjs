@@ -31,6 +31,11 @@ export const LINES = [
 const bodyOf = (text, tag, settings) => ({ text: tag.replace("{text}", text), model_id: MODEL, voice_settings: settings });
 const pathOf = (id, kind, body) => resolve(DIR, `${id}-${kind}-${createHash("sha1").update(JSON.stringify(body)).digest("hex").slice(0, 10)}.mp3`);
 
+// single shouts placed by hand (@jeffrey 2026-12-04: "a scream take around 0:55 … so it
+// sounds very extreme, like jeffrey is being zapped back alive")
+export const SHOUTS = { zap: { text: "[jolted awake by electricity, screaming at the top of his lungs] AAAAAAAAAHHHHHH!!", model_id: MODEL, voice_settings: WILD_SETTINGS } };
+export const shoutPath = (id) => pathOf(id, "shout", SHOUTS[id]);
+
 export function takes() {
   return LINES.map(([id, plain, wildTag, wildText]) => {
     const p = bodyOf(plain, "[screaming] {text}!", SETTINGS.scream), w = bodyOf(wildText, wildTag, WILD_SETTINGS);
@@ -49,6 +54,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(path, Buffer.from(await res.arrayBuffer()));
     chars += body.text.length; made++;
     console.error(`rendered ${t.id} ${kind}: ${body.text}`);
+  }
+  for (const id of Object.keys(SHOUTS)) {
+    const body = SHOUTS[id], path = shoutPath(id);
+    if (existsSync(path)) continue;
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICE}?output_format=mp3_44100_128`, {
+      method: "POST", headers: { "xi-api-key": elevenLabsKey(), "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) { console.error(`REFUSED ${id}: ${res.status} ${(await res.text()).slice(0, 300)}`); process.exit(1); }
+    writeFileSync(path, Buffer.from(await res.arrayBuffer()));
+    chars += body.text.length; made++;
+    console.error(`rendered shout ${id}: ${body.text}`);
   }
   console.error(`${made} takes, ${chars} characters billed`);
   console.log(JSON.stringify(takes().map((t) => ({ id: t.id, plain: t.plain.path, wild: t.wild.path }))));
