@@ -1168,7 +1168,7 @@ import IOKit.ps
     }
 
     static func begin(in web: WKWebView) -> () -> Void {
-        guard let window = web.window else { return {} }
+        guard let window = web.window, window.styleMask.contains(.titled) else { return {} }
         let cue: AgentActivity
         if let existing = window.titlebarAccessoryViewControllers.compactMap({ $0 as? AgentActivity }).first {
             cue = existing
@@ -1184,7 +1184,7 @@ import IOKit.ps
             cue.pending -= 1
             guard cue.pending == 0 else { return }
             let hide = DispatchWorkItem { [weak window, weak cue] in
-                guard let window, let cue,
+                guard let window, let cue, window.styleMask.contains(.titled),
                       let index = window.titlebarAccessoryViewControllers.firstIndex(where: { $0 === cue }) else { return }
                 window.removeTitlebarAccessoryViewController(at: index)
             }
