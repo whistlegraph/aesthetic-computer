@@ -215,7 +215,7 @@ export const CHAT_FONTS = {
     name: "Default",
     typeface: null, // null means use the default typeface
     rowHeight: null, // null means use typeface.blockHeight + 1
-    timestampGap: 4,
+    timestampGap: 3,
     sample: "Aa Bb Cc",
   },
   "matrix": {
@@ -1964,7 +1964,9 @@ function paint(
     // pinned to the row's foot it hung below the text's baseline, and far
     // below it on tall emoji rows (2026-12-03, @jeffrey: "too bottom aligned").
     const timestampHeight = 8; // MatrixChunky8 glyph height
-    const timestampY = layout.timestamp.y + (msgRowHeight - timestampHeight);
+    // (The sum below was still the foot's until 2026-12-05: on the default
+    // 11px row the tail sat two pixels under the words.)
+    const timestampY = layout.timestamp.y + floor((msgRowHeight - timestampHeight) / 2);
     
     layout.comments = null;
     const commentCount = !message.deleted && client.commentCounts?.get(message.id);
