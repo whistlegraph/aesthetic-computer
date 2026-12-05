@@ -81,6 +81,8 @@ import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
+import { LAKLOK, LAKLOK_BOARD, laklokFeed } from './laklok.mjs'; // 🔔 the laklok room
+import * as laklokBoard from './pieces/laklok-board.mjs';
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
@@ -281,6 +283,10 @@ let dial = { text: '', at: 0 };
 const PAD_MS = 5000;
 const panels = createPanels();
 const acWin = acWindows(panels, { leave: () => comeOut() }); // 🪟 ac-window.mjs: its own frames, told to nobody
+// 🔔 The laklok room's board (laklok.mjs): the chat's last lines, read only, asked for while someone is in the room.
+const laklok = laklokFeed();
+const laklokPanel = panels.mount({ ...LAKLOK_BOARD, label: 'laklok board', piece: laklokBoard, host: { laklok } });
+laklokPanel.hidden = true;
 const carPad = panels.mount({
   id: 'car-pad', label: 'elevator keypad', piece: keypad, ...CAR_PAD,
   host: {
@@ -2285,6 +2291,7 @@ if (hosted) void peekRoom();
 // (…and a way to set an effect off by hand, as the wire would bring it: raxEffect({ type: 'headpop', at, dir, off }). ?debug only.)
 const raxDebug = query.has('debug');
 if (raxDebug) window.raxSfx = sfx; // (?debug: the sounds, for a test to stop their clock and see it start again)
+if (raxDebug) window.raxLaklok = laklok; // (?debug: the laklok board's reader, for a test to wait on what it heard)
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (query.has('debug'))
   window.raxDebug = () => ({
@@ -7238,6 +7245,8 @@ function step(now, xr) {
     else releaseXRContacts();
   } else if (xr) releaseXRContacts();
   acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
+  laklokPanel.hidden = room !== LAKLOK; // 🔔
+  laklok.tick(now, room === LAKLOK);
   if (!miniature) panels.frame(now);
   // Away from the plaza the kiosks are scenery. Their pixels and frame cache
   // survive the crossing, while their input and sound stay in the plaza.

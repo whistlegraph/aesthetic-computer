@@ -42,6 +42,7 @@ import { createTapes } from './tapes.mjs';
 import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { schemeFor } from './schemes.mjs';
+import { LAKLOK, laklokSpawn } from './laklok.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
@@ -178,6 +179,7 @@ const assets = new Map([
     'pieces/tower-dial',
     'ac-piece', // 🧩 real AC disks on world panels
     'ac-window', // 🪟 whole AC pages on world panels
+    'laklok', 'pieces/laklok-board', // 🔔 the laklok room: its measurements, and the board of its last lines
     'solids',
     'sky',
     'sky-dome',
@@ -1618,6 +1620,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (key === BASEMENT) rooms.get(key).match.spawnAt = seat => ({ x: seat % 4 * 1.2, z: -5 - Math.floor(seat / 4)*0.65, yaw: 0 });
       else if (hasCar(key)) rooms.get(key).match.spawnAt = (seat) => seat === 0 ? { x: 0, z: -5, yaw: 0 }
         : { x: (seat % 2 ? -1 : 1) * 1.5 * Math.ceil((seat % 8 || 8) / 2), z: seat < 9 ? -6.3 : -7.2, yaw: 0 };
+      if (key === LAKLOK) rooms.get(key).match.spawnAt = laklokSpawn; // 🔔 (facing its screens)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
       return rooms.get(key);
     };

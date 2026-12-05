@@ -635,6 +635,27 @@ system's label on every AC piece, SCREEN.md). The host answers with
 the world too; the open world is one history entry at `/rax/`. Standalone,
 the rax label goes to the homepage.
 
+## Laklok
+
+`rax.ac/~laklok` (also `~laer-klokken`, `~klokken`) is the Laer Klokken chat as a room
+(`laklok.mjs`). It is a room made by name: outside the lattice, on its own platform, its own
+authority, and nothing in the world leads to it or out of it. Two screens stand on its north side.
+
+- **The window** is the real `laklok` page (`ac-window.mjs`), stepped in to (F) and used as it is
+  at its own address. A line written there is written by that page, as the handle it is signed
+  in as, through AC's own chat server: the server alone says who may write and what. It is live
+  on `aesthetic.computer/rax`; on `rax.ac` it is a card, and stepping in opens the piece on
+  aesthetic.computer.
+- **The board** (`pieces/laklok-board.mjs`) shows the chat's last lines to everyone, read from
+  AC's public endpoint (`/api/chat-messages?instance=clock`) once a minute while someone is in
+  the room. It is only for reading. Its letters are ASCII, so `æ ø å` are written `ae oe aa`.
+
+What is kept apart: rax never writes to Laklok and holds no token of it. The board asks without
+credentials, a deleted line is left out, and nothing of a reader is read. The room's own chat
+(Enter, `say`) is still rax's: heard by the bodies in the room, never stored, never sent to
+Laklok. Checks: `test/laklok.test.mjs`; in a real page, `test/laklok-browser.mjs` (on poorslice
+or panda, not on a desk Mac).
+
 ## Toward unirax
 
 One room now holds sixteen players. Measured on a local server (2026-11-08): twelve sockets each
