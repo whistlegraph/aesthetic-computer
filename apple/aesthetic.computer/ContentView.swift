@@ -575,8 +575,10 @@ final class BootStatus: ObservableObject {
             // takes for no gesture): the window itself fills the screen.
             // Element fullscreen is off here, so the page cannot know it is
             // full and says `on: true` again to leave: that also toggles.
-            guard message.frameInfo.securityOrigin.protocol == "https",
-                  message.frameInfo.securityOrigin.host == "aesthetic.computer",
+            // (A rax served from this machine, as `npm run rax` serves it while it is worked on, may fill the window too: only its own window, and nothing else is asked of the app.)
+            let origin = message.frameInfo.securityOrigin
+            let local = ["localhost", "127.0.0.1", "::1"].contains(origin.host) && ["http", "https"].contains(origin.protocol)
+            guard (origin.protocol == "https" && origin.host == "aesthetic.computer") || local,
                   let window = message.webView?.window else { return }
             let on = ((message.body as? [String: Any])?["on"] as? Bool) ?? true
             // ⚡ At once, not by macOS's animated Space (FastFullscreen). A window that is in the system's
