@@ -26,11 +26,11 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(20000);
   const witness = new WebSocket('ws://127.0.0.1:' + app.server.address().port + '/play?room=' + STAGE + '&protocol=' + PROTOCOL + '&watch=1');
-  let stock;
+  let stock, stocks=[];
   const seen=[];
   witness.on('message', raw=>{
     const packet=JSON.parse(raw);
-    if(packet.type==='snapshot') stock=packet.items.find(i=>i.id===id);
+    if(packet.type==='snapshot') { stocks=packet.items; stock=stocks.find(i=>i.id===id); }
     if(packet.type==='chalk-ops') seen.push(...packet.ops);
   });
   const verifyWitness = async pred => {
@@ -107,6 +107,13 @@ try {
   assert(lines.every(line=>line.every(p=>p.color===CHALK_COLORS[1])));
   assert.deepEqual(errors, []);
   if (process.env.RAX_CHALK_CAPTURE) await page.screenshot({ path: process.env.RAX_CHALK_CAPTURE });
+  await page.keyboard.press('q');
+  await verifyWitness(()=>stock?.holder===-1);
+  const gold = match.items.get('house-chalk-stage-gold');
+  Object.assign(match.seats[seat].player,{x:gold.x,z:gold.z-.2,y:1.7,vx:0,vy:0,vz:0,onGround:true});
+  match.seats[seat].player.life++;
+  await verifyWitness(()=>stocks.some(it=>it.id===gold.id && it.holder===seat && it.chalkColor===CHALK_COLORS[2]));
+  assert.equal(stock.holder,-1);
   console.log(
     'Walk-over picks up physical chalk; Xbox aim and pointer drag each leave a separate line visible to a second client.'
   );
