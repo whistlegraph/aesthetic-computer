@@ -48,6 +48,9 @@ export function createAgentSurface({ canvas, read, act }) {
       };
     };
     const things = [];
+    for (const soldier of w.officePatrol?.soldiers || []) {
+      things.push(near(soldier,'soldier','office soldier',{id:'soldier:'+soldier.id, y:round(soldier.y), hp:soldier.hp}));
+    }
     for (const b of w.balloons || []) things.push(near(b, 'balloon', b.tethered ? 'inflating balloon' : 'floating balloon', { id: 'balloon:' + b.id, y: round(b.y), radius: round(b.r), tethered: b.tethered }));
     for (const p of w.people) things.push(near(p, 'person', p.name, { handle: p.handle || null }));
     for (const o of w.objects) things.push(near(o, o.vehicle ? 'vehicle' : 'thing', o.name, {
@@ -72,6 +75,7 @@ export function createAgentSurface({ canvas, read, act }) {
         health: w.player?.health ?? null, holding: w.holding || null,
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
+      ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       nearby,
       said: w.said,
       notice: w.notice || null,
@@ -86,6 +90,8 @@ export function createAgentSurface({ canvas, read, act }) {
     if (s.notice) lines.push(s.notice);
     const by = (kind) => s.nearby.filter((t) => t.kind === kind);
     const list = (label, items, most = 6) => items.length && lines.push(`${label}: ${items.slice(0, most).map(sentence).join('; ')}${items.length > most ? `; and ${items.length - most} more` : ''}.`);
+    if (s.officePatrol) lines.push(s.officePatrol.phase === 'cleared' ? 'Office patrol cleared.' : 'An office patrol is here.');
+    list('Office soldiers', by('soldier'));
     list('People', by('person'));
     list('Screens', by('screen'));
     list('Things', by('thing'));

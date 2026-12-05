@@ -1,3 +1,4 @@
+import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { BowlPaint } from './bowl-paint.mjs';
@@ -31,7 +32,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame, sampleBalloons } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -1658,7 +1659,8 @@ function gunFocus(object) {
 }
 // Namespaced separately from player builds. Positions follow the latest room snapshot.
 const aimTargets = new Map();
-function updateAimTargets(now, simNow, shownHeads, balloons, worldTime) {
+const soldierSteps = new Map();
+function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePatrol) {
   aimTargets.clear();
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
@@ -1675,6 +1677,12 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime) {
     box.yMin = b.y - vertical;
     box.yMax = b.y + vertical;
     add('balloon:' + b.id, 'balloon', { x: b.x, y: b.y, z: b.z }, box);
+  }
+  if (room === STAGE && inTowerOffice(seat < 0 ? freecam : player)) {
+    for (const soldier of officePatrol?.soldiers || []) {
+      const box = bodyBox(soldier);
+      add('soldier:' + soldier.id, 'Office soldier', boxMiddle(box), box);
+    }
   }
   for (const [id,x,y,z,yaw,kind,stage,age] of shownHeads) {
     const collider=bossCollider({x,y,z,yaw,kind,stage},worldTime,age);
@@ -1870,7 +1878,7 @@ function pointScreen(name) {
 }
 // RB shares its tap and hold between the body and the drone.
 let combatHoldAt = null, combatHeld = false;
-const ENEMY = /^(head|bot|zombie|balloon):/;
+const ENEMY = /^(head|bot|zombie|balloon|soldier):/;
 const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
 function padTargetDistance(id) {
   const from = seat < 0 ? freecam : player, point = spotOf(id);
@@ -1993,6 +2001,7 @@ function carry(elapsed, now, turned) {
 const CAPS_SWITCH = 0.75, CAPS_HOLD_MS = 4000;
 let capsHeldUntil = 0;
 function autoLockDistance(id) {
+  if (id.startsWith('soldier:')) return padTargetDistance(id);
   const from = seat < 0 ? freecam : player, point = from && spotOf(id);
   if (!point) return null;
   return Math.hypot(point.x - from.x, point.y - from.y, point.z - from.z);
@@ -2018,7 +2027,7 @@ function sayTrick(p) {
 }
 function nearestSelectable() {
   const combat = seat >= 0 && snapshot?.stageScheme === 'flying-heads';
-  const preferEnemies = combat || heldKind() === 'shoot';
+  const preferEnemies = combat || heldKind() === 'shoot' || (room === STAGE && inTowerOffice(player));
   let best = null, enemy = null;
   for (const id of selectables()) {
     if (id.startsWith('eye:')) continue; // Peer drones are selected deliberately with a hold.
@@ -2333,6 +2342,7 @@ const agentSurface = createAgentSurface({
     return {
       room, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: ws?.readyState === WebSocket.OPEN && !!snapshot,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
+      officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       holding: seat >= 0 ? snapshot?.items?.find(item => item.holder === seat)?.id : null,
       name: me ? named(me) : null, handle: me?.handle || null,
       people: (snapshot?.players || []).flatMap((p, i) => {
@@ -3155,6 +3165,9 @@ function connect(adopt = null) {
       if (event.type === 'gib') soundGib(event, event.seat === seat ? null : event.at);
       if (event.type === 'headpop') sfx.duckEnvironment();
       if (event.type === 'headbump' && event.at) sfx.headBump(event.at);
+      if (event.type === 'soldierHit') sfx.creatureDink({...event, target:'soldier:'+event.soldier,material:'iron'});
+      if (event.type === 'soldierStrike' && event.at) sfx.headBump(event.at);
+      if (event.type === 'soldierStrike' && event.seat === seat) face.hurtAt = performance.now();
       if (event.type === 'bosshit' && event.hp > 0) sfx.creatureDink(event);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
@@ -3361,6 +3374,9 @@ function menuItems() {
 }
 function emptyHandsOnFoot() {
   return seat >= 0 && player?.alive && !player.bike && !player.monowheel && !holding();
+}
+function officeFists() {
+  return room === STAGE && emptyHandsOnFoot() && inTowerOffice(player);
 }
 function holding() {
   return !!snapshot?.items?.some((it) => it.holder === seat && seat >= 0);
@@ -3578,7 +3594,7 @@ function railTarget() {
   if (lockOn) return lockOn.aimTarget ? aimTargets.get(lockOn.id) : null;
   let best = null, distance = Infinity;
   for (const target of aimTargets.values()) {
-    if (!target.id.startsWith('head:') && !target.id.startsWith('zombie:') && !target.id.startsWith('balloon:')) continue;
+    if (!ENEMY.test(target.id) || target.id.startsWith('bot:')) continue;
     const d = Math.hypot(target.x - player.x, target.y - player.y, target.z - player.z);
     const score = target.id === railFocus ? d * 0.75 : d;
     if (score < distance) { best = target; distance = score; }
@@ -3609,6 +3625,12 @@ function tapOrder(x, y, now, pickupOnly = false) {
   const throwable = heldKind() === 'throw';
   const actor = !pickupOnly && aimedActor(from, ray, 60, 0.992)?.target;
   if (actor && (!actor.vehicle || seat < 0)) {
+    if (actor.id.startsWith('soldier:') && officeFists()) {
+      const facing = tapAngles(player, actor, 0, 0);
+      yaw = (facing.yaw + 360) % 360;
+      pitch = clamp(facing.pitch,-85,85);
+      punchQueued |= 2;
+    }
     if (lockOn?.id !== actor.id) selectTarget(actor.id);
     if (seat >= 0 && player && (heldKind() === 'shoot' || throwable)) {
       tapShot = { id: actor.id, until: now + 2300 };
@@ -4426,6 +4448,7 @@ document.addEventListener('keydown', (e) => {
     else if (dock || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
     else if (focusObject && faceOf(focusObject.id)) pressLock();
+    else if (officeFists()) punchQueued |= 2;
     else { if (holding()) firingKeys.add(e.code); useQueued = true; }
   }
   if (seat >= 0 && e.code === 'KeyQ' && !e.repeat) dropQueued = true;
@@ -4525,6 +4548,7 @@ document.addEventListener('mousedown', (e) => {
   }
   if (seat >= 0 && locked() && e.button === 0 && (holding() || room === STAGE)) {
     e.preventDefault();
+    if (officeFists()) { punchQueued |= 2; return; }
     mouseFiring = !!holding();
     if (canMarkBowl()) chalkEdges.push(markOnBowl(null));
     else useQueued = true;
@@ -5250,6 +5274,7 @@ function replaySounds(again) {
       else sfx.frag(e.attacker === seat);
     }
     else if (e.type === 'headshot') sfx.headshot();
+    else if (e.type === 'soldierHit') sfx.creatureDink({...e,target:'soldier:'+e.soldier,material:'iron'},view.wristSpeaker());
     else if (e.type === 'bosshit' && e.hp > 0) sfx.creatureDink(e, view.wristSpeaker());
     else if (e.type === 'ricochet') sfx.ricochet(1, view.wristSpeaker());
     else if (e.type === 'gib') soundGib(e, view.wristSpeaker());
@@ -5266,9 +5291,9 @@ function replaySounds(again) {
 function dealtBy(e, me) {
   if (!(me >= 0) || e.attacker !== me) return null;
   if (e.type === 'hit') return e.seat === me ? null : { dmg: e.dmg ?? 34 };
-  if (e.type === 'dealt' || e.type === 'bosshit') return { dmg: e.dmg ?? 34 };
+  if (e.type === 'dealt' || e.type === 'bosshit' || e.type === 'soldierHit') return { dmg: e.dmg ?? 34 };
   if (e.type === 'damage') return { dmg: e.amount };
-  if (e.type === 'headpop' || e.type === 'bossdown' || e.type === 'downed') return { kill: true };
+  if (e.type === 'soldierDown' || e.type === 'headpop' || e.type === 'bossdown' || e.type === 'downed') return { kill: true };
   if (e.type === 'gib' || e.type === 'frag') return e.seat === me && !e.zombie ? null : { kill: true };
   return null;
 }
@@ -6092,7 +6117,8 @@ function step(now, xr) {
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
-  const safety = gunHeld && !emptyGun && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
+  const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
+  const safety = gunHeld && !emptyGun && !officeCombat && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
   if (!firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
   if (screenHasControls) {
@@ -6104,7 +6130,7 @@ function step(now, xr) {
     ? schemeScreenChoice(view.aimOrigin(),view.aimRay(mouseAt.x,mouseAt.y)) || schemeScreenChoice()
     : schemeScreenChoice();
   const canReach = !!schemeAtHand || (practiceHere() && seat >= 0 && !holding() && player?.alive && !player.bike);
-  const canPunch = emptyHandsOnFoot() && !player.balloon && controller.id && sheetOpen && !down && !away &&
+  const canPunch = emptyHandsOnFoot() && !player.balloon && (controller.id || officeFists()) && sheetOpen && !down && !away &&
     !resting && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !xr;
   const leftBreak = trigger(ltPunchState, gamepad.lt || 0).fired;
   if (!canPunch) punchQueued = 0;
@@ -6224,7 +6250,17 @@ function step(now, xr) {
   const tick = playback.sample(simNow);
   const renderedBalloons = practiceHere() ? sampleBalloons(history, tick) : null;
   const renderedHeads = creatures.sample(simNow);
-  updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ);
+  const officePatrol = sampleOfficePatrol(history,tick);
+  if (officeCombat && !replay && sheetOpen && !document.hidden && sfx.ready) {
+    for (const soldier of officePatrol?.soldiers || []) {
+      const beat = Math.floor((soldierStride(soldier,tick/HZ)+Math.PI/2)/Math.PI);
+      const previous = soldierSteps.get(soldier.id);
+      if (previous !== undefined && beat !== previous && soldier.speed > .3)
+        sfx.noise(.065,{place:{x:soldier.x,y:soldier.y-CFG.eyeHeight,z:soldier.z},volume:.035,from:430,to:95});
+      soldierSteps.set(soldier.id,beat);
+    }
+  } else soldierSteps.clear();
+  updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol);
   const shotActors = gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle) : [];
   tendPagePointer();
   sightGlide = null;
@@ -6526,7 +6562,7 @@ function step(now, xr) {
   const keyPace = walking ? CFG.walkSpeed / CFG.runSpeed / Math.max(1, Math.hypot(keyFwd, keyRight)) : 1;
   const unarmedWalk = playing && (pointerSource !== 'touch' || keyFwd || keyRight) && !heldKind() && (!lockOn || third) &&
     !player.bike && !player.balloon && !player.swimming && !player.boat && !player.skyEntry &&
-    !flat() && !fixedCamera() && !(platformSlab() && inOffice(player, half())) &&
+    !flat() && !fixedCamera() && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))) &&
     !driven && !tapped && !pad.fwd && !pad.right;
   if (unarmedWalk && !walkCameraChosen && (keyFwd || keyRight || gamepad.fwd || gamepad.right)) chooseThird(true);
   if (chalkTrail.points.length && (!playing || !third || !freeCursor || manualMove || !canMarkBowl())) chalkTrail.clear();
@@ -7101,6 +7137,7 @@ function step(now, xr) {
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
+    officePatrol: then ? then.officePatrol : officePatrol,
     heads: then ? then.heads || [] : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
@@ -7118,6 +7155,11 @@ function step(now, xr) {
       : signingIn() ? { text: authState === 'slow' ? 'still signing in' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
       : asleep ? null
       : restartAt > now ? { text: 'room restarting', silent: true, whole: true, count: `${Math.ceil((restartAt - now) / 1000)}s`, color: 0xffdf78 }
+      : officePatrol && seat >= 0 && inTowerOffice(player) ? {
+        text:officePatrol.phase === 'cleared' ? 'Office clear' : 'Office patrol', silent:true, whole:true,
+        count:officePatrol.phase === 'active' ? String(officePatrol.soldiers.length) : '',
+        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'LT / RT punch' : 'click / E punch') : '',
+        color:officePatrol.phase === 'cleared' ? 0xa6f5cf : 0xffce85 }
       : schemeAtHand ? { text: schemeAtHand.label + (schemeAtHand.mode === snapshot?.stageScheme ? ' · active' : pointerSource === 'pad' ? ' · RT' : freeCursor ? ' · click' : ' · E'), at: schemeAtHand.at, tag: schemeAtHand.label, verb: 'select', color: 0xabffe0, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed && goalGun() ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
@@ -7163,7 +7205,7 @@ function step(now, xr) {
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && (third || player?.monowheel || (player?.sitting && tick - player.respawnTick < HZ * .65) || fixedCamera() || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    third: !xr && (third || player?.monowheel || (player?.sitting && tick - player.respawnTick < HZ * .65) || fixedCamera() || (seat >= 0 && player?.alive === false)) && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
     scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],

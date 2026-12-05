@@ -1,3 +1,4 @@
+import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, trampolineContact } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
@@ -202,7 +203,7 @@ export function cityBoxes(half = WORLD) {
   if (!cities.has(half)) {
     const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * (half - SHAFT_INSET);
     cities.set(half, [
-      box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? (half === STAGE_HALF ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2), // (🤖 under the round roof, up to the lab's floor)
+      box(-shaft / 2, shaft / 2, -drop, PLAIN_ROOF ? (half === STAGE_HALF ? TOWER_OFFICE.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22, -shaft / 2, shaft / 2), // The shaft below the occupied storey.
       ...(PLAIN_ROOF ? [] : [
         box(c.x - wide / 2, c.x + wide / 2, -drop, c.top, c.z - wide / 2, c.z + wide / 2),
         box(c.x - wide / 2 - 0.5, c.x + wide / 2 + 0.5, c.top, c.top + TOWER_TOP.cap, c.z - wide / 2 - 0.5, c.z + wide / 2 + 0.5),
@@ -270,20 +271,89 @@ export function labBoxes() {
   }
   return (labSolids = list);
 }
+// A single occupied storey below the painted bowl. The upper bridge meets
+// both the marble coping (2.1 m) and the fully extended tower mat (2.55 m).
+export const TOWER_OFFICE = Object.freeze({
+  floor:-6.2, radius:STAGE_HALF-SHAFT_INSET, doorHalf:1.4, stairZ:-15.3,
+  bridgeX:10.5, bridgeTop:2.32, steps:36, stairWidth:2,
+});
+export function inTowerOffice(p) {
+  return !!p && p.y >= TOWER_OFFICE.floor && p.y < -PLATFORM_DEPTH &&
+    Math.hypot(p.x,p.z) < TOWER_OFFICE.radius-.65;
+}
+let officeSolids;
+export function towerOfficeBoxes() {
+  if (officeSolids) return officeSolids;
+  const {floor:F,radius:R,doorHalf,stairZ,bridgeX,bridgeTop,steps,stairWidth} = TOWER_OFFICE;
+  const list = [];
+  const add = (office,x0,x1,y0,y1,z0,z1,flags={}) =>
+    list.push({...box(x0,x1,y0,y1,z0,z1), office, ...flags});
+  // Horizontal strips form a walkable disk with a solid underside to jump against.
+  const strips=24;
+  for (let i=0;i<strips;i++) {
+    const x0=R*(2*i/strips-1), x1=R*(2*(i+1)/strips-1);
+    const width=Math.sqrt(R*R-Math.min(x0*x0,x1*x1));
+    add('floor',x0,x1,F-.22,F,-width,width,{platform:true});
+    add('ceiling',x0,x1,-PLATFORM_DEPTH,0,-width,width,{ceiling:true});
+  }
+  const count=56, side=R*Math.sin(Math.PI/count)+.035;
+  for (let i=0;i<count;i++) {
+    const angle=(i+.5)*Math.PI*2/count;
+    const x=Math.sin(angle)*(R-side), z=Math.cos(angle)*(R-side);
+    if (z<0 && Math.abs(x)-side<doorHalf) continue;
+    add('wall',x-side,x+side,F,-PLATFORM_DEPTH,z-side,z+side);
+  }
+  // A distinct door cuts the south wall; its jambs bound the clear opening.
+  for (const sign of [-1,1]) {
+    const x=sign*doorHalf;
+    add('wall',Math.min(x,sign*(doorHalf+1.05)),Math.max(x,sign*(doorHalf+1.05)),F,-PLATFORM_DEPTH,-R,-R+.48);
+  }
+  add('wall',-doorHalf,doorHalf,F+3.25,-PLATFORM_DEPTH,-R,-R+.48);
+  const far=stairZ-stairWidth/2, near=stairZ+stairWidth/2;
+  add('landing',-doorHalf,0,F-.22,F,far,-R+.4,{stair:true});
+  add('landing',0,doorHalf,F-.22,F,near,-R+.4,{stair:true});
+  const run=bridgeX/steps, rise=(bridgeTop-F)/steps;
+  for (let i=0;i<steps;i++) {
+    const x=i*run, y=F+(i+1)*rise;
+    add('step',x,x+run,y-.22,y,far,near,{stair:true});
+    add('rail',x,x+run,y-.06,y+.86,far-.09,far);
+    add('rail',x,x+run,y-.06,y+.86,near,near+.09);
+  }
+  // The return bridge crosses the round lip on the southeast. Stop just inside
+  // the coping so the floor remains accessible from the bowl and from the mat.
+  const outsideX=bridgeX+stairWidth;
+  const inner=-Math.sqrt(STAGE_HALF*STAGE_HALF-outsideX*outsideX)+.15;
+  add('bridge',bridgeX,bridgeX+stairWidth,bridgeTop-.22,bridgeTop,far,inner,{stair:true});
+  add('rail',bridgeX+stairWidth-.08,bridgeX+stairWidth,bridgeTop,bridgeTop+.86,far,inner-.8);
+  add('rail',bridgeX,bridgeX+stairWidth,bridgeTop,bridgeTop+.86,far-.09,far);
+  add('rail',-doorHalf-.09,-doorHalf,F,F+.86,far,-R);
+  add('rail',-doorHalf,0,F,F+.86,far-.09,far);
+  list.push(...officeFurnitureBoxes(F));
+  officeSolids = list;
+  return officeSolids;
+}
+const officeRoofs = new Map();
+function officeRoof(half) {
+  const common=roofBoxes(half);
+  if (!PLAIN_ROOF || half!==STAGE_HALF) return common;
+  if (!officeRoofs.has(half)) officeRoofs.set(half,
+    [{...common[0],towerOffice:true}, ...common.slice(1), ...towerOfficeBoxes()]);
+  return officeRoofs.get(half);
+}
 const trampolineRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice');
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === STAGE) {
     if (practice === 'tower-trampoline') {
-      if (!trampolineRoofs.has(half)) trampolineRoofs.set(half,[...roofBoxes(half), ...stageFurnitureBoxes(practice)]);
+      if (!trampolineRoofs.has(half)) trampolineRoofs.set(half,[...officeRoof(half), ...stageFurnitureBoxes(practice)]);
       return trampolineRoofs.get(half);
     }
     if (practice === true || practice === 'practice') {
-      if (!practiceRoofs.has(half)) practiceRoofs.set(half, [...roofBoxes(half), ...stageFurnitureBoxes()]);
+      if (!practiceRoofs.has(half)) practiceRoofs.set(half, [...officeRoof(half), ...stageFurnitureBoxes()]);
       return practiceRoofs.get(half);
     }
-    if (!combatRoofs.has(half)) combatRoofs.set(half, { base:[...roofBoxes(half), ...stageFurnitureBoxes(false)], frames:new WeakMap() });
+    if (!combatRoofs.has(half)) combatRoofs.set(half, { base:[...officeRoof(half), ...stageFurnitureBoxes(false)], frames:new WeakMap() });
     const { base, frames } = combatRoofs.get(half), decks = wavePlatforms(wave, elapsedTicks);
     if (!frames.has(decks)) frames.set(decks,[...base, ...decks]);
     return frames.get(decks);
@@ -423,6 +493,10 @@ function climbFacade(slab, player, next, cmd, feet) {
   const distance = slab.round ? Math.hypot(next.x, next.z) : Math.max(Math.abs(next.x), Math.abs(next.z));
   const gap = distance - radius;
   if (gap > CFG.playerRadius + 0.24) return;
+  // The occupied storey has its own walls and a south doorway. Airborne
+  // players inside it must stay in the room when they jump.
+  if (slab.towerOffice && feet >= TOWER_OFFICE.floor-.1 && player.y < -PLATFORM_DEPTH &&
+      (distance < TOWER_OFFICE.radius || (next.z<0 && Math.abs(next.x)<TOWER_OFFICE.doorHalf))) return;
   const xFace = Math.abs(next.x) >= Math.abs(next.z);
   const nx = slab.round && distance ? next.x / distance : xFace ? Math.sign(next.x) || 1 : 0;
   const nz = slab.round && distance ? next.z / distance : xFace ? 0 : Math.sign(next.z);
@@ -518,7 +592,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const poolRoom = fixed.includes(POOL);
   // 🧱 A platform's block: the only ground there is, with nothing round it.
   const slab = fixed.find((b) => b.slab) || null;
-  if (slab) fixed = fixed.filter((b) => !b.slab);
+  if (slab?.towerOffice) {
+    // Keep distant office furniture out of the repeated per-body contact and
+    // ledge passes. Include the reach of a climb and the full upcoming stride.
+    const reach = 1.6 + Math.hypot(player.vx || 0,player.vz || 0)*DT;
+    fixed = fixed.filter(b => !b.slab && (!b.office ||
+      (b.xMax >= player.x-reach && b.xMin <= player.x+reach && b.zMax >= player.z-reach && b.zMin <= player.z+reach)));
+  } else if (slab) fixed = fixed.filter((b) => !b.slab);
   const roofAt = p => slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
   const groundAt = p => poolRoom ? POOL.bottom : slab && !onSlab(slab, p.x, p.z) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.

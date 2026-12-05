@@ -11,6 +11,7 @@ import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, n
 import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
+import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, trampolineGeometry } from './trampoline.mjs';
 import { drawTrampoline, towerTrampolineMat, trampolineShadow, bounceCue, bounceChart } from './trampoline-props.mjs';
@@ -437,7 +438,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 const identitySprite = name => {
@@ -676,7 +677,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   function drawWindowFigures(eye, me, half) {
     const radius = half - 0.6, disc = PLAIN_ROOF && half === STAGE_HALF;
     if (disc) return; // (🖤 the round tower is black stone, with no windows to stand in)
-    const top = (PLAIN_ROOF ? (disc && LAB_OPEN ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22) - 2; // (🤖 under the round roof the figures start below the lab, as the shaft's panes do)
+    const top = (PLAIN_ROOF ? (disc ? TOWER_OFFICE.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22) - 2; // (🤖 under the round roof the figures start below the lab, as the shaft's panes do)
     const nearFloor = Math.round((top - eye.y) / 3.4);
     const angle = Math.atan2(eye.x, eye.z);
     const window = (x, y, z, yaw, floor, pane) => {
@@ -710,7 +711,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🏙️ (`shaftFar`: the same tower seen from far off, 2026-11-30: its panes one even colour between a lit room's and the sky's, so a pane a pixel wide does not flicker lit and unlit as the eye moves.)
       if (part === 'shaft' || part === 'shaftFar') {
         const evenPane = part === 'shaftFar' ? blendInk(p.sky, 0xffe9a8, 0.38) : null;
-        const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? (W === STAGE_HALF && LAB_OPEN ? LAB.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22; // (🤖 under the round roof, from under the lab's floor: buildCity 'lab' draws the storey over it) // (from under the office's floor down; on a plain roof, from under the roof's own block)
+        const shaft = 2 * W - 1.2, top = PLAIN_ROOF ? (W === STAGE_HALF ? TOWER_OFFICE.floor - 0.22 : -PLATFORM_DEPTH - 0.06) : -ESCAPE_DROP - 0.22; // (🤖 under the round roof, from under the lab's floor: buildCity 'lab' draws the storey over it) // (from under the office's floor down; on a plain roof, from under the roof's own block)
         // ⭕ (Under a round roof the tower is round: thirty-two sides from the street up, each as light as it faces the light, and a pane to a side on every storey.)
         const disc = PLAIN_ROOF && W === STAGE_HALF, N = 32, rim = (k, radius) => [Math.sin((k / N) * 2 * Math.PI) * radius, Math.cos((k / N) * 2 * Math.PI) * radius];
         // 🖤 (Glossy black marble, flat, no windows: 2026-12-03, @jeffrey: "the surface of the tower a glossy black marble … the sides more flat and less like windows".) Each face is polished
@@ -2040,6 +2041,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   }
   const effects = [];
+  const soldierGesture = new Map();
   // 🎯 Damage numbers off a struck target: they rise and fade (match.mjs strike).
   const pops = [];
   const POP_MS = 900;
@@ -2631,8 +2633,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Ballistic contact: sparks where a round ricochets, cancels or lands.
     if (e.at && (e.type === 'ricochet' || e.type === 'spark')) burst(e.at.x, e.at.y, e.at.z, 6, 0.5);
     if (e.at && e.type === 'cancel') burst(e.at.x, e.at.y, e.at.z, 16, 0.9);
-    if (e.at && e.type === 'bosshit' && e.hp > 0) {
-      gore.creatureHit(e);
+    if (e.type === 'officeStart' || e.type === 'officeClear') soldierGesture.clear();
+    if (e.type === 'soldierStrike' || e.type === 'soldierHit') soldierGesture.set(e.soldier, performance.now());
+    if (e.at && e.type === 'soldierDown') {
+      soldierGesture.delete(e.soldier);
+      gore.firework(e.at, {dir:e.dir, count:5, blood:4, speed:4, parts:['plate','meat']});
+    }
+    if (e.at && (e.type === 'bosshit' || e.type === 'soldierHit') && e.hp > 0) {
+      gore.creatureHit(e.type === 'soldierHit' ? {...e,material:'iron'} : e);
       if (sparkles.length < 400) sparkles.push({...e.at, vx:-(e.dir?.x || 0), vy:-(e.dir?.y || 0),
         vz:-(e.dir?.z || 0), spin:0, born:performance.now(), life:95, model:impactGlint});
     }
@@ -3438,7 +3446,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice',
+    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice',
     status = '',
     members = [],
     self = null,
@@ -4839,6 +4847,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (balloons && (roomKey !== STAGE || practice)) drawBalloons(draw, balloons, now - lastBalloonCut);
     if (roomKey === STAGE) {
+      drawOffice(draw,eye);
       const {x,y,z,face} = schemeSwitchFor(stageScheme);
       draw(schemePedestal,x,y-SCHEME_SWITCH.y,z);
       draw(schemeSigns.get(stageScheme) || schemeSigns.get('practice'),x,y,z+face+.025,Math.PI);
@@ -5423,6 +5432,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(made, x, y, z, yaw, pitch, scale, roll, false);
       castActor(boxes, x, y, z, yaw, pitch, scale, roll);
     };
+    if (roomKey === STAGE && eye.y < 0) for (const soldier of officePatrol?.soldiers || []) {
+      const gesture = Math.max(0, 1 - (now - (soldierGesture.get(soldier.id) ?? -Infinity)) / 240);
+      drawOfficeSoldier(drawActor,soldier,worldTime,Math.sin(gesture * Math.PI));
+      if (lockedOn && focusObject?.id === 'soldier:' + soldier.id || !lockedOn && aimHeadId === 'soldier:' + soldier.id) {
+        lockedHead = {name:'Office soldier',hp:soldier.hp,max:soldier.max,x:soldier.x,y:soldier.y-.4,z:soldier.z};
+      }
+    }
     const posedLimb = (flesh, limb, a, b, c) => {
       fleshLimb(flesh, limb, a, b, c);
       if (!casting || Math.hypot(a[0] - eye.x, a[2] - eye.z) > shadowReach * zoom) return;

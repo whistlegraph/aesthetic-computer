@@ -1,4 +1,5 @@
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
+import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { POOL } from './basement.mjs';
@@ -22,7 +23,7 @@ import {
   reflect,
   WORLD,
   CFG,
-  annexOf, PLAIN_ROOF,
+  annexOf, PLAIN_ROOF, inTowerOffice,
   stepLifts,
   cityBoxes,
  HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
@@ -77,6 +78,9 @@ export class Match {
     this.objects = [];
     this.walls = [];
     this.waveSolids = [];
+    this.officePatrol = new OfficePatrol();
+    this.officeSolids = [];
+    this.officeCover = [];
     this.bikes = []; // 🛵 the cabin bikes standing in this room (bike.mjs): { id, x, y, z, yaw, rider, vy, lidAt, home }
     this.bikeId = 0;
     this.open = null; // The sides that lead to a neighbour (world.mjs move).
@@ -327,6 +331,8 @@ export class Match {
   // The place's own solid boxes: a block's house walls.
   setWalls(boxes = []) {
     this.walls = this.arena ? [...this.arena, ...boxes] : boxes;
+    this.officeSolids = boxes.filter(b => b.office);
+    this.officeCover = this.officeSolids.filter(b => b.office === 'wall' || b.office === 'furniture');
     this.waveSolids = boxes.filter(b => b.wavePlatform);
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
   }
@@ -433,6 +439,25 @@ export class Match {
     this.emit('throw', { seat:p.seat, item:it.id });
   }
 
+  inOffice(p) {
+    return !!(this.stageScheme && this.slab?.towerOffice && inTowerOffice(p));
+  }
+  officeFighting(p) {
+    return p?.alive && this.officePatrol.phase === 'active' && this.inOffice(p);
+  }
+  officePlayers() {
+    return this.seats.flatMap(s => s?.player.alive && this.inOffice(s.player) ? [s.player] : []);
+  }
+  updateOffice() {
+    const players = this.officePlayers();
+    this.officePatrol.occupy(players, this.tick, (type, fields) => this.emit(type, fields));
+    return players;
+  }
+  creatureTargets(from, owner) {
+    if (this.inOffice(from)) return this.officeFighting(this.seats[owner]?.player) ? this.officePatrol.soldiers : [];
+    return this.zombies;
+  }
+
   get gunSafe() {
     if (this.phase === 'countdown' || this.phase === 'finished') return true;
     if (this.balloons) return false;
@@ -454,7 +479,7 @@ export class Match {
       yaw: 0, pitch: 0, onGround: true, vx: 0, vy: 0, vz: 0 };
   }
   liftOntoMat(p) {
-    if (!p.alive || Math.hypot(p.x,p.z) > TOWER_TRAMPOLINE.half) return;
+    if (!p.alive || this.inOffice(p) || Math.hypot(p.x,p.z) > TOWER_TRAMPOLINE.half) return;
     const top = trampolineHeight(this.trampoline,p.x,p.z,TOWER_TRAMPOLINE) + eyeHeightOf(p);
     if (p.y < top) Object.assign(p,{y:top,vy:0,onGround:true});
   }
@@ -476,6 +501,7 @@ export class Match {
       delete s.player.balloonVault;
       delete s.drawNade;
       delete s.grab;
+      if (this.inOffice(s.player)) continue;
       if (towerMat && s.player.wings !== undefined) { delete s.player.wings; endWings(s.player); }
       if ((this.waves || towerMat) && s.player.alive) {
         if (s.player.bike) { s.player.bike = false; delete s.player.monowheel; clearBikeTricks(s.player); }
@@ -486,8 +512,8 @@ export class Match {
     this.balloons = mode === 'practice' ? new BalloonDispenser() : null;
     if (towerMat) this.setObjects(this.tapeObjects || []);
     this.nadeEffects = [];
-    this.bullets = [];
-    this.rockets = [];
+    this.bullets = this.bullets.filter(b => this.inOffice(b));
+    this.rockets = this.rockets.filter(r => this.inOffice(r));
     this.zombies = this.zombies.filter(z => !z.head);
     if (this.waves) {
       this.clearDecals();
@@ -544,7 +570,7 @@ export class Match {
       this.throwGun(it, p, c);
       return;
     }
-    if (it.kind === 'shoot' && this.gunSafe) return this.safetyClick(s);
+    if (it.kind === 'shoot' && this.gunSafe && !this.officeFighting(p)) return this.safetyClick(s);
     if (this.tick < it.ready) return;
     const f = direction(p.yaw, p.pitch);
     if (it.kind === 'shoot') {
@@ -616,6 +642,10 @@ export class Match {
     let target;
     if (kind === 'balloon') target = this.balloons?.balls.find(b => String(b.id) === id);
     if (kind === 'head') target = this.heads.find(p => String(p.id) === id);
+    if (kind === 'soldier' && this.officeFighting(eye)) {
+      const soldier = this.officePatrol.soldiers.find(s => s.id === id);
+      if (soldier) target = {x:soldier.x, y:soldier.y-.35, z:soldier.z};
+    }
     if (kind === 'eye') target = this.watchers.find(p => p.eye === id);
     if (kind === 'bot') {
       const bot = this.drones.find(p => p.alive && String(p.id) === id);
@@ -625,7 +655,7 @@ export class Match {
       const zombie = this.zombies.find(p => String(p.id) === id);
       if (zombie) target = { ...zombie, y: (zombie.box.yMax + zombie.box.yMin)/2 };
     }
-    return lockDirection(target, eye, facing, muzzle, speed, kind === 'balloon' || kind === 'head');
+    return lockDirection(target, eye, facing, muzzle, speed, kind === 'balloon' || kind === 'head' || kind === 'soldier');
   }
   aimFrom(p, f, h) {
     if (this.balloons) {
@@ -751,7 +781,7 @@ export class Match {
     Object.assign(it, { x: it.home.x, y: -50, z: it.home.z });
   }
 
-  projectileContact(from, dir, travel, time, ignoreSeat) {
+  projectileContact(from, dir, travel, time, ignoreSeat, owner = ignoreSeat) {
     let body = null, target = null, at = travel;
     for (const s of this.seats.filter(Boolean)) {
       const q = s.player;
@@ -781,7 +811,7 @@ export class Match {
       }
     }
     let zombie = null;
-    for (const z of this.zombies) {
+    for (const z of this.creatureTargets(from, owner)) {
       const d = actorRay(from, dir, z, travel);
       if (d < at) {
         at = d;
@@ -808,11 +838,19 @@ export class Match {
         body = target = watcher = zombie = wing = tore = null;
       }
     }
-    const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.waveSolids);
+    const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.officeSolids.length && from.y < 0 ? this.officeSolids : this.waveSolids);
     return { body, target, watcher, zombie, wing, tore, balloon, surface, at };
   }
 
   hitCreature(zombie, b, dir) {
+    if (zombie?.soldier) {
+      const s = this.seats[b.owner];
+      if (this.officeFighting(s?.player) && this.officePatrol.hit(zombie, b, dir, (t,e) => this.emit(t,e))) {
+        s.kills = (s.kills || 0) + 1;
+        this.streak(b);
+      }
+      return true;
+    }
     // 🦷 A boss is not ended by a round: it takes it (one off this stage's count), and the round stops there.
     if (zombie?.boss) { this.hurtBoss(zombie, b, dir); return true; }
     // 🪜 …and what takes more than one round (a tough one, an elite) takes this one, and the round stops in it; its last round ends it as any head's does.
@@ -1185,7 +1223,7 @@ export class Match {
       for (let k = 0; k < steps && !b.dead; k++) {
         const dir = { x: b.vx / speed, y: b.vy / speed, z: b.vz / speed },
           travel = (speed * DT) / steps;
-        const contact = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null);
+        const contact = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null, b.owner);
         const { target, watcher, surface, at, zombie, wing } = contact;
         // (A target is solid too: met at the same spot, the target takes the round.)
         if (surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at)) {
@@ -1326,6 +1364,7 @@ export class Match {
   leave(seat) {
     this.chalking[seat] = false;
     this.seats[seat] = null;
+    if (this.officePatrol.phase) this.updateOffice();
     this.rockets = this.rockets.filter((r) => r.owner !== seat);
     for (const it of this.items.values()) if (it.holder === seat) it.holder = -1;
     if (!this.count) {
@@ -1337,7 +1376,7 @@ export class Match {
     this.winner = null;
     this.rockets = [];
     // Whoever is left keeps walking where they stand; only the score goes.
-    for (const s of this.seats.filter(Boolean)) Object.assign(s.player, { score: 0, health: 100 });
+    for (const s of this.seats.filter(Boolean)) Object.assign(s.player, {score:0, ...(this.inOffice(s.player) ? {} : {health:100})});
   }
 
   clearDecals() {
@@ -1349,6 +1388,7 @@ export class Match {
   }
 
   reset() {
+    this.officePatrol.reset();
     this.clearDecals();
     this.phase = 'countdown';
     this.until = this.tick + 3 * HZ;
@@ -1578,6 +1618,8 @@ export class Match {
     }
     for (const d of this.drones) stepDrone(d, this.tick);
     if (this.waves) this.aimHeads();
+    const running = this.phase === 'playing' || this.phase === 'waiting';
+    const officePlayers = this.slab?.towerOffice && running ? this.updateOffice() : [];
     for (const s of shots) this.shoot(s);
     if (this.phase === 'playing' || this.phase === 'waiting') {
       for (const s of this.seats) if (s?.player.punchL != null || s?.player.punchR != null) this.stepPunches(s);
@@ -1589,6 +1631,13 @@ export class Match {
       this.stepBullets();
       this.stepBikes();
       if (this.waves) this.stepHeads();
+      if (officePlayers.length) {
+        this.officePatrol.step(officePlayers, this.tick, this.officeCover, (soldier, p, dir) => {
+          this.emit('soldierStrike', {soldier:soldier.id, seat:p.seat, at:{x:soldier.x,y:soldier.y,z:soldier.z}});
+          this.hit(p, -1, 18, dir, 1.4, 'office-patrol');
+        });
+        if (officePlayers.some(p => !p.alive)) this.updateOffice();
+      }
     }
   }
 
@@ -1642,10 +1691,10 @@ export class Match {
       this.heads = this.heads.filter((h) => this.zombies.includes(h));
       this.zombieKills = this.zombieKills.filter((id) => !shot.some((h) => h.id === id));
     }
-    const bodies = this.seats.filter(Boolean).map((s) => s.player).filter((p) => p.alive);
+    const bodies = this.seats.filter(Boolean).map((s) => s.player).filter((p) => p.alive && !this.inOffice(p));
     // Nobody to come for: the sky empties and the count starts over.
     if (!bodies.length) {
-      if (!this.seats.some(s => s?.player.cloudFall)) this.resetWaves();
+      if (!this.seats.some(s => s?.player.cloudFall || s?.player.alive && this.inOffice(s.player))) this.resetWaves();
       return;
     }
     if (this.clearOnNextRun) this.clearDecals();
@@ -1832,13 +1881,15 @@ export class Match {
       }
       if (!h.boss) h.done = true;
     }
-    if (!bodies.some(p => p.alive)) this.resetWaves();
+    if (!this.seats.some(s => s?.player.alive)) this.resetWaves();
     else if (this.heads.some(h => h.burst || h.done)) this.heads = this.heads.filter(h => !h.burst && !h.done);
   }
 
   shoot(s) {
-    if (this.stageScheme === 'tower-trampoline') return;
-    if (this.gunSafe) return this.safetyClick(s);
+    if (!this.officeFighting(s.player)) {
+      if (this.stageScheme === 'tower-trampoline') return;
+      if (this.gunSafe) return this.safetyClick(s);
+    }
     const p = s.player,
       dir = direction(p.yaw, p.pitch);
     p.cooldown = FIRE_COOLDOWN;
@@ -1966,7 +2017,9 @@ export class Match {
     for (const r of this.rockets) {
       if (this.phase !== 'playing' && this.phase !== 'waiting') break;
       const travel = 28 * DT;
-      let distance = wallDistance(r, r.dir, travel, this.objects, this.tick / HZ, this.half),
+      let distance = (this.officeSolids.length && r.y < 0 ?
+        surfaceHit(r,r.dir,travel,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.officeSolids)?.t ?? travel :
+        wallDistance(r, r.dir, travel, this.objects, this.tick / HZ, this.half)),
         direct = -1;
       for (const s of this.seats.filter(Boolean)) {
         const p = s.player;
@@ -1978,7 +2031,7 @@ export class Match {
         }
       }
       let creature=null, balloon=null;
-      for (const z of this.zombies) {
+      for (const z of this.creatureTargets(r, r.owner)) {
         const hit=actorRay(r,r.dir,z,distance);
         if (hit<distance) { distance=hit; direct=-1; creature=z; }
       }
@@ -2098,6 +2151,7 @@ export class Match {
       phase: this.phase,
       ...(this.nadeEffects.length ? { nadeEffects: this.nadeEffects.slice() } : {}),
       ...(this.stageScheme ? { stageScheme: this.stageScheme, ...(this.waves ? { waveChangedAt: this.waveChangedAt } : {}), ...(this.openingWaveAt !== null ? { schemeStartTick: this.openingWaveAt } : {}) } : {}),
+      ...(this.officePatrol.phase ? {officePatrol:this.officePatrol.snapshot()} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
       decalEpoch: this.decalEpoch,

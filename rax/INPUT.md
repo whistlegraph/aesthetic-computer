@@ -128,6 +128,10 @@ The eye-level screen southwest of the centre changes the game for the whole room
 
 Choosing a different row stops the current arrangement and starts the selected one.
 
+### Office patrol
+
+Walk to the southeast lip of the roof and cross the stair bridge. Follow the stairs down the outside of the building and turn through the doorway on the bottom landing. Entering starts a shared fight with three office soldiers. Teammates can join by walking in. Use your equipped gun, or get close and punch with **LT** and **RT**, **E**, or a click. Defeat all three to clear the office, then take the same stairs back up. After everyone leaves, entering again starts another patrol. The stairway is open in all three roof arrangements.
+
 ### Sidewalk chalk
 
 Jump onto the mint **CLEAN** pad beside the chalk to wipe chalk, blood and skid marks from the shared marble roof.
