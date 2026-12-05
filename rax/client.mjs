@@ -60,7 +60,7 @@ import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, 
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam, peerWarpPose, FLOOR } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
-import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
+import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
@@ -81,8 +81,9 @@ import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
-import { LAKLOK, LAKLOK_BOARD, laklokFeed } from './laklok.mjs'; // 🔔 the laklok room
+import { LAKLOK, LAKLOK_BOARD, LAKLOK_CLOCKS, laklokFeed } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
 import * as laklokBoard from './pieces/laklok-board.mjs';
+import * as laklokClock from './pieces/laklok-clock.mjs';
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
@@ -287,6 +288,8 @@ const acWin = acWindows(panels, { leave: () => comeOut() }); // 🪟 ac-window.m
 const laklok = laklokFeed();
 const laklokPanel = panels.mount({ ...LAKLOK_BOARD, label: 'laklok board', piece: laklokBoard, host: { laklok } });
 laklokPanel.hidden = true;
+// 🕰️ …and its clocks: one on each side of the housing over the belfry, one inside over the window. Copenhagen's time.
+const laklokClocks = LAKLOK_CLOCKS.map((at) => { const p = panels.mount({ ...at, piece: { paint: laklokClock.paint }, host: { clock: { now: () => Date.now() } } }); p.hidden = true; return p; });
 const carPad = panels.mount({
   id: 'car-pad', label: 'elevator keypad', piece: keypad, ...CAR_PAD,
   host: {
@@ -2351,7 +2354,7 @@ const inWorld = (id) => id === HOME_ROOM || id === BASEMENT || id === 'lobby' ||
 // block and a floor are all the bare address, and where you stand is kept for
 // you, not written in it. Only a room outside the world has a word, `~room`.
 // (🧭 While home is `origin`, the old plaza is a place asked for by its word, and keeps it.)
-const addressOf = (id) => new URL(ONE_ROOM && id === PLAZA ? `./~${PLAZA_WORD}` : inWorld(id) ? './' : `./~${id}`, import.meta.url);
+const addressOf = (id) => new URL(ONE_ROOM && id === PLAZA ? `./~${PLAZA_WORD}` : inWorld(id) ? './' : cubeFromKey(id) ? `./~${cubeWord(cubeFromKey(id))}` : `./~${id}`, import.meta.url); // (🧩 a partition's address is its cube's numbers: partitions.mjs)
 function tidyAddress() {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) joinURL = addressOf(room).href;
   if (window.parent !== window) return; // (under the prompt the host keeps the address)
@@ -2366,6 +2369,7 @@ tidyAddress();
 // agent read the same state the eye does, and press the same inputs.
 const placeName = (id) =>
   id === HOME_ROOM ? `The origin, cube ${cubeFull(ORIGIN)}, an open platform`
+  : id === LAKLOK ? `Laklok, the top of the clock tower, cube ${cubeFull(cubeFromKey(LAKLOK))}`
   : id === 'lobby' ? 'The plaza, at the foot of the tower'
   : id === BASEMENT ? 'The basement'
   : aloft(id) ? (tower?.here?.number ? `Floor ${tower.here.number} of the tower${tower.here.handle ? `, @${tower.here.handle}'s` : ''}` : 'Up the tower')
@@ -7264,6 +7268,7 @@ function step(now, xr) {
   } else if (xr) releaseXRContacts();
   acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
   laklokPanel.hidden = room !== LAKLOK; // 🔔
+  for (const p of laklokClocks) p.hidden = room !== LAKLOK;
   laklok.tick(now, room === LAKLOK);
   if (!miniature) panels.frame(now);
   // Away from the plaza the kiosks are scenery. Their pixels and frame cache

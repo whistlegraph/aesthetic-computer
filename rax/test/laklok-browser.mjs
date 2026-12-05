@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import puppeteer from 'puppeteer';
 import { createRaxServer } from '../server.mjs';
 import { LAKLOK, LAKLOK_WINDOW, LAKLOK_BOARD } from '../laklok.mjs';
+const LAKLOK_KEY = LAKLOK;
 const out = process.argv[2] || '.';
 const STANDIN = `<!doctype html><meta charset="utf-8"><title>stand-in</title>
 <style>html,body{margin:0;overflow:hidden;background:#123}canvas{position:fixed;inset:0;width:100%;height:100%}textarea{position:fixed;left:0;top:0;opacity:0}</style>
@@ -100,6 +101,8 @@ try {
   await page.screenshot({ path: join(out, 'laklok-board.png') });
   // 4. By its other word, on a page that cannot read AC (as rax.ac): the window is a card, the board still reads.
   const away = await open('/~laer-klokken?debug', false);
+  report.awayAddress = await away.evaluate(() => location.pathname);
+  assert.equal(report.awayAddress, '/~4,0,0', 'the address is the cube\'s numbers');
   report.away = await away.evaluate(() => ({ room: raxDebug().room, panels: raxDebug().panels }));
   assert.equal(report.away.room, LAKLOK);
   await away.waitForFunction(() => ['heard', 'quiet', 'unreached'].includes(raxLaklok.status()));
@@ -108,6 +111,26 @@ try {
   report.awayFrames = await away.evaluate(() => document.querySelectorAll('iframe[data-rax-window]').length);
   assert.equal(report.awayFrames, 0, 'no AC page is framed where it cannot be read');
   await away.screenshot({ path: join(out, 'laklok-away.png') });
+  // 4b. By its numbers, and seen from the air by a drone (a second server that seats no guests): the whole tower top.
+  const app2 = createRaxServer({ guests: false, stateDir: await mkdtemp(join(tmpdir(), 'rax-laklok-air-')), listHandles: async () => [] });
+  await app2.ready; app2.server.listen(0, '127.0.0.1'); await once(app2.server, 'listening');
+  {
+    const context = await browser.createBrowserContext(), air = await context.newPage();
+    await air.setViewport({ width: 1280, height: 800 });
+    air.setDefaultTimeout(30000);
+    air.on('pageerror', (e) => errors.push(e.message));
+    await air.goto(`http://127.0.0.1:${app2.server.address().port}/~4,0,0?debug`);
+    await air.waitForFunction(() => window.raxDebug?.().room && window.raxLaklok);
+    report.air = await air.evaluate(() => ({ room: raxDebug().room, seat: raxDebug().seat, panels: raxDebug().panels }));
+    assert.equal(report.air.room, LAKLOK_KEY);
+    assert.equal(report.air.panels.filter((p) => p.startsWith('laklok-clock')).length, 5);
+    for (const [name, at] of [['laklok-air-south', { x: 6, y: 13, z: -34, yaw: 8, pitch: 4 }], ['laklok-air-corner', { x: -24, y: 20, z: -24, yaw: -45, pitch: 12 }], ['laklok-belfry', { x: 0, y: 2.2, z: -6.2, yaw: 0, pitch: -14 }], ['laklok-air-far', { x: 30, y: -6, z: -60, yaw: 26, pitch: -16 }]]) {
+      await air.evaluate((at) => raxLook(at), at);
+      await new Promise((r) => setTimeout(r, 1800));
+      await air.screenshot({ path: join(out, `${name}.png`) });
+    }
+    await app2.close().catch(() => {});
+  }
   // 5. Home has neither.
   const home = await open('/?debug', true);
   report.home = await home.evaluate(() => ({ room: raxDebug().room, panels: raxDebug().panels }));

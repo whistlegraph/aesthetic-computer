@@ -15,7 +15,8 @@ import { clearFootwork, landFootwork, prepareFootwork, wallBeside } from './foot
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
-import { laklokRoom } from './laklok.mjs';
+import { partitionKey } from './partitions.mjs';
+import { LAKLOK, laklokBoxes } from './laklok.mjs';
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
 
 export const HZ = 60;
@@ -58,9 +59,9 @@ export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADI
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
 // stands this long and is gone (the keeper's stays: the room is theirs to furnish).
 export const CONJURE_MS = 60_000;
-export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || !!cubeOf(id); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home)
-// (🔔 the laklok room is asked for by any of its words: laklok.mjs)
-export const placeFor = (room, one = ONE_ROOM) => (room === PLAZA_WORD ? PLAZA : laklokRoom(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
+export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || (!!cubeOf(id) && !partitionKey(id)); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home; 🧩 but for the ones that are, partitions.mjs)
+// (🧩 a partition is asked for by its cube or by any of its words, and is its own room: partitions.mjs)
+export const placeFor = (room, one = ONE_ROOM) => (room === PLAZA_WORD ? PLAZA : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
 // (Said as the state it is in, two letters, beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)
@@ -351,6 +352,7 @@ function officeRoof(half) {
 const trampolineRoofs = new Map(), trainingRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice' || scheme === TRAINING);
+let laklokRoof = null;
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === STAGE && BARE_STAGE) return officeRoof(half);
   if (room === STAGE) {
@@ -371,6 +373,7 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
     if (!frames.has(decks)) frames.set(decks,[...base, ...decks]);
     return frames.get(decks);
   }
+  if (room === LAKLOK) return (laklokRoof ||= [slabOf(half), ...laklokBoxes()]); // 🔔 (the clock tower's top: its deck is the block, and its belfry stands on it)
   if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
   if (!roofs.has(half)) {
     const out = half + ESCAPE_WIDE, top = -ESCAPE_DROP, list = [slabOf(half)];

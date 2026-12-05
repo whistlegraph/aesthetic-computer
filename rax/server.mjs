@@ -179,7 +179,8 @@ const assets = new Map([
     'pieces/tower-dial',
     'ac-piece', // 🧩 real AC disks on world panels
     'ac-window', // 🪟 whole AC pages on world panels
-    'laklok', 'pieces/laklok-board', // 🔔 the laklok room: its measurements, and the board of its last lines
+    'partitions', // 🧩 the cubes of the lattice that are rooms of their own
+    'laklok', 'pieces/laklok-board', 'pieces/laklok-clock', // 🔔 laklok, the top of the clock tower: its measurements and drawing, the board of the chat's last lines, and its clock faces
     'solids',
     'sky',
     'sky-dome',

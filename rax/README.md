@@ -638,11 +638,20 @@ system's label on every AC piece, SCREEN.md). The host answers with
 the world too; the open world is one history entry at `/rax/`. Standalone,
 the rax label goes to the homepage.
 
-## Laklok
+## Partitions, and Laklok
 
-`rax.ac/~laklok` (also `~laer-klokken`, `~klokken`) is the Laer Klokken chat as a room
-(`laklok.mjs`). It is a room made by name: outside the lattice, on its own platform, its own
-authority, and nothing in the world leads to it or out of it. Two screens stand on its north side.
+A partition is a cube of the lattice (`GEOMETRY.md`) that is a room of its own (`partitions.mjs`).
+Every other cube asked for by its numbers is still home; a partition has its own authority and
+its own block, and is reached by its numbers or by a word. They stand in a neighbourhood beside
+the origin's (another level-1 cube), never among the cubes round the origin. No face is walked
+through yet: an address is the only way in. One more line in `PARTITIONS` is one more partition.
+
+**Laklok** is the first: `rax.ac/~4,0,0` (also `~laklok`, `~laer-klokken`, `~klokken`), the Laer
+Klokken chat as the top of a clock tower (`laklok.mjs`). Bodies arrive in the belfry: the deck is
+the room's block, four pillars carry the clock's housing over it with a face on each side telling
+Copenhagen's time (`pieces/laklok-clock.mjs`), a spire over that, a bell in the middle, a rail
+round the edge. Whoever goes over the rail falls and is stood on the top again. Two screens stand
+on the deck's north side.
 
 - **The window** is the real `laklok` page (`ac-window.mjs`), stepped in to (F) and used as it is
   at its own address. A line written there is written by that page, as the handle it is signed
@@ -656,7 +665,7 @@ authority, and nothing in the world leads to it or out of it. Two screens stand 
 What is kept apart: rax never writes to Laklok and holds no token of it. The board asks without
 credentials, a deleted line is left out, and nothing of a reader is read. The room's own chat
 (Enter, `say`) is still rax's: heard by the bodies in the room, never stored, never sent to
-Laklok. Checks: `test/laklok.test.mjs`; in a real page, `test/laklok-browser.mjs` (on poorslice
+Laklok. Checks: `test/laklok.test.mjs` (the partitions too); in a real page, `test/laklok-browser.mjs` (on poorslice
 or panda, not on a desk Mac).
 
 ## Toward unirax
