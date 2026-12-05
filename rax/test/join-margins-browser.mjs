@@ -26,8 +26,8 @@ try {
   await app.ready; app.server.listen(0,'127.0.0.1'); await once(app.server,'listening');
   browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu']});
   for(const [name,width,height,dpr,density,host] of [
-    ['retina',1404,390,2,2.5,false],['laptop',1280,800,1,2,false],['embedded',1152,680,2,2,true]]) {
-    const page=await browser.newPage({ viewport:{width,height},deviceScaleFactor:dpr });
+    ['retina',1404,390,2,2.5,false],['laptop',1280,800,1,2,false],['embedded',1152,680,2,2,true],['touch',720,560,1,1,false]]) {
+    const page=await browser.newPage({ viewport:{width,height},deviceScaleFactor:dpr,hasTouch:name==='touch' });
     await page.addInitScript(v=>localStorage.setItem('ac-density',String(v)),density);
     await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:fixture}));
     await page.goto('http://127.0.0.1:'+app.server.address().port+'/?grain=0&lens=0');
@@ -43,7 +43,8 @@ try {
         'portrait, status and QR share safe edges '+name+' '+JSON.stringify([face,clock,badge]));
       const bounds=await page.locator('#game').boundingBox(), scale=bounds.width/grid.width;
       const cells=joinCode(login?'https://rax.ac/1234':'https://rax.ac/',ErrorCorrectLevel.L);
-      const m=joinPatchQr(cells,scale,dpr,grid.width,grid.height,true);
+      const m=joinPatchQr(cells);
+      assert.deepEqual([face.x, grid.height-face.y-face.h, clock.y, right(badge)], [4,4,4,4], name);
       const frameUnit=1;
       assert.equal(m.module,1);
       assert.equal(badge.w,cells.length+2*4+2*frameUnit);

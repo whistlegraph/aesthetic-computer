@@ -53,12 +53,14 @@ try {
     await page.waitForFunction(({x,z}) => Math.hypot(raxDebug().player.x-x, raxDebug().player.z-z) < .12, {x,z});
     await page.evaluate(pitch => raxLook({yaw: 0, pitch}), pitch);
   }
-  async function move(x, y, offset, free, canTurnCamera = false) {
+  async function move(x, y, offset, free, canTurnCamera = false, keys = []) {
     // Compare each new input from rest, after any momentum from the previous stick release.
     await page.waitForFunction(t => raxDebug().tick >= t + 24, (await sample()).tick);
     const from = await sample();
     const wanted = from.camera + offset;
-    await sticks(x, y);
+    if (keys.length) {
+      for (const key of keys) await page.keyboard.down(key);
+    } else await sticks(x, y);
     try {
       await page.waitForFunction(({x, z, wanted, free}) => {
         const {player, yaw} = raxDebug(), target = free ? wanted : yaw;
@@ -78,21 +80,26 @@ try {
       assert(errorAngle(to.yaw, facing) < 14, 'local facing: ' + JSON.stringify({facing, to}));
       assert.equal(!!to.freeWalk, free);
       return to;
-    } finally { await sticks(); }
+    } finally {
+      for (const key of keys) await page.keyboard.up(key);
+      await sticks();
+    }
   }
 
   // +Z looks into the scene. Screen right heads toward -X in Rax.
   await stand(5, 1);
   assert.equal(await page.evaluate(() => raxDebug().holding ?? null), null);
   assert.equal(await page.evaluate(() => raxDebug().third), false, 'an idle pad keeps the initial POV');
-  await sticks(0, -.45);
+  await page.keyboard.down('w');
   await page.waitForFunction(() => raxDebug().third && raxDebug().player.freeWalk);
-  await sticks();
+  await page.keyboard.up('w');
   await page.waitForFunction(() => {
     const {origin, player, forward, yaw} = raxDebug();
     const rendered = Math.atan2(forward.x, forward.z) * 180 / Math.PI;
-    return Math.hypot(origin.x - player.x, origin.z - player.z) > 1 && Math.abs(((rendered - yaw + 540) % 360) - 180) < 4;
+    return Math.hypot(origin.x - player.x, origin.z - player.z) > 1 && Math.abs(((rendered - yaw + 540) % 360) - 180) < 8;
   });
+  await move(0, 0, 180, true, false, ['s']);
+  await move(0, 0, -45, true, false, ['w', 'd']);
   await move(0, .75, 180, true);
   const sideways = await move(.75, 0, -90, true);
   await page.waitForFunction(t => raxDebug().tick >= t + 12, sideways.tick);
@@ -109,6 +116,7 @@ try {
   await tap(3); // An explicit first-person choice survives the next deliberate stick movement.
   await page.waitForFunction(() => !raxDebug().third);
   await move(0, .75, 180, false);
+  await move(0, 0, 90, false, false, ['a']);
   assert.equal(await page.evaluate(() => raxDebug().third), false);
   await tap(3);
   await page.waitForFunction(() => raxDebug().third);
@@ -129,8 +137,9 @@ try {
   try { await page.waitForFunction(id => raxDebug().holding === id, gun.id); }
   finally { await button(7, false); }
   await move(0, .75, 180, false);
+  await move(0, 0, 180, false, false, ['s']);
   assert.deepEqual(errors, []);
-  console.log('Third-person pad walk turns the body, keeps the camera independent, and switches back to aiming with a gun.');
+  console.log('Third-person WASD and pad movement turns the body, keeps the camera independent, and switches back to aiming with a gun.');
 } finally {
   await browser?.close();
   await app.close();

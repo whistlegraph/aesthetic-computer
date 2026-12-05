@@ -865,10 +865,10 @@ let yaw = 0,
   latestAt = 0,
   waveBeatTick = 0,
   eventId = 0;
-let padWalkCameraChosen = false;
+let walkCameraChosen = false;
 function chooseThird(value) {
   third = value;
-  padWalkCameraChosen = true;
+  walkCameraChosen = true;
 }
 let bowlPaint = null, platformPaint = null;
 let chalkStrokes = [[], []],
@@ -6425,13 +6425,13 @@ function step(now, xr) {
   const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
   const walking = !player?.bike && !dock && (keys.has('AltLeft') || keys.has('AltRight'));
   const keyPace = walking ? CFG.walkSpeed / CFG.runSpeed / Math.max(1, Math.hypot(keyFwd, keyRight)) : 1;
-  const unarmedPad = playing && pointerSource === 'pad' && !heldKind() && (!lockOn || third) &&
+  const unarmedWalk = playing && (pointerSource !== 'touch' || keyFwd || keyRight) && !heldKind() && (!lockOn || third) &&
     !player.bike && !player.balloon && !player.swimming && !player.boat && !player.skyEntry &&
     !flat() && !fixedCamera() && !(platformSlab() && inOffice(player, half())) &&
-    !driven && !tapped && !keyFwd && !keyRight && !pad.fwd && !pad.right;
-  if (unarmedPad && !padWalkCameraChosen && (gamepad.fwd || gamepad.right)) chooseThird(true);
+    !driven && !tapped && !pad.fwd && !pad.right;
+  if (unarmedWalk && !walkCameraChosen && (keyFwd || keyRight || gamepad.fwd || gamepad.right)) chooseThird(true);
   if (chalkTrail.points.length && (!playing || !third || !freeCursor || manualMove || !canMarkBowl())) chalkTrail.clear();
-  const freeWalk = third && (unarmedPad || chalkTrail.points.length>0);
+  const freeWalk = third && (unarmedWalk || chalkTrail.points.length>0);
   const firstSequence = seq;
   while (debt >= DT) {
     debt -= DT;

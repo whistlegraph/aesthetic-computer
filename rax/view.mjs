@@ -314,7 +314,7 @@ import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-s
 import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop } from './paint.mjs';
-import { raxMark, raxMarkTiny } from './rax-mark.mjs';
+import { raxMarkTiny } from './rax-mark.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
@@ -2485,13 +2485,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pixelScale = 1,
     paperLeft = 0, paperRight = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
+  const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null;
   // 🫧 (An FF1 and a console's TV keep the chunky grid, the 60 fps theirs; so does software drawing. ?smooth=0 asks any screen for it.)
   const consoleDisplay = !!ff1Player || !!globalThis.raxConsole || new URLSearchParams(location.search).has('console');
-  const closeDisplay = !consoleDisplay && !matchMedia('(pointer: coarse)').matches;
   const smoothWorld = backend !== 'canvas2d' && !consoleDisplay && new URLSearchParams(location.search).get('smooth') !== '0';
   let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid)
   function resizeGrid(cols, rows, cssWidth) {
@@ -3624,8 +3624,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     hud.safeX += bump;
     hud.safeY += bump;
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare && scheme ? 'spectator' : null; // (🛸 a drone is drawn in the frame at the foot, where your picture would be; its mark in the corner is for a game's own screen, which has no frame)
-    // 📐 One safe zone for every edge (hud.mjs SAFE_ZONE): what stands in the right corners is as far in from the edge as what stands in the left ones. The right's were four pixels in whatever the screen, and sat on the edge of a large one.
-    const hudPack = createPack(layoutWidth, layoutHeight, { safeX: hud.safeX, safeY: grid ? 6 + bump : hud.safeY, gap: 2 * hud.unit });
+    const hudPack = createPack(layoutWidth, layoutHeight, { safeX: hud.safeX, safeY: hud.safeY, gap: 2 * hud.unit });
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
     const second = Math.floor(Date.now() / 1000);
@@ -3808,7 +3807,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
-    if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - Math.round(hud.safeY) - 32 * hud.unit, w: 28 * hud.unit, h: 32 * hud.unit });
+    if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - hud.safeY - 33 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit });
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const zoomBox = !(input === 'pad' && trigger && !trigger.scan) && (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
@@ -3849,7 +3848,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hudPack.claim('touch-' + b.name, { x: b.x * sx, y: b.y * sy, w: b.w * sx, h: b.h * sy });
       }
     }
-    const promptX = hud.safeX, promptY = grid ? 6 + bump : hud.safeY;
+    const promptX = hud.safeX, promptY = hud.safeY;
     const columns = Math.max(1, Math.floor((layoutWidth - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
     const buildWidth = Math.max(0, ...buildLines.map((row) => spanWidthOf(row, hud.unit)));
@@ -6367,10 +6366,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The portrait frame extends one pixel left of the image. Put its visible
     // edge on the same grid column as the right edge of the status and QR.
     const profileLeft = -layoutWidth / 2 + hud.safeX + 5 * hud.unit;
-    const handleY = -layoutHeight / 2 + (grid ? paperBottom : 0) + 19 * hud.unit;
+    const handleY = -layoutHeight / 2 + hud.safeY + 10 * hud.unit;
     const handleX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (beside the portrait, in the corner)
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
-    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + Math.round(hud.safeY) + 6 * hud.unit; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
+    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + hud.safeY + 8 * hud.unit; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
@@ -7177,29 +7176,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const login = showPair && joinCode(pair.url, ErrorCorrectLevel.L);
       if (login || (self && !scheme)) {
         const matrix = login || inviteCode;
-        const compact = closeDisplay;
-        const metrics = joinPatchQr(matrix, pixelScale, devicePixelRatio, W, H, compact);
         const unit = hud.unit;
+        const metrics = joinPatchQr(matrix, unit);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const addressRow = login && pair.address ? '/' + pair.address : '';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
-        // 🟥🟩🟦 The invite's "rax.ac" is the rax mark itself, tiny, in the HUD's own face: its X the axes, ".ac" pink and purple (rax-mark.mjs raxMarkTiny).
-        // (2026-12-03, @jeffrey: "the tiny rax label in the qr badge needs a bit more shape / scale … but not to be too wide for the qr … work more on the legibility": the full mark, in the Pixel face at eleven rows, its rows not slipped, whenever it fits the QR's own width; the tiny one only where it would not.)
-        // (… "can rax.ac label be larger to be more readable": the tallest of the two marks, at a whole number of its pixels to each of the HUD's, that the QR's width holds.)
-        const brand = (!login || pair.address) && (() => {
-          const full = raxMark({ suffix: '.ac', glitch: 0 }), tiny = raxMarkTiny({ suffix: '.ac' });
-          const candidates = compact ? [[tiny,1]] : [[full,2],[tiny,3],[tiny,2],[full,1],[tiny,1]];
-          const fit = candidates.find(([m,k]) => m.w*k*unit <= metrics.size) || [tiny,1];
-          const [m, k] = fit;
-          return k === 1 ? m : { w: m.w * k, h: m.h * k, pixels: m.pixels.flatMap((p) => Array.from({ length: k * k }, (_, i) => ({ ...p, x: p.x * k + (i % k), y: p.y * k + Math.floor(i / k) }))) };
-        })();
-        const firstRowH = brand ? brand.h + (compact ? 1 : 3) : 10;
+        const brand = (!login || pair.address) && joinBrand;
+        const firstRowH = brand ? brand.h + 1 : 10;
         const checkRow = check && check !== caption && (!addressRow || check !== pair.address) ? check : null;
         // Give each bitmap digit its native proportions and keep two clear columns after the slash.
         const slashWidth = smallWidth('/'), addressGap = 2;
         const digitWidth = addressRow ? smallWidth(pair.address) : 0;
         const addressColumns = slashWidth + addressGap + digitWidth;
-        const addressUnit = compact ? unit : Math.max(1, Math.floor((metrics.size - 2 * unit) / addressColumns));
+        const addressUnit = unit;
         const spareWidth = Math.max(0, metrics.size - 2 * unit - addressColumns * addressUnit);
         const digitSpacing = Math.min(unit, Math.floor(spareWidth / 3));
         const pairSpacing = Math.min(unit, spareWidth - 3 * digitSpacing);
@@ -7216,9 +7205,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           if (line.trim()) checkLines.push(line.trim());
         }
-        const captionH = (firstRowH + 10 * checkLines.length + (compact ? 3 : 1)) * unit + addressHeight;
+        const captionH = (firstRowH + 10 * checkLines.length + 3) * unit + addressHeight;
         const width = metrics.size + 2 * unit, height = unit + metrics.size + captionH;
-        const badgeGap = compact ? 4 * unit : 2 * unit;
+        const badgeGap = 4 * unit;
         const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
           ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
@@ -7675,7 +7664,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (offline) {
       const { unit } = hud;
       netSince ??= now;
-      const safeX = hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
+      const safeX = hud.safeX, safeY = hud.safeY;
       const cols = Math.max(12, Math.min(48, Math.floor((W - 2 * safeX) / (6 * unit))));
       // Only this outage: from the first bad word after the last good one
       // that came before it.
@@ -7716,7 +7705,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📞 A line is being said: the speaker's picture comes up at the top left, under the corner's own line, with the words beside it, and stays a moment after the last word (caller.mjs). Always with its words: a line heard is a line read.
     if (call) callShown = { text: call, until: now + 450, since: callShown && now < callShown.until ? callShown.since : now };
     if (callShown && now < callShown.until && !bare && !xr && !prompt?.open) {
-      const { unit } = hud, safeX = hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
+      const { unit } = hud, safeX = hud.safeX, safeY = hud.safeY;
       const left = -W / 2 + safeX + unit, top = H / 2 - safeY - Math.max(28, cornerRows * 10 + 2) * unit, open = !!call && Math.floor(now / 110) % 2 === 0;
       const lines = callerLines(callShown.text), coming = Math.min(1, (now - callShown.since) / 160); // (it opens from a line, as a set switched on)
       const m = model(({ rect: worldRect, small }) => {
@@ -7741,7 +7730,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📟 Not down, but worth a word: one line where the outage's log goes.
     if (wire && !offline && !prompt.open) {
       const { unit } = hud;
-      const safeX = hud.safeX, safeY = grid ? 6 + bump : hud.safeY;
+      const safeX = hud.safeX, safeY = hud.safeY;
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect);
         const spans = [{ text: wire.text, color: wire.color ?? THEME.text }];
@@ -8628,7 +8617,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!face && !bare && !scheme && camera && !me) {
       const { unit } = hud;
       // 🛸 The frame your picture stands in, with a drone in it: you are one. The lines stand beside it, as they do beside the picture.
-      const fx = portraitX, fy = portraitY - 5 * unit; // (no hearts under a drone: its frame's foot on the margin)
+      const fx = portraitX, fy = portraitY - 7 * unit; // (no hearts under a drone: its frame's foot on the margin)
       const x0 = fx + 29 * unit, y0 = fy + 4 * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);

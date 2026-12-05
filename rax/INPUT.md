@@ -83,7 +83,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 
 Sticks:
-- The left stick moves the body. Its reach selects the pace (section 8.3). With empty hands in third person, the body turns toward the screen direction you push. Pull back to run toward the camera. The right stick orbits independently. The first empty-handed step selects third person unless you have already chosen a view. Picking up a weapon restores aimed movement. An empty-handed third-person lock keeps the camera orbit and shows an open targeting diamond.
+- The left stick moves the body. Its reach selects the pace (section 8.3). With empty hands in third person, WASD and the left stick turn the body toward the direction you move on screen. Press S or pull back to run toward the camera. The right stick orbits independently. The first empty-handed step selects third person unless you have already chosen a view. Picking up a weapon restores aimed movement. An empty-handed third-person lock keeps the camera orbit and shows an open targeting diamond.
 - The right stick turns the eye.
 
 Chords:

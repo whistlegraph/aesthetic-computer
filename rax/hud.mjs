@@ -25,13 +25,9 @@ export function compactQr(cells, cssPerUnit, deviceScale = 1) {
 }
 
 // The room's corner patch is read from across the room. Keep a full four-module quiet zone inside its frame.
-export function joinPatchQr(cells, cssPerUnit, deviceScale, width, height, closeDisplay = false) {
-  const margin = 4, across = cells.length + 2 * margin;
-  // Keep the desk badge on the game's logical pixel grid at every display density.
-  const preferred = closeDisplay ? 1 : Math.ceil(3.25 / (deviceScale * cssPerUnit));
-  const available = Math.min(width * .4, height * .36);
-  const module = Math.max(1, Math.min(preferred, Math.floor(available / across)));
-  return { module, margin, size: across * module };
+export function joinPatchQr(cells, unit = 1) {
+  const margin = 4;
+  return { module: unit, margin, size: (cells.length + 2 * margin) * unit };
 }
 
 export function drawQr(rect, cells, left, top, { module, size, margin = QR_MARGIN }) {
@@ -47,15 +43,11 @@ export function drawQr(rect, cells, left, top, { module, size, margin = QR_MARGI
   });
 }
 
-// 📐 The safe zone: how far in from the screen's edges anything on the HUD stands, on every side alike. A share of the picture's width and of its height, and never less than `least` pixels. Change it here and every corner moves.
-export const SAFE_ZONE = { x: 0.02, y: 0.03, least: 6 };
+// Four HUD pixels between the picture edge and each corner, in every viewport.
+const EDGE_INSET = 4;
 export function hudLayout(width, height, cells, scale = 1, fixedUnit = 0) {
-  const safeX = Math.max(SAFE_ZONE.least, Math.ceil(width * SAFE_ZONE.x));
-  const safeY = Math.max(SAFE_ZONE.least, Math.ceil(height * SAFE_ZONE.y));
-  // 📐 A HUD unit is one of the world's own pixels (2026-11-29, @jeffrey: "go back to not having dynamic ui scaling … just have it sit with the resolution of the world"). The letters, marks and codes are drawn on the same grid as the picture, at its density: a coarser world has a larger HUD, a finer one a smaller. (Until then the unit grew with the window, to keep the HUD the same size to the eye, and stood two and three world pixels to a square.)
-  // A host that lays us on its own pixel grid fixes the unit (1 under the
-  // prompt: its font_1 and ours are then the same letters, pixel for pixel).
   const unit = fixedUnit > 0 ? fixedUnit : 1;
+  const safeX = EDGE_INSET * unit, safeY = EDGE_INSET * unit;
   const across = cells ? cells.length + 2 * QR_MARGIN : 0;
   const module = cells ? Math.min(compactQr(cells, scale).module, Math.max(1, Math.floor(Math.min(width, height) / (2 * across)))) : 0;
   const qrSize = across * module;
