@@ -122,6 +122,33 @@ function bodyRotation(p) {
   };
 }
 
+// 🤸 The flip alone, as a turn of world directions: the same one bodyRotation gives the body (without the layout's lean). null when no flip is on.
+function flipRotation(p) {
+  const turn = flipTurn(p);
+  if (!turn) return null;
+  const facing = (p.yaw || 0) * Math.PI/180, fx = Math.sin(facing), fz = Math.cos(facing);
+  const side = !!turn.roll, angle = turn.roll || turn.pitch;
+  const hasHeading = Number.isFinite(p.flipHeading);
+  const dx = hasHeading ? Math.sin(p.flipHeading) : side ? -fz : fx;
+  const dz = hasHeading ? Math.cos(p.flipHeading) : side ? fx : fz;
+  const s = Math.sin(hasHeading ? Math.abs(angle) : angle), c = Math.cos(angle);
+  return (x, y, z) => tilt(x, y, z, dx, dz, s, c);
+}
+// 👁️ The first-person eye in a flip: where it is and which way it faces, turned
+// about the hip by exactly the turn that turns the body (backflipPose), so the
+// view is what the head would see from where it is, wherever it was looking
+// when it left the ground: looking down in a sideflip the ground sweeps past to
+// the side, not round the middle of the picture. (2026-12-04, @jeffrey: "please
+// make sure our flips mathematically correspond to the proper views".)
+// `basis` is { forward, right, up } as the projector set them; null when no flip is on.
+export function flipEye(p, eye, hip, basis) {
+  const rotate = flipRotation(p);
+  if (!rotate) return null;
+  const at = rotate(eye.x - p.x, eye.y - hip, eye.z - p.z);
+  const turn = (v) => rotate(v[0], v[1], v[2]);
+  return { eye: { x: p.x + at[0], y: hip + at[1], z: p.z + at[2] }, forward: turn(basis.forward), right: turn(basis.right), up: turn(basis.up) };
+}
+
 export function headUp(p) {
   const rotate = bodyRotation(p);
   return rotate ? rotate(0,1,0)[1] : 1;

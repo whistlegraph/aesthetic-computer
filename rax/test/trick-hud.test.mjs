@@ -99,3 +99,17 @@ test('layout and diagonals share the same head orientation in the rig and landin
   assert.ok(Math.abs(headUp({yaw:55,layoutT:1}))<1e-10);
   assert.ok(Math.abs(headUp({footTrick:'frontflip',footFrames:15,flipTicks:30})+1)<1e-10);
 });
+
+// 👁️ (2026-12-04) Looking down in a sideflip the view turns with the body about its front, not round the picture's middle.
+test('a first-person flip turns the eye as the body turns', async () => {
+  const { flipEye } = await import('../trick-hud.mjs');
+  const { FOOTWORK } = await import('../footwork.mjs').catch(() => ({ FOOTWORK: { backflipTicks: 40 } }));
+  const ticks = FOOTWORK?.backflipTicks || 40, c = Math.cos(80 * Math.PI / 180), s = Math.sin(80 * Math.PI / 180);
+  const basis = { forward: [0, -s, c], right: [-1, 0, 0], up: [0, c, s] }; // looking down, facing +z
+  const p = { x: 0, y: 10, z: 0, yaw: 0, footTrick: 'sideflip', footFrames: ticks * 0.3264, flipTicks: ticks, flipSide: 1 }; // (eased to a quarter turn)
+  const quarter = flipEye(p, { x: 0, y: 10, z: 0 }, 9.2, basis);
+  assert.ok(Math.abs(quarter.up[2] - s) < 1e-6, 'the picture keeps its top along the flip');
+  assert.ok(quarter.forward[1] > -0.2 && Math.abs(quarter.forward[0]) > 0.9, 'a downward look sweeps to the side');
+  const off = flipEye({ ...p, footTrick: null }, { x: 0, y: 10, z: 0 }, 9.2, basis);
+  assert.equal(off, null);
+});
