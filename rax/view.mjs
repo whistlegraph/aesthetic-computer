@@ -3150,6 +3150,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const deckRows=new Float32Array(DECK_COUNT*16), deckStamps=[];
   let stoneBoards=null,deckSurface,deckView,deckReceiver=null,deckAt=-Infinity,deckTriangles=0;
   let bankReflection, bankDrawing = false;
+  const LIVE_MIRROR = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mirror');
   const BANK_BUDGET = 2; // ms of tracing a frame for the bowl's reflection
   let mirrorSurface, mirrorView, mirrorDrawing = false, mirrorReady = false, mirrorAt = -Infinity;
   // 🪞 The mirror's eye is under the court, so whatever stands under the court (the floors of the tower below, seen since its offices were opened) stood between it and the glass and showed in the reflection as if the roof were open. Only what is over the court is drawn for it, cut along the court (platform-material.mjs aboveDeck); a cut is kept for as long as its thing stands as it did, as the tower's do. (2026-12-04, @jeffrey: "the reflection … we can see through from the roof")
@@ -4676,9 +4677,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (deathScenery) { deathScenery.sky = sky.slice(); deathScenery.dome = roomSky; deathScenery = null; }
     roomRec = null;
-    const mirrorVisible = roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
+    // 🪞 The floor's live reflection drew the whole world a second time (~46 fps where it was ~58 without, 2026-12-04, @jeffrey: "can we get the fps to 60 … maybe we should simplify the floor underneath"): off; the floor keeps its gloss of the sky. ?mirror (or raxMirror = true) brings it back.
+    const mirrorVisible = (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
       backend !== 'canvas2d' && eye.y > 0 && eye.y < 75 && Math.hypot(eye.x, eye.z) < half + 45;
-    bankDrawing = (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
+    bankDrawing = globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
       eye.y > 0 && eye.y < 75 && Math.hypot(eye.x,eye.z)<half+45));
     if (bankDrawing) bankReflection ??= new BankReflection(undefined,textures.picture);
     if (!mirrorVisible) mirrorReady = false;

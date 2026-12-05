@@ -204,6 +204,7 @@ final class ACNativeWebView: WKWebView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        CrosshairIsAC.install()
         if let cursorMonitor { NSEvent.removeMonitor(cursorMonitor) }
         cursorMonitor = nil
         guard let window else { return }
@@ -355,6 +356,28 @@ final class ACNativeWebView: WKWebView {
         if let cursorMonitor { NSEvent.removeMonitor(cursorMonitor) }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     }
+}
+
+// 🎯 WebKit won't show a custom CSS cursor where its image would hang past
+// the view's edge, so within half a cursor of the window's edge the page's SVG
+// gave way to its fallback, the system crosshair, and the pointer flickered
+// between the two (2026-12-04, @jeffrey: "the edges of the window on mac app
+// dont use normal crosshair cursor / flicker from svg to that one"). WebKit
+// asks this process for `NSCursor.crosshair`; in this app the answer is AC's.
+@MainActor enum CrosshairIsAC {
+    static let cursor = NSCursor(image: NSImage(named: "ACCursor")!, hotSpot: NSPoint(x: 12, y: 12))
+    private static var installed = false
+    static func install() {
+        guard !installed,
+              let original = class_getClassMethod(NSCursor.self, #selector(getter: NSCursor.crosshair)),
+              let replacement = class_getClassMethod(NSCursor.self, #selector(NSCursor.acCrosshair)) else { return }
+        installed = true
+        method_exchangeImplementations(original, replacement)
+    }
+}
+
+extension NSCursor {
+    @objc class func acCrosshair() -> NSCursor { MainActor.assumeIsolated { CrosshairIsAC.cursor } }
 }
 
 // 📊 Memory and CPU for the page's fps readout, twice a second while it's up:
