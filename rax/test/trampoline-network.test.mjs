@@ -78,32 +78,19 @@ test('connected players and a late observer see the same loaded bed and the same
   a.ws.send(
     JSON.stringify({ type: 'input', commands: [{ seq: 1, buttons: 1, fwd: 0, right: 0, yaw: 0, pitch: 0 }] }),
   );
-  const up = await until(() =>
-    [...late.frames.values()].find(
-      (f) => f.players[a.seat]?.vy > 4 && a.frames.has(f.tick) && b.frames.has(f.tick),
-    ),
-  );
+  const origin = await until(() => m.seats[a.seat].player.trampoline?.origin);
+  m.seats[a.seat].link = {rtt:180, jitter:14};
+  const target = origin + 13;
+  // Missing input packets while A is held must not release. Receive the real
+  // up edge after the green band, with its measured timestamp inside it.
+  await until(() => m.tick >= target + 7);
+  a.ws.send(JSON.stringify({type:'input',commands:[{seq:2,buttons:0,matReleaseTick:target,
+    fwd:0,right:0,yaw:0,pitch:0}]}));
+  const up = await until(() => [...late.frames.values()].find(f =>
+    f.players[a.seat]?.trampolineBeat?.result === 'good' && a.frames.has(f.tick) && b.frames.has(f.tick)));
+  assert.deepEqual(up.players[a.seat], a.frames.get(up.tick).players[a.seat]);
   assert.deepEqual(up.players[a.seat], b.frames.get(up.tick).players[a.seat]);
   assert.deepEqual(up.trampoline, a.frames.get(up.tick).trampoline);
-  assert.ok(up.players[a.seat].trampolineBeat.groove.tick>=0);
-  const visitor = await join(true);
-  // Wait eight simulation ticks beyond the first note: arrival-time scoring
-  // would reject this real socket edge. The measured link allows its capture.
-  const origin=up.players[a.seat].trampolineBeat.groove.origin;
-  const target=origin+30;
-  m.seats[a.seat].link={rtt:180,jitter:14};
-  let seq=1;
-  while(m.tick<Math.ceil(target)+8) {
-    a.ws.send(JSON.stringify({type:'input',commands:[{seq:++seq,buttons:0,fwd:0,right:0,yaw:0,pitch:0}]}));
-    await delay(14);
-  }
-  a.ws.send(JSON.stringify({type:'input',commands:[{seq:++seq,buttons:1,jumpPressed:true,matTapTick:target,
-    fwd:0,right:0,yaw:0,pitch:0}]}));
-  const airborne = await until(() => [...visitor.frames.values()].find(f =>
-    f.players[a.seat]?.trampolineBeat?.groove?.hits===1 && late.frames.has(f.tick) && a.frames.has(f.tick)));
-  const groove = airborne.players[a.seat].trampolineBeat.groove;
-  assert.deepEqual(groove,a.frames.get(airborne.tick).players[a.seat].trampolineBeat.groove);
-  assert.deepEqual(groove,late.frames.get(airborne.tick).players[a.seat].trampolineBeat.groove);
   m.setStageScheme('flying-heads');
   await until(() =>
     [...late.frames.values()].some((f) => f.stageScheme === 'flying-heads' && f.trampoline === undefined),

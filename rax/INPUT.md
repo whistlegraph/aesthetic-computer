@@ -124,9 +124,7 @@ Chalk settles into the marble grain across the floor, banks and lip. Cross chalk
 
 ### Trampoline
 
-Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Near the middle of the mat, press **A** or **Space** to jump. Hold crouch on the mat and release for a higher starting bounce.
-
-Tap **A** or **Space** with the metronome at 120 BPM. The green bead falls onto the strike line on each click and the little mat dips under it. Press as it lands. Play one tap per note, in the air and through compression. Each good tap adds lift to the next bounce. Multiple taps on a single beat and off-beat taps cost lift. The brighter note starts each group of four. Leaving the mat ends the rhythm. Other players standing on the mat feel the cloth move.
+Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Hold **A** or **Space** to load the mat. You can begin holding as you fall. The timing bar starts when your feet touch the surface. Release while the marker is in the green band to spring higher. Each landing gives you one release. Letting go early, holding too long, or riding the mat passively gives a lower bounce. The centre gives the most lift. Crouch on the mat and release crouch for a higher starting bounce.
 
 ### 5.2 Hold, tap, latch
 

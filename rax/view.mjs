@@ -2057,7 +2057,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const objectModels = new WeakMap(),
     previewModels = new Map();
   let promptKey, promptModel;
-  const trickNotice = {}, bounceMemory = {};
+  const trickNotice = {};
   let presenceKey, presenceModel;
   let clockSecond, clockText, clockTime, clockDate;
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
@@ -7435,7 +7435,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (practice && !bare && !xr && seat >= 0 && !prompt?.open && !chat?.open && !deckIn && !replaying) {
-      const cue = bounceCue(me, input, bounceMemory, matPhase);
+      const cue = bounceCue(me, input, matPhase);
       if (cue) {
         const u = hud.unit, w = Math.max(84, smallWidth(cue.title) + smallWidth(cue.state) + 7) * u;
         const desired = {x:Math.round((W-w)/2), y:Math.round(H*.71), w, h:21*u};

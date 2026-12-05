@@ -1326,7 +1326,7 @@ export class Match {
         s.queue.some((q) => q.seq === c.seq)
       )
         continue;
-      if (c.matTapTick != null) c.matTapTick = matStrikeTick(c.matTapTick,this.tick,s.link);
+      if (c.matReleaseTick != null) c.matReleaseTick = matStrikeTick(c.matReleaseTick,this.tick,s.link);
       s.queue.push(c);
     }
     s.queue.sort((a, b) => a.seq - b.seq);

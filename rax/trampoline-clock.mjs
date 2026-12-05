@@ -1,5 +1,5 @@
 // All stamps here use the browser's monotonic time origin. Only room ticks cross the wire.
-import {TRAMPOLINE_BEAT} from './trampoline.mjs';
+import {TRAMPOLINE_TIMING} from './trampoline.mjs';
 import {HZ} from './world.mjs';
 export class MatClock {
   constructor() { this.reset(); }
@@ -35,16 +35,16 @@ export function matStrikeTick(stamp, receipt, link) {
 
 // Schedule against the output timestamp so the audible attack and the visible
 // crossing share time, including the hardware's audio buffer when available.
-export function scheduleMatBeat(cursor, groove, phase, now, hz, sfx) {
-  if (!groove || !sfx.ready || !Number.isFinite(phase)) return null;
-  const period=TRAMPOLINE_BEAT.period, slot=Math.ceil((phase-.20)/period);
-  const lead=(slot*period-phase)/hz;
-  if (lead>.15 || lead<-.012 || (cursor?.origin===groove.origin && cursor.slot>=slot)) return cursor;
-  const audio=sfx.audio, output=audio.getOutputTimestamp?.();
-  const when=output?.performanceTime>0 && output.contextTime>0
-    ? output.contextTime+(now+1000*lead-output.performanceTime)/1000-audio.currentTime
-    : lead-(audio.outputLatency || 0);
-  const down=slot%TRAMPOLINE_BEAT.bar===0;
-  sfx.voice(down?1000:720,.045,{type:'triangle',slide:.67,volume:down?.046:.033,at:Math.max(0,when)});
-  return {origin:groove.origin,slot};
+export function scheduleMatRelease(previous, contact, phase, now, hz, sfx) {
+  if (contact?.origin == null || !sfx.ready || !Number.isFinite(phase)) return null;
+  if (previous === contact.origin) return previous;
+  const centre = (TRAMPOLINE_TIMING.open + TRAMPOLINE_TIMING.close) / 2;
+  const lead = (centre - phase) / hz;
+  if (lead > .12 || lead < -.04) return previous;
+  const audio = sfx.audio, output = audio.getOutputTimestamp?.();
+  const when = output?.performanceTime > 0 && output.contextTime > 0
+    ? output.contextTime + (now + 1000 * lead - output.performanceTime) / 1000 - audio.currentTime
+    : lead - (audio.outputLatency || 0);
+  sfx.voice(720, .045, {type:'triangle', slide:.67, volume:.04, at:Math.max(0,when)});
+  return contact.origin;
 }

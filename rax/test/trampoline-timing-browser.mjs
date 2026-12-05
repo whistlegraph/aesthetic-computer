@@ -32,11 +32,9 @@ try {
     };
     const press = (v) => {
       pad.buttons[0] = { pressed: v, value: Number(v) };
+      pad.timestamp = performance.now();
     };
-    window.hop = () => {
-      press(true);
-      setTimeout(() => press(false), 85);
-    };
+    window.press = press;
     Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
     const WS = window.WebSocket;
     window.WebSocket = class extends WS {
@@ -47,10 +45,7 @@ try {
             p = packet.type === 'snapshot' && packet.players[window.raxDebug?.().seat];
           if (!p) return;
           window.beat = p.trampolineBeat;
-          if (window.arm && window.arm === beat?.phase) {
-            window.arm = null;
-            hop();
-          }
+
         });
       }
     };
@@ -74,23 +69,37 @@ try {
       window.beat?.phase === 'ready' &&
       document.querySelector('#game').raxStats?.hudRegions?.some((b) => b.id === 'trampoline-timing')
   );
-  await page.keyboard.press('Space');
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => document.querySelector('#game').raxStats?.matPhase >= 10);
+  await page.keyboard.up('Space');
   await page.waitForFunction(() => window.beat?.launch > 10);
   const start = await page.evaluate(() => beat.launch);
-  await page.evaluate(() => (window.arm = 'push'));
-  await page.waitForFunction(() => window.beat?.result === 'good' && beat.phase === 'rise');
+  async function releaseAt(tick) {
+    await page.evaluate(async target => {
+      press(true);
+      const until=performance.now()+4500;
+      for (;;) {
+        await new Promise(requestAnimationFrame);
+        const phase=document.querySelector('#game').raxStats?.matPhase;
+        if (phase != null && phase >= target) { press(false); return; }
+        if (performance.now()>until) throw Error('No loaded contact');
+      }
+    }, tick);
+  }
+  await releaseAt(13);
+  await page.waitForFunction(() => window.beat?.streak === 2 && beat.phase === 'rise');
   const good = await page.evaluate(() => beat.launch);
-  assert(good > start && app.rooms.get(STAGE).match.seats[seat].player.trampolineBeat.streak === 1);
+  assert(good > start && app.rooms.get(STAGE).match.seats[seat].player.trampolineBeat.streak === 2);
   if (process.env.RAX_TRAMPOLINE_TIMING_CAPTURE)
     await page.screenshot({ path: process.env.RAX_TRAMPOLINE_TIMING_CAPTURE + '-good.png' });
-  await page.evaluate(() => (window.arm = 'compress'));
+  await releaseAt(4);
   await page.waitForFunction(() => window.beat?.result === 'early' && beat.phase === 'rise');
   const early = await page.evaluate(() => beat.launch);
   assert(early < good);
   if (process.env.RAX_TRAMPOLINE_TIMING_CAPTURE)
     await page.screenshot({ path: process.env.RAX_TRAMPOLINE_TIMING_CAPTURE + '-early.png' });
   // The late window is intentionally brief. Arm the real pad on the server's phase transition.
-  await page.evaluate(() => (window.arm = 'release'));
+  await releaseAt(22);
   await page.waitForFunction(() => window.beat?.result === 'late' && beat.phase === 'rise');
   assert((await page.evaluate(() => beat.launch)) < early);
   assert.deepEqual(errors, []);
@@ -99,7 +108,7 @@ try {
       start.toFixed(1) +
       ' to ' +
       good.toFixed(1) +
-      ' m/s; an early tap reduced it to ' +
+      ' m/s; an early release reduced it to ' +
       early.toFixed(1) +
       '.'
   );

@@ -1,7 +1,7 @@
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { BowlPaint } from './bowl-paint.mjs';
-import { MatClock, scheduleMatBeat } from './trampoline-clock.mjs';
+import { MatClock, scheduleMatRelease } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { boardObject } from './board-models.mjs';
@@ -452,11 +452,11 @@ async function mountYard() {
 const screenFingers = new Map(); // Browser pointer id → captured screen and piece pointer.
 // 🤖 Agents linked to this handle (the presence relay AC's own pages join: lib/agent-presence.mjs). rax takes a place in the handle's room itself and draws the mark after the name, on its own grid: no page element over the picture.
 const matClock = new MatClock();
-let matClick = null, jumpAt = null;
-function queueJump(stamp) {
-  const now=performance.now();
-  jumpAt=stamp>0 && stamp<=now && now-stamp<200 ? stamp : now;
-  jumpQueued=true;
+let matClick = null, matReleaseAt = null;
+function queueJump() { jumpQueued = true; }
+function releaseMat(stamp) {
+  const now = performance.now();
+  matReleaseAt = stamp > 0 && stamp <= now && now - stamp < 200 ? stamp : now;
 }
 const agentLink = { room: null, socket: null, agents: 0, tryAt: 0 };
 function linkAgents(handle, now) {
@@ -4322,8 +4322,8 @@ document.addEventListener('keydown', (e) => {
   if (!e.repeat && ['KeyC','ControlLeft','ShiftLeft','ShiftRight'].includes(e.code) && !typing() && !chalkMode && !dock && player?.alive && !player.bike && !flat()) posturePressQueued = true;
   if (e.code !== 'KeyZ' || !e.repeat) keys.add(e.code);
   if (seat >= 0 && e.code === 'Space' && !e.repeat) {
-    queueJump(e.timeStamp);
-    if (!player?.trampolineBeat?.groove) sfx.jump();
+    queueJump();
+    if (!player?.trampolineBeat) sfx.jump();
   }
   if (seat >= 0 && e.code === 'KeyV' && !e.repeat) chooseThird(!third);
   // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and Escape lets a lock go (as B does).
@@ -4409,6 +4409,7 @@ document.addEventListener('keyup', (e) => {
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
   if (e.code === 'KeyR' && wristEntry) finishWristHold(performance.now());
+  if (e.code === 'Space' && keys.has(e.code)) releaseMat(e.timeStamp);
   keys.delete(e.code);
   firingKeys.delete(e.code);
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
@@ -5698,6 +5699,7 @@ function step(now, xr) {
     inputAt = flownAt = now;
     if (!down) Object.assign(gamepad, { right: xr.right, fwd: xr.fwd || (xr.walkPinch && !screenFingers.size ? 0.42 : 0), jump: xr.jump });
   }
+  if (gamepad.jumpReleased) releaseMat(gamepad.releaseAt);
   if (gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY ||
       Array.from(pads || []).some(p => p?.connected && p.buttons.some(b => b.pressed || b.value > 0.08))) {
     pointerSource = 'pad';
@@ -6108,8 +6110,8 @@ function step(now, xr) {
     yaw = (yaw - turnX * 130 * arrowDt + 360) % 360;
     pitch = clamp(pitch - turnY * 90 * arrowDt, -85, 85);
     if (seat >= 0 && gamepad.jump && !dock && !radial.open) {
-      queueJump(gamepad.jumpAt);
-      if (!player?.trampolineBeat?.groove) sfx.jump();
+      queueJump();
+      if (!player?.trampolineBeat) sfx.jump();
     }
     if (gamepad.zoomRelease) {
       if (bodyCameraControls() && !screenHasControls && third && !boomSticked) {
@@ -6461,7 +6463,7 @@ function step(now, xr) {
         1,
       ) * aimPace,
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
-      buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || player?.onGround === false)) ? 1 : 0,
+      buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety && !screenHasControls,
       ...(canPunch && punchQueued && !dropQueued ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
@@ -6485,11 +6487,11 @@ function step(now, xr) {
     };
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
-    if (c.jumpPressed && jumpAt!=null && player?.trampolineBeat) {
-      const captured=matClock.tick(jumpAt);
-      if (captured!=null) c.matTapTick=Math.round(captured*100)/100;
+    if (!(c.buttons & 1) && matReleaseAt!=null && player?.trampoline?.held) {
+      const captured=matClock.tick(matReleaseAt);
+      if (captured!=null) c.matReleaseTick=Math.round(captured*100)/100;
     }
-    jumpAt=null;
+    matReleaseAt=null;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     if (crouching) c.buttons |= 2;
     if (sitQueued) { c.sit = true; c.buttons |= 2; sitQueued = false; }
@@ -6967,10 +6969,10 @@ function step(now, xr) {
   const filmFrame = replayLog.at(-1);
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
-  const groove = seat >= 0 && !plan.replaying && !document.hidden && sheetOpen && player?.trampolineBeat?.groove;
+  const contact = seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampoline : null;
   const matTick=matClock.tick(now);
-  const matPhase=groove && matTick!=null ? Math.max(0,matTick-groove.origin) : null;
-  matClick=scheduleMatBeat(matClick,groove,matPhase,now,HZ*simulationRate,sfx);
+  const matPhase=contact?.origin != null && matTick!=null ? Math.max(1,matTick-contact.origin+1) : null;
+  matClick=scheduleMatRelease(matClick,contact,matPhase,now,HZ*simulationRate,sfx);
   view.render({
     matPhase,
     filmSample: sample,

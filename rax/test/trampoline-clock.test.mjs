@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {MatClock, matStrikeTick, scheduleMatBeat} from '../trampoline-clock.mjs';
+import {MatClock, matStrikeTick, scheduleMatRelease} from '../trampoline-clock.mjs';
 import {command} from '../net.mjs';
 
 test('two monotonic clocks with unrelated origins converge through asymmetric packet jitter', t=>{
@@ -27,30 +27,22 @@ test('two monotonic clocks with unrelated origins converge through asymmetric pa
   assert.equal(errors.length,2);
 });
 
-test('new jump edges alone carry stamps and measured delay grants a bounded rewind',()=>{
-  const raw={seq:1,fwd:0,right:0,yaw:0,pitch:0,buttons:1,jumpPressed:true,matTapTick:92.4};
-  assert.equal(command(raw).matTapTick,92.4);
-  for(const ext of [{buttons:0},{jumpPressed:false},{matTapTick:Infinity},{matTapTick:-1}])
-    assert.equal(command({...raw,...ext}).matTapTick,undefined);
+test('only button-up commands carry release stamps and measured delay grants a bounded rewind',()=>{
+  const raw={seq:1,fwd:0,right:0,yaw:0,pitch:0,buttons:0,matReleaseTick:92.4};
+  assert.equal(command(raw).matReleaseTick,92.4);
+  for(const ext of [{buttons:1},{matReleaseTick:Infinity},{matReleaseTick:-1}])
+    assert.equal(command({...raw,...ext}).matReleaseTick,undefined);
   assert.equal(matStrikeTick(92.4,100,{rtt:174,jitter:12}),92.4);
   assert.equal(matStrikeTick(10,100,{rtt:2000,jitter:500}),88);
   assert.equal(matStrikeTick(10,100,{rtt:10,jitter:1}),96);
   assert.equal(matStrikeTick(200,100,{rtt:20,jitter:0}),101);
 });
 
-test('the audio clock schedules one soft tick per beat even across irregular animation frames',t=>{
-  const attacks=[], gains=[], leads=[];
-  let now=0;
-  const audio={get currentTime(){return 7+now/1000;},getOutputTimestamp(){return {contextTime:7+now/1000-.04,performanceTime:now};}};
-  const sfx={audio,ready:true,voice(f,d,v){
-    attacks.push(now+1000*(v.at+.04)); gains.push(v.volume); leads.push(v.at);
-  }};
-  let cursor=null, frame=0;
-  for(now=120;now<3120;now+=[12,18,61,7,25,32][frame++%6])
-    cursor=scheduleMatBeat(cursor,{origin:0},now*.06,now,60,sfx);
-  assert.equal(attacks.length,6);
-  for(let i=0;i<attacks.length;i++) assert(Math.abs(attacks[i]-(i+1)*500)<.001);
-  assert(Math.max(...gains)<=.046 && Math.min(...leads)>.035);
-  assert.equal(scheduleMatBeat(cursor,null,null,now,60,sfx),null);
-  t.diagnostic('scheduled '+attacks.length+' audible attacks every 500ms, after correcting for 40ms output buffering; minimum scheduling lead '+Math.round(1000*Math.min(...leads))+'ms');
+test('one audible release cue per contact, aligned with the centre of the green band', () => {
+  const calls = [], sfx = {ready:true,audio:{currentTime:0},voice:(f,d,v)=>calls.push(v.at)};
+  let cursor = null;
+  for (let tick=1; tick<=27; tick++) cursor=scheduleMatRelease(cursor,{origin:100},tick,1000,60,sfx);
+  assert.equal(calls.length,1);
+  assert(Math.abs(calls[0]-7/60)<.0001);
+  assert.equal(scheduleMatRelease(cursor,null,null,1000,60,sfx),null);
 });

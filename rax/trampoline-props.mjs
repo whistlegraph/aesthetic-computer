@@ -1,7 +1,7 @@
 import { model, smallWidth, tint } from './paint.mjs';
 import {
   TRAMPOLINE,
-  TRAMPOLINE_BEAT,
+  TRAMPOLINE_TIMING,
   TRAMPOLINE_STEPS,
   TRAMPOLINE_POSTS,
   trampolineHeight,
@@ -143,7 +143,7 @@ export function drawTrampoline(draw, state) {
 }
 
 // The bead uses fractional room time. Its bed follows the local player's cloth contact.
-export function bounceCue(p, input, memory, matPhase) {
+export function bounceCue(p, input, matPhase) {
   const beat = p?.trampolineBeat;
   const near =
     p?.alive &&
@@ -154,51 +154,22 @@ export function bounceCue(p, input, memory, matPhase) {
     p.y >= height + 1.0 &&
     p.y < height + 2.5;
   if (!p?.alive || p.bike || p.balloon || (!beat && !near)) {
-    memory.launch = 0;
-    memory.change = '';
-    memory.phase = '';
     return null;
   }
-  if (memory.life !== p.life) {
-    memory.life = p.life;
-    memory.launch = 0;
-    memory.change = '';
-  }
-  const phase = beat?.phase || 'ready',
-    result = beat?.result;
-  if (phase === 'rise' && memory.phase !== 'rise' && beat.launch > 0) {
-    const delta = beat.launch - (memory.launch || 0);
-    memory.change = !memory.launch ? '' : Math.abs(delta) < 0.05 ? 'level' : delta > 0 ? 'higher' : 'lower';
-    memory.launch = beat.launch;
-  }
-  memory.phase = phase;
-  const inAir = phase === 'rise' || phase === 'fall';
-  const contact = ['compress', 'push', 'release'].includes(phase);
+  const phase = beat?.phase || 'ready', result = beat?.result;
   const label = input === 'pad' ? 'A' : input === 'touch' ? 'jump' : 'Space';
-  const groove = beat?.groove, period = TRAMPOLINE_BEAT.period;
-  const cursor = Number.isFinite(matPhase) ? matPhase : groove?.tick;
-  const title = groove ? label + ' on beat' : label + ' jump';
-  const count = groove ? 1 + Math.floor(cursor/period)%TRAMPOLINE_BEAT.bar : 0;
-  const recent = groove && groove.tick-groove.lastTap < period*.7;
-  const state = !groove ? 'ready' : recent && groove.judged
-    ? (groove.judged === 'double' ? 'one tap' : groove.judged)
-    : memory.change ? count + ' / ' + memory.change : String(count);
-  return {
-    title, state, phase, result, groove, count, cursor,
-    sag: Math.max(0,Math.min(1,(height-(p.trampoline?.top ?? height))/.55)),
-    progress: Math.max(0, Math.min(1, beat?.progress || 0)),
-    inAir,
-    contact,
-  };
+  const contact = p.trampoline?.origin != null;
+  const ticks = contact ? (matPhase ?? p.trampoline.ticks) : 0;
+  const {open, close} = TRAMPOLINE_TIMING;
+  const inWindow = contact && ticks >= open && ticks <= close;
+  const title = p.trampoline?.held && inWindow ? 'release ' + label : 'hold ' + label;
+  const state = contact ? (ticks > close ? 'late' : '') : phase === 'ready' ? 'ready' : result || '';
+  return {title, state, contact, ticks, inWindow};
 }
 export function bounceChart(cue, at, W, H, U) {
-  const {period,window,bar:beats} = TRAMPOLINE_BEAT;
-  const charcoal = 0x18252d,
-    green = 0x74dfac,
-    gold = 0xffc66a,
-    white = 0xf3f1df;
-  const bar = at.w - 4 * U,
-    ink = cue.groove?.judged === 'good' ? green : gold;
+  const {open, close, release} = TRAMPOLINE_TIMING;
+  const charcoal = 0x18252d, green = 0x74dfac, gold = 0xffc66a, white = 0xf3f1df;
+  const bar = at.w - 4 * U, ink = cue.state === 'good' ? green : gold;
   return model(({ rect, small }) => {
     const pixel = (x, y, w, h, color, depth = 0.000002) =>
       rect(W / 2 - at.x - x - w, H / 2 - at.y - y - h, depth, w, h, color);
@@ -209,25 +180,8 @@ export function bounceChart(cue, at, W, H, U) {
     const gx = 2 * U,
       gy = 14 * U;
     pixel(gx, gy, bar, 3 * U, 0x556673, 0.000003);
-    if (!cue.groove) return;
-    const spacing = bar/3.5, strike = gx+Math.round(spacing*.65), radius = Math.round(spacing*window/period);
-    pixel(strike-radius,gy-2*U,2*radius+U,7*U,0x345d50);
-    pixel(strike,gy-3*U,U,8*U,green,.000001);
-    const beat = cue.cursor/period, first = Math.floor(beat);
-    // A falling bead meets the strike line on the audible beat. The cloth
-    // depresses beneath it on contact and relaxes as the note travels away.
-    const cycle=beat-first, height=4*cycle*(1-cycle);
-    const squash=(1-height)**3, load=cue.sag;
-    const sag=Math.round((squash+load)*U);
-    pixel(strike-4*U,gy+3*U,9*U,U,0x345d50);
-    pixel(strike-2*U,gy+3*U+sag,5*U,U,green);
-    const beadW=U*(3+2*squash), beadH=U*(3-squash);
-    pixel(strike-beadW/2,gy-6*U*height-beadH,beadW,beadH,green,.0000008);
-    for (let n=first; n<=first+4; n++) {
-      const x = strike + Math.round((n-beat)*spacing);
-      if (x<gx || x>gx+bar-3*U) continue;
-      const major = n%beats===0;
-      pixel(x-U,gy-(major?2:1)*U,3*U,(major?6:4)*U,major?gold:white,.000001);
-    }
+    const atTick = tick => gx + Math.round((bar - U) * Math.min(1, tick / release));
+    pixel(atTick(open), gy - U, atTick(close) - atTick(open) + U, 5 * U, 0x40745e);
+    if (cue.contact) pixel(atTick(cue.ticks), gy - 3 * U, U, 9 * U, cue.inWindow ? green : white, .000001);
   });
 }

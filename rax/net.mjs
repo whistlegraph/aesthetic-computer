@@ -20,7 +20,7 @@ export function command(raw) {
     buttons,
     ...(raw.posturePress === true ? { posturePress:true } : {}),
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
-    ...((buttons & 1) && raw.jumpPressed === true && Number.isFinite(raw.matTapTick) && raw.matTapTick >= 0 ? {matTapTick:raw.matTapTick} : {}),
+    ...(!(buttons & 1) && Number.isFinite(raw.matReleaseTick) && raw.matReleaseTick >= 0 ? {matReleaseTick:raw.matReleaseTick} : {}),
     fire: raw.fire === true,
     ...(Number.isInteger(raw.punch) && raw.punch >= 1 && raw.punch <= 3 ? { punch: raw.punch } : {}),
     use: raw.use === true,
