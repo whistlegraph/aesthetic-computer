@@ -470,7 +470,7 @@ export class Match {
 
   get gunSafe() {
     if (this.phase === 'countdown' || this.phase === 'finished') return true;
-    if (this.stageScheme === TRAINING) return !this.training || !['approach','giving','positioning','attack','rebuild'].includes(this.training.phase);
+    if (this.stageScheme === TRAINING) return !this.training || !['approach','resupply','giving','positioning','attack','rebuild'].includes(this.training.phase);
     if (this.stageScheme === 'practice' && this.items.get(TRAINING_GUN)?.shelf === 0) return true;
     if (this.balloons) return false;
     if (this.waves) return !this.heads.length;
@@ -1814,10 +1814,7 @@ export class Match {
     if (!target?.alive || target.life!==run.life) { this.endTraining('failed'); return; }
     let d=this.practiceDrone;
     if (!d) {
-      if (this.tick<this.nextPracticeDrone) {
-        if (run.emptyAt!=null && this.tick-run.emptyAt>HZ && !this.bullets.some(b=>b.owner===run.seat)) this.endTraining('empty');
-        return;
-      }
+      if (this.tick<this.nextPracticeDrone) return;
       const at=this.trainingSpawn || this.trainerSpot(target,4);
       d=this.practiceDrone={...at,id:'practice-drone',yaw:target.yaw+180,vx:0,vy:0,vz:0,hp:run.oneHit?1:4,
         born:this.tick,dodgeAt:this.tick-HZ-1,side:1,r:.48};
@@ -1825,15 +1822,20 @@ export class Match {
       if (run.phase==='rebuild') run.phase='attack';
     }
     const gun=this.items.get(trainingLoan(run.weapon)), held=this.held(run.seat);
-    if (run.phase==='attack' || run.phase==='rebuild') {
+    if (run.phase==='attack') {
       const empty = held?.kind==='shoot' && trainingWeapon(held)===run.weapon && held.ammo===0;
       if (empty && run.emptyAt==null) run.emptyAt=this.tick;
       if (run.emptyAt!=null && this.tick-run.emptyAt>HZ && !this.bullets.some(b=>b.owner===run.seat) &&
-          ![...this.items.values()].some(it=>it.spent && it.thrownBy===run.seat)) {this.endTraining('empty');return;}
+          ![...this.items.values()].some(it=>it.spent && it.thrownBy===run.seat)) {
+        delete run.emptyAt;
+        run.phase='resupply';
+        run.since=this.tick;
+      }
     }
     if (run.phase!=='attack') {
       const age=(this.tick-run.since)/HZ;
-      if (run.phase==='approach' && age>=.65) {
+      if (run.phase==='resupply') run.to=this.trainerSpot(target,2.3);
+      if ((run.phase==='approach' || run.phase==='resupply') && age>=.65) {
         Object.assign(d,run.to);
         run.phase='giving';run.since=this.tick;
         this.trainingSupplyAt=this.tick+Math.ceil(HZ*.3);
@@ -1853,6 +1855,7 @@ export class Match {
         if (t===1) {
           if (held && held!==gun) this.release(held,target,1.5,1);
           Object.assign(gun,{holder:run.seat,issuing:false,justGrabbed:true,spin:0,vx:0,vy:0,vz:0});
+          delete run.emptyAt;
           this.emit('pickup',{seat:run.seat,item:gun.id});
         }
       }
@@ -1884,6 +1887,7 @@ export class Match {
     const dodge = Math.max(0, 1-(this.tick-d.dodgeAt)/(HZ*.35));
     const cycle = (this.tick-d.born) % (4*HZ);
     const charge = cycle > 3*HZ && armed;
+    run.action = dodge > 0 ? 'Dodging' : charge ? 'Charging' : armed ? 'Tracking you' : 'Hovering';
     const seek = armed ? (charge ? 8 : clamp(distance-4,-3,3)) : 0;
     d.vx = seek*nx + 8*dodge*d.side*nz;
     d.vz = seek*nz - 8*dodge*d.side*nx;

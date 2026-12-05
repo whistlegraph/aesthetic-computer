@@ -47,7 +47,7 @@ test('pickup is safe and starting a configured drill presents the weapon before 
   loan.holder=seat;
   const d=m.practiceDrone;
   const round={id:1,x:d.x,y:d.y,z:d.z-.6,vx:0,vy:0,vz:20,owner:seat,weaponId:loan.id,safeUntil:m.tick+HZ,born:m.tick,bounces:0};
-  m.bullets=[round];advance(m,1);assert.equal(d.dodgeAt,m.tick);
+  m.bullets=[round];advance(m,1);assert.equal(d.dodgeAt,m.tick);assert.equal(m.snapshot().training.action,'Dodging');
   Object.assign(round,{x:d.x,y:d.y,z:d.z-.49});
   m.stepBullets();assert.equal(d.hp,3);
   for(let i=0;i<3;i++) m.hitCreature(d,round,{});
@@ -83,15 +83,45 @@ test('only a real thrown weapon hit on your friendly drone starts the one-hit dr
   assert.equal(m.training.kills,2);
 });
 
-test('an empty magazine and a fallen player end a drill, which can then be restarted', () => {
+test('empty magazines trigger repeat handoffs without losing the goal or pending hits', () => {
   const {m,s,seat}=bowl();
-  m.startTraining(seat,{weapon:'Railgun'},'Indigo');
+  m.startTraining(seat,{weapon:'Railgun',goal:3},'Hizo');
   advance(m,HZ*3);
-  const loan=m.items.get(trainingLoan('Railgun'));
-  loan.holder=seat;loan.ammo=1;
-  m.useItem(s,{use:true});assert.equal(loan.ammo,0);
-  advance(m,HZ+2);
-  assert.equal(s.trainingResult.result,'empty');
+  const loan=m.items.get(trainingLoan('Railgun')), full=loan.ammo;
+  const hit={owner:seat,weaponId:loan.id};
+  // A spent magazine on the takedown that starts a rebuild.
+  for (let i=0;i<4;i++) m.hitCreature(m.practiceDrone,hit,{});
+  for (let delivery=0;delivery<2;delivery++) {
+    loan.ammo=1;
+    m.useItem(s,{use:true});
+    assert.equal(loan.ammo,0);
+    m.bullets=[hit];
+    advance(m,HZ*4);
+    assert.equal(m.training.phase,'attack');
+    m.bullets=[];
+    advance(m,1);
+    assert.equal(m.training.phase,'resupply');
+    assert.equal(m.gunSafeFor(seat),false);
+    advance(m,HZ*3);
+    assert.equal(m.training.phase,'attack');
+    assert.equal(m.training.kills,1);
+    assert.equal(m.training.goal,3);
+    assert.equal(m.training.name,'Hizo');
+    assert.equal(s.trainingResult,undefined);
+    assert.equal(m.held(seat),loan);
+    assert.equal(loan.ammo,full);
+  }
+  // The winning last round takes precedence over the next delivery.
+  m.training.kills=2;
+  m.practiceDrone.hp=1;
+  loan.ammo=0;
+  m.hitCreature(m.practiceDrone,hit,{});
+  advance(m,HZ*3);
+  assert.equal(s.trainingResult.result,'won');
+});
+
+test('a fallen player still ends the drill', () => {
+  const {m,s,seat}=bowl();
   assert(m.startTraining(seat,{goal:5},'Indigo'));
   assert.equal(s.trainingResult,undefined);
   s.player.alive=false;advance(m,1);
