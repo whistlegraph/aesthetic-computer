@@ -7,10 +7,12 @@
   live at laklok.com/html was retired on 2026-12-03 (@jeffrey); that address
   now forwards here.
 
-  The temas themselves, the saved choice, the interface language, the census
-  and the corner chrome (QR, gear, pane) live in
-  `common/laklok-tema.mjs`, shared with `mail` so the two rooms always wear
-  the same dress.
+  The tema, the census and the corner QR live in `common/laklok-tema.mjs`,
+  shared with `mail` so the two rooms always wear the same dress.
+
+  The room has no settings. The pane (media-links filter, interface language)
+  and the typed radio words went on 2026-12-05 (@jeffrey): a week of feature
+  counts recorded no use of any of them.
  */
 
 import { createCommentCounts } from "../lib/chat-comments.mjs";
@@ -20,14 +22,8 @@ import { laklokAction } from "../lib/laklok-activity.mjs";
 import {
   LAK_THEMES,
   temaTick,
-  strings,
-  pickLang,
-  restoreLang,
-  saveLang,
   makeQR,
   paintQR,
-  paintTemaPane,
-  langRow,
   lakChatOptions,
 } from "./common/laklok-tema.mjs";
 
@@ -37,16 +33,9 @@ let commentCounts;
 // 📱 laklok.com QR rendered in the top-right corner (see paintCorner).
 let lakQRCells = null;
 
-// ⚙️ Settings pane state — tema, the media-links filter, and the interface
-// language.
 const lakTheme = "himmel"; // the room wears Copenhagen's sky; there is no chooser
-let lakLang = "da"; // the room's mother tongue, until the visitor says otherwise
-let lakLinksOnly = false;
-let settingsOpen = false;
-let gearBox = null; // {x, y, w, h} hit area for the ⚙ toggle
-let lakTV = false; // 📺 `~tv` colon token — broadcast chrome (no input, no gear)
+let lakTV = false; // 📺 `~tv` colon token — broadcast chrome (no input)
 let lakDemo = false; // 🎭 `~demo` colon token — a staged room, never the real one
-let settingsHits = []; // [{x, y, w, h, action}] chips, rebuilt each paint
 
 // 🕰️ Who was last here — the presence line under the HUD label names the
 // people whose signed-in tab most recently had the room open, and how long
@@ -145,25 +134,6 @@ function recentLine($) {
     .map((r) => ({ handle: r.handle, label: t - r.at < RECENT_NOW_MS ? "now" : ago(t - r.at) }));
 }
 
-// 🔗 What counts as a media link — hosts that ARE media plus direct files.
-// (Once mirrored in the retired vector client.)
-const LAK_MEDIA_LINK =
-  /(youtube\.com\/(watch|shorts|embed)|youtu\.be\/|vimeo\.com\/|tiktok\.com\/|soundcloud\.com\/|bandcamp\.com|aesthetic\.computer\/watch\/|\.(png|jpe?g|gif|webp|mp4|mov|webm|mp3|wav|ogg|m4a|gbc?)\b)/i;
-function hasMediaLink(text) {
-  if (!text) return false;
-  const urls = text.match(/https?:\/\/[^\s]+|www\.[^\s]+/gi);
-  return !!urls && urls.some((u) => LAK_MEDIA_LINK.test(u));
-}
-
-// The chat system, filtered down to media links when the filter is on. A
-// fresh shallow view per frame — message objects keep their identity so the
-// renderer's per-message caches stay warm.
-function chatView() {
-  const sys = client.system;
-  if (!lakLinksOnly) return sys;
-  return { ...sys, messages: sys.messages.filter((m) => hasMediaLink(m.text)) };
-}
-
 async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, net, query }) {
   client = new Chat(debug, send);
   commentCounts?.dispose();
@@ -172,46 +142,20 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   client.system.commentInstance = "clock";
   lakDemo = [...(colon || []), ...(params || [])].includes("demo");
   if (!lakDemo) client.connect("clock"); // Connect to 'clock' chat. (DB stays `chat-clock`.)
-  await chat.boot(api, client.system, { emoji: true, onAction: name => laklokAction(api, name) }); // Use default font
+  await chat.boot(api, client.system, { emoji: true, radioCommands: false, onAction: name => laklokAction(api, name) }); // Use default font
   if (lakDemo) stageDemo();
 
   // 🚫 chat.boot stamps a prompt.ac/chat QR to the LEFT of the HUD label; clear
   // it so laklok shows only its own laklok.com QR in the top-right (paintCorner).
   hud.qr(null);
 
-  // ⚙️ Colon overrides first (`laklok:nat:links` — shareable themed URLs),
-  // then saved preferences fill whatever colon left alone.
-  settingsOpen = false;
-  lakLinksOnly = false;
-  lakTV = false;
   recent = [];
   recentAsking = false;
   recentAskedAt = 0;
-  let colonLinks = false;
-  // URL `~` separators land in params, `:` in colon — `laer-klokken~tv`
-  // and `laklok:tv` should both reach the same switches, so scan both.
-  const tokens = [...(colon || []), ...(params || [])];
-  for (const token of tokens) {
-    if (token === "links") { lakLinksOnly = true; colonLinks = true; }
-    if (token === "alle") { lakLinksOnly = false; colonLinks = true; }
-    // 📺 `laer-klokken~tv` / `laklok~tv` — the broadcast face: no login or
-    // message bar, no settings gear; the room is the whole picture.
-    if (token === "tv") lakTV = true;
-  }
-  const lang = pickLang(tokens, store, "da");
-  lakLang = lang.name;
-  restoreLang(store, lang.pinned, (saved) => {
-    if (saved) lakLang = saved;
-  });
-  if (!colonLinks && typeof store["laklok:links"] === "boolean") {
-    lakLinksOnly = store["laklok:links"];
-  }
-  store.retrieve("laklok:links").then((v) => {
-    if (!colonLinks && typeof v === "boolean") {
-      lakLinksOnly = v;
-      chat.refresh(client.system);
-    }
-  });
+  // 📺 `laer-klokken~tv` / `laklok:tv` — the broadcast face: no login or
+  // message bar; the room is the whole picture. URL `~` separators land in
+  // params, `:` in colon, so scan both.
+  lakTV = [...(colon || []), ...(params || [])].includes("tv");
 
   // 📱 Generate the laklok.com QR once; painted top-right each frame.
   // The bare domain: a 21×21 code that fits the 25px header (the full
@@ -229,7 +173,7 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
 // 🏷️ The header, one short band (2026-12-03, @jeffrey). Top left, a badge:
 // the laklok.com corner label (still the tap back to the prompt) with the
 // snowflake and the bouncing "Laer Klokken" beside it on one plate. Then who
-// was here, on the same row, and the QR and ⚙ top right. Behind it all runs
+// was here, on the same row, and the QR top right. Behind it all runs
 // the newest $kidlisp code posted in the room, the same banner for everyone
 // in it; until one is posted, the tema's stripes scroll there.
 const LAK_HEADER_H = 25; // the QR (21 cells + its paper) and a pixel each side
@@ -359,8 +303,8 @@ function paintHeader($, h = LAK_HEADER_H) {
   if (L.laneRight - L.usersLeft > 8) plate($, L.usersLeft - 3, LAK_BADGE_TOP + 2, L.laneRight - L.usersLeft + 6, LAK_BADGE_H - 4, [...themed.bg, 200]);
 }
 
-// 📐 Where the corner chrome lands, right to left: QR, gear. `left` is the leftmost pixel anything in the corner occupies, so the
-// badge and people line keep clear of it. Shared by paintCorner and headerLayout.
+// 📐 Where the corner QR lands. `left` is its leftmost pixel, so the badge and
+// people line keep clear of it. Shared by paintCorner and headerLayout.
 function cornerLayout($) {
   if (!lakQRCells) return null;
   const { screen } = $;
@@ -369,51 +313,17 @@ function cornerLayout($) {
   return { qrX, qrY: Math.floor((LAK_HEADER_H - qrBoxSize) / 2), qrBoxSize, left: qrX };
 }
 
-// 📱 The top-right corner: the laklok.com QR, which is also the settings
-// toggle (2026-12-03, @jeffrey: it replaces the ☰). Open, it wears the
-// pane's yellow outline. Television has no settings, only the QR.
+// 📱 The top-right corner: the laklok.com QR.
 function paintCorner($) {
   const c = cornerLayout($);
-  if (!c) return;
-  paintQR($, lakQRCells, c.qrX, c.qrY);
-  if (lakTV) { gearBox = null; return; }
-  if (settingsOpen) $.ink(255, 240, 120).box(c.qrX - 1, c.qrY - 1, c.qrBoxSize + 2, c.qrBoxSize + 2, "outline");
-  gearBox = { x: c.qrX - 2, y: 0, w: c.qrBoxSize + 4, h: LAK_HEADER_H };
-}
-
-// ⚙️ The settings pane — tema / filter / sprog, drawn under the header by
-// the QR that opens it. Chips register their hit boxes into `settingsHits`.
-function paintSettings($) {
-  settingsHits = [];
-  if (!settingsOpen) return;
-  const { screen } = $;
-  const s = strings(lakLang);
-
-  const rows = [
-    {
-      label: s.filter,
-      chips: [
-        { text: s.all, selected: !lakLinksOnly, action: { type: "links", value: false } },
-        { text: s.links, selected: lakLinksOnly, action: { type: "links", value: true } },
-      ],
-    },
-    langRow(lakLang, s),
-  ];
-
-  settingsHits = paintTemaPane($, {
-    theme: LAK_THEMES[lakTheme],
-    rows,
-    right: screen.width - 3,
-    top: LAK_HEADER_H + 2,
-    title: s.settings,
-  });
+  if (c) paintQR($, lakQRCells, c.qrX, c.qrY);
 }
 
 function paint($) {
   const header = headerLayout($);
   // The widgets themselves are shared with `lairk` — see lakChatOptions.
   chat.paint($, lakChatOptions(lakTheme, {
-    otherChat: chatView(),
+    otherChat: client.system,
     // A newcomer named before confirming their address keeps the name only if
     // the letter is opened within the week (backend/signup-handle.mjs). Say so
     // here, quietly, for as long as it is true.
@@ -433,55 +343,18 @@ function paint($) {
     paintHeader: (api, tm) => paintHeader(api, tm),
   }));
 
-  // The QR top right (the settings toggle), over everything.
+  // The QR top right, over everything.
   paintCorner($);
-  paintSettings($);
 }
 
 function act($) {
-  const { event: e, jump, store, needsPaint, net } = $;
-
-  const hit = (box) =>
-    box && e.x >= box.x && e.x < box.x + box.w && e.y >= box.y && e.y < box.y + box.h;
-
-  // ⚙️ Gear toggles the pane; while open, the pane owns every pointer event
-  // so a tap on a chip never scrolls the chat underneath.
-  if (e.is("touch") && hit(gearBox)) {
-    settingsOpen = !settingsOpen;
-    if (settingsOpen) laklokAction($, "settings_opened");
-    needsPaint?.();
-    return;
-  }
+  const { event: e } = $;
 
   // Back from another tab or window: who was here is due now, not next minute.
   // (bios forwards window focus; a plain visibilitychange never reaches act.)
   if (e.is("focus")) recentAskedAt = 0;
 
-  if (settingsOpen && (e.is("touch") || e.is("draw") || e.is("lift"))) {
-    if (e.is("touch")) {
-      const chip = settingsHits.find((h) => hit(h));
-      if (chip) {
-        const { type, value } = chip.action;
-        if (type === "links") {
-          if (lakLinksOnly !== value) laklokAction($, "filter_changed");
-          lakLinksOnly = value;
-          store["laklok:links"] = value;
-          store.persist("laklok:links");
-          chat.refresh(client.system); // relayout the filtered feed
-        } else if (type === "lang") {
-          if (lakLang !== value) laklokAction($, "language_changed");
-          lakLang = value;
-          saveLang(store, value);
-        }
-      } else if (!hit(settingsHits.pane)) {
-        settingsOpen = false; // Tap outside closes.
-      }
-      needsPaint?.();
-    }
-    return;
-  }
-
-  chat.act($, chatView(), { allowDelete: true, onAction: name => laklokAction($, name) });
+  chat.act($, client.system, { allowDelete: true, onAction: name => laklokAction($, name) });
 }
 
 function sim($) {

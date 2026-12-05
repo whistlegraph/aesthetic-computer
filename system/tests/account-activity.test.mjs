@@ -120,23 +120,24 @@ test("Sotce action sequences stay in their tenant and private editors permit onl
 
 test("laklok feature events preserve rapid repeated uses, reject other pieces and carry no content", async () => {
   const signals = [];
-  laklokAction({ send: value => signals.push(value) }, "settings_opened");
+  laklokAction({ send: value => signals.push(value) }, "message_send_requested");
   laklokAction({ send: value => signals.push(value) }, "arbitrary-message-text");
-  assert.deepEqual(signals, [{ type: "account:action", content: { action: "laklok_settings_opened" } }]);
-  const body = { ...snapshot(), piece: "laklok", action: "laklok_settings_opened", featureVersion: 1 };
+  laklokAction({ send: value => signals.push(value) }, "settings_opened"); // retired: no longer sent
+  assert.deepEqual(signals, [{ type: "account:action", content: { action: "laklok_message_send_requested" } }]);
+  const body = { ...snapshot(), piece: "laklok", action: "laklok_message_send_requested", featureVersion: 1 };
   assert.equal(validateAccountActivity(body, "https://laklok.com").featureVersion, 1);
   assert.equal(validateAccountActivity({ ...body, piece: "notepat" }, "https://laklok.com"), null);
   assert.equal(validateAccountActivity({ ...body, featureVersion: undefined }, "https://laklok.com"), null);
   const f = browserFixture();
   f.user({ sub: "one" }); f.api.load("aesthetic.computer/disks/laklok"); f.api.ready(); await settle();
-  f.api.action("laklok_settings_opened"); f.api.action("laklok_settings_opened"); f.api.action("laklok_settings_opened"); await settle();
+  f.api.action("laklok_message_send_requested"); f.api.action("laklok_message_send_requested"); f.api.action("laklok_message_send_requested"); await settle();
   const rows = f.sent.map(row => JSON.parse(row.body));
-  assert.equal(rows.filter(row => row.action === "laklok_settings_opened").length, 3);
+  assert.equal(rows.filter(row => row.action === "laklok_message_send_requested").length, 3);
   assert.deepEqual(rows.map(row => row.sequence), [1, 2, 3, 4]);
   assert.ok(rows.every(row => row.featureVersion === 1));
   f.api.load("aesthetic.computer/disks/notepat"); f.api.ready(); await settle();
   const count = f.sent.length;
-  f.api.action("laklok_settings_opened"); await settle(); assert.equal(f.sent.length, count);
+  f.api.action("laklok_message_send_requested"); await settle(); assert.equal(f.sent.length, count);
   f.api.stop();
 });
 

@@ -1142,7 +1142,8 @@ async function boot(
 
       // 📻 Radio command words — type `bj`, `r8dio`, `radio`, or `radio off`
       // to start/stop the mini-player without reaching for the button.
-      const radioCmd = parseRadioCommand(text);
+      // A room can turn them off (`radioCommands: false`): laklok has no player.
+      const radioCmd = options?.radioCommands === false ? null : parseRadioCommand(text);
       if (radioCmd) {
         applyRadioCommand(radioCmd, message => {
           send(message);

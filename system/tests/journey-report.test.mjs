@@ -43,11 +43,12 @@ async function report(mode, args, data) {
 }
 const at = new Date(Date.now() - 1000);
 test("feature usage counts repeated actions, excludes uninstrumented history and limits zero-use claims to supported controls", async () => {
-  const base = { user: "auth0|one", tenant: "aesthetic", property: "laklok.com", at, piece: "laklok-vector", featureVersion: 1 };
+  const base = { user: "auth0|one", tenant: "aesthetic", property: "laklok.com", at, piece: "laklok", featureVersion: 1 };
   const data = { "account-activity": [
     { ...base, action: "piece_opened" },
     { ...base, action: "laklok_theme_changed" },
     { ...base, action: "laklok_theme_changed" },
+    { ...base, piece: "laklok-vector", action: "laklok_theme_changed" }, // the retired client is left out
     { ...base, action: "laklok_filter_changed", at: new Date(+at - 86400000) },
     { ...base, action: "laklok_visible_minute" },
     { ...base, action: "laklok_visible_minute" },
@@ -60,7 +61,8 @@ test("feature usage counts repeated actions, excludes uninstrumented history and
   assert.equal(account.account, "@listener");
   assert.equal(account.features.laklok_theme_changed, 2);
   assert.ok(account.notRecorded.includes("laklok_message_send_requested"));
-  assert.ok(!account.notRecorded.includes("laklok_radio_play_requested"), "vector has no radio control");
+  assert.ok(!account.notRecorded.includes("laklok_radio_play_requested"), "a retired control is not claimed as unused");
+  assert.equal(account.interfaces, undefined);
   assert.equal(account.daily.length, 2);
   assert.equal(account.daily.reduce((n, row) => n + row.uses, 0), 3, "presence minutes are not feature uses");
   assert.equal(account.visibleMinutes, 2);

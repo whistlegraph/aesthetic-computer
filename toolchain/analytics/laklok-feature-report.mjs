@@ -14,7 +14,7 @@ export async function laklokFeatureReport(db, { start, end, scoped, handle, limi
   const rows = await aggregate([
     { $match: query },
     { $group: { _id: "$user", first: { $min: "$at" }, last: { $max: "$at" },
-      pieces: { $addToSet: "$piece" }, opens: { $sum: { $cond: [{ $eq: ["$action", "piece_opened"] }, 1, 0] } },
+      opens: { $sum: { $cond: [{ $eq: ["$action", "piece_opened"] }, 1, 0] } },
       visibleMinutes: { $sum: { $cond: [{ $eq: ["$action", LAKLOK_PRESENCE] }, 1, 0] } } } },
     { $sort: { last: -1, _id: 1 } }, { $limit: limit + 1 },
   ]);
@@ -40,16 +40,15 @@ export async function laklokFeatureReport(db, { start, end, scoped, handle, limi
   ]);
   const names = new Map((await db.collection("@handles").find({ _id: { $in: users } }, { projection: { handle: 1 } }).toArray()).map(row => [String(row._id), row.handle]));
   return { product: "laklok", start, end, featureVersion: LAKLOK_FEATURE_VERSION,
-    note: "Recorded feature uses by authenticated account, not unique people. Only the instrumented rollout is included. Requests are not confirmed playback, message delivery or navigation. Zero means no recorded use of a supported feature during this window, not proof of non-use or exposure. Opt-outs, offline use and dropped events leave gaps. Daily buckets are UTC; absent days are unobserved. visibleMinutes counts whole minutes laklok sat open in a visible tab while signed in (recorded from the presence rollout onward); an open clock on a wall counts, so it is time present, not proof of attention. Top features cover all matching accounts; account detail is bounded.",
+    note: "Recorded feature uses by authenticated account, not unique people. Only the instrumented rollout is included. Requests are not confirmed playback, message delivery or navigation. Zero means no recorded use of a supported feature during this window, not proof of non-use or exposure. Opt-outs, offline use and dropped events leave gaps. Daily buckets are UTC; absent days are unobserved. visibleMinutes counts whole minutes laklok sat open in a visible tab while signed in (recorded from the presence rollout onward); an open clock on a wall counts, so it is time present, not proof of attention. Top features cover all matching accounts and include past uses of retired controls; account detail is bounded. The retired vector client is left out.",
     topFeatures: topFeatures.map(row => ({ action: row._id, count: row.count, accounts: row.accounts })),
     truncated: rows.length > limit,
     accounts: selected.map(row => {
-      const interfaces = [...new Set(row.pieces.map(piece => piece === "laklok-vector" ? "vector" : "raster"))];
-      const supported = LAKLOK_ACTIONS.filter(action => LAKLOK_FEATURES[action].some(mode => interfaces.includes(mode)));
+      const supported = LAKLOK_ACTIONS.filter(action => LAKLOK_FEATURES[action]); // retired controls only show past counts
       const features = Object.fromEntries(supported.map(action => [action, 0]));
       for (const item of counts) if (item._id.user === row._id) features[item._id.action] = item.count;
       return { account: names.get(row._id) ? `@${names.get(row._id)}` : `account-${createHash("sha256").update(row._id).digest("hex").slice(0, 12)}`,
-        first: row.first, last: row.last, interfaces, opens: row.opens, visibleMinutes: row.visibleMinutes, features,
+        first: row.first, last: row.last, opens: row.opens, visibleMinutes: row.visibleMinutes, features,
         notRecorded: supported.filter(action => !features[action]),
         daily: daily.filter(item => item._id.user === row._id).map(item => ({ day: item._id.day, opens: item.opens, uses: item.uses, visibleMinutes: item.visibleMinutes })),
       };

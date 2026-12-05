@@ -437,17 +437,19 @@ and `sotce-asks` collections are authoritative for saved operation totals.
 
 ### Laer Klokken feature use
 
-`/laer-klokken` aliases to `laklok`. Both that canvas piece and the standalone
-HTML sister (`laklok.com/html/`, recorded as `laklok-vector`) now send repeated
-authenticated feature events. `lib/laklok-activity.mjs` is the reviewed catalog
-and identifies which controls exist in each interface. It contains no message,
+`/laer-klokken` aliases to `laklok`, the room's one interface, which sends
+repeated authenticated feature events. The standalone HTML sister
+(`laklok.com/html/`, recorded as `laklok-vector`) was retired on 2026-12-03;
+its rows are left out of reports. `lib/laklok-activity.mjs` is the reviewed
+catalog: it marks which controls the room still has and which are retired
+(kept so past counts still read). On 2026-12-05 the settings pane, the
+media-links filter, the language chips and the typed radio words were removed
+after a week with no recorded use. It contains no message,
 recipient, link, chosen theme or language values. Boot restores and repeated
 clicks on the already-selected theme/filter do not count as changes.
 
 The canvas worker uses `account:action`; BIOS passes only the action name to
-the first-party account collector. The HTML client uses its existing Auth0
-session, rechecks token expiry when sending, and posts to the same endpoint.
-The server verifies identity and rejects Laklok events attributed to another
+the first-party account collector. The server verifies identity and rejects Laklok events attributed to another
 piece. These detailed counts require sign-in; anonymous visits keep their
 existing broad measurements. Opt-outs, private routes and automation guards
 still apply. Radio/send/edit/media/navigation events are named `*_requested`
