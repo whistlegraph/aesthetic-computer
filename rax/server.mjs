@@ -501,6 +501,7 @@ export function createRaxServer({
   let awaySwept = 0;
   function sweepAway() {
     const now = (awaySwept = Date.now());
+    for (const room of rooms.values()) room.expireIdleSeats(now);
     for (const [roomKey, room] of rooms) for (const key of [...room.parked.keys()]) {
       if (typeof key !== 'string') continue;
       const at = `${roomKey}\n${key}`;
@@ -2167,13 +2168,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       if (data?.type === 'take-body') {
-        if (!member.ready || watching || waiting || member.seat >= 0 || !member.handle) return;
+        if (!member.ready || watching || waiting || member.seat >= 0 || !(member.handle || (guests && member.seatExpired))) return;
+        member.seatExpired = false;
         const chose = member.drone;
         member.drone = false;
         const other = room.counterpart(member.handle, member, true);
         if (!other) {
           // (No screen has the body: one that had chosen to look on takes up the body standing idle here, or is seated afresh. A body left idle in another room is let go.)
-          if (chose) for (const [k, r] of rooms) if (r !== room && r.unpark(member.handle.toLowerCase())) r.assign();
+          if (chose && member.handle) for (const [k, r] of rooms) if (r !== room && r.unpark(member.handle.toLowerCase())) r.assign();
           if (chose) { connections.delete(member); connections.add(member); room.assign(member.handle); send(ws, room.match.snapshot()); }
           return;
         }
@@ -2663,9 +2665,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         void store.paintTile(key, data.i, data.j, data.c, fades).then(() => builders.broadcast(key));
       if (data?.type === 'restore' && member.seat >= 0 && typeof data.code === 'string' && /^[A-Za-z0-9]{2,16}$/.test(data.code))
         void builders.restore(ws, key, owner, member.seat, data.code, Builders.rid(data) || undefined, null, fades);
+      if (data?.type === 'seat-active' && member.seat >= 0) member.lastSeatInputAt = Date.now();
       if (data?.type === 'input' && member.seat >= 0) {
         if (passing && Array.isArray(data.commands) && data.commands.some((c) => c?.fwd || c?.right || c?.buttons)) passing = false;
-        room.match.input(member.seat, data.commands);
+        if (room.match.input(member.seat, data.commands)) member.lastSeatInputAt = Date.now();
       }
       if (data?.type === 'ping' && Number.isFinite(data.at))
         send(ws, { type: 'pong', at: data.at, tick:room.match.tick });
@@ -2913,6 +2916,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // would leave every player's commands waiting behind the world's clock.
     debt += Math.min(500, now - previous) * simulationRate;
     previous = now;
+    if (Date.now() - awaySwept >= 1000) sweepAway();
     while (debt >= 1000 / HZ) {
       debt -= 1000 / HZ;
       if (satellite) {
@@ -2926,7 +2930,6 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       horde?.step();
       tellBeyond();
-      if (Date.now() - awaySwept > 5000) sweepAway();
       if (Date.now() - flightAt > 2000) keepFlights();
       for (const [key, room] of rooms) {
         if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);

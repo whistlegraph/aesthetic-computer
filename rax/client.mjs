@@ -2401,7 +2401,7 @@ const agentSurface = createAgentSurface({
     };
   },
   act: {
-    look: (at) => { if (Number.isFinite(at.yaw)) yaw = at.yaw; if (Number.isFinite(at.pitch)) pitch = at.pitch; inputAt = performance.now(); },
+    look: (at) => { noteSeatControl(); if (Number.isFinite(at.yaw)) yaw = at.yaw; if (Number.isFinite(at.pitch)) pitch = at.pitch; inputAt = performance.now(); },
     press: (what) => { if (what === 'use') useQueued = true; else if (what === 'drop') dropQueued = true; else if (what === 'jump') queueJump(); },
     say: (text) => send({ type: 'say', text: text.slice(0, CHAT_MAX) }),
     elevator: (to) => send({ type: 'elevator', to }),
@@ -2686,12 +2686,16 @@ function connect(adopt = null) {
       setSimulationRate(data.rate, messageAt);
       if (!reducedMotion.matches) timeWarpAt = messageAt;
     }
+    if (data.type === 'seat-idle') {
+      chatLog = [...chatLog, { at: performance.now(), name:'rax', seat:-1, text:'Seat released after 3 idle minutes. Press P to return.' }].slice(-8);
+    }
     if (data.type === 'welcome' || data.type === 'role') {
       lastStamp = undefined;
       if (!appTold) { appTold = true; tellApp('boot:ready'); } // 🍎 in the room: the native app stops watching the load
       if (data.eye) {if (data.eye!==myEye) ownLostFans=0;myEye=data.eye;}
       const old = player;
       seat = data.seat;
+      seatControlPending = false;
       if (seat >= 0) {
         lastSeat = seat;
         crashed = null;
@@ -3641,6 +3645,15 @@ function pressKey(type, code, key) {
   document.dispatchEvent(e);
 }
 const typing = () => prompt.open || chat.open;
+// UI and look controls can be active even while the physics command is neutral.
+let seatControlPending = false, lastSeatReport = -Infinity;
+function noteSeatControl() {
+  if (seat >= 0 && sheetOpen) seatControlPending = true;
+}
+for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointermove', 'touchmove', 'wheel'])
+  window.addEventListener(type, e => {
+    if (e.isTrusted && (type !== 'pointermove' || e.movementX || e.movementY)) noteSeatControl();
+  }, { capture: true, passive: true });
 const sampleAudience = startRaxAudience(window, {
   open: () => sheetOpen && sheetShown && !typing(),
   socket: () => ws && !ws.left && ws.readyState <= WebSocket.OPEN ? ws : null,
@@ -5944,6 +5957,11 @@ function step(now, xr) {
     .filter((_, i) => i === 6 ? gamepad.lt > 0.06 : i === 7 ? gamepad.rt > 0.06 : controller.previous[i]);
   if (gamepad.fwd || gamepad.right) heldPadControls.push('LS');
   if (gamepad.lookX || gamepad.lookY) heldPadControls.push('RS');
+  if (heldPadControls.length || (xr && (xr.jump || xr.walkPinch || xr.fwd || xr.right || xr.rays.some(ray => ray.down)))) noteSeatControl();
+  if (seatControlPending && seat >= 0 && now - lastSeatReport >= 1000 && send({type:'seat-active'})) {
+    seatControlPending = false;
+    lastSeatReport = now;
+  }
   // 🔀 With the wrist up (LB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
   if (deckOut() && !xr) { const { fwd, right, lookX, lookY } = gamepad; Object.assign(gamepad, { fwd: -(lookY || 0), right: lookX || 0, lookX: right || 0, lookY: -(fwd || 0) }); }
   holdMeter = null; holdBusy = false;

@@ -6,6 +6,8 @@ import { MAX_PLAYERS } from './world.mjs';
 // held by the newest of them.
 export const microphoneAllowed = r => !!(r.ready && r.signedIn && r.micAccount && r.micAccount === r.accountId && r.handle?.toLowerCase() === 'jeffrey');
 
+const SEAT_IDLE_MS = 180000;
+
 export class Room {
   // `guests`: seat a session with no handle too. The server turns it off, so
   // only a handle holds a body and the rest look on.
@@ -52,7 +54,7 @@ export class Room {
   // 🧍 A seated screen lets go of its body, which stays where it stands.
   park(r) {
     if (r.seat < 0) return false;
-    this.parked.set(this.person(r), { seat: r.seat, about: this.public(r) });
+    this.parked.set(this.person(r), { seat: r.seat, about: this.public(r), lastInputAt: r.lastSeatInputAt });
     this.match.handover(r.seat);
     r.seat = -1;
     return true;
@@ -60,10 +62,10 @@ export class Room {
   // 🧍 A screen that looks on and has no body anywhere is given one, standing idle.
   stand(r) {
     const key = this.person(r);
-    if (r.seat >= 0 || this.parked.has(key)) return false;
+    if (r.seat >= 0 || r.seatExpired || this.parked.has(key)) return false;
     const seat = this.match.join();
     if (!(seat >= 0)) return false;
-    this.parked.set(key, { seat, about: this.public(r) });
+    this.parked.set(key, { seat, about: this.public(r), lastInputAt: Date.now() });
     return true;
   }
   // 🧍 Its person is gone from every screen: the body leaves.
@@ -74,6 +76,28 @@ export class Room {
     this.match.leave(kept.seat);
     return true;
   }
+  expireIdleSeats(now) {
+    const expired = new Set();
+    for (const r of this.sessions.values()) {
+      if (r.seat < 0 || now - r.lastSeatInputAt < SEAT_IDLE_MS) continue;
+      expired.add(this.person(r));
+      this.send(r.ws, { type: 'seat-idle' });
+    }
+    for (const [person, body] of this.parked) {
+      if (now - body.lastInputAt < SEAT_IDLE_MS) continue;
+      this.unpark(person);
+      expired.add(person);
+    }
+    if (!expired.size) return;
+    // Sibling spectator screens stay in flight until one explicitly asks for the body.
+    for (const r of this.connections) {
+      if (!expired.has(this.person(r)) || (r.room !== this && r.seat >= 0)) continue;
+      r.seatExpired = true;
+      r.drone = true;
+    }
+    this.assign();
+  }
+  // Set insertion order is connection order, even after a room crossing.
   assign(handle = null) {
     const winners = new Map();
     for (const r of this.connections)
@@ -87,7 +111,7 @@ export class Room {
   assignLocal(winners) {
     const latest = new Map();
     for (const r of this.sessions.values()) {
-      if (!r.ready || (r.handle ? winners.get(r.handle.toLowerCase()) !== r : !this.guests)) continue;
+      if (!r.ready || r.seatExpired || (r.handle ? winners.get(r.handle.toLowerCase()) !== r : !this.guests)) continue;
       latest.set(this.person(r), r);
     }
     for (const [key, r] of latest) {
@@ -114,7 +138,10 @@ export class Room {
     for (const { seat, about } of this.parked.values()) this.members[seat] = { ...about, seat, role: 'player', idle: true };
     for (const r of this.sessions.values()) {
       const previous = this.clients.get(r.ws);
-      if (previous!==r.seat) delete r.wristFace;
+      if (previous !== r.seat) {
+        delete r.wristFace;
+        if (r.seat >= 0) r.lastSeatInputAt = Date.now();
+      }
       this.clients.set(r.ws, r.seat);
       if (r.seat >= 0) this.members[r.seat] = this.public(r);
       if (r.welcomed && previous !== r.seat)

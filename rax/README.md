@@ -529,6 +529,9 @@ session, two-client presence and measured ping; it requires the operator's AC lo
 
 ## Spectators and controllers
 
+After 180 seconds without player input, the server releases the seat and the screen becomes a spectator. A parked body also expires after 180 seconds without player input, even while its drones are watching. Press P or use the controller’s take-body action to play again.
+
+
 One verified AC handle occupies at most one player slot in a room. A second
 connection for that handle becomes a spectator; room presence lists the handle
 once. Spectators receive the same scene and builds, but have no body, collision,

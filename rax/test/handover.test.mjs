@@ -53,3 +53,52 @@ test('a body handed to a second window walks for it at once', () => {
   assert.ok(moved > 3, `a second of walking moved the body ${moved.toFixed(2)} m`);
   assert.equal(room.match.seats[seat].ack, 60);
 });
+
+test('an idle player loses the seat at 180 seconds while their other drone stays connected', () => {
+  const messages = [];
+  const room = new Room((ws, message) => messages.push({ws, message}));
+  const drone = signIn(room, 'same');
+  const player = signIn(room, 'same');
+  const active = signIn(room, 'active');
+  player.welcomed = true;
+  const start = player.lastSeatInputAt;
+  active.lastSeatInputAt = start + 90000;
+  room.expireIdleSeats(start + 179999);
+  assert.ok(player.seat >= 0);
+  room.expireIdleSeats(start + 180000);
+  assert.equal(player.seat, -1);
+  assert.equal(drone.seat, -1);
+  assert.ok(active.seat >= 0);
+  assert.ok(room.sessions.has(drone.ws));
+  assert.ok(messages.some(e => e.ws === player.ws && e.message.type === 'seat-idle'));
+  assert.equal(room.stand(drone), false);
+  room.assign();
+  assert.equal(player.seat, -1);
+});
+
+test('an unattended parked body expires even while its drone keeps reporting a position', () => {
+  const room = new Room(() => {});
+  const drone = signIn(room, 'parked');
+  assert.ok(room.park(drone));
+  drone.drone = true;
+  room.assign();
+  const start = room.parked.get('parked').lastInputAt;
+  drone.look = {at:start + 180000};
+  room.expireIdleSeats(start + 180000);
+  assert.equal(room.parked.size, 0);
+  assert.equal(room.stand(drone), false);
+});
+
+test('standalone guest seats expire; neutral, rejected and duplicate commands do not count as input', () => {
+  const room = new Room(() => {});
+  const guest = room.add({});
+  const seat = guest.seat;
+  assert.ok(seat >= 0);
+  assert.equal(room.match.input(seat, [{...walk(1, 0), fwd:0}]), false);
+  assert.equal(room.match.input(seat, [walk(1, 20)]), false);
+  assert.equal(room.match.input(seat, [walk(2, 20)]), true);
+  room.expireIdleSeats(guest.lastSeatInputAt + 180000);
+  assert.equal(guest.seat,-1);
+  room.assign();
+  assert.equal(guest.seat,-1);
+});

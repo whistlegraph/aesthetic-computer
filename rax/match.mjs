@@ -1524,6 +1524,7 @@ export class Match {
   input(seat, commands) {
     const s = this.seats[seat];
     if (!s || !Array.isArray(commands) || commands.length > INPUT_BATCH) return;
+    let active = false;
     for (const raw of commands) {
       const c = command(raw);
       if (
@@ -1534,9 +1535,11 @@ export class Match {
         s.queue.some((q) => q.seq === c.seq)
       )
         continue;
+      if (c.fwd || c.right || c.buttons || c.fire || c.use || c.drop || c.punch || c.kick || c.bike) active = true;
       s.queue.push(c);
     }
     s.queue.sort((a, b) => a.seq - b.seq);
+    return active;
   }
 
   // 🚶 A body set down from another room lived `ticks` on the way, steered
