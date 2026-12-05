@@ -26,6 +26,23 @@ const TOWER_HALF = 11; // the tower's footprint and a drone's width of air round
 export const solidAt = (x, y, z, roof) =>
   (Math.abs(x) < 8.6 && z > 0.9 && z < 8.6 && y < 12.5) || (Math.abs(x) < 8.8 && Math.abs(z) < 8.8 && y > 11.5 && y < roof + 1);
 
+// Each spectator sees the same room clock and eye IDs. Even spacing is shared
+// without a leader, so one drone can leave or take the controls independently.
+export function homeDroneShot(eye, peers, seconds) {
+  const ids = [eye, ...peers.map(peer => peer.id)].sort();
+  const slot = ids.indexOf(eye);
+  const angle = seconds * 0.18 + 2 * Math.PI * slot / ids.length;
+  // The ring opens into a three-petal pattern, then rounds out again.
+  const petals = (1 - Math.cos(seconds * 0.12)) / 2;
+  const radius = 8 + 2 * petals * Math.cos(3 * angle);
+  const x = radius * Math.sin(angle), z = radius * Math.cos(angle);
+  const y = 6.5 + 1.2 * Math.sin(2 * angle + seconds * 0.08);
+  const next = peers.find(peer => peer.id === ids[(slot + 1) % ids.length]);
+  // Look across the ring to the next drone; a pilot leaving the tower cannot tow the group away.
+  const peer = next && Math.hypot(next.x, next.y - 6.5, next.z) < 17 ? next : null;
+  return { x, y, z, lx: peer?.x ?? 0, ly: peer?.y ?? 2, lz: peer?.z ?? 0 };
+}
+
 // A three-quarter view of the live group. A sphere around the group fits
 // even when the narrow side of the viewport changes on rotation.
 export function actionShot(snapshot, movingBalls, aspect) {

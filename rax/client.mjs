@@ -16,7 +16,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover } from './flyover.mjs';
+import { actionShot, flyover, homeDroneShot } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge } from './bike.mjs';
@@ -6539,7 +6539,8 @@ function step(now, xr) {
   let droneThrust = 0, manualFlight = false;
   if (seat < 0 && !crashed && connected && !joining()) {
     // 🛫 Nobody at the stick for a while, over the plaza: the drone takes itself on its tour (flyover.mjs). Any key, stick or look gives it back.
-    const moving = keys.size || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || gamepad.focusHeld || gamepad.lt > 0.06 || gamepad.rt > 0.06 || gamepad.hold || pad.fwd || pad.right || pad.dx || pad.dy;
+    const flown = !dock && !nearing && !warp && !orbiting ? agentSurface.drive(freecam, now, room) : null;
+    const moving = flown || keys.size || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || gamepad.focusHeld || gamepad.lt > 0.06 || gamepad.rt > 0.06 || gamepad.hold || pad.fwd || pad.right || pad.dx || pad.dy;
     if (moving) inputAt = now;
     // (A look given by hand, mouse or finger, shows as a turn the follow did not make.)
     if (moving || (followLook && (Math.abs(yaw - followLook.yaw) > 0.01 || Math.abs(pitch - followLook.pitch) > 0.01))) flownAt = now;
@@ -6547,12 +6548,26 @@ function step(now, xr) {
     following = !addressVisit && !!selfMember?.canTakeBody && !dock && !lockOn && !nearing && !query.has('film') && !held && !warp && now - flownAt > FOLLOW_AFTER_MS;
     // The room is told, so the drone is brought along when the body goes to another room (server.mjs `follow`).
     if (followSaid?.ws !== ws || followSaid.on !== following) { followSaid = { ws, on: following }; send({ type: 'follow', on: following }); }
-    const followed = following ? shownBody(ownBodySeat(), playback.tick ?? snapshot.tick, now).p : null;
+    const followSeat = following ? ownBodySeat() : -1;
+    const followed = followSeat >= 0 ? shownBody(followSeat, playback.tick ?? snapshot.tick, now).p : null;
     if (!followed?.alive) followFlight = null;
-    const idle = !addressVisit && sheetOpen && !dock && !lockOn && !nearing && !film && !held && !typing() && !radial.open && !following && !inHeadset && !warp && now - inputAt > IDLE_MS;
-    if (idle && selfMember && !selfMember.handle) {
+    const handsOff = !addressVisit && sheetOpen && !dock && !lockOn && !nearing && !film && !held && !typing() && !radial.open && !inHeadset && !warp;
+    const idle = handsOff && !following && now - inputAt > IDLE_MS;
+    const homeIdle = room === HOME_ROOM && myEye && handsOff && !deckOut() && !trainingMenu.open &&
+      !followed?.alive && !ownLostFans && now - inputAt > FOLLOW_AFTER_MS;
+    let formation = false;
+    if ((idle && selfMember && !selfMember.handle) || homeIdle) {
       const inPlay = balls.filter(b => simNow - b.at < 4000 && Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0) > 0.3);
-      spectatorShot = actionShot(snapshot, inPlay, canvas.width / Math.max(1, canvas.height));
+      const action = actionShot(snapshot, inPlay, canvas.width / Math.max(1, canvas.height));
+      if (homeIdle) {
+        const peers = [...drones.values()].filter(d => d.room === room && now - d.at < 2000);
+        spectatorShot = homeDroneShot(myEye, peers, worldClock / 1000);
+        formation = true;
+        // Keep the flight over the tower; when play starts, turn the cameras to it.
+        if (action && (snapshot.players.some(p => p?.alive) || snapshot.heads?.length || inPlay.length || snapshot.rockets?.length)) {
+          Object.assign(spectatorShot, {lx: action.lx, ly: action.ly, lz: action.lz});
+        }
+      } else spectatorShot = action;
     }
 
     const trainingEye=snapshot?.training?.eye===myEye && myEye && snapshot?.practiceDrone;
@@ -6615,14 +6630,20 @@ function step(now, xr) {
       freecam.vx = freecam.vy = freecam.vz = 0; // hold here until the peer’s new view is known
     } else if (spectatorShot) {
       touring = null;
-      const k = 1 - Math.exp(-Math.min(0.1, elapsed) * 3);
+      const dt = Math.min(0.1, elapsed), k = 1 - Math.exp(-dt * 3);
       const to = spectatorShot;
-      for (const axis of ['x', 'y', 'z']) freecam[axis] += (to[axis] - freecam[axis]) * k;
+      const gap = Math.hypot(to.x - freecam.x, to.y - freecam.y, to.z - freecam.z);
+      const travel = formation && gap > 0 ? Math.min(k, 12 * dt / gap) : k;
+      for (const axis of ['x', 'y', 'z']) {
+        const step = (to[axis] - freecam[axis]) * travel;
+        freecam[axis] += step;
+        freecam['v' + axis] = formation && dt > 0 ? step / dt : 0;
+      }
       const dx = to.lx - freecam.x, dz = to.lz - freecam.z;
       yaw += (((Math.atan2(dx, dz) * 180 / Math.PI - yaw) % 360 + 540) % 360 - 180) * k;
       pitch += (Math.atan2(to.ly - freecam.y, Math.hypot(dx, dz)) * 180 / Math.PI - pitch) * k;
       droneRoll *= 1 - k;
-      Object.assign(freecam, { yaw, pitch, vx: 0, vy: 0, vz: 0 });
+      Object.assign(freecam, { yaw, pitch });
     } else if (idle && room === 'lobby') {
       // The tour is worked out from what there is to see now (flyover.mjs), when the drone is let go and again at the end of each lap: what was built, or who came in, since is on the next one.
       if (!touring || now > touring.until) {
@@ -6652,8 +6673,6 @@ function step(now, xr) {
       // Level out any banking left by the automatic tour.
       droneRoll *= Math.exp(-Math.min(0.1, elapsed) * 1.2);
       // 🦾 Looking on, the words-and-calls surface flies the drone as it would walk a body (agent.mjs).
-      const flown = seat < 0 ? agentSurface.drive(freecam, now, room) : null;
-      if (flown) inputAt = now; // (not left to the idle tour)
       if (Number.isFinite(flown?.yaw)) yaw = flown.yaw;
       if (!typing() && !radial.open && !panels.hot && !screenHasControls && !xr && !down) {
         const pressure = clamp(((gamepad.rt || 0) - 0.025) / 0.975, 0, 1); // (no pad, no trigger: 0, not NaN — a NaN here put every padless drone nowhere, 2026-11-30)

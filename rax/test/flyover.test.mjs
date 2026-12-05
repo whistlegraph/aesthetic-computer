@@ -1,7 +1,7 @@
 // 🛫 The idle flyover: a path with no corners that comes round.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover } from '../flyover.mjs';
+import { actionShot, flyover, homeDroneShot } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -42,5 +42,28 @@ test('the spectator fits the living group on a wide or narrow screen', () => {
       assert.ok(Math.abs(0.8 * dy + 0.6 * dz) < depth * tanY * 0.8);
     }
     assert.ok(Math.abs(shot.lx) < 3, 'the fallen player cannot pull the frame away');
+  }
+});
+
+test('idle eyes share a spaced flight pattern over origin and look toward one another', () => {
+  const eyes = ['tuyo', 'hizu', 'xoke'];
+  const peer = id => ({id, x:3, y:7, z:4});
+  for (let t=0; t<120; t+=0.5) {
+    const spots = eyes.map(id=>{
+      const peers = eyes.filter(other=>other!==id).map(peer);
+      const shot = homeDroneShot(id, peers, t);
+      assert.deepEqual(shot, homeDroneShot(id, peers.reverse(), t));
+      assert.deepEqual([shot.lx, shot.ly, shot.lz], [3,7,4]);
+      assert.ok(Math.hypot(shot.x,shot.z)<=10.001 && shot.y>5);
+      return shot;
+    });
+    for (let i=0; i<spots.length; i++) {
+      const a=spots[i], b=spots[(i+1)%spots.length];
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>9);
+    }
+  }
+  for (const peers of [[], [{id:'xoke',x:120,y:8,z:60}]]) {
+    const shot=homeDroneShot('tuyo',peers,10);
+    assert.deepEqual([shot.lx,shot.ly,shot.lz],[0,2,0]);
   }
 });
