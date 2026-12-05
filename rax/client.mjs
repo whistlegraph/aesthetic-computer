@@ -49,6 +49,7 @@ import { REEL_FPS } from './reel-format.mjs';
 import { deathCuts, prepareDeathTape, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { profile } from './profiler.mjs';
+import { showCamera, showPhase, cutAt, mayLeave, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
@@ -2566,7 +2567,7 @@ function tendWarm() {
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false) {
   sfx.quiet();
-  replayLog = []; pendingDeaths.clear(); replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
+  replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
   history = [];
   hop = null;
   pending = [];
@@ -3228,7 +3229,7 @@ function connect(adopt = null) {
     prediction = null;
     resetPrediction = false;
     pending = [];
-    replayLog = []; pendingDeaths.clear(); replay = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
+    replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
     history = [];
     presentation.reset(null);
     playback.reset();
@@ -3917,6 +3918,7 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
+  if (deathShow?.leave) { endDeathShow(true); return; } // 🪽
   if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
   sightClick = false;
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return; // Activate on click for both mouse and touch.
@@ -5214,6 +5216,22 @@ async function watchGame() {
   } catch (e) { console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
 let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
+// 🪽 This body's death, seen from heaven and then again (death-show.mjs): { at, spot, from, cuts, lap, leave }, while it is down.
+let deathShow = null;
+function endDeathShow(stand) {
+  if (!deathShow) return;
+  if (stand) send({ type: 'rise' });
+  deathShow = null;
+  if (replay?.show) replay = null;
+}
+function deathTick(now) {
+  if (!deathShow) return;
+  if (seat < 0 || (player?.alive && now - deathShow.at > 1500)) { endDeathShow(false); return; } // (stood up all the same: the most was reached, or the room moved it)
+  deathShow.cuts = !!(replay?.cuts || replay?.initialCuts)?.length;
+  deathShow.leave = mayLeave(deathShow, now, deathShow.lap ?? 0);
+  if (deathShow.leave && (gamepad.jump || gamepad.use || jumpQueued)) { jumpQueued = false; endDeathShow(true); }
+  if (deathShow) gamepad = { ...gamepad, select: false, jump: false, hold: false, use: false };
+}
 function openDeathWrist(event,data) {
   wristOut = false; wristEntry = null;
   replay = { at: performance.now(), tick: event.tick, impact: data.players[seat], life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.filter(frame => frame.players[seat]?.life === data.players[seat]?.life), full: false };
@@ -5221,6 +5239,12 @@ function openDeathWrist(event,data) {
   replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
   wristTab = 'replay';
   pendingDeaths.add(replay);
+  const fell = data.players[seat];
+  if (!wristXr && fell && !query.has('nodeathshow')) {
+    replay.show = true;
+    deathShow = { at: performance.now(), spot: { x: fell.x, y: fell.y - 1.6, z: fell.z }, from: { x: fell.x, y: fell.y, z: fell.z, yaw: fell.yaw ?? yaw, pitch: fell.pitch ?? pitch }, lap: 0, leave: false };
+    send({ type: 'linger' });
+  }
 }
 function replayTick(now) {
   replayPass = null;
@@ -5236,6 +5260,14 @@ function replayTick(now) {
   // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
   if (deckOut() && seat >= 0 && now - deckSaid > 900) { deckSaid = now; send({ type: 'deck' }); }
   if (!replay?.held || seat < 0) return null;
+  if (replay.show) {
+    if (!deathShow || showPhase(deathShow, now) !== 'watch') return null;
+    const c = cutAt(replay.cuts || replay.initialCuts, HZ, (now - deathShow.at - SHOW.rise - SHOW.fall) / 1000);
+    if (!c) return null;
+    deathShow.lap = c.lap;
+    replayPass = c;
+    return c.tick;
+  }
   if (!replay.whole) {
     const cuts = replay.cuts || replay.initialCuts;
     if (!cuts?.length) return null;
@@ -5575,6 +5607,7 @@ const AGENT = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit
 // 🎞️ The last few seconds of frames, summed (stalls.mjs frames): for measuring from outside, as a test or an agent does. Reading it costs only the call.
 window.raxFrames = (n, slow) => stalls.frames(n, slow);
 // ⏱️ Where a few seconds of the main thread went (profiler.mjs): the browser's own sampler where it has one (Chrome on a `?profile` page), else every rax class method timed. For an agent or a test: test/profile-app.mjs.
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.raxDie = () => send({ type: 'debug-die' }); window.raxDeathShow = () => ({ show: deathShow, replay: !!replay, flagged: !!replay?.show }); } // 🪽 (local only, and the server must allow it)
 window.raxProfile = (options = {}) => profile({ ...(typeof options === 'number' ? { ms: options } : options), sections: globalThis.raxSections, frames: window.raxFrames });
 const corrections = { count: 0, sum: 0, max: 0 };
 function applyPrediction() {
@@ -5929,7 +5962,8 @@ function step(now, xr) {
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
     else if (now - wristEntry.at >= HOLD_MS.wrist) finishWristHold(now);
   }
-  const wristInput = deckOut() && !xr && !radial.open && !typing();
+  deathTick(now);
+  const wristInput = !deathShow && deckOut() && !xr && !radial.open && !typing();
   if (wristInput) {
     if (gamepad.jump) wristHintUntil = now + 1250;
     if (watchingDeath()) {
@@ -6964,7 +6998,8 @@ function step(now, xr) {
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
   wristXr = !!xr;
   const again = replayTick(now);
-  const plan = tapePlan(again, !!replay?.held, wristOut), worn = plan.worn, shown = null;
+  const plan = deathShow ? { replaying: true, worn: false, deckIn: false } : tapePlan(again, !!replay?.held, wristOut), worn = plan.worn;
+  const shown = deathShow && again !== null ? again : null; // 🪽 (watching the death: everyone as they were)
   const playingTape = worn && seat >= 0 ? wornTape(again) : null;
   if (raxDebug) {
     const p = playingTape?.live ? playingTape.live.players[seat] : replay && again !== null ? replayBody(seat, again) : null;
@@ -7124,8 +7159,10 @@ function step(now, xr) {
   const matTick=matClock.tick(now);
   const matPhase=contact?.origin != null && matTick!=null ? Math.max(1,matTick-contact.origin+1) : null;
   matSoundPhase=soundMat(matSoundPhase, contact, seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampolineBeat : null, sfx);
+  const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   view.render({
     fullscreenInsets, matPhase,
+    reveal: deathView?.reveal || null, deathLeave: !!deathShow?.leave,
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,
@@ -7198,7 +7235,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: xr ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
+    camera: deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,

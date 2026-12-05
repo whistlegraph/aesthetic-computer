@@ -72,6 +72,8 @@ export function hitZone(p, at) {
   return 'torso';
 }
 
+const LINGER_MOST = 30 * HZ; // (ticks: the most a death is watched before the body stands anyway)
+
 export class Match {
   constructor() {
     this.tick = 0;
@@ -1484,7 +1486,8 @@ export class Match {
       if (s.queue.length) s.budget = Math.min(INPUT_GRACE + 1, s.budget + 0.05);
       while (s.queue.length > INPUT_SLACK) s.ack = s.queue.shift().seq;
       let p = s.player;
-      if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt) {
+      if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt && !(s.lingerUntil > this.tick)) {
+        s.lingerUntil = 0;
         if (p.gibbed && this.roofBound && !p.roofAsked && !p.cloudFall && !s.combatRespawn) {
           // Up to the roof (the server moves the seat after this tick); if it
           // cannot, the body comes back here a second later all the same.
@@ -1956,6 +1959,13 @@ export class Match {
     p.vx = p.vy = p.vz = 0;
     p.respawnAt = Math.max(p.respawnAt, this.tick + HZ * 4);
     this.emit('gib', {seat:p.seat, attacker:-1, kind:'landing', ...p.landingDeath});
+  }
+
+  // 🪽 A body that is down stays down while its page shows the death from heaven (death-show.mjs), until it asks to stand (`on` false) or LINGER_MOST has gone by.
+  linger(seat, on) {
+    const s = this.seats[seat];
+    if (!s?.player || (on && s.player.alive)) return;
+    s.lingerUntil = on ? this.tick + LINGER_MOST : 0;
   }
 
   damage(seat, amount, attacker, landing = false) {

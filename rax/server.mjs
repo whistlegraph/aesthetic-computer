@@ -149,6 +149,7 @@ const assets = new Map([
     'stalls',
     'profiler',
     'resident',
+    'death-show',
     'radio-field',
     'smoke', // 🌫️ a puff as hot air in the wind, and how much shows through it
     'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
@@ -2231,6 +2232,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         for (const other of room.clients.keys()) if (other!==ws && other.bufferedAmount<32768) sendText(other,word);
         return;
       }
+      if (data?.type === 'debug-die' && process.env.RAX_DEBUG_DIE === '1' && member.seat >= 0) { room.match.damage(member.seat, 1000, -1); return; } // (a test's own death: only where the server is started with RAX_DEBUG_DIE=1)
+      if ((data?.type === 'linger' || data?.type === 'rise') && member.seat >= 0) { room.match.linger(member.seat, data.type === 'linger'); return; } // 🪽 (death-show.mjs)
       if (data?.type === 'deck' && member.seat >= 0) {
         const at = Date.now();
         if (at - (member.deckAt || 0) < 400) return;

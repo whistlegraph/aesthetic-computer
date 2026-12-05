@@ -3156,7 +3156,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return out;
   };
   let bodyFlip = null;
+  // 🪽 While a death is seen from heaven the world comes in round the fallen body (death-show.mjs):
+  // by 24 m chunks, a chunk drawn once the ring reaches its middle, dropping the last 40 m into place.
+  let revealing = null;
+  const REVEAL_CHUNK = 24, REVEAL_DROP = 40, REVEAL_EDGE = 60;
   const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
+    if (revealing) {
+      const cx = (Math.floor(x / REVEAL_CHUNK) + 0.5) * REVEAL_CHUNK, cz = (Math.floor(z / REVEAL_CHUNK) + 0.5) * REVEAL_CHUNK;
+      const past = revealing.r - Math.hypot(cx - revealing.x, cz - revealing.z);
+      if (past <= 0) return;
+      if (past < REVEAL_EDGE) { const k = 1 - past / REVEAL_EDGE; y += REVEAL_DROP * k * k; }
+    }
     if (bodyFlip) [x, y, z, yaw, pitch, scale, roll] = bodyFlip(x, y, z, yaw, pitch, scale, roll);
     if (filmActors && filmCopies.has(made)) {
       recorded = filmCopies.get(made);
@@ -3526,6 +3536,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     gauge = null, // 🚁 { mph, rpm, feet }: the drone's flight instruments
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
+    reveal = null, deathLeave = false, // 🪽 (death-show.mjs: how far round the fallen body the world is in yet; whether it may stand again)
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
     replayHeld = false, replayWhole = false, decks = [], wristFrames = null, shareWrist = null, wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
     replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
@@ -3600,6 +3611,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     bare = false, // Behind the prompt's curtain: no panel, hint or legend.
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
+    revealing = reveal;
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
@@ -7528,6 +7540,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 🤸 (The trampoline's "hold A" timing bar is gone: the bounce lifts by where you land, nothing held, so there is nothing to time.)
+    // 🪽 The death has been seen through: what stands the body up again (death-show.mjs).
+    if (deathLeave && !xr && !bare) {
+      const u = hud.unit, key = input === 'pad' ? 'A' : input === 'touch' ? 'tap' : 'space', word = 'rise';
+      const w = (smallWidth(key) + smallWidth(word) + 9) * u, h = 13 * u, blink = Math.floor(now / 600) % 2;
+      const at = { x: Math.round((W - w) / 2), y: Math.round(H * .78) };
+      projector.overlay(model(({ rect, small }) => {
+        const box = (x, y, bw, bh, color, depth) => rect(W / 2 - at.x - x - bw, H / 2 - at.y - y - bh, depth, bw, bh, color);
+        const text = (t, x, y, color) => small(t, at.x + x - W / 2, H / 2 - at.y - y, 0.000001, u, color);
+        box(0, 0, w, h, 0x18252d, 0.000004);
+        box(2 * u, 2 * u, (smallWidth(key) + 2) * u, h - 4 * u, blink ? 0x74dfac : 0x3f8f68, 0.000003);
+        text(key, 3 * u + (smallWidth(key) * u) / 2, 3 * u, 0x0b1418);
+        text(word, (smallWidth(key) + 6) * u + (smallWidth(word) * u) / 2, 3 * u, 0xf3f1df);
+      }), W, H);
+    }
     cornerRect = null;
     let cornerRows = 0;
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
