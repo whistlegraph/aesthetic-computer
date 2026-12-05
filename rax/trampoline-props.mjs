@@ -144,7 +144,8 @@ let towerMesh, towerKey;
 export function towerTrampolineMat(state = []) {
   const {half:radius, height:rimY} = TOWER_TRAMPOLINE;
   const packed = state.heights ? state.snapshot() : state;
-  const key = packed.filter((_,i) => !(i % 2)).join(',');
+  // 🏷️ (The key is the cloth's shape to the nearest 2 mm: a mat at rest is the same mesh frame after frame, so it is kept on the card (resident.mjs) instead of made again for a sub-millimetre stir.)
+  const key = packed.filter((_,i) => !(i % 2)).map((h) => Math.round(h * 500)).join(',');
   if (towerMesh && key === towerKey) return towerMesh;
   const sectors = 48, rings = 9, nodes = [];
   for (let ring = 0; ring <= rings; ring++) {
