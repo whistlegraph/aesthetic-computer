@@ -20,6 +20,7 @@ export function command(raw) {
     buttons,
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
     fire: raw.fire === true,
+    ...(Number.isInteger(raw.punch) && raw.punch >= 1 && raw.punch <= 3 ? { punch: raw.punch } : {}),
     use: raw.use === true,
     ...(raw.use === true && raw.repeatUse === true ? { repeatUse: true } : {}),
     ...(raw.use === true && raw.sight && ['x', 'y', 'z'].every(k => Number.isFinite(raw.sight[k]) && Math.abs(raw.sight[k]) < 1e7)

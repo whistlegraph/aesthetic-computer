@@ -35,7 +35,7 @@ test('the solid tower blocks the former south entrance and has no hangar stairs 
     'the player reaches the south facade and stops outside it');
 });
 
-test('the sealed origin refuses bay building to former builders and visitors and parks no bikes', () => {
+test('the sealed origin refuses bay building to former builders and visitors and parks only the practice monowheels', () => {
   const out = run(`
     const { once } = await import('node:events');
     const { mkdtemp, rm } = await import('node:fs/promises');
@@ -75,7 +75,7 @@ test('the sealed origin refuses bay building to former builders and visitors and
     process.exit(0);`);
   for (const reason of [out.builderInLab, out.builderOnRoof, out.visitorInLab])
     assert.match(reason || '', /building is off in the origin/);
-  assert.deepEqual(out.bikes, []);
+  assert.deepEqual(out.bikes, ['monowheel-1', 'monowheel-2']);
 });
 
 test('persisted bay builds survive reload but stay out of the active origin', async (t) => {

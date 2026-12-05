@@ -1,3 +1,5 @@
+import { bowlHeight } from './skate-bowl.mjs';
+import { WHEEL_BAYS, isMonowheel } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
   HZ,
@@ -384,6 +386,7 @@ export class Match {
   setStageScheme(mode) {
     this.stageScheme = mode;
     this.waves = mode === 'flying-heads';
+    if (this.waves) this.bikes = this.bikes.filter(b => !isMonowheel(b));
     this.waveChangedAt = this.tick;
     for (const s of this.seats.filter(Boolean)) {
       const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
@@ -392,7 +395,7 @@ export class Match {
       delete s.drawNade;
       delete s.grab;
       if (this.waves && s.player.alive) {
-        if (s.player.bike) { s.player.bike = false; clearBikeTricks(s.player); }
+        if (s.player.bike) { s.player.bike = false; delete s.player.monowheel; clearBikeTricks(s.player); }
         Object.assign(s.player, this.waveSpawn(s.player.seat));
       }
     }
@@ -410,7 +413,7 @@ export class Match {
   useItem(s, c) {
     const p = s.player,
       it = this.held(p.seat);
-    if (!p.alive) return;
+    if (!p.alive || (c.punch && it && !c.drop)) return;
     if (this.stageScheme === 'practice' && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const f = direction(p.yaw, p.pitch);
       if (reachesSchemeSwitch(p, f)) {
@@ -432,6 +435,13 @@ export class Match {
     }
     if (!it) {
       if (this.balloons && c.use && !c.drop && !c.repeatUse) this.reachForItem(s, true);
+      if (c.punch && !s.grab && !p.bike && !p.monowheel && !p.balloon && !c.repeatUse) {
+        for (const [bit, key] of [[1, 'punchL'], [2, 'punchR']]) {
+          if (!(c.punch & bit) || this.tick - (p[key] ?? -Infinity) < Math.ceil(HZ * .36)) continue;
+          p[key] = this.tick;
+          this.emit('punch', { seat: p.seat, hand: bit === 1 ? 'left' : 'right', at: {x:p.x, y:p.y, z:p.z} });
+        }
+      }
       return;
     }
     if (!c.use) return;
@@ -727,6 +737,29 @@ export class Match {
     if (it.twin) this.deal(it, 3 * HZ);
   }
 
+  stepPunches(s) {
+    const p = s.player;
+    for (const key of ['punchL', 'punchR']) {
+      if (p[key] == null) continue;
+      const age = this.tick - p[key];
+      if (!p.alive || s.grab || this.held(p.seat) || p.bike || p.monowheel || p.balloon || age >= Math.ceil(HZ * .36)) {
+        delete p[key];
+        continue;
+      }
+      if (age !== Math.round(HZ * .1)) continue;
+      const f = direction(p.yaw, p.pitch), from = {x:p.x, y:p.y - .16, z:p.z};
+      const contact = this.projectileContact(from, f, 1.12, this.tick / HZ, p.seat);
+      if (contact.surface || this.walls.some(box => !box.slab && rayBox(from, f, box, contact.at) < contact.at)) continue;
+      const at = { x:from.x + f.x * contact.at, y:from.y + f.y * contact.at, z:from.z + f.z * contact.at };
+      if (contact.balloon) this.popBalloon(contact.balloon, p.seat);
+      else if (contact.zombie) this.hitCreature(contact.zombie, {...at, owner:p.seat}, f);
+      else if (contact.target) this.strike(contact.target, p.seat, 12, at);
+      else if (contact.body) this.hit(contact.body, p.seat, 12, f, 2.4, 'punch');
+      else continue;
+      this.emit('punchHit', {seat:p.seat, at});
+    }
+  }
+
   // A press chooses by the eye ray; walking into a slot chooses by distance.
   // The gun stays on its support until the reaching hand has arrived.
   reachForItem(s, aimed) {
@@ -874,7 +907,7 @@ export class Match {
           if (sp < 0.01) break;
           const dir = { x: it.vx / sp, y: it.vy / sp, z: it.vz / sp },
             travel = (sp * DT) / steps;
-          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, null, tableNade(it) || it.stageSlot != null ? this.walls.filter(b => !b.slab && !b.water) : []);
+          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round ? this.slab : null, tableNade(it) || it.stageSlot != null ? this.walls.filter(b => !b.slab && !b.water) : []);
           if (hit) {
             Object.assign(it, along(it, dir, Math.max(0, hit.t - 0.02)));
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
@@ -884,7 +917,8 @@ export class Match {
           } else Object.assign(it, along(it, dir, travel));
         }
       }
-      const restY = it.x === it.home.x && it.z === it.home.z ? it.shelf || 0 : 0;
+      const terrain = this.slab?.round ? bowlHeight(it.x, it.z, this.slab.round) : 0;
+      const restY = it.x === it.home.x && it.z === it.home.z ? Math.max(terrain, it.shelf || 0) : terrain;
       if (it.y <= restY) {
         it.y = restY;
         if (it.vy < -2.5) {
@@ -1085,6 +1119,14 @@ export class Match {
 
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
   parkBikes() {
+    if (this.stageScheme === 'practice') {
+      for (const [n, at] of WHEEL_BAYS.entries()) {
+        const id = 'monowheel-' + (n + 1);
+        if (this.bikes.some(b => b.id === id)) continue;
+        const home = {...at, y:CFG.eyeHeight};
+        this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999});
+      }
+    }
     if (this.walls.some((b) => b.lab)) this.parkLabBikes();
     if (this.arena || !rideable(this.walls, false)) return;
     if (PLAIN_ROOF && this.walls.some((b) => b.slab)) return; // (a plain roof has no bikes: @jeffrey, 2026-11-28, with their tower gone)
@@ -1120,10 +1162,12 @@ export class Match {
       if (p?.bike && p.alive) { b.x = p.x; b.y = p.y; b.z = p.z; b.yaw = bikeYaw(p); b.vy = 0; continue; }
       if (b.rider >= 0) { b.rider = -1; b.lidAt = this.tick; }
       if (b.backAt) { if (this.tick >= b.backAt) { Object.assign(b, b.home || {}, { vy: 0, backAt: 0 }); } continue; }
-      const feet = b.y - CFG.eyeHeight - BIKE.seat - BIKE.hover;
+      const parkedHeight = CFG.eyeHeight + (isMonowheel(b) ? 0 : BIKE.seat + BIKE.hover);
+      const feet = b.y - parkedHeight;
       let floor = slab && !(onSlab(slab, b.x, b.z) && feet > -0.5) ? FALL_Y - CFG.eyeHeight : 0;
+      if (isMonowheel(b) && slab?.round && onSlab(slab, b.x, b.z) && feet >= -.5) floor = bowlHeight(b.x,b.z,slab.round);
       for (const w of [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)]) if (!w.ceiling && !w.slab && b.x >= w.xMin && b.x <= w.xMax && b.z >= w.zMin && b.z <= w.zMax && w.yMax <= feet + 0.3) floor = Math.max(floor, w.yMax);
-      const rest = floor + BIKE.hover + BIKE.seat + CFG.eyeHeight;
+      const rest = floor + parkedHeight;
       if (b.y > rest + 0.001) { b.vy -= CFG.gravity * DT; b.y = Math.max(rest, b.y + b.vy * DT); if (b.y === rest) b.vy = 0; }
       else b.vy = 0;
       if (b.y < FALL_Y + 6 && b.home) b.backAt = this.tick + HZ * 4; // (at the street: back where it was parked, in a while)
@@ -1326,7 +1370,7 @@ export class Match {
           const held = this.held(p.seat);
           if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};
         } else if (c && !c.use) s.drawNade = null;
-        if (c && (c.use || c.drop)) this.useItem(s, c);
+        if (c && (c.use || c.drop || c.punch)) this.useItem(s, c);
         if (c) {
           const drawing = !!c.chalk && this.held(p.seat)?.kind !== 'shoot';
           if (drawing) this.addChalk(p.seat, c.chalk);
@@ -1347,6 +1391,7 @@ export class Match {
     for (const s of shots) this.shoot(s);
     if (this.phase === 'playing' || this.phase === 'waiting') {
       if (this.waves) this.aimHeads(); // (🔫 the heads stood among the zombies before what flies is moved: a thrown gun or a rocket met none, the room's zombies being the horde's walkers until here; 2026-12-03, @jeffrey: "does throwing guns actually hurt enemies")
+      for (const s of this.seats) if (s?.player.punchL != null || s?.player.punchR != null) this.stepPunches(s);
       this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
       this.stepRockets();
       this.stepItems();

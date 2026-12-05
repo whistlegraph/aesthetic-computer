@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT, neutralPad } from '../controller.mjs';
+import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT } from '../controller.mjs';
 
 const here = (name) => new URL(`../${name}`, import.meta.url);
 const decree = readFileSync(here('INPUT.md'), 'utf8');
@@ -31,7 +31,7 @@ test('the decree\'s pad table is the controller\'s: every index, and what each b
     else if (edge === 'release') { set(i); assert.ok(!sample()[field], `${name} does nothing going down`); set(i, 0); assert.ok(sample()[field], `${name} sets ${field} as it is let go`); }
     else if (edge === 'analog') { set(i, 0.4); assert.equal(sample()[field], 0.4, `${name} is its pressure`); }
     else if (edge === 'none') {
-      set(i); const got = sample(), idle = neutralPad();
+      const idle = sample(); set(i); const got = sample();
       for (const k of Object.keys(idle)) assert.equal(JSON.stringify(got[k]), JSON.stringify(idle[k]), `${name} alone sets nothing (${k})`);
     } else assert.fail(`${name}: the decree's edge "${edge}" is not one this test knows`);
   }

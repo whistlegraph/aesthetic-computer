@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { STAGE } from '../world.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-wrist-'));
 const app = createRaxServer({ stateDir, guests: true, listHandles: async () => [] });
@@ -53,21 +54,24 @@ try {
       await page.waitForTimeout(300);
       await shows('radio');
     }
+    const standing = await page.evaluate(()=>raxDebug().player);
     await page.keyboard.down('w');
-    await shows('radar');
-    if (flags) {
-      const ticks = await page.evaluate(async () => {
-        const times = new Set(), start = performance.now();
-        while (performance.now() - start < 240) {
-          times.add(document.querySelector('#game').raxStats.wornWrist?.updated);
-          await new Promise(requestAnimationFrame);
-        }
-        return [...times].filter(Number.isFinite);
-      });
-      assert(ticks.length >= 2 && ticks.every((t, i) => i === 0 || t - ticks[i - 1] >= 1000 / 15 - .01));
-    }
-    await page.keyboard.up('w');
+    await page.waitForFunction(p=>Math.hypot(raxDebug().player.x-p.x,raxDebug().player.z-p.z)>.45,standing);
     await shows('radio');
+    await page.keyboard.up('w');
+    const match=app.rooms.get(STAGE).match;
+    match.setStageScheme('flying-heads');
+    match.openingWaveAt=match.tick+3600;
+    const seat=await page.evaluate(()=>raxDebug().seat), body=match.seats[seat].player;
+    match.heads.push({...match.skyArrival(),x:body.x,y:body.y+1,z:body.z+8});
+    await page.waitForFunction(()=>{
+      const watch=document.querySelector('#game').raxStats?.wornWrist;
+      return watch?.face==='radio' && watch.warnings!==0;
+    });
+    if(process.env.RAX_WRIST_WARNING_CAPTURE && !flags) await page.screenshot({path:process.env.RAX_WRIST_WARNING_CAPTURE});
+    match.heads=[];match.zombies=match.zombies.filter(z=>!z.head);
+    await page.waitForFunction(()=>document.querySelector('#game').raxStats?.wornWrist?.warnings===0);
+    match.resetWaves();
     await page.keyboard.press('$');
     await page.waitForFunction(() => window.raxDebug?.().wristTab === 'history' && raxDebug().wristOpen);
     await page.keyboard.press('Escape');
@@ -80,7 +84,7 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log('First-person wrist stayed in frame looking up and down, switched to movement radar, then retained its chosen tab on desktop and FF1.');
+  console.log('First-person wrist stayed in frame looking up and down, kept its home face while moving, showed and cleared directional enemy warnings, then retained its chosen tab on desktop and FF1.');
 } finally {
   await browser?.close(); await app.close();
   await rm(stateDir, { recursive: true, force: true });

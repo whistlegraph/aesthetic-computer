@@ -1,3 +1,5 @@
+import { bowlHeight, bowlRay } from './skate-bowl.mjs';
+import { isMonowheel, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
@@ -363,7 +365,9 @@ export const LEDGE_REACH = 1.5, LEDGE_NEAR = 0.85;
 // The body follows the facade around the overhanging lip during the last arm's
 // length of a climb. A round tower has a radial normal, a square one a face normal.
 function climbFacade(slab, player, next, cmd, feet) {
-  if (feet >= 0 || player.y <= FALL_Y) return;
+  const lip = slab.round ? bowlHeight(slab.round, 0, slab.round) : 0;
+  if (feet >= lip || player.y <= FALL_Y) return;
+  if (slab.round && feet >= 0 && onSlab(slab, player.x, player.z)) return;
   const radius = slab.xMax - slab.shaftInset * clamp(-feet / LEDGE_REACH, 0, 1);
   const distance = slab.round ? Math.hypot(next.x, next.z) : Math.max(Math.abs(next.x), Math.abs(next.z));
   const gap = distance - radius;
@@ -394,7 +398,7 @@ function climbFacade(slab, player, next, cmd, feet) {
   next.vy = 3.6 * pressure;
   next.y = player.y + next.vy * DT;
   next.onGround = false;
-  if (next.y >= eyeHeightOf(next)) {
+  if (next.y >= lip + eyeHeightOf(next)) {
     // Push over the lip so the normal ground step can catch the feet.
     next.vx -= 3 * nx;
     next.vz -= 3 * nz;
@@ -459,7 +463,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🧱 A platform's block: the only ground there is, with nothing round it.
   const slab = fixed.find((b) => b.slab) || null;
   if (slab) fixed = fixed.filter((b) => !b.slab);
-  const groundAt = (p) => (poolRoom ? POOL.bottom : !slab || onSlab(slab, p.x, p.z) ? 0 : ABYSS);
+  const roofAt = p => slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
+  const groundAt = p => poolRoom ? POOL.bottom : slab && !onSlab(slab, p.x, p.z) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
   const boxes = objectBoxes(objects, time),
     feet = player.y - eyeHeightOf(player);
@@ -474,7 +479,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // hovering over the highest thing under it, and a build stops it.
   // (Getting on is judged where the body stands; once on, only water or a side-on arena takes the bike away: a roof just stops it rising.)
   const riding = cmd.bike ? !player.bike && board !== null && rideable(fixed, flat, player) : !!player.bike && !flat && !poolRoom;
-  if (riding) {
+  const wheel = riding && (player.monowheel || (!player.bike && isMonowheel(board)));
+  if (wheel && !player.bike) {
+    const [x,y,z,yaw] = Array.isArray(board) ? board.slice(1,5) : [board.x,board.y,board.z,board.yaw];
+    return clearFootwork({...player, x,y,z,yaw, pitch:0, vx:0,vy:0,vz:0, sitting:false, bike:true, onGround:true,
+      monowheel:{speed:0, lean:0, charge:0, turbo:false, roll:0}});
+  }
+  if (riding && !wheel) {
     if (!player.bike) player = clearFootwork({ ...player, sitting: false });
     // Boarding moves the rider to the parked seat. Walking momentum and flight
     // input only belong to their respective sides of that handoff.
@@ -485,7 +496,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     const buildings = slab ? cityBoxes(half) : [];
     if (player.sitting) player = { ...player, sitting: false };
     const keel = feet - (player.bike ? BIKE.hover + BIKE.seat : 0);
-    let below = slab && (!onSlab(slab, player.x, player.z) || keel < slab.yMax - 0.3) ? -TOWER_DROP : 0;
+    let below = slab && (!onSlab(slab, player.x, player.z) || keel < roofAt(player) - 0.3) ? -TOWER_DROP : roofAt(player);
     for (const b of [...boxes, ...fixed, ...buildings]) if (!b.ceiling && under(b, player) && b.yMax <= keel + 0.3) below = Math.max(below, b.yMax);
     // 🪐 Over a planet's top, that is what it hovers on (so it comes down to rest there, and does not slide off the round of it).
     for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && player.y - BIKE_MIDDLE > b.y) below = Math.max(below, top); }
@@ -528,21 +539,31 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     }
     return finishBikeStep(player, next);
   }
-  if (player.bike) player = clearBikeTricks({ ...player, bike: false, onGround: false }); // got off (or rode somewhere a bike is not): from here the body falls
+  if (wheel) {
+    const grade = wheelGrade(player.x,player.z,player.yaw,slab?.round);
+    const drive = wheelDrive(player, cmd, DT, grade);
+    player = {...player, monowheel:drive.state};
+    cmd = drive.cmd;
+  } else if (player.bike) {
+    player = clearBikeTricks({ ...player, bike: false, onGround: false });
+    delete player.monowheel;
+  } // got off (or rode somewhere a bike is not): from here the body falls
   // (🛗 A lift's pad moves under the feet between one tick and the next: it is still what the body stands on a little way off it, and it is asked before the floor it rises from.)
   const support = ledges.find((b) => b.lift && under(b, player) && Math.abs(feet - b.yMax) < LIFT_HOLD) || [...boxes, ...ledges].find((b) => under(b, player) && Math.abs(feet - b.yMax) < 0.02);
   // 🪐 Standing on a planet: its top under the feet is the ground.
   let dome = null;
   if (player.onGround) for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && Math.abs(feet - top) < 0.06) dome = top; }
-  const grounded = player.onGround && (feet < groundAt(player) + 0.02 || !!support || dome !== null);
+  const floorHere = groundAt(player);
+  const grounded = player.onGround && ((feet < floorHere + .02 && (!slab?.round || feet >= slab.yMin)) || !!support || dome !== null);
   const step = (grounded || afloat) && !(cmd.buttons & 1) ? 0.32 : 0.001;
   const sitting = !flat && !afloat && grounded && !(cmd.buttons & 1) &&
     !cmd.fwd && !cmd.right && (player.sitting || (cmd.sit && (cmd.buttons & 2)));
   if (sitting) cmd = { ...cmd, buttons: (cmd.buttons || 0) | 2 };
   const cfg = {
     ...CFG,
+    ...(wheel ? {...wheelMotion, jumpVelocity: wheelMotion.jumpVelocity + Math.max(-1.5, Math.min(4.5, Math.tan(player.monowheel.slope)*player.monowheel.speed*.7)), hVelDecay: player.onGround ? .55 : .997} : {}),
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
-    groundY: support?.yMax ?? dome ?? (slab?.shaftInset && feet < 0 ? ABYSS : groundAt(player)),
+    groundY: support?.yMax ?? dome ?? (slab?.shaftInset && feet < 0 ? ABYSS : floorHere),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
     obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...solid, ...boxes.filter((b) => b.yMax > feet + step),
@@ -550,13 +571,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   };
   lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
-  const footwork = !flat && !afloat && !player.frozen && !sitting;
+  const footwork = !wheel && !flat && !afloat && !player.frozen && !sitting;
   const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
   if (!footwork) clearFootwork(body);
   const next = pmove(
     body,
     { ...cmd, buttons, right: -(cmd.right || 0), dt: DT },
-    STEP_GRIP && grounded && !afloat ? gripped(player, cfg) : cfg,
+    STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg,
   );
   if (sitting) next.sitting = true;
   else if (next.sitting) delete next.sitting;
@@ -582,7 +603,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const nextFeet = next.y - eyeHeightOf(next);
   let floor = groundAt(next);
   // (Off a platform's edge the top is ground only to a body that was above it: one fallen past is not lifted back.)
-  if (slab && floor === 0 && feet < -0.32) floor = ABYSS;
+  if (slab && (slab.round || floor === 0) && feet < -0.32) floor = ABYSS;
   for (const b of boxes) {
     if (!under(b, next)) continue;
     if (b.yMax <= feet + step && (nextFeet <= b.yMax || (grounded && nextFeet <= b.yMax + step)))
@@ -595,7 +616,11 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // A ledge catches only what was above it.
   for (const b of ledges)
     if (under(b, next) && feet + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.02) >= b.yMax && nextFeet <= b.yMax + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, b.yMax);
-  if (next.vy <= 0 && next.y - eyeHeightOf(next) <= floor + (grounded ? (support?.lift ? LIFT_HOLD : step) : 0.001)) {
+  // A grounded stride follows the bank downhill even when its vertical drop
+  // exceeds stair tolerance. A jump or a step past the coping leaves the surface.
+  const followsBank = slab?.round && grounded && !support && dome === null && next.vy <= 0 &&
+    onSlab(slab, next.x, next.z) && Math.abs(feet - roofAt(player)) < .03;
+  if (next.vy <= 0 && (followsBank || next.y - eyeHeightOf(next) <= floor + (grounded ? (support?.lift ? LIFT_HOLD : step) : 0.001))) {
     next.y = floor + eyeHeightOf(next);
     next.vy = 0;
     next.onGround = true;
@@ -632,10 +657,20 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.x = clamp(next.x, -half + 0.4 - past('west'), half - 0.4 + past('east'));
     next.z = clamp(next.z, -half + 0.4 - past('south'), half - 0.4 + past('north'));
   }
+  if (slab?.round && !onSlab(slab, player.x, player.z) && onSlab(slab, next.x, next.z) &&
+      feet < bowlHeight(slab.round, 0, slab.round) - step && player.y > slab.yMin) {
+    next.x = player.x; next.z = player.z; next.vx = next.vz = 0;
+    next.y = player.y + (player.vy - CFG.gravity * DT) * DT;
+    next.vy = player.vy - CFG.gravity * DT; next.onGround = false;
+  }
   if (next.skyEntry && next.onGround) delete next.skyEntry;
   if (footwork) landFootwork(next, grounded);
   // pmove uses the camera's heading to move. The body turns independently
   // toward the stick, so both simulation peers keep the same planted turn.
+  if (wheel) {
+    const distance = Math.hypot(next.x-player.x, next.z-player.z) * Math.sign(player.monowheel.speed);
+    next.monowheel = {...player.monowheel, roll: (player.monowheel.roll + distance / WHEEL_RADIUS) % (Math.PI * 2)};
+  }
   if (freeWalk) {
     const moving = cmd.fwd || cmd.right;
     const heading = moving ? (cmd.yaw ?? player.yaw) + Math.atan2(-(cmd.right || 0), cmd.fwd || 0) * 180 / Math.PI : player.yaw;
@@ -689,6 +724,10 @@ export function droneSolidHit(from, to, boxes, radius = CFG.playerRadius) {
   const dir = { x: dx / len, y: dy / len, z: dz / len };
   let first = Infinity;
   for (const b of boxes) {
+    if (b.round && b.slab) {
+      const hit = bowlRay({ ...from, y: from.y - .12 }, dir, len, b.round);
+      if (hit && hit.t > 0) first = Math.min(first, hit.t);
+    }
     if (b.ball || b.round) {
       const sphere = !!b.ball, x = from.x - (b.x || 0), y = sphere ? from.y - b.y : 0, z = from.z - (b.z || 0);
       const r = (sphere ? b.r : b.round) + radius;
@@ -735,6 +774,10 @@ export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half
   let best = null;
   const walls = slab ? [slab] : open?.length ? wallsOf(half).filter((_, k) => !open.includes(SIDES[k])) : wallsOf(half);
   for (const b of [...walls, ...objectBoxes(objects, time), ...extraBoxes]) {
+    if (b.round && b.slab) {
+      const hit = bowlRay(origin, dir, best?.t ?? max, b.round);
+      if (hit) best = hit;
+    }
     let near = -Infinity, far = max, axis = null, sign = 0;
     let miss = false;
     for (const k of ['x', 'y', 'z']) {

@@ -1,3 +1,4 @@
+import { isMonowheel } from './monowheel.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
 import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
 import { BASEMENT, DEPTH, cellarFixtures } from './basement.mjs';
@@ -483,8 +484,9 @@ function focusStep(elapsed) {
   }
   const active = !typing() && !radial.open && !chalkMode;
   if (!reading && active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
-  const lt = gamepad.lt > 0.06 ? gamepad.lt : 0;
-  if (!lt) ltCancelled = false;
+  const lt = (reading || dock || !emptyHandsOnFoot()) && gamepad.lt > 0.06 ? gamepad.lt : 0;
+  if (gamepad.lt <= .06) ltCancelled = false;
+  else if (!lt) ltCancelled = true;
   // LT takes ownership of a zoom left by the wheel. Its release returns to 1x.
   if (lt && !ltCancelled) wheelZoom = 0;
   const pressure = Math.max(ltCancelled ? 0 : lt, Number(keys.has('KeyZ') || aimMouse), wheelZoom); // (🖱️ the right button held is Z: aimMouse)
@@ -861,6 +863,8 @@ let chalkStrokes = [[], []],
 const holds = { drop: {}, remove: {}, start: {} };
 let holdBusy = false;
 const firingKeys = new Set(); // Only presses consumed by the held item sustain automatic fire.
+let punchQueued = 0;
+const ltPunchState = {};
 const rtState = {}; // 🔫 the right trigger's break and reset (controller.mjs trigger)
 function padHold(label, state, held, ms) {
   const now = performance.now(), h = holdTap(state, held, now, ms);
@@ -2659,9 +2663,9 @@ function connect(adopt = null) {
       const now = performance.now(), simNow = simulationTime(now), next = new Map();
       // 🌐 Rounds flying in the rooms around (a shot carried on over a seam), flown on here between words.
       farShots = (data.shots || []).map(([id, x, y, z, vx, vy, vz]) => ({ id: `far-${id}`, x, y, z, vx, vy, vz, at: simNow }));
-      for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors] of data.people) {
+      for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors, monowheel] of data.people) {
         const was = beyond.get(id), from = was ? beyondAt(was, simNow) : null;
-        next.set(id, { id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors, alive: true, from, at: simNow });
+        next.set(id, { id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors, monowheel, alive: true, from, at: simNow });
       }
       beyond = next;
       // 🚁 And who looks on from the air, each a drone (your own is not drawn).
@@ -2984,6 +2988,8 @@ function connect(adopt = null) {
       if (event.type === 'safety' && event.seat === seat) safetyClick(performance.now());
       if (event.type === 'launch') sfx.launch();
       if (event.type === 'nade') sfx.nade(event.effect, event.at);
+      if (event.type === 'punch') sfx.noise(.09, {from:1450, to:370, volume:.045, place:event.at});
+      if (event.type === 'punchHit') sfx.voice(112, .09, {type:'triangle', slide:.35, volume:.16, place:event.at});
       if (event.type === 'balloonpop') sfx.balloonPop(event.at);
       // 💥 (A drone's own burst is heard as one, below: its blast is not heard twice.)
       if (event.type === 'blast' && !data.events.some((o) => o.type === 'downed' && o.at && event.at && Math.hypot(o.at.x - event.at.x, o.at.y - event.at.y, o.at.z - event.at.z) < 0.5)) sfx.blast();
@@ -3200,6 +3206,9 @@ function menuItems() {
   return list.length
     ? list.map((h) => ({ ...h, act: () => { builds.ask({ type: 'restore', code: h.code }, `$${h.code}`, room); sfx.buildAsk(); } }))
     : [{ label: historyPending ? 'loading' : 'nothing made yet', act: () => {} }];
+}
+function emptyHandsOnFoot() {
+  return seat >= 0 && player?.alive && !player.bike && !player.monowheel && !holding();
 }
 function holding() {
   return !!snapshot?.items?.some((it) => it.holder === seat && seat >= 0);
@@ -3469,7 +3478,7 @@ function tapOrder(x, y, now, pickupOnly = false) {
     }
   }
   // 🛵 A free bike tapped: walked to, and got in to.
-  for (const b of snapshot?.bikes || []) if (!pickupOnly && b[5] < 0 && mayBoardBike(b) && !player.bike && near({ x: b[1], y: b[2] - 0.9, z: b[3] }) > 0.99) {
+  for (const b of snapshot?.bikes || []) if (!pickupOnly && b[5] < 0 && mayBoardBike(b) && !player.bike && near({ x: b[1], y: b[2] - (isMonowheel(b) ? 1.42 : .9), z: b[3] }) > 0.99) {
     tapWalk = { x: b[1], z: b[3], y: b[2] - eyeHeight(), grab: true, board: b[0], until: now + 15000, last: { x: player.x, z: player.z }, stuckAt: now };
     inputAt = now; return;
   }
@@ -5658,7 +5667,7 @@ function step(now, xr) {
     }
   }
   if (gamepad.cancel && !radial.open && !typing() && !chalkMode && !dock && !deckOut() && !lockOn &&
-      (wheelZoom || aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled))) {
+      (wheelZoom || aimMouse || keys.has('KeyZ') || (!emptyHandsOnFoot() && gamepad.lt > 0.06 && !ltCancelled))) {
     releaseAim();
     gamepad.cancel = false;
   }
@@ -5804,17 +5813,23 @@ function step(now, xr) {
   }
   const schemeAtHand = schemeSwitchInReach();
   const canReach = practiceHere() && seat >= 0 && (!holding() || schemeAtHand) && player?.alive && !player.bike;
-  if ((gunHeld || canReach) && controller.id && !screenHasControls) {
+  const canPunch = emptyHandsOnFoot() && !player.balloon && controller.id && sheetOpen && !down && !away &&
+    !resting && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !xr;
+  const leftBreak = trigger(ltPunchState, gamepad.lt || 0).fired;
+  if (!canPunch) punchQueued = 0;
+  else if (leftBreak) punchQueued |= 1;
+  if ((gunHeld || canReach || canPunch) && controller.id && !screenHasControls) {
     if (trigger(rtState, rt).fired && !safetyHeld && !typing() && !radial.open && !chalkMode) {
       useQueued = true;
-      if (canReach) safetyHeld = true;
+      if (canPunch) punchQueued |= 2;
+      if (canReach || canPunch) safetyHeld = true;
       else if (!safety) rtFiredAt = now;
     }
     rtArmed = !rtState.down;
     rtCurve.push(rt); if (rtCurve.length > 64) rtCurve.shift();
     // 🔊 The squeeze is heard: a thin tone that climbs with the pressure, tight as the break comes, and gone as the trigger is let back.
     sfx.squeeze(!gunHeld || safety ? 0 : rt, TRIGGER_BREAK, rtArmed);
-  } else { rtState.down = screenHasControls && rt > TRIGGER_RESET; rtArmed = !rtState.down; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
+  } else { rtState.down = rt > TRIGGER_RESET; rtArmed = !rtState.down; if (rtCurve.length) rtCurve = []; sfx.squeeze(0, TRIGGER_BREAK, true); }
   if (gamepad.use && !screenHasControls && seat >= 0 && !typing() && !radial.open && !chalkMode && holding() && !(gunHeld && controller.id))
     useQueued = true;
   // 🔫 An SMG goes on firing while the trigger, the key or the button is down (the server paces it: match.mjs AUTO_SECONDS). The trigger is down from its break until it is back under its reset, the same two points as a single shot's (2026-11-29: it also went on from 0.5, the browser's "pressed"); the key only if its press was a use and not a lock.
@@ -6242,6 +6257,7 @@ function step(now, xr) {
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || player?.onGround === false)) ? 1 : 0,
       use: (nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety && !screenHasControls,
+      ...(canPunch && punchQueued && !dropQueued ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
@@ -6276,6 +6292,7 @@ function step(now, xr) {
       Object.assign(c, { yaw, pitch, fwd: Math.abs(along), right: 0, buttons: c.buttons || jump ? 1 : 0, duck: down || lift < -0.6 });
     }
     if (nadeGrip) nadeGrip.released = false;
+    punchQueued = 0;
     jumpQueued = useQueued = dropQueued = bikeQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (c.use && sightTarget && !c.lock) c.sight = sightTarget;
@@ -6291,6 +6308,10 @@ function step(now, xr) {
       const worldTick = snapshot.tick + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined));
+      if (player.monowheel) {
+        if (!before.monowheel) { third = true; yaw = player.yaw; pitch = -8; }
+        else yaw = (yaw + ((player.yaw - before.yaw + 540) % 360 - 180) + 360) % 360;
+      }
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
       const speed = Math.hypot(player.vx, player.vz);
@@ -6726,8 +6747,6 @@ function step(now, xr) {
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
   view.render({
-    towerMap: room === STAGE && sheetOpen && !xr && !film && snapshot
-      ? { players: shownPlayers, heads: shownHeads, items: snapshot.items, half: half() } : null,
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,
@@ -6788,7 +6807,7 @@ function step(now, xr) {
     me: shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
       : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw, pitch,
-          ...(freeWalk && player.freeWalk && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
+          ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
@@ -6818,7 +6837,7 @@ function step(now, xr) {
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && (third || (player?.sitting && tick - player.respawnTick < HZ * .65) || fixedCamera() || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    third: !xr && (third || player?.monowheel || (player?.sitting && tick - player.respawnTick < HZ * .65) || fixedCamera() || (seat >= 0 && player?.alive === false)) && !(platformSlab() && inOffice(player, half())), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
     scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
@@ -7005,16 +7024,16 @@ function step(now, xr) {
   }
   if (!xr) postProcess(elapsed);
   film?.frame(now);
-  tendRadar(now);
+  tendWristWarning(now);
 }
-// 📡 The wrist radar beeps while it is up and an enemy is on it, from the wrist, faster and higher as the nearest comes in: once every second and a half at 30 metres and beyond, five times a second within two (2026-12-03, @jeffrey: "it beeps faster when enemy is super close").
-let radarBeepAt = 0;
-function tendRadar(now) {
-  const r = !replay && !document.hidden && sheetOpen ? view.radar() : null;
-  if (!r || r.near === null || r.near === undefined) return;
+// The watch's nearby-enemy warning sounds from the same wrist as its lights.
+let wristWarningAt = 0;
+function tendWristWarning(now) {
+  const r = !replay && !document.hidden && sheetOpen ? view.wristWarning() : null;
+  if (!r) return;
   const close = Math.max(0, Math.min(1, 1 - (r.near - 2) / 28));
-  if (now - radarBeepAt < 1500 - 1300 * close ** 1.6) return;
-  radarBeepAt = now;
+  if (now - wristWarningAt < 1500 - 1300 * close ** 1.6) return;
+  wristWarningAt = now;
   sfx.radarBeep(r.at, close);
 }
 let hushTimer = 0;

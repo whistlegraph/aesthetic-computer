@@ -109,7 +109,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world', 'stage-furniture', 'stage-clouds',
+    'world', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'marble-mirror',
     'objects',
     'object-language',
     'prompt',
@@ -173,7 +173,7 @@ const assets = new Map([
     'ywft-bold', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
     'unifont', // 🔤 GNU Unifont's ASCII as pixels, for the $labels on things that come near (bin/unifont-font.mjs)
     'orbits', // 🪐 the planets going round (view.mjs's sky)
-    'bike', 'bike-decor', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
+    'bike', 'bike-decor', 'monowheel', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
@@ -1753,7 +1753,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const {block, local} = fromWorld(p);
       const height = cellOf(key).h;
       relocate(blockId(block), { ...local, y: height + p.y, yaw: p.yaw, pitch: p.pitch,
-        vx: p.vx, vy: p.vy, vz: p.vz, onGround: false, bike: !!p.bike }, { told: {ack: seat.ack} });
+        vx: p.vx, vy: p.vy, vz: p.vz, onGround: false, bike: !!p.bike && !p.monowheel }, { told: {ack: seat.ack} });
     };
     member.crossStairs = () => {
       if (!stays || !member.owner || member.seat < 0 || (key !== GROUND && key !== BASEMENT)) return;
@@ -2239,7 +2239,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           let spot = landing(p, edge);
           const inWall = (q) => wallsFor(destination).some((b) => q.x + 0.4 > b.xMin && q.x - 0.4 < b.xMax && q.z + 0.4 > b.zMin && q.z - 0.4 < b.zMax);
           if (inWall(spot)) spot = landing({ ...p, x: clamp(p.x, -halfOf(key) + 0.4, halfOf(key) - 0.4), z: clamp(p.z, -halfOf(key) + 0.4, halfOf(key) - 0.4) }, edge);
-          position = { ...spot, y: p.y, vx: p.vx, vy: p.vy, vz: p.vz, onGround: p.onGround, bike: !!p.bike };
+          position = { ...spot, y: p.y, vx: p.vx, vy: p.vy, vz: p.vz, onGround: p.onGround, bike: !!p.bike && !p.monowheel };
           walked = room.match.seats[member.seat].ack;
         }
         // 🧵 On a socket that stays, the body is in the next room now. `ack` is the last command this room ran.
@@ -2695,7 +2695,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       room.match.seats.forEach((s, seat) => {
         const p = s?.player, m = room.members[seat];
-        if (p?.alive && m) people.push([`${key}:${seat}`, m.handle ? `@${m.handle}` : m.name || '', seat, p.x, p.y, p.z, p.yaw, p.pitch || 0, p.vx || 0, p.vz || 0, !!p.boat, !!p.bike, ...(m.colors ? [m.colors.map(c => (c.r << 16) | (c.g << 8) | c.b)] : [])]);
+        if (p?.alive && m) {
+          const colors = m.colors?.map(c => (c.r << 16) | (c.g << 8) | c.b);
+          people.push([`${key}:${seat}`, m.handle ? `@${m.handle}` : m.name || '', seat, p.x, p.y, p.z,
+            p.yaw, p.pitch || 0, p.vx || 0, p.vz || 0, !!p.boat, !!p.bike,
+            ...(p.monowheel ? [colors || null, p.monowheel] : colors ? [colors] : [])]);
+        }
       });
       // 🔫 Its rounds in flight, so the rooms around see a shot fly on.
       const shots = room.match.bullets.map((b) => [b.id, r(b.x), r(b.y), r(b.z), r(b.vx), r(b.vy), r(b.vz)]);
@@ -2718,8 +2723,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (there === here) continue; // (its own people are in its snapshot)
         for (const [id, x, y, z, vx, vy, vz] of there.shots || [])
           shots.push([`${there.key}:${id}`, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), vx, vy, vz]);
-        for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors] of there.people)
-          seen.push([id, name, seat, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), r(pitch), r(vx), r(vz), boat, bike, ...(colors ? [colors] : [])]);
+        for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, ...appearance] of there.people)
+          seen.push([id, name, seat, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), r(pitch), r(vx), r(vz), boat, bike, ...appearance]);
       }
       for (const z of horde?.zombies || []) { // 🧟 (its own block's too: they are not in any snapshot)
         const at = cellOf(z.room);

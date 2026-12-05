@@ -1,3 +1,4 @@
+import { bowlHeight } from '../skate-bowl.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { move, spawn, slabOf, onSlab, slabOut, slabEdge, slabNearest, surfaceHit, STAGE_HALF, DT, CFG } from '../world.mjs';
@@ -23,7 +24,7 @@ test('a body stands anywhere on the disc and falls from a corner of its square',
     return p.y - CFG.eyeHeight;
   };
   assert.ok(Math.abs(stand(0, 0)) < 0.05, 'the middle holds');
-  assert.ok(Math.abs(stand(R - 0.5, 0)) < 0.05, 'just inside the edge holds');
+  assert.ok(Math.abs(stand(R - 0.5, 0) - bowlHeight(R - .5, 0, R)) < 0.05, 'just inside the edge holds');
   assert.ok(stand(R * 0.8, R * 0.8) < -3, 'a corner of the square does not');
 });
 
@@ -44,7 +45,7 @@ test('steering back into the tower catches a fall, climbs through the overhang a
       }
     }
     assert.ok(caught && caught.y < start.y, 'caught on the approach after falling');
-    assert.ok(p.onGround && onSlab(slab, p.x, p.z) && Math.abs(p.y - CFG.eyeHeight) < 0.01, 'mantled');
+    assert.ok(p.onGround && onSlab(slab, p.x, p.z) && Math.abs(p.y - CFG.eyeHeight - (slab.round ? bowlHeight(p.x, p.z, R) : 0)) < 0.01, 'mantled');
     let released = caught;
     for (let tick = 0; tick < 60; tick++) released = step(released, { yaw });
     assert.ok(released.climbYaw === undefined && released.y < caught.y - 3, 'release drops');

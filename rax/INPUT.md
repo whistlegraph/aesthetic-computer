@@ -70,8 +70,8 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. An equipped gun prefers enemies, including balloons. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
-| LT | 6 | lt | analog | Hold to aim. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | On the balloon stage, reach for the gun or nade in view. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
+| LT | 6 | lt | analog | Punch with the left hand when empty on foot. With an item, hold to aim and release for 1x. B cancels aim even with LT held. |
+| RT | 7 | rt | analog | Punch with the right hand when empty on foot. An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomRelease | release | First person: latch the sprint. Third person: step the camera distance. |
@@ -452,3 +452,9 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 - A pad that has no sticks drops on a tap of X.
 - Keys have no full screen for a body. The pad has no chat.
 - No person played this layout before the decree was written. The numbers of section 8 come from the code, not from play.
+
+### Monowheels
+
+Two monowheels park side by side on the west side of the practice bowl. Approach one and press D-pad left or **B** on the keyboard to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
+
+Push the left stick forward to accelerate, back to brake and reverse, and sideways to carve. Keyboard riders use **W/S** and **A/D**. Release the stick to coast. **A** or **Space** jumps. Sustained speed charges turbo, which turns the rims purple and carries through jumps. Slowing down on the ground clears turbo.

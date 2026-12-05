@@ -128,13 +128,26 @@ ${cloudShader(true)}
     c = c * tex.rgb;
     if (at == i32(layer.roof) && layer.sky.a > 0.) {
       let ray = normalize(vec3f((in.at - vec2f(layer.shiftX, layer.shiftY)) / layer.scale, 1.));
-      let reflected = reflect(ray, layer.up);
+      let pos = (in.at - vec2f(layer.shiftX,layer.shiftY)) / layer.scale;
+      let grad = slope * layer.scale;
+      let normal = normalize(vec3f(grad, in.tex.z - dot(pos, grad)) + vec3f(0.,0.,1e-9));
+      let reflected = reflect(ray, normal);
       let height = clamp(dot(reflected, layer.up), 0., 1.);
       let skyColor = mix(layer.sky.rgb, layer.zenith.rgb, smoothstep(.02, .85, height));
       let fresnel = .11 + .48 * pow(1. - height, 4.);
       let glint = pow(max(dot(reflected, layer.lamp), 0.), 110.);
       let lampColor = mix(vec3f(.65,.76,1.), vec3f(1.,.89,.67), step(.75,layer.sky.a));
-      c = mix(c, skyColor, fresnel) + lampColor * (.34 * layer.sky.a * glint);
+      var environment = skyColor;
+      var polish = fresnel;
+      if (layer.zenith.a > .5) {
+        let v = reflect(reflected, layer.up);
+        let p = v.xy / max(.001,v.z) * layer.scale + vec2f(layer.shiftX,layer.shiftY);
+        let coverage = smoothstep(0.,.075,1.-max(abs(p.x),abs(p.y))) * step(.001,v.z);
+        let scene = textureSampleLevel(pictures, pixel, clamp(p*vec2f(.5,-.5)+.5, vec2f(.002), vec2f(.998)), ${TEXTURE_LAYERS - 3}, 0.).rgb;
+        environment = mix(skyColor, scene, coverage);
+        polish = mix(fresnel, .54 + .28 * pow(1.-height, 3.), coverage);
+      }
+      c = mix(c, environment, polish) + lampColor * (.34 * layer.sky.a * glint);
     }
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
     if (at == i32(layer.metal) && c.r < 1.5 && out.screen.r < .5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
@@ -746,7 +759,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1 } = {}) {
+  present({ hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, mirrorReady = false } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -771,8 +784,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0])]));
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), 0]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), 0]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady)]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady)]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.

@@ -4,6 +4,12 @@ import { WINGS } from './wings.mjs';
 export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (!p?.alive || p.sitting) return [];
   const pad = input === 'pad', keys = input === 'keys';
+  if (p.monowheel) {
+    const speed = Math.abs(p.monowheel.speed || 0);
+    if (p.monowheel.turbo) return ['turbo'];
+    if (speed > 6) return ['hold speed for turbo'];
+    return []; // The mount legend already shows drive, carve and jump.
+  }
   if (p.bike) {
     if (!pad && !keys && touchScheme !== 'sticks') return [];
     const stick = pad ? '[LS]' : 'stick';

@@ -12,9 +12,23 @@ const dir = await mkdtemp(join(tmpdir(), 'rax-marble-'));
 const app = createRaxServer({ stateDir: dir, guests: false, listHandles: async () => [] });
 const probe = `
 import { createView } from './view.mjs';
-import { STAGE, STAGE_HALF } from './world.mjs';
+import { STAGE, STAGE_HALF, spawn } from './world.mjs';
 import { skyAt } from './sky.mjs';
+import { model } from './paint.mjs';
 const game = document.querySelector('#game'), view = await createView(game);
+// The box stays behind the down-facing camera. Only its reflection reaches the centre.
+const sampleModel = color => model(({box})=>box(0,0,0,.85,1,.85,color,color,color));
+window.sampleMirror = async color => {
+  const camera = {x:3,y:2,z:2,yaw:0,pitch:-72};
+  view.stage([{model:sampleModel(color), x:3,y:4,z:2+6*Math.tan(Math.PI/10)}]);
+  for(let i=0;i<5;i++){view.render({roomKey:STAGE,half:STAGE_HALF,seat:-1,camera,roof:true,bare:true,shadows:false,sunAt:.34});await new Promise(requestAnimationFrame);}
+};
+window.sampleOwnFace = async color => {
+  view.stage([]);
+  const me={...spawn(0),x:3,z:2,yaw:0,pitch:-78};
+  for(let i=0;i<5;i++){view.render({roomKey:STAGE,half:STAGE_HALF,seat:0,me,players:[me],
+    members:[{seat:0,handle:'mirror',colors:[color]}],roof:true,bare:true,shadows:false,sunAt:.34});await new Promise(requestAnimationFrame);}
+};
 window.sampleRoof = async (wanted, wave) => {
   const sunAt = .32, sun = skyAt(sunAt).sun;
   const yaw = Math.atan2(sun.x, sun.z) * 180 / Math.PI + (wanted ? 0 : 180);
@@ -62,10 +76,37 @@ try {
       }
       assert.ok(means[0]>means[1]+14, 'sun glint follows the reflected view: '+[webgl,wave,...means]);
     }
+    const colors=[];
+    for(const color of [0xff2222,0x2233ff]) {
+      await page.evaluate(c=>sampleMirror(c),color);
+      const {data,width,height}=PNG.sync.read(await page.screenshot());
+      let red=0,blue=0;
+      for(let y=height/2-12;y<height/2+12;y++) for(let x=width/2-12;x<width/2+12;x++) {
+        const i=(y*width+x)*4; red+=data[i];blue+=data[i+2];
+      }
+      colors.push((red-blue)/576);
+    }
+    assert(colors[0]>colors[1]+15,'off-camera model colors appear on marble: '+[webgl,...colors]);
+    const cheeks=[];
+    for(const color of [0xff4422,0x2244ff]) {
+      await page.evaluate(c=>sampleOwnFace(c),color);
+      const frame=await page.screenshot();
+      // In this pose the reflection of the face sits beyond the fingertips.
+      const {data,width,height}=PNG.sync.read(frame);
+      let cheek=0;
+      for(let y=height*.59;y<height*.61;y++) for(let x=width/2-4;x<width/2+4;x++) {
+        const at=(Math.floor(y)*width+x)*4;
+        cheek+=data[at]-data[at+2];
+      }
+      cheeks.push(cheek/64);
+      if(process.env.RAX_MARBLE_CAPTURE) await writeFile(join(process.env.RAX_MARBLE_CAPTURE,
+        'own-face-'+(webgl?'gl':'gpu')+'-'+color+'.png'),frame);
+    }
+    assert(cheeks[0]>cheeks[1]+20,'first-person reflected face follows the player palette: '+cheeks);
     assert.deepEqual(errors,[]);
     await page.close();
   }
-  console.log('Practice and wave marble track the sky on WebGPU and WebGL2.');
+  console.log('WebGPU and WebGL2 show the sun glint, an off-camera model and the wearer’s face in the marble.');
 } finally {
   await browser?.close(); await app.close();
   await rm(dir,{recursive:true,force:true});

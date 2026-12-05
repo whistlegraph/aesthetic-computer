@@ -146,6 +146,22 @@ export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, 
   const on = center.map((v, i) => v + (WRIST.proud + 0.042 * scale * mag) * forward[i]);
   return { center, scale: scale * mag, elbow: on.map((v, i) => v - (0.28 - WRIST.back) * right[i]), wrist: on.map((v, i) => v + WRIST.back * right[i]) };
 }
+// Eight small warning lights around the watch face. Each carries the nearest
+// contact in its sector, measured in 3D, with front at twelve o'clock.
+export function wristThreats(wearer, heads, yaw=wearer?.yaw || 0) {
+  let lights=0, nearest=Infinity;
+  if (wearer) for (const [,x,y,z] of heads || []) {
+    const dx=x-wearer.x,dy=y-wearer.y,dz=z-wearer.z, distance=Math.hypot(dx,dy,dz);
+    if (!(distance<14)) continue;
+    nearest=Math.min(nearest,distance);
+    const turn=yaw*Math.PI/180-Math.atan2(dx,dz);
+    const sector=(Math.round(turn*4/Math.PI)+8)&7, shift=sector*2;
+    const level=distance<4 ? 3 : distance<8 ? 2 : 1;
+    if (level>((lights>>>shift)&3)) lights=(lights&~(3<<shift))|(level<<shift);
+  }
+  return {lights,nearest:Number.isFinite(nearest)?nearest:null};
+}
+const warningPositions=[[.5,0],[.78,0],[1,.5],[.78,1],[.5,1],[.22,1],[0,.5],[.22,0]];
 const WRIST_TABS = {
   front: [0x61e8f4, [14, 17, 21, 17, 14]],
   radio: [0xffce83, [1, 2, 31, 21, 31]],
@@ -166,7 +182,7 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now) : ''}|${data.playback || ''}|${data.matchStatus || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? data.radioNow.title + '/' + data.radioNow.artist : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'scores' ? data.lifetimeDeaths ?? '' : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now)+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.matchStatus || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? data.radioNow.title + '/' + data.radioNow.artist : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'scores' ? data.lifetimeDeaths ?? '' : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
@@ -279,6 +295,17 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
           Math.round((y0 + y1 - text.height(scale) + (icon ? 6 * size : 0)) / 2), scale);
       }
       // Center the crosshair on the same face pixel the menu hit-tests.
+      if (data.tab==='radio' && data.warningLights) {
+        const u=Math.max(1,Math.round(W/72));
+        for (let s=0;s<warningPositions.length;s++) {
+          const level=(data.warningLights>>>(2*s))&3;
+          if (!level) continue;
+          const [fx,fy]=warningPositions[s], x=Math.round(fx*(W-3*u)),y=Math.round(fy*(H-3*u));
+          ink(30,16,26); box(x,y,3*u,3*u);
+          const color=[0,0xffbd56,0xff854b,0xff445e][level];
+          ink(...rgbOf(color)); box(x+u,y,u,3*u); box(x,y+u,3*u,u);
+        }
+      }
       if (at && !data.overlayCursor) {
         const u = Math.max(1, Math.round(W / 160)), x = Math.round(px(at.x)), y = Math.round(py(at.y));
         wristCrosshair(0, (c, r, w, h, color) => ink(...rgbOf(color)).box(x + c * u, y + r * u, w * u, h * u));
