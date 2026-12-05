@@ -8,10 +8,12 @@ import { wheelMotion } from './monowheel.mjs';
 
 export const SKATE = {
   wheel: .07, // wheel radius, metres (the roll of the drawn wheels)
-  stroke: .5, // seconds of one push, foot down to foot back on the deck
-  kickAt: .3, // where in the stroke the foot meets the ground and the board goes
-  kick: 2.1, // m/s a push adds
-  pushTop: 8.5, // a push adds nothing past this; a bank can take it further
+  // (2026-12-05, @jeffrey: "tap x fast to gain loads of speed": a stroke is short, a tap mid-stroke kicks again at once.)
+  stroke: .26, // seconds of one push, foot down to foot back on the deck
+  kickAt: .25, // where in the stroke the foot meets the ground and the board goes
+  kick: 2.4, // m/s a push adds
+  pushTop: 15, // a push adds nothing past this; a bank can take it further
+  fade: .55, // a push past half of pushTop adds this much less, down to it at the top
   roll: .1, // m/s² rolling resistance
   drag: .1, // per second, the rest of the friction
   carveG: 15, // m/s² sideways the wheels hold: the turn's radius goes with speed
@@ -19,38 +21,40 @@ export const SKATE = {
   airTurn: 140, // °/s in the air
   brake: 5, // m/s² the stick held back against the roll: a powerslide
   pump: 21, // m/s² at most, the stick held along the roll through a bank
-  flip: .35, // seconds of one kickflip
+  flip: .35, // seconds of one flip trick
+  pop: 1.6, // m/s more to an ollie from a crouch (B held)
+  flick: .8, // the stick out this far, from near the middle, in the air: a trick
   clean: .8, // a flip this far round at touchdown is landed
   bail: .6, // seconds without a push after a bad landing
 };
 const TOP = wheelMotion.runSpeed, rad = Math.PI / 180;
 const wrap = a => ((a % 360) + 540) % 360 - 180;
 
-// `cmd.push` (X) and `cmd.flip` (B) are presses, one command each.
+// 🎛️ The stick tilts the board (2026-12-05, @jeffrey: "left stick could be tilt",
+// "hold b for hold crouch", "and kick flip etc"): across, the deck leans on its
+// edge and carves that way; back drags the tail; forward through a bank pumps.
+// In the air, the stick flicked out from the middle is a trick:
+export const TRICKS = {
+  left: { name: 'kickflip', roll: 1, spin: 0 },
+  right: { name: 'heelflip', roll: -1, spin: 0 },
+  back: { name: '360 shove-it', roll: 0, spin: 1 }, // (round about the up axis, a whole turn: the board lands the way it left)
+  fwd: { name: '360 flip', roll: 1, spin: 1 },
+};
+const flicked = (fwd, right) => Math.abs(right) >= Math.abs(fwd) ? (right < 0 ? 'left' : 'right') : (fwd < 0 ? 'back' : 'fwd');
+
+// `cmd.push` (X) is a press, one command each; `cmd.flip` (C on the keys) a kickflip press; `cmd.duck` (B held) the crouch.
 export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   const old = p.monowheel, r = Math.hypot(p.x, p.z);
   const fwd = cmd.fwd || 0, right = cmd.right || 0;
   const stick = Math.min(1, Math.hypot(fwd, right));
-  // The stick points into the picture, whatever way the camera has orbited.
-  // Rolling backwards, the board carves about the way it is going.
-  const aim = (cmd.yaw ?? p.yaw) - Math.atan2(right, fwd) / rad;
   const fakie = (old.speed || 0) < -.5;
-  const error = stick ? wrap(aim - p.yaw - (fakie ? 180 : 0)) : 0;
-  const cross = stick * Math.sin(error * rad);
+  const cross = right; // (the lean: across the stick, the board's own left and right)
   const groundSpeed = Math.hypot(p.vx || 0, p.vz || 0);
-  let pipe = old.pipe, escape = Math.max(0, (old.escape || 0) - dt);
-  if (pipe) {
-    // Off the captured line by steering away from it (or shift in the air, as on the monowheel).
-    const off = Math.abs(wrap(aim - pipe.yaw)), across = Math.min(off, 180 - off);
-    if ((stick > .5 && across > 40) || (cmd.duck && !p.onGround && !old.crouched)) { pipe = null; escape = .9; }
-  }
+  // 🥣 Locked to the bowl (advanceBowl, below, takes it there off the lip): a fresh A in the air lets go.
+  let pipe = old.pipe, escape = Math.max(0, (old.escape || 0) - dt), freed = false;
+  const jumpHeld = !!(cmd.buttons & 1);
+  if (pipe && !p.onGround && jumpHeld && !old.jumpHeld) { pipe = null; escape = .9; freed = true; }
   if (!half || r > half + .1) pipe = null;
-  const alongBank = r ? (p.x * Math.sin(p.yaw * rad) + p.z * Math.cos(p.yaw * rad)) / r : 0;
-  if (!pipe && half && !escape && p.onGround && groundSpeed > 2.8 &&
-      r >= half * .73 && r < half * .95 && Math.abs(alongBank) > .75 && Math.abs(cross) < .35) {
-    const yaw = Math.round(p.yaw / 45) * 45;
-    pipe = { yaw, lane: p.x * Math.cos(yaw * rad) - p.z * Math.sin(yaw * rad) };
-  }
   // (A wall stops it; the step's velocity lags a push by a tick or two, so the push is let through.)
   const cap = p.onGround ? groundSpeed + SKATE.kick + .6 : Infinity;
   let speed = Math.sign(old.speed || 0) * Math.min(Math.abs(old.speed || 0), cap);
@@ -60,14 +64,15 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   const footing = p.onGround && !pipe?.air && Math.abs(grade) < .4 && !bail;
   let stroke = old.stroke || 0, queued = !!old.queued;
   if (cmd.push) {
-    if (!stroke && footing) stroke = 1e-3;
-    else if (stroke > .4) queued = true;
+    if ((!stroke || stroke > SKATE.kickAt) && footing) stroke = 1e-3; // (past its kick, a tap starts the next stroke now)
+    else if (stroke) queued = true;
   }
   if (stroke) {
     const before = stroke;
     stroke += dt / SKATE.stroke;
-    if (before < SKATE.kickAt && stroke >= SKATE.kickAt && footing && Math.abs(speed) < SKATE.pushTop)
-      speed += way * Math.min(SKATE.kick, SKATE.pushTop - Math.abs(speed));
+    const v0 = Math.abs(speed), top = SKATE.pushTop;
+    if (before < SKATE.kickAt && stroke >= SKATE.kickAt && footing && v0 < top)
+      speed += way * Math.min(SKATE.kick * (1 - SKATE.fade * Math.max(0, v0 / top - .5) * 2), top - v0);
     if (stroke >= 1) { stroke = queued && footing ? 1e-3 : 0; queued = false; }
   }
   let braking = false;
@@ -76,8 +81,8 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
     speed -= Math.sign(speed) * Math.min(v, (SKATE.roll + SKATE.drag * v) * dt);
     // The stick along the way it rolls: through a bank that pumps (the knees
     // loading the transition); against it, the board powerslides to a stop.
-    const along = stick * Math.cos((pipe ? wrap(aim - pipe.yaw - (speed < 0 ? 180 : 0)) : error) * rad);
-    if (v > 1 && (pipe ? along < -.5 : stick > .5 && Math.abs(error) > 150)) {
+    const along = fwd; // (forward: lean over the nose; back: down on the tail)
+    if (v > 1 && along < -.5) {
       braking = true;
       speed -= Math.sign(speed) * Math.min(v, SKATE.brake * dt);
     } else if (v > .5 && along > .5 && Math.abs(grade) > .18) speed += Math.sign(speed) * Math.min(1, Math.abs(grade)) * SKATE.pump * along * dt;
@@ -87,20 +92,28 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   const v = Math.abs(speed);
   const rate = p.onGround ? Math.min(SKATE.kickturn, SKATE.carveG / Math.max(v, .1) / rad) : SKATE.airTurn;
   const maxTurn = rate * dt;
-  const turn = pipe || !stick ? 0 : Math.max(-maxTurn, Math.min(maxTurn, error * (1 - Math.exp(-8 * dt)))) * Math.min(1, stick * 1.4);
-  const leanTarget = p.onGround ? -turn / maxTurn * Math.min(1, v / 4) : 0;
+  const turn = (!p.onGround && old.flip > 0 && old.flip < 1) ? 0 : -maxTurn * Math.max(-1, Math.min(1, right * 1.15)) * (fakie ? -1 : 1);
+  const leanTarget = p.onGround ? right * Math.max(.45, Math.min(1, v / 4)) : 0;
   const lean = (old.lean || 0) + (leanTarget - (old.lean || 0)) * (1 - Math.exp(-10 * dt));
-  const yaw = pipe ? pipe.yaw : (p.yaw + turn + 360) % 360;
+  const yaw = (p.yaw + turn + 360) % 360; // (spun in the air too, locked or not)
   // 🔁 B in the air: the board turns over once about its length under the feet.
-  let flip = old.flip || 0, flips = old.flips || 0, flipSeq = old.flipSeq;
-  if (cmd.flip && !p.onGround && !bail && (!flip || flip >= 1)) { if (flip >= 1) flips++; flip = 1e-3; flipSeq = cmd.seq; }
+  let flip = old.flip || 0, flips = old.flips || 0, flipSeq = old.flipSeq, trick = old.trick || 'left';
+  const wasOut = !!old.out, out = stick >= SKATE.flick ? true : stick < .3 ? false : wasOut;
+  const flick = !p.onGround && out && !wasOut ? flicked(fwd, right) : cmd.flip ? 'left' : null;
+  if (flick && !p.onGround && !bail && (!flip || flip >= 1)) {
+    if (flip >= 1 && flick === trick) flips++; else if (flip >= 1) flips = 0;
+    flip = 1e-3; flipSeq = cmd.seq; trick = flick;
+  }
   if (flip && flip < 1) flip = Math.min(1, flip + dt / SKATE.flip);
   return {
     state: {
       type: 'skateboard',
       ...(pipe ? { pipe } : {}),
       ...(escape ? { escape } : {}),
+      ...(freed ? { freed: old.pipe } : {}),
+      ...(jumpHeld ? { jumpHeld: true } : {}),
       ...(cmd.duck ? { crouched: true } : {}),
+      ...(out ? { out: true } : {}),
       ...(braking ? { braking: true } : {}),
       speed,
       lean,
@@ -110,7 +123,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
       roll: old.roll || 0,
       ...(stroke ? { stroke } : {}),
       ...(queued ? { queued: true } : {}),
-      ...(flip ? { flip, flips, flipSeq } : {}),
+      ...(flip ? { flip, flips, flipSeq, trick } : {}),
       ...(bail ? { bail } : {}),
     },
     cmd: {
@@ -121,7 +134,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
       pitch: 0,
       freeWalk: false,
       buttons: cmd.buttons & 1,
-      duck: false,
+      duck: !!cmd.duck && p.onGround, // 🧎 B held: the rider crouches (and pops higher off it: world.mjs)
       sit: false,
     },
   };
@@ -134,7 +147,8 @@ export function skateLand(before, next) {
   if (!ride?.flip || before.onGround || !next.onGround) return;
   const done = ride.flips + (ride.flip >= SKATE.clean ? 1 : 0);
   if (ride.flip >= SKATE.clean) {
-    next.bikeAward = { name: done > 1 ? done + 'x kickflip' : 'kickflip', seq: ride.flipSeq ?? 0 };
+    const name = TRICKS[ride.trick || 'left'].name;
+    next.bikeAward = { name: done > 1 ? done + 'x ' + name : name, seq: ride.flipSeq ?? 0 };
   } else {
     ride.speed *= .3;
     ride.bail = SKATE.bail;
@@ -144,4 +158,54 @@ export function skateLand(before, next) {
   delete ride.flip;
   delete ride.flips;
   delete ride.flipSeq;
+  delete ride.trick;
+}
+
+// 🥣 The bowl's lip, Tony Hawk's way (2026-12-05, @jeffrey: "unless u press a mid
+// air on pipe it is locked to pipe so you always circumnavigate the pipe like
+// tonyhawk mechanic style"). Off the lip at any angle the board is locked: in
+// the air the outward part of its speed is held back for the way down, the part
+// along the rim carries it round the bowl, and it lands back in on the bank,
+// spun or not. A fresh A in the air (skateDrive) lets go: the held speed comes
+// back and the board flies on out. After the step, on server and client alike.
+export function advanceBowl(before, next, half) {
+  const ride = next.monowheel;
+  if (!ride || !half) return;
+  const lip = half * .965;
+  if (ride.freed) {
+    const f = ride.freed, r = Math.hypot(next.x, next.z) || 1, ux = next.x / r, uz = next.z / r;
+    next.vx = ux * f.out - uz * f.along; next.vz = uz * f.out + ux * f.along;
+    delete ride.freed;
+    return;
+  }
+  const pipe = ride.pipe;
+  if (pipe) {
+    const r = Math.hypot(next.x, next.z) || 1, ux = next.x / r, uz = next.z / r;
+    if (!next.onGround) {
+      // Round the rim: held at the radius it left from, moving along it.
+      next.x = ux * pipe.r; next.z = uz * pipe.r;
+      next.vx = -uz * pipe.along; next.vz = ux * pipe.along;
+      return;
+    }
+    // Down: back into the bowl, the held speed now inward.
+    const vx = -ux * pipe.out - uz * pipe.along, vz = -uz * pipe.out + ux * pipe.along, v = Math.hypot(vx, vz);
+    // (Facing the way it comes down, spun or not: the turn round at the top is the game's, as in Tony Hawk's.)
+    next.vx = vx; next.vz = vz;
+    next.yaw = (Math.atan2(vx, vz) * 180 / Math.PI + 360) % 360;
+    ride.speed = v;
+    delete ride.pipe;
+    ride.escape = .4;
+    return;
+  }
+  if (ride.escape || !before.onGround) return;
+  const r0 = Math.hypot(before.x, before.z), r = Math.hypot(next.x, next.z);
+  if (r < lip || r0 >= lip) return;
+  const ux = next.x / r, uz = next.z / r;
+  const out = next.vx * ux + next.vz * uz, along = -next.vx * uz + next.vz * ux;
+  if (out < 1.5) return;
+  next.onGround = false;
+  next.vy = Math.max(next.vy || 0, Math.min(10, 2.6 + out * .62));
+  next.x = ux * lip; next.z = uz * lip;
+  next.vx = -uz * along; next.vz = ux * along;
+  ride.pipe = { air: out, out, along, r: lip };
 }

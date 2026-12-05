@@ -1374,7 +1374,8 @@ export class Match {
   handover(seat) {
     const s = this.seats[seat];
     if (!s) return;
-    Object.assign(s, { ack: 0, queue: [], last: {} });
+    // (lingerUntil: a death being watched from heaven is let go with the screen that watched it, else a body handed to nobody, a drone taken mid-fall, stayed down the whole LINGER_MOST: 2026-12-05, @jeffrey: "i just swapped to drone while dying / falling and now my body got stuck … please make sure that can't happen")
+    Object.assign(s, { ack: 0, queue: [], last: {}, lingerUntil: 0 });
     clearFootwork(s.player);
     clearBikeTricks(s.player);
     s.player.inputEpoch = (s.player.inputEpoch || 0) + 1;

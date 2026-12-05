@@ -149,9 +149,9 @@ const WHEEL_LEGEND = {
 };
 // 🛹 (2026-12-05, @jeffrey: "it should be x to kick no ?" and "b could be like for kick flips when in air".)
 const SKATE_LEGEND = {
-  keys: [[['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' carve'], [['x', 'KeyX'], ' push'],
-    [['space', 'Space'], ' ollie / ', ['c', 'KeyC'], ' kickflip in air'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] carve', '[RS] orbit', '[X] push', '[A] ollie', '[B] kickflip in air', '[Y] step off'],
+  keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' tail'], [['x', 'KeyX'], ' push, tap fast'],
+    [['space', 'Space'], ' ollie / ', ['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['b', 'KeyB'], ' step off']],
+  pad: ['[LS] tilt · flick in air: tricks', '[RS] orbit', '[X] push, tap fast', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
@@ -2851,6 +2851,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   // (`since`: ticks since its cabin was let go, as the room says of it (bike.mjs lidAt), or -1: shut.)
   // (A kickflip lifts the rider off the deck as it turns over under the feet.)
+  const boardCrouch = p => p.monowheel?.type === 'skateboard' && p.monowheel.crouched && p.onGround ? .3 : 0;
   const boardDeckHeight = ride => ride.type === 'skateboard' ? DECK_UP + .014 + (ride.flip ? .16 * Math.sin(Math.PI * ride.flip) : 0) : .367;
   function drawBike(p, i, base, now, handle, since = -1, renderBike = draw) {
     if (p.monowheel) {
@@ -3230,7 +3231,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
   const tapeBody = (fd, p, i, now, f, rigPrefix) => {
     if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
-    if (p.monowheel) p = {...p, yaw:p.yaw+82, y:p.y+boardDeckHeight(p.monowheel)};
+    if (p.monowheel) p = {...p, yaw:p.yaw+82, y:p.y+boardDeckHeight(p.monowheel)-boardCrouch(p)};
     const flip = backflipPose(p, p.y - CFG.eyeHeight);
     if (flip) {
       const drawPart = fd;
@@ -5709,7 +5710,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       if (p.monowheel) {
         p = {...p, yaw:p.yaw+82};
-        base += boardDeckHeight(p.monowheel);
+        base += boardDeckHeight(p.monowheel) - boardCrouch(p); // (🧎 B held on a skateboard: the trunk sinks, the legs fold to the deck)
       }
       const yaw = p.yaw * Math.PI / 180;
       // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
@@ -9732,6 +9733,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (blareEased.level > .03 && !xr) {
       const w = wristDrawn || wristSeen, at = w && Number.isFinite(w.x) ? projector.project(w.x, w.y, w.z, 0.05) : null;
       if (at && Math.abs(at.x) < 1.6 && Math.abs(at.y) < 1.6) warbleSeen.unshift([at.x, at.y, -Math.min(1, .45 / Math.max(at.depth, .1)), blareEased.level]); // (reach below zero: solid, the watch's screen warbles too: lens-host.mjs)
+    }
+    // 💓 The heart warbles the air from the chest, a little (2026-12-05, @jeffrey: "can my heartbeat displace the world with sound a bit from my chest too?"): lub on the beat, a softer dub after it, more as the pulse climbs (gait.mjs vitals).
+    const heart = me?.alive && !xr ? rigs.get(seat) : null;
+    if (heart?.bpm) {
+      const ph = heart.heartPhase || 0, effort = Math.min(1, Math.max(0, (heart.bpm - 68) / 65));
+      const thump = (Math.exp(-ph * 22) + (ph > .17 ? .6 * Math.exp(-(ph - .17) * 22) : 0)) * (.22 + .5 * effort);
+      const a = (me.yaw || 0) * Math.PI / 180, at = thump > .03 ? projector.project(me.x + Math.sin(a) * .22, me.y - .42, me.z + Math.cos(a) * .22, 0.05) : null;
+      if (at && Math.abs(at.x) < 1.6 && at.y > -2.6 && at.y < 1.6) warbleSeen.push([at.x, Math.max(at.y, -1.9), Math.min(1.1, .5 / Math.max(at.depth, .1)), thump]); // (pushed, not put first: music comes before the heart when four are already shown)
     }
     if (lensNow) { lensNow.warble = warbleSeen.slice(0, 4); lensNow.warbleBass = [Math.max(earsEased.bass, blareEased.bass), Math.max(earsEased.left, earsEased.right, blareEased.level), 0, 0]; }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);

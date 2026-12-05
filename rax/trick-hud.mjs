@@ -5,13 +5,13 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (!p?.alive || p.sitting) return [];
   const pad = input === 'pad', keys = input === 'keys';
   if (p.monowheel?.type === 'skateboard') {
-    // 🛹 X pushes, B (C on the keys) kickflips in the air: skateboard.mjs.
-    const ride = p.monowheel, push = pad ? '[X]' : keys ? '{x}' : null, flip = pad ? '[B]' : keys ? '{c}' : null;
+    // 🛹 X pushes (tap fast), B held crouches, the stick flicked in the air is a trick: skateboard.mjs.
+    const ride = p.monowheel, push = pad ? '[X]' : keys ? '{x}' : null;
     if (!push) return [];
     if (ride.bail > 0) return ['bail'];
-    if (!p.onGround) return ride.flip && ride.flip < 1 ? [] : [flip + ' kickflip'];
-    if (ride.pipe) return [pad ? 'pipe locked · [LS] carve off' : 'pipe locked · {a}{d} carve off'];
-    return Math.abs(ride.speed || 0) < 3 ? [push + ' push'] : [];
+    if (!p.onGround && ride.pipe) return [pad ? 'locked to the bowl · [A] break free' : 'locked to the bowl · {space} break free'];
+    if (!p.onGround) return ride.flip && ride.flip < 1 ? [] : [pad ? 'flick [LS]: tricks' : '{a}{d}{s}{w} flick or {c}: tricks'];
+    return Math.abs(ride.speed || 0) < 3 ? [push + ' push (tap fast)'] : [];
   }
   if (p.monowheel) {
     if (p.monowheel.pipe) {

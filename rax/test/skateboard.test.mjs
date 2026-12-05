@@ -16,21 +16,18 @@ const mount = (x = 0, z = 0, yaw = 0, fixed = [], half = 180) =>
     ['skateboard-1', x, CFG.eyeHeight, z, yaw, -1, -1]);
 const run = (p, n, cmd = {}, ...rest) => { for (let i = 0; i < n; i++) p = advance(p, typeof cmd === 'function' ? cmd(i, p) : cmd, ...rest); return p; };
 
-test('X is a push: speed comes in a stroke, a late press is kept for the next, none in the air', () => {
+test('X is a push: a tap kicks at once, taps fast stack up speed, none in the air', () => {
   let p = mount();
   assert.equal(p.monowheel.type, 'skateboard');
-  p = run(p, 30, { yaw: 0 });
+  p = run(p, 30, { fwd: 1, yaw: 0 });
   assert.equal(p.monowheel.speed, 0, 'the stick alone does not drive the board');
   p = advance(p, { push: true, yaw: 0 });
   assert.ok(p.monowheel.stroke > 0 && p.monowheel.speed === 0, 'the foot is on its way down');
   p = run(p, Math.ceil(SKATE.kickAt * SKATE.stroke * 60) + 1, { yaw: 0 });
   assert.ok(Math.abs(p.monowheel.speed - SKATE.kick) < .1, `one push is a kick (${p.monowheel.speed})`);
-  p = advance(p, { push: true, yaw: 0 }); // early in the stroke: ignored
-  p = run(p, 10, { yaw: 0 });
-  p = advance(p, { push: true, yaw: 0 }); // late: queued
-  assert.ok(p.monowheel.queued);
-  p = run(p, 30, { yaw: 0 });
-  assert.ok(p.monowheel.speed > SKATE.kick * 1.7, `the queued push went (${p.monowheel.speed})`);
+  const slow = run(mount(), 60, (i) => ({ push: i % 30 === 0, yaw: 0 })).monowheel.speed;
+  const fast = run(mount(), 60, (i) => ({ push: i % 5 === 0, yaw: 0 })).monowheel.speed;
+  assert.ok(fast > slow * 2.5 && fast > 10, `tapping fast gains loads (${fast} against ${slow})`);
   const rolling = run(p, 120, { yaw: 0 });
   assert.ok(rolling.monowheel.speed > p.monowheel.speed * .7, 'it rolls on, friction is low');
   let air = advance(rolling, { buttons: 1, yaw: 0 });
@@ -38,88 +35,97 @@ test('X is a push: speed comes in a stroke, a late press is kept for the next, n
   air = advance(air, { push: true, yaw: 0 });
   assert.ok(!air.monowheel.stroke, 'no push in the air');
 });
-
-test('the stick carves toward where it points on screen, tighter when slow', () => {
+test('the stick tilts the board: across it leans and carves, tighter when slow; back drags the tail', () => {
   const turned = (speed) => {
     let p = mount(0, 0, 90);
     p = run(p, 120, (i) => ({ push: i % 30 === 0 && i < 30 * speed, yaw: 90 }));
     const start = p.yaw;
-    // Camera looking at 0°: the stick pushed up means "toward 0°", whatever way the board points.
-    p = run(p, 12, { fwd: 1, yaw: 0 });
-    return { turn: start - p.yaw, lean: p.monowheel.lean };
+    p = run(p, 12, { right: -1, yaw: 0 }); // (the camera's heading does not matter now)
+    return { turn: p.yaw - start, lean: p.monowheel.lean };
   };
   const slow = turned(1), fast = turned(4);
-  assert.ok(slow.turn > 0 && fast.turn > 0, 'both turn toward the camera\'s heading');
+  assert.ok(slow.turn > 0 && fast.turn > 0, 'leaning left turns it left');
   assert.ok(slow.turn > fast.turn * 1.5, `the slower carve is tighter (${slow.turn} vs ${fast.turn})`);
-  assert.ok(Math.abs(fast.lean) > .2, 'the deck leans into a fast carve');
-  // Held, it settles on the heading.
-  let p = run(mount(0, 0, 90), 60, (i) => ({ push: i === 0, yaw: 90 }));
-  p = run(p, 120, { fwd: 1, yaw: 200 });
-  assert.ok(Math.abs(((p.yaw - 200 + 540) % 360) - 180) < 2, `it ends up rolling where the stick points (${p.yaw})`);
-  // Pointed back against a fast roll it powerslides to a stop.
+  assert.ok(fast.lean < -.2, 'the deck leans into the carve');
   let q = run(mount(0, 0, 90), 120, (i) => ({ push: i % 30 === 0, yaw: 90 }));
   const before = q.monowheel.speed;
   q = advance(q, { fwd: -1, yaw: 90 });
   assert.ok(q.monowheel.braking && q.monowheel.speed < before);
 });
 
-test('B in the air turns the board over once: landed round it is a kickflip, caught half way a bail', () => {
+test('B held crouches, and an ollie from the crouch goes higher', () => {
+  const peak = (duck) => {
+    let p = run(mount(), 30, (i) => ({ push: i % 10 === 0, duck, yaw: 0 }));
+    assert.equal(!!p.monowheel.crouched, duck);
+    p = advance(p, { buttons: 1, duck, yaw: 0 });
+    let top = p.y;
+    for (let i = 0; i < 120 && (i < 3 || !p.onGround); i++) { p = advance(p, { yaw: 0 }); top = Math.max(top, p.y); }
+    return top;
+  };
+  assert.ok(peak(true) > peak(false) + .2);
+});
+test('the stick flicked in the air is a trick: left kickflip, right heelflip, back shove-it, forward 360 flip; caught half way, a bail', () => {
   const rolling = run(mount(), 90, (i) => ({ push: i % 30 === 0, yaw: 0 }));
-  assert.ok(!advance(rolling, { flip: true, yaw: 0 }).monowheel.flip, 'not on the ground');
+  assert.ok(!advance(rolling, { right: -1, yaw: 0 }).monowheel.flip, 'not on the ground');
+  for (const [stick, name] of [[{ right: -1 }, 'kickflip'], [{ right: 1 }, 'heelflip'], [{ fwd: -1 }, '360 shove-it'], [{ fwd: 1 }, '360 flip']]) {
+    let p = advance(rolling, { buttons: 1, yaw: 0 });
+    p = advance(p, { ...stick, yaw: 0 });
+    assert.ok(p.monowheel.flip > 0, name);
+    let award = null;
+    for (let i = 0; i < 120 && !p.onGround; i++) { p = advance(p, { yaw: 0 }); award ||= p.bikeAward; }
+    assert.equal(award?.name, name);
+    assert.ok(!p.monowheel.flip && !p.monowheel.bail);
+  }
   let p = advance(rolling, { buttons: 1, yaw: 0 });
   p = advance(p, { flip: true, yaw: 0 });
-  assert.ok(p.monowheel.flip > 0);
-  let award = null;
-  for (let i = 0; i < 120 && !p.onGround; i++) { p = advance(p, { yaw: 0 }); award ||= p.bikeAward; }
-  assert.equal(award?.name, 'kickflip');
-  assert.ok(!p.monowheel.flip && !p.monowheel.bail);
-  // Late: the flip is caught under half way round at touchdown.
+  assert.equal(p.monowheel.trick, 'left', 'C on the keys is a kickflip');
   const speed = rolling.monowheel.speed;
   p = advance(rolling, { buttons: 1, yaw: 0 });
   while (!p.onGround) {
     const next = advance(p, { yaw: 0 });
-    if (next.onGround) { p = advance(p, { flip: true, yaw: 0 }); break; }
+    if (next.onGround) { p = advance(p, { right: -1, yaw: 0 }); break; }
     p = next;
   }
   for (let i = 0; i < 10 && !p.onGround; i++) p = advance(p, { yaw: 0 });
   assert.ok(p.monowheel.bail > 0 && Math.abs(p.monowheel.speed) < speed * .5, 'a bail loses most of the speed');
   assert.ok(!advance(p, { push: true, yaw: 0 }).monowheel.stroke, 'and the foot cannot push at once');
 });
-
-test('the bowl is ridden on pushes and pumps: chord airs, the same on both peers, and the stick carves off the line', () => {
+test('the bowl, Tony Hawk style: off the lip the board is locked, comes back in round the rim, the same on both peers; A in the air lets go', () => {
   const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF };
-  let live = mount(6, 2, 90, [slab], STAGE_HALF), predicted = JSON.parse(JSON.stringify(live));
-  let airs = 0, apex = 0, off = false;
-  for (let i = 0; i < 420; i++) {
-    const before = live, cmd = { push: i < 120 && i % 30 === 0, fwd: 1, yaw: live.monowheel.pipe?.yaw ?? 90 };
+  let live = mount(0, -4, 25, [slab], STAGE_HALF), predicted = JSON.parse(JSON.stringify(live));
+  let airs = 0, apex = 0, angles = [];
+  for (let i = 0; i < 600 && airs < 3; i++) {
+    const before = live, cmd = { push: i < 40 && i % 5 === 0, yaw: 0 };
     live = advance(live, cmd, [slab], STAGE_HALF);
     predicted = advance(predicted, cmd, [slab], STAGE_HALF);
     if (i === 200) predicted = JSON.parse(JSON.stringify(live));
     assert.deepEqual(live, predicted);
-    if (live.monowheel.pipe?.air && !before.monowheel.pipe?.air) airs++;
+    if (live.monowheel.pipe && !before.monowheel.pipe) { airs++; angles.push(Math.atan2(live.x, live.z)); }
     apex = Math.max(apex, live.y - CFG.eyeHeight);
-    if (!off && airs === 2 && live.onGround && live.monowheel.pipe && !live.monowheel.pipe.air && Math.abs(live.x) < 6) {
-      const out = advance(live, { fwd: 0, right: 1, yaw: live.monowheel.pipe.yaw }, [slab], STAGE_HALF);
-      assert.ok(!out.monowheel.pipe && out.monowheel.escape > .8, 'steering across the line lets it go');
-      off = true;
-    }
+    assert.ok(Math.hypot(live.x, live.z) < STAGE_HALF, 'locked: never out over the edge');
   }
   assert.ok(airs >= 2, `${airs} airs`);
   assert.ok(apex > 3.4, `over the lip (${apex})`);
-  assert.ok(off);
+  // A fresh A in the air: the held speed comes back and it flies on out.
+  let p = mount(0, -4, 25, [slab], STAGE_HALF);
+  for (let i = 0; i < 300 && !p.monowheel.pipe; i++) p = advance(p, { push: i < 40 && i % 5 === 0, yaw: 0 }, [slab], STAGE_HALF);
+  assert.ok(p.monowheel.pipe);
+  p = advance(p, { yaw: 0 }, [slab], STAGE_HALF);
+  p = advance(p, { buttons: 1, yaw: 0 }, [slab], STAGE_HALF);
+  assert.ok(!p.monowheel.pipe);
+  for (let i = 0; i < 60; i++) p = advance(p, { yaw: 0 }, [slab], STAGE_HALF);
+  assert.ok(Math.hypot(p.x, p.z) > STAGE_HALF, 'out over the edge');
 });
-
-test('push and flip cross the wire as presses; the hints say X and B', () => {
+test('push and flip cross the wire as presses; the hints say X, tricks and the bowl', () => {
   const c = command({ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, push: true, flip: true });
   assert.ok(c.push && c.flip);
   assert.ok(!('push' in command({ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, push: 1 })));
   const p = { ...spawn(0), alive: true, bike: true, onGround: true, monowheel: { type: 'skateboard', speed: 0 } };
-  assert.deepEqual(trickHints(p, 'pad'), ['[X] push']);
-  assert.deepEqual(trickHints(p, 'keys'), ['{x} push']);
-  assert.deepEqual(trickHints({ ...p, onGround: false }, 'pad'), ['[B] kickflip']);
-  assert.deepEqual(trickHints({ ...p, onGround: false }, 'keys'), ['{c} kickflip']);
+  assert.deepEqual(trickHints(p, 'pad'), ['[X] push (tap fast)']);
+  assert.deepEqual(trickHints(p, 'keys'), ['{x} push (tap fast)']);
+  assert.deepEqual(trickHints({ ...p, onGround: false }, 'pad'), ['flick [LS]: tricks']);
+  assert.deepEqual(trickHints({ ...p, onGround: false, monowheel: { ...p.monowheel, pipe: { air: 5 } } }, 'pad'), ['locked to the bowl · [A] break free']);
 });
-
 test('the model: built once, a deck, two trucks and four wheels posed without new meshes', () => {
   const a = skateParts(), b = skateParts();
   assert.equal(a, b);

@@ -4,7 +4,7 @@
 // kickflip), two trucks that steer as it carves, and four wheels that spin.
 // Built once; posed every frame with no allocation (`poseSkateboard`).
 import { model } from './paint.mjs';
-import { SKATE } from './skateboard.mjs';
+import { SKATE, TRICKS } from './skateboard.mjs';
 
 export const DECK_UP = .175; // the deck's middle above the ground: what it turns over about
 export const TRUCKS = [-.27, .27]; // tail, nose (along the board)
@@ -81,8 +81,9 @@ function place(x, y, z, cy, sy, cp, sp, cr, sr, lx, ly, lz) {
 // `ride`: the rider's monowheel state (a parked board has only its type).
 export function poseSkateboard(draw, x, ground, z, heading, slope, ride) {
   const p = skateParts();
-  const lean = ride.lean || 0, flip = (ride.flip || 0) * 2 * Math.PI;
-  const pitch = -slope, roll = lean * .23 + flip, y = ground + DECK_UP;
+  const lean = ride.lean || 0, turn = (ride.flip || 0) * 2 * Math.PI, kind = TRICKS[ride.trick || 'left'];
+  const flip = turn * kind.roll, pitch = -slope, roll = lean * .23 + flip, y = ground + DECK_UP;
+  heading += turn * kind.spin; // (a shove-it turns the deck round under the feet)
   draw(p.deck, x, y, z, heading, pitch, 1, roll);
   const cy = Math.cos(heading), sy = Math.sin(heading), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
   const spin = (ride.roll || 0) - slope;
@@ -100,8 +101,9 @@ export function poseSkateboard(draw, x, ground, z, heading, slope, ride) {
 
 // The four wheels' places for their sounds, written into `out` (tail left, tail right, nose left, nose right).
 export function skateWheelSpots(out, x, ground, z, heading, slope, ride) {
-  const lean = ride.lean || 0, flip = (ride.flip || 0) * 2 * Math.PI;
-  const pitch = -slope, roll = lean * .23 + flip, y = ground + DECK_UP;
+  const lean = ride.lean || 0, turn = (ride.flip || 0) * 2 * Math.PI, kind = TRICKS[ride.trick || 'left'];
+  const flip = turn * kind.roll, pitch = -slope, roll = lean * .23 + flip, y = ground + DECK_UP;
+  heading += turn * kind.spin; // (a shove-it turns the deck round under the feet)
   const cy = Math.cos(heading), sy = Math.sin(heading), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
   let k = 0;
   for (const along of TRUCKS) for (const side of [-1, 1]) {

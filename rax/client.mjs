@@ -6121,10 +6121,7 @@ function step(now, xr) {
     if (gamepad.cancel) backRadial();
     gamepad.jump = gamepad.select = gamepad.prompt = gamepad.cancel = false;
   }
-  if (gamepad.cancel && skating() && !prompt.open && !radial.open && !chalkMode && !typing() && !dock && !wristInput) {
-    flipQueued = true;
-    gamepad.cancel = false;
-  }
+  if (gamepad.cancel && skating() && !prompt.open && !radial.open && !chalkMode && !typing() && !dock && !wristInput) gamepad.cancel = false; // 🛹 (B on the board is the held crouch, below; tricks are the stick flicked in the air: skateboard.mjs)
   if (gamepad.cancel) {
     // B cancels your build while its square or object is highlighted.
     const highlighted = jobs.some((j) => j.owner === owner && ((focusObject && focusObject.id === j.objectId) || (floorAim && Math.hypot(-18 + floorAim.i * 2 + 1 - j.x, -18 + floorAim.j * 2 + 1 - j.z) < 2.5)));
@@ -6685,7 +6682,7 @@ function step(now, xr) {
         return at;
       })(),
       bike: bikeQueued && !!vehicleAction(), // 🛵 (on foot: only beside a free bike, as the room judges it)
-      duck: !!player?.bike && (shiftHeld || (gamepad.backHeld && !skating())),
+      duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
       ...(pushQueued && skating() ? { push: true } : {}),
       ...(flipQueued && skating() ? { flip: true } : {}),
     };

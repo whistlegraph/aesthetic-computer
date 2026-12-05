@@ -67,7 +67,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, tap in the air to kickflip. |
+| B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to crouch. An ollie from the crouch goes higher. |
 | X | 2 | prompt | press | Tap empty-handed on foot to kick. Successive kicks alternate feet. With an item in hand, hold to drop it. On the skateboard, tap to push. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
@@ -497,8 +497,16 @@ Point the left stick or **WASD** toward your destination on screen. The board ca
 
 On a monowheel, hold controller **B** or keyboard **Shift** through a curved bank to pump for speed. Sustained speed charges turbo, which carries through jumps. Slowing down on the ground clears turbo.
 
-The skateboard does not drive itself. Press controller **X** or keyboard **X** to push off with a foot. Each push adds speed over half a second. A press late in a push queues the next one. There is no push in the air or up a steep bank. It carves tighter when slow and wider when fast. Hold the stick the way you roll through a curved bank to pump. Point it back against the roll to powerslide. In the air, press controller **B** or keyboard **C** to kickflip. Land the flip all the way round and it counts. A flip caught half way is a bail: you lose most of your speed and cannot push for a moment.
+The skateboard does not drive itself. Press controller **X** or keyboard **X** to push off with a foot. Each tap kicks. Tap fast to gain a lot of speed. There is no push in the air or up a steep bank.
 
-Ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. On a monowheel, stick input along the pipe pushes or brakes. Press **B** or **Shift** during an air to break out and carve freely. On the skateboard, the stick along the line pumps or brakes, and the stick across it carves off the line.
+The stick tilts the board. Push it left or right to lean and carve. The board carves tighter when slow and wider when fast. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
+
+Hold controller **B** or **Shift** to crouch. An ollie from the crouch goes higher.
+
+In the air, flick the stick out from the middle to do a trick: left for a kickflip, right for a heelflip, back for a 360 shove-it, forward for a 360 flip. Keyboard **C** also does a kickflip. Land the trick all the way round and it counts. A trick caught half way is a bail: you lose most of your speed and cannot push for a moment.
+
+On the skateboard, go off the lip of the bowl at any angle and the board locks to the bowl. It goes up, comes back down into the bowl and carries on round the rim. Press **A** or **Space** again in the air to break the lock and fly out over the edge.
+
+On a monowheel, ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. On a monowheel, stick input along the pipe pushes or brakes. Press **B** or **Shift** during an air to break out and carve freely.
 
 Aim at a parked board to inspect its KidLisp model. Each vehicle has its own room ID. Both monowheels use [Monowheel $6oj](https://aesthetic.computer/$6oj). The skateboard uses [Skateboard $mq3](https://aesthetic.computer/$mq3).
