@@ -337,8 +337,9 @@ function paint($) {
     presenceLeft: header.usersLeft,
     presenceRightInset: $.screen.width - header.laneRight,
     presenceRecent: recentLine($),
-    // 🖼️ The newest painting posted here, faded, behind the room.
-    paintingWallpaper: { fade: 205 },
+    // 🖼️ The newest painting posted here, behind the room. The veil is the
+    // room's own ground; at 205 the picture could not be seen at all.
+    paintingWallpaper: { fade: 150 },
     // The banner, badge and plates, under the people line.
     paintHeader: (api, tm) => paintHeader(api, tm),
   }));
