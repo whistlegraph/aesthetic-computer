@@ -94,7 +94,7 @@ bootMark('module');
 // pass without it: until 2026-11-20 rax never said it, so the app took a rax
 // opened on its own for a page that had hung and loaded it again and again,
 // and whoever was in it froze and was set down afresh each time.
-const tellApp = (type) => { try { if (window.parent === window) window.webkit?.messageHandlers?.iOSApp?.postMessage(JSON.stringify({ type })); } catch {} };
+const tellApp = (type, body) => { try { if (window.parent === window) window.webkit?.messageHandlers?.iOSApp?.postMessage(JSON.stringify({ type, body })); } catch {} };
 let appTold = false;
 tellApp('boot:heartbeat');
 // A pulse from here on says this thread still answers, and nothing else: the
@@ -144,9 +144,12 @@ const pagePointer = Object.assign(document.createElement('img'), { src: './preci
 pagePointer.setAttribute('aria-hidden', 'true');
 Object.assign(pagePointer.style, { position: 'fixed', left: '0', top: '0', width: '24px', height: '24px', pointerEvents: 'none', zIndex: '4', display: 'none' });
 document.body.appendChild(pagePointer);
+tellApp('cursor:hidden', true);
+window.addEventListener('pageshow', e => { if (e.persisted) tellApp('cursor:hidden', true); });
+window.addEventListener('pagehide', () => tellApp('cursor:hidden', false));
 let pointerAt = null, pagePointerOn = false;
 function tendPagePointer() {
-  const badge = !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
+  const badge = !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
   const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
   const cursor = badge ? 'pointer' : on ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');

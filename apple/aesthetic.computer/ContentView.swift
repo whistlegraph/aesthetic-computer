@@ -492,6 +492,7 @@ final class BootStatus: ObservableObject {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         #if os(macOS)
+        (webView as? ACNativeWebView)?.pageHidesCursor = false
         LaunchTrace.mark("commit")
         // Give the live document keyboard focus without waiting for every
         // subresource to finish (audio/streams can keep a piece loading).
@@ -600,8 +601,7 @@ final class BootStatus: ObservableObject {
         case "cursor:hidden":
             // The page hides the pointer (rax's world): the native cursor
             // stops reasserting itself until the page says otherwise.
-            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == "https",
-                  message.frameInfo.securityOrigin.host == "aesthetic.computer",
+            guard message.frameInfo.isMainFrame, PointerLock.allowsCursorControl(message.frameInfo.securityOrigin),
                   let webView = message.webView as? ACNativeWebView else { return }
             webView.pageHidesCursor = (dictionary["body"] as? Bool) ?? false
         #endif

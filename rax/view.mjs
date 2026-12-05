@@ -7880,13 +7880,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const stamp = gunEquipped && shareReticle ? [] : null;
     let sheetAim = null;
     const sheetFlying = sheetCursor?.traveling;
-    if (gunEquipped && cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
+    if (gunEquipped && cursor && !cursorHover?.dragging && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
       const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
       const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);
       const u = hud.unit;
       // 🎯 Under the mouse it is a thing to take hold of: its arms drawn out in gold, a bracket at each corner, and what it does said under it (drag to look, click to fire, double-click to lock in), until it is let go of.
       const hot = cursorHover, open = hot ? 2 : 0, ink = hot ? 0xffd485 : 0x00ffff;
-      const rows = hot && !hot.dragging ? [
+      const rows = hot ? [
         hintSpans('drag: look', THEME.text),
         ...(hot.gun ? [hintSpans('click: fire', THEME.text)] : []),
         hintSpans('double-click: lock in', THEME.text),

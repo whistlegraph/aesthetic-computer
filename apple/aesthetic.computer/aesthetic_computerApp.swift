@@ -932,11 +932,14 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         })();
         """
 
-    static func handle(_ message: WKScriptMessage) {
-        let origin = message.frameInfo.securityOrigin
+    static func allowsCursorControl(_ origin: WKSecurityOrigin) -> Bool {
         let trusted = origin.protocol == "https" && ["aesthetic.computer", "rax.ac"].contains(origin.host) && [0, 443].contains(origin.port)
         let preview = previewPort > 0 && origin.protocol == "http" && origin.host == "127.0.0.1" && origin.port == previewPort
-        guard trusted || preview,
+        return trusted || preview
+    }
+
+    static func handle(_ message: WKScriptMessage) {
+        guard allowsCursorControl(message.frameInfo.securityOrigin),
               let body = message.body as? [String: Any], let on = body["on"] as? Bool else { return }
         if on, let view = message.webView { lock(view, frame: message.frameInfo) }
         else if !on { release(notifyPage: false) }

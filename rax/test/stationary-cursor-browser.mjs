@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { STAGE } from '../world.mjs';
 import { createRaxServer } from '../server.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-cursor-'));
@@ -41,11 +42,32 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => raxDebug().freeCursor && !raxDebug().locked);
   await stationaryPointer(140, 160);
+  const seat = await page.evaluate(() => raxDebug().seat);
+  const gun = app.rooms.get(STAGE).match.items.get('house-railgun-stage');
+  gun.holder = seat;
+  await page.waitForFunction(() => raxDebug().sight);
   const sight = await page.evaluate(() => raxDebug().sight);
-  await page.locator('#game').click({position:sight});
+  const x = sight.x + 6, y = sight.y + 3;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + 60, y + 35, { steps: 5 });
+    await page.waitForFunction(({x,y}) => {
+      const at = raxDebug().sight;
+      return at && Math.abs(at.x - x) < 1 && Math.abs(at.y - y) < 1;
+    }, { x: sight.x + 60, y: sight.y + 35 });
+    const image = await cursor.boundingBox();
+    assert.equal(image.x + image.width / 2, x + 60);
+    assert.equal(image.y + image.height / 2, y + 35);
+    assert.deepEqual(await page.evaluate(() =>
+      [document.documentElement, document.body, document.querySelector('#game')].map(el => getComputedStyle(el).cursor)
+    ), ['none', 'none', 'none'], 'only the page pointer follows a captured drag');
+  } finally {
+    await page.mouse.up();
+  }
   assert.equal(await page.evaluate(() => raxDebug().freeCursor), true);
   assert.deepEqual(errors, []);
-  console.log('SVG cursor survives stationary WASD before mouse capture and after Escape.');
+  console.log('One SVG follows the mouse through a sight drag and stays visible during stationary WASD.');
 } finally {
   await browser?.close();
   await app.close();
