@@ -1,4 +1,4 @@
-import { TRAINING, TRAINING_SIGN_IN, WEAPONS, trainerRows } from './drone-training.mjs';
+import { TRAINING, TRAINING_SIGN_IN, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
@@ -1697,7 +1697,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   }
   for (const [id,x,y,z,yaw,kind,stage,age,,,,name,lostFans] of shownHeads) {
     const collider=bossCollider({x,y,z,yaw,kind,stage},worldTime,age);
-    const at={x,y,z, ...creatures.motion(id), ...(kind==='practice-drone' && {droneScale:1.4,yaw,lostFans}), ...(collider && {collider})};
+    const at={x,y,z,kind, ...creatures.motion(id), ...(kind==='practice-drone' && {droneScale:1.4,yaw,lostFans}), ...(collider && {collider})};
     add('head:'+id,name || kind || 'head',at,collider?.box || actorBox(at,headRadius(kind,stage)));
   }
   // 🤖 The lab's bays (world.mjs LAB_BAYS), from in the lab: locked on to, they say whose they are and, to its builders, how to build there.
@@ -1890,12 +1890,14 @@ function pointScreen(name) {
 // RB shares its tap and hold between the body and the drone.
 let combatHoldAt = null, combatHeld = false, rbReturn = null;
 const RB_DOUBLE_TAP_MS = 150;
-const ENEMY = /^(head|bot|zombie|balloon|soldier):/;
+function enemyTarget(id) {
+  return /^(head|bot|zombie|balloon|soldier):/.test(id) && isThreat(aimTargets.get(id)?.kind,snapshot?.training);
+}
 const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
 function padTargetDistance(id) {
   const from = seat < 0 ? freecam : player, point = spotOf(id);
-  const eye = id.startsWith('eye:'); // (a drone: anywhere in the air near enough, as it is seen)
-  if (!from || !point || (combatRoom() && !eye && !ENEMY.test(id))) return null;
+  const eye = id.startsWith('eye:') || isSchemeDrone(aimTargets.get(id)?.kind); // (a drone: anywhere in the air near enough, as it is seen)
+  if (!from || !point || (combatRoom() && !eye && !enemyTarget(id))) return null;
   const dx = point.x - from.x, dy = point.y - from.y, dz = point.z - from.z;
   const distance = Math.hypot(dx, dy, dz);
   if (!distance || (!id.startsWith('balloon:') && (distance > (eye ? 30 : 18) || (!eye && Math.abs(dy) > 4)))) return null;
@@ -1915,8 +1917,8 @@ function padTargetDistance(id) {
 function nearestEnemy(drones = false) {
   let best = null, nearest = Infinity, drone = null, droneNear = Infinity;
   for (const t of aimTargets.values()) {
-    const enemy = ENEMY.test(t.id);
-    if (!enemy && !(drones && t.id.startsWith('eye:'))) continue;
+    const enemy = enemyTarget(t.id);
+    if (!enemy && !(drones && (t.id.startsWith('eye:') || isSchemeDrone(t.kind)))) continue;
     const d = enemy ? lockScore(t.id, padTargetDistance(t.id)) : padTargetDistance(t.id);
     if (d === null) continue;
     if (enemy && d < nearest) { best = t; nearest = d; }
@@ -2023,7 +2025,7 @@ function autoLockDistance(id) {
 // works through a pack instead of whipping across the roof. A drone is never auto-locked ("dont autolock switch to drone EVER").
 let lockFell = null; // { x, z, at }: where the enemy last locked on went down
 function lockScore(id, d) {
-  if (d == null || !Number.isFinite(d) || !ENEMY.test(id)) return d;
+  if (d == null || !Number.isFinite(d) || !enemyTarget(id)) return d;
   const from = seat < 0 ? freecam : player, p = spotOf(id);
   if (!from || !p) return d;
   const turn = Math.abs((((Math.atan2(p.x - from.x, p.z - from.z) * 180) / Math.PI - yaw + 540) % 360) - 180);
@@ -2046,7 +2048,7 @@ function nearestSelectable() {
     const d = autoLockDistance(id);
     if (d === null || !Number.isFinite(d)) continue;
     if (!best || d < best.d) best = { id, d };
-    if (preferEnemies && ENEMY.test(id) && (!enemy || d < enemy.d)) enemy = { id, d };
+    if (preferEnemies && enemyTarget(id) && (!enemy || d < enemy.d)) enemy = { id, d };
   }
   return enemy || (combat && snapshot.heads?.length ? null : best);
 }
@@ -3629,7 +3631,7 @@ function railTarget() {
   if (lockOn) return lockOn.aimTarget ? aimTargets.get(lockOn.id) : null;
   let best = null, distance = Infinity;
   for (const target of aimTargets.values()) {
-    if (!ENEMY.test(target.id) || target.id.startsWith('bot:')) continue;
+    if (!enemyTarget(target.id) || target.id.startsWith('bot:')) continue;
     const d = Math.hypot(target.x - player.x, target.y - player.y, target.z - player.z);
     const score = target.id === railFocus ? d * 0.75 : d;
     if (score < distance) { best = target; distance = score; }
@@ -5254,7 +5256,7 @@ function wornTape(again, tape = replay, pass = replayPass) {
     pose[4] += ((n[4] - h[4] + 540) % 360 - 180) * fraction;
     return pose;
   });
-  return { kind: 'tape', dots: tapeDots({ players, heads: snap.heads }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
+  return { kind: 'tape', dots: tapeDots({ ...snap, players }, follow || player, { colorOf: seatColor, seat }), progress: clamp((again - first) / Math.max(1, last - first), 0, 1),
     live: { recording: tape.at, hud: { health: tape.impact && again >= tape.tick ? 0 : snap.players?.[tape.whole ? players.indexOf(follow) : recordedSeat]?.health, first: !!shot && firstPerson }, players, shot, forward: !!shot && firstPerson, zoom: pass?.zoom || 1, scenery: tape.scenery, members: snap.members, time: again / HZ, actors: snap.visual?.actors, roomParts: snap.visual?.room, parts: snap.parts || [], objects: snap.objects || objects.filter(o => o.item), items: moving('items'),
       rockets: moving('rockets'), bullets: moving('bullets'), balls: moving('balls'), bikes: snap.bikes || [], drones: snap.drones || [],
       effects: (snap.events || []).filter(e => e.at && e.tick <= again && again - e.tick < 0.18 * HZ).map(e => ({ ...e, age: (again-e.tick) / HZ })),
@@ -7017,7 +7019,7 @@ function step(now, xr) {
         if (i >= 0 && i < 18 && j >= 0 && j < 18 && inside(i) && inside(j)) floorAim = { i, j };
       }
     }
-    if (lockOn && ENEMY.test(lockOn.id)) {
+    if (lockOn && enemyTarget(lockOn.id)) {
       const t = aimTargets.get(lockOn.id);
       if (t) lockOn.lastSpot = { x: t.x, z: t.z };
       else if (lockOn.lastSpot && !lockOn.fell) {
@@ -7031,8 +7033,8 @@ function step(now, xr) {
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
         !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell) && performance.now() > capsHeldUntil) {
       const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
-      if (!nearest && lockOn && (current == null || (snapshot.stageScheme === 'flying-heads' && snapshot.heads?.length && !ENEMY.test(lockOn.id)))) selectTarget(null);
-      if (nearest && nearest.id !== lockOn?.id && (current == null || (ENEMY.test(nearest.id) && !ENEMY.test(lockOn.id) && (heldKind() === 'shoot' || snapshot.stageScheme === 'flying-heads')) || nearest.d < current - CAPS_SWITCH)) {
+      if (!nearest && lockOn && (current == null || (snapshot.stageScheme === 'flying-heads' && snapshot.heads?.length && !enemyTarget(lockOn.id)))) selectTarget(null);
+      if (nearest && nearest.id !== lockOn?.id && (current == null || (enemyTarget(nearest.id) && !enemyTarget(lockOn.id) && (heldKind() === 'shoot' || snapshot.stageScheme === 'flying-heads')) || nearest.d < current - CAPS_SWITCH)) {
         const was = !!lockOn;
         selectTarget(nearest.id, true, padRemembered, true);
         if (was) sfx.ringMove(0); else sfx.ringOpen();
@@ -7126,7 +7128,7 @@ function step(now, xr) {
     if (at) {
       const f = (!filmingIdle && view.aimForward()) || direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));
-      const enemies = shownHeads.slice();
+      const enemies = shownHeads.filter(h=>isThreat(h[5],snapshot?.training));
       for (const d of snapshot?.drones || []) enemies.push(['bot:' + d.id, d.x, d.y, 0]);
       for (const b of beyond.values()) {
         if (/^z\d+$/.test(b.id) && now - b.at < 1500) enemies.push([b.id, b.x, b.y, b.z]);
@@ -7501,7 +7503,7 @@ function step(now, xr) {
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,
-    lockedOn: !!lockOn, lockEnemy: !!lockOn && ENEMY.test(lockOn.id),
+    lockedOn: !!lockOn, lockEnemy: !!lockOn && enemyTarget(lockOn.id),
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
     wristTab: !replay?.held ? wristTab : null,

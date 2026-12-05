@@ -217,3 +217,12 @@ export function waveOf(wave, count = wave + 1, random = Math.random) {
   for (let n = 0; n < elite; n++) list.push('bishop');
   return list;
 }
+
+// Non-flying enemy contacts in the same [id, x, y, z, yaw, kind] format as flying encounters.
+export function groundContacts(robots, patrol, neighbors) {
+  const rows=[];
+  for (const bot of robots || []) rows.push([bot.id,bot.x,bot.y,0,0,'robot']);
+  for (const s of patrol?.soldiers || []) if (patrol.phase==='active' && s.hp>0) rows.push([s.id,s.x,s.y,s.z,s.yaw,'soldier']);
+  for (const b of neighbors || []) if (/^z[0-9]+$/.test(b.id)) rows.push([b.id,b.x,b.y,b.z,b.yaw,'zombie']);
+  return rows;
+}

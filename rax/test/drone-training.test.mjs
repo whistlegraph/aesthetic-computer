@@ -214,6 +214,8 @@ test('the headline settles to a timer and action, expands on events, and keeps r
   const full=line(500), compact=line(3000);
   assert.match(words(full), /ATTACK.*Gibs 1\/3.*Gib Hizo/);
   assert.equal(words(compact),'1:07 | Gib Hizo_');
+  assert.equal(full.unit,1);
+  assert.equal(compact.unit,full.unit);
   assert(compact.width<full.width);
   assert.equal(line(0).width,full.width);
   assert(line(0).visibleWidth<full.width);

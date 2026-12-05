@@ -11,3 +11,6 @@ export function trainingOptions({weapon='SMG',goal=3} = {}) {
   return {weapon,goal};
 }
 export const trainerRows = snap => snap?.practiceDrone ? [snap.practiceDrone,...(snap.friendlyDrones || [])] : snap?.friendlyDrones || snap?.heads || [];
+
+export const isSchemeDrone = kind => kind==='practice-drone' || kind==='friendly-drone';
+export const isThreat = (kind,training) => !isSchemeDrone(kind) || (kind==='practice-drone' && training?.phase==='attack');

@@ -1,3 +1,6 @@
+import { isSchemeDrone, isThreat, trainerRows } from './drone-training.mjs';
+import { groundContacts } from './enemies.mjs';
+import { mapIconSquares } from './symbols.mjs';
 // ⌚ The screen on the wrist (2026-11-29, @jeffrey: "i dont see the wrist
 // watch like within the world it sort of blacks out … i want it to be like a
 // screen on the wrist that LODs on closeup"). Every body wears a small screen
@@ -149,10 +152,11 @@ export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, 
 // Eight small warning lights around the watch face. Each carries the nearest
 // contact in its sector, measured in 3D, with front at twelve o'clock.
 // (`reach`: how far off a head is heard, 14 m; 🎧 further in headphones, phones.mjs PHONES.reach, each light's steps and `nearest` stretched with it, so the beeps quicken sooner.)
-export function wristThreats(wearer, heads, yaw=wearer?.yaw || 0, reach=14) {
+export function wristThreats(wearer, heads, yaw=wearer?.yaw || 0, reach=14, training=null) {
   let lights=0, nearest=Infinity;
   const step=reach/14;
-  if (wearer) for (const [,x,y,z] of heads || []) {
+  if (wearer) for (const [,x,y,z,,kind] of heads || []) {
+    if (!isThreat(kind,training)) continue;
     const dx=x-wearer.x,dy=y-wearer.y,dz=z-wearer.z, distance=Math.hypot(dx,dy,dz)/step;
     if (!(distance<14)) continue;
     nearest=Math.min(nearest,distance);
@@ -229,7 +233,13 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
         ink(...rgbOf(0x9aa0b0)).write('press again to play', { x: 4, y: 3 + lh, size });
         const dots = data.face?.kind === 'tape' ? data.face.dots || [] : [], top = 3 + 2 * lh, side = Math.max(4, foot - top - 3), cx = W - side / 2 - 6, cy = top + side / 2, r = Math.max(1, Math.round(W / 96));
         ink(...rgbOf(TRACK)).box(Math.floor(cx - side / 2), Math.floor(cy - side / 2), Math.floor(side), Math.floor(side), 'outline');
-        for (const d of dots) ink(...rgbOf(d.ink ?? PALE)).box(Math.round(cx + (d.x * side) / 2 - (d.big ? 2 * r : r)), Math.round(cy - (d.y * side) / 2 - (d.big ? 2 * r : r)), (d.big ? 4 : 2) * r, (d.big ? 4 : 2) * r);
+        for (const d of dots) {
+          const x=Math.round(cx+d.x*side/2), y=Math.round(cy-d.y*side/2);
+          const pen=ink(...rgbOf(d.ink ?? PALE));
+          if (d.icon && mapIconSquares(d.icon,d.ink,(col,row)=>pen.box(x+(col-4)*r,y+(row-4)*r,r,r))) continue;
+          const radius=(d.big ? 2 : 1)*r;
+          pen.box(x-radius,y-radius,2*radius,2*radius);
+        }
       } else if (data.tab === 'radio') {
         const status = data.radioStatus || 'off';
         title(status);
@@ -385,6 +395,11 @@ export function paintWrist(pixels, cols, rows, face = {}) {
     for (const d of face.dots || []) {
       if (!(Math.abs(d.x) <= 1 && Math.abs(d.y) <= 1)) continue;
       const u = 0.5 + d.x * 0.5 * (rows / cols) * 0.84, v = 0.42 - d.y * 0.36, r = d.big ? 0.05 : 0.032; // (the map is square: as wide as the face is tall)
+      const cell=Math.max(1,Math.round(rows/96));
+      if (d.icon && mapIconSquares(d.icon,d.ink,(col,row,ink)=>{
+        const x=Math.round(u*cols)+(col-4)*cell, y=Math.round(v*rows)+(row-4)*cell;
+        block(x/cols,y/rows,(x+cell)/cols,(y+cell)/rows,ink);
+      })) continue;
       block(u - r * (rows / cols), v - r, u + r * (rows / cols), v + r, d.ink ?? PALE);
     }
     bar(face.progress || 0, RED);
@@ -414,7 +429,13 @@ export function tapeDots(snap, centre, { span = 16, colorOf = () => PALE, seat =
   const dots = [];
   if (!snap || !centre) return dots;
   const at = (x, z) => ({ x: (x - centre.x) / span, y: (z - centre.z) / span });
-  for (const h of snap.heads || []) { const d = at(h[1], h[3]); if (Math.abs(d.x) <= 1 && Math.abs(d.y) <= 1) dots.push({ ...d, ink: RED }); }
+  const contacts=trainerRows(snap).concat(groundContacts(snap.drones,centre.y<0 ? snap.officePatrol : null,snap.beyond));
+  for (const [,x,,z,,kind='head'] of contacts) {
+    const d=at(x,z);
+    if (Math.abs(d.x)>1 || Math.abs(d.y)>1) continue;
+    const icon=isSchemeDrone(kind) ? 'drone' : kind==='brass-molar' ? 'tooth' : kind;
+    dots.push({...d,icon,ink:isThreat(kind,snap.training) ? RED : 0xaab6bd});
+  }
   (snap.players || []).forEach((p, i) => {
     if (!p || p.alive === false || !Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
     const d = at(p.x, p.z);

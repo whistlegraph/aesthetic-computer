@@ -1,6 +1,6 @@
 import {FAN_SLOTS,damagedFlight} from './drone-parts.mjs';
-import { schemeHeadline, schemeLine } from './scheme-line.mjs';
-import { TRAINING, TRAINING_SIGN_IN } from './drone-training.mjs';
+import { schemeHeadline, schemeLine, drawSchemeLine } from './scheme-line.mjs';
+import { TRAINING, TRAINING_SIGN_IN, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
@@ -65,9 +65,9 @@ try {
 } catch {}
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
 import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry } from './object-language.mjs';
-import { ENEMIES, jawPhase } from './enemies.mjs';
+import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
-import { symbolSquares } from './symbols.mjs';
+import { mapIconSquares, symbolSquares } from './symbols.mjs';
 import { flagSquares, FLAG_W } from './flags.mjs';
 import { ywftLine, HEIGHT as YWFT_H } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
@@ -3921,16 +3921,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       chalkBox=hudPack.claim('chalk',placeMarker(layoutWidth,layoutHeight,
         {x:Math.round(layoutWidth/2)+16*u,y:layoutHeight-hud.safeY-h,w,h},hudPack.taken,2*u));
     }
-    let triggerBox = null, gunInset = 0;
+    let triggerBox = null, gunInset = 0, ammoColumns = 0;
     if (trigger && !trigger.scan && !bare && !radial && !xr) {
-      if (Number.isFinite(ammo)) magazine = Math.max(ammo, trigger.code === magazineOf ? magazine : 0);
-      magazineOf = trigger.code;
+      const gunKey=trigger.code || trigger.kind;
+      if (Number.isFinite(ammo)) magazine=Math.max(ammo,gunKey===magazineOf ? magazine : 0);
+      magazineOf=gunKey;
+      const ammoRows=Number.isFinite(ammo) && magazine>16 ? 2 : 1;
+      ammoColumns=Number.isFinite(ammo) ? Math.ceil(magazine/ammoRows) : 0;
       const labelWidth = spanWidthOf([{ text: trigger.code ? '$' + trigger.code : trigger.kind || '' }], 1);
-      const ammoWidth = Number.isFinite(ammo) ? magazine * (magazine > 16 ? 2 : 3) : 0;
+      const ammoWidth = ammoColumns * 3;
       const halfRow = Math.ceil(Math.max(labelWidth, ammoWidth) / 2);
       gunInset = 2 + Math.max(0, halfRow - 20);
-      const desired = { x: layoutWidth / 2 + 16 * hud.unit, y: layoutHeight - hud.safeY - 46 * hud.unit,
-        w: (gunInset + Math.max(59, 22 + halfRow)) * hud.unit, h: 46 * hud.unit };
+      const height=(Number.isFinite(ammo) ? 55+(ammoRows-1)*8 : 46)*hud.unit;
+      const desired = { x: layoutWidth / 2 + 16 * hud.unit, y: layoutHeight - hud.safeY - height,
+        w: (gunInset + Math.max(59, 22 + halfRow)) * hud.unit, h: height };
       triggerBox = hudPack.claim('trigger', placeMarker(layoutWidth, layoutHeight, desired, hudPack.taken, 2 * hud.unit));
     }
     // 🔫 The gun's keys stand over its card while it is in hand, not in a corner (2026-12-03, @jeffrey: "contextually put possible button combos on screen"). A finger on the card fires on a phone, so no line there.
@@ -4275,7 +4279,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wristShown = front ? { live: front } : wristTape;
     // 🧩 The menu's piece, with what only the view has for it: the room's kills and deaths (most kills first, this page's own line in white) and the time.
     wristMenuTab = wristTab;
-    wristAlerts = wristVisible && wristTab==='radio' && !replaying && me?.alive ? wristThreats(me,heads,me.yaw,me.phones ? PHONES.reach : undefined) : null; // (🎧 in headphones the watch hears heads from further off)
+    const groundEnemies=groundContacts(drones,eye.y<0 ? officePatrol : null,beyond);
+    const contacts=groundEnemies.length ? heads.concat(groundEnemies) : heads;
+    wristAlerts = wristVisible && wristTab==='radio' && !replaying && me?.alive ? wristThreats(me,contacts,me.yaw,me.phones ? PHONES.reach : undefined, training) : null; // (🎧 in headphones the watch hears heads from further off)
     const description = wristAlerts?.lights ? 'Wrist watch. Enemy nearby.' : null;
     if (description!==watchDescription) {
       watchDescription=description;
@@ -7253,15 +7259,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 📍 The goal's own place in the room: a marker over it when it is in view (a chevron that bobs, the word and the metres), and when it is not, the same at the screen's edge on the side to turn to. A nudge toward it.
-    if ((goal?.at || heads.length || (me && eyes.length)) && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
-      const targets = heads.map(([, x, y, z, , kind = 'head', stage = 0]) => ({ x, y, z, kind, stage }));
+    if ((goal?.at || contacts.length || (me && eyes.length)) && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
+      const targets = contacts.map(([, x, y, z, , kind = 'head', stage = 0]) => ({ x, y, z, kind, stage }));
       if (goal?.at) targets.push(goal.at);
       if (me) for (const d of eyes) {
         if (Math.hypot(d.x-me.x,d.y-me.y,d.z-me.z) < 22) targets.push({ x: d.x, y: d.y, z: d.z, drone: true });
       }
       for (const to of targets) {
         const { kind, stage } = to;
-        const color = to.drone ? 0x87dcdb : kind ? 0xff777c : goal.color;
+        const drone=isSchemeDrone(kind);
+        const color = drone ? (isThreat(kind,training) ? 0xff595e : 0xaab6bd) : to.drone ? 0x87dcdb : kind ? 0xff777c : goal.color;
         // 📍 The goal as a mark of its own, its symbol and how far it is, placed where the goal is, while it is out of view (2026-11-29, @jeffrey: "what if we got rid of chevrons and instead just used the icon / distance mechanic all around … positioned the icon smartly … on edge of screen"): over the thing itself while it is in view; at the edge of the screen, the side it is on, while it is not (behind, at the foot's side, turned the short way). At the wrist it is kept off the face. It was a chevron at the crosshair pointing at it, with the symbol in the crosshair's middle.
         const { unit } = hud, s = projector.project(to.x, to.y, to.z);
         const far = Math.hypot(to.x - eye.x, to.y - eye.y, to.z - eye.z);
@@ -7291,6 +7298,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
         markers.push(model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
+          if (drone) {
+            mapIconSquares('drone',color,(col,row,ink)=>{
+              const left=x+(col-4)*unit, bottom=y+(3-row)*unit;
+              rect(left+unit,bottom-unit,.000002,unit,unit,INK);
+              rect(left,bottom,0,unit,unit,ink);
+            });
+            return;
+          }
           if (to.drone) {
             drawSymbol(rect, 'drone', x - 4 * unit, y + 4 * unit, unit, color);
             return;
@@ -7305,7 +7320,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               rect(left + unit, bottom - unit, 0.000002, unit, unit, INK);
               rect(left, bottom, 0, unit, unit, ink);
             }
-          } else if (kind || goal?.symbol) drawSymbol(rect, kind ? 'head' : goal.symbol, x - 4 * unit, y + 4 * unit, unit, hot ? 0xffffff : color);
+          } else if (kind || goal?.symbol) drawSymbol(rect, kind || goal.symbol, x - 4 * unit, y + 4 * unit, unit, hot ? 0xffffff : color);
           else { rect(x - unit, y - 2 * unit, 0.000002, 3 * unit, 3 * unit, INK); rect(x - 2 * unit, y - unit, 0, 3 * unit, 3 * unit, color); }
           small(dist, x + unit, y - 7 * unit, 0.000002, unit, INK); small(dist, x, y - 6 * unit, 0, unit, color);
         }));
@@ -8216,6 +8231,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(cross, W, H);
     }
     reticleFoot = null;
+    let reticleTop = null;
     const contextualAim = lockedOn || screenCursor || objectHintSpans || goal?.tag === 'clock' || flight?.forecast?.landingGain != null;
     if ((gunEquipped || contextualAim) && !freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
@@ -8226,6 +8242,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 👹 Over a head that is coming for you, the crosshair is a threat's: red, drawn in tight, with how far off it is under it.
       let threat = null, core = null;
       for (const head of heads) {
+        if (!isThreat(head[5],training)) continue;
         const [, hx, hy, hz] = head;
         const at = projector.project(hx, hy, hz);
         if (!at) continue;
@@ -8465,6 +8482,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 🧭 (Where the lock's or the aim's own keys go on from, under it: crossRows, drawn after the crosshair.)
           const moved = !(lockCursor || screenCursor);
           if (objectHintSpans && !sheetAim) offerAt = { x: cx + (moved ? cx0 : 0), y: under + (moved ? cy0 : 0) };
+          reticleTop = { x: cx + (moved ? cx0 : 0), y: (box ? box.top : half) + (moved ? cy0 : 0) };
           reticleFoot = { x: cx + (moved ? cx0 : 0), y: under + (moved ? cy0 : 0) - (objectHintSpans ? 12 : 2) * unit };
         }
         capture = !afraid;
@@ -8623,9 +8641,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🔫 One small picture, at the left: the gun from its side, and the finger's pressure drawn inside its slide (the line of the last moments, the break a red row across it), the trigger going back as it is squeezed, and the flash out of the muzzle at a shot. (It was a gun and a chart beside it, in the middle, until 2026-11-28.)
       const { unit } = hud, cols = 30, rows = 6;
       // (At the bottom of the screen in the middle, room asked of the pack, and on nothing: no plate behind it. It stood over the face cam at the left on a dark plate until 2026-11-28.)
-      // (Its name over it and its rounds under it, neither on the other: the gun's own $code centred above the slide, and below the grip a row of rounds, one mark for each the magazine holds, the spent ones dim and the last three red. No number: they are counted by looking. 2026-11-28.)
+      // (Its name over it and its rounds under it, neither on the other: the gun's own $code centred above the slide, and below the grip the rows of rounds, one mark for each the magazine holds, the spent ones dim and the last three red. No number: they are counted by looking. 2026-11-28.)
       const codeSaid = trigger.code ? `$${trigger.code}` : '', rounds = Number.isFinite(ammo) ? ammo : null, kind = trigger.kind || 'pistol';
-      const at = triggerBox, gx = at.x - W / 2 + gunInset * unit, base = H / 2 - at.y - at.h + 3 * unit, y = base + 8 * unit;
+      const at = triggerBox, gx = at.x - W / 2 + gunInset * unit, y = H / 2 - at.y - 35 * unit;
       const safetyAge = now - (trigger.safetyAt ?? -Infinity), safetyFlash = safetyAge < 700;
       const cock = safetyAge < 200 ? Math.round(3 * Math.sin(Math.PI * safetyAge / 200)) : 0;
       const fresh = !safetyFlash && now - trigger.firedAt < 160, ink = fresh ? 0x7dff7a : trigger.armed ? 0xffffff : 0x8b90a0;
@@ -8633,22 +8651,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const rect = flip(worldRect);
         // (Every part over a hard shadow, a square down and across, as the screen's letters are: 2026-11-29, @jeffrey: "can the center gun graphic have sharp shadow". The shadows lie behind every part, so one part's shadow never falls on another.)
         const px = (cx, cy, w, h, c, z = 0.000002) => { if (c !== INK) rect(gx + (cx + 1) * unit, y + (cy - 1) * unit, 0.000006, w * unit, h * unit, INK); rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c); };
-        if (!codeSaid && kind === 'railgun') small('railgun', gx + 20 * unit, y + 30 * unit, 0, unit, 0x41f8f9);
         if (codeSaid) drawSpans({ rect, text }, [{ text: '$', color: 0x5fd0d6 }, { text: codeSaid.slice(1), color: 0x7dff7a }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (in the large letters: it is the thing's name)
-        else if (kind !== 'pistol' && kind !== 'none') drawSpans({ rect, text }, [{ text: kind, color: 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
+        else if (kind !== 'pistol' && kind !== 'none') drawSpans({ rect, text }, [{ text: kind, color: kind==='railgun' ? 0x41f8f9 : 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
         if (kind === 'none') return;
         if (rounds !== null && magazine > 0) {
-          // (Each round two units wide and five tall with a pointed nose, a unit between; more than sixteen and they are a unit wide.)
-          const w = magazine > 16 ? 1 : 2, pitch = w + 1, from = 20 - (magazine * pitch - 1) / 2;
-          for (let k = 0; k < magazine; k++) {
-            const live = k < rounds, c = !live ? 0x3a3f50 : rounds <= 3 ? 0xff5a5f : 0xffc400, x = Math.round(from + k * pitch);
-            px(x + 1, -8 - 1, w, 5, INK, 0.000003); px(x, -8, w, 4, c, 0); px(x, -4, w > 1 ? 1 : w, 1, c, 0);
+          for (let k=0;k<magazine;k++) {
+            const row=Math.floor(k/ammoColumns), columns=Math.min(magazine-row*ammoColumns,ammoColumns);
+            const x=Math.round(20-(columns*3-1)/2)+(k%ammoColumns)*3, bottom=-16-row*8;
+            const color=k>=rounds ? 0x3a3f50 : rounds<=3 ? 0xff5a5f : 0xffc400;
+            px(x,bottom,2,4,color,0); px(x,bottom+4,1,1,color,0);
           }
         }
         if (rounds === 0) {
           const label = 'THROW!', width = smallWidth(label) + 4;
-          px(20 - width / 2, -9, width, 9, 0x272331, 0);
-          small(label, gx + 20 * unit, y - unit, -0.000001, unit,
+          px(20 - width / 2, -18, width, 9, 0x272331, 0);
+          small(label, gx + 20 * unit, y - 10 * unit, -0.000001, unit,
             Math.floor(now / 400) % 2 ? 0xffbd51 : 0xfff5bb);
         }
         const kick = fresh ? 2 : cock, pull = Math.round(Math.max(0, Math.min(1, trigger.value ?? 0)) * 4), dark = 0x5a5f70, sx = 4 - kick;
@@ -8799,9 +8816,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         age:now-headlineAt, elapsedTicks:trainingTick-run.startedAt, result:resultNotice,
         reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, unit:hud.unit,
       });
-      const box=hudPack.reserve('scheme-line','tc',line.width,10*line.unit);
-      projector.overlay(model(({rect,small,text})=>drawSpans({rect:flip(rect),small,text},line.spans,
-        box.x+line.visibleWidth/2-W/2,H/2-box.y-line.unit,line.unit,{tiny:true,shadow:INK})),W,H);
+      const center=W/2+(reticleTop?.x || 0);
+      const above=H/2-(reticleTop?.y ?? 7*hud.unit)-8*hud.unit-line.height;
+      const box=hudPack.claim('scheme-line',{
+        x:Math.round(Math.max(hud.safeX,Math.min(center-line.width/2,W-hud.safeX-line.width))),
+        y:Math.round(Math.max(hud.safeY,Math.min(above,H-hud.safeY-line.height))),
+        w:line.width,h:line.height,
+      });
+      projector.overlay(model(({rect})=>drawSchemeLine(flip(rect),line,box.x-W/2,H/2-box.y,INK)),W,H);
     } else headlineKey=null;
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
       const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' auto-track', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")

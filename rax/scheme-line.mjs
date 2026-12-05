@@ -1,4 +1,5 @@
-import { smallSpanWidth, THEME } from './highlight.mjs';
+import { THEME } from './highlight.mjs';
+import { glyphs, HEIGHT } from './ywft-hud.mjs';
 import { HZ } from './world.mjs';
 
 // Pixel emoji share the HUD's grid on the FF1 and in browsers.
@@ -40,13 +41,49 @@ export function schemeLine(run, headline, {age,elapsedTicks,result,reduced,pulse
   const open=result || age<2800;
   const actionInk=result ? THEME.text : THEME.string;
   let prefix=open ? expanded : compact;
-  let size=open && smallSpanWidth([...prefix,token(action,actionInk),cursor],2*unit)<=width ? 2*unit : unit;
-  const full=()=>[...prefix,token(action,actionInk),cursor];
-  // Keep the action and score together on narrow viewports.
-  if (open && smallSpanWidth(full(),size)>width) prefix=[token(phase.toUpperCase(),color),divider,count,divider];
-  if (smallSpanWidth(full(),size)>width) size=Math.min(size,width/smallSpanWidth(full(),1));
-  const fullWidth=Math.ceil(smallSpanWidth(full(),size));
-  const shown=!reduced && open ? action.slice(0,Math.max(1,Math.floor(age/22)+1)) : action;
+  const measure = text => lineWidth([...prefix,token(text,actionInk),cursor])*unit;
+  if (open && measure(action)>width) prefix=[token(phase.toUpperCase(),color),divider,count,divider];
+  if (measure(action)>width) prefix=open ? [count,divider] : compact;
+  let fitted=action;
+  if (measure(fitted)>width) {
+    while (fitted && measure(fitted+'.')>width) fitted=fitted.slice(0,-1);
+    fitted+='.';
+  }
+  const shown=!reduced && open ? fitted.slice(0,Math.max(1,Math.floor(age/22)+1)) : fitted;
   const spans=[...prefix,token(shown,actionInk),cursor];
-  return {spans,unit:size,width:fullWidth,visibleWidth:smallSpanWidth(spans,size)};
+  return {spans,unit,width:measure(fitted),height:(HEIGHT+1)*unit,visibleWidth:lineWidth(spans)*unit};
+}
+
+// Keep the native YWFT advances and batch each horizontal stroke into one rectangle.
+const letters=Object.fromEntries(Object.entries(glyphs).map(([ch,[advance,left,rows]])=>{
+  const strokes=rows.flatMap((row,y)=>Array.from(row.matchAll(/#+/g),m=>[left+m.index,y,m[0].length]));
+  return [ch,{advance,strokes}];
+}));
+function lineWidth(spans) {
+  let width=0;
+  for (const span of spans) {
+    if (span.art) width+=span.art.rows[0].length+2;
+    else for (const ch of span.text) width+=(letters[ch] || letters['?']).advance;
+  }
+  return width+1; // The shadow extends a pixel beyond the ink.
+}
+export function drawSchemeLine(rect,line,left,top,shadow) {
+  const u=line.unit;
+  let pen=left;
+  const stroke=(x,y,w,color)=>{
+    rect(pen+(x+1)*u,top-(y+2)*u,.000002,w*u,u,shadow);
+    rect(pen+x*u,top-(y+1)*u,0,w*u,u,color);
+  };
+  for (const span of line.spans) {
+    if (span.art) {
+      span.art.rows.forEach((row,y)=>Array.from(row).forEach((pixel,x)=>{
+        if (pixel!==' ') stroke(x,y+2,1,span.art.ink[pixel]);
+      }));
+      pen+=(span.art.rows[0].length+2)*u;
+    } else for (const ch of span.text) {
+      const glyph=letters[ch] || letters['?'];
+      for (const [x,y,w] of glyph.strokes) stroke(x,y,w,span.color);
+      pen+=glyph.advance*u;
+    }
+  }
 }

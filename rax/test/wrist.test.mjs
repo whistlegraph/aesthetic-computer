@@ -86,7 +86,7 @@ test('a tape is a map from above: who stood where, and the heads', () => {
   const dots = tapeDots(snap, { x: 2, z: 3 }, { span: 16, colorOf: (i) => 0x100 + i, seat: 0 });
   assert.equal(dots.length, 2, 'the head and the one body near and alive (the far one is off the map, the fallen one is not on it)');
   assert.deepEqual(dots.find((d) => d.big), { x: 0, y: 0, ink: 0x100, big: true }, 'the wearer is the middle, and the larger');
-  assert.deepEqual(dots.find((d) => !d.big), { x: -10 / 16, y: 1 / 16, ink: 0xff3b3b });
+  assert.deepEqual(dots.find((d) => !d.big), { x: -10 / 16, y: 1 / 16, icon: 'head', ink: 0xff3b3b });
   assert.deepEqual(tapeDots(null, null), []);
   const count = (p, r, g, b) => { let n = 0; for (let k = 0; k < p.length; k += 4) if (p[k] === r && p[k + 1] === g && p[k + 2] === b) n++; return n; };
   for (const cols of [16, 64, 192]) {

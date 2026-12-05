@@ -19,6 +19,14 @@ export const SYMBOLS = {
   drone: ['##t...t##', '.t.....t.', '.ltt#ttt.', '..talltt.', '..natont.', '..nmmtn..', '.tt...tt.'],
   camera: ['.llt.llt.', '.tnt.tnt.', '#ttttt..l', '#ttaat.lt', 'tnnmatt#t', 'tnnmmn.nt', '.nnnnn...'],
   // a head, jaw open: what comes out of the tower
+  robot: ['.#####.', '#o###o#', '.#####.', '.#...#.', '##...##'],
+  soldier: ['..###.', '.#####', '..#o#.', '.####.', '#.##.#', '..#.#.'],
+  zombie: ['.###..', '.o#o..', '..##..', '####.#', '..###.', '..#..#'],
+  gnat: ['#...#', '.#.#.', '#####', '..#..', '.#.#.'],
+  kite: ['..#..', '.###.', '#####', '.###.', '..#..', '...#.'],
+  anvil: ['.#####', '#####.', '..##..', '.####.'],
+  bell: ['..#..', '.###.', '.#.#.', '#####', '..#..'],
+  bishop: ['..#..', '.#.#.', '.##..', '..#..', '.###.', '#####'],
   head: ['.######.', '########', '#ok##ok#', '########', '##kkkk##', '#okokok#', '.#kkkk#.', '..####..'],
   // a glass with its sand run half through: wait
   wait: ['########', '.#yyyy#.', '..#yy#..', '...##...', '...##...', '..#.y#..', '.#.yyy#.', '########'],
@@ -49,7 +57,12 @@ export const SYMBOLS = {
 // Each square of a symbol: f(column, row, ink) for every one that is drawn.
 export function symbolSquares(name, color, f) {
   const rows = SYMBOLS[name];
-  if (!rows) return false;
+  if (!Array.isArray(rows)) return false;
   rows.forEach((row, r) => { for (let c = 0; c < row.length; c++) { const ch = row[c]; if (ch !== '.') f(c, r, ch === '#' ? color : SYMBOL_INKS[ch] ?? color); } });
   return true;
+}
+
+// A contact keeps its silhouette when the map tints it as friendly or hostile.
+export function mapIconSquares(name, ink, plot) {
+  return symbolSquares(name,ink,(x,y,color)=>plot(x,y,color===SYMBOL_INKS.k || color===SYMBOL_INKS.n ? 0x4b4753 : color===SYMBOL_INKS.o ? 0xffeadc : ink));
 }
