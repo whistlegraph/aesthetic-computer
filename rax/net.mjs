@@ -21,6 +21,7 @@ export function command(raw) {
     ...(raw.posturePress === true ? { posturePress:true } : {}),
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
     fire: raw.fire === true,
+    ...(raw.kick === true ? {kick:true} : {}),
     ...(Number.isInteger(raw.punch) && raw.punch >= 1 && raw.punch <= 3 ? { punch: raw.punch } : {}),
     use: raw.use === true,
     ...(raw.use === true && typeof raw.stageScheme === 'string' ? {stageScheme:raw.stageScheme.slice(0,32)} : {}),

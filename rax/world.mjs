@@ -70,6 +70,7 @@ export function playURL(room, home, where = globalThis.location, one = ONE_ROOM)
   if (!(away && !local)) url.protocol = where?.protocol === 'https:' ? 'wss:' : 'ws:';
   return url;
 }
+export const KICK = Object.freeze({ contact: .2, duration: .52, reach: 1.42, damage: 20 });
 export const FRAG_LIMIT = 10;
 export const COLORS = [0xff593b, 0x69bfff, 0xffd23f, 0x5ad17a, 0xc77dff, 0xff8fc7, 0x3fe0d0, 0xff9f40];
 // Players one room holds at once. Seats 0 and 1 keep the original duel's

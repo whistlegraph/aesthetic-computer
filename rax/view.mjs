@@ -68,7 +68,7 @@ import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from './gait.mjs';
+import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
@@ -119,7 +119,7 @@ export const LEGEND = {
     'zoom in: eye, then gun sights',
     'hold [Y] drone',
     '[RT] use / hold [X] drop',
-    '[X] paint',
+    'empty: [X] kick',
     '[RB] auto-lock on/off / go in',
     '[B] crouch / hold to sit',
     'locked: [D<][D>] switch',
@@ -218,7 +218,7 @@ const sticklessLegend = (p) => [
   `[A] jump / [Y] ride or camera / [${p.use}] use`,
   `[${p.lock}] lock or go in`,
   '[B] let go / hold [B] remove',
-  '[X] paint or drop',
+  '[X] kick or drop',
   ...START_ROWS.map((row) => row.replace(' / [D>] $ wrist', '').replace('[D>] ', '')),
   'hold [X]: [L] build / [R] zoom',
   PLAIN_ROOF ? 'hold [X]: [D>] $ wrist' : 'hold [X]: [D>] $ wrist / [D<] bike',
@@ -438,7 +438,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 const identitySprite = name => {
@@ -5702,7 +5702,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
           // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is where it was put down on the ground, or in the air on its way to its next step (gait.mjs); the knee bends the way the hips face. The shoe is flat while it stands, turned as it was set down, and toes down as it comes off the ground.
           const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
-          if (p.sitting) {
+          const kickAge = worldTime - p.kickTick / HZ;
+          if (!far && p.kickSide === side && kickAge >= 0 && kickAge < KICK.duration) {
+            const root = onTrunk(.125*side,.74);
+            const hip = [root.x,root.y,root.z];
+            const rest = stand.legs?.[side === 1 ? 1 : 0] || {
+              hip, knee:[root.x,root.y-LEG[0],root.z], ankle:[root.x,root.y-LEG[0]-LEG[1],root.z],
+            };
+            const leg = kickingLeg(rest,ahead,kickAge,!whole);
+            posedLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
+            drawActor(f.shoe,leg.ankle[0],leg.ankle[1]-.075,leg.ankle[2],yaw,leg.shoePitch);
+          } else if (p.sitting) {
             const joint = (lateral, forward, y) => [p.x + right.x*lateral + ahead.x*forward, y, p.z + right.z*lateral + ahead.z*forward];
             const hip = joint(.13*side, 0, base+.74);
             const knee = joint(.33*side, .24, floorY+.17);

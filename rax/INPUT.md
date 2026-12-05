@@ -68,7 +68,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
 | B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. |
-| X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
+| X | 2 | prompt | press | Tap empty-handed on foot to kick. Successive kicks alternate feet. With an item in hand, hold to drop it. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
@@ -130,7 +130,7 @@ Choosing a different row stops the current arrangement and starts the selected o
 
 ### Office patrol
 
-Walk to the southeast lip of the roof and cross the stair bridge. Follow the stairs down the outside of the building and turn through the doorway on the bottom landing. Entering starts a shared fight with three office soldiers. Teammates can join by walking in. Use your equipped gun, or get close and punch with **LT** and **RT**, **E**, or a click. Defeat all three to clear the office, then take the same stairs back up. After everyone leaves, entering again starts another patrol. The stairway is open in all three roof arrangements.
+Walk to the southeast lip of the roof and cross the stair bridge. Follow the stairs down the outside of the building and turn through the doorway on the bottom landing. Entering starts a shared fight with three office soldiers. Teammates can join by walking in. Use your equipped gun, or get close and punch with **LT** and **RT**, **E**, or a click. Tap controller **X** for an alternating kick while empty-handed. Defeat all three to clear the office, then take the same stairs back up. After everyone leaves, entering again starts another patrol. The stairway is open in all three roof arrangements.
 
 ### Sidewalk chalk
 

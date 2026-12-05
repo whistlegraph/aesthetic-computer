@@ -1,9 +1,26 @@
 // 🦶 How a body walks (2026-11-29, @jeffrey: "steps on ground actually produce the momentum … so we dont ever get weird 'slidey' issues"). The sums of a body's rig and of its legs, with no drawing in them, so the page (view.mjs) and a test (test/gait.test.mjs) run the same ones.
 //
 // A foot that is down is a place on the ground, kept until it is lifted: the body goes over it, the leg is run from the hip to it (two bones and a knee), and so it cannot slide. Which foot is down is counted by the ground covered, not the clock: a step is so many metres long at a speed (stepOf), a foot stands for so many of them (stanceOf), and the two feet are half a stride apart. Under about 2 m/s each foot stands for more than half the stride and there are always one or two down (a walk); over it less than half, and between two footfalls there is neither (a run). A foot in the air is carried from where it left the ground to where it next comes down, ahead of its hip along the way the body is truly going: so a strafe steps sideways and a walk backwards steps back, with no cycle of their own. A body that stops keeps its feet where they are, then brings them under it one at a time; one that turns where it stands steps round.
-import { direction } from './world.mjs';
+import { direction, KICK } from './world.mjs';
 
 export const LEG = [0.37, 0.37], HIP_HIGH = 0.74, HIP_WIDE = 0.125, ANKLE = 0.075; // (thigh and shin; how high on the trunk a hip is and how far to a side; an ankle over the sole)
+// Lift the knee first, extend the lower leg at contact, then fold it back into the gait.
+export function kickingLeg(rest, forward, age, firstPerson) {
+  const ease = t => { t = Math.max(0, Math.min(1, t)); return t*t*(3-2*t); };
+  const recover = 1 - ease((age-KICK.contact)/(KICK.duration-KICK.contact));
+  const lift = ease(age/(KICK.contact*.65)) * recover;
+  const extend = ease((age-KICK.contact*.45)/(KICK.contact*.55)) * recover;
+  const hip = [rest.hip[0] + forward.x*lift*(firstPerson ? .31 : .14),
+    rest.hip[1] + lift*(firstPerson ? .19 : .08), rest.hip[2] + forward.z*lift*(firstPerson ? .31 : .14)];
+  function swing(start, end, origin, length, angle) {
+    const ahead = Math.sin(angle)*length;
+    const offset = [forward.x*ahead, -Math.cos(angle)*length, forward.z*ahead];
+    return offset.map((kicked,i) => origin[i] + (end[i]-start[i])*(1-lift) + kicked*lift);
+  }
+  const knee = swing(rest.hip,rest.knee,hip,LEG[0],2.35*lift);
+  const ankle = swing(rest.knee,rest.ankle,knee,LEG[1],-.75*lift+2.86*extend);
+  return {hip,knee,ankle,shoePitch:-.26*extend};
+}
 const REACH = LEG[0] + LEG[1] - 0.012, FAR = 0.5, TAU = Math.PI * 2; // (a leg is never quite straight; a foot this far from its hip across the ground is lifted whatever the count says)
 // 👣 Metres from one footfall to the next at a speed (m/s), and metres the body goes over one planted foot. (At 1.4 m/s: 0.67 m steps, two a second. At 10: 2.2 m steps, four and a half a second, each foot down for a sixth of the stride: a sprint's numbers for a leg this long.)
 export const stepOf = (speed) => 0.42 + 0.18 * speed;

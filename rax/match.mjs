@@ -9,7 +9,7 @@ import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from
 import {
   HZ,
   DT,
-  FRAG_LIMIT,
+  FRAG_LIMIT, KICK,
   MAX_PLAYERS,
   FIRE_COOLDOWN,
   spawn,
@@ -553,6 +553,14 @@ export class Match {
     }
     if (!it) {
       if ((this.balloons || this.waves) && c.use && !c.drop && !c.repeatUse) this.reachForItem(s, true);
+      if (c.kick && !c.repeatUse && !s.grab && !p.bike && !p.monowheel && !p.balloon &&
+          this.tick - (p.kickTick ?? -Infinity) >= Math.ceil(HZ * KICK.duration)) {
+        p.sitting = false;
+        p.kickTick = this.tick;
+        p.kickSide = s.lastKickSide === -1 ? 1 : -1;
+        s.lastKickSide = p.kickSide;
+        this.emit('kick', {seat:p.seat, side:p.kickSide, at:{x:p.x,y:p.y-.65,z:p.z}});
+      }
       if (c.punch && !s.grab && !p.bike && !p.monowheel && !p.balloon && !c.repeatUse) {
         for (const [bit, key] of [[1, 'punchL'], [2, 'punchR']]) {
           if (!(c.punch & bit) || this.tick - (p[key] ?? -Infinity) < Math.ceil(HZ * .36)) continue;
@@ -894,26 +902,29 @@ export class Match {
     if (it.twin) this.deal(it, 3 * HZ);
   }
 
-  stepPunches(s) {
+  stepMelee(s) {
     const p = s.player;
-    for (const key of ['punchL', 'punchR']) {
+    for (const key of ['punchL', 'punchR', 'kickTick']) {
       if (p[key] == null) continue;
-      const age = this.tick - p[key];
-      if (!p.alive || s.grab || this.held(p.seat) || p.bike || p.monowheel || p.balloon || age >= Math.ceil(HZ * .36)) {
+      const age = this.tick - p[key], kick = key === 'kickTick';
+      if (!p.alive || s.grab || this.held(p.seat) || p.bike || p.monowheel || p.balloon || age >= Math.ceil(HZ * (kick ? KICK.duration : .36))) {
         delete p[key];
+        if (kick) delete p.kickSide;
         continue;
       }
-      if (age !== Math.round(HZ * .1)) continue;
-      const f = direction(p.yaw, p.pitch), from = {x:p.x, y:p.y - .16, z:p.z};
-      const contact = this.projectileContact(from, f, 1.12, this.tick / HZ, p.seat);
+      if (age !== Math.round(HZ * (kick ? KICK.contact : .1))) continue;
+      const damage = kick ? KICK.damage : 12;
+      const f = direction(p.yaw, kick ? Math.max(-40, Math.min(40,p.pitch)) : p.pitch);
+      const from = {x:p.x, y:p.y - (kick ? .65 : .16), z:p.z};
+      const contact = this.projectileContact(from, f, kick ? KICK.reach : 1.12, this.tick / HZ, p.seat);
       if (contact.surface || this.walls.some(box => !box.slab && rayBox(from, f, box, contact.at) < contact.at)) continue;
       const at = { x:from.x + f.x * contact.at, y:from.y + f.y * contact.at, z:from.z + f.z * contact.at };
       if (contact.balloon) this.popBalloon(contact.balloon, p.seat);
       else if (contact.zombie) this.hitCreature(contact.zombie, {...at, owner:p.seat}, f);
-      else if (contact.target) this.strike(contact.target, p.seat, 12, at);
-      else if (contact.body) this.hit(contact.body, p.seat, 12, f, 2.4, 'punch');
+      else if (contact.target) this.strike(contact.target, p.seat, damage, at);
+      else if (contact.body) this.hit(contact.body, p.seat, damage, f, kick ? 4 : 2.4, kick ? 'kick' : 'punch');
       else continue;
-      this.emit('punchHit', {seat:p.seat, at});
+      this.emit(kick ? 'kickHit' : 'punchHit', {seat:p.seat, at});
     }
   }
 
@@ -1593,7 +1604,7 @@ export class Match {
           const held = this.held(p.seat);
           if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};
         } else if (c && !c.use) s.drawNade = null;
-        if (c && (c.use || c.drop || c.punch)) this.useItem(s, c);
+        if (c && (c.use || c.drop || c.punch || c.kick)) this.useItem(s, c);
         if (c) {
           const point = c.chalk && (this.stageScheme ? this.bowlChalk(p,c.chalk) :
             this.held(p.seat)?.kind !== 'shoot' && c.chalk);
@@ -1622,7 +1633,7 @@ export class Match {
     const officePlayers = this.slab?.towerOffice && running ? this.updateOffice() : [];
     for (const s of shots) this.shoot(s);
     if (this.phase === 'playing' || this.phase === 'waiting') {
-      for (const s of this.seats) if (s?.player.punchL != null || s?.player.punchR != null) this.stepPunches(s);
+      for (const s of this.seats) if (s && (s.player.punchL != null || s.player.punchR != null || s.player.kickTick != null)) this.stepMelee(s);
       this.trampoline?.step(this.seats.map(s => s?.player), 1/HZ);
       this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
       this.stepRockets();

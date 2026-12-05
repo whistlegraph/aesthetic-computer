@@ -897,7 +897,7 @@ let chalkStrokes = [[], []],
 const holds = { drop: {}, remove: {}, start: {} };
 let holdBusy = false;
 const firingKeys = new Set(); // Only presses consumed by the held item sustain automatic fire.
-let punchQueued = 0;
+let punchQueued = 0, kickQueued = false;
 const ltPunchState = {};
 const rtState = {}; // 🔫 the right trigger's break and reset (controller.mjs trigger)
 function padHold(label, state, held, ms) {
@@ -3106,6 +3106,8 @@ function connect(adopt = null) {
       if (event.type === 'launch') sfx.launch();
       if (event.type === 'nade') sfx.nade(event.effect, event.at);
       if (event.type === 'punch') sfx.noise(.09, {from:1450, to:370, volume:.045, place:event.at});
+      if (event.type === 'kick') sfx.noise(.15, {from:780, to:180, volume:.055, place:event.at});
+      if (event.type === 'kickHit') sfx.voice(84, .14, {type:'triangle', slide:.32, volume:.21, place:event.at});
       if (event.type === 'punchHit') sfx.voice(112, .09, {type:'triangle', slide:.35, volume:.16, place:event.at});
       if (event.type === 'balloonpop') sfx.balloonPop(event.at);
       // 💥 (A drone's own burst is heard as one, below: its blast is not heard twice.)
@@ -6133,7 +6135,7 @@ function step(now, xr) {
   const canPunch = emptyHandsOnFoot() && !player.balloon && (controller.id || officeFists()) && sheetOpen && !down && !away &&
     !resting && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !xr;
   const leftBreak = trigger(ltPunchState, gamepad.lt || 0).fired;
-  if (!canPunch) punchQueued = 0;
+  if (!canPunch) { punchQueued = 0; kickQueued = false; }
   else if (leftBreak) punchQueued |= 1;
   if ((gunHeld || canReach || canPunch) && controller.id && !screenHasControls) {
     if (trigger(rtState, rt).fired && !safetyHeld && !typing() && !radial.open && !chalkMode) {
@@ -6180,6 +6182,12 @@ function step(now, xr) {
     const mine = seat >= 0 && !prompt.open && !chalkMode && !radial.open && (holding() || wearing());
     const dropGesture = padHold('drop', holds.drop, gamepad.paintHeld && mine && controller.layout === 'standard', HOLD_MS.drop);
     if (dropGesture.fired) dropQueued = true;
+    // A worn bag still has a long-press drop. Resolve a short press on release there.
+    const kickPress = mine ? controller.layout === 'standard' && dropGesture.tap : gamepad.prompt;
+    if (canPunch && !prompt.open && kickPress) {
+      kickQueued = true;
+      gamepad.prompt = false;
+    }
     if (gamepad.prompt && mine) { if (controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
   }
   if (gamepad.prompt && seat >= 0 && !prompt.open && !chalkMode) {
@@ -6598,6 +6606,7 @@ function step(now, xr) {
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety && !screenHasControls,
+      ...(canPunch && kickQueued && !dropQueued && !pendingScheme ? {kick:true} : {}),
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
@@ -6650,6 +6659,7 @@ function step(now, xr) {
     }
     if (nadeGrip) nadeGrip.released = false;
     punchQueued = 0;
+    kickQueued = false;
     jumpQueued = useQueued = dropQueued = bikeQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
@@ -7158,7 +7168,7 @@ function step(now, xr) {
       : officePatrol && seat >= 0 && inTowerOffice(player) ? {
         text:officePatrol.phase === 'cleared' ? 'Office clear' : 'Office patrol', silent:true, whole:true,
         count:officePatrol.phase === 'active' ? String(officePatrol.soldiers.length) : '',
-        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'LT / RT punch' : 'click / E punch') : '',
+        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'LT / RT punch · X kick' : 'click / E punch') : '',
         color:officePatrol.phase === 'cleared' ? 0xa6f5cf : 0xffce85 }
       : schemeAtHand ? { text: schemeAtHand.label + (schemeAtHand.mode === snapshot?.stageScheme ? ' · active' : pointerSource === 'pad' ? ' · RT' : freeCursor ? ' · click' : ' · E'), at: schemeAtHand.at, tag: schemeAtHand.label, verb: 'select', color: 0xabffe0, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }

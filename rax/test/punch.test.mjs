@@ -69,3 +69,43 @@ test('the wire accepts only hand bits and contact is canceled on death', () => {
   advance(m);
   assert.equal(m.seats[1].player.health,100);
 });
+
+test('X alternates the replicated foot only on an accepted kick, with one hit at full extension', () => {
+  const m = fixture(1.4);
+  press(m, undefined, {kick:true});
+  assert.equal(m.snapshot().players[0].kickSide,-1);
+  press(m, undefined, {kick:true});
+  assert.equal(m.snapshot().players[0].kickSide,-1);
+  advance(m,Math.round(HZ*.2)-2);
+  assert.equal(m.seats[1].player.health,100);
+  advance(m,1);
+  assert.equal(m.seats[1].player.health,80);
+  advance(m,HZ);
+  assert.equal(m.snapshot().players[0].kickTick,undefined);
+  assert.equal(m.events.filter(e=>e.type==='kickHit').length,1);
+  for (const side of [1,-1]) {
+    press(m,undefined,{kick:true});
+    assert.equal(m.snapshot().players[0].kickSide,side);
+    advance(m,HZ);
+  }
+});
+
+test('a kick stops at cover and cancels if the kicker picks something up', () => {
+  const blocked = fixture();
+  blocked.walls = [{xMin:-.5,xMax:.5,yMin:0,yMax:3,zMin:.47,zMax:.51}];
+  press(blocked,undefined,{kick:true});
+  advance(blocked,HZ);
+  assert.equal(blocked.seats[1].player.health,100);
+
+  const armed = fixture();
+  press(armed,undefined,{kick:true});
+  armed.setObjects([{id:'gun',item:'shoot',geometry:{boxes:[]},x:0,z:0}]);
+  armed.items.get('gun').holder=0;
+  advance(armed,HZ);
+  press(armed,undefined,{kick:true});
+  assert.equal(armed.snapshot().players[0].kickTick,undefined);
+  assert.equal(armed.seats[1].player.health,100);
+  for (const kick of [1,'true',{},false]) {
+    assert.equal(command({seq:1,fwd:0,right:0,yaw:0,pitch:0,kick}).kick,undefined);
+  }
+});
