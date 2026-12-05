@@ -30,7 +30,8 @@ try {
         axes: [0, 0, 0, 0],
         buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
       };
-      window.press = (index, pressed) => {
+      window.steer = back => { pad.axes[1] = back; };
+    window.press = (index, pressed) => {
         pad.buttons[index] = { pressed, value: Number(pressed) };
       };
       Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
@@ -71,17 +72,21 @@ try {
     await page.evaluate(async () => {
       press(1, false);
       await new Promise((r) => setTimeout(r, 100));
-      press(1, true);
+      press(1, true); steer(.55);
     });
+    await page.waitForFunction(() => rx.at(-1).players[raxDebug().seat]?.footTrick === 'backflip');
+    await page.evaluate(() => steer(-.55));
+    await page.waitForFunction(() => rx.at(-1).players[raxDebug().seat]?.flipSeries?.count === 1);
+    await page.evaluate(() => steer(.55));
     await page.waitForFunction(() => rx.at(-1).players[raxDebug().seat]?.flipSeries?.count === 2, null, {
       timeout: 7000,
     });
     // Once the third turn is underway, release to finish it without initiating a fourth.
-    await page.evaluate(() => press(1, false));
+    await page.evaluate(() => { press(1, false); steer(0); });
     await page.waitForFunction(
-      () => rx.at(-1).players[raxDebug().seat]?.footAward?.name === 'triple backflip'
+      () => rx.at(-1).players[raxDebug().seat]?.footAward?.name === 'triple flip'
     );
-    assert.equal(match.seats[seat].player.footAward.name, 'triple backflip');
+    assert.equal(match.seats[seat].player.footAward.name, 'triple flip');
     assert(!match.seats[seat].player.wings);
 
     const figures = await page.waitForFunction(

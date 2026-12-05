@@ -1,5 +1,6 @@
 // A depth-buffered triangle sink for browsers that decline both GPU contexts.
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
+import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
 import { unlens } from './planet.mjs';
@@ -33,6 +34,8 @@ export class CanvasScene {
     this.image = this.context.createImageData(w, h);
     this.depth = new Float32Array(w * h);
   }
+
+  setBowlPaint(source) { this.bowlPaint=source; }
 
   beginFrame() { this.scene.beginFrame(); }
 
@@ -94,7 +97,7 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ clear, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
+  present({ clear, roofLayer=-1, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
@@ -159,12 +162,23 @@ export class CanvasScene {
             const invZ = u * uvs[uv + 2] + v * uvs[uv + 6] + w * uvs[uv + 10];
             let s = (u * uvs[uv] + v * uvs[uv + 4] + w * uvs[uv + 8]) / invZ;
             let t = (u * uvs[uv + 1] + v * uvs[uv + 5] + w * uvs[uv + 9]) / invZ;
+            const bowl=Math.round(uvs[uv+3])===roofLayer && s>2.5;
+            if (bowl) s-=4;
+            const pu=s*(15/28)+.5,pv=t*(15/28)+.5;
             if (s < -0.001 || t < -0.001 || s > 1.001 || t > 1.001) { s -= Math.floor(s); t -= Math.floor(t); }
             const col = Math.min(picture.width - 1, Math.max(0, Math.floor(s * picture.width)));
             const row = Math.min(picture.height - 1, Math.max(0, Math.floor(t * picture.height)));
             const texel = (row * picture.width + col) * 4;
             if (picture.pixels[texel + 3] < 128) continue;
             r *= picture.pixels[texel] / 255; g *= picture.pixels[texel + 1] / 255; bl *= picture.pixels[texel + 2] / 255;
+            if (bowl && this.bowlPaint) {
+              const x=Math.min(PAINT_SIZE-1,Math.max(0,Math.floor(pu*PAINT_SIZE))), y=Math.min(PAINT_SIZE-1,Math.max(0,Math.floor(pv*PAINT_SIZE)));
+              const tile=this.bowlPaint.tiles.get(Math.floor(y/PAINT_TILE)*(PAINT_SIZE/PAINT_TILE)+Math.floor(x/PAINT_TILE));
+              if (tile) {
+                const k=((y%PAINT_TILE)*PAINT_TILE+x%PAINT_TILE)*4, a=tile.bytes[k+3]/255;
+                r+=(tile.bytes[k]-r)*a; g+=(tile.bytes[k+1]-g)*a; bl+=(tile.bytes[k+2]-bl)*a;
+              }
+            }
           }
           this.depth[index] = z;
           if (spatial) this.worldNear[index] = z < -.5 || screenMark ? 0

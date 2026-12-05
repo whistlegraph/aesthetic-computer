@@ -24,7 +24,6 @@ export const kiteStroke = time => Math.sin(time * KITE_RATE);
 export const bellStrike = time => ((1 + Math.sin(time * BELL_RATE)) / 2) ** 8;
 
 export const BOSS_EVERY = 3;
-export const STAGE_GUARD = 1.5; // seconds a boss cannot be hurt after a stage of it breaks
 
 const MOLAR_WHOLE = `; Brass Molar
 (move 0 (* .08 (sin (* time 2))) 0

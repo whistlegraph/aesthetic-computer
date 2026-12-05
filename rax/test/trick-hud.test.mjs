@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Projector } from '../project.mjs';
 import { direction, rayBox } from '../world.mjs';
-import { backflipPose, firstPersonFlip, unbankSight, trickHints, trickResult, TRICK_SHOWN_MS } from '../trick-hud.mjs';
+import { backflipPose, headUp, firstPersonFlip, unbankSight, trickHints, trickResult, TRICK_SHOWN_MS } from '../trick-hud.mjs';
 import { FOOTWORK } from '../footwork.mjs';
 
 const player = { life: 1, alive: true, onGround: true, vx: 0, vz: 0 };
@@ -11,7 +11,7 @@ test('each seat gets bindings for its movement context and input device', () => 
   assert.deepEqual(trickHints({ ...player, vx: 8 }, 'pad'), ['hold [B] to slide']);
   assert.doesNotMatch(trickHints({ ...player, vx: 8 }, 'pad', null, true).join(), /slide/);
   assert.match(trickHints({ ...player, hopChain: 2, hopWindow: 4 }, 'pad').join(), /\[A\].*triple/);
-  assert.match(trickHints({ ...player, crouchT: 1 }, 'keys').join(), /shift.*s.*space.*backflip/);
+  assert.match(trickHints({ ...player, crouchT: 1 }, 'keys').join(), /space.*jump.*in air:.*direction to flip/);
   assert.deepEqual(trickHints({ ...player, footTrick: 'wall run' }, 'keys'), ['{space} kick off wall']);
   assert.deepEqual(trickHints(player, 'touch', 'tap'), []);
   const bike = { ...player, bike: true };
@@ -83,4 +83,19 @@ test('left and right side flips bank toward travel and preserve the centre and f
       }
     }
   }
+});
+
+test('layout and diagonals share the same head orientation in the rig and landing math', () => {
+  for(const yaw of [0,70,180]) for(const direction of [-135,-45,45,135]) for(const layoutT of [0,.5,1]) {
+    const axis=direction*Math.PI/180, p={x:0,y:3,z:0,yaw,footTrick:'sideflip',flipSide:Math.sign(axis),
+      flipAngle:axis,flipHeading:yaw*Math.PI/180-axis,flipTicks:30,footFrames:9,layoutT};
+    const rotate=backflipPose(p,0), head=rotate(0,1.9,0), hip=rotate(0,.9,0);
+    assert.ok(Math.abs(head[1]-hip[1]-headUp(p))<1e-10);
+    assert.ok(Math.abs(Math.hypot(...head.slice(0,3).map((v,i)=>v-hip[i]))-1)<1e-10);
+    const view=firstPersonFlip(p);
+    assert.ok(Math.abs(view.pitch)>.3 && Math.abs(view.bank)>.3 && Number.isFinite(view.yaw));
+  }
+  assert.equal(headUp({}),1);
+  assert.ok(Math.abs(headUp({yaw:55,layoutT:1}))<1e-10);
+  assert.ok(Math.abs(headUp({footTrick:'frontflip',footFrames:15,flipTicks:30})+1)<1e-10);
 });

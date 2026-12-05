@@ -3,6 +3,28 @@
 export const TRAMPOLINE = Object.freeze({ x: 3.6, z: 3.6, half: 2.7, height: 2.55, size: 7 });
 const { x: cx, z: cz, half, height, size } = TRAMPOLINE;
 export const TRAMPOLINE_TIMING = Object.freeze({ open: 5, close: 14, release: 19 });
+// Thirty 60 Hz steps per beat. Six ticks on either side give a 200 ms hit window.
+export const TRAMPOLINE_BEAT = Object.freeze({period:30, window:6, bar:4});
+const startGroove = () => ({tick:0, slot:0, hits:0, misses:0, judged:null, lastTap:-30});
+function advanceGroove(before, tap) {
+  const clock = {...before, tick:before.tick+1};
+  if (!tap) return clock;
+  const slot = Math.round(clock.tick / TRAMPOLINE_BEAT.period);
+  const error = clock.tick - slot * TRAMPOLINE_BEAT.period;
+  clock.lastTap = clock.tick;
+  if (slot === clock.slot) {
+    // Each note accepts a single strike. Repeated edges during the same note
+    // cost the bounce one miss, including attempts to mash through the window.
+    if (clock.judged !== 'double') clock.misses++;
+    clock.judged = 'double';
+    return clock;
+  }
+  clock.slot = slot;
+  clock.judged = Math.abs(error) <= TRAMPOLINE_BEAT.window ? 'good' : error<0 ? 'early' : 'late';
+  if (clock.judged === 'good') clock.hits++;
+  else clock.misses++;
+  return clock;
+}
 const tread = 0.36,
   rim = half + 0.22;
 export const TRAMPOLINE_STEPS = Array.from({ length: 10 }, (_, i) => {
@@ -166,6 +188,7 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt) {
   const prior = prev.trampoline,
     last = prev.trampolineBeat;
   const jump = !!(cmd.buttons & 1) && (cmd.jumpPressed ?? !(prev.footButtons & 1));
+  const groove = last?.groove && advanceGroove(last.groove,jump);
   const stepOn = prev.onGround && !inside(prev.x, prev.z) && feet >= top - 0.29 && feet <= top + 0.03;
   const stood = prev.onGround && Math.abs(feet - top) < 0.015;
   if (!prior && !stepOn && !stood && (prev.vy > 0 || feet < top - 0.08 || next.y - eye > top + 0.012)) {
@@ -183,22 +206,10 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt) {
     if (feet < top - 0.08 || next.onGround || !last) return;
     const rising = next.vy > 0,
       launch = last.launch || 1;
-    let { streak, result, pending } = last;
-    if (jump && !pending && !rising && feet - top < 0.25 * Math.abs(next.vy)) {
-      pending = result = 'early';
-      streak = 0;
-    } else if (jump && rising && next.vy > launch - 3.8 && last.result === 'miss') {
-      result = 'late';
-      streak = 0;
-      next.vy *= 0.78;
-    }
     next.trampolineBeat = {
       phase: rising ? 'rise' : 'fall',
       progress: clamp(rising ? 1 - next.vy / launch : -next.vy / launch, 0, 1),
-      result,
-      streak,
-      launch,
-      ...(pending && { pending }),
+      result:last.result, streak:last.streak, launch, groove:groove || startGroove(),
     };
     return;
   }
@@ -215,19 +226,16 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt) {
     charge = clamp((prior?.charge || 0) + (crouch ? dt * 2 : 0), 0, 1);
   const spring = clamp(1 - Math.max(Math.abs(next.x - cx), Math.abs(next.z - cz)) / half, 0, 1);
   const pump = prior && !bouncing && !crouch && !cmd.noInput && charge > 0.12;
-  let press = prior?.press || (!prior && last?.pending) || null;
-  if (jump && bouncing && !press) {
-    const cue = prior ? timingOf(prior.ticks) : phase;
-    press = cue === 'push' ? 'good' : cue === 'compress' ? 'early' : 'late';
-  }
-  let streak = press === 'early' || press === 'late' ? 0 : last?.streak || 0,
-    result = press || last?.result || null;
+  // A falling rider who enters the bed for the first time gets a count-in
+  // during compression. An existing rider keeps the same clock at touchdown.
+  const rhythm = groove || startGroove();
+  let streak = last?.streak || 0, result = last?.result || null;
   const clothSpeed = prior ? (top - prior.top) / dt : 0;
   const sharedLift = prior && !bouncing && prior.ticks >= 6 && clothSpeed > 1.65;
   next.y = top + eye;
   if ((bouncing && ticks >= timing.release) || (!bouncing && (jump || pump || sharedLift))) {
     result = bouncing
-      ? press || 'miss'
+      ? rhythm.hits > rhythm.misses ? 'good' : rhythm.misses ? (rhythm.judged === 'early' ? 'early' : 'late') : 'miss'
       : sharedLift && !jump && !pump
         ? 'miss'
         : charge > 0.12
@@ -238,20 +246,23 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt) {
       sharedLift && !bouncing && !jump && !pump
         ? clothSpeed * 1.15
         : releaseSpeed(impact, spring, charge, result, streak);
-    next.vy = clamp(kick, 1, 36);
+    const bonus = result === 'good' ? Math.min(4,Math.max(0,rhythm.hits-rhythm.misses-1)) * 1.1 : 0;
+    next.vy = clamp(kick + bonus, 1, 36);
     next.onGround = false;
     bed.press(next.x, next.z, (-next.vy * 0.16) / dt);
-    next.trampolineBeat = { phase: 'rise', progress: 0, result, streak, launch: next.vy };
+    next.trampolineBeat = { phase: 'rise', progress: 0, result, streak, launch: next.vy,
+      groove:{...rhythm,hits:0,misses:0}, lastHits:rhythm.hits, lastMisses:rhythm.misses };
     return;
   }
   next.vy = 0;
   next.onGround = true;
-  next.trampoline = { impact: bouncing ? impact : 0, ticks, charge, top, ...(press && { press }) };
+  next.trampoline = { impact: bouncing ? impact : 0, ticks, charge, top };
   next.trampolineBeat = {
     phase,
     progress: bouncing ? ticks / timing.release : 0,
     result,
     streak,
     launch: last?.launch || 0,
+    ...(bouncing && {groove:rhythm}),
   };
 }

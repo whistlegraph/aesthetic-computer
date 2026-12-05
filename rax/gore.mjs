@@ -21,6 +21,7 @@
 // { part, seat, x, y, z, yaw, pitch, roll, scale }. `part` is one of torso,
 // head, limb, hand (a ragdoll's, drawn from their joints), gib-torso, gib-head,
 // gib-limb, gib-hand, gib-meat (flying, centred), drop, splat0, splat1, splat2.
+import { bowlHeight } from './skate-bowl.mjs';
 import { surfaceHit, TOWER_DROP } from './world.mjs';
 
 const G = 18; // A little over the world's gravity: a body falls heavily.
@@ -167,6 +168,29 @@ export class Gore {
     return doll;
   }
 
+  // Rotate every joint about the horizontal axis of the fall, then set the
+  // lowest joint on the actual contact surface. Spectators receive the same pose.
+  land(e) {
+    if (this.dolls.some(d => d.seat === e.seat && d.deathTick === e.tick)) return;
+    const joints = pose({x:0, base:0, z:0, yaw:e.yaw});
+    const up = Math.max(-.995, Math.min(1,e.up)), tilt = Math.sqrt(1-up*up);
+    const x = Math.sin(e.heading), z = Math.cos(e.heading);
+    let bottom = Infinity;
+    for (const p of Object.values(joints)) {
+      const along = p.x*x + p.z*z, change = along*(up-1) + p.y*tilt;
+      p.x += e.at.x + x*change;
+      p.z += e.at.z + z*change;
+      p.y = p.y*up - along*tilt;
+      bottom = Math.min(bottom,p.y);
+    }
+    for (const p of Object.values(joints)) p.y += e.at.y + .055 - bottom;
+    const doll = this.ragdoll(joints,v((e.vx || 0)*.16,-.18,(e.vz || 0)*.16),e.seat);
+    doll.deathTick = e.tick;
+    doll.support = e.support;
+    this.hear('land',e.at,e.mph/2.23694,1.6);
+    return doll;
+  }
+
   ragdoll(joints, carry, seat) {
     const points = {};
     for (const name of JOINTS) {
@@ -302,7 +326,7 @@ export class Gore {
         pa.at = add(pa.at, gap, fix);
         pb.at = add(pb.at, gap, -fix);
       }
-      for (const name of JOINTS) this.collide(ps[name], solids, half);
+      for (const name of JOINTS) this.collide(ps[name], solids, half, d.support);
     }
     // 🔊 The body meets the floor, once.
     if (!d.thud && ps.pelvis.at.y < 0.22 && ps.pelvis.at.y > 0) {
@@ -312,8 +336,11 @@ export class Gore {
   }
 
   // A point pushed out of the floor, the room's walls and what is built; the floor holds it back (friction).
-  collide(p, solids, half) {
-    const floor = 0.05;
+  collide(p, solids, half, support) {
+    let floor = .05;
+    if (this.slab?.round && p.was.y > -.6) floor += bowlHeight(p.at.x,p.at.z,this.slab.round);
+    if (support && p.at.x >= support[0] && p.at.x <= support[1] && p.at.z >= support[2] && p.at.z <= support[3] && p.was.y > support[4]-.12)
+      floor = Math.max(floor,support[4]+.05);
     if (p.at.y < floor && (!this.slab || ((this.slab.round ? Math.hypot(p.at.x, p.at.z) <= this.slab.round : Math.abs(p.at.x) <= half && Math.abs(p.at.z) <= half) && p.at.y > -0.6))) {
       p.at.y = floor;
       p.was.x = p.at.x - (p.at.x - p.was.x) * 0.6;

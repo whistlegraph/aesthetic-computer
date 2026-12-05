@@ -85,6 +85,18 @@ test('connected players and a late observer see the same loaded bed and the same
   );
   assert.deepEqual(up.players[a.seat], b.frames.get(up.tick).players[a.seat]);
   assert.deepEqual(up.trampoline, a.frames.get(up.tick).trampoline);
+  assert.ok(up.players[a.seat].trampolineBeat.groove.tick>=0);
+  const visitor = await join(true);
+  // Continue supplying the rider's real command clock after the launch edge.
+  for (let seq=2;seq<=33;seq++) {
+    a.ws.send(JSON.stringify({type:'input',commands:[{seq,buttons:Number(seq===31),fwd:0,right:0,yaw:0,pitch:0}]}));
+    await delay(17);
+  }
+  const airborne = await until(() => [...visitor.frames.values()].find(f =>
+    f.players[a.seat]?.trampolineBeat?.groove?.hits===1 && late.frames.has(f.tick) && a.frames.has(f.tick)));
+  const groove = airborne.players[a.seat].trampolineBeat.groove;
+  assert.deepEqual(groove,a.frames.get(airborne.tick).players[a.seat].trampolineBeat.groove);
+  assert.deepEqual(groove,late.frames.get(airborne.tick).players[a.seat].trampolineBeat.groove);
   m.setStageScheme('flying-heads');
   await until(() =>
     [...late.frames.values()].some((f) => f.stageScheme === 'flying-heads' && f.trampoline === undefined),

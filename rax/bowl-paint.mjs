@@ -1,0 +1,191 @@
+// One world-space pixel grid for every pigment on the round roof. Tiles are
+// allocated on first contact. Source-over keeps the order of overlapping marks.
+export const PAINT_SIZE = 1024,
+  PAINT_TILE = 32,
+  PAINT_HALF = 14;
+const across = PAINT_SIZE / PAINT_TILE,
+  total = across * across,
+  pixels = PAINT_TILE * PAINT_TILE;
+const scale = PAINT_SIZE / (2 * PAINT_HALF);
+const keyOf = (x, y) => (y >> 5) * across + (x >> 5);
+const offsetOf = (x, y) => ((y & 31) * PAINT_TILE + (x & 31)) * 4;
+const hash = (x, y, seed) => {
+  let n = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(seed, 83492791);
+  n = Math.imul(n ^ (n >>> 15), 0x85ebca6b);
+  return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
+};
+function encode(bytes) {
+  // Runs alternate between transparent pixels and literal RGBA. Each run is
+  // at most 128 pixels, so an empty tile costs only eight control bytes.
+  const packed = [];
+  for (let i = 0; i < pixels; ) {
+    const empty = bytes[i * 4 + 3] === 0,
+      start = i++;
+    while (i < pixels && i - start < 128 && (bytes[i * 4 + 3] === 0) === empty) i++;
+    packed.push((empty ? 128 : 0) + i - start - 1);
+    if (!empty) for (let k = start * 4; k < i * 4; k++) packed.push(bytes[k]);
+  }
+  return btoa(String.fromCharCode(...packed));
+}
+function decode(text) {
+  if (typeof text !== 'string' || text.length > 7000) return null;
+  let raw;
+  try {
+    raw = atob(text);
+  } catch {
+    return null;
+  }
+  const out = new Uint8Array(pixels * 4);
+  let at = 0,
+    pos = 0;
+  while (at < raw.length && pos < pixels) {
+    const control = raw.charCodeAt(at++),
+      count = (control & 127) + 1;
+    if (count + pos > pixels) return null;
+    if (control < 128) {
+      if (at + 4 * count > raw.length) return null;
+      for (let i = pos * 4; i < (pos + count) * 4; i++) out[i] = raw.charCodeAt(at++);
+    }
+    pos += count;
+  }
+  return pos === pixels && at === raw.length ? out : null;
+}
+
+export class BowlPaint {
+  constructor() {
+    this.tiles = new Map();
+    this.revision = 0;
+    this.generation = 0;
+    this.dirty = new Set();
+  }
+  pixel(x, y, color, amount, mode = 'normal') {
+    if (!amount || x < 0 || y < 0 || x >= PAINT_SIZE || y >= PAINT_SIZE) return;
+    const id = keyOf(x, y);
+    let tile = this.tiles.get(id);
+    if (!tile) {
+      tile = { bytes: new Uint8Array(pixels * 4) };
+      this.tiles.set(id, tile);
+    }
+    const b = tile.bytes,
+      i = offsetOf(x, y),
+      sa = amount / 255,
+      remains = ((1 - sa) * b[i + 3]) / 255,
+      a = sa + remains;
+    const backdropAlpha = b[i + 3] / 255;
+    for (let k = 0; k < 3; k++) {
+      const source = (color >> (16 - 8 * k)) & 255,
+        backdrop = b[i + k];
+      // Apply the blend only to pigment already present. Unpainted marble
+      // remains transparent to the renderer, and a fresh stroke keeps its hue.
+      const blended =
+        mode === 'screen'
+          ? 255 - ((255 - source) * (255 - backdrop)) / 255
+          : mode === 'multiply'
+            ? (source * backdrop) / 255
+            : source;
+      const ink = source + (blended - source) * backdropAlpha;
+      b[i + k] = Math.round((ink * sa + backdrop * remains) / a);
+    }
+    b[i + 3] = Math.round(a * 255);
+    this.dirty.add(id);
+  }
+  brush(x, z, radius, fn) {
+    const cx = (x + PAINT_HALF) * scale,
+      cy = (z + PAINT_HALF) * scale,
+      r = radius * scale;
+    for (let v = Math.max(0, Math.floor(cy - r)); v <= Math.min(PAINT_SIZE - 1, Math.ceil(cy + r)); v++) {
+      for (let u = Math.max(0, Math.floor(cx - r)); u <= Math.min(PAINT_SIZE - 1, Math.ceil(cx + r)); u++) {
+        if ((u + 0.5 - PAINT_SIZE / 2) ** 2 + (v + 0.5 - PAINT_SIZE / 2) ** 2 > (PAINT_SIZE / 2) ** 2)
+          continue;
+        fn(u, v, (u + 0.5 - cx) / scale, (v + 0.5 - cy) / scale);
+      }
+    }
+  }
+  line(from, to, radius, color, opacity, seed = 0, mode = 'normal') {
+    if (![from.x, from.z, to.x, to.z].every(Number.isFinite)) return;
+    const dx = to.x - from.x,
+      dz = to.z - from.z,
+      length = Math.hypot(dx, dz);
+    if (length > 2) return;
+    // Process short sections. Test against the complete segment so coverage
+    // is continuous; skip pixels belonging to previous sections.
+    const sections = Math.max(1, Math.ceil(length / 0.18));
+    for (let n = 0; n < sections; n++) {
+      const t = (n + 0.5) / sections,
+        x = from.x + dx * t,
+        z = from.z + dz * t;
+      this.brush(x, z, radius + length / (2 * sections) + 0.02, (u, v, s, h) => {
+        const along = length ? Math.max(0, Math.min(1, t + (s * dx + h * dz) / (length * length))) : 0;
+        if (Math.min(sections - 1, Math.floor(along * sections)) !== n) return;
+        const d = Math.hypot(s + (t - along) * dx, h + (t - along) * dz);
+        const edge = Math.min(1, Math.max(0, (radius + 0.012 - d) * scale));
+        this.pixel(u, v, color, Math.round(opacity * edge * (0.58 + 0.42 * hash(u, v, seed))), mode);
+      });
+    }
+    this.finish();
+  }
+  chalk(from, to, swatch, seat) {
+    const red = Math.round((swatch >> 16) * 0.64 + 255 * 0.36);
+    const green = Math.round(((swatch >> 8) & 255) * 0.64 + 250 * 0.36);
+    const blue = Math.round((swatch & 255) * 0.64 + 229 * 0.36);
+    this.line(from || to, to, 0.041, (red << 16) | (green << 8) | blue, 208, seat, 'screen');
+  }
+  blood(x, z, size, shade) {
+    const radius = Math.max(0.035, Math.min(2, size * 0.48)),
+      color = [0x921626, 0x75121b, 0xa32d31][shade % 3];
+    this.brush(x, z, radius * 1.18, (u, v, dx, dz) => {
+      const noise = hash(u, v, shade + 17),
+        d = Math.hypot(dx, dz) / radius;
+      if (d < 0.78 + noise * 0.38) this.pixel(u, v, color, Math.round((0.66 + 0.28 * noise) * 255));
+    });
+    this.finish();
+  }
+  footprint(x, z, yaw, seat, side) {
+    const a = (yaw * Math.PI) / 180,
+      c = Math.cos(a),
+      s = Math.sin(a);
+    this.brush(x, z, 0.19, (u, v, dx, dz) => {
+      const along = dx * s + dz * c,
+        across = (dx * c - dz * s) * side;
+      const width = Math.abs(along) < 0.065 ? 0.044 : 0.062;
+      const heel = along < -0.075;
+      if (Math.abs(along) > 0.155 || Math.abs(across) > width - 0.85 * Math.max(0, Math.abs(along) - 0.12))
+        return;
+      if ((along + (heel ? 0 : Math.abs(across) * 0.55) + 1) % (0.044 + 0.004 * (seat % 3)) < 0.016) return;
+      this.pixel(u, v, heel ? 0x777a75 : 0x9b9b92, Math.round(70 + 75 * hash(u, v, seat)));
+    });
+    this.finish();
+  }
+  finish() {
+    if (!this.dirty.size) return;
+    const rev = ++this.revision;
+    this.generation++;
+    for (const id of this.dirty) {
+      const t = this.tiles.get(id);
+      t.rev = rev;
+      t.encoded = null;
+    }
+    this.dirty.clear();
+  }
+  packet(id) {
+    const t = this.tiles.get(id);
+    return [id, t.rev, (t.encoded ||= encode(t.bytes))];
+  }
+  apply([id, rev, raw]) {
+    if (
+      !Number.isInteger(id) ||
+      id < 0 ||
+      id >= total ||
+      !Number.isSafeInteger(rev) ||
+      rev < 1 ||
+      (this.tiles.get(id)?.rev || 0) >= rev
+    )
+      return false;
+    const bytes = decode(raw);
+    if (!bytes) return false;
+    this.tiles.set(id, { rev, bytes, encoded: raw });
+    this.revision = Math.max(this.revision, rev);
+    this.generation++;
+    return true;
+  }
+}

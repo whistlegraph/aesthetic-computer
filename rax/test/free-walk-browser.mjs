@@ -113,12 +113,12 @@ try {
   await tap(3);
   await page.waitForFunction(() => raxDebug().third);
 
-  // The unarmed body also returns to strafe movement as soon as a target is locked.
+  // An empty-handed lock keeps third-person free movement while the camera follows the target.
   await stand(4, -6);
   await tap(5);
   await page.waitForFunction(() => raxDebug().lock === 'house-wings-stage');
-  await page.waitForFunction(() => Math.abs(((raxDebug().yaw + 540) % 360) - 180) < 2);
-  await move(.75, 0, -90, false, true);
+  assert.equal(await page.evaluate(() => raxDebug().third), true);
+  await move(.75, 0, -90, true, true);
   await tap(5);
   await page.waitForFunction(() => !raxDebug().lock);
 

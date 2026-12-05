@@ -1,10 +1,11 @@
 import { bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
-import { Trampoline, sampleTrampoline } from './trampoline.mjs';
+import { BowlPaint } from './bowl-paint.mjs';
+import { TRAMPOLINE_BEAT, Trampoline, sampleTrampoline } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
 import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
-import { BASEMENT, DEPTH, cellarFixtures, canUseBoat } from './basement.mjs';
+import { BASEMENT, DEPTH, cellarFixtures, canUseBoat, mooredBoats } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
@@ -12,9 +13,10 @@ import { startRaxAudience } from './rax-audience.mjs';
 import { actionShot, flyover } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
-import { rideable, boardable } from './bike.mjs';
+import { rideable, boardable, vehicleGauge } from './bike.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
+import { bossCollider, actorRay } from './boss-shape.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
 import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
@@ -444,6 +446,7 @@ async function mountYard() {
 }
 const screenFingers = new Map(); // Browser pointer id → captured screen and piece pointer.
 // 🤖 Agents linked to this handle (the presence relay AC's own pages join: lib/agent-presence.mjs). rax takes a place in the handle's room itself and draws the mark after the name, on its own grid: no page element over the picture.
+let matClick = null;
 const agentLink = { room: null, socket: null, agents: 0, tryAt: 0 };
 function linkAgents(handle, now) {
   const room = String(handle || '').toLowerCase().replace(/^@/, '');
@@ -856,6 +859,7 @@ function chooseThird(value) {
   third = value;
   padWalkCameraChosen = true;
 }
+let bowlPaint = null;
 let chalkStrokes = [[], []],
   chalkVersion = 0,
   chalkLocal = [], chalkPointer = null, chalkEdges = [],
@@ -877,6 +881,7 @@ function padHold(label, state, held, ms) {
 let useQueued = false,
   dropQueued = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
+let posturePressQueued = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
 let jumpQueued = false,
   audio,
@@ -1453,7 +1458,8 @@ let gate = null;
 const pairDesk = createPairDesk();
 let gamepad;
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
-let members = [];
+let members = [], roomSpectators = 0;
+const wristFrames = new Map();
 // Start opens the room menu; Back opens the $code history.
 // Short notices for finished or failed builds, newest last.
 let notices = [];
@@ -1579,9 +1585,9 @@ let lockOn = null,
   thirdBeforeLock = false;
 // The same moving box supplies aim, lock tracking and the on-screen brackets.
 function gunFocus(object) {
-  if ((seat >= 0 && room !== STAGE) || (object?.item !== 'shoot' && !tableNade(object))) return null;
+  if ((seat >= 0 && room !== STAGE) || (object?.item !== 'shoot' && object?.item !== 'chalk' && !tableNade(object))) return null;
   const item = snapshot?.items?.find(it => it.id === object.id);
-  if (!item || item.y < -2 || (seat >= 0 && item.holder >= 0)) return null;
+  if (!item || item.y < -2 || item.holder >= 0) return null;
   const pose = view.gunPose(object.id), at = pose || item;
   // 🎯 Its own parts, turned as it is drawn (pitch, then yaw: project.mjs draw), and the box round them a hand's breadth proud (2026-11-30, @jeffrey: "the $m6e feels like its bounding box is wrong"; it was a fixed 0.9 m block round where it lay).
   const parts = object.geometry?.boxes || [];
@@ -1603,16 +1609,17 @@ function gunFocus(object) {
 }
 // Namespaced separately from player builds. Positions follow the latest room snapshot.
 const aimTargets = new Map();
-function updateAimTargets(now, simNow, shownHeads, balloons) {
+function updateAimTargets(now, simNow, shownHeads, balloons, worldTime) {
   aimTargets.clear();
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
   for (const row of snapshot?.bikes || []) {
-    if (row[5] >= 0) continue;
+    if (row[5] >= 0 || (seat >= 0 && !mayBoardBike(row))) continue;
     const board = boardObject(row, boardType(row), CFG.eyeHeight);
     if (board) add(board.id, board.name, board, board.box);
   }
+  if(room===BASEMENT) for(const boat of mooredBoats(snapshot?.players||[])) add(boat.id,boat.name,boat,boat.box);
   for (const b of balloons || []) {
     const { horizontal, vertical } = balloonRadii(b);
     const box = actorBox(b, horizontal);
@@ -1620,9 +1627,10 @@ function updateAimTargets(now, simNow, shownHeads, balloons) {
     box.yMax = b.y + vertical;
     add('balloon:' + b.id, 'balloon', { x: b.x, y: b.y, z: b.z }, box);
   }
-  for (const [id, x, y, z, , kind, stage] of shownHeads) {
-    const at = { x, y, z, ...creatures.motion(id) };
-    add('head:' + id, kind || 'head', at, actorBox(at, headRadius(kind, stage)));
+  for (const [id,x,y,z,yaw,kind,stage,age] of shownHeads) {
+    const collider=bossCollider({x,y,z,yaw,kind,stage},worldTime,age);
+    const at={x,y,z, ...creatures.motion(id), ...(collider && {collider})};
+    add('head:'+id,kind || 'head',at,collider?.box || actorBox(at,headRadius(kind,stage)));
   }
   // 🤖 The lab's bays (world.mjs LAB_BAYS), from in the lab: locked on to, they say whose they are and, to its builders, how to build there.
   if (room === HOME_ROOM && platformSlab() && player && inLab(player)) for (const b of LAB_BAYS) {
@@ -1649,7 +1657,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons) {
 function aimedActor(from, ray, reach, minCosine = 0.9986) {
   let best = null, closestAim = minCosine;
   for (const target of aimTargets.values()) {
-    const hit = rayBox(from, ray, target.box, reach);
+    const hit = actorRay(from,ray,target,reach);
     if (hit < reach && airFrom(from, ray, hit) >= hit) {
       best = { target, distance: hit, direct: true };
       reach = hit;
@@ -1668,13 +1676,15 @@ function aimedActor(from, ray, reach, minCosine = 0.9986) {
   return best;
 }
 function wornTarget(id) {
-  return snapshot?.items?.some(it => it.id === id && it.wearer >= 0);
+  if(snapshot?.items?.some(it=>it.id===id && (it.wearer>=0 || it.holder>=0 && (it.kind==='chalk' || it.effect)))) return true;
+  if(snapshot?.bikes?.some(row=>row[0]===id && (row[5]>=0 || seat>=0 && !mayBoardBike(row)))) return true;
+  return id?.startsWith('rowboat-') && !mooredBoats(snapshot?.players||[]).some(b=>b.id===id);
 }
 function spotOf(id) {
   if (aimTargets.has(id)) return aimTargets.get(id);
   const o = objects.find((x) => x.id === id);
   if (o) {
-    if ((seat < 0 || room === STAGE) && (o.item === 'shoot' || tableNade(o))) {
+    if ((seat < 0 || room === STAGE) && (o.item === 'shoot' || o.item === 'chalk' || tableNade(o))) {
       const gun = gunFocus(o);
       return gun ? boxMiddle(gun.box) : null;
     }
@@ -1712,7 +1722,7 @@ function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
   if (!face) dock = null;
   if (id && !face && !lockOn) {
     thirdBeforeLock = third;
-    if (seat >= 0 && !aimTargets.has(id)) third = true;
+    if (seat >= 0 && !aimTargets.has(id) && !emptyHandsOnFoot()) third = true;
   }
   if ((!id || face) && lockOn) third = thirdBeforeLock;
   lockOn = id && !face ? { id, keyboard, pad, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
@@ -2396,6 +2406,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   }
   setScreens(known?.screens || []);
   void streamWorld();
+  wristFrames.clear();
   chalkStrokes = [];
   chalkVersion++;
   tidyAddress();
@@ -2562,6 +2573,7 @@ function connect(adopt = null) {
     if ((data.type === 'panels' || data.type === 'tower-station') && typeof data.towerStation === 'string')
       towerChannel = wristStations.find(s => s.id === data.towerStation) || null;
     if (data.type === 'welcome') {
+      wristFrames.clear();
       debugClock = DEBUG_RATES.includes(data.simulationRate);
       setSimulationRate(debugClock ? data.simulationRate : 1, messageAt);
     }
@@ -2740,7 +2752,11 @@ function connect(adopt = null) {
       if (member) member.reticle = data.stamp;
     }
     if (data.type === 'presence') {
-      members = data.members;
+      members = data.members; roomSpectators=data.spectators || 0;
+      for (const [index,frame] of wristFrames) {
+        const wearer=members.find(m=>m.seat===index);
+        if (!wearer || (frame.name && wearer.name && frame.name!==wearer.name)) wristFrames.delete(index);
+      }
       setMicIdentity(data.self);
       selfMember = data.self ? {...data.self} : null;
       if (selfMember) delete selfMember.micGrant;
@@ -2753,6 +2769,7 @@ function connect(adopt = null) {
 
     }
     if (data.type === 'hands' && typeof data.id === 'string' && handsValid(data.hands) && headValid(data.head)) farHands.set(data.id, { seat: data.seat, hands: handsUnpacked(data.hands), head: data.head || null, ride: Number.isInteger(data.ride) ? data.ride : null, at: performance.now() });
+    if (data.type === 'wrist-face' && data.room===room && Number.isInteger(data.seat)) wristFrames.set(data.seat,data);
     if (data.type === 'deck' && Number.isInteger(data.seat)) deckSeats.set(data.seat, performance.now());
     if (data.type === 'restart' && data.seconds > 0 && Number.isFinite(data.seconds)) restartAt = performance.now() + data.seconds * 1000;
     if (data.type === 'deaths' && Number.isFinite(data.deaths)) deathCount = data.deaths; // ☠️ this handle's deaths in rax, from the database (deaths.mjs)
@@ -2766,6 +2783,10 @@ function connect(adopt = null) {
       else chalkStrokes = data.strokes;
       chalkVersion++;
       if (data.seat === seat || !Number.isInteger(data.seat)) chalkLocal = [];
+    }
+    if (data.type === 'bowl-paint' && Array.isArray(data.tiles)) {
+      if (!bowlPaint || data.reset) bowlPaint = new BowlPaint();
+      for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row);
     }
     if (data.type === 'chalk-ops' && Array.isArray(data.ops)) {
       for (const [s, k, x, y, z] of data.ops) {
@@ -2988,7 +3009,7 @@ function connect(adopt = null) {
           view.effect({...event, cloudFall:true, at});
           sfx.cloudFall(at);
         }
-        if (event.seat === seat) { wristOut = false; wristEntry = null; replay = null; }
+        if (event.seat === seat && seat>=0) openDeathWrist(event,data);
         continue;
       }
       if (event.type === 'downed') drones.delete(event.eye);
@@ -3023,13 +3044,7 @@ function connect(adopt = null) {
         voice.say(text, { key: 'streak', priority: 2 });
       }
       if (event.type === 'frag' && event.seat === seat && seat >= 0) {
-        wristOut = false; wristEntry = null;
-        replay = { at: performance.now(), tick: event.tick, impact: data.players[seat], life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.filter(frame => frame.players[seat]?.life === data.players[seat]?.life), full: false };
-        replay.held = false;
-        replay.afterRespawn = true;
-        replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
-        wristTab = 'replay';
-        pendingDeaths.add(replay);
+        openDeathWrist(event,data);
       }
       if (currentDecals && !Array.isArray(data.stains) && event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
       if (event.type === 'shot' && event.seat === seat && seat >= 0) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
@@ -4054,7 +4069,6 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) { micTalkAt = performance.now(); macMic.talk(true); }
     return;
   }
-  if (player?.sitting && watchingDeath() && ['Space','KeyW','KeyA','KeyS','KeyD'].includes(e.code) && !typing()) stowDeck();
   if (watchingDeath() && e.code === 'Space' && !typing()) {
     if (!e.repeat) reel.key(e);
     e.preventDefault(); return;
@@ -4260,6 +4274,7 @@ document.addEventListener('keydown', (e) => {
   }
   // (A letter is rax's too — C's lens, F, Q — and one left to the page is an error ding on every repeat in AC's Mac app.)
   if (CONTROL_KEYS.includes(e.code) || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) e.preventDefault();
+  if (!e.repeat && ['KeyC','ControlLeft','ShiftLeft','ShiftRight'].includes(e.code) && !typing() && !chalkMode && !dock && player?.alive && !player.bike && !flat()) posturePressQueued = true;
   if (e.code !== 'KeyZ' || !e.repeat) keys.add(e.code);
   if (seat >= 0 && e.code === 'Space' && !e.repeat) {
     jumpQueued = true;
@@ -5028,6 +5043,14 @@ async function watchGame(fromWrist = false) {
   } catch (e) { matchStatus = 'could not load match'; console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
 let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
+function openDeathWrist(event,data) {
+  wristOut = false; wristEntry = null;
+  replay = { at: performance.now(), tick: event.tick, impact: data.players[seat], life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.filter(frame => frame.players[seat]?.life === data.players[seat]?.life), full: false };
+  replay.held = true;
+  replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
+  wristTab = 'replay';
+  pendingDeaths.add(replay);
+}
 function replayTick(now) {
   replayPass = null;
   for (const tape of pendingDeaths) {
@@ -5035,14 +5058,8 @@ function replayTick(now) {
     pendingDeaths.delete(tape);
     tape.cuts = deathCuts(tape.log, tape.tick, HZ, REPLAY_BACK, REPLAY_ON);
     if (tape.cuts.length) { lastTape = tape; void saveReelTape(tape); }
-    else if (replay === tape) stowDeck();
   }
   if (seat < 0) replay = null;
-  if (replay?.afterRespawn && player?.alive && now >= replay.showAt) {
-    replay.afterRespawn = false;
-    if (player.sitting || flat()) { replay.held = true; wristTab = 'replay'; }
-    else replay = null;
-  }
   if (!watchingDeath() && reel.active) { endReelPointer('ui:cancel-interactions'); reel.stop(); }
   if (wristOut && (seat < 0 || player?.alive === false || dock)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
   // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
@@ -5393,10 +5410,7 @@ function applyPrediction() {
   const changedLife = !player || own.life !== player.life;
   if (changedLife) {
     fastKickHeld = false;
-    if (own.alive && replay?.afterRespawn && own.life !== replay.life) {
-      replay.showAt = performance.now() + 680;
-      crouchToggled = false; sitPressAt = null; sitQueued = false;
-    }
+
   }
   predictedTrampoline = data.trampoline ? new Trampoline(data.trampoline) : null;
   const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players);
@@ -5733,10 +5747,6 @@ function step(now, xr) {
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
     else if (now - wristEntry.at >= HOLD_MS.wrist) finishWristHold(now);
   }
-  if (player?.sitting && watchingDeath() && (gamepad.jump || Array.from(pads).some(p => p && Math.hypot(p.axes[0] || 0, p.axes[1] || 0) > .2))) {
-    stowDeck();
-    if (!gamepad.jump) crouchToggled = false;
-  }
   const wristInput = deckOut() && !xr && !radial.open && !typing();
   if (wristInput) {
     if (gamepad.jump) wristHintUntil = now + 1250;
@@ -5886,8 +5896,9 @@ function step(now, xr) {
     if (building) send({ type: 'cancel-build' });
     if (building || asking) { closeBuild(); document.exitPointerLock(); }
     else if (!chalkMode && !typing() && !dock && !flat() && !wristInput && seat >= 0 && player?.alive && !player.bike) {
+      posturePressQueued = true;
       sitPressAt = now;
-      if (player.trampoline) {
+      if (player.trampoline || player.layout || player.prone) {
         crouchToggled = sitWasCrouched = false;
       } else if (!player.onGround) sitWasCrouched = false;
       else if (!crouchToggled) { crouchToggled = true; sitWasCrouched = false; }
@@ -5993,6 +6004,7 @@ function step(now, xr) {
     paintSquare();
     gamepad.prompt = false;
   }
+  const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
   const cameraStick = gamepad.zoomHeld && bodyCameraControls() && !screenHasControls;
   if (!prompt.open) {
     const dragScale = touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25;
@@ -6006,7 +6018,7 @@ function step(now, xr) {
     if (cameraStick && third && gamepad.lookX) {
       boomOrbit = ((boomOrbit - gamepad.lookX * 160 * Math.min(0.1, elapsed) + 540) % 360) - 180;
       boomSticked = true;
-    } else if ((!cameraStick || !third) && boomOrbit) {
+    } else if (!meleeLock && (!cameraStick || !third) && boomOrbit) {
       boomOrbit *= Math.exp(-Math.min(0.1, elapsed) * 7);
       if (Math.abs(boomOrbit) < 0.2) boomOrbit = 0;
     }
@@ -6015,7 +6027,7 @@ function step(now, xr) {
       wristCursor = { x: clamp(wristCursor.x + gamepad.lookX * 1.6 * dt, -1, 1), y: clamp(wristCursor.y - gamepad.lookY * 1.6 * dt, -1, 1) };
       if (reelPointer === 'pad' && (gamepad.lookX || gamepad.lookY)) reel.pointer('draw', wristCursor);
     }
-    else if (!dock && !lockOn && !cameraStick) {
+    else if (!dock && (!lockOn || meleeLock) && !cameraStick) {
       const dt = Math.min(0.1, elapsed) / focusZoom;
       // 🎯 Turning far: with the stick held hard across (past TURN_RIM) the turn grows over a quarter of a second to twice, and falls back the moment the stick comes in. Inside the rim nothing is added or smoothed: the stick's place is the turn's speed, at once. Up and down are slower than across, and never boosted.
       turnHeld = (gamepad.lookRim || 0) > TURN_RIM ? Math.min(TURN_RAMP, turnHeld + Math.min(0.1, elapsed)) : 0;
@@ -6042,13 +6054,13 @@ function step(now, xr) {
       boomSticked = false;
     }
   }
-  if (!cameraStick) moveTargetCursor(elapsed);
+  if (!cameraStick && !meleeLock) moveTargetCursor(elapsed);
   if (screenPress) pointScreen('draw');
   const yawBefore = yaw, pitchBefore = pitch;
   const tick = playback.sample(simNow);
   const renderedBalloons = practiceHere() ? sampleBalloons(history, tick) : null;
   const renderedHeads = creatures.sample(simNow);
-  updateAimTargets(now, simNow, renderedHeads, renderedBalloons);
+  updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ);
   const shotActors = gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle) : [];
   tendPagePointer();
   sightGlide = null;
@@ -6061,11 +6073,16 @@ function step(now, xr) {
   }
   const sight = freeSight();
   cursorAim = !!sight;
-  let sightTarget = null;
-  if (sight && gunHeld) {
-    const ray = view.aimRay(sight.x, sight.y, true), origin = view.aimOrigin();
-    if (origin && ray) sightTarget = shotContact(origin, ray, { objects: solids(), time: snapshot.tick / HZ,
-      half: half(), open: openEdges(), slab: platformSlab(), actors: shotActors, players: snapshot.players, seat }) || along(origin, ray, 160);
+  let sightTarget = null, aimedBoss = null;
+  if (gunHeld && (sight || (!lockOn && snapshot?.boss && player?.alive))) {
+    const ray = sight ? view.aimRay(sight.x, sight.y, true) : direction(yaw,pitch);
+    const origin = sight ? view.aimOrigin() : player;
+    if (origin && ray) {
+      const contact = shotContact(origin, ray, { objects:solids(), time:snapshot.tick/HZ, half:half(), open:openEdges(),
+        slab:platformSlab(), actors:shotActors, players:snapshot.players, seat, identify:true });
+      if (sight) sightTarget = contact || along(origin,ray,160);
+      aimedBoss = contact?.actorId;
+    }
   }
   const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:'));
   if (lockOn?.pad && !lockOn.keyboard && padTargetDistance(lockOn.id) === null) selectTarget(null);
@@ -6079,8 +6096,10 @@ function step(now, xr) {
       const dx = target.x - from.x, dz = target.z - from.z, dy = target.y - from.y, level = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 0.6) / 2.4));
       const wantYaw = (Math.atan2(dx, dz) * 180) / Math.PI;
       const wantPitch = (Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
-      const dyaw = ((wantYaw - yaw + 540) % 360) - 180;
-      const k = 1 - Math.exp(-elapsed * (lockOn.aimTarget && combatHeld ? 32 : 8));
+      const cameraYaw = yaw + (meleeLock ? boomOrbit : 0);
+      const bearingError = ((wantYaw - cameraYaw + 540) % 360) - 180;
+      const dyaw = meleeLock ? Math.sign(bearingError) * Math.max(0, Math.abs(bearingError)-20) : bearingError;
+      const k = 1 - Math.exp(-elapsed * (meleeLock ? 3 * (1 - Math.min(1,Math.hypot(gamepad.lookX,gamepad.lookY))) : lockOn.aimTarget && combatHeld ? 32 : 8));
       const glass = touch.active && touch.scheme === 'tap';
       yaw = (yaw + (glass ? tapTurn(dyaw, elapsed) : dyaw * k) * level + 360) % 360;
       pitch = clamp(pitch + (glass ? tapTurn(wantPitch - pitch, elapsed) : (wantPitch - pitch) * k), -85, 85);
@@ -6321,19 +6340,19 @@ function step(now, xr) {
   const walkFwd = prompt.open ? 0 : (dock ? 0 : gamepad.fwd) + pad.fwd + (driven?.fwd || 0) + (tapped?.fwd || 0);
   const walkRight = prompt.open ? 0 : (dock ? 0 : gamepad.right) + pad.right + (driven?.right || 0) + (tapped?.right || 0);
   if (!player?.alive || player.bike || flat() || dock || typing()) {
-    crouchToggled = false; sitPressAt = null; sitQueued = false;
+    posturePressQueued = false; crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
   if (sitPressAt !== null) {
     if (!gamepad.backHeld) {
       if (sitWasCrouched && sitPressAt !== Infinity) crouchToggled = false;
       sitPressAt = null;
-    } else if (now - sitPressAt >= 550 && player?.onGround && !player.trampoline && !walkFwd && !walkRight) {
+    } else if (now - sitPressAt >= 550 && player?.onGround && !player.trampoline && !player.prone && !walkFwd && !walkRight) {
       sitQueued = true;
       sitPressAt = Infinity;
     }
   }
   if (player?.sitting && (walkFwd || walkRight || jumpQueued || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
-    crouchToggled = false; sitPressAt = null; sitQueued = false;
+    posturePressQueued = false; crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
   const padCrouch = player?.onGround && !player.trampoline ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
   const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (padCrouch || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
@@ -6341,7 +6360,7 @@ function step(now, xr) {
   const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
   const walking = !player?.bike && !dock && (keys.has('AltLeft') || keys.has('AltRight'));
   const keyPace = walking ? CFG.walkSpeed / CFG.runSpeed / Math.max(1, Math.hypot(keyFwd, keyRight)) : 1;
-  const unarmedPad = playing && pointerSource === 'pad' && !heldKind() && !lockOn &&
+  const unarmedPad = playing && pointerSource === 'pad' && !heldKind() && (!lockOn || third) &&
     !player.bike && !player.balloon && !player.swimming && !player.boat && !player.skyEntry &&
     !flat() && !fixedCamera() && !(platformSlab() && inOffice(player, half())) &&
     !driven && !tapped && !keyFwd && !keyRight && !pad.fwd && !pad.right;
@@ -6398,6 +6417,7 @@ function step(now, xr) {
     };
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
+    if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     if (crouching) c.buttons |= 2;
     if (sitQueued) { c.sit = true; c.buttons |= 2; sitQueued = false; }
     if (flat()) {
@@ -6657,7 +6677,9 @@ function step(now, xr) {
     const turn = clamp(angle / Math.max(elapsed, 1 / 240) / 145, 0, 1);
     // ⭕ On a roof the ear knows where the feet are (2026-11-29, @jeffrey): a step is higher the further out from the middle it falls, and within EDGE_NEAR of the edge the shoes squeal, more the nearer it is (sfx.mjs edge), on the ground or in the air over it.
     const roofUnder = seat >= 0 ? platformSlab() : null, EDGE_NEAR = 1.8;
-    sfx.motion(travel, turn, seat >= 0, roofUnder ? Math.min(1, slabOut(roofUnder, movingBody.x, movingBody.z)) : 0);
+    sfx.motion(travel, turn, seat >= 0 && movingBody.onGround && !movingBody.bike && !movingBody.boat,
+      roofUnder ? Math.min(1, slabOut(roofUnder, movingBody.x, movingBody.z)) : 0,
+      movingBody.prone ? 'crawl' : movingBody.footTrick === 'slide' ? 'slide' : 'step');
     const brink = roofUnder && movingBody.y > 0 && !movingBody.bike ? slabEdge(roofUnder, movingBody.x, movingBody.z) : Infinity;
     sfx.edge(brink > 0 && brink < EDGE_NEAR ? (1 - brink / EDGE_NEAR) * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))) : 0);
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
@@ -6871,6 +6893,15 @@ function step(now, xr) {
   const filmFrame = replayLog.at(-1);
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
+  const groove = seat >= 0 && !plan.replaying && !document.hidden && sheetOpen && player?.trampolineBeat?.groove;
+  if (groove) {
+    const beat = Math.floor(groove.tick/TRAMPOLINE_BEAT.period);
+    if (!matClick || matClick.life !== player.life || beat > matClick.beat) {
+      const down = beat % TRAMPOLINE_BEAT.bar === 0;
+      sfx.voice(down ? 1000 : 720, .045, {type:'triangle', slide:.67, volume:down ? .046 : .033});
+      matClick = {life:player.life,beat};
+    }
+  } else matClick = null;
   view.render({
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
@@ -6953,12 +6984,8 @@ function step(now, xr) {
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
-    // 🚁 The drone's dials, bottom centre: miles an hour, the rotors' turns a minute, feet up.
-    gauge: seat < 0 && !held && sheetOpen && snapshot ? (() => {
-      const v = Math.hypot(freecam.vx || 0, freecam.vy || 0, freecam.vz || 0);
-      // (A hover turns them at 5,400; climbing and speed ask for more, sinking for less.)
-      return { mph: v * 2.23694, rpm: Math.max(2400, 5400 + v * 190 + (freecam.vy || 0) * 260), feet: (freecam.y || 0) * 3.28084 };
-    })() : null,
+    gauge: !held && sheetOpen && snapshot && !plan.replaying
+      ? vehicleGauge(seat < 0 ? freecam : player, seat < 0) : null,
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
@@ -6976,6 +7003,7 @@ function step(now, xr) {
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
     debugHold, densityHeld: gamepad.densityHeld,
+    aimHeadId: aimedBoss,
     gunLock: (lockOn?.aimTarget && seat >= 0 ? aimTargets.get(lockOn.id) : null) || sightTarget,
     deaths: deathCount,
     arrival: arrivalShown(performance.now()),
@@ -7059,7 +7087,8 @@ function step(now, xr) {
     wristPressure: wristInput ? rt : 0,
     wristPushHint: wristInput && now < wristHintUntil && Math.floor((wristHintUntil - now) / 200) % 2 === 0
       ? (controller.layout.startsWith('m30') ? 'C push' : 'RT push') : '',
-    wristPiece: (deckOut() || worn || (seat >= 0 && player?.alive && !third && !dock && !xr && !fixedCamera())) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
+    wristFrames, shareWrist: seat>=0 && (members.length>1 || roomSpectators) && ws?.readyState===WebSocket.OPEN ? (tab,image)=>send({type:'wrist-face',in:room,tab,image}) : null,
+    wristPiece: (deckOut() || worn || (seat >= 0 && player?.alive && !xr && (view.wearerFaceVisible() || members.length>1 || roomSpectators))) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
     zoomClickAge: !third && !wristControls() ? now - wheelClickAt : Infinity,
     nearZoom: crashed || spectatorShot || wristControls() ? 1 : focusZoom,
@@ -7086,6 +7115,7 @@ function step(now, xr) {
     floorAim: focusObject || !sheetOpen || scheme()?.hud?.aim === false ? null : floorAim,
     chalk: (practiceHere() || CHALK) ? chalkStrokes : [],
     chalkVersion,
+    bowlPaint: room === STAGE ? bowlPaint : null,
     chalkLocal,
     chalkMode,
     // (Between two rooms the body is `held`: the face stays up over the hop, where it used to blink out when the car's pad was pressed.)

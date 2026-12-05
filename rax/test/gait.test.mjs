@@ -220,3 +220,14 @@ test('arming and firing raise pulse and breathing, then recover with continuous 
   rig.vf = 0;
   assert.ok(sample(false, false, 40).bpm < rest.bpm + 1);
 });
+
+test('a neutral airborne tuck visibly draws both ankles up and forward and releases', () => {
+  const base={...spawn(0),onGround:false,x:0,y:12,z:0,yaw:0,vy:0};
+  const pose = buttons => drawn(Array.from({length:45},(_,i)=>({...base,footButtons:buttons(i),now:1000+i*16}))).at(-1);
+  const open=pose(()=>0), tuck=pose(()=>2), released=pose(i=>i<12?2:0);
+  for(let i=0;i<2;i++) {
+    assert.ok(tuck.legs[i].ankle[1]-open.legs[i].ankle[1]>.22);
+    assert.ok(tuck.legs[i].ankle[2]-open.legs[i].ankle[2]>.13);
+    assert.ok(Math.abs(released.legs[i].ankle[1]-open.legs[i].ankle[1])<.01);
+  }
+});

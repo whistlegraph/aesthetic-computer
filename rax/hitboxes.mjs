@@ -11,6 +11,7 @@
 // picture and the room cannot come apart.
 import { CFG, SIDES, along, bodyBox, rayBox, surfaceHit, wallsOf, cityBoxes } from './world.mjs';
 import { objectBoxes } from './objects.mjs';
+import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES } from './enemies.mjs';
 
 // 🤏 Run over a thing to take it up: the body's middle within `reach` of it on the ground, the thing lower than `under` and slower than `slow` (m/s).
@@ -35,7 +36,7 @@ export const watcherBox = (w) => ({ xMin: w.x - WATCHER.half, xMax: w.x + WATCHE
 // the eye ray meets a head. Third-person projection uses the same convergence.
 export function gunAim(origin, forward, muzzle, heads) {
   let near = Infinity;
-  for (const head of heads) near = Math.min(near, rayBox(origin, forward, head.box || cube(head, head.r || headRadius(head.kind, head.stage)), 80));
+  for (const head of heads) near = Math.min(near, actorRay(origin, forward, head.box ? head : {box:cube(head,head.r || headRadius(head.kind,head.stage))},80));
   if (!(near < 80)) return forward;
   const t = near + 0.05;
   const dx = origin.x + forward.x*t - muzzle.x, dy = origin.y + forward.y*t - muzzle.y, dz = origin.z + forward.z*t - muzzle.z;
@@ -73,15 +74,24 @@ export function shotDirection(eye, facing, muzzle, heads, lock, speed = ROUND_SP
 
 // First contact in the current room. An unobstructed ray has a vanishing
 // point in the chase camera, independent of where the shoulder camera sits.
-export function shotContact(origin, dir, { objects, time, half, open, slab, actors, players, seat }) {
+export function shotContact(origin, dir, { objects, time, half, open, slab, actors, players, seat, identify = false }) {
   let distance = surfaceHit(origin, dir, Infinity, objects, time, half, open, slab)?.t ?? Infinity;
-  const clip = box => { if (box) distance = Math.min(distance, rayBox(origin, dir, box, distance)); };
+  let actorId = null;
+  const clip = box => {
+    if (!box) return;
+    const hit = rayBox(origin,dir,box,distance);
+    if (hit < distance) { distance = hit; actorId = null; }
+  };
   for (const actor of actors) {
-    if (!actor.id.startsWith('bot:')) clip(actor.box);
+    if (actor.id.startsWith('bot:')) continue;
+    const hit = actorRay(origin,dir,actor,distance);
+    if (hit < distance) { distance = hit; actorId = actor.id; }
   }
   for (const object of objects) if (object.target) clip(targetBox(object));
   players.forEach((player, i) => { if (player?.alive && i !== seat) clip(bodyBox(player)); });
-  return Number.isFinite(distance) ? along(origin, dir, distance) : null;
+  if (!Number.isFinite(distance)) return null;
+  const at = along(origin,dir,distance);
+  return identify ? {...at,actorId} : at;
 }
 
 export function shotPixel(projector, contact, dir, width, height) {
@@ -153,16 +163,17 @@ export function still({ fixed = [], objects = [], time = 0, half, open = null } 
 // 🏃 What moves, made again each time it is asked for: bodies, enemies, things lying loose, whoever looks on, a lift.
 // `players`: bodies as a snapshot has them (the eye at x, y, z); `heads`: [id, x, y, z, yaw, kind, stage] as a snapshot has them; `items`: a snapshot's; `eyes`: { x, y, z } of those looking on.
 // `from`: where it is all seen from. A body or an onlooker whose box that is inside of is left out: your own, which from inside is only lines across the picture.
-export function moving({ players = [], heads = [], items = [], eyes = [], fixed = [], from = null } = {}) {
+export function moving({ players = [], heads = [], items = [], eyes = [], fixed = [], from = null, time = 0 } = {}) {
   const shapes = [], inside = (b) => !!from && from.x > b.xMin && from.x < b.xMax && from.y > b.yMin && from.y < b.yMax && from.z > b.zMin && from.z < b.zMax;
   players.forEach((p) => {
     if (!p || p.alive === false || inside(bodyBox(p))) return;
     shapes.push(as('body', bodyBox(p)));
     shapes.push({ kind: 'hull', xMin: p.x - CFG.playerRadius, xMax: p.x + CFG.playerRadius, yMin: p.y, yMax: p.y, zMin: p.z - CFG.playerRadius, zMax: p.z + CFG.playerRadius });
   });
-  for (const [, x, y, z, , kind, stage] of heads) {
+  for (const [, x, y, z, yaw, kind, stage, age] of heads) {
     const r = headRadius(kind, stage || 0), boss = ENEMIES[kind]?.tier === 'boss';
-    shapes.push(as('head', cube({ x, y, z }, r)));
+    const hull=boss && bossCollider({x,y,z,yaw,kind,stage},time,age);
+    shapes.push(hull ? {kind:'head',...hull.box, mesh:hull.mesh} : as('head', cube({x,y,z},r)));
     shapes.push({ kind: 'bite', ball: biteReach({ r: kind ? r : 0, boss }), x, y, z }); // (a plain head carries no size of its own in the room, and bites at the least)
   }
   for (const it of items || []) if (!(it.holder >= 0) && it.y < PICKUP.under) shapes.push({ kind: 'pickup', ring: PICKUP.reach, x: it.x, y: it.y, z: it.z });
@@ -191,6 +202,14 @@ export function lines(shapes, { eye = null, far = Infinity, sides = 24 } = {}) {
       continue;
     }
     if (eye && Math.hypot(Math.max(s.xMin - eye.x, 0, eye.x - s.xMax), Math.max(s.yMin - eye.y, 0, eye.y - s.yMax), Math.max(s.zMin - eye.z, 0, eye.z - s.zMax)) > far) continue;
+    if (s.mesh) {
+      const v=s.mesh;
+      for(let i=0;i<v.length;i+=9) for (let corner=0;corner<3;corner++) {
+        const a=i+3*corner,b=i+3*((corner+1)%3);
+        out.push([v[a],v[a+1],v[a+2],v[b],v[b+1],v[b+2],ink]);
+      }
+      continue;
+    }
     const X = [s.xMin, s.xMax], Y = [s.yMin, s.yMax], Z = [s.zMin, s.zMax];
     for (const i of [0, 1]) for (const j of [0, 1]) {
       out.push([X[0], Y[i], Z[j], X[1], Y[i], Z[j], ink]);

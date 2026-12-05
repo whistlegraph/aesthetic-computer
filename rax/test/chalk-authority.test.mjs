@@ -1,3 +1,4 @@
+import { BowlPaint } from '../bowl-paint.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -25,6 +26,7 @@ const place = (p, x, z) =>
 function stage() {
   const m = new Match();
   m.half = STAGE_HALF;
+  m.bowlPaint = new BowlPaint();
   m.setStageScheme('practice');
   m.setWalls(roofBoxes(STAGE_HALF, STAGE));
   m.setObjects([chalk]);
@@ -88,7 +90,14 @@ test('only the holder marks visible local marble, including the curved bank, wit
   );
   const first = m.chalk[0][0][0];
   assert.ok(Math.abs(first.y - point(first.x, first.z).y) <= 0.005);
+  const stick = m.items.get(chalk.id);
   for (let i = 5; i < 830; i++) {
+    if (stick.chalkLeft === 0) {
+      assert.equal(stick.holder, -1);
+      while (stick.awayUntil) m.step();
+      assert.equal(stick.chalkLeft, 1);
+      stick.holder = 0;
+    }
     m.input(0, [input(i, { chalk: point(12.55 + (i % 2) * 0.15) })]);
     m.step();
   }
@@ -119,10 +128,15 @@ test('live witnesses agree with a late join and restored room after server resta
       `ws://127.0.0.1:${app.server.address().port}/play?room=${STAGE}&protocol=${PROTOCOL}&watch=${Number(watch)}`,
     );
     sockets.push(ws);
-    const peer = { ws, seat: undefined, snap: null, strokes: null };
+    const peer = { ws, seat: undefined, snap: null, strokes: null, paint:new BowlPaint(), packets:[] };
     ws.on('message', (data) => {
       const m = JSON.parse(data);
       if (m.type === 'welcome') peer.seat = m.seat;
+      if (m.type === 'bowl-paint') {
+        if (m.reset) peer.paint=new BowlPaint();
+        peer.packets.push(m);
+        for (const row of m.tiles) peer.paint.apply(row);
+      }
       if (m.type === 'snapshot') peer.snap = m;
       if (m.type === 'chalk') {
         if (Number.isInteger(m.seat)) peer.strokes[m.seat] = m.strokes;
@@ -163,13 +177,38 @@ test('live witnesses agree with a late join and restored room after server resta
     assert.deepEqual(a.strokes[b.seat], []);
     const late = await connect(true);
     assert.deepEqual(late.strokes, a.strokes);
+    const stock = m.items.get(chalk.id).chalkLeft;
+    assert.ok(stock < 1 && stock > .9);
+    assert.equal(late.snap.items.find(i => i.kind === 'chalk').chalkLeft, stock);
     const kept = structuredClone(late.strokes);
+    const rows = paint => Array.from(paint.tiles.keys()).sort((a,b)=>a-b).map(id=>paint.packet(id));
+    await until('the same painted tiles reach both viewers and late joiner',()=>m.bowlPaint.revision>0 &&
+      [a,b,late].every(p=>p.paint.revision===m.bowlPaint.revision));
+    assert.deepEqual(rows(a.paint),rows(b.paint));
+    assert.deepEqual(rows(late.paint),rows(m.bowlPaint));
+    const before = new Map(rows(late.paint).map(row=>[row[0],row[1]]));
+    const sent = late.packets.length;
+    m.stain(-7,-2,.8);
+    await until('sparse blood update reaches the late client',()=>late.paint.revision===m.bowlPaint.revision);
+    const changed = late.packets.slice(sent).flatMap(p=>p.tiles);
+    assert.ok(changed.length && changed.every(row=>row[1]!==before.get(row[0])));
+    for (let i=-9;i<=9;i++) for (let j=-6;j<=6;j+=3)
+      m.bowlPaint.blood(i+.25,j+.25,.3,1);
+    const keptPixels = rows(m.bowlPaint);
+    assert.ok(keptPixels.length>32);
+    const crowded = await connect(true);
+    await until('a fuller roof catches up across multiple bounded tile packets',()=>crowded.paint.tiles.size===keptPixels.length);
+    assert.ok(crowded.packets.length>4 && crowded.packets.every(p=>p.tiles.length<=8));
+    assert.deepEqual(rows(crowded.paint),keptPixels);
     await app.close();
     app = null;
     await serve();
     const back = await connect(true);
     assert.deepEqual(back.strokes, kept);
+    await until('paint checkpoint restored after restart',()=>back.paint.tiles.size===keptPixels.length);
+    assert.deepEqual(rows(back.paint),keptPixels);
     assert.equal(back.snap.items.find((i) => i.kind === 'chalk').holder, -1);
+    assert.equal(back.snap.items.find(i => i.kind === 'chalk').chalkLeft, stock);
   } finally {
     for (const w of sockets) w.terminate();
     if (app) await app.close();

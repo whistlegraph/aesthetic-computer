@@ -33,15 +33,16 @@ test('a head is drawn the size the room meets a round at: every kind, and a boss
   m.heads = made; m.headsOwed = 0; m.headQueue = [];
   far(); m.step();
   assert.equal(m.heads.length, made.length);
-  const told = m.snapshot().heads, drawn = moving({ heads: told });
+  m.aimHeads();
+  const told = m.snapshot().heads, drawn = moving({ heads: told, time:m.tick/HZ });
   m.heads.forEach((h, n) => {
     const [, , , , , kind, stage] = told[n];
     assert.equal(headRadius(kind, stage), h.r || HEAD.r, `${h.id}: its size`);
     assert.equal(biteReach({ r: kind ? headRadius(kind, stage) : 0, boss: !!h.boss }), biteReach(h), `${h.id}: how near it bites`);
     // (A snapshot says where a head is to the centimetre, so its box is the room's to within that. The room makes each head's box where the head is as a tick begins: the one it makes next is the one set against here.)
-    const shape = drawn.filter((s) => s.kind === 'head')[n], bite = drawn.filter((s) => s.kind === 'bite')[n], next = cube(h, h.r || HEAD.r);
-    assert.equal(h.box.xMax - h.box.xMin, next.xMax - next.xMin);
-    for (const k of Object.keys(next)) assert.ok(Math.abs(shape[k] - next[k]) <= 0.0051, `${h.id}: ${k}`);
+    const shape = drawn.filter((s) => s.kind === 'head')[n], bite = drawn.filter((s) => s.kind === 'bite')[n], next = h.box;
+    if (h.boss) assert.ok(shape.mesh?.length);
+    for (const k of Object.keys(next)) assert.ok(Math.abs(shape[k] - next[k]) <= (h.boss?.015:.0051), `${h.id}: ${k}`);
     assert.equal(bite.ball, biteReach(h));
   });
   assert.equal(HEAD.r, ENEMIES.head.r); assert.equal(biteReach(plain), HEAD.bite);

@@ -24,7 +24,7 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
   const jump = pad ? '[A]' : '{space}', crouch = pad ? '[B]' : '{shift}';
   if (p.footTrick === 'wall run') return [jump + ' kick off wall'];
   if (['backflip','frontflip','sideflip'].includes(p.footTrick))
-    return !p.onGround && (p.vy > 9 || p.flipSeries) ? [pad ? 'hold [B] to keep flipping' : 'hold {c} to keep flipping'] : [];
+    return !p.onGround && (p.vy > 9 || p.flipSeries) ? [pad ? 'hold [B] + direction to link' : 'hold {c} + direction to link'] : [];
   if (p.footTrick === 'triple jump') return [];
   if (wall && !p.onGround && p.vy > 1 && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.wallSpeed &&
       p.footTrick !== 'double jump')
@@ -35,7 +35,7 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
     return [...(!p.onGround ? [pad ? 'direction + [B] flip' : 'direction + {c} flip'] : []), jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'];
   if (!p.onGround) return [pad ? 'direction + [B] flip' : 'direction + {c} flip']; // (only with a wall at the shoulder: 2026-12-03, @jeffrey: "wall run should only show up on the wall")
   if (p.crouchT > .55 || p.footTrick === 'slide')
-    return [pad ? '[LS] back + [A] backflip' : 'hold {shift}{s} + {space} backflip', pad ? '[LS] side + [A] sideflip' : 'hold {shift}{a} or {d} + {space} sideflip'];
+    return [jump + ' jump', pad ? 'in air: [B] + direction to flip' : 'in air: {c} + direction to flip'];
   if ((!pad || !locked) && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.slideSpeed)
     return ['hold ' + crouch + ' to slide'];
   return ['run, ' + jump + ' each landing: triple jump'];
@@ -74,6 +74,18 @@ const levelView = Object.freeze({ pitch: 0, bank: 0, spread: 0 });
 export function firstPersonFlip(p) {
   const turn = flipTurn(p);
   if (!turn) return levelView;
+  // Diagonal input describes a single rotation in a tilted plane. Resolve its
+  // forward and up vectors for the camera so it returns upright after one turn.
+  const a = p.flipAngle;
+  if (Number.isFinite(a) && Math.abs(Math.sin(a) * Math.cos(a)) > .001) {
+    const angle = Math.abs(turn.pitch || turn.roll), s = Math.sin(angle), c = Math.cos(angle);
+    const x = -Math.sin(a), z = Math.cos(a);
+    const fx = x*z*(c-1), fy = -z*s, fz = 1 + z*z*(c-1), yaw = Math.atan2(fx,fz);
+    const pitch = Math.atan2(-fy,Math.hypot(fx,fz));
+    const horizontal = x*s*Math.sin(yaw) + z*s*Math.cos(yaw);
+    const bank = Math.atan2(s*(x*Math.cos(yaw)-z*Math.sin(yaw)), c*Math.cos(pitch)+horizontal*Math.sin(pitch));
+    return { yaw, pitch, bank, spread: 2*Math.abs(Math.sin(angle/2)*x) };
+  }
   const bank = -turn.roll;
   return { pitch: turn.pitch, bank, spread: 2 * Math.sin(Math.abs(bank) / 2) };
 }
@@ -84,16 +96,38 @@ export function unbankSight(x, y, bank) {
   return [c * x + s * y, -s * x + c * y];
 }
 
+// Rotate in the plane containing the vertical and the chosen direction of travel.
+function tilt(x, y, z, dx, dz, s, c) {
+  const along = x * dx + z * dz, change = y * s + along * (c - 1);
+  return [x + dx * change, y * c - along * s, z + dz * change];
+}
+
+function bodyRotation(p) {
+  const turn = flipTurn(p), layout = Math.max(0, Math.min(1, p?.layoutT || 0)) * Math.PI/2;
+  if (!turn && !layout) return null;
+  const facing = (p.yaw || 0) * Math.PI/180, fx = Math.sin(facing), fz = Math.cos(facing);
+  const ls = Math.sin(layout), lc = Math.cos(layout);
+  if (!turn) return (x,y,z) => tilt(x,y,z,fx,fz,ls,lc);
+  const side = !!turn.roll, angle = turn.roll || turn.pitch;
+  const hasHeading = Number.isFinite(p.flipHeading);
+  const dx = hasHeading ? Math.sin(p.flipHeading) : side ? -fz : fx;
+  const dz = hasHeading ? Math.cos(p.flipHeading) : side ? fx : fz;
+  const s = Math.sin(hasHeading ? Math.abs(angle) : angle), c = Math.cos(angle);
+  return (x,y,z) => {
+    if (layout) [x,y,z] = tilt(x,y,z,fx,fz,ls,lc);
+    return tilt(x,y,z,dx,dz,s,c);
+  };
+}
+
+export function headUp(p) {
+  const rotate = bodyRotation(p);
+  return rotate ? rotate(0,1,0)[1] : 1;
+}
+
 export function backflipPose(p, base) {
-  const turn = flipTurn(p);
-  if (!turn) return null;
-  const side = !!turn.roll, angle = side ? turn.roll : turn.pitch; // (its top goes the way it leaps: back for a backflip, to the side for a sideflip)
-  const facing = p.yaw * Math.PI / 180, sy = side ? -Math.cos(facing) : Math.sin(facing), cy = side ? Math.sin(facing) : Math.cos(facing); // (the level way that turns up: ahead for a backflip, the right for a sideflip)
-  const s = Math.sin(angle), c = Math.cos(angle), hip = base + .9;
-  function rotate(x, y, z) {
-    const f = x * sy + z * cy, change = y * s + f * (c - 1);
-    return [x + sy * change, y * c - f * s, z + cy * change];
-  }
+  const rotate = bodyRotation(p);
+  if (!rotate) return null;
+  const hip = base + .9;
   return (x, y, z, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
     const pos = rotate(x - p.x, y - hip, z - p.z);
     const a = Math.sin(yaw), b = Math.cos(yaw), d = Math.sin(pitch), e = Math.cos(pitch);

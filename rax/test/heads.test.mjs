@@ -269,7 +269,7 @@ test('the board: a seat\'s kills and deaths are told with its body, and a fall t
 });
 
 test('every third wave ends with a boss: it comes when the heads are down, takes its rounds stage by stage, and is ended with the last', async () => {
-  const { ENEMIES, BOSS_EVERY, STAGE_GUARD, bossFor } = await import('../enemies.mjs');
+  const { ENEMIES, BOSS_EVERY, bossFor } = await import('../enemies.mjs');
   assert.deepEqual([1, 2, 3, 4, 6].map(bossFor), [null, null, 'brass-molar', null, 'brass-molar']);
   const { m, seat } = stage();
   for (let k = 0; k < HZ; k++) m.step();
@@ -287,14 +287,15 @@ test('every third wave ends with a boss: it comes when the heads are down, takes
   assert.deepEqual([m.snapshot().boss.kind, m.snapshot().boss.stage, m.snapshot().boss.max], ['brass-molar', 0, record.stages[0].hp]);
   assert.deepEqual(m.snapshot().heads[0].slice(5), ['brass-molar', 0, 0, null, record.stages[0].hp, record.stages[0].hp]); // (🩹 just made, and whole)
   assert.ok(boss.y >= 8 && Math.hypot(boss.x, boss.z) > m.half, 'materializes in the sky beyond the roof');
-  const hit = () => { m.bullets.push({ x: boss.x, y: boss.y, z: boss.z - boss.r - 0.3, vx: 0, vy: 0, vz: 32, owner: seat, born: m.tick, safeUntil: m.tick + HZ, bounces: 0, id: 8000 + m.tick, tally: { n: 0 } }); far(); m.step(); };
-  hit(); assert.equal(boss.hp, record.stages[0].hp, 'nothing hurts it as it comes out');
-  for (let k = 0; k < HZ * STAGE_GUARD; k++) { far(); m.step(); }
-  let stages = 0;
-  for (let n = 0; n < 400 && m.heads.includes(boss); n++) {
-    const was = boss.stage;
-    hit();
-    if (boss.stage !== was) { stages++; assert.equal(boss.hp, record.stages[boss.stage].hp); for (let k = 0; k < HZ * STAGE_GUARD; k++) { far(); m.step(); } }
+  // Successive rounds in a single tick exercise the exact transition boundary.
+  m.aimHeads();
+  let stages=0;
+  for (let i=0;i<record.stages.reduce((n,s)=>n+s.hp,0);i++) {
+    const was=boss.stage,hp=boss.hp;
+    m.railShot({x:boss.x,y:boss.y,z:boss.z-3},{x:0,y:0,z:1},seat);
+    if (boss.stage!==was) { stages++;assert.equal(boss.hp,record.stages[boss.stage].hp); }
+    else assert.equal(boss.hp,hp-1);
+    assert.equal(m.snapshot().boss?.guarded,undefined);
   }
   assert.equal(stages, record.stages.length - 1); assert.ok(!m.heads.includes(boss));
   assert.ok(m.events.some((e) => e.type === 'bossdown' && e.attacker === seat)); assert.equal(m.snapshot().players[seat].kills, 1);

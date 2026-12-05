@@ -42,6 +42,12 @@ export const seaStairs = Array.from({ length: 40 }, (_, i) => {
   return { ...block(x-0.38,x,3.4,5.4,top-0.14,top,i % 2 ? stone : edge), stair: true };
 });
 export const berths = [{ x: -14.4, z: 2.65 }, { x: -14.4, z: 6.15 }];
+export function mooredBoats(riders) {
+  return berths.flatMap((b,i)=>riders.some(p=>p?.boat && Math.hypot(p.x-b.x,p.z-b.z)<1.3) ? [] :
+    [{id:'rowboat-'+(i+1),name:'Rowboat',code:'7sl',vehicle:true,...b,y:POOL.level+.1,
+      box:{xMin:b.x-.4,xMax:b.x+.4,yMin:POOL.level-.09,yMax:POOL.level+.3,zMin:b.z-.94,zMax:b.z+.94}}]);
+}
+
 const plank = (x0, x1, z0, z1, top) => ({ ...block(x0,x1,z0,z1,0,top,0xba956b), stair: true });
 export const scaffold = [
   plank(-1.7,-0.35,-3.4,0.8,0.88),

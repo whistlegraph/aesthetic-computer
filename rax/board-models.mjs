@@ -88,16 +88,16 @@ export function boardMeshes(type, turbo) {
 
 // The room already replicates the vehicle id, pose and rider together in its bike tuple.
 export function boardObject(row, type, eyeHeight) {
-  if (!type) return null;
+  if (!row || row[5] >= 0) return null;
   const [id, x, riderY, z, yaw, rider] = row,
-    asset = BOARD_ASSETS[type];
+    asset = BOARD_ASSETS[type] || {name:'Cabin hoverbike',code:'te7'};
   const base = riderY - eyeHeight,
     angle = (yaw * Math.PI) / 180;
-  const length = type === 'monowheel' ? 0.71 : 0.56,
-    width = 0.23;
+  const length = !type ? 1.15 : type === 'monowheel' ? .71 : .56, width = type ? .23 : .38;
   const dx = Math.abs(Math.sin(angle)) * length + Math.abs(Math.cos(angle)) * width;
   const dz = Math.abs(Math.cos(angle)) * length + Math.abs(Math.sin(angle)) * width;
-  const yMax = base + (type === 'monowheel' ? asset.radius * 2 : 0.22);
+  const yMin=type ? base : base-.65;
+  const yMax=base+(!type ? 1.88 : type==='monowheel' ? asset.radius*2 : .22);
   return {
     id,
     vehicle: true,
@@ -105,12 +105,12 @@ export function boardObject(row, type, eyeHeight) {
     code: asset.code,
     name: asset.name,
     x,
-    y: (base + yMax) / 2,
+    y: (yMin + yMax) / 2,
     z,
     box: {
       xMin: x - dx,
       xMax: x + dx,
-      yMin: base,
+      yMin,
       yMax,
       zMin: z - dz,
       zMax: z + dz,

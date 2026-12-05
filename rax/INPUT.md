@@ -83,7 +83,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 
 Sticks:
-- The left stick moves the body. Its reach selects the pace (section 8.3). With empty hands in third person, the body turns toward the screen direction you push. Pull back to run toward the camera. The right stick orbits independently. The first empty-handed step selects third person unless you have already chosen a view. Picking up a weapon or locking a target restores aimed movement.
+- The left stick moves the body. Its reach selects the pace (section 8.3). With empty hands in third person, the body turns toward the screen direction you push. Pull back to run toward the camera. The right stick orbits independently. The first empty-handed step selects third person unless you have already chosen a view. Picking up a weapon restores aimed movement. An empty-handed third-person lock keeps the camera orbit and shows an open targeting diamond.
 - The right stick turns the eye.
 
 Chords:
@@ -98,27 +98,33 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 ### Movement tricks
 
+Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to lay out flat. Tap B once to straighten before touchdown. C, Shift and left Ctrl use the same gesture on keys. A hard flat or head-first landing costs health, and a fatal impact leaves a ragdoll to watch.
+
 | Move | Xbox | Keyboard |
 | --- | --- | --- |
 | Double and triple jump | Run and tap A again as each jump lands. | Run and tap Space at each landing. |
 | Slide | Tap B while running. | Press C, Shift or Left Ctrl while running. |
 | Air flip | In the air, hold B and point the left stick. | In the air, hold C, Shift or Left Ctrl and use WASD. |
-| Backflip | Crouch, pull the left stick back and tap A. | Hold C, Shift or Left Ctrl, hold S and tap Space. |
+| Air tuck | In the air, hold B with the left stick centred. | In the air, hold C, Shift or Left Ctrl with WASD released. |
 | Wall run and wall jump | Jump alongside a wall and hold the left stick forward along it. Tap A again to kick away. | Jump alongside a wall and hold W along it. Tap Space again to kick away. |
 | Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
 | Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
 
-Point forward for a frontflip, back or neutral for a backflip, or sideways for a sideflip. Hold through a full turn to begin the next one if there is enough airtime. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
+Hold crouch in midair to draw up your knees. Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the rotation between those axes. Hold both controls through a full turn to begin the next one if there is enough airtime. Centre the stick or release WASD to finish the turn in a tuck. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
+
+The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. The death camera follows the intact body for four seconds. The trampoline absorbs the fall.
 
 ### Sidewalk chalk
 
 Pick up the violet-wrapped chalk on the northwest side of the practice bowl. Walk over it or reach with **RT** or keyboard **E**. Aim at nearby marble, hold **RT** and move the right stick to draw. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. Lift between strokes. Other players see your marks as you draw. Hold **X** or press **Q** to drop the chalk.
 
+Chalk settles into the marble grain across the floor, banks and lip. Cross chalk colours to brighten the overlap. Rubber scuffs darken what lies beneath. Footprints, blood and rubber collect in the order they land. Slide on foot to leave two scuffs. Brake or carve hard on a monowheel for a single tyre track, or on the skateboard for a pair. Everyone sees the same painted surface when they enter the bowl, including after a server restart.
+
 ### Trampoline
 
 Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Near the middle of the mat, press **A** or **Space** to jump. Hold crouch on the mat and release for a higher starting bounce.
 
-As you land, the white cursor crosses the timing bar. Tap **A** or **Space** while the cursor is between the green brackets to push as the bed rebounds. A good tap builds height on the next bounce. Early or late taps lose height. Release the button between bounces. Other players standing on the same mat feel the cloth move.
+Tap **A** or **Space** with the metronome at 120 BPM. Every moving note crosses the green line on a click. Play one tap per note, in the air and through compression. Each good tap adds lift to the next bounce. Multiple taps on a single beat and off-beat taps cost lift. The brighter note starts each group of four. Leaving the mat ends the rhythm. Other players standing on the mat feel the cloth move.
 
 ### 5.2 Hold, tap, latch
 

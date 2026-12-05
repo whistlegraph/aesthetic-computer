@@ -14,6 +14,8 @@
 //     with a whole alpha and comes out as it is written;
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
+import { BowlUploads } from './bowl-texture.mjs';
+import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 
@@ -55,6 +57,7 @@ uniform vec4 portalHead, portalFoot, portalMap;
 uniform int roof;
 uniform bool mirrorReady;
 uniform sampler2D mirrorPicture;
+uniform sampler2D bowlPigment;
 uniform vec3 zenith;
 uniform sampler2DArray pictures;
 uniform vec2 scales[${TEXTURE_LAYERS}];
@@ -132,6 +135,8 @@ void main() {
   if (c.g > 3.5) { c.g -= 4.; screen = 1.; }
   if (textured) {
     vec2 uv = vTex.xy / max(vTex.z, 1e-6);
+    bool bowl=int(vTex.w+.5)==roof && uv.x>2.5;
+    if(bowl) uv.x-=4.;
     int at = clamp(int(vTex.w + .5), 0, ${TEXTURE_LAYERS - 1});
     if (at == roof) bevel = 0.;
     // (0 … 1 is the picture once, edges included; past it, it repeats.)
@@ -163,6 +168,7 @@ void main() {
       c = mix(c, skyColor, fresnel) + lampColor * (.34 * sky.a * glint);
     }
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
+    if (bowl) { vec4 paint=textureLod(bowlPigment,uv*(15./28.)+.5,0.); c=mix(c,paint.rgb,paint.a); }
     if (at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
@@ -573,7 +579,7 @@ export class LensScene3DGL {
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
@@ -623,6 +629,10 @@ export class LensScene3DGL {
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.scaleData = new Float32Array(TEXTURE_LAYERS * 2).fill(1);
     this.scalesDirty = true;
+    this.bowlUploads=new BowlUploads();
+    this.bowlTexture=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,PAINT_SIZE,PAINT_SIZE);
     const sampler = (filter) => {
       const made = gl.createSampler();
       gl.samplerParameteri(made, gl.TEXTURE_MAG_FILTER, filter); gl.samplerParameteri(made, gl.TEXTURE_MIN_FILTER, filter);
@@ -754,6 +764,10 @@ export class LensScene3DGL {
     gl.bindTexture(gl.TEXTURE_2D,this.mirrorTexture);
     gl.bindSampler(1,this.sampler);
     gl.uniform1i(this.worldProgram.at.mirrorPicture,1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
+    gl.bindSampler(2,this.sampler);
+    gl.uniform1i(this.worldProgram.at.bowlPigment,2);
     gl.activeTexture(gl.TEXTURE0);
     if (this.scalesDirty) { gl.uniform2fv(this.worldProgram.at.scales, this.scaleData); this.scalesDirty = false; }
     // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
@@ -882,8 +896,16 @@ export class LensScene3DGL {
     const { gl } = this;
     for (const layer of this.layers) { gl.deleteTexture(layer.picture || null); gl.deleteTexture(layer.mask || null); gl.deleteRenderbuffer(layer.depth || null); gl.deleteFramebuffer(layer.frame || null); }
   }
+  setBowlPaint(source) {
+    const {gl}=this;
+    this.bowlUploads.update(source,(x,y,bytes)=>{
+      gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
+      gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,PAINT_TILE,PAINT_TILE,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+    });
+  }
   destroy() {
     const { gl } = this;
+    gl.deleteTexture(this.bowlTexture);
     this.canvas.removeEventListener('webglcontextlost', this.lost);
     clearTimeout(this.watching);
     for (const { resolve } of this.fences) resolve();

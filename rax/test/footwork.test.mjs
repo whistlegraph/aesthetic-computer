@@ -64,15 +64,17 @@ test('crouch at running speed slides and slows, stops against solids and stays c
   assert.equal(walk(body(), { buttons: 2, fwd: .4 }).footTrick, undefined);
 });
 
-test('a crouched backward jump kicks away from facing and awards the backflip only on landing', () => {
+test('a directional crouched takeoff uses the ordinary jump, then begins rotating once airborne', () => {
   const crouched = repeat(body(), 25, { buttons: 2, fwd: 0 });
-  const flip = walk(crouched, { buttons: 3, fwd: -.8, yaw: 90 });
-  assert.equal(flip.footTrick, 'backflip');
-  assert.ok(flip.vx < -5 && flip.vy > CFG.jumpVelocity);
-  assert.equal(flip.footAward, undefined);
-  assert.equal(land(flip, { fwd: 0 }).footAward.name, 'backflip');
-  const ceiling = { type: 'box', ceiling: true, xMin:-20,xMax:20,zMin:-20,zMax:20,yMin:2.4,yMax:2.6 };
-  assert.equal(land(flip, { fwd: 0 }, [ceiling]).footAward, undefined);
+  for (const [fwd,right,name] of [[-1,0,'backflip'],[0,1,'sideflip']]) {
+    const cmd = { buttons: 3, fwd, right, yaw: 90 };
+    const jump = walk(crouched, cmd);
+    assert.equal(jump.footTrick, undefined);
+    assert.equal(jump.vy, CFG.jumpVelocity - CFG.gravity/HZ);
+    const flip = walk(jump, { ...cmd, buttons:2 });
+    assert.equal(flip.footTrick,name);
+    assert.equal(land(flip,{fwd:0}).footAward?.name,name);
+  }
 });
 
 test('holding forward along a solid wall gives one short run; a fresh jump kicks away', () => {
@@ -126,20 +128,24 @@ test('a backflip landed during a network stall retains its launch sequence and h
   const held = { fwd:-1, right:0, yaw:0, pitch:0, buttons:3 };
   m.input(seat, [{ ...held, seq:11 }]);
   m.step();
+  assert.equal(slot.player.footTrick, undefined);
+  m.input(seat,[{...held,seq:12}]); m.step();
   assert.equal(slot.player.footTrick, 'backflip');
   for (let i = 0; i < HZ * 6 && !slot.player.onGround; i++) m.step();
   assert.ok(slot.player.onGround);
-  assert.deepEqual(slot.player.footAward, { name:'backflip', seq:11 });
+  assert.deepEqual(slot.player.footAward, { name:'backflip', seq:12 });
   // An older client resumes with the same held levels and no jumpPressed edge.
-  m.input(seat, [{ ...held, seq:12 }]);
+  m.input(seat, [{ ...held, seq:13 }]);
   m.step();
   assert.ok(slot.player.onGround);
   assert.equal(slot.player.footTrick, undefined);
-  m.input(seat, [{ ...held, buttons:2, seq:13 }, { ...held, seq:14 }]);
+  m.input(seat, [{ ...held, buttons:2, seq:14 }, { ...held, seq:15 }]);
   m.step();
-  if (slot.ack < 14) m.step();
+  if (slot.ack < 15) m.step();
+  assert.equal(slot.player.footTrick,undefined);
+  m.input(seat,[{...held,seq:16}]); m.step();
   assert.equal(slot.player.footTrick, 'backflip');
-  assert.equal(slot.player.footStartSeq, 14);
+  assert.equal(slot.player.footStartSeq, 16);
 });
 
 test('connection handover resets both gesture histories while keeping the physical rider and match', () => {
@@ -161,7 +167,7 @@ test('connection handover resets both gesture histories while keeping the physic
 });
 
 test('pressing crouch in the air flips once toward the input without a second jump impulse', () => {
-  for (const [fwd, right, name, side] of [[1,0,'frontflip'], [-1,0,'backflip'], [0,0,'backflip'], [0,-1,'sideflip',-1], [0,1,'sideflip',1]]) {
+  for (const [fwd, right, name, side] of [[1,0,'frontflip'], [-1,0,'backflip'], [0,-1,'sideflip',-1], [0,1,'sideflip',1]]) {
     const airborne = walk(body(), { buttons: 1, fwd: 0 });
     const flip = walk(airborne, { buttons: 2, fwd, right, seq: 21 });
     assert.equal(flip.footTrick, name);
@@ -172,6 +178,22 @@ test('pressing crouch in the air flips once toward the input without a second ju
     assert.equal(pressedAgain.footStartSeq, 21);
     assert.equal(land(pressedAgain, { buttons: 0 }).footAward?.name, name);
   }
+});
+
+test('neutral midair duck tucks without spinning, then either input order can start a turn', () => {
+  const air = body({y:12,vy:10,onGround:false});
+  const tuck = repeat(air,4,{buttons:2,fwd:.12,right:.12});
+  assert.equal(tuck.footButtons,2);
+  assert.equal(tuck.footTrick,undefined);
+  for(const from of [tuck,walk(air,{fwd:-1,buttons:0})]) {
+    const flip=walk(from,{fwd:-1,right:1,buttons:2,seq:9});
+    assert.equal(flip.footTrick,'backflip');
+    assert.equal(flip.flipAngle,3*Math.PI/4);
+    const straight=repeat(flip,35,{fwd:0,buttons:2});
+    assert.equal(straight.footStartSeq,9);
+    assert.equal(straight.flipSeries,undefined);
+  }
+  assert.equal(walk({...tuck,layout:true},{fwd:1,buttons:2}).footTrick,undefined);
 });
 
 test('a high launch sustains three tucked turns with no extra lift, and releases after one', () => {

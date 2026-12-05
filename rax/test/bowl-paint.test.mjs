@@ -1,0 +1,151 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BowlPaint, PAINT_HALF, PAINT_SIZE, PAINT_TILE } from '../bowl-paint.mjs';
+import { Match } from '../match.mjs';
+import { CFG, seatColor, STAGE_HALF, slabOf } from '../world.mjs';
+
+function sample(map, x, z) {
+  const pixel = (n) => Math.floor(((n + PAINT_HALF) * PAINT_SIZE) / (2 * PAINT_HALF));
+  const u = pixel(x),
+    v = pixel(z),
+    offset = ((v % PAINT_TILE) * PAINT_TILE + (u % PAINT_TILE)) * 4;
+  const id = Math.floor(v / PAINT_TILE) * (PAINT_SIZE / PAINT_TILE) + Math.floor(u / PAINT_TILE);
+  return [...(map.tiles.get(id)?.bytes.slice(offset, offset + 4) || [0, 0, 0, 0])];
+}
+
+test('ragged chalk and blood mix in order with soft coverage, including at a tile seam', () => {
+  const p = { x: 0, z: 0 },
+    a = new BowlPaint(),
+    b = new BowlPaint();
+  const chalk = (m) => m.chalk({ x: -0.15, z: 0 }, { x: 0.15, z: 0 }, seatColor(1), 1);
+  chalk(a);
+  const base = sample(a, 0, 0);
+  a.blood(0, 0, 0.55, 0);
+  b.blood(0, 0, 0.55, 0);
+  chalk(b);
+  const red = sample(a, 0, 0),
+    dust = sample(b, 0, 0);
+  assert.ok(base[3] > 0 && base[3] < 255);
+  assert.ok(red[0] > red[1] * 2 && red[3] > base[3]);
+  assert.notDeepEqual(dust, red);
+  assert.ok(dust[1] > red[1]);
+  for (const m of [a, b]) {
+    assert.ok(m.tiles.size >= 4);
+    const remote = new BowlPaint();
+    for (const id of m.tiles.keys()) assert.ok(remote.apply(m.packet(id)));
+    assert.deepEqual(sample(remote, -0.015, -0.015), sample(m, -0.015, -0.015));
+    assert.equal(remote.apply(m.packet(m.tiles.keys().next().value)), false);
+    assert.equal(remote.apply([-1, 5, '']), false);
+  }
+});
+
+test('screen-blended chalk brightens crossing colours and multiply-blended rubber darkens them again', () => {
+  const point = { x: 0.01, z: 0.01 },
+    map = new BowlPaint(),
+    single = new BowlPaint();
+  map.chalk({ x: -0.5, z: 0.01 }, { x: 0.5, z: 0.01 }, 0xff2244, 0);
+  single.chalk({ x: 0.01, z: -0.5 }, { x: 0.01, z: 0.5 }, 0x2475ff, 1);
+  const first = sample(map, point.x, point.z),
+    second = sample(single, point.x, point.z);
+  map.chalk({ x: 0.01, z: -0.5 }, { x: 0.01, z: 0.5 }, 0x2475ff, 1);
+  const mixed = sample(map, point.x, point.z);
+  // Compare the visible result over dark marble, including each layer's coverage.
+  const brightness = ([r, g, b, a]) =>
+    ((r * 0.2126 + g * 0.7152 + b * 0.0722) * a) / 255 + 22 * (1 - a / 255);
+  assert.ok(brightness(mixed) > Math.max(brightness(first), brightness(second)) + 10);
+  map.line(point, point, 0.08, 0x222025, 185, 0, 'multiply');
+  assert.ok(brightness(sample(map, point.x, point.z)) < brightness(mixed) - 30);
+});
+
+test('oldest rooftop pigment survives the 800-point history, a scheme change and a flight restore', () => {
+  const m = new Match();
+  m.half = 14;
+  m.setStageScheme('practice');
+  m.join();
+  m.bowlPaint = new BowlPaint();
+  Object.assign(m.seats[0].player, { x: 0, y: CFG.eyeHeight, z: 0 });
+  m.addChalk(0, { x: -4, y: 0, z: -2 });
+  const old = sample(m.bowlPaint, -4, -2);
+  assert.ok(old[3] > 0);
+  m.chalking[0] = true;
+  for (let i = 0; i < 806; i++) m.addChalk(0, { x: 1 + (i % 2) * 0.15, y: 0, z: 1 });
+  assert.equal(m.chalk[0].flat().length, 800);
+  assert.ok(!m.chalk[0].flat().some((p) => p.x < 0));
+  m.setStageScheme('flying-heads');
+  m.setStageScheme('practice');
+  assert.deepEqual(sample(m.bowlPaint, -4, -2), old);
+  const m2 = new Match();
+  m2.half = 14;
+  m2.setStageScheme('practice');
+  m2.bowlPaint = new BowlPaint();
+  m2.resume({
+    chalk: [
+      [
+        [
+          { x: 1, y: 0, z: 1 },
+          { x: 1.15, y: 0, z: 1 },
+        ],
+      ],
+    ],
+  });
+  assert.ok(sample(m2.bowlPaint, 1, 1)[3] > 0);
+});
+
+test('normal running leaves spaced shoe treads, sliding draws continuous twin tracks and ends on stopping', () => {
+  const m = new Match(),
+    seat = m.join();
+  m.half = STAGE_HALF;
+  m.bowlPaint = new BowlPaint();
+  m.setWalls([slabOf(STAGE_HALF)]);
+  const p = m.seats[seat].player;
+  Object.assign(p, { x: 2.45, z: -4, y: CFG.eyeHeight, yaw: 0, onGround: true });
+  let seq = 0;
+  function step(buttons = 0, fwd = 0) {
+    m.input(seat, [{ seq: ++seq, buttons, fwd, right: 0, yaw: 0, pitch: 0 }]);
+    m.step();
+  }
+  for (let i = 0; i < 29; i++) step(0, 1);
+  assert.ok(m.stains.some((r) => r[3] === 4));
+  const prints = m.bowlPaint.revision,
+    start = m.seats[seat].player.z;
+  for (let i = 0; i < 18; i++) step(2, i === 0 ? 1 : 0);
+  const end = m.seats[seat].player.z;
+  assert.ok(end > start + 0.65 && m.bowlPaint.revision > prints + 10);
+  for (const side of [-1, 1])
+    for (let z = start + 0.28; z < end - 0.1; z += 0.033)
+      assert.ok(sample(m.bowlPaint, 2.45 + side * 0.12, z)[3] > 0);
+  assert.equal(sample(m.bowlPaint, 2.45, (start + end) / 2)[3], 0);
+  for (let i = 0; i < 110; i++) step();
+  const resting = m.bowlPaint.revision;
+  for (let i = 0; i < 15; i++) step();
+  assert.equal(m.bowlPaint.revision, resting);
+});
+
+test('braking a monowheel leaves one tyre contact; a skateboard leaves parallel wheel contacts', () => {
+  for (const type of ['monowheel', 'skateboard']) {
+    const m = new Match(),
+      seat = m.join();
+    m.half = STAGE_HALF;
+    m.bowlPaint = new BowlPaint();
+    m.setWalls([slabOf(STAGE_HALF)]);
+    Object.assign(m.seats[seat].player, {
+      x: 2.45,
+      z: -4,
+      y: CFG.eyeHeight,
+      yaw: 0,
+      onGround: true,
+      vz: 11,
+      bike: true,
+      monowheel: { type, speed: 11, roll: 0, lean: 0 },
+    });
+    for (let seq = 1; seq <= 19; seq++) {
+      m.input(seat, [{ seq, buttons: 0, fwd: -1, right: 0, yaw: 0, pitch: 0 }]);
+      m.step();
+    }
+    const z = (m.seats[seat].player.z - 4) / 2;
+    const centre = sample(m.bowlPaint, 2.45, z)[3];
+    const sides = [-1, 1].map((sign) => sample(m.bowlPaint, 2.45 + sign * 0.1, z)[3]);
+    if (type === 'monowheel') assert.ok(centre > 0 && sides.every((n) => n === 0));
+    else assert.ok(centre === 0 && sides.every((n) => n > 0));
+  }
+});

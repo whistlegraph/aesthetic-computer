@@ -38,12 +38,13 @@ try {
   const seat = await page.evaluate(() => window.raxDebug().seat);
   const rail = match.items.get('house-railgun-stage');
   rail.holder = seat;
-  const target = {id:'flip-target', total:0, box:{xMin:-8, xMax:8, yMin:0, yMax:12, zMin:2, zMax:2.1}};
+  const target = {id:'flip-target', total:0, box:{xMin:-8, xMax:8, yMin:0, yMax:12, zMin:-1.5, zMax:-1.4}};
   match.targets.push(target);
   await page.waitForFunction(id => window.raxDebug().holding === id, rail.id);
 
   // Both tricks have clear ground around the same heading.
   for (const [key, side] of [['KeyD', 1], ['KeyA', -1]]) {
+    while(match.tick < rail.ready) await delay(10);
     Object.assign(match.seats[seat].player, {x:0, y:1.7, z:-3, vx:0, vy:0, vz:0, onGround:true});
     await page.waitForFunction(() => Math.abs(window.raxDebug().player.z+3) < .2);
     await page.evaluate(() => { window.raxLook({yaw:0,pitch:0}); window.flips.length=0; });
@@ -52,7 +53,9 @@ try {
     await page.keyboard.press('Space');
     await page.waitForFunction(side => window.flips.some(f => -f.roll*side > .65 && -f.roll*side < 2.6), side, {timeout:3500});
     const before = target.total;
-    await page.keyboard.press('KeyE');
+    await page.keyboard.down('KeyE');
+    await page.waitForTimeout(55);
+    await page.keyboard.up('KeyE');
     const end = Date.now() + 1000;
     while (Date.now() < end && target.total === before) await delay(10);
     assert(target.total > before, 'the authoritative shot hit the target ahead during the flip');

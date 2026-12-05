@@ -153,11 +153,12 @@ export function stepGait(g, b, dt) {
       // 🪂 In the air neither is down: both are drawn up under the body, and go on a little by the count.
       f.air = true; f.down = false;
       const a = Math.sin(TAU * at) * 0.18 * Math.min(1, speed / 5), e = ease(14, dt);
+      const reach = b.tuck ? .16 : -.08, lift = b.tuck ? .53 : .2;
       // Carry each airborne foot with the body, then ease its pose relative to
       // the hip. Easing world positions leaves the feet a metre behind a runner.
-      f.x = hip[0] + (ox + dx) * (1 - e) + (-b.fore.x * 0.08 + ux * a) * e;
-      f.z = hip[1] + (oz + dz) * (1 - e) + (-b.fore.z * 0.08 + uz * a) * e;
-      f.lift += (0.2 + 0.05 * Math.cos(TAU * at) - f.lift) * e; f.yaw = turn(f.yaw, b.yaw, e);
+      f.x = hip[0] + (ox + dx) * (1 - e) + (b.fore.x * reach + ux * a) * e;
+      f.z = hip[1] + (oz + dz) * (1 - e) + (b.fore.z * reach + uz * a) * e;
+      f.lift += (lift + 0.05 * Math.cos(TAU * at) - f.lift) * e; f.yaw = turn(f.yaw, b.yaw, e);
       return;
     }
     if (f.air) { // (landed: the foot whose turn it is comes down where it is, the other goes on to its own footfall)
@@ -210,7 +211,7 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) 
   const ahead = direction(p.yaw), right = direction(p.yaw - 90), go = direction(p.yaw - (r.hip * 180) / Math.PI);
   const lx = ahead.x * Math.sin(r.lean) + right.x * Math.sin(r.tilt), lz = ahead.z * Math.sin(r.lean) + right.z * Math.sin(r.tilt), top = HIP_HIGH * Math.cos(r.lean) * Math.cos(r.tilt);
   const hips = [-1, 1].map((side) => [p.x + right.x * HIP_WIDE * side + lx * HIP_HIGH, p.z + right.z * HIP_WIDE * side + lz * HIP_HIGH]);
-  if (r.dt > 0) { stepGait(g, { x: p.x, z: p.z, hips, yaw: (p.yaw * Math.PI) / 180 - r.hip, fore: go, ground: r.ground, cutLoad: r.cutLoad, high: base + top - floor - ANKLE }, r.dt); r.dt = 0; }
+  if (r.dt > 0) { stepGait(g, { x: p.x, z: p.z, hips, yaw: (p.yaw * Math.PI) / 180 - r.hip, fore: go, ground: r.ground, tuck: !p.layout && !!(p.footButtons & 2), cutLoad: r.cutLoad, high: base + top - floor - ANKLE }, r.dt); r.dt = 0; }
   r.phase = TAU * g.phase + Math.PI * (1 - g.duty); // (the arms, the twist and the bob go by the same count: π is the left foot under the body)
   base -= g.sink * (1 - r.slide);
   base += (Math.max(floor + .19 - top, base - .13) - base) * r.slide;

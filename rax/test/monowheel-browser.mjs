@@ -24,6 +24,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => {
     window.acTOKEN = 'wheelpilot';
+    localStorage.setItem('rax-stats','1');
     const buttons = Array.from({ length: 17 }, () => ({ value: 0, pressed: false }));
     window.testPad = {
       id: 'Xbox Controller',
@@ -109,6 +110,7 @@ try {
     const p = testSnapshot.players[raxDebug().seat];
     return p.monowheel.speed > 3 && Math.abs(p.monowheel.lean) > 0.18 && Math.hypot(p.vx, p.vz) > 3;
   });
+  await page.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions?.some(r => r.id === 'vehicle-speed'));
   assert(match.seats[seat].player.yaw > 260);
   await tap(0);
   await page.waitForFunction(() => {

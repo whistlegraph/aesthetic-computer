@@ -1,3 +1,4 @@
+import { readFace } from './wrist-share.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
 import { DRONE_RESPAWN_MS, skyEntry } from './world.mjs';
@@ -30,6 +31,7 @@ import { TowerStore, GROUND, floorRoom, isFloorRoom, carTo, carWalls, lobbyWalls
 import { kioskPlan } from './kiosks-plan.mjs';
 import { isArena, LEDGES } from './bop.mjs';
 import { handleColors } from './handle-style.mjs';
+import { BowlPaintStore } from './bowl-paint-store.mjs';
 import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
@@ -109,7 +111,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-chalk', 'marble-mirror',
+    'world', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-paint', 'bowl-texture', 'bowl-chalk', 'chalk-tool', 'ride-geometry', 'marble-mirror',
     'objects',
     'object-language',
     'prompt',
@@ -131,7 +133,7 @@ const assets = new Map([
     'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'death-reel', 'demo-camera', 'reel-format', 'reel-player',
-    'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
+    'boss-shape', 'wrist-share', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'kidlisp-wall', 'roz-wallpaper',
     'screen-lod',
     'ball',
@@ -486,10 +488,11 @@ export function createRaxServer({
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
   const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
   void tapes.ready();
+  const paintStore = new BowlPaintStore(stateDir);
   const store = new ObjectStore(stateDir),
     geography = new GeographyStore(stateDir), // 🗺️ who lives where (GEOGRAPHY.md)
     tower = new TowerStore(stateDir), // 🏢 who holds which floor (tower.mjs)
-    loaded = Promise.all([store.load(), geography.load(), tower.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
+    loaded = Promise.all([paintStore.load(), store.load(), geography.load(), tower.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
       .then((r) => { diagnostics.setRevision(r.trim()); stallRevision = r.trim().slice(0, 10); }).catch(() => {})]);
   // 👹 The stage is cleared, once (2026-11-27): what was built on home, its standing screens and its floor's paint are taken out, each kept as the store keeps what is cleared (the builds among what was removed, the paint and screens under `cleared`), so all of it can be put back. After this the room is built in as before.
   void loaded.then(() => {
@@ -603,10 +606,38 @@ export function createRaxServer({
     for (const msg of room.match.takeChalk())
       for (const ws of room.clients.keys()) if (ws !== except) send(ws,msg);
   }
+  // A joining client catches up a few tiles at a time. Under backpressure
+  // send the newest tile contents when writable, without building a queue.
+  const paintCursors = new WeakMap();
+  function sendPaint(ws, map, reset = false) {
+    if (!map) return;
+    let cursor = paintCursors.get(ws);
+    if (!cursor || reset) {
+      cursor = {tiles:new Map(), revision:-1, reset:true};
+      paintCursors.set(ws,cursor);
+    }
+    if (ws.bufferedAmount > 64*1024 || cursor.revision === map.revision) return;
+    const rows = [];
+    for (const [id,tile] of map.tiles) {
+      if (tile.rev === cursor.tiles.get(id)) continue;
+      rows.push(map.packet(id));
+      cursor.tiles.set(id,tile.rev);
+      if (rows.length === 8) break;
+    }
+    if (rows.length || cursor.reset) send(ws,{type:'bowl-paint',reset:cursor.reset,tiles:rows});
+    cursor.reset = false;
+    if (rows.length < 8) cursor.revision = map.revision;
+  }
   function sendChalk(ws, room) {
     // The full state already includes queued point operations.
     flushChalk(room, ws);
+    sendPaint(ws, room.match.bowlPaint, true);
     send(ws, {type:'chalk', strokes:room.match.chalk});
+  }
+  function sendWristFaces(ws, room) {
+    for (const m of room.sessions.values()) {
+      if (m.ws !== ws && m.wristFace?.room === room.key && m.wristFace.seat === m.seat) send(ws,m.wristFace);
+    }
   }
   const sendTower = (ws, key, member) => {
     const t = tower.tower, here = t.forRoom(key);
@@ -1506,6 +1537,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       { const made = rooms.get(key); made.match.nameOf = (seat) => { const m = made.members?.[seat]; return m ? (m.handle ? `@${m.handle}` : m.name || null) : null; }; }
       rooms.get(key).match.half = halfOf(key);
       if (key === STAGE) {
+        opened.match.bowlPaint = paintStore.map;
         opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));
         opened.match.stageChanged = () => {
           syncStageLoadout(opened.match);
@@ -1741,6 +1773,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       send(ws, { type: 'role', seat: member.seat, role: member.seat < 0 ? 'spectator' : 'player' });
       if (devRoom(key) && devRecent.length) send(ws, { type: 'dev-log', entries: devRecent });
       sendChalk(ws, room);
+      sendWristFaces(ws, room);
     send(ws, { type: 'panels', kept: kiosks.of(key), towerStation: store.data.towerStation ?? 'ac' }); // 🧩 where the room's pieces stand
       sendPark(ws, key);
       sendTower(ws, key, member);
@@ -1899,6 +1932,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     if (devRoom(key) && devRecent.length)
       send(ws, { type: 'dev-log', entries: devRecent });
     sendChalk(ws, room);
+    sendWristFaces(ws, room);
       send(ws, { type: 'panels', kept: kiosks.of(key), towerStation: store.data.towerStation ?? 'ac' }); // 🧩 where the room's pieces stand
     sendPark(ws, key);
     sendTower(ws, key, member);
@@ -2153,6 +2187,16 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 👥 A press on a world panel (a kiosk: panel.mjs) is told to everyone else in the room, with whose it is, so the piece on it is worked by all of them together.
       // ✋ Hands in a headset, told to everyone else in the room as they are (immersive.mjs handsPacked): as often as the headset draws, a hundred and twenty times a second at the most from one screen.
       // 📟 A body with its deck out says so about once a second, and the room passes it on: the others draw the deck in its hand (the word is not kept: it stops, and the deck is gone).
+      if (data?.type === 'wrist-face') {
+        const at=Date.now();
+        if (member.seat<0 || member.room!==room || data.in!==key || at-(member.wristFaceAt || 0)<300) return;
+        member.wristFaceAt=at;
+        if (typeof data.tab!=='string' || !/^[a-z-]{1,16}$/.test(data.tab) || !readFace(data.image,false)) return;
+        const frame=member.wristFace={type:'wrist-face', room:key, seat:member.seat, name:member.droneName || '', tab:data.tab, image:data.image};
+        const word=JSON.stringify(frame);
+        for (const other of room.clients.keys()) if (other!==ws && other.bufferedAmount<32768) sendText(other,word);
+        return;
+      }
       if (data?.type === 'deck' && member.seat >= 0) {
         const at = Date.now();
         if (at - (member.deckAt || 0) < 400) return;
@@ -2810,7 +2854,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (aloft(key)) for (const m of room.sessions.values()) m.crossWindow?.();
         for (const m of room.sessions.values())
           if (m.walk) { if (m.walk.until < Date.now()) m.walk = null; else m.walk.ask(); }
-        if (room.match.tick % 3 === 0) flushChalk(room);
+        if (room.match.tick % 3 === 0) {
+          flushChalk(room);
+          if (room.match.bowlPaint) for (const ws of room.clients.keys()) sendPaint(ws,room.match.bowlPaint);
+        }
+        if (room.match.bowlPaint && room.match.tick % (3*HZ) === 0)
+          void paintStore.save().catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
         // Every tick (60 Hz): smaller gaps to interpolate across.
         const snap = JSON.stringify(room.match.snapshot());
         tapes.frame(key, room.match, snap, room.members, room.tapeBalls);
@@ -2906,6 +2955,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => builderWss.close(resolve));
+      await paintStore.save();
       await store.queue;
       await geography.queue;
       await tower.queue;

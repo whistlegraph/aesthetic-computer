@@ -1,3 +1,4 @@
+import { headUp } from './trick-hud.mjs';
 import { trampolineContact } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
@@ -356,7 +357,51 @@ export const CFG = Object.freeze({
   // 🐇 Promode air (2026-11-28, @jeffrey: "quake3 promode style bunny hop"; lib/pmove.mjs): in the air, strafe alone accelerates hard toward a small speed (1.2 m/s in Rax), so strafing while the look turns the same way curves the flight and gains speed; forward alone steers a jump without changing its speed; pressing against the way it goes stops it; a second jump within 0.4 s goes 3 m/s higher. Jump held, it hops again the moment it lands and keeps what it had. (Until this, any direction in the air accelerated at 35 toward 1.5 m/s.)
   promode: { airAccel: 1, airStop: 2.5, strafeAccel: 70, strafeWish: 1.2, airControl: 240, doubleJump: 3, doubleWindow: 0.4 },
 });
-export const eyeHeightOf = p => CFG.eyeHeight + (CFG.crouchEyeHeight - CFG.eyeHeight) * (p?.crouchT || 0);
+const proneEye = 0.43;
+const proneHeight = (height, amount = 0) => height + (proneEye - height) * amount;
+export const eyeHeightOf = p => proneHeight(CFG.eyeHeight + (CFG.crouchEyeHeight - CFG.eyeHeight) * (p?.crouchT || 0), p?.proneT);
+
+function posture(body, cmd, active, headroom, cfg) {
+  if (!cmd.posturePress && !body.postureWindow && !body.layout && !body.prone && !body.layoutT && !body.proneT) return;
+  const grounded = body.onGround;
+  if (!active) {
+    for (const k of ['layout','layoutT','prone','proneT','postureWindow']) delete body[k];
+    return;
+  }
+  const window = body.postureWindow || 0;
+  if (window > 1) body.postureWindow = window - 1;
+  else delete body.postureWindow;
+  if (cmd.posturePress && !cmd.noInput) {
+    if (body.layout || body.prone) {
+      if (!grounded || headroom()) {
+        delete body.layout;
+        delete body.prone;
+      }
+      delete body.postureWindow;
+    } else if (window) {
+      body.layout = true;
+      if (grounded) body.prone = true;
+      delete body.postureWindow;
+    } else body.postureWindow = 17;
+  }
+  if (body.prone && (cmd.buttons & 1) && headroom()) {
+    delete body.prone;
+    delete body.layout;
+  }
+  if (body.layout && grounded) body.prone = true;
+  if (!grounded) delete body.prone;
+  for (const [flag,key] of [['layout','layoutT'],['prone','proneT']]) {
+    const level = Math.max(0,Math.min(1,(body[key] || 0) + (body[flag] ? 1 : -1) / 8));
+    if (level) body[key] = level;
+    else delete body[key];
+  }
+  if (body.proneT) {
+    cfg.eyeHeight = proneHeight(cfg.eyeHeight, body.proneT);
+    cfg.crouchEyeHeight = proneHeight(cfg.crouchEyeHeight, body.proneT);
+    cfg.runSpeed = cfg.walkSpeed = 1.4;
+    if (body.prone) cfg.jumpVelocity = 0;
+  }
+}
 export const FIRE_COOLDOWN = 42;
 const DIVE = 30; // extra fall, m/s², while ducking in the air
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -570,7 +615,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const floorHere = groundAt(player);
   const grounded = player.onGround && (!!player.trampoline || (feet < floorHere + .02 && (!slab?.round || feet >= slab.yMin)) || !!support || dome !== null);
   const step = (grounded || afloat) && !(cmd.buttons & 1) ? 0.32 : 0.001;
-  const sitting = !flat && !afloat && grounded && !(cmd.buttons & 1) &&
+  const sitting = !player.prone && !player.layout && !flat && !afloat && grounded && !(cmd.buttons & 1) &&
     !cmd.fwd && !cmd.right && (player.sitting || (cmd.sit && (cmd.buttons & 2)));
   if (sitting) cmd = { ...cmd, buttons: (cmd.buttons || 0) | 2 };
   const cfg = {
@@ -586,6 +631,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
   const footwork = !wheel && !flat && !afloat && !player.frozen && !sitting;
+  delete body.landingHit;
+  const headroom = () => ![...cfg.obstacles, ...ledges, ...fixed.filter(b => b.ceiling)].some(b =>
+    b.type === 'box' && b.yMin >= player.y - .02 && b.yMin < feet + CFG.eyeHeight + .18 &&
+    player.x > b.xMin - CFG.playerRadius && player.x < b.xMax + CFG.playerRadius &&
+    player.z > b.zMin - CFG.playerRadius && player.z < b.zMax + CFG.playerRadius);
+  posture(body, cmd, footwork && !body.balloon && !body.skyEntry && !body.trampoline, headroom, cfg);
   const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
   if (!footwork) clearFootwork(body);
   const next = pmove(
@@ -679,6 +730,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (trampoline && !wheel) trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT);
   if (next.skyEntry && next.onGround) delete next.skyEntry;
+  if (footwork && !grounded && next.onGround && !next.trampoline && !poolRoom && !player.skyEntry && !player.balloon) {
+    const mph = Math.max(0, -player.vy + cfg.gravity * DT) * 2.236936292;
+    const up = headUp(next);
+    if (mph > 12 && up < .75) next.landingHit = { mph, up };
+    if (next.layout) next.prone = true;
+  }
   if (footwork) landFootwork(next, grounded);
   // pmove uses the camera's heading to move. The body turns independently
   // toward the stick, so both simulation peers keep the same planted turn.
@@ -857,14 +914,9 @@ export function reflect(v, n, bounce = 1, slide = 1) {
 }
 
 export function bodyBox(p) {
-  return {
-    xMin: p.x - 0.4,
-    xMax: p.x + 0.4,
-    yMin: p.y - CFG.eyeHeight,
-    yMax: p.y + 0.2,
-    zMin: p.z - 0.4,
-    zMax: p.z + 0.4,
-  };
+  const extension = .56 * (p.proneT || 0), angle = (p.yaw || 0)*Math.PI/180;
+  const width = .4 + Math.abs(Math.sin(angle))*extension, depth = .4 + Math.abs(Math.cos(angle))*extension;
+  return { xMin:p.x-width, xMax:p.x+width, yMin:p.y-eyeHeightOf(p), yMax:p.y+.2, zMin:p.z-depth, zMax:p.z+depth };
 }
 
 export const along = (p, d, distance) => ({

@@ -114,6 +114,7 @@ export class Room {
     for (const { seat, about } of this.parked.values()) this.members[seat] = { ...about, seat, role: 'player', idle: true };
     for (const r of this.sessions.values()) {
       const previous = this.clients.get(r.ws);
+      if (previous!==r.seat) delete r.wristFace;
       this.clients.set(r.ws, r.seat);
       if (r.seat >= 0) this.members[r.seat] = this.public(r);
       if (r.welcomed && previous !== r.seat)

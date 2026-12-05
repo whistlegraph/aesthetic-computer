@@ -238,6 +238,7 @@ let chalkModel;
 export const chalkGeometry = () => chalkModel ||= sourceGeometry({ name:'Sidewalk chalk', source:CHALK });
 
 const nadeGeometry = new Map();
+const nadeCodes = {smoke:'3mv', flash:'5sn', bang:'dwz'};
 const nadeShapes = {
   smoke: '(ink 90 167 166) (orb 0 .13 0 .13 8) (ink 151 218 209) (orb .06 .23 0 .09 8)',
   flash: '(ink 230 195 111) (slab -.05 .01 -.05 .05 .31 .05) (slab -.15 .11 -.05 .15 .21 .05) (slab -.05 .11 -.15 .05 .21 .15)',
@@ -247,7 +248,7 @@ export function nadesFor(room) {
   if (room !== STAGE) return [];
   return NADE_SLOTS.map(({ effect }, index) => {
     if (!nadeGeometry.has(effect)) nadeGeometry.set(effect, sourceGeometry({ name: effect, source: nadeShapes[effect] }));
-    return { id: 'house-nade-' + effect, owner: HOUSE, house: true, item: 'throw', effect, first: effect, code: null,
+    return { id: 'house-nade-' + effect, owner: HOUSE, house: true, item: 'throw', effect, first: '$'+nadeCodes[effect], code: nadeCodes[effect],
       x: NADE_TABLE.x + nadeSlotX(index), z: NADE_TABLE.z + NADE_TABLE.depth / 2 - .05, shelf: NADE_TABLE.height,
       version: 1, geometry: nadeGeometry.get(effect) };
   });
@@ -255,7 +256,7 @@ export function nadesFor(room) {
 
 export function chalkFor(room) {
   return room === STAGE ? [{ id: 'house-chalk-stage', owner: HOUSE, x: -4.2, z: 4.6,
-    item: 'chalk', first: 'bowl chalk', geometry: chalkGeometry(), house: true, version: 1, code: null }] : [];
+    item: 'chalk', first: '$jbd', geometry: chalkGeometry(), house: true, version: 1, code: 'jbd' }] : [];
 }
 export function wingsFor(room) {
   if (room !== STAGE) return [];

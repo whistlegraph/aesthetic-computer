@@ -1,5 +1,6 @@
+import {rowboatGeometry} from './ride-geometry.mjs';
 import { model, tint } from './paint.mjs';
-import { POOL, deck, seaStairs, scaffold, windowFrame, berths } from './basement.mjs';
+import { POOL, deck, seaStairs, scaffold, windowFrame, mooredBoats } from './basement.mjs';
 import { PLANET } from './planet.mjs';
 
 export function poolFloor({ box }) {
@@ -35,24 +36,17 @@ export function poolView() {
       quad([x,0,z],[x+0.2,0,z+0.09],[x+1.1,0,z+0.05],[x+0.8,0,z],0x64b5b9);
     }
   });
-  const boat = model(({quad,box}) => {
-    const rim=[[-0.38,-0.54],[0,-0.92],[0.38,-0.54],[0.38,0.53],[0,0.92],[-0.38,0.53]];
-    for (let i=0;i<rim.length;i++) {
-      const [x,z]=rim[i],[xx,zz]=rim[(i+1)%rim.length];
-      quad([x,0.25,z],[xx,0.25,zz],[xx*0.62,-0.11,zz*0.8],[x*0.62,-0.11,z*0.8],i%2?0xe0904b:0xb66a3e);
-    }
-    box(0,0.03,0,0.53,0.08,1.22,0x5b4235);
-    for (const z of [-0.34,0.32]) box(0,0.17,z,0.71,0.07,0.16,0xe6c18c);
-  });
-  return function drawSea(draw, eye, plaza, riders, now) {
+  const boat = model(rowboatGeometry);
+  return function drawSea(draw, eye, plaza, riders, now, drawMoored) {
     const x = Math.round((eye.x-plaza.dx)/repeat)*repeat + plaza.dx;
     const z = Math.round((eye.z-plaza.dz)/repeat)*repeat + plaza.dz;
     const level = plaza.dy + POOL.level;
     draw(water,x,level,z);
     draw(glints,x+0.15*Math.sin(now/950),level+0.025,z);
     const rowboat = p => draw(boat,plaza.dx+p.x,level+0.035,plaza.dz+p.z,(p.yaw || 0)*Math.PI/180);
-    for (const berth of berths)
-      if (!riders.some(p=>p?.boat && Math.hypot(p.x-berth.x,p.z-berth.z)<1.3)) rowboat(berth);
+    for (const berth of mooredBoats(riders)) {
+      if(drawMoored) drawMoored(berth,()=>rowboat(berth)); else rowboat(berth);
+    }
     for (const p of riders) if (p?.alive && p.boat) rowboat(p);
   };
 }

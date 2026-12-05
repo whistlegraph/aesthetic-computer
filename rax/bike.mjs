@@ -183,3 +183,11 @@ export function fly(player, cmd, floor, dt, eye = 1.7) {
   if (next.y > highest) { next.y = highest; next.vy = Math.min(0, next.vy); }
   return next;
 }
+
+export function vehicleGauge(body, drone = false) {
+  if (!body || (!drone && (!body.alive || !(body.bike || body.boat || body.balloon != null)))) return null;
+  const speed = Math.hypot(body.vx || 0, body.vy || 0, body.vz || 0);
+  const mph = speed * 2.23694;
+  return drone ? {mph, rpm:Math.max(2400, 5400 + speed * 190 + (body.vy || 0) * 260),
+    feet:(body.y || 0) * 3.28084} : {mph};
+}

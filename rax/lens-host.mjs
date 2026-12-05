@@ -12,6 +12,8 @@
 // the view writes its overlays a whole unit nearer than anything in the
 // world (z below -0.5 in the stream; project.mjs `under`).
 export { unlens, lensWide } from './planet.mjs';
+import { BowlUploads } from './bowl-texture.mjs';
+import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { marbleNormalShader } from './skate-bowl.mjs';
@@ -33,6 +35,7 @@ struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp
 struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(3) var<uniform> scales: Scales;
 @group(0) @binding(4) var mirrorPicture: texture_2d<f32>;
+@group(0) @binding(5) var bowlPigment: texture_2d<f32>;
 struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f, @location(3) edge: vec3f }
 @vertex fn vertex(@builtin(vertex_index) id: u32, @location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
   var out: Vertex;
@@ -134,8 +137,10 @@ ${cloudShader(true)}
   if (c.b > 1.5) { c.b -= 2.; if (out.screen.b < .5) { out.screen.b = .4; } }
   if (c.g > 3.5) { c.g -= 4.; out.screen.r = 1.; }
   if (textured) {
-    let uv = in.tex.xy / max(in.tex.z, 1e-6);
+    var uv = in.tex.xy / max(in.tex.z, 1e-6);
     let at = i32(in.tex.w + .5);
+    let bowl = at == i32(layer.roof) && uv.x > 2.5;
+    if (bowl) { uv.x -= 4.; }
     if (at == i32(layer.roof)) { bevel = 0.; } // The flat roof has no crease at its triangle boundaries.
     let s = scales.each[clamp(at, 0, ${TEXTURE_LAYERS - 1})].xy;
     // (0 … 1 is the picture once, edges included; past it, it repeats.)
@@ -170,6 +175,10 @@ ${cloudShader(true)}
       c = mix(c, environment, polish) + lampColor * (.34 * layer.sky.a * glint);
     }
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
+    if (bowl) {
+      let paint=textureSampleLevel(bowlPigment,pixel,uv*(15./28.)+.5,0.);
+      c=mix(c,paint.rgb,paint.a);
+    }
     if (at == i32(layer.metal) && c.r < 1.5 && out.screen.r < .5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
   }
   // 🌫️ How near, in two bytes: the root in the green and the rest of it in the fourth. In one byte the far land came in steps, and the air drew them as stripes (2026-11-30).
@@ -700,6 +709,9 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const { device } = this;
     this.pictures = device.createTexture({ size: [TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_LAYERS], format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+    this.bowlUploads=new BowlUploads();
+    this.bowlTexture=device.createTexture({size:[PAINT_SIZE,PAINT_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+    this.bowlView=this.bowlTexture.createView();
     this.picturesView = this.pictures.createView({ dimension: '2d-array' });
     this.noMirror = this.pictures.createView({dimension:'2d',baseArrayLayer:0,arrayLayerCount:1});
     this.scaleData = new Float32Array(TEXTURE_LAYERS * 4).fill(1);
@@ -717,7 +729,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const {device,worldPipe,markPipe,solidPipe} = this;
     const mirror = !this.isReplayTarget && this.mirrorView || this.noMirror;
     for (const layer of this.layers) {
-      const pictured = [{binding:4,resource:mirror}, { binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
+      const pictured = [{binding:5,resource:this.bowlView},{binding:4,resource:mirror}, { binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
       layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
       layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
@@ -876,7 +888,11 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }
     return width * height * 4;
   }
+  setBowlPaint(source) {
+    this.bowlUploads.update(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.bowlTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));
+  }
   releaseCamera() {
+    this.bowlTexture.destroy();
     this.mirrorTexture?.destroy();
     this.pictures.destroy();
     this.scaleBuffer.destroy();

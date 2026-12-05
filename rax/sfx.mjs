@@ -1064,13 +1064,21 @@ export class Sfx {
     if (n) v.out.gain.setTargetAtTime(0, t + 0.15, 0.05);
   }
   // (`out`: where on a roof the feet are, 0 its middle and 1 its edge: a step is up to a major third higher the further out it falls, so the ear knows the ground it is on.)
-  motion(travel = 0, turn = 0, onFoot = false, out = 0) {
+  motion(travel = 0, turn = 0, onFoot = false, out = 0, gait = 'step') {
     if (!this.ready) return;
     const active = travel > 0 || turn > 0;
     if (!active && !this.motionActive) return;
     this.motionActive = active;
     const a = this.audio, t = a.currentTime;
-    if (onFoot && travel > 0) {
+    if (onFoot && travel > 0 && (gait === 'slide' || gait === 'crawl')) {
+      if (t >= (this.nextScuff || 0)) {
+        const slide = gait === 'slide';
+        const duration = slide ? .16 : .11;
+        this.noise(duration, {from:(slide ? 640 : 310) + travel*290, to:slide ? 170 : 90, volume:(slide ? .032 : .018)*Math.sqrt(travel)});
+        this.nextScuff = t + (slide ? duration*.65 : .29);
+      }
+      this.lastStrideAt = null;
+    } else if (onFoot && travel > 0) {
       if (this.lastStrideAt == null || t - this.lastStrideAt > 0.2) this.stride = 1;
       else this.stride += (t - this.lastStrideAt) * (1.15 + 2 * travel);
       this.lastStrideAt = t;
@@ -1079,7 +1087,9 @@ export class Sfx {
         this.leftFoot = !this.leftFoot;
         const pitch = (this.leftFoot ? 184 : 165) * 2 ** ((4 * Math.max(0, Math.min(1, out))) / 12);
         this.voice(pitch, 0.105, { slide: 0.52, volume: 0.022 + 0.014 * travel });
-        this.noise(0.055, { from: 1800 + 900 * travel, to: 420, volume: 0.012 + 0.008 * travel });
+        const heel = this.leftFoot ? 1 : .88;
+        this.noise(.035 + .045 * travel, { from:heel*(830+760*travel), to:260, volume:.012+.01*travel });
+        if (travel > .55) this.noise(.065, {at:.055, from:560*heel, to:180, volume:.009*travel});
       }
     } else this.lastStrideAt = null;
     if (!this.motionVoices) {
@@ -1099,9 +1109,9 @@ export class Sfx {
       const src = a.createBufferSource(), band = a.createBiquadFilter(), out = a.createGain();
       src.buffer = buffer;
       src.loop = true;
-      band.type = 'bandpass';
-      band.frequency.value = 500;
-      band.Q.value = 0.7;
+      band.type = 'lowpass';
+      band.frequency.value = CABIN_DEEP;
+      band.Q.value = CABIN_Q;
       out.gain.value = 0;
       src.connect(band).connect(out).connect(this.environmentOutput());
       src.start();
@@ -1109,7 +1119,7 @@ export class Sfx {
     }
     if (this.lookAir) {
       const gain = this.lookAir.out.gain;
-      this.lookAir.band.frequency.setTargetAtTime(450 + 900 * turn, t, 0.05);
+      this.lookAir.band.frequency.setTargetAtTime(CABIN_DEEP + (CABIN_MIDDLE-CABIN_DEEP)*turn, t, 0.08);
       gain.cancelScheduledValues(t);
       gain.setTargetAtTime(0.03 * Math.sqrt(turn) * MASTER, t, 0.04);
       if (turn) gain.setTargetAtTime(0, t + 0.15, 0.06);

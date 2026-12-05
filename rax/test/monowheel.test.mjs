@@ -235,3 +235,21 @@ test('capturing the pipe requires a moving board across an active bowl bank', as
   assert(!step(p, STAGE_HALF, { ...cmd, right: 1 }).pipe);
   assert(!step(p, STAGE_HALF, { ...cmd, duck: true }).pipe);
 });
+
+test('house pickup codes distinguish loose tools, moored boats and boardable vehicles', async () => {
+  const {chalkFor,nadesFor}=await import('../armory.mjs');
+  const {boardObject}=await import('../board-models.mjs');
+  const {mooredBoats,berths}=await import('../basement.mjs');
+  const {rideSource}=await import('../ride-geometry.mjs');
+  const {sourceGeometry}=await import('../object-language.mjs');
+  const objects=[...chalkFor('origin'),...nadesFor('origin')];
+  assert.deepEqual(objects.map(o=>[o.code,o.first]),[['jbd','$jbd'],['3mv','$3mv'],['5sn','$5sn'],['dwz','$dwz']]);
+  for(const [type,code] of [['monowheel','6oj'],['skateboard','mq3'],[null,'te7']]){
+    const row=['vehicle',0,1.7,0,0,-1];
+    assert.equal(boardObject(row,type,1.7).code,code);
+    row[5]=2;
+    assert.equal(boardObject(row,type,1.7),null);
+  }
+  assert.deepEqual(mooredBoats([{...berths[0],boat:true}]).map(b=>[b.id,b.code]),[['rowboat-2','7sl']]);
+  for(const type of ['rowboat','hoverbike']) assert(sourceGeometry({source:rideSource(type)}).boxes.length>3);
+});

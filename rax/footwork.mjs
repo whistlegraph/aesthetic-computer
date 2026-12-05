@@ -12,6 +12,8 @@ const isFlip = name => name === 'backflip' || name === 'frontflip' || name === '
 function endPose(p) {
   delete p.flipSeries;
   delete p.flipSide;
+  delete p.flipAngle;
+  delete p.flipHeading;
   delete p.flipTicks;
   delete p.footTrick;
   delete p.footFrames;
@@ -141,8 +143,9 @@ export function prepareFootwork(p, cmd, cfg, dt) {
   if (!grounded) {
     const turning = isFlip(p.footTrick);
     const turnDone = turning && p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks);
-    const risingBounce = p.vy > cfg.jumpVelocity * 1.5;
-    if (crouch && !cmd.noInput && (turning ? turnDone : crouchStart || risingBounce)) {
+    const forward = cmd.fwd || 0, side = cmd.right || 0;
+    const directed = Math.hypot(forward, side) > .25;
+    if (crouch && directed && !p.layout && !cmd.noInput && (!turning || turnDone)) {
       const height = Math.max(0, p.y - cfg.eyeHeight - cfg.groundY);
       const seconds = (p.vy + Math.sqrt(p.vy * p.vy + 2 * cfg.gravity * height)) / cfg.gravity;
       const remaining = Math.floor(seconds / dt) - 1;
@@ -154,9 +157,10 @@ export function prepareFootwork(p, cmd, cfg, dt) {
           p.flipSeries = { count: (prior?.count || 0) + 1,
             kind: prior && prior.kind !== p.footTrick ? 'flip' : p.footTrick };
         }
-        const forward = cmd.fwd || 0, side = cmd.right || 0;
-        const sideways = Math.abs(side) > .2 && Math.abs(side) > Math.abs(forward);
-        startPose(p, sideways ? 'sideflip' : forward > .2 ? 'frontflip' : 'backflip', cmd);
+        const sideways = Math.abs(side) > Math.abs(forward);
+        startPose(p, sideways ? 'sideflip' : forward > 0 ? 'frontflip' : 'backflip', cmd);
+        p.flipAngle = Math.atan2(side, forward);
+        p.flipHeading = (cmd.yaw ?? p.yaw) * Math.PI / 180 - p.flipAngle;
         if (sideways) p.flipSide = Math.sign(side); else delete p.flipSide;
         p.flipTicks = Math.max(6, Math.min(FOOTWORK.tuckedTurnTicks, remaining));
         endChain(p);
@@ -175,23 +179,7 @@ export function prepareFootwork(p, cmd, cfg, dt) {
   endWings(p);
   if (jump || p.footBuffer) {
     delete p.footBuffer;
-    if (crouch && cmd.fwd < -.45 && !p.sitting) {
-      cfg.jumpVelocity = 12.4;
-      const yaw = (cmd.yaw ?? p.yaw) * Math.PI / 180;
-      p.vx = -Math.sin(yaw) * 6.2;
-      p.vz = -Math.cos(yaw) * 6.2;
-      endChain(p);
-      startPose(p, 'backflip', cmd);
-    } else if (crouch && Math.abs(cmd.right ?? 0) > .45 && !p.sitting) {
-      // 🤸 A sideflip (2026-12-03, @jeffrey: "maybe now sideflip?"): crouched, a push to one side and a jump: up and over that way, turning over sideways.
-      cfg.jumpVelocity = 11.8;
-      const yaw = (cmd.yaw ?? p.yaw) * Math.PI / 180, side = Math.sign(cmd.right);
-      p.vx = -Math.cos(yaw) * 5.4 * side; // (the body's right is (-cos, sin) of its yaw, as view.mjs direction(yaw - 90))
-      p.vz = Math.sin(yaw) * 5.4 * side;
-      endChain(p);
-      startPose(p, 'sideflip', cmd);
-      p.flipSide = side;
-    } else if (running && !crouch) {
+    if (running && !crouch) {
       p.hopChain = p.hopWindow > 0 && p.hopChain < 3 ? p.hopChain + 1 : 1;
       delete p.hopWindow;
       if (p.hopChain >= 2) {

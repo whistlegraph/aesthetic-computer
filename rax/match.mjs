@@ -1,3 +1,4 @@
+import { landingDamage } from './landing.mjs';
 import { Trampoline } from './trampoline.mjs';
 import { POOL } from './basement.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
@@ -15,7 +16,7 @@ import {
   rayBox,
   wallDistance,
   bodyBox,
-  along,
+  along, eyeHeightOf, seatColor,
   surfaceHit,
   reflect,
   WORLD,
@@ -31,7 +32,8 @@ import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS } from './armory.mjs';
-import { ENEMIES, STAGE_GUARD, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
+import { actorRay, bossCollider } from './boss-shape.mjs';
+import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
 import { WINGS, endWings, wingHit } from './wings.mjs';
 import { BIKE, bikeYaw, clearBikeTricks, rideable, boardable } from './bike.mjs';
@@ -221,7 +223,7 @@ export class Match {
     if (boxes.some(b => !b.slab && rayBox(p,dir,b,before) < before)) return null;
     return {x,y,z};
   }
-  addChalk(seat, at) {
+  addChalk(seat, at, stick = null) {
     const p = this.seats[seat]?.player;
     if (!p || Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z) > 9) return;
     const strokes = this.chalk[seat];
@@ -231,7 +233,25 @@ export class Match {
     const stroke = strokes[strokes.length - 1];
     const last = stroke[stroke.length - 1];
     if (last && Math.hypot(last.x - at.x, last.y - at.y, last.z - at.z) < 0.08) return;
+    if (stick) {
+      // One fresh stick covers 16 metres. A dab costs four centimetres;
+      // staying on the same point or moving through the air costs nothing.
+      const length = last ? Math.hypot(at.x-last.x, at.y-last.y, at.z-last.z) : .04;
+      const left = stick.chalkLeft ?? 1, used = Math.min(length, left * 16);
+      if (last && used < length) {
+        const t = used / length, x = last.x + (at.x-last.x)*t, z = last.z + (at.z-last.z)*t;
+        at = {x, y:bowlHeight(x,z,this.half), z};
+      }
+      stick.chalkLeft = Math.max(0, left - used / 16);
+      if (stick.chalkLeft <= 1e-8) {
+        this.emit('dust', { at });
+        Object.assign(stick, { chalkLeft:0, holder:-1, grab:null, x:stick.home.x, y:-50, z:stick.home.z,
+          spin:0, vx:0, vy:0, vz:0, thrownBy:-1, lyingSince:0, awayUntil:this.tick+3*HZ });
+        delete stick.chalkTip;
+      }
+    }
     const point = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, z: Math.round(at.z * 100) / 100 };
+    if (this.stageScheme === 'practice') this.bowlPaint?.chalk(last,point,seatColor(seat),seat);
     stroke.push(point);
     this.chalkOps.push([seat, strokes.length - 1, point.x, point.y, point.z]);
     // Keep the newest 800 points per player.
@@ -575,6 +595,7 @@ export class Match {
     const lay = (sx, sz, s) => {
       if (Math.abs(sx) > this.half - 0.2 || Math.abs(sz) > this.half - 0.2 || (this.slab?.round && Math.hypot(sx, sz) > this.slab.round - 0.2)) return;
       const row = [Math.round(sx * 100) / 100, Math.round(sz * 100) / 100, Math.round(s * 100) / 100, Math.floor(this.random() * 3)];
+      this.bowlPaint?.blood(sx,sz,s,row[3]);
       this.stains.push(row);
       if (this.stains.length > STAINS) this.stains.shift();
       this.emit('stain', { stain: row });
@@ -591,10 +612,9 @@ export class Match {
     if (++b.tally.n >= 2) this.emit('streak', { seat: b.owner, n: b.tally.n });
   }
 
-  // 🦷 A round into a boss (enemies.mjs): one off the stage it is in. Spent, the stage breaks: it bursts, the next stands in its place (smaller, quicker, by another law) and for STAGE_GUARD seconds nothing hurts it; the last stage spent, it is ended, and that is a kill.
+  // 🦷 A round into a boss (enemies.mjs): one off the stage it is in. Spent, the stage breaks: it bursts, the next stands in its place (smaller, quicker, by another law) and immediately takes the next hit. The last stage ends it.
   hurtBoss(h, b, dir) {
     const at = { x: b.x, y: b.y, z: b.z };
-    if (this.tick < (h.guard || 0)) return void this.emit('ricochet', { at });
     h.hp--;
     this.emit('bosshit', { at, hp: h.hp, attacker: b.owner, dmg: Math.round(100 / Math.max(1, h.max || 1)) }); // (🔔 `attacker`, `dmg`: the shooter's page dings, lower the harder: one round's share of the stage, of 100)
     if (h.hp > 0) return;
@@ -602,7 +622,8 @@ export class Match {
     this.emit('headpop', { at: { x: h.x, y: h.y, z: h.z }, attacker: b.owner, dir: { x: dir.x, y: dir.y, z: dir.z }, yaw: h.yaw || 0, off: { x: 0, y: 0, z: 0 } });
     if (next) {
       h.stage++;
-      Object.assign(h, { hp: next.hp, max: next.hp, r: next.r, move: next.move, speed: next.speed, guard: this.tick + Math.round(HZ * STAGE_GUARD), round: null });
+      Object.assign(h, { hp: next.hp, max: next.hp, r: next.r, move: next.move, speed: next.speed, round: null });
+      this.bindHead(h);
       this.emit('bossstage', { kind: h.kind, stage: h.stage, at: { x: h.x, y: h.y, z: h.z } });
       return;
     }
@@ -614,8 +635,12 @@ export class Match {
   }
 
   // 👣 A mark on the floor at (x, z), one square of it: where a round struck it (shade 3, dark) or where a foot came down (shade 4, pale). Kept with the stains and told as they are, but a mark gives way before blood does when the floor is full, and a new one is not a reason to tell the whole floor again.
-  mark(x, z, shade = 3, yaw = 0) {
+  mark(x, z, shade = 3, yaw = 0, seat = 0, side = 1) {
     if (Math.abs(x) > this.half - 0.1 || Math.abs(z) > this.half - 0.1 || !this.walls.some((b) => b.slab) || (this.slab?.round && Math.hypot(x, z) > this.slab.round - 0.1)) return;
+    if (this.bowlPaint) {
+      if (shade === 4) this.bowlPaint.footprint(x,z,yaw,seat,side);
+      else if (shade === 3) this.bowlPaint.line({x,z},{x,z},.045,0x231e1f,215);
+    }
     const row = [Math.round(x * 100) / 100, Math.round(z * 100) / 100, 0.1, shade, ...(shade === 4 ? [Math.round(yaw)] : [])];
     this.stains.push(row);
     if (this.stains.length > STAINS) { const old = this.stains.findIndex((r) => r[3] >= 3); this.stains.splice(old < 0 ? 0 : old, 1); }
@@ -690,7 +715,7 @@ export class Match {
     }
     let zombie = null;
     for (const z of this.zombies) {
-      const d = rayBox(from, dir, z.box, travel);
+      const d = actorRay(from, dir, z, travel);
       if (d < at) {
         at = d;
         body = null;
@@ -850,6 +875,7 @@ export class Match {
           continue;
         }
         Object.assign(it, { awayUntil: 0, y: it.shelf || 0 });
+        if (it.kind === 'chalk' && it.chalkLeft === 0) it.chalkLeft = 1;
       }
       if (it.rackAt != null) {
         const progress = Math.min(1, (this.tick - it.rackAt) / (HZ * .8));
@@ -1358,16 +1384,41 @@ export class Match {
           const stood = board ? [p.x, p.y, p.z] : null;
           const left = input.bike && p.bike;
           if (!this.balloons?.control(s, p, input, !!c)) {
+            const before = p;
             p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline);
+            if (p.landingHit) this.landBody(s, p, before);
           }
-          // 👣 Walking on the floor leaves a print every pace (0.9 m), one square, where the foot came down.
-          if (p.alive && p.onGround && !p.bike && Math.abs(p.y - CFG.eyeHeight) < 0.06) {
-            if (!s.trod) s.trod = { x: p.x, z: p.z };
-            else if (Math.hypot(p.x - s.trod.x, p.z - s.trod.z) > 0.9) {
-              const yaw = Math.atan2(p.x - s.trod.x, p.z - s.trod.z);
-              const side = s.trod.side === 1 ? -1 : 1;
-              s.trod = { x: p.x, z: p.z, side };
-              this.mark(p.x + side * Math.cos(yaw) * 0.095, p.z - side * Math.sin(yaw) * 0.095, 4, yaw * 180 / Math.PI);
+          // Only leave marks when the shoes actually touch the marble. A
+          // stair, board, mat or a trip through the air breaks the contact.
+          const roofHeight = this.bowlPaint ? bowlHeight(p.x,p.z,this.half) : 0;
+          const onMarble = p.alive && p.onGround && !p.balloon && !p.trampoline &&
+            Math.abs(p.y-eyeHeightOf(p)-roofHeight)<.07;
+          const wheel = p.monowheel, speed = Math.abs(wheel?.speed || 0);
+          const wheelSkid = speed > 4 && (Math.abs(wheel.lean)>.58 || (input.fwd || 0)*wheel.speed < -1.5);
+          const track = onMarble && this.bowlPaint && (wheelSkid ? wheel.type : p.footTrick==='slide' ? 'shoe' : null);
+          if (track) {
+            if (s.skid?.track === track) {
+              const dx=p.x-s.skid.x, dz=p.z-s.skid.z, distance=Math.hypot(dx,dz);
+              if (distance>.008 && distance<.9) {
+                const offsets=track==='monowheel' ? [0] : track==='skateboard' ? [-.1,.1] : [-.12,.12];
+                for (const offset of offsets) {
+                  const x=offset*dz/distance, z=-offset*dx/distance;
+                  this.bowlPaint.line({x:s.skid.x+x,z:s.skid.z+z},{x:p.x+x,z:p.z+z},
+                    track==='monowheel' ? .069 : track==='skateboard' ? .030 : offset>0 ? .046 : .035,
+                    track==='shoe' ? 0x29272d : 0x211f23, track==='shoe' ? 92 : 118,p.seat+8,'multiply');
+                }
+              }
+            }
+            s.skid={x:p.x,z:p.z,track}; s.trod=null;
+          } else if (!onMarble || p.bike) {
+            s.trod=null; s.skid=null;
+          } else {
+            s.skid=null;
+            if (!s.trod || Math.hypot(p.x-s.trod.x,p.z-s.trod.z)>2) s.trod={x:p.x,z:p.z};
+            else if (Math.hypot(p.x-s.trod.x,p.z-s.trod.z)>.9) {
+              const yaw=Math.atan2(p.x-s.trod.x,p.z-s.trod.z), side=s.trod.side===1?-1:1;
+              s.trod={x:p.x,z:p.z,side};
+              this.mark(p.x+side*Math.cos(yaw)*.095,p.z-side*Math.sin(yaw)*.095,4,yaw*180/Math.PI,p.seat,side);
             }
           }
           if (board && p.bike) { board.rider = p.seat; board.lidAt = this.tick; board.from = stood; } // (where it stood: the hop in is drawn from there, bike.mjs hopAt)
@@ -1400,7 +1451,12 @@ export class Match {
         if (c) {
           const point = c.chalk && (this.stageScheme ? this.bowlChalk(p,c.chalk) :
             this.held(p.seat)?.kind !== 'shoot' && c.chalk);
-          if (point) this.addChalk(p.seat, point);
+          const stick = this.stageScheme && this.held(p.seat);
+          if (stick?.kind === 'chalk') {
+            if (point) { stick.chalkTip = point; stick.tipAt = this.tick; }
+            else delete stick.chalkTip;
+          }
+          if (point) this.addChalk(p.seat, point, stick?.kind === 'chalk' ? stick : null);
           this.chalking[p.seat] = !!point;
         }
         fire ||= !!c?.fire;
@@ -1431,8 +1487,15 @@ export class Match {
   }
 
   // 👹 Before the rounds fly: the heads stand among what a round can meet (as the horde's walkers do).
+  bindHead(h) {
+    if (h.boss) {
+      if (!Object.hasOwn(h,'collider')) Object.defineProperty(h,'collider',{writable:true});
+      h.collider=bossCollider(h,this.tick/HZ,h.born==null?1:(this.tick-h.born)/HZ);
+    }
+    h.box=h.collider?.box || cube(h,h.r || HEAD.r);
+  }
   aimHeads() {
-    for (const h of this.heads) h.box = cube(h, h.r || HEAD.r); // (a boss is as big as its stage: enemies.mjs)
+    for (const h of this.heads) this.bindHead(h);
     this.zombies = [...this.zombies.filter((z) => !z.head), ...this.heads.filter((h) => !h.shot)];
   }
   // …and after: the ones a round met are gone; the rest fly on, each at the nearest living body.
@@ -1478,8 +1541,7 @@ export class Match {
     // The boss materializes after the last ordinary head of its wave.
     if (this.bossOwed && !this.heads.length && !this.headsOwed && this.tick >= this.headAt) {
       const record = ENEMIES[this.bossOwed], st = record.stages[0];
-      this.heads.push({ ...this.skyArrival(), boss: true, kind: record.id, stage: 0, hp: st.hp, max: st.hp, r: st.r, move: st.move, speed: st.speed,
-        guard: this.tick + Math.round(HZ * STAGE_GUARD) });
+      this.heads.push({ ...this.skyArrival(), boss: true, kind: record.id, stage: 0, hp: st.hp, max: st.hp, r: st.r, move: st.move, speed: st.speed });
       const { x, y, z } = this.heads.at(-1);
       this.emit('boss', { kind: record.id, wave: this.wave, at: { x, y, z } });
       this.bossOwed = null;
@@ -1696,7 +1758,30 @@ export class Match {
     return true;
   }
 
-  damage(seat, amount, attacker) {
+  landBody(s, p, before) {
+    const contact = p.landingHit;
+    delete p.landingHit;
+    const amount = landingDamage(contact);
+    if (!p.alive || !amount) return;
+    if (before.footAward) p.footAward = before.footAward;
+    else delete p.footAward;
+    const at = {x:p.x, y:p.y - eyeHeightOf(p), z:p.z};
+    s.player = p; // Movement returned a new state. Damage must affect that state.
+    this.emit('hit', {seat:p.seat, attacker:-1, item:'landing', dmg:amount, at});
+    this.damage(p.seat, amount, -1, true);
+    if (p.alive) return;
+    const heading = contact.heading ?? before.flipHeading ?? p.yaw * Math.PI / 180;
+    p.landingDeath = {tick:this.tick, at, up:contact.up, heading, yaw:p.yaw,
+      mph:Math.round(contact.mph), vx:before.vx, vz:before.vz};
+    const support = [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)].find(b =>
+      !b.slab && !b.water && Math.abs(b.yMax-at.y)<.12 && p.x>=b.xMin && p.x<=b.xMax && p.z>=b.zMin && p.z<=b.zMax);
+    if (support) p.landingDeath.support = [support.xMin,support.xMax,support.zMin,support.zMax,support.yMax];
+    p.vx = p.vy = p.vz = 0;
+    p.respawnAt = Math.max(p.respawnAt, this.tick + HZ * 4);
+    this.emit('gib', {seat:p.seat, attacker:-1, kind:'landing', ...p.landingDeath});
+  }
+
+  damage(seat, amount, attacker, landing = false) {
     const p = this.seats[seat]?.player;
     // (Alone in a room, waiting, a body is hurt all the same: its own round come back off a wall ends it.)
     if (!p?.alive || (this.phase !== 'playing' && this.phase !== 'waiting')) return;
@@ -1707,8 +1792,8 @@ export class Match {
     p.respawnAt = this.tick + (this.waves ? this.waveRespawnTicks() : HZ); // (at the stage every death is seen again before the body stands: client.mjs replay)
     const killer = this.seats[attacker]?.player;
     if (killer) killer.score += attacker === seat ? -1 : 1;
-    this.deaths.push({ seat, attacker });
-    this.emit('frag', { seat, attacker });
+    this.deaths.push({ seat, attacker, ...(landing ? {fell:true} : {}) });
+    this.emit('frag', { seat, attacker, ...(landing ? {landing:true} : {}) });
     // 📋 The board on the clock tower: each seat's kills and deaths while it sits (snapshot players).
     if (this.seats[seat]) this.seats[seat].deaths = (this.seats[seat].deaths || 0) + 1;
     if (killer && attacker !== seat) this.seats[attacker].kills = (this.seats[attacker].kills || 0) + 1;
@@ -1777,11 +1862,16 @@ export class Match {
           direct = p.seat;
         }
       }
-      let balloon = null;
+      let creature=null, balloon=null;
+      for (const z of this.zombies) {
+        const hit=actorRay(r,r.dir,z,distance);
+        if (hit<distance) { distance=hit; direct=-1; creature=z; }
+      }
       if (this.balloons) for (const b of this.balloons.balls) {
         const hit = rayBalloon(r, r.dir, b, distance);
-        if (hit < distance) { distance = hit; direct = -1; balloon = b; }
+        if (hit < distance) { distance = hit; direct = -1; balloon = b; creature=null; }
       }
+      if (creature) this.hitCreature(creature,{...along(r,r.dir,distance),owner:r.owner},r.dir);
       if (balloon) this.popBalloon(balloon, r.owner);
       // Keep explosions just outside the wall so cover occlusion works from the impact.
       const next = along(r, r.dir, Math.max(0, distance - (distance < travel ? 0.01 : 0)));
@@ -1800,9 +1890,12 @@ export class Match {
     const loose = [...this.items.values()].filter((it) => it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
       (Math.abs(it.y - (it.shelf || 0)) > 0.01 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
     const chalk = this.stageScheme && this.chalk.some(strokes => strokes.length) ? this.chalk : null;
-    if (!this.rockets.length && !this.bullets.length && !loose.length && !chalk) return null;
+    const stick = this.items.get('house-chalk-stage');
+    const supply = stick?.chalkLeft < 1 ? {left:stick.chalkLeft, wait:Math.max(0,stick.awayUntil-this.tick)} : null;
+    if (!this.rockets.length && !this.bullets.length && !loose.length && !chalk && !supply) return null;
     return {
       ...(chalk ? { chalk } : {}),
+      ...(supply ? {chalkSupply:supply} : {}),
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
       bullets: this.bullets.map((b) => ({ x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces })),
       items: loose.map((it) => ({ id: it.id, x: it.x, y: it.y, z: it.z, vx: it.vx, vy: it.vy, vz: it.vz, spin: it.spin,
@@ -1811,6 +1904,14 @@ export class Match {
   }
   resume(kept) {
     const real = (o, keys) => !!o && keys.every((k) => Number.isFinite(o[k]));
+    const stick = this.items.get('house-chalk-stage'), supply = kept?.chalkSupply;
+    if (stick && Number.isFinite(supply?.left) && supply.left >= 0 && supply.left <= 1) {
+      stick.chalkLeft = supply.left;
+      if (!supply.left) {
+        stick.awayUntil = this.tick + Math.max(1,Math.min(3*HZ,Number(supply.wait) || 1));
+        stick.y = -50;
+      }
+    }
     if (this.stageScheme && Array.isArray(kept?.chalk)) {
       for (const [seat, strokes] of kept.chalk.slice(0, MAX_PLAYERS).entries()) {
         if (!Array.isArray(strokes)) continue;
@@ -1822,6 +1923,12 @@ export class Match {
           if (points.length) { keptStrokes.push(points); left -= points.length; }
         }
         this.chalk[seat] = keptStrokes.reverse();
+      }
+    }
+    // Migrate the previous capped stroke ledger once, before the first raster checkpoint.
+    if (this.bowlPaint && !this.bowlPaint.tiles.size && Array.isArray(kept?.chalk)) {
+      for (const [seat,strokes] of this.chalk.entries()) for (const stroke of strokes) {
+        for (let i=0;i<stroke.length;i++) this.bowlPaint.chalk(stroke[i-1],stroke[i],seatColor(seat),seat);
       }
     }
     for (const r of kept?.rockets || [])
@@ -1868,7 +1975,7 @@ export class Match {
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
       ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1, ...(b.rider >= 0 && b.from && this.tick - b.lidAt < 60 ? b.from.map((v) => Math.round(v * 100) / 100) : [])]) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are. (🩹 One that takes more than one hit carries [kind, stage, age, bite seat or null, hits left, hits it took whole] after: view.mjs bars it.)
-      ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...((h.max || 0) > 1 ? [h.kind || 'head', h.stage || 0, h.bite ? 1 : Math.min(1, (this.tick - h.born) / HZ), h.bite ? h.bite.seat : null, h.boss ? h.hp : h.shots, h.max] : h.bite ? [h.kind || 'head', h.stage || 0, 1, h.bite.seat] : this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max, guard }) => ({ kind, stage, hp, max, guarded: this.tick < (guard || 0) }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || this.openingWaveAt !== null || this.hasHeldGun(), waveCount: this.openingWaveAt === null ? 0 : Math.max(0, Math.ceil((this.openingWaveAt - this.tick) / HZ)) } : {}),
+      ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...((h.max || 0) > 1 ? [h.kind || 'head', h.stage || 0, h.bite ? 1 : Math.min(1, (this.tick - h.born) / HZ), h.bite ? h.bite.seat : null, h.boss ? h.hp : h.shots, h.max] : h.bite ? [h.kind || 'head', h.stage || 0, 1, h.bite.seat] : this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max }) => ({ kind, stage, hp, max }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || this.openingWaveAt !== null || this.hasHeldGun(), waveCount: this.openingWaveAt === null ? 0 : Math.max(0, Math.ceil((this.openingWaveAt - this.tick) / HZ)) } : {}),
       // 🩸 (All the stains, every two seconds and whenever one was just made: the events carry them as they happen, this is for whoever was not here.)
       ...((this.stains.length && this.tick % 120 === 0 || this.stainsNew) ? { stains: (this.stainsNew = false, this.stains) } : {}),
       acks: this.seats.map((s) => s?.ack || 0),
@@ -1881,6 +1988,8 @@ export class Match {
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.awayUntil ? { away: true } : {}),
+        ...(it.kind === 'chalk' ? { chalkLeft:it.chalkLeft ?? 1,
+          ...(it.holder >= 0 && it.chalkTip && this.tick-it.tipAt <= 12 ? {chalkTip:{...it.chalkTip}} : {}) } : {}),
         ...(tableNade(it) ? { effect: it.effect, ...(this.seats[it.holder]?.drawNade?.id === it.id
           ? {pull: nadePower((this.tick - this.seats[it.holder].drawNade.tick) * 1000 / HZ)} : {}) } : {}),
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),

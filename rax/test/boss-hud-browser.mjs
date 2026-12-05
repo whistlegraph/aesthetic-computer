@@ -45,8 +45,9 @@ try {
     for(const [close,stage,guest] of [[0,0,false],[1,1,false],[2,-1,true]]) {
       const {boxes,grid}=await page.evaluate(s=>encounter(s),{close,stage,guest});
       const region=id=>boxes.find(r=>r.id===id);
-      for(const id of ['boss','enemies-left','target-bracket','target-health']) assert(region(id),[width,id,JSON.stringify(boxes)]);
-      for(const id of ['boss','enemies-left','target-health']) {
+      assert(!region('boss'),'No global boss bar');
+      for(const id of ['enemies-left','target-bracket','target-health']) assert(region(id),[width,id,JSON.stringify(boxes)]);
+      for(const id of ['enemies-left','target-health']) {
         const a=region(id);
         assert(a.x>=0 && a.y>=0 && a.x+a.w<=grid.width && a.y+a.h<=grid.height);
         for(const b of boxes.filter(r=>['clock','ff1-status','pair','handle','portrait','profile-stats','target-navigation','prompt-button','boss','enemies-left','target-health'].includes(r.id)&&r!==a)) {
