@@ -1,88 +1,102 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, AUTO_CLIP } from '../match.mjs';
-import { HZ, STAGE_HALF, slabOf, muzzleAt } from '../world.mjs';
-import { houseSmg } from '../armory.mjs';
-import { TRAINING, TRAINING_GUN } from '../drone-training.mjs';
+import { HZ, STAGE, STAGE_HALF, slabOf, muzzleAt } from '../world.mjs';
+import { houseSmg, rackFor } from '../armory.mjs';
+import { TRAINING, TRAINING_GUN, trainingLoan, WEAPONS } from '../drone-training.mjs';
 import { backflipPose } from '../trick-hud.mjs';
 
 function bowl() {
   const m = new Match({random:()=>.5}), seat = m.join(), s = m.seats[seat];
   m.setWalls([{...slabOf(STAGE_HALF),round:STAGE_HALF}]);
+  const original=houseSmg({id:TRAINING_GUN,x:0,z:0});
+  m.stageChanged=()=>{
+    const gun=m.training && rackFor(STAGE).find(g=>g.id===WEAPONS[m.training.weapon]);
+    m.setObjects(gun?[original,{...gun,id:trainingLoan(m.training.weapon),trainingLoan:true}]:[original]);
+  };
   m.setStageScheme('practice');
-  m.setObjects([houseSmg({id:TRAINING_GUN,x:0,z:0})]);
-  const gun = m.items.get(TRAINING_GUN);
-  gun.holder = seat;
+  m.balloons=null;
+  const gun=m.items.get(TRAINING_GUN);
+  gun.holder=seat;
+  Object.assign(s.player,{x:0,y:1.7,z:0,yaw:0,pitch:0});
   m.stepPracticeDrone();
-  assert.equal(m.stageScheme,TRAINING);
   return {m,s,gun,seat};
 }
 
-test('the drone dodges an approaching round once per volley and takes actual projectile damage', () => {
-  const {m,seat} = bowl(), d = m.practiceDrone;
-  const round = {id:1,x:d.x,y:d.y,z:d.z-1,vx:0,vy:0,vz:-20,owner:seat,safeUntil:99,born:m.tick,bounces:0};
-  m.bullets = [round];
-  m.stepPracticeDrone();
-  const last = d.dodgeAt;
-  round.vz = 20;
-  m.stepPracticeDrone();
-  assert.ok(d.dodgeAt > last);
-  const side = d.side;
-  m.stepPracticeDrone();
-  assert.equal(d.side,side);
+function advance(m, ticks) {
+  for(let i=0;i<ticks;i++) {m.tick++;m.stepPracticeDrone();}
+}
+
+test('pickup is safe and starting a configured drill presents the weapon before attacking', () => {
+  const {m,s,seat}=bowl();
+  assert.equal(m.gunSafe,true);
+  assert.equal(m.stageScheme,'practice');
+  assert.equal(m.snapshot().friendlyDrones.length,1);
+  assert(!m.startTraining(seat,{goal:0},'Indigo'));
+  const seen=new Set();
+  assert(m.startTraining(seat,{weapon:'Shotgun',goal:2},'Indigo'));
+  const loan=m.items.get(trainingLoan('Shotgun'));
+  assert(loan.awayUntil);
+  for(let i=0;i<HZ*4;i++){seen.add(m.training.phase);advance(m,1);}
+  assert.deepEqual([...seen],['approach','giving','positioning','attack']);
+  assert.equal(loan.awayUntil,0);
+  assert(loan.scatter);
+  assert.equal(loan.holder,seat);
+  assert.equal(m.gunSafe,false);
+  assert.equal(m.gunSafeFor(m.join()),true);
+  loan.holder=seat;
+  const d=m.practiceDrone;
+  const round={id:1,x:d.x,y:d.y,z:d.z-.6,vx:0,vy:0,vz:20,owner:seat,weaponId:loan.id,safeUntil:m.tick+HZ,born:m.tick,bounces:0};
+  m.bullets=[round];advance(m,1);assert.equal(d.dodgeAt,m.tick);
   Object.assign(round,{x:d.x,y:d.y,z:d.z-.49});
-  m.stepBullets();
-  assert.equal(d.hp,3);
+  m.stepBullets();assert.equal(d.hp,3);
+  for(let i=0;i<3;i++) m.hitCreature(d,round,{});
+  assert.equal(m.training.kills,1);
+  assert(m.snapshot().training.rebuild);
+  advance(m,3*HZ);
+  for(let i=0;i<4;i++) m.hitCreature(m.practiceDrone,round,{});
+  assert.equal(m.training.phase,'victory');
+  advance(m,3*HZ);
+  assert.equal(s.trainingResult.name,'Indigo');
+  assert.equal(s.trainingResult.result,'won');
+  assert.equal(m.gunSafe,true);
 });
 
-test('rebuilding relocates an unarmed round and each player earns their own constrained finishes', () => {
-  const {m,s,gun,seat} = bowl(), second = m.join();
-  gun.holder = -1;
-  function finish(owner,thrown=false) {
-    const d = m.practiceDrone;
-    for (let i=0;i<4;i++) m.hitCreature(d,{owner,thrown},{x:1,y:0,z:0});
-    assert.equal(m.practiceDrone,null);
-    const {rebuild} = m.snapshot().training;
-    assert.ok(Math.hypot(d.x-rebuild.x,d.z-rebuild.z)>4);
-    m.tick += 3*HZ-1;
-    m.stepPracticeDrone();
-    assert.equal(m.practiceDrone,null);
-    m.tick++;
-    m.stepPracticeDrone();
-    assert.equal(m.practiceDrone.hp,4);
-    assert.equal(m.stageScheme,TRAINING);
+test('only a real thrown weapon hit on your friendly drone starts the one-hit drill', () => {
+  const {m,s,seat,gun}=bowl();
+  m.trainerNameOf=()=> 'Cobalt';
+  function toss(sight) {
+    gun.holder=seat;
+    m.useItem(s,{use:true,drop:true,sight});
+    for(let i=0;i<HZ && !m.training;i++){m.tick++;m.stepItems();m.stepPracticeDrone();}
   }
-  finish(second);
-  for(let i=0;i<3;i++) finish(seat);
-  assert.deepEqual(s.trainingScore,{round:1,count:0,kills:3});
-  finish(seat);
-  assert.equal(s.trainingScore.count,0);
-  s.player.vx=3;
-  finish(seat);finish(seat);finish(seat);
-  assert.equal(s.trainingScore.round,2);
-  assert.equal(s.trainingScore.count,0);
-  finish(seat,true);
-  assert.deepEqual(s.trainingScore,{round:3,count:0,kills:8});
-  assert.deepEqual(m.snapshot().training.scores[second],{round:0,count:1,kills:1});
-  m.setStageScheme('practice');
-  m.stepPracticeDrone();
-  assert.equal(m.snapshot().training,undefined);
+  toss({x:6,y:1.5,z:0});
+  assert.equal(m.training,null);assert(m.gunSafe);
+  toss(s.friendlyDrone);
+  assert.equal(m.training.name,'Cobalt');
+  assert.equal(m.training.kills,1);assert(m.training.oneHit);
+  assert(!m.gunSafe);
+  advance(m,3*HZ);
+  const d=m.practiceDrone;
+  assert.equal(d.hp,1);
+  m.hitCreature(d,{owner:seat,weaponId:gun.id},{});
+  assert.equal(m.training.kills,2);
 });
 
-test('emptying the SMG dispenses one full pickup beneath the drone', () => {
-  const {m,s,gun} = bowl();
-  gun.ammo=1;
-  m.useItem(s,{use:true});
-  assert.equal(gun.ammo,0);
-  assert.equal(gun.holder,s.player.seat);
-  m.tick+=HZ;
-  m.stepPracticeDrone();
-  assert.equal(gun.holder,-1);
-  assert.equal(gun.ammo,AUTO_CLIP);
-  assert.ok(Math.hypot(gun.x-m.practiceDrone.x,gun.z-m.practiceDrone.z)<.1);
-  assert.ok(gun.y<m.practiceDrone.y);
-  m.stepPracticeDrone();
-  assert.equal(m.events.filter(e=>e.type==='trainingSupply').length,1);
+test('an empty magazine and a fallen player end a drill, which can then be restarted', () => {
+  const {m,s,seat}=bowl();
+  m.startTraining(seat,{weapon:'Railgun'},'Indigo');
+  advance(m,HZ*3);
+  const loan=m.items.get(trainingLoan('Railgun'));
+  loan.holder=seat;loan.ammo=1;
+  m.useItem(s,{use:true});assert.equal(loan.ammo,0);
+  advance(m,HZ+2);
+  assert.equal(s.trainingResult.result,'empty');
+  assert(m.startTraining(seat,{goal:5},'Indigo'));
+  assert.equal(s.trainingResult,undefined);
+  s.player.alive=false;advance(m,1);
+  assert.equal(s.trainingResult.result,'failed');
+  assert.equal(m.training,null);assert(m.gunSafe);
 });
 
 test('fire during a drop throws a safed loaded gun and a direct hit counts as damage', () => {

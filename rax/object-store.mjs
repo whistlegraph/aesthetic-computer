@@ -1,5 +1,6 @@
 import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './item-words.mjs';
 import { guestName } from './guest-name.mjs';
+import { TRAINING, WEAPONS, trainingLoan } from './drone-training.mjs';
 import { houseSmg, rackFor, nadesFor, wingsFor, chalkFor, phonesFor } from './armory.mjs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
@@ -181,15 +182,18 @@ export class ObjectStore {
         LAB_BAYS.some(b => Math.abs(o.x - b.x) <= b.w / 2 && Math.abs(o.z - b.z) <= b.d / 2);
       return !closedBay;
     };
+    const loan = room === STAGE && this.stageScheme === TRAINING && Object.hasOwn(WEAPONS,this.trainingWeapon)
+      ? rackFor(STAGE).filter(o=>o.id===WEAPONS[this.trainingWeapon]).map(o=>({...o,id:trainingLoan(this.trainingWeapon),x:0,z:0,shelf:0,trainingLoan:true}))
+      : [];
     if (room === STAGE && BARE_STAGE) {
       const [phones] = phonesFor(room);
       return [
         { ...phones, x: -2.5, z: -2.3, shelf: 0 },
         { ...houseSmg({ id: 'house-smg-stage', x: -4, z: -2.3 }), shelf: 0 },
-      ].filter(here);
+      ].filter(here).concat(loan);
     }
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
-    return this.stored(room).concat(rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)
+    return this.stored(room).concat(loan,rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));
   }
   // 🎒 A held thing goes over a seam with whoever holds it: listed in `room`
@@ -199,7 +203,7 @@ export class ObjectStore {
     const origin = was?.origin || this.whereIs(id);
     if (!origin) return null;
     const object = was?.object || this.objects(origin).find((o) => o.id === id);
-    if (!object) return null;
+    if (!object || object.trainingLoan) return null;
     if (room === origin) { this.carried.delete(id); return { origin, room }; }
     this.carried.set(id, { room, origin, object: { ...object, x: at.x, z: at.z, house: false, carried: true } });
     return { origin, room, from: was?.room || origin };
@@ -207,7 +211,7 @@ export class ObjectStore {
   // 🌐 A thing carried in from another host (`from`: '~' and that host). If it
   // was ours to begin with (carried away and now back), it is simply carried here.
   carryIn(object, room, at, from) {
-    if (!object?.id) return null;
+    if (!object?.id || object.trainingLoan) return null;
     // (Ours only if it went away from here: every host lists the house racks, so a rack gun is not proof.)
     if (this.carried.has(object.id)) return this.carry(object.id, room, at);
     this.carried.set(object.id, { room, origin: from, object: { ...object, x: at.x, z: at.z, house: false, carried: true } });

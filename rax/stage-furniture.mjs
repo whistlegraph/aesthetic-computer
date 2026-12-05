@@ -224,12 +224,11 @@ export function stageFurnitureBoxes(practice = true) {
 
 // Flying Heads keeps its original level-sight activation.
 export const SCHEME_ROWS = Object.freeze([
-  {mode:TRAINING, label:'Drone Training', offset:.23},
-  {mode:'practice', label:'Sampler', offset:.11},
+  {mode:'practice', label:'Sampler', offset:.18},
   {mode:'flying-heads', label:'Flying Heads', offset:0},
   {mode:'tower-trampoline', label:'Tower Trampoline', offset:-.18},
 ]);
-export const stageModes = Object.freeze(SCHEME_ROWS.map(row => row.mode));
+export const stageModes = Object.freeze([...SCHEME_ROWS.map(row => row.mode), TRAINING]);
 export function schemeScreenRow(screen, eye, ray) {
   if (!eye || !ray || ray.z >= -.001) return null;
   const t = (screen.z + screen.face - eye.z) / ray.z;

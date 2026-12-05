@@ -625,6 +625,7 @@ export function createRaxServer({
       for (let i = 0; slots.length < match.count; i++) if (!slots.includes(i)) slots.push(i);
     }
     store.stageScheme = match.stageScheme;
+    store.trainingWeapon = match.training?.weapon;
     store.combatSlots = slots;
     if (match.stageScheme === 'tower-trampoline') {
       for (const [id, carried] of store.carried) if (carried.room === STAGE && carried.object.item) match.goingHome.push(id);
@@ -1565,10 +1566,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       opened.key = key;
       // 🤖 Whose body is in a seat, for the lab's owned bikes (match.mjs parkLabBikes): only its owner gets in.
       opened.match.mayBoard = (seat, owner) => [...opened.sessions.values()].some((m) => m.seat === seat && m.handle?.toLowerCase() === owner);
+      const bodySeatFor = m => {
+        if (m.seat>=0) return m.seat;
+        const person=opened.person(m);
+        return opened.parked.get(person)?.seat ?? [...opened.sessions.values()].find(r=>r.seat>=0 && opened.person(r)===person)?.seat;
+      };
+      opened.trainerSeat = bodySeatFor;
+      opened.match.trainerNameOf = seat => [...opened.sessions.values()].find(m=>m.seat===seat)?.droneName ||
+        [...opened.sessions.values()].find(m=>bodySeatFor(m)===seat)?.droneName;
       opened.match.droneDown = event => {
         const m = [...opened.sessions.values()].find(m => m.eye === event.eye);
         if (!m) return;
         const now = Date.now();
+        if (opened.match.training?.eye===m.eye) opened.match.endTraining('interrupted');
         m.respawnAt = now + DRONE_RESPAWN_MS;
         m.look = null;
       };
@@ -2107,6 +2117,23 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       // 🚁 A body's own screen steps back to look on: the body goes to the handle's next screen, and if there is none it stays where it stands, idle (room.mjs `park`). The screen stays a drone until it asks for the body.
+      if (data?.type === 'drone-training') {
+        if (key!==STAGE || !member.ready || waiting || member.seat>=0 || !member.eye || member.respawnAt>Date.now()) return;
+        const seat=room.trainerSeat(member);
+        const reply=(message,body=false)=>send(ws,{type:'training-reply',message,body});
+        if (seat==null) return reply('Bring your player to the bowl');
+        const match=room.match;
+        if (data.action==='finish') {
+          if (match.training?.seat===seat) match.endTraining('finished');
+          if (match.seats[seat]) delete match.seats[seat].trainingResult;
+          return reply('Training finished');
+        }
+        if (data.action!=='start') return;
+        const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon,rule:data.rule},member.droneName,null,member.look);
+        if (!started) return reply('Training unavailable');
+        match.training.eye=member.eye;
+        return reply('Training started',room.parked.get(room.person(member))?.seat===seat);
+      }
       if (data?.type === 'take-drone') {
         if (!member.ready || !member.handle || member.seat < 0) return;
         member.drone = true;
@@ -2783,7 +2810,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const people = [], eyes = [];
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
-        if (m.seat < 0 && m.eye && m.look && m.look.at > fresh)
+        if (m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && m.look.at > fresh)
           eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null, m.look.pitch || 0, key]); // (🚁 a handle's drone by its own name, and whose; and its flag)
       if (!at) {
         // Standalone game rooms share local drones without joining the world lattice.
@@ -2879,8 +2906,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const [key, room] of rooms) {
         if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
-        room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.look && Date.now() - m.look.at < 3000)
-          .map((m) => ({ eye: m.eye, x: m.look.x, y: m.look.y, z: m.look.z }));
+        room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000)
+          .map((m) => ({ eye:m.eye, ownerSeat:room.trainerSeat(m),name:m.droneName,x:m.look.x,y:m.look.y,z:m.look.z }));
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
         if (room.match.balloons) {
           const second = Math.floor(room.match.now() / 1000);

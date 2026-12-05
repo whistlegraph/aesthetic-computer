@@ -350,17 +350,17 @@ const trampolineRoofs = new Map(), trainingRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice' || scheme === TRAINING);
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
-  if (room === STAGE && BARE_STAGE) {
-    if (practice !== TRAINING) return officeRoof(half);
-    if (!trainingRoofs.has(half)) trainingRoofs.set(half,[...officeRoof(half), ...stageFurnitureBoxes(TRAINING)]);
-    return trainingRoofs.get(half);
-  }
+  if (room === STAGE && BARE_STAGE) return officeRoof(half);
   if (room === STAGE) {
     if (practice === 'tower-trampoline') {
       if (!trampolineRoofs.has(half)) trampolineRoofs.set(half,[...officeRoof(half), ...stageFurnitureBoxes(practice)]);
       return trampolineRoofs.get(half);
     }
-    if (practice === true || practice === 'practice' || practice === TRAINING) {
+    if (practice === TRAINING) {
+      if (!trainingRoofs.has(half)) trainingRoofs.set(half,roofBoxes(half,room,'practice').filter(b=>b.fixture!=='schemeSwitch'));
+      return trainingRoofs.get(half);
+    }
+    if (practice === true || practice === 'practice') {
       if (!practiceRoofs.has(half)) practiceRoofs.set(half, [...officeRoof(half), ...stageFurnitureBoxes()]);
       return practiceRoofs.get(half);
     }

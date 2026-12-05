@@ -1,3 +1,4 @@
+import { TRAINING, RULES, WEAPONS, trainerRows } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
@@ -776,7 +777,7 @@ function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
   const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage);
   if (Math.hypot(player.x-screen.x,player.z-screen.z) > screen.reach + .6) return null;
   const row = schemeScreenRow(screen,eye,ray);
-  if (!row || (BARE_STAGE && (stage !== 'drone-training' || !['practice','drone-training'].includes(row.mode)))) return null;
+  if (!row || BARE_STAGE || stage === 'drone-training') return null;
   const turn = tapAngles(player,row.at,0,0), aim = direction(turn.yaw,turn.pitch);
   if (!reachesSchemeSwitch(player,aim,stage)) return null;
   const distance=Math.hypot(row.at.x-player.x,row.at.y-player.y,row.at.z-player.z);
@@ -1692,10 +1693,10 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
       add('soldier:' + soldier.id, 'Office soldier', boxMiddle(box), box);
     }
   }
-  for (const [id,x,y,z,yaw,kind,stage,age] of shownHeads) {
+  for (const [id,x,y,z,yaw,kind,stage,age,,,,name] of shownHeads) {
     const collider=bossCollider({x,y,z,yaw,kind,stage},worldTime,age);
     const at={x,y,z, ...creatures.motion(id), ...(collider && {collider})};
-    add('head:'+id,kind || 'head',at,collider?.box || actorBox(at,headRadius(kind,stage)));
+    add('head:'+id,name || kind || 'head',at,collider?.box || actorBox(at,headRadius(kind,stage)));
   }
   // 🤖 The lab's bays (world.mjs LAB_BAYS), from in the lab: locked on to, they say whose they are and, to its builders, how to build there.
   if (room === HOME_ROOM && platformSlab() && player && inLab(player)) for (const b of LAB_BAYS) {
@@ -1885,7 +1886,8 @@ function pointScreen(name) {
   }
 }
 // RB shares its tap and hold between the body and the drone.
-let combatHoldAt = null, combatHeld = false;
+let combatHoldAt = null, combatHeld = false, rbReturn = null;
+const RB_DOUBLE_TAP_MS = 150;
 const ENEMY = /^(head|bot|zombie|balloon|soldier):/;
 const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
 function padTargetDistance(id) {
@@ -2109,7 +2111,7 @@ const engaged = () => locked() || keyboardMode;
 const CONTROL_KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ControlLeft', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'KeyC', 'KeyV', 'KeyX',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'KeyB', 'KeyE', 'KeyF', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
+  'KeyB', 'KeyE', 'KeyF', 'KeyP', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
 ];
 let lastStamp, stampAt = -Infinity;
 // The renderer samples its own ink at most eight times a second. Send only changes.
@@ -2639,6 +2641,12 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     const messageAt = performance.now();
     const data = JSON.parse(e.data);
+    if (data.type==='training-reply') {
+      if (data.message==='Training started') trainingMenu.open=false;
+      trainingMenu.note=data.message;
+      if (data.body) {trainingMenu.open=false;takeBody();}
+      return;
+    }
     if ((data.type === 'panels' || data.type === 'tower-station') && typeof data.towerStation === 'string')
       towerChannel = wristStations.find(s => s.id === data.towerStation) || null;
     if (data.type === 'welcome') {
@@ -3067,7 +3075,7 @@ function connect(adopt = null) {
       }
     } else if (replayLog.length) replayLog = [];
     if (Array.isArray(data.stains)) stains = data.stains;
-    creatures.receive(data.practiceDrone ? [data.practiceDrone] : data.heads, data.tick, simAt);
+    creatures.receive(trainerRows(data), data.tick, simAt);
     playback.receive(data.tick, simAt);
     bodies.receive(data.moves, data.players, simAt);
     if (notice === 'CONNECTING') notice = '';
@@ -3079,6 +3087,7 @@ function connect(adopt = null) {
           data.items?.some(it => it.id === event.item && it.kind === 'shoot')) {
         waitForCapsOff ||= keyboardLockEnabled;
         keyboardLockEnabled = padLockMode = false;
+        rbReturn=null;
         capsHeldUntil = 0;
         try {
           localStorage.setItem('rax:caps-lock', 'off');
@@ -4233,6 +4242,11 @@ if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
   if (e.isTrusted && !e.repeat && CONTROL_KEYS.includes(e.code)) useControls('mouse');
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
+  if (trainingAvailable() && (trainingMenu.open || e.code==='KeyT') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    const action=trainingMenu.open?({Escape:'close',KeyT:'close',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'choose',NumpadEnter:'choose'}[e.code]):'open';
+    if (action && (!e.repeat || ['left','right'].includes(action))) trainingInput(action);
+    e.preventDefault();return;
+  }
   if (macMic?.enabled && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
       e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
@@ -4736,6 +4750,42 @@ function pinchBoom(amount) {
   keepBoom();
 }
 // 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (P, or Y held on a pad) and take the body again (P, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
+const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,rule:'Any hit',note:''};
+function trainingAvailable() {
+  return room===STAGE && seat<0 && snapshot && ['practice',TRAINING].includes(snapshot.stageScheme) &&
+    !down && sheetOpen && !dock && !radial.open && !prompt.open && !typing() && !deckOut() && !replay;
+}
+function trainingInput(action) {
+  const m=trainingMenu;
+  if (action==='open') {
+    const ownSeat=members.find(p=>p?.seat>=0 && selfMember?.handle && p.handle===selfMember.handle)?.seat;
+    const previous=snapshot.training?.seat===ownSeat && snapshot.training || snapshot.trainingResults?.[ownSeat];
+    if (previous) Object.assign(m,{weapon:previous.weapon,goal:previous.goal,rule:previous.rule});
+    Object.assign(m,{open:true,row:3,note:'',restart:!!previous});
+    return;
+  }
+  if (action==='close') {m.open=false;return;}
+  if (action==='up' || action==='down') {m.row=(m.row+(action==='up'?4:1))%5;return;}
+  const delta=action==='left'?-1:1;
+  const cycle=(arr,v)=>arr[(arr.indexOf(v)+delta+arr.length)%arr.length];
+  if (m.row===0) m.weapon=cycle(Object.keys(WEAPONS),m.weapon);
+  else if (m.row===1) m.goal=Math.min(99,Math.max(1,m.goal+delta));
+  else if (m.row===2) m.rule=cycle(RULES,m.rule);
+  else if (action==='choose') {
+    if (m.row===4 && !m.restart) {m.open=false;return;}
+    send({type:'drone-training',action:m.row===3?'start':'finish',weapon:m.weapon,goal:m.goal,rule:m.rule});
+    m.note='';
+    if (m.row===4) m.open=false;
+  }
+}
+canvas.addEventListener('pointerdown',e=>{
+  if (!trainingAvailable()) return;
+  const hit=view.trainingHit(e.offsetX,e.offsetY);
+  if (!hit) return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if (!trainingMenu.open) trainingInput('open');
+  else {trainingMenu.row=hit.row;trainingInput(hit.row<3 ? hit.left?'left':'right' : 'choose');}
+},true);
 let droneWanted = false, cameraHeldAt = null;
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
 // 🪑 In a headset: the room on a table (immersive.mjs tableEye), or null for life size. B or Y on a controller, or a poke at the wrist slate, changes it.
@@ -5837,6 +5887,13 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = bodyCameraControls() && !third && !player?.bike && !player?.monowheel && !flat() && !boomSticked;
   gamepad = controller.sample(down || xr || !sheetOpen ? [] : pads, padFocused);
+  if (!trainingAvailable()) trainingMenu.open=false;
+  else if (trainingMenu.open || (gamepad.dup && !gamepad.densityHeld)) {
+    const action=!trainingMenu.open?'open':gamepad.cancel?'close':gamepad.dup?'up':gamepad.ddown?'down':
+      gamepad.dleft?'left':gamepad.dright?'right':gamepad.select || gamepad.jump?'choose':null;
+    if (action) trainingInput(action);
+    gamepad=neutralPad();
+  }
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
@@ -6087,11 +6144,20 @@ function step(now, xr) {
           try { localStorage.setItem('rax:pad-lock', padLockMode ? 'on' : 'off'); } catch {}
           sfx.capsLock(padLockMode);
           if (padLockMode) {
+            rbReturn = {yaw,pitch,seat,room,life:player?.life,expires:now+RB_DOUBLE_TAP_MS};
             capsHeldUntil = 0;
             const target = nearestSelectable();
             if (target) selectTarget(target.id, true, true, true);
           }
-          if (!padLockMode && lockOn) selectTarget(null);
+          if (!padLockMode) {
+            if (lockOn) selectTarget(null);
+            if (rbReturn && combatHoldAt<=rbReturn.expires && now-combatHoldAt<180 &&
+                rbReturn.seat===seat && rbReturn.room===room && rbReturn.life===player?.life) {
+              yaw=rbReturn.yaw;pitch=rbReturn.pitch;
+              if (seat<0) Object.assign(freecam,{yaw,pitch});
+            }
+            rbReturn=null;
+          }
         }
       }
       combatHoldAt = null;
@@ -6184,7 +6250,7 @@ function step(now, xr) {
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
-  const safety = gunHeld && !emptyGun && !officeCombat && (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0));
+  const safety = gunHeld && !emptyGun && !officeCombat && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0)));
   if (!firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
   if (screenHasControls) {
@@ -6426,7 +6492,12 @@ function step(now, xr) {
       spectatorShot = actionShot(snapshot, inPlay, canvas.width / Math.max(1, canvas.height));
     }
 
-    if (followed?.alive) {
+    const trainingEye=snapshot?.training?.eye===myEye && myEye && snapshot?.practiceDrone;
+    if (trainingEye && !dock && !xr) {
+      const [,x,y,z,heading]=trainingEye, f=direction(heading,0);
+      freecam={...freecam,x:x-f.x*1.8,y:y+.65,z:z-f.z*1.8,vx:0,vy:0,vz:0};
+      yaw=heading;pitch=-12;
+    } else if (followed?.alive) {
       touring = null;
       // 🚁 It flies after the body as a drone does, never set down beside it: behind it and a little over it while it walks, looking where it looks; and when it has stood a moment, round it in a slow circle, looking at it.
       const dt = Math.min(0.1, elapsed), was = followFlight;
@@ -6783,7 +6854,7 @@ function step(now, xr) {
       // 🔊 Your own shot is heard as the trigger breaks, not a round trip later when the room says it went off (2026-12-04, @jeffrey: "why do bullet sounds feel delayed when i shoot"). Not a coded gun's (the room picks its note) nor the rail's; the room's echo of it is then not played again.
       const cool = heldScatter() ? 800 : heldAuto() ? 90 : 300, coded = objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code;
       // (Not with the safety on, where the room only clicks. An SMG's note is the room's count of its run, counted here the same way: match.mjs it.run.)
-      const safe = snapshot?.gunSafe ?? (snapshot?.heads?.length === 0);
+      const safe = safety;
       if (!heldRail() && !coded && !safe && lastShotAt - heardShotAt >= cool - 8) {
         const arp = heldAuto() ? (heardRun = lastShotAt - heardShotAt > 400 ? 0 : heardRun + 1) : null;
         heardShotAt = lastShotAt;
@@ -7258,7 +7329,7 @@ function step(now, xr) {
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
-    heads: then ? (then.practiceDrone ? [then.practiceDrone] : then.heads || []) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
+    heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
@@ -7348,6 +7419,7 @@ function step(now, xr) {
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training,
+    trainingResult:(then || snapshot)?.trainingResults?.[seat], trainingMenu:trainingAvailable()?trainingMenu:null,
     balloons: then ? then.balloons : renderedBalloons,
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
     nadeEffects: (then || snapshot)?.nadeEffects,
