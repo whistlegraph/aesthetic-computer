@@ -1,0 +1,283 @@
+// 🧱 Resident shapes: a shape that stays as it is (the arena, the tower's
+// floors, the offices, the props) is sent to the card once and kept there,
+// and each frame only where it stands is sent: twenty numbers a time it is
+// drawn, however many faces it has. The card turns its corners to the eye,
+// cuts it at the near plane and puts it on the picture, as project.mjs's
+// flat path does in the page (RESIDENT_VERTEX, below, is that path, line for
+// line). So the frame's cost in the page goes by how many things there are,
+// not by how many faces they have.
+//
+// A shape becomes resident when it has been drawn the same (the same array,
+// its numbers unchanged, a sample of them read each time) for a few frames
+// running; one that changes goes back to the page until it is still again.
+// Only the main view's projector keeps any (project.mjs `resident`), only on
+// the WebGPU host (lens-host.mjs), and only where the flat path would have
+// drawn it: no planet, no lens in the page, no texture, no screen.
+// (2026-12-04, @jeffrey: "perhaps we need to adopt a streaming geometry kind
+// of model so despite geometric complexity we can have consistent performance".)
+
+import { NEAR, SHARE } from './planet.mjs';
+
+export const RESIDENT_STILL = 3; // frames a shape must be drawn unchanged before it is kept on the card
+export const RESIDENT_LEAST = 48; // faces: a smaller shape is as soon drawn in the page
+const RESIDENT_BYTES = 96 << 20; // what may be kept on the card at once; the least lately drawn go first past it
+const INSTANCE_FLOATS = 20; // three rows of the shape's turn to the eye, its marks, its lens
+const SAMPLES = 61;
+
+// A cheap fingerprint of a shape's numbers: SAMPLES of them, spread across it, and its length.
+function fingerprint(v) {
+  const n = v.length, step = Math.max(1, Math.floor(n / SAMPLES));
+  let h = n | 0;
+  for (let i = 0; i < n; i += step) h = Math.imul(h ^ (v[i] * 4096) | 0, 16777619);
+  return h ^ ((v[n - 1] * 4096) | 0);
+}
+
+export class Resident {
+  constructor(device, scene) {
+    this.device = device;
+    this.scene = scene; // (only a projector drawing into this scene may hand its shapes here)
+    this.kept = new WeakMap(); // shape → { print, since, buffer, group, tris, bytes, used }
+    this.live = new Set();
+    this.bytes = 0;
+    this.frameNo = 0;
+    this.count = 0;
+    this.instances = new Float32Array(INSTANCE_FLOATS * 256);
+    this.draws = []; // [record, …] for this frame, in order
+    this.frameData = new Float32Array(20);
+    this.frameBuffer = device.createBuffer({ size: this.frameData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.instanceBuffer = null;
+    this.instanceCapacity = 0;
+    this.layout = null; // the pipeline's group 1 and 2 layouts, set by the host (useLayouts)
+    this.frameGroup = null;
+    this.faces = 0; // faces kept this frame, for the stats
+  }
+  useLayouts(frameLayout, shapeLayout) { this.frameLayout = frameLayout; this.shapeLayout = shapeLayout; this.frameGroup = null; }
+  // Once a frame, before anything is drawn.
+  begin() {
+    this.frameNo++;
+    this.count = 0;
+    this.draws.length = 0;
+    this.faces = 0;
+    this.captured = false;
+  }
+  // 📏 The frame's depth and sliver rules, taken from the projector the first time it hands a shape over.
+  capture(p) {
+    const r = p.range, t = p.thin, d = this.frameData;
+    d[0] = r.a; d[1] = r.b; d[2] = r.c; d[3] = r.d;
+    d[4] = r.split === Infinity ? 1e30 : r.split; d[5] = r.open; d[6] = SHARE; d[7] = NEAR;
+    d[8] = t ? 1 : 0; d[9] = t?.least || 0; d[10] = t?.facing || 0; d[11] = t?.fovea || 0;
+    d[12] = t?.fx || 1; d[13] = t?.fy || 1; d[14] = t?.mx || 1; d[15] = t?.my || 1;
+    d[16] = t?.cx || 0; d[17] = t?.cy || 0; d[18] = 0; d[19] = 0;
+    this.captured = true;
+  }
+  // A shape to draw, turned to the eye by `m` (project.mjs modelToView: three rows of four). False: draw it in the page this time.
+  add(shape, m, lift, blue, p) {
+    if (!this.frameLayout || shape.length < RESIDENT_LEAST * 18) return false;
+    let k = this.kept.get(shape);
+    const print = fingerprint(shape);
+    if (!k) {
+      k = { print, since: this.frameNo, buffer: null, group: null, tris: Math.floor(shape.length / 18), bytes: 0, used: 0 };
+      this.kept.set(shape, k);
+      return false;
+    }
+    if (k.print !== print) { this.drop(k); k.print = print; k.since = this.frameNo; return false; }
+    if (this.frameNo - k.since < RESIDENT_STILL) return false;
+    if (!k.buffer && !this.upload(shape, k)) return false;
+    k.used = this.frameNo;
+    if (!this.captured) this.capture(p);
+    const at = this.count * INSTANCE_FLOATS;
+    if (at + INSTANCE_FLOATS > this.instances.length) {
+      const grown = new Float32Array(this.instances.length * 2);
+      grown.set(this.instances);
+      this.instances = grown;
+    }
+    const v = this.instances;
+    for (let i = 0; i < 12; i++) v[at + i] = m[i];
+    v[at + 12] = lift; v[at + 13] = blue; v[at + 14] = 0; v[at + 15] = 0;
+    const stretch = p.card ? p.stretch || 1 : 1;
+    v[at + 16] = p.sx * stretch; v[at + 17] = p.sy * stretch; v[at + 18] = p.shiftX || 0; v[at + 19] = p.shiftY || 0;
+    this.draws.push(k);
+    this.count++;
+    this.faces += k.tris;
+    return true;
+  }
+  upload(shape, k) {
+    const bytes = shape.byteLength;
+    if (this.bytes + bytes > RESIDENT_BYTES) this.evict(bytes);
+    if (this.bytes + bytes > RESIDENT_BYTES) return false;
+    k.buffer = this.device.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.device.queue.writeBuffer(k.buffer, 0, shape.buffer, shape.byteOffset, bytes);
+    k.group = this.device.createBindGroup({ layout: this.shapeLayout, entries: [{ binding: 0, resource: { buffer: k.buffer } }] });
+    k.bytes = bytes;
+    this.bytes += bytes;
+    this.live.add(k);
+    return true;
+  }
+  drop(k) {
+    if (!k.buffer) return;
+    k.buffer.destroy();
+    k.buffer = k.group = null;
+    this.bytes -= k.bytes;
+    k.bytes = 0;
+    this.live.delete(k);
+  }
+  // The least lately drawn go first, until `room` more bytes fit; and any not drawn for ten seconds go anyway.
+  evict(room = 0) {
+    const order = [...this.live].sort((a, b) => a.used - b.used);
+    for (const k of order) {
+      if (this.bytes + room <= RESIDENT_BYTES && this.frameNo - k.used < 600) break;
+      if (k.used === this.frameNo) break;
+      this.drop(k);
+    }
+  }
+  // 📤 This frame's numbers to the card, before the pass that draws them.
+  flush() {
+    if ((this.frameNo & 255) === 0) this.evict();
+    if (!this.count) return false;
+    const device = this.device, bytes = this.count * INSTANCE_FLOATS * 4;
+    if (bytes > this.instanceCapacity) {
+      this.instanceBuffer?.destroy();
+      this.instanceCapacity = Math.max(bytes, this.instanceCapacity * 2, 4096);
+      this.instanceBuffer = device.createBuffer({ size: this.instanceCapacity, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      this.frameGroup = null;
+    }
+    if (!this.frameGroup) this.frameGroup = device.createBindGroup({ layout: this.frameLayout, entries: [
+      { binding: 0, resource: { buffer: this.frameBuffer } }, { binding: 1, resource: { buffer: this.instanceBuffer } }] });
+    device.queue.writeBuffer(this.frameBuffer, 0, this.frameData);
+    device.queue.writeBuffer(this.instanceBuffer, 0, this.instances, 0, this.count * INSTANCE_FLOATS);
+    return true;
+  }
+  // ✏️ Into a pass whose pipeline and group 0 are already set.
+  encode(pass) {
+    pass.setBindGroup(1, this.frameGroup);
+    for (let i = 0; i < this.draws.length; i++) {
+      const k = this.draws[i];
+      pass.setBindGroup(2, k.group);
+      pass.draw(k.tris * 6, 1, 0, i); // (six corners a face: what is left of it past the near plane is at most two)
+    }
+  }
+  destroy() { for (const k of [...this.live]) this.drop(k); this.frameBuffer.destroy(); this.instanceBuffer?.destroy(); }
+}
+
+// 🖊️ The resident shapes' corners, worked out on the card as project.mjs
+// works out a flat shape's (draw → put → emit): each face's three corners
+// turned to the eye, cut at the near plane (a face crossing it is three or
+// four corners, drawn as two triangles, the second empty when it is three),
+// put on the picture, widened if it is a sliver (emit's 🪡 rule) and given
+// its depth by the frame's range (planet.mjs depthAt). It is appended to the
+// world's shader (lens-host.mjs), whose fragments it feeds: the same `Vertex`.
+export const RESIDENT_VERTEX = `
+struct ResidentFrame { range: vec4f, split: vec4f, thin0: vec4f, thin1: vec4f, thin2: vec4f }
+struct ResidentInstance { r0: vec4f, r1: vec4f, r2: vec4f, marks: vec4f, lens: vec4f }
+@group(1) @binding(0) var<uniform> residentFrame: ResidentFrame;
+@group(1) @binding(1) var<storage, read> residentInstances: array<ResidentInstance>;
+@group(2) @binding(0) var<storage, read> residentShape: array<f32>;
+fn residentDepth(z: f32) -> f32 {
+  let f = residentFrame;
+  if (z <= f.split.x) { return f.range.x - f.range.y / z; }
+  if (z >= f.split.y) { return f.range.z - f.range.w / z; }
+  return f.split.z;
+}
+@vertex fn residentVertex(@builtin(vertex_index) id: u32, @builtin(instance_index) which: u32) -> Vertex {
+  var out: Vertex;
+  out.position = vec4f(2., 2., 2., 1.);
+  out.color = vec3f(0.);
+  out.tex = vec4f(0., 0., 0., -1.);
+  out.at = vec2f(0.);
+  out.edge = vec3f(0.);
+  let inst = residentInstances[which];
+  let face = id / 6u;
+  let slot = id % 6u;
+  let near = residentFrame.split.w;
+  // The face's three corners, turned to the eye, and their colours.
+  var p: array<vec3f, 3>;
+  var c: array<vec3f, 3>;
+  for (var j = 0u; j < 3u; j++) {
+    let k = (face * 3u + j) * 6u;
+    let v = vec4f(residentShape[k], residentShape[k + 1u], residentShape[k + 2u], 1.);
+    p[j] = vec3f(dot(inst.r0, v), dot(inst.r1, v), dot(inst.r2, v));
+    c[j] = vec3f(residentShape[k + 3u], residentShape[k + 4u], residentShape[k + 5u]);
+  }
+  // What is left past the near plane (project.mjs put: each corner after where its edge from the one before crosses).
+  var q: array<vec3f, 4>;
+  var qc: array<vec3f, 4>;
+  var kept = 0u;
+  for (var j = 0u; j < 3u; j++) {
+    let prev = (j + 2u) % 3u;
+    let inside = p[j].z >= near;
+    if (inside != (p[prev].z >= near)) {
+      let t = (near - p[prev].z) / (p[j].z - p[prev].z);
+      q[kept] = vec3f(mix(p[prev].xy, p[j].xy, t), near);
+      qc[kept] = mix(c[prev], c[j], t);
+      kept++;
+    }
+    if (inside) { q[kept] = p[j]; qc[kept] = c[j]; kept++; }
+  }
+  // Which corners of what is left this vertex is: the fan's first triangle, or its second.
+  let second = slot >= 3u;
+  let corner = slot % 3u;
+  if (kept < 3u || (second && kept < 4u)) { return out; }
+  var ids = vec3u(0u, 1u, 2u);
+  if (second) { ids = vec3u(0u, 2u, 3u); }
+  var s: array<vec2f, 3>;
+  var z: array<f32, 3>;
+  for (var j = 0u; j < 3u; j++) {
+    let a = q[ids[j]];
+    z[j] = a.z;
+    s[j] = a.xy * inst.lens.xy / a.z + inst.lens.zw;
+  }
+  var mine = s[corner];
+  // 🪡 A sliver thinner than the frame's least is widened across its length about its own middle (project.mjs emit).
+  let t0 = residentFrame.thin0;
+  if (t0.x > .5) {
+    let t1 = residentFrame.thin1;
+    let t2 = residentFrame.thin2;
+    let m = (s[0] + s[1] + s[2]) / 3.;
+    let middle = t0.w > 0. && abs(m.x - t2.x) < t0.w && abs(m.y - t2.y) < t0.w;
+    let px = select(t1.x, t1.z, middle);
+    let py = select(t1.y, t1.w, middle);
+    let least = t0.y;
+    let x0 = (s[0].x - m.x) / px; let y0 = (s[0].y - m.y) / py;
+    let x1 = (s[1].x - m.x) / px; let y1 = (s[1].y - m.y) / py;
+    let x2 = (s[2].x - m.x) / px; let y2 = (s[2].y - m.y) / py;
+    let e01 = (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0);
+    let e12 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
+    let e20 = (x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2);
+    var span = e12;
+    if (e01 > e12) { span = select(e20, e01, e01 > e20); } else { span = select(e20, e12, e12 > e20); }
+    let twice = abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0));
+    var facing = false;
+    if (span > least * least && twice * twice < least * least * span && twice > 1e-9 * span) {
+      let kx = 1. / inst.lens.x; let ky = 1. / inst.lens.y; let ox = inst.lens.z; let oy = inst.lens.w;
+      let X0 = (s[0].x - ox) * kx * z[0]; let Y0 = (s[0].y - oy) * ky * z[0];
+      let X1 = (s[1].x - ox) * kx * z[1]; let Y1 = (s[1].y - oy) * ky * z[1];
+      let X2 = (s[2].x - ox) * kx * z[2]; let Y2 = (s[2].y - oy) * ky * z[2];
+      let u = vec3f(X1 - X0, Y1 - Y0, z[1] - z[0]);
+      let v = vec3f(X2 - X0, Y2 - Y0, z[2] - z[0]);
+      let n = cross(u, v);
+      let sum = vec3f(X0 + X1 + X2, Y0 + Y1 + Y2, z[0] + z[1] + z[2]);
+      let along = dot(n, sum);
+      facing = along * along > t0.z * t0.z * dot(n, n) * dot(sum, sum);
+    }
+    if (facing) {
+      let reach = sqrt(span);
+      var e = vec2f(x2 - x1, y2 - y1);
+      if (span == e01) { e = vec2f(x1 - x0, y1 - y0); } else if (span != e12) { e = vec2f(x0 - x2, y0 - y2); }
+      e = e / reach;
+      let grow = (least * reach) / twice - 1.;
+      var own = vec2f(x2, y2);
+      if (corner == 0u) { own = vec2f(x0, y0); } else if (corner == 1u) { own = vec2f(x1, y1); }
+      let d = (own.y * e.x - own.x * e.y) * grow;
+      mine = mine + vec2f(-e.y * d * px, e.x * d * py);
+    }
+  }
+  let depth = residentDepth(z[corner]);
+  let colour = qc[ids[corner]];
+  out.position = vec4f((mine - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
+  out.color = vec3f(colour.r, colour.g + inst.marks.x, colour.b + inst.marks.y);
+  out.tex = vec4f(0., 0., 1. / max(1e-4, z[corner]), -1.);
+  out.edge = vec3f(select(0., 1., corner == 0u), select(0., 1., corner == 1u), select(0., 1., corner == 2u));
+  out.at = mine;
+  return out;
+}
+`;

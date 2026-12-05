@@ -8,6 +8,7 @@ import { skinOf, SKIN_FLOATS, SMOOTH_SURFACE } from './skin.mjs';
 const SCREENS = new WeakSet();
 export const screen = (made) => (SCREENS.add(made), made);
 const isScreen = (made) => SCREENS.has(made);
+const BOXES = new WeakMap(); // 🧱 a resident shape's box, in its own metres
 const BOW = 0.006; // how far a straight edge may cut under the ball's round, in the picture (about a pixel and a half)
 // 🧻 What lies flat on the land (the grass, a path a few millimetres over it,
 // paint, the far land a little under it) is one thin layer on another. A
@@ -593,6 +594,26 @@ export class Projector {
       far[u + 2] = 1 / Math.max(1e-4, z0); far[u + 6] = 1 / Math.max(1e-4, z1); far[u + 10] = 1 / Math.max(1e-4, z2);
     }
   }
+  // 📏 (For a shape the card draws, the nearest of its box's corners stands for its faces in `nearest`, which shares out the next frame's depth: emit.)
+  nearestOf(vertices, m) {
+    let box = BOXES.get(vertices);
+    if (!box) {
+      box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < vertices.length; i += 6) for (let k = 0; k < 3; k++) {
+        const v = vertices[i + k];
+        if (v < box[k]) box[k] = v;
+        if (v > box[k + 3]) box[k + 3] = v;
+      }
+      BOXES.set(vertices, box);
+    }
+    let least = Infinity, far = false;
+    for (let c = 0; c < 8; c++) {
+      const x = box[c & 1 ? 3 : 0], y = box[c & 2 ? 4 : 1], z = box[c & 4 ? 5 : 2], d = x * m[8] + y * m[9] + z * m[10] + m[11];
+      if (d < least) least = d;
+      if (d > SPLIT) far = true;
+    }
+    if (far && least < this.nearest) this.nearest = least > SPLIT ? least : SPLIT;
+  }
   draw(vertices, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) {
     const cy = Math.cos(yaw),
       sy = Math.sin(yaw),
@@ -635,6 +656,14 @@ export class Projector {
     // For a flat, untextured mesh the input already holds the three colours.
     // The perspective divide goes directly to the output when no edge needs clipping.
     const flat = !halvings && !(skin && this.textures) && !this.decay && (this.card || !this.lens) && vertices instanceof Float32Array;
+    // 🧱 A shape that stays as it is, where the flat path would draw it, is the card's to draw (resident.mjs): only where it stands goes over.
+    if (this.resident && flat && !skin && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
+        this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
+        this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this)) {
+      this.nearestOf(vertices, m);
+      this.lift = 0;
+      return;
+    }
     const stretch = this.card ? this.stretch || 1 : 1;
     const scaleX = this.sx * stretch, scaleY = this.sy * stretch;
     const shiftX = this.shiftX || 0, shiftY = this.shiftY || 0;

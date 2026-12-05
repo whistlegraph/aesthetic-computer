@@ -19,6 +19,7 @@ import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
+import { Resident, RESIDENT_VERTEX } from './resident.mjs';
 import { cloudShader } from './smoke.mjs';
 const MASK = 'rgba8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
 // 🖼️ Textures: one array of square layers, each holding one picture (a
@@ -740,6 +741,17 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
       this.replayPipeline = () => format === 'rgba8unorm' ? lensPipe : device.createRenderPipeline(lensPipeline('rgba8unorm'));
       this.allocateCamera();
+      // 🧱 The resident shapes (resident.mjs): the world's own fragments, fed by corners the card works out. Built after the rest, and left out if it will not build: the page draws everything then, as before.
+      if (globalThis.location && new URLSearchParams(location.search).get('resident') === '0') return;
+      const residentModule = device.createShaderModule({ code: world + RESIDENT_VERTEX });
+      device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: residentModule, entryPoint: 'residentVertex' },
+        fragment: { module: residentModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] }, primitive, depthStencil: depth })
+        .then((pipe) => {
+          this.residentPipe = pipe;
+          this.resident = new Resident(device, this.scene);
+          this.resident.useLayouts(pipe.getBindGroupLayout(1), pipe.getBindGroupLayout(2));
+          this.bindWorldLayers();
+        }, (error) => console.warn('🧱 resident shapes off:', error?.message || error));
     });
   }
   allocateCamera() {
@@ -774,6 +786,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
       layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
       layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
+      layer.resident = this.residentPipe && !this.isReplayTarget ? device.createBindGroup({ layout: this.residentPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
     }
   }
   secondCamera(canvas) {
@@ -879,6 +892,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
     device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
+    const residents = !worldOnly && !!this.resident?.flush();
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     for (const layer of fovea ? this.layers : [this.layers[0]]) {
@@ -886,6 +900,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         colorAttachments: [{ view: layer.view, clearValue: clear, loadOp: 'clear', storeOp: 'store' }, { view: layer.maskView, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store' }],
         depthStencilAttachment: { view: layer.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
       });
+      // 🧱 (The resident shapes first, the page's after: what is drawn over them, the see-through and the smoke, is still laid over what is there.)
+      if (residents && layer.resident) { pass.setPipeline(this.residentPipe); pass.setBindGroup(0, layer.resident); this.resident.encode(pass); }
       if (worldCount) { pass.setPipeline(this.worldPipe); pass.setBindGroup(0, layer.world); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.draw(worldCount * 3); }
       if (cast && this.solidPipe && this.markPipe) {
         pass.setPipeline(this.solidPipe); pass.setBindGroup(0, layer.solid); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(cast.count * 3, 1, shadowFirst * 3);

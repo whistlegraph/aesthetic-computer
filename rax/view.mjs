@@ -14,7 +14,7 @@ import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, trampolineGeometry } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, trampolineShadow, bounceCue, bounceChart } from './trampoline-props.mjs';
+import { drawTrampoline, towerTrampolineMat, trampolineShadow } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -72,7 +72,7 @@ import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, sta
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
-import { trickHints, trickResult, backflipPose, firstPersonFlip, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
+import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
@@ -4215,17 +4215,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const freeLook = !xr && !scheme?.camera && orbit <= 0;
     // 🤸 In first person a flip turns the view with the body (2026-12-03, @jeffrey: "rotate camera in first person"): a backflip up and over backwards, a sideflip rolling the way it leaps.
-    const flipping = firstPersonFlip(!third && !xr && orbit <= 0 && me?.alive ? me : null);
-    sideBank = flipping.bank;
-    let camAim = aim, camRoll = roll + sideBank + slideBank;
-    if (flipping.pitch || flipping.yaw) {
-      const dx = aim.x - eye.x, dy = aim.y - eye.y, dz = aim.z - eye.z, reach = Math.hypot(dx, dy, dz) || 1;
-      let h = Math.atan2(dx, dz) + (flipping.yaw || 0), a = Math.atan2(dy, Math.hypot(dx, dz)) - flipping.pitch;
-      a = Math.atan2(Math.sin(a), Math.cos(a)); // (-π … π)
-      if (Math.abs(a) > Math.PI / 2) { h += Math.PI; a = Math.sign(a) * Math.PI - a; camRoll += Math.PI; } // (past straight up: looking back, upside down)
-      camAim = { x: eye.x + Math.sin(h) * Math.cos(a) * reach, y: eye.y + Math.sin(a) * reach, z: eye.z + Math.cos(h) * Math.cos(a) * reach };
+    const flyer = !third && !xr && orbit <= 0 && me?.alive ? me : null;
+    const flipping = firstPersonFlip(flyer); // (its spread still widens the sight's gap)
+    projector.camera(eye, aim, aspect, roll + slideBank, freeLook ? LOOK_FOV + 11 * droneBoost : undefined);
+    // 🤸 In a flip the eye turns with the body, about the hip, by the body's own turn (trick-hud.mjs flipEye):
+    // the picture is then what the head sees, however it was looking when it left the ground.
+    sideBank = 0;
+    const flipped = flyer && flipEye(flyer, eye, flyer.y - CFG.eyeHeight + 0.9, projector);
+    if (flipped) {
+      eye = flipped.eye;
+      projector.eye = eye;
+      projector.forward = flipped.forward; projector.right = flipped.right; projector.up = flipped.up;
+      // (How far the picture is turned about its middle, for the sight that keeps to the world: unbankSight.)
+      const [x, y, z] = flipped.forward, h = Math.hypot(x, z);
+      if (h > 1e-3) {
+        const r0 = [-z / h, 0, x / h], u0 = [(-x * y) / h, h, (-z * y) / h], U = flipped.up;
+        sideBank = Math.atan2(-(U[0] * r0[0] + U[2] * r0[2]), U[0] * u0[0] + U[1] * u0[1] + U[2] * u0[2]) - roll - slideBank;
+      }
     }
-    projector.camera(eye, camAim, aspect, camRoll, freeLook ? LOOK_FOV + 11 * droneBoost : undefined);
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
     if (me && ((through && !camera) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
       const r = projector.right, feet = me.y - eyeHeightOf(me);
@@ -4406,6 +4413,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The land lies at the plaza's height (far below, seen from a floor of the tower).
     projector.ground = ground;
     projector.frame();
+    // 🧱 What stays as it is goes to the card once and stays there (resident.mjs): the main view only, not in a headset, and not with ?resident=0.
+    projector.resident = (!xr && globalThis.raxResident !== false && host.resident) || null; // (raxResident = false in the console: all in the page again, for a side by side)
+    host.resident?.begin();
     hungNow = hung.map((b, i) => {
       if (!projector.planet) return { ...b, sx: 0, sy: 0, sz: 0, hold: b.r + 3.2 };
       const at = bend(b.x - eye.x, b.y - ground, b.z - eye.z, projector.planet, eye.y - ground), w = hungNear[i];
@@ -4433,12 +4443,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Keep sky layers at successive far-depth values. At this distance the
       // flat dome cuts through the lights and depth precision can erase the glow.
       const layers = roomSky = skyDome(skyStep);
+      const keeping = projector.resident;
+      projector.resident = null; // (the sky's depths are written over after it is drawn: it stays in the page)
       for (let i = 0; i < layers.length; i++) {
         const first = host.scene.triangleCount;
         draw(layers[i], eye.x, eye.y, eye.z, 0, 0, SKY_SCALE);
         const depth = xr ? -(i + 1) : 1 - (i + 1) / 0x400000;
         for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = depth;
       }
+      projector.resident = keeping;
       projector.bends = true;
     }
     if (cloudStage && today && orbit < 1 && !xr?.mixed) {
@@ -7514,18 +7527,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }), W, H);
       }
     }
-    if ((practice || towerMat) && !bare && !xr && seat >= 0 && !prompt?.open && !chat?.open && !deckIn && !replaying) {
-      const cue = bounceCue(me, input, matPhase, trampolineGeometry(stageScheme));
-      if (cue) {
-        const u = hud.unit, w = Math.max(84, smallWidth(cue.title) + smallWidth(cue.state) + 7) * u;
-        const desired = {x:Math.round((W-w)/2), y:Math.round(H*.71), w, h:21*u};
-        const slot = placeMarker(W, H, desired, hudPack.taken, 2*u);
-        if (slot) {
-          hudPack.claim('trampoline-timing', slot);
-          projector.overlay(bounceChart(cue, slot, W, H, u), W, H);
-        }
-      }
-    }
+    // 🤸 (The trampoline's "hold A" timing bar is gone: the bounce lifts by where you land, nothing held, so there is nothing to time.)
     cornerRect = null;
     let cornerRows = 0;
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
@@ -9505,6 +9507,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       smokeShown.length = 0;
     }
     // 🌧️ Rain and snow, half-clear, over all the world and its smoke.
+    projector.resident = null; // 🧱 (from here on what is drawn must come after the world: the veiled, the bubble's skin, the shadows' solids)
     for (const m of veiled) draw(m, 0, 0, 0);
     veiled.length = 0;
     // 🫧 The bubble's skin, from inside the planet: after all the world, so what lies beyond shows through it (lens-host.mjs).
@@ -9668,7 +9671,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const p = poseObject(o, worldTime);
           return { id: o.id, x: p.x, z: p.z, boxes: p.geometry.boxes };
         }),
-      triangles: host.scene.triangleCount,
+      triangles: host.scene.triangleCount, residentFaces: host.resident?.faces || 0, residentShapes: host.resident?.count || 0,
       drawCalls: 1,
       qualityLevel, worldScale,
       cpuMs: (section(-1), performance.now() - start),

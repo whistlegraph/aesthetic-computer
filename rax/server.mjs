@@ -148,6 +148,7 @@ const assets = new Map([
     'diagnostics-client',
     'stalls',
     'profiler',
+    'resident',
     'radio-field',
     'smoke', // 🌫️ a puff as hot air in the wind, and how much shows through it
     'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
