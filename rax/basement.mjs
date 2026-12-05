@@ -55,15 +55,18 @@ export const windowFrame = [
 ];
 export const cellarFixtures = [deck, ...seaStairs, ...treads, ...cellarWalls, ...ceiling, ...scaffold, ...windowFrame, POOL];
 
+const abovePool = p => p.y > POOL.level + 1.75 || (p.onGround && p.y > POOL.level + 0.5);
+export const canUseBoat = p => !!p && !abovePool(p) &&
+  (p.boat || berths.some(b => Math.hypot(p.x - b.x, p.z - b.z) < 0.86));
+
 export function floatInPool(previous, next, cmd, dt) {
   const pressed = !!(cmd.buttons & 1);
-  if (next.y > POOL.level + 1.75 || next.onGround && next.y > POOL.level + 0.5) {
+  if (abovePool(next)) {
     next.boat = false; next.swimming = false; next.poolJump = pressed;
     return;
   }
-  const launch = berths.some(b => Math.hypot(next.x-b.x,next.z-b.z) < 0.86);
   let boat = !!previous.boat;
-  if (pressed && !previous.poolJump && (boat || launch)) boat = !boat;
+  if ((cmd.bike || (pressed && !previous.poolJump)) && (boat || canUseBoat(next))) boat = !boat;
   next.boat = boat;
   next.swimming = !boat;
   next.poolJump = pressed;

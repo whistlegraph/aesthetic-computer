@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Projector, LOOK_FOV, LOOK_LENS } from '../project.mjs';
+import { Projector, LOOK_FOV, LOOK_LENS, screen } from '../project.mjs';
 import { NEAR } from '../planet.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 
@@ -145,4 +145,26 @@ test('85-degree free look keeps central angular scale on rotation and extends th
       assert.ok(Math.abs(t * p.squeeze(t, 0) - r) < 1e-8);
     }
   }
+});
+
+
+test('a fragment portal carries a separate flag from screens and never clips a whole GPU triangle', () => {
+  const {scene,p}=setup();
+  p.card=true;
+  p.marks=true;
+  p.screenBounds=[1,1,-1,-1];
+  p.look([{x:0,y:0,z:4}]);
+  const wall=triangle([-1,-1,2],[1,-1,2],[0,1,2]);
+  p.draw(wall);
+  assert.equal(scene.triangleCount,1);
+  assert.equal(scene.vertices[4],8);
+  assert.deepEqual(p.screenBounds,[1,1,-1,-1]);
+  assert.ok(p.portalUniforms()[3]>1/4,'the cut stops in front of the subject');
+  p.draw(screen(wall.slice()));
+  assert.equal(scene.vertices[22],12);
+  assert.ok(p.screenBounds[0]<0 && p.screenBounds[2]>0);
+  p.look();
+  assert.equal(p.portalUniforms(),null);
+  p.draw(wall);
+  assert.equal(scene.vertices[40],0);
 });

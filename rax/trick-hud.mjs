@@ -5,6 +5,7 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (!p?.alive || p.sitting) return [];
   const pad = input === 'pad', keys = input === 'keys';
   if (p.monowheel) {
+    if (p.monowheel.pipe) return [pad ? 'pipe locked · [B] exit' : keys ? 'pipe locked · {shift} exit' : 'pipe locked'];
     const speed = Math.abs(p.monowheel.speed || 0);
     if (p.monowheel.turbo) return ['turbo'];
     if (speed > 6) return ['hold speed for turbo'];
@@ -22,7 +23,9 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (!pad && !keys) return [];
   const jump = pad ? '[A]' : '{space}', crouch = pad ? '[B]' : '{shift}';
   if (p.footTrick === 'wall run') return [jump + ' kick off wall'];
-  if (p.footTrick === 'backflip' || p.footTrick === 'frontflip' || p.footTrick === 'sideflip' || p.footTrick === 'triple jump') return [];
+  if (['backflip','frontflip','sideflip'].includes(p.footTrick))
+    return !p.onGround && (p.vy > 9 || p.flipSeries) ? [pad ? 'hold [B] to keep flipping' : 'hold {c} to keep flipping'] : [];
+  if (p.footTrick === 'triple jump') return [];
   if (wall && !p.onGround && p.vy > 1 && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.wallSpeed &&
       p.footTrick !== 'double jump')
     return [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'];

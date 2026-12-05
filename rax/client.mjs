@@ -1,7 +1,9 @@
-import { isMonowheel } from './monowheel.mjs';
+import { Trampoline, sampleTrampoline } from './trampoline.mjs';
+import { boardType, isRideBoard } from './monowheel.mjs';
+import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
 import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
-import { BASEMENT, DEPTH, cellarFixtures } from './basement.mjs';
+import { BASEMENT, DEPTH, cellarFixtures, canUseBoat } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
@@ -160,7 +162,7 @@ function hoverSight(on) {
   sightHover = on; // (the mouse's own pointer stays over it, hovered or dragged: 2026-12-03, @jeffrey: "the drag on cursor shouldnt hide svg cursor")
 }
 function freeSight() {
-  if (!freeCursor || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
+  if (!freeCursor || heldKind() !== 'shoot' || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
       deckOut() || dock || replay || fixedCamera() || !snapshot || !canvas.clientWidth) return null;
   return { x: sightX * canvas.clientWidth, y: sightY * canvas.clientHeight };
 }
@@ -836,7 +838,7 @@ if (!ONE_ROOM && !roamed && lastPlace && room !== lastPlace)
 let ws,
   seat = -1,
   player,
-  snapshot,
+  snapshot, predictedTrampoline,
   prediction = null,
   resetPrediction = false,
   history = [],
@@ -951,6 +953,15 @@ let hop = null;
 let selfMember = null;
 const mayBoardBike = (row) => !row[0].startsWith('bike-@') || row[0].slice(6) === selfMember?.handle?.toLowerCase();
 const nearbyBike = (p, bikes = snapshot?.bikes) => boardable(bikes, p, mayBoardBike);
+function vehicleAction() {
+  if (seat < 0 || !player?.alive || player.balloon) return null;
+  if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
+  if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
+  const bike = nearbyBike(player);
+  if (!bike || !canBike()) return null;
+  const type = boardType(bike);
+  return type ? 'ride ' + type : 'board bike';
+}
 // 🪞 A drone signed in as someone who walks here on another screen follows that body and looks where it looks, from just behind it. Its own stick, keys or look take it back; let go for a few seconds, it follows again.
 const FOLLOW_AFTER_MS = 6000;
 let following = false, followSaid = null, followLook = null, flownAt = -Infinity, followFlight = null, eyeCarried = false;
@@ -1596,6 +1607,11 @@ function updateAimTargets(now, simNow, shownHeads, balloons) {
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
+  for (const row of snapshot?.bikes || []) {
+    if (row[5] >= 0) continue;
+    const board = boardObject(row, boardType(row), CFG.eyeHeight);
+    if (board) add(board.id, board.name, board, board.box);
+  }
   for (const b of balloons || []) {
     const { horizontal, vertical } = balloonRadii(b);
     const box = actorBox(b, horizontal);
@@ -2177,7 +2193,7 @@ if (query.has('debug'))
     builds: builds.rows(),
     room, park, home, tower, ride, stageScheme: snapshot?.stageScheme,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk } : null,
-    third,
+    third, droneView, boomLength, sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
     locked: locked(),
@@ -2265,7 +2281,7 @@ const agentSurface = createAgentSurface({
       objects: objects.filter((o) => Number.isFinite(o.x)).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
         return { id: o.id, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
-      }),
+      }).concat((snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
         ...panels.list.filter((p) => !p.hidden && p.label).map((p) => ({ id: `panel:${p.id}`, x: p.x, z: p.z, name: `${p.label}, a piece to step into` })),
@@ -3456,7 +3472,7 @@ function tapOrder(x, y, now, pickupOnly = false) {
   tapShot = null;
   const throwable = heldKind() === 'throw';
   const actor = !pickupOnly && aimedActor(from, ray, 60, 0.992)?.target;
-  if (actor) {
+  if (actor && (!actor.vehicle || seat < 0)) {
     if (lockOn?.id !== actor.id) selectTarget(actor.id);
     if (seat >= 0 && player && (heldKind() === 'shoot' || throwable)) {
       tapShot = { id: actor.id, until: now + 2300 };
@@ -3478,7 +3494,7 @@ function tapOrder(x, y, now, pickupOnly = false) {
     }
   }
   // 🛵 A free bike tapped: walked to, and got in to.
-  for (const b of snapshot?.bikes || []) if (!pickupOnly && b[5] < 0 && mayBoardBike(b) && !player.bike && near({ x: b[1], y: b[2] - (isMonowheel(b) ? 1.42 : .9), z: b[3] }) > 0.99) {
+  for (const b of snapshot?.bikes || []) if (!pickupOnly && b[5] < 0 && mayBoardBike(b) && !player.bike && near({ x: b[1], y: b[2] - (isRideBoard(b) ? 1.42 : .9), z: b[3] }) > 0.99) {
     tapWalk = { x: b[1], z: b[3], y: b[2] - eyeHeight(), grab: true, board: b[0], until: now + 15000, last: { x: player.x, z: player.z }, stuckAt: now };
     inputAt = now; return;
   }
@@ -4415,7 +4431,39 @@ let boomLength = 4;
 // 🎮 L3 held, the right stick moves the third-person camera in and out (up is closer);
 // L3 clicked alone steps it out through these distances and round again.
 const BOOM_STEPS = [2, 4, 7, 11];
-let boomSticked = false; // the stick moved the boom during this press of L3
+let boomSticked = false; // a camera drag consumes the click on release
+let stickEyeUntil = 0, stickOwnsAim = false;
+function bodyCameraControls() {
+  return seat >= 0 && player?.alive && sheetOpen && !down && !away && !resting && !document.hidden &&
+    !typing() && !radial.open && !chalkMode && !wristControls() && !dock && !replay && !fixedCamera() && !inHeadset;
+}
+function eyeClick(at) {
+  wheelZoom = wheelPast = 0;
+  wheelClickAt = at;
+  sfx.ringMove(0);
+}
+function stickCameraZoom(axis, dt, at, gun) {
+  if (at < stickEyeUntil) return;
+  if (third) {
+    const next = clamp(boomLength * Math.exp(axis * 2.6 * dt), BOOM_NEAR, BOOM_MAX);
+    if (next !== boomLength) { boomLength = next; keepBoom(); }
+    if (axis < 0 && next <= BOOM_NEAR + .001) {
+      chooseThird(false);
+      boomLength = BOOM_MIN;
+      eyeClick(at);
+      stickEyeUntil = at + 140;
+    }
+  } else if (axis > 0 && wheelZoom === 0) {
+    chooseThird(true);
+    boomLength = BOOM_NEAR;
+    keepBoom();
+  } else if (gun || (axis > 0 && wheelZoom > 0)) {
+    const was = wheelZoom;
+    wheelZoom = clamp(was - axis * 1.55 * dt, 0, 1);
+    stickOwnsAim = wheelZoom > 0;
+    if (was > 0 && wheelZoom === 0) { eyeClick(at); stickEyeUntil = at + 140; }
+  }
+}
 // 🎠 …and left and right swing the camera round the body, which keeps facing where it faced: a free look. Let go of L3 and the camera comes back behind.
 let boomOrbit = 0; // degrees round the body from straight behind
 const keepBoom = () => {
@@ -4426,6 +4474,7 @@ const keepBoom = () => {
 // (A pinch that crosses between the eye and behind is caught there until its fingers lift, as a scroll is: the rest of it does not go on to close the lens or pull the camera out.)
 let pinchCaught = false;
 function pinchBoom(amount) {
+  stickOwnsAim = false;
   if (seat < 0 || dock || fixedCamera() || pinchCaught) return;
   if (!third) {
     if (amount < 0) {
@@ -4439,7 +4488,7 @@ function pinchBoom(amount) {
   keepBoom();
 }
 // 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (P, or Y held on a pad) and take the body again (P, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
-let droneWanted = false, cameraHeldAt = 0;
+let droneWanted = false, cameraHeldAt = null;
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
 // 🪑 In a headset: the room on a table (immersive.mjs tableEye), or null for life size. B or Y on a controller, or a poke at the wrist slate, changes it.
 let xrTable = null, slateArmed = true;
@@ -5184,6 +5233,7 @@ addEventListener('wheel', (e) => {
   if (!sheetOpen) return;
   e.preventDefault(); // The page never scrolls or zooms under the world.
   if (typing()) return;
+  stickOwnsAim = false;
   if (watchingDeath() && !e.ctrlKey) { reel.scroll(e.deltaX, e.deltaY); return; }
   const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   // (One push of the fingers is one gesture: its events come less than 150 ms apart, a trackpad's coasting among them.)
@@ -5201,10 +5251,8 @@ addEventListener('wheel', (e) => {
   if (wheelLatched && push < 0) { wheelLatched = false; wheelPast = 0; }
   if (wheelLatched) return;
   const clickIntoFirst = () => {
-    wheelZoom = wheelPast = 0;
+    eyeClick(at);
     wheelLatched = flick;
-    wheelClickAt = at;
-    sfx.ringMove(0);
   };
   const drone = seat < 0;
   if (drone && (held || inHeadset || film)) return;
@@ -5301,7 +5349,8 @@ function applyPrediction() {
       crouchToggled = false; sitPressAt = null; sitQueued = false;
     }
   }
-  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes));
+  predictedTrampoline = data.trampoline ? new Trampoline(data.trampoline) : null;
+  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
   if (player && !changedLife) {
@@ -5489,13 +5538,15 @@ function step(now, xr) {
   }
   sampleAudience(pads, xr);
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
-  controller.latchable = seat >= 0 && !third && !dock && !player?.bike && !flat() && !typing();
+  controller.latchable = bodyCameraControls() && !third && !player?.bike && !player?.monowheel && !flat() && !boomSticked;
   gamepad = controller.sample(down || xr || !sheetOpen ? [] : pads, padFocused);
+  if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!(focusObject?.panel || focusObject?.screen), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike,
-    nearBike: seat >= 0 && player && !!nearbyBike(player), canTake: !!selfMember?.canTakeBody,
+    cameraStick: gamepad.zoomHeld && bodyCameraControls(), fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
+    vehicle: vehicleAction(), signedIn: !!selfMember?.handle, canTake: !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
   const heldPadControls = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D^', 'Dv', 'D<', 'D>']
     .filter((_, i) => i === 6 ? gamepad.lt > 0.06 : i === 7 ? gamepad.rt > 0.06 : controller.previous[i]);
@@ -5583,6 +5634,29 @@ function step(now, xr) {
   if (gamepad.dright && !dock && !lockOn && !prompt.open && !radial.open) { toggleWristPage('history'); }
   // 🛵 Left on the d-pad: on or off the cabin bike (as B is on the keys). A held lifts it, B held lets it sink.
   if (gamepad.dleft && seat >= 0 && !dock && !lockOn && !prompt.open && !radial.open) bikeQueued = true;
+  // A short Y gesture is resolved on release. A held gesture is consumed even
+  // if a frame spans the threshold, the seat changes, or the pad disconnects.
+  if (gamepad.camera && !typing() && !radial.open) cameraHeldAt = now;
+  if (cameraHeldAt !== null) {
+    if (typing() || radial.open || !(gamepad.cameraHeld || gamepad.cameraRelease)) cameraHeldAt = null;
+    else {
+      const canSwitch = seat >= 0 ? !!selfMember?.handle : !!selfMember?.canTakeBody;
+      const held = now - cameraHeldAt >= HOLD_MS.drone;
+      if (canSwitch && (gamepad.cameraHeld || held)) {
+        holdBusy = true;
+        holdOn(seat >= 0 ? 'drone' : 'body', cameraHeldAt, HOLD_MS.drone, now);
+      }
+      if (held) {
+        cameraHeldAt = null;
+        if (canSwitch) { if (seat >= 0) takeDrone(); else takeBody(); }
+      } else if (gamepad.cameraRelease) {
+        cameraHeldAt = null;
+        if (seat < 0) droneView = !droneView;
+        else if (vehicleAction()) bikeQueued = true;
+        else chooseThird(!third);
+      }
+    }
+  }
   // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
   if (gamepad.density && !prompt.open && !radial.open) {
     const step = gamepad.density;
@@ -5764,7 +5838,10 @@ function step(now, xr) {
     if (building || asking) { closeBuild(); document.exitPointerLock(); }
     else if (!chalkMode && !typing() && !dock && !flat() && !wristInput && seat >= 0 && player?.alive && !player.bike) {
       sitPressAt = now;
-      if (!crouchToggled) { crouchToggled = true; sitWasCrouched = false; }
+      if (player.trampoline) {
+        crouchToggled = sitWasCrouched = false;
+      } else if (!player.onGround) sitWasCrouched = false;
+      else if (!crouchToggled) { crouchToggled = true; sitWasCrouched = false; }
       else sitWasCrouched = true;
     }
   }
@@ -5867,20 +5944,20 @@ function step(now, xr) {
     paintSquare();
     gamepad.prompt = false;
   }
+  const cameraStick = gamepad.zoomHeld && bodyCameraControls() && !screenHasControls;
   if (!prompt.open) {
     const dragScale = touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25;
     yaw = (yaw - pad.dx * dragScale + 360) % 360;
     pitch = clamp(pitch - pad.dy * dragScale, -85, 85);
-    const booming = seat >= 0 && third && !dock && gamepad.zoomHeld;
-    if (booming && gamepad.lookY) {
-      boomLength = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boomLength * Math.exp(gamepad.lookY * 1.6 * Math.min(0.1, elapsed))));
+    if (stickOwnsAim && !gunHeld) { wheelZoom = 0; stickOwnsAim = false; }
+    if (cameraStick && gamepad.lookY) {
+      stickCameraZoom(gamepad.lookY, Math.min(.1, elapsed), now, gunHeld);
       boomSticked = true;
-      keepBoom();
     }
-    if (booming && gamepad.lookX) {
+    if (cameraStick && third && gamepad.lookX) {
       boomOrbit = ((boomOrbit - gamepad.lookX * 160 * Math.min(0.1, elapsed) + 540) % 360) - 180;
       boomSticked = true;
-    } else if (!booming && boomOrbit) {
+    } else if ((!cameraStick || !third) && boomOrbit) {
       boomOrbit *= Math.exp(-Math.min(0.1, elapsed) * 7);
       if (Math.abs(boomOrbit) < 0.2) boomOrbit = 0;
     }
@@ -5889,7 +5966,7 @@ function step(now, xr) {
       wristCursor = { x: clamp(wristCursor.x + gamepad.lookX * 1.6 * dt, -1, 1), y: clamp(wristCursor.y - gamepad.lookY * 1.6 * dt, -1, 1) };
       if (reelPointer === 'pad' && (gamepad.lookX || gamepad.lookY)) reel.pointer('draw', wristCursor);
     }
-    else if (!dock && !lockOn && !booming) {
+    else if (!dock && !lockOn && !cameraStick) {
       const dt = Math.min(0.1, elapsed) / focusZoom;
       // 🎯 Turning far: with the stick held hard across (past TURN_RIM) the turn grows over a quarter of a second to twice, and falls back the moment the stick comes in. Inside the rim nothing is added or smoothed: the stick's place is the turn's speed, at once. Up and down are slower than across, and never boosted.
       turnHeld = (gamepad.lookRim || 0) > TURN_RIM ? Math.min(TURN_RAMP, turnHeld + Math.min(0.1, elapsed)) : 0;
@@ -5908,30 +5985,22 @@ function step(now, xr) {
       jumpQueued = true;
       sfx.jump();
     }
-    if (seat >= 0 && gamepad.camera) chooseThird(!third);
-    // 🚁 Y held for most of a second: step back to a drone.
-    if (!gamepad.cameraHeld) { cameraHeldAt = 0; if (!holdBusy) holdStep = -1; }
-    else if (!cameraHeldAt) cameraHeldAt = performance.now();
-    else if (seat >= 0 && cameraHeldAt !== Infinity && holdOn('drone', cameraHeldAt, HOLD_MS.drone)) { cameraHeldAt = Infinity; holdMeter = null; takeDrone(); }
-    // 🧍 …and as a drone, Y held as long takes its body back: Y is the same key either way, tapped to change the camera, held to change what you are (2026-11-30, @jeffrey: "y should probably align to what y aligns to in normal non-drone mode").
-    else if (seat < 0 && selfMember?.canTakeBody && cameraHeldAt !== Infinity && holdOn('body', cameraHeldAt, HOLD_MS.drone)) { cameraHeldAt = Infinity; holdMeter = null; takeBody(); }
     if (gamepad.zoomRelease) {
-      if (seat >= 0 && third && !dock && !boomSticked) {
+      if (bodyCameraControls() && !screenHasControls && third && !boomSticked) {
         boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0];
         keepBoom();
       }
       boomSticked = false;
     }
-    if (seat < 0 && gamepad.camera) droneView = !droneView;
   }
-  moveTargetCursor(elapsed);
+  if (!cameraStick) moveTargetCursor(elapsed);
   if (screenPress) pointScreen('draw');
   const yawBefore = yaw, pitchBefore = pitch;
   const tick = playback.sample(simNow);
   const renderedBalloons = practiceHere() ? sampleBalloons(history, tick) : null;
   const renderedHeads = creatures.sample(simNow);
   updateAimTargets(now, simNow, renderedHeads, renderedBalloons);
-  const shotActors = gunHeld ? [...aimTargets.values()] : [];
+  const shotActors = gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle) : [];
   tendPagePointer();
   sightGlide = null;
   if (lockGlide) {
@@ -6209,7 +6278,7 @@ function step(now, xr) {
     if (!gamepad.backHeld) {
       if (sitWasCrouched && sitPressAt !== Infinity) crouchToggled = false;
       sitPressAt = null;
-    } else if (now - sitPressAt >= 550 && player?.onGround && !walkFwd && !walkRight) {
+    } else if (now - sitPressAt >= 550 && player?.onGround && !player.trampoline && !walkFwd && !walkRight) {
       sitQueued = true;
       sitPressAt = Infinity;
     }
@@ -6217,7 +6286,8 @@ function step(now, xr) {
   if (player?.sitting && (walkFwd || walkRight || jumpQueued || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
     crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
-  const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (crouchToggled || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
+  const padCrouch = player?.onGround && !player.trampoline ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
+  const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (padCrouch || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
   const keyFwd = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
   const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
   const walking = !player?.bike && !dock && (keys.has('AltLeft') || keys.has('AltRight'));
@@ -6269,7 +6339,7 @@ function step(now, xr) {
         else chalkLocal = [];
         return at;
       })(),
-      bike: bikeQueued && (!!player?.bike || !!nearbyBike(player)), // 🛵 (on foot: only beside a free bike, as the room judges it)
+      bike: bikeQueued && !!vehicleAction(), // 🛵 (on foot: only beside a free bike, as the room judges it)
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
     };
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
@@ -6307,7 +6377,8 @@ function step(now, xr) {
       const before = player;
       const worldTick = snapshot.tick + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
-      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined));
+      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline));
+      predictedTrampoline?.step(snapshot.players, 1/HZ, player);
       if (player.monowheel) {
         if (!before.monowheel) { third = true; yaw = player.yaw; pitch = -8; }
         else yaw = (yaw + ((player.yaw - before.yaw + 540) % 360 - 180) + 360) % 360;
@@ -6860,6 +6931,7 @@ function step(now, xr) {
     items: (then || snapshot)?.items,
     stageScheme: (then || snapshot)?.stageScheme,
     balloons: then ? then.balloons : renderedBalloons,
+    trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
     nadeEffects: (then || snapshot)?.nadeEffects,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
     bullets: then ? (then.bullets || []).map((b) => { const t = (shown - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
@@ -7017,6 +7089,7 @@ function step(now, xr) {
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   });
+  if (!holdBusy) holdStep = -1;
   if (sample) {
     const eye = view.aimOrigin(), ray = view.aimForward();
     filmFrame.visual = { ...sample, tick: filmFrame.tick, targets: view.replayTargets(),

@@ -229,7 +229,7 @@ test('a page keeps only its home identity: building from the satellite is done a
   await wait(() => msgs.some(m => m.type === 'presence' && m.self?.name === droneName), 'same public drone name on both hosts');
   await wait(() => msgs.some(m => m.type === 'presence' && m.self?.surface === 'ff1' && m.self.handle === 'walker'), 'FF1 with a verified handle');
   const list = await (await fetch(`http://127.0.0.1:${sat.server.address().port}/people`)).json();
-  assert.deepEqual(list.ff1Sessions, [{ drone: droneName, handle: 'walker', room: 'e1n0' }]);
+  assert.deepEqual(list.ff1Sessions, [{ drone: droneName, handle: 'walker', room: 'e1n0', where: null, country: null, sameNetworkAs: [] }]);
   ws.send(JSON.stringify({ type: 'take-drone' }));
   await wait(() => msgs.some(m => m.type === 'presence' && m.self?.drone), 'FF1 is in drone mode');
   ws.send(JSON.stringify({ type: 'crash', x: 0, y: 0, z: 0, drone: 'another-drone-1' }));

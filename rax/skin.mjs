@@ -5,6 +5,7 @@
 // them), so the model itself stays eighteen numbers a triangle.
 const SKINS = new WeakMap();
 export const SKIN_FLOATS = 7;
+export const SMOOTH_SURFACE = -2; // Untextured, smoothly lit geometry has no facet bevel.
 export const skinOf = (made) => SKINS.get(made) || null;
 export const setSkin = (made, skin) => SKINS.set(made, skin);
 

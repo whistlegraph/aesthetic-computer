@@ -23,6 +23,29 @@ window.sampleMirror = async color => {
   view.stage([{model:sampleModel(color), x:3,y:4,z:2+6*Math.tan(Math.PI/10)}]);
   for(let i=0;i<5;i++){view.render({roomKey:STAGE,half:STAGE_HALF,seat:-1,camera,roof:true,bare:true,shadows:false,sunAt:.34});await new Promise(requestAnimationFrame);}
 };
+window.rapidMirror = () => {
+  const camera = {x:3,y:2,z:2,yaw:0,pitch:-72};
+  const patch = document.createElement('canvas');
+  patch.width = patch.height = 20;
+  const ctx = patch.getContext('2d',{willReadFrequently:true});
+  let clock = performance.now() + 40;
+  const ownClock = Object.getOwnPropertyDescriptor(performance,'now');
+  Object.defineProperty(performance,'now',{configurable:true,value:()=>clock});
+  try {
+    return [0xff2222,0x2233ff,0xff2222,0x2233ff].map(color => {
+      clock += 8;
+      view.stage([{model:sampleModel(color),x:3,y:4,z:2+6*Math.tan(Math.PI/10)}]);
+      view.render({roomKey:STAGE,half:STAGE_HALF,seat:-1,camera,roof:true,bare:true,shadows:false,sunAt:.34});
+      ctx.drawImage(game,game.width/2-10,game.height/2-10,20,20,0,0,20,20);
+      const pixels = ctx.getImageData(0,0,20,20).data;
+      let tint = 0;
+      for(let i=0;i<pixels.length;i+=4) tint += pixels[i]-pixels[i+2];
+      return tint/400;
+    });
+  } finally {
+    if (ownClock) Object.defineProperty(performance,'now',ownClock); else delete performance.now;
+  }
+};
 window.sampleOwnFace = async color => {
   view.stage([]);
   const me={...spawn(0),x:3,z:2,yaw:0,pitch:-78};
@@ -87,6 +110,9 @@ try {
       colors.push((red-blue)/576);
     }
     assert(colors[0]>colors[1]+15,'off-camera model colors appear on marble: '+[webgl,...colors]);
+    const rapid=await page.evaluate(()=>rapidMirror());
+    assert.ok(Math.min(rapid[0],rapid[2]) > Math.max(rapid[1],rapid[3])+15,
+      'alternating reflected actors update on four consecutive 8 ms frames: '+[webgl,...rapid]);
     const cheeks=[];
     for(const color of [0xff4422,0x2244ff]) {
       await page.evaluate(c=>sampleOwnFace(c),color);

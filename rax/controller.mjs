@@ -5,7 +5,7 @@
 //   X held              the other half: the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car), L is LB (the wrist), R is LT (the zoom, and the d-pad looks), and the camera's and the lock's buttons are L3 and R3
 //   X alone             X, on letting go (so a held X is never both)
 // 📜 What each button does is laid down in INPUT.md (The Rax Input Decree), and test/input-decree.test.mjs holds this file to it: BUTTON below is the standard mapping's indexes by name, and a change of binding changes that table, the decree, the legends (view.mjs) and the tests together (2026-11-29).
-// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), X paints (held with a thing in hand: drops it), Y is the camera (held: a drone), LB toggles the wrist, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, Start + Select held toggles debugging, START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. Their individual releases are consumed after the chord.
+// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), X paints (held with a thing in hand: drops it), Y boards or leaves a vehicle in reach, otherwise changes camera (held: a drone), LB toggles the wrist, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, Start + Select held toggles debugging, START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. Their individual releases are consumed after the chord.
 import { BUTTON, ULTIMATE_2 } from '../system/public/aesthetic.computer/lib/gamepad.mjs';
 export { BUTTON, readGamepads } from '../system/public/aesthetic.computer/lib/gamepad.mjs';
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
@@ -120,6 +120,8 @@ export const neutralPad = () => ({
   debugProgress: null,
   fullProgress: null,
   camera: false,
+  cameraHeld: false,
+  cameraRelease: false,
   cancel: false,
   backHeld: false,
   start: false,
@@ -377,12 +379,13 @@ export class Controller {
       result.cameraHeld = !!buttons[3] && !changed && this.focused; // (Y held: step back to a drone, client.mjs)
       // Consume both individual releases after the debug chord.
       const letGo = (i) => !buttons[i] && !!this.previous[i] && !this.both && !changed && this.focused;
+      result.cameraRelease = letGo(3);
       result.start = letGo(9); // (let go: the client makes a tap of it, or a hold: holdTap)
       result.startHeld = !!buttons[9] && !buttons[8] && !this.both && !changed && this.focused;
       result.swap ||= letGo(8) && !this.viewUsed;
       if (this.faceChord) {
         result.hold = result.backHeld = result.paintHeld = result.cameraHeld = false;
-        result.jump = result.select = result.cancel = result.prompt = result.camera = false;
+        result.jump = result.select = result.cancel = result.prompt = result.camera = result.cameraRelease = false;
       }
       if (!buttons[8]) this.viewUsed = false;
 

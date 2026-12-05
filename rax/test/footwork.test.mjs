@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, move, CFG, HZ } from '../world.mjs';
 import { FOOTWORK } from '../footwork.mjs';
-import { command, reconcile } from '../net.mjs';
+import { command, interpolate, reconcile } from '../net.mjs';
 import { Match } from '../match.mjs';
 
 const body = overrides => ({ ...spawn(0), x: 0, z: 0, yaw: 0, ...overrides });
@@ -172,4 +172,31 @@ test('pressing crouch in the air flips once toward the input without a second ju
     assert.equal(pressedAgain.footStartSeq, 21);
     assert.equal(land(pressedAgain, { buttons: 0 }).footAward?.name, name);
   }
+});
+
+test('a high launch sustains three tucked turns with no extra lift, and releases after one', () => {
+  const initial = body({y:2.45, vy:25, onGround:false});
+  for (const [release, mixed, award] of [[false,false,'triple frontflip'],[true,false,'frontflip'],[false,true,'triple flip']]) {
+    let p = initial, turns = 0;
+    for (let seq=1; seq<=180; seq++) {
+      const sideways = mixed && turns >= 1;
+      const input = {fwd:sideways ? 0 : 1, right:Number(sideways), buttons:release && seq>2 ? 0 : 2, seq};
+      const before = p;
+      p = walk(p,input);
+      if (p.footTrick && p.footStartSeq !== before.footStartSeq) turns++;
+      if (p.onGround) break;
+      assert.ok(p.vy <= before.vy, 'rotation never supplies extra lift');
+    }
+    assert.equal(p.onGround,true);
+    assert.equal(turns,release ? 1 : 3);
+    assert.equal(p.footAward.name,award);
+    assert.equal(p.flipSeries,undefined);
+  }
+});
+
+test('spectator interpolation never spins a completed rotation backwards into the next', () => {
+  const player = body({footTrick:'frontflip',footStartSeq:2,footFrames:32});
+  const history=[{tick:50,players:[player]}, {tick:53,players:[{...player,footFrames:2,footStartSeq:51}]}];
+  const pose=interpolate(history,52,0);
+  assert.ok(pose.footFrames<=2 || pose.footFrames>=32);
 });

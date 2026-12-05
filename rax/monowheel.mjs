@@ -2,11 +2,16 @@ import { bowlHeight } from './skate-bowl.mjs';
 // Rax's ground board borrows Oskiewar's tire, twin decks, five spokes and speed-charged turbo.
 // The public model proportions are in xbox/live/objects/monowheel.lisp.
 export const WHEEL_BAYS = [
-  { x: -7, z: 2, yaw: 0 },
-  { x: -8.5, z: 2, yaw: 0 },
+  { id: 'monowheel-1', x: -7, z: 2, yaw: 0 },
+  { id: 'monowheel-2', x: -8.5, z: 2, yaw: 0 },
+  { id: 'skateboard-1', x: -7, z: 4.2, yaw: 0 },
 ];
-export const isMonowheel = (board) =>
-  String(Array.isArray(board) ? board[0] : board?.id).startsWith('monowheel-');
+export const isMonowheel = (board) => boardType(board) === 'monowheel';
+export const boardType = (board) => {
+  const id = typeof board === 'string' ? board : Array.isArray(board) ? board[0] : board?.id;
+  return id?.startsWith('monowheel-') ? 'monowheel' : id?.startsWith('skateboard-') ? 'skateboard' : null;
+};
+export const isRideBoard = (b) => !!boardType(b);
 export const WHEEL_RADIUS = 0.28;
 const CRUISE = 9,
   TURBO = 14;
@@ -24,14 +29,41 @@ export function wheelGrade(x, z, yaw, half) {
   return (surface(x + dx, z + dz) - surface(x - dx, z - dz)) / 0.5;
 }
 
-export function wheelDrive(p, cmd, dt, grade = 0) {
+export function wheelDrive(p, cmd, dt, grade = 0, half = 0) {
   const old = p.monowheel;
+  const rad = Math.PI / 180,
+    r = Math.hypot(p.x, p.z);
+  const heading = p.yaw * rad;
+  const alongBank = r ? (p.x * Math.sin(heading) + p.z * Math.cos(heading)) / r : 0;
+  let pipe = old.pipe,
+    escape = Math.max(0, (old.escape || 0) - dt);
+  if (cmd.duck) {
+    pipe = null;
+    escape = 0.9;
+  }
+  if (!half || r > half + 0.1) pipe = null;
+  if (
+    !pipe &&
+    half &&
+    !escape &&
+    p.onGround &&
+    Math.hypot(p.vx, p.vz) > 2.8 &&
+    r >= half * 0.73 &&
+    r < half * 0.95 &&
+    Math.abs(alongBank) > 0.75 &&
+    Math.abs(cmd.right || 0) < 0.35
+  ) {
+    // Capture a chord across the bowl. A diagonal approach keeps its lateral offset.
+    const yaw = Math.round(p.yaw / 45) * 45;
+    pipe = { yaw, lane: p.x * Math.cos(yaw * rad) - p.z * Math.sin(yaw * rad) };
+  }
   const groundSpeed = Math.hypot(p.vx || 0, p.vz || 0);
   const charge =
     p.onGround && groundSpeed < 3 ? 0 : Math.min(1, (old.charge || 0) + (groundSpeed > 7 ? dt / 0.9 : 0));
   const turbo = charge >= 1,
     throttle = cmd.fwd || 0;
-  const speed = Math.sign(old.speed || 0) * Math.min(Math.abs(old.speed || 0), groundSpeed + 0.6);
+  const speed =
+    Math.sign(old.speed || 0) * Math.min(Math.abs(old.speed || 0), pipe?.air ? Infinity : groundSpeed + 0.6);
   const wanted = throttle * (throttle < 0 ? 5 : turbo ? TURBO : CRUISE);
   const accel = throttle ? 10 : 2.1;
   const downhill = (-9 * grade) / Math.hypot(1, grade);
@@ -42,9 +74,14 @@ export function wheelDrive(p, cmd, dt, grade = 0) {
       )
     : speed;
   const lean = (old.lean || 0) + ((cmd.right || 0) - (old.lean || 0)) * (1 - Math.exp(-10 * dt));
-  const yaw = (p.yaw - lean * Math.sign(nextSpeed || 1) * (p.onGround ? 118 : 40) * dt + 360) % 360;
+  const yaw = pipe
+    ? pipe.yaw
+    : (p.yaw - lean * Math.sign(nextSpeed || 1) * (p.onGround ? 118 : 40) * dt + 360) % 360;
   return {
     state: {
+      type: old.type || 'monowheel',
+      ...(pipe ? { pipe } : {}),
+      ...(escape ? { escape } : {}),
       speed: nextSpeed,
       lean,
       charge,
@@ -54,7 +91,7 @@ export function wheelDrive(p, cmd, dt, grade = 0) {
     },
     cmd: {
       ...cmd,
-      fwd: nextSpeed / TURBO,
+      fwd: pipe?.air ? 0 : nextSpeed / TURBO,
       right: 0,
       yaw,
       pitch: 0,
@@ -66,50 +103,53 @@ export function wheelDrive(p, cmd, dt, grade = 0) {
   };
 }
 
-export const wheelMotion = { runSpeed: TURBO, walkSpeed: TURBO, airAccel: undefined, jumpVelocity: 7 };
+export const wheelMotion = {
+  runSpeed: TURBO,
+  walkSpeed: TURBO,
+  airAccel: undefined,
+  jumpVelocity: 7,
+};
 
-export function wheelModels(model, turbo = false) {
-  const k = WHEEL_RADIUS / 24,
-    mid = turbo ? 0xd9a8ff : 0xb8bac1,
-    accent = turbo ? 0xb441ff : 0xcd4175;
-  const point = (x, radius, angle) => [x * k, radius * k * Math.cos(angle), radius * k * Math.sin(angle)];
-  const tire = model(({ quad, tri }) => {
-    for (let i = 0; i < 16; i++) {
-      const a = (i * Math.PI) / 8,
-        b = ((i + 1) * Math.PI) / 8;
-      quad(
-        point(-13, 24, a),
-        point(13, 24, a),
-        point(13, 24, b),
-        point(-13, 24, b),
-        i % 2 ? 0x23242c : 0x393a42
-      );
-      for (const sign of [-1, 1]) {
-        const x = sign * 13;
-        quad(point(x, 24, a), point(x, 24, b), point(x, 17, b), point(x, 17, a), 0x292a30);
-        quad(point(x, 17, a), point(x, 17, b), point(x, 14, b), point(x, 14, a), mid);
-        tri(point(x, 0, 0), point(x, 14, a), point(x, 14, b), 0x34323a);
-      }
-    }
-    for (const sign of [-1, 1])
-      for (let i = 0; i < 5; i++) {
-        const a = (i * 2 * Math.PI) / 5;
-        quad(
-          point(sign * 13.3, 2, a - 0.4),
-          point(sign * 13.3, 15, a - 0.09),
-          point(sign * 13.3, 15, a + 0.09),
-          point(sign * 13.3, 2, a + 0.4),
-          accent
-        );
-      }
-  });
-  const deck = model(({ box }) => {
-    for (const s of [-1, 1]) {
-      box(0, 4 * k, s * 40 * k, 38 * k, 5 * k, 40 * k, accent, accent, accent);
-      box(0, 7 * k, s * 40 * k, 38 * k, 2 * k, 40 * k, 0x292830, 0x17181e, 0x191920);
-      const lamp = s > 0 ? 0xedf7fb : 0xf93e3e;
-      box(0, 4 * k, s * 60 * k, 28 * k, 4 * k, k, lamp, lamp, lamp);
-    }
-  });
-  return { tire, deck };
+// Keep vertical airs over the coping until the board returns to it. Driving out of the
+// captured chord requires an escape; ordinary steering still works everywhere else.
+export function advancePipe(before, next, half) {
+  const ride = next.monowheel,
+    pipe = ride?.pipe;
+  if (!pipe || !half) return;
+  const rad = Math.PI / 180,
+    a = pipe.yaw * rad,
+    fx = Math.sin(a),
+    fz = Math.cos(a);
+  // Collisions may shove a rider out of the lane. Relinquish it where the physics
+  // leaves the rider, so capturing a pipe cannot pull the board through a wall.
+  if (Math.abs(next.x * fz - next.z * fx - pipe.lane) > 0.12) {
+    delete ride.pipe;
+    ride.escape = 0.9;
+    return;
+  }
+  if (pipe.air) {
+    if (!next.onGround) return;
+    const yaw = (pipe.yaw + 180) % 360;
+    ride.pipe = { yaw, lane: -pipe.lane };
+    ride.speed = pipe.air;
+    next.yaw = yaw;
+    next.vx = -fx * pipe.air;
+    next.vz = -fz * pipe.air;
+    return;
+  }
+  const radius = Math.hypot(next.x, next.z),
+    lip = half * 0.965;
+  const speed = Math.hypot(next.vx, next.vz);
+  if (
+    radius < lip ||
+    Math.hypot(before.x, before.z) >= lip ||
+    speed < 3 ||
+    next.x * next.vx + next.z * next.vz <= 0
+  )
+    return;
+  const toward = Math.sign(ride.speed || 1);
+  next.onGround = false;
+  next.vy = Math.max(next.vy, Math.min(10, 3.2 + speed * 0.48));
+  next.vx = next.vz = 0;
+  ride.pipe = { ...pipe, air: speed * toward };
 }

@@ -7,8 +7,22 @@ import { isMonowheel, WHEEL_BAYS } from '../monowheel.mjs';
 import { CFG, move, spawn, STAGE_HALF, slabOf } from '../world.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 
-const standing = () => ({ ...spawn(0), x: 0, y: CFG.eyeHeight, z: 0, yaw: 0, pitch: 0 });
-const board = { id: 'monowheel-1', x: 0, y: CFG.eyeHeight, z: 0, yaw: 0, rider: -1 };
+const standing = () => ({
+  ...spawn(0),
+  x: 0,
+  y: CFG.eyeHeight,
+  z: 0,
+  yaw: 0,
+  pitch: 0,
+});
+const board = {
+  id: 'monowheel-1',
+  x: 0,
+  y: CFG.eyeHeight,
+  z: 0,
+  yaw: 0,
+  rider: -1,
+};
 const advance = (p, cmd = {}, fixed = [], half = 180, boarding) =>
   move(
     p,
@@ -29,7 +43,11 @@ test('prediction from packed board and authoritative board share ground steering
     airborneWithTurbo = false,
     landed = false;
   for (let i = 0; i < 160; i++) {
-    const cmd = { fwd: 1, right: i > 45 && i < 75 ? 0.7 : 0, buttons: i === 109 ? 1 : 0 };
+    const cmd = {
+      fwd: 1,
+      right: i > 45 && i < 75 ? 0.7 : 0,
+      buttons: i === 109 ? 1 : 0,
+    };
     server = advance(server, cmd);
     client = advance(client, cmd);
     assert.deepEqual(client, server);
@@ -62,11 +80,11 @@ test('the occupied practice board belongs to one rider and drops into the curved
   const a = m.join(),
     b = m.join();
   const wheels = m.bikes.filter(isMonowheel);
-  assert.equal(wheels.length, WHEEL_BAYS.length);
+  assert.equal(wheels.length, WHEEL_BAYS.filter(isMonowheel).length);
   const wheel = wheels[0];
   for (const seat of [a, b]) Object.assign(m.seats[seat].player, { x: wheel.x, z: wheel.z + 0.1 });
-  // The other board is outside both players' reach for this contention check.
-  wheels[1].x += 5;
+  // Leave only the contested vehicle within either player's reach.
+  for (const b of m.bikes) if (b !== wheel) b.x += 8;
   for (const seat of [a, b])
     m.input(seat, [{ seq: 1, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: 0, bike: true }]);
   m.step();
@@ -75,7 +93,10 @@ test('the occupied practice board belongs to one rider and drops into the curved
   assert(!m.snapshot().players[b].monowheel);
   assert.equal(boardable(m.snapshot().bikes, m.seats[b].player), null);
   const bank = { x: 12, z: 0 };
-  Object.assign(m.seats[a].player, { ...bank, y: bowlHeight(12, 0, STAGE_HALF) + CFG.eyeHeight });
+  Object.assign(m.seats[a].player, {
+    ...bank,
+    y: bowlHeight(12, 0, STAGE_HALF) + CFG.eyeHeight,
+  });
   m.input(a, [{ seq: 2, yaw: 90, pitch: 0, fwd: 0, right: 0, buttons: 0, bike: true }]);
   for (let i = 0; i < 75; i++) m.step();
   assert.equal(wheel.rider, -1);
@@ -104,9 +125,18 @@ test('wheel contact follows the bowl while the stick remains level', () => {
 test('gravity carries a coasting board downhill and uphill momentum adds lift to a jump', () => {
   const flat = { ...slabOf(STAGE_HALF), round: STAGE_HALF };
   const course = (x, yaw, jumping = false) => {
-    const bank = { ...board, x, y: bowlHeight(x, 0, STAGE_HALF) + CFG.eyeHeight, yaw };
+    const bank = {
+      ...board,
+      x,
+      y: bowlHeight(x, 0, STAGE_HALF) + CFG.eyeHeight,
+      yaw,
+    };
     let p = advance(standing(), { bike: true }, [flat], STAGE_HALF, bank);
-    p = { ...p, vx: Math.sin((yaw * Math.PI) / 180) * 5, monowheel: { ...p.monowheel, speed: 5 } };
+    p = {
+      ...p,
+      vx: Math.sin((yaw * Math.PI) / 180) * 5,
+      monowheel: { ...p.monowheel, speed: 5 },
+    };
     return advance(p, { buttons: jumping ? 1 : 0 }, [flat], STAGE_HALF);
   };
   const up = course(12, 90),
@@ -121,10 +151,87 @@ test('gravity carries a coasting board downhill and uphill momentum adds lift to
 });
 
 test('turbo feedback leaves the mount controls clear', () => {
-  const p = {...standing(), bike:true, monowheel:{speed:0,turbo:false}};
+  const p = {
+    ...standing(),
+    bike: true,
+    monowheel: { speed: 0, turbo: false },
+  };
   assert.deepEqual(trickHints(p, 'pad'), []);
   p.monowheel.speed = 7;
   assert.deepEqual(trickHints(p, 'pad'), ['hold speed for turbo']);
   p.monowheel.turbo = true;
   assert.deepEqual(trickHints(p, 'pad'), ['turbo']);
+});
+
+for (const type of ['monowheel', 'skateboard'])
+  test(type + ' captures a chord, airs at both lips and escapes', () => {
+    const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF };
+    const at = { ...board, id: type + '-1', x: 6, z: 2, yaw: 90 };
+    let live = advance(standing(), { bike: true }, [slab], STAGE_HALF, at);
+    let predicted = advance(standing(), { bike: true }, [slab], STAGE_HALF, [
+      at.id,
+      at.x,
+      at.y,
+      at.z,
+      at.yaw,
+      -1,
+      -1,
+    ]);
+    let airs = 0,
+      apex = 0,
+      escaped = false;
+    for (let i = 0; i < 315; i++) {
+      const before = live;
+      const cmd = { fwd: 1, right: live.monowheel.pipe ? 0.6 : 0 };
+      live = advance(live, cmd, [slab], STAGE_HALF);
+      // A reconnect has the player's plain JSON from a snapshot.
+      if (i === 85) predicted = JSON.parse(JSON.stringify(live));
+      else predicted = advance(predicted, cmd, [slab], STAGE_HALF);
+      assert.deepEqual(live, predicted);
+      const ride = live.monowheel;
+      assert.equal(ride.type, type);
+      assert(Math.abs(live.z - at.z) < 1e-6, 'holds lane while carving is locked');
+      if (ride.pipe?.air) {
+        apex = Math.max(apex, live.y);
+        if (!before.monowheel.pipe?.air) {
+          airs++;
+          assert(Math.sign(live.x) === (airs === 1 ? 1 : -1));
+          assert.deepEqual(trickHints(live, 'pad'), ['pipe locked · [B] exit']);
+        }
+        if (!escaped && !live.onGround) {
+          let out = advance(live, { duck: true, fwd: 1, right: 1 }, [slab], STAGE_HALF);
+          assert(!out.monowheel.pipe && out.monowheel.escape > 0.8);
+          assert(Math.hypot(out.vx, out.vz) > 3, 'escape carries horizontal momentum');
+          const startYaw = out.yaw;
+          for (let k = 0; k < 7; k++) out = advance(out, { fwd: 1, right: 1 }, [slab], STAGE_HALF);
+          assert(!out.monowheel.pipe && out.yaw !== startYaw);
+          escaped = true;
+        }
+      }
+    }
+    assert.equal(airs, 2);
+    assert(apex > CFG.eyeHeight + 2.5);
+    assert(escaped && live.monowheel.pipe && live.yaw === 90);
+  });
+
+test('capturing the pipe requires a moving board across an active bowl bank', async () => {
+  const { wheelDrive } = await import('../monowheel.mjs');
+  const p = {
+    ...standing(),
+    x: 11,
+    z: 0,
+    vx: 6,
+    vz: 0,
+    yaw: 90,
+    onGround: true,
+    monowheel: { speed: 6 },
+  };
+  const cmd = { fwd: 1 };
+  const step = (at, half = STAGE_HALF, input = cmd) => wheelDrive(at, input, 1 / 60, 0, half).state;
+  assert(step(p).pipe);
+  for (const place of [{ x: 5 }, { vx: 1 }, { yaw: 0 }, { onGround: false }])
+    assert(!step({ ...p, ...place }).pipe);
+  assert(!step(p, 0).pipe);
+  assert(!step(p, STAGE_HALF, { ...cmd, right: 1 }).pipe);
+  assert(!step(p, STAGE_HALF, { ...cmd, duck: true }).pipe);
 });

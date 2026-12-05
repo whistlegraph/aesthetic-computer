@@ -1,5 +1,6 @@
 import { buildDispenser } from './stage-furniture.mjs';
 import { model, tint } from './paint.mjs';
+import { setSkin, SKIN_FLOATS, SMOOTH_SURFACE } from './skin.mjs';
 import { BALLOON_NOZZLE, balloonRadii } from './balloons.mjs';
 
 const colors = [0xff546e, 0x53dbfa, 0xffc533, 0xa189ff];
@@ -11,34 +12,59 @@ const scraps = colors.map(color => [0.08, 0.12, 0.16].map(size =>
   })
 ));
 export const balloonScraps = id => scraps[id % colors.length];
-const skins = colors.map(color => model(({ quad, box }) => {
-  const point = (ring, column) => {
-    const lat = -Math.PI / 2 + ring * Math.PI / 12, lon = column * Math.PI / 8;
-    const radius = Math.cos(lat) * (0.94 + 0.10 * Math.sin(lat));
-    return [radius * Math.cos(lon), Math.sin(lat), radius * Math.sin(lon)];
-  };
-  for (let band = 0; band < 12; band++) for (let sector = 0; sector < 16; sector++) {
-    const normal = point(band + 0.5, sector + 0.5);
-    const light = Math.max(0, -0.48 * normal[0] + 0.67 * normal[1] - 0.55 * normal[2]);
-    const ink = light > 0.91 ? 0xfff3df : tint(color, 0.54 + 0.46 * light);
-    quad(point(band, sector), point(band + 1, sector), point(band + 1, sector + 1), point(band, sector + 1), ink);
-  }
-  box(0, -1.01, 0, 0.10, 0.12, 0.10, color);
-}));
-// Retained film frames can reference the same mesh. Keep each shape immutable.
-const shapes = skins.map(skin => new Map([[0, skin]]));
+const BANDS = 16, SECTORS = 24;
+const shapes = colors.map(() => new Map());
+let surface;
+
+// Rotate one meridian around Y. Pole vertices and the closing seam reuse the
+// same samples, so both their positions and their light match exactly.
+const profile = Array.from({length:BANDS + 1}, (_, ring) => {
+  const lat = -Math.PI / 2 + ring * Math.PI / BANDS;
+  const y = Math.sin(lat), c = ring === 0 || ring === BANDS ? 0 : Math.cos(lat);
+  const taper = .94 + .10 * y;
+  return {y, radius:c * taper, normalRadial:c, normalY:y * taper - .10 * c * c};
+});
+const circle = Array.from({length:SECTORS}, (_, k) => [Math.cos(k * 2 * Math.PI / SECTORS), Math.sin(k * 2 * Math.PI / SECTORS)]);
+const lamp = [-.48,.67,-.55], lampLength = Math.hypot(...lamp);
+
 function envelope(b) {
-  const color = b.id % skins.length;
-  const step = Math.round((b.squash || 0) * 64);
-  const cache = shapes[color];
+  const color = b.id % colors.length, cache = shapes[color];
+  const step = Math.round(Math.max(-.2, Math.min(.43, b.squash || 0)) * 64);
   if (cache.has(step)) return cache.get(step);
-  const { horizontal, vertical } = balloonRadii({ r: 1, squash: step / 64 });
-  const mesh = skins[color].slice();
-  for (let i = 0; i < mesh.length; i += 6) {
-    mesh[i] *= horizontal;
-    mesh[i + 1] *= vertical;
-    mesh[i + 2] *= horizontal;
+  const {horizontal, vertical} = balloonRadii({r:1, squash:step / 64});
+  const rings = profile.map(({y, radius, normalRadial, normalY}) => {
+    // Inverse-transpose of the squash: the highlight follows the compressed shoulder.
+    const radial = normalRadial / horizontal, ny = normalY / vertical;
+    const length = Math.hypot(radial, ny);
+    return circle.map(([cx, cz]) => {
+      const light = Math.max(0, (radial * (cx * lamp[0] + cz * lamp[2]) + ny * lamp[1]) / (length * lampLength));
+      const diffuse = .48 + .50 * light, gloss = .80 * Math.pow(light, 18);
+      let ink = 0;
+      for (const shift of [16,8,0]) {
+        const dye = (colors[color] >> shift) & 255, shine = (0xfff3df >> shift) & 255;
+        ink |= Math.round(dye * diffuse * (1 - gloss) + shine * gloss) << shift;
+      }
+      return {point:[radius * cx * horizontal, y * vertical, radius * cz * horizontal], ink};
+    });
+  });
+  const shellTriangles = 2 * (BANDS - 1) * SECTORS;
+  const mesh = model(({tri, box}) => {
+    const face = (a,b,c) => tri(a.point,b.point,c.point,[a.ink,b.ink,c.ink]);
+    for (let band = 0; band < BANDS; band++) for (let k = 0; k < SECTORS; k++) {
+      const next = (k + 1) % SECTORS;
+      const a = rings[band][k], b = rings[band+1][k], c = rings[band+1][next], d = rings[band][next];
+      if (band < BANDS-1) face(a,b,c);
+      if (band > 0) face(a,c,d);
+    }
+    box(0, -1.01*vertical, 0, .10*horizontal, .12*vertical, .10*horizontal, colors[color]);
+  });
+  // Frames recorded on a tape can hold an older squash. Reuse the immutable
+  // mesh for each shape and one shared material table for every balloon.
+  if (!surface) {
+    surface = new Float32Array(mesh.length / 18 * SKIN_FLOATS).fill(-1);
+    for (let t = 0; t < shellTriangles; t++) surface[t * SKIN_FLOATS] = SMOOTH_SURFACE;
   }
+  setSkin(mesh, surface);
   cache.set(step, mesh);
   return mesh;
 }

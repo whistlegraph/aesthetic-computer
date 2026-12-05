@@ -1,4 +1,5 @@
-import { isMonowheel, WHEEL_RADIUS, wheelGrade, wheelModels } from './monowheel.mjs';
+import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
+import { BOARD_ASSETS, boardMeshes } from './board-models.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -6,6 +7,8 @@ import { wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, build
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
+import { TRAMPOLINE } from './trampoline.mjs';
+import { drawTrampoline, trampolineShadow } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -103,9 +106,10 @@ export const LEGEND = {
     '[LS] move / [RS] look',
     '[A] jump / armed [LT] zoom',
     'empty: [LT] left / [RT] right punch',
-    '[L3] sprint / [Y] camera',
+    '[L3] sprint / [Y] ride or camera',
     'behind: [L3] distance',
-    'hold [L3]: [RS] zoom, swing',
+    'hold [L3]: [RS] zoom / orbit',
+    'zoom in: eye, then gun sights',
     'hold [Y] drone',
     '[RT] use / hold [X] drop',
     '[X] paint',
@@ -130,7 +134,7 @@ const LAB_LEGEND = {
 const WHEEL_LEGEND = {
   keys: [[['w', 'KeyW'], ['s', 'KeyS'], ' drive / coast'], [['a', 'KeyA'], ['d', 'KeyD'], ' carve'],
     [['space', 'Space'], ' jump'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] drive / carve', '[A] jump', '[D<] step off'],
+  pad: ['[LS] drive / carve', '[A] jump', '[Y] step off'],
   touch: [],
 };
 const BIKE_LEGEND = {
@@ -146,7 +150,7 @@ const BIKE_LEGEND = {
     '[A] up / hold [B] down',
     '[RT] use / [LT] zoom',
     '[RB] auto-lock / [D>] switch',
-    '[D<] get off / [Y] camera',
+    '[Y] get off',
   ],
   touch: [],
 };
@@ -204,7 +208,7 @@ const CONSOLE_DRONE_LEGEND = {
 const sticklessLegend = (p) => [
   '[D+] move / [L] [R] strafe',
   'hold [L][R]: [D+] look',
-  `[A] jump / [Y] camera / [${p.use}] use`,
+  `[A] jump / [Y] ride or camera / [${p.use}] use`,
   `[${p.lock}] lock or go in`,
   '[B] let go / hold [B] remove',
   '[X] paint or drop',
@@ -616,7 +620,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   // ✨ What the card makes metal shine by (lens-host.mjs `metallic`), taken where a weapon is drawn, so a frame with no weapon in it pays nothing: metal's layer, the world's up and the way to the lamp as the eye has them (right, up, ahead), and how strong the lamp is. (2026-11-29: a gun wore the brushed picture and was flat grey.)
   let metalNow = null;
-  const shineOf = (lamp, power, layer = textures.resolve(MATERIAL.metal)) => { const axes = [projector.right, projector.up, projector.forward], l = lamp || { x: 0.4, y: 0.8, z: 0.45 }; return { layer, up: axes.map((a) => a[1]), lamp: axes.map((a) => a[0] * l.x + a[1] * l.y + a[2] * l.z), power, shift: [projector.shiftX || 0, projector.shiftY || 0] }; };
+  const shineOf = (lamp, power, layer = textures.resolve(MATERIAL.metal)) => { const axes = [projector.right, projector.up, projector.forward], l = lamp || { x: 0.4, y: 0.8, z: 0.45 }; return { layer, east: axes.map((a) => a[0]), up: axes.map((a) => a[1]), lamp: axes.map((a) => a[0] * l.x + a[1] * l.y + a[2] * l.z), power, shift: [projector.shiftX || 0, projector.shiftY || 0] }; };
   let staged = []; // 🎭 (stage)
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const facecam = new Projector(host.scene);
@@ -1878,7 +1882,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return enemyFaces.get(key);
   };
   const markerFaces = new Map();
-  let reticlePortrait;
   function markerFace(kind, stage) {
     const key = kind + ':' + stage;
     if (!markerFaces.has(key)) {
@@ -2771,15 +2774,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return made;
   }
   // (`since`: ticks since its cabin was let go, as the room says of it (bike.mjs lidAt), or -1: shut.)
-  const wheelMeshes = [];
+  const boardDeckHeight = ride => ride.type === 'skateboard' ? .189 : .367;
   function drawBike(p, i, base, now, handle, since = -1, renderBike = draw) {
     if (p.monowheel) {
-      const k = p.monowheel.turbo ? 1 : 0, parts = wheelMeshes[k] ||= wheelModels(model, !!k);
+      const type = p.monowheel.type || 'monowheel', asset = BOARD_ASSETS[type], parts = boardMeshes(type, p.monowheel.turbo);
       const heading = p.yaw * Math.PI/180;
       const slope = p.monowheel.slope ?? Math.atan(wheelGrade(p.x,p.z,p.yaw,STAGE_HALF));
       const bank = (p.monowheel.lean || 0) * .23;
-      renderBike(parts.deck,p.x,base+WHEEL_RADIUS,p.z,heading,-slope,1,bank);
-      renderBike(parts.tire,p.x,base+WHEEL_RADIUS,p.z,heading,(p.monowheel.roll || 0)-slope,1,bank);
+      renderBike(parts.deck,p.x,base+asset.radius,p.z,heading,-slope,1,bank);
+      for (const offset of asset.axles) {
+        const along = offset*Math.cos(slope);
+        renderBike(parts.tire,p.x+Math.sin(heading)*along,base+asset.radius+offset*Math.sin(slope),
+          p.z+Math.cos(heading)*along,heading,(p.monowheel.roll || 0)-slope,1,bank);
+      }
       return;
     }
     const decor = decorFor(handle);
@@ -3051,7 +3058,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
   const tapeBody = (fd, p, i, now, f, rigPrefix) => {
     if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
-    if (p.monowheel) p = {...p, yaw:p.yaw+82, y:p.y+WHEEL_RADIUS*1.23};
+    if (p.monowheel) p = {...p, yaw:p.yaw+82, y:p.y+boardDeckHeight(p.monowheel)};
     const flip = backflipPose(p, p.y - CFG.eyeHeight);
     if (flip) {
       const drawPart = fd;
@@ -3159,7 +3166,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const b of live.balls || []) fd(ballFor(), b.x, b.y, b.z, Math.atan2(b.vx, b.vz), worldTime * Math.hypot(b.vx, b.vz) / BALL.r);
     for (const d of live.drones || []) fd(droneModel(), d.x, d.y, 0, Math.sign(d.dir) * Math.PI / 2);
     for (const [index, b] of (live.bikes || []).entries()) {
-      const rider = live.players[b[5]], bike = rider || { x: b[1], y: b[2], z: b[3], yaw: b[4], monowheel:isMonowheel(b) };
+      const rider = live.players[b[5]], bike = rider || { x: b[1], y: b[2], z: b[3], yaw: b[4], monowheel:isRideBoard(b) ? {type:boardType(b)} : null };
       drawBike(bike.bikeTurn ? { ...bike, yaw: bike.yaw + bike.bikeTurn } : bike, b[5] < 0 ? index : b[5], bike.y - CFG.eyeHeight, now, null, b[6], fd);
     }
     const positions = new Map((live.items || []).map(it => [it.id, it]));
@@ -3320,7 +3327,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, nadeEffects = [], stageScheme = 'practice',
+    rockets = [], balloons = null, trampoline = null, nadeEffects = [], stageScheme = 'practice',
     status = '',
     members = [],
     self = null,
@@ -3475,6 +3482,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const ledges = scheme?.ledges || null;
     const start = performance.now(),
       now = start;
+    const hasGun = i => i >= 0 && !!items?.some(it => it.holder === i && it.kind === 'shoot');
+    const gunEquipped = hasGun(seat);
     const parked = !!grid && bare && orbit === 1 && !reticle;
     const solidObjects = objects.filter((o) => !o.item);
     lastWorldTime = worldTime;
@@ -3840,7 +3849,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // (Drawn in close, under a metre or so, it rises a little as it comes, so the last of the way in is over the back of the head and not through the skull.)
         eye.y += 0.22 * (1 - Math.min(1, boom / 1.2)) * (boomOrbit ? 0 : 1);
-        eye.y = Math.max(eye.y, me.y - CFG.eyeHeight + 0.3);
+        eye.y = Math.max(eye.y, me.y - eyeHeightOf(me) + 0.3);
         through = true;
       }
       // Keep the camera on the player's sightline through open block edges.
@@ -4032,7 +4041,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.camera(eye, camAim, aspect, camRoll, freeLook ? LOOK_FOV + 11 * droneBoost : undefined);
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
     if (me && ((through && !camera) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
-      const r = projector.right, feet = me.y - CFG.eyeHeight;
+      const r = projector.right, feet = me.y - eyeHeightOf(me);
       projector.look([
         { x: me.x, y: me.y, z: me.z }, { x: me.x, y: feet + 1.1, z: me.z }, { x: me.x, y: feet + 0.15, z: me.z },
         { x: me.x + r[0] * 0.35, y: feet + 1.2, z: me.z + r[2] * 0.35 }, { x: me.x - r[0] * 0.35, y: feet + 1.2, z: me.z - r[2] * 0.35 },
@@ -4340,7 +4349,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (xr) {
       projector.bends = false;
       // ⌖ In a headset the crosshair is in the room: the same cyan corners and point as on a screen, hung two and a half metres out along the way the head looks (the way the hand points, with a thing in it), turned to the eye.
-      {
+      if (gunEquipped) {
         const k = 1 / (xr.table?.scale || 1), f = me && xr.heldAt ? direction(me.yaw, me.pitch) : { x: xr.forward[0], y: xr.forward[1], z: xr.forward[2] };
         const at = { x: eye.x + f.x * 2.5 * k, y: eye.y + f.y * 2.5 * k, z: eye.z + f.z * 2.5 * k };
         projector.draw(xrReticle, at.x, at.y, at.z, Math.atan2(f.x, f.z), -Math.asin(Math.max(-1, Math.min(1, f.y))), k);
@@ -4428,7 +4437,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!mirrorVisible) mirrorReady = false;
     // Feed posed meshes directly while their animation buffers are current.
     // The terrain was already drawn above, so it cannot reflect itself.
-    mirrorDrawing = mirrorVisible && (!mirrorReady || now - mirrorAt >= (ff1Player ? 70 : 32));
+    mirrorDrawing = mirrorVisible;
     if (mirrorDrawing) {
       if (!mirrorSurface) {
         mirrorSurface = host.replayTarget();
@@ -4614,6 +4623,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const gripOf = new Map();
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
+    if (practice && trampoline != null) {
+      drawTrampoline(draw, trampoline);
+      if (casting) casters.push(trampolineShadow, TRAMPOLINE.x, 0, TRAMPOLINE.z, 0, 1);
+    }
     if (balloons && (roomKey !== STAGE || practice)) drawBalloons(draw, balloons, now - lastBalloonCut);
     if (roomKey === STAGE) {
       const {x, y, z, face} = SCHEME_SWITCH;
@@ -5101,13 +5114,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     bikes.forEach((b, n) => {
       if (b[5] >= 0) return;
       const ownedBy = typeof b[0] === 'string' && b[0].startsWith('bike-@') ? b[0].slice(6) : null;
-      drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0, monowheel:isMonowheel(b) }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
-      if (isMonowheel(b)) {
-        const near = me && !me.bike && boardable([b], me);
-        const control = input === 'pad' ? '[D<] ride' : input === 'touch' ? 'tap to ride' : 'B ride';
-        tags.push({spans:[{text:near ? 'monowheel · '+control : 'monowheel', color:0xfc98bf}],
-          x:b[1], y:b[2]-.65, z:b[3], at:{x:b[1],y:b[2]-.65,z:b[3]}});
-      }
+      drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0, monowheel:isRideBoard(b) ? {type:boardType(b)} : null }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
       if (ownedBy) tags.push({
         spans: [{ text: 'bike  ', color: THEME.verb }, { text: '@' + ownedBy, color: THEME.key }],
         x: b[1], y: b[2] + 0.55, z: b[3], at: { x: b[1], y: b[2], z: b[3] },
@@ -5300,7 +5307,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       if (p.monowheel) {
         p = {...p, yaw:p.yaw+82};
-        base += WHEEL_RADIUS*1.23;
+        base += boardDeckHeight(p.monowheel);
       }
       const yaw = p.yaw * Math.PI / 180;
       // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
@@ -6467,8 +6474,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const nearOwnBike = input === 'touch' && seat >= 0 && me?.alive && !me.bike && myHandle &&
       boardable(bikes.filter(b => b[0] === 'bike-@' + myHandle.toLowerCase()), me);
     const gestureHint = freeCursor && touch?.untaught === 'pinch to zoom' ? null : touch?.untaught;
-    const nearWheel = input === 'touch' && seat >= 0 && me?.alive && !me.bike && boardable(bikes.filter(isMonowheel), me);
-    const rideHint = nearWheel ? 'tap monowheel to ride'
+    const nearWheel = input === 'touch' && seat >= 0 && me?.alive && !me.bike && boardable(bikes.filter(isRideBoard), me);
+    const rideHint = nearWheel ? 'tap board to ride'
       : nearOwnBike && (freeCursor ? 'click bike to ride' : 'tap bike to ride');
     const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch ? rideHint || gestureHint : null;
     if (touch && input === 'touch' && me && !wristIn && !deckIn && !bare && !radial && !prompt?.open && (touch.scheme === 'tap' ? !!tapSay : !(touch.stick && touch.look))) {
@@ -6609,7 +6616,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
     const codeURL = focusObject?.code && !radial && !bare && (!spectator || scanner)
-      ? `https://prompt.ac/$${focusObject.code}` : null;
+      ? `https://${focusObject.vehicle ? 'aesthetic.computer' : 'prompt.ac'}/$${focusObject.code}` : null;
     const codeTag = codeURL && !showPair ? joinCode(codeURL) : null;
     const codeSize = codeTag && compactQr(codeTag, pixelScale, devicePixelRatio);
     const codeLabel = codeURL && '$' + focusObject.code;
@@ -7139,22 +7146,43 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const U = hud.unit, age = Math.max(0, 1 - (trickNotice.until - now) / TRICK_SHOWN_MS); // 0 when done, 1 when gone
       const line = ywftLine(completedTrick.toUpperCase());
       const punch = 1 + 0.6 * Math.max(0, 1 - age * 6), fit = Math.max(1, Math.floor((W * 0.7) / (line.width + 2)));
-      const s = Math.max(1, Math.min(fit, Math.round(U * punch))); // (the countdown's own size: 2026-12-03, @jeffrey: "shouldnt be huge … just basic and fun like when numbers count down")
-      const lift = Math.round(age > 0.7 ? (age - 0.7) / 0.3 * 10 * U : 0);
-      const fade = age > 0.75 ? (age - 0.75) / 0.25 : 0;
-      const foot = Math.round(H * 0.12) + lift, left = -Math.round((line.width * s) / 2);
-      const hues = [0x80fcd1, 0xffd485, 0xff7ab8, 0x7ab8ff];
-      projector.overlay(model(({ rect: worldRect }) => {
-        const rect = flip(worldRect);
-        line.letters.forEach((pixels, i) => {
-          const ink = hues[i % hues.length];
-          pixels.forEach(([x, y], k) => {
-            if (fade && ((x * 7 + y * 13 + k) % 8) / 8 < fade) return; // (it goes out in a scatter of its own pixels)
-            rect(left + x * s + s, foot + y * s - s, 0.000002, s, s, INK);
-            rect(left + x * s, foot + y * s, 0.000001, s, s, ink);
+      const lift = Math.round(age > .7 ? (age - .7) / .3 * 10 * U : 0);
+      const fade = age > .75 ? (age - .75) / .25 : 0;
+      const place = (w, h, blocks) => placeMarker(W, H, {
+        x: Math.round((W - w) / 2), y: Math.round(H * .38) - h - lift, w, h,
+      }, blocks, U);
+      let s = Math.max(1, Math.min(fit, Math.round(U * punch))), slot;
+      while (s > 0) {
+        slot = place((line.width + 1) * s, (YWFT_H + 1) * s, hudPack.taken);
+        if (slot) break;
+        s--;
+      }
+      // A narrow split can fit the same words in the small HUD font.
+      if (!slot) {
+        const w = smallWidth(completedTrick) + 1, h = 10;
+        const codes = hudPack.taken.filter(b => ['code', 'pair', 'invite', 'invite-link'].includes(b.id));
+        slot = place(w, h, hudPack.taken) || place(w, h, codes);
+      }
+      if (slot) {
+        hudPack.claim('trick-award', slot);
+        const left = slot.x - W / 2, foot = H / 2 - slot.y - slot.h + (s || 1);
+        const hues = [0x80fcd1, 0xffd485, 0xff7ab8, 0x7ab8ff];
+        projector.overlay(model(({rect: worldRect, small}) => {
+          if (!s) {
+            shadowed(small, completedTrick, left + (slot.w - 1) / 2, H / 2 - slot.y - 1, 1, hues[0]);
+            return;
+          }
+          const rect = flip(worldRect);
+          line.letters.forEach((pixels, i) => {
+            const ink = hues[i % hues.length];
+            pixels.forEach(([x, y], k) => {
+              if (fade && ((x * 7 + y * 13 + k) % 8) / 8 < fade) return;
+              rect(left + x * s + s, foot + y * s - s, 0.000002, s, s, INK);
+              rect(left + x * s, foot + y * s, 0.000001, s, s, ink);
+            });
           });
-        });
-      }), W, H);
+        }), W, H);
+      }
     }
     cornerRect = null;
     let cornerRows = 0;
@@ -7454,7 +7482,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const onPanel = !lockedOn && panels.some((p) => p.cursor); // 🖼️ on a world panel it is the panel's own mouse (below)
     // 💥 Down, the crosshair breaks apart: its four corners and its point are thrown out from the middle, turning red, and fall off the screen. It is whole again when the body stands.
     brokeAt = me && me.alive === false ? brokeAt || now : replaying ? brokeAt : 0;
-    if (brokeAt && now - brokeAt < 1600 && !bare && !xr && !radial) {
+    if (gunEquipped && brokeAt && now - brokeAt < 1600 && !bare && !xr && !radial) {
       const { unit } = hud, t = (now - brokeAt) / 1000, arm = 4 * unit, half = 7 * unit;
       const fade = Math.max(0, 1 - t / 1.6), ink = fade > 0.5 ? 0xff3b3b : 0x8a2a2a;
       const m = model(({ rect: worldRect }) => {
@@ -7580,10 +7608,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(mark, W, H);
     }
-    const stamp = shareReticle ? [] : null;
+    const stamp = gunEquipped && shareReticle ? [] : null;
     let sheetAim = null;
     const sheetFlying = sheetCursor?.traveling;
-    if (cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
+    if (gunEquipped && cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
       const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
       const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);
       const u = hud.unit;
@@ -7612,27 +7640,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(cross, W, H);
     }
     reticleFoot = null;
-    if (!freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) /* (🚁 a drone has its crosshair always, aimed down its sights or not: 2026-11-30, @jeffrey) */ && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
+    const contextualAim = lockedOn || screenCursor || objectHintSpans || goal?.tag === 'clock' || flight?.forecast?.landingGain != null;
+    if ((gunEquipped || contextualAim) && !freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).
       // 🎨 Aimed at a floor square that can be painted, it is the colour X would lay there (grey when X would clean it): the cursor says paintable, and what with.
       const paint = !focusObject && !lockedOn && floorAim ? ((tiles[`${floorAim.i},${floorAim.j}`] || 0) + 1) % 7 : null;
       // 👹 Over a head that is coming for you, the crosshair is a threat's: red, drawn in tight, with how far off it is under it.
-      let threat = null, core = null, threatHead = null, headsSeen = 0;
+      let threat = null, core = null, headsSeen = 0;
       for (const head of heads) {
         const [, hx, hy, hz] = head;
         const at = projector.project(hx, hy, hz);
         if (!at) continue;
         if (Math.abs(at.x) <= 1 && Math.abs(at.y) <= 1) headsSeen++;
         const reach = (0.55 / at.depth) * projector.sx; // (a head's half-width, as wide as it looks from here)
-        if (Math.hypot(at.x, (at.y * H) / W) < Math.max(reach, 0.02) && (!threat || at.depth < threat)) { threat = at.depth; core = at; threatHead = head; }
+        if (Math.hypot(at.x, (at.y * H) / W) < Math.max(reach, 0.02) && (!threat || at.depth < threat)) { threat = at.depth; core = at; }
       }
       // (It does not jump: over a fifth of a second the cyan turns red and the corners open out from the middle to the head.)
-      // 😟 With no gun in hand a head is not a target, it is a thing coming for you: no bracket closes on it. The crosshair's point is a small unhappy face, and under it how near the head is.
       // 😱 Off the roof and falling, the crosshair is a face that screams, all the way down.
       const falling = !cloudStage && roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
-      const armed = Number.isFinite(ammo), afraid = falling || (threat !== null && !armed);
+      const armed = gunEquipped, afraid = gunEquipped && falling;
       // (On to a head in a fifth of a second and off it in a sixth: red, the corners out round it, the point on its way. Leaving it went back at once, which read as the view jumping; 2026-11-29.)
       { const dt = Math.min(100, Math.max(0, now - threatWas)); threatWas = now; threatK = threat !== null && armed ? Math.min(1, threatK + dt / 200) : Math.max(0, threatK - dt / 160); }
       if (threat !== null && armed && core) threatCore = { x: core.x, y: core.y, depth: core.depth };
@@ -7665,31 +7693,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 😱 (Falling, the face grows the whole way down: and it shakes harder as it does.)
       const fell = falling ? Math.min(1, Math.max(0, -me.y / TOWER_DROP)) : 0, faceK = 2 + Math.round(fell * 2); // (a little: two units a square at the edge, four at the street. Still a cursor. It grew to twelve, most of the screen, for an hour on 2026-11-28.)
-      // 😠 With no weapon, the thing that is coming is all there is to look at (2026-11-29, @jeffrey: "enemy sprites only showing up when we are weaponless … they should replace that center weaponless cursor cuz they are about to kill u so u are only interfacing with them"): the cursor is the enemy itself, flat, its own sprite (enemies.mjs `face`, or its body, by profile.mjs) as it is this moment, on the cursor's dark plate, shaking harder the nearer it is and flashing red, the metres under it. Armed, there is no sprite: the bracket is the cursor. (Falling is still the frightened face, and so is a thing with no sprite.)
-      const foe = afraid && !falling && threatHead ? enemyFace(threatHead[5] || 'head', threatHead[6] || 0) : null;
-      if (foe) {
-        const G = 22, tick = foe.animated ? Math.floor(worldTime * 12) : 0;
-        if (reticlePortrait?.face !== foe || reticlePortrait.tick !== tick) {
-          const pic = profile(sourceFrame(foe, tick / 12).vertices, { cols: G, rows: G });
-          reticlePortrait = { face: foe, tick, pic };
-        }
-        const { pic } = reticlePortrait;
-        const rage = Math.max(0.25, Math.min(1, 6 / Math.max(1, threat))), beat = Math.floor(now / 55), hot = Math.floor(now / 140) % 2 === 0;
-        const jx = Math.round(Math.sin(beat * 12.9898) * 1.5 * rage) * unit, jy = Math.round(Math.sin(beat * 78.233) * 1.5 * rage) * unit, said = `${threat.toFixed(0)}m`;
-        projector.overlay(model(({ rect: worldRect, small }) => {
-          const rect = flip(worldRect), h = (G / 2) * unit;
-          // (No dark plate behind it: each square of the sprite stands over its own shadow, one down and one across, as the screen's letters do. That is the rule for anything drawn on the picture, 2026-11-29: a hard shadow, never a board.)
-          for (let row = 0; row < G; row++) for (let col = 0; col < G; col++) {
-            const c = pic.pixels[row * G + col];
-            if (c < 0) continue;
-            const ink = hot ? (Math.min(255, ((c >> 16) & 255) + Math.round(110 * rage)) << 16) | (Math.round(((c >> 8) & 255) * (1 - 0.45 * rage)) << 8) | Math.round((c & 255) * (1 - 0.45 * rage)) : c;
-            rect(-h + (col + 1) * unit + jx, h - (row + 2) * unit + jy, 0.000002, unit, unit, INK);
-            stamp?.push([-h + col * unit, h - (row + 1) * unit, unit, unit, ink]);
-            rect(-h + col * unit + jx, h - (row + 1) * unit + jy, 0, unit, unit, ink);
-          }
-          small(said, unit, -h - 10 * unit - unit, 0.000002, unit, INK); small(said, 0, -h - 10 * unit, 0, unit, hot ? 0xff3b3b : 0xffe066);
-        }), W, H);
-      } else if (afraid) {
+      if (afraid) {
         const far = falling ? Math.max(0, me.y + TOWER_DROP - 1.6) : threat;
         const said = `${far.toFixed(0)}m`, close = !falling && threat < 6, quick = (falling || threat < 8) && Math.floor(now / 140) % 2, ink = falling ? [0xff3b3b, 0xffe066, 0x7dff7a, 0x00ffff, 0xb46bff, 0xff7ac8, 0xffffff][Math.floor(now / 90) % 7] : quick ? 0xff3b3b : 0xffe066; // (falling: every colour in turn)
         // (It lives: it blinks now and then; it cries, a tear running down from each eye in turn; and with the head right on it, it winces: eyes screwed shut, teeth set, shaking. Afraid, not angry.)
@@ -7793,7 +7797,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 🫳 Near a thing to grab, the crosshair begins to go to it: as the aim comes within a fifth of the screen of it, the corners lean out from the middle toward the thing and take its colour, and with the aim on it they stand round it. The word over the crosshair says what; this says which.
       let reach = 0;
-      if (!box && threat === null && goal?.verb && goal.at) {
+      if (gunEquipped && !box && threat === null && goal?.verb && goal.at) {
         const s = projector.project(goal.at.x, goal.at.y - (goal.lift || 0), goal.at.z); // (the thing itself: its marker stands `lift` over it)
         if (s && s.depth > 0.3) {
           const gx = (s.x * W) / 2, gy = (s.y * H) / 2, off = Math.hypot(gx, gy), within = Math.min(W, H) * 0.22;
@@ -7808,7 +7812,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 👹 Over a head the corners go out to surround it, as they do a thing locked on to: its own size on the screen, a little clear of it, following it as it comes.
       // (Where the crosshair rests when the mouse is free: on the cursor. A head's bracket leaves from there and goes back to there.)
       const freeK = layoutWidth / Math.max(1, canvas.clientWidth), restAt = !(projector.shiftX || projector.shiftY) && !reticleShift && cursor ? { x: Math.round(cursor.x * freeK - W / 2), y: Math.round(H / 2 - cursor.y * freeK) } : { x: 0, y: 0 };
-      if (threatK > 0 && threatCore && !afraid && !box) {
+      if (gunEquipped && threatK > 0 && threatCore && !afraid && !box) {
         const cx = Math.round((threatCore.x * W) / 2), cy = Math.round((threatCore.y * H) / 2);
         const r = Math.max(5 * unit, Math.round(((0.6 / threatCore.depth) * projector.sx * W) / 2)), pad = 3 * unit;
         const clampTo = (v, lim) => Math.max(-lim, Math.min(lim, v)), limitX = W / 2 - 2 * unit, limitY = H / 2 - 2 * unit;
@@ -7894,7 +7898,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(x, y, 0, w, h, shotFlash ? 0xffffff : color);
         };
         // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
-        const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && goal.tag !== 'head' && !bare && !radial && !prompt?.open, noCross = symbolPoint && (!!goal.plain || !box); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
+        const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && goal.tag !== 'head' && !bare && !radial && !prompt?.open, noCross = (!gunEquipped && !(lockedOn && box)) || (symbolPoint && (!!goal.plain || !box)); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
         // 🔴 Down the sights the crosshair is one hard red dot (2026-11-29, @jeffrey: "turn cursor into more of a red dot / something more sharp"): no corners, no stick square, nothing that moves with the walk. A bracket round a thing (a head, a lock) stays.
         const sight = !third && orbit <= 0 && (nearZoom - 1) / 1.2 > 0.12 && !box && !screenCursor && !lockCursor && !afraid && !noCross;
         if (stamp && symbolPoint) symbolSquares(goal.symbol, goal.color, (x, y, ink) => stamp.push([
@@ -7923,6 +7927,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(x - t, y - t, 0, 2 * t, 2 * t, 0xffffff);
         };
         // (Over a head the bracket goes round the head, and the point stays where the aim truly is, inside it: a round strikes the very spot the point is on, so a shot is placed, not only landed. Empty-handed the point is the face, above.)
+        if (!gunEquipped && !(screenCursor || lockCursor)) return;
         if (afraid) { /* the face */ }
         else if (aimingGun) {
           // Brackets and lock cursors animate independently of the projected hit.
@@ -7958,7 +7963,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       } else if (!sheetAim) hudOverlay('reticle', m, W, H);
     }
-    if (stamp) shareReticle(packReticle(stamp, hud.unit));
+    if (shareReticle) shareReticle(stamp ? packReticle(stamp, hud.unit) : '');
     // 🧭 What is locked on or aimed at says its keys under the crosshair's bracket, row under row (the name first, in the verb's colour), not in a corner (2026-12-03). With no crosshair drawn, a little under the middle of the picture.
     const showCrossRows = crossRows?.length && !bare && !xr && !radial && wristIn < 0.3;
     const targetHintMesh = (offerAt || showCrossRows) && model(({ rect, text, small }) => {
@@ -8166,7 +8171,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const { unit } = hud;
       const marks = [];
       players.forEach((p, i) => {
-        if (!p || p.alive === false || !Number.isFinite(p.yaw)) return;
+        if (!p || p.alive === false || !Number.isFinite(p.yaw) || !hasGun(i)) return;
         const dir = direction(p.yaw, p.pitch || 0);
         let reach = dir.y < -0.02 ? Math.min(40, p.y / -dir.y) : 40;
         // (A body that faces this eye aims past it, out of the picture: its mark stands a little way in front of the body, so its aim is still read.)
@@ -9227,7 +9232,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       metalNow.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, mirrorReady }) === false) return;
+    else if (host.present({ portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, mirrorReady }) === false) return;
     onSubmit?.();
     metalNow = null;
     roofLayer = -1;

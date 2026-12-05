@@ -2,7 +2,7 @@
 // reusable scene buffer. Every face and letter participates in the depth test.
 import { projectRadio } from './radio-field.mjs';
 import { bend, sight, hidden, depthRange, lensWide, widest, ballOf, NEAR, FAR, SPLIT, SHARE } from './planet.mjs';
-import { skinOf, SKIN_FLOATS } from './skin.mjs';
+import { skinOf, SKIN_FLOATS, SMOOTH_SURFACE } from './skin.mjs';
 // 📺 Screens: models whose pixels are a picture shown, not a thing lit. The
 // lens (lens-host.mjs) glazes them as the Prompt's paper is glazed.
 const SCREENS = new WeakSet();
@@ -185,21 +185,37 @@ export class Projector {
       for (let i = first * 12 + 2; i < scene.triangleCount * 12; i += 4) scene.uvs[i] = 0;
     }
   }
-  // 👻 Looking through: `points` are places in the world the eye must be able
-  // to see (the body the camera follows). Until `look()` with nothing, a face
-  // that stands between the eye and any of them is not drawn, so a wall or a
-  // ceiling behind the player opens instead of pushing the camera in. Each
-  // sight line stops `short` of its point, so the body itself is never cut.
-  look(points = null, short = 0.45) {
+  // The video-card hosts cut only the covered fragments inside a tapered
+  // capsule. The two ends carry their projected centre, radius and depth.
+  // Legacy triangle sinks use the shortened sight lines below.
+  look(points = null, short = .45) {
+    this.aperture = null;
     if (!points?.length) return (this.cut = null);
     const e = this.eye, [r, u, f] = [this.right, this.up, this.forward];
     this.cut = [];
-    for (const p of points) {
-      const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z, d = Math.hypot(dx, dy, dz);
-      const k = d > short ? (d - short) / d : 0;
-      if (k) this.cut.push((dx * r[0] + dy * r[1] + dz * r[2]) * k, (dx * u[0] + dy * u[1] + dz * u[2]) * k, (dx * f[0] + dy * f[1] + dz * f[2]) * k);
+    const ends = [];
+    for (const [i,p] of points.entries()) {
+      const dx = p.x-e.x, dy = p.y-e.y, dz = p.z-e.z, distance = Math.hypot(dx,dy,dz);
+      if (distance <= short) continue;
+      const x = dx*r[0]+dy*r[1]+dz*r[2], y = dx*u[0]+dy*u[1]+dz*u[2], z = dx*f[0]+dy*f[1]+dz*f[2];
+      const k = (distance-short)/distance;
+      this.cut.push(x*k,y*k,z*k);
+      if ((i === 0 || i === 2) && z*k > NEAR) {
+        const radius = points.length === 1 ? .46 : i === 0 ? .29 : .23;
+        ends.push([x/z,y/z,Math.min(.55,radius/z),1/(z*k)]);
+      }
     }
     if (!this.cut.length) this.cut = null;
+    if (ends.length) this.aperture = [...ends[0], ...(ends[1] || ends[0])];
+  }
+
+  // NDC before foveation and lens distortion -> camera-space tangent.
+  // Read after zoom, camera offset and projection stretch have settled.
+  portalUniforms() {
+    if (!(this.card || this.scene.fragmentPortal) || !this.cut || !this.aperture) return null;
+    const stretch = this.card ? this.stretch || 1 : 1;
+    const rx = 1 / (this.sx * stretch), ry = 1 / (this.sy * stretch);
+    return [...this.aperture, rx,ry,-(this.shiftX || 0)*rx,-(this.shiftY || 0)*ry];
   }
   // Does this face (three points in view space, flat in `a`) cross a sight line?
   veils(a) {
@@ -557,7 +573,7 @@ export class Projector {
     // perspective (u/z, v/z, 1/z, layer).
     // ✏️ A shape the lens rings (its outline, drawn in the picture round what is seen of it) has its blue lifted by 4 under the texture's 8.
     const lift = this.lift, tex = this.layer >= 0 && !this.immersive ? 8 : 0, blue = tex + (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0); // (🔭 2: a thing the drone's scan leaves its own colours, 2026-11-30)
-    if (lift && this.screenBounds) {
+    if ((lift & 4) && this.screenBounds) {
       this.includeScreenPoint(ax, ay); this.includeScreenPoint(bx, by); this.includeScreenPoint(cx, cy);
     }
     const tri = this.scene.triangleCount++, at = tri * 18;
@@ -573,6 +589,7 @@ export class Projector {
     } else if (this.scene.uvs) {
       // 🌫️ (Every shape says how far off its corners are, textured or not: 1/z, which the card writes beside the screens' mask for the lens's depth of field. lens-host.mjs.)
       const far = this.scene.uvs, u = tri * 12;
+      far[u + 3] = far[u + 7] = far[u + 11] = this.layer === SMOOTH_SURFACE ? SMOOTH_SURFACE : -1;
       far[u + 2] = 1 / Math.max(1e-4, z0); far[u + 6] = 1 / Math.max(1e-4, z1); far[u + 10] = 1 / Math.max(1e-4, z2);
     }
   }
@@ -591,7 +608,7 @@ export class Projector {
       b = this.clipped;
     const near = NEAR;
     // 📺 A screen's green is lifted by 4 so the lens knows its pixels (marks: on for the WebGPU host only).
-    const lift = this.marks && isScreen(vertices) ? 4 : 0;
+    const lift = (this.marks && isScreen(vertices) ? 4 : 0) + ((this.card || this.scene.fragmentPortal) && !this.immersive && this.cut && this.aperture ? 8 : 0);
     if (vertices.length >= 216 && this.unseen(vertices, x, y, z, yaw, pitch, scale, roll)) return; // (a dozen triangles and up: fewer are as soon drawn as asked about)
     // 🕳️ Inside the ball the land is overhead and all round: what is behind
     // the eye in the flat world may be ahead of it on the ball, so nothing
@@ -599,7 +616,7 @@ export class Projector {
     const whole = this.planet && this.bends && eye.y < this.ground;
     // How many times a shape may be halved: seven, or as many as the view asks for the far land's great squares.
     const halvings = (this.lens && !this.card) || this.planet ? this.halvings || 7 : 0; // (the ball needs its edges halved whether or not the lens is on)
-    const skin = this.textures ? skinOf(vertices) : null, A = this.attr;
+    const skin = skinOf(vertices), A = this.attr;
     this.lift = lift;
     // Compose roll, pitch, yaw and the camera basis once for the entire model.
     const m = this.modelToView;
@@ -617,7 +634,7 @@ export class Projector {
     }
     // For a flat, untextured mesh the input already holds the three colours.
     // The perspective divide goes directly to the output when no edge needs clipping.
-    const flat = !halvings && !skin && !this.decay && (this.card || !this.lens) && vertices instanceof Float32Array;
+    const flat = !halvings && !(skin && this.textures) && !this.decay && (this.card || !this.lens) && vertices instanceof Float32Array;
     const stretch = this.card ? this.stretch || 1 : 1;
     const scaleX = this.sx * stretch, scaleY = this.sy * stretch;
     const shiftX = this.shiftX || 0, shiftY = this.shiftY || 0;
@@ -639,9 +656,11 @@ export class Projector {
           a[k+2] = (a[k+2] - cz) * shrink + cz * (1 - amount * 0.28);
         }
       }
-      if (this.cut && this.veils(a)) continue;
+      if (!this.card && !this.scene.fragmentPortal && this.cut && this.veils(a)) continue;
       const z0 = a[2], z1 = a[5], z2 = a[8];
       if (!whole && z0 < near && z1 < near && z2 < near) continue;
+      const s = skin ? (i / 18) * SKIN_FLOATS : -1;
+      if (skin) this.layer = skin[s] === SMOOTH_SURFACE ? SMOOTH_SURFACE : this.textures && skin[s] >= 0 ? this.textures(skin[s]) : -1;
       if (flat && z0 >= near && z1 >= near && z2 >= near) {
         const ax = a[0] * scaleX / z0 + shiftX, ay = a[1] * scaleY / z0 + shiftY;
         const bx = a[3] * scaleX / z1 + shiftX, by = a[4] * scaleY / z1 + shiftY;
@@ -653,8 +672,6 @@ export class Projector {
         continue;
       }
       // The triangle's three corners: records 0, 5 and 10 (their colours, and their places on its texture if it wears one).
-      const s = skin ? (i / 18) * SKIN_FLOATS : -1;
-      this.layer = s >= 0 && skin[s] >= 0 ? this.textures(skin[s]) : -1;
       for (let j = 0; j < 3; j++) {
         const k = i + j * 6, o = j * ATTR;
         A[o] = vertices[k + 3]; A[o + 1] = vertices[k + 4]; A[o + 2] = vertices[k + 5];

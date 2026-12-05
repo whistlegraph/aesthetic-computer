@@ -1,12 +1,31 @@
 // Cross-section of the round rooftop. The flat court and coping meet the same
 // conical bands used by the renderer, wheel contact and ray intersection.
+const court = 10.3, bankWidth = 3.3, lipHeight = 2.1, lipAngle = 1.25;
 const profile = [[0, 0]];
 for (let i = 0; i <= 8; i++) {
-  const a = i / 8 * 1.25;
-  profile.push([(10.3 + 3.3 * Math.sin(a) / Math.sin(1.25)) / 14,
-    2.1 / 14 * (1 - Math.cos(a)) / (1 - Math.cos(1.25))]);
+  const a = i / 8 * lipAngle;
+  profile.push([(court + bankWidth * Math.sin(a) / Math.sin(lipAngle)) / 14,
+    lipHeight / 14 * (1 - Math.cos(a)) / (1 - Math.cos(lipAngle))]);
 }
-profile.push([1, 2.1 / 14]);
+profile.push([1, lipHeight / 14]);
+
+// The lighting normal follows the continuous quarter-pipe between contact rings.
+// Only the sloping marble receives it. The court, coping and raised wave decks are flat.
+export function marbleNormalShader(wgsl) {
+  const v = wgsl ? 'vec3f' : 'vec3';
+  const head = wgsl
+    ? 'fn marbleNormal(uv: vec2f, face: vec3f, up: vec3f, east: vec3f) -> vec3f'
+    : 'vec3 marbleNormal(vec2 uv, vec3 face, vec3 up, vec3 east)';
+  const f = wgsl ? 'let' : 'float';
+  return head + ` {
+    if (abs(dot(up, face)) > .9999) { return up; }
+    ${f} radius = length(uv) * 15.;
+    ${f} sine = clamp((radius - ${court}) * ${Math.sin(lipAngle) / bankWidth}, 0., ${Math.sin(lipAngle)});
+    ${f} grade = ${lipHeight * Math.sin(lipAngle) / (bankWidth * (1 - Math.cos(lipAngle)))} * sine / sqrt(1. - sine*sine);
+    ${wgsl ? 'let' : v} radial = (uv.x * east + uv.y * cross(up, east)) * (15. / max(radius, .001));
+    return normalize(up - grade * radial);
+  }`;
+}
 export const bowlRings = half => profile.map(([r]) => r * half);
 export function bowlHeight(x, z, half) {
   const r = Math.hypot(x, z) / half;

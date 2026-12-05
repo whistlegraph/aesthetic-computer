@@ -13,6 +13,7 @@
 // world (z below -0.5 in the stream; project.mjs `under`).
 export { unlens, lensWide } from './planet.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
+import { marbleNormalShader } from './skate-bowl.mjs';
 import { cloudShader } from './smoke.mjs';
 const MASK = 'rgba8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
 // 🖼️ Textures: one array of square layers, each holding one picture (a
@@ -24,7 +25,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -82,6 +83,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
 // it is). Its place came as u/z, v/z and 1/z, each run straight across the
 // picture, so dividing gives it back true to the perspective. A clear pixel
 // is not drawn at all, so a painting's empty parts are holes.
+${marbleNormalShader(true)}
 ${cloudShader(true)}
 @fragment fn fragment(in: Vertex) -> Painted {
   var c = in.color;
@@ -98,6 +100,21 @@ ${cloudShader(true)}
     let i = select(select(2, 1, edge.y < edge.z), 0, edge.x <= min(edge.y, edge.z));
     let facing = (.45 * dx[i] + .55 * dy[i]) / width[i];
     bevel = facing * (1. - smoothstep(.12, 1.35, edge[i])) * smoothstep(4., 12., 1. / width[i]);
+    if (in.tex.w < -1.5) { bevel = 0.; } // Smooth material shares its normal across this edge.
+  }
+  if (c.g > 7.5) {
+    c.g -= 8.;
+    if (c.r >= 0. && c.r <= 1.5 && c.g < 3.5 && layer.portalHead.w > 0.) {
+      let ray = in.at * layer.portalMap.xy + layer.portalMap.zw;
+      let axis = layer.portalFoot.xy - layer.portalHead.xy;
+      let t = clamp(dot(ray-layer.portalHead.xy,axis)/max(dot(axis,axis),1e-9),0.,1.);
+      let body = mix(layer.portalHead,layer.portalFoot,t);
+      let radius = body.z * (1. + .35 * 4. * t * (1.-t));
+      // A fixed grid in the undistorted view gives both foveal layers the same feather.
+      let cell = vec2u(vec2i(floor(ray * 180.))) & vec2u(3u);
+      let rank = ((cell.x ^ cell.y) & 1u)*8u + (cell.y & 1u)*4u + (((cell.x ^ cell.y) >> 1u) & 1u)*2u + (cell.y >> 1u);
+      if (in.tex.z > body.w && distance(ray,body.xy) < radius*(.91+.19*(f32(rank)+.5)/16.)) { discard; }
+    }
   }
   if (c.r < -8.) {
     out.color = cloudPixel(c.r, c.gb, in.position.xy);
@@ -130,7 +147,8 @@ ${cloudShader(true)}
       let ray = normalize(vec3f((in.at - vec2f(layer.shiftX, layer.shiftY)) / layer.scale, 1.));
       let pos = (in.at - vec2f(layer.shiftX,layer.shiftY)) / layer.scale;
       let grad = slope * layer.scale;
-      let normal = normalize(vec3f(grad, in.tex.z - dot(pos, grad)) + vec3f(0.,0.,1e-9));
+      let face = normalize(vec3f(grad, in.tex.z - dot(pos, grad)) + vec3f(0.,0.,1e-9));
+      let normal = marbleNormal(uv, face, layer.up, layer.east.xyz);
       let reflected = reflect(ray, normal);
       let height = clamp(dot(reflected, layer.up), 0., 1.);
       let skyColor = mix(layer.sky.rgb, layer.zenith.rgb, smoothstep(.02, .85, height));
@@ -689,7 +707,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   allocateLayers() {
     const { device, worldPipe, markPipe, solidPipe } = this;
     // Two pictures of the world: the whole of it, and its middle larger.
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     for (const layer of this.layers) {
       const pictured = [{ binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
@@ -759,7 +777,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, mirrorReady = false } = {}) {
+  present({ portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, mirrorReady = false } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -784,8 +802,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0])]));
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady)]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady)]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), 0, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), 0, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.

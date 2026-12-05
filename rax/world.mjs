@@ -1,5 +1,6 @@
+import { trampolineContact } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
-import { isMonowheel, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
+import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
@@ -446,8 +447,12 @@ const BIKE_MIDDLE = 1.3, BIKE_ROUND = 1.4;
 // 🧱 The solids of the last move, for asking whether a body stands by a wall (the HUD's hint, on the page; a server's last move is anyone's).
 let lastObstacles = [];
 export const besideWall = (p) => !!p && wallBeside(p, lastObstacles, CFG.playerRadius);
-export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board) {
+export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline) {
   const WALLS = wallsOf(half);
+  if (player.trampoline && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
+    player = {...player};
+    delete player.trampoline;
+  }
   if (!player.alive) return { ...player };
   const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&
     !player.balloon && !player.swimming && !player.boat;
@@ -479,11 +484,11 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // hovering over the highest thing under it, and a build stops it.
   // (Getting on is judged where the body stands; once on, only water or a side-on arena takes the bike away: a roof just stops it rising.)
   const riding = cmd.bike ? !player.bike && board !== null && rideable(fixed, flat, player) : !!player.bike && !flat && !poolRoom;
-  const wheel = riding && (player.monowheel || (!player.bike && isMonowheel(board)));
+  const wheel = riding && (player.monowheel || (!player.bike && isRideBoard(board)));
   if (wheel && !player.bike) {
     const [x,y,z,yaw] = Array.isArray(board) ? board.slice(1,5) : [board.x,board.y,board.z,board.yaw];
     return clearFootwork({...player, x,y,z,yaw, pitch:0, vx:0,vy:0,vz:0, sitting:false, bike:true, onGround:true,
-      monowheel:{speed:0, lean:0, charge:0, turbo:false, roll:0}});
+      monowheel:{type:boardType(board),speed:0, lean:0, charge:0, turbo:false, roll:0}});
   }
   if (riding && !wheel) {
     if (!player.bike) player = clearFootwork({ ...player, sitting: false });
@@ -541,7 +546,15 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (wheel) {
     const grade = wheelGrade(player.x,player.z,player.yaw,slab?.round);
-    const drive = wheelDrive(player, cmd, DT, grade);
+    const drive = wheelDrive(player, cmd, DT, grade, slab?.round);
+    if (player.monowheel.pipe?.air && !drive.state.pipe) {
+      const f = direction(player.yaw);
+      player = {...player, vx:f.x*player.monowheel.speed, vz:f.z*player.monowheel.speed};
+    }
+    if (drive.state.pipe && !player.monowheel.pipe) {
+      const f=direction(drive.state.pipe.yaw), along=player.vx*f.x+player.vz*f.z;
+      player={...player,vx:f.x*along,vz:f.z*along};
+    }
     player = {...player, monowheel:drive.state};
     cmd = drive.cmd;
   } else if (player.bike) {
@@ -554,7 +567,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   let dome = null;
   if (player.onGround) for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && Math.abs(feet - top) < 0.06) dome = top; }
   const floorHere = groundAt(player);
-  const grounded = player.onGround && ((feet < floorHere + .02 && (!slab?.round || feet >= slab.yMin)) || !!support || dome !== null);
+  const grounded = player.onGround && (!!player.trampoline || (feet < floorHere + .02 && (!slab?.round || feet >= slab.yMin)) || !!support || dome !== null);
   const step = (grounded || afloat) && !(cmd.buttons & 1) ? 0.32 : 0.001;
   const sitting = !flat && !afloat && grounded && !(cmd.buttons & 1) &&
     !cmd.fwd && !cmd.right && (player.sitting || (cmd.sit && (cmd.buttons & 2)));
@@ -663,13 +676,15 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.y = player.y + (player.vy - CFG.gravity * DT) * DT;
     next.vy = player.vy - CFG.gravity * DT; next.onGround = false;
   }
+  if (trampoline && !wheel) trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT);
   if (next.skyEntry && next.onGround) delete next.skyEntry;
   if (footwork) landFootwork(next, grounded);
   // pmove uses the camera's heading to move. The body turns independently
   // toward the stick, so both simulation peers keep the same planted turn.
   if (wheel) {
     const distance = Math.hypot(next.x-player.x, next.z-player.z) * Math.sign(player.monowheel.speed);
-    next.monowheel = {...player.monowheel, roll: (player.monowheel.roll + distance / WHEEL_RADIUS) % (Math.PI * 2)};
+    next.monowheel = {...player.monowheel, roll: (player.monowheel.roll + distance / (player.monowheel.type === 'skateboard' ? .083 : WHEEL_RADIUS)) % (Math.PI * 2)};
+    advancePipe(player,next,slab?.round);
   }
   if (freeWalk) {
     const moving = cmd.fwd || cmd.right;

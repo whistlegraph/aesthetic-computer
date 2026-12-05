@@ -39,13 +39,15 @@ export function command(raw) {
   };
 }
 
-export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor) {
+export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = []) {
   const remaining = pending.filter((c) => c.seq > ack);
   return {
     player: remaining.reduce((p, c, i) => {
       const stepTick = tick + i + 1;
       const walls = typeof fixed === 'function' ? fixed(stepTick) : fixed;
-      return move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined);
+      const next = move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined, trampoline);
+      trampoline?.step(riders, 1/HZ, next);
+      return next;
     }, {
       ...authority,
     }),
@@ -107,7 +109,7 @@ function blendPose(p, q, t) {
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;
   const turn = ((q.yaw - p.yaw + 540) % 360) - 180;
   out.yaw = p.yaw + turn * t;
-  if (p.footTrick && p.footTrick === q.footTrick && Number.isFinite(p.footFrames) && Number.isFinite(q.footFrames)) {
+  if (p.footTrick && p.footTrick === q.footTrick && p.footStartSeq === q.footStartSeq && Number.isFinite(p.footFrames) && Number.isFinite(q.footFrames)) {
     out.footFrames = p.footFrames + (q.footFrames - p.footFrames) * t;
   }
   if (p.bike && q.bike && (p.bikeTurn || q.bikeTurn)) {

@@ -24,6 +24,13 @@ test('each gesture keeps the context it began in; screens, drones, rack and ridi
   assert.deepEqual(sample('RT', {stage: true, gun: true}), ['fire']);
   assert.deepEqual(sample('RT', {stage: true, item: true, throwable: true}), ['throw']);
   assert.deepEqual(sample('B', {crown: true}), ['squat']);
+  for (const action of ['ride monowheel','leave skateboard','board bike','leave boat']) {
+    assert.deepEqual(sample('Y', {vehicle:action}),[action]);
+  }
+  assert.deepEqual(sample('Y', {}),['camera']);
+  const riding = {}, rider = {signedIn:true,vehicle:'leave bike'};
+  assert.equal(heldControlHints(riding,0,'pad',['Y'],rider)[0].action,'leave bike');
+  assert.equal(heldControlHints(riding,700,'pad',['Y'],rider)[0].action,'become drone');
   const lock = {};
   assert.equal(heldControlHints(lock, 1, 'pad', ['RB'], {drone: true})[0].action, 'auto-lock');
   assert.equal(heldControlHints(lock, 181, 'pad', ['RB'], {drone: true})[0].action, 'target nearest');

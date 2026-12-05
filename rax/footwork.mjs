@@ -4,10 +4,13 @@ import { endWings, flap, flutter, glide, wingAir } from './wings.mjs';
 // reconciliation all run the same landing windows and movement impulses.
 export const FOOTWORK = Object.freeze({
   landingWindow: 14, jumpBuffer: 5, slideSpeed: 6.5, slideTicks: 33,
-  wallSpeed: 4, wallTicks: 27, backflipTicks: 51,
+  wallSpeed: 4, wallTicks: 27, backflipTicks: 51, tuckedTurnTicks: 30,
 });
 
+const isFlip = name => name === 'backflip' || name === 'frontflip' || name === 'sideflip';
+
 function endPose(p) {
+  delete p.flipSeries;
   delete p.flipSide;
   delete p.flipTicks;
   delete p.footTrick;
@@ -22,8 +25,8 @@ function startPose(p, name, cmd) {
   p.footStartSeq = cmd.seq ?? (p.footAward?.seq ?? 0) + 1;
 }
 
-function finishPose(p) {
-  if (p.footTrick) p.footAward = { name: p.footTrick, seq: p.footStartSeq ?? (p.footAward?.seq ?? 0) + 1 };
+function finishPose(p, name = p.footTrick) {
+  if (p.footTrick) p.footAward = { name, seq: p.footStartSeq ?? (p.footAward?.seq ?? 0) + 1 };
   endPose(p);
 }
 
@@ -136,16 +139,28 @@ export function prepareFootwork(p, cmd, cfg, dt) {
     else endPose(p);
   }
   if (!grounded) {
-    if (crouchStart && !cmd.noInput && !['backflip', 'frontflip', 'sideflip'].includes(p.footTrick)) {
-      const forward = cmd.fwd || 0, side = cmd.right || 0;
-      const sideways = Math.abs(side) > .2 && Math.abs(side) > Math.abs(forward);
-      startPose(p, sideways ? 'sideflip' : forward > .2 ? 'frontflip' : 'backflip', cmd);
-      if (sideways) p.flipSide = Math.sign(side);
-      // Time the tuck to the remaining flight without adding a second jump impulse.
+    const turning = isFlip(p.footTrick);
+    const turnDone = turning && p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks);
+    const risingBounce = p.vy > cfg.jumpVelocity * 1.5;
+    if (crouch && !cmd.noInput && (turning ? turnDone : crouchStart || risingBounce)) {
       const height = Math.max(0, p.y - cfg.eyeHeight - cfg.groundY);
       const seconds = (p.vy + Math.sqrt(p.vy * p.vy + 2 * cfg.gravity * height)) / cfg.gravity;
-      p.flipTicks = Math.max(6, Math.min(FOOTWORK.backflipTicks, Math.floor(seconds / dt) - 1));
-      endChain(p);
+      const remaining = Math.floor(seconds / dt) - 1;
+      // Keep the existing short tuck on ordinary jumps. A second turn needs a full
+      // rotation's worth of flight, so holding tuck near touchdown cannot farm flips.
+      if (!turning || remaining >= FOOTWORK.tuckedTurnTicks) {
+        if (turning) {
+          const prior = p.flipSeries;
+          p.flipSeries = { count: (prior?.count || 0) + 1,
+            kind: prior && prior.kind !== p.footTrick ? 'flip' : p.footTrick };
+        }
+        const forward = cmd.fwd || 0, side = cmd.right || 0;
+        const sideways = Math.abs(side) > .2 && Math.abs(side) > Math.abs(forward);
+        startPose(p, sideways ? 'sideflip' : forward > .2 ? 'frontflip' : 'backflip', cmd);
+        if (sideways) p.flipSide = Math.sign(side); else delete p.flipSide;
+        p.flipTicks = Math.max(6, Math.min(FOOTWORK.tuckedTurnTicks, remaining));
+        endChain(p);
+      }
     }
     // 🦋 Wearing wings (wings.mjs): jump pressed in the air flaps, held while falling glides. A wall run's kick comes first, above.
     const flapped = jump && flap(p, cfg), held = !!(buttons & 1) && !crouch;
@@ -195,7 +210,13 @@ export function landFootwork(p, prevGround) {
   if (!p.onGround || prevGround) return;
   if (p.hopChain && p.hopChain < 3) p.hopWindow = FOOTWORK.landingWindow;
   else endChain(p);
-  if (p.footTrick === 'backflip' && p.footFrames < (p.flipTicks || FOOTWORK.backflipTicks) - 4) endPose(p);
+  if (p.flipSeries) {
+    const complete = p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks) - 1;
+    const count = p.flipSeries.count + Number(complete);
+    const kind = complete && p.flipSeries.kind !== p.footTrick ? 'flip' : p.flipSeries.kind;
+    const prefix = ['', '', 'double ', 'triple '][count] ?? (count + '× ');
+    finishPose(p, prefix + kind);
+  } else if (p.footTrick === 'backflip' && p.footFrames < (p.flipTicks || FOOTWORK.backflipTicks) - 4) endPose(p);
   else if (p.footTrick) finishPose(p);
   delete p.wallSpent;
   endWings(p);

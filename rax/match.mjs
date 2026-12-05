@@ -1,5 +1,7 @@
+import { Trampoline } from './trampoline.mjs';
+import { POOL } from './basement.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
-import { WHEEL_BAYS, isMonowheel } from './monowheel.mjs';
+import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
   HZ,
@@ -386,11 +388,12 @@ export class Match {
   setStageScheme(mode) {
     this.stageScheme = mode;
     this.waves = mode === 'flying-heads';
-    if (this.waves) this.bikes = this.bikes.filter(b => !isMonowheel(b));
+    if (this.waves) this.bikes = this.bikes.filter(b => !isRideBoard(b));
     this.waveChangedAt = this.tick;
     for (const s of this.seats.filter(Boolean)) {
       const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
       if (balloon) this.balloons.release(s.player, balloon);
+      delete s.player.trampoline;
       delete s.player.balloonVault;
       delete s.drawNade;
       delete s.grab;
@@ -400,6 +403,7 @@ export class Match {
       }
     }
     this.balloons = this.waves ? null : new BalloonDispenser();
+    this.trampoline = this.waves ? null : new Trampoline();
     this.nadeEffects = [];
     this.bullets = [];
     this.rockets = [];
@@ -1120,8 +1124,7 @@ export class Match {
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
   parkBikes() {
     if (this.stageScheme === 'practice') {
-      for (const [n, at] of WHEEL_BAYS.entries()) {
-        const id = 'monowheel-' + (n + 1);
+      for (const {id, ...at} of WHEEL_BAYS) {
         if (this.bikes.some(b => b.id === id)) continue;
         const home = {...at, y:CFG.eyeHeight};
         this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999});
@@ -1162,10 +1165,10 @@ export class Match {
       if (p?.bike && p.alive) { b.x = p.x; b.y = p.y; b.z = p.z; b.yaw = bikeYaw(p); b.vy = 0; continue; }
       if (b.rider >= 0) { b.rider = -1; b.lidAt = this.tick; }
       if (b.backAt) { if (this.tick >= b.backAt) { Object.assign(b, b.home || {}, { vy: 0, backAt: 0 }); } continue; }
-      const parkedHeight = CFG.eyeHeight + (isMonowheel(b) ? 0 : BIKE.seat + BIKE.hover);
+      const parkedHeight = CFG.eyeHeight + (isRideBoard(b) ? 0 : BIKE.seat + BIKE.hover);
       const feet = b.y - parkedHeight;
       let floor = slab && !(onSlab(slab, b.x, b.z) && feet > -0.5) ? FALL_Y - CFG.eyeHeight : 0;
-      if (isMonowheel(b) && slab?.round && onSlab(slab, b.x, b.z) && feet >= -.5) floor = bowlHeight(b.x,b.z,slab.round);
+      if (isRideBoard(b) && slab?.round && onSlab(slab, b.x, b.z) && feet >= -.5) floor = bowlHeight(b.x,b.z,slab.round);
       for (const w of [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)]) if (!w.ceiling && !w.slab && b.x >= w.xMin && b.x <= w.xMax && b.z >= w.zMin && b.z <= w.zMax && w.yMax <= feet + 0.3) floor = Math.max(floor, w.yMax);
       const rest = floor + parkedHeight;
       if (b.y > rest + 0.001) { b.vy -= CFG.gravity * DT; b.y = Math.max(rest, b.y + b.vy * DT); if (b.y === rest) b.vy = 0; }
@@ -1324,7 +1327,10 @@ export class Match {
         if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
         // 🛵 B, on foot: only beside a free bike, and it is that bike that is got in to. Riding: the bike is left where it is.
         let board = null;
-        if (input.bike && !p.bike) { board = boardable(this.bikes.filter((k) => !k.owner || this.mayBoard?.(p.seat, k.owner)), p); if (!board) input = { ...input, bike: false }; } // (🤖 an owned bike only for its owner)
+        if (input.bike && !p.bike && !this.walls.includes(POOL)) {
+          board = boardable(this.bikes.filter(k => !k.owner || this.mayBoard?.(p.seat, k.owner)), p);
+          if (!board) input = { ...input, bike: false };
+        }
         else if (input.bike && p.bike) { const b = this.bikes.find((k) => k.rider === p.seat); if (b) Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: -1, vy: 0, lidAt: this.tick }); }
         s.moves = (s.moves || 0) + 1; // ⏱️ the body's own time: one for each step it has lived (snapshot `moves`)
         // Waiting is a movement warmup; the match countdown locks both spawns.
@@ -1332,7 +1338,7 @@ export class Match {
           const stood = board ? [p.x, p.y, p.z] : null;
           const left = input.bike && p.bike;
           if (!this.balloons?.control(s, p, input, !!c)) {
-            p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board);
+            p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline);
           }
           // 👣 Walking on the floor leaves a print every pace (0.9 m), one square, where the foot came down.
           if (p.alive && p.onGround && !p.bike && Math.abs(p.y - CFG.eyeHeight) < 0.06) {
@@ -1392,6 +1398,7 @@ export class Match {
     if (this.phase === 'playing' || this.phase === 'waiting') {
       if (this.waves) this.aimHeads(); // (🔫 the heads stood among the zombies before what flies is moved: a thrown gun or a rocket met none, the room's zombies being the horde's walkers until here; 2026-12-03, @jeffrey: "does throwing guns actually hurt enemies")
       for (const s of this.seats) if (s?.player.punchL != null || s?.player.punchR != null) this.stepPunches(s);
+      this.trampoline?.step(this.seats.map(s => s?.player), 1/HZ);
       this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
       this.stepRockets();
       this.stepItems();
@@ -1815,6 +1822,7 @@ export class Match {
       ...(this.nadeEffects.length ? { nadeEffects: this.nadeEffects.slice() } : {}),
       ...(this.stageScheme ? { stageScheme: this.stageScheme, ...(this.waves ? { waveChangedAt: this.waveChangedAt } : {}), ...(this.openingWaveAt !== null ? { schemeStartTick: this.openingWaveAt } : {}) } : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
+      ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
       gunSafe: this.gunSafe,

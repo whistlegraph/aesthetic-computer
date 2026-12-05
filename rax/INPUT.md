@@ -67,18 +67,18 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
 | B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. |
 | X | 2 | prompt | press | Paint the floor square. With an item in hand: tap does nothing, hold drops the item. |
-| Y | 3 | camera | press | Change between first person and third person. Hold: become a drone. |
+| Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. An equipped gun prefers enemies, including balloons. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Punch with the left hand when empty on foot. With an item, hold to aim and release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Punch with the right hand when empty on foot. An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
-| L3 | 10 | zoomRelease | release | First person: latch the sprint. Third person: step the camera distance. |
+| L3 | 10 | zoomRelease | release | Tap in first person to latch sprint, or in third person to step camera distance. Hold and move the right stick to zoom. |
 | R3 | 11 | none | none | Nothing. Reserved (section 11). |
 | DUP | 12 | dup | press | Nothing. Reserved (section 11). |
 | DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
-| DLEFT | 14 | dleft | press | With a lock, select the previous target. Otherwise get on or off a nearby bike. |
+| DLEFT | 14 | dleft | press | With a lock, select the previous target. Otherwise board a nearby vehicle or step off. |
 | DRIGHT | 15 | dright | press | Open the wrist’s `$` tab. With a lock: next object. |
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 
@@ -90,7 +90,7 @@ Chords:
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
 - Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none of them is its own hold (B's remove, X's drag, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
-- L3 held + right stick, in third person, moves the camera in and out and around the body.
+- Hold L3 and push the right stick up to move from behind the body into first person. Keep pushing to aim down the sights of a held gun. Empty hands stop at 1×. Push down to back through first person and out again. Left and right orbit in third person. Releasing L3 after adjusting keeps the chosen view.
 
 On the balloon stage, squeeze RT, click the left mouse button, or press E or F. The hand reaches up to 2.4 m and grasps the gun after 0.45 s.
 
@@ -102,11 +102,17 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | --- | --- | --- |
 | Double and triple jump | Run and tap A again as each jump lands. | Run and tap Space at each landing. |
 | Slide | Tap B while running. | Press C, Shift or Left Ctrl while running. |
-| Air flip | In the air, press B with a direction. | In the air, press C, Shift or Left Ctrl with a direction. Forward, back or either side selects the flip. |
+| Air flip | In the air, hold B and point the left stick. | In the air, hold C, Shift or Left Ctrl and use WASD. |
 | Backflip | Crouch, pull the left stick back and tap A. | Hold C, Shift or Left Ctrl, hold S and tap Space. |
 | Wall run and wall jump | Jump alongside a wall and hold the left stick forward along it. Tap A again to kick away. | Jump alongside a wall and hold W along it. Tap Space again to kick away. |
 | Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
 | Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
+
+Point forward for a frontflip, back or neutral for a backflip, or sideways for a sideflip. Hold through a full turn to begin the next one if there is enough airtime. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
+
+### Trampoline
+
+Jump onto the orange-rimmed trampoline northeast of the practice bowl’s centre. A landing near the centre rebounds higher than one beside the frame. Jump from the bed with **A** or **Space** for more lift. You can also crouch on it, then release to spring upward. Players on the same trampoline depress the same mat.
 
 ### 5.2 Hold, tap, latch
 
@@ -116,7 +122,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
 | RB | auto-lock on or off | lock on to the nearest enemy | 180 ms |
 | START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
-| Y | change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
+| Y | ride a nearby vehicle, step off, or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 
 - The sprint latch starts when L3 is released in first person while the left stick is away from rest.
 - The sprint latch ends when the left stick returns to rest.
@@ -129,7 +135,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. Auto-lock can select loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Crouch on the crown to hang underneath again. |
-| Bike | A held lifts the bike. B held lowers it. B does not remove an object. DLEFT gets off. |
+| Bike | A held lifts the bike. B held lowers it. B does not remove an object. Tap Y or DLEFT to get off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
 | wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
 | Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. Map shows your heading and distance to the roof edge. The $ tab restores builds. |
@@ -169,7 +175,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 | R | hold | Open the wrist radio. Release before 520 ms to cancel. Shift + R plays the last game. |
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
-| B | press | Get on or off the bike. |
+| B | press | Board or leave a vehicle. |
 | T, Enter | press | T opens chat. In play, Enter fires the equipped gun (hold for automatic fire). Otherwise Enter presses the aimed panel, asks for a floor in the lift, or opens chat. |
 | Tab, `$` | press | Tab toggles the wrist radio. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
@@ -385,7 +391,7 @@ Pad:
 | Crouch | B | R3 | B | B | B | B tap | Same as CoD |
 | Reload | X | X | X | X | X | none. X tap in hand is empty. | Reserved |
 | Melee | R3 | Y | R3 | R3 | RB | none. R3 is empty. | Reserved |
-| Weapon change | Y | LB, RB | Y | Y | Y | none. Y is the camera. | Different. Rax has one item in hand and two views. |
+| Weapon change | Y | LB, RB | Y | Y | Y | none. Y boards a vehicle or changes the camera. | Different. Rax has one item in hand and two views. |
 | Build | none | B | none | none | none | none | G opens the build prompt on a keyboard. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
 | Menu | Menu | Menu | Menu | Menu | Menu | START tap: wrist `$` tab | Same place |
@@ -453,8 +459,12 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 - Keys have no full screen for a body. The pad has no chat.
 - No person played this layout before the decree was written. The numbers of section 8 come from the code, not from play.
 
-### Monowheels
+### Skateboards and monowheels
 
-Two monowheels park side by side on the west side of the practice bowl. Approach one and press D-pad left or **B** on the keyboard to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
+Two monowheels and a four-wheel skateboard park on the west side of the practice bowl. Approach one and tap **Y**, D-pad left or keyboard **B** to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
 
-Push the left stick forward to accelerate, back to brake and reverse, and sideways to carve. Keyboard riders use **W/S** and **A/D**. Release the stick to coast. **A** or **Space** jumps. Sustained speed charges turbo, which turns the rims purple and carries through jumps. Slowing down on the ground clears turbo.
+Push the left stick forward to accelerate, back to brake and reverse, and sideways to carve. Keyboard riders use **W/S** and **A/D**. Release the stick to coast. **A** or **Space** jumps. Sustained speed charges turbo, which carries through jumps. Slowing down on the ground clears turbo.
+
+Ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. Hold **B** on the controller or **Shift** on the keyboard to break out and carve freely.
+
+Aim at a parked board to inspect its KidLisp model. Each vehicle has its own room ID. Both monowheels use [Monowheel $6oj](https://aesthetic.computer/$6oj). The skateboard uses [Skateboard $mq3](https://aesthetic.computer/$mq3).

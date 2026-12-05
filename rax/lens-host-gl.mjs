@@ -17,6 +17,7 @@
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 
+import { marbleNormalShader } from './skate-bowl.mjs';
 import { cloudShader } from './smoke.mjs';
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
 
@@ -49,6 +50,7 @@ in vec4 vTex;
 in vec2 vAt;
 in vec3 vEdge;
 uniform bool asleep;
+uniform vec4 portalHead, portalFoot, portalMap;
 uniform int roof;
 uniform bool mirrorReady;
 uniform vec3 zenith;
@@ -56,7 +58,7 @@ uniform sampler2DArray pictures;
 uniform vec2 scales[${TEXTURE_LAYERS}];
 uniform float metal; // ✨ the texture layer that is metal this frame (-1: none), and what it shines by (lens-host.mjs Layer)
 uniform vec2 scale, shift;
-uniform vec3 up, lamp;
+uniform vec3 up, east, lamp;
 uniform vec4 sky;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outScreen;
@@ -81,6 +83,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
   m += sky.rgb * .3 * step(.72, 1. - max(dot(-v, face), 0.)); // (a face seen nearly edge on takes the sky)
   return clamp(m, vec3(0.), vec3(1.));
 }
+${marbleNormalShader(false)}
 ${cloudShader(false)}
 void main() {
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
@@ -93,10 +96,24 @@ void main() {
     int i = edge.x <= min(edge.y, edge.z) ? 0 : edge.y < edge.z ? 1 : 2;
     float facing = (.45 * dx[i] + .55 * dy[i]) / width[i];
     bevel = facing * (1. - smoothstep(.12, 1.35, edge[i])) * smoothstep(4., 12., 1. / width[i]);
+    if (vTex.w < -1.5) { bevel = 0.; } // Smooth material shares its normal across this edge.
   }
   vec3 c = vColor;
   float screen = 0.;
   vec2 slope = vec2(dFdx(vTex.z), dFdy(vTex.z)) / vec2(dFdx(vAt.x), dFdy(vAt.y)); // ✨ (taken outside the branches, as the lens's are)
+  if (c.g > 7.5) {
+    c.g -= 8.;
+    if (c.r >= 0. && c.r <= 1.5 && c.g < 3.5 && portalHead.w > 0.) {
+      vec2 ray = vAt * portalMap.xy + portalMap.zw;
+      vec2 axis = portalFoot.xy - portalHead.xy;
+      float t = clamp(dot(ray-portalHead.xy,axis)/max(dot(axis,axis),1e-9),0.,1.);
+      vec4 body = mix(portalHead,portalFoot,t);
+      float radius = body.z * (1. + .35 * 4. * t * (1.-t));
+      ivec2 cell = ivec2(floor(ray * 180.)) & ivec2(3);
+      int rank = ((cell.x ^ cell.y) & 1)*8 + (cell.y & 1)*4 + (((cell.x ^ cell.y) >> 1) & 1)*2 + (cell.y >> 1);
+      if (vTex.z > body.w && distance(ray,body.xy) < radius*(.91+.19*(float(rank)+.5)/16.)) discard;
+    }
+  }
   if (c.r < -8.) {
     outColor = cloudPixel(c.r, c.gb, gl_FragCoord.xy);
     if (outColor.a <= 0.) discard;
@@ -125,7 +142,8 @@ void main() {
     if (at == roof && sky.a > 0.) {
       vec3 ray = normalize(vec3((vAt - shift) / scale, 1.));
       vec2 pos = (vAt - shift) / scale, grad = slope * scale;
-      vec3 normal = normalize(vec3(grad, vTex.z - dot(pos,grad)) + vec3(0.,0.,1e-9));
+      vec3 face = normalize(vec3(grad, vTex.z - dot(pos,grad)) + vec3(0.,0.,1e-9));
+      vec3 normal = marbleNormal(uv, face, up, east);
       vec3 reflected = reflect(ray, normal);
       float height = clamp(dot(reflected, up), 0., 1.);
       vec3 skyColor = mix(sky.rgb, zenith, smoothstep(.02, .85, height));
@@ -553,7 +571,7 @@ export class LensScene3DGL {
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'zenith', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
@@ -688,7 +706,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, mirrorReady = false } = {}) {
+  present({ portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, mirrorReady = false } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -719,9 +737,14 @@ export class LensScene3DGL {
     // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = this.worldProgram.at;
     gl.uniform1i(w.mirrorReady, mirrorReady ? 1 : 0); gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
+    if (portal) {
+      gl.uniform4fv(w.portalHead,portal,0,4);
+      gl.uniform4fv(w.portalFoot,portal,4,4);
+      gl.uniform4fv(w.portalMap,portal,8,4);
+    } else gl.uniform4f(w.portalHead,0,0,0,0);
     gl.uniform1i(w.asleep, l.asleep ? 1 : 0);
     gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);
-    gl.uniform3fv(w.up, m?.up || [0, 1, 0]); gl.uniform3fv(w.lamp, m?.lamp || [0, 1, 0]); gl.uniform4f(w.sky, clear[0], clear[1], clear[2], m?.power || 0);
+    gl.uniform3fv(w.east, m?.east || [-1,0,0]); gl.uniform3fv(w.up, m?.up || [0, 1, 0]); gl.uniform3fv(w.lamp, m?.lamp || [0, 1, 0]); gl.uniform4f(w.sky, clear[0], clear[1], clear[2], m?.power || 0);
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     const zooms = [1, fovea ? 1 / fovea : 1];
     (fovea ? this.layers : [this.layers[0]]).forEach((layer, n) => {

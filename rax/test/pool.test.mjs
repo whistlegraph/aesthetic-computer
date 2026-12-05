@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cellarFixtures, berths, deck, POOL, SEA_HALF } from '../basement.mjs';
+import { cellarFixtures, berths, canUseBoat, deck, POOL, SEA_HALF } from '../basement.mjs';
 import { spawn, move } from '../world.mjs';
+import { Match } from '../match.mjs';
+import { command } from '../net.mjs';
 import { inCar, CAR_Z } from '../elevator.mjs';
 
 const step = (p, yaw, fwd = 0, buttons = 0) =>
@@ -47,4 +49,32 @@ test('each dock launches a steerable boat and a fresh jump gets the rider back i
     p=walk(p,60,0,0);
     assert.ok(p.swimming && !p.boat && p.y<POOL.level+0.7);
   }
+});
+
+test('vehicle input at a berth boards once on the server and in prediction, then exits at sea', () => {
+  const match = new Match();
+  match.setWalls(cellarFixtures);
+  match.half = SEA_HALF;
+  const seat = match.join(), berth = berths[0];
+  const start = {...spawn(seat), ...berth, y:POOL.level + .48, onGround:false, swimming:true};
+  assert.equal(canUseBoat({...start,y:1.7}),false);
+  assert.equal(canUseBoat({...start,x:0}),false);
+  assert.equal(canUseBoat(start),true);
+  match.seats[seat].player = start;
+  let predicted = start, seq = 0;
+  const step = bike => {
+    const c = command({seq:++seq, yaw:-90, pitch:0, right:0, fwd:1, buttons:0, bike});
+    predicted = move(predicted,c,[],0,cellarFixtures,false,null,SEA_HALF,null);
+    match.input(seat,[c]);
+    match.step();
+    const actual = match.seats[seat].player;
+    assert.equal(predicted.boat,actual.boat);
+    return actual;
+  };
+  assert.ok(step(true).boat);
+  for (let i=0; i<70; i++) assert.ok(step(false).boat);
+  assert.ok(Math.abs(predicted.x-berth.x)>1.5);
+  assert.ok(canUseBoat(predicted));
+  assert.ok(step(true).swimming);
+  assert.equal(canUseBoat(predicted),false);
 });

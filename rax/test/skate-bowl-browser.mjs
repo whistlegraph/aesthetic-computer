@@ -13,10 +13,21 @@ import {Projector} from './project.mjs';
 import {skinOf} from './skin.mjs';
 import {nameOf} from './textures.mjs';
 import {bowlHeight,bowlRings} from './skate-bowl.mjs';
-import {STAGE,STAGE_HALF} from './world.mjs';
+import {STAGE,STAGE_HALF,spawn,eyeHeightOf} from './world.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas);
 const draw=Projector.prototype.draw;
-let found=null;
+let found=null, watchingCourt=false, missing=0, feet;
+const look=Projector.prototype.look;
+Projector.prototype.look=function(points,...rest) {
+  if(points?.length===5) feet=points[2].y;
+  return look.call(this,points,...rest);
+};
+const veils=Projector.prototype.veils;
+Projector.prototype.veils=function(points) {
+  const hidden=veils.call(this,points);
+  if(hidden && watchingCourt) missing++;
+  return hidden;
+};
 Projector.prototype.draw=function(mesh,...args) {
   const skin=skinOf(mesh);
   if(!found && skin && mesh.length>1800) {
@@ -34,7 +45,17 @@ Projector.prototype.draw=function(mesh,...args) {
     }
     if(rings.size>2)found={rings:[...rings].sort(),expected:bowlRings(STAGE_HALF).map(x=>x.toFixed(3)).sort(),angles:angles.size,faces,verticalError,uvError};
   }
-  return draw.call(this,mesh,...args);
+  watchingCourt=!!skin && nameOf(skin[0])?.startsWith('fn:roof:') && mesh.length>1800;
+  try { return draw.call(this,mesh,...args); } finally { watchingCourt=false; }
+};
+window.crouchedCourt=function(crouchT) {
+  const me={...spawn(0),x:6.8,z:-2,crouchT,duck:!!crouchT};
+  me.y=eyeHeightOf(me);
+  const camera={x:21,y:13,z:-6,yaw:-75,pitch:-30,cinematic:true};
+  missing=0; feet=null;
+  view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,camera,third:true,
+    roof:true,bare:true,items:[],shadows:false,sunAt:.75});
+  return {missing,feet};
 };
 window.bowlShot=async function(wave,close) {
   found=null;
@@ -56,6 +77,11 @@ try{
     assert(shape);assert.deepEqual(shape.rings,shape.expected);assert.equal(shape.angles,96);
     assert(shape.verticalError<.00001 && shape.uvError<.000001);
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,close?'bowl-bank.png':wave?'bowl-wave.png':'bowl-stage.png')});
+  }
+  for(const crouch of [0,.5,1]) {
+    const {missing,feet} = await page.evaluate(c=>crouchedCourt(c),crouch);
+    assert.equal(missing,0,'no missing roof triangles at crouch '+crouch);
+    assert.ok(Math.abs(feet-.15)<.000001,'the feet sightline stays above the court at crouch '+crouch);
   }
   console.log('Practice and wave rooms render all shared bowl rings, 96 angular segments and continuous world-space marble.');
 }finally{await browser?.close();await app.close();await rm(dir,{recursive:true,force:true});}

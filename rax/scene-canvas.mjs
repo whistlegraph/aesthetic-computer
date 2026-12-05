@@ -20,6 +20,7 @@ export class CanvasScene {
     this.context = canvas.getContext('2d', { alpha: false });
     if (!this.context) throw new Error('2D canvas unavailable');
     this.scene = new OskiewarScene3D(options);
+    this.scene.fragmentPortal = true;
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.pictures = [];
   }
@@ -66,7 +67,35 @@ export class CanvasScene {
     };
   }
 
-  present({ clear, flight = 0, lens, worldWaves, overlay }) {
+  // One small mask per view, reused by every triangle crossing the player.
+  portalMask(p, lens) {
+    const {width,height} = this.image;
+    const mask = this.portalNear?.length === width*height ? this.portalNear : new Float32Array(width*height);
+    this.portalNear = mask;
+    mask.fill(0);
+    const [hx,hy,hr,hn,fx,fy,fr,fn,rx,ry,ox,oy] = p;
+    const dx=fx-hx, dy=fy-hy, length2=Math.max(1e-9,dx*dx+dy*dy);
+    const radius=Math.max(hr,fr)*1.5;
+    // Lens compression pulls toward the optical axis. Include that axis in
+    // the bounds when bent; calculate the exact inverse only inside this box.
+    const left=Math.min(hx,fx,lens ? 0 : hx)-radius, right=Math.max(hx,fx,lens ? 0 : hx)+radius;
+    const low=Math.min(hy,fy,lens ? 0 : hy)-radius, high=Math.max(hy,fy,lens ? 0 : hy)+radius;
+    const x0=Math.max(0,Math.floor(((left-ox)/rx+1)*width/2)), x1=Math.min(width,Math.ceil(((right-ox)/rx+1)*width/2));
+    const y0=Math.max(0,Math.floor((1-(high-oy)/ry)*height/2)), y1=Math.min(height,Math.ceil((1-(low-oy)/ry)*height/2));
+    for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){
+      let px=(2*(x+.5)/width-1)*rx+ox, py=(1-2*(y+.5)/height)*ry+oy;
+      if(lens){ const r=Math.hypot(px,py), k=r ? unlens(r,lens)/r : 1; px*=k; py*=k; }
+      const t=Math.min(1,Math.max(0,((px-hx)*dx+(py-hy)*dy)/length2));
+      const ix=Math.floor(px*180)&3, iy=Math.floor(py*180)&3;
+      const rank=((ix^iy)&1)*8+(iy&1)*4+(((ix^iy)>>1)&1)*2+(iy>>1);
+      const reach=(hr+(fr-hr)*t)*(1+.35*4*t*(1-t))*(.91+.19*(rank+.5)/16);
+      if((px-hx-dx*t)**2+(py-hy-dy*t)**2<reach*reach) mask[y*width+x]=hn+(fn-hn)*t;
+    }
+    return mask;
+  }
+
+  present({ clear, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
+    const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
     for (let p = 0; p < data.length; p += 4) {
@@ -103,7 +132,9 @@ export class CanvasScene {
       const smoke = vertices[a + 3] < -8;
       const code = -vertices[a + 3] - 8, flow = Math.floor(code) / 24, strength = (code - Math.floor(code) - .125) / .75;
       const materialAlpha = opacityMark > 1 ? (opacityMark - 1) / 8 : opacityMark ? 0.42 : 1;
-      const screenMark = vertices[a + 4] > 3.5 ? 4 : 0;
+      const portalBit = vertices[a+4] > 7.5 ? 8 : 0;
+      const screenMark = vertices[a+4]-portalBit > 3.5 ? 4 : 0;
+      const cut = portalBit && portalNear && !screenMark && !opacityMark && !smoke;
       for (let y = y0; y <= y1; y++) {
         const dy = y + 0.5 - cy, dx = x0 + 0.5 - cx;
         let u = du * dx + (cx - bx) * dy / area, v = dv * dx + (ax - cx) * dy / area;
@@ -113,8 +144,9 @@ export class CanvasScene {
           const index = y * width + x;
           const z = Math.fround(u * vertices[a + 2] + v * vertices[b + 2] + w * vertices[c + 2]);
           if (z > this.depth[index]) continue;
+          if (cut && portalNear[index] && u*uvs[uv+2]+v*uvs[uv+6]+w*uvs[uv+10] > portalNear[index]) continue;
           let r = (u * vertices[a + 3] + v * vertices[b + 3] + w * vertices[c + 3] - 2 * opacityMark) * 255;
-          let g = (u * vertices[a + 4] + v * vertices[b + 4] + w * vertices[c + 4] - screenMark) * 255;
+          let g = (u * vertices[a + 4] + v * vertices[b + 4] + w * vertices[c + 4] - screenMark - portalBit) * 255;
           let bl = (u * vertices[a + 5] + v * vertices[b + 5] + w * vertices[c + 5] - (textured ? 8 : 0)) * 255;
           let alpha = materialAlpha;
           if (smoke) {
