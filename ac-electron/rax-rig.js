@@ -35,7 +35,10 @@ function setFull(win, on) {
 }
 let accountSession;
 async function localAccountToken() {
-  accountSession ||= import('../aesel/src/ac-session.mjs').then(
+  const source = app.isPackaged
+    ? require('node:url').pathToFileURL(path.join(process.resourcesPath, 'ac-session', 'ac-session.mjs')).href
+    : '../aesel/src/ac-session.mjs';
+  accountSession ||= import(source).then(
     ({ ACSession }) => new ACSession(),
   );
   return (await accountSession).token();

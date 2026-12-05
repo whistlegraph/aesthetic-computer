@@ -59,6 +59,11 @@
     },
     "extraResources": [
       {
+        "from": "../aesel/src",
+        "to": "ac-session",
+        "filter": ["ac-session.mjs", "account-access.mjs"]
+      },
+      {
         "from": "../tezos/ac-login.mjs",
         "to": "ac-login.mjs"
       },
@@ -143,6 +148,7 @@
     "files": [
       "main.js",
       "rax-rig.js",
+      "rax-preload.js",
       "tray-renderer.js",
       "preload.js",
       "webview-preload.js",
