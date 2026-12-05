@@ -48,7 +48,9 @@ test('incoming fall speed loads the cloth, the pinned edges absorb more than the
     edge = runDrop(mat.half - 0.17, 5);
   assert.ok(hard.launch > soft.launch + 5 && hard.launch > edge.launch + 4);
   assert.ok(hard.dip > soft.dip + 0.12 && hard.dip > edge.dip + 0.26);
-  assert.ok(hard.launch < Math.sqrt(2 * 28 * 5), 'a passive bounce loses energy');
+  // 🎯 (Landed in the middle the mat gives back more than it took, so a run climbs; at the rim it gives back less.)
+  assert.ok(hard.launch > Math.sqrt(2 * 28 * 5), 'a bounce in the middle climbs');
+  assert.ok(edge.launch < Math.sqrt(2 * 28 * 5), 'a bounce at the rim loses energy');
 });
 
 test('feet follow loaded cloth, a central crouch charges a 10 m launch and a held tuck lands a triple', () => {
@@ -272,17 +274,24 @@ function bounceChain(offset = 0) {
     assert.fail('expected rebound');
   };
 }
-test('the mat releases on its own; contact timing, repeated pushes and edge position affect lift', () => {
+test('the mat releases on its own; landing nearer the middle lifts higher, with no button held', () => {
   const chain = bounceChain();
-  const first = chain(0), second = chain(0);
+  const first = chain(0), second = chain(null), third = chain(null);
   assert.equal(first.load,1);
-  assert.equal(second.streak,2);
-  assert(second.launch > first.launch);
-  const late = bounceChain()(9), idle = bounceChain()(null);
-  assert.equal(late.result,'partial');
-  assert(first.launch > late.launch && late.launch > idle.launch);
-  assert.equal(idle.result,'miss');
-  assert(bounceChain(mat.half-.2)(0).launch < first.launch);
+  assert.equal(second.result,'good');
+  assert.equal(third.streak,3);
+  assert(third.launch > second.launch);
+  // (Held or not, a bounce in the middle gives the same: the button plays no part once bouncing.)
+  const held = bounceChain(), idle = bounceChain();
+  held(0); idle(0);
+  assert.equal(held(0).launch, idle(null).launch);
+  // (Off to one side gives less, and near the rim least.)
+  const near = bounceChain(mat.half * 0.4), edge = bounceChain(mat.half - .2);
+  near(0); edge(0);
+  const n = near(null), e = edge(null);
+  assert.equal(n.result,'partial');
+  assert.equal(e.result,'miss');
+  assert(second.launch > n.launch && n.launch > e.launch);
 });
 
 test('prediction from a mid-compression snapshot agrees on automatic takeoff and streak', () => {

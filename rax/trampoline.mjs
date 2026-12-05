@@ -213,12 +213,13 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   const pump = !bouncing && !held && !cmd.noInput && !crouch && charge > 0.12;
   const clothSpeed = prior ? (top - prior.top) / dt : 0;
   const sharedLift = !bouncing && origin == null && clothSpeed > 1.65;
-  // The bed releases itself. Only time spent pushing against cloth stores energy.
+  // 🎯 The bed releases itself, and how much it gives back is where you landed: the nearer the middle, the higher (`aim`, 1 within the inner sixth or so, nothing at the rim). No button is held through a bounce, so a run of bounces is about turning in the air and coming down in the middle (2026-12-04, @jeffrey: "instead of holding a its closest to center and it automatically bounces u higher … then it becomes about flipping and landing"). Held, A only starts a bounce from standing.
   const pushTicks = held ? (prior?.pushTicks || 0) + 1 : 0;
-  const load = Math.min(1, pushTicks / (timing.release - 2));
+  const aim = clamp((spring - 0.25) / 0.6, 0, 1);
+  const load = bouncing ? aim * aim * (3 - 2 * aim) : Math.min(1, pushTicks / (timing.release - 2));
   next.y = top + eye;
   if (ticks >= timing.release || pump || sharedLift) {
-    const result = pump ? 'charged' : load === 1 ? 'good' : load > 0 ? 'partial' : 'miss';
+    const result = pump ? 'charged' : load >= 0.85 ? 'good' : load > 0 ? 'partial' : 'miss';
     const streak = result === 'good' ? (last?.streak || 0) + 1 : 0;
     const passive = releaseSpeed(impact, spring, charge, 'miss', 0);
     const full = releaseSpeed(impact, spring, charge, 'good', streak);
