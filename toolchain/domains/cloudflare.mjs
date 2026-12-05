@@ -110,3 +110,25 @@ export async function createRecord(zoneId, host, content,
   if (!made.success) throw new Error(`create ${type} ${host} — ${why(made)}`);
   return made.result;
 }
+
+// Rulesets. Cache rules live in phase `http_request_cache_settings`; a zone has
+// one entrypoint ruleset per phase, or none (null here) until a rule is made.
+export async function phaseRuleset(zoneId, phase) {
+  const got = await call("GET", `/zones/${zoneId}/rulesets/phases/${phase}/entrypoint`);
+  if (got.success) return got.result;
+  if ((got.errors || []).some((e) => e.code === 10003)) return null;
+  throw new Error(`ruleset ${phase} — ${why(got)}`);
+}
+
+// Make a phase's entrypoint ruleset. Only when phaseRuleset returned null:
+// a PUT on an existing entrypoint replaces every rule in it.
+export const createPhaseRuleset = async (zoneId, phase, name, rules) => must(await call("PUT",
+  `/zones/${zoneId}/rulesets/phases/${phase}/entrypoint`, { name, rules }), "create ruleset");
+
+// Append one rule to the end of a ruleset. The other rules stay as they are.
+export const addRule = async (zoneId, rulesetId, rule) => must(await call("POST",
+  `/zones/${zoneId}/rulesets/${rulesetId}/rules`, rule), "add rule");
+
+// Rewrite one rule where it stands. The other rules stay as they are.
+export const updateRule = async (zoneId, rulesetId, ruleId, rule) => must(await call("PATCH",
+  `/zones/${zoneId}/rulesets/${rulesetId}/rules/${ruleId}`, rule), "update rule");
