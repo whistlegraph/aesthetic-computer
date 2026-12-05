@@ -445,6 +445,12 @@ export const besideWall = (p) => !!p && wallBeside(p, lastObstacles, CFG.playerR
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board) {
   const WALLS = wallsOf(half);
   if (!player.alive) return { ...player };
+  const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&
+    !player.balloon && !player.swimming && !player.boat;
+  if (player.freeWalk && !freeWalk) {
+    player = { ...player };
+    delete player.freeWalk;
+  }
   // 🪐 The planets hung over this room (orbits.mjs hungFor) are balls among
   // its solids, not boxes: a bike is kept out of them, their tops are ground.
   const hung = fixed.some((b) => b.ball) ? fixed.filter((b) => b.ball) : NO_HUNG;
@@ -628,6 +634,16 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (next.skyEntry && next.onGround) delete next.skyEntry;
   if (footwork) landFootwork(next, grounded);
+  // pmove uses the camera's heading to move. The body turns independently
+  // toward the stick, so both simulation peers keep the same planted turn.
+  if (freeWalk) {
+    const moving = cmd.fwd || cmd.right;
+    const heading = moving ? (cmd.yaw ?? player.yaw) + Math.atan2(-(cmd.right || 0), cmd.fwd || 0) * 180 / Math.PI : player.yaw;
+    const turn = ((heading - player.yaw + 540) % 360 + 360) % 360 - 180;
+    next.yaw = (player.yaw + clamp(turn, -600 * DT, 600 * DT) + 360) % 360;
+    next.pitch = 0;
+    next.freeWalk = true;
+  }
   if (poolRoom) floatInPool(player, next, cmd, DT);
   else if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; }
   if (flat) {

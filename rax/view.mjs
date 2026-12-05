@@ -3746,7 +3746,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (me) {
       // 🤸 (Hopping in to a bike, the eye goes with the body: bike.mjs hopAt. The sightline is still the seat's.)
       const hopping = me.bike ? hopAt(bikes.find((b) => b[5] === seat), me) : null;
-      const dir = direction(me.yaw, me.pitch),
+      const dir = direction(me.lookYaw ?? me.yaw, me.lookPitch ?? me.pitch),
         origin = hopping || { x: me.x, y: me.y, z: me.z };
       eye = origin;
       camDt = Math.max(0, Math.min(0.1, (now - (camAt || now)) / 1000)); camAt = now;

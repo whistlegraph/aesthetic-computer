@@ -846,6 +846,11 @@ let yaw = 0,
   latestAt = 0,
   waveBeatTick = 0,
   eventId = 0;
+let padWalkCameraChosen = false;
+function chooseThird(value) {
+  third = value;
+  padWalkCameraChosen = true;
+}
 let chalkStrokes = [[], []],
   chalkVersion = 0,
   chalkLocal = [],
@@ -2167,7 +2172,8 @@ if (query.has('debug'))
     seat,
     builds: builds.rows(),
     room, park, home, tower, ride, stageScheme: snapshot?.stageScheme,
-    player: player ? { x: player.x, y: player.y, z: player.z } : null,
+    player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk } : null,
+    third,
     yaw,
     pitch,
     locked: locked(),
@@ -4190,7 +4196,7 @@ document.addEventListener('keydown', (e) => {
     jumpQueued = true;
     sfx.jump();
   }
-  if (seat >= 0 && e.code === 'KeyV' && !e.repeat) third = !third;
+  if (seat >= 0 && e.code === 'KeyV' && !e.repeat) chooseThird(!third);
   // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and Escape lets a lock go (as B does).
   if (seat < 0 && e.code === 'KeyF' && !e.repeat && !typing()) { if (dock || (focusObject && faceOf(focusObject.id))) pressLock(); else fullScreen(); }
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
@@ -4415,12 +4421,12 @@ function pinchBoom(amount) {
   if (!third) {
     if (amount < 0) {
       if (wheelZoom > 0) { wheelZoom = clamp(wheelZoom + amount * 1.2, 0, 1); return; } // (a closed lens opens first)
-      third = true; boomLength = BOOM_MIN; keepBoom(); sfx.ringMove(0); pinchCaught = true;
+      chooseThird(true); boomLength = BOOM_MIN; keepBoom(); sfx.ringMove(0); pinchCaught = true;
     } else wheelZoom = clamp(wheelZoom + amount * 1.2, 0, 1); // (pinched apart in the eye: the lens closes, as a scroll does)
     return;
   }
   boomLength = clamp(boomLength * Math.exp(-amount * 2.2), BOOM_NEAR, BOOM_MAX);
-  if (amount > 0 && boomLength <= BOOM_NEAR + 0.001) { third = false; boomLength = BOOM_MIN; sfx.ringMove(0); pinchCaught = true; }
+  if (amount > 0 && boomLength <= BOOM_NEAR + 0.001) { chooseThird(false); boomLength = BOOM_MIN; sfx.ringMove(0); pinchCaught = true; }
   keepBoom();
 }
 // 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (P, or Y held on a pad) and take the body again (P, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
@@ -5202,7 +5208,7 @@ addEventListener('wheel', (e) => {
       wheelPast -= push;
       if (wheelPast >= (flick ? 60 : 14)) { // (a flick has to mean it to leave the eye; a slow scroll goes on through)
         if (drone) { droneView = true; droneBoom = BOOM_NEAR; }
-        else { third = true; boomLength = BOOM_NEAR; keepBoom(); }
+        else { chooseThird(true); boomLength = BOOM_NEAR; keepBoom(); }
         wheelPast = 0;
       }
     } else wheelPast = 0;
@@ -5214,7 +5220,7 @@ addEventListener('wheel', (e) => {
   else boomLength = next;
   if (push > 0 && next <= BOOM_NEAR + 0.001) {
     if (drone) { droneView = false; droneBoom = 1.6; }
-    else { third = false; boomLength = BOOM_MIN; }
+    else { chooseThird(false); boomLength = BOOM_MIN; }
     clickIntoFirst();
   }
   if (!drone) keepBoom();
@@ -5887,7 +5893,7 @@ function step(now, xr) {
       jumpQueued = true;
       sfx.jump();
     }
-    if (seat >= 0 && gamepad.camera) third = !third;
+    if (seat >= 0 && gamepad.camera) chooseThird(!third);
     // 🚁 Y held for most of a second: step back to a drone.
     if (!gamepad.cameraHeld) { cameraHeldAt = 0; if (!holdBusy) holdStep = -1; }
     else if (!cameraHeldAt) cameraHeldAt = performance.now();
@@ -6201,6 +6207,12 @@ function step(now, xr) {
   const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
   const walking = !player?.bike && !dock && (keys.has('AltLeft') || keys.has('AltRight'));
   const keyPace = walking ? CFG.walkSpeed / CFG.runSpeed / Math.max(1, Math.hypot(keyFwd, keyRight)) : 1;
+  const unarmedPad = playing && pointerSource === 'pad' && !heldKind() && !lockOn &&
+    !player.bike && !player.balloon && !player.swimming && !player.boat && !player.skyEntry &&
+    !flat() && !fixedCamera() && !(platformSlab() && inOffice(player, half())) &&
+    !driven && !tapped && !keyFwd && !keyRight && !pad.fwd && !pad.right;
+  if (unarmedPad && !padWalkCameraChosen && (gamepad.fwd || gamepad.right)) chooseThird(true);
+  const freeWalk = unarmedPad && third;
   const firstSequence = seq;
   while (debt >= DT) {
     debt -= DT;
@@ -6214,7 +6226,8 @@ function step(now, xr) {
     }
     const c = {
       seq: ++seq,
-      yaw,
+      yaw: freeWalk ? (yaw + boomOrbit + 360) % 360 : yaw,
+      ...(freeWalk && { freeWalk: true }),
       pitch,
       fwd: clamp(
         keyFwd * keyPace + walkFwd,
@@ -6774,7 +6787,8 @@ function step(now, xr) {
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
     me: shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
-      : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw, pitch, duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
+      : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw, pitch,
+          ...(freeWalk && player.freeWalk && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from

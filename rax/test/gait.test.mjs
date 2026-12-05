@@ -36,7 +36,7 @@ const frames = (states, fps) => {
   return out;
 };
 // The body drawn frame by frame, as view.mjs draws it: its rig, then where it stands.
-const drawn = (fr) => { let r = null; return fr.map((p) => { r ||= newRig(p, p.now); stepRig(r, p, p.now); const floor = p.y - CFG.eyeHeight, s = standOf(r, p, floor, p.now); return { p, floor, base: s.base, legs: s.legs, gait: r.gait, phase: r.gait.phase }; }); };
+const drawn = (fr) => { let r = null; return fr.map((p) => { r ||= newRig(p, p.now); stepRig(r, p, p.now); const floor = p.y - CFG.eyeHeight, s = standOf(r, p, floor, p.now); return { p, floor, base: s.base, legs: s.legs, gait: r.gait, phase: r.gait.phase, cutLoad: r.cutLoad, tilt: r.tilt }; }); };
 // Over each run of frames in which a foot is down: how far its ankle is from where that run began (the worst of them), how far its shoe has turned, how many such stands there were, and how far the body went over each (`lengths`).
 const slip = (rows) => {
   const out = { worst: 0, turned: 0, stands: 0, lengths: [] };
@@ -129,6 +129,37 @@ test('nothing pops: a foot in the air and the trunk go smoothly from frame to fr
       if (!landed) assert.ok(Math.abs((r.base - r.floor) - (was.base - was.floor)) < 0.035, `${name}, frame ${n}: the trunk went ${(r.base - r.floor) - (was.base - was.floor)} m in a frame`);
       r.legs.forEach((l, i) => { const b = was.legs[i], d = Math.hypot((l.ankle[0] - l.hip[0]) - (b.ankle[0] - b.hip[0]), (l.ankle[2] - l.hip[2]) - (b.ankle[2] - b.hip[2])) * 60; assert.ok(d < 20, `${name}, frame ${n}: a foot went ${d} m/s against its hip`); });
     });
+  }
+});
+
+test('third-person walking plants a shoe and transfers weight into either cut and through a reversal', () => {
+  for (const fps of [30, 60, 144]) {
+    for (const [input, side] of [[{right: 1}, 1], [{right: -1}, -1], [{fwd: -1}, 0]]) {
+      const states = ticks([...N(78, {fwd: 1, freeWalk: true}), ...N(100, {...input, freeWalk: true})]);
+      const poses = drawn(frames(states, fps));
+      const changing = poses.filter(row => row.p.now >= 2300 && row.p.now < 2800);
+      const load = Math.max(...changing.map(row => row.cutLoad));
+      assert.ok(load > .3 && load <= 1, 'the change compresses the planted stance');
+      if (side) assert.ok(Math.max(...changing.map(row => side*row.tilt)) > .09, 'banks into the cut');
+      assert.ok(poses.at(-1).cutLoad < .002, 'weight returns to the ordinary running gait');
+      const plant = slip(changing);
+      assert.ok(plant.stands >= 2 && Math.max(...plant.lengths) > .1, 'body moves over a supporting foot');
+      assert.ok(plant.worst < .005 && plant.turned < 1e-6, 'the supporting shoe stays fixed through the turn');
+    }
+  }
+});
+
+test('cut poses disengage for ordinary movement, slides, jumps, bikes and climbing', () => {
+  const frames = ticks([...N(60, {fwd: 1, freeWalk: true}), ...N(70, {right: 1, freeWalk: true})]);
+  for (const condition of [{freeWalk:false}, {onGround:false}, {bike:true}, {footTrick:'slide'}, {climbYaw:0}]) {
+    const rig = newRig(frames[0], 0), normal = newRig(frames[0], 0);
+    for (const [i,state] of frames.entries()) {
+      const p = {...state,...condition}, now = 1000 + i*1000/HZ;
+      stepRig(rig,p,now);
+      stepRig(normal,{...p,freeWalk:false},now);
+      assert.equal(rig.cutLoad,0);
+      assert.deepEqual(standOf(rig,p,0,now),standOf(normal,p,0,now));
+    }
   }
 });
 

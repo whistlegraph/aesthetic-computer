@@ -24,14 +24,15 @@ export const jointOf = (s, g, l1, l2, pole) => {
 //   bob     it rises over each planted foot at a walk and off the ground between them at a run, dips on landing and comes back up, and breathes when it stands
 //   twist   shoulders against hips, and the arms against the legs
 //   gait    its feet (stepGait, below)
-export const newRig = (p, now) => ({ at: now - 16, dt: 0, x: p.x, z: p.z, yaw: (p.yaw * Math.PI) / 180, phase: 0, hip: 0, vf: 0, vs: 0, lean: 0, leanV: 0, tilt: 0, tiltV: 0, dip: 0, dipV: 0, air: false, vy: 0, amp: 0, slide: 0, slideLead: 1, gait: newGait() });
+export const newRig = (p, now) => ({ at: now - 16, dt: 0, x: p.x, z: p.z, yaw: (p.yaw * Math.PI) / 180, phase: 0, hip: 0, vf: 0, vs: 0, lean: 0, leanV: 0, tilt: 0, tiltV: 0, dip: 0, dipV: 0, air: false, vy: 0, amp: 0, slide: 0, slideLead: 1, cutLoad: 0, gait: newGait() });
 export function stepRig(r, p, now) {
   if (now === r.at) return r; // (asked twice in one frame)
   const yaw = (p.yaw * Math.PI) / 180, dt = Math.min(0.05, Math.max(0.001, (now - r.at) / 1000));
   r.at = now; r.dt = dt;
   const fwd = direction(p.yaw), right = direction(p.yaw - 90);
   let vx = (p.x - r.x) / dt, vz = (p.z - r.z) / dt;
-  if (Math.hypot(vx, vz) > 30) vx = vz = 0; // (set down somewhere else: not a stride)
+  const relocated = Math.hypot(vx, vz) > 30;
+  if (relocated) vx = vz = 0; // (set down somewhere else: not a stride)
   r.x = p.x; r.z = p.z;
   const vf = vx * fwd.x + vz * fwd.z, vs = vx * right.x + vz * right.z, k = Math.min(1, dt * 12);
   // The slide carries both feet along the actual velocity, including a sideways or backward entry.
@@ -59,7 +60,30 @@ export function stepRig(r, p, now) {
   const spring = (at, v, to, pull, hold) => { const nv = v + ((to - at) * pull - v * hold) * dt; return [at + nv * dt, nv]; };
   const accF = (r.vf - wasF) / dt, accS = (r.vs - wasS) / dt;
   const runLean = r.vf * .024 + accF * .011;
-  const runTilt = r.vs * .016 + accS * .005 + (turned / dt) * .03 * Math.min(1, speed / 4);
+  let runTilt = r.vs * .016 + accS * .005 + (turned / dt) * .03 * Math.min(1, speed / 4);
+  if (p.freeWalk && ground && !p.footTrick && !p.sitting && !Number.isFinite(p.climbYaw) && !relocated) {
+    // The facing can change before the body sheds its previous momentum. A quarter turn
+    // loads the outside shoe; a reversal settles over whichever shoe was supporting it.
+    const travelX = p.vx ?? vx, travelZ = p.vz ?? vz;
+    const carry = 1 - Math.exp(-dt * 6);
+    r.carryX = (r.carryX ?? travelX) * (1-carry) + travelX*carry;
+    r.carryZ = (r.carryZ ?? travelZ) * (1-carry) + travelZ*carry;
+    const carried = Math.hypot(r.carryX, r.carryZ);
+    const along = r.carryX*fwd.x + r.carryZ*fwd.z;
+    const across = r.carryX*right.x + r.carryZ*right.z;
+    const load = Math.min(1, Math.max(0, (carried - along) / 4));
+    if (r.cutLoad < .04 && load > .04) {
+      const [left, rightFoot] = r.gait.feet;
+      r.pivotSide = left.down !== rightFoot.down ? (left.down ? -1 : 1) : left.lift <= rightFoot.lift ? -1 : 1;
+    }
+    r.cutLoad += (load-r.cutLoad) * (1-Math.exp(-dt*(load > r.cutLoad ? 18 : 10)));
+    const bank = Math.max(-1, Math.min(1, -across / 3.5));
+    const reversal = Math.min(1, Math.max(0, -along / 4));
+    runTilt = r.vs*.012*(1-r.cutLoad) + Math.max(load,r.cutLoad)*(.3*bank + .12*reversal*(r.pivotSide || 0));
+  } else {
+    r.carryX = r.carryZ = undefined;
+    r.cutLoad = 0;
+  }
   const forwardTravel = (r.slideX || 0) * fwd.x + (r.slideZ || 0) * fwd.z;
   const lean = runLean * (1 - r.slide) - .39 * forwardTravel * r.slide;
   const tilt = runTilt * (1 - r.slide) - .18 * r.slideLead * r.slide;
@@ -111,7 +135,9 @@ export function stepGait(g, b, dt) {
   g.vx += (dx / dt - g.vx) * k; g.vz += (dz / dt - g.vz) * k; g.x = x; g.z = z;
   const speed = (g.speed = Math.hypot(g.vx, g.vz)), was = g.moving, moving = (g.moving = speed > (was ? 0.2 : 0.4));
   const ux = moving ? g.vx / speed : 0, uz = moving ? g.vz / speed : 0;
-  const stride = 2 * stepOf(speed), stance = stanceOf(speed), duty = (g.duty = stance / stride);
+  const stride = 2 * stepOf(speed), stance = stanceOf(speed);
+  // Extend contact into the cut until the leg reaches its normal release limit.
+  const duty = (g.duty = stance / stride + (b.cutLoad || 0) * .14);
   g.still = moving ? 0 : g.still + dt;
   if (moving || !b.ground) g.phase += far / stride; // (the count goes by the ground covered; in the air too, so a run that hops comes down in step)
   const off = (i) => [feet[i].x - b.hips[i][0], feet[i].z - b.hips[i][1]];
@@ -150,7 +176,11 @@ export function stepGait(g, b, dt) {
     const span = f.to - f.from, counted = moving && !f.timed;
     const u = (f.u = Math.min(1, counted ? Math.min(f.u + dt / 0.09, Math.max(span > 1e-6 ? (at - f.from) / span : 1, f.u + dt / 0.7)) : f.u + dt / 0.17));
     // Where it comes down: half a stand ahead of its hip the way the body goes (less if it is late), or under the hip of a body that is standing.
-    const lead = counted ? Math.max(-stance / 2, stance / 2 - Math.max(0, at - f.to) * stride) : 0, tx = counted ? ux * lead : g.vx * 0.12, tz = counted ? uz * lead : g.vz * 0.12, e = f.tx === null ? 1 : ease(25, dt);
+    const lead = counted ? Math.max(-stance / 2, stance / 2 - Math.max(0, at - f.to) * stride) : 0;
+    const apart = (i ? 1 : -1) * .065 * (b.cutLoad || 0);
+    const tx = (counted ? ux * lead : g.vx * .12) - b.fore.z * apart;
+    const tz = (counted ? uz * lead : g.vz * .12) + b.fore.x * apart;
+    const e = f.tx === null ? 1 : ease(25, dt);
     f.tx = (f.tx ?? 0) + (tx - (f.tx ?? 0)) * e; f.tz = (f.tz ?? 0) + (tz - (f.tz ?? 0)) * e;
     // (It leaves the ground going back under the body, as it stood, and comes down going back again, so it meets the ground nearly still: a curve between the two, not a line.)
     const m = counted ? -Math.min(span * stride, 0.75 * stance) * (2 * u * u * u - 3 * u * u + u) : 0, s = u * u * (3 - 2 * u);
@@ -175,12 +205,12 @@ export function stepGait(g, b, dt) {
 export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) {
   const g = r.gait, run = Math.max(0, Math.min(1, (0.5 - g.duty) / 0.15));
   // (A walk is highest over the planted foot; a run is highest between two footfalls.)
-  base += r.dip + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(r.breathPhase === undefined ? now / 900 + seed : TAU * r.breathPhase) * (0.012 + (r.excitement || 0) * 0.01) * (1 - 0.7 * r.amp);
+  base += r.dip - .085*r.cutLoad + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(r.breathPhase === undefined ? now / 900 + seed : TAU * r.breathPhase) * (0.012 + (r.excitement || 0) * 0.01) * (1 - 0.7 * r.amp);
   if (loose) { g.set = false; g.sink = 0; return { base, legs: null }; }
   const ahead = direction(p.yaw), right = direction(p.yaw - 90), go = direction(p.yaw - (r.hip * 180) / Math.PI);
   const lx = ahead.x * Math.sin(r.lean) + right.x * Math.sin(r.tilt), lz = ahead.z * Math.sin(r.lean) + right.z * Math.sin(r.tilt), top = HIP_HIGH * Math.cos(r.lean) * Math.cos(r.tilt);
   const hips = [-1, 1].map((side) => [p.x + right.x * HIP_WIDE * side + lx * HIP_HIGH, p.z + right.z * HIP_WIDE * side + lz * HIP_HIGH]);
-  if (r.dt > 0) { stepGait(g, { x: p.x, z: p.z, hips, yaw: (p.yaw * Math.PI) / 180 - r.hip, fore: go, ground: r.ground, high: base + top - floor - ANKLE }, r.dt); r.dt = 0; }
+  if (r.dt > 0) { stepGait(g, { x: p.x, z: p.z, hips, yaw: (p.yaw * Math.PI) / 180 - r.hip, fore: go, ground: r.ground, cutLoad: r.cutLoad, high: base + top - floor - ANKLE }, r.dt); r.dt = 0; }
   r.phase = TAU * g.phase + Math.PI * (1 - g.duty); // (the arms, the twist and the bob go by the same count: π is the left foot under the body)
   base -= g.sink * (1 - r.slide);
   base += (Math.max(floor + .19 - top, base - .13) - base) * r.slide;

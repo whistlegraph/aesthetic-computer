@@ -1276,7 +1276,8 @@ export class Match {
           s.ack = c.seq;
           s.last = c;
         }
-        let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, buttons: 0, noInput: true };
+        let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, freeWalk: s.last.freeWalk, buttons: 0, noInput: true };
+        if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
         // 🛵 B, on foot: only beside a free bike, and it is that bike that is got in to. Riding: the bike is left where it is.
         let board = null;
         if (input.bike && !p.bike) { board = boardable(this.bikes.filter((k) => !k.owner || this.mayBoard?.(p.seat, k.owner)), p); if (!board) input = { ...input, bike: false }; } // (🤖 an owned bike only for its owner)
