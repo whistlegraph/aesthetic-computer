@@ -1,3 +1,4 @@
+import { KidLisp } from "./kidlisp.mjs";
 import { placeMarker } from "./hud-pack.mjs";
 
 // The winter prompt guide is a rotorcraft with the curtain caret for a cabin.
@@ -59,7 +60,13 @@ const baked = new Map();
 function face($, mood) {
   if (!baked.has(mood)) {
     let picture = null;
-    try { picture = $.painting(FACE_W, FACE_H, (p) => { p.kidlisp(0, 0, FACE_W, FACE_H, MOODS[mood].face); }); } catch {}
+    // The guide can appear over a running KidLisp piece. Bake its face in
+    // its own interpreter so parsing the face preserves the piece's program.
+    try {
+      const faceLisp = new KidLisp();
+      const program = faceLisp.parse(MOODS[mood].face);
+      picture = $.painting(FACE_W, FACE_H, (p) => faceLisp.evaluate(program, p));
+    } catch {}
     baked.set(mood, picture);
   }
   return baked.get(mood);
