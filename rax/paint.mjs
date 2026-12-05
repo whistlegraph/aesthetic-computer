@@ -243,7 +243,7 @@ export function model(build, decorateRects) {
     });
   };
   // MatrixChunky8 for small text: proportional, 8px tall, centred at x like text().
-  const small = (value, x, y, z, unit, color, clipLeft = -Infinity, clipRight = Infinity) => {
+  const small = (value, x, y, z, unit, color, clipLeft = -Infinity, clipRight = Infinity, bottom = -Infinity, top = Infinity) => {
     const string = String(value);
     let left = x - (smallWidth(string) * unit) / 2;
     for (const ch of string) {
@@ -251,7 +251,9 @@ export function model(build, decorateRects) {
       for (const face of rects) {
         const x0 = Math.max(clipLeft, left + face.left * unit);
         const x1 = Math.min(clipRight, left + face.right * unit);
-        if (x1 > x0) rect(-x1, y + face.y * unit, z, x1 - x0, face.h * unit, color);
+        const y0 = Math.max(bottom, y + face.y * unit);
+        const y1 = Math.min(top, y + (face.y + face.h) * unit);
+        if (x1 > x0 && y1 > y0) rect(-x1, y0, z, x1 - x0, y1 - y0, color);
       }
       left += advance * unit;
     }

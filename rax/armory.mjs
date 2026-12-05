@@ -203,31 +203,32 @@ const EAST_ZOMBIES = [-1, 1].map((x, i) => ({ id: `house-zombie-e${i + 1}`, x, z
 const RANGE_ZOMBIES = [-5, -3].map((z, i) => ({ id: `house-zombie-${i + 1}`, x: 7, z }));
 const RANGE_TARGETS = [-6.7, -1.3].map((z, i) => ({ id: `house-target-${i + 1}`, x: 7, z }));
 
+export const houseSmg = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoot', auto: true, effect: null, house: true,
+    version: 3, code: '754', geometry: smg(), first: '$754' });
+
 // A room's house things, shaped as the store lists a room's things.
 export function rackFor(room, combatSlots = null) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
-  const auto = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', auto: true, effect: null, house: true,
-    version: 3, code: '754', geometry: smg(), first: '$754' }); // (published as @jeffrey's $lxy, 2026-11-28; with sights it is $754, a version of it, 2026-11-29)
   const scatter = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', scatter: true, effect: null, house: true,
     version: 3, code: 'wvj', geometry: shotgun(), first: '$wvj' }); // (published as @jeffrey's $2mk, 2026-11-28; with sights it is $wvj, a version of it, 2026-11-29)
   const railgun = (s) => ({ ...s, owner: HOUSE, item: 'shoot', rail: true, effect: null, house: true,
     version: 3, code: '867', first: '$867', geometry: railGeometry ||= sourceGeometry({ name: 'Railgun', source: fitItemSource(RAILGUN) }) }); // (published as @jeffrey's $867, its coils breathing as the others' bodies do: 2026-12-03, @jeffrey: "says its kidlisp code / is properly made")
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
     target: true, effect: null, house: true, version: 0, code: null, geometry, first });
-  if (room === RACK_ROOM) return [gun(LOBBY[0]), auto(LOBBY[1]), scatter(LOBBY[2]), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
+  if (room === RACK_ROOM) return [gun(LOBBY[0]), houseSmg(LOBBY[1]), scatter(LOBBY[2]), ...RANGE_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...RANGE_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
-  if (room === 'east') return [gun(EAST[0]), auto(EAST[1]), scatter(EAST[2]), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
+  if (room === 'east') return [gun(EAST[0]), houseSmg(EAST[1]), scatter(EAST[2]), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
   if (room === STAGE) {
     if (combatSlots) return combatSlots.flatMap(slot => {
       const angle = slot * Math.PI * (3 - Math.sqrt(5)), radius = 1.6 * Math.sqrt(slot);
       const at = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
-      const variants = [gun, auto, scatter, railgun].map((make, i) =>
+      const variants = [gun, houseSmg, scatter, railgun].map((make, i) =>
         make({ ...at, id: 'house-wave-' + ['pistol','smg','shotgun','railgun'][i] + '-' + slot }));
       return variants.map(o => ({ ...o, stageSlot: slot, twin: variants.filter(t => t !== o).map(t => t.id) }));
     });
-    return [gun, auto, scatter, railgun].map((make, i) => ({
+    return [gun, houseSmg, scatter, railgun].map((make, i) => ({
       ...make({ id: ['house-gun-stage', 'house-smg-stage', 'house-shotgun-stage', 'house-railgun-stage'][i],
         x: rackSlotX(i), z: STAGE_RACK.z }),
       shelf: STAGE_RACK.height,

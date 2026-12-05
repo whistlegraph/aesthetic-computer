@@ -147,18 +147,33 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   };
 }
 
+// The inward component returns down the bank; the tangent carries on around the rim.
+function bowlLandingYaw(player, pipe) {
+  return Math.atan2(-player.x * pipe.out - player.z * pipe.along,
+    -player.z * pipe.out + player.x * pipe.along) / rad;
+}
+
+// Rising, apex, falling: phase comes from the vertical velocity the simulation
+// integrated, so a small air and a big air each get one complete turn.
+function airProgress(vy, launchVy) {
+  const t = Math.max(0, Math.min(1, (1 - vy / launchVy) / 2));
+  return t * t * (3 - 2 * t);
+}
+
+export function skateHeadLead(player) {
+  const pipe = player.monowheel?.pipe;
+  if (!pipe?.launchVy) return 0;
+  const phase = airProgress(player.vy, pipe.launchVy);
+  return Math.max(-28, Math.min(28, wrap(bowlLandingYaw(player, pipe) - player.yaw))) * Math.sin(Math.PI * phase);
+}
+
 // Follow the landing line independently of deck rotation during a trick.
 export function landingCameraYaw(player, yaw, dt) {
-  let { vx, vz } = player;
+  const { vx, vz } = player;
   const pipe = player.monowheel?.pipe;
-  if (pipe) {
-    const r = Math.hypot(player.x, player.z);
-    if (!r) return yaw;
-    vx = (-player.x * pipe.out - player.z * pipe.along) / r;
-    vz = (-player.z * pipe.out + player.x * pipe.along) / r;
-  }
-  if (Math.hypot(vx, vz) < .8) return yaw;
-  const delta = wrap(Math.atan2(vx, vz) / rad - yaw);
+  if (!pipe && Math.hypot(vx, vz) < .8) return yaw;
+  const target = pipe ? bowlLandingYaw(player, pipe) : Math.atan2(vx, vz) / rad;
+  const delta = wrap(target - yaw);
   const step = Math.min(Math.abs(delta) * (1 - Math.exp(-5 * dt)), 195 * dt);
   return (yaw + Math.sign(delta) * step + 360) % 360;
 }
@@ -208,6 +223,13 @@ export function advanceBowl(before, next, half) {
       // Round the rim: held at the radius it left from, moving along it.
       next.x = ux * pipe.r; next.z = uz * pipe.r;
       next.vx = -uz * pipe.along; next.vz = ux * pipe.along;
+      if (pipe.launchVy > 0) {
+        const was = airProgress(before.vy, pipe.launchVy);
+        const phase = airProgress(next.vy, pipe.launchVy);
+        const blend = Math.min(1, Math.max(0, phase - was) / Math.max(1e-6, 1 - was));
+        next.yaw = (next.yaw + wrap(bowlLandingYaw(next, pipe) - next.yaw) * blend + 360) % 360;
+        ride.slope = pipe.launchSlope * (1 - 2 * phase);
+      }
       return;
     }
     // Down: back into the bowl, the held speed now inward.
@@ -230,5 +252,5 @@ export function advanceBowl(before, next, half) {
   next.vy = Math.max(next.vy || 0, Math.min(10, 2.6 + out * .62));
   next.x = ux * lip; next.z = uz * lip;
   next.vx = -uz * along; next.vz = ux * along;
-  ride.pipe = { air: out, out, along, r: lip };
+  ride.pipe = { air: out, out, along, r: lip, launchVy: next.vy, launchSlope: ride.slope || 0 };
 }

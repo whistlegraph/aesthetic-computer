@@ -1,3 +1,4 @@
+import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
@@ -146,6 +147,26 @@ const WHEEL_LEGEND = {
   pad: ['[LS] steer', '[RS] orbit', '[B] pump', '[A] jump', '[Y] step off'],
   touch: [],
 };
+// Each decade advances only as the lower wheels carry. Rolling in reverse
+// follows the same path when the reading falls. The type is AC MatrixChunky8.
+function flightDigits(small, value, places, step, cx, top, unit, ink, grouped = false) {
+  const reading = Math.max(0, value) / step;
+  const low = Math.floor(reading), fraction = reading - low;
+  const from = String(low * step).padStart(places), to = String((low + 1) * step).padStart(places);
+  const comma = grouped && to.trim().length > 3;
+  const h = 8 * unit;
+  if (comma) small(',', cx + (places / 2 - 3) * 5 * unit, top - unit, 0, unit, ink);
+  for (let i = 0; i < places; i++) {
+    const inset = comma ? (i < places - 3 ? -2 : 2) : 0;
+    const x = cx + ((i - (places - 1) / 2) * 5 + inset) * unit;
+    const offset = from[i] === to[i] ? 0 : Math.round(h * fraction);
+    const glyph = (ch, y) => {
+      if (ch && ch !== ' ') small(ch, x, y - unit, 0, unit, ink, -Infinity, Infinity, top - h, top);
+    };
+    glyph(from[i], top + offset);
+    if (offset) glyph(to[i], top + offset - h);
+  }
+}
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' tail'], [['w', 'KeyW'], ' push'],
     [['space', 'Space'], ' ollie / ', ['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['b', 'KeyB'], ' step off']],
@@ -2163,6 +2184,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
   let dronedAt = null, crossRows = null, reticleFoot = null;
+  let flightDash = null;
   let cornerRect = null; // The prompt label, in buffer pixels from the top left.
   let sideBank = 0;
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
@@ -2842,7 +2864,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   // (`since`: ticks since its cabin was let go, as the room says of it (bike.mjs lidAt), or -1: shut.)
   // (A kickflip lifts the rider off the deck as it turns over under the feet.)
-  const boardCrouch = p => p.monowheel?.type === 'skateboard' && p.monowheel.crouched && p.onGround ? .3 : 0;
+  function boardCrouch(p) {
+    const ride = p.monowheel;
+    if (ride?.type !== 'skateboard') return 0;
+    if (p.onGround) {
+      const landing = (ride.escape || 0) / .4;
+      return .08 + (ride.crouched ? .22 : 0) + (landing <= 1 ? .14 * landing * landing : 0);
+    }
+    const launch = ride.pipe?.launchVy;
+    return .08 + (launch ? .17 * Math.max(0, 1 - Math.abs(p.vy / launch)) : 0);
+  }
   const boardDeckHeight = ride => ride.type === 'skateboard' ? DECK_UP + .014 + (ride.flip ? .16 * Math.sin(Math.PI * ride.flip) : 0) : .367;
   function drawBike(p, i, base, now, handle, since = -1, renderBike = draw) {
     if (p.monowheel) {
@@ -5690,6 +5721,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
+      const skating = p.monowheel?.type === 'skateboard';
+      const deckYaw = p.yaw * Math.PI / 180;
+      const headLead = skating ? skateHeadLead(p) : 0;
       if (p.monowheel) {
         p = {...p, yaw:p.yaw+82};
         base += boardDeckHeight(p.monowheel) - boardCrouch(p); // (🧎 B held on a skateboard: the trunk sinks, the legs fold to the deck)
@@ -5708,6 +5742,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const firing = !far && shotFlashes.some(f => f.seat === i && now - f.at < 400);
           stepVitals(rig, i, armed, firing, p.health, now);
         }
+        if (skating) rig = { ...rig, lean: rig.lean - .13 * (p.monowheel.lean || 0) };
         const still = 1 - rig.amp, floorY = base + CFG.eyeHeight - eyeHeightOf(p); // (the ground under it: the feet stand there whatever the body's bob)
         // 👁️ Through its own eye the body is drawn where its head's eyes are the eye (2026-11-29): its eyes are 20 cm ahead of its neck, and its head goes forward and to a side as it leans, so the body is set back and aside by that much. Looking down, the chest is under the chin and the legs stride out in front. (The body stood with its middle on the eye: looking down was looking into the top of its own chest.)
         const eyeAt = [p.x, p.y, p.z]; // ⌚ (where this body's own eye is: its wrist's screen is turned to it)
@@ -5726,7 +5761,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY);
         base = p.sitting ? floorY - .51 : stand.base;
         const beat = Math.sin(rig.phase);
-        const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist;
+        const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
         fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
@@ -5763,15 +5798,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         const hx = p.x + (warp?.x || 0), hb = base + (warp?.y || 0), hz = p.z + (warp?.z || 0);
-        if (headed) draw(f.head, hx, hb, hz, trunkYaw, headLean, 1, headTilt, false);
-        castActor(boxesOf(f.head), p.x, base, p.z, trunkYaw, headLean, 1, headTilt);
+        // Hips stay across the deck. Look over the leading shoulder into the landing.
+        const headYaw = skating ? trunkYaw + (headLead * .7 - 53) * Math.PI / 180 : trunkYaw;
+        if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt, false);
+        castActor(boxesOf(f.head), p.x, base, p.z, headYaw, headLean, 1, headTilt);
         castActor(boxesOf(f.torso), p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
         if (p.wings !== undefined && !p.bike) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
-        if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, trunkYaw, headLean, 1, headTilt);
-        if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, trunkYaw, headLean, 1, headTilt, false);
+        if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
+        if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt, false);
         // 🌊 …and the air about each cup is pushed by what plays in it (lens-host.mjs u.warble): this page's own ears side by side, anyone else's by the loudness the room passes on.
         if (headed && p.phones && projector.card) {
-          const own = (p.seat ?? i) === seat && earsEased, c = Math.cos(trunkYaw), sn = Math.sin(trunkYaw);
+          const own = (p.seat ?? i) === seat && earsEased, c = Math.cos(headYaw), sn = Math.sin(headYaw);
           for (const side of [1, -1]) {
             const push = own ? (side > 0 ? earsEased.left : earsEased.right) : (p.loud || 0) / 100;
             if (push < .03) continue;
@@ -5823,6 +5860,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
             const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + (flail ? 0.2 : 0)), p.z + hipRight.z * 0.125 * side + go.z * reach];
+            if (skating) {
+              const slope = p.monowheel.slope || 0, along = .19 * side;
+              const forward = along * Math.cos(slope);
+              want[0] = p.x + Math.sin(deckYaw) * forward;
+              want[2] = p.z + Math.cos(deckYaw) * forward;
+              want[1] = p.y - CFG.eyeHeight + boardDeckHeight(p.monowheel) + .075 + along * Math.sin(slope);
+            }
             // 🦶 A push (skateboard.mjs stroke): the back foot steps off beside the deck, down to the ground, back past the tail and up again.
             const stroke = side === -1 && p.monowheel?.stroke;
             if (stroke) {
@@ -7665,16 +7709,47 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('prompt-button', m, W, H);
     }
-    if (gauge && !bare) {
+    if (gauge && Number.isFinite(gauge.rpm) && !bare) {
+      const { unit } = hud;
+      const dt = flightDash ? now - flightDash.at : Infinity;
+      const blend = reducedMotion?.matches || dt > 250 ? 1 : 1 - Math.exp(-Math.max(0, dt) / 85);
+      const rpm = Math.round(gauge.rpm / 10) * 10, mph = Math.round(gauge.mph);
+      const ease = (old, value) => Math.abs(value - old) < .06 || blend === 1 ? value : old + (value - old) * blend;
+      flightDash = { at: now, mph: ease(flightDash?.mph ?? mph, mph), rpm: ease(flightDash?.rpm ?? rpm, rpm) };
+      const feet = Math.round(gauge.feet).toLocaleString('en-US');
+      const size = W < 170 * unit ? unit : 2 * unit;
+      const speedDigits = Math.max(3, String(Math.ceil(flightDash.mph)).length);
+      const rpmDigits = Math.max(5, String(Math.ceil(flightDash.rpm)).length);
+      const widths = [speedDigits * 5 * size, (rpmDigits * 5 + 4) * size, Math.max(12, smallWidth(feet)) * size];
+      const gap = 6 * unit, pad = 4 * unit;
+      const w = widths.reduce((a,b) => a+b) + 2 * (gap+pad), h = 8 * size + 13 * unit;
+      const at = placeMarker(W, H, { x: Math.round((W-w)/2), y: Math.round(H*.87-h/2), w, h }, hudPack.taken, 2*unit);
+      if (at) {
+        hudPack.claim('drone-gauges', at);
+        const left = at.x-W/2, top = H/2-at.y;
+        const mesh = model(({ rect, small }) => {
+          rect(-left-w, top-h, .000004, w, h, 0x18212b);
+          let x = left + pad;
+          for (const [i, label] of ['mph', 'rpm', 'ft'].entries()) {
+            const center = x + widths[i]/2, y = top-3*unit;
+            if (i===2) small(feet, center, y-size, 0, size, AXIS.y);
+            else flightDigits(small, i===0 ? flightDash.mph : flightDash.rpm, i===0 ? speedDigits : rpmDigits,
+              i===0 ? 1 : 10, center, y, size, i===0 ? PAPER : 0x75dce8, i===1);
+            small(label, center, y-8*size-unit, 0, unit, 0xa8b8c6);
+            x += widths[i] + gap;
+          }
+        });
+        projector.overlay(mesh, W, H);
+      }
+    } else flightDash = null;
+    if (gauge && !Number.isFinite(gauge.rpm) && !bare) {
       const { unit } = hud;
       const parts = [[String(Math.round(gauge.mph)), PAPER], [' mph', THEME.dim]];
-      if (Number.isFinite(gauge.rpm)) parts.push([String((Math.round(gauge.rpm / 10) * 10).toLocaleString('en-US')), 0x00ffff],
-        [' rpm', THEME.dim], [Math.round(gauge.feet).toLocaleString('en-US'), AXIS.y], [' ft', THEME.dim]);
       const width = parts.reduce((w, [t]) => w + smallWidth(t) + 1, 0) * unit;
       const at = placeMarker(W, H, { x: promptX, y: promptY + (cornerRows + promptRows + buildLines.length) * 10 * unit + 2 * unit,
         w: width, h: 10 * unit }, hudPack.taken, 2 * unit);
       if (at) {
-        hudPack.claim(Number.isFinite(gauge.rpm) ? 'drone-gauges' : 'vehicle-speed', at);
+        hudPack.claim('vehicle-speed', at);
         const m = model(({ small }) => {
           let left = at.x - W / 2;
           const y = H / 2 - at.y - unit;

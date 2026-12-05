@@ -114,7 +114,7 @@ Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to l
 
 Hold crouch in midair to draw up your knees. Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the rotation between those axes. Hold both controls through a full turn to begin the next one if there is enough airtime. Centre the stick or release WASD to finish the turn in a tuck. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
 
-The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. The death camera follows the intact body for four seconds. The trampoline absorbs the fall.
+The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. The death camera follows the intact body for four seconds. The trampoline absorbs the fall.
 
 ### Tower arrangements
 
@@ -491,7 +491,7 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 ### Skateboards and monowheels
 
-Two monowheels and a four-wheel skateboard park on the west side of the practice bowl. Approach one and tap **Y**, D-pad left or keyboard **B** to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
+The bare bowl has a skateboard near the center and an SMG beside the headphones. In the full practice setup, two monowheels and a skateboard park on the west side. Approach one and tap **Y**, D-pad left or keyboard **B** to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
 
 On a monowheel, point the left stick or **WASD** toward your destination on screen. The monowheel carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
 
@@ -505,7 +505,7 @@ Hold controller **B** or **Shift** to crouch. An ollie from the crouch goes high
 
 In the air, flick the stick out from the middle to do a trick: left for a kickflip, right for a heelflip, back for a 360 shove-it, forward for a 360 flip. Keyboard **C** also does a kickflip. Land the trick all the way round and it counts. A trick caught half way is a bail: you lose most of your speed and cannot push for a moment.
 
-On the skateboard, go off the lip of the bowl at any angle and the board locks to the bowl. It goes up, comes back down into the bowl and carries on round the rim. In the air the camera eases toward the landing line. Manual orbit takes priority, and reduced motion keeps the camera manual. Press **A** or **Space** again in the air to break the lock and fly out over the edge.
+On the skateboard, go off the lip of the bowl at any angle and the board locks to the bowl. As the climb slows, the rider looks into the landing and the board turns underneath. The nose levels near the apex and points back down the bank on descent. The board carries its sideways speed along the rim. In the air the camera eases toward the landing line. Manual orbit takes priority, and reduced motion keeps the camera manual. Press **A** or **Space** again in the air to break the lock and fly out over the edge.
 
 On a monowheel, ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. On a monowheel, stick input along the pipe pushes or brakes. Press **B** or **Shift** during an air to break out and carve freely.
 

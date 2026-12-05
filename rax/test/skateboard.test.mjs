@@ -120,6 +120,26 @@ test('the bowl, Tony Hawk style: off the lip the board is locked, comes back in 
   for (let i = 0; i < 60; i++) p = advance(p, { yaw: 0 }, [slab], STAGE_HALF);
   assert.ok(Math.hypot(p.x, p.z) > STAGE_HALF, 'out over the edge');
 });
+test('holding forward brings the rider around during the air before contact', () => {
+  const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF };
+  let p = mount(2.2, 1.6, 0, [slab], STAGE_HALF), launch, apex, finalAir;
+  const arc = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  for (let i = 0; i < 300; i++) {
+    const before = p;
+    p = advance(p, { fwd: 1 }, [slab], STAGE_HALF);
+    if (p.monowheel.pipe) {
+      launch ??= p;
+      if (!apex || p.y > apex.y) apex = p;
+      assert.ok(arc(before.yaw, p.yaw) < 15);
+      finalAir = p;
+    } else if (launch) break;
+  }
+  assert.ok(launch && apex && finalAir && p.onGround);
+  assert.ok(arc(launch.yaw, apex.yaw) > 45);
+  assert.ok(arc(finalAir.yaw, p.yaw) < 6, 'already facing the landing');
+  assert.ok(launch.monowheel.slope > 0 && finalAir.monowheel.slope < 0);
+});
+
 test('push and flip cross the wire as presses; the hints show forward, tricks and the bowl', () => {
   const c = command({ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, push: true, flip: true });
   assert.ok(c.push && c.flip);
