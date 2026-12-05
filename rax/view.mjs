@@ -9676,10 +9676,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       metalNow ||= shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5, -1);
       metalNow.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
     }
-    if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     // 🌊 In first person the cups are either side of the eye: the air at the left and right of the view is pushed by each ear.
     if ((me?.phones || ears?.debug) && !third && orbit <= 0 && !xr) for (const [x, push] of [[-1.02, earsEased.left], [1.02, earsEased.right]]) if (push > .03) warbleSeen.unshift([x, -.1, 1.15, push]);
     if (lensNow) { lensNow.warble = warbleSeen.slice(0, 4); lensNow.warbleBass = [earsEased.bass, Math.max(earsEased.left, earsEased.right), 0, 0]; }
+    if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else if (host.present({ portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
