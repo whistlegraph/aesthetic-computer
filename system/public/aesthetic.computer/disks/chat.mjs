@@ -2675,14 +2675,22 @@ function paint(
   // Pieces can place it at the far-right edge after the message field;
   // there it matches the field's height and outline exactly.
   const plusGap = 0; // flush against the handle button (shares its right border)
+  // A room can leave it out altogether (`attach: false`): the field then runs
+  // the full width and nothing here is drawn or tappable.
+  const attachHidden = options?.attach === false;
   const attachAfterInput = options?.attachAfterInput === true;
-  const plusBtnW = attachAfterInput ? btnH + 2 : btnH;
+  const plusBtnW = attachHidden ? 0 : attachAfterInput ? btnH + 2 : btnH;
   const plusBtnX = attachAfterInput
     ? screen.width - 5 - plusBtnW
     : handleBtn.btn.box.x + handleBtn.btn.box.w + plusGap;
   const plusBtnY = attachAfterInput ? handleBtn.btn.box.y - 1 : handleBtn.btn.box.y;
   const plusBtnH = attachAfterInput ? btnH + 2 : btnH;
-  attachBtnBounds = { x: plusBtnX, y: plusBtnY, w: plusBtnW, h: plusBtnH };
+  attachBtnBounds = attachHidden ? null : { x: plusBtnX, y: plusBtnY, w: plusBtnW, h: plusBtnH };
+  if (attachHidden) {
+    attachMenuOpen = false;
+    attachMenuPanelBounds = null;
+    attachMenuItemBounds = [];
+  } else {
   const plusOver =
     pen && pen.x >= plusBtnX && pen.x < plusBtnX + plusBtnW &&
     pen.y >= plusBtnY && pen.y < plusBtnY + plusBtnH;
@@ -2740,6 +2748,7 @@ function paint(
     attachMenuPanelBounds = null;
     attachMenuItemBounds = [];
   }
+  } // !attachHidden
 
   // Draw "Enter message" button with visible border - 3px taller than handle button
   const gapWidth = 1; // 1px gap between buttons

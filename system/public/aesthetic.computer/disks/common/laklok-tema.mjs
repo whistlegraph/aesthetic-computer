@@ -104,7 +104,9 @@ export function lakChatOptions(tema, room = {}) {
   return {
     hideChrome: true,
     topMargin: LAK_CHAT_TOP,
-    attachAfterInput: true,
+    // 📎 No + here for now (@jeffrey, 2026-12-05): a share-media module is to
+    // take its place. `#code` and `!code` typed by hand still show.
+    attach: false,
     inputPlaceholder: "Chat...",
     presenceOnlineOnly: true,
     presenceTop: 24, // "N online" sits low in the header.
