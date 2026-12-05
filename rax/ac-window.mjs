@@ -54,13 +54,13 @@ function canRead() {
 const addressOf = (piece) => globalThis.raxWindowURL?.(piece) || `/${piece}`;
 
 // The frame's size on the page: so many CSS pixels that AC, at the density it
-// will choose (bios.mjs: the one saved, or 1.875 at a desk and 2 in a hand),
+// will choose (bios.mjs: the one saved, or 1.5 at a desk and 2 in a hand),
 // makes a canvas of the panel's own grid, and its letters come over whole.
 function density() {
   let saved = 0;
   try { saved = parseFloat(localStorage.getItem('ac-density')); } catch {}
   const ua = navigator.userAgent, handheld = /Mobi|Android|iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  return saved > 0 ? saved : handheld ? 2 : 1.875;
+  return saved > 0 ? saved : handheld ? 2 : 1.5;
 }
 
 // 🖼️ The page in a frame, behind everything and clear, taking no pointer. It

@@ -2098,7 +2098,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lensFull = 0; // how full of triangles the last frame was, 0 to 1: the lens halves edges less finely when it runs high
   // 🔬 Standing alone, a rax pixel is as many CSS pixels as an AC pixel: the
   // AC page's own density (`ac-density`, the prompt's ⌘± and the Mac app's),
-  // else its default, 1.875 on a desktop and 2 on a phone or tablet
+  // else its default, 1.5 on a desktop and 2 on a phone or tablet
   // (bios.mjs). Under the prompt the page lays the grid itself.
   const acDensity = () => {
     let saved;
@@ -2108,7 +2108,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const tv = tvWindow();
       return Math.max(0.5, Math.min(8, Math.min(tv.innerWidth, tv.innerHeight) / 360));
     }
-    return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1.875;
+    return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1.5;
   };
   const frameChart = createFrameChart();
   let idleWarning = null;
