@@ -517,11 +517,16 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     if (w.w <= 0.) { continue; }
     let d = (in.at - w.xy) / vec2f(u.sx, u.sy);
     let r = length(d);
-    if (r >= w.z || r < 1e-5) { continue; }
-    let k = r / w.z;
-    let fade = (1. - k) * (1. - k) * smoothstep(0., .12, k);
+    // (A reach given below zero is solid: no still middle, so what is at the source itself (the watch's screen) warbles with the air round it; there the push swirls, having no way out to point along.)
+    let solid = w.z < 0.;
+    let reach = abs(w.z);
+    if (r >= reach || r < 1e-5) { continue; }
+    let k = r / reach;
+    let fade = (1. - k) * (1. - k) * select(smoothstep(0., .12, k), 1., solid);
     let wave = .65 * sin(k * 19. - u.time * (8. + 6. * u.warbleBass.x) - f32(i) * 1.9) + .35 * sin(k * 7. - u.time * 3.1 + u.warbleBass.y * 5.);
-    bend += d / r * vec2f(1., -1.) * w.w * fade * wave * (1. + 1.6 * u.warbleBass.x) * 6. * u.unit;
+    let swirl = vec2f(cos(u.time * 7.3 + f32(i)), sin(u.time * 5.1 + f32(i)));
+    let way = select(d / r, normalize(d / r * smoothstep(0., .25, k) + swirl * (1. - smoothstep(0., .25, k)) + vec2f(1e-4)), solid);
+    bend += way * vec2f(1., -1.) * w.w * fade * wave * (1. + 1.6 * u.warbleBass.x) * 6. * u.unit;
   }
   let farBent = farAt + bend * farWidth;
   let sharpBent = sharpAt + bend * farWidth / max(u.fovea, .0001);

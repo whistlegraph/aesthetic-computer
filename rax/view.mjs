@@ -9711,7 +9711,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌊 The radio blaring from the watch warbles the air about the wrist, as headphones do about the head.
     if (blareEased.level > .03 && !xr) {
       const w = wristDrawn || wristSeen, at = w && Number.isFinite(w.x) ? projector.project(w.x, w.y, w.z, 0.05) : null;
-      if (at && Math.abs(at.x) < 1.6 && Math.abs(at.y) < 1.6) warbleSeen.unshift([at.x, at.y, Math.min(1, .45 / Math.max(at.depth, .1)), blareEased.level]);
+      if (at && Math.abs(at.x) < 1.6 && Math.abs(at.y) < 1.6) warbleSeen.unshift([at.x, at.y, -Math.min(1, .45 / Math.max(at.depth, .1)), blareEased.level]); // (reach below zero: solid, the watch's screen warbles too: lens-host.mjs)
     }
     if (lensNow) { lensNow.warble = warbleSeen.slice(0, 4); lensNow.warbleBass = [Math.max(earsEased.bass, blareEased.bass), Math.max(earsEased.left, earsEased.right, blareEased.level), 0, 0]; }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
