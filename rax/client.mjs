@@ -5273,7 +5273,7 @@ function replayTick(now) {
   if (!replay?.held || seat < 0) return null;
   if (replay.show) {
     if (!deathShow || showPhase(deathShow, now) !== 'watch') return null;
-    const c = cutAt(replay.cuts || replay.initialCuts, HZ, (now - deathShow.at - SHOW.rise - SHOW.fall) / 1000);
+    const c = cutAt(replay.cuts || replay.initialCuts, HZ, (now - deathShow.at - SHOW.fall) / 1000);
     if (!c) return null;
     deathShow.lap = c.lap;
     replayPass = c;

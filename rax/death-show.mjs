@@ -4,14 +4,12 @@
 // a second after it fell while its last seconds were still playing on the wrist.
 //
 // Now the body stays down (match.mjs linger) while the eye:
-//   rise   goes straight up from where it was, faster and faster, to far over the place;
-//   fall   drops back down over it, the world coming in round it in rings as it comes (view.mjs reveal);
+//   fall   is far over the place at once (2026-12-05, @jeffrey: "when i die can we teleport in from top right away … no need for 'rise'") and drops down over it, the world coming in round it in rings as it comes (view.mjs reveal);
 //   watch  stands off the place and watches the death played again (the reel's cuts), round and round;
 // and, once the cuts have played through, A (or Space, or a tap) stands the body up again.
 // Pure: the times and places only. client.mjs keeps the show; view.mjs draws it.
 
 export const SHOW = {
-  rise: 900, // ms going up
   fall: 2600, // ms coming down
   height: 600, // m over the place at the top
   back: 6, // m off the body while it is watched
@@ -32,7 +30,7 @@ export function lookAt(eye, at) {
 
 export function showPhase(show, now) {
   const t = now - show.at;
-  return t < SHOW.rise ? 'rise' : t < SHOW.rise + SHOW.fall ? 'fall' : 'watch';
+  return t < SHOW.fall ? 'fall' : 'watch';
 }
 
 // 🎥 Where the eye is: `spot` is where the body fell, `from` the eye as it was ({ x, y, z, yaw, pitch }),
@@ -41,14 +39,8 @@ export function showCamera(show, now, target = null) {
   const { spot, from } = show, t = now - show.at;
   const heading = (from.yaw || 0) / DEG, ox = -Math.sin(heading) * SHOW.back, oz = -Math.cos(heading) * SHOW.back;
   const top = { x: spot.x, y: spot.y + SHOW.height, z: spot.z };
-  if (t < SHOW.rise) {
-    const k = clamp01(t / SHOW.rise), lift = k * k * k; // (slow off the ground, then away)
-    const eye = { x: from.x + (top.x - from.x) * lift, y: from.y + (top.y - from.y) * lift, z: from.z + (top.z - from.z) * lift };
-    const pitch = (from.pitch || 0) + (-89 - (from.pitch || 0)) * smooth(clamp01(k * 1.6));
-    return { camera: { ...eye, yaw: from.yaw || 0, pitch }, reveal: null };
-  }
-  if (t < SHOW.rise + SHOW.fall) {
-    const k = clamp01((t - SHOW.rise) / SHOW.fall), down = 1 - Math.pow(1 - k, 3); // (fast from the top, easing in to land)
+  if (t < SHOW.fall) {
+    const k = clamp01(t / SHOW.fall), down = 1 - Math.pow(1 - k, 3); // (fast from the top, easing in to land)
     const watch = { x: spot.x + ox, y: spot.y + SHOW.up, z: spot.z + oz };
     const side = smooth(clamp01((k - 0.55) / 0.45)); // (straight down over it, then off to the side to watch)
     const eye = { x: top.x + (watch.x - top.x) * side, y: top.y + (watch.y - top.y) * down, z: top.z + (watch.z - top.z) * side };
@@ -59,7 +51,7 @@ export function showCamera(show, now, target = null) {
     return { camera: { ...eye, yaw: side > 0.02 ? look.yaw : from.yaw || 0, pitch }, reveal };
   }
   // 📼 Watching: a slow turn round the body as it was.
-  const at = target || spot, turn = (t - SHOW.rise - SHOW.fall) / 1000 * 0.22;
+  const at = target || spot, turn = (t - SHOW.fall) / 1000 * 0.22;
   const eye = { x: at.x - Math.sin(heading + turn) * SHOW.back, y: at.y + SHOW.up, z: at.z - Math.cos(heading + turn) * SHOW.back };
   return { camera: lookAt(eye, { x: at.x, y: at.y + 0.6, z: at.z }), reveal: null };
 }
@@ -83,6 +75,6 @@ export function cutAt(cuts, hz, seconds) {
 
 // 🚪 May the body stand again: once the cuts have been seen through (or there were none to see, or it has been long enough).
 export function mayLeave(show, now, lap) {
-  const watching = now - show.at - SHOW.rise - SHOW.fall;
+  const watching = now - show.at - SHOW.fall;
   return watching > 0 && (lap >= 1 || !show.cuts || watching > 9000);
 }
