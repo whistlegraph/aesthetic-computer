@@ -886,6 +886,7 @@ let yaw = 0,
   third = false,
   latestAt = 0,
   waveBeatTick = 0,
+  trainingCueAt = -Infinity,
   eventId = 0;
 let walkCameraChosen = false;
 function chooseThird(value) {
@@ -3029,6 +3030,11 @@ function connect(adopt = null) {
     if (!netClock && Number.isFinite(data.epoch)) { // (until aesthetic.computer's own clock has answered: syncClock)
       const offset = data.epoch - Date.now();
       clockOffset = clockOffset === null ? offset : Math.max(offset, clockOffset - 2);
+    }
+    if (data.training?.seat===seat && data.training.kills>(snapshot?.training?.kills ?? 0) && snapshot &&
+        sheetOpen && !document.hidden && seat>=0 && own?.alive) {
+      trainingCueAt=performance.now();
+      sfx.ringPick(data.training.phase==='victory' ? 7 : 3);
     }
     if (data.waveCount > 0 && data.waveCount !== snapshot?.waveCount) {
       waveBeatTick = data.tick;
@@ -7420,6 +7426,7 @@ function step(now, xr) {
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training,
+    trainingPulse:!then && now-trainingCueAt<700,
     trainingResult:(then || snapshot)?.trainingResults?.[seat], trainingMenu:trainingAvailable()?trainingMenu:null,
     balloons: then ? then.balloons : renderedBalloons,
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),

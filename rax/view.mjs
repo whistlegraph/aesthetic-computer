@@ -1,4 +1,5 @@
-import { TRAINING, trainingWeapon } from './drone-training.mjs';
+import { drawSchemeScroll, schemeScrollLayout } from './scheme-scroll.mjs';
+import { TRAINING, TRAINING_THEME, trainingWeapon } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
@@ -2958,9 +2959,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // frames of them, turned, for the blur), a light at the nose.
   const droneModels = [];
   const droneFor = (frame, phase='normal') => (droneModels[phase+frame] ||= model(({ box, quad }) => {
-    const shell = ({approach:0x3788cf,friendly:0x3788cf,resupply:0xe2bc48,giving:0xe2bc48,positioning:0xe08034,attack:0xc13a42,rebuild:0xca7443,victory:0x408bc1})[phase] || 0x2a2d3a, arm = 0x4a4f63, blade = (frame & 1) ? 0xcfd6ea : 0x9aa3bd;
+    const shell = ({approach:0x3788cf,resupply:0xe2bc48,giving:0xe2bc48,positioning:0xe08034,attack:0xc13a42,rebuild:0xca7443})[phase] || 0x2a2d3a, arm = 0x4a4f63, blade = (frame & 1) ? 0xcfd6ea : 0x9aa3bd;
     box(0, 0, 0, 0.26, 0.09, 0.34, shell, tint(shell, 0.8), tint(shell, 1.2));
-    if (phase==='attack' || phase==='victory') {
+    if (phase==='attack') {
       for (const side of [-1,1]) box(side*.14,.04,-.025,.065,.05,.23,tint(shell,1.28),shell,0xdce7ea);
       box((frame&1)?.05:-.05,.051,.035,.065,.009,.14,0xe6d8c9);
     }
@@ -3538,7 +3539,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, trainingMenu = null, trainingResult = null,
+    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, trainingMenu = null, trainingResult = null, trainingPulse = false,
     status = '',
     members = [],
     self = null,
@@ -5597,7 +5598,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (kind === 'practice-drone' || kind==='friendly-drone') {
         if ((lockedOn && focusObject?.id === 'head:'+id) || (!lockedOn && aimHeadId === 'head:'+id))
           lockedHead = {name:training?.name || heads.find(h=>h[0]===id)?.[11] || 'Drone', hp, max:training?.oneHit?1:4,x:hx,y:hy,z:hz};
-        drawActor(droneFor(2 + (Math.floor(now/70) % 2),kind==='friendly-drone'?'friendly':training?.phase), hx, hy, hz, hyaw*Math.PI/180, 0, 1.4);
+        drawActor(droneFor(2 + (Math.floor(now/70) % 2),kind==='practice-drone' && training?.phase!=='victory' ? training?.phase : undefined), hx, hy, hz, hyaw*Math.PI/180, 0, 1.4);
         continue;
       }
       if (biteSeat != null) {
@@ -8743,40 +8744,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
           m.open && i===m.row?0xffd069:0xc1edf9))),W,H);
       }
     }
-    if (seat>=0 && !xr && !prompt.open && (training?.seat===seat || (trainingResult && me?.alive))) {
-      const run=training?.seat===seat?training:trainingResult, unit=hud.unit;
+    const activeDrill = training?.seat===seat && (training.phase!=='victory' || trainingPulse);
+    const resultNotice = !training && trainingResult && trainingResult.result!=='won' && me?.alive;
+    if (seat>=0 && !xr && !prompt.open && (activeDrill || resultNotice)) {
+      const run=activeDrill?training:trainingResult;
       const result=run.phase==='victory'?'won':run.result;
       const status={won:'Goal reached!',failed:'Training failed',empty:'Out of ammo',interrupted:'Drone down',finished:'Training finished'}[result];
       const action={approach:'Approaching',resupply:'Bringing '+run.weapon,giving:'Dispensing '+run.weapon,
         positioning:'Taking position',attack:run.action || 'Tracking you',rebuild:'Rebuilding',victory:'Victory lap'}[run.phase];
       const gun=items?.find(it=>it.holder===seat && it.kind==='shoot');
-      const rows=[['Goal',run.kills+'/'+run.goal+' takedowns']];
-      if (run.rule && run.rule!=='Any hit') rows.push(['Rule',run.rule]);
-      rows.push([run.name,action || 'Friendly']);
+      const rows=[['Goal',run.kills+'/'+run.goal+' takedowns',0x744011]];
+      if (run.rule && run.rule!=='Any hit') rows.push(['Rule',run.rule,0x5d3870]);
+      const phaseInk={approach:0x245477,giving:0x805806,resupply:0x805806,positioning:0x8b451a,rebuild:0x8b451a,attack:0x8b2e35};
+      rows.push([run.name,action || 'Friendly',phaseInk[run.phase] || 0x424645]);
       const awaiting=['approach','resupply','giving'].includes(run.phase);
       const equipment=gun ? trainingWeapon(gun)+' / '+gun.ammo+(gun.ammo===1?' round':' rounds')
         : awaiting ? 'Awaiting '+run.weapon : 'Unarmed';
-      rows.push(['You',status || equipment]);
-      const labelWidth=Math.max(...rows.map(([label])=>smallWidth(label)));
-      const valueWidth=Math.max(...rows.map(([,value])=>smallWidth(value)));
-      const w=(labelWidth+valueWidth+13)*unit, h=(rows.length*10+5)*unit;
+      rows.push(['You',status || equipment,0x255c54]);
       const obstacles=[...hudPack.taken,...markerObstacles];
       if (cornerRect) obstacles.push(cornerRect);
-      const box=placeMarker(W,H,{x:Math.round((W-w)/2),y:hud.safeY,w,h},obstacles,2*unit);
+      const box=schemeScrollLayout(rows,W,H,hud,obstacles);
       if (box) {
-        hudPack.claim('drone-training',box);
-        const x=box.x-W/2, top=H/2-box.y;
-        projector.overlay(model(({rect})=>{
-          const fill=flip(rect);
-          fill(x+unit,top-h,0,w-2*unit,h,0x18212b);
-          fill(x,top-h+unit,0,unit,h-2*unit,0x18212b);
-          fill(x+w-unit,top-h+unit,0,unit,h-2*unit,0x18212b);
-        }),W,H,true);
-        projector.overlay(model(({small})=>rows.forEach(([label,value],i)=>{
-          const y=top-(3+i*10)*unit;
-          small(label,x+(4+smallWidth(label)/2)*unit,y,0,unit,0x93bfcd);
-          small(value,x+(9+labelWidth+smallWidth(value)/2)*unit,y,0,unit,i===0?0xffd485:PAPER);
-        })),W,H);
+        hudPack.claim(TRAINING_THEME,box);
+        projector.overlay(model(({rect,text})=>drawSchemeScroll({rect:flip(rect),text},box,W,H,rows,trainingPulse)),W,H);
       }
     }
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
