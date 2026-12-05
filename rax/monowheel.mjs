@@ -14,7 +14,8 @@ export const boardType = (board) => {
 export const isRideBoard = (b) => !!boardType(b);
 export const WHEEL_RADIUS = 0.28;
 const CRUISE = 9,
-  TURBO = 14;
+  TURBO = 14,
+  TOP_SPEED = 19;
 
 // Sample under the front and back deck. Beyond the lip the board keeps its last pitch in the air.
 export function wheelGrade(x, z, yaw, half) {
@@ -35,53 +36,57 @@ export function wheelDrive(p, cmd, dt, grade = 0, half = 0) {
     r = Math.hypot(p.x, p.z);
   const heading = p.yaw * rad;
   const alongBank = r ? (p.x * Math.sin(heading) + p.z * Math.cos(heading)) / r : 0;
+  // The stick points into the picture. The observer can orbit a coasting board
+  // without changing its travel direction, including while captured by a pipe.
+  const fwd = cmd.fwd || 0, right = cmd.right || 0;
+  const stick = Math.min(1, Math.hypot(fwd, right));
+  const aim = (cmd.yaw ?? p.yaw) - Math.atan2(right, fwd) / rad;
+  const error = (aim - p.yaw + 540) % 360 - 180;
+  const along = stick * Math.cos(error * rad);
+  const cross = stick * Math.sin(error * rad);
   let pipe = old.pipe,
     escape = Math.max(0, (old.escape || 0) - dt);
-  if (cmd.duck) {
+  if (cmd.duck && !p.onGround && !old.crouched) {
     pipe = null;
     escape = 0.9;
   }
   if (!half || r > half + 0.1) pipe = null;
-  if (
-    !pipe &&
-    half &&
-    !escape &&
-    p.onGround &&
-    Math.hypot(p.vx, p.vz) > 2.8 &&
-    r >= half * 0.73 &&
-    r < half * 0.95 &&
-    Math.abs(alongBank) > 0.75 &&
-    Math.abs(cmd.right || 0) < 0.35
-  ) {
-    // Capture a chord across the bowl. A diagonal approach keeps its lateral offset.
+  const groundSpeed = Math.hypot(p.vx || 0, p.vz || 0);
+  if (!pipe && half && !escape && p.onGround && groundSpeed > 2.8 &&
+      r >= half * .73 && r < half * .95 && Math.abs(alongBank) > .75 && Math.abs(cross) < .35) {
     const yaw = Math.round(p.yaw / 45) * 45;
     pipe = { yaw, lane: p.x * Math.cos(yaw * rad) - p.z * Math.sin(yaw * rad) };
   }
-  const groundSpeed = Math.hypot(p.vx || 0, p.vz || 0);
-  const charge =
-    p.onGround && groundSpeed < 3 ? 0 : Math.min(1, (old.charge || 0) + (groundSpeed > 7 ? dt / 0.9 : 0));
-  const turbo = charge >= 1,
-    throttle = cmd.fwd || 0;
-  const speed =
-    Math.sign(old.speed || 0) * Math.min(Math.abs(old.speed || 0), pipe?.air ? Infinity : groundSpeed + 0.6);
-  const wanted = throttle * (throttle < 0 ? 5 : turbo ? TURBO : CRUISE);
-  const accel = throttle ? 10 : 2.1;
-  const downhill = (-9 * grade) / Math.hypot(1, grade);
+  const charge = p.onGround && groundSpeed < 3 ? 0
+    : Math.min(1, (old.charge || 0) + (groundSpeed > 7 ? dt / .9 : 0));
+  const turbo = charge >= 1;
+  const cap = p.onGround ? groundSpeed + .6 : Infinity;
+  const speed = Math.sign(old.speed || 0) * Math.min(Math.abs(old.speed || 0), cap);
+  // A push tops out before a good descent. Gravity acts along the horizontal
+  // projection of the bank, and crouching loads the curved transition.
+  const throttle = pipe ? along : stick;
+  const cruise = (turbo ? TURBO : CRUISE) * Math.abs(throttle);
+  const push = Math.abs(throttle) > .01
+    ? Math.sign(throttle) * Math.min(10 * Math.abs(throttle), Math.max(0, cruise - speed * Math.sign(throttle)) / dt)
+    : -Math.sign(speed) * Math.min(1.6, Math.abs(speed) / dt);
+  const gravity = -24 * grade / (1 + grade * grade);
+  const pump = cmd.duck && Math.abs(speed) > .5 && Math.abs(grade) > .18
+    ? Math.sign(speed) * Math.min(1, Math.abs(grade)) * 21 : 0;
   const nextSpeed = p.onGround
-    ? Math.max(
-        -TURBO,
-        Math.min(TURBO, speed + downhill * dt + Math.max(-accel * dt, Math.min(accel * dt, wanted - speed)))
-      )
+    ? Math.max(-TOP_SPEED, Math.min(TOP_SPEED, speed + (push + gravity + pump) * dt))
     : speed;
-  const lean = (old.lean || 0) + ((cmd.right || 0) - (old.lean || 0)) * (1 - Math.exp(-10 * dt));
-  const yaw = pipe
-    ? pipe.yaw
-    : (p.yaw - lean * Math.sign(nextSpeed || 1) * (p.onGround ? 118 : 40) * dt + 360) % 360;
+  const maxTurn = (p.onGround ? 260 : 90) * dt;
+  const turn = pipe || !stick ? 0 : Math.max(-maxTurn, Math.min(maxTurn, error * (1 - Math.exp(-7 * dt)))) * stick;
+  const leanTarget = -turn / maxTurn;
+  const lean = (old.lean || 0) + (leanTarget - (old.lean || 0)) * (1 - Math.exp(-10 * dt));
+  const yaw = pipe ? pipe.yaw : (p.yaw + turn + 360) % 360;
   return {
     state: {
       type: old.type || 'monowheel',
       ...(pipe ? { pipe } : {}),
       ...(escape ? { escape } : {}),
+      ...(cmd.duck ? { crouched: true } : {}),
+      ...(pipe && along * speed < -1.5 ? { braking:true } : {}),
       speed: nextSpeed,
       lean,
       charge,
@@ -91,7 +96,7 @@ export function wheelDrive(p, cmd, dt, grade = 0, half = 0) {
     },
     cmd: {
       ...cmd,
-      fwd: pipe?.air ? 0 : nextSpeed / TURBO,
+      fwd: pipe?.air ? 0 : nextSpeed / TOP_SPEED,
       right: 0,
       yaw,
       pitch: 0,
@@ -104,8 +109,8 @@ export function wheelDrive(p, cmd, dt, grade = 0, half = 0) {
 }
 
 export const wheelMotion = {
-  runSpeed: TURBO,
-  walkSpeed: TURBO,
+  runSpeed: TOP_SPEED,
+  walkSpeed: TOP_SPEED,
   airAccel: undefined,
   jumpVelocity: 7,
 };

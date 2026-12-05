@@ -7,15 +7,16 @@ import { BowlPaint } from './bowl-paint.mjs';
 const zip = promisify(gzip),
   unzip = promisify(gunzip);
 export class BowlPaintStore {
-  constructor(directory) {
+  constructor(directory, platforms = false) {
+    this.file = platforms ? 'platform-paint-v1.json.gz' : 'bowl-paint-v1.json.gz';
     this.directory = directory;
-    this.map = new BowlPaint();
+    this.map = new BowlPaint(platforms);
     this.saved = 0;
     this.queue = Promise.resolve();
   }
   async load() {
     if (!this.directory) return;
-    this.path = resolve(this.directory, 'bowl-paint-v1.json.gz');
+    this.path = resolve(this.directory, this.file);
     let disk;
     try {
       disk = await readFile(this.path);

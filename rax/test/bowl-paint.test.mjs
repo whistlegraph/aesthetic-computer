@@ -121,13 +121,13 @@ test('normal running leaves spaced shoe treads, sliding draws continuous twin tr
   assert.equal(m.bowlPaint.revision, resting);
 });
 
-test('braking a monowheel leaves one tyre contact; a skateboard leaves parallel wheel contacts', () => {
+test('a wheel skidding on a straight captured chord leaves one tyre contact; a skateboard leaves two', () => {
   for (const type of ['monowheel', 'skateboard']) {
     const m = new Match(),
       seat = m.join();
     m.half = STAGE_HALF;
     m.bowlPaint = new BowlPaint();
-    m.setWalls([slabOf(STAGE_HALF)]);
+    m.setWalls([{...slabOf(STAGE_HALF), round:STAGE_HALF}]);
     Object.assign(m.seats[seat].player, {
       x: 2.45,
       z: -4,
@@ -136,7 +136,7 @@ test('braking a monowheel leaves one tyre contact; a skateboard leaves parallel 
       onGround: true,
       vz: 11,
       bike: true,
-      monowheel: { type, speed: 11, roll: 0, lean: 0 },
+      monowheel: { type, speed: 11, roll: 0, lean: 0, pipe:{yaw:0,lane:2.45} },
     });
     for (let seq = 1; seq <= 19; seq++) {
       m.input(seat, [{ seq, buttons: 0, fwd: -1, right: 0, yaw: 0, pitch: 0 }]);
@@ -148,4 +148,28 @@ test('braking a monowheel leaves one tyre contact; a skateboard leaves parallel 
     if (type === 'monowheel') assert.ok(centre > 0 && sides.every((n) => n === 0));
     else assert.ok(centre === 0 && sides.every((n) => n > 0));
   }
+});
+
+test('chalk speed changes the powder, with a repeatable continuous core and bounded scattered edges', () => {
+  const pixel = 2*PAINT_HALF/PAINT_SIZE;
+  const stripe = speed => {
+    const m = new BowlPaint();
+    m.chalk({x:-.8,z:pixel/2},{x:.8,z:pixel/2},0x55df95,2,speed);
+    return m;
+  };
+  const slow=stripe(1), fast=stripe(8), again=stripe(1);
+  assert.deepEqual([...slow.tiles.keys()].map(id=>slow.packet(id)), [...again.tiles.keys()].map(id=>again.packet(id)));
+  let flecks=0, gaps=0, changed=0;
+  for(let i=-26;i<=26;i++) {
+    const x=(i+.5)*pixel;
+    const core=sample(slow,x,pixel/2);
+    assert(core[3]>120 && core[1]>core[0] && core[1]>core[2]);
+    for(let j=-7;j<=7;j++) {
+      const z=(j+.5)*pixel, opacity=sample(slow,x,z)[3];
+      if(Math.abs(j)===2 || Math.abs(j)===3) opacity ? flecks++ : gaps++;
+      if(Math.abs(j)*pixel>.13) assert.equal(opacity,0);
+      if(opacity!==sample(fast,x,z)[3]) changed++;
+    }
+  }
+  assert(flecks>5 && gaps>flecks && changed>60, JSON.stringify({flecks,gaps,changed}));
 });

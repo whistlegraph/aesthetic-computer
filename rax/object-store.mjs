@@ -181,7 +181,7 @@ export class ObjectStore {
         LAB_BAYS.some(b => Math.abs(o.x - b.x) <= b.w / 2 && Math.abs(o.z - b.z) <= b.d / 2);
       return !closedBay;
     };
-    return this.stored(room).concat(rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : [...nadesFor(room), ...chalkFor(room)], wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
+    return this.stored(room).concat(rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 and the roof's wings)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));
   }
   // 🎒 A held thing goes over a seam with whoever holds it: listed in `room`

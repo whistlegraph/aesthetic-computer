@@ -728,7 +728,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.y = player.y + (player.vy - CFG.gravity * DT) * DT;
     next.vy = player.vy - CFG.gravity * DT; next.onGround = false;
   }
-  if (trampoline && !wheel) trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT);
+  if (trampoline && !wheel) trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT, Math.round(time*HZ));
   if (next.skyEntry && next.onGround) delete next.skyEntry;
   if (footwork && !grounded && next.onGround && !next.trampoline && !poolRoom && !player.skyEntry && !player.balloon) {
     const mph = Math.max(0, -player.vy + cfg.gravity * DT) * 2.236936292;

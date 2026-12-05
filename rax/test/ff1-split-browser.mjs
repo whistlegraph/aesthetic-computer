@@ -88,6 +88,12 @@ try {
   assert.ok(await first.evaluate(() => window.pulses.some(p => p.index === 0 && p.duration === 650)));
   match.seats[two].player.respawnAt = match.tick;
   assert.equal(await second.locator('#game').evaluate(c => c.clientWidth), 480);
+  // Respawn leaves the death recording open. B returns this rider to free look.
+  await second.waitForFunction(() => window.rax.state().you.health > 0 &&
+    document.querySelector('#game').raxStats.deathWristRise > 0);
+  await first.evaluate(() => { window.pads[0].buttons[1] = {pressed:true,value:1}; });
+  await second.waitForFunction(() => document.querySelector('#game').raxStats.deathWristRise === 0);
+  await first.evaluate(() => { window.pads[0].buttons[1] = {pressed:false,value:0}; });
   const yaw = frame => frame.evaluate(() => window.rax.state().you.yaw);
   const [firstYaw, secondYaw] = await Promise.all([yaw(first), yaw(second)]);
   await first.evaluate(() => { window.pads[0].axes[2] = 0.8; });

@@ -12,6 +12,7 @@
 // the view writes its overlays a whole unit nearer than anything in the
 // world (z below -0.5 in the stream; project.mjs `under`).
 export { unlens, lensWide } from './planet.mjs';
+import { DECK_COUNT, DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
@@ -36,6 +37,8 @@ struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(3) var<uniform> scales: Scales;
 @group(0) @binding(4) var mirrorPicture: texture_2d<f32>;
 @group(0) @binding(5) var bowlPigment: texture_2d<f32>;
+@group(0) @binding(6) var deckPigment: texture_2d<f32>;
+@group(0) @binding(7) var<uniform> deckRows: array<vec4f,36>;
 struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f, @location(3) edge: vec3f }
 @vertex fn vertex(@builtin(vertex_index) id: u32, @location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
   var out: Vertex;
@@ -140,6 +143,10 @@ ${cloudShader(true)}
     var uv = in.tex.xy / max(in.tex.z, 1e-6);
     let at = i32(in.tex.w + .5);
     let bowl = at == i32(layer.roof) && uv.x > 2.5;
+    let stone=at==i32(layer.east.w);
+    let slab=clamp(i32(floor(uv.x*.5)),0,8);
+    let paintUV=vec2f(uv.x-2.*f32(slab),uv.y);
+    if (stone) { let meters=deckRows[27+slab]; uv=(meters.xz*paintUV+meters.yw)*.52; bevel=0.; }
     if (bowl) { uv.x -= 4.; }
     if (at == i32(layer.roof)) { bevel = 0.; } // The flat roof has no crease at its triangle boundaries.
     let s = scales.each[clamp(at, 0, ${TEXTURE_LAYERS - 1})].xy;
@@ -175,6 +182,29 @@ ${cloudShader(true)}
       c = mix(c, environment, polish) + lampColor * (.34 * layer.sky.a * glint);
     }
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
+    if (stone) {
+      let i=3*slab;
+      let p=vec3f(paintUV,1.);
+      let depth=dot(deckRows[i+2].xyz,p);
+      let ray=normalize(vec3f((in.at-vec2f(layer.shiftX,layer.shiftY))/layer.scale,1.));
+      if (depth>.05 && deckRows[i].w>.5) {
+        let ndc=vec2f(dot(deckRows[i].xyz,p),dot(deckRows[i+1].xyz,p))/depth;
+        let cover=smoothstep(0.,.08,1.-max(abs(ndc.x),abs(ndc.y)));
+        let q=clamp(ndc*vec2f(.5,-.5)+.5,vec2f(.006),vec2f(.994));
+        let index=slab+${DECK_MIRROR_LAYER};
+        let blur=.004+(1.-tex.g)*.006;
+        let scene=(textureSampleLevel(pictures,pixel,q+vec2f(blur,0.),index,0.).rgb+
+          textureSampleLevel(pictures,pixel,q-vec2f(blur,0.),index,0.).rgb+
+          textureSampleLevel(pictures,pixel,q+vec2f(0.,blur),index,0.).rgb+
+          textureSampleLevel(pictures,pixel,q-vec2f(0.,blur),index,0.).rgb)*.25;
+        let grazing=1.-abs(dot(ray,layer.up));
+        c=mix(c,scene,cover*(.10+.18*grazing*grazing));
+      }
+      let sun=pow(max(dot(reflect(ray,layer.up),layer.lamp),0.),24.);
+      c+=mix(vec3f(.65,.76,1.),vec3f(1.,.89,.67),step(.75,layer.sky.a))*layer.sky.a*sun*(.095+.045*tex.g);
+      let paint=textureSampleLevel(deckPigment,pixel,paintUV,0.);
+      c=mix(c,paint.rgb,paint.a);
+    }
     if (bowl) {
       let paint=textureSampleLevel(bowlPigment,pixel,uv*(15./28.)+.5,0.);
       c=mix(c,paint.rgb,paint.a);
@@ -712,6 +742,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.bowlUploads=new BowlUploads();
     this.bowlTexture=device.createTexture({size:[PAINT_SIZE,PAINT_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
     this.bowlView=this.bowlTexture.createView();
+    this.deckUploads=new BowlUploads();
+    this.deckTexture=device.createTexture({size:[PAINT_SIZE,PAINT_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+    this.deckPaintView=this.deckTexture.createView();
+    this.deckBuffer=device.createBuffer({size:DECK_COUNT*64,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     this.picturesView = this.pictures.createView({ dimension: '2d-array' });
     this.noMirror = this.pictures.createView({dimension:'2d',baseArrayLayer:0,arrayLayerCount:1});
     this.scaleData = new Float32Array(TEXTURE_LAYERS * 4).fill(1);
@@ -729,7 +763,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const {device,worldPipe,markPipe,solidPipe} = this;
     const mirror = !this.isReplayTarget && this.mirrorView || this.noMirror;
     for (const layer of this.layers) {
-      const pictured = [{binding:5,resource:this.bowlView},{binding:4,resource:mirror}, { binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
+      const pictured = [{binding:7,resource:{buffer:this.deckBuffer}},{binding:6,resource:this.deckPaintView},{binding:5,resource:this.bowlView},{binding:4,resource:mirror}, { binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
       layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
       layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
@@ -809,7 +843,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, mirrorReady = false } = {}) {
+  present({ portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -832,10 +866,11 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0])]));
+    if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), 0, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), 0, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
@@ -888,10 +923,14 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }
     return width * height * 4;
   }
+  setPlatformPaint(source) {
+    this.deckUploads.update(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.deckTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));
+  }
   setBowlPaint(source) {
     this.bowlUploads.update(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.bowlTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));
   }
   releaseCamera() {
+    this.deckTexture.destroy();this.deckBuffer.destroy();
     this.bowlTexture.destroy();
     this.mirrorTexture?.destroy();
     this.pictures.destroy();

@@ -20,6 +20,7 @@ export function command(raw) {
     buttons,
     ...(raw.posturePress === true ? { posturePress:true } : {}),
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
+    ...((buttons & 1) && raw.jumpPressed === true && Number.isFinite(raw.matTapTick) && raw.matTapTick >= 0 ? {matTapTick:raw.matTapTick} : {}),
     fire: raw.fire === true,
     ...(Number.isInteger(raw.punch) && raw.punch >= 1 && raw.punch <= 3 ? { punch: raw.punch } : {}),
     use: raw.use === true,
@@ -30,6 +31,7 @@ export function command(raw) {
     ...(raw.use === true && raw.nadeThrow === true ? {nadeThrow:true} : {}),
     ...(raw.nadePull === true ? {nadePull:true} : {}),
     drop: raw.drop === true,
+    ...(raw.chalkNext === true ? {chalkNext:true} : {}),
     duck: raw.duck === true,
     ...(raw.sit === true ? { sit: true } : {}),
     bike: raw.bike === true, // 🛵 get on or off the cabin bike (bike.mjs)

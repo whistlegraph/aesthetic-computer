@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, STAGE_HALF } from '../world.mjs';
+import { CHALK_COLORS } from '../bowl-chalk.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 const id = 'house-chalk-stage',
   dir = await mkdtemp(join(tmpdir(), 'rax-pastel-'));
@@ -24,7 +25,7 @@ try {
   page.setDefaultTimeout(7500);
   const observer = await browser.newPage({ viewport: { width: 480, height: 320 } });
   await observer.addInitScript(() => {
-    window.seen = [];
+    window.seen = []; window.stock = null;
     const WS = window.WebSocket;
     window.WebSocket = class extends WS {
       constructor(...a) {
@@ -32,6 +33,7 @@ try {
         this.addEventListener('message', ({ data }) => {
           const p = JSON.parse(data);
           if (p.type === 'chalk-ops') seen.push(...p.ops);
+          if (p.items) window.stock = p.items.find(i=>i.kind==='chalk');
         });
       }
     };
@@ -63,6 +65,13 @@ try {
   Object.assign(body, { x: item.x, z: item.z - 0.22, y: 1.7, vx: 0, vy: 0, vz: 0, onGround: true });
   body.life++;
   await page.waitForFunction((id) => raxDebug().holding === id, id);
+  await page.evaluate(async()=>{
+    pad.buttons[2] = {pressed:true,value:1};
+    await new Promise(resolve=>setTimeout(resolve,90));
+    pad.buttons[2] = {pressed:false,value:0};
+  });
+  await observer.waitForFunction(expected=>window.stock?.chalkColor===expected,CHALK_COLORS[1]);
+  assert.equal(item.holder,seat);
   await page.evaluate(() => rax.look({ yaw: 0, pitch: -54 }));
   await page.waitForTimeout(160);
   await page.evaluate(() => {
@@ -89,6 +98,9 @@ try {
   }
   await page.mouse.up();
   await observer.waitForFunction((seat) => seen.filter((o) => o[0] === seat && o[1] === 1).length >= 3, seat);
+  await page.keyboard.press('x');
+  await observer.waitForFunction(expected=>window.stock?.chalkColor===expected,CHALK_COLORS[2]);
+  assert.equal(item.holder,seat);
   const lines = match.chalk[seat];
   assert.equal(lines.length, 2);
   for (const line of lines) {

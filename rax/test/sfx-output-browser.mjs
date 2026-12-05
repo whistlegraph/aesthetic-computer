@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { chromium, webkit } from 'playwright';
 
@@ -11,6 +11,9 @@ const server = createServer(async (req, res) => {
   if (['/sfx.mjs', '/smash-sfx.mjs', '/smash.mjs'].includes(req.url)) {
     res.setHeader('Content-Type', 'application/javascript');
     res.end(await readFile(new URL(req.url.slice(1), dir)));
+  } else if (req.url === '/sounds/board-rev.wav') {
+    res.setHeader('Content-Type', 'audio/wav');
+    res.end(await readFile(new URL('sounds/board-rev.wav', dir)));
   } else res.end('<!doctype html><title>RAX audio</title>');
 });
 server.listen(0, '127.0.0.1');
@@ -63,4 +66,38 @@ try {
     assert.ok(result.stereo > 0.1);
     assert.equal(result.tail, 0);
   }
+  const rev = await page.evaluate(async save => {
+    const { Sfx } = await import('/sfx.mjs');
+    const rate = 24000, audio = new OfflineAudioContext(1, 3.4 * rate, rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.output = audio.destination;
+    Object.defineProperty(sfx, 'ready', { get: () => true });
+    sfx.boardRev({speed:6}, true);
+    await sfx.boardRevLoading;
+    if (!sfx.boardRevBuffer || sfx.boardRevVoice) throw Error('board mount must preload silently');
+    const ride = (speed, grounded=true) => sfx.boardRev({speed, crouched:true, turbo:speed>15}, grounded);
+    const gestures = [[.1, () => ride(2)], [.32, () => sfx.boardRev()], [.65, () => ride(4)],
+      [1.05, () => ride(10)], [1.4, () => ride(17)], [2.25, () => ride(17,false)],
+      [2.58, () => ride(12)], [2.73, () => sfx.boardRev()], [2.79, () => ride(15)], [3, () => sfx.boardRev()]];
+    for (const [at, action] of gestures) audio.suspend(at).then(() => { action(); audio.resume(); });
+    const data = (await audio.startRendering()).getChannelData(0);
+    const peak = (a,b) => data.subarray(a*rate,b*rate).reduce((v,x) => Math.max(v,Math.abs(x)),0);
+    const pcm = new Int16Array(save ? data.length : 0);
+    for(let i=0;i<pcm.length;i++) pcm[i]=Math.round(data[i]*32767);
+    return { peak:peak(0,3.4), tap:peak(.12,.3), held:peak(1.8,2.24), quiet:Math.max(peak(0,.09),peak(.44,.64),peak(2.37,2.56),peak(3.12,3.4)),
+      pcm: save ? Array.from(pcm) : null, rate };
+  }, !!process.env.RAX_BOARD_AUDITION);
+  assert(rev.tap > .035 && rev.held > .09 && rev.peak < .35);
+  assert.equal(rev.quiet, 0, 'mount, release, lip airs and dismount are silent outside the envelope');
+  if (rev.pcm) {
+    const bytes = Buffer.alloc(44 + rev.pcm.length * 2);
+    bytes.write('RIFF',0); bytes.writeUInt32LE(bytes.length-8,4); bytes.write('WAVEfmt ',8);
+    bytes.writeUInt32LE(16,16); bytes.writeUInt16LE(1,20); bytes.writeUInt16LE(1,22);
+    bytes.writeUInt32LE(rev.rate,24); bytes.writeUInt32LE(rev.rate*2,28);
+    bytes.writeUInt16LE(2,32); bytes.writeUInt16LE(16,34); bytes.write('data',36);
+    bytes.writeUInt32LE(bytes.length-44,40); rev.pcm.forEach((x,i)=>bytes.writeInt16LE(x,44+i*2));
+    await writeFile(process.env.RAX_BOARD_AUDITION,bytes);
+  }
+  console.log('sampled board rev', {peak:rev.peak,tap:rev.tap,held:rev.held,quiet:rev.quiet});
 } finally { await browser?.close(); server.close(); }

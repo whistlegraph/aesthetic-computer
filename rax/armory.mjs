@@ -221,13 +221,14 @@ export function rackFor(room, combatSlots = null) {
   return [];
 }
 // 🦋 A room's house wing bags (wings.mjs), listed with its rack (object-store.mjs objects): one on the round roof, off to a side of the guns' shaft.
-// Six flat chalk faces, a violet paper sleeve and a worn writing tip.
-const CHALK = `(move 0 .073 0
+// A long hexagonal sidewalk chalk stick with a fixed rear sleeve and paper stripe.
+const CHALK = `; Sidewalk chalk
+(move 0 .073 0
   (repeat 6 side (rotate z (* side 1.047198)
     (ink (+ 204 (* side 6)) (+ 191 (* side 6)) (+ 162 (* side 6)))
-    (quad -.040 .069 -.183 .040 .069 -.183 .040 .069 .141 -.040 .069 .141)
+    (quad -.040 .069 -.183 .040 .069 -.183 .040 .069 .555 -.040 .069 .555)
     (ink 247 235 208)
-    (tri -.040 .069 .141 .040 .069 .141 0 0 .209)
+    (tri -.040 .069 .555 .040 .069 .555 0 0 .635)
     (tri .040 .069 -.183 -.040 .069 -.183 0 0 -.183)
     (ink (+ 80 (* side 4)) (+ 63 (* side 3)) (+ 133 (* side 5)))
     (quad -.042 .072 -.125 .042 .072 -.125 .042 .072 .038 -.042 .072 .038)
@@ -256,7 +257,7 @@ export function nadesFor(room) {
 
 export function chalkFor(room) {
   return room === STAGE ? [{ id: 'house-chalk-stage', owner: HOUSE, x: -4.2, z: 4.6,
-    item: 'chalk', first: '$jbd', geometry: chalkGeometry(), house: true, version: 1, code: 'jbd' }] : [];
+    item: 'chalk', first: '$vwh', geometry: chalkGeometry(), house: true, version: 2, code: 'vwh' }] : [];
 }
 export function wingsFor(room) {
   if (room !== STAGE) return [];

@@ -14,6 +14,7 @@
 //     with a whole alpha and comes out as it is written;
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
+import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
@@ -58,6 +59,9 @@ uniform int roof;
 uniform bool mirrorReady;
 uniform sampler2D mirrorPicture;
 uniform sampler2D bowlPigment;
+uniform sampler2D deckPigment;
+uniform int stone;
+uniform vec4 deckRows[36];
 uniform vec3 zenith;
 uniform sampler2DArray pictures;
 uniform vec2 scales[${TEXTURE_LAYERS}];
@@ -136,6 +140,10 @@ void main() {
   if (textured) {
     vec2 uv = vTex.xy / max(vTex.z, 1e-6);
     bool bowl=int(vTex.w+.5)==roof && uv.x>2.5;
+    bool onStone=int(vTex.w+.5)==stone;
+    int slab=clamp(int(floor(uv.x*.5)),0,8);
+    vec2 paintUV=vec2(uv.x-2.*float(slab),uv.y);
+    if(onStone){vec4 meters=deckRows[27+slab];uv=(meters.xz*paintUV+meters.yw)*.52;bevel=0.;}
     if(bowl) uv.x-=4.;
     int at = clamp(int(vTex.w + .5), 0, ${TEXTURE_LAYERS - 1});
     if (at == roof) bevel = 0.;
@@ -168,6 +176,26 @@ void main() {
       c = mix(c, skyColor, fresnel) + lampColor * (.34 * sky.a * glint);
     }
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
+    if (onStone) {
+      int i=3*slab; vec3 p=vec3(paintUV,1.);
+      float depth=dot(deckRows[i+2].xyz,p);
+      vec3 ray=normalize(vec3((vAt-shift)/scale,1.));
+      if (depth>.05 && deckRows[i].w>.5) {
+        vec2 ndc=vec2(dot(deckRows[i].xyz,p),dot(deckRows[i+1].xyz,p))/depth;
+        float cover=smoothstep(0.,.08,1.-max(abs(ndc.x),abs(ndc.y)));
+        vec2 q=clamp(ndc*.5+.5,vec2(.006),vec2(.994));
+        float index=float(slab+${DECK_MIRROR_LAYER}),blur=.004+(1.-texel.g)*.006;
+        vec3 scene=(textureLod(pictures,vec3(q+vec2(blur,0.),index),0.).rgb+
+          textureLod(pictures,vec3(q-vec2(blur,0.),index),0.).rgb+
+          textureLod(pictures,vec3(q+vec2(0.,blur),index),0.).rgb+
+          textureLod(pictures,vec3(q-vec2(0.,blur),index),0.).rgb)*.25;
+        float grazing=1.-abs(dot(ray,up));
+        c=mix(c,scene,cover*(.10+.18*grazing*grazing));
+      }
+      float sun=pow(max(dot(reflect(ray,up),lamp),0.),24.);
+      c+=mix(vec3(.65,.76,1.),vec3(1.,.89,.67),step(.75,sky.a))*sky.a*sun*(.095+.045*texel.g);
+      vec4 paint=textureLod(deckPigment,paintUV,0.);c=mix(c,paint.rgb,paint.a);
+    }
     if (bowl) { vec4 paint=textureLod(bowlPigment,uv*(15./28.)+.5,0.); c=mix(c,paint.rgb,paint.a); }
     if (at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
@@ -579,7 +607,7 @@ export class LensScene3DGL {
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
@@ -629,6 +657,10 @@ export class LensScene3DGL {
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.scaleData = new Float32Array(TEXTURE_LAYERS * 2).fill(1);
     this.scalesDirty = true;
+    this.deckUploads=new BowlUploads();
+    this.deckTexture=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,PAINT_SIZE,PAINT_SIZE);
     this.bowlUploads=new BowlUploads();
     this.bowlTexture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
@@ -733,7 +765,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, mirrorReady = false } = {}) {
+  present({ portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -768,6 +800,10 @@ export class LensScene3DGL {
     gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
     gl.bindSampler(2,this.sampler);
     gl.uniform1i(this.worldProgram.at.bowlPigment,2);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
+    gl.uniform1i(this.worldProgram.at.deckPigment,3);
+    gl.uniform1i(this.worldProgram.at.stone,stoneLayer);
+    if(deckRows && stoneLayer>=0)gl.uniform4fv(this.worldProgram.at['deckRows[0]'],deckRows);
     gl.activeTexture(gl.TEXTURE0);
     if (this.scalesDirty) { gl.uniform2fv(this.worldProgram.at.scales, this.scaleData); this.scalesDirty = false; }
     // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
@@ -896,6 +932,13 @@ export class LensScene3DGL {
     const { gl } = this;
     for (const layer of this.layers) { gl.deleteTexture(layer.picture || null); gl.deleteTexture(layer.mask || null); gl.deleteRenderbuffer(layer.depth || null); gl.deleteFramebuffer(layer.frame || null); }
   }
+  setPlatformPaint(source) {
+    const {gl}=this;
+    this.deckUploads.update(source,(x,y,bytes)=>{
+      gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);
+      gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,PAINT_TILE,PAINT_TILE,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+    });
+  }
   setBowlPaint(source) {
     const {gl}=this;
     this.bowlUploads.update(source,(x,y,bytes)=>{
@@ -905,6 +948,7 @@ export class LensScene3DGL {
   }
   destroy() {
     const { gl } = this;
+    gl.deleteTexture(this.deckTexture);
     gl.deleteTexture(this.bowlTexture);
     this.canvas.removeEventListener('webglcontextlost', this.lost);
     clearTimeout(this.watching);

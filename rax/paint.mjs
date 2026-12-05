@@ -20,6 +20,19 @@ export function textInkWidth(label, keepCase = false) {
   }
   return 0;
 }
+// font_1 draws row zero one pixel above its origin. Center a sprite on the
+// actual ink, including descenders, keeping every edge on a whole pixel.
+export function textIconTop(label, keepCase, height) {
+  let first = 10, last = -1;
+  for (const ch of label) {
+    const rows = glyphRows[keepCase ? ch : ch.toLowerCase()] || glyphRows['?'];
+    for (let i = 0; i < rows.length; i++) if (rows[i]) {
+      first = Math.min(first,i);
+      last = Math.max(last,i);
+    }
+  }
+  return last < 0 ? 0 : Math.round((1-first-last+height)/2);
+}
 import { glyphs as chunky } from './chunky-font.mjs';
 import { crossings } from './solids.mjs';
 

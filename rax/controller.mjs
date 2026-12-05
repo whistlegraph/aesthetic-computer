@@ -89,7 +89,7 @@ export function sticklessToStandard(pad, state = {}, layout = 'm30') {
   state.shift = shift;
   const names = Object.keys(at);
   return {
-    id: pad.id, index: pad.index, connected: true, mapping: 'standard', axes,
+    id: pad.id, index: pad.index, timestamp:pad.timestamp, connected: true, mapping: 'standard', axes,
     buttons: out.map((pressed, i) => ({ pressed, value: i === 6 ? zoom : Number(pressed) })),
     held: [...names.filter(on), ...(dx || dy ? ['D+'] : []), ...(dx ? ['DH'] : []), ...(dy ? ['DV'] : []), ...(dx < 0 ? ['D<'] : []), ...(dx > 0 ? ['D>'] : []), ...(dy < 0 ? ['D^'] : []), ...(dy > 0 ? ['Dv'] : [])],
   };
@@ -354,6 +354,7 @@ export class Controller {
       result.lookRim = Math.abs(right[0]); // (how far across the look stick is, before the curve: the client's turn boost reads it)
       // A jumps and chooses (on a screen it presses, and does not jump); the left trigger is the focus zoom (`lt`, below).
       result.jump = edge(0);
+      if (result.jump) result.jumpAt=Math.max(0,...pads.filter(p=>down(p.buttons[0])).map(p=>p.timestamp || 0));
       result.select = edge(0);
       result.wrist = edge(BUTTON.LB);
       result.focus = edge(BUTTON.RB);

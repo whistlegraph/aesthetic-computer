@@ -52,7 +52,8 @@ function decode(text) {
 }
 
 export class BowlPaint {
-  constructor() {
+  constructor(square = false) {
+    this.square = square;
     this.tiles = new Map();
     this.revision = 0;
     this.generation = 0;
@@ -95,13 +96,13 @@ export class BowlPaint {
       r = radius * scale;
     for (let v = Math.max(0, Math.floor(cy - r)); v <= Math.min(PAINT_SIZE - 1, Math.ceil(cy + r)); v++) {
       for (let u = Math.max(0, Math.floor(cx - r)); u <= Math.min(PAINT_SIZE - 1, Math.ceil(cx + r)); u++) {
-        if ((u + 0.5 - PAINT_SIZE / 2) ** 2 + (v + 0.5 - PAINT_SIZE / 2) ** 2 > (PAINT_SIZE / 2) ** 2)
+        if (!this.square && (u + 0.5 - PAINT_SIZE / 2) ** 2 + (v + 0.5 - PAINT_SIZE / 2) ** 2 > (PAINT_SIZE / 2) ** 2)
           continue;
         fn(u, v, (u + 0.5 - cx) / scale, (v + 0.5 - cy) / scale);
       }
     }
   }
-  line(from, to, radius, color, opacity, seed = 0, mode = 'normal') {
+  segmentPixels(from, to, radius, paint) {
     if (![from.x, from.z, to.x, to.z].every(Number.isFinite)) return;
     const dx = to.x - from.x,
       dz = to.z - from.z,
@@ -118,17 +119,43 @@ export class BowlPaint {
         const along = length ? Math.max(0, Math.min(1, t + (s * dx + h * dz) / (length * length))) : 0;
         if (Math.min(sections - 1, Math.floor(along * sections)) !== n) return;
         const d = Math.hypot(s + (t - along) * dx, h + (t - along) * dz);
-        const edge = Math.min(1, Math.max(0, (radius + 0.012 - d) * scale));
-        this.pixel(u, v, color, Math.round(opacity * edge * (0.58 + 0.42 * hash(u, v, seed))), mode);
+        if (d <= radius + .015) paint(u,v,d);
       });
     }
     this.finish();
   }
-  chalk(from, to, swatch, seat) {
+  line(from, to, radius, color, opacity, seed = 0, mode = 'normal') {
+    this.segmentPixels(from,to,radius,(u,v,d)=>{
+      const edge=Math.min(1,Math.max(0,(radius+.012-d)*scale));
+      this.pixel(u,v,color,Math.round(opacity*edge*(.58+.42*hash(u,v,seed))),mode);
+    });
+  }
+  chalk(from, to, swatch, seat, speed = 2) {
     const red = Math.round((swatch >> 16) * 0.64 + 255 * 0.36);
     const green = Math.round(((swatch >> 8) & 255) * 0.64 + 250 * 0.36);
     const blue = Math.round((swatch & 255) * 0.64 + 229 * 0.36);
-    this.line(from || to, to, 0.041, (red << 16) | (green << 8) | blue, 208, seat, 'screen');
+    const color=(red<<16)|(green<<8)|blue;
+    const fast=Math.max(0,Math.min(1,speed/9));
+    this.segmentPixels(from || to,to,.113,(u,v,d)=>{
+      // A patch spans about four pixels of marble. The surrounding teeth
+      // break the powder into irregular islands without moving the core.
+      const cluster = hash(u>>2,v>>2,seat+31);
+      const grain = hash(u,v,seat+97);
+      const core = .022+.010*(1-fast), edge=core+.012+.024*cluster;
+      let opacity;
+      if (d<=core) {
+        opacity=(185-37*fast)*(.82+.18*grain);
+      } else if (d<edge) {
+        const fringe=1-(d-core)/(edge-core);
+        if (grain<(1-fringe)*(.39+.28*fast)) return;
+        opacity=(50+125*fringe)*(.40+.60*grain);
+      } else {
+        const proximity=Math.max(0,1-(d-edge)/(.04+.025*fast));
+        if (grain>proximity*(.11+.31*cluster+.14*fast)) return;
+        opacity=(45+44*cluster)*proximity;
+      }
+      this.pixel(u,v,color,Math.round(opacity),'screen');
+    });
   }
   blood(x, z, size, shade) {
     const radius = Math.max(0.035, Math.min(2, size * 0.48)),

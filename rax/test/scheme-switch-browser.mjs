@@ -84,6 +84,10 @@ try {
   }
   for (const input of ['E', 'RT']) {
     await stand();
+    if (input==='RT' && await page.evaluate(()=>raxDebug().wristOpen)) {
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(()=>!raxDebug().wristOpen);
+    }
     if (input === 'E') {
       if (process.env.RAX_SWITCH_PREVIEW)
         await page.screenshot({ path: process.env.RAX_SWITCH_PREVIEW });
@@ -104,6 +108,18 @@ try {
       await page.evaluate(() => {
         testPad.buttons[7] = { pressed: false, value: 0 };
       });
+    if (input === 'RT') {
+      const stick = match.items.get('house-chalk-stage'), body = match.seats[0].player;
+      const marbleBefore = match.bowlPaint.revision;
+      Object.assign(body,{x:stick.x,z:stick.z-.18,y:stick.y+1.7,vx:0,vy:0,vz:0,onGround:true});
+      body.life++;
+      await page.waitForFunction(() => raxDebug().holding==='house-chalk-stage');
+      await page.evaluate(() => rax.look({yaw:0,pitch:-70}));
+      await page.evaluate(() => {testPad.buttons[7]={pressed:true,value:1};});
+      await waitFor(()=>match.platformPaint.revision>0);
+      await page.evaluate(() => {testPad.buttons[7]={pressed:false,value:0};});
+      assert.equal(match.bowlPaint.revision,marbleBefore);
+    }
     match.damage(0, 150, -1);
     await waitFor(() => snapshot?.stageScheme === 'practice');
     assert(

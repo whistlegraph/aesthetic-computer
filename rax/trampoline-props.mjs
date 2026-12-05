@@ -142,8 +142,8 @@ export function drawTrampoline(draw, state) {
   draw(trampolineMat(state), x, 0, z, 0, 0, 1, 0, false);
 }
 
-// The cursor and sweet spot use the solver's contact clock, one tick per physics step.
-export function bounceCue(p, input, memory) {
+// The bead uses fractional room time. Its bed follows the local player's cloth contact.
+export function bounceCue(p, input, memory, matPhase) {
   const beat = p?.trampolineBeat;
   const near =
     p?.alive &&
@@ -176,14 +176,16 @@ export function bounceCue(p, input, memory) {
   const contact = ['compress', 'push', 'release'].includes(phase);
   const label = input === 'pad' ? 'A' : input === 'touch' ? 'jump' : 'Space';
   const groove = beat?.groove, period = TRAMPOLINE_BEAT.period;
+  const cursor = Number.isFinite(matPhase) ? matPhase : groove?.tick;
   const title = groove ? label + ' on beat' : label + ' jump';
-  const count = groove ? 1 + Math.floor(groove.tick/period)%TRAMPOLINE_BEAT.bar : 0;
+  const count = groove ? 1 + Math.floor(cursor/period)%TRAMPOLINE_BEAT.bar : 0;
   const recent = groove && groove.tick-groove.lastTap < period*.7;
   const state = !groove ? 'ready' : recent && groove.judged
     ? (groove.judged === 'double' ? 'one tap' : groove.judged)
     : memory.change ? count + ' / ' + memory.change : String(count);
   return {
-    title, state, phase, result, groove, count,
+    title, state, phase, result, groove, count, cursor,
+    sag: Math.max(0,Math.min(1,(height-(p.trampoline?.top ?? height))/.55)),
     progress: Math.max(0, Math.min(1, beat?.progress || 0)),
     inAir,
     contact,
@@ -211,7 +213,16 @@ export function bounceChart(cue, at, W, H, U) {
     const spacing = bar/3.5, strike = gx+Math.round(spacing*.65), radius = Math.round(spacing*window/period);
     pixel(strike-radius,gy-2*U,2*radius+U,7*U,0x345d50);
     pixel(strike,gy-3*U,U,8*U,green,.000001);
-    const beat = cue.groove.tick/period, first = Math.floor(beat);
+    const beat = cue.cursor/period, first = Math.floor(beat);
+    // A falling bead meets the strike line on the audible beat. The cloth
+    // depresses beneath it on contact and relaxes as the note travels away.
+    const cycle=beat-first, height=4*cycle*(1-cycle);
+    const squash=(1-height)**3, load=cue.sag;
+    const sag=Math.round((squash+load)*U);
+    pixel(strike-4*U,gy+3*U,9*U,U,0x345d50);
+    pixel(strike-2*U,gy+3*U+sag,5*U,U,green);
+    const beadW=U*(3+2*squash), beadH=U*(3-squash);
+    pixel(strike-beadW/2,gy-6*U*height-beadH,beadW,beadH,green,.0000008);
     for (let n=first; n<=first+4; n++) {
       const x = strike + Math.round((n-beat)*spacing);
       if (x<gx || x>gx+bar-3*U) continue;

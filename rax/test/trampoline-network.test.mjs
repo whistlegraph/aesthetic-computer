@@ -87,11 +87,18 @@ test('connected players and a late observer see the same loaded bed and the same
   assert.deepEqual(up.trampoline, a.frames.get(up.tick).trampoline);
   assert.ok(up.players[a.seat].trampolineBeat.groove.tick>=0);
   const visitor = await join(true);
-  // Continue supplying the rider's real command clock after the launch edge.
-  for (let seq=2;seq<=33;seq++) {
-    a.ws.send(JSON.stringify({type:'input',commands:[{seq,buttons:Number(seq===31),fwd:0,right:0,yaw:0,pitch:0}]}));
-    await delay(17);
+  // Wait eight simulation ticks beyond the first note: arrival-time scoring
+  // would reject this real socket edge. The measured link allows its capture.
+  const origin=up.players[a.seat].trampolineBeat.groove.origin;
+  const target=origin+30;
+  m.seats[a.seat].link={rtt:180,jitter:14};
+  let seq=1;
+  while(m.tick<Math.ceil(target)+8) {
+    a.ws.send(JSON.stringify({type:'input',commands:[{seq:++seq,buttons:0,fwd:0,right:0,yaw:0,pitch:0}]}));
+    await delay(14);
   }
+  a.ws.send(JSON.stringify({type:'input',commands:[{seq:++seq,buttons:1,jumpPressed:true,matTapTick:target,
+    fwd:0,right:0,yaw:0,pitch:0}]}));
   const airborne = await until(() => [...visitor.frames.values()].find(f =>
     f.players[a.seat]?.trampolineBeat?.groove?.hits===1 && late.frames.has(f.tick) && a.frames.has(f.tick)));
   const groove = airborne.players[a.seat].trampolineBeat.groove;

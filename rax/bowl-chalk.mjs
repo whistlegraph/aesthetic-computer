@@ -2,6 +2,10 @@
 // Within a sector the height is linear in distance along its face normal.
 import { BOWL_SIDES, bowlHeight } from './skate-bowl.mjs';
 
+// Cream, coral, gold, mint, sky, lilac and rose sidewalk chalk.
+export const CHALK_COLORS = Object.freeze([0xfff2d5,0xff735d,0xffce51,0x65df9c,0x6bbff5,0xac82ef,0xff89bb]);
+export const CHALK_METRES = 48;
+
 const sector = 2 * Math.PI / BOWL_SIDES;
 const apothem = Math.cos(sector / 2);
 const radius = .029, lift = .023;

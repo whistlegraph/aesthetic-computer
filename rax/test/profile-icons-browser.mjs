@@ -23,13 +23,19 @@ Projector.prototype.overlay=function(mesh,w,h,...rest) {
     points.push([w/2-mesh[i],h/2-mesh[i+1]]);colors.set(rgb,points);
   }
   if(colors.has(0x6cdd54)) {
+    const agentPixels=[];
+    for(let i=0;i<mesh.length;i+=6){
+      const rgb=(Math.round(mesh[i+3]*255)<<16)|(Math.round(mesh[i+4]*255)<<8)|Math.round(mesh[i+5]*255);
+      if([0x46c85a,0xb44887,0x782c5c].includes(rgb)) agentPixels.push(h/2-mesh[i+1]);
+    }
     const name=colors.get(0x6cdd54), right=Math.max(...name.map(p=>p[0]));
     const agent=colors.get(0xb44887), agentLeft=agent ? Math.min(...agent.map(p=>p[0])) : Infinity;
     const painted=cameraInks.map(ink=>(colors.get(ink)||[]).filter(p=>p[0]>=right && p[0]<agentLeft));
     const cam=painted.flat();
     const top=Math.min(...name.map(p=>p[1])), bottom=Math.max(...name.map(p=>p[1]));
-    row={right,top,bottom,colors:painted.filter(p=>p.length).length,agentLeft:Number.isFinite(agentLeft)?agentLeft:null,
+    row={right,top,bottom,agentMid:agentPixels.length?(Math.min(...agentPixels)+Math.max(...agentPixels))/2:null,colors:painted.filter(p=>p.length).length,agentLeft:Number.isFinite(agentLeft)?agentLeft:null,
       left:cam.length?Math.min(...cam.map(p=>p[0])):null, end:cam.length?Math.max(...cam.map(p=>p[0])):null,
+      topIcon:cam.length?Math.min(...cam.map(p=>p[1])):null,
       bottomIcon:cam.length?Math.max(...cam.map(p=>p[1])):null};
   }
   return overlay.call(this,mesh,w,h,...rest);
@@ -39,10 +45,18 @@ window.drawProfile=async({handle,name,agents,mode})=>{
   const self={handle,name,seat:-1,owner:'local',colors:Array.from({length:handle.length+1},()=>({r:108,g:221,b:84}))};
   const camera={x:0,y:3,z:0,yaw:90,pitch:0,zoom:1};
   const peer={handle:'other',owner:'other',seat:-1};
-  const state={camera,seat:-1,spectator:true,self,owner:'local',members:[peer,self],agents,shadows:false,
+  const state={camera,version:"abc123",input:"pad",padSaid:{id:"Xbox",battery:77}, served:"ca",
+    deployPhase:mode==="ordinary"?1:0,seat:-1,spectator:true,self,owner:'local',members:[peer,self],agents,shadows:false,
     scheme:mode==='spectator'?{}:null,bare:mode==='cinematic',idleCamera:mode==='cinematic'?{...camera,weight:1}:null};
   for(let i=0;i<4;i++){view.render(state);await new Promise(requestAnimationFrame);}
-  return {...row,ff1Player,engine:canvas.dataset.engine};
+  const rects=window.raxStatusStrip.rects;
+  const center=ink=>{
+    const faces=rects.filter(r=>r[5]===ink);
+    return faces.length ? (Math.min(...faces.map(r=>r[1]))+Math.max(...faces.map(r=>r[1]+r[4])))/2 : null;
+  };
+  return {...row,ff1Player,engine:canvas.dataset.engine,centers:{
+    badge:center(0x28323c), pad:center(0x26272e), charge:center(0xa4dba7), fpsGraph:center(0x1c222b)
+  }};
 };`;
 const dir=await mkdtemp(join(tmpdir(),'rax-profile-icons-')),app=createRaxServer({stateDir:dir,guests:false,listHandles:async()=>[]});
 let browser;
@@ -62,17 +76,21 @@ try {
     ['li','',0,'cinematic'],['a-name-with-a-long-tail','',1,'cinematic'],['li','nori',1,'ordinary']]) {
     const row=await page.evaluate(s=>drawProfile(s),{handle,name,agents,mode});
     rows.push(row);
+    for(const value of Object.values(row.centers)) {
+      assert(value!==null && Math.abs(value-row.centers.badge)<=.5, JSON.stringify(row.centers));
+    }
     assert(row.ff1Player,JSON.stringify(row));
+    if(agents) assert(Math.abs(row.agentMid-(row.top+row.bottom)/2)<=.5,JSON.stringify(row));
     if(mode==='ordinary') {
       assert.equal(row.left,null);
-      assert.equal(row.agentLeft-row.right,2);
+      assert.equal(row.agentLeft-row.right,5);
     } else {
-      // All widths are in native HUD pixels; the leftmost painted column is two beyond the label.
-      assert.equal(row.left-row.right,2,JSON.stringify({mode,handle,row}));
+      // All widths are in native HUD pixels; the leftmost painted column is five beyond the label.
+      assert.equal(row.left-row.right,5,JSON.stringify({mode,handle,row}));
       assert.equal(row.end-row.left,9);
       assert.equal(row.colors,6,'camera housing, lens and tally inks at native scale');
-      assert(row.bottomIcon>=row.top && row.bottomIcon<=row.bottom+2,JSON.stringify(row));
-      if(agents) assert.equal(row.agentLeft-row.end,2);
+      assert(Math.abs((row.topIcon+row.bottomIcon)-(row.top+row.bottom))<=1,JSON.stringify(row));
+      if(agents) assert.equal(row.agentLeft-row.end,4);
     }
     if(handle==='jeffrey' && agents===2 && process.env.RAX_PROFILE_CAPTURE)
       await page.screenshot({path:process.env.RAX_PROFILE_CAPTURE});

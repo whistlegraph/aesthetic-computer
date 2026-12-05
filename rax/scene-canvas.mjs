@@ -1,5 +1,6 @@
 // A depth-buffered triangle sink for browsers that decline both GPU contexts.
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
+import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
@@ -35,6 +36,7 @@ export class CanvasScene {
     this.depth = new Float32Array(w * h);
   }
 
+  setPlatformPaint(source) { this.platformPaint=source; }
   setBowlPaint(source) { this.bowlPaint=source; }
 
   beginFrame() { this.scene.beginFrame(); }
@@ -97,7 +99,7 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ clear, roofLayer=-1, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
+  present({ clear, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
@@ -130,7 +132,8 @@ export class CanvasScene {
       const edgeV = topLeft(ax - cx, ay - cy, winding);
       const edgeW = topLeft(bx - ax, by - ay, winding);
       const uv = tri * 12, textured = vertices[a + 5] > 7.5;
-      const picture = textured && this.pictures[Math.round(uvs[uv + 3])];
+      const layer=Math.round(uvs[uv+3]),onStone=textured && layer===stoneLayer;
+      const picture = textured && this.pictures[layer];
       const opacityMark = vertices[a + 3] > 1.5 ? Math.floor(vertices[a + 3] * 0.5 + 0.25) : 0;
       const smoke = vertices[a + 3] < -8;
       const code = -vertices[a + 3] - 8, flow = Math.floor(code) / 24, strength = (code - Math.floor(code) - .125) / .75;
@@ -164,16 +167,33 @@ export class CanvasScene {
             let t = (u * uvs[uv + 1] + v * uvs[uv + 5] + w * uvs[uv + 9]) / invZ;
             const bowl=Math.round(uvs[uv+3])===roofLayer && s>2.5;
             if (bowl) s-=4;
-            const pu=s*(15/28)+.5,pv=t*(15/28)+.5;
+            const slab=onStone?Math.min(8,Math.max(0,Math.floor(s*.5))):0;
+            const pu=onStone?s-2*slab:s*(15/28)+.5,pv=onStone?t:t*(15/28)+.5;
+            if (onStone && deckRows){const k=108+4*slab;s=(deckRows[k]*pu+deckRows[k+1])*.52;t=(deckRows[k+2]*pv+deckRows[k+3])*.52;}
             if (s < -0.001 || t < -0.001 || s > 1.001 || t > 1.001) { s -= Math.floor(s); t -= Math.floor(t); }
             const col = Math.min(picture.width - 1, Math.max(0, Math.floor(s * picture.width)));
             const row = Math.min(picture.height - 1, Math.max(0, Math.floor(t * picture.height)));
             const texel = (row * picture.width + col) * 4;
             if (picture.pixels[texel + 3] < 128) continue;
             r *= picture.pixels[texel] / 255; g *= picture.pixels[texel + 1] / 255; bl *= picture.pixels[texel + 2] / 255;
-            if (bowl && this.bowlPaint) {
+            if(onStone && deckRows?.[slab*12+3]) {
+              const i=slab*12,ref=this.pictures[DECK_MIRROR_LAYER+slab];
+              const depth=deckRows[i+8]*pu+deckRows[i+9]*pv+deckRows[i+10];
+              if(ref && depth>.05){
+                const px=(deckRows[i]*pu+deckRows[i+1]*pv+deckRows[i+2])/depth;
+                const py=(deckRows[i+4]*pu+deckRows[i+5]*pv+deckRows[i+6])/depth;
+                if(Math.abs(px)<.99 && Math.abs(py)<.99){
+                  const sx=Math.min(ref.width-2,Math.max(1,Math.floor((px*.5+.5)*ref.width)));
+                  const sy=Math.min(ref.height-2,Math.max(1,Math.floor((.5-py*.5)*ref.height)));
+                  const k=(sy*ref.width+sx)*4, p=ref.pixels;
+                  r+=(.5*(p[k-4]+p[k+4])-r)*.16;g+=(.5*(p[k-3]+p[k+5])-g)*.16;bl+=(.5*(p[k-2]+p[k+6])-bl)*.16;
+                }
+              }
+            }
+            const pigment=onStone?this.platformPaint:bowl?this.bowlPaint:null;
+            if (pigment) {
               const x=Math.min(PAINT_SIZE-1,Math.max(0,Math.floor(pu*PAINT_SIZE))), y=Math.min(PAINT_SIZE-1,Math.max(0,Math.floor(pv*PAINT_SIZE)));
-              const tile=this.bowlPaint.tiles.get(Math.floor(y/PAINT_TILE)*(PAINT_SIZE/PAINT_TILE)+Math.floor(x/PAINT_TILE));
+              const tile=pigment.tiles.get(Math.floor(y/PAINT_TILE)*(PAINT_SIZE/PAINT_TILE)+Math.floor(x/PAINT_TILE));
               if (tile) {
                 const k=((y%PAINT_TILE)*PAINT_TILE+x%PAINT_TILE)*4, a=tile.bytes[k+3]/255;
                 r+=(tile.bytes[k]-r)*a; g+=(tile.bytes[k+1]-g)*a; bl+=(tile.bytes[k+2]-bl)*a;

@@ -365,6 +365,7 @@ export class Sfx {
     g.linearRampToValueAtTime(0, t + 0.52);
   }
   quiet() {
+    this.boardRev();
     this.stopRadio();
     this.stopRadio('tower');
     this.stopClip();
@@ -549,6 +550,51 @@ export class Sfx {
     if (this.screamAsked || !this.audio) return;
     this.screamAsked = true;
     fetch(new URL('./scream.mp3', import.meta.url)).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => b && this.audio.decodeAudioData(b)).then((buffer) => { this.screamBuffer = buffer || null; }).catch(() => {});
+  }
+  prepareBoardRev() {
+    if (this.boardRevBuffer || this.boardRevLoading || !this.audio || performance.now() < (this.boardRevRetry || 0)) return;
+    this.boardRevLoading = fetch(new URL('./sounds/board-rev.wav', import.meta.url))
+      .then(async response => {
+        if (!response.ok) throw new Error('board rev unavailable');
+        this.boardRevBuffer = await this.audio.decodeAudioData(await response.arrayBuffer());
+      })
+      .catch(() => { this.boardRevRetry = performance.now() + 10000; })
+      .finally(() => { this.boardRevLoading = null; });
+  }
+  boardRev(board = null, grounded = false) {
+    if (board && this.ready) this.prepareBoardRev();
+    const a = this.audio, v = this.boardRevVoice;
+    if (!board?.crouched || !grounded || !this.ready || !this.boardRevBuffer) {
+      if (!v) return;
+      const t = a.currentTime;
+      holdGain(v.gain.gain, t);
+      v.gain.gain.linearRampToValueAtTime(0, t + .095);
+      v.source.playbackRate.setTargetAtTime(.53, t, .043);
+      v.source.stop(t + .1);
+      this.boardRevVoice = null;
+      return;
+    }
+    const t = a.currentTime;
+    const speed = Math.min(1, Math.abs(board.speed || 0) / 19);
+    const pitch = 1.04 + .48 * speed + (board.turbo ? .08 : 0);
+    if (v) {
+      if (Math.abs(pitch - v.pitch) > .015) {
+        v.source.playbackRate.setTargetAtTime(pitch, t, .16);
+        v.pitch = pitch;
+      }
+      return;
+    }
+    const source = a.createBufferSource(), gain = a.createGain();
+    source.buffer = this.boardRevBuffer;
+    source.loop = true;
+    source.playbackRate.setValueAtTime(.55 + .12 * speed, t);
+    source.playbackRate.setTargetAtTime(pitch, t, .16);
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.setTargetAtTime(.29, t, .025);
+    source.connect(gain).connect(this.environmentOutput());
+    source.onended = () => { source.disconnect(); gain.disconnect(); };
+    this.boardRevVoice = { source, gain, pitch };
+    source.start(t);
   }
   prepareRack() {
     if (!this.audio || this.rackLoading || performance.now() < (this.rackRetry || 0)) return;

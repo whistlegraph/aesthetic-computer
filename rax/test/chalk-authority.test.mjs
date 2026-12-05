@@ -1,5 +1,6 @@
 import { BowlPaint } from '../bowl-paint.mjs';
 import test from 'node:test';
+import {wavePlatforms, platformPaintPoint} from '../stage-furniture.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -103,7 +104,44 @@ test('only the holder marks visible local marble, including the curved bank, wit
   }
   assert.equal(m.chalk[0].flat().length, 800);
   m.setStageScheme('flying-heads');
-  assert.equal(m.bowlChalk(p, dest), null);
+  assert.deepEqual(m.bowlChalk(p,dest),dest,'marble remains writable beneath the raised platforms');
+});
+test('all nine moving stone tops keep their own paint coordinates and block shots', () => {
+  const m = stage();
+  m.setStageScheme('flying-heads');
+  m.platformPaint = new BowlPaint(true);
+  const p = m.seats[0].player, stick = m.items.get(chalk.id);
+  stick.holder = 0;
+  const coords = new Map();
+  for (const wave of [1, 3]) {
+    const slabs = wavePlatforms(wave);
+    m.setWalls(slabs);
+    for (const b of slabs) {
+      const x = (b.xMin+b.xMax)/2, z = (b.zMin+b.zMax)/2;
+      const uv = platformPaintPoint(b,x,z);
+      if (wave === 1) coords.set(b.wavePlatform,uv);
+      else {
+        const old = coords.get(b.wavePlatform);
+        assert.ok(Math.hypot(uv.x-old.x,uv.z-old.z)<1e-10);
+      }
+      const dest = {x,y:b.yMax,z};
+      Object.assign(p,dest,{y:b.yMax+CFG.eyeHeight});
+      const contact = m.bowlChalk(p,dest);
+      assert.equal(contact?.platform,b.wavePlatform);
+      m.addChalk(0,contact,stick);
+      const shot = m.projectileContact(p,{x:0,y:-1,z:0},3,0,0).surface;
+      assert.ok(shot && Math.abs(shot.t-CFG.eyeHeight)<.001);
+    }
+  }
+  assert.equal(new Set([...coords.values()].map(p=>JSON.stringify(p))).size,9);
+  assert.ok(m.platformPaint.revision>0);
+  assert.equal(m.bowlPaint.revision,0);
+  const rev=m.platformPaint.revision;
+  m.stain(0,0,1,null,1);
+  assert.ok(m.bowlPaint.revision>0);
+  assert.equal(m.platformPaint.revision,rev);
+  m.stain(0,0,1,null,10);
+  assert.ok(m.platformPaint.revision>rev);
 });
 async function until(why, check) {
   const end = Date.now() + 6500;
@@ -128,10 +166,14 @@ test('live witnesses agree with a late join and restored room after server resta
       `ws://127.0.0.1:${app.server.address().port}/play?room=${STAGE}&protocol=${PROTOCOL}&watch=${Number(watch)}`,
     );
     sockets.push(ws);
-    const peer = { ws, seat: undefined, snap: null, strokes: null, paint:new BowlPaint(), packets:[] };
+    const peer = { ws, seat: undefined, snap: null, strokes: null, paint:new BowlPaint(), stone:new BowlPaint(true), packets:[] };
     ws.on('message', (data) => {
       const m = JSON.parse(data);
       if (m.type === 'welcome') peer.seat = m.seat;
+      if (m.type === 'platform-paint') {
+        if (m.reset) peer.stone=new BowlPaint(true);
+        for (const row of m.tiles) peer.stone.apply(row);
+      }
       if (m.type === 'bowl-paint') {
         if (m.reset) peer.paint=new BowlPaint();
         peer.packets.push(m);
@@ -196,10 +238,14 @@ test('live witnesses agree with a late join and restored room after server resta
       m.bowlPaint.blood(i+.25,j+.25,.3,1);
     const keptPixels = rows(m.bowlPaint);
     assert.ok(keptPixels.length>32);
+    m.platformPaint.chalk(null,{x:-4,z:-4},0xff735d,1,0);
+    const stonePixels=rows(m.platformPaint);
     const crowded = await connect(true);
     await until('a fuller roof catches up across multiple bounded tile packets',()=>crowded.paint.tiles.size===keptPixels.length);
     assert.ok(crowded.packets.length>4 && crowded.packets.every(p=>p.tiles.length<=8));
     assert.deepEqual(rows(crowded.paint),keptPixels);
+    await until('live observers and late joiner get the independent stone tiles',()=>[a,b,crowded].every(p=>p.stone.tiles.size===stonePixels.length));
+    assert.deepEqual(rows(crowded.stone),stonePixels);
     await app.close();
     app = null;
     await serve();
@@ -207,6 +253,8 @@ test('live witnesses agree with a late join and restored room after server resta
     assert.deepEqual(back.strokes, kept);
     await until('paint checkpoint restored after restart',()=>back.paint.tiles.size===keptPixels.length);
     assert.deepEqual(rows(back.paint),keptPixels);
+    await until('separate stone checkpoint restored',()=>back.stone.tiles.size===stonePixels.length);
+    assert.deepEqual(rows(back.stone),stonePixels);
     assert.equal(back.snap.items.find((i) => i.kind === 'chalk').holder, -1);
     assert.equal(back.snap.items.find(i => i.kind === 'chalk').chalkLeft, stock);
   } finally {

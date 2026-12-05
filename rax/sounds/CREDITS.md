@@ -1,0 +1,1 @@
+The skateboard and monowheel rev uses a 0.94-second excerpt of “Chainsaw” by AugustSandberg, recorded March 14, 2020. The Rax sample starts about 48.32 seconds into the recording and mixes it to mono, filters it and crossfades the loop. [Original recording](https://freesound.org/people/AugustSandberg/sounds/508846/) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)

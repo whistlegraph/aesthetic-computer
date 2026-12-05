@@ -116,7 +116,7 @@ The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boa
 
 ### Sidewalk chalk
 
-Pick up the violet-wrapped chalk on the northwest side of the practice bowl. Walk over it or reach with **RT** or keyboard **E**. Aim at nearby marble, hold **RT** and move the right stick to draw. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. Lift between strokes. Other players see your marks as you draw. Hold **X** or press **Q** to drop the chalk.
+Pick up the violet-wrapped chalk on the northwest side of the practice bowl. Walk over it or reach with **RT** or keyboard **E**. In Flying Heads the chalk rides the center deck. Marks on each of the nine stone tops move with that platform. Aim at nearby marble or stone, hold **RT** and move the right stick to draw. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. Lift between strokes. Tap X on pad or keyboard, or tap the chalk icon, to cycle cream, coral, gold, mint, sky, lilac and rose. Other players see the same pigment and remaining length. Hold **X** or press **Q** to drop the chalk.
 
 Chalk settles into the marble grain across the floor, banks and lip. Cross chalk colours to brighten the overlap. Rubber scuffs darken what lies beneath. Footprints, blood and rubber collect in the order they land. Slide on foot to leave two scuffs. Brake or carve hard on a monowheel for a single tyre track, or on the skateboard for a pair. Everyone sees the same painted surface when they enter the bowl, including after a server restart.
 
@@ -124,7 +124,7 @@ Chalk settles into the marble grain across the floor, banks and lip. Cross chalk
 
 Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Near the middle of the mat, press **A** or **Space** to jump. Hold crouch on the mat and release for a higher starting bounce.
 
-Tap **A** or **Space** with the metronome at 120 BPM. Every moving note crosses the green line on a click. Play one tap per note, in the air and through compression. Each good tap adds lift to the next bounce. Multiple taps on a single beat and off-beat taps cost lift. The brighter note starts each group of four. Leaving the mat ends the rhythm. Other players standing on the mat feel the cloth move.
+Tap **A** or **Space** with the metronome at 120 BPM. The green bead falls onto the strike line on each click and the little mat dips under it. Press as it lands. Play one tap per note, in the air and through compression. Each good tap adds lift to the next bounce. Multiple taps on a single beat and off-beat taps cost lift. The brighter note starts each group of four. Leaving the mat ends the rhythm. Other players standing on the mat feel the cloth move.
 
 ### 5.2 Hold, tap, latch
 
@@ -475,8 +475,8 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 Two monowheels and a four-wheel skateboard park on the west side of the practice bowl. Approach one and tap **Y**, D-pad left or keyboard **B** to ride in third person. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
 
-Push the left stick forward to accelerate, back to brake and reverse, and sideways to carve. Keyboard riders use **W/S** and **A/D**. Release the stick to coast. **A** or **Space** jumps. Sustained speed charges turbo, which carries through jumps. Slowing down on the ground clears turbo.
+Point the left stick or **WASD** toward your destination on screen. The board carves toward that heading. Release to coast and orbit with the right stick, mouse or arrow keys. Hold controller **B** or keyboard **Shift** through a curved bank to pump for speed. **A** or **Space** jumps. Sustained speed charges turbo, which carries through jumps. Slowing down on the ground clears turbo.
 
-Ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. Hold **B** on the controller or **Shift** on the keyboard to break out and carve freely.
+Ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. Stick input along the pipe pushes or brakes. Press **B** or **Shift** during an air to break out and carve freely.
 
 Aim at a parked board to inspect its KidLisp model. Each vehicle has its own room ID. Both monowheels use [Monowheel $6oj](https://aesthetic.computer/$6oj). The skateboard uses [Skateboard $mq3](https://aesthetic.computer/$mq3).

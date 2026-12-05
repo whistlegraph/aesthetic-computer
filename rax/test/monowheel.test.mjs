@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Match } from '../match.mjs';
 import { trickHints } from '../trick-hud.mjs';
 import { boardable } from '../bike.mjs';
-import { isMonowheel, WHEEL_BAYS } from '../monowheel.mjs';
+import { isMonowheel, wheelDrive, WHEEL_BAYS } from '../monowheel.mjs';
 import { CFG, move, spawn, STAGE_HALF, slabOf } from '../world.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 
@@ -44,7 +44,7 @@ test('prediction from packed board and authoritative board share ground steering
     landed = false;
   for (let i = 0; i < 160; i++) {
     const cmd = {
-      fwd: 1,
+      yaw: 0, fwd: 1,
       right: i > 45 && i < 75 ? 0.7 : 0,
       buttons: i === 109 ? 1 : 0,
     };
@@ -58,7 +58,7 @@ test('prediction from packed board and authoritative board share ground steering
   }
   assert(charged && airborneWithTurbo && landed);
   assert(
-    server.x < -4 && server.z > 5 && server.yaw > 290,
+    server.x < -1 && server.z > 5 && (server.yaw < 1 || server.yaw > 359),
     'a right carve turns a forward board toward screen right'
   );
   assert(Math.hypot(server.vx, server.vz) > 10);
@@ -150,6 +150,33 @@ test('gravity carries a coasting board downhill and uphill momentum adds lift to
   assert(rising.vy > course(6, 90, true).vy && rising.vy > dropping.vy + 1);
 });
 
+test('pumping follows travel through curved banks, adds nothing on flat or in air, and keeps excess downhill speed', () => {
+  const p = { ...standing(), vx:0, vz:12, onGround:true, monowheel:{speed:12} };
+  const roll = (grade, duck, ground = true, fwd = 0) =>
+    wheelDrive({...p, onGround:ground}, {yaw:0, fwd, duck}, 1/60, grade).state.speed;
+  assert.equal(roll(0,true), roll(0,false));
+  assert.equal(roll(-.7,true,false), roll(-.7,false,false));
+  assert(roll(-.7,true) > roll(-.7,false) && roll(-.7,false) > 12);
+  assert(roll(.7,false) < 12 && roll(.7,true) > roll(.7,false));
+  assert(roll(-.7,false,true,1) > 12, 'holding a push leaves descent speed above cruise');
+  assert.equal(wheelDrive({...p, vx:0,vz:0,monowheel:{speed:0}}, {duck:true},1/60,-.7).state.speed,
+    wheelDrive({...p, vx:0,vz:0,monowheel:{speed:0}}, {},1/60,-.7).state.speed);
+});
+
+test('steering follows camera-relative points and the camera orbits independently on a coast', () => {
+  let p = advance(standing(), {bike:true}, [], 180, board);
+  const step = (yaw,fwd,right,n) => { for(let i=0;i<n;i++) p = advance(p,{yaw,fwd,right}); };
+  step(90,0,1,70);
+  assert(Math.abs(p.yaw) < 1 && p.z > 4, 'screen right from an east-facing camera points north');
+  const from = p.yaw;
+  step(235,0,0,5);
+  assert.equal(p.yaw,from,'orbiting a coasting board never steers');
+  step(235,1,0,1);
+  assert(p.yaw > 350 && p.yaw < 360, 'first tick carves toward the new heading');
+  step(235,1,0,90);
+  assert(Math.abs(p.yaw - 235) < .1);
+});
+
 test('turbo feedback leaves the mount controls clear', () => {
   const p = {
     ...standing(),
@@ -182,7 +209,7 @@ for (const type of ['monowheel', 'skateboard'])
       escaped = false;
     for (let i = 0; i < 315; i++) {
       const before = live;
-      const cmd = { fwd: 1, right: live.monowheel.pipe ? 0.6 : 0 };
+      const cmd = { yaw: live.monowheel.pipe?.yaw ?? 90, fwd: 1, right: live.monowheel.pipe ? 0.6 : 0 };
       live = advance(live, cmd, [slab], STAGE_HALF);
       // A reconnect has the player's plain JSON from a snapshot.
       if (i === 85) predicted = JSON.parse(JSON.stringify(live));
@@ -233,7 +260,7 @@ test('capturing the pipe requires a moving board across an active bowl bank', as
     assert(!step({ ...p, ...place }).pipe);
   assert(!step(p, 0).pipe);
   assert(!step(p, STAGE_HALF, { ...cmd, right: 1 }).pipe);
-  assert(!step(p, STAGE_HALF, { ...cmd, duck: true }).pipe);
+  assert(step(p, STAGE_HALF, { ...cmd, duck: true }).pipe);
 });
 
 test('house pickup codes distinguish loose tools, moored boats and boardable vehicles', async () => {
@@ -243,7 +270,7 @@ test('house pickup codes distinguish loose tools, moored boats and boardable veh
   const {rideSource}=await import('../ride-geometry.mjs');
   const {sourceGeometry}=await import('../object-language.mjs');
   const objects=[...chalkFor('origin'),...nadesFor('origin')];
-  assert.deepEqual(objects.map(o=>[o.code,o.first]),[['jbd','$jbd'],['3mv','$3mv'],['5sn','$5sn'],['dwz','$dwz']]);
+  assert.deepEqual(objects.map(o=>[o.code,o.first]),[['vwh','$vwh'],['3mv','$3mv'],['5sn','$5sn'],['dwz','$dwz']]);
   for(const [type,code] of [['monowheel','6oj'],['skateboard','mq3'],[null,'te7']]){
     const row=['vehicle',0,1.7,0,0,-1];
     assert.equal(boardObject(row,type,1.7).code,code);

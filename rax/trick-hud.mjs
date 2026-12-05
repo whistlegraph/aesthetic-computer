@@ -5,7 +5,10 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
   if (!p?.alive || p.sitting) return [];
   const pad = input === 'pad', keys = input === 'keys';
   if (p.monowheel) {
-    if (p.monowheel.pipe) return [pad ? 'pipe locked · [B] exit' : keys ? 'pipe locked · {shift} exit' : 'pipe locked'];
+    if (p.monowheel.pipe) {
+      const action = p.monowheel.pipe.air ? 'exit' : 'pump';
+      return [pad ? 'pipe locked · [B] ' + action : keys ? 'pipe locked · {shift} ' + action : 'pipe locked'];
+    }
     const speed = Math.abs(p.monowheel.speed || 0);
     if (p.monowheel.turbo) return ['turbo'];
     if (speed > 6) return ['hold speed for turbo'];

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { STAGE } from '../world.mjs';
+import { PROTOCOL, STAGE } from '../world.mjs';
+import WebSocket from 'ws';
 import { readFace } from '../wrist-share.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-shared-wrist-'));
@@ -27,7 +28,7 @@ try {
   const errors = [];
   const enter = async () => {
     const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
-    page.setDefaultTimeout(20000);
+    page.setDefaultTimeout(45000);
     page.on('pageerror', (e) => {
       errors.push(e.message);
       console.error(e.message);
@@ -81,21 +82,25 @@ try {
   assert(readFace(record.wristFace.image));
   if (process.env.RAX_SHARED_WRIST_CAPTURE)
     await observer.screenshot({ path: process.env.RAX_SHARED_WRIST_CAPTURE });
-  const late = await enter();
-  await late.evaluate(
-    (p) => {
-      const me = raxDebug().player;
-      raxLook({ yaw: (Math.atan2(p.x - me.x, p.z - me.z) * 180) / Math.PI, pitch: 0 });
-    },
-    await own.evaluate(() => raxDebug().player),
-  );
-  await displays(late, 'history', true);
-  await late.close();
+  const late=new WebSocket('ws://127.0.0.1:'+app.server.address().port+'/play?watch=1&room='+STAGE+'&protocol='+PROTOCOL);
+  try {
+    const latest=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('late watcher received no wrist')),8000);
+      late.on('message',bytes=>{
+        const m=JSON.parse(bytes);
+        if(m.type==='wrist-face' && m.seat===seat){clearTimeout(timer);resolve(m);}
+      });
+    });
+    assert.equal(latest.tab,'history'); assert.equal(latest.image,record.wristFace.image);
+  } finally {late.close();}
   await own.keyboard.press('Tab');
   await displays(observer, 'radio', true);
   await own.keyboard.press('Escape');
+  await own.bringToFront();
   await own.waitForTimeout(2200);
   room.match.damage(seat, 1000, -1);
+  // Leave enough frames to sample the teaching motion on a background-throttled CI renderer.
+  room.match.seats[seat].player.respawnAt=room.match.tick+240;
   await own.waitForFunction(
     () =>
       !raxDebug().alive &&

@@ -26,7 +26,7 @@ const body = (seat = 0, offset = 0, drop = 0) => ({
   onGround: drop === 0,
 });
 const cmd = (seq, buttons = 0) => command({ seq, buttons, fwd: 0, right: 0, yaw: 0, pitch: 0 });
-const advance = (bed, p, c) => move(p, c, [], 0, [], false, null, 16, null, bed);
+const advance = (bed, p, c) => move(p, c, [], c.seq*DT, [], false, null, 16, null, bed);
 function runDrop(offset, drop) {
   let p = body(0, offset, drop),
     min = mat.height,

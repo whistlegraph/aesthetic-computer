@@ -1,0 +1,167 @@
+import { ballOf } from './planet.mjs';
+import { skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
+import { platformPaintPoint } from './stage-furniture.mjs';
+
+export const DECK_COUNT = 9;
+// The final two material layers belong to the death tape and its timecode.
+export const DECK_MIRROR_LAYER = 53;
+export const deckIndex = (b) => (b.wavePlatform === 'deck' ? 0 : 1 + Number(b.wavePlatform.slice(5)));
+export function platformUV(b, x, z) {
+  const p = platformPaintPoint(b, x, z);
+  return [p.x / 28 + 0.5, p.z / 28 + 0.5];
+}
+// Store projected X, Y and depth as linear functions of persistent slab UV.
+// The fragment shader can reproject an older capture while the player moves.
+export function reflectionRows(b, camera, target, index = deckIndex(b)) {
+  const uv = platformUV(b, b.xMin, b.zMin),
+    opposite = platformUV(b, b.xMax, b.zMax);
+  const p = [b.xMin - camera.eye.x, b.yMax - camera.eye.y, b.zMin - camera.eye.z];
+  const dx = (b.xMax - b.xMin) / (opposite[0] - uv[0]),
+    dz = (b.zMax - b.zMin) / (opposite[1] - uv[1]);
+  for (let r = 0; r < 3; r++) {
+    const axis = [camera.right, camera.up, camera.forward][r],
+      s = [camera.sx, camera.sy, 1][r];
+    const shift = [camera.shiftX || 0, camera.shiftY || 0, 0][r];
+    const a = axis.map((v, i) => s * v + shift * camera.forward[i]),
+      off = index * 12 + r * 4;
+    target[off] = a[0] * dx;
+    target[off + 1] = a[2] * dz;
+    target[off + 2] = a[0] * p[0] + a[1] * p[1] + a[2] * p[2] - target[off] * uv[0] - target[off + 1] * uv[1];
+    target[off + 3] = 1;
+  }
+}
+export function nextDeckReflection(boards, projector, stamps, now) {
+  const e = projector.eye;
+  let best = null,
+    score = -Infinity;
+  for (const b of boards) {
+    if (e.y <= b.yMax + 0.025) continue;
+    const cx = (b.xMin + b.xMax) / 2,
+      cz = (b.zMin + b.zMax) / 2;
+    const dx = Math.max(b.xMin - e.x, 0, e.x - b.xMax),
+      dz = Math.max(b.zMin - e.z, 0, e.z - b.zMax);
+    if (Math.hypot(dx, dz, e.y - b.yMax) > 64) continue;
+    if (
+      (dx || dz) &&
+      ![
+        [cx, cz],
+        [b.xMin, b.zMin],
+        [b.xMin, b.zMax],
+        [b.xMax, b.zMin],
+        [b.xMax, b.zMax],
+      ].some(([x, z]) => {
+        const p = projector.project(x, b.yMax, z);
+        return p && Math.abs(p.x) < 1.18 && Math.abs(p.y) < 1.18;
+      })
+    )
+      continue;
+    const rank = (now - (stamps[deckIndex(b)] ?? -10000)) / (1 + Math.hypot(dx, dz) * 0.06);
+    if (rank > score) {
+      best = b;
+      score = rank;
+    }
+  }
+  return best;
+}
+export function stoneTexture(pixels, w, h) {
+  // A repeating, honed basalt tile with fine aggregate and broken mineral seams.
+  const wave = (x, y) => Math.sin(2 * Math.PI * x) * Math.cos(2 * Math.PI * y);
+  const noise = (x, y) => {
+    const n = Math.imul(x + 417, 374761393) ^ Math.imul(y + 129, 668265263);
+    return (Math.imul(n ^ (n >>> 13), 1274126177) >>> 0) / 4294967296;
+  };
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const u = x / w,
+        v = y / h,
+        grain = noise(x, y),
+        coal = wave(2 * u + wave(u, v) * 0.16, v) + 0.38 * wave(4 * u, 3 * v);
+      const vein = Math.max(
+        0,
+        1 -
+          Math.abs(Math.sin(2 * Math.PI * (2 * u + v + 0.23 * wave(u, v) + 0.045 * wave(4 * u, 2 * v)))) * 18,
+      );
+      const flake = grain > 0.965 ? 24 : grain < 0.085 ? -15 : 0;
+      const gray = 79 + coal * 12 + grain * 14 + flake + vein * 24,
+        i = 4 * (x + y * w);
+      pixels[i] = gray * 0.91;
+      pixels[i + 1] = gray * 0.98;
+      pixels[i + 2] = gray * 1.05;
+      pixels[i + 3] = 255;
+    }
+}
+stoneTexture.still = true;
+
+// Clip geometry that crosses the mirror. Positions remain model-local; colours
+// and UVs interpolate on the edge just as they do at the camera near plane.
+export function aboveDeck(mesh, floor, y, pitch = 0, scale = 1, roll = 0) {
+  const bound = ballOf(mesh),
+    cp = Math.cos(pitch);
+  const a = Math.sin(roll) * cp * scale,
+    b = Math.cos(roll) * cp * scale,
+    c = -Math.sin(pitch) * scale;
+  const h = (x, yy, z) => y - floor + a * x + b * yy + c * z,
+    mid = h(bound.x, bound.y, bound.z),
+    r = bound.r * Math.abs(scale);
+  if (mid + r <= 0) return null;
+  if (mid - r >= 0) return mesh;
+  const skin = skinOf(mesh),
+    output = [],
+    uv = [];
+  for (let i = 0; i < mesh.length; i += 18) {
+    const d = [0, 6, 12].map((j) => h(mesh[i + j], mesh[i + j + 1], mesh[i + j + 2]));
+    if (d.every((value) => value <= 0)) continue;
+    const k = (i / 18) * SKIN_FLOATS;
+    if (d.every((value) => value >= 0)) {
+      for (let j = 0; j < 18; j++) output.push(mesh[i + j]);
+      if (skin) for (let j = 0; j < SKIN_FLOATS; j++) uv.push(skin[k + j]);
+      continue;
+    }
+    const row = (j) => [
+      mesh[i + 6 * j],
+      mesh[i + 6 * j + 1],
+      mesh[i + 6 * j + 2],
+      mesh[i + 6 * j + 3],
+      mesh[i + 6 * j + 4],
+      mesh[i + 6 * j + 5],
+      skin?.[k + 1 + 2 * j] || 0,
+      skin?.[k + 2 + 2 * j] || 0,
+    ];
+    const polygon = [];
+    for (let j = 0; j < 3; j++) {
+      const prev = (j + 2) % 3;
+      if (d[j] > 0 !== d[prev] > 0) {
+        const t = d[prev] / (d[prev] - d[j]),
+          start = row(prev),
+          end = row(j);
+        polygon.push(start.map((v, i) => v + (end[i] - v) * t));
+      }
+      if (d[j] > 0) polygon.push(row(j));
+    }
+    for (let j = 1; j < polygon.length - 1; j++) {
+      if (skin) uv.push(skin[k]);
+      for (const v of [polygon[0], polygon[j], polygon[j + 1]]) {
+        output.push(v[0], v[1], v[2], v[3], v[4], v[5]);
+        if (skin) uv.push(v[6], v[7]);
+      }
+    }
+  }
+  if (!output.length) return null;
+  const clipped = new Float32Array(output);
+  if (skin) setSkin(clipped, new Float32Array(uv));
+  return clipped;
+}
+
+// Grain uses metres in the room. The pigment atlas can stretch with a tread
+// while the stone grain keeps its physical size.
+export function stoneCoordinates(b, rows) {
+  const u = platformUV(b, b.xMin, b.zMin),
+    v = platformUV(b, b.xMax, b.zMax);
+  const dx = (b.xMax - b.xMin) / (v[0] - u[0]),
+    dz = (b.zMax - b.zMin) / (v[1] - u[1]),
+    i = 12 * DECK_COUNT + 4 * deckIndex(b);
+  rows[i] = dx;
+  rows[i + 1] = b.xMin - u[0] * dx;
+  rows[i + 2] = dz;
+  rows[i + 3] = b.zMin - u[1] * dz;
+}

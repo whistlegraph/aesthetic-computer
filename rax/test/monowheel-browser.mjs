@@ -69,14 +69,20 @@ try {
     },[index,pressed]);
   }
   async function tap(index) {
-    await button(index,true);
-    await button(index,false);
+    // Keep both edges on the browser's clock. A busy test driver must not
+    // turn a short gesture into the signed-in 700 ms body-transfer hold.
+    return page.evaluate(async i=>{
+      testPad.buttons[i]={pressed:true,value:1};
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      const beforeRelease={third:raxDebug().third,riders:testSnapshot.bikes.map(b=>[b[0],b[5]])};
+      testPad.buttons[i]={pressed:false,value:0};
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      return beforeRelease;
+    },index);
   }
   await stand(3,3);
   const initial = await page.evaluate(() => raxDebug().third);
-  await button(3,true);
-  assert.equal(await page.evaluate(() => raxDebug().third), initial);
-  await button(3,false);
+  assert.equal((await tap(3)).third,initial);
   await page.waitForFunction(before => raxDebug().third !== before, initial);
   await stand(board.x,board.z - .5);
   await button(3,true);
@@ -93,10 +99,9 @@ try {
   assert.equal(board.rider,-1,'returning to a body beside the board does not mount it');
   await stand(board.x,board.z - .5);
   const beforeMount = await page.evaluate(() => raxDebug().third);
-  await button(3,true);
-  assert.equal(board.rider,-1);
-  assert.equal(await page.evaluate(() => raxDebug().third),beforeMount);
-  await button(3,false);
+  const beforeRelease=await tap(3);
+  assert.equal(new Map(beforeRelease.riders).get(board.id),-1);
+  assert.equal(beforeRelease.third,beforeMount);
   await page.waitForFunction((id) => {
     const seat = raxDebug().seat,
       b = testSnapshot.bikes.find((b) => b[0] === id);
@@ -108,7 +113,7 @@ try {
   });
   await page.waitForFunction(() => {
     const p = testSnapshot.players[raxDebug().seat];
-    return p.monowheel.speed > 3 && Math.abs(p.monowheel.lean) > 0.18 && Math.hypot(p.vx, p.vz) > 3;
+    return p.monowheel.speed > 3 && p.yaw > 300 && p.yaw < 355 && Math.hypot(p.vx, p.vz) > 3;
   });
   await page.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions?.some(r => r.id === 'vehicle-speed'));
   assert(match.seats[seat].player.yaw > 260);
@@ -133,6 +138,33 @@ try {
   await stand(skate.x,skate.z + .4);
   await tap(3);
   await page.waitForFunction(() => testSnapshot.players[raxDebug().seat].monowheel?.type === 'skateboard');
+  await page.evaluate(async () => {
+    const { Sfx } = await import('./sfx.mjs');
+    const rev = Sfx.prototype.boardRev;
+    Sfx.prototype.boardRev = function (board, grounded) {
+      rev.call(this,board,grounded);
+      window.testBoardAudio = { type:board?.type, crouched:!!board?.crouched, playing:!!this.boardRevVoice,
+        ready:this.ready, loaded:!!this.boardRevBuffer };
+    };
+  });
+  // A real browser gesture unlocks Web Audio before this rider loads the motor.
+  await page.keyboard.press('ArrowUp');
+  await page.waitForFunction(() => window.testBoardAudio?.loaded);
+  await button(1,true);
+  await page.waitForFunction(() => testBoardAudio.crouched && testBoardAudio.playing);
+  await button(1,false);
+  await page.waitForFunction(() => !testBoardAudio.crouched && !testBoardAudio.playing);
+  const parkedYaw = match.seats[seat].player.yaw;
+  const orbitFrom = await page.evaluate(() => { testPad.axes[2] = .85; return raxDebug().yaw; });
+  await page.waitForFunction(from => Math.abs((raxDebug().yaw-from+540)%360-180) > 35, orbitFrom);
+  await page.evaluate(() => { testPad.axes[2] = 0; });
+  assert.equal(match.seats[seat].player.yaw, parkedYaw, 'RS alone orbits the parked board');
+  await page.keyboard.down('w');
+  await page.waitForFunction(() => {
+    const d=raxDebug(), p=testSnapshot.players[d.seat];
+    return Math.abs((p.yaw - d.yaw + 540) % 360 - 180) < 8 && p.monowheel?.speed > 2;
+  });
+  await page.keyboard.up('w');
   await tap(14);
   await page.waitForFunction(() => !testSnapshot.players[raxDebug().seat].bike);
   // A normal cabin vehicle has the same input path, without a forced chase camera.

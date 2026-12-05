@@ -13,7 +13,7 @@ const probe = `
 import {createView} from './view.mjs';
 import {spawn, STAGE, STAGE_HALF} from './world.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas);
-window.encounter = async ({close, stage, guest}) => {
+window.encounter = async ({close, stage, guest, locked=true, aimed=false}) => {
   const me={...spawn(0),x:0,y:8.1,z:0,yaw:0,pitch:0,alive:true};
   const kind=stage===-1?'bishop':'brass-molar', r=stage===-1?.8:stage===0?1.5:1.2;
   const hp=stage===-1?8:stage===0?12:8;
@@ -27,7 +27,7 @@ window.encounter = async ({close, stage, guest}) => {
     wave:3,waveElapsed:48,ammo:6,shadows:false,stats:true,connection:{label:'24 MS',bars:4},
     joinURL:'https://rax.ac',pair:guest?{url:'https://rax.ac/pair#wxyz',number:'1234',address:'0134'}:null,
     heads:[['h2',x,y,z,0,kind,Math.max(0,stage),1,null,hp-1,hp]],enemiesLeft:1,
-    boss:{kind,stage:Math.max(0,stage),hp:hp-1,max:hp}, lockedOn:true,lockEnemy:true,
+    boss:{kind,stage:Math.max(0,stage),hp:hp-1,max:hp}, lockedOn:locked,lockEnemy:locked,aimHeadId:aimed?'head:h2':null,
     focusObject:{id:'head:h2',aimTarget:true,x,y,z,geometry:{name:kind},box}};
   for(let i=0;i<5;i++){view.render(state);await new Promise(requestAnimationFrame);}
   return {boxes:canvas.raxStats.hudRegions,grid:canvas.raxStats.grid};
@@ -59,6 +59,10 @@ try {
       if(flags) assert(region('ff1-status'));
       if(process.env.RAX_BOSS_HUD_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOSS_HUD_CAPTURE,width+'-'+close+'.png')});
     }
+    const loose=await page.evaluate(()=>encounter({close:0,stage:0,guest:false,locked:false,aimed:true}));
+    assert(loose.boxes.some(r=>r.id==='target-health'),'Looking at the boss reveals its readout without a lock');
+    const elsewhere=await page.evaluate(()=>encounter({close:0,stage:0,guest:false,locked:false,aimed:false}));
+    assert(!elsewhere.boxes.some(r=>r.id==='target-health'||r.id==='boss'),'Looking away clears the readout');
     await page.close();
   }
   console.log('Boss, wave and locked enemy readouts clear fixed HUD, join code and targeting brackets on desktop, a narrow viewport and FF1.');

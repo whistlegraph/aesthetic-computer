@@ -34,6 +34,41 @@ function waveMotion(wave, ticks) {
   const t = Math.min(1, Math.max(0, Math.floor(ticks) / WAVE_PLATFORM_TICKS));
   return { old: waveShape(wave - 1), next: waveShape(wave), blend: t * t * (3 - 2 * t) };
 }
+// Separate atlas islands follow each stone slab as it rises and changes size.
+export function platformPaintPoint(board,x,z) {
+  const u=(x-board.xMin)/(board.xMax-board.xMin)-.5;
+  const v=(z-board.zMin)/(board.zMax-board.zMin)-.5;
+  if (board.wavePlatform === 'deck') return {x:-4+u*19.4,z:-4+v*19.4};
+  const i=Number(board.wavePlatform.slice(5));
+  const lane=i%2, band=i>>2;
+  return i%4<2
+    ? {x:-9+8*lane+u*6.4,z:8+4*band+v*3}
+    : {x:8+4*band+u*3,z:-8+8*lane+v*6.4};
+}
+
+export function paintPlatformAt(walls,x,z,y,reach=.14) {
+  let hit=null;
+  for (const b of walls) {
+    if (!b.wavePlatform || x<b.xMin || x>b.xMax || z<b.zMin || z>b.zMax) continue;
+    if (b.yMax>y+.10 || y-b.yMax>reach || (hit && b.yMax<=hit.yMax)) continue;
+    hit=b;
+  }
+  return hit;
+}
+
+export function platformTopRay(walls,eye,dir,limit) {
+  if (dir.y>=-1e-6) return null;
+  let best=null;
+  for(const b of walls) {
+    if (!b.wavePlatform) continue;
+    const t=(b.yMax-eye.y)/dir.y;
+    if(t<0 || t>limit || (best && t>=best.t)) continue;
+    const x=eye.x+t*dir.x,z=eye.z+t*dir.z;
+    if(x>=b.xMin && x<=b.xMax && z>=b.zMin && z<=b.zMax) best={x,y:b.yMax,z,t,board:b};
+  }
+  return best;
+}
+
 export function wavePlatformTop(wave, elapsedTicks = WAVE_PLATFORM_TICKS) {
   const { old, next, blend } = waveMotion(wave, elapsedTicks);
   return deckY[old] + (deckY[next] - deckY[old]) * blend;

@@ -111,7 +111,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-paint', 'bowl-texture', 'bowl-chalk', 'chalk-tool', 'ride-geometry', 'marble-mirror',
+    'world', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'ride-geometry', 'marble-mirror',
     'objects',
     'object-language',
     'prompt',
@@ -175,7 +175,7 @@ const assets = new Map([
     'ywft-bold', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
     'unifont', // 🔤 GNU Unifont's ASCII as pixels, for the $labels on things that come near (bin/unifont-font.mjs)
     'orbits', // 🪐 the planets going round (view.mjs's sky)
-    'bike', 'bike-decor', 'monowheel', 'board-models', 'trampoline', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
+    'bike', 'bike-decor', 'monowheel', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
@@ -188,6 +188,7 @@ const assets = new Map([
     'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
+  ['/sounds/board-rev.wav', ['sounds/board-rev.wav', 'audio/wav']],
   ...['pipes', 'grate'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
@@ -488,11 +489,11 @@ export function createRaxServer({
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
   const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
   void tapes.ready();
-  const paintStore = new BowlPaintStore(stateDir);
+  const paintStore = new BowlPaintStore(stateDir), platformStore = new BowlPaintStore(stateDir,true);
   const store = new ObjectStore(stateDir),
     geography = new GeographyStore(stateDir), // 🗺️ who lives where (GEOGRAPHY.md)
     tower = new TowerStore(stateDir), // 🏢 who holds which floor (tower.mjs)
-    loaded = Promise.all([paintStore.load(), store.load(), geography.load(), tower.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
+    loaded = Promise.all([Promise.all([paintStore.load(),platformStore.load()]), store.load(), geography.load(), tower.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
       .then((r) => { diagnostics.setRevision(r.trim()); stallRevision = r.trim().slice(0, 10); }).catch(() => {})]);
   // 👹 The stage is cleared, once (2026-11-27): what was built on home, its standing screens and its floor's paint are taken out, each kept as the store keeps what is cleared (the builds among what was removed, the paint and screens under `cleared`), so all of it can be put back. After this the room is built in as before.
   void loaded.then(() => {
@@ -611,10 +612,12 @@ export function createRaxServer({
   const paintCursors = new WeakMap();
   function sendPaint(ws, map, reset = false) {
     if (!map) return;
-    let cursor = paintCursors.get(ws);
+    const cursors=paintCursors.get(ws) || new Map();
+    let cursor = cursors.get(map);
     if (!cursor || reset) {
       cursor = {tiles:new Map(), revision:-1, reset:true};
-      paintCursors.set(ws,cursor);
+      cursors.set(map,cursor);
+      paintCursors.set(ws,cursors);
     }
     if (ws.bufferedAmount > 64*1024 || cursor.revision === map.revision) return;
     const rows = [];
@@ -624,7 +627,7 @@ export function createRaxServer({
       cursor.tiles.set(id,tile.rev);
       if (rows.length === 8) break;
     }
-    if (rows.length || cursor.reset) send(ws,{type:'bowl-paint',reset:cursor.reset,tiles:rows});
+    if (rows.length || cursor.reset) send(ws,{type:map.square?'platform-paint':'bowl-paint',reset:cursor.reset,tiles:rows});
     cursor.reset = false;
     if (rows.length < 8) cursor.revision = map.revision;
   }
@@ -632,6 +635,7 @@ export function createRaxServer({
     // The full state already includes queued point operations.
     flushChalk(room, ws);
     sendPaint(ws, room.match.bowlPaint, true);
+    sendPaint(ws, room.match.platformPaint, true);
     send(ws, {type:'chalk', strokes:room.match.chalk});
   }
   function sendWristFaces(ws, room) {
@@ -1538,6 +1542,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       rooms.get(key).match.half = halfOf(key);
       if (key === STAGE) {
         opened.match.bowlPaint = paintStore.map;
+        opened.match.platformPaint = platformStore.map;
         opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));
         opened.match.stageChanged = () => {
           syncStageLoadout(opened.match);
@@ -2447,7 +2452,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (!openBuild && pod && !ownPod && data?.type === 'input' && Array.isArray(data.commands))
         data.commands = data.commands.map(c => ({ ...c, chalk: null, use: false, drop: false, fire: false }));
       // Rooftop practice validates each stroke against the held chalk and the marble surface.
-      else if (!CHALK && room.match.stageScheme !== 'practice' && data?.type === 'input' && Array.isArray(data.commands))
+      else if (!CHALK && !room.match.stageScheme && data?.type === 'input' && Array.isArray(data.commands))
         for (const c of data.commands) if (c && c.chalk) c.chalk = null;
       if (data?.type === 'prompt') {
         if (member.seat >= 0) {
@@ -2570,7 +2575,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         room.match.input(member.seat, data.commands);
       }
       if (data?.type === 'ping' && Number.isFinite(data.at))
-        send(ws, { type: 'pong', at: data.at });
+        send(ws, { type: 'pong', at: data.at, tick:room.match.tick });
     });
     ws.on('close', (code) => {
       diagnostics.emit('connection.closed', { session: ws.diagnosticSession, closeCode: code });
@@ -2856,10 +2861,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           if (m.walk) { if (m.walk.until < Date.now()) m.walk = null; else m.walk.ask(); }
         if (room.match.tick % 3 === 0) {
           flushChalk(room);
-          if (room.match.bowlPaint) for (const ws of room.clients.keys()) sendPaint(ws,room.match.bowlPaint);
+          if (room.match.bowlPaint) for (const ws of room.clients.keys()) { sendPaint(ws,room.match.bowlPaint); sendPaint(ws,room.match.platformPaint); }
         }
         if (room.match.bowlPaint && room.match.tick % (3*HZ) === 0)
-          void paintStore.save().catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
+          void Promise.all([paintStore.save(),platformStore.save()]).catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
         // Every tick (60 Hz): smaller gaps to interpolate across.
         const snap = JSON.stringify(room.match.snapshot());
         tapes.frame(key, room.match, snap, room.members, room.tapeBalls);
@@ -2955,7 +2960,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => builderWss.close(resolve));
-      await paintStore.save();
+      await Promise.all([paintStore.save(),platformStore.save()]);
       await store.queue;
       await geography.queue;
       await tower.queue;
