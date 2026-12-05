@@ -290,8 +290,28 @@ function ensure() {
 
 // The curtain is clear from the start, so the guest goes in at once.
 function warm() {
+  confirmed = true;
+  clearTimeout(earlyTimer);
   ensure();
   if (!said) loading(true);
+}
+
+// ⚡ The guest is started by bios as the page boots, before the prompt piece
+// has run (2026-12-04: it began ~0.45 s after the prompt, all of it spent
+// waiting on the disk worker), so rax loads alongside the prompt. The prompt's
+// `warm` then confirms it; a prompt that never asks for it (a theme of its
+// own) has it taken away again.
+let confirmed = false, earlyTimer = 0;
+export function raxSheetEarly() {
+  if (window.frameElement?.dataset?.raxWindow || frame) return;
+  ensure();
+  earlyTimer = setTimeout(() => { if (!confirmed && state === "parked") abandon(); }, 8000);
+}
+function abandon() {
+  for (const el of [frame, fold, underside, cursor]) el?.remove();
+  frame = fold = underside = cursor = null;
+  state = "cold";
+  said = false;
 }
 
 // ⏳ Until the guest says hello, the prompt's crosshair is covered by a loader on

@@ -1032,6 +1032,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // code load beside the boot rather than in front of it.
   import("./lib/headers.mjs").then(({ headers }) => headers(), () => {});
   loadWhenIdle();
+  // 🎯 On the prompt the rax world goes in now, alongside it, not once the prompt piece has booted (lib/rax-sheet.mjs raxSheetEarly).
+  if (!window.frameElement && ["", "prompt"].includes(parsed?.text || "") && !decodeURIComponent(location.pathname).includes(":"))
+    import("./lib/rax-sheet.mjs").then((m) => m.raxSheetEarly?.(), () => {});
   setTimeout(pieceShown, 8000); // In case no piece ever reports itself ready.
 
   const workerBundleParam = new URLSearchParams(window.location.search).get("workerbundle");
