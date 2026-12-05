@@ -74,7 +74,7 @@ for (const [j, line] of L.lead.entries()) {
   const r = { line: line.text, said: { heard: S.text, ...score(line.text, S) }, sung: { heard: G.text, ...score(line.text, G) }, mix: { heard: M.text, ...score(line.text, M) } };
   // timing: each heard sung word against the note its first syllable sits on
   const firsts = []; let k = 0;
-  for (const w of norm(line.text)) { firsts.push(ph.notes[Math.min(k, ph.notes.length - 1)][0] - a); k += Math.max(1, (w.match(/[aeiouyæøå]+/g) || []).length); }
+  for (const w of norm(line.text)) { firsts.push(ph.notes[Math.min(k, ph.notes.length - 1)][0] - a); k += Math.max(1, (w.match(/[aeiouyæøåáéíóú]+/g) || []).length); }
   r.sung.timing = norm(line.text).map((w, i) => { const g = G.words.find((x) => sim(w, norm(x.text).join("")) >= 0.6); return g ? +(g.start - firsts[i]).toFixed(2) : null; });
   report.push(r);
   for (const kk of ["said", "sung", "mix"]) tot[kk] += r[kk].words / L.lead.length;

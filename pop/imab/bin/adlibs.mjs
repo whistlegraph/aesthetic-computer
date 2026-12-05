@@ -62,12 +62,29 @@ export const ADLIBS = [
   // 'yes yes, i'm fixing it now, here we go!'")
   // the machine fizzles out on the first "room" (@jeffrey 2026-12-04: "the first 'room' can
   // glitch / fizzle out, so prutti can squeal or scream, and then ask if it will start again")
-  ["squeal", PRUTTI, "[squealing in alarm] eeeeeek!! oh no no no!", { ...WILD, similarity_boost: 0.9 }],
+  // the other character is his little girl (@jeffrey 2026-12-04: "it would be his little girl
+  // but we dont have to name names … his daughter"): Laura's delivery, made a child in
+  // hitbaker (child: true — up ~4 semitones, formants and all); unnamed, and no "papa"
+  ["squeal", LAURA, "[a little girl squealing in alarm] eeeeeek!! oh no no no!", WILD],
   // he presses the button as "steps" glitches out (@jeffrey 2026-12-04: "when steps is
   // glitching out prutti should say now! so it's like he beeped it")
   ["now", PRUTTI, "[pressing the big button, triumphant] NOW!", { ...WILD, similarity_boost: 0.9 }],
-  ["askF", PRUTTI, "[curious, a little impatient] is it going to start again?", { ...WILD, similarity_boost: 0.9 }],
+  ["askF", LAURA, "[a little girl, curious, a little impatient] is it going to start again?", WILD],
   ["yesF", PRUTTI, "[busy, tinkering, then triumphant] yes, yes... i'm fixing it now... here we go!", { ...MID, similarity_boost: 0.9 }],
+  // THE PROJECTOR (@jeffrey 2026-12-04: "maybe prutti can mention he found the ancient
+  // whistlegraph tutorial projector … and the other character can be a girl"; then: "he found
+  // the IMAB tutorial tape"): the intro
+  ["found", PRUTTI, "[excited, hushed, like he dug up treasure] look what i found... it's an old whistlegraph eye-mab tape... and graphic score!", { ...MID, similarity_boost: 0.9 }],
+  ["works", LAURA, "[a little girl, amazed, a little doubtful] whoaaa... does it still work?", MID],
+  // "around and around we go" sung by both of them (@jeffrey 2026-12-04)
+  ["aroundK", LAURA, "[a little girl, singing along gleefully] and around... and around... we go!", WILD],
+  ["bootF", PRUTTI, "[eager, rubbing his hands together] let's boot it up!", { ...MID, similarity_boost: 0.9 }],
+  // he wakes back up (@jeffrey 2026-12-04: "put the hey guys after the 'fixing it now' … so
+  // its like he is waking up again … glitching then starting … and prutti can say 'tak
+  // smukke blomst!'"): Danish in every language
+  ["takF", PRUTTI, "[warm, delighted, a little teasing] tak, smukke blomst!", { ...MID, similarity_boost: 0.9 }],
+  // …and she has the last word (@jeffrey 2026-12-04: "in the end she says 'ya!' and laughs")
+  ["yaK", LAURA, "[a little girl, delighted] ya! [giggles happily]", WILD],
   ["end", PRUTTI, "[amazed, then decided] wow... i really gotta learn that one.", { ...MID, similarity_boost: 0.9 }],
 ]
 

@@ -1,0 +1,25 @@
+{
+  "lang": "es",
+  "name": "soy mariposa",
+  "_": "imab in Spanish (@jeffrey 2026-12-04: \"also an español version would be fun\"). `node pop/imab/bin/hitbaker.mjs --reveal --lang es`; check it by ear with `node pop/imab/bin/hearing.mjs es`. The lead keeps the English phrase's syllable count (5 5 4 3 3).",
+  "lead": [
+    { "en": "i'm a butterfly", "text": "soy mariposa", "syllables": 5 },
+    { "en": "flapping for you guys", "text": "volando por ti", "syllables": 5 },
+    { "en": "just a costume", "text": "es un disfraz", "syllables": 4 },
+    { "en": "i put on", "text": "me pongo", "syllables": 3 },
+    { "en": "in my room", "text": "mi cuarto", "syllables": 3 }
+  ],
+  "intro": "¡Hola a todos! Si quieren aprender a hacer el whistlegraph del butterfly cosplayer, aquí están los pasos.",
+  "stamp": "whistlegraph punto org",
+  "adlibs": {
+    "now": "¡AHORA!",
+    "squeal": "¡¡iiiiiiik!! ¡ay no, no, no!",
+    "askF": "¿va a empezar otra vez?",
+    "yesF": "sí, sí... lo estoy arreglando... ¡allá vamos!",
+    "rev": "¡ay, qué bueno... le doy más gas!",
+    "around": "y vueltas... y vueltas... ¡y vueltas damos!",
+    "planet": "¡todo el planeta está whistlegrapheando! ¡sigan whistlegrapheando!",
+    "loop": "¡sigue en el loop! ¡mantenlo en el loop ya!",
+    "end": "guau... de verdad tengo que aprender esa."
+  }
+}

@@ -32,7 +32,7 @@
 //   → out/imab-hitbaker-demo1.wav + .mp3   (then verify:
 //     pop/.venv/bin/python pop/study/study.py out/imab-hitbaker-demo1.wav ...)
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -242,7 +242,7 @@ const smp = (y) => {
 // the bedroom starts at 92: the rock kit, the guitars and the bass drive under the room
 // choir first (@jeffrey 2026-12-04: "we should bring in the rock drums and the breaks
 // towards the end")
-const BEDROOM_FROM = 92, BEDROOM_KEEP = new Set(["keys", "vox", "halo", "toy", "rock"]);   // the toy piano and the rock kit play into the bedroom
+const BEDROOM_FROM = 92, BEDROOM_KEEP = new Set(["keys", "vox", "halo", "toy", "rock", "egg"]);   // egg: the hand shaker plays the bedroom out   // the toy piano and the rock kit play into the bedroom
 const outOfBedroom = (buf, t) => REVEAL && t >= BEDROOM_FROM * (4 * 60 / 124) - 0.02 && !BEDROOM_KEEP.has(busName.get(buf)) && !/^(harm|room|ad)/.test(busName.get(buf));
 const put = (buf, y, t, g) => {
   if (outOfBedroom(buf, t)) return;
@@ -498,6 +498,30 @@ for (let b = 0; b < 96 * 4; b++) {
 // ── BASS: marimba root+fifth dyads, half-note pulse — bass CHORDS,
 // not lone roots (the fifth carries the harmony down low) ─────────────
 const bassBuf = BUS("bass"), acidBuf = BUS("acid"), heyBuf = BUS("adHey"), clankBuf = BUS("clank"), harpBuf = BUS("harp"), ndL = BUS("ndL"), ndR = BUS("ndR"), glitchL = BUS("glitchL"), glitchR = BUS("glitchR"), guitL = BUS("guitL"), guitR = BUS("guitR"), rockBuf = BUS("rock"), oscBuf = BUS("osc"), toyBuf = BUS("toy"), cathL = BUS("harmCathL"), cathR = BUS("harmCathR"), bubL = BUS("bubL"), bubR = BUS("bubR"), humBufs = ["humL", "humC", "humR"].map((n) => BUS(n));
+// THE MACHINE (@jeffrey 2026-12-04: "we still need some machine sounds"): the imab machine
+// heard as a machine — it powers down when the first "room" fizzles, and boots back up
+// before he wakes ("hey you guys"). All synthesized: relays, a drive, a charging whine,
+// a servo, a fan, boot beeps
+const machBuf = BUS("mach"), eggBuf = BUS("egg");
+let machineAt = null;   // the intro machine, placed once the talk is laid (see THE PROJECTOR WAKES)
+const MACH = (() => {
+  let sd = 77;
+  const rnd1 = () => ((sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x3fffffff - 1);
+  const buf = (sec) => new Float32Array(Math.round(sec * SR));
+  // a relay: a bright tick and its bounce, through a resonance
+  const relay = (f = 2200, bounce = 0.007) => { const y = buf(0.05); for (const [o, a] of [[0, 1], [bounce, 0.45]]) { const i0 = Math.round(o * SR); let p1 = 0, p2 = 0; const w = 2 * Math.PI * f / SR, r = 0.985; for (let i = 0; i < y.length - i0; i++) { const x = i < 90 ? rnd1() * (1 - i / 90) : 0; const v = x + 2 * r * Math.cos(w) * p1 - r * r * p2; p2 = p1; p1 = v; y[i0 + i] += a * 0.12 * v; } } return y; };
+  // a whine: a sine with two harmonics gliding from f0 to f1 (exponential), shaped by env(u)
+  const whine = (sec, f0, f1, env) => { const y = buf(sec); let ph = 0; for (let i = 0; i < y.length; i++) { const u = i / y.length; ph += f0 * (f1 / f0) ** u / SR; y[i] = (Math.sin(2 * Math.PI * ph) + 0.3 * Math.sin(4 * Math.PI * ph) + 0.12 * Math.sin(6 * Math.PI * ph)) * env(u) * 0.3; } return y; };
+  // a fan: filtered noise with a blade buzz, spinning from rpm0 to rpm1
+  const fan = (sec, b0, b1, env) => { const y = buf(sec); let ph = 0, lp = 0; for (let i = 0; i < y.length; i++) { const u = i / y.length, b = b0 + (b1 - b0) * u; ph += b / SR; lp += 0.08 * (rnd1() - lp); y[i] = lp * (0.6 + 0.4 * Math.sin(2 * Math.PI * ph)) * env(u) * 0.9; } return y; };
+  // a drive seeking: clicks at random, each a tiny relay
+  const drive = (sec, rate) => { const y = buf(sec), c = relay(3400, 0.003); let t = 0; while ((t += (0.3 + Math.abs(rnd1())) / rate) < sec - 0.05) { const i0 = Math.round(t * SR), a = 0.25 + 0.3 * Math.abs(rnd1()); for (let j = 0; j < c.length && i0 + j < y.length; j++) y[i0 + j] += a * c[j]; } return y; };
+  // a servo: a buzzy motor, its pitch rising as it turns, with a gear ripple
+  const servo = (sec, f0, f1) => { const y = buf(sec); let ph = 0, lp = 0; for (let i = 0; i < y.length; i++) { const u = i / y.length; ph += (f0 + (f1 - f0) * Math.sin(Math.PI / 2 * u)) / SR; const saw = 2 * (ph % 1) - 1; lp += 0.25 * (saw - lp); y[i] = lp * (0.7 + 0.3 * Math.sin(2 * Math.PI * 31 * i / SR)) * Math.min(1, u * 12, (1 - u) * 10) * 0.18; } return y; };
+  // a beep: square-ish, a clean edge
+  const beep = (f, sec) => { const y = buf(sec); for (let i = 0; i < y.length; i++) y[i] = Math.tanh(3 * Math.sin(2 * Math.PI * f * i / SR)) * Math.min(1, i / 48, (y.length - i) / 96) * 0.07; return y; };
+  return { relay, whine, fan, drive, servo, beep };
+})();
 // --bach: in verse 2 and the finale the bass walks — root, third, fifth,
 // then a step into the next bar's root — instead of standing on dyads
 const DIAT = [0, 2, 4, 5, 7, 9, 11];
@@ -1156,7 +1180,8 @@ if (REVEAL) {
   // chorus 1, his scream (jeffrey-pvc, bin/screams.mjs shout "zap") with the current
   // through it — ring-modulated at mains hum and its buzz, crushed, its pitch dragged up as
   // the charge builds — over an arc of electric crackle, cut dead on the downbeat
-  if (REVEAL) {
+  // (gone 2026-12-04: the wake-up — his sentence and its glitch — has the bars before chorus 1)
+  if (REVEAL && process.argv.includes("--zap")) {
     const { shoutPath } = await import("./screams.mjs");
     const raw = readF32(shoutPath("zap")), len = Math.min(raw.length, Math.round(1.9 * SR)), z = new Float32Array(len);
     let sd = 5, ph = 0;
@@ -1179,25 +1204,135 @@ if (REVEAL) {
   // same, swells in and out; the end of bar 31 is the great bell backwards, into the break
   if (REVEAL) {
     const big = readF32(resolve(HERE, "../samples/bells/notre-dame-139110.wav")), all = readF32(resolve(HERE, "../samples/bells/notre-dame-139109.wav"));
-    const rate = 130.81 / 170.5;
+    // (@jeffrey 2026-12-04: "the church bells are a bit loud … could be pitched higher … or
+    // mixed around with the vocals on those parts more"): the ring an octave up, on C4 out of
+    // the bottom of his range, ~4 dB down (NDG), and the bus ducks under his voice (voxDuck)
+    const rate = 261.63 / 170.5, NDG = 0.6;
     const vary = (y, from, secs, r) => { const n = Math.round(secs * SR), o = Math.round(from * SR), z = new Float32Array(n); for (let j = 0; j < n; j++) { const x = o + j * r, i0 = Math.floor(x); z[j] = (y[i0] ?? 0) + ((y[i0 + 1] ?? 0) - (y[i0] ?? 0)) * (x - i0); } return z; };
     const strike = 14.74;
     const ring = vary(big, strike, 2 * BAR, rate);
-    putf(ndL, ring, T(29), 0.9, 0, ring.length, Math.round(0.8 * SR));
-    putf(ndR, ring, T(29) + 0.011, 0.9, 0, ring.length, Math.round(0.8 * SR));
+    putf(ndL, ring, T(29), 0.9 * NDG, 0, ring.length, Math.round(0.8 * SR));
+    putf(ndR, ring, T(29) + 0.011, 0.9 * NDG, 0, ring.length, Math.round(0.8 * SR));
     for (let k = 0; k < 8; k++) {
       const chop = vary(big, strike, BEAT / 2 * 0.9, rate * 0.97 ** k);
-      putf(k % 2 ? ndR : ndL, chop, T(30) + k * BEAT / 2, 0.75 - 0.04 * k, 0, chop.length, Math.round(0.02 * SR));
+      putf(k % 2 ? ndR : ndL, chop, T(30) + k * BEAT / 2, (0.75 - 0.04 * k) * NDG, 0, chop.length, Math.round(0.02 * SR));
     }
     const peal = vary(all, 3.2, 3 * BAR, rate);
     for (let i = 0; i < peal.length; i++) peal[i] *= Math.sin(Math.PI * i / peal.length) ** 1.5;
-    putf(ndL, peal, T(29), 0.5, 0, peal.length, 0);
-    putf(ndR, peal.map((v, i) => peal[Math.max(0, i - 400)]), T(29), 0.5, 0, peal.length, 0);
+    putf(ndL, peal, T(29), 0.5 * NDG, 0, peal.length, 0);
+    putf(ndR, peal.map((v, i) => peal[Math.max(0, i - 400)]), T(29), 0.5 * NDG, 0, peal.length, 0);
     const back = vary(big, strike, 1.6, rate).reverse();
     for (let i = 0; i < back.length; i++) back[i] *= (i / back.length) ** 2;
-    putf(ndL, back, T(32) - back.length / SR, 0.7, 0, back.length, 0);
-    putf(ndR, back, T(32) - back.length / SR + 0.007, 0.7, 0, back.length, 0);
+    putf(ndL, back, T(32) - back.length / SR, 0.7 * NDG, 0, back.length, 0);
+    putf(ndR, back, T(32) - back.length / SR + 0.007, 0.7 * NDG, 0, back.length, 0);
   }
+  // THE EGG SHAKER (@jeffrey 2026-12-04: "a shaker on the end … a dynamic hand shaker / egg
+  // shaker … would be nice now to have some rattlin in the track"): the bedroom, bar 92 to
+  // the end, played by hand. Each stroke a cloud of beads — short noise grains through a
+  // 4-9 kHz band — the push softer in its attack, the pull sharper; sixteenths accented as a
+  // hand does (medium on the beat, ghost "e", strong "and", ghost "a"), a little swung and
+  // loose, swelling to bar 95 and fading out; the last beat of each two bars a rattle roll
+  if (REVEAL) {
+    let es = 101;
+    const er = () => (es = (es * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const stroke = (v, push, len) => {
+      const n = Math.round(len * SR), y = new Float32Array(n);
+      const beads = Math.round(18 + 30 * v);
+      for (let b = 0; b < beads; b++) {   // each bead: a tiny decaying click
+        const t0 = Math.floor(n * (push ? Math.pow(er(), 0.7) : Math.pow(er(), 1.8)) * 0.8), bl = 30 + Math.floor(er() * 60), a = (0.3 + 0.7 * er()) * (1 - t0 / n);
+        for (let j = 0; j < bl && t0 + j < n; j++) y[t0 + j] += a * (er() * 2 - 1) * Math.exp(-j / 12);
+      }
+      // band it: high-pass ~4 kHz, soft low-pass ~9 kHz
+      let h1 = 0, hx = 0, l1 = 0; const kh = Math.exp(-2 * Math.PI * 4000 / SR), kl = 1 - Math.exp(-2 * Math.PI * 9000 / SR);
+      for (let i = 0; i < n; i++) { const hp = kh * (h1 + y[i] - hx); hx = y[i]; h1 = hp; l1 += kl * (hp - l1); y[i] = l1 * v * 0.5; }
+      return y;
+    };
+    const ACC = [0.55, 0.22, 1.0, 0.3];
+    for (let bar = BEDROOM_FROM; bar < 98; bar++) {
+      const arcV = bar < 95 ? 0.45 + 0.55 * (bar - BEDROOM_FROM) / 3 : Math.max(0.2, 1 - 0.27 * (bar - 95));
+      const roll = bar % 2 === 1;
+      for (let k = 0; k < 16; k++) {
+        const beat = k / 4;
+        if (roll && k >= 12) continue;   // the rattle takes the last beat
+        const swing = k % 2 ? 0.018 : 0, loose = (er() - 0.5) * 0.012;
+        const v = arcV * ACC[k % 4] * (0.85 + 0.3 * er());
+        const y = stroke(v, k % 2 === 0, k % 4 === 2 ? 0.11 : 0.07);
+        putf(eggBuf, y, T(bar) + beat * BEAT + swing + loose, 1, 0, y.length, 0);
+      }
+      if (roll) {   // a continuous rattle: thirty-seconds blurring into one shake, swelling into the next bar
+        for (let k = 0; k < 8; k++) {
+          const v = arcV * (0.35 + 0.65 * k / 7) * (0.8 + 0.3 * er());
+          const y = stroke(v, k % 2 === 0, 0.06);
+          putf(eggBuf, y, T(bar) + 3 * BEAT + k * BEAT / 8 + (er() - 0.5) * 0.006, 1, 0, y.length, 0);
+        }
+      }
+    }
+    console.log("egg shaker: the bedroom, bars 92-97, by hand");
+  }
+  // THE PROJECTOR WAKES (@jeffrey 2026-12-04: "we still need some machine sounds … or ums or
+  // uhs … to show that jeffrey is there / not just piano but some synths … like a bit of the
+  // robot … before jeffrey starts / prutti says now"): after Prutti's "look what papa found"
+  // and her "does it still work?" (the call, over bars 100-103), the machine clacks on as the
+  // march starts, its fan idles, it chirps data, and Jeffrey — the robot inside — mutters
+  // "hmmm… uhhh… um, okay…", a little crushed and ring-modulated; then it runs its boot
+  // (the drive, a servo, two beeps) into "NOW!"
+  if (REVEAL) machineAt = async (on) => {   // called after the call lines, at the end of the talk
+    const { shoutPath } = await import("./screams.mjs");   // after Prutti's "let's boot it up!"
+    for (const [o, f] of [[0, 1200], [0.08, 1650], [0.31, 2400]]) { const r = MACH.relay(f); putf(machBuf, r, on + o, 1, 0, r.length, 0); }
+    const pw = MACH.whine(1.4, 50, 900, (u) => Math.min(1, u * 3) * (1 - u) ** 0.7);
+    putf(machBuf, pw, on + 0.1, 0.45, 0, pw.length, Math.round(0.2 * SR));
+    const idle = MACH.fan(T(8) - on - 0.2, 10, 95, (u) => Math.min(1, u * 6) * 0.5 * (u > 0.92 ? (1 - u) / 0.08 : 1));
+    putf(machBuf, idle, on + 0.2, 0.5, Math.round(0.4 * SR), idle.length, Math.round(0.15 * SR));
+    // data chirps: a few square blips on the pentatonic, in thirty-seconds, on beat 4 of each bar
+    let cs = 13;
+    const cr = () => (cs = (cs * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const PENT = [72, 74, 76, 79, 81, 84, 86, 88];
+    for (let bar = Math.ceil(on / BAR); bar < 7; bar++) {
+      const n = 3 + Math.floor(cr() * 4), t0 = T(bar) + 3 * BEAT + (cr() < 0.4 ? BEAT / 2 : 0);
+      for (let k = 0; k < n; k++) {
+        const b = MACH.beep(440 * 2 ** ((PENT[Math.floor(cr() * PENT.length)] - 69) / 12), BEAT / 8 * 0.8);
+        putf(machBuf, b, t0 + k * BEAT / 8, 0.55 + 0.3 * cr(), 0, b.length, 0);
+      }
+    }
+    // the robot mutters: levelled like his sentence, crushed to 10 bits, ring-modulated at 70 Hz
+    const robot = (y) => { let e = 0; for (const v of y) e += v * v; const lv = 0.1 / Math.max(1e-6, Math.sqrt(e / y.length)), f = Math.round(0.02 * SR), q = 2 ** 9;
+      return y.map((v, i) => { const x = v * lv * Math.min(1, i / f, (y.length - i) / f); const rm = x * (0.75 + 0.25 * Math.sin(2 * Math.PI * 70 * i / SR)); return Math.round(rm * q) / q; }); };
+    // THE AC OS BOOT (@jeffrey 2026-12-04: "when they boot it it should boot 'aesthetic dot
+    // computer' … audio stamp … and play the ac os boot sound"): the real one, from
+    // fedac/native — audio_boot_beep's two-tone "doo-dah" (E5, B5 80 ms later), then the
+    // startup chime C5 E5 G5 C6 at frames 10/20/30/42 of the boot animation (60 fps), every
+    // note audio_synth's sine (3 ms attack, its hold, its decay); then the AC audio stamp
+    // (pop/marimba/assets/ac-stamp.mp3, jeffrey-pvc "aesthetic dot computer")
+    const acSine = (f, hold, vol, atk, dec) => { const n = Math.round((hold + dec) * SR), y = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const t = i / SR, e = t < atk ? t / atk : t < hold ? 1 : Math.max(0, 1 - (t - hold) / dec); y[i] = Math.sin(2 * Math.PI * f * t) * e * vol * 0.22; } return y; };
+    const chime = [[on + 0.3, 660.0, 0.12, 0.8, 0.002, 0.08], [on + 0.38, 990.0, 0.15, 0.9, 0.002, 0.10],
+      ...[[10, 523.3, 0.15, 0.6, 0.10], [20, 659.3, 0.15, 0.6, 0.10], [30, 784.0, 0.15, 0.6, 0.10], [42, 1047.0, 0.20, 0.5, 0.15]]
+        .map(([fr, f, h, v, d]) => [on + 0.75 + (fr - 10) / 60, f, h, v, 0.003, d])];
+    for (const [t, f, h, v, a, d] of chime) { const y = acSine(f, h, v, a, d); putf(machBuf, y, t, 1, 0, y.length, 0); }
+    let s0Boot = on + 1.4;
+    // the stamp sings the boot (@jeffrey 2026-12-04: "the stamp voice is off … bad timing …
+    // should feel more like robot and more pitched"): its syllables snapped by syllablevox up
+    // the chime's own C E G C, then the robot (10-bit, 70 Hz ring), on the downbeat after the chime
+    // (@jeffrey 2026-12-04: "no need for the aesthetic dot computer part"): off; --boot-stamp brings it back
+    if (process.argv.includes("--boot-stamp")) { const raw = `${WORK}/ac-stamp.wav`, sung = `${WORK}/ac-stamp-sung.wav`;
+      if (!existsSync(raw)) sh("ffmpeg", ["-y", "-v", "error", "-i", resolve(HERE, "../../marimba/assets/ac-stamp.mp3"), "-af", "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse", "-ac", "1", "-ar", String(SR), "-c:a", "pcm_f32le", raw]);
+      if (!existsSync(sung) && sh(PY, [resolve(HERE, "syllablevox.py"), raw, sung, "--seed", "53", "--root", "72", "--grid", "0.5", "--shift", "0", "--swing", "0", "--jumps", "0,4,7,12,12,7,4,0"]).status !== 0) throw new Error("syllablevox could not sing the stamp");
+      const y = robot(readF32(sung)), at = Math.ceil((on + 1.5) / BAR - 1e-6) * BAR;
+      putf(heyBuf, y, at, 1.6, 0, y.length, Math.round(0.08 * SR));
+      s0Boot = at + y.length / SR + BEAT / 2;
+      console.log(`intro: AC OS boot at ${on.toFixed(2)} s, the stamp sung at ${at.toFixed(2)} s for ${(y.length / SR).toFixed(2)} s`); }
+    // (@jeffrey 2026-12-04: "i dont like the hmmm uhhh"): the mutters are off; --mutters brings them back
+    if (process.argv.includes("--mutters")) for (const [id, at, g] of (() => { const s0 = s0Boot, s1 = T(6) + BEAT, step = (s1 - s0) / 3;   // the mutters spread over what is left before the boot
+      return [["hmm", s0, 1.5], ["uh", s0 + step, 1.5], ["um", s0 + 2 * step, 1.7]].filter(([, t]) => t < T(6) + BEAT); })()) {
+      const y = robot(readF32(shoutPath(id)));
+      putf(heyBuf, y, at, g, 0, y.length, Math.round(0.05 * SR));
+    }
+    // the boot into "NOW!" (Prutti's line ends a beat-ish before bar 8)
+    const dv = MACH.drive(0.8, 24); putf(machBuf, dv, T(6) + 2 * BEAT, 0.9, 0, dv.length, 0);
+    const sv = MACH.servo(0.35, 180, 460); putf(machBuf, sv, T(6) + 3 * BEAT + 0.1, 0.9, 0, sv.length, 0);
+    const b1 = MACH.beep(1568, 0.07), b2 = MACH.beep(2093, 0.11);
+    putf(machBuf, b1, T(7) - 0.42, 1, 0, b1.length, 0); putf(machBuf, b2, T(7) - 0.31, 1, 0, b2.length, 0);
+  };
   // THE OSCILLATOR (@jeffrey 2026-12-04: "at 0:17 can we start up a sine wave oscillator,
   // so people kind of are like OHHH it's techno"): at bar 5 a sine powers up — from 28 Hz,
   // gliding up to the chord's root over a bar as it fades in — then locks into sixteenths,
@@ -2636,9 +2771,10 @@ if (STORY) {
         // heard (@jeffrey: "the 'fl' in 'fly' … pronounced the 'l', lippy tongue l sound")
         {
           const fl = `${WORK}/fly-fl.wav`;
-          sh("ffmpeg", ["-y", "-v", "error", "-i", resolve(OUT, "imab-set-7427025009693986079.wav"), "-ss", "2.115", "-to", "2.27", "-ac", "1", "-ar", String(SR), "-af", "afade=t=in:d=0.005,afade=t=out:st=0.12:d=0.035", "-c:a", "pcm_f32le", fl]);
-          const y = readF32(fl);
-          putf(voxStem, y, T(74) + BEAT - 0.03, 1.6, 0, y.length, Math.round(0.03 * SR));
+          // (--lang: his English "fl" is not in the word any more, so it stays out)
+          if (!LANG) sh("ffmpeg", ["-y", "-v", "error", "-i", resolve(OUT, "imab-set-7427025009693986079.wav"), "-ss", "2.115", "-to", "2.27", "-ac", "1", "-ar", String(SR), "-af", "afade=t=in:d=0.005,afade=t=out:st=0.12:d=0.035", "-c:a", "pcm_f32le", fl]);
+          const y = LANG ? new Float32Array(0) : readF32(fl);
+          if (y.length) putf(voxStem, y, T(74) + BEAT - 0.03, 1.6, 0, y.length, Math.round(0.03 * SR));
         }
         // the choir under the fly
         let h = mFly;
@@ -2675,7 +2811,7 @@ if (STORY) {
         for (let i = 0; i < inf.length; i++) inf[i] = 0.7 * (fx[i] ?? 0) + tk * tail[i];
         putf(flyOrbBuf, inf, T(74) + BEAT, 0.9, 0, inf.length, Math.round(2.5 * SR));
       }
-      for (const door of [24, 56, 76]) {
+      for (const door of (REVEAL ? [56, 76] : [24, 56, 76])) {   // reveal: bars 20-23 belong to the wake-up
         const pass = LOOP_PASSES.findIndex(([bar]) => bar === door);
         let m = 45;
         BEATS.forEach((beats, i) => {
@@ -2793,32 +2929,51 @@ if (STORY) {
       // slowed to 0.88 so they don't rush; the sung version is --sung-call
       const TALKY = !process.argv.includes("--sung-call");   // a beat a syllable: "not spoken so fast"
       const SINGER = resolve(HERE, "../../cult/bin/sing.py"), CALL = resolve(HERE, "phonecall.py");
+      // (@jeffrey 2026-12-04, after hearing it: "i like it better before the intro conversation"):
+      // the intro talk is off; --intro-talk brings it back. The machine still boots in the intro
+      const INTRO_TALK = process.argv.includes("--intro-talk");
       const LINES = [
         // he asks on the left, in his own register; he answers himself on the right an octave
         // down, each half on its own beat
         // two lines now, his words: the question on the left in his own register, the answer
         // on the right an octave down — him answering himself — and the keypad out of "now!"
-        { take: AD.now, bus: adR, endAt: T(8) - 0.12, snap: false, seed: 31, floor: 140, g: 0.9, fade: 0.03, notes: [["G4", 2]], beep: true },
-        { take: AD.squeal, bus: adL, slot: T(16) - 0.1, seed: 7, floor: 140, g: 0.8, fade: 0.08, notes: [["G4", 2]] },
-        { take: AD.askF, bus: adL, slot: T(16) + 3 * BEAT, grid: 0.25, seed: 3, floor: 140, g: 0.75, vox: true, jumps: "0,4,7,2,9,-3,12,5", fade: 0.04, notes: [["G4", 2]] },
+        // THE PROJECTOR: he found it, she asks if it still works — over the piano intro
+        INTRO_TALK && { take: AD.found, bus: adR, intro: true, seed: 41, floor: 140, g: 0.8, fade: 0.08, notes: [["G4", 2]], vox: true, grid: 0.5, jumps: "0,4,7,2,9,5,12,7,4,9" },   // voxed ("their vocals need to be more aesthetivoxed")
+        INTRO_TALK && { take: AD.works, child: true, bus: adL, intro: true, seed: 43, floor: 140, g: 0.8, fade: 0.08, notes: [["G4", 2]], vox: true, grid: 0.5, jumps: "0,7,4,12,9,7" },
+        INTRO_TALK && { take: AD.bootF, bus: adR, intro: true, seed: 45, floor: 140, g: 0.85, fade: 0.06, notes: [["G4", 2]], vox: true, grid: 0.5, jumps: "0,4,7,12,16" },
+        { take: AD.now, bus: adR, endAt: T(8) - 0.12, snap: false, seed: 31, floor: 140, g: 0.9, fade: 0.03, notes: [["G4", 2]], beep: true, vox: true, grid: 0.25, jumps: "12" },
+        process.argv.includes("--eek") && { take: AD.squeal, child: true,   /* (@jeffrey 2026-12-04: "leave out the eeek") */ bus: adL, slot: T(16) - 0.1, seed: 7, floor: 140, g: 0.8, fade: 0.08, notes: [["G4", 2]], vox: true, grid: 0.25, jumps: "12,7,12,4,0" },
+        { take: AD.askF, child: true, bus: adL, slot: T(16) + 3 * BEAT, grid: 0.25, seed: 3, floor: 140, g: 0.75, vox: true, jumps: "0,4,7,2,9,-3,12,5", fade: 0.04, notes: [["G4", 2]] },
+        { take: AD.takF, bus: adL, endAt: T(24) - 0.1, snap: false, seed: 37, floor: 140, g: 0.85, fade: 0.04, notes: [["G4", 2]], vox: true, grid: 0.25, jumps: "0,7,12,4,9" },
         { take: AD.yesF, bus: adR, slot: T(18), grid: 0.25, seed: 6, floor: 70, g: 0.85, vox: true, shift: -12, jumps: "0,7,-5,12,4,-7,9,2,-3,5", fade: 0.1, dial: true, notes: [["D4", 2]] },
         { take: AD.rev, bus: adL, slot: T(72) + BEAT, grid: 0.25, seed: 19, floor: 140, g: 0.8, vox: true, jumps: "0,2,4,7,9,12,14,16", fade: 0.05, notes: [["G4", 2]], rev: true },
         { take: AD.planet, bus: adL, slot: T(80) + 2 * BEAT,   /* done before the big "room" */ grid: 0.25, seed: 23, floor: 140, g: 0.85, vox: true, jumps: "0,4,7,12,9,7,12,16", fade: 0.06, notes: [["G4", 2]] },
         { take: AD.loop, bus: adR, slot: T(84) + 2 * BEAT, grid: 0.25, seed: 29, floor: 140, g: 0.85, vox: true, jumps: "0,7,4,12,7,9,12,16", fade: 0.05, notes: [["G4", 2]] },
         { take: AD.around, bus: adR, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: 0.85, vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] },
+        { take: AD.aroundK, child: true, bus: adL, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: 0.75, vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] },   // and her with him
         // …and at the very end, in the bedroom, Laura again, won over (@jeffrey: "adlibs in
         // the end like 'wow, i really gotta try that one'")
         { take: AD.end, bus: adL, at: T(95) + 2 * BEAT, seed: 11, floor: 140, g: 0.28, vox: true, fade: 0.3, notes: [["E4", 2], ["G4", 1], ["A4", 2], ["C5", 1], ["B4", 1], ["A4", 1], ["G4", 2]] },
+        process.argv.includes("--ya") && { take: AD.yaK, child: true,   /* (@jeffrey 2026-12-04: "i dont like the laughing / ya reactions at the end") */ bus: adR, at: T(97) + BEAT, seed: 47, floor: 140, g: 0.7, fade: 0.3, notes: [["G4", 2]] },   // "ya!" and her giggle
         // (Will's doubled "yep" is gone: @jeffrey, "the 'yup' shouldn't be doubled up")
       ];
       let askEnd = T(16), chainEnd = 0;
+      // THE INTRO CONVERSATION (@jeffrey 2026-12-04: "more paced out … cuter, like more rhythmic
+      // … and not starting right off the bat"): the lines run on a cursor in the heard
+      // timeline — bars 100-103, then bar 0 on — from a bar and a half in, each on an
+      // eighth, a beat of breath after the last, and never straddling the cut at bar 104
+      const EXT = 4 * BAR;
+      let introCur = 0.5 * BAR;   // half a bar of piano first (a bar and a half pushed his 6.5 s line past the cut)
+      const heard = (e) => (e < EXT ? T(100) + e : T(0) + (e - EXT));
       for (const L of LINES.filter(Boolean)) {
         const spec = L.notes.map(([n, e]) => `${n}:${(e * E8).toFixed(3)}`).join(",");
-        const key = createHash("sha1").update(JSON.stringify([L.take, spec, L.seed, L.floor, TALKY ? "talk-voip" : "sung-voip", L.vox ? readFileSync(resolve(HERE, "syllablevox.py"), "utf8") : 0, L.shift ?? 0, L.jumps ?? "", L.grid ?? 0.5, "swing"])).digest("hex").slice(0, 10) + "w";   // w: the warm line
+        const key = createHash("sha1").update(JSON.stringify([L.take, spec, L.seed, L.floor, TALKY ? "talk-voip" : "sung-voip", L.vox ? readFileSync(resolve(HERE, "syllablevox.py"), "utf8") : 0, L.shift ?? 0, L.jumps ?? "", L.grid ?? 0.5, "swing", L.child ? "child4" : 0])).digest("hex").slice(0, 10) + "w";   // w: the warm line
         const sung = `${WORK}/adlib-${key}-sung.wav`, call = `${WORK}/adlib-${key}-call.wav`;
         if (!existsSync(call)) {
           const src = `${WORK}/adlib-${key}-src.wav`;
           sh("ffmpeg", ["-y", "-v", "error", "-i", L.take, "-af", "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse", "-ac", "1", "-ar", String(SR), src]);
+          // his little girl: the whole voice up ~4 semitones, formants with it (a smaller throat)
+          if (L.child) { const kid = src.replace("-src.wav", "-kid.wav"); if (sh("rubberband", ["-q", "-3", "-p", "4.2", src, kid]).status !== 0) throw new Error("rubberband could not make the child voice"); renameSync(kid, src); }
           // PRUTTI, VOXED (@jeffrey 2026-12-04: "vox up prutti's voice a bit, pitch it around … not
           // just straight up eleven labs output … adjust / place each syllable … grok the
           // utterances"): bin/syllablevox.py finds his syllables, snaps each to a note and
@@ -2832,6 +2987,11 @@ if (STORY) {
         // the answer follows the question at once and is done before the first butter
         // (@jeffrey: "between the butters, or like not overlap, or like come sooner")
         let at = L.at;
+        if (L.intro) {
+          let e = Math.ceil(introCur / (BEAT / 2) - 1e-6) * (BEAT / 2), len = y.length / SR;
+          if (e < EXT && e + len > EXT - 0.05) e = EXT + BEAT / 2;
+          at = heard(e); introCur = e + len + BEAT;
+        }
         if (L.endAt != null) at = L.snap === false ? L.endAt - y.length / SR : Math.floor((L.endAt - y.length / SR) / (BEAT / 2)) * (BEAT / 2);
         // each line starts on the next sixteenth of the song, so its syllables (placed on
         // the grid from its start) stay on the song's grid and in its swing (@jeffrey:
@@ -2981,6 +3141,8 @@ if (STORY) {
           }
         }
       }
+      // the machine powers on where the talk left off
+      if (machineAt) { const on = INTRO_TALK ? Math.min(T(5) + 2 * BEAT, heard(introCur) - BEAT / 2) : T(1); await machineAt(Math.max(T(1), on)); console.log(`intro: the machine powers on at ${on.toFixed(2)} s`); }   // never later than the march's last bars: the boot needs room before "NOW!"
       console.log("call: Prutti asks and answers himself between passes 1 and 2");
     }
     if (REVEAL) {
@@ -3170,17 +3332,32 @@ if (STORY) {
         // speaks at 164 Hz, his own speaking voice, jeffrey-phonemes raw/, at 129 Hz)
         // close on the mic (@jeffrey: "the vocals there could be louder, closer up to the
         // mic"): the proximity effect — a low shelf +5 dB under 180 Hz — and a firm leveller
-        const said = clip("hey-steps").length / SR;
+        const said = clip("hey-steps").length / SR, WAKE = 24, WAKE_GLITCH = 1.05;
+        // (@jeffrey 2026-12-04: "when jeffreys initial voice comes in its weird … its too
+        // echoy"): the TikTok's own room rides under the words, and the old upward leveller
+        // (0.7 / env^0.5) lifted that tail with every gap. Now a downward expander instead:
+        // fast attack, ~80 ms release, 2:1 below −20 dB of the peak, so the room between
+        // words falls away and the words keep their level
         const closeUp = (y) => {
-          const k = 1 - Math.exp(-2 * Math.PI * 180 / SR); let lp = 0, env = 0;
+          const k = 1 - Math.exp(-2 * Math.PI * 180 / SR); let lp = 0, env = 0, g = 0;
           const z = new Float32Array(y.length);
           for (let i = 0; i < y.length; i++) { lp += k * (y[i] - lp); z[i] = y[i] + 0.78 * lp; }
           let pk = 0; for (const v of z) pk = Math.max(pk, Math.abs(v));
-          for (let i = 0; i < z.length; i++) { const a = Math.abs(z[i]) / pk; env = Math.max(a, env * 0.9995); z[i] = z[i] / pk * (0.7 / Math.max(0.25, env) ** 0.5) * 0.35; }
+          const rel = Math.exp(-1 / (0.08 * SR)), att = Math.exp(-1 / (0.002 * SR)), thr = 0.1;
+          for (let i = 0; i < z.length; i++) {
+            const a = Math.abs(z[i]) / pk;
+            env = a > env ? a : env * rel;
+            const want = env >= thr ? 1 : Math.max(0.03, env / thr);   // 2:1 downward below the threshold
+            g = want > g ? want + (g - want) * att : want + (g - want) * rel;
+            z[i] = z[i] / pk * g * 0.42;
+          }
           return z;
         };
         for (const [name, at, g, wet] of [
-          ["hey-steps", T(1) + 7.26, 3.0, 0],   // a bar later, closer to the drop, and louder; the take cut right after the "s" of "steps"   // (then: "maybe the 'hey guys' can start around 0:15")   // (then: "the opening hey guys part can start in the first few bars")   // "steps" a beat clear of the drop ("a bit too close")
+          // THE WAKE-UP (@jeffrey 2026-12-04: "put the hey guys after the 'fixing it now' … like
+          // he is waking up again … glitching then starting"): out of the intro, after Prutti's
+          // "here we go!", so "steps" glitches out onto chorus 1 (WAKE)
+          ["hey-steps", T(WAKE) - 0.03 - WAKE_GLITCH - said, 3.0, 0],   // a bar later, closer to the drop, and louder; the take cut right after the "s" of "steps"   // (then: "maybe the 'hey guys' can start around 0:15")   // (then: "the opening hey guys part can start in the first few bars")   // "steps" a beat clear of the drop ("a bit too close")
         ]) {
           // smoother (@jeffrey: "the vocals there don't feel super smooth"): each line levelled
           // to the same loudness, eased in and out over 25 ms, and set in a little room
@@ -3188,15 +3365,25 @@ if (STORY) {
           let e = 0; for (let i = 0; i < y.length; i++) e += y[i] * y[i];
           const lv = 0.1 / Math.max(1e-6, Math.sqrt(e / y.length)), f = Math.round(0.025 * SR);
           const z = y.map((v, i) => v * lv * Math.min(1, i / f, (y.length - i) / f));
-          const m = ring(name === "hey-steps" ? closeUp(z) : z, name === "hey-steps" ? 0.03 : Math.max(wet, 0.1));
+          const m = name === "hey-steps" ? closeUp(z) : ring(z, Math.max(wet, 0.1));   // dry: no hall on his sentence
           putf(heyBuf, m, at, g * 0.9, 0, m.length, Math.round(0.4 * SR));
           if (name === "hey-steps") {
+            // the machine boots back up into his sentence: relays clack in, the drive seeks, a
+            // whine charges up, the fan spins, a servo turns, two boot beeps — then he speaks
+            { const b = at - 1.8;
+              for (const [o, f] of [[0, 1300], [0.09, 1700], [0.5, 2300]]) { const r = MACH.relay(f); putf(machBuf, r, b + o, 1, 0, r.length, 0); }
+              const dv = MACH.drive(0.9, 22); putf(machBuf, dv, b + 0.15, 0.9, 0, dv.length, 0);
+              const wu = MACH.whine(1.65, 60, 3200, (u) => u ** 1.6 * Math.min(1, (1 - u) * 14)); putf(machBuf, wu, b + 0.1, 0.75, 0, wu.length, Math.round(0.03 * SR));
+              const fu = MACH.fan(3.4, 8, 150, (u) => Math.min(1, u * 2) * (u > 0.55 ? Math.max(0.25, 1 - (u - 0.55) * 1.7) : 1)); putf(machBuf, fu, b + 0.2, 0.6, Math.round(0.1 * SR), fu.length, Math.round(0.4 * SR));
+              const sv = MACH.servo(0.4, 160, 420); putf(machBuf, sv, b + 0.95, 0.9, 0, sv.length, 0);
+              const p1 = MACH.beep(1568, 0.07), p2 = MACH.beep(2093, 0.11);
+              putf(machBuf, p1, at - 0.36, 1, 0, p1.length, 0); putf(machBuf, p2, at - 0.25, 1, 0, p2.length, 0); }
             // "steps" glitches out (@jeffrey 2026-12-04: "can we extend the word steeeps … steps
             // should kind of glitch out"): after he says it, its "ste-" comes back in
             // sixteenths, then thirty-seconds, each a little lower and coarser, the last few
             // just the "s", up to the drop
             const cl = closeUp(z), w0 = cl.length - Math.round(0.47 * SR), w1 = cl.length - Math.round(0.12 * SR);
-            const t0 = at + cl.length / SR, span = T(8) - 0.03 - t0;
+            const t0 = at + cl.length / SR, span = T(WAKE) - 0.03 - t0;
             let t = t0, k = 0;
             while (t < t0 + span - 0.03) {
               const step = k < 4 ? BEAT / 4 : BEAT / 8, late = k >= 10;
@@ -3220,7 +3407,7 @@ if (STORY) {
       {
         const VOICING = { Am: [57, 60, 64], G: [55, 59, 62], F: [57, 60, 65], C: [55, 60, 64] };
         const STEP = { Am: [0, 0, 2], G: [0, 0, 2], F: [0, 0, -1], C: [0, 0, 2] };
-        const parts = [[0, 5]];   // the humming gives way at bar 4 to his sentence (0:15)   // the humming waits for his sentence (in the waltz) to finish   // the waltz and the march's first two bars; from bar 2 his spoken sentence has the room   // the humming gives way at bar 6 to his spoken lines into the drop ("it's all garbled" with both)   // after "…it goes like this" (the spoken intro runs to ~0:07)
+        const parts = [[0, 8]];   // the sentence moved to the wake-up (bar 24): the humming runs to the drop   // the humming gives way at bar 4 to his sentence (0:15)   // the humming waits for his sentence (in the waltz) to finish   // the waltz and the march's first two bars; from bar 2 his spoken sentence has the room   // the humming gives way at bar 6 to his spoken lines into the drop ("it's all garbled" with both)   // after "…it goes like this" (the spoken intro runs to ~0:07)
         for (const [b0, b1] of parts) for (let v = 0; v < 3; v++) {
           const notes = [];
           for (let bar = b0; bar < b1; bar++) {
@@ -3336,7 +3523,14 @@ if (STORY) {
         let seedF = 9;
         for (let j = 0; j < SR * 0.6; j++) { seedF = (seedF * 1103515245 + 12345) & 0x7fffffff; if (seedF % 997 < 12 * (1 - j / (SR * 0.6))) out[g0 + 14 * grain + j] = 0.25 * ((seedF & 1) ? 1 : -1); }
         putf(voxStem, out, T(bar) + vocalPickup + roomAt / SR, gain, 0, out.length, Math.round(0.05 * SR));
-        console.log("fizzle: the first room breaks down");
+        // the machine powers down under it: its whine falls, its fan winds down, a relay drops out
+        { const t0 = T(bar) + vocalPickup + roomAt / SR + 0.12;
+          const wd = MACH.whine(1.9, 2400, 45, (u) => (1 - u) ** 1.4), fd = MACH.fan(2.6, 140, 6, (u) => (1 - u) ** 2);
+          putf(machBuf, wd, t0, 0.8, 0, wd.length, Math.round(0.2 * SR));
+          putf(machBuf, fd, t0, 0.7, Math.round(0.05 * SR), fd.length, Math.round(0.3 * SR));
+          const r = MACH.relay(1400, 0.011); putf(machBuf, r, t0 + 1.7, 1, 0, r.length, 0);
+          const r2 = MACH.relay(900, 0.015); putf(machBuf, r2, t0 + 1.95, 0.8, 0, r2.length, 0); }
+        console.log("fizzle: the first room breaks down (the machine powers down)");
       } else putf(voxStem, choir, T(bar) + vocalPickup, gain, Math.round(0.005 * SR), choir.length, Math.round(0.025 * SR));
       const n = REVEAL ? Math.min(HCOUNT[bar] ?? pass, HARMS) : Math.min(pass, HARMS);
       for (let k = 0; k < n; k++) {
@@ -3356,14 +3550,14 @@ if (STORY) {
           for (let j = 0; j < n16; j++) { const x = o + j * ratio, i0 = Math.floor(x), f = x - i0; y[j] = ((choir[i0] ?? 0) * (1 - f) + (choir[i0 + 1] ?? 0) * f) * Math.min(1, j / 48, (n16 - j) / 96); }
           return y;
         };
-        for (const pb of [85, 87, 89, 91]) {
+        for (const pb of [87, 91]) {   // (two, not four: "the envelopes … too much")
           const t0 = T(pb) + 2 * BEAT, src = t0 - at0;
           for (let k = 0; k < 8; k++) putf(voxStem, grab(src, 2 ** (ARP[k] / 12)), t0 + k * s16, gain * (0.85 - 0.04 * k), 0, n16, 0);
         }
         for (let k = 0; k < 4 * 16; k++) {
           const t = T(88) + k * s16;
           if (k % 32 >= 24 && k % 32 < 32) continue;   // leave the stutters room
-          putf(k % 2 ? glitchR : glitchL, grab(t - at0, 2 ** (ARP[k % 8] / 12)), t, 0.4, 0, n16, 0);
+          putf(k % 2 ? glitchR : glitchL, grab(t - at0, 2 ** (ARP[k % 8] / 12)), t, 0.2, 0, n16, 0);   // half: it was a second flanger under the choir
         }
       }
       // THE BIG ROOM (@jeffrey 2026-12-04: "the 'room' around 1:30 gets pretty hidden … i like
@@ -3439,9 +3633,9 @@ if (STORY) {
       const PCSR = { C: [0, 4, 7], F: [5, 9, 0], G: [7, 11, 2], Am: [9, 0, 4], Dm: [2, 5, 9] };
       const chordsF = `${WORK}/satb-chords.json`;
       writeFileSync(chordsF, JSON.stringify(Array.from({ length: 8 }, (_, i) => [i * BAR + LEAD_IN, PCSR[chord(84 + i)]])));
-      const satbKey = createHash("sha1").update(readFileSync(resolve(WORK, "melody.json"))).update(readFileSync(chordsF)).update(readFileSync(resolve(WORK, "full-performance.wav"))).update(readFileSync(resolve(HERE, "satb.py"))).digest("hex").slice(0, 10);
+      const satbKey = createHash("sha1").update(readFileSync(resolve(WORK, "melody.json"))).update(readFileSync(chordsF)).update(readFileSync(resolve(WORK, `full-performance${LX}.wav`))).update(readFileSync(resolve(HERE, "satb.py"))).digest("hex").slice(0, 10);
       const satbP = `${WORK}/satb-${satbKey}`;
-      if (!existsSync(`${satbP}-B.wav`) && sh(PY, [resolve(HERE, "satb.py"), resolve(WORK, "full-performance.wav"), resolve(WORK, "melody.json"), chordsF, satbP]).status !== 0) throw new Error("satb.py failed");
+      if (!existsSync(`${satbP}-B.wav`) && sh(PY, [resolve(HERE, "satb.py"), resolve(WORK, `full-performance${LX}.wav`), resolve(WORK, "melody.json"), chordsF, satbP]).status !== 0) throw new Error("satb.py failed");
       const SECTIONS = ["S", "A", "T", "B"].map((n) => readF32(`${satbP}-${n}.wav`));   // seated L → R
       // THE PEOPLE (@jeffrey 2026-12-04: "i bet we have vocals of camille and alex doing this
       // whistlegraph … in whistlegraph.org … and maybe other takes? … bringing in those
@@ -3460,7 +3654,13 @@ if (STORY) {
         const centre = -0.9 + 1.8 * sec / (SECTIONS.length - 1);
         const pan = Math.max(-1, Math.min(1, centre + (h01(v, 905) - 0.5) * 0.3 * (1 + 0.3 * row)));
         const gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
-        const d0 = (0.004 + 0.03 * h01(v, 900) + 0.006 * row) * SR, A = (0.0015 + 0.003 * h01(v, 901)) * SR;
+        // more natural (@jeffrey 2026-12-04: "around 1:48 the envelopes / flanging is too much …
+        // things should feel a bit more natural in the choir parts"): 128 seats share 28
+        // sources, and copies of one source a few ms apart with a 1.5-4.5 ms moving delay
+        // comb-filtered into a flanger. Now each copy of a source stands ≥17 ms from the
+        // last (a second singer, not a notch sweep) and the sway is a singer's drift
+        const copy = row + 4 * Math.floor(Math.floor(v / 16) / PEOPLE.length);   // a section's four rows share a source
+        const d0 = (0.006 + 0.017 * copy + 0.008 * h01(v, 900)) * SR, A = (0.0003 + 0.0005 * h01(v, 901)) * SR;
         const f = 2 * Math.PI * (0.25 + 0.5 * h01(v, 902)) / SR, ph = 6.283 * h01(v, 903);
         const g = (0.75 + 0.5 * h01(v, 904)) * (1 - 0.13 * row);
         const lp = 1 - Math.exp(-2 * Math.PI * (7000 - 1500 * row) / SR);
@@ -3818,10 +4018,12 @@ if (BACH) addPlaced(keysBuf, REVEAL ? -8 : -12, 0.12, REVEAL ? 1.68 : 1, REVEAL 
 if (REVEAL) addPlaced(keysVerbBuf, 14, 0.3, 1.2, null, 0.9);
 if (REVEAL) { addPlaced(railBuf, 0, 0.05, 0.9, null, 0.7); addPlaced(dingBuf, 18, 0.2, 0.8, null, 0.6); }
 if (REVEAL) addPlaced(heyBuf, 4, 0.05, 1, null, 0.2);
+if (REVEAL) addPlaced(machBuf, -14, 0.1, 1, null, 0.35);   // the machine, just left of him
+if (REVEAL) addPlaced(eggBuf, 20, 0.15, 0.9, null, 0.4);   // the egg shaker, in the hand to his right
 if (REVEAL) addPlaced(oscBuf, 0, 0.05, 1, null, 0.3);
 if (REVEAL) addPlaced(clankBuf, 10, 0.1, 1, null, 0.4);
 if (REVEAL) addPlaced(harpBuf, 28, 0.2, 1, null, 0.4);
-if (REVEAL) { addPlaced(ndL, -50, 0.4, 1, null, 0.5); addPlaced(ndR, 50, 0.4, 1, null, 0.5); }
+if (REVEAL) { addPlaced(ndL, -50, 0.4, 1, voxDuck, 0.5); addPlaced(ndR, 50, 0.4, 1, voxDuck, 0.5); }   // the bells duck under him
 if (REVEAL) { addPlaced(glitchL, -45, 0.05, 1, null, 0.4); addPlaced(glitchR, 45, 0.05, 1, null, 0.4); }
 if (REVEAL) { addPlaced(guitL, -60, 0.1, 1, null, 0.3); addPlaced(guitR, 60, 0.1, 1, null, 0.3); addPlaced(rockBuf, 0, 0.05, 1, null, 0.3); }
 if (REVEAL) addPlaced(toyBuf, 22, 0.5, 0.9, null, 0.6);

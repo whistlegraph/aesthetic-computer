@@ -33,7 +33,13 @@ const pathOf = (id, kind, body) => resolve(DIR, `${id}-${kind}-${createHash("sha
 
 // single shouts placed by hand (@jeffrey 2026-12-04: "a scream take around 0:55 … so it
 // sounds very extreme, like jeffrey is being zapped back alive")
-export const SHOUTS = { zap: { text: "[jolted awake by electricity, screaming at the top of his lungs] AAAAAAAAAHHHHHH!!", model_id: MODEL, voice_settings: WILD_SETTINGS } };
+const IDLE = { stability: 0.4, similarity_boost: 0.85, style: 0.45, use_speaker_boost: true, speed: 0.9 };
+export const SHOUTS = { zap: { text: "[jolted awake by electricity, screaming at the top of his lungs] AAAAAAAAAHHHHHH!!", model_id: MODEL, voice_settings: WILD_SETTINGS },
+  // the robot is there in the intro (@jeffrey 2026-12-04: "ums or uhs … to show that jeffrey
+  // is there … like a bit of the robot … before jeffrey starts / prutti says now")
+  hmm: { text: "[idly thinking to himself, quiet] hmmm...", model_id: MODEL, voice_settings: IDLE },
+  uh: { text: "[distracted, waking up] uhhh...", model_id: MODEL, voice_settings: IDLE },
+  um: { text: "[hesitant, thinking] ummm...",   /* no "okay" (@jeffrey 2026-12-04: "i dont like the okay") */ model_id: MODEL, voice_settings: IDLE } };
 export const shoutPath = (id) => pathOf(id, "shout", SHOUTS[id]);
 
 export function takes() {
