@@ -40,6 +40,15 @@ test('nearest transformed mesh supplies each bank texel, including skin alpha an
     if (opaque) assert(r > 200 && g > 140 && b < 20);
     else assert(b > 200 && r < 50);
   }
+  // This contact falls outside the unwarped vertical FOV, but inside the
+  // wider intermediate image sampled by the curved lens.
+  const card = { ...camera, card: true, sx: 1, sy: 1.5, stretch: 1 };
+  for (const [stretch, alpha] of [[1, 0], [0.6, 255]]) {
+    card.stretch = stretch;
+    bank.add(far, x + 2 * ray[0], y + 2 * ray[1], z + 2 * ray[2]);
+    bank.render(card);
+    assert.equal(bank.pixels[at * 4 + 3], alpha, 'bank hit follows the camera projection');
+  }
   bank.render(camera);
   assert.equal(bank.pixels[at * 4 + 3], 0, 'removed instances leave no stale reflection');
 });

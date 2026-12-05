@@ -167,7 +167,8 @@ ${cloudShader(true)}
       let reflected = reflect(ray, normal);
       let height = clamp(dot(reflected, layer.up), 0., 1.);
       let skyColor = mix(layer.sky.rgb, layer.zenith.rgb, smoothstep(.02, .85, height));
-      let fresnel = .11 + .48 * pow(1. - height, 4.);
+      let grazing = 1. - clamp(abs(dot(ray, normal)), 0., 1.);
+      let fresnel = .11 + .48 * pow(grazing, 4.);
       let glint = pow(max(dot(reflected, layer.lamp), 0.), 110.);
       let lampColor = mix(vec3f(.65,.76,1.), vec3f(1.,.89,.67), step(.75,layer.sky.a));
       var environment = skyColor;
@@ -176,14 +177,14 @@ ${cloudShader(true)}
       if (layer.zenith.a > .5 && bowl && radius > ${BOWL_COURT}) {
         let hit=textureSampleLevel(pictures, pixel, clamp(uv*(15./28.)+.5,vec2f(0.),vec2f(1.)), ${BANK_LAYER}, 0.);
         environment=mix(skyColor,hit.rgb,hit.a);
-        polish=mix(fresnel,.54+.28*pow(1.-height,3.),hit.a);
+        polish=mix(fresnel,.54+.28*pow(grazing,3.),hit.a);
       } else if (layer.zenith.a > .5) {
         let v = reflect(reflected, layer.up);
         let p = v.xy / max(.001,v.z) * layer.scale + vec2f(layer.shiftX,layer.shiftY);
         let coverage = smoothstep(0.,.075,1.-max(abs(p.x),abs(p.y))) * step(.001,v.z);
         let scene = textureSampleLevel(mirrorPicture, pixel, clamp(p*vec2f(.5,-.5)+.5, vec2f(0.), vec2f(1.)), 0.).rgb;
         environment = mix(skyColor, scene, coverage);
-        polish = mix(fresnel, .54 + .28 * pow(1.-height, 3.), coverage);
+        polish = mix(fresnel, .54 + .28 * pow(grazing, 3.), coverage);
       }
       c = mix(c, environment, polish) + lampColor * (.34 * layer.sky.a * glint);
     }

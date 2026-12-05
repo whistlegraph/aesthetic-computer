@@ -6,6 +6,7 @@ export const BANK_LAYER = 52,
   BANK_SIZE = 256;
 const HALF = 14,
   FAR = 55;
+const copingHeight = bowlHeight(HALF, 0, HALF);
 const models = new WeakMap();
 const empty = () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
 function include(b, q) {
@@ -210,6 +211,8 @@ export class BankReflection {
       f = camera.forward,
       right = camera.right,
       up = camera.up;
+    const stretch = camera.stretch || 1;
+    const sx = camera.sx * stretch, sy = camera.sy * stretch;
     const scene = tree(this.instances, 3),
       ray = new Float64Array(9),
       local = new Float64Array(9),
@@ -228,9 +231,9 @@ export class BankReflection {
         if (
           camera.card &&
           (Math.abs(
-            ((dx * right[0] + dy * right[1] + dz * right[2]) * camera.sx) / depth + (camera.shiftX || 0),
+            ((dx * right[0] + dy * right[1] + dz * right[2]) * sx) / depth + (camera.shiftX || 0),
           ) > 1.15 ||
-            Math.abs(((dx * up[0] + dy * up[1] + dz * up[2]) * camera.sy) / depth + (camera.shiftY || 0)) >
+            Math.abs(((dx * up[0] + dy * up[1] + dz * up[2]) * sy) / depth + (camera.shiftY || 0)) >
               1.15)
         )
           continue;
@@ -250,10 +253,9 @@ export class BankReflection {
         hit.t = FAR;
         intersect(scene, ray, local, hit);
         if (hit.t < FAR) {
-          // The far bank can hide a mesh outside the roof. Test actual bowl
-          // contact only for a hit that could descend into the marble.
+          // Even an ascending ray from the court can meet the raised coping.
           if (
-            ray[4] < 0.45 &&
+            (ray[4] < 0 || ray[1] < copingHeight) &&
             bowlRay(
               { x: ray[0] + ray[3] * 0.04, y: ray[1] + ray[4] * 0.04 + 0.008, z: ray[2] + ray[5] * 0.04 },
               { x: ray[3], y: ray[4], z: ray[5] },

@@ -163,21 +163,22 @@ void main() {
       vec3 reflected = reflect(ray, normal);
       float height = clamp(dot(reflected, up), 0., 1.);
       vec3 skyColor = mix(sky.rgb, zenith, smoothstep(.02, .85, height));
-      float fresnel = .11 + .48 * pow(1. - height, 4.);
+      float grazing = 1. - clamp(abs(dot(ray, normal)), 0., 1.);
+      float fresnel = .11 + .48 * pow(grazing, 4.);
       float glint = pow(max(dot(reflected, lamp), 0.), 110.);
       vec3 lampColor = mix(vec3(.65,.76,1.), vec3(1.,.89,.67), step(.75,sky.a));
       float radius = length(uv)*15.;
       if (mirrorReady && bowl && radius > ${BOWL_COURT}) {
         vec4 hit=textureLod(pictures,vec3(clamp(uv*(15./28.)+.5,0.,1.),float(${BANK_LAYER})),0.);
         skyColor=mix(skyColor, hit.rgb,hit.a);
-        fresnel=mix(fresnel,.54+.28*pow(1.-height,3.),hit.a);
+        fresnel=mix(fresnel,.54+.28*pow(grazing,3.),hit.a);
       } else if (mirrorReady) {
         vec3 v = reflect(reflected, up);
         vec2 p = v.xy / max(.001,v.z) * scale + shift;
         float coverage = smoothstep(0.,.075,1.-max(abs(p.x),abs(p.y))) * step(.001,v.z);
         vec3 scene = textureLod(mirrorPicture, clamp(p*.5+.5,0.,1.), 0.).rgb;
         skyColor = mix(skyColor,scene,coverage);
-        fresnel = mix(fresnel,.54+.28*pow(1.-height,3.),coverage);
+        fresnel = mix(fresnel,.54+.28*pow(grazing,3.),coverage);
       }
       c = mix(c, skyColor, fresnel) + lampColor * (.34 * sky.a * glint);
     }
