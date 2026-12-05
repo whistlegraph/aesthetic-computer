@@ -20,7 +20,6 @@
 // stepped in to, or else the nearest within WAKE metres. The other keeps the
 // last picture it had. A frame is taken down when its room is left, when
 // another window wakes, or when nobody has been near it for REST_MS.
-import { LAKLOK_WINDOW } from './laklok.mjs';
 
 const FACE = { w: 3.2, h: 2, cols: 320, rows: 200 };
 // 🗺️ The windows there are: the piece as typed at AC's prompt, the rooms it
@@ -30,7 +29,6 @@ export const AC_WINDOWS = [
   // (behind the $rbc screen that stands at z -1.5 in the studio, facing the same way)
   { id: 'ac-laer-klokken', piece: 'laer-klokken', rooms: ['studio'], x: 0, y: 1.5, z: 2, yaw: 0, ...FACE },
   { id: 'ac-prompt', piece: 'prompt', rooms: ['studio'], x: -5.2, y: 1.5, z: 2, yaw: 0, ...FACE },
-  LAKLOK_WINDOW, // 🔔 the laklok room's own (laklok.mjs)
 ];
 
 export const WAKE = 9, REST_MS = 30000;

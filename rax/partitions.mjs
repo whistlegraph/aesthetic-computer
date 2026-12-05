@@ -3,7 +3,8 @@
 // numbers is home (world.mjs `worldPlace`); a cube listed here is not: it has
 // its own authority, its own platform and what its module stands on it, and
 // it is reached by its numbers (`rax.ac/~4,0,0`) or by any of its words
-// (`rax.ac/~laklok`). The room's key is the cube's (`c0x4y0z0`), so the HUD
+// (`rax.ac/~laklok`). A partition may have a chat: one of AC's chat rooms,
+// heard in it and spoken into from it (partition-chat.mjs). The room's key is the cube's (`c0x4y0z0`), so the HUD
 // and `rax.state().cube` say where it is as they do for any cube.
 //
 // 🏘️ Where they stand. A cube of level 1 is PER cubes on an edge: the origin
@@ -17,8 +18,9 @@
 import { cube, key, word, outside, same, ORIGIN } from './lattice.mjs';
 
 export const PARTITIONS = Object.freeze([
-  // 🔔 The top of the clock tower, where the Laer Klokken chat is read and written (laklok.mjs): the first cube of the neighbourhood east of the origin's.
-  { name: 'laklok', words: ['laklok', 'laer-klokken', 'klokken'], cube: cube(4, 0, 0) },
+  // 🔔 The top of the clock tower (laklok.mjs): the first cube of the neighbourhood east of the origin's.
+  // (💬 its chat is AC's `laer-klokken` room: partition-chat.mjs)
+  { name: 'laklok', words: ['laklok', 'laer-klokken', 'klokken'], cube: cube(4, 0, 0), chat: Object.freeze({ room: 'laer-klokken', host: 'chat-clock.aesthetic.computer' }) },
 ].map((p) => Object.freeze({ ...p, key: key(p.cube), address: word(p.cube) })));
 
 // The partition a room's key or one of its words names, or null.

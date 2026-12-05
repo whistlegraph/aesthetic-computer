@@ -81,9 +81,9 @@ import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
-import { LAKLOK, LAKLOK_BOARD, LAKLOK_CLOCKS, laklokFeed } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
-import * as laklokBoard from './pieces/laklok-board.mjs';
-import * as laklokClock from './pieces/laklok-clock.mjs';
+import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
+import { partition } from './partitions.mjs';
+import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
@@ -284,12 +284,6 @@ let dial = { text: '', at: 0 };
 const PAD_MS = 5000;
 const panels = createPanels();
 const acWin = acWindows(panels, { leave: () => comeOut() }); // 🪟 ac-window.mjs: its own frames, told to nobody
-// 🔔 The laklok room's board (laklok.mjs): the chat's last lines, read only, asked for while someone is in the room.
-const laklok = laklokFeed();
-const laklokPanel = panels.mount({ ...LAKLOK_BOARD, label: 'laklok board', piece: laklokBoard, host: { laklok } });
-laklokPanel.hidden = true;
-// 🕰️ …and its clocks: one on each side of the housing over the belfry, one inside over the window. Copenhagen's time.
-const laklokClocks = LAKLOK_CLOCKS.map((at) => { const p = panels.mount({ ...at, piece: { paint: laklokClock.paint }, host: { clock: { now: () => Date.now() } } }); p.hidden = true; return p; });
 const carPad = panels.mount({
   id: 'car-pad', label: 'elevator keypad', piece: keypad, ...CAR_PAD,
   host: {
@@ -993,6 +987,10 @@ const prompt = new Prompt();
 const chat = new Prompt();
 const CHAT_MAX = 140, CHAT_SHOWN_MS = 14000;
 let chatLog = []; // { at, handle, name, colors, text }
+// 💬 partition-chat (partition-chat.mjs): in a partition with a chat, AC's room is heard in this buffer, and this page's own lines are said there too, as its own handle.
+const partChat = partitionChat({ token: () => (accountExpected() ? accountToken() : null),
+  heard: (line) => { chatLog = [...chatLog, { at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text: line.text.slice(0, CHAT_MAX) }].slice(-8); sfx.ringMove(8); } });
+if (new URLSearchParams(location.search).has('debug')) window.raxPartitionChat = partChat;
 const connection = new Connection();
 let simulationRate = 1, debugClock = false;
 let rateChangedAt = 0, simulationAtChange = 0, timeWarpAt = -Infinity;
@@ -2294,7 +2292,6 @@ if (hosted) void peekRoom();
 // (…and a way to set an effect off by hand, as the wire would bring it: raxEffect({ type: 'headpop', at, dir, off }). ?debug only.)
 const raxDebug = query.has('debug');
 if (raxDebug) window.raxSfx = sfx; // (?debug: the sounds, for a test to stop their clock and see it start again)
-if (raxDebug) window.raxLaklok = laklok; // (?debug: the laklok board's reader, for a test to wait on what it heard)
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (query.has('debug'))
   window.raxDebug = () => ({
@@ -2932,6 +2929,11 @@ function connect(adopt = null) {
       chatLog = [...chatLog, { at: performance.now(), handle: data.handle || null, name: data.name || null,
         colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
       sfx.ringMove(data.seat === seat ? 5 : 8);
+      // 💬 (this page's own line, taken by the room: said in the partition's chat too, with where its body stands in the lattice)
+      if (data.seat === seat && seat >= 0 && partition(room)?.chat && player) {
+        const mid = cubeMiddle(cubeFromKey(room));
+        void partChat.say(data.text, { x: player.x + mid.x, y: player.y + mid.y, z: player.z + mid.z });
+      }
     }
     const tvSocket = ff1Player && socket === ws && socket.url.startsWith('wss://') &&
       ['rax.ac', 'aesthetic.computer'].includes(new URL(socket.url).hostname);
@@ -7267,9 +7269,7 @@ function step(now, xr) {
     else releaseXRContacts();
   } else if (xr) releaseXRContacts();
   acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
-  laklokPanel.hidden = room !== LAKLOK; // 🔔
-  for (const p of laklokClocks) p.hidden = room !== LAKLOK;
-  laklok.tick(now, room === LAKLOK);
+  partChat.tick(connected ? partition(room)?.chat : null); // 💬
   if (!miniature) panels.frame(now);
   // Away from the plaza the kiosks are scenery. Their pixels and frame cache
   // survive the crossing, while their input and sound stay in the plaza.

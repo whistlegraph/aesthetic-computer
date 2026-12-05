@@ -648,25 +648,27 @@ through yet: an address is the only way in. One more line in `PARTITIONS` is one
 
 **Laklok** is the first: `rax.ac/~4,0,0` (also `~laklok`, `~laer-klokken`, `~klokken`), the Laer
 Klokken chat as the top of a clock tower (`laklok.mjs`). Bodies arrive in the belfry: the deck is
-the room's block, four pillars carry the clock's housing over it with a face on each side telling
-Copenhagen's time (`pieces/laklok-clock.mjs`), a spire over that, a bell in the middle, a rail
-round the edge. Whoever goes over the rail falls and is stood on the top again. Two screens stand
-on the deck's north side.
+the room's block, four pillars carry the clock's housing over it with a dial on each side, a spire
+over that, a bell in the middle, a rail round the edge. Whoever goes over the rail falls and is
+stood on the top again. It is the structure only: no screen stands on it, and the dials have no
+hands yet.
 
-- **The window** is the real `laklok` page (`ac-window.mjs`), stepped in to (F) and used as it is
-  at its own address. A line written there is written by that page, as the handle it is signed
-  in as, through AC's own chat server: the server alone says who may write and what. It is live
-  on `aesthetic.computer/rax`; on `rax.ac` it is a card, and stepping in opens the piece on
-  aesthetic.computer.
-- **The board** (`pieces/laklok-board.mjs`) shows the chat's last lines to everyone, read from
-  AC's public endpoint (`/api/chat-messages?instance=clock`) once a minute while someone is in
-  the room. It is only for reading. Its letters are ASCII, so `æ ø å` are written `ae oe aa`.
+**partition-chat** (`partition-chat.mjs`): a partition may name one of AC's chat rooms as its
+chat (`chat` in `PARTITIONS`; Laklok's is `laer-klokken`). While a page stands in that partition:
 
-What is kept apart: rax never writes to Laklok and holds no token of it. The board asks without
-credentials, a deleted line is left out, and nothing of a reader is read. The room's own chat
-(Enter, `say`) is still rax's: heard by the bodies in the room, never stored, never sent to
-Laklok. Checks: `test/laklok.test.mjs` (the partitions too); in a real page, `test/laklok-browser.mjs` (on poorslice
-or panda, not on a desk Mac).
+- **In**: what is said in the AC room is heard in rax's own chat buffer as it is said, and the
+  last three lines on coming in. Its letters are ASCII, so `æ ø å` are written `ae oe aa`.
+- **Out**: a line this page's body says there (Enter, `say`) is also said in the AC room, with
+  where the body stood in the lattice on the end: `hej rax 63.5,1.7,-2.2`.
+
+Whose word it is: each page opens its own socket to AC's chat server and sends its own line with
+its own AC sign-in, as the `laklok` piece does. So the chat server alone says who may write (a
+handle, not muted), the line is under the writer's handle, and rax's server takes no part and
+holds no secret. A page with no sign-in (a drone) hears the room and says nothing into it. A line
+ending in rax's stamp is not heard back, since the partition heard it from rax already. Outside
+the partition nothing is heard and no socket is open. Checks: `test/laklok.test.mjs` (the
+partitions too); in a real page, `test/laklok-browser.mjs` (on poorslice or panda, not on a desk
+Mac; AC's chat server is a stand-in there).
 
 ## Toward unirax
 
