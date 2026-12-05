@@ -192,7 +192,12 @@
     # applies to top-level modules, so a long TTL pins clients to stale runtime
     # code. The deploy script also purges the CDN; this bounds browser-side
     # staleness to ~1min.)
-    @code path *.mjs *.js *.css *.lisp *.lua
+    # (Not rax's: its own process says how long each of its files keeps, a stamped module for good and the
+    # rest not at all; a second header from here made it two, and the no-store in them kept nothing cached.)
+    @code {
+        path *.mjs *.js *.css *.lisp *.lua
+        not path /rax/* /dool/*
+    }
     header @code Cache-Control "public, max-age=60, stale-while-revalidate=300"
     # `?` = set only if absent. The upstream Express app (server.mjs) already
     # sends Access-Control-Allow-Origin on proxied responses; adding a second

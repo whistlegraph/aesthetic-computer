@@ -57,15 +57,20 @@ const here = dirname(fileURLToPath(import.meta.url));
 const { WebSocketServer, WebSocket } = createRequire(
   new URL('../lith/package.json', import.meta.url),
 )('ws');
-// 🏷️ Each module the page can ask for, and its file's stamp: read off the disk, at most once a second.
+// 🏷️ Each module the page can ask for (every one it serves, from here or from elsewhere in the tree: pieces/, engine/, the fonts), and its file's stamp: read off the disk, at most once a second.
 let stampsAt = 0, stampsKept = {};
 async function moduleStamps() {
   if (Date.now() - stampsAt < 1000) return stampsKept;
-  const found = await Promise.all([...assets].filter(([path, [file]]) => /^\/[\w.-]+\.mjs$/.test(path) && (path.slice(1) === file || path === '/radio-stream.mjs')).map(async ([path, [file]]) => {
+  const found = await Promise.all([...assets].filter(([path]) => /^\/[\w.-]+(\/[\w.-]+)*\.mjs$/.test(path)).map(async ([path, [file]]) => {
     try { const s = await stat(resolve(here, file)); return [path.slice(1), Math.round(s.mtimeMs).toString(36) + s.size.toString(36)]; } catch { return null; }
   }));
   stampsAt = Date.now();
   return (stampsKept = Object.fromEntries(found.filter(Boolean)));
+}
+// ⚡ Whether a module is asked for by the stamp its file has now (and so may be kept for good).
+async function stampedNow(path, url) {
+  const v = url.searchParams.get('v');
+  return !!v && /^\/[\w.-]+(\/[\w.-]+)*\.mjs$/.test(path) && (await moduleStamps())[path.slice(1)] === v;
 }
 // The page identifies the files it booted with, including a Rax-only release or a local module edit.
 async function servedPage() {
@@ -1160,7 +1165,10 @@ export function createRaxServer({
           ...(path === '/pair' ? { 'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } : {}),
           // ⏱️ (`?profile`: the browser may sample this page's stacks, for window.raxProfile: profiler.mjs. Asked for only then, as it costs a little.)
           ...(asset[0] === 'index.html' && url.searchParams.has('profile') ? { 'Document-Policy': 'js-profiling' } : {}),
-          'Cache-Control': 'no-store',
+          // ⚡ A module asked for by its file's own stamp (the page's import map: ?v=…) is that file as it is now and always will be at that
+          // address, so it is kept for a year and never asked again: a prompt reload no longer fetches all of rax afresh (2026-12-04: 141
+          // files, 933 KB, every time). Anything else, the page included, is never kept: a release is seen at once.
+          'Cache-Control': await stampedNow(path, url) ? 'public, max-age=31536000, immutable' : 'no-store',
           'X-Content-Type-Options': 'nosniff',
         })
         .end(req.method === 'HEAD' ? undefined : body);
