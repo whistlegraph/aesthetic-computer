@@ -1,4 +1,4 @@
-import { TRAMPOLINE_STEPS, TRAMPOLINE_POSTS } from './trampoline.mjs';
+import { TOWER_TRAMPOLINE, TRAMPOLINE_STEPS, TRAMPOLINE_POSTS } from './trampoline.mjs';
 // Stage furniture is built from the same local boxes for rendering and collision.
 export const STAGE_RACK = Object.freeze({ z: -8, height: 0.92, spacing: 1.65 });
 // Just west of the centreline between the rack and balloon dispenser.
@@ -21,6 +21,8 @@ export const STAGE_CLOUD_TOP = -22, STAGE_CLOUD_BOTTOM = -34;
 const standingScreenY = 1.7;
 // Face on the south side of the pedestal, in world metres.
 export const SCHEME_SWITCH = Object.freeze({ x: -5.5, y: standingScreenY, z: -3.5, face: .20, reach: 2.5 });
+const raisedSwitch = Object.freeze({ ...SCHEME_SWITCH, y: SCHEME_SWITCH.y + TOWER_TRAMPOLINE.height });
+export const schemeSwitchFor = mode => mode === 'tower-trampoline' ? raisedSwitch : SCHEME_SWITCH;
 export function buildSchemeSwitch(box) {
   box(0, .08, 0, .76, .16, .66, 0x576273);
   const housingY = SCHEME_SWITCH.y + .04, housingBottom = housingY - .305;
@@ -28,12 +30,13 @@ export function buildSchemeSwitch(box) {
   box(0, housingY, -.02, .95, .61, .32, 0x352a43);
   box(0, SCHEME_SWITCH.y, .165, .66, .20, .07, 0xa64a58);
 }
-export function reachesSchemeSwitch(p, facing) {
+export function reachesSchemeSwitch(p, facing, mode) {
+  const panel = schemeSwitchFor(mode);
   if (!p || facing.z >= -.001) return false;
-  const t = (SCHEME_SWITCH.z + SCHEME_SWITCH.face - p.z) / facing.z;
-  return t >= 0 && t <= SCHEME_SWITCH.reach &&
-    Math.abs(p.x + t * facing.x - SCHEME_SWITCH.x) <= .5 &&
-    Math.abs(p.y + t * facing.y - SCHEME_SWITCH.y) <= .32;
+  const t = (panel.z + panel.face - p.z) / facing.z;
+  return t >= 0 && t <= panel.reach &&
+    Math.abs(p.x + t * facing.x - panel.x) <= .5 &&
+    Math.abs(p.y + t * facing.y - panel.y) <= .32;
 }
 // Each wave moves the steelwork over the same 48 simulation ticks on every client.
 export const WAVE_PLATFORM_TICKS = 48;
@@ -191,8 +194,9 @@ export function stageFurnitureBoxes(practice = true) {
       boxes.push({ type: 'box', fixture, ...(platform && { platform:true }), xMin: cx-rx, xMax: cx+rx, yMin: oy+y-h/2, yMax: oy+y+h/2, zMin: cz-rz, zMax: cz+rz });
     });
   }
-  place('schemeSwitch', buildSchemeSwitch, SCHEME_SWITCH.x, 0, SCHEME_SWITCH.z);
-  if (!practice) return boxes;
+  const panel = schemeSwitchFor(practice);
+  place('schemeSwitch', buildSchemeSwitch, panel.x, panel.y - SCHEME_SWITCH.y, panel.z);
+  if (practice !== true && practice !== 'practice') return boxes;
   place('cleanPad', buildCleanPad, CLEAN_PAD.x, 0, CLEAN_PAD.z, 0, true);
   boxes.push(...TRAMPOLINE_STEPS, ...TRAMPOLINE_POSTS);
   place('flagpole', buildFlagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
@@ -201,4 +205,22 @@ export function stageFurnitureBoxes(practice = true) {
   place('radio', buildRadioTable, STAGE_RADIO.x, 0, STAGE_RADIO.z, STAGE_RADIO.yaw);
   place('dispenser', buildDispenser, BALLOON_NOZZLE.x, BALLOON_NOZZLE.y - 1, BALLOON_NOZZLE.z);
   return boxes;
+}
+
+// Three lines on the same front face. The middle line preserves the original
+// level-sight activation of Flying Heads.
+export const SCHEME_ROWS = Object.freeze([
+  {mode:'practice', label:'Sampler', offset:.18},
+  {mode:'flying-heads', label:'Flying Heads', offset:0},
+  {mode:'tower-trampoline', label:'Tower Trampoline', offset:-.18},
+]);
+export const stageModes = Object.freeze(SCHEME_ROWS.map(row => row.mode));
+export function schemeScreenRow(screen, eye, ray) {
+  if (!eye || !ray || ray.z >= -.001) return null;
+  const t = (screen.z + screen.face - eye.z) / ray.z;
+  if (t < 0) return null;
+  const x = eye.x + t * ray.x, y = eye.y + t * ray.y;
+  if (Math.abs(x-screen.x) > .47 || Math.abs(y-screen.y) > .28) return null;
+  const row = SCHEME_ROWS[y > screen.y + .09 ? 0 : y < screen.y - .09 ? 2 : 1];
+  return {...row, at:{x, y, z:screen.z + screen.face}};
 }

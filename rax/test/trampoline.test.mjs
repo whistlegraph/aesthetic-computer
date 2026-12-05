@@ -325,3 +325,26 @@ test('prediction from a mid-compression snapshot agrees on automatic takeoff and
   assert.equal(actual.trampolineBeat.streak, 1);
   assert.ok(Math.abs(predicted.y - actual.y) < 0.002);
 });
+
+test('the full roof has a round pinned rim and shares its contacts and samples across the wire', async () => {
+  const { TOWER_TRAMPOLINE: g } = await import('../trampoline.mjs');
+  const bed = new Trampoline([],g);
+  const at = (x,z) => ({...body(0), x,z,y:g.height+CFG.eyeHeight});
+  const rider = at(8,6), outside = at(10,10);
+  let p = rider;
+  for (let i=0;i<35;i++) {
+    p = advance(bed,p,cmd(i+1));
+    bed.step([p],DT);
+  }
+  assert(p.trampoline);
+  assert(trampolineHeight(bed,8,6) < g.height-.02);
+  for (const angle of [0,.7,2.9,4.3]) {
+    assert(Math.abs(trampolineHeight(bed,g.half*Math.cos(angle),g.half*Math.sin(angle))-g.height)<1e-8);
+  }
+  assert.equal(advance(bed,outside,cmd(1)).trampoline,undefined);
+  const packed = bed.snapshot(), peer = new Trampoline(packed,g);
+  assert.equal(trampolineHeight(peer,8,6),trampolineHeight(packed,8,6,g));
+  const before = {tick:1,stageScheme:'practice',trampoline:[200]};
+  const after = {tick:3,stageScheme:'tower-trampoline',trampoline:packed};
+  assert.equal(sampleTrampoline([before,after],2),before.trampoline);
+});

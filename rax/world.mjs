@@ -1,5 +1,5 @@
 import { headUp } from './trick-hud.mjs';
-import { trampolineContact } from './trampoline.mjs';
+import { TOWER_TRAMPOLINE, trampolineContact } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
@@ -87,7 +87,7 @@ export const CHALK = false;
 export const TOWER_HALF = WORLD;
 // (The plain roof is a little larger than a room made by name, 2026-11-28: ten metres to an edge from its middle, twenty across.)
 // ⭕ (…and round, and larger again, 2026-11-29, @jeffrey: "make the building circular and larger so we can bunny hop more": a disc fourteen metres from its middle to its edge, twenty-eight across, with no corner to stop a run that curves. A room made by name keeps its square.)
-export const STAGE_HALF = 14;
+export const STAGE_HALF = TOWER_TRAMPOLINE.half;
 export const halfOf = (room) => (room === HOME_ROOM && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
 // The farthest a point in any room can be from its middle.
 export const MAX_HALF = Math.max(WORLD, TOWER_HALF, SEA_HALF);
@@ -270,11 +270,16 @@ export function labBoxes() {
   }
   return (labSolids = list);
 }
+const trampolineRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
-export const stagePractice = (room, scheme) => room === STAGE && scheme !== 'flying-heads';
+export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice');
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === STAGE) {
-    if (practice) {
+    if (practice === 'tower-trampoline') {
+      if (!trampolineRoofs.has(half)) trampolineRoofs.set(half,[...roofBoxes(half), ...stageFurnitureBoxes(practice)]);
+      return trampolineRoofs.get(half);
+    }
+    if (practice === true || practice === 'practice') {
       if (!practiceRoofs.has(half)) practiceRoofs.set(half, [...roofBoxes(half), ...stageFurnitureBoxes()]);
       return practiceRoofs.get(half);
     }

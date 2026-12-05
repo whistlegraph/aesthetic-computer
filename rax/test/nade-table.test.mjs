@@ -45,8 +45,11 @@ for (const [i, slot] of NADE_SLOTS.entries()) test(slot.effect + ' reaches, thro
   assert.equal(item.holder, seat);
   match.useItem(s, { use:true, repeatUse:true });
   assert.equal(item.holder, seat);
-  Object.assign(s.player, { yaw:0, pitch:5 });
-  match.useItem(s, { use:true });
+  // From the table, throw east along its open aisle. Straight ahead from
+  // the flash slot, the raised scheme pedestal catches the grenade.
+  Object.assign(s.player, { yaw:90, pitch:5 });
+  match.useItem(s, { use:true, nadeThrow:true });
+  const launchX = item.x;
   assert.equal(item.holder, -1);
   const fuse = item.fuseAt;
   assert(fuse > match.tick);
@@ -58,7 +61,7 @@ for (const [i, slot] of NADE_SLOTS.entries()) test(slot.effect + ' reaches, thro
   assert.equal(effect.start, fuse);
   assert.equal(effect.end, fuse + Math.round(HZ * slot.seconds));
   assert(Object.values(effect.at).every(Number.isFinite));
-  assert(Math.hypot(effect.at.x-item.home.x, effect.at.z-item.home.z) > 2);
+  assert(effect.at.x - launchX > 2, 'the grenade travels down the aisle before its fuse expires');
   assert.equal(match.events.filter(e => e.type === 'nade' && e.item === item.id).length, 1);
   if (slot.effect !== 'bang') assert(!match.events.some(e => ['hit','explode','balloonpop'].includes(e.type)));
   assert.equal(item.y, -50);

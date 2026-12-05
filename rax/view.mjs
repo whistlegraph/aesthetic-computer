@@ -8,12 +8,12 @@ import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
-import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, tableNade } from './stage-furniture.mjs';
+import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
-import { TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, trampolineShadow, bounceCue, bounceChart } from './trampoline-props.mjs';
+import { TRAMPOLINE, trampolineGeometry } from './trampoline.mjs';
+import { drawTrampoline, towerTrampolineMat, trampolineShadow, bounceCue, bounceChart } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -1974,7 +1974,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const cleanPad = model(({box}) => buildCleanPad(box));
   const cleanLabel = model(({small}) => small('CLEAN', 0, 0, 0, .055, 0x183e48));
   const schemePedestal = model(({box}) => buildSchemeSwitch(box));
-  const schemeSigns = ['FLYING HEADS', 'E / RT', 'ACTIVE'].map((s,i) => model(({small}) => small(s,0,0,0,.014,i ? 0xffecba : 0xffc8df)));
+  const schemeSigns = new Map(SCHEME_ROWS.map(active => [active.mode, model(({box, small}) => {
+    box(0, 0, .006, .91, .545, .01, 0x182b31);
+    for (const row of SCHEME_ROWS) {
+      const current = row === active;
+      if (current) box(0,row.offset,0,.87,.15,.004,0x275c52);
+      small(row.label,0,row.offset+.025,-.007,.0115,current ? 0xabffe0 : 0xf0dcaf);
+      if (current) small('>',-.39,row.offset+.025,-.007,.0115,0xabffe0);
+    }
+  })]));
   const platformModels = new WeakMap();
   function waveDecks(boards) {
     if (!platformModels.has(boards)) platformModels.set(boards, model(({box}) => {
@@ -4300,9 +4308,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📻 (?radio=0.8: the link as bad as that, for looking at the world's boil; its unevenness a little less.)
     const linkRadio = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
     const practice = stagePractice(roomKey, stageScheme);
+    const towerMat = roomKey === STAGE && stageScheme === 'tower-trampoline';
+    const combatRoof = roomKey === STAGE && stageScheme === 'flying-heads';
     const paintedBowl=roomKey===STAGE && bowlPaint;
     host.setBowlPaint?.(paintedBowl || null);
-    host.setPlatformPaint?.(!practice && roomKey===STAGE ? platformPaint : null);
+    host.setPlatformPaint?.(combatRoof ? platformPaint : null);
     const radioSeen = practice && !xr && !reducedMotion?.matches
       ? { delay: linkRadio?.delay || 0, uneven: linkRadio?.uneven || 0, pressure: speakerPressure,
         clock: radioClock(worldTime), origin: STAGE_SPEAKER } : null;
@@ -4630,7 +4640,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorCamera(mirrorView, projector);
       mirrorView.replaySky(roomSky);
     }
-    if (!practice && roomKey===STAGE && !xr && now-deckAt>=(ff1Player || backend==='canvas2d'?95:48)) {
+    if (combatRoof && !xr && now-deckAt>=(ff1Player || backend==='canvas2d'?95:48)) {
       deckReceiver=nextDeckReflection(wavePlatforms(wave,waveElapsed),projector,deckStamps,now);
       if (deckReceiver) {
         if (!deckSurface) {
@@ -4642,7 +4652,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         mirrorCamera(deckView,projector,deckReceiver.yMax);
         deckView.replaySky(roomSky);
       }
-    } else if (practice || roomKey!==STAGE) {
+    } else if (!combatRoof) {
       if (deckStamps.length) { deckStamps.length=0; deckRows.fill(0);stoneBoards=null; }
     }
     for (const m of staged) {
@@ -4821,17 +4831,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let chalkHudForm=null, grinding=false;
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
-    if (practice && trampoline != null) {
+    if (towerMat && trampoline != null) {
+      draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
+    } else if (practice && trampoline != null) {
       drawTrampoline(draw, trampoline);
       if (casting) casters.push(trampolineShadow, TRAMPOLINE.x, 0, TRAMPOLINE.z, 0, 1);
     }
     if (balloons && (roomKey !== STAGE || practice)) drawBalloons(draw, balloons, now - lastBalloonCut);
     if (roomKey === STAGE) {
-      const {x, y, z, face} = SCHEME_SWITCH;
-      draw(schemePedestal, x, 0, z);
-      draw(schemeSigns[0], x, y+.21, z+face+.008, Math.PI);
-      draw(schemeSigns[practice ? 1 : 2], x, y, z+face+.01, Math.PI);
-      if (!practice) {
+      const {x,y,z,face} = schemeSwitchFor(stageScheme);
+      draw(schemePedestal,x,y-SCHEME_SWITCH.y,z);
+      draw(schemeSigns.get(stageScheme) || schemeSigns.get('practice'),x,y,z+face+.025,Math.PI);
+      if (combatRoof) {
         const boards = wavePlatforms(wave,waveElapsed);
         if(boards!==stoneBoards){for(const b of boards)stoneCoordinates(b,deckRows);stoneBoards=boards;}
         const receiver=deckReceiver;
@@ -5891,7 +5902,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!reducedMotion?.matches && !xr) {
           const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z, distance = Math.hypot(dx,dy,dz);
           const dir = { x:dx/(distance || 1), y:dy/(distance || 1), z:dz/(distance || 1) };
-          const cover = [...(roomKey === STAGE ? roofBoxes(half,STAGE,practice,wave,waveElapsed) : []), ...objectBoxes(solidObjects,worldTime)];
+          const cover = [...(roomKey === STAGE ? roofBoxes(half,STAGE,stageScheme,wave,waveElapsed) : []), ...objectBoxes(solidObjects,worldTime)];
           if (!cover.some(box => rayBox(eye,dir,box,distance) < distance - .025)) {
             const dot = axis => dx*axis[0] + dy*axis[1] + dz*axis[2];
             worldWaves.bang = [dot(projector.right), dot(projector.up), dot(projector.forward), radius];
@@ -7456,8 +7467,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }), W, H);
       }
     }
-    if (practice && !bare && !xr && seat >= 0 && !prompt?.open && !chat?.open && !deckIn && !replaying) {
-      const cue = bounceCue(me, input, matPhase);
+    if ((practice || towerMat) && !bare && !xr && seat >= 0 && !prompt?.open && !chat?.open && !deckIn && !replaying) {
+      const cue = bounceCue(me, input, matPhase, trampolineGeometry(stageScheme));
       if (cue) {
         const u = hud.unit, w = Math.max(84, smallWidth(cue.title) + smallWidth(cue.state) + 7) * u;
         const desired = {x:Math.round((W-w)/2), y:Math.round(H*.71), w, h:21*u};

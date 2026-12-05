@@ -1,6 +1,8 @@
 // The perimeter stays pinned to the frame. Each interior node has a vertical
 // spring and shares tension with its four neighbours. Distance is in metres.
 export const TRAMPOLINE = Object.freeze({ x: 3.6, z: 3.6, half: 2.7, height: 2.55, size: 7 });
+export const TOWER_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 14, height: 2.55, size: 7, round: true });
+export const trampolineGeometry = mode => mode === 'tower-trampoline' ? TOWER_TRAMPOLINE : TRAMPOLINE;
 const { x: cx, z: cz, half, height, size } = TRAMPOLINE;
 // Fixed simulation ticks since the feet first loaded the bed.
 export const TRAMPOLINE_TIMING = Object.freeze({ release: 16 });
@@ -37,11 +39,19 @@ export const TRAMPOLINE_POSTS = [-1, 1].flatMap((sx) =>
     };
   }),
 );
-const spacing = (2 * half) / (size - 1);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const inside = (x, z) => Math.abs(x - cx) < half && Math.abs(z - cz) < half;
-const gridX = (x) => clamp((x - cx + half) / spacing, 0, size - 1);
-const gridZ = (z) => clamp((z - cz + half) / spacing, 0, size - 1);
+function radiusAt(g, x, z) {
+  const dx = x - g.x, dz = z - g.z;
+  return g.round ? Math.hypot(dx, dz) : Math.max(Math.abs(dx), Math.abs(dz));
+}
+// Map each ray of the disk onto the pinned square lattice perimeter. This
+// keeps the ring fixed at every angle and uses the same compact wire format.
+function gridPoint(g, x, z) {
+  const dx = x - g.x, dz = z - g.z, side = Math.max(Math.abs(dx), Math.abs(dz));
+  const scale = (g.round && side ? Math.hypot(dx, dz) / side : 1) * (size - 1) / (2 * g.half);
+  const mid = (size - 1) / 2;
+  return [clamp(mid + dx * scale, 0, size-1), clamp(mid + dz * scale, 0, size-1)];
+}
 
 // The wire carries only the internal 5×5 nodes, in alternating millimetres
 // and centimetres per second. [] represents a still, unloaded bed.
@@ -49,15 +59,14 @@ function displacement(state, i, j) {
   if (!state || i <= 0 || j <= 0 || i >= size - 1 || j >= size - 1) return 0;
   return state.heights ? state.heights[j * size + i] : (state[((j - 1) * (size - 2) + i - 1) * 2] || 0) / 1000;
 }
-export function trampolineHeight(state, x, z) {
-  const u = gridX(x),
-    v = gridZ(z),
+export function trampolineHeight(state, x, z, geometry = state?.geometry || TRAMPOLINE) {
+  const [u, v] = gridPoint(geometry, x, z),
     i = Math.floor(u),
     j = Math.floor(v),
     a = u - i,
     b = v - j;
   return (
-    height +
+    geometry.height +
     (1 - b) * ((1 - a) * displacement(state, i, j) + a * displacement(state, i + 1, j)) +
     b * ((1 - a) * displacement(state, i, j + 1) + a * displacement(state, i + 1, j + 1))
   );
@@ -71,7 +80,7 @@ export function sampleTrampoline(history, tick) {
   while (i > 0 && history[i].tick > tick) i--;
   const a = history[i],
     b = history[i + 1];
-  if (!a.trampoline || !b?.trampoline || tick <= a.tick) return a.trampoline;
+  if (!a.trampoline || !b?.trampoline || a.stageScheme !== b.stageScheme || tick <= a.tick) return a.trampoline;
   if (!a.trampoline.length && !b.trampoline.length) return a.trampoline;
   const t = (tick - a.tick) / (b.tick - a.tick);
   const length = Math.max(a.trampoline.length, b.trampoline.length);
@@ -79,7 +88,8 @@ export function sampleTrampoline(history, tick) {
 }
 
 export class Trampoline {
-  constructor(packed = []) {
+  constructor(packed = [], geometry = TRAMPOLINE) {
+    this.geometry = geometry;
     this.heights = new Float64Array(size * size);
     this.velocities = new Float64Array(size * size);
     this.forces = new Float64Array(size * size);
@@ -93,8 +103,7 @@ export class Trampoline {
   // A footprint loads several nodes; at the edge the pinned rail takes a
   // progressively larger share. Force sums from every player before stepping.
   press(x, z, force) {
-    const u = gridX(x),
-      v = gridZ(z);
+    const [u, v] = gridPoint(this.geometry, x, z);
     for (let j = 1; j < size - 1; j++)
       for (let i = 1; i < size - 1; i++) {
         const weight = Math.max(0, 1 - Math.hypot(u - i, v - j) / 1.85);
@@ -159,13 +168,13 @@ function releaseSpeed(impact, spring, charge, result, streak) {
 export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTick) {
   delete next.trampoline;
   delete next.trampolineBeat;
-  if (!bed || !next.alive || next.bike || next.balloon || !inside(next.x, next.z)) return;
+  if (!bed || !next.alive || next.bike || next.balloon || radiusAt(bed.geometry, next.x, next.z) >= bed.geometry.half) return;
   const top = trampolineHeight(bed, next.x, next.z),
     feet = prev.y - oldEye;
   const prior = prev.trampoline,
     last = prev.trampolineBeat;
   const held = cmd.noInput ? !!(prior?.held ?? last?.held) : !!(cmd.buttons & 1);
-  const stepOn = prev.onGround && !inside(prev.x, prev.z) && feet >= top - 0.29 && feet <= top + 0.03;
+  const stepOn = prev.onGround && radiusAt(bed.geometry, prev.x, prev.z) >= bed.geometry.half && feet >= top - 0.29 && feet <= top + 0.03;
   const stood = prev.onGround && Math.abs(feet - top) < 0.015;
   if (!prior && !stepOn && !stood && (prev.vy > 0 || feet < top - 0.08 || next.y - eye > top + 0.012)) {
     // Beneath the bed a whole upright body fits. A rising head can lift the
@@ -200,7 +209,7 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   const ticks = origin == null ? 0 : (prior?.ticks || 0) + 1;
   const crouch = !!(cmd.buttons & 2);
   const charge = clamp((prior?.charge || 0) + (crouch ? dt * 2 : 0), 0, 1);
-  const spring = clamp(1 - Math.max(Math.abs(next.x - cx), Math.abs(next.z - cz)) / half, 0, 1);
+  const spring = clamp(1 - radiusAt(bed.geometry, next.x, next.z) / bed.geometry.half, 0, 1);
   const pump = !bouncing && !held && !cmd.noInput && !crouch && charge > 0.12;
   const clothSpeed = prior ? (top - prior.top) / dt : 0;
   const sharedLift = !bouncing && origin == null && clothSpeed > 1.65;

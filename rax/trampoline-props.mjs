@@ -1,6 +1,7 @@
 import { model, smallWidth, tint } from './paint.mjs';
 import {
   TRAMPOLINE,
+  TOWER_TRAMPOLINE,
   TRAMPOLINE_TIMING,
   TRAMPOLINE_STEPS,
   TRAMPOLINE_POSTS,
@@ -137,22 +138,66 @@ export function trampolineMat(state) {
   prior = key;
   return mesh;
 }
+// Each ring samples the shared cloth in world coordinates. The rim is pinned;
+// the narrow woven bands and centre stitch make the displacement legible.
+let towerMesh, towerKey;
+export function towerTrampolineMat(state = []) {
+  const {half:radius, height:rimY} = TOWER_TRAMPOLINE;
+  const packed = state.heights ? state.snapshot() : state;
+  const key = packed.filter((_,i) => !(i % 2)).join(',');
+  if (towerMesh && key === towerKey) return towerMesh;
+  const sectors = 48, rings = 9, nodes = [];
+  for (let ring = 0; ring <= rings; ring++) {
+    const band = [], r = ring * (radius-.12) / rings;
+    for (let i=0; i<sectors; i++) {
+      const a = 2*Math.PI*i/sectors, x = r*Math.sin(a), z = r*Math.cos(a);
+      band.push([x, trampolineHeight(state,x,z,TOWER_TRAMPOLINE), z]);
+    }
+    nodes.push(band);
+  }
+  towerMesh = model(({tri,quad}) => {
+    for (let i=0; i<sectors; i++) {
+      const j = (i+1)%sectors;
+      for (let n=1; n<=rings; n++) {
+        const a=nodes[n-1][i], b=nodes[n][i], c=nodes[n][j], d=nodes[n-1][j];
+        const shade = Math.max(.65, Math.min(1.3, 1 + .45*(b[1]-a[1])));
+        const color = tint(n === 1 ? 0x7dbdb3 : (n+i)%2 ? 0x344953 : 0x40575e, shade);
+        if (n === 1) tri(a,b,c,color);
+        else quad(a,b,c,d,color);
+      }
+      const lip = (k,y) => [Math.sin(2*Math.PI*k/sectors)*radius,y,Math.cos(2*Math.PI*k/sectors)*radius];
+      const a=lip(i,rimY), b=lip(j,rimY);
+      quad(nodes[rings][i],a,b,nodes[rings][j], i%4 ? 0xd58759 : 0xffbd77);
+      quad(a,lip(i,rimY-.18),lip(j,rimY-.18),b,0x8d5345);
+    }
+    for (const across of [false,true]) {
+      const stitch=(l,w) => {
+        const x=across?l:w, z=across?w:l;
+        return [x,trampolineHeight(state,x,z,TOWER_TRAMPOLINE)+.018,z];
+      };
+      for(let k=-4;k<4;k++) {
+        const a=k*.21+.018, b=(k+1)*.21-.018;
+        quad(stitch(a,-.036),stitch(a,.036),stitch(b,.036),stitch(b,-.036),thread);
+      }
+    }
+  });
+  towerKey=key;
+  return towerMesh;
+}
 export function drawTrampoline(draw, state) {
   draw(chassis, x, 0, z);
   draw(trampolineMat(state), x, 0, z, 0, 0, 1, 0, false);
 }
 
 // The bead uses fractional room time. Its bed follows the local player's cloth contact.
-export function bounceCue(p, input, matPhase) {
+export function bounceCue(p, input, matPhase, geometry = TRAMPOLINE) {
   const beat = p?.trampolineBeat;
   const near =
     p?.alive &&
     !p.bike &&
     !p.balloon &&
-    Math.abs(p.x - x) < half + 0.35 &&
-    Math.abs(p.z - z) < half + 0.35 &&
-    p.y >= height + 1.0 &&
-    p.y < height + 2.5;
+    (geometry.round ? Math.hypot(p.x-geometry.x, p.z-geometry.z) : Math.max(Math.abs(p.x-geometry.x),Math.abs(p.z-geometry.z))) < geometry.half + .35 &&
+    p.y >= geometry.height + 1 && p.y < geometry.height + 2.5;
   if (!p?.alive || p.bike || p.balloon || (!beat && !near)) {
     return null;
   }

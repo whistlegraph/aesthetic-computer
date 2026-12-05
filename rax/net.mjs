@@ -23,6 +23,7 @@ export function command(raw) {
     fire: raw.fire === true,
     ...(Number.isInteger(raw.punch) && raw.punch >= 1 && raw.punch <= 3 ? { punch: raw.punch } : {}),
     use: raw.use === true,
+    ...(raw.use === true && typeof raw.stageScheme === 'string' ? {stageScheme:raw.stageScheme.slice(0,32)} : {}),
     ...(raw.use === true && raw.repeatUse === true ? { repeatUse: true } : {}),
     ...((raw.use === true || raw.drop === true) && raw.sight && ['x', 'y', 'z'].every(k => Number.isFinite(raw.sight[k]) && Math.abs(raw.sight[k]) < 1e7)
       ? { sight: { x: raw.sight.x, y: raw.sight.y, z: raw.sight.z } } : {}),

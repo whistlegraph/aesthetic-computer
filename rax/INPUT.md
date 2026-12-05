@@ -116,6 +116,18 @@ Hold crouch in midair to draw up your knees. Point forward for a frontflip, back
 
 The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. The death camera follows the intact body for four seconds. The trampoline absorbs the fall.
 
+### Tower arrangements
+
+The eye-level screen southwest of the centre changes the game for the whole room. Aim at a row and press **RT** or **E**, or click or tap the row. The active row is marked.
+
+| Arrangement | On the roof |
+| --- | --- |
+| Sampler | The marble bowl, gun rack, radio, balloons, boards, chalk and small trampoline. |
+| Tower Trampoline | A 28 m circular cloth mat. Both loose and equipped guns clear when the mat takes over. Hold **A** or **Space** through contact to spring back up. |
+| Flying Heads | The raised platforms, weapon elevator and enemy waves. A team wipe returns the room to Sampler. |
+
+Choosing a different row stops the current arrangement and starts the selected one.
+
 ### Sidewalk chalk
 
 Jump onto the mint **CLEAN** pad beside the chalk to wipe chalk, blood and skid marks from the shared marble roof.

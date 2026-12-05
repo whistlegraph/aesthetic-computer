@@ -168,3 +168,57 @@ test('fall respawns above the current landing surface in practice and during a s
     assert(!m.seats[b].player.skyEntry && m.seats[b].player.sitting);
   }
 });
+
+test('the same local panel starts a full roof, clears carried gear and returns to either game', async () => {
+  const { schemeSwitchFor, SCHEME_ROWS } = await import('../stage-furniture.mjs');
+  const { ObjectStore } = await import('../object-store.mjs');
+  const { command } = await import('../net.mjs');
+  const store = new ObjectStore(), m = new Match();
+  m.half = STAGE_HALF;
+  m.stageChanged = () => {
+    store.stageScheme = m.stageScheme;
+    store.combatSlots = m.waves ? [0] : null;
+    m.setObjects(store.objects(STAGE));
+    m.setWalls(roofBoxes(STAGE_HALF, STAGE, m.stageScheme));
+  };
+  m.setStageScheme('practice');
+  const seat = m.join(), s = m.seats[seat], gun = [...m.items.values()].find(it => it.kind === 'shoot');
+  gun.holder = seat;
+  function pick(mode, row=mode) {
+    const panel = schemeSwitchFor(m.stageScheme);
+    const target = SCHEME_ROWS.find(r => r.mode === row);
+    const pitch = Math.atan2(target?.offset || 0, 1.5-panel.face)*180/Math.PI;
+    Object.assign(s.player,{x:panel.x,y:panel.y,z:panel.z+1.5,yaw:180,pitch});
+    m.useItem(s,command({seq:1,fwd:0,right:0,yaw:180,pitch,buttons:0,use:true,stageScheme:mode}));
+  }
+  pick('tower-trampoline','practice');
+  assert.equal(m.stageScheme,'practice','the aim must hit the selected row');
+  pick('unknown');
+  assert.equal(m.stageScheme,'practice');
+  pick('tower-trampoline');
+  assert.equal(m.snapshot().stageScheme,'tower-trampoline');
+  assert.equal(m.held(seat),null);
+  assert.equal(store.objects(STAGE).some(o=>o.item),false);
+  assert.equal(m.walls.some(w => w.fixture === 'trampolinePost' || w.fixture === 'rack'),false);
+  assert.equal(s.player.y,m.trampoline.geometry.height+CFG.eyeHeight);
+  m.setObjects([...rackFor(STAGE), {...rackFor('lobby')[0], carried:true}]);
+  assert.equal(m.snapshot().items.length,0);
+  const bed = m.trampoline;
+  pick('tower-trampoline');
+  assert.equal(m.trampoline,bed);
+  m.trampoline.press(2,1,-100);
+  m.trampoline.step([],1/HZ);
+  const restored = new Match();
+  restored.setStageScheme('practice');
+  restored.resume(JSON.parse(JSON.stringify(m.flight())));
+  assert.equal(restored.snapshot().stageScheme,'tower-trampoline');
+  assert.deepEqual(restored.snapshot().trampoline,m.snapshot().trampoline);
+  const join = restored.join();
+  assert(restored.seats[join].player.y >= CFG.eyeHeight+bed.geometry.height-.02);
+  pick('flying-heads');
+  assert.ok(m.waves && m.snapshot().items.some(it=>it.kind==='shoot'));
+  pick('practice');
+  assert.equal(m.wave,0);
+  assert.equal(m.openingWaveAt,null);
+  assert.ok(m.balloons && m.items.has(gun.id));
+});

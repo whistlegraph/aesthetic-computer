@@ -2,11 +2,11 @@ import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { BowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
-import { Trampoline, sampleTrampoline } from './trampoline.mjs';
+import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
-import { pickupAvailable, platformTopRay, SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
+import { pickupAvailable, platformTopRay, schemeScreenRow, schemeSwitchFor, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
 import { BASEMENT, DEPTH, cellarFixtures, canUseBoat, mooredBoats } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
@@ -764,8 +764,26 @@ function hungHere() {
 }
 let slabFor = null, slabKept = NO_BOXES, slabRoom = null;
 const practiceHere = () => stagePractice(room, snapshot?.stageScheme);
-const schemeSwitchInReach = () => practiceHere() && seat >= 0 && player?.alive && !player.bike &&
-  reachesSchemeSwitch(player, direction(yaw, pitch));
+let pendingScheme = null;
+function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
+  if (room !== STAGE || seat < 0 || !player?.alive || player.bike || !sheetOpen || dock || typing() || radial.open || wristControls()) return null;
+  const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage);
+  if (Math.hypot(player.x-screen.x,player.z-screen.z) > screen.reach + .6) return null;
+  const row = schemeScreenRow(screen,eye,ray);
+  if (!row) return null;
+  const turn = tapAngles(player,row.at,0,0), aim = direction(turn.yaw,turn.pitch);
+  if (!reachesSchemeSwitch(player,aim,stage)) return null;
+  const distance=Math.hypot(row.at.x-player.x,row.at.y-player.y,row.at.z-player.z);
+  if ([...fixedBoxes(),...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)].some(b =>
+    b.fixture !== 'schemeSwitch' && rayBox(player,aim,b,distance) < distance-.01)) return null;
+  return {...row,...turn};
+}
+function selectSchemeRow(row) {
+  if (!row) return false;
+  pendingScheme=row;
+  tapShot=tapWalk=null;
+  return true;
+}
 const platformSlab = () => (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
 const streetStop = (p) => {
@@ -776,7 +794,7 @@ function fixedBoxes(worldTick = snapshot?.tick) {
   if (scheme()?.ledges) return scheme().ledges;
   // 🧱 A platform's block (world.mjs slabOf), as the server has it: the room's one solid.
   if (platformSlab()) {
-    const roof = roofBoxes(half(), room, practiceHere(), snapshot?.wave, worldTick - (snapshot?.waveChangedAt ?? 0));
+    const roof = roofBoxes(half(), room, snapshot?.stageScheme, snapshot?.wave, worldTick - (snapshot?.waveChangedAt ?? 0));
     if (slabFor !== roof || slabRoom !== room) {
       slabFor = roof; slabRoom = room; slabKept = [...hungHere(), ...roof];
     }
@@ -3926,6 +3944,10 @@ canvas.addEventListener('pointerdown', (e) => {
     void sfx.wake();
     return;
   }
+  if (selectSchemeRow(schemeScreenChoice(view.aimOrigin(),view.aimRay(e.offsetX,e.offsetY)))) {
+    void sfx.wake();
+    return;
+  }
   if (canMarkBowl() && !chalkPointer) {
     chalkPointer = {id:e.pointerId,x:e.offsetX,y:e.offsetY};
     chalkTrail.clear();
@@ -4044,6 +4066,7 @@ canvas.addEventListener('pointercancel', (e) => {
 });
 canvas.addEventListener('lostpointercapture', e => { releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  pendingScheme = null;
   chalkTrail.clear();
   chalkPointer = null; chalkEdges.length = 0; chalkLocal = [];
   nadeGrip = null;
@@ -4399,7 +4422,7 @@ document.addEventListener('keydown', (e) => {
   // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
     if (wristControls()) { if (deckOut()) pressWrist(); }
-    else if (!dock && schemeSwitchInReach()) useQueued = true;
+    else if (selectSchemeRow(schemeScreenChoice())) e.preventDefault();
     else if (dock || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
     else if (focusObject && faceOf(focusObject.id)) pressLock();
@@ -4494,6 +4517,10 @@ document.addEventListener('mousedown', (e) => {
   if (locked() && e.button === 0 && panels.hot && !radial.open && !prompt.open) {
     e.preventDefault();
     panels.press();
+    return;
+  }
+  if (locked() && e.button === 0 && selectSchemeRow(schemeScreenChoice())) {
+    e.preventDefault();
     return;
   }
   if (seat >= 0 && locked() && e.button === 0 && (holding() || room === STAGE)) {
@@ -5530,7 +5557,7 @@ function applyPrediction() {
     fastKickHeld = false;
 
   }
-  predictedTrampoline = data.trampoline ? new Trampoline(data.trampoline) : null;
+  predictedTrampoline = data.trampoline ? new Trampoline(data.trampoline, trampolineGeometry(data.stageScheme)) : null;
   const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
@@ -6073,8 +6100,10 @@ function step(now, xr) {
     useQueued = mouseFiring = false;
     if (rt > TRIGGER_RESET) safetyHeld = true;
   }
-  const schemeAtHand = schemeSwitchInReach();
-  const canReach = practiceHere() && seat >= 0 && (!holding() || schemeAtHand) && player?.alive && !player.bike;
+  const schemeAtHand = pointerSource === 'mouse' && freeCursor && mouseAt
+    ? schemeScreenChoice(view.aimOrigin(),view.aimRay(mouseAt.x,mouseAt.y)) || schemeScreenChoice()
+    : schemeScreenChoice();
+  const canReach = !!schemeAtHand || (practiceHere() && seat >= 0 && !holding() && player?.alive && !player.bike);
   const canPunch = emptyHandsOnFoot() && !player.balloon && controller.id && sheetOpen && !down && !away &&
     !resting && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !xr;
   const leftBreak = trigger(ltPunchState, gamepad.lt || 0).fired;
@@ -6082,8 +6111,9 @@ function step(now, xr) {
   else if (leftBreak) punchQueued |= 1;
   if ((gunHeld || canReach || canPunch) && controller.id && !screenHasControls) {
     if (trigger(rtState, rt).fired && !safetyHeld && !typing() && !radial.open && !chalkMode) {
-      useQueued = true;
-      if (canPunch) punchQueued |= 2;
+      if (schemeAtHand) selectSchemeRow(schemeAtHand);
+      else useQueued = true;
+      if (canPunch && !schemeAtHand) punchQueued |= 2;
       if (canReach || canPunch) safetyHeld = true;
       else if (!safety) rtFiredAt = now;
     }
@@ -6532,7 +6562,7 @@ function step(now, xr) {
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
       buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety && !screenHasControls,
-      ...(canPunch && punchQueued && !dropQueued ? {punch:punchQueued} : {}),
+      ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
@@ -6552,6 +6582,16 @@ function step(now, xr) {
       bike: bikeQueued && !!vehicleAction(), // 🛵 (on foot: only beside a free bike, as the room judges it)
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
     };
+    if (pendingScheme && !c.drop) {
+      c.use = true;
+      c.stageScheme = pendingScheme.mode;
+      c.yaw = pendingScheme.yaw;
+      c.pitch = pendingScheme.pitch;
+      delete c.freeWalk;
+      delete c.repeatUse;
+      delete c.lock;
+    }
+    pendingScheme = null;
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
@@ -6576,8 +6616,8 @@ function step(now, xr) {
     punchQueued = 0;
     jumpQueued = useQueued = dropQueued = bikeQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
-    if ((c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
-    else if (c.use && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
+    if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
+    else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
     pending.push(c);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
@@ -6614,7 +6654,7 @@ function step(now, xr) {
         }
       }
     }
-    if (c.use && !emptyGun && player?.alive && gunHeld) {
+    if (c.use && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
       lastShotAt = performance.now();
       if (!heldRail()) rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
         heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight);
@@ -7078,7 +7118,7 @@ function step(now, xr) {
       : signingIn() ? { text: authState === 'slow' ? 'still signing in' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
       : asleep ? null
       : restartAt > now ? { text: 'room restarting', silent: true, whole: true, count: `${Math.ceil((restartAt - now) / 1000)}s`, color: 0xffdf78 }
-      : schemeAtHand ? { text: 'start flying heads', at: { x: SCHEME_SWITCH.x, y: SCHEME_SWITCH.y, z: SCHEME_SWITCH.z + SCHEME_SWITCH.face }, tag: 'flying heads', verb: 'start', color: 0xffadab, silent: true }
+      : schemeAtHand ? { text: schemeAtHand.label + (schemeAtHand.mode === snapshot?.stageScheme ? ' · active' : pointerSource === 'pad' ? ' · RT' : freeCursor ? ' · click' : ' · E'), at: schemeAtHand.at, tag: schemeAtHand.label, verb: 'select', color: 0xabffe0, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed && goalGun() ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }

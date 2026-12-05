@@ -1,6 +1,6 @@
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { landingDamage } from './landing.mjs';
-import { Trampoline } from './trampoline.mjs';
+import { Trampoline, TOWER_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { POOL } from './basement.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
@@ -27,7 +27,7 @@ import {
   cityBoxes,
  HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
 import { airAt } from './air.mjs';
-import { CLEAN_PAD, SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
+import { CLEAN_PAD, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
@@ -159,6 +159,7 @@ export class Match {
     // A room with fixed things in it (the tower's car) says where bodies land.
     if (this.spawnAt) Object.assign(p, this.spawnAt(seat));
     if (this.stageScheme === 'flying-heads') Object.assign(p, this.waveSpawn(seat));
+    if (this.stageScheme === 'tower-trampoline') this.liftOntoMat(p);
     return this.arena ? Object.assign(p, arenaSpawn(seat, life)) : p;
   }
   // 🔗 One more bop in the air: the k-th of a chain is worth k.
@@ -330,6 +331,7 @@ export class Match {
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
   }
   setObjects(list = []) {
+    if (this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
     this.tapeObjects = list;
     this.objects = list.filter((o) => !o.item);
     // One box around each target's parts: what a round, a poke or a throw meets.
@@ -451,11 +453,20 @@ export class Match {
     return { x: (seat % 4 - 1.5) * 1.15, y, z: -3 + Math.floor(seat / 4) * 1.15,
       yaw: 0, pitch: 0, onGround: true, vx: 0, vy: 0, vz: 0 };
   }
+  liftOntoMat(p) {
+    if (!p.alive || Math.hypot(p.x,p.z) > TOWER_TRAMPOLINE.half) return;
+    const top = trampolineHeight(this.trampoline,p.x,p.z,TOWER_TRAMPOLINE) + eyeHeightOf(p);
+    if (p.y < top) Object.assign(p,{y:top,vy:0,onGround:true});
+  }
   setStageScheme(mode) {
+    if (!stageModes.includes(mode) || this.stageScheme === mode) return;
     this.stageScheme = mode;
+    const towerMat = mode === 'tower-trampoline';
+    if (this.waves) this.clearWaveState();
+    this.trampoline = mode === 'flying-heads' ? null : new Trampoline([],trampolineGeometry(mode));
     this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
-    if (this.waves) this.bikes = this.bikes.filter(b => !isRideBoard(b));
+    if (mode !== 'practice') this.bikes = this.bikes.filter(b => !isRideBoard(b));
     this.waveChangedAt = this.tick;
     for (const s of this.seats.filter(Boolean)) {
       const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
@@ -465,13 +476,15 @@ export class Match {
       delete s.player.balloonVault;
       delete s.drawNade;
       delete s.grab;
-      if (this.waves && s.player.alive) {
+      if (towerMat && s.player.wings !== undefined) { delete s.player.wings; endWings(s.player); }
+      if ((this.waves || towerMat) && s.player.alive) {
         if (s.player.bike) { s.player.bike = false; delete s.player.monowheel; clearBikeTricks(s.player); }
-        Object.assign(s.player, this.waveSpawn(s.player.seat));
+        if (this.waves) Object.assign(s.player, this.waveSpawn(s.player.seat));
+        else this.liftOntoMat(s.player);
       }
     }
-    this.balloons = this.waves ? null : new BalloonDispenser();
-    this.trampoline = this.waves ? null : new Trampoline();
+    this.balloons = mode === 'practice' ? new BalloonDispenser() : null;
+    if (towerMat) this.setObjects(this.tapeObjects || []);
     this.nadeEffects = [];
     this.bullets = [];
     this.rockets = [];
@@ -481,22 +494,28 @@ export class Match {
       this.openingWaveAt = this.tick + 3 * HZ;
     }
     this.stageChanged?.();
+    if (mode === 'practice') this.parkBikes();
   }
   useItem(s, c) {
     const p = s.player,
       it = this.held(p.seat);
     if (!p.alive || (c.punch && it && !c.drop)) return;
-    if (this.stageScheme === 'practice' && c.use && !c.repeatUse && !c.drop && !p.bike) {
+    if (this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const f = direction(p.yaw, p.pitch);
-      if (reachesSchemeSwitch(p, f)) {
-        const limit = (SCHEME_SWITCH.z + SCHEME_SWITCH.face - p.z) / f.z;
+      const mode = c.stageScheme ?? (this.stageScheme === 'practice' ? 'flying-heads' : null);
+      if (mode && reachesSchemeSwitch(p, f, this.stageScheme)) {
+        const panel = schemeSwitchFor(this.stageScheme);
+        if (c.stageScheme && schemeScreenRow(panel,p,f)?.mode !== mode) return;
+        const limit = (panel.z + panel.face - p.z) / f.z;
         const boxes = [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)];
         if (!boxes.some(b => b.fixture !== 'schemeSwitch' && rayBox(p, f, b, limit) < limit)) {
-          this.setStageScheme('flying-heads');
+          this.setStageScheme(mode);
           return;
         }
       }
     }
+    // A selection that arrived after the player or panel moved is spent here.
+    if (c.stageScheme !== undefined) return;
     if (c.drop) {
       // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag")
       const bag = !it && this.worn(p.seat);
@@ -1606,11 +1625,15 @@ export class Match {
     return HZ * (HEAD.down + 2 * Math.min(2, Math.max(0, this.count - 1)));
   }
 
-  resetWaves() {
+  clearWaveState() {
     if (this.seats.some(Boolean)) this.clearOnNextRun = true;
     this.heads = []; this.headsOwed = 0; this.wave = 0;
     this.headQueue = []; this.bossOwed = null; this.headAt = 0; this.openingWaveAt = null;
+  }
+
+  resetWaves() {
     if (this.stageScheme === 'flying-heads') this.setStageScheme('practice');
+    else this.clearWaveState();
   }
 
   stepHeads() {
@@ -1814,6 +1837,7 @@ export class Match {
   }
 
   shoot(s) {
+    if (this.stageScheme === 'tower-trampoline') return;
     if (this.gunSafe) return this.safetyClick(s);
     const p = s.player,
       dir = direction(p.yaw, p.pitch);
@@ -1987,8 +2011,10 @@ export class Match {
         chalkStock.push({id:it.id, left:it.chalkLeft ?? 1, wait:Math.max(0,it.awayUntil-this.tick)});
       }
     }
-    if (!this.rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
+    const towerMat = this.stageScheme === 'tower-trampoline';
+    if (!towerMat && !this.rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
     return {
+      ...(towerMat ? {stageScheme:this.stageScheme,trampoline:this.trampoline.snapshot()} : {}),
       ...(chalk ? { chalk } : {}),
       ...(chalkStock.length ? {chalkStock} : {}),
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
@@ -1998,6 +2024,10 @@ export class Match {
     };
   }
   resume(kept) {
+    if (this.stageScheme && kept?.stageScheme === 'tower-trampoline') {
+      this.setStageScheme(kept.stageScheme);
+      if (Array.isArray(kept.trampoline)) this.trampoline = new Trampoline(kept.trampoline,TOWER_TRAMPOLINE);
+    }
     const real = (o, keys) => !!o && keys.every((k) => Number.isFinite(o[k]));
     // A legacy stick could change pigment. Keep its remaining length and loose
     // pose with the stick of that pigment, leaving the other six at full stock.
@@ -2034,6 +2064,7 @@ export class Match {
         for (let i=0;i<stroke.length;i++) if (!stroke[i].platform && Math.abs(stroke[i].y-bowlHeight(stroke[i].x,stroke[i].z,this.half))<.16) this.bowlPaint.chalk(stroke[i-1],stroke[i],stroke[i].color ?? seatColor(seat),seat,2,stroke[i].pressure,stroke[i-1]?.pressure);
       }
     }
+    if (this.stageScheme === 'tower-trampoline') return;
     for (const r of kept?.rockets || [])
       if (real(r, ['x', 'y', 'z', 'age']) && real(r.dir, ['x', 'y', 'z']))
         this.rockets.push({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, owner: -1, born: this.tick - r.age, id: ++this.eventId });

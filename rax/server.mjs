@@ -602,7 +602,7 @@ export function createRaxServer({
   const solidsFor = (key) => {
     const match = rooms.get(key)?.match;
     const roof = !worldPlace(key) && !schemeFor(key)
-      ? roofBoxes(halfOf(key), key, match?.stageScheme !== 'flying-heads', match?.wave || 0,
+      ? roofBoxes(halfOf(key), key, match?.stageScheme ?? 'practice', match?.wave || 0,
         match?.waveChangedAt != null ? match.tick - match.waveChangedAt : undefined) : [];
     return [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i:0, j:0 } : parseBlock(key)) : []), ...roof];
   };
@@ -615,7 +615,11 @@ export function createRaxServer({
       slots = (store.combatSlots || []).slice().sort((a,b) => Number(occupied.has(b)) - Number(occupied.has(a)) || a-b).slice(0, match.count);
       for (let i = 0; slots.length < match.count; i++) if (!slots.includes(i)) slots.push(i);
     }
+    store.stageScheme = match.stageScheme;
     store.combatSlots = slots;
+    if (match.stageScheme === 'tower-trampoline') {
+      for (const [id, carried] of store.carried) if (carried.room === STAGE && carried.object.item) match.goingHome.push(id);
+    }
     builders.broadcast(STAGE);
   }
   function flushChalk(room, except) {
@@ -1564,7 +1568,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           syncStageLoadout(opened.match);
           opened.match.setWalls(solidsFor(key));
         };
-        opened.match.setStageScheme('practice');
+        opened.match.setStageScheme(flights.get(key)?.stageScheme === 'tower-trampoline' ? 'tower-trampoline' : 'practice');
       }
       if (flights.has(key)) {
         rooms.get(key).match.setObjects(store.objects(key));
@@ -1690,6 +1694,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       arrived = true;
       passing = false;
       Object.assign(body, pass.position);
+      if (room.match.stageScheme === 'tower-trampoline') room.match.liftOntoMat(body);
       // 🛗 Come by the car: its door is shut for what is left of the ride (world.mjs `shut`).
       if (pass.ride) {
         member.ride = pass.ride;
@@ -1701,6 +1706,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const moved = pass.heldObject && pass.from ? store.carryIn(pass.heldObject, key, { x: body.x, z: body.z }, `~${pass.from}`) && { from: null }
         : pass.held && store.carry(pass.held, key, { x: body.x, z: body.z });
       if (pass.heldObject && moved) pass.held = pass.heldObject.id;
+      if (moved && room.match.stageScheme === 'tower-trampoline') room.match.goingHome.push(pass.held);
       if (moved) {
         if (moved.from) builders.broadcast(moved.from);
         builders.broadcast(key);
@@ -1780,11 +1786,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const body = room.match.seats[member.seat]?.player;
       if (body) {
         Object.assign(body, position);
+        if (room.match.stageScheme === 'tower-trampoline') room.match.liftOntoMat(body);
         // 🛗 Come by the car: its door is shut for the ride (world.mjs `shut`).
         if (ride) { member.ride = ride; body.shut = shutTicks(ride.seconds, HZ); }
         // The commands given while the word was on its way are owed a run.
         room.match.owe(member.seat, HZ / 2);
         if (heldId && store.carry(heldId, destination, { x: body.x, z: body.z })) {
+          if (room.match.stageScheme === 'tower-trampoline') room.match.goingHome.push(heldId);
           builders.broadcast(fromKey);
           builders.broadcast(destination);
           const it = room.match.items.get(heldId);
@@ -1942,6 +1950,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       diagnostics: diagnostics.enabled,
       ...(debugClock && { simulationRate }),
       room: roomId,
+      ...(key === STAGE ? {stageScheme:room.match.stageScheme} : {}),
       joinURL: publicURL ? (() => {
         const join = new URL(publicURL);
         join.search = new URLSearchParams({ room: roomId });
@@ -2243,7 +2252,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       if (data?.type === 'tower-station') {
-        if (key !== STAGE || room.match.stageScheme === 'flying-heads' || (member.seat < 0 && !droneAtPanel(TOWER_DIAL)) || !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
+        if (key !== STAGE || room.match.stageScheme !== 'practice' || (member.seat < 0 && !droneAtPanel(TOWER_DIAL)) || !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
         const now = Date.now();
         if (now - (member.tunedAt || 0) < 200) return;
         member.tunedAt = now;
