@@ -40,11 +40,13 @@ function boardVoice(sfx) {
   return { wheels, spots: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0 })), ground: true, stroke: 0, flip: 0, bail: 0, asked: false };
 }
 
-const set = (param, value, t, k = .04) => param.setTargetAtTime(value, t, k);
+// (Only a finite value is ever set: a board falling off the roof has no ground under it, and one NaN here threw in the frame and stopped rax drawing, 2026-12-05.)
+const set = (param, value, t, k = .04) => { if (Number.isFinite(value) && Number.isFinite(t)) param.setTargetAtTime(value, t, k); };
 
 // `p`: a body riding a skateboard (its `monowheel` state); `ground`: the board's floor height under it.
 export function skateRoll(sfx, key, p, ground) {
   if (!sfx.ready || !sfx.audio?.createPanner) return;
+  if (![p.x, p.z, p.yaw, ground].every(Number.isFinite)) return; // (off the edge, nothing under it: no wheel sounds)
   const a = sfx.audio, t = a.currentTime, ride = p.monowheel;
   let b = boards.get(key);
   if (!b) boards.set(key, b = boardVoice(sfx));
@@ -58,7 +60,7 @@ export function skateRoll(sfx, key, p, ground) {
     const turn = v * (1 + side * lean * .18), load = 1 + side * lean * .35;
     set(w.pan.positionX, s.x, t); set(w.pan.positionY, s.y, t); set(w.pan.positionZ, s.z, t);
     set(w.band.frequency, 160 + 75 * turn, t, .06);
-    w.src.playbackRate.setTargetAtTime(.75 + .04 * Math.min(turn, 15), t, .08);
+    set(w.src.playbackRate, .75 + .04 * Math.min(turn, 15), t, .08);
     set(w.gain.gain, contact * Math.min(1, turn / 5) ** .8 * .07 * Math.max(0, load), t, contact ? .05 : .012);
   }
   const at = b.spots[0];

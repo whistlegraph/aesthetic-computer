@@ -6961,7 +6961,7 @@ function step(now, xr) {
     const riders = snapshot?.players || [];
     for (let i = 0; i < riders.length; i++) {
       const q = i === seat && player ? player : riders[i];
-      if (q?.alive && q.monowheel?.type === 'skateboard') skateRoll(sfx, i, q, q.y - CFG.eyeHeight);
+      if (q?.alive && q.monowheel?.type === 'skateboard') { try { skateRoll(sfx, i, q, q.y - CFG.eyeHeight); } catch (error) { console.warn('🛹 skate sound', error); } } // (a sound never stops the frame)
     }
   }
   skateRollEnd(sfx);
