@@ -108,7 +108,7 @@ export class CanvasScene {
       data[p] = red; data[p + 1] = green; data[p + 2] = blue; data[p + 3] = 255;
     }
     const waves = worldWaves || lens;
-    const spatial = !!(waves?.radioSource || waves?.bang?.[3]);
+    const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.warble?.length);
     if (spatial) {
       if (this.worldNear?.length !== width * height) this.worldNear = new Float32Array(width * height);
       else this.worldNear.fill(0);
@@ -236,11 +236,24 @@ export class CanvasScene {
     const src = this.wavePicture;
     src.set(data);
     const near = this.worldNear, storm = Math.min(1, .8 * (waves.radio?.delay || 0) + (waves.radio?.uneven || 0));
+    const bass = waves.warbleBass?.[0] || 0, level = waves.warbleBass?.[1] || 0;
+    const time = waves.time ?? performance.now() / 1000;
+    // Tabulate the radial pulse once per source, outside the software pixel loop.
+    const rings = (waves.warble || []).map(([x,y,reach,push], index) => {
+      const pulse = new Float32Array(129);
+      for (let n = 0; n < pulse.length; n++) {
+        const k = n / 128;
+        const wave = .65 * Math.sin(k*19 - time*(8+6*bass) - index*1.9) + .35 * Math.sin(k*7 - time*3.1 + level*5);
+        pulse[n] = wave * push * (1-k)**2 * (reach < 0 ? 1 : smoothstep(0,.12,k)) *
+          (1+1.6*bass)*6*(waves.unit || 1/320)*width;
+      }
+      return {x,y,reach:Math.abs(reach),solid:reach<0,pulse,swirlX:Math.cos(time*7.3+index),swirlY:Math.sin(time*5.1+index)};
+    });
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const i = y * width + x;
       if (near[i] <= .00001) continue;
       const z = 1 / near[i];
-      if ((!radioSource || Math.abs(z - radioSource[2]) > radioSource[3]) && !bang?.[3]) continue;
+      if ((!radioSource || Math.abs(z - radioSource[2]) > radioSource[3]) && !bang?.[3] && !rings.length) continue;
       const qx = (2 * (x + .5) / width - 1) / sx - radioProject[0];
       const qy = (1 - 2 * (y + .5) / height) / sy - radioProject[1];
       const r = Math.hypot(qx,qy), k = lens && r ? unlens(r, lens) / r : 1;
@@ -266,6 +279,22 @@ export class CanvasScene {
           * (waves.unit || 1 / 320) * width / Math.max(.01, Math.hypot(lx, ly));
         offsetX += lx * push;
         offsetY -= ly * push;
+      }
+      for (const ring of rings) {
+        const dx = qx + radioProject[0] - ring.x/sx, dy = qy + radioProject[1] - ring.y/sy;
+        const rr = dx*dx + dy*dy;
+        if (rr >= ring.reach*ring.reach || rr < 1e-10) continue;
+        const r = Math.sqrt(rr), k = r/ring.reach, push = ring.pulse[Math.round(k*128)];
+        let ux = dx/r, uy = dy/r;
+        if (ring.solid && k < .25) {
+          const mix = smoothstep(0,.25,k);
+          ux = ux*mix + ring.swirlX*(1-mix);
+          uy = uy*mix + ring.swirlY*(1-mix);
+          const len = Math.max(.0001,Math.hypot(ux,uy));
+          ux /= len; uy /= len;
+        }
+        offsetX += ux*push;
+        offsetY -= uy*push;
       }
       const nextX = Math.round(x + offsetX), nextY = Math.round(y + offsetY);
       if ((nextX === x && nextY === y) || nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;

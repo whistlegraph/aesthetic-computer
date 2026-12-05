@@ -19,7 +19,7 @@ try {
       const host = backend === 'Canvas' ? new (await import('./scene-canvas.mjs')).CanvasScene(canvas, {maxTriangles: 256})
         : await (backend === 'WebGPU' ? (await import('./lens-host.mjs')).LensScene3D : (await import('./lens-host-gl.mjs')).LensScene3DGL).create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth})=>{
+      window.picture = ({bang, depth, warble})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -30,7 +30,7 @@ try {
           host.scene.uvs[i] = depth > 0 ? 1/depth : 0;
           host.scene.uvs[i+1] = -1;
         }
-        const lens = {sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang};
+        const lens = {sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
         host.present({clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
         return host.canvas.toDataURL();
       };
@@ -54,6 +54,23 @@ try {
         else assert.equal(shell+elsewhere,0,backend+' foreground/sky/distant surface at '+surfaceDepth);
       }
     }
+    // Independent ear levels move their own half of the view. Clearing the source
+    // on the following frame must also clear the previous uniform on the GPU.
+    const earFrame = async warble => PNG.sync.read(Buffer.from((await page.evaluate(w =>
+      window.picture({depth:6,warble:w}), warble)).split(',')[1],'base64'));
+    const silent = await earFrame([]);
+    for (const side of [-1,1]) {
+      const loud = await earFrame([[side*.8,0,.7,1]]);
+      let moved=0;
+      for (let y=0; y<96; y++) for (let x=0; x<128; x++) {
+        const p=4*(y*128+x);
+        if (Math.abs(loud.data[p]-silent.data[p])<15) continue;
+        assert.equal(Math.sign(x-63.5),side,backend+' opposite ear');
+        moved++;
+      }
+      assert(moved>40,backend+' headphone displacement');
+    }
+    assert.deepEqual((await earFrame([])).data,silent.data);
     console.log(backend+' warped only surfaces intersecting the 3D wave at centred and offset views.');
     await page.close();
   }

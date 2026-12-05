@@ -188,6 +188,7 @@ export class ObjectStore {
     if (room === STAGE && BARE_STAGE) {
       const [phones] = phonesFor(room);
       return [
+        ...wingsFor(room),
         { ...phones, x: -2.5, z: -2.3, shelf: 0 },
         { ...houseSmg({ id: 'house-smg-stage', x: -4, z: -2.3 }), shelf: 0 },
       ].filter(here).concat(loan);

@@ -255,7 +255,8 @@ uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec4 screenBounds, glassBounds;
 uniform vec2 radio;
 uniform vec4 radioSource, radioProject;
-uniform vec4 bang;
+uniform vec4 bang, warble[4];
+uniform vec2 warbleBass;
 uniform float pivot, reach, unit, chroma; // 🎥 the body's distance (0: the eye's own), the smear's most in pixels; 🌈 one of the screen's pixels, and the lens's colour split (lens-host.mjs)
 uniform vec3 slide; // 🎥 the eye's travel this frame: right, up, ahead
 uniform float reading;
@@ -487,6 +488,23 @@ void main() {
       }
     }
   }
+  for (int i = 0; i < 4; i++) {
+    vec4 w = warble[i];
+    if (w.w <= 0.) continue;
+    vec2 delta = (at - w.xy) / vec2(sx, sy);
+    float r = length(delta);
+    if (r >= abs(w.z) || r < .00001) continue;
+    float k = r / abs(w.z);
+    float fade = (1. - k) * (1. - k);
+    vec2 way = delta / r;
+    if (w.z < 0.) {
+      vec2 swirl = vec2(cos(time * 7.3 + float(i)), sin(time * 5.1 + float(i)));
+      way = normalize(mix(swirl, way, smoothstep(0., .25, k)) + vec2(.0001));
+    } else fade *= smoothstep(0., .12, k);
+    float wave = .65 * sin(k * 19. - time * (8. + 6. * warbleBass.x) - float(i) * 1.9)
+               + .35 * sin(k * 7. - time * 3.1 + warbleBass.y * 5.);
+    bend += way * vec2(1., -1.) * w.w * fade * wave * (1. + 1.6 * warbleBass.x) * 6. * unit;
+  }
   vec2 farBent = farAt + bend * farWidth;
   vec2 sharpBent = sharpAt + bend * farWidth / max(fovea, .0001);
   float light = lit(within, within ? sharpBent : farBent);
@@ -612,12 +630,13 @@ export class LensScene3DGL {
     this.scene = new OskiewarScene3D(options);
     this.shadows = !!options.shadows;
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+    this.warbleSources = new Float32Array(16);
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -873,6 +892,10 @@ export class LensScene3DGL {
     gl.useProgram(this.lensProgram.made);
     gl.uniform1f(u.sx, l.sx); gl.uniform1f(u.sy, l.sy); gl.uniform1f(u.wide, l.wide); gl.uniform1f(u.lens, l.lens);
     gl.uniform2fv(u.detailCenter, l.detailCenter || [0, 0]);
+    this.warbleSources.fill(0);
+    for (let i = 0; i < Math.min(4, l.warble?.length || 0); i++) this.warbleSources.set(l.warble[i], 4 * i);
+    gl.uniform4fv(u['warble[0]'], this.warbleSources);
+    gl.uniform2f(u.warbleBass, l.warbleBass?.[0] || 0, l.warbleBass?.[1] || 0);
     gl.uniform4fv(u.bang, l.bang || [0, 0, 0, 0]);
     gl.uniform4fv(u.radioSource, l.radioSource || [0, 0, 0, 0]);
     gl.uniform4fv(u.radioProject, l.radioProject || [0, 0, 0, 0]);

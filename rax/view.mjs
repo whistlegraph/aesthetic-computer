@@ -1,5 +1,5 @@
 import {FAN_SLOTS,damagedFlight} from './drone-parts.mjs';
-import { schemeHeadline, schemeLine, schemeSetupLine, drawSchemeLine } from './scheme-line.mjs';
+import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
@@ -3583,6 +3583,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     cube: cubeFaces = [],
     removeArmed = null,
     lockedOn = false,
+    lockSearching = false,
     lockEnemy = false, // 🎯 the lock holds an enemy (client.mjs)
     lockCursor = null,
     screenCursor = null,
@@ -5860,7 +5861,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
         if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt, false);
         // 🌊 …and the air about each cup is pushed by what plays in it (lens-host.mjs u.warble): this page's own ears side by side, anyone else's by the loudness the room passes on.
-        if (headed && p.phones && projector.card) {
+        if (headed && p.phones && !xr) {
           const own = (p.seat ?? i) === seat && earsEased, c = Math.cos(headYaw), sn = Math.sin(headYaw);
           for (const side of [1, -1]) {
             const push = own ? (side > 0 ? earsEased.left : earsEased.right) : (p.loud || 0) / 100;
@@ -8413,7 +8414,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 🫳 Near a thing to grab, the crosshair begins to go to it: as the aim comes within a fifth of the screen of it, the corners lean out from the middle toward the thing and take its colour, and with the aim on it they stand round it. The word over the crosshair says what; this says which.
       let reach = 0;
-      if (gunEquipped && !box && threat === null && goal?.verb && goal.at) {
+      if (!lockSearching && gunEquipped && !box && threat === null && goal?.verb && goal.at) {
         const s = projector.project(goal.at.x, goal.at.y - (goal.lift || 0), goal.at.z); // (the thing itself: its marker stands `lift` over it)
         if (s && s.depth > 0.3) {
           const gx = (s.x * W) / 2, gy = (s.y * H) / 2, off = Math.hypot(gx, gy), within = Math.min(W, H) * 0.22;
@@ -8588,6 +8589,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           projector.overlay(m, W, H);
         }
       } else if (!sheetAim) hudOverlay('reticle', m, W, H);
+    }
+    if (lockSearching && !bare && !xr && !prompt.open && !radial && !replaying && !deckIn && !hold) {
+      const {unit} = hud, x = reticleFoot?.x ?? 0, y = (reticleFoot?.y ?? -10*unit) - 7*unit;
+      hudOverlay('lock-search', model(({small}) => shadowed(small,'Searching...',x,y,unit,0xffc777)), W, H);
+      reticleFoot = {x,y:y-3*unit};
     }
     if (shareReticle) shareReticle(stamp ? packReticle(stamp, hud.unit) : '');
     // 🧭 What is locked on or aimed at says its keys under the crosshair's bracket, row under row (the name first, in the verb's colour), not in a corner (2026-12-03). With no crosshair drawn, a little under the middle of the picture.
@@ -8777,9 +8783,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
+    const schemeText = schemeType(pixelScale,host.canvas.width/layoutWidth);
     if (trainingMenu?.open && !xr) {
-      const u=hud.unit, m=trainingMenu;
-      const line=schemeSetupLine(m,self?.signedIn,W-2*hud.safeX,u,input==='touch');
+      const u=schemeText.unit, m=trainingMenu;
+      const line=schemeSetupLine(m,self?.signedIn,W-2*hud.safeX,u,input==='touch',schemeText.font);
       const dash=hudPack.taken.find(r=>r.id==='drone-gauges');
       const at=placeMarker(W,H,{x:Math.round((W-line.width)/2),y:Math.round((dash?.y ?? H*.88)-line.height-5*u),
         w:line.width,h:line.height},hudPack.taken,2*u);
@@ -8821,7 +8828,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (key!==headlineKey) { headlineKey=key; headlineAt=now; }
         line=schemeLine(run,headline,{
           age:now-headlineAt, elapsedTicks:trainingTick-run.startedAt, result:resultNotice,
-          reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, unit:hud.unit,
+          reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, ...schemeText,
         });
       }
       const center=W/2+(reticleTop?.x || 0);
@@ -9948,7 +9955,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const a = (me.yaw || 0) * Math.PI / 180, at = thump > .03 ? projector.project(me.x + Math.sin(a) * .22, me.y - .42, me.z + Math.cos(a) * .22, 0.05) : null;
       if (at && Math.abs(at.x) < 1.6 && at.y > -2.6 && at.y < 1.6) warbleSeen.push([at.x, Math.max(at.y, -1.9), Math.min(1.1, .5 / Math.max(at.depth, .1)), thump]); // (pushed, not put first: music comes before the heart when four are already shown)
     }
-    if (lensNow) { lensNow.warble = warbleSeen.slice(0, 4); lensNow.warbleBass = [Math.max(earsEased.bass, blareEased.bass), Math.max(earsEased.left, earsEased.right, blareEased.level), 0, 0]; }
+    if (warbleSeen.length && !reducedMotion?.matches) {
+      worldWaves.warble = warbleSeen.slice(0, 4);
+      worldWaves.warbleBass = [Math.max(earsEased.bass, blareEased.bass), Math.max(earsEased.left, earsEased.right, blareEased.level), 0, 0];
+      worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
+      if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
+    }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else if (host.present({ portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
     onSubmit?.();

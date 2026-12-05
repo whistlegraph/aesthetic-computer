@@ -1638,6 +1638,7 @@ function readCapsLock(event) {
   if (enabled && event.code === 'CapsLock' && !typing() && !keyPanel()) {
     capsHeldUntil = 0;
     const nearest = nearestSelectable();
+    if (!nearest && lockOn) selectTarget(null);
     if (nearest) { const was = !!lockOn; selectTarget(nearest.id, true, padRemembered, true); if (was) sfx.ringMove(0); else sfx.ringOpen(); }
   }
 }
@@ -2022,7 +2023,7 @@ function autoLockDistance(id) {
 }
 // 🎯 Which enemy the lock goes to (2026-12-03, @jeffrey: "always auto swap to enemy closest to player or last enemy killed … in an intelligent algorithm"):
 // metres away, plus a little for every degree the view would have to turn to face it, less a few for one near where the last locked enemy fell, so the lock
-// works through a pack instead of whipping across the roof. A drone is never auto-locked ("dont autolock switch to drone EVER").
+// works through a pack. Friendly drones remain manual targets.
 let lockFell = null; // { x, z, at }: where the enemy last locked on went down
 function lockScore(id, d) {
   if (d == null || !Number.isFinite(d) || !enemyTarget(id)) return d;
@@ -2039,18 +2040,31 @@ function sayTrick(p) {
   if (name && trickHeard.seq !== trickHeard.saidSeq) voice.say(TRICK_WORDS[name] || String(name).toLowerCase(), { key: 'trick', priority: 2 });
   trickHeard.saidSeq = trickHeard.seq; // (each trick once, two backflips in a row both said)
 }
+function combatLockPending() {
+  return seat >= 0 && (
+    (snapshot?.training?.seat === seat && snapshot.training.phase !== 'victory') ||
+    (snapshot?.stageScheme === 'flying-heads' && snapshot.heads?.length > 0)
+  );
+}
+function lockThreat(id) {
+  return enemyTarget(id) && !id.startsWith('balloon:');
+}
 function nearestSelectable() {
-  const combat = seat >= 0 && snapshot?.stageScheme === 'flying-heads';
-  const preferEnemies = combat || heldKind() === 'shoot' || (room === STAGE && inTowerOffice(player));
-  let best = null, enemy = null;
+  let best = null, enemy = null, threatPresent = false;
+  const pending = combatLockPending();
   for (const id of selectables()) {
-    if (id.startsWith('eye:')) continue; // Peer drones are selected deliberately with a hold.
+    const kind = aimTargets.get(id)?.kind;
+    // Balloons are range targets. A scheme waits for its drone through every handoff and rebuild.
+    const threat = lockThreat(id);
+    if (threat) threatPresent = true;
+    if (id.startsWith('eye:') || (!threat && (pending || isSchemeDrone(kind)))) continue;
     const d = autoLockDistance(id);
-    if (d === null || !Number.isFinite(d)) continue;
-    if (!best || d < best.d) best = { id, d };
-    if (preferEnemies && enemyTarget(id) && (!enemy || d < enemy.d)) enemy = { id, d };
+    if (!Number.isFinite(d)) continue;
+    if (threat) {
+      if (!enemy || d < enemy.d) enemy = { id, d };
+    } else if (!best || d < best.d) best = { id, d };
   }
-  return enemy || (combat && snapshot.heads?.length ? null : best);
+  return enemy || (threatPresent ? null : best);
 }
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
 function cycleLock(dir, keyboard = false) {
@@ -2076,7 +2090,9 @@ function cycleLock(dir, keyboard = false) {
   };
   const fromPad = !keyboard && seat >= 0;
   const automatic = autoLocking();
+  const combatCycle = automatic && (combatLockPending() || [...aimTargets.keys()].some(lockThreat));
   const list = selectables()
+    .filter(id => !combatCycle || lockThreat(id))
     .filter(id => automatic ? !id.startsWith('eye:') || current.id === id : !fromPad || padTargetDistance(id) !== null)
     .map((id) => ({ id, b: bearing(id) }))
     .filter((x) => x.b !== null)
@@ -6162,7 +6178,7 @@ function step(now, xr) {
             rbReturn = {yaw,pitch,seat,room,life:player?.life,expires:now+RB_DOUBLE_TAP_MS};
             capsHeldUntil = 0;
             const target = nearestSelectable();
-            if (target) selectTarget(target.id, true, true, true);
+            if (target || lockOn) selectTarget(target?.id || null, true, true, true);
           }
           if (!padLockMode) {
             if (lockOn) selectTarget(null);
@@ -7032,10 +7048,13 @@ function step(now, xr) {
     // ⇪ Caps lock on, the lock is always on the nearest thing (2026-12-02, @jeffrey: "when caps lock is on it should always lock to the closest object"). It moves on only when another is clearly nearer (by CAPS_SWITCH metres), so two at about the same distance do not trade it back and forth; a step with [ or ] holds where it was put for CAPS_HOLD_MS.
     if (autoLocking() && sheetOpen && // (with the mouse free too: caps is always lock on)
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
-        !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell) && performance.now() > capsHeldUntil) {
+        !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell || combatLockPending())) {
       const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
-      if (!nearest && lockOn && (current == null || (snapshot.stageScheme === 'flying-heads' && snapshot.heads?.length && !enemyTarget(lockOn.id)))) selectTarget(null);
-      if (nearest && nearest.id !== lockOn?.id && (current == null || (enemyTarget(nearest.id) && !enemyTarget(lockOn.id) && (heldKind() === 'shoot' || snapshot.stageScheme === 'flying-heads')) || nearest.d < current - CAPS_SWITCH)) {
+      const hostileWins = nearest && lockThreat(nearest.id) && !lockThreat(lockOn?.id);
+      const nowFriendly = lockOn && isSchemeDrone(aimTargets.get(lockOn.id)?.kind) && !enemyTarget(lockOn.id);
+      if (!nearest && lockOn) selectTarget(null);
+      if (nearest && nearest.id !== lockOn?.id && (hostileWins || nowFriendly || (performance.now() > capsHeldUntil &&
+          (current == null || nearest.d < current - CAPS_SWITCH)))) {
         const was = !!lockOn;
         selectTarget(nearest.id, true, padRemembered, true);
         if (was) sfx.ringMove(0); else sfx.ringOpen();
@@ -7113,12 +7132,12 @@ function step(now, xr) {
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
-    const wrist = !listening || !radioChannel ? null : seat >= 0 ? (player?.alive ? view.wristSpeaker() : null) : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
+    const inPhones = seat >= 0 && !!player?.alive && !!player.phones;
+    const wrist = !listening || !radioChannel ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
     const nearTower = listening && practiceHere() && !BARE_STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
     // 🎧 In headphones the wrist radio is in both ears, louder and wider (sfx.mjs phones), and how loud it is there throws the head about (phones.mjs): told to the room with the commands.
-    const inPhones = seat >= 0 && !!player?.alive && !!player.phones;
     sfx.phones(inPhones);
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
     phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);
@@ -7505,6 +7524,7 @@ function step(now, xr) {
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,
+    lockSearching: autoLocking() && !lockOn && !dock && seat >= 0 && player?.alive,
     lockedOn: !!lockOn, lockEnemy: !!lockOn && enemyTarget(lockOn.id),
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
