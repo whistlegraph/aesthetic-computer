@@ -198,7 +198,7 @@ test('the default plain roof maps the tower and street with its hangar sealed', 
   const out = execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`], { env, encoding: 'utf8' });
   const roles = JSON.parse(out);
-  const fixtures = ['flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'schemeSwitch', 'trampolineStep', 'trampolinePost'];
+  const fixtures = ['flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'gearTable', 'schemeSwitch', 'trampolineStep', 'trampolinePost'];
   for (const feature of fixtures) assert.ok(roles.includes(feature), feature);
   assert.equal(roles.filter(role => role === 'trampolineStep').length, 10);
   assert.equal(roles.filter(role => role === 'trampolinePost').length, 4);
@@ -228,7 +228,7 @@ test('the shared combat atlas drops practice fixtures and clears previous balloo
   const combat = stageMap(undefined, false);
   assert.deepEqual(Object.keys(combat.fixtures), ['schemeSwitch']);
   assert.equal(combat.scheme, 'flying-heads');
-  const fixtureRoles = new Set(['rack','radio','flagpole','dispenser','nadeTable']);
+  const fixtureRoles = new Set(['rack','radio','flagpole','dispenser','nadeTable','gearTable']);
   assert(!combat.shapes.some(s => fixtureRoles.has(s.role)));
   assert(combat.shapes.some(s => s.role === 'schemeSwitch'));
   assert.deepEqual(stageNow({stageScheme:'flying-heads'}).balloons, []);

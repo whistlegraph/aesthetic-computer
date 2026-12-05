@@ -14,6 +14,7 @@ const note = (step, root = 392) =>
 // a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
+import { PHONES } from './phones.mjs';
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
 
 // MenuBandAmbientAir puts Deep at 0.15 and Warm at 0.45 on its logarithmic cutoff dial.
@@ -889,8 +890,61 @@ export class Sfx {
     radio.meter?.disconnect();
     radio.scope?.splitter.disconnect();
     radio.scope?.meters.forEach(meter => meter.disconnect());
+    radio.ear?.disconnect();
+    radio.wide?.out.disconnect();
     radio.level.disconnect();
     radio.pan.disconnect();
+  }
+  // 🎧 Headphones on (phones.mjs): the wrist radio leaves the room. No panner folding it to one point by the watch: it goes straight into both ears, `PHONES.gain` louder, spread wide (widener) and with its bass up. Taken off, it goes back to the watch.
+  phones(on) {
+    on = !!on;
+    if (this.phonesOn === on) return;
+    this.phonesOn = on;
+    const radio = this.radios?.get('wrist');
+    if (radio) this.wire(radio);
+  }
+  wire(radio) {
+    const on = !!this.phonesOn, a = this.audio;
+    if (radio.wired === on) return;
+    if (radio.wired !== undefined) radio.level.disconnect(on ? radio.pan : radio.wide.in);
+    if (on) radio.level.connect((radio.wide ||= this.widener()).in);
+    else radio.level.connect(radio.pan);
+    radio.wired = on;
+    radio.level.gain.setTargetAtTime(.42 * radio.volume * (on ? PHONES.gain : 1), a.currentTime, .05);
+  }
+  // ↔️ Wider stereo: mid and side apart, the side pushed by `PHONES.wide`, and since most broadcasts are mono (no side at all) a copy of the mid a few milliseconds late and above the bass added to one ear and taken from the other. Mono still sums back to the mid.
+  widener() {
+    const a = this.audio, node = (gain, mono = true) => { const g = a.createGain(); g.gain.value = gain; if (mono) { g.channelCount = 1; g.channelCountMode = 'explicit'; } return g; };
+    const split = a.createChannelSplitter(2), merge = a.createChannelMerger(2);
+    const mid = node(.5), side = node(.5 * PHONES.wide), flip = node(-1), spread = node(1), back = node(-1), haas = node(.5);
+    split.connect(mid, 0); split.connect(mid, 1);
+    split.connect(side, 0); split.connect(flip, 1); flip.connect(side);
+    const high = a.createBiquadFilter(); high.type = 'highpass'; high.frequency.value = 220;
+    const late = a.createDelay(.05); late.delayTime.value = .013;
+    mid.connect(high).connect(late).connect(haas).connect(spread);
+    side.connect(spread);
+    mid.connect(merge, 0, 0); mid.connect(merge, 0, 1);
+    spread.connect(merge, 0, 0); spread.connect(back).connect(merge, 0, 1);
+    const bass = a.createBiquadFilter(); bass.type = 'lowshelf'; bass.frequency.value = 140; bass.gain.value = 5;
+    const input = node(1, false); input.channelCount = 2; input.channelCountMode = 'explicit';
+    input.connect(split);
+    merge.connect(bass).connect(this.pulseMusic);
+    return { in: input, out: bass };
+  }
+  // 🎚️ How loud the wrist radio is in the headphones now, 0 to 1 (its RMS after the wrist's volume): what warps the wearer's head (phones.mjs). Nothing on, or no headphones, 0.
+  phonesLevel() {
+    const radio = this.radios?.get('wrist');
+    if (!this.phonesOn || !radio?.playing || !radio.volume) return 0;
+    if (!radio.ear) {
+      radio.ear = this.audio.createAnalyser();
+      radio.ear.fftSize = 1024;
+      radio.earSamples = new Float32Array(radio.ear.fftSize);
+      radio.level.connect(radio.ear);
+    }
+    radio.ear.getFloatTimeDomainData(radio.earSamples);
+    let energy = 0;
+    for (const v of radio.earSamples) energy += v * v;
+    return Math.min(1, 2.2 * Math.sqrt(energy / radio.earSamples.length));
   }
   roomRadio(speaker, at, channel, volume = 1) {
     const gain = (speaker === 'tower' ? .62 : .42) * volume;
@@ -901,7 +955,7 @@ export class Sfx {
     const existing = this.radios.get(speaker);
     if (existing) {
       if (existing.volume !== volume) {
-        existing.level.gain.setTargetAtTime(gain, this.audio.currentTime, .02);
+        existing.level.gain.setTargetAtTime(gain * (speaker === 'wrist' && this.phonesOn ? PHONES.gain : 1), this.audio.currentTime, .02);
         existing.volume = volume;
       }
       existing.pan.setPosition(at.x, at.y, at.z);
@@ -916,8 +970,10 @@ export class Sfx {
     // Duplicate mono broadcasts into L/R while retaining native stereo for the wrist scope.
     level.channelCount = 2; level.channelCountMode = 'explicit';
     level.gain.value = gain;
-    level.connect(pan).connect(this.pulseMusic);
+    pan.connect(this.pulseMusic);
     const radio = { channel, pan, level, volume, abort: new AbortController(), sources: new Set(), playing: false };
+    if (speaker === 'wrist') this.wire(radio); // 🎧 (to the watch, or with headphones on straight to the ears)
+    else level.connect(pan);
     if (speaker === 'tower') {
       radio.meter = a.createAnalyser();
       radio.meter.fftSize = 2048; // (a window twice what is drawn: room to find where it crosses zero)
@@ -1521,8 +1577,15 @@ export class Sfx {
     this.noise(0.06, { volume: 0.03, from: 300, to: 1800 });
   }
   // 📡 The wrist radar's beep, from the wrist (`at`): a soft sine blip and a breath of its upper octave; `close` 0 to 1 lifts it and sharpens it as the nearest enemy comes in (client.mjs tendRadar says how often).
-  radarBeep(at, close = 0) {
+  radarBeep(at, close = 0, deep = false) {
     const k = Math.max(0, Math.min(1, close));
+    // 🎧 In headphones the warning is deeper and nearer: a low thump in both ears, a growl a fifth over it, louder the nearer the head (phones.mjs).
+    if (deep) {
+      this.voice(62 + 38 * k, 0.16 + 0.06 * (1 - k), { type: 'sine', volume: 0.05 + 0.05 * k, slide: 0.7 });
+      this.voice(1.5 * (62 + 38 * k), 0.1, { type: 'triangle', volume: 0.018 + 0.02 * k, place: at });
+      if (k > 0.6) this.voice(4 * (62 + 38 * k), 0.05, { type: 'square', volume: 0.006, place: at });
+      return;
+    }
     this.voice(1180 + 520 * k, 0.05 + 0.03 * (1 - k), { type: 'sine', volume: 0.010 + 0.010 * k, place: at });
     if (k > 0.6) this.voice(2 * (1180 + 520 * k), 0.03, { type: 'square', volume: 0.0025, place: at });
   }

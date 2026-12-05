@@ -18,7 +18,7 @@
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
 import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, STAGE_FLAG, STAGE_RADIO, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
-import { NADE_TABLE, SCHEME_SWITCH } from './stage-furniture.mjs';
+import { NADE_TABLE, GEAR_TABLE, SCHEME_SWITCH } from './stage-furniture.mjs';
 import { BALLOON_NOZZLE } from './balloons.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { BASEMENT, DEPTH } from './basement.mjs';
@@ -125,6 +125,7 @@ export function stageMap(half = halfOf(STAGE), practice = true, wave = 0, elapse
   const fixtures = { schemeSwitch: SCHEME_SWITCH };
   if (practice) Object.assign(fixtures, {
     nadeTable: { x: NADE_TABLE.x, y: NADE_TABLE.height, z: NADE_TABLE.z },
+    gearTable: { x: GEAR_TABLE.x, y: GEAR_TABLE.height, z: GEAR_TABLE.z }, // 🎧
     flagpole: STAGE_FLAG,
     rack: { x: 0, y: STAGE_RACK.height, z: STAGE_RACK.z },
     dispenser: BALLOON_NOZZLE,

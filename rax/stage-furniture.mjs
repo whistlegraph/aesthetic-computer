@@ -140,6 +140,19 @@ export function buildNadeTable(box) {
   box(0, height - .06, 0, width, .12, depth, 0x66757b, 0x46535b, 0x819096);
 }
 
+// 🎧 The gear table: the nade table's twin on the rack's east side, three pairs of headphones on it (armory.mjs phonesFor), a speaker grille along its front.
+export const GEAR_TABLE = Object.freeze({ x: 5.5, z: -8, height: .84, width: 2.4, depth: .8, spacing: .72 });
+export const gearSlotX = index => (index - 1) * GEAR_TABLE.spacing;
+export function buildGearTable(box) {
+  const { width, height, depth } = GEAR_TABLE;
+  box(0, (height - .12)/2, 0, width - .14, height - .12, depth - .12, 0x2c2638, 0x201b2a, 0x463c58);
+  box(0, height - .06, 0, width, .12, depth, 0x3d3450, 0x2a2338, 0x5b4d75);
+  for (const x of [-.72, 0, .72]) {
+    box(x, .38, depth / 2 - .055, .34, .34, .02, 0x15131b);
+    box(x, .38, depth / 2 - .04, .12, .12, .02, 0xff3fa4);
+  }
+}
+
 export function buildRadioTable(box) {
   const y = STAGE_RADIO.faceY, tabletop = y - .35;
   for (const x of [-.81, .81]) for (const z of [-.30, .30])
@@ -201,6 +214,7 @@ export function stageFurnitureBoxes(practice = true) {
   boxes.push(...TRAMPOLINE_STEPS, ...TRAMPOLINE_POSTS);
   place('flagpole', buildFlagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
   place('nadeTable', buildNadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);
+  place('gearTable', buildGearTable, GEAR_TABLE.x, 0, GEAR_TABLE.z);
   place('rack', buildGunRack, 0, 0, STAGE_RACK.z);
   place('radio', buildRadioTable, STAGE_RADIO.x, 0, STAGE_RADIO.z, STAGE_RADIO.yaw);
   place('dispenser', buildDispenser, BALLOON_NOZZLE.x, BALLOON_NOZZLE.y - 1, BALLOON_NOZZLE.z);

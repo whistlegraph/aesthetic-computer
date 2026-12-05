@@ -35,6 +35,7 @@ export function command(raw) {
     duck: raw.duck === true,
     ...(raw.sit === true ? { sit: true } : {}),
     bike: raw.bike === true, // 🛵 get on or off the cabin bike (bike.mjs)
+    ...(Number.isInteger(raw.loud) && raw.loud >= 0 && raw.loud <= 100 ? { loud: raw.loud } : {}), // 🎧 how loud a wearer's radio is in their ears (phones.mjs)
     chalk:
       raw.chalk && ['x', 'y', 'z'].every((k) => Number.isFinite(raw.chalk[k]))
         ? { x: clamp(raw.chalk.x, -MAX_HALF, MAX_HALF), y: clamp(raw.chalk.y, 0, 30), z: clamp(raw.chalk.z, -MAX_HALF, MAX_HALF),

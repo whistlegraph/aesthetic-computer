@@ -148,10 +148,12 @@ export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, 
 }
 // Eight small warning lights around the watch face. Each carries the nearest
 // contact in its sector, measured in 3D, with front at twelve o'clock.
-export function wristThreats(wearer, heads, yaw=wearer?.yaw || 0) {
+// (`reach`: how far off a head is heard, 14 m; 🎧 further in headphones, phones.mjs PHONES.reach, each light's steps and `nearest` stretched with it, so the beeps quicken sooner.)
+export function wristThreats(wearer, heads, yaw=wearer?.yaw || 0, reach=14) {
   let lights=0, nearest=Infinity;
+  const step=reach/14;
   if (wearer) for (const [,x,y,z] of heads || []) {
-    const dx=x-wearer.x,dy=y-wearer.y,dz=z-wearer.z, distance=Math.hypot(dx,dy,dz);
+    const dx=x-wearer.x,dy=y-wearer.y,dz=z-wearer.z, distance=Math.hypot(dx,dy,dz)/step;
     if (!(distance<14)) continue;
     nearest=Math.min(nearest,distance);
     const turn=yaw*Math.PI/180-Math.atan2(dx,dz);

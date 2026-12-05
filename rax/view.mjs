@@ -8,7 +8,7 @@ import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
-import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, tableNade } from './stage-furniture.mjs';
+import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, buildGearTable, GEAR_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
@@ -39,6 +39,7 @@ import { skyDome } from './sky-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
 import { WINGS, wingModel, packModel, iridBin, IRID_BINS, flutterLevel } from './wings.mjs';
+import { PHONES, headWarp, phonesModel, cordPoints, JACK } from './phones.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
 // solids that share volume are named once in the console, and the ones that
 // would flicker are drawn magenta.
@@ -2006,6 +2007,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const elevatorDoor = model(({box}) => box(0,0,0,.84,.06,1.36,0x798599,0x485363,0x556676));
   const nadeTable = model(({box}) => buildNadeTable(box));
+  const gearTable = model(({box}) => buildGearTable(box)); // 🎧
+  const cordBit = model(({ box }) => box(0, 0, 0.05, 0.016, 0.016, 0.1, 0x17181e, 0x0d0e12, 0x2a2c34)); // 🎧 a tenth of a metre of headphone cord, along +z
   const nadeFlash = model(({box}) => {
     box(0, 0, 0, .25, .25, .25, 0xfff6bd);
     for (const [w,h,d] of [[1,.065,.065],[.065,1,.065],[.065,.065,1]]) box(0,0,0,w,h,d,0xffd876);
@@ -4191,7 +4194,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wristShown = front ? { live: front } : wristTape;
     // 🧩 The menu's piece, with what only the view has for it: the room's kills and deaths (most kills first, this page's own line in white) and the time.
     wristMenuTab = wristTab;
-    wristAlerts = wristVisible && wristTab==='radio' && !replaying && me?.alive ? wristThreats(me,heads,me.yaw) : null;
+    wristAlerts = wristVisible && wristTab==='radio' && !replaying && me?.alive ? wristThreats(me,heads,me.yaw,me.phones ? PHONES.reach : undefined) : null; // (🎧 in headphones the watch hears heads from further off)
     const description = wristAlerts?.lights ? 'Wrist watch. Enemy nearby.' : null;
     if (description!==watchDescription) {
       watchDescription=description;
@@ -4953,6 +4956,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(cleanPad, CLEAN_PAD.x, 0, CLEAN_PAD.z);
       draw(cleanLabel, CLEAN_PAD.x, CLEAN_PAD.height + .008, CLEAN_PAD.z, 0, -Math.PI / 2);
       draw(nadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);
+      draw(gearTable, GEAR_TABLE.x, 0, GEAR_TABLE.z);
       draw(gunRack, 0, 0, STAGE_RACK.z);
     } else if (skySlices.length) {
       skySlices.length = 0;
@@ -4968,6 +4972,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🦋 A wing bag lying loose lies open, face up, breathing; worn, it is drawn on the back (wornWings).
         if (object.item === 'wings') {
           if (!(it.wearer >= 0) && it.y > -10) drawWings(it.x, it.y + 0.14 + 0.02 * Math.sin(now / 500), it.z, 0.6, Math.PI / 2, 0.3 + 0.12 * Math.sin(now / 700), 0, WINGS.hp - (it.hp ?? WINGS.hp));
+          continue;
+        }
+        // 🎧 Headphones lying loose sit on their cups, breathing; worn, they are drawn on the head (below, with it).
+        if (object.item === 'phones') {
+          if (!(it.wearer >= 0) && it.y > -10) draw(phonesModel(model, object.tint), it.x, it.y - 1.46 + 0.012 * Math.sin(now / 600 + (object.tint || 0)), it.z, (now / 1000) * (it.spin || 0), 0, 1, 0, false);
           continue;
         }
         // In hand: follow the holder's aim; loose: tumble with its spin.
@@ -5722,11 +5731,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         const headLean = writing ? rig.lean : rig.lean * .55, headTilt = writing ? rig.tilt : rig.tilt * .6;
-        if (headed) draw(f.head, p.x, base, p.z, trunkYaw, headLean, 1, headTilt, false);
+        // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
+        const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
+        const hx = p.x + (warp?.x || 0), hb = base + (warp?.y || 0), hz = p.z + (warp?.z || 0);
+        if (headed) draw(f.head, hx, hb, hz, trunkYaw, headLean, 1, headTilt, false);
         castActor(boxesOf(f.head), p.x, base, p.z, trunkYaw, headLean, 1, headTilt);
         castActor(boxesOf(f.torso), p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
         if (p.wings !== undefined && !p.bike) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
-        if (headed) draw(eyeFor(p, i, now, face), p.x, base, p.z, trunkYaw, headLean, 1, headTilt);
+        if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, trunkYaw, headLean, 1, headTilt);
+        if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, trunkYaw, headLean, 1, headTilt, false);
         // Name tags are screen text drawn after the world (see below), so
         // they stay crisp and never fight the scene for depth.
         if (!whole) { /* no tag over your own eye */ }
@@ -5880,6 +5893,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             bone(wristBand, worn.on, elbow);
+            // 🎧 The cord from the left cup's jack down into the watch, sagging. (Through its own eye, not the bit by the eye.)
+            if (p.phones) {
+              const lift = JACK[1], lean = [ahead.x * Math.sin(headLean) + right.x * Math.sin(headTilt), ahead.z * Math.sin(headLean) + right.z * Math.sin(headTilt)];
+              const jack = [hx - right.x * JACK[0] + ahead.x * JACK[2] + lean[0] * lift, hb + lift * Math.cos(headLean) * Math.cos(headTilt), hz - right.z * JACK[0] + ahead.z * JACK[2] + lean[1] * lift];
+              const cord = cordPoints(jack, worn.on, 8, 0.05 * Math.sin(now / 420 + i));
+              for (let k = 0; k < cord.length - 1; k++) {
+                const a = cord[k], b2 = cord[k + 1], len = Math.hypot(b2[0] - a[0], b2[1] - a[1], b2[2] - a[2]);
+                if (!whole && Math.hypot(a[0] - eye.x, a[1] - eye.y, a[2] - eye.z) < 0.32) continue;
+                if (len > 0.005) draw(cordBit, a[0], a[1], a[2], Math.atan2(b2[0] - a[0], b2[2] - a[2]), -Math.atan2(b2[1] - a[1], Math.hypot(b2[0] - a[0], b2[2] - a[2])), len / 0.1, 0, false);
+              }
+            }
             const mine = !far && i === seat && !replaying;
             drawWatch(pose, mine, !far && decks.includes(i), i, !mine && !far && !replaying && wristFrames?.get(i));
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)

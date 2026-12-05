@@ -65,6 +65,7 @@ import { Sfx, SpatialTones, wristStations, radioPreview } from './sfx.mjs';
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
+import { PHONES, easeLoud } from './phones.mjs';
 import { ReleaseFollower } from './release-follow.mjs';
 import { createPairDesk, ff1Player, secondPlayer, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
@@ -6677,6 +6678,8 @@ function step(now, xr) {
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
+    // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)
+    if (player?.phones) { const loud = Math.round(phonesLoud * 100); if (loud !== (player.loud ?? -1) && now - loudAt >= PHONES.every) { c.loud = loud; loudAt = now; } }
     if (crouching) c.buttons |= 2;
     if (sitQueued) { c.sit = true; c.buttons |= 2; sitQueued = false; }
     if (flat()) {
@@ -6966,7 +6969,11 @@ function step(now, xr) {
     const nearTower = listening && practiceHere() && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
+    // 🎧 In headphones the wrist radio is in both ears, louder and wider (sfx.mjs phones), and how loud it is there throws the head about (phones.mjs): told to the room with the commands.
+    const inPhones = seat >= 0 && !!player?.alive && !!player.phones;
+    sfx.phones(inPhones);
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
+    phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);
     tendCaptions();
     tendNowPlaying(listening ? radioChannel || (nearTower ? towerChannel : null) : null);
     if (at) {
@@ -7451,14 +7458,14 @@ function step(now, xr) {
   tendWristWarning(now);
 }
 // The watch's nearby-enemy warning sounds from the same wrist as its lights.
-let wristWarningAt = 0;
+let wristWarningAt = 0, phonesLoud = 0, loudAt = -Infinity; // (🎧 the radio's eased loudness in headphones, 0..1, and when it was last told to the room)
 function tendWristWarning(now) {
   const r = !replay && !document.hidden && sheetOpen ? view.wristWarning() : null;
   if (!r) return;
   const close = Math.max(0, Math.min(1, 1 - (r.near - 2) / 28));
   if (now - wristWarningAt < 1500 - 1300 * close ** 1.6) return;
   wristWarningAt = now;
-  sfx.radarBeep(r.at, close);
+  sfx.radarBeep(r.at, close, !!(seat >= 0 && player?.phones)); // 🎧 (deeper in headphones)
 }
 let hushTimer = 0;
 if (hosted) {

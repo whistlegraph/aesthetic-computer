@@ -1,5 +1,6 @@
 import { CHALK_COLORS } from './bowl-chalk.mjs';
-import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX } from './stage-furniture.mjs';
+import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX, GEAR_TABLE, gearSlotX } from './stage-furniture.mjs';
+import { PHONE_INKS } from './phones.mjs';
 // 🔫 The rack beside the ball dispenser (ball.mjs DISPENSER): house guns
 // anyone can pick up to try. They belong to the house, so nobody edits or
 // clears them; the store lists them with the lobby's own things
@@ -124,8 +125,21 @@ const WINGS = `; Wings
 (slab -.3 .25 -.015 -.2 .35 .015)`;
 let wingsGeometry;
 
+// 🎧 Headphones (phones.mjs): a band over two big cups. Worn on the head, not held; view.mjs draws them from phones.mjs, this is what the store lists and the lens scans.
+const PHONES = `; Headphones
+(ink 255 63 164)
+(slab -.22 .36 -.03 .22 .40 .03)
+(slab -.26 .14 -.03 -.22 .38 .03)
+(slab .22 .14 -.03 .26 .38 .03)
+(slab -.30 0 -.085 -.20 .19 .085)
+(slab .20 0 -.085 .30 .19 .085)
+(ink 127 246 255)
+(slab -.31 .07 -.03 -.30 .12 .03)
+(slab .30 .07 -.03 .31 .12 .03)`;
+let phonesGeometry;
+
 // Authored KidLisp sources for the house rack.
-export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN, railgun: RAILGUN, wings: WINGS };
+export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN, railgun: RAILGUN, wings: WINGS, phones: PHONES };
 let geometry = null, burst = null, pump = null;
 const shotgun = () => (pump ||= sourceGeometry({ name: 'Shotgun', source: fitItemSource(SHOTGUN) }));
 const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
@@ -272,5 +286,12 @@ export function wingsFor(room) {
   if (room !== STAGE) return [];
   return [{ id: 'house-wings-stage', x: 4, z: -4, owner: HOUSE, item: 'wings', effect: null, house: true, version: 1, code: null, first: 'butterfly wings',
     geometry: wingsGeometry ||= sourceGeometry({ name: 'Wings', source: WINGS }) }];
+}
+// 🎧 The roof's headphones: a pair of each colour on the gear table (stage-furniture.mjs GEAR_TABLE), at its front edge where a body walking up takes one.
+export function phonesFor(room) {
+  if (room !== STAGE) return [];
+  phonesGeometry ||= sourceGeometry({ name: 'Headphones', source: PHONES });
+  return PHONE_INKS.map((_, i) => ({ id: 'house-phones-' + (i + 1), owner: HOUSE, house: true, item: 'phones', tint: i + 1, effect: null, version: 1, code: null, first: 'headphones',
+    x: GEAR_TABLE.x + gearSlotX(i), z: GEAR_TABLE.z + GEAR_TABLE.depth / 2 - .14, shelf: GEAR_TABLE.height, geometry: phonesGeometry }));
 }
 export const isHouse = (id) => typeof id === 'string' && id.startsWith('house-');

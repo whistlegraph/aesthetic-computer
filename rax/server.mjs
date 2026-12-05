@@ -164,6 +164,7 @@ const assets = new Map([
     'bop',
     'footwork', 'trick-hud',
     'wings', // 🦋 the butterfly-wing backpack: its flight, hits and drawing
+    'phones', // 🎧 the headphones: the loudness that throws a head, its cord and its drawing
     'rax-mark', // 🟥🟩🟦 the rax mark, its X the axes (the invite's caption, view.mjs)
     'gait', // 🦶 a body's rig and its feet, each kept where it is put down (view.mjs)
     'schemes',

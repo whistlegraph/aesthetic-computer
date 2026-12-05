@@ -45,7 +45,7 @@ try {
   for (const [room, clientBoxes] of Object.entries(geometry))
     assert.deepEqual(app.rooms.get(room).match.walls.filter(b => b.fixture), clientBoxes);
   assert.deepEqual([...new Set(geometry[STAGE].map(b => b.fixture))].sort(),
-    ['dispenser', 'flagpole', 'nadeTable', 'rack', 'radio', 'schemeSwitch']);
+    ['dispenser', 'flagpole', 'gearTable', 'nadeTable', 'rack', 'radio', 'schemeSwitch']);
   assert.deepEqual(geometry.studio, []);
 
   const pose = { x: 0, y: STAGE_RACK.height - 0.10, z: STAGE_RACK.z - 3, yaw: 0, pitch: 0 };

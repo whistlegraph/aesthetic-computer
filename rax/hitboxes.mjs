@@ -9,10 +9,11 @@
 // near one bites, how near a thing is picked up, how big someone looking on
 // is to a round) live here, and match.mjs reads them from here, so the
 // picture and the room cannot come apart.
-import { CFG, SIDES, along, bodyBox, rayBox, surfaceHit, wallsOf, cityBoxes } from './world.mjs';
+import { CFG, HZ, SIDES, along, bodyBox, rayBox, surfaceHit, wallsOf, cityBoxes } from './world.mjs';
 import { objectBoxes } from './objects.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES } from './enemies.mjs';
+import { headWarp } from './phones.mjs';
 
 // 🤏 Run over a thing to take it up: the body's middle within `reach` of it on the ground, the thing lower than `under` and slower than `slow` (m/s).
 export const PICKUP = { reach: 1.1, under: 1.2, slow: 6 };
@@ -23,6 +24,15 @@ export const WATCHER = { half: 0.4, tall: 0.25 };
 export const SKULL_RADIUS = 0.21;
 export const biteY = p => p.y - (CFG.eyeHeight - 1.59);
 export const biteReach = h => (h.r || ENEMIES.head.r) + SKULL_RADIUS;
+// 🎧 A body with loud headphones on (phones.mjs) is two boxes to a round: its trunk up to the neck, and its head, thrown about by the loudness (headWarp) and narrowed from the body's width to the skull's as it gets louder. Anyone else, and anyone lying down, is one box (world.mjs bodyBox). `tick` is the room's (fractional on a screen).
+export const NECK = 0.25; // below the eye: where a round counts as a headshot (match.mjs)
+export function bodyBoxes(p, tick = 0) {
+  const box = bodyBox(p);
+  if (!p?.phones || !(p.loud > 0) || p.proneT > 0) return [box];
+  const w = headWarp(p.loud, tick, p.seat), neck = p.y - NECK, half = 0.4 - (0.4 - SKULL_RADIUS) * Math.min(1, p.loud / 100);
+  return [{ ...box, yMax: neck }, { xMin: p.x + w.x - half, xMax: p.x + w.x + half, yMin: neck + w.y, yMax: box.yMax + w.y, zMin: p.z + w.z - half, zMax: p.z + w.z + half }];
+}
+export const bodyRay = (from, dir, p, limit, tick = 0) => bodyBoxes(p, tick).reduce((near, b) => Math.min(near, rayBox(from, dir, b, limit)), Infinity);
 // Allow the warning to arrive, then a dodge to come back. Limit the network
 // allowance even when a snapshot or a heartbeat is held for several seconds.
 export const biteWindupMs = (rtt = 90, jitter = 0) =>
@@ -88,7 +98,7 @@ export function shotContact(origin, dir, { objects, time, half, open, slab, acto
     if (hit < distance) { distance = hit; actorId = actor.id; }
   }
   for (const object of objects) if (object.target) clip(targetBox(object));
-  players.forEach((player, i) => { if (player?.alive && i !== seat) clip(bodyBox(player)); });
+  players.forEach((player, i) => { if (player?.alive && i !== seat) for (const box of bodyBoxes(player, time * HZ)) clip(box); });
   if (!Number.isFinite(distance)) return null;
   const at = along(origin,dir,distance);
   return identify ? {...at,actorId} : at;
@@ -167,7 +177,7 @@ export function moving({ players = [], heads = [], items = [], eyes = [], fixed 
   const shapes = [], inside = (b) => !!from && from.x > b.xMin && from.x < b.xMax && from.y > b.yMin && from.y < b.yMax && from.z > b.zMin && from.z < b.zMax;
   players.forEach((p) => {
     if (!p || p.alive === false || inside(bodyBox(p))) return;
-    shapes.push(as('body', bodyBox(p)));
+    for (const box of bodyBoxes(p, time * HZ)) shapes.push(as('body', box));
     shapes.push({ kind: 'hull', xMin: p.x - CFG.playerRadius, xMax: p.x + CFG.playerRadius, yMin: p.y, yMax: p.y, zMin: p.z - CFG.playerRadius, zMax: p.z + CFG.playerRadius });
   });
   for (const [, x, y, z, yaw, kind, stage, age] of heads) {
