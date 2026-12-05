@@ -117,7 +117,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+    'world', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
     'objects',
     'object-language',
     'prompt',
@@ -1829,7 +1829,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     member.followBody = (destination, position) => relocate(destination, position);
     // 🏙️ Instagibbed: come back on the tower's roof, at its south edge, looking out over the city.
     member.toRoof = () => {
-      const landing = { x: 0, y: CFG.eyeHeight, z: -(PARAPET.at - 1.4), yaw: 180, pitch: 0,
+      // (🪨 On the bare roof, the middle, as every arrival there is: 2026-12-05, @jeffrey: "when you port in from the top it should be back in center so you dont get lost".)
+      const landing = { x: 0, y: CFG.eyeHeight, z: BARE_STAGE ? 0 : -(PARAPET.at - 1.4), yaw: 180, pitch: 0,
         vx: 0, vy: 0, vz: 0, onGround: true, alive: true };
       return relocate(ROOF, room.match.seats[member.seat]?.player.fell ? skyEntry(landing) : landing);
     };

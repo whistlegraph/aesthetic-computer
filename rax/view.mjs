@@ -3,7 +3,8 @@ import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
-import { BOWL_SIDES, bowlHeight, bowlRings } from './skate-bowl.mjs';
+import { BOWL_SIDES, BOWL_COURT, bowlHeight, bowlRings } from './skate-bowl.mjs';
+import { flagstones } from './flagstones.mjs';
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -885,28 +886,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const disc = !walled && PLAIN_ROOF && W === STAGE_HALF;
       const sides = bowl ? BOWL_SIDES : 48;
       const rim = (k,r=W) => [Math.sin(k*2*Math.PI/sides)*r,Math.cos(k*2*Math.PI/sides)*r];
-      // 🪨 The bare roof's floor: plain stone, laid in panels (2026-12-05, @jeffrey: "can we make the floor not marble … but more plain … maybe the disk needs some texture / panels like bump mapped surface … so it doesnt feel weird / warbly on edge with the regularity and perspective warping").
-      // Rings two metres deep, each cut into slabs about two metres along: every slab its own grey, a hair proud of the dark joint under it, lighter at its inner edge and darker at its outer (as a bevel catches the light), so the eye has a grain to hold to across the whole disc and out to its curved lip.
+      // 🪨 The bare roof's floor: flagstones, a Voronoi cell each, no two alike and no gap between (flagstones.mjs; 2026-12-05, @jeffrey: "can we make the floor not marble … more plain … panels … voronoi style … no gap … no regularity so its like a stone wall").
       if (disc && BARE_STAGE) {
-        const heightAt = (x, z) => bowl ? bowlHeight(x, z, W) : 0;
-        const at = (a, r, lift = 0) => { const x = Math.sin(a) * r, z = Math.cos(a) * r; return [x, heightAt(x, z) + lift, z]; };
-        const rings = [...new Set([0, ...Array.from({ length: Math.floor(W / 2) }, (_, i) => (i + 1) * 2), ...(bowl ? bowlRings(W) : []), W])].filter(r => r <= W).sort((a, b) => a - b);
-        const tone = (c, f) => { const ch = (sh) => Math.max(0, Math.min(255, Math.round(((c >> sh) & 255) * f))); return (ch(16) << 16) | (ch(8) << 8) | ch(0); };
-        const hash = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
-        const STONE = 0x8d8a84, JOINT = 0x55524d, GAP = .035, LIFT = .02;
-        for (let band = 1; band < rings.length; band++) {
-          const r0 = rings[band - 1], r1 = rings[band], mid = (r0 + r1) / 2;
-          const n = Math.max(6, Math.round(2 * Math.PI * mid / 2.1)), step = 2 * Math.PI / n;
-          for (let k = 0; k < n; k++) {
-            const a0 = k * step, a1 = a0 + step;
-            if (r0 === 0) tri(at(a0, 0), at(a0, r1), at(a1, r1), JOINT);
-            else quad(at(a0, r0), at(a0, r1), at(a1, r1), at(a1, r0), JOINT);
-            const f = .9 + .16 * hash(band, k), inner = tone(STONE, f * 1.05), outer = tone(STONE, f * .9);
-            const g0 = r0 + (r0 ? GAP : 0), g1 = r1 - GAP, ga = GAP / Math.max(mid, .5);
-            if (r0 === 0) tri(at(a0 + ga, .05, LIFT), at(a0 + ga, g1, LIFT), at(a1 - ga, g1, LIFT), [inner, outer, outer]);
-            else quad(at(a0 + ga, g0, LIFT), at(a0 + ga, g1, LIFT), at(a1 - ga, g1, LIFT), at(a1 - ga, g0, LIFT), [inner, outer, outer, inner]);
-          }
-        }
+        for (const [a, b, c, colors] of flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT })) tri(a, b, c, colors);
       }
       else if (disc) {
         const rings = bowl ? [...new Set([0,...bowlRings(W),W])].sort((a,b)=>a-b) : [0,W];

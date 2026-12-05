@@ -1,0 +1,118 @@
+// 🪨 The bare roof's floor as flagstones (2026-12-05, @jeffrey: "can we make it
+// more interesting like voronoi style … so it has no gap … and no regularity so
+// its like a stone wall"). Pure: triangles and their corner colours, for
+// view.mjs to build once.
+//
+// Seeds are scattered (a jittered grid, the same every time) over the disc
+// *unrolled*: the radius is measured along the floor and up the bowl's bank, so
+// stones on the steep lip are as big as on the court instead of squashed. Each
+// seed's Voronoi cell is a stone. A stone is a fan from its middle, lighter
+// there and darker at its rim, each its own grey: the joints read with no gap
+// between stones. Stones on the bank are cut finer so they follow its curve.
+
+const hash = (i, k, s) => {
+  const v = Math.sin(i * 127.1 + k * 311.7 + s * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+// Keep the part of a convex polygon on the near side of the line half-way from `a` to `b`.
+function clip(poly, ax, az, bx, bz) {
+  const nx = bx - ax, nz = bz - az, mid = ((ax + bx) * nx + (az + bz) * nz) / 2;
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const dp = p[0] * nx + p[1] * nz - mid, dq = q[0] * nx + q[1] * nz - mid;
+    if (dp <= 0) out.push(p);
+    if ((dp < 0) !== (dq < 0) && dp !== dq) {
+      const t = dp / (dp - dq);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  }
+  return out;
+}
+
+const shade = (c, f) => {
+  const ch = (sh) => Math.max(0, Math.min(255, Math.round(((c >> sh) & 255) * f)));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
+
+// `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
+export function flagstones(half, heightAt, { court = half, size = 1.3, stone = 0x8d8a84 } = {}) {
+  // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
+  const N = 400, rs = [], ss = [];
+  let s = 0, py = heightAt(0, 0);
+  for (let i = 0; i <= N; i++) {
+    const r = (i / N) * half, y = heightAt(r, 0);
+    if (i) s += Math.hypot(half / N, y - py);
+    rs.push(r); ss.push(s); py = y;
+  }
+  const most = s;
+  const rOf = (d) => {
+    if (d >= most) return half;
+    let lo = 0, hi = N;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ss[m] <= d) lo = m; else hi = m; }
+    const t = (d - ss[lo]) / Math.max(1e-9, ss[hi] - ss[lo]);
+    return rs[lo] + (rs[hi] - rs[lo]) * t;
+  };
+  const place = (u, v) => {
+    const d = Math.min(Math.hypot(u, v), most), a = Math.atan2(u, v), r = rOf(d);
+    const x = Math.sin(a) * r, z = Math.cos(a) * r;
+    return [x, heightAt(x, z), z];
+  };
+  // Seeds: a jittered grid over the unrolled disc, and a ring of them just past its edge so the edge stones end at the rim.
+  const seeds = [], cells = new Map(), n = Math.ceil(most / size) + 2;
+  for (let i = -n; i <= n; i++) for (let k = -n; k <= n; k++) {
+    const u = (i + .15 + .7 * hash(i, k, 1)) * size, v = (k + .15 + .7 * hash(i, k, 2)) * size;
+    if (Math.hypot(u, v) > most + size * 1.5) continue;
+    const seed = { u, v, i, k };
+    seeds.push(seed);
+    cells.set(`${i},${k}`, seed);
+  }
+  // The rim as a many-sided polygon, to clip the outer stones to.
+  const SIDES = 96, rim = Array.from({ length: SIDES }, (_, j) => {
+    const a = (j / SIDES) * 2 * Math.PI;
+    return [Math.sin(a) * most, Math.cos(a) * most];
+  });
+  const triangles = [];
+  for (const seed of seeds) {
+    const R = size * 2.2;
+    let poly = [[seed.u - R, seed.v - R], [seed.u - R, seed.v + R], [seed.u + R, seed.v + R], [seed.u + R, seed.v - R]];
+    for (let di = -2; di <= 2 && poly.length; di++) for (let dk = -2; dk <= 2 && poly.length; dk++) {
+      const o = cells.get(`${seed.i + di},${seed.k + dk}`);
+      if (o && o !== seed) poly = clip(poly, seed.u, seed.v, o.u, o.v);
+    }
+    if (Math.hypot(seed.u, seed.v) > most - size * 2.5)
+      for (let j = 0; j < SIDES && poly.length; j++) {
+        const p = rim[j], q = rim[(j + 1) % SIDES];
+        // (the inside of the rim's edge p→q: clip against the line through it, keeping the middle's side)
+        const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2;
+        poly = clip(poly, 0, 0, mx * 2, mz * 2);
+      }
+    if (poly.length < 3) continue;
+    let cu = 0, cv = 0;
+    for (const p of poly) { cu += p[0]; cv += p[1]; }
+    cu /= poly.length; cv /= poly.length;
+    // Corners in the order the floor turns (as view.mjs's rings were): by angle about the stone's middle.
+    poly.sort((p, q) => Math.atan2(p[0] - cu, p[1] - cv) - Math.atan2(q[0] - cu, q[1] - cv));
+    const f = .84 + .26 * hash(seed.i, seed.k, 3), warm = .97 + .06 * hash(seed.i, seed.k, 4);
+    const base = shade(stone, f), middle = shade(base, 1.07), edge = shade(base, .78);
+    const tinted = (c) => { const r = Math.min(255, Math.round(((c >> 16) & 255) * warm)); return (r << 16) | (c & 0xffff); };
+    const mid = tinted(middle), rimInk = tinted(edge), half_ = tinted(shade(base, .93));
+    const onBank = rOf(Math.hypot(cu, cv)) > court - size;
+    for (let j = 0; j < poly.length; j++) {
+      const p = poly[j], q = poly[(j + 1) % poly.length];
+      if (!onBank) {
+        triangles.push([place(cu, cv), place(p[0], p[1]), place(q[0], q[1]), [mid, rimInk, rimInk]]);
+        continue;
+      }
+      // On the bank, each fan triangle in four, so the stone bends with the bowl.
+      const c = [cu, cv], cp = [(cu + p[0]) / 2, (cv + p[1]) / 2], cq = [(cu + q[0]) / 2, (cv + q[1]) / 2], pq = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      const P = (a) => place(a[0], a[1]);
+      triangles.push([P(c), P(cp), P(cq), [mid, half_, half_]]);
+      triangles.push([P(cp), P(p), P(pq), [half_, rimInk, rimInk]]);
+      triangles.push([P(cp), P(pq), P(cq), [half_, rimInk, half_]]);
+      triangles.push([P(cq), P(pq), P(q), [half_, rimInk, rimInk]]);
+    }
+  }
+  return triangles;
+}
