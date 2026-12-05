@@ -946,6 +946,26 @@ export class Sfx {
     for (const v of radio.earSamples) energy += v * v;
     return Math.min(1, 2.2 * Math.sqrt(energy / radio.earSamples.length));
   }
+  // 🌊 The wrist radio blaring from the watch (no headphones): how loud and how much bass, 0 to 1, to warble the air about the wrist as headphones do about the head (view.mjs; 2026-12-05, @jeffrey: "can we warble the space of the wrist when the radio blares from there just like we do headphones?"). null when it is not playing there.
+  wristBlare() {
+    const radio = this.radios?.get('wrist');
+    if (this.phonesOn || !radio?.playing || !radio.volume) return null;
+    if (!radio.ear) {
+      radio.ear = this.audio.createAnalyser();
+      radio.ear.fftSize = 1024;
+      radio.earSamples = new Float32Array(radio.ear.fftSize);
+      radio.level.connect(radio.ear);
+    }
+    radio.ear.getFloatTimeDomainData(radio.earSamples);
+    let energy = 0;
+    for (const v of radio.earSamples) energy += v * v;
+    radio.earBins ||= new Uint8Array(radio.ear.frequencyBinCount);
+    radio.ear.getByteFrequencyData(radio.earBins);
+    const lowest = Math.max(1, Math.round(160 / (this.audio.sampleRate / radio.ear.fftSize)));
+    let low = 0;
+    for (let i = 0; i < lowest; i++) low += radio.earBins[i];
+    return { level: Math.min(1, 2.6 * Math.sqrt(energy / radio.earSamples.length)), bass: Math.min(1, low / lowest / 200) };
+  }
   // 🌊 Each ear's loudness and the bass, 0 to 1, out of the headphones themselves (after the widener): what warbles the air at each side of the wearer's view (lens-host.mjs). null with no headphones on or nothing playing.
   phonesEars() {
     const radio = this.radios?.get('wrist');

@@ -4865,7 +4865,7 @@ addEventListener('mouseup', (e) => {
   mouseFiring = false;
 });
 addEventListener('blur', () => { wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
-let phonesEars = null;
+let phonesEars = null, wristBlare = null;
 let heardShotAt = -Infinity, heardRun = 0, heardShots = []; // 🔊 (own shots already heard here, waiting for the room's word of them)
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 let safetyAt = -Infinity, safetyHeld = false;
@@ -6987,7 +6987,9 @@ function step(now, xr) {
     const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
-    const wrist = listening && radioChannel && seat >= 0 && player?.alive ? view.wristSpeaker() : null;
+    // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
+    const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
+    const wrist = !listening || !radioChannel ? null : seat >= 0 ? (player?.alive ? view.wristSpeaker() : null) : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
     const nearTower = listening && practiceHere() && !BARE_STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
@@ -6997,6 +6999,7 @@ function step(now, xr) {
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
     phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);
     phonesEars = inPhones ? sfx.phonesEars() : null; // 🌊 (each ear and the bass: the air warbles by them, view.mjs)
+    wristBlare = !inPhones && seat >= 0 && player?.alive ? sfx.wristBlare() : null; // 🌊 (…and the watch, blaring)
     tendCaptions();
     tendNowPlaying(listening ? radioChannel || (nearTower ? towerChannel : null) : null);
     if (at) {
@@ -7192,7 +7195,7 @@ function step(now, xr) {
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   view.render({
     fullscreenInsets, matPhase,
-    reveal: deathView?.reveal || null, deathLeave: !!deathShow?.leave, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
+    reveal: deathView?.reveal || null, deathLeave: !!deathShow?.leave, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,

@@ -2531,7 +2531,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const consoleDisplay = displayOptions.has('console') ? displayOptions.get('console') !== '0' : (globalThis.raxConsole ?? ff1Player);
   const smoothWorld = backend !== 'canvas2d' && !consoleDisplay && displayOptions.get('smooth') !== '0';
   let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid)
-  const earsEased = { left: 0, right: 0, bass: 0 }, warbleSeen = []; // 🌊 (headphones' warble: lens-host.mjs)
+  const earsEased = { left: 0, right: 0, bass: 0 }, blareEased = { level: 0, bass: 0 }, warbleSeen = []; // 🌊 (headphones' warble: lens-host.mjs)
   // 📄 The prompt's paper lies over the world: what shows in its corner is drawn on the paper's own pixels, no finer, as the prompt is (2026-12-04, @jeffrey: "in the page flip corner view can we make sure the pixels match and aren't higher resolution in webgpu too"). Lifted, the world takes its finer picture again.
   let paperParked = true;
   function resizeGrid(cols, rows, cssWidth) {
@@ -3557,7 +3557,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     gauge = null, // 🚁 { mph, rpm, feet }: the drone's flight instruments
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
-    reveal = null, deathLeave = false, ears = null, // 🌊 (ears: this page's own headphones, each side's loudness and the bass: sfx.mjs phonesEars)
+    reveal = null, deathLeave = false, blare = null, ears = null, // 🌊 (ears: this page's own headphones, each side's loudness and the bass: sfx.mjs phonesEars)
     // 🪽 (death-show.mjs: how far round the fallen body the world is in yet; whether it may stand again)
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
     replayHeld = false, replayWhole = false, decks = [], wristFrames = null, shareWrist = null, wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
@@ -4460,6 +4460,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌊 This frame's warbling air (lens-host.mjs): eased ears, and the places it is pushed from, filled in as the heads are drawn.
     if (ears) for (const k of ['left', 'right', 'bass']) earsEased[k] += ((ears[k] || 0) - earsEased[k]) * (ears[k] > earsEased[k] ? .6 : .18);
     else earsEased.left = earsEased.right = earsEased.bass = 0;
+    for (const k of ['level', 'bass']) { const to = blare?.[k] || 0; blareEased[k] += (to - blareEased[k]) * (to > blareEased[k] ? .6 : .18); }
     warbleSeen.length = 0; // (raxResident = false in the console: all in the page again, for a side by side)
     host.resident?.begin();
     hungNow = hung.map((b, i) => {
@@ -9707,7 +9708,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🌊 In first person the cups are either side of the eye: the air at the left and right of the view is pushed by each ear.
     if ((me?.phones || ears?.debug) && !third && orbit <= 0 && !xr) for (const [x, push] of [[-1.02, earsEased.left], [1.02, earsEased.right]]) if (push > .03) warbleSeen.unshift([x, -.1, 1.15, push]);
-    if (lensNow) { lensNow.warble = warbleSeen.slice(0, 4); lensNow.warbleBass = [earsEased.bass, Math.max(earsEased.left, earsEased.right), 0, 0]; }
+    // 🌊 The radio blaring from the watch warbles the air about the wrist, as headphones do about the head.
+    if (blareEased.level > .03 && !xr) {
+      const w = wristDrawn || wristSeen, at = w && Number.isFinite(w.x) ? projector.project(w.x, w.y, w.z, 0.05) : null;
+      if (at && Math.abs(at.x) < 1.6 && Math.abs(at.y) < 1.6) warbleSeen.unshift([at.x, at.y, Math.min(1, .45 / Math.max(at.depth, .1)), blareEased.level]);
+    }
+    if (lensNow) { lensNow.warble = warbleSeen.slice(0, 4); lensNow.warbleBass = [Math.max(earsEased.bass, blareEased.bass), Math.max(earsEased.left, earsEased.right, blareEased.level), 0, 0]; }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else if (host.present({ portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
     onSubmit?.();
