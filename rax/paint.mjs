@@ -10,6 +10,16 @@ const glyphRows = {
   '↑': [0, 4, 14, 21, 4, 4, 4, 4, 0, 0],
   '↓': [0, 4, 4, 4, 4, 21, 14, 4, 0, 0],
 };
+// Last painted column of a left-aligned font_1 run, including interior advances.
+export function textInkWidth(label, keepCase = false) {
+  const letters = [...label];
+  for (let i = letters.length - 1; i >= 0; i--) {
+    const raw = letters[i], letter = keepCase ? raw : raw.toLowerCase();
+    const bits = (glyphRows[letter] || glyphRows[raw] || glyphRows['?']).reduce((a,b)=>a|b,0);
+    if (bits) return i * 6 + 32 - Math.clz32(bits);
+  }
+  return 0;
+}
 import { glyphs as chunky } from './chunky-font.mjs';
 import { crossings } from './solids.mjs';
 
@@ -170,7 +180,7 @@ export function model(build, decorateRects) {
   const rect = decorateRects ? decorateRects(flatRect) : flatRect;
   let solids = audit.on ? [] : null;
   const built = [];
-  const box = (x, y, z, w, h, d, color, side = color, top = PAPER) => {
+  const box = (x, y, z, w, h, d, color, side = color, top = PAPER, topSkin) => {
     solids?.push({ x, y, z, w, h, d, color });
     if (solids !== false) built.push({ x, y, z, w, h, d });
     // Broad ambient light keeps color on shadow faces; tops retain their material.
@@ -186,7 +196,7 @@ export function model(build, decorateRects) {
     quad([b, c, g], [a, c, g], [a, e, g], [b, e, g], tint(color, 0.94));
     quad([a, c, g], [a, c, f], [a, e, f], [a, e, g], side);
     quad([b, c, f], [b, c, g], [b, e, g], [b, e, f], side);
-    quad([a, e, f], [b, e, f], [b, e, g], [a, e, g], top);
+    quad([a, e, f], [b, e, f], [b, e, g], [a, e, g], top, topSkin);
     quad([a, c, g], [b, c, g], [b, c, f], [a, c, f], side);
   };
   // AC's font_1, lowercase as written: 6 columns, 10 rows, bit 0 leftmost.

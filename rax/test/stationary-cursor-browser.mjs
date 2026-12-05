@@ -41,6 +41,9 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => raxDebug().freeCursor && !raxDebug().locked);
   await stationaryPointer(140, 160);
+  const sight = await page.evaluate(() => raxDebug().sight);
+  await page.locator('#game').click({position:sight});
+  assert.equal(await page.evaluate(() => raxDebug().freeCursor), true);
   assert.deepEqual(errors, []);
   console.log('SVG cursor survives stationary WASD before mouse capture and after Escape.');
 } finally {

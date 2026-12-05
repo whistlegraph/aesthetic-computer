@@ -24,7 +24,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32 }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -126,6 +126,16 @@ ${cloudShader(true)}
     let tex = textureSampleLevel(pictures, pixel, t * s, clamp(at, 0, ${TEXTURE_LAYERS - 1}), 0.);
     if (tex.a < .5) { discard; }
     c = c * tex.rgb;
+    if (at == i32(layer.roof) && layer.sky.a > 0.) {
+      let ray = normalize(vec3f((in.at - vec2f(layer.shiftX, layer.shiftY)) / layer.scale, 1.));
+      let reflected = reflect(ray, layer.up);
+      let height = clamp(dot(reflected, layer.up), 0., 1.);
+      let skyColor = mix(layer.sky.rgb, layer.zenith.rgb, smoothstep(.02, .85, height));
+      let fresnel = .11 + .48 * pow(1. - height, 4.);
+      let glint = pow(max(dot(reflected, layer.lamp), 0.), 110.);
+      let lampColor = mix(vec3f(.65,.76,1.), vec3f(1.,.89,.67), step(.75,layer.sky.a));
+      c = mix(c, skyColor, fresnel) + lampColor * (.34 * layer.sky.a * glint);
+    }
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
     if (at == i32(layer.metal) && c.r < 1.5 && out.screen.r < .5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
   }
@@ -666,7 +676,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   allocateLayers() {
     const { device, worldPipe, markPipe, solidPipe } = this;
     // Two pictures of the world: the whole of it, and its middle larger.
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     for (const layer of this.layers) {
       const pictured = [{ binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
@@ -759,10 +769,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0])]));
-    const m = lens && metal?.layer >= 0 ? metal : null;
+    const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), 0]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), 0]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.

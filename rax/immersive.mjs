@@ -132,8 +132,9 @@ const fragment = `#version 300 es
 precision mediump float;
 in vec3 color;
 uniform float opacity;
+uniform vec4 mist;
 out vec4 pixel;
-void main() { pixel = vec4(color * opacity, opacity); }`;
+void main() { pixel = vec4(mix(color, mist.rgb, mist.a) * opacity, opacity); }`;
 
 export function stereoRenderer(gl) {
   const program = gl.createProgram();
@@ -150,7 +151,7 @@ export function stereoRenderer(gl) {
     gl.deleteProgram(program);
     throw new Error(error);
   }
-  const uniforms = Object.fromEntries(['head', 'eye', 'projection', 'tangent', 'opacity', 'world'].map(k => [k, gl.getUniformLocation(program, k)]));
+  const uniforms = Object.fromEntries(['head', 'eye', 'projection', 'tangent', 'opacity', 'world', 'mist'].map(k => [k, gl.getUniformLocation(program, k)]));
   const buffer = gl.createBuffer();
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -161,9 +162,10 @@ export function stereoRenderer(gl) {
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
   let capacity = 0;
-  return (scene, sky, pose, layer, projector, mixed, world = 1) => {
+  return (scene, sky, pose, layer, projector, mixed, world = 1, cloudDepth = 0) => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
     gl.uniform1f(uniforms.world, world);
+    gl.uniform4f(uniforms.mist, sky[0], sky[1], sky[2], mixed ? 0 : cloudDepth);
     if (mixed) gl.clearColor(0, 0, 0, 0);
     else gl.clearColor(...sky);
     gl.uniform1f(uniforms.opacity, mixed ? 0.66 : 1);

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+# Keep Chromium's version in its standard UA and advertise the kiosk model.
+# The token is shared by all FF1s and contains no device or account identifier.
+version=$(/usr/bin/chromium --version)
+major=$(printf '%s\n' "$version" | sed -nE 's/^Chromium ([0-9]+)\..*/\1/p')
+arch=$(uname -m)
+ua="Mozilla/5.0 (X11; Linux $arch) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major:-0}.0.0.0 Safari/537.36 RaxFF1/1"
+exec /usr/bin/chromium --ozone-platform=wayland --no-first-run --no-default-browser-check \
+  --user-data-dir="$HOME/.local/share/rax-game" --user-agent="$ua" --kiosk --app=https://rax.ac/

@@ -44,10 +44,12 @@ export function createPairDesk() {
 
 // The FF1 embeds the primary world. Its second view opens another world socket
 // in the same room, with its own player identity and one physical pad per view.
-// FF OS 3.2 loads the artwork directly. Its boot playlist identifies the TV
-// using the console view flag. Older firmware embeds Rax in the local player.
-export const ff1Player = new URLSearchParams(globalThis.location?.search).get('console') === 'ff1'
-  || Array.from(globalThis.location?.ancestorOrigins || []).includes('http://127.0.0.1:8080');
+// Standalone FF1 Chromium identifies its kiosk in the UA on every navigation,
+// including sign-in returns and split-screen frames. Older artwork runs embedded.
+const consoleFlag = new URLSearchParams(globalThis.location?.search).get('console');
+export const ff1Player = consoleFlag !== '0' && (consoleFlag === 'ff1'
+  || /\bRaxFF1\/\d+\b/.test(globalThis.navigator?.userAgent || '')
+  || Array.from(globalThis.location?.ancestorOrigins || []).includes('http://127.0.0.1:8080'));
 const secondFrame = ff1Player ? window.frameElement?.closest('iframe[data-rax-second-pad]') : null;
 export const localSeat = Number(secondFrame?.dataset.raxSeat || (secondFrame ? 1 : 0));
 export const secondPlayer = localSeat !== 0;

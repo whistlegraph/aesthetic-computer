@@ -16,6 +16,8 @@ try {
   await app.store.commit({ room, objectId: id, owner: 'fixture', baseVersion: -1, x: 0, z: -6 },
     { name: 'coded cube', boxes: [{ x: 0, y: 1, z: 0, w: 1, h: 2, d: 1, color: 0x2299ff }] });
   await app.store.setCode(room, id, app.store.get(room, id).version, 'testcube');
+  await app.store.commit({room, objectId:'other-cube', owner:'fixture', baseVersion:-1, x:2.5, z:-5},
+    {name:'second cube', boxes:[{x:0,y:1,z:0,w:1,h:2,d:1,color:0x33dd88}]});
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   browser = await chromium.launch(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {});
@@ -51,16 +53,25 @@ try {
     await page.setViewportSize(viewport);
     await page.waitForFunction(() => {
       const regions = document.querySelector('#game').raxStats?.hudRegions || [];
-      return ['target-bracket', 'target-hint', 'controls', 'code', 'debug-chart'].every(id => regions.some(r => r.id === id));
+      return ['target-bracket', 'target-hint', 'target-navigation', 'controls', 'code', 'debug-chart'].every(id => regions.some(r => r.id === id));
     }, null, { timeout: 22000 });
     const regions = await page.evaluate(() => document.querySelector('#game').raxStats.hudRegions);
-    for (const id of ['controls', 'target-hint']) {
+    for (const id of ['controls', 'target-hint', 'target-navigation']) {
       const hint = regions.find(r => r.id === id);
       for (const r of regions.filter(r => r.id !== id))
         assert(hint.x + hint.w <= r.x || r.x + r.w <= hint.x || hint.y + hint.h <= r.y || r.y + r.h <= hint.y,
           id + ' overlaps ' + r.id + ' at ' + viewport.width);
     }
   }
+  async function tapPad(button) {
+    await page.evaluate(button=>{testPad.buttons[button]={value:1,pressed:true};},button);
+    await page.waitForTimeout(100);
+    await page.evaluate(button=>{testPad.buttons[button]={value:0,pressed:false};},button);
+  }
+  await tapPad(15);
+  await page.waitForFunction(id=>raxDebug().lock && raxDebug().lock!==id,id);
+  await tapPad(14);
+  await page.waitForFunction(id=>raxDebug().lock===id,id);
   assert.deepEqual(errors, []);
   console.log('Locked target bracket, $code, mapped action, held stick and other HUD regions remain disjoint at both viewport sizes.');
 } finally {

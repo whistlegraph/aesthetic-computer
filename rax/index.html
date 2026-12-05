@@ -58,7 +58,7 @@
   html.rax-camera-one #game { position: relative; }
   /* The room palette sets an inline body background. The second camera is drawn underneath this frame. */
   html.rax-camera-two, html.rax-camera-two body { background: transparent !important; }
-  canvas[data-rax-status] { filter:drop-shadow(0 1px 0 #202630); position: absolute; inset: 0 0 auto; z-index: 3; pointer-events: none; background: transparent; }
+  .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   html.rax-split #game, html.rax-second-alone #game, iframe[data-rax-second-pad] {
     position:absolute; left:var(--rax-pane-left, 0px); top:var(--rax-pane-top, 0px);
     width:var(--rax-pane-width, 100%); height:var(--rax-pane-height, 100%); border:0;

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
-import { SCHEME_SWITCH, reachesSchemeSwitch } from '../stage-furniture.mjs';
-import { direction, HZ, roofBoxes, STAGE_HALF, STAGE } from '../world.mjs';
+import { SCHEME_SWITCH, STAGE_CLOUD_BOTTOM, reachesSchemeSwitch } from '../stage-furniture.mjs';
+import { CFG, SKY_ENTRY_PITCH, direction, HZ, roofBoxes, STAGE_HALF, STAGE } from '../world.mjs';
 import { rackFor } from '../armory.mjs';
 
 test('the flying heads switch requires a fresh, reachable, unobstructed front-face use', () => {
@@ -90,7 +90,7 @@ test('combat elevator deals one original weapon per slot and never shares an ID 
   }
 });
 
-test('elevated weapons settle on the deck, can be picked up, and a cloud fall wipes a solo run', () => {
+test('elevated weapons settle on the deck, can be picked up, and the roof catches a platform drop and a cloud fall preserves a solo run', () => {
   const m = new Match();
   m.half = STAGE_HALF;
   m.refreshWaveWalls = () =>
@@ -113,18 +113,58 @@ test('elevated weapons settle on the deck, can be picked up, and a cloud fall wi
   Object.assign(s.player, { x: gun.x, z: gun.z });
   m.step();
   assert.equal(gun.holder, seat);
-  Object.assign(s.player, { x: 12, y: 2.9, z: 8, vy: -8, onGround: false });
+  Object.assign(s.player, { x: 10.5, y: 2.9, z: 1, vy: -8, onGround: false });
+  for (let i = 0; i < HZ; i++) m.step();
+  assert(s.player.alive && s.player.onGround);
+  assert.equal(s.player.y, CFG.eyeHeight);
+  assert.equal(gun.holder, seat);
+  const wave = m.wave;
+  Object.assign(s.player, { x: STAGE_HALF + 12, y: STAGE_CLOUD_BOTTOM - .1, vy: -18, onGround: false });
   m.step();
-  assert.equal(m.stageScheme, 'practice');
-  const frag = m.events.find((e) => e.type === 'frag' && e.seat === seat);
-  assert(frag?.cloudFall && frag.at.y < 3);
-  assert.equal(s.player.cloudFall, true);
-  assert(!m.events.some((e) => e.type === 'gib'));
-  assert(![...m.items.values()].some((it) => it.stageSlot != null));
-  assert(m.items.has('house-gun-stage'));
+  assert.equal(m.stageScheme, 'flying-heads');
+  assert.equal(m.wave, wave);
+  const frag = m.events.find(e => e.type === 'frag' && e.seat === seat);
+  assert(frag?.cloudFall && frag.at.y < STAGE_CLOUD_BOTTOM);
+  assert(s.player.cloudFall && !m.events.some(e => e.type === 'gib'));
   m.roofBound = true;
   s.player.respawnAt = m.tick + 1;
   m.step();
   assert(s.player.alive);
   assert.equal(m.toRoof.length, 0);
+  assert(s.player.skyEntry && !s.player.sitting && !s.player.onGround);
+  assert(s.player.y > 25 && s.player.vy < 0);
+  assert.equal(s.player.pitch, SKY_ENTRY_PITCH);
+  for (let i = 0; i < 2 * HZ; i++) m.step();
+  assert(s.player.alive && s.player.onGround && !s.player.skyEntry);
+  assert.equal(s.deaths, 1);
+});
+
+test('fall respawns above the current landing surface in practice and during a surviving wave', () => {
+  for (const mode of ['practice', 'flying-heads']) {
+    const m = new Match();
+    m.half = STAGE_HALF;
+    m.stageChanged = m.refreshWaveWalls = () =>
+      m.setWalls(roofBoxes(STAGE_HALF, STAGE, !m.waves, m.wave, m.tick - m.waveChangedAt));
+    const a = m.join(), b = m.join();
+    m.setStageScheme(mode);
+    m.phase = 'playing';
+    const s = m.seats[a];
+    const floor = m.waveDeckHeight();
+    Object.assign(s.player, {x: STAGE_HALF + 10, y: STAGE_CLOUD_BOTTOM - 1, vy: -12, onGround: false});
+    m.step();
+    assert.equal(s.player.alive, false);
+    s.player.respawnAt = m.tick + 1;
+    m.step();
+    const start = m.snapshot().players[a];
+    assert.equal(m.stageScheme, mode);
+    assert(start.alive && start.skyEntry && start.vy < 0);
+    assert(Math.abs(start.y - (floor + CFG.eyeHeight + 30)) < .2);
+    for (let i = 0; i < 2 * HZ; i++) m.step();
+    assert(s.player.onGround && !s.player.skyEntry && s.player.alive);
+    assert(Math.abs(s.player.y - (m.waveDeckHeight() + CFG.eyeHeight)) < .02);
+    m.damage(b, 150, -1);
+    m.seats[b].player.respawnAt = m.tick + 1;
+    m.step();
+    assert(!m.seats[b].player.skyEntry && m.seats[b].player.sitting);
+  }
 });

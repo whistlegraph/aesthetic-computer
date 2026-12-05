@@ -412,6 +412,12 @@ export function spawnPoint(seat, half = WORLD) {
   return { x: Math.round(-f.x * r * 1000) / 1000 || 0, z: Math.round(-f.z * r * 1000) / 1000 || 0, yaw };
 }
 
+// A fall returns the new body to open air above its normal landing spot.
+export const SKY_ENTRY_PITCH = -72;
+export function skyEntry(landing) {
+  return { ...landing, y: landing.y + 30, vy: -3, pitch: SKY_ENTRY_PITCH, onGround: false, skyEntry: true };
+}
+
 export function spawn(seat, life = 1, half = WORLD) {
   return {
     ...newState({ ...spawnPoint(seat, half), cfg: CFG }),
@@ -620,6 +626,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.x = clamp(next.x, -half + 0.4 - past('west'), half - 0.4 + past('east'));
     next.z = clamp(next.z, -half + 0.4 - past('south'), half - 0.4 + past('north'));
   }
+  if (next.skyEntry && next.onGround) delete next.skyEntry;
   if (footwork) landFootwork(next, grounded);
   if (poolRoom) floatInPool(player, next, cmd, DT);
   else if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; }

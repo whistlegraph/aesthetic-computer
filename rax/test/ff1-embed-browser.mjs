@@ -52,7 +52,9 @@ try {
   assert.equal(blocked, 'SecurityError');
   await artwork.waitForFunction(() => window.rax?.state().connected && document.querySelector('#game')?.raxStats?.backend).catch(error => { throw new Error([error.message,...errors].join(' | ')); });
   await artwork.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'pair'));
-  assert.match(await artwork.locator('[data-rax-status]').getAttribute('aria-label'), /Gamepad input unavailable/);
+  assert.match(await artwork.locator('#rax-tv-status-description').textContent(), /Gamepad input unavailable/);
+  assert.equal(await artwork.locator('[data-rax-status]').count(), 0);
+  assert.equal(await artwork.locator('#rax-tv-status-description').evaluate(el => getComputedStyle(el).clipPath), 'inset(50%)');
   // Before pairing an account, neither the local recorder nor native captions may turn on a meter.
   assert.deepEqual(micRequests, []);
   assert.equal(await artwork.evaluate(() => typeof window.testMicCaption), 'undefined');
@@ -61,20 +63,29 @@ try {
   const layout = await artwork.evaluate(() => {
     const {grid, hudRegions} = document.querySelector('#game').raxStats;
     const pair = hudRegions.find(r => r.id === 'pair');
-    const bar = document.querySelector('[data-rax-status]');
-    const ctx = bar.getContext('2d');
-    const pixels = ctx.getImageData(0, 0, bar.width, bar.height).data;
-    let lastInk = -1;
-    for (let i = 3; i < pixels.length; i += 4)
-      if (pixels[i]) lastInk = Math.max(lastInk, ((i - 3) / 4) % bar.width);
-    return { grid, pair, barHeight: bar.height, rightInset: bar.width - 1 - lastInk };
+    return { grid, pair, strip: hudRegions.find(r => r.id === 'ff1-status') };
   });
   const safeRight = Math.max(6, Math.ceil(layout.grid.width * .02));
-  assert.ok(layout.pair.y >= layout.barHeight && layout.pair.y < layout.grid.height / 4);
+  assert.ok(layout.pair.y >= layout.strip.y + layout.strip.h && layout.pair.y < layout.grid.height / 4);
   assert.equal(layout.grid.width - layout.pair.x - layout.pair.w, safeRight);
-  assert.ok(Math.abs(layout.rightInset - safeRight) <= 3, JSON.stringify(layout));
+  assert.ok(Math.abs(layout.grid.width - layout.strip.x - layout.strip.w - safeRight) <= 3, JSON.stringify(layout));
   const game = await artwork.locator('#game').boundingBox();
+  if (process.env.RAX_FF1_HUD_CAPTURE) await page.screenshot({path: process.env.RAX_FF1_HUD_CAPTURE, clip: game});
   const scale = game.width / layout.grid.width;
+  // Sample the actual display framebuffer. White lettering casts solid Rax ink exactly one grid pixel diagonally.
+  const strip = PNG.sync.read(await page.screenshot({clip: {
+    x: game.x + layout.strip.x * scale, y: game.y + layout.strip.y * scale,
+    width: layout.strip.w * scale, height: layout.strip.h * scale,
+  }}));
+  const matches = (x, y, shade) => {
+    const offset = 4 * (Math.floor(y) * strip.width + Math.floor(x));
+    return [0, 1, 2].every(k => Math.abs(strip.data[offset + k] - shade) <= 2);
+  };
+  let shadows = 0;
+  for (let y = scale / 2; y < strip.height - scale; y += scale)
+    for (let x = scale / 2; x < strip.width - scale; x += scale)
+      if (matches(x, y, 255) && matches(x + scale, y + scale, 24)) shadows++;
+  assert(shadows >= 14, 'the rendered status glyphs have one-pixel shadows: ' + shadows);
   const badge = PNG.sync.read(await page.screenshot({clip: {
     x: game.x + layout.pair.x * scale, y: game.y + layout.pair.y * scale,
     width: layout.pair.w * scale, height: layout.pair.h * scale,
@@ -103,7 +114,7 @@ try {
     Object.defineProperty(navigator, 'getGamepads', {value: () => window.testPads});
   });
   await tv.goto('http://127.0.0.1:' + app.server.address().port + '/?console=ff1');
-  const statusIncludes = text => document.querySelector('[data-rax-status]')?.getAttribute('aria-label').includes(text);
+  const statusIncludes = text => document.querySelector('#rax-tv-status-description')?.textContent.includes(text);
   await tv.waitForFunction(statusIncludes, 'connect a pad to join');
   await tv.evaluate(() => window.testPads.push({
     id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, mapping: 'standard',

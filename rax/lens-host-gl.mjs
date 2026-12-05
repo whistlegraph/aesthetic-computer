@@ -50,6 +50,7 @@ in vec2 vAt;
 in vec3 vEdge;
 uniform bool asleep;
 uniform int roof;
+uniform vec3 zenith;
 uniform sampler2DArray pictures;
 uniform vec2 scales[${TEXTURE_LAYERS}];
 uniform float metal; // ✨ the texture layer that is metal this frame (-1: none), and what it shines by (lens-host.mjs Layer)
@@ -120,6 +121,16 @@ void main() {
     vec4 texel = textureLod(pictures, vec3(t * scales[at], float(at)), 0.);
     if (texel.a < .5) discard;
     c *= texel.rgb;
+    if (at == roof && sky.a > 0.) {
+      vec3 ray = normalize(vec3((vAt - shift) / scale, 1.));
+      vec3 reflected = reflect(ray, up);
+      float height = clamp(dot(reflected, up), 0., 1.);
+      vec3 skyColor = mix(sky.rgb, zenith, smoothstep(.02, .85, height));
+      float fresnel = .11 + .48 * pow(1. - height, 4.);
+      float glint = pow(max(dot(reflected, lamp), 0.), 110.);
+      vec3 lampColor = mix(vec3(.65,.76,1.), vec3(1.,.89,.67), step(.75,sky.a));
+      c = mix(c, skyColor, fresnel) + lampColor * (.34 * sky.a * glint);
+    }
     // ✨ (Not what is seen through or a screen's: their marks are in the colour and would be lost.)
     if (at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
@@ -531,7 +542,7 @@ export class LensScene3DGL {
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'pictures', 'scales', 'asleep', 'roof', 'zenith', 'metal', 'scale', 'shift', 'up', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
@@ -695,8 +706,8 @@ export class LensScene3DGL {
     gl.uniform1i(this.worldProgram.at.pictures, 0);
     if (this.scalesDirty) { gl.uniform2fv(this.worldProgram.at.scales, this.scaleData); this.scalesDirty = false; }
     // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
-    const m = lens && metal?.layer >= 0 ? metal : null, w = this.worldProgram.at;
-    gl.uniform1i(w.roof, roofLayer);
+    const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = this.worldProgram.at;
+    gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
     gl.uniform1i(w.asleep, l.asleep ? 1 : 0);
     gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);
     gl.uniform3fv(w.up, m?.up || [0, 1, 0]); gl.uniform3fv(w.lamp, m?.lamp || [0, 1, 0]); gl.uniform4f(w.sky, clear[0], clear[1], clear[2], m?.power || 0);

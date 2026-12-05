@@ -1,7 +1,11 @@
 [Unit]
 Description=Rax game window with native controller input on FF1
 After=chromium-kiosk.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 [Service]
+Restart=on-failure
+RestartSec=5s
 Environment=WAYLAND_DISPLAY=wayland-0
-ExecStart=/usr/bin/chromium --ozone-platform=wayland --no-first-run --no-default-browser-check --user-data-dir=%h/.local/share/rax-game --kiosk --app=https://rax.ac/?console=ff1
+ExecStart=%h/.local/bin/ff1-rax-game

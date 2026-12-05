@@ -19,9 +19,9 @@ import {
   annexOf, PLAIN_ROOF,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
+ HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
 import { airAt } from './air.mjs';
-import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, WAVE_FALL_Y, WAVE_PLATFORM_TICKS, wavePlatformTop } from './stage-furniture.mjs';
+import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop } from './stage-furniture.mjs';
 import { command } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
@@ -1262,8 +1262,10 @@ export class Match {
           this.toRoof.push(p.seat);
         } else {
           s.combatRespawn = false;
-          p = { ...this.fresh(p.seat, p.life + 1), score: p.score, respawnTick: this.tick };
-          if (!this.arena) p.sitting = true;
+          const fresh = this.fresh(p.seat, p.life + 1);
+          const dropIn = p.fell && !this.arena;
+          p = { ...(dropIn ? skyEntry(fresh) : fresh), score: p.score, respawnTick: this.tick };
+          if (!dropIn && !this.arena) p.sitting = true;
           s.last = {};
         }
       }
@@ -1302,10 +1304,10 @@ export class Match {
           if (left && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
-          const cloudFall = this.stageScheme === 'flying-heads' && p.y < WAVE_FALL_Y;
+          const cloudFall = !!this.stageScheme && p.y < STAGE_CLOUD_BOTTOM;
           if (p.alive && (p.y < FALL_Y || cloudFall)) {
             const impactSpeed = Math.max(0, -p.vy); // Speed into the street before the body stops.
-            p = { ...p, y: cloudFall ? p.y : FALL_Y, ...(cloudFall ? {cloudFall:true} : {}), health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + (this.waves ? this.waveRespawnTicks() : Math.round(HZ * 2.5)) };
+            p = { ...p, fell: true, y: cloudFall ? p.y : FALL_Y, ...(cloudFall ? {cloudFall:true} : {}), health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + Math.round(HZ * (cloudFall ? 1.25 : 2.5)) };
             this.deaths.push({ seat: p.seat, attacker: -1, fell: true });
             s.deaths = (s.deaths || 0) + 1;
             this.emit('frag', { seat: p.seat, attacker: -1, ...(cloudFall ? {cloudFall:true, at:{x:p.x,y:p.y,z:p.z}} : {}) });
@@ -1391,7 +1393,10 @@ export class Match {
     }
     const bodies = this.seats.filter(Boolean).map((s) => s.player).filter((p) => p.alive);
     // Nobody to come for: the sky empties and the count starts over.
-    if (!bodies.length) { this.resetWaves(); return; }
+    if (!bodies.length) {
+      if (!this.seats.some(s => s?.player.cloudFall)) this.resetWaves();
+      return;
+    }
     if (this.clearOnNextRun) this.clearDecals();
     // One pickup starts the room's count. Dropping or passing the gun cannot restart it.
     if (!this.wave && this.openingWaveAt === null && this.hasHeldGun()) this.openingWaveAt = this.tick + 3 * HZ;

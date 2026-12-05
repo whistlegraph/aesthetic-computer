@@ -1,6 +1,6 @@
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
-import { DRONE_RESPAWN_MS } from './world.mjs';
+import { DRONE_RESPAWN_MS, skyEntry } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
 import { commitInfo, deployPhase, deployStageAge } from '../lith/release-info.mjs';
@@ -109,7 +109,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world', 'stage-furniture',
+    'world', 'stage-furniture', 'stage-clouds',
     'objects',
     'object-language',
     'prompt',
@@ -1742,8 +1742,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     };
     member.followBody = (destination, position) => relocate(destination, position);
     // 🏙️ Instagibbed: come back on the tower's roof, at its south edge, looking out over the city.
-    member.toRoof = () => relocate(ROOF, { x: 0, y: CFG.eyeHeight, z: -(PARAPET.at - 1.4), yaw: 180, pitch: 0,
-      vx: 0, vy: 0, vz: 0, onGround: true, alive: true });
+    member.toRoof = () => {
+      const landing = { x: 0, y: CFG.eyeHeight, z: -(PARAPET.at - 1.4), yaw: 180, pitch: 0,
+        vx: 0, vy: 0, vz: 0, onGround: true, alive: true };
+      return relocate(ROOF, room.match.seats[member.seat]?.player.fell ? skyEntry(landing) : landing);
+    };
     member.crossWindow = () => {
       const seat = room.match.seats[member.seat], p = seat?.player;
       if (!stays || !p?.alive || p.shut > 0 || Math.max(Math.abs(p.x), Math.abs(p.z)) <= SLAB + 0.4) return;

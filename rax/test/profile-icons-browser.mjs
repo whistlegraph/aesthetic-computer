@@ -1,0 +1,78 @@
+// The FF1 hides controls during its cinematic shot while keeping the pilot's identity.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+
+const probe = `
+import { createView } from './view.mjs';
+import { Projector } from './project.mjs';
+import { ff1Player } from './pair-desk.mjs';
+const canvas=document.querySelector('#game'), view=await createView(canvas);
+const overlay=Projector.prototype.overlay;
+let row;
+Projector.prototype.overlay=function(mesh,w,h,...rest) {
+  const colors=new Map();
+  for(let i=0;i<mesh.length;i+=6) {
+    const rgb=(Math.round(mesh[i+3]*255)<<16)|(Math.round(mesh[i+4]*255)<<8)|Math.round(mesh[i+5]*255);
+    if(rgb!==0x6cdd54 && rgb!==0xffffff && rgb!==0xb44887 && rgb!==0x7fd4ff) continue;
+    const points=colors.get(rgb) || [];
+    points.push([w/2-mesh[i],h/2-mesh[i+1]]);colors.set(rgb,points);
+  }
+  if(colors.has(0x6cdd54)) {
+    const name=colors.get(0x6cdd54), right=Math.max(...name.map(p=>p[0]));
+    const agent=colors.get(0xb44887), agentLeft=agent ? Math.min(...agent.map(p=>p[0])) : Infinity;
+    const cam=[...(colors.get(0xffffff)||[]),...(colors.get(0x7fd4ff)||[])].filter(p=>p[0]>=right && p[0]<agentLeft);
+    const top=Math.min(...name.map(p=>p[1])), bottom=Math.max(...name.map(p=>p[1]));
+    row={right,top,bottom,agentLeft:Number.isFinite(agentLeft)?agentLeft:null,
+      left:cam.length?Math.min(...cam.map(p=>p[0])):null, end:cam.length?Math.max(...cam.map(p=>p[0])):null,
+      bottomIcon:cam.length?Math.max(...cam.map(p=>p[1])):null};
+  }
+  return overlay.call(this,mesh,w,h,...rest);
+};
+window.drawProfile=async({handle,name,agents,mode})=>{
+  row=null;
+  const self={handle,name,seat:-1,owner:'local',colors:Array.from({length:handle.length+1},()=>({r:108,g:221,b:84}))};
+  const camera={x:0,y:3,z:0,yaw:90,pitch:0,zoom:1};
+  const peer={handle:'other',owner:'other',seat:-1};
+  const state={camera,seat:-1,spectator:true,self,owner:'local',members:[peer,self],agents,shadows:false,
+    scheme:mode==='spectator'?{}:null,bare:mode==='cinematic',idleCamera:mode==='cinematic'?{...camera,weight:1}:null};
+  for(let i=0;i<4;i++){view.render(state);await new Promise(requestAnimationFrame);}
+  return {...row,ff1Player,engine:canvas.dataset.engine};
+};`;
+const dir=await mkdtemp(join(tmpdir(),'rax-profile-icons-')),app=createRaxServer({stateDir:dir,guests:false,listHandles:async()=>[]});
+let browser;
+try {
+  await app.ready;app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu']});
+  const page=await browser.newPage({viewport:{width:960,height:540}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:probe}));
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/?console=ff1&grain=0');
+  await page.waitForFunction(()=>window.drawProfile);
+  const rows=[];
+  for(const [handle,name,agents,mode] of [
+    ['jeffrey','',0,'cinematic'],['jeffrey','',2,'cinematic'],['jeffrey','nori',1,'spectator'],
+    ['li','',0,'cinematic'],['a-name-with-a-long-tail','',1,'cinematic'],['li','nori',1,'ordinary']]) {
+    const row=await page.evaluate(s=>drawProfile(s),{handle,name,agents,mode});
+    rows.push(row);
+    assert(row.ff1Player,JSON.stringify(row));
+    if(mode==='ordinary') {
+      assert.equal(row.left,null);
+      assert.equal(row.agentLeft-row.right,2);
+    } else {
+      // All widths are in native HUD pixels; the leftmost painted column is two beyond the label.
+      assert.equal(row.left-row.right,2,JSON.stringify({mode,handle,row}));
+      assert(row.bottomIcon>=row.top && row.bottomIcon<=row.bottom+2,JSON.stringify(row));
+      if(agents) assert.equal(row.agentLeft-row.end,2);
+    }
+    if(handle==='jeffrey' && agents===2 && process.env.RAX_PROFILE_CAPTURE)
+      await page.screenshot({path:process.env.RAX_PROFILE_CAPTURE});
+  }
+  assert.deepEqual(errors,[]);
+  console.log('FF1 camera, spectator and agent glyphs share the measured handle row for solo and multiple badges.',rows.map(r=>r.right));
+} finally {await browser?.close();await app.close();await rm(dir,{recursive:true,force:true});}

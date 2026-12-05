@@ -149,6 +149,15 @@ export function cloudCap(flow, density, back = false) {
   return mesh;
 }
 
+// The rooftop's water droplets share the soft edge and optical coverage of a
+// parcel. Their separate phase band carries daylight into the material.
+const MIST_PHASE = 512;
+export function mistCap(seconds,seed,daylight,alpha) {
+  const light = Math.round(Math.max(0,Math.min(1,daylight))*7);
+  const phase = ((Math.floor((seconds*.17+seed)*8)/8)%24+24)%24;
+  return cloudCap(MIST_PHASE+light*32+phase,alpha*.16);
+}
+
 // Software counterpart of the two lens fragments. The rasterizer supplies the
 // same interpolated local coordinates and performs its regular scene depth test.
 export function cloudPixel(t, strength, x, y, pixelX, pixelY, out) {
@@ -164,6 +173,10 @@ export function cloudPixel(t, strength, x, y, pixelX, pixelY, out) {
   const hash = pixelX * .06711056 + pixelY * .00583715, grain = 52.9829189 * (hash - Math.floor(hash));
   const light = .13 + .4 * billow + .08 * y + .035 * ripple;
   out[0] = light * .90; out[1] = light * .98; out[2] = light * 1.07 + .02;
+  if(t>=MIST_PHASE) {
+    const daylight=Math.min(1,Math.floor((t-MIST_PHASE)/32)/7), milk=.32+.48*daylight+.12*billow;
+    out[0]=milk*.96; out[1]=milk; out[2]=milk+.03;
+  }
   out[3] = Math.floor(alpha * 16 + grain - Math.floor(grain)) / 16;
   return out;
 }
@@ -189,6 +202,11 @@ export function cloudShader(wgsl) {
     ${f} alpha = (1. - exp(-strength * rim * (.25 + 2.7 * billow))) * .88;
     ${f} grain = fract(52.9829189 * fract(dot(floor(pixel), ${vec2}(.06711056, .00583715))));
     ${f} light = .13 + .4 * billow + .08 * y + .035 * ripple;
+    if (t >= ${MIST_PHASE}.) {
+      ${f} daylight = min(1., floor((t - ${MIST_PHASE}.) / 32.) / 7.);
+      ${f} milk = .32 + .48 * daylight + .12 * billow;
+      return ${vec4}(milk * .96, milk, milk + .03, floor(alpha * 16. + grain) / 16.);
+    }
     return ${vec4}(light * .90, light * .98, light * 1.07 + .02, floor(alpha * 16. + grain) / 16.);
   }`;
 }

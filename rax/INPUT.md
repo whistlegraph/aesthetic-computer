@@ -78,7 +78,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | R3 | 11 | none | none | Nothing. Reserved (section 11). |
 | DUP | 12 | dup | press | Nothing. Reserved (section 11). |
 | DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
-| DLEFT | 14 | dleft | press | Get on or off the bike. With a lock: previous object, unless a bike is in reach or ridden, when it is the bike's. |
+| DLEFT | 14 | dleft | press | With a lock, select the previous target. Otherwise get on or off a nearby bike. |
 | DRIGHT | 15 | dright | press | Open the wrist’s `$` tab. With a lock: next object. |
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 

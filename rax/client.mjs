@@ -1,5 +1,5 @@
 import { nadePower, nadeArc } from './nade-throw.mjs';
-import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, WAVE_FALL_Y } from './stage-furniture.mjs';
+import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
 import { BASEMENT, DEPTH, cellarFixtures } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
@@ -23,7 +23,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame, sampleBalloons } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -748,13 +748,12 @@ function hungHere() {
 }
 let slabFor = null, slabKept = NO_BOXES, slabRoom = null;
 const practiceHere = () => stagePractice(room, snapshot?.stageScheme);
-const onWavePlatforms = () => room === STAGE && snapshot?.stageScheme === 'flying-heads';
 const schemeSwitchInReach = () => practiceHere() && seat >= 0 && player?.alive && !player.bike &&
   reachesSchemeSwitch(player, direction(yaw, pitch));
 const platformSlab = () => (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
 const streetStop = (p) => {
-  const stop = onWavePlatforms() ? WAVE_FALL_Y : FALL_Y;
+  const stop = room === STAGE ? STAGE_CLOUD_BOTTOM : FALL_Y;
   return p && p.alive !== false && p.y < stop ? { ...p, y: stop, vy: 0 } : p;
 };
 function fixedBoxes(worldTick = snapshot?.tick) {
@@ -1642,6 +1641,9 @@ function aimedActor(from, ray, reach, minCosine = 0.9986) {
   }
   return best;
 }
+function wornTarget(id) {
+  return snapshot?.items?.some(it => it.id === id && it.wearer >= 0);
+}
 function spotOf(id) {
   if (aimTargets.has(id)) return aimTargets.get(id);
   const o = objects.find((x) => x.id === id);
@@ -1651,7 +1653,7 @@ function spotOf(id) {
       return gun ? boxMiddle(gun.box) : null;
     }
     const it = snapshot?.items?.find((x) => x.id === id);
-    if (seat >= 0 && it?.holder === seat) return null;
+    if (it?.wearer >= 0 || (seat >= 0 && it?.holder === seat)) return null;
     return { x: it ? it.x : o.x, y: (it ? it.y : o.y || 0) + 1, z: it ? it.z : o.z };
   }
   const w = walls.find((x) => `wall:${x.code}` === id);
@@ -1677,7 +1679,7 @@ function selectables() {
   return [...aimTargets.keys(), ...objects.map((o) => o.id), ...walls.map((w) => `wall:${w.code}`), ...screens.map((s) => `screen:${s.id}`), ...panels.list.filter((p) => !p.hidden && p.label).map((p) => `panel:${p.id}`)];
 }
 function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
-  if (id && crashed) return;
+  if (id && (crashed || wornTarget(id))) return;
   if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
   const face = id && !trackOnly && faceOf(id);
   if (face && !goIn(id, face)) return;
@@ -1963,15 +1965,15 @@ function cycleLock(dir, keyboard = false) {
     return p ? (((Math.atan2(p.x - from.x, p.z - from.z) * 180) / Math.PI - head + 540) % 360) - 180 : null;
   };
   const fromPad = !keyboard && seat >= 0;
+  const automatic = autoLocking();
   const list = selectables()
-    .filter(id => !fromPad || padTargetDistance(id) !== null)
-    .filter(id => !keyboard || keyboardLockEnabled || faceOf(id))
+    .filter(id => automatic ? !id.startsWith('eye:') || current.id === id : !fromPad || padTargetDistance(id) !== null)
     .map((id) => ({ id, b: bearing(id) }))
     .filter((x) => x.b !== null)
     .sort((a, b) => a.b - b.b);
   const at = list.findIndex((x) => x.id === current.id);
   if (list.length < 2 || at < 0) return;
-  selectTarget(list[(at - dir + list.length) % list.length].id, keyboard, fromPad);
+  selectTarget(list[(at - dir + list.length) % list.length].id, automatic || keyboard, fromPad, automatic);
   sfx.ringMove(at);
 }
 // Removing takes two presses: the first arms it for two seconds.
@@ -2913,6 +2915,7 @@ function connect(adopt = null) {
       view.effect({type:'frag', seat:i, cloudFall:true, at:p});
     }
     snapshot = data;
+    if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
     if (room === STAGE && !practiceHere()) {
       towerDialPanel.hidden = true;
       if (dock?.id === 'panel:tower-dial') { comeOut(); dock = null; }
@@ -3812,7 +3815,7 @@ canvas.addEventListener('pointerup', (e) => {
         void capture(true);
       }
     } else if (tap && room === STAGE && player?.alive && !holding() && !player.bike) {
-      tapOrder(tap.x, tap.y, now);
+      tapOrder(tap.x, tap.y, performance.now());
     } else if (tap && heldKind() === 'shoot' && player?.alive) {
       // 🔫 Once: a shot where the sight is (the second of a double click locks in, above).
       const ray = view.aimRay(tap.x, tap.y), from = view.aimOrigin();
@@ -5300,7 +5303,11 @@ function applyPrediction() {
   resetPrediction = false;
   // 👀 A body set down where it was left looks where it was looking (the eye is this page's own; the server's word on facing is for a body it has put somewhere new).
   const woke = changedLife && !carried && lastBody?.room === room && Math.hypot(own.x - lastBody.x, own.z - lastBody.z) < 1.5;
-  if (woke) { yaw = lastBody.yaw; pitch = lastBody.pitch; }
+  if (changedLife && own.skyEntry) {
+    if (lockOn) selectTarget(null);
+    yaw = own.yaw;
+    pitch = SKY_ENTRY_PITCH;
+  } else if (woke) { yaw = lastBody.yaw; pitch = lastBody.pitch; }
   else if (changedLife && !carried) { yaw = own.yaw; pitch = own.pitch; }
   if (player) lastBody = { room, x: player.x, y: player.y, z: player.z, yaw, pitch };
   diagnostics.max('reconcileMaxMs', performance.now() - began);
@@ -5560,8 +5567,7 @@ function step(now, xr) {
   const riding = seat >= 0 && hasCar() && inCar(player);
   if (gamepad.dright && !dock && !lockOn && !prompt.open && !radial.open) { toggleWristPage('history'); }
   // 🛵 Left on the d-pad: on or off the cabin bike (as B is on the keys). A held lifts it, B held lets it sink.
-  const bikeInReach = seat >= 0 && !!player && (!!player.bike || !!nearbyBike(player)); // 🛵 (beside a bike, or on one, [D<] is the bike's, locked on or not)
-  if (gamepad.dleft && seat >= 0 && !dock && (!lockOn || bikeInReach) && !prompt.open && !radial.open) bikeQueued = true;
+  if (gamepad.dleft && seat >= 0 && !dock && !lockOn && !prompt.open && !radial.open) bikeQueued = true;
   // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
   if (gamepad.density && !prompt.open && !radial.open) {
     const step = gamepad.density;
@@ -5708,7 +5714,7 @@ function step(now, xr) {
     if (dock) comeOut();
     else if (focusObject && faceOf(focusObject.id)) selectTarget(focusObject.id);
   }
-  if ((lockOn || dock) && (gamepad.dright || (gamepad.dleft && (dock || !bikeInReach)))) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
+  if ((lockOn || dock) && (gamepad.dright || gamepad.dleft)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
   // 🅱️ Locked on, in a body: B tapped lets the lock go, and B held for HOLD_MS.remove, with the meter, removes the thing (2026-11-29: a bare press removed it, and B is crouch under most thumbs). So B acts here as it is let go. On a bike B held is the way down, so there a press lets the lock go at once and nothing is removed; nor is a wall, which is never removed. (A build of yours being made is cancelled first, below.)
   {
     const lockedOn = !!lockOn && seat >= 0 && !prompt.open && !radial.open && !prompt.busy, removable = lockedOn && !lockOn.aimTarget && !lockOn.wall && !player?.bike;
@@ -5771,13 +5777,13 @@ function step(now, xr) {
     }
   }
   // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
-  if (seat >= 0 && player?.alive !== false && !onWavePlatforms() && platformSlab() && player && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
+  if (seat >= 0 && player?.alive !== false && room !== STAGE && platformSlab() && player && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
     const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     const depth = Math.min(1, -player.y / TOWER_DROP);
     if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else { screamStep = -1; sfx.fallScream(null); }
-  sfx.otherFalls(sheetOpen && !onWavePlatforms() && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
+  sfx.otherFalls(sheetOpen && room !== STAGE && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;

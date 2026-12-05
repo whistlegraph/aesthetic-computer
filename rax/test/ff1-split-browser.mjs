@@ -62,10 +62,8 @@ try {
   assert.equal(await first.locator('[data-rax-display]').count(), 1);
   await second.waitForFunction(() => document.body.style.background && document.querySelector('#game').raxStats?.backend);
   assert.equal(await second.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)');
-  const bar = first.locator('canvas[data-rax-status]');
-  await bar.waitFor();
-  assert.equal(await bar.evaluate(c => c.clientWidth), 960);
-  assert.equal(await second.locator('canvas[data-rax-status]').count(), 0);
+  assert.equal(await first.locator('canvas[data-rax-status]').count(), 0);
+  assert.equal(await second.locator('#rax-tv-status-description').count(), 0);
   // Both sticks on player two's pad toggle both views and produce one chart.
   await first.evaluate(() => { for (const b of [10, 11]) window.pads[0].buttons[b] = {pressed: true, value: 1}; });
   const regions = () => document.querySelector('#game').raxStats?.hudRegions?.map(r => r.id);
@@ -112,9 +110,11 @@ try {
   await thirdFrame.waitFor({state:'detached'});
   await second.waitForFunction(() => document.querySelector('#game').clientHeight === 540);
   await first.evaluate(() => { window.pads[1] = null; });
-  await second.waitForFunction(() => document.getElementById('game').clientWidth === 960);
-  assert.equal(await second.evaluate(() => window.rax.state().you.seated), true);
-  assert.equal(await bar.isVisible(), true);
+  await second.waitForFunction(() => {
+    const game = document.getElementById('game');
+    return game?.clientWidth === 960 && window.rax?.state().you.seated &&
+      game.raxStats?.hudRegions?.some(r => r.id === 'ff1-status');
+  });
   await first.evaluate(() => { window.pads[1] = window.testPad(1); });
   await second.waitForFunction(() => document.getElementById('game').clientWidth === 480);
   await first.evaluate(() => { window.pads[0] = null; });
@@ -127,12 +127,13 @@ try {
   assert.equal(page.frames().length, 1);
   // The native FF1 player opens the boot artwork directly, with a fresh profile.
   const tv = await browser.newPage({ viewport: { width: 3840, height: 2160 } });
+  tv.on('pageerror', error => errors.push(error.message));
   await tv.goto(`http://127.0.0.1:${app.server.address().port}/?console=ff1`);
-  await tv.waitForFunction(() => window.rax?.state().connected);
+  await tv.waitForFunction(() => window.rax?.state().connected).catch(error => { throw new Error([error.message, ...errors].join(' | ')); });
   await checkRaster(tv, { css: [3840, 2160], grid: [640, 360] });
   await tv.evaluate(() => localStorage.setItem('ac-density', '5'));
   await tv.reload();
-  await tv.waitForFunction(() => window.rax?.state().connected);
+  await tv.waitForFunction(() => window.rax?.state().connected).catch(error => { throw new Error([error.message, ...errors].join(' | ')); });
   await checkRaster(tv, { css: [3840, 2160], grid: [768, 432] });
   await tv.close();
   await nativePads(page, app.server.address().port);
@@ -167,7 +168,7 @@ async function nativePads(page, port) {
   await page.goto('http://127.0.0.1:' + port + '/?console=ff1');
   async function verify(slots, boxes) {
     await page.waitForFunction(({slots, boxes}) => {
-      const status = document.querySelector('[data-rax-status]')?.getAttribute('aria-label') || '';
+      const status = document.querySelector('#rax-tv-status-description')?.textContent || '';
       if (window.raxLocalSlots?.join() !== slots.join()) return false;
       if (!slots.every(seat => status.includes('P' + (seat + 1) + ' Xbox'))) return false;
       if (!slots.length && !status.includes('connect a pad to join')) return false;

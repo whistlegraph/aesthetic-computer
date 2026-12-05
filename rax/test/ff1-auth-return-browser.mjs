@@ -54,6 +54,19 @@ try {
     assert.equal(await page.evaluate(() => sessionStorage.getItem('rax-asked-hi-back')), null);
     assert.deepEqual(result.callback, callback.startsWith('code') ? ['fixture','signed'] : undefined);
   }
+  const chrome = await page.context().newCDPSession(page);
+  const ua = await page.evaluate(() => navigator.userAgent);
+  for (const [agent, path, expected] of [
+    [ua, '/', false],
+    [ua + ' RaxFF1/1', '/', true],
+    [ua + ' RaxFF1/1', '/~origin', true],
+    [ua + ' RaxFF1/1', '/?console=0', false],
+  ]) {
+    await chrome.send('Network.setUserAgentOverride', {userAgent:agent});
+    await page.goto(origin + path);
+    await page.waitForFunction(() => window.result);
+    assert.equal(await page.evaluate(() => window.result.ff1Player), expected, path);
+  }
   assert.deepEqual(errors, []);
   console.log('FF1 layout and entry flags survive anonymous and successful auth callbacks.');
 } finally { await browser.close(); }

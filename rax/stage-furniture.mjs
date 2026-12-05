@@ -8,7 +8,7 @@ export function buildFlagMast(box) {
   box(0, .06, 0, .30, .12, .30, 0x586878, 0x455562, 0x8492a2);
   box(0, height, 0, .17, .14, .17, 0xe7bd72, 0xb5884d, 0xffdf8c);
 }
-export const WAVE_FALL_Y = 3; // Eye height where a fall from the elevated combat deck disappears into cloud.
+export const STAGE_CLOUD_TOP = -22, STAGE_CLOUD_BOTTOM = -34;
 
 // Face on the south side of the pedestal, in world metres.
 export const SCHEME_SWITCH = Object.freeze({ x: -5.5, y: 1.12, z: -3.5, face: .20, reach: 2.5 });
