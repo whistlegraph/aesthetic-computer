@@ -439,7 +439,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, BARE_LAMP, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 const identitySprite = name => {
@@ -885,7 +885,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const disc = !walled && PLAIN_ROOF && W === STAGE_HALF;
       const sides = bowl ? BOWL_SIDES : 48;
       const rim = (k,r=W) => [Math.sin(k*2*Math.PI/sides)*r,Math.cos(k*2*Math.PI/sides)*r];
-      if (disc) {
+      // 🪨 The bare roof's floor: plain stone, laid in panels (2026-12-05, @jeffrey: "can we make the floor not marble … but more plain … maybe the disk needs some texture / panels like bump mapped surface … so it doesnt feel weird / warbly on edge with the regularity and perspective warping").
+      // Rings two metres deep, each cut into slabs about two metres along: every slab its own grey, a hair proud of the dark joint under it, lighter at its inner edge and darker at its outer (as a bevel catches the light), so the eye has a grain to hold to across the whole disc and out to its curved lip.
+      if (disc && BARE_STAGE) {
+        const heightAt = (x, z) => bowl ? bowlHeight(x, z, W) : 0;
+        const at = (a, r, lift = 0) => { const x = Math.sin(a) * r, z = Math.cos(a) * r; return [x, heightAt(x, z) + lift, z]; };
+        const rings = [...new Set([0, ...Array.from({ length: Math.floor(W / 2) }, (_, i) => (i + 1) * 2), ...(bowl ? bowlRings(W) : []), W])].filter(r => r <= W).sort((a, b) => a - b);
+        const tone = (c, f) => { const ch = (sh) => Math.max(0, Math.min(255, Math.round(((c >> sh) & 255) * f))); return (ch(16) << 16) | (ch(8) << 8) | ch(0); };
+        const hash = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+        const STONE = 0x8d8a84, JOINT = 0x55524d, GAP = .035, LIFT = .02;
+        for (let band = 1; band < rings.length; band++) {
+          const r0 = rings[band - 1], r1 = rings[band], mid = (r0 + r1) / 2;
+          const n = Math.max(6, Math.round(2 * Math.PI * mid / 2.1)), step = 2 * Math.PI / n;
+          for (let k = 0; k < n; k++) {
+            const a0 = k * step, a1 = a0 + step;
+            if (r0 === 0) tri(at(a0, 0), at(a0, r1), at(a1, r1), JOINT);
+            else quad(at(a0, r0), at(a0, r1), at(a1, r1), at(a1, r0), JOINT);
+            const f = .9 + .16 * hash(band, k), inner = tone(STONE, f * 1.05), outer = tone(STONE, f * .9);
+            const g0 = r0 + (r0 ? GAP : 0), g1 = r1 - GAP, ga = GAP / Math.max(mid, .5);
+            if (r0 === 0) tri(at(a0 + ga, .05, LIFT), at(a0 + ga, g1, LIFT), at(a1 - ga, g1, LIFT), [inner, outer, outer]);
+            else quad(at(a0 + ga, g0, LIFT), at(a0 + ga, g1, LIFT), at(a1 - ga, g1, LIFT), at(a1 - ga, g0, LIFT), [inner, outer, outer, inner]);
+          }
+        }
+      }
+      else if (disc) {
         const rings = bowl ? [...new Set([0,...bowlRings(W),W])].sort((a,b)=>a-b) : [0,W];
         const surface = rings.map(r => Array.from({length:sides},(_,k) => {
           const [x,z] = rim(k,r);
@@ -1944,6 +1967,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
   const stageFlag = new StageFlag();
   const flagMast = model(({ box }) => buildFlagMast(box));
+  // 💡 The bare roof's lamp post (world.mjs BARE_LAMP): a dark iron post, an arm and a hood, and under the hood the lamp itself, pale and warm.
+  const lampPost = model(({ box }) => {
+    const h = BARE_LAMP.height;
+    box(0, .06, 0, .32, .12, .32, 0x26282c); // the foot
+    box(0, h / 2, 0, .09, h, .09, 0x2e3136); // the post
+    box(.22, h + .02, 0, .5, .06, .07, 0x2e3136); // the arm
+    box(.44, h - .04, 0, .26, .1, .26, 0x23252a); // the hood
+    box(.44, h - .13, 0, .16, .08, .16, 0xfff0c4); // the lamp
+  });
   const radioTurn = STAGE_RADIO.yaw * Math.PI / 180;
   const antenna = { x: STAGE_RADIO.x + .09, y: STAGE_RADIO.faceY + .84, z: STAGE_RADIO.z + .49 };
   const tabletopRadio = model(({ box }) => buildRadioTable(box));
@@ -4368,6 +4400,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    // 💡 The bare roof's lamp, in the eye's own metres for the lens (lens-host.mjs u.lamp): warm, stronger by night, and never quite steady.
+    if (lensNow && roomKey === STAGE && BARE_STAGE && !xr) {
+      const L = BARE_LAMP, dx = L.x + .44 - projector.eye.x, dy = L.height - .2 - projector.eye.y, dz = L.z - projector.eye.z;
+      const along = (axis) => dx * axis[0] + dy * axis[1] + dz * axis[2];
+      const night = 1 - sun(phase()), flicker = 1 + .05 * Math.sin(now / 90) + .03 * Math.sin(now / 37 + 1.3);
+      lensNow.lamp = [along(projector.right), along(projector.up), along(projector.forward), L.reach];
+      lensNow.lampColor = [1, .8, .55, (.35 + .95 * night) * flicker];
+    }
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
@@ -4653,8 +4693,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(arenas.get(kind));
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
       const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
-      if (roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
-      if (!scheme && !(orbit > 0.02)) {
+      // 🪨 (The bare roof is a disc in the clouds and nothing more: no tower under it, no lab, no street. 2026-12-05, @jeffrey: "lots of space under building too … still detritus like leftover from the skyscraper".)
+      const bareDisc = roomKey === STAGE && BARE_STAGE;
+      if (!bareDisc && roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
+      if (!bareDisc && !scheme && !(orbit > 0.02)) {
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
         if (!over) {
           const far = Math.hypot(eye.x, eye.z) > 70;
@@ -4888,14 +4930,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let chalkHudForm=null, grinding=false;
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
-    if (towerMat && trampoline != null) {
+    // 🪨 The bare roof (world.mjs BARE_STAGE): nothing of the stage is drawn on it, only the disc.
+    if (roomKey === STAGE && BARE_STAGE) draw(lampPost, BARE_LAMP.x, 0, BARE_LAMP.z);
+    else if (towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
     } else if (practice && trampoline != null) {
       drawTrampoline(draw, trampoline);
       if (casting) casters.push(trampolineShadow, TRAMPOLINE.x, 0, TRAMPOLINE.z, 0, 1);
     }
-    if (balloons && (roomKey !== STAGE || practice)) drawBalloons(draw, balloons, now - lastBalloonCut);
-    if (roomKey === STAGE) {
+    if (balloons && (roomKey !== STAGE || practice) && !(roomKey === STAGE && BARE_STAGE)) drawBalloons(draw, balloons, now - lastBalloonCut);
+    if (roomKey === STAGE && !BARE_STAGE) {
       drawOffice(draw,eye);
       const {x,y,z,face} = schemeSwitchFor(stageScheme);
       draw(schemePedestal,x,y-SCHEME_SWITCH.y,z);
@@ -4918,7 +4962,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
-    if (practice) {
+    if (practice && !(roomKey === STAGE && BARE_STAGE)) {
       draw(flagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
       const day = sun(phase());
       const cloth = stageFlag.update(windSeconds, t => airAt(weather,

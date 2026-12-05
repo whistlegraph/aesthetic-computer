@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { geometry, MAX_OBJECTS, MAX_VERSIONS } from './objects.mjs';
-import { STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, halfOf } from './world.mjs';
+import { STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, halfOf } from './world.mjs';
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 // Builds placed when the room was larger come inside the walls: the whole
 // room scales about its centre until the farthest build stands within
@@ -181,6 +181,7 @@ export class ObjectStore {
         LAB_BAYS.some(b => Math.abs(o.x - b.x) <= b.w / 2 && Math.abs(o.z - b.z) <= b.d / 2);
       return !closedBay;
     };
+    if (room === STAGE && BARE_STAGE) return []; // 🪨 (the bare roof: what was on it is kept, not shown: world.mjs BARE_STAGE)
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
     return this.stored(room).concat(rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)
       .concat([...this.carried.values()].filter((c) => c.room === room && c.room !== c.origin).map((c) => c.object));

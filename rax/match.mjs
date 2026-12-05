@@ -26,7 +26,7 @@ import {
   annexOf, PLAIN_ROOF, inTowerOffice,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
+ HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE } from './world.mjs';
 import { airAt } from './air.mjs';
 import { CLEAN_PAD, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command } from './net.mjs';
@@ -492,7 +492,7 @@ export class Match {
     this.stageScheme = mode;
     const towerMat = mode === 'tower-trampoline';
     if (this.waves) this.clearWaveState();
-    this.trampoline = mode === 'flying-heads' ? null : new Trampoline([],trampolineGeometry(mode));
+    this.trampoline = mode === 'flying-heads' || BARE_STAGE ? null : new Trampoline([],trampolineGeometry(mode));
     this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
     if (mode !== 'practice') this.bikes = this.bikes.filter(b => !isRideBoard(b));
@@ -513,7 +513,7 @@ export class Match {
         else this.liftOntoMat(s.player);
       }
     }
-    this.balloons = mode === 'practice' ? new BalloonDispenser() : null;
+    this.balloons = mode === 'practice' && !BARE_STAGE ? new BalloonDispenser() : null; // 🪨 (no trampoline or balloons on the bare roof)
     if (towerMat) this.setObjects(this.tapeObjects || []);
     this.nadeEffects = [];
     this.bullets = this.bullets.filter(b => this.inOffice(b));
@@ -1312,7 +1312,9 @@ export class Match {
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
   parkBikes() {
     if (this.stageScheme === 'practice') {
-      for (const {id, ...at} of WHEEL_BAYS) {
+      // 🪨 (On the bare roof one skateboard waits, a couple of steps off the middle: 2026-12-05, @jeffrey: "lets put a skateboard on it".)
+      const bays = BARE_STAGE ? [{ id: 'skateboard-1', x: 2.2, z: 1.6, yaw: 0 }] : WHEEL_BAYS;
+      for (const {id, ...at} of bays) {
         if (this.bikes.some(b => b.id === id)) continue;
         const home = {...at, y:CFG.eyeHeight};
         this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999});
@@ -2106,7 +2108,7 @@ export class Match {
   resume(kept) {
     if (this.stageScheme && kept?.stageScheme === 'tower-trampoline') {
       this.setStageScheme(kept.stageScheme);
-      if (Array.isArray(kept.trampoline)) this.trampoline = new Trampoline(kept.trampoline,TOWER_TRAMPOLINE);
+      if (Array.isArray(kept.trampoline) && !BARE_STAGE) this.trampoline = new Trampoline(kept.trampoline,TOWER_TRAMPOLINE);
     }
     const real = (o, keys) => !!o && keys.every((k) => Number.isFinite(o[k]));
     // A legacy stick could change pigment. Keep its remaining length and loose

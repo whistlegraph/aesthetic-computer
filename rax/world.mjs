@@ -155,6 +155,10 @@ export const slabNearest = (slab, x, z) => { if (!slab.round) return [clamp(x, s
 // tower with a clock on the face that looks at the roof.
 // 🪧 West of it, on the side of a building, a billboard that runs KidLisp.
 // The live stage has a roof, shaft and street. RAX_FULL_ROOF enables the city fixtures.
+// 🪨 The roof bare (2026-12-05, @jeffrey: "can we remove all objects from world for now … just do empty platform in clouds … disk of stone in clouds we spawn on at 0,0,0 origin … everything else can go into storage"): the disc and the sky, nothing on it, everyone standing in at the middle. Nothing is thrown away: the furniture, the guns and gear, the trampoline and the balloons are all still here, off while this is true. RAX_FULL_STAGE=1 (or a test) has them back.
+export const BARE_STAGE = !(typeof process !== 'undefined' && (process.env?.RAX_FULL_STAGE === '1' || process.env?.NODE_TEST_CONTEXT));
+// 💡 The bare roof's one lamp: a post standing off the middle, its light at the top (view.mjs draws it, lens-host.mjs lights by it).
+export const BARE_LAMP = Object.freeze({ x: -3.6, z: -3.2, height: 3.4, reach: 11 });
 export const PLAIN_ROOF = !(typeof process !== 'undefined' && (process.env?.RAX_FULL_ROOF === '1' || process.env?.NODE_TEST_CONTEXT));
 export const CLOCK = { x: 0, z: 22, y: 6, r: 2.6, top: 15.5 };
 export const TOWER_TOP = { cap: 1.2, chimney: 4.9, wide: 1.2 };
@@ -336,15 +340,17 @@ export function towerOfficeBoxes() {
 const officeRoofs = new Map();
 function officeRoof(half) {
   const common=roofBoxes(half);
-  if (!PLAIN_ROOF || half!==STAGE_HALF) return common;
+  if (!PLAIN_ROOF || half!==STAGE_HALF || BARE_STAGE) return common;
   if (!officeRoofs.has(half)) officeRoofs.set(half,
     [{...common[0],towerOffice:true}, ...common.slice(1), ...towerOfficeBoxes()]);
   return officeRoofs.get(half);
 }
-const trampolineRoofs = new Map();
+const trampolineRoofs = new Map(), bareRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice');
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
+  if (room === STAGE && BARE_STAGE) return bareRoofs.get(half) || bareRoofs.set(half, [...officeRoof(half),
+    { type: 'box', fixture: 'lamp', xMin: BARE_LAMP.x - .09, xMax: BARE_LAMP.x + .09, yMin: 0, yMax: BARE_LAMP.height + .2, zMin: BARE_LAMP.z - .09, zMax: BARE_LAMP.z + .09 }]).get(half);
   if (room === STAGE) {
     if (practice === 'tower-trampoline') {
       if (!trampolineRoofs.has(half)) trampolineRoofs.set(half,[...officeRoof(half), ...stageFurnitureBoxes(practice)]);
@@ -535,6 +541,7 @@ function climbFacade(slab, player, next, cmd, feet) {
 // Stand back from the middle along the seat's yaw, so every spawn faces in.
 // Seats past the first eight take an inner ring, turned half a step.
 export function spawnPoint(seat, half = WORLD) {
+  if (BARE_STAGE && half === STAGE_HALF) return { x: 0, z: 0, yaw: SPAWN_YAWS[seat % SPAWN_YAWS.length] }; // 🪨 (all in at the middle)
   const outer = seat < SPAWN_YAWS.length;
   const yaw = SPAWN_YAWS[seat % SPAWN_YAWS.length] + (outer ? 0 : 22.5);
   const r = outer ? half - 3 : half - 5.5;

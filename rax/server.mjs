@@ -1,7 +1,7 @@
 import { readFace } from './wrist-share.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
-import { DRONE_RESPAWN_MS, skyEntry } from './world.mjs';
+import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
 import { commitInfo, deployPhase, deployStageAge } from '../lith/release-info.mjs';
@@ -1582,7 +1582,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           syncStageLoadout(opened.match);
           opened.match.setWalls(solidsFor(key));
         };
-        opened.match.setStageScheme(flights.get(key)?.stageScheme === 'tower-trampoline' ? 'tower-trampoline' : 'practice');
+        opened.match.setStageScheme(!BARE_STAGE && flights.get(key)?.stageScheme === 'tower-trampoline' ? 'tower-trampoline' : 'practice'); // (🪨 the bare roof has no mat to stand on)
       }
       if (flights.has(key)) {
         rooms.get(key).match.setObjects(store.objects(key));

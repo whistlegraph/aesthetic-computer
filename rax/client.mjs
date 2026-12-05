@@ -32,7 +32,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame, sampleBalloons } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -6988,7 +6988,7 @@ function step(now, xr) {
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     const wrist = listening && radioChannel && seat >= 0 && player?.alive ? view.wristSpeaker() : null;
-    const nearTower = listening && practiceHere() && Math.hypot(at.x - STAGE_SPEAKER.x,
+    const nearTower = listening && practiceHere() && !BARE_STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
     // 🎧 In headphones the wrist radio is in both ears, louder and wider (sfx.mjs phones), and how loud it is there throws the head about (phones.mjs): told to the room with the commands.
@@ -7075,7 +7075,7 @@ function step(now, xr) {
   const lift = liftAt(now), sky = plazaFrom();
   // 🖼️ The car's pad rides with the car; every panel's piece steps and paints.
   carPad.hidden = !hasCar() || !!scheme()?.ledges;
-  towerDialPanel.hidden = !practiceHere() || !!scheme()?.ledges;
+  towerDialPanel.hidden = BARE_STAGE || !practiceHere() || !!scheme()?.ledges; // (🪨 no radio on the bare roof)
   // The dial, cone and antenna draw the same signed receiver samples this frame.
   towerSamples = !towerDialPanel.hidden && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   // 🧩 The yard's pieces stand on the plaza only, and are asked for when it is first seen: by a body standing there or by a drone over it.
