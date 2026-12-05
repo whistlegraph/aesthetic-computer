@@ -2,6 +2,9 @@
 // A comprehensive directory of pieces and prompt commands.
 // Redesigned 2025.12.31 with categories, tabs, and responsive layout.
 // Updated 2026.01.28 with Brushes category and multi-font support.
+// Updated 2026.12.05: opens on what people went to this month, ticks the
+// pieces that loaded in every browser of the last sweep
+// (tests/browser/piece-sweep), and keeps the tabs clear of the back hint.
 
 const { keys, entries } = Object;
 const { min, max, floor } = Math;
@@ -111,6 +114,17 @@ let layoutMode = "large"; // "tiny" | "small" | "medium" | "large"
 let sortBy = "name";     // "name" | "edited" | "hits" | "desc"
 let sortDir = "asc";     // "asc" | "desc"
 let supplementaryLoaded = false;
+let tested = {};         // { pieceName: [loadsThatPassed, loadsTried] } from the last sweep
+let testedWhen = "";     // "2026-12-05"
+let testedProfiles = 0;  // how many browsers the sweep drove
+let touchStartY = null;  // where a press began, to tell a tap from a scroll
+
+// The fonts here have no emoji: a description that carries one shows "?".
+const plain = (text) =>
+  String(text || "").replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").trim();
+
+// A piece earns its tick when every browser of the sweep loaded and drew it.
+const passes = (name) => tested[name] && tested[name][0] === tested[name][1];
 
 // 🔗 Confirmation modal for navigation
 // { name: string, type: "piece"|"command", desc: string, yesBtn, noBtn, hoverYes, hoverNo }
@@ -157,7 +171,8 @@ async function boot({ ui, net, store, params, screen }) {
   if (!params[0]) {
     // Start all fetches in parallel
     const docsPromise = net.requestDocs();
-    const hitsPromise = fetch("/api/piece-hit?top=100").then(r => r.json()).catch(() => ({ pieces: [] }));
+    const hitsPromise = fetch("/api/piece-hit?top=150&recent=30").then(r => r.json()).catch(() => ({ pieces: [] }));
+    const testedPromise = fetch("/aesthetic.computer/tested-pieces.json").then(r => r.json()).catch(() => null);
     const userPromise = fetch("/api/kidlisp-list?limit=200").then(r => r.json()).catch(() => ({ pieces: [] }));
     const commitsPromise = fetch("/api/piece-commits").then(r => r.json()).catch(() => ({ commits: {} }));
 
@@ -171,12 +186,12 @@ async function boot({ ui, net, store, params, screen }) {
       
       if (docs.pieces) {
         keys(docs.pieces).forEach(key => {
-          if (!docs.pieces[key].hidden) pieces[key] = docs.pieces[key];
+          if (!docs.pieces[key].hidden) pieces[key] = { ...docs.pieces[key], desc: plain(docs.pieces[key].desc) };
         });
       }
       if (docs.prompts) {
         keys(docs.prompts).forEach(key => {
-          if (!docs.prompts[key].hidden) commands[key] = docs.prompts[key];
+          if (!docs.prompts[key].hidden) commands[key] = { ...docs.prompts[key], desc: plain(docs.prompts[key].desc) };
         });
       }
       
@@ -188,7 +203,8 @@ async function boot({ ui, net, store, params, screen }) {
       buildProcessingList();
 
       // Restore state
-      currentTab = (await store.retrieve("list:tab")) || "all";
+      // ("list:tab:2": the old key remembered "all" for everyone who ever left.)
+      currentTab = (await store.retrieve("list:tab:2")) || "popular";
       scroll = (await store.retrieve("list:scroll:" + currentTab)) || 0;
       const savedExpanded = await store.retrieve("list:expanded");
       if (savedExpanded) expandedCategories = new Set(savedExpanded);
@@ -200,6 +216,12 @@ async function boot({ ui, net, store, params, screen }) {
 
       // Load supplementary data (hits, user pieces, commits) in background
       loadSupplementaryData(hitsPromise, userPromise, commitsPromise);
+      testedPromise.then((result) => {
+        if (!result?.pieces) return;
+        tested = result.pieces;
+        testedWhen = result.when || "";
+        testedProfiles = result.profiles?.length || 0;
+      });
     }
   } else {
     // Handle-specific pieces (legacy behavior)
@@ -225,7 +247,8 @@ async function boot({ ui, net, store, params, screen }) {
 function loadSupplementaryData(hitsPromise, userPromise, commitsPromise) {
   hitsPromise.then(result => {
     if (result?.pieces) {
-      result.pieces.forEach(p => { hitStats[p.piece] = p.hits; });
+      // `recent` is the last 30 days; an older server answers with lifetime hits.
+      result.pieces.forEach(p => { hitStats[p.piece] = p.recent ?? p.hits; });
       buildPopularList();
       buildAllList();
       rebuildVisibleItems();
@@ -379,7 +402,8 @@ function buildPopularList(ui) {
   
   // Also add any pieces from hit stats that aren't in docs (like KidLisp $xxx pieces)
   keys(hitStats).forEach(name => {
-    if (!combined[name] && !name.startsWith("api/")) { // Skip API endpoints
+    // Skip probes and addresses with words: `sack~code` is a private link.
+    if (!combined[name] && !/[~\/+]|\.env$/.test(name)) {
       combined[name] = { desc: "", _type: "piece" };
     }
   });
@@ -485,7 +509,8 @@ function rebuildVisibleItems(ui) {
       itemButtons.push({
         index: i,
         name: item.name,
-        box: { x: LEFT_MARGIN, y: item.y, w: nameWidth, h: ROW_HEIGHT },
+        // The whole row: a one-letter name is no target on a phone.
+        box: { x: 0, y: item.y, w: 4096, h: ROW_HEIGHT, nameWidth },
         down: false,
       });
     }
@@ -502,7 +527,9 @@ function updateLayoutMode(screen) {
   
   // Adjust constants based on mode
   ROW_HEIGHT = { tiny: 10, small: 12, medium: 13, large: 14 }[layoutMode];
-  HEADER_HEIGHT = layoutMode === "tiny" ? 12 : 18;
+  // The label's back hint ("tap to go back") hangs to about y 30, so the tab
+  // row starts under it.
+  HEADER_HEIGHT = layoutMode === "tiny" ? 12 : 32;
   TAB_HEIGHT = layoutMode === "tiny" ? 0 : (layoutMode === "small" ? 12 : 14);
   CONTENT_TOP = HEADER_HEIGHT + TAB_HEIGHT + 4;
 }
@@ -593,7 +620,7 @@ function paint({ wipe, ink, screen, dark, paintCount }) {
         // Category name (special color for Brushes)
         const isBrushes = item.name.includes("Brushes");
         const catColor = isBrushes ? pal.brushCategory : pal.categoryHeader;
-        ink(catColor).write(item.name, { x: LEFT_MARGIN + 10, y: y + 1 });
+        ink(catColor).write(plain(item.name), { x: LEFT_MARGIN + 10, y: y + 1 });
         
         // Count (using compact font, right-aligned)
         const countStr = `${item.count}`;
@@ -629,6 +656,11 @@ function paint({ wipe, ink, screen, dark, paintCount }) {
         nameX = LEFT_MARGIN + rankWidth + 4; // Offset name after rank
       }
       
+      // ✓ in the margin: loaded in every browser of the last sweep.
+      if (passes(item.name)) {
+        ink(pal.pieceName).line(0, y + 6, 1, y + 8).line(1, y + 8, 3, y + 4);
+      }
+
       const indent = layoutMode === "tiny" ? 0 : (currentTab === "all" || currentTab === "user" ? 0 : (currentTab === "popular" ? 0 : 8));
       ink(isHighlighted ? pal.highlight : nameColor).write(item.name, { 
         x: nameX + indent, 
@@ -642,6 +674,12 @@ function paint({ wipe, ink, screen, dark, paintCount }) {
         const hitWidth = hitText.length * COMPACT_CHAR_WIDTH;
         const hitX = screen.width - hitWidth - 6;
         ink(pal.categoryCount).write(hitText, { x: hitX, y: y + 2 }, undefined, undefined, false, COMPACT_FONT);
+        // What it is, when the row has room between the name and the count.
+        const descX = nameX + item.name.length * 6 + 8;
+        const room = floor((hitX - descX - 6) / 6);
+        if (room > 10 && item.data?.desc) {
+          ink(pal.description).write(truncate(item.data.desc, room), { x: descX, y: y + 1 });
+        }
       }
       // Show date in user tab (use compact font for metadata)
       else if (currentTab === "user" && item.when && layoutMode !== "tiny") {
@@ -709,6 +747,20 @@ function paint({ wipe, ink, screen, dark, paintCount }) {
     ink(pal.categoryCount).write(countText, { x: screen.width - countText.length * 6 - 4, y: 4 });
   }
   
+  // Legend, right of the back hint: what the tick means and when it was earned.
+  if (layoutMode !== "tiny" && testedWhen) {
+    // The hint beside the label reaches x 96; a phone gets the short form.
+    const full = `loads in ${testedProfiles} browsers ${testedWhen.slice(5)}`;
+    const legend = screen.width - full.length * COMPACT_CHAR_WIDTH - 12 > 96
+      ? full : `${testedProfiles} browsers ${testedWhen.slice(5)}`;
+    const legendW = legend.length * COMPACT_CHAR_WIDTH;
+    const legendX = screen.width - legendW - 4;
+    if (legendX - 8 > 96) {
+      ink(pal.pieceName).line(legendX - 7, 23, legendX - 6, 25).line(legendX - 6, 25, legendX - 4, 21);
+      ink(pal.categoryCount).write(legend, { x: legendX, y: 20 }, undefined, undefined, false, COMPACT_FONT);
+    }
+  }
+
   // Tabs (not in tiny mode)
   if (layoutMode !== "tiny") {
     const tabY = HEADER_HEIGHT + 1;
@@ -728,11 +780,12 @@ function paint({ wipe, ink, screen, dark, paintCount }) {
     };
 
     const tabs = layoutMode === "small"
-      ? [["popular", "Top"], ["all", "All"], ["pieces", "📦"], ["commands", "🎯"], ["processing", "🎨"], ["user", "@"]]
-      : [["popular", "Top 100"], ["all", "All"], ["pieces", "Pieces"], ["commands", "Cmds"], ["processing", "Processing"], ["user", "@User"]];
+      ? [["popular", "Top"], ["all", "All"], ["pieces", "Pcs"], ["commands", "Cmd"], ["processing", "P5"], ["user", "@"]]
+      : [["popular", "Top"], ["all", "All"], ["pieces", "Pieces"], ["commands", "Cmds"], ["processing", "Processing"], ["user", "@User"]];
     
-    // Start tabs offset from left to avoid HUD label overlap
-    let tabX = TAB_OFFSET;
+    // The row sits under the label and its hint now, so it starts at the margin.
+    let tabX = LEFT_MARGIN + 2;
+    const tabGap = layoutMode === "small" ? 2 : 6;
     tabButtons = []; // Reset
     tabs.forEach(([id, label]) => {
       const isActive = currentTab === id;
@@ -749,7 +802,7 @@ function paint({ wipe, ink, screen, dark, paintCount }) {
       }
       
       tabButtons.push({ id, x: tabX - 2, y: tabY, w: tabWidth, h: TAB_HEIGHT });
-      tabX += tabWidth + 6;
+      tabX += tabWidth + tabGap;
     });
 
     // Sort controls (only for "all" tab)
@@ -910,6 +963,15 @@ function act({ event: e, screen, hud, piece, jump, needsPaint, geo, beep }) {
     return;
   }
   
+  // A press that travels is a scroll, not a tap: let go of the row.
+  if (e.is("touch")) touchStartY = e.y;
+  if (anyDown && e.is("draw:1") && touchStartY !== null && Math.abs(e.y - touchStartY) > 4) {
+    anyDown = false;
+    selectedItem = null;
+    itemButtons.forEach(b => b.down = false);
+    hud.label(piece);
+  }
+
   // Drag scrolling
   if (!anyDown && e.is("draw:1")) {
     scroll += e.delta.y;
@@ -972,9 +1034,9 @@ function act({ event: e, screen, hud, piece, jump, needsPaint, geo, beep }) {
   // Item interactions
   itemButtons.forEach((btn, i) => {
     const y = btn.box.y + scroll;
-    // Only respond to clicks on the name itself, not the full row
+    // The row answers, below the header and tabs only.
     const inBounds = e.x >= btn.box.x && e.x <= btn.box.x + btn.box.w &&
-                     e.y >= y && e.y <= y + btn.box.h;
+                     e.y >= y && e.y < y + btn.box.h && e.y >= getContentTop();
     
     if (e.is("touch") && inBounds) {
       btn.down = true;
@@ -1032,19 +1094,19 @@ function clampScroll(screen) {
 
 // 👋 Leave
 function leave({ store }) {
-  store["list:tab"] = currentTab;
+  store["list:tab:2"] = currentTab;
   store["list:scroll:" + currentTab] = scroll;
   store["list:expanded"] = Array.from(expandedCategories);
   store["list:sortBy"] = sortBy;
   store["list:sortDir"] = sortDir;
-  store.persist("list:tab", "list:scroll:" + currentTab, "list:expanded", "list:sortBy", "list:sortDir");
+  store.persist("list:tab:2", "list:scroll:" + currentTab, "list:expanded", "list:sortBy", "list:sortDir");
 }
 
 // 📰 Meta
 function meta() {
   return {
     title: "List",
-    desc: "A directory of all system pieces and prompt commands.",
+    desc: "What people open here, and every system piece and prompt command.",
   };
 }
 

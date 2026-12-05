@@ -20,7 +20,7 @@ export async function handler(event) {
   try {
     // GET: Return stats for a piece or all pieces
     if (event.httpMethod === "GET") {
-      const { piece, top, users } = event.queryStringParameters || {};
+      const { piece, top, users, recent } = event.queryStringParameters || {};
       const hitsCol = database.db.collection("piece-hits");
       const userHitsCol = database.db.collection("piece-user-hits");
       const handlesCol = database.db.collection("@handles");
@@ -62,12 +62,30 @@ export async function handler(event) {
         });
       }
 
-      // Return top pieces overall
-      const pieces = await hitsCol
-        .find({})
-        .sort({ hits: -1 })
-        .limit(parseInt(top) || 50)
-        .toArray();
+      // Return top pieces overall. An address with words (`sack~code`) can be
+      // a private link, so none is ever listed.
+      const listed = { piece: { $not: /~/ } };
+      const limit = Math.min(parseInt(top) || 50, 500);
+      const days = Math.min(parseInt(recent) || 0, 365);
+      let pieces;
+      if (days > 0) {
+        // `recent=N`: ranked by the last N days, without each piece's whole
+        // daily history (395 KB for a hundred numbers).
+        const cutoff = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+        pieces = await hitsCol.aggregate([
+          { $match: { piece: { $not: /[~\/+]|\.env$/ } } },
+          { $project: { _id: 0, piece: 1, hits: 1, type: 1, days: { $objectToArray: { $ifNull: ["$daily", {}] } } } },
+          { $project: { piece: 1, hits: 1, type: 1, recent: { $sum: { $map: {
+            input: { $filter: { input: "$days", cond: { $gte: ["$$this.k", cutoff] } } },
+            in: { $ifNull: ["$$this.v.hits", 0] },
+          } } } } },
+          { $match: { recent: { $gt: 0 } } },
+          { $sort: { recent: -1, piece: 1 } },
+          { $limit: limit },
+        ], { maxTimeMS: 10000 }).toArray();
+      } else {
+        pieces = await hitsCol.find(listed).sort({ hits: -1 }).limit(limit).toArray();
+      }
 
       await database.disconnect();
       return respond(200, { pieces });

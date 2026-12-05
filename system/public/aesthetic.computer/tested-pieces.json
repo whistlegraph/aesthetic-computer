@@ -1,0 +1,197 @@
+{
+ "when": "2026-12-05",
+ "profiles": [
+  "firefox-desktop",
+  "android-phone",
+  "safari-desktop",
+  "iphone-safari",
+  "chrome-desktop"
+ ],
+ "note": "loads that passed, loads tried; a pass is a finished boot that drew, not a tested feature",
+ "pieces": {
+  "@jeffrey": [
+   5,
+   5
+  ],
+  "$berz": [
+   5,
+   5
+  ],
+  "ableton": [
+   5,
+   5
+  ],
+  "aesel": [
+   5,
+   5
+  ],
+  "baktok": [
+   5,
+   5
+  ],
+  "besospesos": [
+   5,
+   5
+  ],
+  "blur": [
+   5,
+   5
+  ],
+  "booted-by": [
+   5,
+   5
+  ],
+  "box": [
+   5,
+   5
+  ],
+  "bubble": [
+   5,
+   5
+  ],
+  "camera": [
+   0,
+   5
+  ],
+  "cap": [
+   0,
+   5
+  ],
+  "chat": [
+   5,
+   5
+  ],
+  "clocks": [
+   5,
+   5
+  ],
+  "commits": [
+   5,
+   5
+  ],
+  "dannom": [
+   5,
+   5
+  ],
+  "es": [
+   5,
+   5
+  ],
+  "field": [
+   5,
+   5
+  ],
+  "freaky-flowers": [
+   3,
+   5
+  ],
+  "girlfriend": [
+   5,
+   5
+  ],
+  "gundrumbasic": [
+   5,
+   5
+  ],
+  "handle": [
+   0,
+   4
+  ],
+  "hell_-world": [
+   5,
+   5
+  ],
+  "horizon": [
+   5,
+   5
+  ],
+  "laer-klokken": [
+   5,
+   5
+  ],
+  "laklok": [
+   5,
+   5
+  ],
+  "line": [
+   5,
+   5
+  ],
+  "list": [
+   5,
+   5
+  ],
+  "merryo": [
+   0,
+   5
+  ],
+  "message": [
+   0,
+   5
+  ],
+  "mime": [
+   0,
+   5
+  ],
+  "mood": [
+   5,
+   5
+  ],
+  "moods": [
+   5,
+   5
+  ],
+  "nopaint": [
+   5,
+   5
+  ],
+  "notepat": [
+   5,
+   5
+  ],
+  "o": [
+   5,
+   5
+  ],
+  "painting": [
+   5,
+   5
+  ],
+  "profile": [
+   5,
+   5
+  ],
+  "prompt": [
+   5,
+   5
+  ],
+  "prutti": [
+   5,
+   5
+  ],
+  "r8dio": [
+   5,
+   5
+  ],
+  "sack": [
+   5,
+   5
+  ],
+  "scawy-snake": [
+   5,
+   5
+  ],
+  "subtraction": [
+   5,
+   5
+  ],
+  "video": [
+   5,
+   5
+  ],
+  "wg": [
+   5,
+   5
+  ]
+ }
+}
