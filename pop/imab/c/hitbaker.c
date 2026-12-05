@@ -30,6 +30,7 @@
 //   sub <bus> <t> <hz> <n> <tau> <g>
 //   sine <bus> <t> <n> <hz> <g> <atk> <rel> <lfoHz> <lfoT0> <depth>
 //   wobble <bus> amp|filter <rate> <depth> <cutoffHz>
+//   eq <bus> peak|hshelf|lshelf|hp|lp <hz> <dB> <q>   one biquad over a whole bus (after its puts)
 //   duck <t> [depth tau]                           one kick's pump
 //   stage <key> <gain per bar…> · vlean            the per-bar staging
 //   place <bus> <deg> <depth> <gain> <curve> <side>
@@ -58,6 +59,11 @@ static Stage stages[MAXSTAGE]; static int nstage = 0;
 
 static float *duck, *hduck, *fo, *L, *R, *sideB;   // hduck: the piano's hammers pressing the voices
 static int vlean = 0, foReady = 0;
+// HB_SOLO=bus,bus,…: the engine plays the whole score as always (every gain, the
+// follower and the final scale come from the full mix) but writes only these buses,
+// so a stem is exactly what that bus contributes to the premaster
+static const char *solo = NULL;
+static float *SL, *SRt, *sideS;
 
 static float *bus_of(const char *name) {
     for (int i = 0; i < nbus; i++) if (!strcmp(buses[i].name, name)) return buses[i].b;
@@ -173,6 +179,38 @@ static void wobble(float *b, int amp, double rate, double depth, double cutoff) 
     }
 }
 
+static int soloed(const float *src) {
+    if (!solo) return 0;
+    for (int i = 0; i < nbus; i++) if (buses[i].b == src) {
+        size_t n = strlen(buses[i].name);
+        for (const char *p = solo; (p = strstr(p, buses[i].name)); p += n)
+            if ((p == solo || p[-1] == ',') && (p[n] == ',' || p[n] == 0)) return 1;
+    }
+    return 0;
+}
+
+// one RBJ biquad over a bus: peak / high shelf / low shelf (dB, q) or a 12 dB high- or low-pass (q)
+static void eq(float *b, const char *type, double hz, double dB, double q) {
+    double A = pow(10, dB / 40), w = 2 * M_PI * hz / SR, c = cos(w), al = sin(w) / (2 * q);
+    double b0, b1, b2, a0, a1, a2;
+    if (!strcmp(type, "peak")) { b0 = 1 + al * A; b1 = -2 * c; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * c; a2 = 1 - al / A; }
+    else if (!strcmp(type, "hshelf")) { double s2 = 2 * sqrt(A) * al;
+        b0 = A * ((A + 1) + (A - 1) * c + s2); b1 = -2 * A * ((A - 1) + (A + 1) * c); b2 = A * ((A + 1) + (A - 1) * c - s2);
+        a0 = (A + 1) - (A - 1) * c + s2; a1 = 2 * ((A - 1) - (A + 1) * c); a2 = (A + 1) - (A - 1) * c - s2; }
+    else if (!strcmp(type, "lshelf")) { double s2 = 2 * sqrt(A) * al;
+        b0 = A * ((A + 1) - (A - 1) * c + s2); b1 = 2 * A * ((A - 1) - (A + 1) * c); b2 = A * ((A + 1) - (A - 1) * c - s2);
+        a0 = (A + 1) + (A - 1) * c + s2; a1 = -2 * ((A - 1) + (A + 1) * c); a2 = (A + 1) + (A - 1) * c - s2; }
+    else if (!strcmp(type, "hp")) { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al; }
+    else if (!strcmp(type, "lp")) { b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al; }
+    else { ac_die("unknown eq type", type); return; }
+    b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
+    double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (long i = 0; i < NT; i++) {
+        double x = b[i], y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y; b[i] = (float)y;
+    }
+}
+
 // ── gain curves ──────────────────────────────────────────────────────────
 static Stage *stage_of(const char *key) {
     for (int i = 0; i < nstage; i++) if (!strcmp(stages[i].key, key)) return &stages[i];
@@ -187,7 +225,7 @@ static float stage_at(const Stage *s, long i) {
     double cur = s->g[bar], prev = bar > 0 ? s->g[bar - 1] : cur;
     return (float)(into < ramp ? prev + (cur - prev) * ((double)into / ramp) : cur);
 }
-typedef enum { C_NONE, C_PUMP, C_PUMPVOX, C_VOXDUCK, C_PUMPVOXDUCK, C_PUMPLIGHT, C_HAMMER, C_PUMPHAMMER } Curve;
+typedef enum { C_NONE, C_PUMP, C_PUMPVOX, C_VOXDUCK, C_PUMPVOXDUCK, C_PUMPLIGHT, C_PUMPLIGHTVOX, C_HAMMER, C_PUMPHAMMER } Curve;
 typedef struct { const Stage *stage; Curve curve; int any; } Gain;
 static Curve curve_of(const char *name) {
     if (!strcmp(name, "-")) return C_NONE;
@@ -196,6 +234,7 @@ static Curve curve_of(const char *name) {
     if (!strcmp(name, "voxduck")) return C_VOXDUCK;
     if (!strcmp(name, "pumpvoxduck")) return C_PUMPVOXDUCK;
     if (!strcmp(name, "pumplight")) return C_PUMPLIGHT;
+    if (!strcmp(name, "pumplightvox")) return C_PUMPLIGHTVOX;
     if (!strcmp(name, "hammer")) return C_HAMMER;
     if (!strcmp(name, "pumphammer")) return C_PUMPHAMMER;
     ac_die("unknown gain curve", name); return C_NONE;
@@ -221,6 +260,7 @@ static double curve_at(Curve c, long i) {
     case C_VOXDUCK: return 1 - 0.3 * fo[i];
     case C_PUMPVOXDUCK: return (double)duck[i] * (1 - 0.3 * fo[i]);
     case C_PUMPLIGHT: return 1 - (1 - duck[i]) * 0.5;     // the voice breathing with the kick, half as deep
+    case C_PUMPLIGHTVOX: return (1 - (1 - duck[i]) * 0.5) * (1 - 0.22 * fo[i]);   // …and a little out of his way while he sings
     case C_HAMMER: return hduck[i];                        // the voice pressed by the piano's hammers
     case C_PUMPHAMMER: return (double)duck[i] * hduck[i];
     default: return 1;
@@ -256,6 +296,7 @@ static void follower(void) {
 static void place(const float *src, double deg, double depth, double gain, const char *tag, double sideAmt) {
     follower();
     Gain g = gain_of(tag);
+    const int so = soloed(src);
     const float *m = src; float *filtered = NULL;
     if (depth > 0) {
         double a = 1 - exp(-2 * M_PI * (9000 - 6500 * depth) / SR), acc = 0;
@@ -272,11 +313,13 @@ static void place(const float *src, double deg, double depth, double gain, const
         double e = gain * gain_at(&g, i);
         double v = m[i] * e;
         ac_add(L, i, v * gl); ac_add(R, i, v * gr);
+        if (so) { ac_add(SL, i, v * gl); ac_add(SRt, i, v * gr); }
         if (sideAmt != 0) {
             long li = i + itd, ri = i - itd;
             double l = li >= 0 && li < NT ? v * (1 - shadow) : 0;
             double r = ri >= 0 && ri < NT ? v * (1 + shadow) : 0;
             ac_add(sideB, i, 0.5 * (l - r) * sideAmt);
+            if (so) ac_add(sideS, i, 0.5 * (l - r) * sideAmt);
         }
     }
     free(filtered);
@@ -284,6 +327,7 @@ static void place(const float *src, double deg, double depth, double gain, const
 static void orbit(const float *src, double rate, double depthDeg, double gain, const char *tag, double sideAmt, double phase) {
     follower();
     Gain g = gain_of(tag);
+    const int so = soloed(src);
     for (long i = 0; i < NT; i++) {
         double e = gain * gain_at(&g, i);
         double v = src[i] * e;
@@ -292,6 +336,7 @@ static void orbit(const float *src, double rate, double depthDeg, double gain, c
         double a = (M_PI / 4) * (1 + pan);
         ac_add(L, i, v * cos(a)); ac_add(R, i, v * sin(a));
         if (sideAmt != 0) ac_add(sideB, i, 0.5 * v * -sin(pan * 1.2) * 0.35 * sideAmt);
+        if (so) { ac_add(SL, i, v * cos(a)); ac_add(SRt, i, v * sin(a)); if (sideAmt != 0) ac_add(sideS, i, 0.5 * v * -sin(pan * 1.2) * 0.35 * sideAmt); }
     }
 }
 static double rms(const float *a) {
@@ -325,6 +370,7 @@ static void finish(long fadeN, const char *path) {
     for (long i = 0; i < fadeN && i < NT; i++) {
         double g = (double)i / fadeN;
         L[NT - 1 - i] = (float)(L[NT - 1 - i] * g); R[NT - 1 - i] = (float)(R[NT - 1 - i] * g);
+        if (solo) { SL[NT - 1 - i] = (float)(SL[NT - 1 - i] * g); SRt[NT - 1 - i] = (float)(SRt[NT - 1 - i] * g); }
     }
     float *mags = ac_alloc(NT / 4 + 1, sizeof(float)); long n = 0;
     for (long i = 0; i < NT; i += 4) { float a = fabsf(L[i]); if (a > 1e-4) mags[n++] = a; }
@@ -334,7 +380,8 @@ static void finish(long fadeN, const char *path) {
     free(mags);
     double scale = 0.85 / p999;
     float *st = ac_alloc(NT * 2, sizeof(float));
-    for (long i = 0; i < NT; i++) { st[2 * i] = (float)(L[i] * scale); st[2 * i + 1] = (float)(R[i] * scale); }
+    const float *wl = solo ? SL : L, *wr = solo ? SRt : R;   // the scale is the full mix's either way
+    for (long i = 0; i < NT; i++) { st[2 * i] = (float)(wl[i] * scale); st[2 * i + 1] = (float)(wr[i] * scale); }
     FILE *f = fopen(path, "wb");
     if (!f) ac_die("cannot write", path);
     fwrite(st, sizeof(float), NT * 2, f);
@@ -347,6 +394,8 @@ int main(int argc, char **argv) {
     if (argc < 2) ac_die("usage: hitbaker <score>", NULL);
     FILE *f = fopen(argv[1], "r");
     if (!f) ac_die("cannot open score", argv[1]);
+    solo = getenv("HB_SOLO"); if (solo && !*solo) solo = NULL;
+    const char *soloOut = getenv("HB_SOLO_OUT");
     char *line = NULL; size_t cap = 0; long lineNo = 0;
     char *tok[128];
     while (getline(&line, &cap, f) > 0) {
@@ -363,6 +412,7 @@ int main(int argc, char **argv) {
             hduck = ac_alloc(NT, sizeof(float)); for (long i = 0; i < NT; i++) hduck[i] = 1;
             fo = ac_alloc(NT, sizeof(float));
             L = ac_alloc(NT, sizeof(float)); R = ac_alloc(NT, sizeof(float)); sideB = ac_alloc(NT, sizeof(float));
+            if (solo) { SL = ac_alloc(NT, sizeof(float)); SRt = ac_alloc(NT, sizeof(float)); sideS = ac_alloc(NT, sizeof(float)); }
         }
         else if (!strcmp(c, "bus")) {
             if (nbus >= MAXBUS) ac_die("too many buses", NULL);
@@ -417,6 +467,7 @@ int main(int argc, char **argv) {
             }
         }
         else if (!strcmp(c, "wobble")) wobble(bus_of(tok[1]), !strcmp(tok[2], "amp"), D(3), D(4), D(5));
+        else if (!strcmp(c, "eq")) eq(bus_of(tok[1]), tok[2], D(3), D(4), nt > 5 ? D(5) : 0.707);
         else if (!strcmp(c, "hduck")) {   // hduck <t> <depth> <tau>: one piano hammer dipping the voices
             long at = (long)floor(D(1) * SR), win = (long)floor(0.4 * SR);
             double depth = D(2), tau = D(3) * SR;
@@ -455,6 +506,8 @@ int main(int argc, char **argv) {
             // end to end, each join a 40 ms equal-power crossfade from the outgoing bars into the bars just
             // before the incoming range (so every range keeps its own downbeat)
             long xf = (long)floor(0.04 * SR), cap2 = NT, n = 0;
+            for (int pass = 0; pass < (solo ? 2 : 1); pass++) {
+            float *eL = pass ? SL : L, *eR = pass ? SRt : R; n = 0;
             float *nl = ac_alloc(cap2, sizeof(float)), *nr = ac_alloc(cap2, sizeof(float));
             // an odd count of values ends with the bar the last range runs to (so composed bars
             // after it — an intro composed past the end, say — stay out of the tail)
@@ -468,34 +521,41 @@ int main(int argc, char **argv) {
                 if (n > 0 && a - xf >= 0 && n >= xf)
                     for (long j = 0; j < xf; j++) {
                         double w = (double)j / xf, go = cos(w * M_PI / 2), come = sin(w * M_PI / 2);
-                        nl[n - xf + j] = (float)(nl[n - xf + j] * go + L[a - xf + j] * come);
-                        nr[n - xf + j] = (float)(nr[n - xf + j] * go + R[a - xf + j] * come);
+                        nl[n - xf + j] = (float)(nl[n - xf + j] * go + eL[a - xf + j] * come);
+                        nr[n - xf + j] = (float)(nr[n - xf + j] * go + eR[a - xf + j] * come);
                     }
                 // an incoming range with nothing before it (bar 0) can't be crossfaded into;
                 // instead the outgoing bars' ring carries over the join, fading over 400 ms
                 // (a hard cut there popped at 0:08)
                 else if (n > 0 && prevB > 0) ringAt = n;
-                for (long i = a; i < b && n < cap2; i++) { nl[n] = L[i]; nr[n] = R[i]; n++; }
+                for (long i = a; i < b && n < cap2; i++) { nl[n] = eL[i]; nr[n] = eR[i]; n++; }
                 if (ringAt >= 0) {
                     long ring = (long)floor(0.4 * SR);
                     for (long j = 0; j < ring && prevB + j < NT && ringAt + j < n; j++) {
                         double g = 1 - (double)j / ring; g *= g;
-                        nl[ringAt + j] += (float)(L[prevB + j] * g); nr[ringAt + j] += (float)(R[prevB + j] * g);
+                        nl[ringAt + j] += (float)(eL[prevB + j] * g); nr[ringAt + j] += (float)(eR[prevB + j] * g);
                     }
                 }
                 prevB = b;
             }
-            free(L); free(R); L = nl; R = nr; NT = n;
+            free(eL); free(eR); if (pass) { SL = nl; SRt = nr; } else { L = nl; R = nr; }
+            }
+            NT = n;
             printf("release edit: %.1f s\n", NT / SR);
         }
         else if (!strcmp(c, "side")) {
-            double lpLo = 0, lpHi = 0;
+            double lpLo = 0, lpHi = 0, sLo = 0, sHi = 0;
             double aLo = 1 - exp(-2 * M_PI * 250 / SR), aHi = 1 - exp(-2 * M_PI * 8000 / SR);
             for (long i = 0; i < NT; i++) {
                 lpLo += aLo * (sideB[i] - lpLo);
                 lpHi += aHi * (sideB[i] - lpHi);
                 double band = (lpHi - lpLo) * 0.6 * (0.5 + 0.5 * duck[i]);
                 ac_add(L, i, band); ac_add(R, i, -band);
+                if (solo) {
+                    sLo += aLo * (sideS[i] - sLo); sHi += aHi * (sideS[i] - sHi);
+                    double sb = (sHi - sLo) * 0.6 * (0.5 + 0.5 * duck[i]);
+                    ac_add(SL, i, sb); ac_add(SRt, i, -sb);
+                }
             }
         }
         else if (!strcmp(c, "trim")) {
@@ -508,6 +568,7 @@ int main(int argc, char **argv) {
                 double cur = db[bar], prev = bar > 0 ? db[bar - 1] : cur;
                 double g = pow(10, (into < ramp ? prev + (cur - prev) * ((double)into / ramp) : cur) / 20);
                 L[i] = (float)(L[i] * g); R[i] = (float)(R[i] * g);
+                if (solo) { SL[i] = (float)(SL[i] * g); SRt[i] = (float)(SRt[i] * g); }
             }
             free(db);
         }
@@ -517,7 +578,7 @@ int main(int argc, char **argv) {
             lineNo++;
             char *o = strtok(line, " \t\r\n"), *path = strtok(NULL, " \t\r\n");
             if (!o || strcmp(o, "out") || !path) ac_die("fade must be followed by out", NULL);
-            finish(fadeN, path);
+            finish(fadeN, solo && soloOut ? soloOut : path);
             printf("premaster → %s\n", path);
         }
         else { char where[64]; snprintf(where, sizeof where, "%s (line %ld)", c, lineNo); ac_die("unknown score item", where); }

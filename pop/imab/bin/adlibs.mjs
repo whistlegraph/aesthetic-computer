@@ -54,6 +54,9 @@ export const ADLIBS = [
   // as the room choir comes in (@jeffrey 2026-12-04: "prutti at 1:33 can say 'keep looping
   // it, keep it on the loop now!'")
   ["loop", PRUTTI, "[hyped, egging him on] keep looping it! keep it on the loop now!", { ...WILD, similarity_boost: 0.9 }],
+  // into the last pass (@jeffrey 2026-12-05: "maybe before the very last one prutti can be
+  // saying 'go go go!'")
+  ["go", PRUTTI, "[shouting, urging him on, fast and breathless] go! go! go!", { ...WILD, similarity_boost: 0.9 }],
   ["around", PRUTTI, "[gleeful, building up] and around... and around... we go!", { ...WILD, similarity_boost: 0.9 }],
   // THE CALL AND RESPONSE, as @jeffrey wrote it (2026-12-04): "'is he like gonna do it
   // again?' 'umm, yes i think, he is starting right now!'" — the answer is pitched an
@@ -69,7 +72,9 @@ export const ADLIBS = [
   // he presses the button as "steps" glitches out (@jeffrey 2026-12-04: "when steps is
   // glitching out prutti should say now! so it's like he beeped it")
   ["now", PRUTTI, "[pressing the big button, triumphant] NOW!", { ...WILD, similarity_boost: 0.9 }],
-  ["askF", LAURA, "[a little girl, curious, a little impatient] is it going to start again?", WILD],
+  // she asks him by name (@jeffrey 2026-12-05: "can we add prutti's name... 'is it going to
+  // start again prutti?'")
+  ["askF", LAURA, "[a little girl, curious, a little impatient] is it going to start again, Prutti?", WILD],
   ["yesF", PRUTTI, "[busy, tinkering, then triumphant] yes, yes... i'm fixing it now... here we go!", { ...MID, similarity_boost: 0.9 }],
   // THE PROJECTOR (@jeffrey 2026-12-04: "maybe prutti can mention he found the ancient
   // whistlegraph tutorial projector … and the other character can be a girl"; then: "he found

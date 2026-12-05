@@ -159,10 +159,55 @@ const INTRO_EXT = REVEAL ? [100, 104] : null;
 const NT = Math.ceil(((INTRO_EXT ? INTRO_EXT[1] + 0.5 : BARS) * BAR + (INTRO_EXT ? 0 : TAIL)) * SR);
 const T = (b) => b * BAR;
 
+// THE POP PASS (@jeffrey 2026-12-05: "the overall mix could be sharper more poppier …
+// analyze it for audibility especially in the busier section … make sure the beat and
+// percussion and melody are all consonant … keep things related"). bin/mixstudy.py read a
+// stem of every bus (c/hitbaker HB_SOLO) and found: the piano 3-8 dB over him in the word
+// band (500 Hz-5 kHz) through the finale, his consonants 8-27 dB under the rest, the hats
+// 30 dB under the piano; the kick on G#, the rock snares a quarter-tone under G#, the toms
+// between notes, a 95 Hz tone in the shaker, the bubbles a C# major triad, the bells' upper
+// partial on C#. Everything this pass does is behind POP; --no-pop bakes v10's mix.
+const POP = REVEAL && !process.argv.includes("--no-pop");
+// the strongest partial of a drum's body after its attack (a Goertzel scan in 5-cent steps
+// over 350 ms), or 0 where the body is noise — nothing there stands 6× over the scan's median
+const bodyHz = (y, lo, hi) => {
+  let pk = 0, on = 0; for (const v of y) pk = Math.max(pk, Math.abs(v));
+  while (on < y.length && Math.abs(y[on]) < 0.1 * pk) on++;
+  const a = on + Math.round(0.03 * SR), n = Math.min(Math.round(0.35 * SR), y.length - a);
+  if (n < 2048) return 0;
+  const win = new Float32Array(n); for (let i = 0; i < n; i++) win[i] = y[a + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / n));
+  const es = []; let best = 0, bestE = 0;
+  for (let f = lo; f <= hi; f *= 2 ** (5 / 1200)) {
+    const c = 2 * Math.cos(2 * Math.PI * f / SR); let s1 = 0, s2 = 0;
+    for (let i = 0; i < n; i++) { const s0 = win[i] + c * s1 - s2; s2 = s1; s1 = s0; }
+    const e = s1 * s1 + s2 * s2 - c * s1 * s2; es.push(e);
+    if (e > bestE) { bestE = e; best = f; }
+  }
+  es.sort((p, q) => p - q);
+  return bestE > 6 * es[es.length >> 1] ? best : 0;
+};
+// IN KEY: a drum resampled so its body lands on the nearest note of the home chord — C or
+// G under a kick, C, E or G under a snare or a tom. The record is in C major / A minor.
+const IN_KEY = [[/(^|[/-])kick(-deep)?[-.]/, 35, 130, [0, 7]], [/snare/, 120, 420, [0, 4, 7]], [/tom-/, 50, 320, [0, 4, 7]]];
+const inKey = (wav, y) => {
+  const rule = IN_KEY.find(([re]) => re.test(wav.split("/").pop()));
+  if (!rule) return y;
+  const [, lo, hi, pcs] = rule, hz = bodyHz(y, lo, hi);
+  if (!hz) return y;
+  const midi = 69 + 12 * Math.log2(hz / 440);
+  let to = Math.round(midi), d = 99;
+  for (let m = Math.floor(midi) - 6; m <= Math.ceil(midi) + 6; m++) if (pcs.includes(((m % 12) + 12) % 12) && Math.abs(m - midi) < d) { d = Math.abs(m - midi); to = m; }
+  const cents = 100 * (to - midi);
+  if (Math.abs(cents) < 4) return y;
+  console.log(`in key: ${wav.split("/").pop()} ${hz.toFixed(1)} Hz → ${["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][to % 12]}${Math.floor(to / 12) - 1} (${cents > 0 ? "+" : ""}${cents.toFixed(0)} cents)`);
+  const rate = 2 ** (cents / 1200), n = Math.floor((y.length - 1) / rate), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = i * rate, k = Math.floor(x), f = x - k; out[i] = y[k] * (1 - f) + (y[k + 1] ?? 0) * f; }
+  return out;
+};
 const f32Cache = new Map();
 const readF32 = (wav) => {
   if (f32Cache.has(wav)) return f32Cache.get(wav);
-  const y = readF32Raw(wav);
+  const raw = readF32Raw(wav), y = POP ? inKey(wav, raw) : raw;
   f32Cache.set(wav, y);
   return y;
 };
@@ -927,7 +972,10 @@ if (REVEAL) {
     for (let bar = 4; bar < 8; bar++) {
       const grow = (x) => 0.35 + 0.65 * ((bar - 4 + x / 4) / 4);
       for (const b of [0, 2]) put(kickBuf, thump, T(bar) + b * BEAT, 0.55 * grow(b));
-      if (bar >= 6) for (const b of [1, 3]) {
+      // (@jeffrey 2026-12-05: "around 0:21 when the hats come in its a little startling … maybe
+      // they dont need to come in early?"): what read as hats were these claps — the only bright
+      // thing before the drop — so under POP they wait for the drop; --early-claps brings them back
+      if (bar >= 6 && (!POP || process.argv.includes("--early-claps"))) for (const b of [1, 3]) {
         const y = clap({ force: Math.round((0.35 + 0.4 * grow(b)) * 20) / 20, hands: 1, seed: b });
         putf(backBuf, y, T(bar) + b * BEAT, 0.45, 0, y.length, Math.round(0.03 * SR));
       }
@@ -1056,6 +1104,47 @@ if (REVEAL) {
       for (let i = 0; i < n; i++) { h += kh * (g[i] - h); const d = Math.tanh(7 * (g[i] - h)); l1 += kl * (d - l1); l2 += kl * (l1 - l2); g[i] = l2; }
       putf(buf, g, T(82), 0.42, Math.round(0.003 * SR), n, Math.round(0.08 * SR));
     }
+    // HARDCORE (@jeffrey 2026-12-05: "around 1:44 when the big drums come in its too empty
+    // feeling, not hardcore heavy enough"): the study read the rock kit arriving alone — the
+    // band the same as the bar before it, then gone from bar 92 (the mix 5 dB down with the
+    // kit still playing). So the guitars come back with the kit and stay with it to the
+    // bedroom: four strings now (the root an octave under, root, fifth, octave), driven
+    // harder, a chord let ring with each of the kit's kicks (1, the and of 2, 3) and
+    // palm-muted sixteenths galloping between. They hand over on the downbeat of 92 — one
+    // chord left ringing — because the first print, chugging on through 93, put his last
+    // lines 4-6 dB further under (mixstudy). Under them a driven saw bass on the root in
+    // eighths, an octave below the guitars, fading through bar 92.
+    if (POP) {
+      const HITS = [[0, 1, 0.9], [2, 0, 0.22], [3, 0, 0.22], [4, 0, 0.22], [6, 1, 0.45], [8, 1, 0.9], [10, 0, 0.22], [11, 0, 0.22], [12, 0, 0.22], [14, 0, 0.22], [15, 0, 0.22]];   // [sixteenth, ring, beats]
+      for (const [side, buf, seed, lag] of [[0, guitL, 53, 0], [1, guitR, 71, 0.011]]) {
+        const n = Math.round(4.6 * BAR * SR), g = new Float32Array(n);
+        for (let bar = 90; bar < 93; bar++) {
+          const r = ROOTG[chord(bar)] ?? 45, lvl = bar < 92 ? 1 : 0.7;
+          for (const [s16, ring, beats] of bar === 92 ? [[0, 1, 6]] : HITS) {   // the last chord rings a bar and a half and tapers (@jeffrey 2026-12-05: "shouldnt chop off they should taper")
+            const at = (bar - 90) * BAR + s16 * BEAT / 4 + lag + (side ? 0.002 : 0) * (s16 % 4);
+            [r - 12, r, r + 7, r + 12].forEach((m, s3) => {
+              const y = pluck(m, beats * BEAT, !ring, seed + bar * 31 + s16 * 7 + s3), o = Math.round((at + s3 * 0.003) * SR);
+              for (let i = 0; i < y.length && o + i < n; i++) g[o + i] += y[i] * (bar === 92 ? (1 - i / y.length) ** 1.8 : Math.min(1, (y.length - i) / (0.01 * SR))) * (ring ? 1 : 0.75) * lvl * (s3 ? 1 : 0.8);
+            });
+          }
+        }
+        let h = 0, l1 = 0, l2 = 0; const kh = 1 - Math.exp(-2 * Math.PI * 70 / SR), kl = 1 - Math.exp(-2 * Math.PI * 4800 / SR);
+        for (let i = 0; i < n; i++) { h += kh * (g[i] - h); const d = Math.tanh(11 * (g[i] - h)); l1 += kl * (d - l1); l2 += kl * (l1 - l2); g[i] = l2; }
+        putf(buf, g, T(90), 0.5, Math.round(0.002 * SR), n, Math.round(0.5 * SR));
+      }
+      const n = Math.round(4 * BAR * SR), b = new Float32Array(n);
+      let ph = 0, lp = 0;
+      const kb = 1 - Math.exp(-2 * Math.PI * 700 / SR);
+      for (let i = 0; i < n; i++) {
+        const t = i / SR, bar = 90 + Math.floor(t / BAR), into = (t % (BEAT / 2)) / (BEAT / 2);
+        const f = 440 * 2 ** (((ROOTG[chord(Math.min(93, bar))] ?? 45) - 12 - 69) / 12);
+        ph = (ph + f / SR) % 1;
+        const env = Math.min(1, into / 0.02) * (1 - 0.45 * into);
+        lp += kb * (Math.tanh(5 * (2 * ph - 1) * env) - lp);
+        b[i] = lp * (bar < 92 ? 1 : bar < 93 ? 0.6 * (1 - (t - 2 * BAR) / BAR) : 0);
+      }
+      putf(bassBuf, b, T(90), 0.3, Math.round(0.002 * SR), n, Math.round(0.05 * SR));
+    }
     // the saw, spinning up over the last two beats of bar 81
     const sn = Math.round(2 * BEAT * SR), saw = new Float32Array(sn); let ph = 0, z = 0;
     for (let i = 0; i < sn; i++) { const u = i / sn, f = 40 * (900 / 40) ** (u ** 1.5); ph = (ph + f / SR) % 1; const v = 2 * ph - 1 + 0.25 * (Math.random() * 2 - 1); z += 0.3 * (Math.tanh(3 * v) - z); saw[i] = z * u ** 0.7; }
@@ -1073,19 +1162,20 @@ if (REVEAL) {
     // last 30 seconds"): hats, crashes and rides slowed to 0.82 and through a 6-stage phaser
     // swept on the song's clock
     const RK = resolve(HERE, "../../gundrum/assets/rockkit"), twangs = new Map();
-    const rk = (n) => {
+    const rk = (n, plain = false) => {
       const y = readF32(`${RK}/rock-${n}.wav`);
       if (!/^(hat|crash|ride)/.test(n)) return y;
-      if (twangs.has(n)) return twangs.get(n);
+      const tk = n + (plain ? ":plain" : "");
+      if (twangs.has(tk)) return twangs.get(tk);
       const r = 0.82, m = Math.floor(y.length / r), z = new Float32Array(m), st = new Float32Array(12);
       for (let i = 0; i < m; i++) {
         const x = i * r, i0 = Math.floor(x), v = (y[i0] ?? 0) + ((y[i0 + 1] ?? 0) - (y[i0] ?? 0)) * (x - i0);
         const fc = 600 + 2400 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 0.7 * i / SR)), tn = Math.tan(Math.PI * fc / SR), a = (tn - 1) / (tn + 1);
         let s2 = v;
         for (let k = 0; k < 6; k++) { const o = a * s2 + st[2 * k] - a * st[2 * k + 1]; st[2 * k] = s2; st[2 * k + 1] = o; s2 = o; }
-        z[i] = 0.6 * v + 0.6 * s2;
+        z[i] = plain ? 0.95 * v + 0.12 * s2 : 0.6 * v + 0.6 * s2;
       }
-      twangs.set(n, z);
+      twangs.set(tk, z);
       return z;
     };
     let rr = 0; const alt = (a, b) => (rr++ % 2 ? a : b);
@@ -1115,17 +1205,44 @@ if (REVEAL) {
       for (let s16 = 0; s16 < 16; s16 += 2) {
         const t = T(bar) + s16 * BEAT / 4;
         if (fill && s16 >= 8) { put(rockBuf, rk(s16 < 12 ? alt("tom-high-v2-01", "tom-high-v2-02") : alt("tom-floor-v2-01", "tom-floor-v2-02")), t, 0.85); put(rockBuf, rk(s16 < 12 ? "tom-high-v1-01" : "tom-floor-v1-01"), t + BEAT / 4, 0.75); continue; }
-        put(rockBuf, rk(alt("hat-closed-v2-01", "hat-closed-v1-01")), t, (s16 % 4 ? 0.5 : 0.7) * v);
+        // (@jeffrey 2026-12-05: "1:48-1:50 feels a little too airy flangey hollowed out"): once the
+        // guitars leave (bar 92) the phasered hats stood alone over the grand, so there they play nearly plain and lower
+        const bare = POP && bar >= 92;
+        put(rockBuf, rk(alt("hat-closed-v2-01", "hat-closed-v1-01"), bare), t, (s16 % 4 ? 0.5 : 0.7) * v * (bare ? 0.75 : 1));
         if (s16 === 0 || s16 === 6 || s16 === 8) {
           const big = bang++ < 2;
           put(rockBuf, rk(alt("kick-v2-01", "kick-v2-02")), t, (big ? 1.5 : 1.15) * v);
           put(rockBuf, boom(big), t, big ? 1.3 : 0.95);
+          if (POP) put(rockBuf, rk("kick-v2-01-room"), t, (big ? 1.2 : 0.8) * v);   // HARDCORE: the room the kit was miked in, under every hit
         }
-        if (s16 === 4 || s16 === 12) put(rockBuf, rk(alt("snare-v2-01", "snare-v2-02")), t, 0.95 * v);
+        if (s16 === 4 || s16 === 12) {
+          put(rockBuf, rk(alt("snare-v2-01", "snare-v2-02")), t, 0.95 * v);
+          if (POP) put(rockBuf, rk(alt("snare-v2-01-room", "snare-v2-02-room")), t, 0.9 * v);
+        }
       }
       if (bar === 90) put(rockBuf, rk("crash-01"), T(90), 0.9);
     }
     put(rockBuf, rk("crash-02"), T(94), 0.8);
+    // THE DRUMS SAY IT (@jeffrey 2026-12-05: "some of the drums could be more interesting
+    // around 0:45 and tied with the words"): through the back of the call (bars 19-23) the
+    // kit's toms play his syllables — one hit on every sung note, right on its onset: the
+    // floor tom for his low C, the high tom for the notes above it, a snare ghost on the
+    // passing D — each with a grace note a thirty-second ahead, growing into chorus 1
+    if (POP && existsSync(resolve(WORK, "melody.json")) && !process.argv.includes("--no-word-drums")) {
+      const tune = JSON.parse(readFileSync(resolve(WORK, "melody.json"), "utf8")), pass0 = T(16) - LEAD_IN;
+      let said = 0;
+      tune.forEach(([t, nm], k) => {
+        const at = pass0 + t;
+        if (at < T(19) - 0.05 || at >= T(24) - 0.1) return;
+        const lowC = nm === "C3", ghost = nm[0] === "D";
+        const smp = ghost ? alt("snare-v2-01", "snare-v2-02") : lowC ? alt("tom-floor-v2-01", "tom-floor-v2-02") : alt("tom-high-v2-01", "tom-high-v2-02");
+        const grow = 0.55 + 0.45 * (at - T(19)) / (T(24) - T(19)), g = (ghost ? 0.3 : lowC ? 0.62 : 0.55) * grow;
+        put(rockBuf, rk(smp), at - 0.005, g);
+        if (!ghost) put(rockBuf, rk(lowC ? "tom-floor-v1-01" : "tom-high-v1-01"), at - BEAT / 8, g * 0.4);
+        said++;
+      });
+      console.log(`word drums: ${said} of his syllables played on the toms, bars 19-23`);
+    }
   }
   // THE HARMONICA (@jeffrey 2026-12-04: "some harmonica sampled and pitched to be accurate
   // around 1:44 would be cool, when the kids are in"): a real C harmonica (samples/harmonica,
@@ -1154,7 +1271,10 @@ if (REVEAL) {
   // brighter, then a long release after
   if (REVEAL) {
     const n = Math.round(1.6 * SR), ck = new Float32Array(n);
-    const P = [[312, 0.9, 0.25], [517, 0.7, 0.18], [811, 0.6, 0.12], [1293, 0.45, 0.09], [1974, 0.35, 0.06], [2873, 0.25, 0.04], [67, 1.1, 0.2]];
+    // POP: the plate's partials moved onto the key (E4 C5 G5 E6 B6 G7 over C2) — still a
+    // spread no string would give, but related to everything round it
+    const P = POP ? [[329.6, 0.9, 0.25], [523.3, 0.7, 0.18], [784, 0.6, 0.12], [1318.5, 0.45, 0.09], [1975.5, 0.35, 0.06], [3136, 0.25, 0.04], [65.4, 1.1, 0.2]]
+      : [[312, 0.9, 0.25], [517, 0.7, 0.18], [811, 0.6, 0.12], [1293, 0.45, 0.09], [1974, 0.35, 0.06], [2873, 0.25, 0.04], [67, 1.1, 0.2]];
     let sd = 77;
     for (let i = 0; i < n; i++) {
       const t = i / SR; let v = 0;
@@ -1207,7 +1327,7 @@ if (REVEAL) {
     // (@jeffrey 2026-12-04: "the church bells are a bit loud … could be pitched higher … or
     // mixed around with the vocals on those parts more"): the ring an octave up, on C4 out of
     // the bottom of his range, ~4 dB down (NDG), and the bus ducks under his voice (voxDuck)
-    const rate = 261.63 / 170.5, NDG = 0.6;
+    const rate = 261.63 / 170.5 * (POP ? 2 ** (10 / 1200) : 1), NDG = 0.6;   // POP: the study read the ring 10 cents under C
     const vary = (y, from, secs, r) => { const n = Math.round(secs * SR), o = Math.round(from * SR), z = new Float32Array(n); for (let j = 0; j < n; j++) { const x = o + j * r, i0 = Math.floor(x); z[j] = (y[i0] ?? 0) + ((y[i0 + 1] ?? 0) - (y[i0] ?? 0)) * (x - i0); } return z; };
     const strike = 14.74;
     const ring = vary(big, strike, 2 * BAR, rate);
@@ -1278,9 +1398,12 @@ if (REVEAL) {
   // (the drive, a servo, two beeps) into "NOW!"
   if (REVEAL) machineAt = async (on) => {   // called after the call lines, at the end of the talk
     const { shoutPath } = await import("./screams.mjs");   // after Prutti's "let's boot it up!"
-    for (const [o, f] of [[0, 1200], [0.08, 1650], [0.31, 2400]]) { const r = MACH.relay(f); putf(machBuf, r, on + o, 1, 0, r.length, 0); }
+    // (@jeffrey 2026-12-05: "the crackling before the initial turn on beeps for the machine … i
+    // dont like … its too startling"): the three relay clacks are gone and the power whine is
+    // softer; the machine now starts on its two beeps. --relays brings them back
+    if (!POP || process.argv.includes("--relays")) for (const [o, f] of [[0, 1200], [0.08, 1650], [0.31, 2400]]) { const r = MACH.relay(f); putf(machBuf, r, on + o, 1, 0, r.length, 0); }
     const pw = MACH.whine(1.4, 50, 900, (u) => Math.min(1, u * 3) * (1 - u) ** 0.7);
-    putf(machBuf, pw, on + 0.1, 0.45, 0, pw.length, Math.round(0.2 * SR));
+    putf(machBuf, pw, on + 0.1, POP ? 0.25 : 0.45, 0, pw.length, Math.round(0.2 * SR));
     const idle = MACH.fan(T(8) - on - 0.2, 10, 95, (u) => Math.min(1, u * 6) * 0.5 * (u > 0.92 ? (1 - u) / 0.08 : 1));
     putf(machBuf, idle, on + 0.2, 0.5, Math.round(0.4 * SR), idle.length, Math.round(0.15 * SR));
     // data chirps: a few square blips on the pentatonic, in thirty-seconds, on beat 4 of each bar
@@ -1384,13 +1507,13 @@ if (REVEAL) {
     for (let bar = 72; bar < 76; bar++) for (let s = 0; s < 16; s++) {
       const x = (bar - 72 + s / 16) / 4, count = r() < 0.35 + 0.6 * x ? 1 + Math.floor(r() * (1 + 3 * x)) : 0;
       for (let c = 0; c < count; c++) {
-        const pcs = PCB2[chord(bar)], m = 55 + 12 * Math.floor(r() * 2)   /* an octave lower ("all lower pitched") */ + pcs[Math.floor(r() * 3)];
+        const pcs = PCB2[chord(bar)], m = (POP ? 48 : 55)   /* POP: the table is pitch classes from C; on 55 every chord sounded a fifth up (D F# A over the G pedal) */ + 12 * Math.floor(r() * 2)   /* an octave lower ("all lower pitched") */ + pcs[Math.floor(r() * 3)];
         const f0 = 440 * 2 ** ((m - 69) / 12), att = 0.015 + 0.045 * r(), tau = 0.12 + 0.3 * r(), dur = att + 4 * tau;
         const n = Math.round(dur * SR), y = new Float32Array(n), wob = 4 + 5 * r();
         let ph = 0;
         for (let j = 0; j < n; j++) {
           const t = j / SR, rise = 1 - Math.exp(-t / 0.035);
-          ph += f0 * (1 + 0.9 * rise) * (1 + 0.006 * Math.sin(2 * Math.PI * wob * t)) / SR;
+          ph += f0 * (1 + (POP ? 1 : 0.9) * rise) * (1 + 0.006 * Math.sin(2 * Math.PI * wob * t)) / SR;
           const env = t < att ? Math.sin((Math.PI / 2) * t / att) ** 2 : Math.exp(-(t - att) / tau);
           y[j] = Math.sin(2 * Math.PI * ph) * env;
         }
@@ -1834,7 +1957,13 @@ if (BACH) for (let bar = 0; bar < 96; ) {
 // sine, 1 a triangle, 2 a square (fractions blend neighbours) — struck like a hammer:
 // a 2 ms attack, a held body that decays like a string, a short release
 const MORPH = [[76, 0, 0], [78, 0.75, 0], [80, 0.85, 1], [82, 0.9, 2], [84, 0, 2]];   // [bar, amount, shape]
+// THE ROLL (@jeffrey 2026-12-05: "the hammering piano could be more rolling sine waves for
+// the 0:50 - 1:00 section"): through bars 22-27 the upright gives way to sines — a soft
+// attack, a longer ring — and each chord is rolled upward through its voices, not struck
+const rollAt = (bar, beat) => { if (!POP || bar < 22 || bar >= 28) return 0; const x = bar + beat / 4; return Math.max(0, Math.min(1, (x - 22) / 0.75, (28 - x) / 0.75)); };
 const morphAt = (bar, beat) => {
+  const ro = rollAt(bar, beat);
+  if (ro > 0) return { amt: 0.88 * ro, shape: 0, roll: true };
   if (!REVEAL || bar < 76 || bar >= 84) return { amt: 0, shape: 0 };
   const x = bar + beat / 4;
   for (let k = 0; k + 1 < MORPH.length; k++) {
@@ -1844,8 +1973,8 @@ const morphAt = (bar, beat) => {
   return { amt: 0, shape: 0 };
 };
 const waveNotes = new Map();
-const waveNote = (m, beats, vel, shape) => {
-  const q = Math.round(shape * 4) / 4, key = `${m}:${beats}:${q}:${vel > 0.85 ? 1 : 0}`;
+const waveNote = (m, beats, vel, shape, soft = false) => {
+  const q = Math.round(shape * 4) / 4, key = `${m}:${beats}:${q}:${vel > 0.85 ? 1 : 0}:${soft ? 1 : 0}`;
   if (!waveNotes.has(key)) {
     const f = 440 * 2 ** ((m - 69) / 12), N = 2048, table = new Float32Array(N);
     const nh = Math.max(1, Math.floor(9000 / f));
@@ -1857,15 +1986,41 @@ const waveNote = (m, beats, vel, shape) => {
       for (let i = 0; i < N; i++) table[i] += a * Math.sin(2 * Math.PI * h * i / N);
     }
     let pk = 1e-9; for (const v of table) pk = Math.max(pk, Math.abs(v));
-    const held = Math.round(beats * BEAT * SR), n = held + Math.round(0.12 * SR), y = new Float32Array(n);
-    const inc = f * N / SR, tau = (0.25 + 0.25 * (1 - q / 2)) * SR, g = 0.62 / pk;
+    const held = Math.round(beats * BEAT * SR), n = held + Math.round((soft ? 0.5 : 0.12) * SR), y = new Float32Array(n);
+    const inc = f * N / SR, tau = (soft ? 0.7 : 0.25 + 0.25 * (1 - q / 2)) * SR, g = (soft ? 0.62 * Math.min(1, (m / 48) ** 2) : 0.62) / pk, atk = soft ? 0.018 : 0.002;   // soft: the low octaves kept out of the sub
     for (let i = 0, ph = 0; i < n; i++, ph += inc) {
-      const env = Math.min(1, i / (0.002 * SR)) * Math.exp(-i / tau) * (i < held ? 1 : Math.exp(-(i - held) / (0.03 * SR)));
+      const env = Math.min(1, i / (atk * SR)) * Math.exp(-i / tau) * (i < held ? 1 : Math.exp(-(i - held) / ((soft ? 0.12 : 0.03) * SR)));
       y[i] = g * env * table[Math.floor(ph) % N];
     }
     waveNotes.set(key, y);
   }
   return waveNotes.get(key);
+};
+// THE FLUTES (@jeffrey 2026-12-05: "can some of the first notes before piano in first few
+// bars be flutes that evolve to hammered piano, thatd be cute"): a flute made here, no
+// sample — a breathy tone (the fundamental, a little 2nd and 3rd harmonic), air blown
+// across it (noise band-passed at the note), a chiff on the attack, a vibrato that comes in
+// late. The record opens on flutes alone; note by note the upright takes over, and by the
+// sixth bar it is all hammers
+const fluteNotes = new Map();
+const fluteNote = (m, beats, vel) => {
+  const key = `${m}:${beats.toFixed(2)}:${vel > 0.6 ? 1 : 0}`;
+  if (!fluteNotes.has(key)) {
+    const f = 440 * 2 ** ((m - 69) / 12), held = Math.round(beats * BEAT * SR), n = held + Math.round(0.18 * SR), y = new Float32Array(n);
+    const w = 2 * Math.PI * f / SR, q = 14, al = Math.sin(w) / (2 * q), a0 = 1 + al, b0 = al / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - al) / a0;
+    let ph = 0, sd = 7 + m, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR, vib = 1 + 0.006 * Math.min(1, Math.max(0, (t - 0.18) / 0.25)) * Math.sin(2 * Math.PI * 5.2 * t);
+      ph += w * vib;
+      sd = (sd * 1103515245 + 12345) & 0x7fffffff; const nz = sd / 0x3fffffff - 1;
+      const air = b0 * nz - b0 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = nz; y2 = y1; y1 = air;
+      const env = Math.min(1, t / 0.045) * (i < held ? 1 - 0.25 * (i / held) : 0.75 * Math.exp(-(i - held) / (0.05 * SR)));
+      const chiff = Math.exp(-t / 0.03);
+      y[i] = env * (0.3 * (Math.sin(ph) + 0.22 * Math.sin(2 * ph) + 0.07 * Math.sin(3 * ph)) + (1.1 + 2.2 * chiff) * air);
+    }
+    fluteNotes.set(key, y);
+  }
+  return fluteNotes.get(key);
 };
 // --reveal: the riser's weapons (@jeffrey: "that quick piano arpeggiation up could be more
 // explosive … some railgun sound there and glockenspiel … dings, bells")
@@ -1881,7 +2036,7 @@ if (BACH) {
       // A HOLE FOR "I'M A" (@jeffrey 2026-12-04: "the first 'i'm a' is hard to make out"):
       // "i'm a" fills each pass's first bar; the downbeat still lands, then the hammers
       // back off for the rest of that bar — the drop's (bar 8) most of all
-      const hole = beat >= 0.4 ? ({ 8: 0.45, 24: 0.7, 76: 0.75, 84: 0.75 })[bar] ?? 1 : 1;
+      const hole = beat >= 0.4 ? ({ 8: 0.45, 24: 0.7, 76: 0.75, 84: 0.75 })[bar] ?? 1 : POP && bar === 9 && beat < 3.2 ? 0.6 : POP && bar === 10 ? 0.6 : 1;   // …and "flapping" (bar 10)   // …and under the first "butterfly" (bar 9)
       const solo = t < T(2) || t >= T(100), v = Math.min(1.3, vel * hole * dyn(bar, beat, "piano"));   // dynamics.mjs
       let y = uprightNote(m, beats, v);
       // ECLECTIC (@jeffrey 2026-12-04: "bring in some other real sampled pianos we have in
@@ -1915,6 +2070,19 @@ if (BACH) {
         }
         if (kind !== "up") { const g = rms(up) / rms(y); y = y.map((v) => v * g); }
       }
+      // (then: "the flutes should mix with piano in the start … maybe piano and a single flute …
+      // then they mix … i like it but that was too much"): the upright plays every note as
+      // before; ONE flute sings over it — only the chord's top note, three times a bar (after
+      // each of the wallow's bass notes), held — and thins away into the piano by the march
+      if (POP && (bar >= 100 || (bar >= 0 && bar < 3)) && PCS[chord(bar >= 100 ? bar - 100 : bar)]) {
+        const ib = bar >= 100 ? bar - 100 : bar + 4, a = Math.max(0, Math.min(1, (7 - (ib + beat / 4)) / 4));
+        const fch = chord(bar >= 100 ? bar - 100 : bar), fr = toneNear(48, fch), q = Math.round(beat * 2);
+        if (a > 0 && m === toneNear(fr + 19, fch) && q % 3 === 1) {
+          const fl = fluteNote(m, 1.3, v), out = new Float32Array(Math.max(y.length, fl.length));
+          for (let i = 0; i < out.length; i++) out[i] = (y[i] ?? 0) + a * 0.4 * (fl[i] ?? 0);
+          y = out;
+        }
+      }
       // THE RISER: in the break's last bar the hammering pitches up, an octave over the bar
       const cents = bar === 75 ? 1200 * Math.min(1, beat / 3) : 0;
       // WONKY (@jeffrey 2026-12-04: "around 1:09 or so the piano hammering could get wonkier,
@@ -1934,7 +2102,7 @@ if (BACH) {
       // then square — and the room choir comes in on the pure upright again
       const mo = morphAt(bar, beat);
       if (mo.amt > 0) {
-        const w = waveNote(m, beats, v, mo.shape), out = new Float32Array(Math.max(y.length, w.length));
+        const w = waveNote(m, mo.roll ? beats * 1.6 : beats, v, mo.shape, mo.roll), out = new Float32Array(Math.max(y.length, w.length));
         for (let i = 0; i < out.length; i++) out[i] = (1 - mo.amt) * (y[i] ?? 0) + mo.amt * (w[i] ?? 0);
         // as it goes square, the waves flange (@jeffrey 2026-12-04: "can the square waves have
         // more flange in them when they come in for the hammering"): a comb swept 1-7 ms on the
@@ -2091,7 +2259,8 @@ if (BACH) {
         const on = b % 1 === 0, v = vel(b) * (on ? 1 : 0.8) * (0.9 + 0.2 * h01(bar, 700, k));
         const quant = bar >= 76 && bar < 84;          // the morph is quantized: machines don't slop
         const at = t0 + b * BEAT + (quant ? 0 : (h01(bar, 701, k) - 0.5) * 0.024);
-        voicing.forEach((m, j) => play(at + (quant || j < 2 ? 0 : 0.006 + 0.012 * h01(bar, 702 + j, k)), m, steps.length > 4 ? 0.42 : 0.9, v * (j < 2 ? 1 : 0.85)));
+        const roll = rollAt(bar, b);                  // the roll: each voice 17 ms after the one under it, up on the beat and down off it
+        voicing.forEach((m, j) => play(at + (roll ? roll * 0.017 * (on ? j : voicing.length - 1 - j) : 0) + (quant || j < 2 ? 0 : 0.006 + 0.012 * h01(bar, 702 + j, k)), m, steps.length > 4 ? 0.42 : 0.9, v * (j < 2 ? 1 : 0.85)));
         if (drop && dk === 0) voicing.slice(-3).forEach((m, j) => play(at + 0.009 + 0.004 * j, m, 0.4, v * 0.7));   // the second upright
         if (dip && !JS) SCORE.push(`hduck ${at.toFixed(4)} ${(on ? dip : dip * 0.5).toFixed(3)} 0.08`);
       });
@@ -2765,6 +2934,48 @@ if (STORY) {
           const wet = hall(lead, { room: 0.9, damp: 0.3, tail: 5 });
           putf(flyOrbBuf, wet, at + (lead.length / SR) * 0.3, 0.25, Math.round(0.3 * SR), wet.length, Math.round(2 * SR));
         }
+        // THE ANGELS (@jeffrey 2026-12-05: "the glitching is cool but the 'on' was hard there …
+        // maybe we need it as a more angelic higher pitch over everything there … like a longer
+        // held 'puuuuut ooooon' … fun aesthetivoxing there"): his own "put on", resung by
+        // aesthetivox an octave up (E4 over his E3) — "puuut" held for the tear's two beats,
+        // "ooon" from beat three for two and a half more, a long hall behind. (Then: "by angels
+        // i meant more my voice should pitch up, not add angels" — so it is one voice, his, in
+        // the lead's own seat; the first print's G4-C5-E5 chord over it is gone.)
+        if (POP && !LANG && !process.argv.includes("--no-angels")) {
+          const wordPut = `${WORK}/puton-word.wav`;
+          sh("ffmpeg", ["-y", "-v", "error", "-i", source, "-ss", "11.62", "-to", "12.13", "-af", "afade=t=out:st=0.47:d=0.04", "-c:a", "pcm_f32le", wordPut]);   // "put" alone
+          const singPut = (m, tag) => {
+            const out = `${WORK}/put-slide-${tag}-${nm(m)}.wav`;
+            if (!existsSync(out)) {
+              // HIGHER, AND SLIDING (@jeffrey 2026-12-05: "can it go higher and be sliding"): "puuut"
+              // starts on E4 and slides up the scale to C5 across the tear; "ooon" takes it on up
+              // from C5 through E5 to a held G5 — scale steps a tenth of a second apart, each
+              // crossfaded 90 ms into the next, so it reads as one slide and not as notes
+              const B2 = 2 * BEAT, B25 = 2.5 * BEAT;
+              // (then: "weird scream at 1:29, eeeeeuuuu … could we remove that?" — that was "ooon" climbing to G5.
+              // Gone: only "puuut" slides, E4 up to C5 across the tear, and his own "on" follows as he sang it)
+              void B25;
+              const spec = [[m, 0.3], [m + 3, 0.12], [m + 5, 0.12], [m + 7, 0.12], [m + 8, B2 - 0.66]].map(([n, d]) => `${nm(n)}:${d.toFixed(3)}`).join(",");
+              const r = sh(PY, [SING, wordPut, out, "--notes", spec, "--f0-floor", "80", "--xfade-ms", "90", "--overshoot-cents", "0", "--vibrato-cents", "22", "--vibrato-onset-ms", "320", "--formant-db", "3", "--release-ms", "220", "--attack-ms", "22"]);
+              if (r.status !== 0) throw new Error("aesthetivox could not sing put on");
+            }
+            return readF32(out);
+          };
+          let sum = null;
+          [[64, 1.0]].forEach(([m, g], k) => {
+            // levelled: his "on" is 6 dB under his "put" as sung, so each take is ridden to one
+            // level (a 60 ms follower, the quiet edges left alone), then eased off over the last beat
+            const y = singPut(m, `a${k}`).slice(), kf = 1 - Math.exp(-1 / (0.06 * SR));
+            let e = 0, pk = 1e-9; const env = new Float32Array(y.length);
+            for (let j = 0; j < y.length; j++) { e += kf * (y[j] * y[j] - e); env[j] = Math.sqrt(e); pk = Math.max(pk, env[j]); }
+            for (let j = 0; j < y.length; j++) y[j] *= 0.1 / Math.max(env[Math.min(y.length - 1, j + Math.round(0.03 * SR))], 0.3 * pk) * Math.min(1, (y.length - j) / (0.2 * SR));   // "ooon" 3 dB up: the band is back under it
+            putf(voxStem, y, T(82) - 0.015, 2.2 * g, Math.round(0.01 * SR), y.length, Math.round(0.5 * SR));
+            sum ??= new Float32Array(y.length); for (let j = 0; j < Math.min(sum.length, y.length); j++) sum[j] += g * y[j];
+          });
+          const wet = hall(sum, { room: 0.9, damp: 0.3, tail: 4 });
+          putf(flyOrbBuf, wet, T(82), 0.16, Math.round(0.05 * SR), wet.length, Math.round(2 * SR));
+          console.log("put on: \"puuut\" slides up from E4 to C5 over the tear; \"on\" is his own");
+        }
         // dry, in front: the word as he sings it
         putf(voxStem, flyLead, T(74), 0.95, Math.round(0.004 * SR), flyLead.length, Math.round(0.3 * SR));
         // the /fl/ of his own "fly" laid over the resung one, so the lips and the tongue are
@@ -2850,6 +3061,15 @@ if (STORY) {
             }
             return;
           }
+          // THE DRAG (@jeffrey 2026-12-05: "the 1:10 bu bu should pitch down, like the machine is
+          // being tweaked by prutti again"): the two butters of the break sag as they sound — a
+          // tape slowed by hand, the first down a minor sixth by its end, the second an octave
+          if (POP && door === 76 && !process.argv.includes("--no-drag")) {
+            const st = i ? 12 : 8, y = [];
+            for (let q = 0, j = 0; q < lead.length - 1; j++) { const i0 = Math.floor(q), f = q - i0; y.push(lead[i0] * (1 - f) + lead[i0 + 1] * f); q += 2 ** (-st * Math.min(1, j / lead.length) ** 1.3 / 12); }
+            const dl = Float32Array.from(y);
+            putf(voxStem, pump(dl, at), at, 0.85 + 0.05 * i, Math.round(0.004 * SR), dl.length, Math.round(0.1 * SR));
+          } else
           putf(voxStem, REVEAL ? pump(lead, at) : lead, at, 0.85 + 0.05 * i, Math.round(0.004 * SR), lead.length, Math.round(0.06 * SR));
           if (i === BEATS.length - 1) {
             let h = m;
@@ -2941,16 +3161,17 @@ if (STORY) {
         INTRO_TALK && { take: AD.found, bus: adR, intro: true, seed: 41, floor: 140, g: 0.8, fade: 0.08, notes: [["G4", 2]], vox: true, grid: 0.5, jumps: "0,4,7,2,9,5,12,7,4,9" },   // voxed ("their vocals need to be more aesthetivoxed")
         INTRO_TALK && { take: AD.works, child: true, bus: adL, intro: true, seed: 43, floor: 140, g: 0.8, fade: 0.08, notes: [["G4", 2]], vox: true, grid: 0.5, jumps: "0,7,4,12,9,7" },
         INTRO_TALK && { take: AD.bootF, bus: adR, intro: true, seed: 45, floor: 140, g: 0.85, fade: 0.06, notes: [["G4", 2]], vox: true, grid: 0.5, jumps: "0,4,7,12,16" },
-        { take: AD.now, bus: adR, endAt: T(8) - 0.12, snap: false, seed: 31, floor: 140, g: 0.9, fade: 0.03, notes: [["G4", 2]], beep: true, vox: true, grid: 0.25, jumps: "12" },
+        process.argv.includes("--now") && { take: AD.now,   /* (@jeffrey 2026-12-05: "the 'now!' in the start maybe can go away too") */ bus: adR, endAt: T(8) - 0.12, snap: false, seed: 31, floor: 140, g: 0.9, fade: 0.03, notes: [["G4", 2]], beep: true, vox: true, grid: 0.25, jumps: "12" },
         process.argv.includes("--eek") && { take: AD.squeal, child: true,   /* (@jeffrey 2026-12-04: "leave out the eeek") */ bus: adL, slot: T(16) - 0.1, seed: 7, floor: 140, g: 0.8, fade: 0.08, notes: [["G4", 2]], vox: true, grid: 0.25, jumps: "12,7,12,4,0" },
         { take: AD.askF, child: true, bus: adL, slot: T(16) + 3 * BEAT, grid: 0.25, seed: 3, floor: 140, g: 0.75, vox: true, jumps: "0,4,7,2,9,-3,12,5", fade: 0.04, notes: [["G4", 2]] },
         { take: AD.takF, bus: adL, endAt: T(24) - 0.1, snap: false, seed: 37, floor: 140, g: 0.85, fade: 0.04, notes: [["G4", 2]], vox: true, grid: 0.25, jumps: "0,7,12,4,9" },
-        { take: AD.yesF, bus: adR, slot: T(18), grid: 0.25, seed: 6, floor: 70, g: 0.85, vox: true, shift: -12, jumps: "0,7,-5,12,4,-7,9,2,-3,5", fade: 0.1, dial: true, notes: [["D4", 2]] },
+        { take: AD.yesF, bus: adR, slot: T(18), grid: 0.25, seed: 6, floor: 70, g: POP ? 1.25 : 0.85 /* (@jeffrey 2026-12-05: "a little too quiet") */, vox: true, shift: -12, jumps: "0,7,-5,12,4,-7,9,2,-3,5", fade: 0.1, dial: true, notes: [["D4", 2]] },
         { take: AD.rev, bus: adL, slot: T(72) + BEAT, grid: 0.25, seed: 19, floor: 140, g: 0.8, vox: true, jumps: "0,2,4,7,9,12,14,16", fade: 0.05, notes: [["G4", 2]], rev: true },
         { take: AD.planet, bus: adL, slot: T(80) + 2 * BEAT,   /* done before the big "room" */ grid: 0.25, seed: 23, floor: 140, g: 0.85, vox: true, jumps: "0,4,7,12,9,7,12,16", fade: 0.06, notes: [["G4", 2]] },
+        { take: AD.go, bus: adL, endAt: T(84) - 0.04, grid: 0.25, seed: 33, floor: 140, g: 0.9, vox: true, jumps: "0,7,12,7,12,16", fade: 0.03, notes: [["G4", 2]] },   // "go go go!" in the stop before the last pass
         { take: AD.loop, bus: adR, slot: T(84) + 2 * BEAT, grid: 0.25, seed: 29, floor: 140, g: 0.85, vox: true, jumps: "0,7,4,12,7,9,12,16", fade: 0.05, notes: [["G4", 2]] },
-        { take: AD.around, bus: adR, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: 0.85, vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] },
-        { take: AD.aroundK, child: true, bus: adL, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: 0.75, vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] },   // and her with him
+        { take: AD.around, bus: adR, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: POP ? 1.25 : 0.85,   /* (@jeffrey 2026-12-05: "they should both be saying and around and around we go"): measured 6-10 dB under his held fly, her the lower — both up, her the more */ vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] },
+        { take: AD.aroundK, child: true, bus: adL, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: POP ? 1.35 : 0.75, vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] },   // and her with him
         // …and at the very end, in the bedroom, Laura again, won over (@jeffrey: "adlibs in
         // the end like 'wow, i really gotta try that one'")
         { take: AD.end, bus: adL, at: T(95) + 2 * BEAT, seed: 11, floor: 140, g: 0.28, vox: true, fade: 0.3, notes: [["E4", 2], ["G4", 1], ["A4", 2], ["C5", 1], ["B4", 1], ["A4", 1], ["G4", 2]] },
@@ -3110,8 +3331,19 @@ if (STORY) {
           writeFileSync(`${WORK}/dial.f32`, Buffer.from(dial.buffer));
           sh("ffmpeg", ["-y", "-v", "error", "-f", "f32le", "-ar", String(SR), "-ac", "1", "-i", `${WORK}/dial.f32`, "-c:a", "pcm_f32le", raw]);
           if (sh(PY, [CALL, raw, out, "--seed", "13"]).status !== 0) throw new Error("phonecall.py failed on the dial");
-          const d = readF32(out);
-          putf(L.bus, d, start, 0.5, Math.round(0.01 * SR), d.length, Math.round(0.2 * SR));
+          let d = readF32(out);
+          // (@jeffrey 2026-12-05: "the beeps when prutti starts fixing are a little loud / jarring …
+          // could we effect those more?"): the dialling comes from further off — a low-pass that
+          // opens from 900 Hz to 2.4 kHz as it goes (the edges off every tone), a dotted-eighth
+          // echo trailing each one, and 3 dB less of it
+          if (POP) {
+            const dl = Math.round(0.75 * BEAT * SR), z = new Float32Array(d.length + 3 * dl);
+            let l1 = 0, l2 = 0;
+            for (let i = 0; i < d.length; i++) { const k = 1 - Math.exp(-2 * Math.PI * (900 + 1500 * i / d.length) / SR); l1 += k * (d[i] - l1); l2 += k * (l1 - l2); z[i] = l2; }
+            for (let i = dl; i < z.length; i++) z[i] += 0.42 * z[i - dl];
+            d = z;
+          }
+          putf(L.bus, d, start, POP ? 0.36 : 0.5, Math.round(0.01 * SR), d.length, Math.round(0.2 * SR));
           console.log(`call: the dial beat from ${start.toFixed(2)} s`);
           // THE MODEM (@jeffrey 2026-12-04: "some 56k modem style squinching at the end there,
           // would be super cute"): the number dialled, the far end picks up — the answer
@@ -3125,7 +3357,7 @@ if (STORY) {
             for (let i = 0; i < mN; i++) {
               const t = i / SR, u = t / (mN / SR);
               let v = 0;
-              if (u < 0.22) { ph += 2100 / SR; v = 0.5 * Math.sin(2 * Math.PI * ph + (Math.floor(t / 0.15) % 2 ? Math.PI : 0)); }
+              if (u < 0.22) { ph += (POP ? 1046.5 : 2100) / SR; v = (POP ? 0.22 : 0.5) * Math.sin(   /* (@jeffrey 2026-12-05: "0:51 beep sound is too high pitched or too loud"): measured, the modem's 2100 Hz answer tone was 42% of the mix's energy there — now an octave down on C6 and under half the level */ 2 * Math.PI * ph + (Math.floor(t / 0.15) % 2 ? Math.PI : 0)); }
               else if (u < 0.42) { const k = (u - 0.22) / 0.2, f = 1200 + 1200 * Math.abs(Math.sin(Math.PI * 6 * k)); ph += f / SR; v = 0.45 * Math.sin(2 * Math.PI * ph) * (Math.sin(Math.PI * 24 * k) > -0.3 ? 1 : 0.2); }
               else if (u < 0.6) { const k = (u - 0.42) / 0.18; ph += (Math.floor(k * 6) % 2 ? 980 : 1650) / SR; v = 0.4 * Math.sin(2 * Math.PI * ph); }
               else { const n = rn(); lp += 0.35 * (n - lp); bp += 0.25 * ((n - lp) - bp); const k = (u - 0.6) / 0.4; v = (0.5 * (n - lp) + 0.4 * bp) * (0.5 + 0.5 * Math.sin(2 * Math.PI * (30 + 60 * k) * t)) * (1 - 0.6 * k); }
@@ -3136,7 +3368,7 @@ if (STORY) {
             sh("ffmpeg", ["-y", "-v", "error", "-f", "f32le", "-ar", String(SR), "-ac", "1", "-i", `${WORK}/modem.f32`, "-c:a", "pcm_f32le", mraw]);
             if (sh(PY, [CALL, mraw, mout, "--seed", "17"]).status !== 0) throw new Error("phonecall.py failed on the modem");
             const mm = readF32(mout);
-            putf(L.bus, mm, m0, 0.42, Math.round(0.01 * SR), mm.length, Math.round(0.1 * SR));
+            putf(L.bus, mm, m0, POP ? 0.34 : 0.42, Math.round(0.01 * SR), mm.length, Math.round(0.1 * SR));
             console.log(`call: the modem from ${m0.toFixed(2)} s`);
           }
         }
@@ -3192,8 +3424,8 @@ if (STORY) {
           const t = i / SR;
           seed = (seed * 1103515245 + 12345) & 0x7fffffff;
           const noise = (seed / 0x7fffffff - 0.5) * Math.exp(-t / 0.03);
-          zp += 3000 * Math.exp(-t / 0.05) / SR + 50 / SR;
-          sub += 45 / SR;
+          zp += 3000 * Math.exp(-t / 0.05) / SR + (POP ? 49 : 50) / SR;
+          sub += (POP ? 49 : 45) / SR;   // POP: the boom on G1 (45 Hz sat between F and F#)
           z[i] = 0.8 * noise + 0.6 * Math.sin(2 * Math.PI * zp) * Math.exp(-t / 0.12) + 0.9 * Math.sin(2 * Math.PI * sub) * Math.exp(-t / 0.35) * Math.min(1, t / 0.003);
         }
         putf(railBuf, z, T(76), 0.9, 0, m, Math.round(0.05 * SR));
@@ -3365,7 +3597,32 @@ if (STORY) {
           let e = 0; for (let i = 0; i < y.length; i++) e += y[i] * y[i];
           const lv = 0.1 / Math.max(1e-6, Math.sqrt(e / y.length)), f = Math.round(0.025 * SR);
           const z = y.map((v, i) => v * lv * Math.min(1, i / f, (y.length - i) / f));
-          const m = name === "hey-steps" ? closeUp(z) : ring(z, Math.max(wet, 0.1));   // dry: no hall on his sentence
+          // KNOBS (@jeffrey 2026-12-05: "the 0:48-:50 jeffrey samples we should chop and screw, cuz
+          // its like he is twisting knobs turning on and off etc"): his sentence in sixteenths,
+          // each one its own setting — played straight, screwed (the tape 3 or 5 semitones slow,
+          // gliding there), chopped (its first half said twice), or switched off for a moment —
+          // every slice starting where it would have, so the sentence still lands on time and
+          // "steps" (the last beat) is left whole for its glitch
+          const knobs = (x) => {
+            const S = Math.round(BEAT / 4 * SR), out = new Float32Array(x.length), nS = Math.ceil(x.length / S), ed = Math.round(0.003 * SR);
+            let rate = 1, off = false;
+            for (let k = 0; k < nS; k++) {
+              const h = h01(k, 611), keep = k >= nS - 5 || k < 1;
+              const mode = keep ? "plain" : h < 0.2 ? "screw5" : h < 0.36 ? "screw3" : h < 0.5 && !off ? "off" : h < 0.68 ? "chop" : "plain";
+              const target = mode === "screw5" ? 2 ** (-5 / 12) : mode === "screw3" ? 2 ** (-3 / 12) : 1;
+              off = mode === "off";
+              let p = k * S;
+              for (let j = 0; j < S && k * S + j < x.length; j++) {
+                rate += (target - rate) * 0.0015;
+                if (mode === "chop" && j === S >> 1) p = k * S;
+                const i0 = Math.floor(p), f = p - i0, v = (x[i0] ?? 0) * (1 - f) + (x[i0 + 1] ?? 0) * f;
+                const e = Math.min(1, j / ed, (S - j) / ed) * (mode === "off" ? (j < S * 0.2 ? 1 - j / (S * 0.2) : 0.04) : 1);
+                out[k * S + j] = v * e; p += rate;
+              }
+            }
+            return out;
+          };
+          const m = name === "hey-steps" ? (POP && !process.argv.includes("--no-knobs") ? knobs(closeUp(z)) : closeUp(z)) : ring(z, Math.max(wet, 0.1));   // dry: no hall on his sentence
           putf(heyBuf, m, at, g * 0.9, 0, m.length, Math.round(0.4 * SR));
           if (name === "hey-steps") {
             // the machine boots back up into his sentence: relays clack in, the drive seeks, a
@@ -3904,9 +4161,27 @@ const depthFilter = (m, depth) => {
 // Keep the sampled pulse but leave the vowel overtones the middle of the mix.
 const toneBand = { xylo: 0.32, glock: 0.20, keys: 0.46, sine: 0.24, horn: 0.26,
   stab: 0.54, stabecho: 0.40, back: 0.72, gun: 0.55, bell: 0.32, click: 0.55 };
+// POP: the beat forward (the study read the hats 30 dB and the backbeat 15-20 dB under the
+// piano in the finale) — the piano's own level stays where @jeffrey put it
+const POPG = { kick: 1.2, sub: 1.3, back: 1.05, hat: 1.05, open: 1, shakl: 1, shakr: 1 };   // the ticks eased back from 1.6 / 1.5 / 1.4: forward, they read as early
+// …and each bus given its band, in the engine (`eq`), before anything is placed: his words
+// brought forward and the piano and the room choir opened under them at 3 kHz; the shaker's
+// 95 Hz tone (between F# and G) cut; the bells' upper partials that sit on C# and G# dipped
+const POP_EQ = [
+  "vox peak 280 -1.5 1", "vox peak 3000 2.5 0.8", "vox hshelf 8500 3 0.7",
+  "keys peak 3000 -3 0.7", "room0 peak 3000 -2.5 0.8", "room1 peak 3000 -2.5 0.8",
+  "shakl hp 300 0 0.707", "shakr hp 300 0 0.707", "hat hshelf 7000 0.5 0.7",
+  "guitL peak 3000 -3 0.7", "guitR peak 3000 -3 0.7",
+  "ndL peak 554.4 -9 10", "ndR peak 554.4 -9 10", "ndL peak 830.6 -6 10", "ndR peak 830.6 -6 10",
+];
+let popEqWritten = false;
 const addPlaced = (src, deg = 0, depth = 0, gain = 1, perSample = null, sideAmt = 0) => {
   // reveal: the piano was "way too soft" at 0.46 (@jeffrey 2026-12-04) — bring it up toward the voice
   if (TONE) gain *= (REVEAL && busName.get(src) === "keys" ? 0.9 : toneBand[busName.get(src)]) ?? 1;
+  if (POP && !JS) {
+    if (!popEqWritten) { popEqWritten = true; for (const line of POP_EQ) SCORE.push(`eq ${line}`); }
+    gain = +(gain * (POPG[busName.get(src)] ?? 1)).toFixed(4);
+  }
   if (!JS) { SCORE.push(`place ${busName.get(src)} ${deg} ${depth} ${gain} ${perSample?.tag ?? "-"} ${sideAmt}`); return; }
   let m = src;
   if (depth > 0) { m = depthFilter(m, depth); gain *= 1 - 0.25 * depth; }
@@ -3995,6 +4270,7 @@ const pumpVox = tagged("pumpvox", (i) => duck[i] * (1 - 0.35 * fo[i]));      // 
 const voxDuck = tagged("voxduck", (i) => 1 - 0.3 * fo[i]);
 const pumpVoxDuck = tagged("pumpvoxduck", (i) => pump(i) * voxDuck(i));
 const pumpLight = tagged("pumplight", (i) => 1 - (1 - duck[i]) * 0.5);   // --bach: the voice breathes with the kick
+const pumpLightVox = tagged("pumplightvox", (i) => pumpLight(i) * (1 - 0.22 * fo[i]));   // POP: …and 2 dB out of his way at his loudest
 
 addPlaced(kickBuf, 0, 0, 1, stg("kick"));
 addPlaced(subBuf, 0, 0, 1, stg("sub", pump));   // the sub rides the pump — classic sidechain swell
@@ -4014,7 +4290,7 @@ addPlaced(sineBuf, 0, 0.35, 1, stg("sine", pumpVox), 0.3);
 // him (the hammers dip HIS voice instead, see hduck)
 // …and only half the kick's pump: the full 0.85 duck emptied it on every kick ("the piano
 // shouldn't dip so hard")
-if (BACH) addPlaced(keysBuf, REVEAL ? -8 : -12, 0.12, REVEAL ? 1.68 : 1, REVEAL ? pumpLight : pumpVox, 0.45);
+if (BACH) addPlaced(keysBuf, REVEAL ? -8 : -12, 0.12, REVEAL ? 1.68 : 1, POP ? pumpLightVox : REVEAL ? pumpLight : pumpVox, 0.45);
 if (REVEAL) addPlaced(keysVerbBuf, 14, 0.3, 1.2, null, 0.9);
 if (REVEAL) { addPlaced(railBuf, 0, 0.05, 0.9, null, 0.7); addPlaced(dingBuf, 18, 0.2, 0.8, null, 0.6); }
 if (REVEAL) addPlaced(heyBuf, 4, 0.05, 1, null, 0.2);
@@ -4025,7 +4301,7 @@ if (REVEAL) addPlaced(clankBuf, 10, 0.1, 1, null, 0.4);
 if (REVEAL) addPlaced(harpBuf, 28, 0.2, 1, null, 0.4);
 if (REVEAL) { addPlaced(ndL, -50, 0.4, 1, voxDuck, 0.5); addPlaced(ndR, 50, 0.4, 1, voxDuck, 0.5); }   // the bells duck under him
 if (REVEAL) { addPlaced(glitchL, -45, 0.05, 1, null, 0.4); addPlaced(glitchR, 45, 0.05, 1, null, 0.4); }
-if (REVEAL) { addPlaced(guitL, -60, 0.1, 1, null, 0.3); addPlaced(guitR, 60, 0.1, 1, null, 0.3); addPlaced(rockBuf, 0, 0.05, 1, null, 0.3); }
+if (REVEAL) { addPlaced(guitL, -60, 0.1, 1, POP ? pumpVox : null, 0.3); addPlaced(guitR, 60, 0.1, 1, POP ? pumpVox : null, 0.3);   /* POP: the guitars pump with the kick and lean away from him */ addPlaced(rockBuf, 0, 0.05, 1, null, 0.3); }
 if (REVEAL) addPlaced(toyBuf, 22, 0.5, 0.9, null, 0.6);
 if (REVEAL) { addPlaced(cathL, -45, 0.3, 1, null, 0.8); addPlaced(cathR, 45, 0.3, 1, null, 0.8); addPlaced(bubL, -40, 0.1, 0.8, null, 0.8); addPlaced(bubR, 40, 0.1, 0.8, null, 0.8); }
 if (REVEAL) { addPlaced(humBufs[0], -30, 0.2, 1, null, 0.4); addPlaced(humBufs[1], 0, 0.2, 1, null, 0.4); addPlaced(humBufs[2], 30, 0.2, 1, null, 0.4); }
@@ -4071,7 +4347,7 @@ const SEATS = [[-30, 0.15, 0.85, 0.35],   // 3rd above
   [42, 0.25, 0.75, 0.5],                  // octave above, out to the right
   [-42, 0.25, 0.75, 0.5]];                // 10th above, out to the left
 if (haveVox && !JS && REVEAL) for (const [bus, deg, depth, rel] of [["adL", -32, 0.15, 0.75], ["adR", 30, 0.15, 0.75], ["adStamp", 10, 0.05, 0.55], ["scrC", 0, 0.05, 0.9], ["scrL", -40, 0.15, 0.8], ["scrR", 40, 0.15, 0.8], ["scrO", 0, 0.3, 0.7]])
-  SCORE.push(`seat ${bus} ${deg} ${depth} ${(rel * LEAD_STAGE).toFixed(4)} pump ${bus === "adHey" ? 0 : bus.startsWith("ad") ? 0.45 : 0.3}`);
+  SCORE.push(`seat ${bus} ${deg} ${depth} ${(rel * LEAD_STAGE).toFixed(4)} ${POP && (bus === "adL" || bus === "adR") ? "pumpvoxduck" : "pump"} ${bus === "adHey" ? 0 : bus.startsWith("ad") ? 0.45 : 0.3}`);   // POP: the two on the call dip 3 dB under his words
 if (haveVox && !JS && REVEAL) roomBufs.forEach((b, j) =>
   SCORE.push(`seat room${j} ${ROOM_SEATS[j]} 0.1 ${(0.75 * LEAD_STAGE).toFixed(4)} - 0.3`));   // "still doesn't feel like we get to that 128 voice chorus": twice as loud, unducked
 if (haveVox && !JS) harmBufs.forEach((b, k) => SCORE.push(`seat ${busName.get(b)} ${SEATS[k][0]} ${SEATS[k][1]} ${(SEATS[k][2] * LEAD_STAGE).toFixed(4)} pumphammer ${SEATS[k][3]}`));
@@ -4112,9 +4388,16 @@ else {
 // not a wall (dB by bar, ramped over a beat): quiet angelic way in, verses
 // under the choruses, the finale the loudest plateau
 if (LEAN) {
-  const TRIM = (b) => b < 4 ? (REVEAL ? -1.5 : PLAIN || OLDVOX ? -4 : -8) : b < 8 ? (REVEAL ? -1 : PLAIN || OLDVOX ? -3.5 : -6) : b < 20 ? -3.5 : b < 24 ? -2 : b < 40 ? 0
+  // POP: the arc drawn here rather than by the limiter. v10's print needed +10 dB into the
+  // limiter to reach its level — 7-9 dB taken off the whole finale, 5-6 off chorus 1 — so
+  // the limiter was levelling the sections and blunting the busiest bars. The quiet parts
+  // come up (the way in, the call) and the finale down a little, and the master below
+  // clips the peaks softly before a limiter that now has a dB or two to do
+  const POPTRIM = (b) => !POP ? 0 : b < 4 ? 3.5 : b < 8 ? 1 : b >= 12 && b < 20 ? 2.5 : b >= 20 && b < 24 ? 1 : b >= 76 && b < 92 ? -2.3 : b >= 92 && b < 96 ? 0.5 : b >= 96 ? 1.5 : 0;
+  const TRIM = (b) => TRIM0(b) + POPTRIM(b);
+  const TRIM0 = (b) => b < 4 ? (REVEAL ? -1.5 : PLAIN || OLDVOX ? -4 : -8) : b < 8 ? (REVEAL ? -1 : PLAIN || OLDVOX ? -3.5 : -6) : b < 20 ? -3.5 : b < 24 ? -2 : b < 40 ? 0
     : b < 52 ? -3 : b < 56 ? -1.5 : b < 72 ? 0 : b < 76 ? (REVEAL ? -1 : -3.5) : b < 96 ? 0.8 : -2.5;
-  if (!JS) SCORE.push(`trim ${Array.from({ length: INTRO_EXT ? INTRO_EXT[1] : BARS }, (_, b) => (INTRO_EXT && b >= BARS ? -1.5 : TRIM(b))).join(" ")}`);
+  if (!JS) SCORE.push(`trim ${Array.from({ length: INTRO_EXT ? INTRO_EXT[1] : BARS }, (_, b) => (INTRO_EXT && b >= BARS ? (POP ? 2 : -1.5) : TRIM(b))).join(" ")}`);
   const ramp = Math.floor(BEAT * SR);
   if (JS) for (let i = 0; i < NT; i++) {
     const bar = Math.min(BARS - 1, Math.floor(i / SR / BAR));
@@ -4131,7 +4414,10 @@ if (!JS) {
   // the C engine plays the score into the same premaster the JS mix writes
   if (REVEAL && !process.argv.includes("--no-weeplace")) {
     // WEEPLACE (bin/weeplace.mjs): the events re-placed around one another, bar by bar
-    const { lines, report } = weeplace(SCORE, { BAR, SEC: (b) => (b >= 98 ? "chorus0" : SEC(b)), sungBar });
+    const { lines, report } = weeplace(SCORE, { BAR, SEC: (b) => (b >= 98 ? "chorus0" : SEC(b)), sungBar,
+      // POP: the ticks in the piano's pocket, 3 ms into its strum, and arriving from half
+      // their level over the first pass rather than three quarters
+      params: POP ? { pulseWithBand: true, pulseInto: 0.003, arrive: { from: 8, to: 16, gain: 0.5 } } : {} });
     SCORE.splice(0, SCORE.length, ...lines);
     console.log(`weeplace: pocket ${report.pocket} · interlock ${report.interlock} · room ${report.room} · doubles ${report.doubles} · arrive ${report.arrive || 0} · stops ${report.stops || 0}`);
   }
@@ -4177,6 +4463,143 @@ if (!JS) {
       let gl = 1, gr = 1;
       if (warble(composed[Math.min(ob, composed.length - 1)])) { const s = 0.3 * Math.sin(2 * Math.PI * (i / SR) / (2 * BEAT)); gl = 1 + s; gr = 1 - s; }
       st[2 * i] = (m + sd) * gl; st[2 * i + 1] = (m - sd) * gr;
+    }
+    // THE TEAR (@jeffrey 2026-12-05: "at 1:27-28 feels kind of almost maxxxed … maybe we could
+    // '56k modem' that and glitch it in a way that feels skrillexware … like the song tears
+    // into two"): measured, the squashed moment is bar 82's first two beats (a C1 sub and the
+    // kick together, -6.6 dB RMS, 89% of it under 150 Hz). They stop being a full mix. Bar 82's downbeat is
+    // grabbed and stuttered — eighths, then sixteenths, then thirty-seconds — down a phone
+    // line (300-3400 Hz, the sample rate and the bits falling), and it tears: the left side
+    // drags down a fifth as the right climbs one, a handshake of C-major tones chattering
+    // between them, line noise at the end — and the record lands whole on beat three
+    const tb = composed.indexOf(82);
+    if (POP && tb > 0 && !process.argv.includes("--no-tear")) {
+      const s0 = Math.round(tb * barN), s1 = Math.round((tb + 0.5) * barN), n = s1 - s0, bt = n / 2;
+      // HIS WORDS STAY WHOLE (@jeffrey 2026-12-05: "that 56k glitch is sick but i wish i could
+      // still maintain the integrity of the 'i put on' lyrics"): the engine plays the score
+      // once more for the lead alone (HB_SOLO: exactly what he contributes to this mix); the
+      // band under him is what tears, and he sings "i put on" over it untouched
+      const leadF = `${WORK}/.lead.f32`;
+      const lr = spawnSync(ENGINE, [scoreF], { stdio: "ignore", env: { ...process.env, HB_SOLO: "vox,halo,harm1,harm2,harm3,harm4,harm5", HB_SOLO_OUT: leadF } });
+      if (lr.status !== 0) throw new Error("the engine could not print the lead for the tear");
+      const lb = readFileSync(leadF), lead = new Float32Array(lb.buffer, lb.byteOffset, lb.length >> 2);
+      const src = st.slice(2 * (s0 - Math.round(bt)), 2 * s1);          // from a beat before the tear
+      for (let i = 0; i < src.length; i++) src[i] -= lead[2 * (s0 - Math.round(bt)) + i] ?? 0;
+      const off = Math.round(bt);
+      const TONES = [1046.5, 1318.51, 1567.98, 1975.53, 2093, 2637.02];
+      const kh = 1 - Math.exp(-2 * Math.PI * 300 / SR), kl = 1 - Math.exp(-2 * Math.PI * 3400 / SR);
+      const hp = [0, 0], lp = [0, 0], lp2 = [0, 0], hold = [0, 0], pos = [0, 0], ph = [0, 0];
+      let slice = -1, sl0 = 0, slN = 1, tone = 0;
+      // ("the put on is still hard to hear"): measured, his lead sits at -18 to -24 dB there with
+      // almost nothing above 2 kHz, under a tear that fills exactly the speech band. So over
+      // the tear he is 6 dB up with his top end lifted, and the tear ducks under each syllable
+      const lpk = 1 - Math.exp(-2 * Math.PI * 1500 / SR), ek = [1 - Math.exp(-1 / (0.004 * SR)), 1 - Math.exp(-1 / (0.09 * SR))], ll = [0, 0];
+      let lenv = 0, lmax = 1e-9;
+      for (let i = 0; i < n; i++) lmax = Math.max(lmax, Math.abs(lead[2 * (s0 + i)] ?? 0), Math.abs(lead[2 * (s0 + i) + 1] ?? 0));
+      for (let i = 0; i < n; i++) {
+        const x = i / n, len = x < 0.5 ? bt / 2 : x < 0.75 ? bt / 4 : bt / 8, k = Math.floor(i / len);
+        if (k !== slice) { slice = k; sl0 = i; slN = len; pos[0] = pos[1] = 0; tone = TONES[Math.floor(h01(81, 900, k) * TONES.length)]; }
+        const into = i - sl0, edge = Math.min(1, into / (0.002 * SR), (slN - into) / (0.002 * SR));
+        const la = Math.max(Math.abs(lead[2 * (s0 + i)] ?? 0), Math.abs(lead[2 * (s0 + i) + 1] ?? 0)) / lmax;
+        lenv += (la > lenv ? ek[0] : ek[1]) * (la - lenv);
+        const under = 1 - 0.7 * Math.min(1, lenv * 2.5);
+        const deci = Math.round(6 + 10 * x), bits = 2 ** (7 - 3.5 * x);   // 8 kHz falling to 3 kHz, 7 bits falling to 3.5
+        for (const c of [0, 1]) {
+          const rate = 2 ** ((c ? 1 : -1) * 7 * x * x / 12);            // the tear: a fifth apart by the end
+          const p = off + pos[c], j = Math.floor(p), f = p - j;
+          let v = (src[2 * j + c] ?? 0) * (1 - f) + (src[2 * (j + 1) + c] ?? 0) * f;
+          pos[c] += rate; if (pos[c] >= slN) pos[c] -= slN;
+          if (i % deci === 0) hold[c] = Math.round(v * bits) / bits;
+          v = hold[c];
+          hp[c] += kh * (v - hp[c]); v -= hp[c]; lp[c] += kl * (v - lp[c]); lp2[c] += kl * (lp[c] - lp2[c]); v = lp2[c];
+          ph[c] += 2 * Math.PI * tone * (c ? 1.004 : 1) * rate / SR;
+          const carrier = 0.07 * (0.3 + 0.7 * x) * Math.sin(ph[c]) * (k % 2 === c || x > 0.75 ? 1 : 0.25);
+          const hiss = x > 0.86 ? 0.05 * ((x - 0.86) / 0.14) * (h01(i, 901 + c) * 2 - 1) : 0;
+          const lv = lead[2 * (s0 + i) + c] ?? 0; ll[c] += lpk * (lv - ll[c]);
+          const his = 1.0 * lv + 0.8 * (lv - ll[c]);   // the voices (lead, harmonies, the angels) a little up and brighter over the tear
+          const wet = (1.6 * v + carrier + hiss) * edge * (1 - 0.25 * x) * under + his;
+          const g = Math.min(1, i / (0.004 * SR), (n - i) / (0.003 * SR));
+          st[2 * (s0 + i) + c] = st[2 * (s0 + i) + c] * (1 - g) + wet * g;
+        }
+      }
+      // his own "on" lands as the band comes back: 4 dB up with its top lifted for a beat and a third
+      { const m = Math.round(1.33 * bt), up = Math.round(0.02 * SR), l2 = [0, 0];
+        for (let i = 0; i < m; i++) { const g = Math.min(1, i / up, (m - i) / (6 * up)); for (const c of [0, 1]) { const lv = lead[2 * (s1 + i) + c] ?? 0; l2[c] += lpk * (lv - l2[c]); st[2 * (s1 + i) + c] += g * (0.6 * lv + 1.2 * (lv - l2[c])); } } }
+      // EVERY LINE (@jeffrey 2026-12-05: "on the first utterance of 'butterfly' make sure we
+      // emphasise the pronunciation", then "id love to get all the lines nailed yes"): asked
+      // what it hears in each sung pass, Whisper (large-v3-turbo) got "I'm a butterfly" only
+      // once the word was said up front, and nothing at all in pass 2, the finale or the room.
+      // So through every sung pass the voices (lead, halo, harmonies) come up with their
+      // consonants (above 2 kHz) lifted further, and the band under them comes down a little:
+      // [door, voice +, consonants +, band -]
+      { const k2 = 1 - Math.exp(-2 * Math.PI * 2000 / SR), up = Math.round(0.1 * SR);
+        for (const [door, vg, cg, bd] of [[8, 0.5, 2.2, 0.2], [16, 0.5, 2.0, 0.2], [24, 0.45, 2.0, 0.2], [76, 0.6, 2.4, 0.25], [84, 0.4, 1.8, 0.15]]) {
+          const ob = composed.indexOf(door); if (ob < 0) continue;
+          const a = Math.max(0, Math.round(ob * barN - 0.1 * SR)), z = Math.min(st.length >> 1, Math.round((ob + 8) * barN)), l2 = [0, 0];
+          // RIDDEN: measured in the source, "flapping" is sung 6-10 dB under "butterfly" and
+          // "guys" (the word Whisper kept losing). So the voice is ridden like a fader — its
+          // level followed (30 ms up, 200 ms down), the quiet words brought up toward the
+          // pass's loud ones by up to 7 dB (half the gap), silences and breaths left alone
+          let ccPrev = 0;
+          const ride = new Float32Array(z - a), ka = 1 - Math.exp(-1 / (0.03 * SR)), kr = 1 - Math.exp(-1 / (0.2 * SR)), ks = 1 - Math.exp(-1 / (0.05 * SR)), lvls = [];
+          { let e = 0; for (let i = a; i < z; i++) { const v = Math.max(Math.abs(lead[2 * i] ?? 0), Math.abs(lead[2 * i + 1] ?? 0)); e += (v > e ? ka : kr) * (v - e); ride[i - a] = e; if ((i & 255) === 0 && e > 1e-4) lvls.push(e); }
+            lvls.sort((p, q) => p - q); const ref = lvls[Math.floor(lvls.length * 0.75)] || 1; let r = 1;
+            for (let i = 0; i < ride.length; i++) { const e = ride[i], want = e > 0.04 * ref ? Math.max(1, Math.min(2.25, Math.sqrt(ref / e))) : 1; r += ks * (want - r); ride[i] = r; } }
+          // THE CONSONANTS THAT CARRY IT: across six listens Whisper never once heard "flapping"
+          // ("my way", "fly away", "funny") — in the source its "fl" is 44 dB down and its "p" a
+          // 15 ms tick. So those moments (and the "b" and "f" of butterfly) are opened by hand,
+          // at the same place in every pass: the voice up to 10 dB more for the length of the
+          // consonant, the band ducked 4 dB under it  [pass seconds from, to]
+          const CONS = [[3.83, 3.98], [4.75, 4.94]],   /* only flapping's "fl" and "p": opening butterfly's "b" and "f" too made Whisper hear "fly-fly" */ p0c = ob * barN - 0.06 * SR, ce = Math.round(0.012 * SR);
+          const cons = (i) => { let m = 0; for (const [f, t] of CONS) { const x = Math.min((i - (p0c + f * SR)) / ce, ((p0c + t * SR) - i) / ce); if (x > 0) m = Math.max(m, Math.min(1, x)); } return m; };
+          for (let i = a; i < z; i++) {
+            const g = Math.min(1, (i - a) / up, (z - i) / up) * (i >= s0 - up && i < s1 + 1.4 * bt ? Math.min(1, Math.max(0, (s0 - i) / up), Math.max(0, (i - s1 - 1.33 * bt) / up)) : 1);   // the tear has its own voice
+            for (const c of [0, 1]) { const lv = lead[2 * i + c] ?? 0; l2[c] += k2 * (lv - l2[c]); if (g > 0) { const cc = c ? ccPrev : (ccPrev = cons(i)), rr = (1 + (ride[i - a] - 1) * g) * (1 + 2.2 * cc * g); st[2 * i + c] = (st[2 * i + c] - lv) * (1 - bd * g) * (1 - 0.37 * cc * g) + lv * rr * (1 + vg * g) + cg * g * rr * (lv - l2[c]); } }
+          }
+        }
+        console.log("every line: the voices up front through all five sung passes"); }
+      { const b8 = composed.indexOf(8);
+        if (b8 > 0) {
+          // SAID TWICE ("so it doesnt get confused with [another word] … we could enforce it with
+          // another recording of jeffrey's voice from imab whistlegraph where he says butterfly"):
+          // his own words from another take of the whistlegraph (7335667959647456555, already on
+          // the tune's notes) laid under the first "butterfly" and "flapping" as a double, each
+          // word set on the lead's own — "butter" (take 1.22 s → pass 1.97 s), "fly" 45 ms later
+          // so its f lands with his, "flap" from its fl, "ping" from its p — at the level his
+          // own "butter" has there. (Whisper puts the take's butterfly at 0.84-2.76 s and its
+          // flapping at 2.76-4.44; a first cut that read the syllables one too early laid
+          // "flap" under his "fly", and Whisper heard "fly-fly" and "firefighting".)
+          const tkF = resolve(OUT, "imab-set-7335667959647456555.wav");
+          if (existsSync(tkF) && !process.argv.includes("--no-double")) {
+            const tk = readF32(tkF), p0 = b8 * barN - 0.06 * SR;
+            let k = 0;
+            for (const [from, to, at, fo, up2 = 1] of [[1.22, 1.945, 1.97, 0.02], [1.945, 2.62, 2.74, 0.08], [2.53, 3.40, 3.84, 0.06, 1.5], [3.45, 4.30, 4.76, 0.08, 1.4]]) {   // "flap" and "ping" well up: his own are the quiet ones
+              const c0 = Math.round(from * SR), n = Math.round((to - from) * SR), o = Math.round(p0 + at * SR);
+              if (!k) { let el = 0, ed = 0; for (let j = 0; j < n; j++) { const lv = ((lead[2 * (o + j)] ?? 0) + (lead[2 * (o + j) + 1] ?? 0)) / 2; el += lv * lv; ed += (tk[c0 + j] ?? 0) ** 2; } k = Math.sqrt(el / Math.max(1e-12, ed)); }
+              for (let j = 0; j < n; j++) { const v = k * up2 * (tk[c0 + j] ?? 0) * Math.min(1, j / (0.012 * SR), (n - j) / (fo * SR)); st[2 * (o + j)] += v; st[2 * (o + j) + 1] += v; }
+            }
+            console.log(`butterfly: "butterfly" and "flapping" doubled with take 7335 (gain ${k.toFixed(2)})`);
+          }
+          console.log("butterfly: the first one said up front (voice +3.5 dB, consonants lifted, band -2 dB)");
+        } }
+      console.log(`tear: bar 82's first two beats down a 56k line, torn a fifth apart (${(s0 / SR).toFixed(2)}-${(s1 / SR).toFixed(2)} s engine time)`);
+    }
+    // THE BODY (same note): measured, 1.2-6 kHz falls 7-9 dB when the guitars leave at bar 92
+    // while the top above 12 kHz stays — air over a hole. Through bars 92-93 the mix gets
+    // 4 dB back at 2.4 kHz and 4 dB less above 11 kHz, eased in over a beat and out over bar 94
+    const bb = composed.indexOf(92);
+    if (POP && bb > 0 && !process.argv.includes("--no-body")) {
+      const a = Math.round(bb * barN), z = Math.min(st.length >> 1, Math.round((bb + 3) * barN)), fin = Math.round(BEAT * SR), fout = Math.round(barN);
+      const co = (type, f, db, q) => { const A = 10 ** (db / 40), w = 2 * Math.PI * f / SR, c = Math.cos(w), al = Math.sin(w) / (2 * q); let b0, b1, b2, a0, a1, a2;
+        if (type === "peak") { b0 = 1 + al * A; b1 = -2 * c; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * c; a2 = 1 - al / A; }
+        else { const s2 = 2 * Math.sqrt(A) * al; b0 = A * ((A + 1) + (A - 1) * c + s2); b1 = -2 * A * ((A - 1) + (A + 1) * c); b2 = A * ((A + 1) + (A - 1) * c - s2); a0 = (A + 1) - (A - 1) * c + s2; a1 = 2 * ((A - 1) - (A + 1) * c); a2 = (A + 1) - (A - 1) * c - s2; }
+        return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]; };
+      for (const c of [0, 1]) {
+        const wet = new Float32Array(z - a); for (let i = a; i < z; i++) wet[i - a] = st[2 * i + c];
+        for (const [b0, b1, b2, a1, a2] of [co("peak", 2400, 4, 0.7), co("shelf", 11000, -4, 0.7)]) { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < wet.length; i++) { const x = wet[i], y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; wet[i] = y; } }
+        for (let i = a; i < z; i++) { const g = Math.min(1, (i - a) / fin, (z - i) / fout); st[2 * i + c] = st[2 * i + c] * (1 - g) + wet[i - a] * g; }
+      }
+      console.log("body: bars 92-93 get their presence back, the top eased");
     }
     // THE LIFT (@jeffrey 2026-12-04: "we could also pitch up the whole last verse"): from the
     // room choir's downbeat to the end, everything goes up a whole step — the old last-chorus
@@ -4234,9 +4657,13 @@ if (!JS) {
       for (let i = 0; i < n; i++) { lL += hp * (st[2 * i] - lL); lR += hp * (st[2 * i + 1] - lR); sendL[i] = st[2 * i] - lL; sendR[i] = st[2 * i + 1] - lR; }
       const ER = [[0.011, 0.5, 0.017, 0.42], [0.019, 0.36, 0.026, 0.33], [0.031, 0.27, 0.037, 0.24], [0.047, 0.19, 0.053, 0.17]];
       const pre = Math.round(0.022 * SR);
-      const tailL = hall(sendL, { room: 0.86, damp: 0.42, tail: 0, spread: 0 }), tailR = hall(sendR, { room: 0.86, damp: 0.42, tail: 0, spread: 23 });
+      // A BEDROOM FIRST (@jeffrey 2026-12-05: "i wish the first piano notes have little reverb
+      // and felt like we were really just in a bedroom piano"): the hall is all but shut for
+      // the first four bars — only the near walls answer — and opens over the next four
+      const hallIn = (send) => { if (!POP) return send; const z = new Float32Array(n), a = 4 * BAR * SR, b = 8 * BAR * SR; for (let i = 0; i < n; i++) z[i] = send[i] * (i < a ? 0.08 : i < b ? 0.08 + 0.92 * ((i - a) / (b - a)) ** 2 : 1); return z; };
+      const tailL = hall(hallIn(sendL), { room: 0.86, damp: 0.42, tail: 0, spread: 0 }), tailR = hall(hallIn(sendR), { room: 0.86, damp: 0.42, tail: 0, spread: 23 });
       const rms = (y) => { let a = 0; for (let i = 0; i < y.length; i += 7) a += y[i] * y[i]; return Math.sqrt(a / (y.length / 7)); };
-      const dryR = rms(sendL) + rms(sendR), wetR = rms(tailL) + rms(tailR), wk = 0.2 * dryR / Math.max(1e-9, wetR);   // more of the dry (@jeffrey: "the overall envelopes need more of the dry mixed in")
+      const dryR = rms(sendL) + rms(sendR), wetR = rms(tailL) + rms(tailR), wk = (POP ? 0.15 : 0.2) * dryR / Math.max(1e-9, wetR);   // POP: a quarter less of the hall, for edges   // more of the dry (@jeffrey: "the overall envelopes need more of the dry mixed in")
       for (let i = n - 1; i >= 0; i--) {
         let eL = 0, eR = 0;
         for (const [dl, gl, dr, gr] of ER) {
@@ -4274,7 +4701,7 @@ if (!JS) {
       };
       const run = ([b0, b1, b2, a1, a2], ch) => { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = ch; i < st.length; i += 2) { const x = st[i], y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; st[i] = y; } };
       for (const ch of [0, 1]) {
-        run(bq("peak", 3200, 1.5, 0.9), ch); run(bq("shelf", 8000, 2.5, 0.7), ch);
+        run(bq("peak", 3200, POP ? 2.5 : 1.5, 0.9), ch); run(bq("shelf", 8000, POP ? 3 : 2.5, 0.7), ch);   // POP: the pop references carry 4-6 dB more at 1.2-6 kHz
         const k = 1 - Math.exp(-2 * Math.PI * 6000 / SR); let lp = 0, l2 = 0;
         for (let i = ch; i < st.length; i += 2) { lp += k * (st[i] - lp); const hi = st[i] - lp; const ex = Math.tanh(4 * hi) / 4; l2 += k * (ex - l2); st[i] += 0.5 * (ex - l2); }
       }
@@ -4299,6 +4726,29 @@ if (!JS) {
         }
       }
       console.log("laptop bass: low-end harmonics + body");
+    }
+    // UNMUD (@jeffrey 2026-12-05: "lets check for things being maxed out / turned to mud"):
+    // measured, the hottest seconds were 70-88% low-mid or low end at a 6.4 dB crest. Two
+    // bands ride themselves down only when they pile up — 260 Hz (the mud) by up to 6 dB,
+    // 75 Hz (kick, sub and bass together) by up to 4 — and are left alone the rest of the time
+    if (POP && !process.argv.includes("--no-unmud")) {
+      const n = st.length >> 1;
+      for (const [fc, q, pct, maxDb] of [[260, 0.8, 0.8, 6], [75, 0.7, 0.8, 4]]) {
+        const w = 2 * Math.PI * fc / SR, al = Math.sin(w) / (2 * q), a0 = 1 + al, b0 = al / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - al) / a0;
+        const band = new Float32Array(2 * n), env = new Float32Array(n);
+        for (const c of [0, 1]) { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < n; i++) { const x = st[2 * i + c], y = b0 * x - b0 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; band[2 * i + c] = y; } }
+        const ka = 1 - Math.exp(-1 / (0.01 * SR)), kr = 1 - Math.exp(-1 / (0.14 * SR));
+        let e = 0; const samp = [];
+        for (let i = 0; i < n; i++) { const p = band[2 * i] ** 2 + band[2 * i + 1] ** 2; e += (p > e ? ka : kr) * (p - e); env[i] = e; if (i % 480 === 0 && e > 1e-7) samp.push(e); }
+        samp.sort((a, b) => a - b);
+        const thr = samp[Math.floor(samp.length * pct)] || 1; let most = 0, on = 0;
+        for (let i = 0; i < n; i++) {
+          if (env[i] <= thr) continue;
+          const cut = Math.min(maxDb, (2 / 3) * 10 * Math.log10(env[i] / thr)), k = 1 - 10 ** (-cut / 20);
+          st[2 * i] -= k * band[2 * i]; st[2 * i + 1] -= k * band[2 * i + 1]; most = Math.max(most, cut); on++;
+        }
+        console.log(`unmud: ${fc} Hz eased ${(100 * on / n).toFixed(0)}% of the time, ${most.toFixed(1)} dB at most`);
+      }
     }
     writeFileSync(`${WORK}/.hitbaker.f32`, buf);
     console.log("weeplace space: width plan applied");
@@ -4328,7 +4778,7 @@ if (print.status !== 0) throw new Error("could not print the premaster");
 // ── master: the cut-wax material chain, retuned for the chart print:
 // wider highs, more excitement, 16.5k ceiling, TARGET −8.5 ────────────
 // reveal: −9 (@jeffrey 2026-12-04: "the overall volume" — the loud edge of the house law)
-const TARGET = REVEAL ? -10.0 : BACH ? -10.0 : LEAN ? -11.0 : -10.0;   // house master law: −10 ±1 LUFS, ≤ −2 dBTP
+const TARGET = POP ? -9.5 : REVEAL ? -10.0 : BACH ? -10.0 : LEAN ? -11.0 : -10.0;   // house master law: −10 ±1 LUFS, ≤ −2 dBTP
 // --bach: the record retuned so C is 528 Hz (C5 523.25 → 528, +14.6 cents;
 // the tempo rides up with it, 124 → 125.1)
 const MATERIAL = (BACH ? `asetrate=${Math.round(SR * 528 / (440 * 2 ** (3 / 12)))},aresample=${SR},` : "") +
@@ -4337,7 +4787,8 @@ const MATERIAL = (BACH ? `asetrate=${Math.round(SR * 528 / (440 * 2 ** (3 / 12))
   `[high]stereotools=slev=${REVEAL ? 1.0 : 1.15},aexciter=amount=2.2:drive=7:blend=0:freq=5500[hip];` +
   "[lowm][hip]amix=inputs=2:normalize=0," +
   (REVEAL ? "" : "volume=1.1dB,asoftclip=type=tanh,volume=-0.8dB,") +
-  (REVEAL ? "acompressor=threshold=0.5:ratio=1.4:attack=30:release=200:makeup=1.1:knee=8,"   // club: the transients through
+  (POP ? "acompressor=threshold=0.4:ratio=1.8:attack=20:release=160:makeup=1.2:knee=8,"   // pop: held together a little harder
+    : REVEAL ? "acompressor=threshold=0.5:ratio=1.4:attack=30:release=200:makeup=1.1:knee=8,"   // club: the transients through
     : BACH ? "acompressor=threshold=0.35:ratio=2:attack=15:release=200:makeup=1.3:knee=6,"   // pop glue
     : LEAN ? "acompressor=threshold=0.5:ratio=1.4:attack=20:release=220:makeup=1.2:knee=8,"
     : "acompressor=threshold=0.30:ratio=1.9:attack=8:release=180:makeup=1.4:knee=8,") +
@@ -4348,7 +4799,9 @@ const MATERIAL = (BACH ? `asetrate=${Math.round(SR * 528 / (440 * 2 ** (3 / 12))
   // reveal: club bandwidth (@jeffrey 2026-12-04: "is it compressing it all? … open it up to a
   // more club style bandwidth, deep range"): the sub down to 20 Hz with a lift at 45 Hz, and
   // the top left open to 20 kHz instead of the chart print's 16.5k ceiling
-  (REVEAL ? "bass=g=2.5:f=45:w=0.8,highpass=f=20,lowpass=f=20000" : "highpass=f=28,lowpass=f=16500");
+  // POP: with the top and the words brought up the sub read 4 dB lower against the mix, so
+  // the low shelf comes up with them
+  (POP ? "bass=g=4.5:f=50:w=0.8,highpass=f=20,lowpass=f=20000" : REVEAL ? "bass=g=2.5:f=45:w=0.8,highpass=f=20,lowpass=f=20000" : "highpass=f=28,lowpass=f=16500");
 sh("ffmpeg", ["-y", "-v", "error", "-i", `${WORK}/hitbaker-premaster.wav`,
   "-filter_complex", `[0:a]${MATERIAL}[out]`, "-map", "[out]",
   "-ar", String(SR), "-c:a", "pcm_f32le", `${WORK}/hitbaker-wax.wav`]);
@@ -4366,8 +4819,12 @@ let gain = TARGET - measure(`${WORK}/hitbaker-wax.wav`).I;
 let final = null;
 for (let round = 0; round < 5; round++) {
   sh("ffmpeg", ["-y", "-v", "error", "-i", `${WORK}/hitbaker-wax.wav`,
-    "-af", `volume=${gain.toFixed(2)}dB,aresample=192000,` +
-      "alimiter=limit=0.74:attack=5:release=90:level=disabled,aresample=48000",
+    // POP: the peaks soft-clipped first (tanh, at 192 k so it doesn't alias), brought back to
+    // 48 k so the band-limiting overshoot of the clipped tops is in front of the limiter, not
+    // after it; then the limiter, at the house ceiling of −2 dBTP
+    "-af", `volume=${gain.toFixed(2)}dB,aresample=192000,` + (POP
+      ? "asoftclip=type=tanh:threshold=1,aresample=48000,aresample=192000,alimiter=limit=0.76:attack=5:release=90:level=disabled,aresample=48000"
+      : "alimiter=limit=0.74:attack=5:release=90:level=disabled,aresample=48000"),
     "-ar", String(SR), "-c:a", "pcm_s24le", `${WORK}/hitbaker-master.wav`]);
   final = measure(`${WORK}/hitbaker-master.wav`);
   console.log(`master round ${round}: static ${gain.toFixed(2)} dB → I ${final.I} LUFS · LRA ${final.LRA} · TP ${final.P} dBFS`);

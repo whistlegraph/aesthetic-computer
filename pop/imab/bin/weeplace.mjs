@@ -130,7 +130,15 @@ export function weeplace(lines, { BAR, SEC, sungBar, params = {} }) {
       if (Math.abs(ph - 1) < 0.25) { e.t += 0.22 * S; report.swing = (report.swing || 0) + 1; }
     }
     if (GROUPS.drums.includes(e.bus) && bar < 100) {
-      e.t -= 0.005;
+      // WITH THE PIANO (@jeffrey 2026-12-05, hearing the hats brought up: "the hats / ticks
+      // come in a bit soon … don't feel aligned with the piano"): the kit's 5 ms forward
+      // and the piano's lean behind it put every tick 10-12 ms ahead of the hammers. With
+      // pulseWithBand the kick and backbeat keep their push; the hats, shakers and brushes
+      // take the piano's pocket instead — the bar's lean, and a little into its strum
+      if (P.pulseWithBand && GROUPS.pulse.includes(e.bus)) {
+        const lean = bar >= P.bedroomFrom ? P.bedroomLean : P.lean[SEC(bar)];
+        e.t += (lean ?? 0) / 1000 + (P.pulseInto ?? 0);
+      } else e.t -= 0.005;
       if (GROUPS.pulse.includes(e.bus)) e.g = (e.g ?? +e.f[e.gi]) * 1.18;
     }
   }
