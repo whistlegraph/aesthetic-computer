@@ -2268,11 +2268,17 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         ? `${8 * 1.5}px`
         : (window.innerHeight - boxHeight) / 2 + "px";
     wrapper.style.left = full ? "0" : (window.innerWidth - boxWidth) / 2 + "px";
+    // Every layer is exactly the projected box, also full-bleed: 100% stretched
+    // the buffer by the leftover fraction of a pixel (a 487 px window over 324
+    // rows at density 1.5 is 3.006 device pixels a row, so now and then a row
+    // is one thicker: type looked off). What is left over, under one pixel, is
+    // the backdrop at the right and bottom edge. (2026-12-05, @jeffrey: "our
+    // default dpi ... is not perfect pixel scale ... so its like off looking")
     wrapper.style.width = full ? "100%" : boxWidth + "px";
     wrapper.style.height = full ? "100%" : boxHeight + "px";
     for (const layer of layers) {
-      layer.style.width = full ? "100%" : boxWidth + "px";
-      layer.style.height = full ? "100%" : boxHeight + "px";
+      layer.style.width = boxWidth + "px";
+      layer.style.height = boxHeight + "px";
     }
   }
 
