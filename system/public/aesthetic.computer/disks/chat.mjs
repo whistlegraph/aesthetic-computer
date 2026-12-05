@@ -127,6 +127,7 @@ async function fetchHandleColors(handle) {
         if (colors) recolorHandle(cleanHandle);
         return colors;
       }
+      handleColorsCache.set(cleanHandle, null); // a refusal is an answer too: don't re-ask every frame
     } catch (error) {
       console.warn(`Failed to fetch colors for @${cleanHandle}:`, error);
       handleColorsCache.set(cleanHandle, null); // don't re-ask every frame; boot clears
@@ -139,13 +140,14 @@ async function fetchHandleColors(handle) {
   return ask;
 }
 
-// Drop the cached color lines of every message this handle wrote and ask
-// for a relayout, so the next paint draws the handle in its colors.
+// Drop the cached color lines of every message this handle wrote or is
+// mentioned in and ask for a relayout, so the next paint draws the handle in
+// its colors.
 function recolorHandle(cleanHandle) {
   const target = cleanHandle.toLowerCase();
   (chatClient?.messages || []).forEach((m) => {
     const from = m.from?.startsWith("@") ? m.from.slice(1) : m.from;
-    if (from?.toLowerCase() === target) {
+    if (from?.toLowerCase() === target || (m.text || "").toLowerCase().includes("@" + target)) {
       delete m._colorLineCache;
       delete m._colorLineHoverKey;
     }
@@ -1795,6 +1797,10 @@ function paint(
               } else {
                 const cleanHandle = elementText.startsWith("@") ? elementText.slice(1) : elementText;
                 const customColors = handleColorsCache.get(cleanHandle);
+                // A handle named in a message is asked for like an author's
+                // is: once, and the line recolors when the answer comes. (A
+                // handle broken across two lines is left in the theme color.)
+                if (customColors === undefined && elementText === element.text) fetchHandleColors(cleanHandle).catch(() => {});
                 if (customColors && customColors.length === elementText.length) {
                   const textColorStr = Array.isArray(theme.messageText) ? theme.messageText.join(',') : theme.messageText;
                   let perCharText = "";
