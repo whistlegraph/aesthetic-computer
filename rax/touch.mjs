@@ -9,7 +9,7 @@ const buttons = {
   play: [],
 };
 // (No cap to get on one: the corner of the play surface is the thumb's own, 2026-11-28. A body already on a bike keeps the three, so it can come down and get off.)
-export const bikeButtons = (riding) => (riding ? [B('bike', 'KeyB', 'b', 0x5ef2c8), B('up', 'Space', ' ', 0x3fb950), B('down', 'ShiftLeft', 'Shift', 0xff9f43)] : []);
+// (The ride's own bike / up / down buttons at the foot right are gone: 2026-12-05, @jeffrey: "the 'down up bike' buttons … should be deprecated / deleted".)
 // 👆 A tap: a finger down and up again inside TAP_MS that went nowhere (TAP_PX). It still began a stick or a look, which did nothing in that time.
 export const TAP_MS = 280, TAP_PX = 12;
 // 👆 Walking to a tapped place: the stick that takes a body looking along `yaw` (degrees) straight toward `to`, whichever way it faces. (A step right at yaw 0 goes to -x: world.mjs move.)

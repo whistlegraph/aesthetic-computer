@@ -60,7 +60,7 @@ import { moveFreecam, peerWarpPose, FLOOR } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
-import { TouchPad, touchButtons, bikeButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations, radioPreview } from './sfx.mjs';
 import { kick } from './rumble.mjs';
@@ -3773,7 +3773,7 @@ const shownButtons = (includeShortcut = true) => {
   if (!mode) return [];
   const keyboardUp = mode === 'typing';
   const caps = touchButtons(mode, canvas.clientWidth, keyboardUp ? visibleHeight() : canvas.clientHeight, {
-    context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : mode === 'play' ? bikeButtons(!!player?.bike) : [],
+    context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : [],
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
   const shortcut = includeShortcut && showMouseLookShortcut() && view.mouseLookBounds();
