@@ -34,13 +34,14 @@
 //   stage <key> <gain per bar…> · vlean            the per-bar staging
 //   place <bus> <deg> <depth> <gain> <curve> <side>
 //   orbit <bus> <rateHz> <depthDeg> <gain> <curve> <side> <phase>
-//   voice <plain> <vlean>                          lead, halo and choir, gained against the band
+//   voice <plain> <vlean> [curve] [cap] [wide]     lead, halo and choir, gained against the band
+//   seat <bus> <deg> <depth> <rel> <curve> <side>  a voice at rel × the lead's gain (after voice)
 //   side · trim <dB per bar…> · edit <bar ranges…> · fade <n> · out <path.f32>
 
 #define _POSIX_C_SOURCE 200809L
 #include "../../lib/c/ac_bake.h"
 
-#define MAXBUS 48
+#define MAXBUS 96
 #define MAXSMP 4096
 #define MAXSTAGE 32
 
@@ -55,7 +56,7 @@ static Smp smps[MAXSMP];
 typedef struct { char key[32]; double *g; int n; } Stage;
 static Stage stages[MAXSTAGE]; static int nstage = 0;
 
-static float *duck, *fo, *L, *R, *sideB;
+static float *duck, *hduck, *fo, *L, *R, *sideB;   // hduck: the piano's hammers pressing the voices
 static int vlean = 0, foReady = 0;
 
 static float *bus_of(const char *name) {
@@ -186,7 +187,7 @@ static float stage_at(const Stage *s, long i) {
     double cur = s->g[bar], prev = bar > 0 ? s->g[bar - 1] : cur;
     return (float)(into < ramp ? prev + (cur - prev) * ((double)into / ramp) : cur);
 }
-typedef enum { C_NONE, C_PUMP, C_PUMPVOX, C_VOXDUCK, C_PUMPVOXDUCK, C_PUMPLIGHT } Curve;
+typedef enum { C_NONE, C_PUMP, C_PUMPVOX, C_VOXDUCK, C_PUMPVOXDUCK, C_PUMPLIGHT, C_HAMMER, C_PUMPHAMMER } Curve;
 typedef struct { const Stage *stage; Curve curve; int any; } Gain;
 static Curve curve_of(const char *name) {
     if (!strcmp(name, "-")) return C_NONE;
@@ -195,6 +196,8 @@ static Curve curve_of(const char *name) {
     if (!strcmp(name, "voxduck")) return C_VOXDUCK;
     if (!strcmp(name, "pumpvoxduck")) return C_PUMPVOXDUCK;
     if (!strcmp(name, "pumplight")) return C_PUMPLIGHT;
+    if (!strcmp(name, "hammer")) return C_HAMMER;
+    if (!strcmp(name, "pumphammer")) return C_PUMPHAMMER;
     ac_die("unknown gain curve", name); return C_NONE;
 }
 static Gain gain_of(const char *tag) {
@@ -218,6 +221,8 @@ static double curve_at(Curve c, long i) {
     case C_VOXDUCK: return 1 - 0.3 * fo[i];
     case C_PUMPVOXDUCK: return (double)duck[i] * (1 - 0.3 * fo[i]);
     case C_PUMPLIGHT: return 1 - (1 - duck[i]) * 0.5;     // the voice breathing with the kick, half as deep
+    case C_HAMMER: return hduck[i];                        // the voice pressed by the piano's hammers
+    case C_PUMPHAMMER: return (double)duck[i] * hduck[i];
     default: return 1;
     }
 }
@@ -295,7 +300,8 @@ static double rms(const float *a) {
     return sqrt(s / fmax(1, n));
 }
 // the voice against the band: lead in front, its church either side, the choir wide
-static void voice(int plain, int vl, const char *leadCurve, double cap) {
+static double lead_gain = 0;   // vg, kept for `seat`
+static void voice(int plain, int vl, const char *leadCurve, double cap, int wide) {
     follower();
     float *inst = ac_alloc(NT, sizeof(float));
     for (long i = 0; i < NT; i++) inst[i] = (float)(((double)L[i] + R[i]) / 2);
@@ -303,12 +309,14 @@ static void voice(int plain, int vl, const char *leadCurve, double cap) {
     free(inst);
     const float *vox = bus_of("vox"), *halo = bus_of("halo"), *choir = bus_of("choir");
     double vg = fmin(cap, (ri * (plain ? 4.4 : 3.2)) / fmax(1e-9, rms(vox)));
+    lead_gain = vg;
     place(vox, 0, 0, vg, leadCurve, 0);
     place(halo, 24, vl ? 0.1 : 0.25, vg * 0.3, leadCurve, 0);
     place(halo, -24, vl ? 0.1 : 0.25, vg * 0.24, leadCurve, 0);
     double rc = rms(choir); if (rc == 0) rc = 1;
     double cg = fmin(8, (ri * (plain ? 1.2 : vl ? 1.7 : 1.3)) / fmax(1e-9, rc));
-    if (vl) { place(choir, 22, 0.15, cg * 0.72, "pumpvox", 0.5); place(choir, -22, 0.15, cg * 0.72, "pumpvox", 0.5); }
+    if (wide) { place(choir, 26, 0.2, cg * 0.6, "pumpvox", 0.5); place(choir, -26, 0.2, cg * 0.6, "pumpvox", 0.5); }   // --reveal's growing choir
+    else if (vl) { place(choir, 22, 0.15, cg * 0.72, "pumpvox", 0.5); place(choir, -22, 0.15, cg * 0.72, "pumpvox", 0.5); }
     else place(choir, 0, 0.3, cg, "pumpvox", 0);
     printf("voice: lead ×%.2f · choir ×%.2f\n", vg, cg);
 }
@@ -352,6 +360,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(c, "frames")) {
             NT = atol(tok[1]);
             duck = ac_alloc(NT, sizeof(float)); for (long i = 0; i < NT; i++) duck[i] = 1;
+            hduck = ac_alloc(NT, sizeof(float)); for (long i = 0; i < NT; i++) hduck[i] = 1;
             fo = ac_alloc(NT, sizeof(float));
             L = ac_alloc(NT, sizeof(float)); R = ac_alloc(NT, sizeof(float)); sideB = ac_alloc(NT, sizeof(float));
         }
@@ -408,6 +417,12 @@ int main(int argc, char **argv) {
             }
         }
         else if (!strcmp(c, "wobble")) wobble(bus_of(tok[1]), !strcmp(tok[2], "amp"), D(3), D(4), D(5));
+        else if (!strcmp(c, "hduck")) {   // hduck <t> <depth> <tau>: one piano hammer dipping the voices
+            long at = (long)floor(D(1) * SR), win = (long)floor(0.4 * SR);
+            double depth = D(2), tau = D(3) * SR;
+            for (long j = 0; j < win && at + j < NT; j++)
+                hduck[at + j] = (float)fmin(hduck[at + j], 1 - depth * exp(-j / tau));
+        }
         else if (!strcmp(c, "duck")) {   // duck <t> [depth tau]: one kick's press (default 0.72 deep, 0.16 s)
             long at = (long)floor(D(1) * SR), win = (long)floor(0.5 * SR);
             double depth = nt > 2 ? D(2) : 0.72, tau = (nt > 3 ? D(3) : 0.16) * SR;
@@ -428,24 +443,47 @@ int main(int argc, char **argv) {
         }
         else if (!strcmp(c, "place")) place(bus_of(tok[1]), D(2), D(3), D(4), tok[5], D(6));
         else if (!strcmp(c, "orbit")) orbit(bus_of(tok[1]), D(2), D(3), D(4), tok[5], D(6), D(7));
-        else if (!strcmp(c, "voice"))   // voice <plain> <vlean> [leadCurve] [cap]
-            voice(atoi(tok[1]), atoi(tok[2]), nt > 3 ? tok[3] : "-", nt > 4 ? D(4) : (atoi(tok[1]) ? 20 : 10));
+        else if (!strcmp(c, "seat")) {   // seat <bus> <deg> <depth> <rel> <curve> <side>: a voice placed relative to the lead (after voice)
+            if (lead_gain == 0) { fprintf(stderr, "seat before voice\n"); exit(1); }
+            place(bus_of(tok[1]), D(2), D(3), lead_gain * D(4), tok[5], D(6));
+        }
+        else if (!strcmp(c, "voice"))   // voice <plain> <vlean> [leadCurve] [cap] [wide]
+            voice(atoi(tok[1]), atoi(tok[2]), nt > 3 ? tok[3] : "-", nt > 4 ? D(4) : (atoi(tok[1]) ? 20 : 10),
+                  nt > 5 && !strcmp(tok[5], "wide"));
         else if (!strcmp(c, "edit")) {
             // edit <bar0> <bar1> …: the release arrangement. The stereo mix becomes these bar ranges joined
             // end to end, each join a 40 ms equal-power crossfade from the outgoing bars into the bars just
             // before the incoming range (so every range keeps its own downbeat)
             long xf = (long)floor(0.04 * SR), cap2 = NT, n = 0;
             float *nl = ac_alloc(cap2, sizeof(float)), *nr = ac_alloc(cap2, sizeof(float));
-            for (int k = 1; k + 1 < nt; k += 2) {
+            // an odd count of values ends with the bar the last range runs to (so composed bars
+            // after it — an intro composed past the end, say — stay out of the tail)
+            int pairsEnd = ((nt - 1) % 2) ? nt - 1 : nt;
+            double tailBar = ((nt - 1) % 2) ? D(nt - 1) : -1;
+            long prevB = -1;
+            for (int k = 1; k + 1 < pairsEnd; k += 2) {
                 long a = (long)floor(D(k) * BAR * SR), b = (long)fmin(NT, floor(D(k + 1) * BAR * SR));
-                if (k + 2 >= nt) b = NT;                                   // the last range runs to the record's end (its tail)
+                long ringAt = -1;
+                if (k + 2 >= pairsEnd) b = tailBar > 0 ? (long)fmin(NT, floor(tailBar * BAR * SR)) : NT;   // the last range runs on through its tail
                 if (n > 0 && a - xf >= 0 && n >= xf)
                     for (long j = 0; j < xf; j++) {
                         double w = (double)j / xf, go = cos(w * M_PI / 2), come = sin(w * M_PI / 2);
                         nl[n - xf + j] = (float)(nl[n - xf + j] * go + L[a - xf + j] * come);
                         nr[n - xf + j] = (float)(nr[n - xf + j] * go + R[a - xf + j] * come);
                     }
+                // an incoming range with nothing before it (bar 0) can't be crossfaded into;
+                // instead the outgoing bars' ring carries over the join, fading over 400 ms
+                // (a hard cut there popped at 0:08)
+                else if (n > 0 && prevB > 0) ringAt = n;
                 for (long i = a; i < b && n < cap2; i++) { nl[n] = L[i]; nr[n] = R[i]; n++; }
+                if (ringAt >= 0) {
+                    long ring = (long)floor(0.4 * SR);
+                    for (long j = 0; j < ring && prevB + j < NT && ringAt + j < n; j++) {
+                        double g = 1 - (double)j / ring; g *= g;
+                        nl[ringAt + j] += (float)(L[prevB + j] * g); nr[ringAt + j] += (float)(R[prevB + j] * g);
+                    }
+                }
+                prevB = b;
             }
             free(L); free(R); L = nl; R = nr; NT = n;
             printf("release edit: %.1f s\n", NT / SR);

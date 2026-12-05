@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// adlibs.mjs — two friends on a call between his first and second pass (@jeffrey
+// 2026-12-04: "ad libs 'is he gonna do it again?' 'yes i think so!' like by ditzy
+// girls via eleven labs … put them between first and second voice … like they are on
+// a phone or skype call … harmonizing, side kicked, counterpointed with the piano").
+// ElevenLabs library voices (eleven_v4): Laura (young, quirky) asks, Jessica (young,
+// playful) answers, and Laura says the answer too so the two can sing it in thirds.
+// Billable, cached by a hash of text + settings in ~/.cache/ac/imab/adlibs/.
+//
+//   node pop/imab/bin/adlibs.mjs     render the missing takes, print { id: path } as JSON
+import { writeFileSync, existsSync, mkdirSync, appendFileSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { elevenLabsKey } from "../../bin/elevenlabs-key.mjs";
+import { klokkentalesVault, loadKlokkentalesEnv } from "../../../marketing/klokkentales/lib/env.mjs";
+
+// PRUTTIVOX: the consented Prutti IVC (@jeffrey 2026-12-04: "its okay with prutti!").
+// He is the friend who asks, and the one who wants to learn it at the end. Same lane rules
+// as klokkentales: every render logged to the vault Pruttivox log, never an endorsement
+// (the whistlegraph stamp stays Kitty), and the release credits say it is a synthetic voice.
+const receipt = resolve(klokkentalesVault, "voices", "prutti", "voice.json");
+const PRUTTI = loadKlokkentalesEnv().PRUTTI_ELEVENLABS_VOICE_ID
+  || (existsSync(receipt) ? JSON.parse(readFileSync(receipt, "utf8")).voiceId : null);
+if (!PRUTTI) throw new Error("no Prutti voice id (vault klokkentales PRUTTI_ELEVENLABS_VOICE_ID)");
+const pruttiLog = resolve(klokkentalesVault, "pruttivox", "log.jsonl");
+
+const DIR = resolve(process.env.HOME, ".cache/ac/imab/adlibs");
+mkdirSync(DIR, { recursive: true });
+const KITTY = "oqZQnEg1WK3eXtOOW4x8";   // library: "Kitty - Sweet, Sultry & Playful" — the stamp
+const LAURA = "FGY2WhTYpPnrIDTdsKH5", JESSICA = "cgSgspJ2msm6clMCkdW9", WILL = "bIHbv24MWmeRgasZH58o", MODEL = "eleven_v4";
+// The giggly takes (@jeffrey 2026-12-04 kept these over a calmer re-take), sung through
+// aesthetivox on a light VoIP line; the answer is two different people, a girl and a boy
+const SETTINGS = { stability: 0.35, similarity_boost: 0.8, style: 0.7, use_speaker_boost: true, speed: 1 };
+
+// confused, wondering (@jeffrey 2026-12-04: "ummm, is he, like gonna do it, again!?" /
+// "yes! i ... errrm think... so....?")
+// Each one asked for a different amount of expression ("different levels of expression"):
+// Laura all over the place, Jessica in between, Will nearly deadpan under her
+const WILD = { stability: 0.2, similarity_boost: 0.8, style: 0.95, use_speaker_boost: true, speed: 0.92 };
+const MID = { stability: 0.45, similarity_boost: 0.8, style: 0.5, use_speaker_boost: true, speed: 0.95 };
+const FLAT = { stability: 0.75, similarity_boost: 0.8, style: 0.1, use_speaker_boost: true, speed: 0.95 };
+export const ADLIBS = [
+  // the audio stamp, tucked into the mix (@jeffrey: "a whistlegraph dot org audio stamp
+  // from a 'cute sexy girl'")
+  ["stamp", KITTY, "[whispering, playful, a little smile] whistlegraph dot org", { stability: 0.4, similarity_boost: 0.8, style: 0.6, use_speaker_boost: true, speed: 0.9 }],
+  // before the finale's drop (@jeffrey 2026-12-04: "1:17 or so before that drop prutti
+  // should be like 'and around and around we go!'")
+  // as the butters go round (@jeffrey 2026-12-04: "so it's like jeffrey is some kind of
+  // imab machine … when butter butter happens, before the around and around we go, prutti
+  // can say 'oh boy, i'm revving it more!'")
+  ["rev", PRUTTI, "[delighted, cranking a lever] oh boy... i'm revving it more!", { ...WILD, similarity_boost: 0.9 }],
+  ["around", PRUTTI, "[gleeful, building up] and around... and around... we go!", { ...WILD, similarity_boost: 0.9 }],
+  // THE CALL AND RESPONSE, as @jeffrey wrote it (2026-12-04): "'is he like gonna do it
+  // again?' 'umm, yes i think, he is starting right now!'" — the answer is pitched an
+  // octave under the question in the mix, so he answers himself
+  // (then: "can the goodiepal / prutti narrative be more like 'is it going to start again?'
+  // 'yes yes, i'm fixing it now, here we go!'")
+  // the machine fizzles out on the first "room" (@jeffrey 2026-12-04: "the first 'room' can
+  // glitch / fizzle out, so prutti can squeal or scream, and then ask if it will start again")
+  ["squeal", PRUTTI, "[squealing in alarm] eeeeeek!! oh no no no!", { ...WILD, similarity_boost: 0.9 }],
+  ["askF", PRUTTI, "[curious, a little impatient] is it going to start again?", { ...WILD, similarity_boost: 0.9 }],
+  ["yesF", PRUTTI, "[busy, tinkering, then triumphant] yes, yes... i'm fixing it now... here we go!", { ...MID, similarity_boost: 0.9 }],
+  ["end", PRUTTI, "[amazed, then decided] wow... i really gotta learn that one.", { ...MID, similarity_boost: 0.9 }],
+]
+
+const pathOf = (id, body, voice) => resolve(DIR, `${id}-${createHash("sha1").update(JSON.stringify([voice, body])).digest("hex").slice(0, 10)}.mp3`);
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const out = {};
+  let chars = 0;
+  for (const [id, voice, text, settings = SETTINGS] of ADLIBS) {
+    const body = { text, model_id: MODEL, voice_settings: settings }, path = pathOf(id, body, voice);
+    out[id] = path;
+    if (existsSync(path)) continue;
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
+      method: "POST", headers: { "xi-api-key": elevenLabsKey(), "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) { console.error(`REFUSED ${id}: ${res.status} ${(await res.text()).slice(0, 300)}`); process.exit(1); }
+    writeFileSync(path, Buffer.from(await res.arrayBuffer()));
+    chars += text.length;
+    if (voice === PRUTTI) appendFileSync(pruttiLog, JSON.stringify({ slug: `imab-${id}`, text, from: "@jeffrey", published: false, use: "imab single ad-lib (Prutti OK'd 2026-12-04)", at: new Date().toISOString() }) + "\n");
+    console.error(`rendered ${id}: ${text}`);
+  }
+  if (chars) console.error(`${chars} characters billed`);
+  console.log(JSON.stringify(out));
+}

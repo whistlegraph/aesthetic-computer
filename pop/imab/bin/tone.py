@@ -38,7 +38,7 @@ def vocal_control(melody_file, audio, rate, t, f0):
 
 
 def write_carrier(path, period, passes, tail, pickup, rate, t, f0, envelope, analysis_rate, *, soft=False,
-                  melody_file=None, key_audio=None, gate=None):
+                  melody_file=None, key_audio=None, gate=None, starts=None):
     # C3's fourth harmonic becomes 528 Hz in the retuned master. Every
     # harmonic keeps its phase as it moves between the hum and the vowels.
     root = 440 * 2 ** (-21 / 12)
@@ -63,12 +63,18 @@ def write_carrier(path, period, passes, tail, pickup, rate, t, f0, envelope, ana
         # Keep a little round C in the vowels as well as the breaths.
         blend = 0.68 * blend + 0.32 * neutral
     blend /= np.maximum(np.linalg.norm(blend, axis=1, keepdims=True), 1e-12)
-    end = passes * period + tail
+    # Passes run back to back unless starts says where each one begins. Between
+    # separated passes the hum fades out after one and back in under the next.
+    gapped = starts is not None
+    starts = np.asarray(starts if gapped else [k * period for k in range(passes)], float)
+    end = starts[-1] + period + tail
     phase_offset = 0.0
     with sf.SoundFile(path, "w", rate, 1, subtype="FLOAT") as out:
         for start in range(0, round(end * rate), rate):
             times = np.arange(start, min(start + rate, round(end * rate))) / rate
-            local = np.where(times < passes * period, times % period - pickup, period)
+            k = np.searchsorted(starts, times, side="right") - 1
+            since = times - starts[np.maximum(k, 0)]
+            local = np.where((k >= 0) & (since < period), since - pickup, period)
             if melody_file:
                 hz = np.interp(local, t, pitch, left=root, right=root)
                 cycles = phase_offset + np.r_[0.0, np.cumsum(hz[:-1])] / rate
@@ -80,6 +86,13 @@ def write_carrier(path, period, passes, tail, pickup, rate, t, f0, envelope, ana
                 level = np.interp(local, t, blend[:, col], left=neutral[col], right=neutral[col])
                 wave += level * np.sin(2 * np.pi * harmonic * cycles)
             fade = np.minimum(np.clip(times / 0.12, 0, 1), np.clip((end - times) / 1.45, 0, 1))
+            if gapped:
+                presence = np.zeros(len(times))
+                for k0, s0 in enumerate(starts):
+                    close = end if k0 == len(starts) - 1 else s0 + period + 1.0
+                    presence = np.maximum(presence, np.clip((times - (s0 - 0.25)) / 0.25, 0, 1)
+                                          * np.clip((close - times) / 1.0, 0, 1))
+                fade *= presence
             if melody_file:
                 wave *= np.interp(local, t, duck, left=1, right=1)
             if gate is not None:
