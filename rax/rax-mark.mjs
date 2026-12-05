@@ -141,13 +141,13 @@ const TINY = {
   c: ['.##', '#..', '#..', '#..', '.##'],
   '.': ['#'],
 };
-const TINY_INK = { r: '#ff2e4d', a: '#39ff6a', X: '#3d8bff', dot: '#ff28d5' }; // (… "maybe three colors one per character, no more per pixel": r, a and X red, green and blue, the axes' own; .ac AC pink)
+const TINY_INK = { r: '#ff2e4d', a: '#39ff6a', X: '#3d8bff', dot: '#ff28d5', ac: '#a45bff' }; // (… "maybe three colors one per character, no more per pixel": r, a and X red, green and blue, the axes' own; .ac AC pink)
 export function raxMarkTiny({ text = 'raX', suffix = '' } = {}) {
   const H = 7, pixels = [];
   let pen = 0;
   [...text, ...suffix].forEach((ch, i) => {
     const rows = TINY[ch] || TINY['.'], top = H - rows.length, own = i < text.length;
-    const ink = own ? TINY_INK[ch] : TINY_INK.dot;
+    const ink = own ? TINY_INK[ch] : ch === '.' ? TINY_INK.dot : TINY_INK.ac; // (2026-12-04, @jeffrey: "can the ac be purple" … ". can stay pink")
     rows.forEach((row, y) => [...row].forEach((v, x) => {
       if (v === '.') return;
       pixels.push({ x: pen + x, y: top + y, role: own ? ch : 'dot', color: ink });

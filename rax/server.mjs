@@ -147,6 +147,7 @@ const assets = new Map([
     'flyover', // 🛫 a drone's idle tour // 🔭 the lens on the card // 🌍 the small planet's sums (project.mjs, view.mjs, freecam.mjs)
     'diagnostics-client',
     'stalls',
+    'profiler',
     'radio-field',
     'smoke', // 🌫️ a puff as hot air in the wind, and how much shows through it
     'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
@@ -1155,6 +1156,8 @@ export function createRaxServer({
         .writeHead(200, {
           'Content-Type': asset[1],
           ...(path === '/pair' ? { 'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } : {}),
+          // ⏱️ (`?profile`: the browser may sample this page's stacks, for window.raxProfile: profiler.mjs. Asked for only then, as it costs a little.)
+          ...(asset[0] === 'index.html' && url.searchParams.has('profile') ? { 'Document-Policy': 'js-profiling' } : {}),
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         })

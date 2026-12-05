@@ -2504,6 +2504,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperLeft = 0, paperRight = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
+  const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname); // 🏠 a rax being worked on, from this machine
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
@@ -3143,6 +3144,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const deckRows=new Float32Array(DECK_COUNT*16), deckStamps=[];
   let stoneBoards=null,deckSurface,deckView,deckReceiver=null,deckAt=-Infinity,deckTriangles=0;
   let bankReflection, bankDrawing = false;
+  const BANK_BUDGET = 2; // ms of tracing a frame for the bowl's reflection
   let mirrorSurface, mirrorView, mirrorDrawing = false, mirrorReady = false, mirrorAt = -Infinity;
   let bodyFlip = null;
   const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
@@ -5534,9 +5536,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // (Lines are thin slats, wider the further off so they stay about a pixel or two; what stands still is built again only when it changes or the eye has gone half a metre.)
     if (hitboxes && stats && !bare) {
       const all = Array.from({ length: Math.max(players.length, seat + 1) }, (_, i) => (i === seat && me ? me : players[i]));
-      const fixed = hitboxes.fixed || [], set = stillShapes({ fixed, objects: solidObjects, time: worldTime, half, open: hitboxes.open || null });
-      if (!wireKept || wireKept.set !== set || Math.hypot(eye.x - wireKept.x, eye.y - wireKept.y, eye.z - wireKept.z) > 0.5)
-        wireKept = { set, x: eye.x, y: eye.y, z: eye.z, made: wireMesh(shapeLines(set.filter((s) => s.kind !== 'planet'), { eye, far: WIRE_FAR }), eye) };
+      const fixed = hitboxes.fixed || [];
+      // ⏱️ (The lists handed in are new every frame, so what stands still is looked at again only a few times a second, or when the eye has gone half a metre: built every frame it was a hundred thousand corners a frame.)
+      if (!wireKept || now - wireKept.at > 250 || Math.hypot(eye.x - wireKept.x, eye.y - wireKept.y, eye.z - wireKept.z) > 0.5) {
+        const set = stillShapes({ fixed, objects: solidObjects, time: worldTime, half, open: hitboxes.open || null });
+        if (!wireKept || wireKept.set !== set || Math.hypot(eye.x - wireKept.x, eye.y - wireKept.y, eye.z - wireKept.z) > 0.5)
+          wireKept = { set, x: eye.x, y: eye.y, z: eye.z, made: wireMesh(shapeLines(set.filter((s) => s.kind !== 'planet'), { eye, far: WIRE_FAR }), eye) };
+        wireKept.at = now;
+      }
+      const set = wireKept.set;
       projector.draw(wireKept.made);
       projector.draw(wireMesh(shapeLines(movingShapes({ players: all, heads, items, eyes, fixed, from: eye, time:worldTime }), { eye, far: WIRE_FAR }), eye));
       // 🪐 (A planet is drawn where the land's round puts it, so its ball is drawn there too: draw() moves it as it moves the planet.)
@@ -6036,7 +6044,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const bankReady=bankDrawing;
     if (bankDrawing) {
       bankDrawing=false;
-      host.texture(BANK_LAYER,bankReflection.render(projector,backend==='canvas2d'));
+      // ⏱️ (The bank's reflection is traced a few milliseconds a frame, BANK_BUDGET, and sent to the card only when a whole pass is done: bank-reflection.mjs.)
+      const bank = bankReflection.render(projector, backend === 'canvas2d', BANK_BUDGET);
+      if (bank.fresh) host.texture(BANK_LAYER, bank);
     }
     if (mirrorDrawing) {
       mirrorDrawing = false;
@@ -7135,8 +7145,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           pen += (part.w + part.gap) * unit;
         } else if (part.badge) {
           if (shadow) rect(pen + unit, rowTop - (badgeHeight + 1) * unit, .000004, part.w * unit, badgeHeight * unit, INK);
+          // 🏠 A rax served from this machine says `local`, in lime, blinking (2026-12-04, @jeffrey: "locals git hash label should be lime green and blinking"): its letters (layer 0) and its rim (layer 3).
+          const lime = part.badge === 'local' ? (Math.floor(now / 500) % 2 ? 0xa6ff3a : 0x3f7a12) : null;
           drawReleaseBadge({ text: part.badge, hash: part.hash, commit: part.commit, time: now },
-            (x, y, w, h, ink, layer) => rect(pen + x * unit, rowTop - (y + h) * unit, layer * .000001, w * unit, h * unit, ink));
+            (x, y, w, h, ink, layer) => rect(pen + x * unit, rowTop - (y + h) * unit, layer * .000001, w * unit, h * unit, lime !== null && (layer === 0 || layer === 3) ? lime : ink));
           if (HOSTED) window.acReleasePainted = hostUpdate;
           pen += (part.w + part.gap) * unit;
         } else if (part.symbol) {
@@ -7233,7 +7245,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     function layoutJoinPatch(W,H) {
       const login = showPair && joinCode(pair.url, ErrorCorrectLevel.L);
-      if (login || (self && !scheme)) {
+      if (login || (self && !scheme && !SERVED_HERE)) { // (🏠 never the invite on a rax served from this machine: 2026-12-04, @jeffrey)
         const matrix = login || inviteCode;
         const unit = hud.unit;
         const metrics = joinPatchQr(matrix, unit);
@@ -7286,7 +7298,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const backing = model(({ quad }) => {
               const x0 = -left, x1 = -(left + at.w), bottom = captionTop - captionH, z = .000004;
               quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop, z], [x1, captionTop, z],
-                [0x210c26, 0x210c26, 0x081b26, 0x081b26]);
+                [0x3a1452, 0x3a1452, 0x1d0b33, 0x1d0b33]); // (a purple plate behind the mark: 2026-12-04, @jeffrey: "color behind the raX.ac banner")
             });
             const mesh = model(({ rect, small }) => {
               const paint = flip(rect), bottom = captionTop - captionH;

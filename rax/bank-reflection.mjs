@@ -206,77 +206,74 @@ export class BankReflection {
       return;
     this.instances.push({ mesh, shape, b: bounds, m, x, y, z, invScale: 1 / scale });
   }
-  render(camera, includeFlat = false) {
-    const e = camera.eye,
-      f = camera.forward,
-      right = camera.right,
-      up = camera.up;
-    const stretch = camera.stretch || 1;
-    const sx = camera.sx * stretch, sy = camera.sy * stretch;
-    const scene = tree(this.instances, 3),
-      ray = new Float64Array(9),
-      local = new Float64Array(9),
-      hit = { t: 0, rgb: [0, 0, 0], picture: this.picture };
-    this.pixels.fill(0);
-    const draw = (indices) => {
-      for (const at of indices) {
-        const i = at * 6,
-          s = this.surface,
-          dx = s[i] - e.x,
-          dy = s[i + 1] - e.y,
-          dz = s[i + 2] - e.z;
-        const depth = dx * f[0] + dy * f[1] + dz * f[2];
-        if (depth <= 0.04) continue;
-        // Canvas can use a wide distorted lens; only its rear hemisphere is culled.
-        if (
-          camera.card &&
-          (Math.abs(
-            ((dx * right[0] + dy * right[1] + dz * right[2]) * sx) / depth + (camera.shiftX || 0),
-          ) > 1.15 ||
-            Math.abs(((dx * up[0] + dy * up[1] + dz * up[2]) * sy) / depth + (camera.shiftY || 0)) >
-              1.15)
-        )
-          continue;
-        const nx = s[i + 3],
-          ny = s[i + 4],
-          nz = s[i + 5],
-          dot = dx * nx + dy * ny + dz * nz;
-        if (dot >= 0) continue;
-        const len = 1 / Math.hypot(dx, dy, dz);
-        ray[0] = s[i];
-        ray[1] = s[i + 1];
-        ray[2] = s[i + 2];
-        ray[3] = (dx - 2 * dot * nx) * len;
-        ray[4] = (dy - 2 * dot * ny) * len;
-        ray[5] = (dz - 2 * dot * nz) * len;
-        reciprocals(ray);
-        hit.t = FAR;
-        intersect(scene, ray, local, hit);
-        if (hit.t < FAR) {
-          // Even an ascending ray from the court can meet the raised coping.
-          if (
-            (ray[4] < 0 || ray[1] < copingHeight) &&
-            bowlRay(
-              { x: ray[0] + ray[3] * 0.04, y: ray[1] + ray[4] * 0.04 + 0.008, z: ray[2] + ray[5] * 0.04 },
-              { x: ray[3], y: ray[4], z: ray[5] },
-              hit.t - 0.04,
-              HALF,
-            )
-          )
-            continue;
-          const k = at * 4;
-          this.pixels[k] = hit.rgb[0];
-          this.pixels[k + 1] = hit.rgb[1];
-          this.pixels[k + 2] = hit.rgb[2];
-          this.pixels[k + 3] = 255;
-        }
+  // ⏱️ One pass traces every texel of the bank from one eye. Given a budget
+  // (ms) a pass is spread over as many frames as it needs: the eye and the
+  // things round the bowl are taken when it begins, the texels go to a back
+  // tile, and the tile is shown (`fresh`) only when the pass is done. So the
+  // cost of a frame stays the budget however much stands round the bowl,
+  // and the reflection is a few frames behind the eye. With no budget a
+  // pass is the whole of one call, as before.
+  render(camera, includeFlat = false, budgetMs = Infinity) {
+    const began = performance.now();
+    this.fresh = false;
+    if (!this.pass) {
+      if (!this.instances.length) {
+        // Nothing near: an empty tile, shown once.
+        if (this.shown !== 0) { this.pixels.fill(0); this.shown = 0; this.fresh = true; }
+        return this;
       }
-    };
-    if (this.instances.length) {
-      draw(this.bank);
-      if (includeFlat) draw(this.flat);
+      const stretch = camera.stretch || 1;
+      this.pass = {
+        e: { x: camera.eye.x, y: camera.eye.y, z: camera.eye.z },
+        f: [...camera.forward], right: [...camera.right], up: [...camera.up],
+        sx: camera.sx * stretch, sy: camera.sy * stretch, shiftX: camera.shiftX || 0, shiftY: camera.shiftY || 0, card: !!camera.card,
+        scene: tree(this.instances.slice(), 3),
+        list: includeFlat ? this.bank.concat(this.flat) : this.bank,
+        at: 0,
+      };
+      this.back ||= new Uint8ClampedArray(this.pixels.length);
     }
     this.instances.length = 0;
+    const { e, f, right, up, sx, sy, shiftX, shiftY, card, scene, list } = this.pass;
+    const ray = this.ray ||= new Float64Array(9), local = this.local ||= new Float64Array(9),
+      hit = this.hit ||= { t: 0, rgb: [0, 0, 0], picture: this.picture }, s = this.surface, out = this.back;
+    let n = this.pass.at;
+    while (n < list.length) {
+      // (The clock is read every 128 texels: a texel costs microseconds.)
+      if ((n & 127) === 0 && n !== this.pass.at && performance.now() - began > budgetMs) break;
+      const at = list[n++], i = at * 6, k = at * 4;
+      out[k + 3] = 0;
+      const dx = s[i] - e.x, dy = s[i + 1] - e.y, dz = s[i + 2] - e.z;
+      const depth = dx * f[0] + dy * f[1] + dz * f[2];
+      if (depth <= 0.04) continue;
+      // Canvas can use a wide distorted lens; only its rear hemisphere is culled.
+      if (card && (Math.abs(((dx * right[0] + dy * right[1] + dz * right[2]) * sx) / depth + shiftX) > 1.15 ||
+          Math.abs(((dx * up[0] + dy * up[1] + dz * up[2]) * sy) / depth + shiftY) > 1.15)) continue;
+      const nx = s[i + 3], ny = s[i + 4], nz = s[i + 5], dot = dx * nx + dy * ny + dz * nz;
+      if (dot >= 0) continue;
+      const len = 1 / Math.hypot(dx, dy, dz);
+      ray[0] = s[i]; ray[1] = s[i + 1]; ray[2] = s[i + 2];
+      ray[3] = (dx - 2 * dot * nx) * len;
+      ray[4] = (dy - 2 * dot * ny) * len;
+      ray[5] = (dz - 2 * dot * nz) * len;
+      reciprocals(ray);
+      hit.t = FAR;
+      intersect(scene, ray, local, hit);
+      if (hit.t >= FAR) continue;
+      // Even an ascending ray from the court can meet the raised coping.
+      if ((ray[4] < 0 || ray[1] < copingHeight) &&
+        bowlRay({ x: ray[0] + ray[3] * 0.04, y: ray[1] + ray[4] * 0.04 + 0.008, z: ray[2] + ray[5] * 0.04 },
+          { x: ray[3], y: ray[4], z: ray[5] }, hit.t - 0.04, HALF)) continue;
+      out[k] = hit.rgb[0]; out[k + 1] = hit.rgb[1]; out[k + 2] = hit.rgb[2]; out[k + 3] = 255;
+    }
+    this.pass.at = n;
+    if (n >= list.length) {
+      // Done: the back tile is shown, and the next call begins again from the eye as it is then.
+      // (Copied, not swapped: the canvas host keeps the tile it was handed.)
+      if (!includeFlat) for (const at of this.flat) out[at * 4 + 3] = 0;
+      this.pixels.set(out);
+      this.pass = null; this.shown = 1; this.fresh = true;
+    }
     return this;
   }
 }
