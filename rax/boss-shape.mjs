@@ -1,3 +1,4 @@
+import {droneContact} from './drone-parts.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { sourceGeometry, sourceFrame } from './object-language.mjs';
 import { rayBox } from './world.mjs';
@@ -55,6 +56,7 @@ export function bossCollider(head, time = 0, age) {
 // Double-sided Möller–Trumbore. The bounds reject distant shots before the
 // triangle loop, including pellets testing other enemies in the same tick.
 export function actorRay(from, dir, actor, limit = Infinity) {
+  if (actor.droneScale) return droneContact(from,dir,actor,limit,actor.droneScale).distance;
   const hull = actor.collider;
   const broad = rayBox(from, dir, hull?.box || actor.box, limit);
   if (!hull || !Number.isFinite(broad)) return broad;

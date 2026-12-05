@@ -1,3 +1,4 @@
+import {hintSpans,drawSpans,spanWidth} from './highlight.mjs';
 // The scroll uses the normal AC font, with six pixels of advance per letter.
 const ICONS_PER_ROW = 8;
 const ICON_ADVANCE = 11;
@@ -67,6 +68,9 @@ export function drawSchemeScroll({rect, text}, box, width, height, title, rows, 
       }
       x+=2;
     }
-    write(value,x,y,i===0 ? 0x624017 : 0x302820);
+    if (name==='Retry' && value.includes('[Y]')) {
+      const spans=hintSpans(value,0x302820);
+      drawSpans({rect,text},spans,left+x*u+spanWidth(spans,u)/2,y,u,{shadow:0xc4a36c});
+    } else write(value,x,y,i===0 ? 0x624017 : 0x302820);
   });
 }

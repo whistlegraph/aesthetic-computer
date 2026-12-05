@@ -1,3 +1,4 @@
+import {droneContact, damagedFlight} from './drone-parts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
@@ -673,8 +674,13 @@ export class Match {
 
   // The way from the barrel's end `h` to the head the eye at `p`, looking along `f`, has in its crosshair; with no head there, `f` as it always was (level with the aim, from the hand: what the room's other shooting is tuned to).
   headTarget(id) {
-    if (id.startsWith('friendly-')) return this.seats.find(s=>s && 'friendly-'+s.player.seat===id)?.friendlyDrone;
-    return this.practiceDrone?.id === id ? this.practiceDrone : this.heads.find(h => String(h.id) === id);
+    if (this.practiceDrone?.id===id) return this.practiceDrone;
+    if (id.startsWith('friendly-')) {
+      const s=this.seats.find(s=>s && 'friendly-'+s.player.seat===id);
+      if (s && this.sideDroneVisible(s)) return s.friendlyDrone;
+      return null;
+    }
+    return this.heads.find(h => String(h.id) === id);
   }
 
   lockAim(lock, eye, facing, muzzle, speed) {
@@ -703,7 +709,7 @@ export class Match {
       for (const b of this.balloons.balls) nearest = Math.min(nearest, rayBalloon(p, f, b, nearest));
       if (Number.isFinite(nearest)) return sightDirection(along(p, f, nearest), h) || f;
     }
-    return gunAim(p, f, h, this.practiceDrone ? [this.practiceDrone] : this.heads);
+    return gunAim(p, f, h, this.practiceDrone ? [{...this.practiceDrone,droneScale:1.4}] : this.heads);
   }
 
   // 🩸 Blood come down on the floor at (x, z), thrown on a little the way `dir` went: a main stain and a few small ones round it. Only where there is floor (the roof, in a roof room).
@@ -821,7 +827,7 @@ export class Match {
     Object.assign(it, { x: it.home.x, y: -50, z: it.home.z });
   }
 
-  projectileContact(from, dir, travel, time, ignoreSeat, owner = ignoreSeat) {
+  projectileContact(from, dir, travel, time, ignoreSeat, owner = ignoreSeat, bulletsOnly = false) {
     let body = null, target = null, at = travel;
     for (const s of this.seats.filter(Boolean)) {
       const q = s.player;
@@ -840,25 +846,27 @@ export class Match {
         target = t;
       }
     }
-    let watcher = null;
+    let watcher = null, fan = -1;
     for (const w of this.watchers) {
-      const d = rayBox(from, dir, watcherBox(w), travel);
+      const part = bulletsOnly ? droneContact(from,dir,w,travel) : null;
+      const d = part ? part.distance : rayBox(from, dir, watcherBox(w), travel);
       if (d < at) {
         at = d;
         body = null;
         target = null;
-        watcher = w;
+        watcher = w; fan=part?.fan ?? -1;
       }
     }
     let zombie = null;
     for (const z of this.creatureTargets(from, owner)) {
-      const d = actorRay(from, dir, z, travel);
+      const part = bulletsOnly && z===this.practiceDrone ? droneContact(from,dir,z,travel,1.4) : null;
+      const d = part ? part.distance : actorRay(from, dir, z, travel);
       if (d < at) {
         at = d;
         body = null;
         target = null;
         watcher = null;
-        zombie = z;
+        zombie = z; fan=part?.fan ?? -1;
       }
     }
     // 🦋 Wings out behind a back (wings.mjs wingHit). A round that meets them and not the body they are on is spent on them; one through them into that body ends the body and tears them too (`tore`).
@@ -879,34 +887,36 @@ export class Match {
       }
     }
     const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.officeSolids.length && from.y < 0 ? this.officeSolids : this.waveSolids);
-    return { body, target, watcher, zombie, wing, tore, balloon, surface, at };
+    return { body, target, watcher, zombie, wing, tore, balloon, surface, at, fan };
   }
 
-  hitCreature(zombie, b, dir) {
+  hitCreature(zombie, b, dir, fan=-1) {
     if (zombie && zombie === this.practiceDrone) {
       const run = this.training;
       if (!run || run.phase !== 'attack' || b.owner !== run.seat) return true;
       const used = this.items.get(b.weaponId ?? (b.thrown ? b.id : null));
       if (!used || used.kind !== 'shoot' || trainingWeapon(used) !== run.weapon) return true;
       if (run.oneHit && used.id!==run.original && used.id!==trainingLoan(run.weapon)) return true;
-      zombie.hp = run.oneHit ? 0 : Math.max(0,zombie.hp-1);
-      this.emit('practiceHit',{attacker:b.owner, at:{x:zombie.x,y:zombie.y,z:zombie.z}});
-      if (zombie.hp === 0) {
-        this.emit('practiceDown',{attacker:b.owner,at:{x:zombie.x,y:zombie.y,z:zombie.z}});
-        const p = this.seats[b.owner].player;
-        if (run.rule === 'Any hit' || (run.rule === 'While moving' && Math.hypot(p.vx,p.vz)>=2) ||
-            (run.rule === 'Thrown finish' && b.thrown)) run.kills++;
-        if (run.kills >= run.goal) {
-          this.endTraining('won');
-          return true;
-        }
-        run.phase = 'rebuild';
-        const angle = Math.atan2(zombie.x,zombie.z) + Math.PI*(.8 + .4*this.random());
-        const radius = Math.min(this.slab.round*.6, 6 + 2*this.random());
-        this.trainingSpawn = {x:radius*Math.sin(angle), y:2.5, z:radius*Math.cos(angle)};
-        this.practiceDrone = null;
-        this.nextPracticeDrone = this.tick + 3 * HZ;
+      if (fan>=0) {
+        if (zombie.lostFans & (1<<fan)) return true;
+        zombie.lostFans |= 1<<fan;
+        this.emit('fanLost',{fan,at:{x:b.x,y:b.y,z:b.z}});
+        if (zombie.lostFans!==15) return true;
       }
+      zombie.hp=0;
+      this.emit('practiceHit',{attacker:b.owner,at:{x:zombie.x,y:zombie.y,z:zombie.z}});
+      this.emit('practiceDown',{attacker:b.owner,at:{x:zombie.x,y:zombie.y,z:zombie.z}});
+      run.kills++;
+      if (run.kills >= run.goal) {
+        this.endTraining('won');
+        return true;
+      }
+      run.phase = 'rebuild';
+      const angle = Math.atan2(zombie.x,zombie.z) + Math.PI*(.8 + .4*this.random());
+      const radius = Math.min(this.slab.round*.6, 6 + 2*this.random());
+      this.trainingSpawn = {x:radius*Math.sin(angle), y:2.5, z:radius*Math.cos(angle)};
+      this.practiceDrone = null;
+      this.nextPracticeDrone = this.tick + 3 * HZ;
       return true;
     }
     if (zombie?.soldier) {
@@ -1123,7 +1133,8 @@ export class Match {
         const contact = this.projectileContact(it, dir, speed * DT, time, it.thrownBy);
         const wall = contact.surface, wallFirst = wall && wall.t < contact.at - .01;
         if (this.stageScheme==='practice' && it.kind==='shoot' && it.thrownBy>=0 && speed>=5 && this.slab?.round) {
-          const owner=it.thrownBy, friendly=this.seats[owner]?.friendlyDrone;
+          const owner=it.thrownBy, side=this.seats[owner];
+          const friendly=side && this.sideDroneVisible(side) && side.friendlyDrone;
           const distance=friendly ? rayBox(it,dir,cube(friendly,.48),speed*DT) : Infinity;
           const ownEye=contact.watcher?.ownerSeat===owner && !wallFirst;
           if (ownEye || (distance<contact.at && (!wall || distance<wall.t))) {
@@ -1252,7 +1263,7 @@ export class Match {
     for (const wall of this.walls) {
       if (!wall.water && !wall.slab) travel = Math.min(travel, rayBox(from, dir, wall, travel));
     }
-    const contact = this.projectileContact(from, dir, travel, this.tick / HZ, owner);
+    const contact = this.projectileContact(from, dir, travel, this.tick / HZ, owner, owner, true);
     const { surface, at, target, watcher, zombie, wing } = contact;
     const blocked = surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at);
     const end = along(from, dir, blocked ? surface.t : at);
@@ -1260,7 +1271,7 @@ export class Match {
     return end;
   }
 
-  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore, balloon }) {
+  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore, balloon, fan=-1 }) {
     if (balloon) { this.popBalloon(balloon, b.owner); b.dead = true; }
     if (wing) { this.tearWings(wing, b.owner, b); b.dead = true; }
     if (tore) this.tearWings(tore, b.owner, b);
@@ -1270,8 +1281,15 @@ export class Match {
       this.strike(target, b.owner, head ? 100 : 34, b);
       b.dead = true;
     }
-    if (zombie && this.hitCreature(zombie, b, dir)) b.dead = true;
+    if (zombie && this.hitCreature(zombie, b, dir, fan)) b.dead = true;
     if (watcher) {
+      if (fan>=0) {
+        watcher.lostFans=(watcher.lostFans || 0) | (1<<fan);
+        this.droneFanLost?.(watcher.eye,watcher.lostFans);
+        this.emit('fanLost',{eye:watcher.eye,fan,at:{x:b.x,y:b.y,z:b.z}});
+        b.dead=true;
+        if (watcher.lostFans!==15) return;
+      }
       // 🚁 A drone a round meets goes up in a burst; its watcher is set down again (client.mjs 'downed').
       this.emit('blast', { at: { x: watcher.x, y: watcher.y, z: watcher.z }, seat: b.owner });
       this.emit('downed', { eye: watcher.eye, attacker: b.owner, at: { x: watcher.x, y: watcher.y, z: watcher.z } });
@@ -1311,7 +1329,7 @@ export class Match {
       for (let k = 0; k < steps && !b.dead; k++) {
         const dir = { x: b.vx / speed, y: b.vy / speed, z: b.vz / speed },
           travel = (speed * DT) / steps;
-        const contact = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null, b.owner);
+        const contact = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null, b.owner, true);
         const { target, watcher, surface, at, zombie, wing } = contact;
         // (A target is solid too: met at the same spot, the target takes the round.)
         if (surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at)) {
@@ -1760,6 +1778,11 @@ export class Match {
       vx: 0, vy: -1.5, vz: 0, yaw: angle * 180 / Math.PI + 180 };
   }
 
+  sideDroneVisible(s) {
+    const seat=s.player.seat;
+    return s.player.alive && !s.sideDroneStowed && this.training?.seat!==seat &&
+      !(this.pilotingSideDrone?.(seat) || this.watchers.some(w=>w.ownerSeat===seat));
+  }
   trainerSpot(p, distance, offset=0) {
     const f = direction(p.yaw+offset,0);
     let x=p.x+f.x*distance, z=p.z+f.z*distance;
@@ -1773,13 +1796,14 @@ export class Match {
         !['practice',TRAINING].includes(this.stageScheme) || (this.training && this.training.seat!==seat)) return false;
     if (this.training) this.setStageScheme('practice');
     const p=s.player, spot=this.trainerSpot(p,2.3);
-    this.training={...settings,seat,name:name || s.trainerName || 'Drone',kills:tossed ? 1 : 0,
+    this.training={...settings,seat,eye:origin?.eye || this.trainerEyeOf?.(seat),name:name || s.trainerName || 'Drone',kills:tossed ? 1 : 0,
       oneHit:!!tossed, original:tossed?.id, phase:'approach', since:this.tick,life:p.life};
     s.trainerName=this.training.name;
+    s.sideDroneStowed=false;
     delete s.trainingResult;
     this.setStageScheme(TRAINING);
     const from=origin || s.friendlyDrone || this.trainerSpot(p,4,55);
-    this.trainingSpawn={x:from.x,y:from.y,z:from.z};
+    this.trainingSpawn={x:from.x,y:from.y,z:from.z,lostFans:from.lostFans || 0};
     this.training.to=spot;
     this.stepPracticeDrone();
     return true;
@@ -1789,8 +1813,11 @@ export class Match {
     if (!run) return;
     const s=this.seats[run.seat];
     if (run.phase==='victory') { this.setStageScheme('practice'); return; }
-    if (s) s.trainingResult={endedAt:this.tick,name:run.name,weapon:run.weapon,goal:run.goal,rule:run.rule,kills:run.kills,result};
+    if (run.eye) this.droneFanLost?.(run.eye,0);
+    if (s && result==='won') s.sideDroneStowed=!this.pilotingSideDrone?.(run.seat);
+    if (s) s.trainingResult={endedAt:this.tick,eye:run.eye,name:run.name,weapon:run.weapon,goal:run.goal,kills:run.kills,result};
     if (result==='won' && s?.player.alive && this.practiceDrone) {
+      this.practiceDrone.lostFans=0;
       run.phase='victory'; run.since=this.tick;
       this.trainingSpawn=null;
     } else this.setStageScheme('practice');
@@ -1817,7 +1844,7 @@ export class Match {
     if (!d) {
       if (this.tick<this.nextPracticeDrone) return;
       const at=this.trainingSpawn || this.trainerSpot(target,4);
-      d=this.practiceDrone={...at,id:'practice-drone',yaw:target.yaw+180,vx:0,vy:0,vz:0,hp:run.oneHit?1:4,
+      d=this.practiceDrone={...at,id:'friendly-'+run.seat,yaw:target.yaw+180,vx:0,vy:0,vz:0,lostFans:at.lostFans || 0,hp:1,
         born:this.tick,dodgeAt:this.tick-HZ-1,side:1,r:.48};
       this.trainingSpawn=null;
       if (run.phase==='rebuild') run.phase='attack';
@@ -1873,6 +1900,7 @@ export class Match {
       else if (run.phase==='positioning' && this.tick-run.since>=HZ) {run.phase='attack';d.born=this.tick;}
       return;
     }
+    const damage=d.lostFans ? damagedFlight(d.lostFans,this.tick/HZ) : null;
     const armed=!!held && held.kind==='shoot';
     const dx = armed ? target.x-d.x : 0, dz = armed ? target.z-d.z : 0;
     const distance = Math.hypot(dx,dz), nx = dx/(distance || 1), nz = dz/(distance || 1);
@@ -1892,11 +1920,15 @@ export class Match {
     const seek = armed ? (charge ? 8 : clamp(distance-4,-3,3)) : 0;
     d.vx = seek*nx + 8*dodge*d.side*nz;
     d.vz = seek*nz - 8*dodge*d.side*nx;
+    if (damage) {
+      d.vx=d.vx*damage.control+damage.drift*nz; d.vz=d.vz*damage.control-damage.drift*nx;
+      run.action='Limping';
+    }
     d.x += d.vx*DT; d.z += d.vz*DT;
     const reach = Math.max(1,Math.hypot(d.x,d.z)/(this.slab.round-.8));
     d.x /= reach; d.z /= reach;
     const floor = bowlHeight(d.x,d.z,this.slab.round);
-    const y = Math.max(floor+.9, (target?.y ?? 1.7) + (charge ? -.35 : .45+.35*Math.sin(cycle/HZ*3)));
+    const y = Math.max(floor+(damage?.control ?? .9), (target?.y ?? 1.7) - (damage?.sink || 0) + (charge ? -.35 : .45+.35*Math.sin(cycle/HZ*3)));
     d.vy = clamp((y-d.y)*5,-5,5); d.y += d.vy*DT;
     d.box = cube(d,d.r);
     if (charge && Math.hypot(d.x-target.x,d.y-target.y,d.z-target.z)<1 && this.tick >= (d.bumpAt || 0)) {
@@ -2405,16 +2437,17 @@ export class Match {
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
       gunSafe: this.gunSafe,
-      ...(this.stageScheme==='practice' && this.slab?.round && {friendlyDrones:this.seats.flatMap(s=>{
+      ...(['practice',TRAINING].includes(this.stageScheme) && this.slab?.round && {friendlyDrones:this.seats.flatMap(s=>{
         const d=s?.friendlyDrone;
-        return s?.player.alive && d ? [['friendly-'+s.player.seat,d.x,d.y,d.z,d.yaw,'friendly-drone',0,1,null,1,1,
+        return d && this.sideDroneVisible(s) ? [['friendly-'+s.player.seat,d.x,d.y,d.z,d.yaw,'friendly-drone',0,1,null,1,1,
           s.trainerName || this.trainerNameOf?.(s.player.seat) || 'Drone']] : [];
       })}),
+      ...(this.seats.some(s=>s?.sideDroneStowed) && {stowedDrones:this.seats.flatMap(s=>s?.sideDroneStowed?[s.player.seat]:[])}),
       ...(this.seats.some(s=>s?.trainingResult) && {trainingResults:this.seats.map(s=>s?.trainingResult || null)}),
       ...(this.training && {training:{...this.training,
         ...(this.trainingSpawn && this.training.phase==='rebuild' && {rebuild:{...this.trainingSpawn, progress:clamp(1-(this.nextPracticeDrone-this.tick)/(3*HZ),0,1)}})}}),
       ...(this.practiceDrone && {practiceDrone:[this.practiceDrone.id,this.practiceDrone.x,this.practiceDrone.y,this.practiceDrone.z,
-        this.practiceDrone.yaw,'practice-drone',0,1,null,this.practiceDrone.hp,this.training?.oneHit?1:4,this.training?.name]}),
+        this.practiceDrone.yaw,'practice-drone',0,1,null,this.practiceDrone.hp,1,this.training?.name,this.practiceDrone.lostFans]}),
       until: this.until,
       winner: this.winner,
       players: this.seats.map((s) => s && { ...s.player, kills: s.kills || 0, deaths: s.deaths || 0 }),

@@ -1,3 +1,4 @@
+import {FAN_SLOTS,damagedFlight} from './drone-parts.mjs';
 import { drawSchemeScroll, schemeScrollLayout, schemeScore } from './scheme-scroll.mjs';
 import { TRAINING, TRAINING_THEME, trainingWeapon } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
@@ -312,6 +313,14 @@ function briefRow(row) {
 }
 // Verbs take their colours and each key cap the colour of the action it
 // leads to (the next verb); separators stay dim.
+function flightDashBacking(left,top,w,h,unit) {
+  return model(({rect})=>{
+    rect(-left-w+2*unit, top-h, .000004, w-4*unit, h, 0x18212b);
+    for (const x of [-left-w, -left-unit]) rect(x, top-h+2*unit, .000004, unit, h-4*unit, 0x18212b);
+    for (const x of [-left-w+unit, -left-2*unit]) rect(x, top-h+unit, .000004, unit, h-2*unit, 0x18212b);
+  });
+}
+
 function colourRow(spans) {
   const out = spans.flatMap((s) => (s.text && !s.badge ? colourWords(s) : [s]));
   for (let i = out.length - 1, next = null; i >= 0; i--) {
@@ -2759,6 +2768,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🚁 A drone shot down or flown into something comes apart: its arms, shell and eye thrown out, tumbling, landing where they land (gore.mjs).
     if (e.type === 'downed' && e.at && e.solid) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 10, blood: 0, speed: 4.5, parts: ['chip', 'stone', 'chip', 'stone', 'chip'], seat: -1, sound: 0, dry: true }); // 🧱 (what it hit chips)
+    if (e.type==='fanLost' && e.at) gore.firework(e.at,{count:1,blood:0,speed:3,parts:['rotor'],seat:-1,sound:0,dry:true});
     if ((e.type === 'downed' || e.type === 'practiceDown') && e.at) gore.firework({ x: e.at.x, y: e.at.y, z: e.at.z }, { count: 9, blood: 0, speed: 6, parts: ['rotor', 'plate', 'rotor', 'plate', 'eye', 'rotor', 'plate', 'rotor', 'plate'], seat: -1, sound: 0, dry: true });
     if ((e.type === 'downed' || e.type === 'practiceDown') && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, flameChips);
     if (e.type === 'blast' && e.item && e.at) {
@@ -2959,7 +2969,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🚁 A looker-on's drone: a small body, four arms to four rotors (two
   // frames of them, turned, for the blur), a light at the nose.
   const droneModels = [];
-  const droneFor = (frame, phase='normal') => (droneModels[phase+frame] ||= model(({ box, quad }) => {
+  const droneFor = (frame, phase='normal', lostFans=0) => (droneModels[phase+frame+'-'+lostFans] ||= model(({ box, quad }) => {
     const shell = ({approach:0x3788cf,resupply:0xe2bc48,giving:0xe2bc48,positioning:0xe08034,attack:0xc13a42,rebuild:0xca7443})[phase] || 0x2a2d3a, arm = 0x4a4f63, blade = (frame & 1) ? 0xcfd6ea : 0x9aa3bd;
     box(0, 0, 0, 0.26, 0.09, 0.34, shell, tint(shell, 0.8), tint(shell, 1.2));
     if (phase==='attack') {
@@ -2968,9 +2978,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const gap = (frame >> 2)/15;
     box(0, 0.02+gap*.45, 0.18+gap*.8, 0.08, 0.05, 0.04, phase==='attack' ? 0xff584d : (phase==='giving' || phase==='resupply') ? 0xffec85 : 0x65d9ff); // the eye, at the nose
-    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    for (const [i,[sx,sz]] of FAN_SLOTS.entries()) {
       const x = sx * (0.24+gap*1.1), z = sz * (0.24+gap*1.1);
       box(x / 2, 0.01, z / 2, 0.05, 0.03, 0.05, arm, arm, arm);
+      if (lostFans & (1<<i)) continue;
       box(x, 0.03, z, 0.06, 0.07, 0.06, arm, tint(arm, 0.8), arm);
       // The rotor: a thin cross, turned an eighth between the two frames.
       const a = (frame & 1) ? Math.PI / 4 : 0, R = 0.15, w = 0.025, top = 0.075;
@@ -5595,11 +5606,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const apart = Math.round(15*(1-progress)**2);
       drawActor(droneFor((apart << 2) | 2,'rebuild'),x,y,z,(1-progress)*Math.PI,0,1.4);
     }
-    for (const [id, hx, hy, hz, hyaw, kind, stage, age, biteSeat, hp] of heads) {
+    for (const [id, hx, hy, hz, hyaw, kind, stage, age, biteSeat, hp,,droneName,lostFans=0] of heads) {
       if (kind === 'practice-drone' || kind==='friendly-drone') {
         if ((lockedOn && focusObject?.id === 'head:'+id) || (!lockedOn && aimHeadId === 'head:'+id))
-          lockedHead = {name:training?.name || heads.find(h=>h[0]===id)?.[11] || 'Drone', hp, max:training?.oneHit?1:4,x:hx,y:hy,z:hz};
-        drawActor(droneFor(2 + (Math.floor(now/70) % 2),kind==='practice-drone' && training?.phase!=='victory' ? training?.phase : undefined), hx, hy, hz, hyaw*Math.PI/180, 0, 1.4);
+          lockedHead = {name:droneName || 'Drone', hp, max:1,x:hx,y:hy,z:hz};
+        drawActor(droneFor(2 + (Math.floor(now/70) % 2),kind==='practice-drone' && training?.phase!=='victory' ? training?.phase : undefined,lostFans), hx, hy, hz, hyaw*Math.PI/180, 0, 1.4,lostFans ? damagedFlight(lostFans,now/1000).bank : 0);
         continue;
       }
       if (biteSeat != null) {
@@ -6071,7 +6082,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const y = d.own ? d.y + (d.cockpit ? 0.22 : 0) : d.y + air.y * 0.03 + hunt(900, 3) * 3 - 0.05;
       // The first-person lens hangs under the nose. Looking up reveals the front rotors around it.
       const x = d.x - (d.cockpit ? ahead.x * 0.20 : 0), z = d.z - (d.cockpit ? ahead.z * 0.20 : 0);
-      draw(droneFor(Math.floor(now / 40) % 2), x, y, z, yawR, lean, 1, -bank - (d.roll || 0));
+      draw(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, y, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
       if (d.boost > 0.04) draw(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
       if (d.name) tags.push({ label: d.name, color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d, country: d.country });
     }
@@ -7764,12 +7775,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (at) {
         hudPack.claim('drone-gauges', at);
         const left = at.x-W/2, top = H/2-at.y;
-        const backing = model(({ rect }) => {
-          rect(-left-w+2*unit, top-h, .000004, w-4*unit, h, 0x18212b);
-          for (const x of [-left-w, -left-unit]) rect(x, top-h+2*unit, .000004, unit, h-4*unit, 0x18212b);
-          for (const x of [-left-w+unit, -left-2*unit]) rect(x, top-h+unit, .000004, unit, h-2*unit, 0x18212b);
-        });
-        projector.overlay(backing,W,H,true);
+        projector.overlay(flightDashBacking(left,top,w,h,unit),W,H,true);
         const mesh = model(({ small }) => {
           let x = left + pad;
           for (const [i, label] of ['mph', 'rpm', 'ft'].entries()) {
@@ -8217,12 +8223,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🎨 Aimed at a floor square that can be painted, it is the colour X would lay there (grey when X would clean it): the cursor says paintable, and what with.
       const paint = !focusObject && !lockedOn && floorAim ? ((tiles[`${floorAim.i},${floorAim.j}`] || 0) + 1) % 7 : null;
       // 👹 Over a head that is coming for you, the crosshair is a threat's: red, drawn in tight, with how far off it is under it.
-      let threat = null, core = null, headsSeen = 0;
+      let threat = null, core = null;
       for (const head of heads) {
         const [, hx, hy, hz] = head;
         const at = projector.project(hx, hy, hz);
         if (!at) continue;
-        if (Math.abs(at.x) <= 1 && Math.abs(at.y) <= 1) headsSeen++;
         const reach = (0.55 / at.depth) * projector.sx; // (a head's half-width, as wide as it looks from here)
         if (Math.hypot(at.x, (at.y * H) / W) < Math.max(reach, 0.02) && (!threat || at.depth < threat)) { threat = at.depth; core = at; }
       }
@@ -8241,24 +8246,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const waiting = goal?.symbol === 'wait' && !afraid && threat === null && !lockedOn && !focusObject && paint === null;
       if (waiting) color = 0xffe066;
       if (!afraid && eased > 0) color = mix(color, 0xff3b3b, eased); // (toward a threat's red and back from it, from whatever it was)
-      // 🔴 Locking on with enemies in sight, the cursor is red and the whole screen is edged in a soft red (2026-12-03, @jeffrey: "when locking on / in lock on mode … the whole screen a bit outlined red … and cursor is red … when enemies are on screen").
-      const lockMode = (capsMode || lockEnemy) && headsSeen > 0 && !afraid;
-      if (lockMode) color = 0xff3b3b;
+      // One beat drives the sight and the edge. Reduced motion holds the amber frame.
+      const lockMode = (capsMode || lockEnemy) && !afraid;
+      const amber=lockMode && (reducedMotion?.matches || Math.floor(now/480)%2===1);
+      const lockInk=amber ? 0xffd74d : 0xff493e;
       if (lockMode && !bare && !xr) {
-        const key = `${W}x${H}`;
-        if (lockEdge?.key !== key) {
-          const t = Math.max(1, unit);
-          lockEdge = { key, mesh: model(({ rect: worldRect }) => {
-            const rect = flip(worldRect);
-            // Three bands in from each edge: solid, every other pixel, every fourth: a red edge that softens inward.
-            for (let band = 0; band < 3; band++) {
-              const inset = band * t, keep = (i) => band === 0 || (band === 1 ? i % 2 === 0 : i % 4 === 0);
-              for (let x = 0; x < W; x += t) if (keep(x / t)) { rect(-W / 2 + x, -H / 2 + inset, 0, t, t, 0xff3b3b); rect(-W / 2 + x, H / 2 - inset - t, 0, t, t, 0xff3b3b); }
-              for (let y = t * 3; y < H - t * 3; y += t) if (keep(y / t)) { rect(-W / 2 + inset, -H / 2 + y, 0, t, t, 0xff3b3b); rect(W / 2 - inset - t, -H / 2 + y, 0, t, t, 0xff3b3b); }
+        const key=W+'x'+H+'x'+unit;
+        if (lockEdge?.key!==key) lockEdge={key,meshes:[]};
+        const phase=Number(amber), t=Math.max(1,unit);
+        lockEdge.meshes[phase] ||= model(({rect:worldRect})=>{
+          const rect=flip(worldRect);
+          for (let band=0;band<3;band++) {
+            const inset=band*t;
+            const keep=i=>band===0 || (i+phase*(band===1?1:2))%(band===1?2:4)===0;
+            for (let x=0;x<W;x+=t) if (keep(x/t)) {
+              rect(-W/2+x,-H/2+inset,0,t,t,lockInk);rect(-W/2+x,H/2-inset-t,0,t,t,lockInk);
             }
-          }) };
-        }
-        projector.overlay(lockEdge.mesh, W, H);
+            for (let y=3*t;y<H-3*t;y+=t) if (keep(y/t)) {
+              rect(-W/2+inset,-H/2+y,0,t,t,lockInk);rect(W/2-inset-t,-H/2+y,0,t,t,lockInk);
+            }
+          }
+        });
+        projector.overlay(lockEdge.meshes[phase],W,H);
       }
       // 😱 (Falling, the face grows the whole way down: and it shakes harder as it does.)
       const fell = falling ? Math.min(1, Math.max(0, -me.y / TOWER_DROP)) : 0, faceK = 2 + Math.round(fell * 2); // (a little: two units a square at the edge, four at the street. Still a cursor. It grew to twelve, most of the screen, for an hour on 2026-11-28.)
@@ -8396,7 +8405,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (The metres under the bracket, wherever the head has taken it.)
         if (threat !== null) {
           const said = `${threat.toFixed(0)}m`, lx = (box.left + box.right) / 2, ly = box.bottom - 3 * unit;
-          projector.overlay(model(({ small }) => { small(said, lx + unit, ly - unit, 0.000002, unit, INK); small(said, lx, ly, 0, unit, 0xff3b3b); }), W, H);
+          projector.overlay(model(({ small }) => { small(said, lx + unit, ly - unit, 0.000002, unit, INK); small(said, lx, ly, 0, unit, lockMode ? lockInk : 0xff3b3b); }), W, H);
         }
       }
       // With a free mouse the reticle sits on the cursor (2026-11-03).
@@ -8423,6 +8432,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         cursorX = Math.round(region.left + (region.right - region.left) * lockCursor.x);
         cursorY = Math.round(region.top + (region.bottom - region.top) * lockCursor.y);
       }
+      if (lockMode) color=lockInk;
       const m = model(({ rect: worldRect, text, small }) => {
         // rect(left, bottom, w, h): screen x right, y up, whole pixels.
         // 🎯 (On whole pixels always, 2026-11-30, @jeffrey: "the dot in cursor is always pixel centered … never a pixel off": on a picture an odd number of pixels across or high the middle falls between two, and every square of the crosshair is moved the half pixel on to the grid.)
@@ -8464,7 +8474,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             return;
           }
           rect(x + t, y - t, 0.000002, w, h, INK);
-          rect(x, y, 0, w, h, shotFlash ? 0xffffff : color);
+          rect(x, y, 0, w, h, shotFlash && !lockMode ? 0xffffff : color);
         };
         // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
         const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && goal.tag !== 'head' && !bare && !radial && !prompt?.open, noCross = (!gunEquipped && !(lockedOn && box)) || (symbolPoint && (!!goal.plain || !box)); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
@@ -8477,7 +8487,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const x = impact ? impact.x + ox : orbit ? 0 : cx0;
           const y = impact ? impact.y + oy : orbit ? 0 : cy0;
           sheetAim = { x: pointerBox.left + (W / 2 + x) * px,
-            y: pointerBox.top + (H / 2 - y) * canvas.clientHeight / H, pixel: unit * px, half: Math.round(half / unit), color: shotFlash ? 0xffffff : color };
+            y: pointerBox.top + (H / 2 - y) * canvas.clientHeight / H, pixel: unit * px, half: Math.round(half / unit), color: shotFlash && !lockMode ? 0xffffff : color };
           if (!stamp) return;
         }
         if (!sight && !noCross && !screenCursor && (box || (pointerSource !== 'touch' && (!aimingGun || impact)))) for (const sx of [-1, 1]) // (a pad has the corners too: they are what goes green on a thing of yours)
@@ -8493,7 +8503,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // exactly on it at every HUD scale, including over a locked target.
         const dot = (x, y) => {
           rect(x - 2 * t, y - 2 * t, 0.000002, 4 * t, 4 * t, INK);
-          rect(x - t, y - t, 0, 2 * t, 2 * t, 0xffffff);
+          rect(x - t, y - t, 0, 2 * t, 2 * t, lockMode ? lockInk : 0xffffff);
         };
         // (Over a head the bracket goes round the head, and the point stays where the aim truly is, inside it: a round strikes the very spot the point is on, so a shot is placed, not only landed. Empty-handed the point is the face, above.)
         if (!gunEquipped && lockedOn && box && me?.alive && !screenCursor) {
@@ -8510,11 +8520,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // Brackets and lock cursors animate independently of the projected hit.
           if (impact) {
             rect0(impact.x - 2 * t, impact.y - 2 * t, 0.000002, 4 * t, 4 * t, INK);
-            rect0(impact.x - t, impact.y - t, 0, 2 * t, 2 * t, threat !== null ? 0xff3b3b : 0xffffff);
+            rect0(impact.x - t, impact.y - t, 0, 2 * t, 2 * t, lockMode ? lockInk : threat !== null ? 0xff3b3b : 0xffffff);
           }
         }
-        else if (threat !== null || (threatK > 0 && threatCore)) { const px = Math.round(restAt.x * (1 - eased)), py = Math.round(restAt.y * (1 - eased)); rect0(px - 2 * t, py - 2 * t, 0.000002, 4 * t, 4 * t, INK); rect0(px - t, py - t, 0, 2 * t, 2 * t, threat !== null && eased >= 1 ? (Math.floor(now / 110) % 2 ? 0xff3b3b : 0xffffff) : color); } // (the point goes from where it rested to the true aim as the bracket opens, and blinks only once it is there)
-        else if (sight) { rect(-2 * t, -2 * t, 0.000002, 4 * t, 4 * t, INK); rect(-t, -t, 0, 2 * t, 2 * t, 0xff2020); }
+        else if (threat !== null || (threatK > 0 && threatCore)) { const px = Math.round(restAt.x * (1 - eased)), py = Math.round(restAt.y * (1 - eased)); rect0(px - 2 * t, py - 2 * t, 0.000002, 4 * t, 4 * t, INK); rect0(px - t, py - t, 0, 2 * t, 2 * t, lockMode ? lockInk : threat !== null && eased >= 1 ? (Math.floor(now / 110) % 2 ? 0xff3b3b : 0xffffff) : color); } // (the point goes from where it rested to the true aim as the bracket opens, and blinks only once it is there)
+        else if (sight) { rect(-2 * t, -2 * t, 0.000002, 4 * t, 4 * t, INK); rect(-t, -t, 0, 2 * t, 2 * t, (lockMode ? lockInk : 0xff2020)); }
         else if (symbolPoint && (!Number.isFinite(cursorX) || (Math.abs(cursorX) < 6 * t && Math.abs(cursorY) < 6 * t))) { /* the symbol is the point */ }
         else if (Number.isFinite(cursorX)) {
           if (pointerSource === 'pad') {
@@ -8731,18 +8741,42 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
     trainingHitBox=null;
     if (trainingMenu && !xr) {
-      const m=trainingMenu, unit=m.open && W>=350 && H>=240 ? hud.unit*2 : hud.unit;
-      const rows=m.open?['< Weapon '+m.weapon+' >','< Goal '+m.goal+' >','< '+m.rule+' >',m.restart?'Restart drill':'Start drill',m.restart?'Finish':'Back']:
-        [input==='pad'?'D-up  Drone training':'T  Drone training'];
-      const lines=m.note && m.open?[...rows,m.note]:rows, line=12*unit;
-      const w=Math.min(W-8*unit,Math.max(...lines.map(s=>smallWidth(s)+12))*unit), h=lines.length*line;
-      const at=placeMarker(W,H,{x:Math.round((W-w)/2),y:Math.max(2*unit,Math.floor(H*.92)-20*unit-h),w,h},hudPack.taken,2*unit);
+      const m=trainingMenu, u=hud.unit, line=13*u;
+      const rows=m.open ? [['Weapon',m.weapon],['Gibs',String(m.goal)],
+        [m.restart?'Restart scheme':'Start scheme'],[m.restart?'Finish scheme':'Back']] :
+        [[input==='pad'?'[D^]':'{t}','Drone training']];
+      const dash=hudPack.taken.find(r=>r.id==='drone-gauges');
+      const w=Math.min(W-4*u,Math.max(dash?.w || 0,100*u,(smallWidth(m.note || '')+12)*u));
+      const h=(rows.length+(m.open && m.note ? 1 : 0))*line;
+      const x=dash ? dash.x+(dash.w-w)/2 : (W-w)/2, y=(dash?.y ?? H*.90)-h-3*u;
+      const at=placeMarker(W,H,{x:Math.round(x),y:Math.round(y),w,h},hudPack.taken,2*u);
       if (at) {
         hudPack.claim('training-menu',at);
         trainingHitBox={...at,W,H,line,rows:rows.length};
-        projector.overlay(model(({rect})=>flip(rect)(at.x-W/2,H/2-at.y-h,0,w,h,0x172833)),W,H,true);
-        projector.overlay(model(({small})=>lines.forEach((s,i)=>small(s,at.x+w/2-W/2,H/2-at.y-i*line-2*unit,0,unit,
-          m.open && i===m.row?0xffd069:0xc1edf9))),W,H);
+        const left=at.x-W/2, top=H/2-at.y;
+        projector.overlay(flightDashBacking(left,top,w,h,u),W,H,true);
+        projector.overlay(model(({rect,text,small})=>{
+          const fill=flip(rect);
+          rows.forEach(([label,value],i)=>{
+            const selected=m.open && m.row===i, rowTop=top-i*line;
+            if (selected) {
+              fill(left+2*u,rowTop-line+u,.000003,w-4*u,line-2*u,0x24404b);
+              fill(left+2*u,rowTop-line+2*u,.000002,u,line-4*u,0x75dce8);
+            }
+            const y=rowTop-3*u;
+            if (!m.open) {
+              const caps=hintSpans(label,PAPER);
+              drawSpans({rect:fill,text,small},caps,left+7*u+smallSpanWidth(caps,u)/2,y,u,{tiny:true});
+            } else small(label,left+(7+smallWidth(label)/2)*u,y,0,u,selected?PAPER:0xa8b8c6);
+            if (value) small(value,left+w-(7+smallWidth(value)/2)*u,y,0,u,0x75dce8);
+            if (selected) {
+              const cap=value ? (input==='pad'?'[DH]':'{left} {right}') : (input==='pad'?'[A]':'{enter}');
+              const spans=hintSpans(cap,PAPER), end=left+w-(7+(value?smallWidth(value)+5:0))*u;
+              drawSpans({rect:fill,text,small},spans,end-smallSpanWidth(spans,u)/2,y,u,{tiny:true});
+            }
+          });
+          if (m.open && m.note) small(m.note,left+w/2,top-rows.length*line-3*u,0,u,0xffd069);
+        }),W,H);
       }
     }
     const activeDrill = training?.seat===seat && training.phase!=='victory';
@@ -8756,23 +8790,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const resultNotice = canShowResult && now-drillResultAt<6000;
     if (seat>=0 && !xr && !replaying && !prompt.open && (activeDrill || resultNotice)) {
       const run=activeDrill?training:trainingResult;
-      const outcome={won:'Drill won!',failed:'Drill lost',interrupted:'Drill interrupted',finished:'Drill finished'};
+      const outcome={won:'Scheme won!',failed:'Scheme lost',interrupted:'Scheme interrupted',finished:'Scheme finished'};
       const action={approach:'Approaching',resupply:'Bringing '+run.weapon,giving:'Dispensing '+run.weapon,
         positioning:'Taking position',attack:run.action || 'Tracking you',rebuild:'Rebuilding'}[run.phase];
       const gun=items?.find(it=>it.holder===seat && it.kind==='shoot');
       const awaiting=['approach','resupply','giving'].includes(run.phase);
-      const title=resultNotice ? outcome[result] || 'Drill over' : awaiting ? 'Receive '+run.weapon :
-        run.phase==='rebuild' ? 'Wait for rebuild' : run.phase==='positioning' ? 'Find '+run.name : !gun ? 'Pick up '+run.weapon : 'Take down '+run.name;
+      const title=resultNotice ? outcome[result] || 'Scheme over' : awaiting ? 'Receive '+run.weapon :
+        run.phase==='rebuild' ? 'Wait for rebuild' : run.phase==='positioning' ? 'Find '+run.name : !gun ? 'Pick up '+run.weapon : 'Gib '+run.name;
       const remaining=run.goal-run.kills;
       const score=schemeScore(run.kills,run.goal);
-      const rows=[['Goal',resultNotice ? run.kills+'/'+run.goal : remaining+' left',0x744011]];
+      const rows=[['Gibs',resultNotice ? run.kills+'/'+run.goal : remaining+' left',0x744011]];
       const phaseInk={approach:0x245477,giving:0x805806,resupply:0x805806,positioning:0x8b451a,rebuild:0x8b451a,attack:0x8b2e35};
       if (resultNotice) {
         rows.push(['Next','Free skate',0x255c54]);
-        const retry=self?.handle ? (input==='pad'?'Hold Y, then D-pad Up':'P, then T') : 'Toss a gun at '+run.name;
+        const retry=self?.handle ? (input==='pad'?'Hold [Y] then [D^]':'P, then T') : result==='won' ? (input==='pad'?'Hold [Y] for drone':'P for drone') : 'Toss a gun at '+run.name;
         rows.push(['Retry',retry,0x5d3870]);
       } else {
-        if (run.rule && run.rule!=='Any hit') rows.push(['Rule',run.rule,0x5d3870]);
         rows.push([run.name,action || 'Ready',phaseInk[run.phase] || 0x424645]);
         const equipment=gun ? trainingWeapon(gun)+' / '+gun.ammo : awaiting ? 'Awaiting '+run.weapon : 'Unarmed';
         rows.push(['You',equipment,0x255c54]);

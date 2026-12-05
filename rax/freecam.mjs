@@ -1,3 +1,4 @@
+import {damagedFlight} from './drone-parts.mjs';
 import { direction, clamp, droneSolidHit } from './world.mjs';
 import { PLANET } from './planet.mjs';
 // 🚁 The eye of someone looking on flies as a small drone does: it leans
@@ -42,19 +43,21 @@ export function moveFreecam(camera, input, seconds, air = null, hollow = true) {
     y = f.y * input.fwd + input.up,
     z = f.z * input.fwd + r.z * input.right;
   // The speed asked for: never more on a diagonal than straight ahead.
-  const length = Math.max(1, Math.hypot(x, y, z)), top = (6 + 10 * clamp(Number(input.boost || 0), 0, 1)) / length;
+  const damage=input.lostFans ? damagedFlight(input.lostFans,input.time || 0) : null;
+  const length=Math.max(1,Math.hypot(x,y,z));
+  const top=(6+10*clamp(Number(input.boost || 0),0,1))*(damage?.control ?? 1)/length;
   // Above the rooftops it climbs and sinks as fast as it is high (the tower is
   // kilometres tall); across, it flies as it does anywhere.
   const climb = 1 + Math.min(60, Math.max(0, camera.y - 20) / 40);
   const dt = Math.min(0.1, Math.max(0, seconds)), asked = Math.hypot(x, y, z) > 0.01;
   const k = 1 - Math.exp(-dt * (asked ? PUSH : DRIFT));
-  const ax = (air?.x || 0) * RIDE, ay = (air?.y || 0) * HEAVE, az = (air?.z || 0) * RIDE;
+  const ax = (air?.x || 0)*RIDE+r.x*(damage?.drift || 0), ay=(air?.y || 0)*HEAVE-(damage?.sink || 0), az=(air?.z || 0)*RIDE+r.z*(damage?.drift || 0);
   let vx = (camera.vx || 0) + (x * top + ax - (camera.vx || 0)) * k,
     // (Only the up and down asked for outright: flying ahead with the eye tipped
     // a little keeps its line at any height.)
     vy = (camera.vy || 0) + ((f.y * input.fwd + input.up * climb) * top + ay - (camera.vy || 0)) * k,
     vz = (camera.vz || 0) + (z * top + az - (camera.vz || 0)) * k;
-  if (!asked && !air && Math.hypot(vx, vy, vz) < 0.02) vx = vy = vz = 0; // at a hover (in still air)
+  if (!asked && !air && !damage && Math.hypot(vx, vy, vz) < 0.02) vx = vy = vz = 0; // at a hover (in still air)
   const nx = clamp(camera.x + vx * dt, -REACH, REACH), ny = clamp(camera.y + vy * dt, hollow ? DEEP : FLOOR, CEILING), nz = clamp(camera.z + vz * dt, -REACH, REACH);
   // Against the edge of the air it stops, it does not push.
   if (nx !== camera.x + vx * dt) vx = 0;

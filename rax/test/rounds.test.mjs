@@ -155,7 +155,7 @@ test('a round that meets a watcher\'s drone blows it up', () => {
   Object.assign(m.seats[1].player, { x: 8, z: -8 });
   for (let k = 0; k < HZ / 2; k++) m.step();
   m.watchers = [{ eye: 'abc12345', x: -0.3, y: 1.15, z: 5 }];
-  m.input(0, [{ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, use: true }]);
+  m.input(0, [{ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, use: true, sight:{x:-.3,y:1.15,z:5} }]);
   let downed = null;
   for (let k = 0; k < HZ && !downed; k++) { m.step(); downed = m.events.find((e) => e.type === 'downed'); m.watchers = m.watchers.length ? m.watchers : []; }
   assert.equal(downed?.eye, 'abc12345');

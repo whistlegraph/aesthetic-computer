@@ -4,6 +4,8 @@ import { Match, AUTO_CLIP } from '../match.mjs';
 import { HZ, STAGE, STAGE_HALF, slabOf, muzzleAt } from '../world.mjs';
 import { houseSmg, rackFor } from '../armory.mjs';
 import { TRAINING, TRAINING_GUN, trainingLoan, WEAPONS } from '../drone-training.mjs';
+import { FAN_SLOTS, droneContact } from '../drone-parts.mjs';
+import { moveFreecam } from '../freecam.mjs';
 import { backflipPose } from '../trick-hud.mjs';
 
 function bowl() {
@@ -27,7 +29,7 @@ function advance(m, ticks) {
   for(let i=0;i<ticks;i++) {m.tick++;m.stepPracticeDrone();}
 }
 
-test('pickup is safe and starting a configured drill presents the weapon before attacking', () => {
+test('pickup is safe and starting a configured scheme presents the weapon before attacking', () => {
   const {m,s,seat}=bowl();
   assert.equal(m.gunSafe,true);
   assert.equal(m.stageScheme,'practice');
@@ -48,21 +50,22 @@ test('pickup is safe and starting a configured drill presents the weapon before 
   const d=m.practiceDrone;
   const round={id:1,x:d.x,y:d.y,z:d.z-.6,vx:0,vy:0,vz:20,owner:seat,weaponId:loan.id,safeUntil:m.tick+HZ,born:m.tick,bounces:0};
   m.bullets=[round];advance(m,1);assert.equal(d.dodgeAt,m.tick);assert.equal(m.snapshot().training.action,'Dodging');
-  Object.assign(round,{x:d.x,y:d.y,z:d.z-.49});
-  m.stepBullets();assert.equal(d.hp,3);
-  for(let i=0;i<3;i++) m.hitCreature(d,round,{});
+  Object.assign(round,{x:d.x,y:d.y,z:d.z-.30});
+  m.stepBullets();assert.equal(d.hp,0);
   assert.equal(m.training.kills,1);
   assert(m.snapshot().training.rebuild);
   advance(m,3*HZ);
-  for(let i=0;i<4;i++) m.hitCreature(m.practiceDrone,round,{});
+  m.hitCreature(m.practiceDrone,round,{});
   assert.equal(m.training.phase,'victory');
   advance(m,3*HZ);
   assert.equal(s.trainingResult.name,'Indigo');
   assert.equal(s.trainingResult.result,'won');
+  assert.deepEqual(m.snapshot().stowedDrones,[seat]);
+  assert(!m.snapshot().friendlyDrones.some(row=>row[0]==='friendly-'+seat));
   assert.equal(m.gunSafe,true);
 });
 
-test('only a real thrown weapon hit on your friendly drone starts the one-hit drill', () => {
+test('only a real thrown weapon hit on your friendly drone starts the one-hit scheme', () => {
   const {m,s,seat,gun}=bowl();
   m.trainerNameOf=()=> 'Cobalt';
   function toss(sight) {
@@ -90,7 +93,7 @@ test('empty magazines trigger repeat handoffs without losing the goal or pending
   const loan=m.items.get(trainingLoan('Railgun')), full=loan.ammo;
   const hit={owner:seat,weaponId:loan.id};
   // A spent magazine on the takedown that starts a rebuild.
-  for (let i=0;i<4;i++) m.hitCreature(m.practiceDrone,hit,{});
+  m.hitCreature(m.practiceDrone,hit,{});
   for (let delivery=0;delivery<2;delivery++) {
     loan.ammo=1;
     m.useItem(s,{use:true});
@@ -121,7 +124,7 @@ test('empty magazines trigger repeat handoffs without losing the goal or pending
   assert.equal(s.trainingResult.result,'won');
 });
 
-test('a fallen player still ends the drill', () => {
+test('a fallen player still ends the scheme', () => {
   const {m,s,seat}=bowl();
   assert(m.startTraining(seat,{goal:5},'Indigo'));
   assert.equal(s.trainingResult,undefined);
@@ -155,4 +158,39 @@ test('front and side flips move the gun hand about the same hip as the body', ()
     const dist=Math.hypot(aim.x-h.x,aim.y-h.y,aim.z-h.z);
     for(const k of ['x','y','z']) assert.ok(Math.abs((tip[k]-h[k])/.3-(aim[k]-h[k])/dist)<1e-8);
   }
+});
+
+
+test('individual scheme fans disappear, weaken flight, and the fourth loss counts one Gib', () => {
+  const {m,seat}=bowl();
+  m.startTraining(seat,{weapon:'Railgun',goal:2,rule:'Thrown finish'},'Hizo');
+  advance(m,3*HZ);
+  const d=m.practiceDrone,gun=m.held(seat);
+  Object.assign(d,{x:3,y:3,z:3,yaw:90});
+  const dir={x:0,y:-1,z:0};
+  for (const [i,[sx,sz]] of FAN_SLOTS.entries()) {
+    const origin={x:d.x+sz*.24*1.4,y:4,z:d.z-sx*.24*1.4};
+    assert.equal(droneContact(origin,dir,d,5,1.4).fan,i);
+    m.railShot(origin,dir,seat,gun.id);
+    assert.equal(d.lostFans & (1<<i),1<<i);
+    assert.equal(droneContact(origin,dir,d,5,1.4).distance,Infinity);
+    assert.equal(m.training.kills,i===3?1:0);
+  }
+  advance(m,3*HZ);
+  assert.equal(m.practiceDrone.lostFans,0);
+  const c={x:0,y:8,z:0,yaw:0,pitch:0},input={fwd:1,right:0,up:0};
+  const healthy=moveFreecam(c,input,.1), damaged=moveFreecam(c,{...input,lostFans:7,time:1},.1);
+  assert(damaged.z<healthy.z && damaged.y<healthy.y && damaged.x!==healthy.x);
+});
+
+test('a piloted drone replaces its side companion and a stranger remains independent', () => {
+  const {m,seat}=bowl(), gun=m.items.get(TRAINING_GUN);
+  const watcher={eye:'pilot',x:5,y:3,z:5,yaw:0,ownerSeat:seat};
+  m.watchers=[watcher,{eye:'other',x:9,y:3,z:8,ownerSeat:null}];
+  assert.deepEqual(m.snapshot().friendlyDrones,[]);
+  m.railShot({x:5.24,y:4,z:5.24},{x:0,y:-1,z:0},seat,gun.id);
+  assert.equal(watcher.lostFans,4);
+  assert.equal(m.watchers.length,2);
+  m.railShot({x:5,y:4,z:5},{x:0,y:-1,z:0},seat,gun.id);
+  assert.deepEqual(m.watchers.map(w=>w.eye),['other']);
 });

@@ -1,4 +1,4 @@
-import { TRAINING, RULES, WEAPONS, trainerRows } from './drone-training.mjs';
+import { TRAINING, WEAPONS, trainerRows } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
@@ -671,6 +671,7 @@ function nearestOnTour(t, at) {
 let boostWasDown = false, debugStep = -1, debugLabel = '', fullLabel = '';
 let boostPressure = 0, chaseMix = 0;
 let droneRoll = 0; // radians your own drone is rolled over
+let ownLostFans=0;
 let beyond = new Map(), drones = new Map(), myEye = null, droneView = false; // droneView: looking on, from behind your own drone
 // The eye a little behind and above your own drone, along the way it looks.
 let droneBoom = 1.6;
@@ -1694,9 +1695,9 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
       add('soldier:' + soldier.id, 'Office soldier', boxMiddle(box), box);
     }
   }
-  for (const [id,x,y,z,yaw,kind,stage,age,,,,name] of shownHeads) {
+  for (const [id,x,y,z,yaw,kind,stage,age,,,,name,lostFans] of shownHeads) {
     const collider=bossCollider({x,y,z,yaw,kind,stage},worldTime,age);
-    const at={x,y,z, ...creatures.motion(id), ...(collider && {collider})};
+    const at={x,y,z, ...creatures.motion(id), ...(kind==='practice-drone' && {droneScale:1.4,yaw,lostFans}), ...(collider && {collider})};
     add('head:'+id,name || kind || 'head',at,collider?.box || actorBox(at,headRadius(kind,stage)));
   }
   // 🤖 The lab's bays (world.mjs LAB_BAYS), from in the lab: locked on to, they say whose they are and, to its builders, how to build there.
@@ -1715,10 +1716,10 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   }
   for (const drone of drones.values()) {
     if (now - drone.at >= 1500) continue;
-    const { x, y, z } = droneAt(drone, now);
+    const { x, y, z, yaw:eyeYaw } = droneAt(drone, now);
     const peerWarp = seat < 0 && !scheme() && drone.room === room &&
       Math.hypot(x - freecam.x, y - freecam.y, z - freecam.z) <= 30;
-    add('eye:' + drone.id, drone.name || 'drone', { x, y, z, peerWarp }, watcherBox({ x, y, z }));
+    add('eye:' + drone.id, drone.name || 'drone', { x, y, z, peerWarp,droneScale:1,yaw:eyeYaw,lostFans:drone.lostFans }, watcherBox({ x, y, z }));
   }
 }
 function aimedActor(from, ray, reach, minCosine = 0.9986) {
@@ -2662,7 +2663,7 @@ function connect(adopt = null) {
     if (data.type === 'welcome' || data.type === 'role') {
       lastStamp = undefined;
       if (!appTold) { appTold = true; tellApp('boot:ready'); } // 🍎 in the room: the native app stops watching the load
-      if (data.eye) myEye = data.eye;
+      if (data.eye) {if (data.eye!==myEye) ownLostFans=0;myEye=data.eye;}
       const old = player;
       seat = data.seat;
       if (seat >= 0) {
@@ -2777,13 +2778,13 @@ function connect(adopt = null) {
       beyond = next;
       // 🚁 And who looks on from the air, each a drone (your own is not drawn).
       const eyes = new Map();
-      for (const [id, name, x, y, z, yaw, country, pitch, peerRoom] of data.drones || []) {
-        if (id === myEye) continue;
+      for (const [id, name, x, y, z, yaw, country, pitch, peerRoom,lostFans=0] of data.drones || []) {
+        if (id === myEye) { ownLostFans=lostFans; continue; }
         const was = drones.get(id), from = was ? droneAt(was, now) : null;
         // (How fast it goes, eased: what its lean is drawn from.)
         const vx = was ? (was.vx || 0) * 0.6 + ((x - was.x) / Math.max(0.03, (now - was.at) / 1000)) * 0.4 : 0;
         const vz = was ? (was.vz || 0) * 0.6 + ((z - was.z) / Math.max(0.03, (now - was.at) / 1000)) * 0.4 : 0;
-        eyes.set(id, { id, name, x, y, z, yaw, pitch, room: peerRoom, vx, vz, country, from, at: now });
+        eyes.set(id, { id, name, x, y, z, yaw, pitch, room: peerRoom, lostFans, vx, vz, country, from, at: now });
       }
       drones = eyes;
       return;
@@ -3114,7 +3115,7 @@ function connect(adopt = null) {
         if (event.seat === seat && seat>=0) openDeathWrist(event,data);
         continue;
       }
-      if (event.type === 'downed') drones.delete(event.eye);
+      if (event.type === 'downed') {drones.delete(event.eye);if (event.eye===myEye) ownLostFans=0;}
       if (currentDecals) {
         view.effect(event);
         // Some impacts (including a drone collision) only announce the frag.
@@ -4479,7 +4480,7 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
   // 🚁 Looking on, V steps back to see your own drone.
   if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeBody();
-  else if (seat >= 0 && selfMember?.handle && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
+  else if (seat >= 0 && (selfMember?.handle || snapshot?.stowedDrones?.includes(seat)) && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
   if (seat < 0 && e.code === 'KeyV' && !e.repeat && !typing()) droneView = !droneView;
   // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
@@ -4756,7 +4757,7 @@ function pinchBoom(amount) {
   keepBoom();
 }
 // 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (P, or Y held on a pad) and take the body again (P, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
-const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,rule:'Any hit',note:''};
+const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,note:''};
 function trainingAvailable() {
   return room===STAGE && seat<0 && snapshot && ['practice',TRAINING].includes(snapshot.stageScheme) &&
     !down && sheetOpen && !dock && !radial.open && !prompt.open && !typing() && !deckOut() && !replay;
@@ -4765,23 +4766,22 @@ function trainingInput(action) {
   const m=trainingMenu;
   if (action==='open') {
     const ownSeat=members.find(p=>p?.seat>=0 && selfMember?.handle && p.handle===selfMember.handle)?.seat;
-    const previous=snapshot.training?.seat===ownSeat && snapshot.training || snapshot.trainingResults?.[ownSeat];
-    if (previous) Object.assign(m,{weapon:previous.weapon,goal:previous.goal,rule:previous.rule});
-    Object.assign(m,{open:true,row:3,note:'',restart:!!previous});
+    const previous=(snapshot.training?.eye===myEye && snapshot.training) || snapshot.trainingResults?.find(r=>r && r.eye===myEye) || snapshot.trainingResults?.[ownSeat];
+    if (previous) Object.assign(m,{weapon:previous.weapon,goal:previous.goal});
+    Object.assign(m,{open:true,row:2,note:'',restart:!!previous});
     return;
   }
   if (action==='close') {m.open=false;return;}
-  if (action==='up' || action==='down') {m.row=(m.row+(action==='up'?4:1))%5;return;}
+  if (action==='up' || action==='down') {m.row=(m.row+(action==='up'?3:1))%4;return;}
   const delta=action==='left'?-1:1;
   const cycle=(arr,v)=>arr[(arr.indexOf(v)+delta+arr.length)%arr.length];
   if (m.row===0) m.weapon=cycle(Object.keys(WEAPONS),m.weapon);
   else if (m.row===1) m.goal=Math.min(99,Math.max(1,m.goal+delta));
-  else if (m.row===2) m.rule=cycle(RULES,m.rule);
   else if (action==='choose') {
-    if (m.row===4 && !m.restart) {m.open=false;return;}
-    send({type:'drone-training',action:m.row===3?'start':'finish',weapon:m.weapon,goal:m.goal,rule:m.rule});
+    if (m.row===3 && !m.restart) {m.open=false;return;}
+    send({type:'drone-training',action:m.row===2?'start':'finish',weapon:m.weapon,goal:m.goal});
     m.note='';
-    if (m.row===4) m.open=false;
+    if (m.row===3) m.open=false;
   }
 }
 canvas.addEventListener('pointerdown',e=>{
@@ -4790,7 +4790,7 @@ canvas.addEventListener('pointerdown',e=>{
   if (!hit) return;
   e.preventDefault();e.stopImmediatePropagation();
   if (!trainingMenu.open) trainingInput('open');
-  else {trainingMenu.row=hit.row;trainingInput(hit.row<3 ? hit.left?'left':'right' : 'choose');}
+  else {trainingMenu.row=hit.row;trainingInput(hit.row<2 ? hit.left?'left':'right' : 'choose');}
 },true);
 let droneWanted = false, cameraHeldAt = null;
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
@@ -5467,8 +5467,8 @@ if (ff1Player && !secondPlayer) {
   });
 }
 function takeDrone() {
-  if (seat < 0 || !selfMember?.handle) return false;
-  keepDrone(true);
+  if (seat<0 || !(selfMember?.handle || snapshot?.stowedDrones?.includes(seat))) return false;
+  if (selfMember?.handle) keepDrone(true);
   send({ type: 'take-drone' });
   return true;
 }
@@ -6007,7 +6007,7 @@ function step(now, xr) {
   if (cameraHeldAt !== null) {
     if (typing() || radial.open || !(gamepad.cameraHeld || gamepad.cameraRelease)) cameraHeldAt = null;
     else {
-      const canSwitch = seat >= 0 ? !!selfMember?.handle : !!selfMember?.canTakeBody;
+      const canSwitch = seat >= 0 ? !!(selfMember?.handle || snapshot?.stowedDrones?.includes(seat)) : !!selfMember?.canTakeBody;
       const held = now - cameraHeldAt >= HOLD_MS.drone;
       if (canSwitch && (gamepad.cameraHeld || held)) {
         holdBusy = true;
@@ -6615,7 +6615,7 @@ function step(now, xr) {
           fwd: clamp(forward || right || flown ? forward : droneThrust, -1, 1),
           right: clamp(right, -1, 1),
           up: 0,
-          boost: boostPressure,
+          boost: boostPressure, lostFans:ownLostFans, time:now/1000,
         },
         elapsed * simulationRate,
         // 🌬️ The air where the eye is, in the world's metres at this moment.
@@ -7322,7 +7322,7 @@ function step(now, xr) {
     seam: { crossing: !!held || now - crossedAt < 400, shown: statsShown && query.get('seams') === '1' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=1 opts in
     weather, windSeconds: worldClock / 1000,
     eyes: [...(sheetOpen && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
-      ...(!crashed && !(warp && !warp.moved) && (chaseMix > 0.20 || pitch > 8) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
+      ...(!crashed && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && (chaseMix > 0.20 || pitch > 8) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
     beyond: sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).

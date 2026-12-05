@@ -117,7 +117,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world', 'drone-training', 'scheme-scroll', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
     'objects',
     'object-language',
     'prompt',
@@ -742,7 +742,7 @@ export function createRaxServer({
   const passages = new Map();
   // What a passage carries besides the place: who walked through it. The
   // room they left knew them, so the room they reach need not ask again.
-  const carry = (member) => ({ droneName: member.droneName, handle: member.handle || null, accountId: member.accountId || null,
+  const carry = (member) => ({ droneName: member.droneName, lostFans:member.lostFans || 0, handle: member.handle || null, accountId: member.accountId || null,
     colors: member.colors || null, token: member.token || null });
   // 🔐 A token that verified a few minutes ago is not asked about again: a
   // reload or a new room would otherwise wait on two round trips every time.
@@ -1572,13 +1572,20 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return opened.parked.get(person)?.seat ?? [...opened.sessions.values()].find(r=>r.seat>=0 && opened.person(r)===person)?.seat;
       };
       opened.trainerSeat = bodySeatFor;
+      opened.match.trainerEyeOf = seat => [...opened.sessions.values()].find(m=>m.seat===seat)?.eye;
+      opened.match.pilotingSideDrone = seat => [...opened.sessions.values()].some(m=>m.ready && m.seat<0 && bodySeatFor(m)===seat);
       opened.match.trainerNameOf = seat => [...opened.sessions.values()].find(m=>m.seat===seat)?.droneName ||
         [...opened.sessions.values()].find(m=>bodySeatFor(m)===seat)?.droneName;
+      opened.match.droneFanLost = (eye,mask) => {
+        const pilot=[...opened.sessions.values()].find(m=>m.eye===eye);
+        if (pilot) pilot.lostFans=mask;
+      };
       opened.match.droneDown = event => {
         const m = [...opened.sessions.values()].find(m => m.eye === event.eye);
         if (!m) return;
         const now = Date.now();
         if (opened.match.training?.eye===m.eye) opened.match.endTraining('interrupted');
+        m.lostFans=0;
         m.respawnAt = now + DRONE_RESPAWN_MS;
         m.look = null;
       };
@@ -1709,6 +1716,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       passages.delete(receipt);
       for (const k of ['handle', 'accountId', 'colors', 'token']) if (pass[k] && !member[k]) member[k] = pass[k];
       member.droneName ||= pass.droneName;
+      member.lostFans=pass.lostFans || 0;
       member.owner ||= pass.owner; // the page's own word may still be on its way
       // (Looking on until now, with no account of the page's own: a screen a
       // phone signed in. The handle it brought seats it.)
@@ -2123,19 +2131,24 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const reply=(message,body=false)=>send(ws,{type:'training-reply',message,body});
         if (seat==null) return reply('Bring your player to the bowl');
         const match=room.match;
+        if (match.training && (match.training.seat!==seat || (match.training.eye && match.training.eye!==member.eye)))
+          return reply('Another drone owns this scheme');
         if (data.action==='finish') {
           if (match.training?.seat===seat) match.endTraining('finished');
           if (match.seats[seat]) delete match.seats[seat].trainingResult;
           return reply('Training finished');
         }
         if (data.action!=='start') return;
-        const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon,rule:data.rule},member.droneName,null,member.look);
+        const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon},member.droneName,null,member.look && {...member.look,eye:member.eye,lostFans:member.lostFans});
         if (!started) return reply('Training unavailable');
         match.training.eye=member.eye;
         return reply('Training started',room.parked.get(room.person(member))?.seat===seat);
       }
       if (data?.type === 'take-drone') {
-        if (!member.ready || !member.handle || member.seat < 0) return;
+        if (!member.ready || member.seat<0) return;
+        const s=room.match.seats[member.seat];
+        if (s?.sideDroneStowed) s.sideDroneStowed=false;
+        if (!member.handle) return;
         member.drone = true;
         const heir = room.counterpart(member.handle, member);
         if (!heir || heir.drone) room.park(member);
@@ -2647,6 +2660,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         send(ws, { type: 'pong', at: data.at, tick:room.match.tick });
     });
     ws.on('close', (code) => {
+      if (room.match.training?.eye===member.eye && room.match.training) room.match.endTraining('interrupted');
       diagnostics.emit('connection.closed', { session: ws.diagnosticSession, closeCode: code });
       clearTimeout(accountHold);
       for (const timer of creditRefreshes) clearTimeout(timer);
@@ -2811,7 +2825,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
         if (m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && m.look.at > fresh)
-          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null, m.look.pitch || 0, key]); // (🚁 a handle's drone by its own name, and whose; and its flag)
+          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null, m.look.pitch || 0, key,m.lostFans || 0]); // (🚁 a handle's drone by its own name, and whose; and its flag)
       if (!at) {
         // Standalone game rooms share local drones without joining the world lattice.
         if (eyes.length || room.beyondSeen) {
@@ -2846,8 +2860,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const there of stood) {
         const di = wrap(there.at.i - here.at.i), dj = wrap(there.at.j - here.at.j);
         if (Math.abs(di) > BEYOND || Math.abs(dj) > BEYOND || overlaid(there.at, here.at)) continue;
-        for (const [id, name, x, y, z, yaw, country, pitch] of there.eyes)
-          drones.push([id, name, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), country || null, r(pitch || 0), there.key]);
+        for (const [id, name, x, y, z, yaw, country, pitch,,lostFans] of there.eyes)
+          drones.push([id, name, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), country || null, r(pitch || 0), there.key,lostFans || 0]);
         if (there === here) continue; // (its own people are in its snapshot)
         for (const [id, x, y, z, vx, vy, vz] of there.shots || [])
           shots.push([`${there.key}:${id}`, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), vx, vy, vz]);
@@ -2907,7 +2921,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000)
-          .map((m) => ({ eye:m.eye, ownerSeat:room.trainerSeat(m),name:m.droneName,x:m.look.x,y:m.look.y,z:m.look.z }));
+          .map((m) => ({ eye:m.eye, ownerSeat:room.trainerSeat(m),name:m.droneName,x:m.look.x,y:m.look.y,z:m.look.z,yaw:m.look.yaw,lostFans:m.lostFans || 0 }));
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
         if (room.match.balloons) {
           const second = Math.floor(room.match.now() / 1000);
