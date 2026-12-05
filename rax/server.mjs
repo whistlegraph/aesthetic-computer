@@ -384,30 +384,45 @@ export function createRaxServer({
     const promise = (async () => {
       const signal = AbortSignal.timeout(6000);
       if (station === 'rax-radio') {
-        const d = await (await fetch(new URL('/api/ac-radio-now-playing', radioOrigin || 'http://127.0.0.1:8777'), { signal })).json();
-        return { title: String(d.title || '').slice(0, 80), artist: String(d.artist || '').slice(0, 60) };
+        const response = await fetch(new URL('/api/ac-radio-now-playing', radioOrigin || 'http://127.0.0.1:8777'), { signal });
+        if (!response.ok) throw Error('Station metadata unavailable');
+        const d = await response.json();
+        return { title: String(d.title || '').slice(0, 256), artist: String(d.artist || '').slice(0, 60) };
       }
-      // ICY: a metadata block after every `icy-metaint` bytes of audio; the first is enough.
+      // A zero-length ICY block means no change; wait for a title block on this connection.
       const res = await fetch(stationFeeds.get(station), { headers: { 'Icy-MetaData': '1' }, signal });
+      if (!res.ok) { await res.body?.cancel(); throw Error('Station metadata unavailable'); }
       const every = Number(res.headers.get('icy-metaint'));
       const reader = res.body.getReader();
       try {
         if (!(every > 0)) return {};
         let buf = new Uint8Array(0);
-        for (;;) {
-          if (buf.length > every && buf.length >= every + 1 + buf[every] * 16) break;
-          const { value, done } = await reader.read();
-          if (done) return {};
-          const n = new Uint8Array(buf.length + value.length); n.set(buf); n.set(value, buf.length); buf = n;
+        let title = '';
+        for (let block = 0; block < 8; block++) {
+          while (buf.length <= every || buf.length < every + 1 + buf[every] * 16) {
+            const { value, done } = await reader.read();
+            if (done) return {};
+            const next = new Uint8Array(buf.length + value.length);
+            next.set(buf); next.set(value, buf.length); buf = next;
+          }
+          const end = every + 1 + buf[every] * 16;
+          const meta = new TextDecoder().decode(buf.subarray(every + 1, end));
+          const field = /StreamTitle='(.*?)';/.exec(meta);
+          if (field) { title = field[1].trim(); break; }
+          buf = buf.subarray(end);
         }
-        const meta = new TextDecoder().decode(buf.subarray(every + 1, every + 1 + buf[every] * 16));
-        let title = (/StreamTitle='(.*?)';/.exec(meta)?.[1] || '').trim();
         if (/^KPBJ 95\.9 FM - /.test(title)) title = title.replace(/^KPBJ 95\.9 FM - /, ''); // (the station's own name is said already)
-        return { title: title.slice(0, 80) };
+        title = title.replace(/&(amp|apos|quot|lt|gt|#[0-9]+|#x[0-9a-f]+);/gi, (entity, code) => {
+          const named = {amp:'&', apos:"'", quot:'"', lt:'<', gt:'>'};
+          if (code[0] !== '#') return named[code.toLowerCase()];
+          const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2),16) : Number(code.slice(1));
+          return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : entity;
+        });
+        return { title: title.slice(0, 256) };
       } finally { reader.cancel().catch(() => {}); }
     })();
     radioNowKept.set(station, { at: Date.now(), promise });
-    promise.catch(() => radioNowKept.delete(station));
+    promise.catch(() => { if (radioNowKept.get(station)?.promise === promise) radioNowKept.delete(station); });
     return promise;
   }
   function listenToCaptions(feed, res) {
@@ -614,8 +629,8 @@ export function createRaxServer({
     if (!map) return;
     const cursors=paintCursors.get(ws) || new Map();
     let cursor = cursors.get(map);
-    if (!cursor || reset) {
-      cursor = {tiles:new Map(), revision:-1, reset:true};
+    if (!cursor || reset || cursor.epoch !== map.epoch) {
+      cursor = {tiles:new Map(), revision:-1, reset:true, epoch:map.epoch};
       cursors.set(map,cursor);
       paintCursors.set(ws,cursors);
     }
@@ -793,7 +808,7 @@ export function createRaxServer({
     const nowStation = /^\/radio-now\/(rax-radio|kpbj|r8dio)$/.exec(path);
     if (nowStation && req.method === 'GET') {
       const now = await radioNow(nowStation[1]).catch(() => null);
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(now || {}));
+      res.writeHead(now ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(now || {}));
       return;
     }
     if (path === '/radio-captions/rax-radio' && req.method === 'GET') {

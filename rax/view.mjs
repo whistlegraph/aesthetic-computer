@@ -8,7 +8,7 @@ import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
-import { wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, tableNade } from './stage-furniture.mjs';
+import { wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
@@ -1963,6 +1963,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       quad(edge(a,1), edge(b,1), edge(b,.94), edge(a,.94), 0xa8e6eb);
     }
   });
+  const cleanPad = model(({box}) => buildCleanPad(box));
+  const cleanLabel = model(({small}) => small('CLEAN', 0, 0, 0, .055, 0x183e48));
   const schemePedestal = model(({box}) => buildSchemeSwitch(box));
   const schemeSigns = ['FLYING HEADS', 'E / RT', 'ACTIVE'].map((s,i) => model(({small}) => small(s,0,0,0,.014,i ? 0xffecba : 0xffc8df)));
   const platformModels = new WeakMap();
@@ -2594,7 +2596,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // An AC page in another tab or window changed it: follow.
   addEventListener('storage', (e) => { if (e.key === 'ac-density' && grid === null) resize(); });
   observer.observe(canvas);
-  addEventListener('resize', () => grid && resize());
+  if (canvas.parentElement) observer.observe(canvas.parentElement);
+  addEventListener('resize', resize);
   resize();
   let lastBalloonCut = -Infinity;
   let flashPulse = null;
@@ -3452,7 +3455,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lockEnemy = false, // 🎯 the lock holds an enemy (client.mjs)
     lockCursor = null,
     screenCursor = null,
-    wristTab = null, // 📑 the wrist's tab now: 'replay', 'scores' or 'game' (client.mjs)
+    wristTab = null, // 📑 the wrist's tab now: 'radio', 'replay' or 'scores' (client.mjs)
     wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
     wristPressure = 0, wristPushHint = '',
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
@@ -4874,6 +4877,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         draw(ribbon, 0, 0, 0, 0, 0, 1, 0, false);
       }
+      draw(cleanPad, CLEAN_PAD.x, 0, CLEAN_PAD.z);
+      draw(cleanLabel, CLEAN_PAD.x, CLEAN_PAD.height + .008, CLEAN_PAD.z, 0, -Math.PI / 2);
       draw(nadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);
       draw(gunRack, 0, 0, STAGE_RACK.z);
     } else if (skySlices.length) {
@@ -9761,6 +9766,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     destroy() {
       pointerLayer.remove();
       observer.disconnect();
+      removeEventListener('resize', resize);
       deckSurface?.destroy();
       mirrorSurface?.destroy();
       replaySurface?.destroy();

@@ -116,6 +116,8 @@ The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boa
 
 ### Sidewalk chalk
 
+Jump onto the mint **CLEAN** pad beside the chalk to wipe chalk, blood and skid marks from the shared marble roof.
+
 Choose a stick from the two rows of cream, coral, gold, mint, sky, lilac and rose chalk northwest of the practice bowl’s center. Walk over it or reach with **RT** or keyboard **E**. In Flying Heads the seven sticks ride the center deck. Marks on each of the nine stone tops move with that platform. Aim at nearby marble or stone, hold **RT** and move the right stick to draw. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. In third person with a free mouse pointer, drag a path across the bowl. Your character runs along it and finishes the stroke after you release. Use a movement key to take over. Lift between strokes. Each stick keeps its pigment and wears independently. Other players can pick up a different color and draw alongside you. Hold **X** or press **Q** to drop the chalk.
 
 Chalk settles into the marble grain across the floor, banks and lip. Cross chalk colours to brighten the overlap. Rubber scuffs darken what lies beneath. Footprints, blood and rubber collect in the order they land. Slide on foot to leave two scuffs. Brake or carve hard on a monowheel for a single tyre track, or on the skateboard for a pair. Everyone sees the same painted surface when they enter the bowl, including after a server restart.

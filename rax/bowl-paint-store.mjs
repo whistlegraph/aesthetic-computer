@@ -31,6 +31,7 @@ export class BowlPaintStore {
       !rows.every((row) => Array.isArray(row) && this.map.apply(row))
     )
       throw Error('Invalid bowl paint checkpoint');
+    this.map.epoch++; // The checkpoint is authoritative, including an intentionally empty roof.
     this.saved = this.map.revision;
   }
   save() {

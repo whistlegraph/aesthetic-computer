@@ -1,6 +1,6 @@
 import { BowlPaint } from '../bowl-paint.mjs';
 import test from 'node:test';
-import {wavePlatforms, platformPaintPoint} from '../stage-furniture.mjs';
+import {CLEAN_PAD, wavePlatforms, platformPaintPoint} from '../stage-furniture.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -303,6 +303,21 @@ test('live witnesses agree with a late join and restored room after server resta
     assert.equal(back.snap.items.find((i) => i.kind === 'chalk').holder, -1);
     assert.equal(back.snap.items.find(i=>i.id===coral.id).chalkLeft,coralLeft);
     assert.equal(back.snap.items.find(i=>i.id===chalk.id).chalkLeft,stock);
+    const jumper=await connect();
+    const restored=app.rooms.get(STAGE).match;
+    const body=restored.seats[jumper.seat].player;
+    place(body,CLEAN_PAD.x,CLEAN_PAD.z);
+    Object.assign(body,{y:3.3, vy:-2, onGround:false, sitting:false, skyEntry:false});
+    await until('CLEAN resets both clients',()=>!back.paint.tiles.size && !jumper.paint.tiles.size && !restored.bowlPaint.tiles.size);
+    assert.deepEqual(rows(back.stone),stonePixels);
+    assert(back.packets.at(-1).reset);
+    await app.close();
+    app=null;
+    await serve();
+    const clean=await connect(true);
+    assert.equal(app.rooms.get(STAGE).match.bowlPaint.tiles.size,0);
+    assert.equal(clean.paint.tiles.size,0);
+
   } finally {
     for (const w of sockets) w.terminate();
     if (app) await app.close();

@@ -12,7 +12,7 @@ export class BowlUploads {
     const across = PAINT_SIZE / PAINT_TILE;
     const tile = (id, bytes) =>
       write((id % across) * PAINT_TILE, Math.floor(id / across) * PAINT_TILE, bytes);
-    if (source !== this.source) {
+    if (source !== this.source || source?.epoch !== this.epoch) {
       for (const id of this.seen.keys()) if (!source?.tiles.has(id)) tile(id, this.clear);
       this.seen.clear();
     }
@@ -22,6 +22,7 @@ export class BowlUploads {
       this.seen.set(id, entry.rev);
     }
     this.source = source;
+    this.epoch = source?.epoch;
     this.generation = source?.generation;
   }
 }

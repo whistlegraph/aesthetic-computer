@@ -28,7 +28,7 @@ import {
   cityBoxes,
  HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN } from './world.mjs';
 import { airAt } from './air.mjs';
-import { SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
+import { CLEAN_PAD, SCHEME_SWITCH, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
@@ -1424,6 +1424,21 @@ export class Match {
           if (!this.balloons?.control(s, p, input, !!c)) {
             const before = p;
             p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline);
+            if (this.stageScheme === 'practice' && this.bowlPaint && p.alive && p.onGround && !before.onGround &&
+                !before.skyEntry && !p.bike && !p.balloon && before.vy < 0 &&
+                Math.abs(p.y - eyeHeightOf(p) - CLEAN_PAD.height) < .025 &&
+                Math.abs(p.x - CLEAN_PAD.x) <= (CLEAN_PAD.width - .12) / 2 &&
+                Math.abs(p.z - CLEAN_PAD.z) <= (CLEAN_PAD.depth - .12) / 2) {
+              this.bowlPaint.clear();
+              this.chalk.forEach((strokes, seat) => {
+                const kept = strokes.filter(stroke => stroke[0]?.platform);
+                if (kept.length === strokes.length) return;
+                this.chalk[seat] = kept;
+                this.chalking[seat] = false;
+                this.chalkWhole.add(seat);
+                this.chalkDirty = true;
+              });
+            }
             if (p.landingHit) this.landBody(s, p, before);
           }
           // Only leave marks when the shoes actually touch the marble. A
@@ -1984,7 +1999,7 @@ export class Match {
       }
     }
     // Migrate the previous capped stroke ledger once, before the first raster checkpoint.
-    if (this.bowlPaint && !this.bowlPaint.tiles.size && Array.isArray(kept?.chalk)) {
+    if (this.bowlPaint && !this.bowlPaint.epoch && !this.bowlPaint.tiles.size && Array.isArray(kept?.chalk)) {
       for (const [seat,strokes] of this.chalk.entries()) for (const stroke of strokes) {
         for (let i=0;i<stroke.length;i++) if (!stroke[i].platform && Math.abs(stroke[i].y-bowlHeight(stroke[i].x,stroke[i].z,this.half))<.16) this.bowlPaint.chalk(stroke[i-1],stroke[i],stroke[i].color ?? seatColor(seat),seat);
       }

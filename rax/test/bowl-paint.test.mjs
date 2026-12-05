@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BowlPaint, PAINT_HALF, PAINT_SIZE, PAINT_TILE } from '../bowl-paint.mjs';
+import { CLEAN_PAD } from '../stage-furniture.mjs';
+import { roofBoxes, STAGE } from '../world.mjs';
 import { Match } from '../match.mjs';
 import { CFG, seatColor, STAGE_HALF, slabOf } from '../world.mjs';
 
@@ -172,4 +174,25 @@ test('chalk speed changes the powder, with a repeatable continuous core and boun
     }
   }
   assert(flecks>5 && gaps>flecks && changed>60, JSON.stringify({flecks,gaps,changed}));
+});
+
+test('landing on CLEAN erases the marble once and leaves platform paint in place', () => {
+  const m = new Match();
+  m.half = STAGE_HALF;
+  m.setStageScheme('practice');
+  m.setWalls(roofBoxes(STAGE_HALF, STAGE));
+  m.bowlPaint = new BowlPaint();
+  m.platformPaint = new BowlPaint(true);
+  const seat = m.join();
+  Object.assign(m.seats[seat].player, { x:CLEAN_PAD.x, z:CLEAN_PAD.z, y:CFG.eyeHeight + CLEAN_PAD.height + 1,
+    vy:-1, vx:0, vz:0, onGround:false, sitting:false, skyEntry:false });
+  m.bowlPaint.blood(0, 0, .5, 1);
+  m.platformPaint.blood(0, 0, .5, 1);
+  for (let i=0; i<60; i++) m.step();
+  assert.equal(m.bowlPaint.epoch, 1);
+  assert.equal(m.bowlPaint.tiles.size, 0);
+  assert(m.platformPaint.tiles.size > 0);
+  m.bowlPaint.blood(0, 0, .5, 1);
+  for (let i=0; i<10; i++) m.step();
+  assert(m.bowlPaint.tiles.size > 0, 'standing still on CLEAN allows new marks');
 });

@@ -5,7 +5,7 @@ import { wristPiece, wristPointer, wristPiecePixels, wristDetail, WRIST_MENU_COL
 import { painter } from '../panel.mjs';
 import { SCREEN_TIERS, screenRows } from '../screen-lod.mjs';
 
-const TABS = [{ id: 'replay', label: 'replay' }, { id: 'scores', label: 'scores' }, { id: 'game', label: 'game' }];
+const TABS = [{ id: 'replay', label: 'replay' }, { id: 'scores', label: 'scores' }, { id: 'time', label: 'time' }];
 const made = (items = TABS, tab = 'scores') => {
   const pressed = [];
   const piece = wristPiece({ press: (id) => pressed.push(id) });
@@ -23,7 +23,7 @@ test('each tab is found under the pointer, and a press on it reports its id', ()
     assert.deepEqual(piece.buttons.filter((o) => o.over).map((o) => o.id), [b.id], `${b.id} is the one under the pointer`);
     click(piece, middle(b));
   }
-  assert.deepEqual(pressed, ['replay', 'scores', 'game']);
+  assert.deepEqual(pressed, ['replay', 'scores', 'time']);
 });
 
 test('a press off the tabs, or begun on one and let go on another, reports nothing', () => {
@@ -49,14 +49,14 @@ test('the pointer is heard the same on any grid', () => {
   const { piece, pressed } = made();
   const b = piece.buttons[2], at = middle(b);
   for (const screen of [{ width: 64, height: 36 }, WRIST_EVENTS, { width: 192, height: 108 }]) click(piece, at), wristPointer(piece, 'touch', at, screen), wristPointer(piece, 'lift', at, screen);
-  assert.deepEqual(pressed, Array(6).fill('game'));
+  assert.deepEqual(pressed, Array(6).fill('time'));
 });
 
 test('it paints without throwing on every grid the wrist has, each tab and with nothing to show', () => {
   const cols = [...new Set([...SCREEN_TIERS.map((t) => t.cols), ...[6, 1, 0.5, 0.2, 0.08, 0.03].map((d) => wristDetail(d).cols)])];
   const scores = [{ name: '@someone-with-a-long-handle', k: 12, d: 3, color: 0xff00ff }, { name: 'guest', k: 0, d: 9, own: true }];
   const face = { kind: 'tape', dots: [{ x: 0, y: 0, big: true }, { x: 0.9, y: -0.9, ink: 0xff3b3b }], progress: 0.4 };
-  for (const tab of ['replay', 'scores', 'game', null]) for (const c of cols) {
+  for (const tab of ['replay', 'scores', 'time', null]) for (const c of cols) {
     const { piece } = made(tab ? TABS : [{ id: 'back', label: 'back' }], tab);
     piece.set({ scores: tab === 'scores' ? scores : null, face, time: { h: 9, m: 5 } });
     wristPointer(piece, 'move', { x: 0.99, y: -0.99 });
@@ -100,7 +100,7 @@ test('Scores keeps room deaths separate from the signed-in lifetime total', () =
     assert.ok(total.x > heading.x + g.text.width('room') && total.x + g.text.width(lifetime) <= g.screen.width);
     assert.ok(total.y < player.y);
   }
-  piece.set({ tab: 'game' });
+  piece.set({ tab: 'time' });
   const otherTab = piece.sig();
   piece.set({ lifetimeDeaths: 48 });
   assert.equal(piece.sig(), otherTab);
@@ -112,7 +112,7 @@ test('its picture is said to change when the pointer, the tab or the scores do',
   const a = piece.sig();
   wristPointer(piece, 'move', { x: 0.3, y: 0.1 });
   const b = piece.sig();
-  piece.set({ tab: 'game' });
+  piece.set({ tab: 'time' });
   const c = piece.sig();
   piece.set({ scores: [{ name: 'x', k: 1, d: 0 }] });
   assert.equal(new Set([a, b, c, piece.sig()]).size, 4);
@@ -224,4 +224,23 @@ test('the radio wallpaper refreshes at six frames a second even with a silent re
   assert.notEqual(piece.sig(0), piece.sig(167));
   piece.set({ tab: 'history' });
   assert.equal(piece.sig(0), piece.sig(1000));
+});
+
+test('the title stays readable through silence, and a long title reveals its end', () => {
+  const { piece } = made([], 'radio');
+  const title = 'Manny’s mixtape with a long track name ending here';
+  for (const cols of [128, 384]) {
+    const g = painter(cols, screenRows(cols)), lines = [];
+    const write = g.write;
+    g.write = (label, at) => { lines.push({ label, ...at }); return write(label, at); };
+    piece.set({ radioStatus:'KPBJ', radioWave:null, radioNow:{title, artist:'The artist', at:performance.now()} });
+    piece.paint(g);
+    assert(lines.some(l => l.label.startsWith("Manny's")));
+    const artist = lines.find(l => l.label === 'The artist');
+    assert(artist && artist.y + g.text.height(artist.size) <= Math.round(g.screen.height*.45));
+    lines.length = 0;
+    piece.set({ radioNow:{title, artist:'The artist', at:performance.now() - 250*(6+title.indexOf('ending'))} });
+    piece.paint(g);
+    assert(lines.some(l => l.label.startsWith('ending here')));
+  }
 });

@@ -9,6 +9,12 @@ export function buildFlagMast(box) {
   box(0, .06, 0, .30, .12, .30, 0x586878, 0x455562, 0x8492a2);
   box(0, height, 0, .17, .14, .17, 0xe7bd72, 0xb5884d, 0xffdf8c);
 }
+export const CLEAN_PAD = Object.freeze({ x: -7.2, z: 4.6, width: 1.8, depth: 1.4, height: .38 });
+export function buildCleanPad(box) {
+  const { width, depth, height } = CLEAN_PAD;
+  box(0, .1, 0, width, .2, depth, 0x365b64, 0x284953, 0x456e75);
+  box(0, (.2 + height) / 2, 0, width - .12, height - .2, depth - .12, 0x64dac0, 0x338c88, 0x4ab3a7);
+}
 export const STAGE_CLOUD_TOP = -22, STAGE_CLOUD_BOTTOM = -34;
 
 // Face on the south side of the pedestal, in world metres.
@@ -166,17 +172,18 @@ export function buildDispenser(box) {
 
 export function stageFurnitureBoxes(practice = true) {
   const boxes = [];
-  function place(fixture, build, ox, oy, oz, yaw = 0) {
+  function place(fixture, build, ox, oy, oz, yaw = 0, platform = false) {
     const radians = yaw * Math.PI / 180, c = Math.cos(radians), s = Math.sin(radians);
     build((x, y, z, w, h, d) => {
       const cx = ox + x * c + z * s, cz = oz - x * s + z * c;
       const rx = (Math.abs(c) * w + Math.abs(s) * d) / 2;
       const rz = (Math.abs(s) * w + Math.abs(c) * d) / 2;
-      boxes.push({ type: 'box', fixture, xMin: cx-rx, xMax: cx+rx, yMin: oy+y-h/2, yMax: oy+y+h/2, zMin: cz-rz, zMax: cz+rz });
+      boxes.push({ type: 'box', fixture, ...(platform && { platform:true }), xMin: cx-rx, xMax: cx+rx, yMin: oy+y-h/2, yMax: oy+y+h/2, zMin: cz-rz, zMax: cz+rz });
     });
   }
   place('schemeSwitch', buildSchemeSwitch, SCHEME_SWITCH.x, 0, SCHEME_SWITCH.z);
   if (!practice) return boxes;
+  place('cleanPad', buildCleanPad, CLEAN_PAD.x, 0, CLEAN_PAD.z, 0, true);
   boxes.push(...TRAMPOLINE_STEPS, ...TRAMPOLINE_POSTS);
   place('flagpole', buildFlagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
   place('nadeTable', buildNadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);

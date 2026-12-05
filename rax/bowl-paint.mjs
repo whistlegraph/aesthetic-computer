@@ -57,7 +57,15 @@ export class BowlPaint {
     this.tiles = new Map();
     this.revision = 0;
     this.generation = 0;
+    this.epoch = 0;
     this.dirty = new Set();
+  }
+  clear() {
+    this.tiles.clear();
+    this.dirty.clear();
+    this.epoch++;
+    this.revision++;
+    this.generation++;
   }
   pixel(x, y, color, amount, mode = 'normal') {
     if (!amount || x < 0 || y < 0 || x >= PAINT_SIZE || y >= PAINT_SIZE) return;

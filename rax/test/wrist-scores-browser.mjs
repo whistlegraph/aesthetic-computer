@@ -37,11 +37,9 @@ try {
     await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
   await tap(.61, .85);
-  await page.waitForFunction(() => raxDebug().wristTab === 'game');
-  await tap(.78, .61);
   await page.waitForFunction(() => raxDebug().wristTab === 'scores');
   await finger.detach();
-  console.log('Ledger update leaves the heartbeat HUD unchanged and Match opens Scores on the wrist.');
+  console.log('Ledger update leaves the heartbeat HUD unchanged and Scores opens directly on the wrist.');
 } finally {
   await browser?.close(); await app.close();
   await rm(stateDir, { recursive: true, force: true });

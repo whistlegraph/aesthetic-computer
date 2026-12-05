@@ -81,6 +81,18 @@ try {
       }
       console.log(tag+' '+Math.round(badge.w*scale)+' × '+Math.round(badge.h*scale)+' CSS px, '+face.x+' grid pixels at both edges');
     }
+    if (!host) {
+      for (const next of [{width:720,height:560},{width:1130,height:420}]) {
+        await page.setViewportSize(next);
+        const result = await page.evaluate(() => frame(false,false));
+        const b = await page.locator('#game').boundingBox();
+        assert(Math.abs(b.width - next.width) < 4 && Math.abs(b.height - next.height) < 4,
+          'the game canvas follows each tile size');
+        const badge = result.regions.find(r => r.id === 'invite');
+        const portrait = result.regions.find(r => r.id === 'portrait');
+        assert.equal(result.grid.width - badge.x - badge.w, portrait.x);
+      }
+    }
     await page.close();
   }
 } finally { await browser?.close(); await app.close(); }

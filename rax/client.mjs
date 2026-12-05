@@ -4780,7 +4780,7 @@ let lastTape = null, wristOut = false, wristEntry = null;
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
-let wristTab = 'radio', wristPage = 0, matchStatus = '';
+let wristTab = 'radio', wristPage = 0;
 const pendingDeaths = new Set();
 const reel = wristVideo(sfx);
 const watchingDeath = () => !!replay?.held && !replay.whole;
@@ -4826,20 +4826,34 @@ function tendCaptions() {
     captionCues = [];
   }
 }
-// 📻 What the heard station is playing (server.mjs radioNow), asked every six seconds while one is heard; shown for a while when the station or its title changes (view.mjs nowPlaying).
-let nowPlaying = null, nowAskedAt = 0, nowFor = null; // { station, label, title, artist, at }
-function tendNowPlaying() {
-  const heard = radioPreview(sfx.radios, radioChannel, towerChannel);
-  const station = heard?.channel || null;
-  if (!station) { nowFor = null; return; }
-  const key = station.id === 'ac' ? 'rax-radio' : station.id;
-  if (nowFor === key && performance.now() - nowAskedAt < 6000) return; // (every six seconds: a new song shows within a few, 2026-12-03, @jeffrey: "make sure radio updates")
-  nowFor = key; nowAskedAt = performance.now();
-  fetch(new URL('./radio-now/' + key, import.meta.url)).then((r) => r.json()).then((d) => {
-    if (nowFor !== key) return;
-    const same = nowPlaying?.station === key && nowPlaying.title === (d.title || '');
-    if (!same) nowPlaying = { station: key, label: station.label, title: d.title || '', artist: d.artist || '', at: performance.now() };
-  }).catch(() => {});
+// Keep the tuned station's metadata across audio gaps. Only one request for
+// the current tuning may publish a result, even after switching away and back.
+let nowPlaying = null, nowAskedAt = -Infinity, nowFor = null, nowRequest = null;
+function tendNowPlaying(channel) {
+  const key = channel?.id === 'ac' ? 'rax-radio' : channel?.id;
+  if (nowFor !== key) {
+    nowRequest?.abort();
+    nowRequest = null;
+    nowPlaying = null;
+    nowAskedAt = -Infinity;
+    nowFor = key;
+  }
+  const now = performance.now();
+  if (!key || nowRequest || now - nowAskedAt < 6000) return;
+  nowAskedAt = now;
+  const request = nowRequest = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 8000);
+  fetch(new URL('./radio-now/' + key, import.meta.url), { signal: request.signal, cache: 'no-store' })
+    .then(async res => {
+      if (!res.ok) return;
+      const track = await res.json();
+      if (nowRequest !== request || request.signal.aborted) return;
+      if (!nowPlaying || (track.title || '') !== nowPlaying.title || (track.artist || '') !== nowPlaying.artist)
+        nowPlaying = { station: key, title: track.title || '', artist: track.artist || '', at: performance.now() };
+    }).catch(() => {}).finally(() => {
+      clearTimeout(timeout);
+      if (nowRequest === request) nowRequest = null;
+    });
 }
 function subtitleNow() {
   if (!captionSource) return null;
@@ -4864,7 +4878,7 @@ function wristButtons() {
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
   // (2026-12-03, @jeffrey: "get rid of front, orbit, scores, and builds tabs in the wrist panel": the wrist opens on the radio; $ / start / right on the pad still open the builds.)
-  return [{ id: 'radio', label: 'radio' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'game', label: 'match' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
+  return [{ id: 'radio', label: 'radio' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0, wornMenuAt = -Infinity;
@@ -4890,17 +4904,13 @@ function wristMenuNow() {
     if (wristPage < last) rows.push({ id: 'next', label: 'next', x0: 0.05, x1: 0.92, y1: -0.09, y0: -0.43 });
   }
   if (tab === 'radio') {
-    rows.push({ id: 'volume-down', label: 'vol -', x0: .03, x1: .46, y0: -.36, y1: .07 },
-      { id: 'volume-up', label: 'vol +', x0: .49, x1: .92, y0: -.36, y1: .07 });
+    rows.push({ id: 'volume-down', label: 'vol -', x0: .03, x1: .46, y0: -.42, y1: -.17 },
+      { id: 'volume-up', label: 'vol +', x0: .49, x1: .92, y0: -.42, y1: -.17 });
     for (const [i, station] of wristStations.entries()) {
-      const x0 = i % 2 ? .03 : -.92, y1 = i < 2 ? .57 : .07;
+      const x0 = i % 2 ? .03 : -.92, y1 = i < 2 ? .10 : -.17;
       rows.push({ id: 'tune:' + station.id, label: station.label, selected: station === radioChannel,
-        x0, x1: x0 + .89, y1, y0: y1 - .43 });
+        x0, x1: x0 + .89, y1, y0: y1 - .25 });
     }
-  }
-  if (tab === 'game') {
-    if (!gameAsked) rows.push({ id: 'play-match', label: 'play last match', x0: -0.92, x1: 0.22, y0: -0.42, y1: 0 });
-    rows.push({ id: 'scores', label: 'scores', x0: 0.26, x1: 0.92, y0: -0.42, y1: 0 });
   }
   if (tab === 'time' && debugClock) {
     for (const [i, rate] of DEBUG_RATES.entries()) {
@@ -4910,14 +4920,15 @@ function wristMenuNow() {
     }
   }
   const preview = tab === 'radio' ? radioPreview(sfx.radios, radioChannel, towerChannel) : null;
-  const fromTower = preview && !radioChannel;
-  const station = preview?.channel.id === 'ac' ? 'rax-radio' : preview?.channel.id;
-  const status = preview ? (fromTower ? 'tower ' : '') + preview.channel.label : !radioChannel ? 'off' : !wristVolume ? radioChannel.label
+  const selected = radioChannel || (nowFor ? towerChannel : null);
+  const fromTower = selected && !radioChannel;
+  const station = selected?.id === 'ac' ? 'rax-radio' : selected?.id;
+  const status = fromTower ? 'tower ' + selected.label : preview ? preview.channel.label : !radioChannel ? 'off' : !wristVolume ? radioChannel.label
     : sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning';
-  wristMenuPiece.set({ items: wristButtons(), rows, tab, matchStatus,
+  wristMenuPiece.set({ items: wristButtons(), rows, tab,
     radioStatus: tab === 'radio' ? status + (fromTower ? '' : ' ' + wristVolume + '%') : '',
     radioWave: sfx.radioWave(preview, performance.now(), deckOut() && !ff1Player ? 20 : 10),
-    radioNow: preview && nowPlaying?.station === station ? nowPlaying : null,
+    radioNow: selected ? (nowPlaying?.station === station ? nowPlaying : { loading: !!nowRequest }) : null,
     caption: preview?.channel === wristStations[0] ? subtitleNow() : null });
   wristPointer(wristMenuPiece, 'move', deckOut() ? wristCursor : null);
   return wristMenuPiece;
@@ -4951,8 +4962,6 @@ function wristAction(id) {
   }
   else if (id === 'radio' || id === 'scores' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
   else if (debugClock && id.startsWith('rate:')) send({ type: 'debug-rate', rate: Number(id.slice(5)) });
-  else if (id === 'game') { wristTab = 'game'; matchStatus = ''; }
-  else if (id === 'play-match') void watchGame(true);
   else if (id === 'history') { wristPage = 0; wristTab = 'history'; historyPending = !handleHistory.length; send({ type: 'handle-history' }); }
   else if (id === 'prev') wristPage = Math.max(0, wristPage - 1);
   else if (id === 'next') wristPage++;
@@ -5060,14 +5069,14 @@ function wristTape(now) {
 }
 // 📼 The deck plays a whole game too (shift R): the last one this room kept (tapes.mjs, asked of the room over HTTP), from its first wave to its end and round again, seen from over whoever is alive in it. The newest five minutes of a long one.
 let gameAsked = false;
-async function watchGame(fromWrist = false) {
-  if (!fromWrist && deckOut()) { stowDeck(); return; }
+async function watchGame() {
+  if (deckOut()) { stowDeck(); return; }
   if (gameAsked || replay || seat < 0 || player?.alive === false || dock || typing() || typeof DecompressionStream === 'undefined') return;
-  gameAsked = true; matchStatus = 'loading match';
+  gameAsked = true;
   try {
     const { tapes } = await (await fetch(new URL('tapes', import.meta.url), { signal: AbortSignal.timeout(8000) })).json();
     const tape = (tapes || []).find((t) => t.room === room) || (tapes || [])[0];
-    if (!tape) { matchStatus = 'no saved match'; sfx.refuse(); return; }
+    if (!tape) { sfx.refuse(); return; }
     const got = await fetch(new URL(`tapes/${encodeURIComponent(tape.file)}`, import.meta.url), { signal: AbortSignal.timeout(20000) });
     if (!got.ok) throw Error(`tape ${got.status}`);
     const text = await new Response(got.body.pipeThrough(new DecompressionStream('gzip'))).text();
@@ -5084,11 +5093,10 @@ async function watchGame(fromWrist = false) {
       if (log.length >= 10000) log.splice(0, 1000);
     }
     if (log.length > 9000) log.splice(0, log.length - 9000);
-    if (log.length < 30 || replay || seat < 0 || player?.alive === false) { if (log.length < 30) { matchStatus = 'match too short'; sfx.refuse(); } return; }
-    if (fromWrist && (!wristOut || wristTab !== 'game')) return;
+    if (log.length < 30 || replay || seat < 0 || player?.alive === false) { if (log.length < 30) { sfx.refuse(); } return; }
     wristOut = false;
     replay = { at: performance.now(), tick: log.at(-1).tick, log, full: true, held: true, whole: true, from: log[0].tick };
-  } catch (e) { matchStatus = 'could not load match'; console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
+  } catch (e) { console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
 let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
 function openDeathWrist(event,data) {
@@ -6773,7 +6781,7 @@ function step(now, xr) {
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
     tendCaptions();
-    tendNowPlaying();
+    tendNowPlaying(listening ? radioChannel || (nearTower ? towerChannel : null) : null);
     if (at) {
       const f = (!filmingIdle && view.aimForward()) || direction(yaw, pitch);
       const beat = beatAt(Date.now() + (clockOffset || 0));
