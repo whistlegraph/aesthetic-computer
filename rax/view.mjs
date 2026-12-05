@@ -2507,7 +2507,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperLeft = 0, paperRight = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
-  const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname); // 🏠 a rax being worked on, from this machine
+  const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !new URLSearchParams(location.search).has('invite'); // (?invite: show it anyway, to look at) // 🏠 a rax being worked on, from this machine
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
@@ -7378,11 +7378,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             });
             const mesh = model(({ rect, small }) => {
               const paint = flip(rect), bottom = captionTop - captionH;
-              paint(left, bottom, .000003, unit, top - bottom, 0x65899a);
-              paint(left + at.w - unit, bottom, .000003, unit, top - bottom, 0x52617e);
-              paint(left, bottom, .000003, at.w, unit, 0x776380);
+              // 🎨 Each side its own colour (2026-12-04, @jeffrey: "each side different color in the borders"): cyan left, pink right, violet under, gold over.
+              paint(left, bottom, .000003, unit, top - bottom, 0x3fd6e8);
+              paint(left + at.w - unit, bottom, .000003, unit, top - bottom, 0xff4fa3);
+              paint(left, bottom, .000003, at.w, unit, 0x9a5cff);
               if (fits) {
-                paint(left, top - unit, .000003, at.w, unit, 0x9ebbc1);
+                paint(left, top - unit, .000003, at.w, unit, 0xf6d23c);
                 drawQr(paint, matrix, left + unit, top - unit, metrics);
               }
               const cx = left + at.w / 2, y = captionTop - 2 * unit;
