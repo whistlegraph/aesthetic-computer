@@ -1,6 +1,6 @@
 import {FAN_SLOTS,damagedFlight} from './drone-parts.mjs';
-import { drawSchemeScroll, schemeScrollLayout, schemeScore } from './scheme-scroll.mjs';
-import { TRAINING, TRAINING_THEME, trainingWeapon } from './drone-training.mjs';
+import { schemeHeadline, schemeLine } from './scheme-line.mjs';
+import { TRAINING, TRAINING_SIGN_IN } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
@@ -2175,6 +2175,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
   let statusPane = null;
   let lastDrillResult = null, drillResultAt = -Infinity;
+  let headlineKey = null, headlineAt = 0;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
   let panelTop = null;
@@ -3551,7 +3552,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, trainingMenu = null, trainingResult = null, trainingPulse = false,
+    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, trainingMenu = null, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [],
     self = null,
@@ -8742,7 +8743,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     trainingHitBox=null;
     if (trainingMenu && !xr) {
       const m=trainingMenu, u=hud.unit, line=13*u;
-      const rows=m.open ? [['Weapon',m.weapon],['Gibs',String(m.goal)],
+      const locked=m.open && !self?.signedIn;
+      const rows=locked ? [[TRAINING_SIGN_IN]] : m.open ? [['Weapon',m.weapon],['Gibs',String(m.goal)],
         [m.restart?'Restart scheme':'Start scheme'],[m.restart?'Finish scheme':'Back']] :
         [[input==='pad'?'[D^]':'{t}','Drone training']];
       const dash=hudPack.taken.find(r=>r.id==='drone-gauges');
@@ -8754,28 +8756,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hudPack.claim('training-menu',at);
         trainingHitBox={...at,W,H,line,rows:rows.length};
         const left=at.x-W/2, top=H/2-at.y;
-        projector.overlay(flightDashBacking(left,top,w,h,u),W,H,true);
         projector.overlay(model(({rect,text,small})=>{
           const fill=flip(rect);
+          const labelAt=(s,x,y,color)=>drawSpans({rect:fill,text,small},[{text:s,color}],x,y,u,{tiny:true,shadow:INK});
           rows.forEach(([label,value],i)=>{
-            const selected=m.open && m.row===i, rowTop=top-i*line;
+            const selected=m.open && !locked && m.row===i, rowTop=top-i*line;
             if (selected) {
-              fill(left+2*u,rowTop-line+u,.000003,w-4*u,line-2*u,0x24404b);
               fill(left+2*u,rowTop-line+2*u,.000002,u,line-4*u,0x75dce8);
             }
             const y=rowTop-3*u;
             if (!m.open) {
               const caps=hintSpans(label,PAPER);
               drawSpans({rect:fill,text,small},caps,left+7*u+smallSpanWidth(caps,u)/2,y,u,{tiny:true});
-            } else small(label,left+(7+smallWidth(label)/2)*u,y,0,u,selected?PAPER:0xa8b8c6);
-            if (value) small(value,left+w-(7+smallWidth(value)/2)*u,y,0,u,0x75dce8);
+            } else labelAt(label,locked?left+w/2:left+(7+smallWidth(label)/2)*u,y,locked?THEME.verb:selected?PAPER:0xa8b8c6);
+            if (value) labelAt(value,left+w-(7+smallWidth(value)/2)*u,y,0x75dce8);
             if (selected) {
               const cap=value ? (input==='pad'?'[DH]':'{left} {right}') : (input==='pad'?'[A]':'{enter}');
               const spans=hintSpans(cap,PAPER), end=left+w-(7+(value?smallWidth(value)+5:0))*u;
               drawSpans({rect:fill,text,small},spans,end-smallSpanWidth(spans,u)/2,y,u,{tiny:true});
             }
           });
-          if (m.open && m.note) small(m.note,left+w/2,top-rows.length*line-3*u,0,u,0xffd069);
+          if (m.open && m.note && !locked) labelAt(m.note,left+w/2,top-rows.length*line-3*u,0xffd069);
         }),W,H);
       }
     }
@@ -8790,34 +8791,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const resultNotice = canShowResult && now-drillResultAt<6000;
     if (seat>=0 && !xr && !replaying && !prompt.open && (activeDrill || resultNotice)) {
       const run=activeDrill?training:trainingResult;
-      const outcome={won:'Scheme won!',failed:'Scheme lost',interrupted:'Scheme interrupted',finished:'Scheme finished'};
-      const action={approach:'Approaching',resupply:'Bringing '+run.weapon,giving:'Dispensing '+run.weapon,
-        positioning:'Taking position',attack:run.action || 'Tracking you',rebuild:'Rebuilding'}[run.phase];
-      const gun=items?.find(it=>it.holder===seat && it.kind==='shoot');
-      const awaiting=['approach','resupply','giving'].includes(run.phase);
-      const title=resultNotice ? outcome[result] || 'Scheme over' : awaiting ? 'Receive '+run.weapon :
-        run.phase==='rebuild' ? 'Wait for rebuild' : run.phase==='positioning' ? 'Find '+run.name : !gun ? 'Pick up '+run.weapon : 'Gib '+run.name;
-      const remaining=run.goal-run.kills;
-      const score=schemeScore(run.kills,run.goal);
-      const rows=[['Gibs',resultNotice ? run.kills+'/'+run.goal : remaining+' left',0x744011]];
-      const phaseInk={approach:0x245477,giving:0x805806,resupply:0x805806,positioning:0x8b451a,rebuild:0x8b451a,attack:0x8b2e35};
-      if (resultNotice) {
-        rows.push(['Next','Free skate',0x255c54]);
-        const retry=self?.handle ? (input==='pad'?'Hold [Y] then [D^]':'P, then T') : result==='won' ? (input==='pad'?'Hold [Y] for drone':'P for drone') : 'Toss a gun at '+run.name;
-        rows.push(['Retry',retry,0x5d3870]);
-      } else {
-        rows.push([run.name,action || 'Ready',phaseInk[run.phase] || 0x424645]);
-        const equipment=gun ? trainingWeapon(gun)+' / '+gun.ammo : awaiting ? 'Awaiting '+run.weapon : 'Unarmed';
-        rows.push(['You',equipment,0x255c54]);
-      }
-      const obstacles=[...hudPack.taken,...markerObstacles];
-      if (cornerRect) obstacles.push(cornerRect);
-      const box=schemeScrollLayout(title,rows,score,W,H,hud,obstacles);
-      if (box) {
-        hudPack.claim(TRAINING_THEME,box);
-        projector.overlay(model(({rect,text})=>drawSchemeScroll({rect:flip(rect),text},box,W,H,title,rows,score,trainingPulse)),W,H);
-      }
-    }
+      const heldGun=items?.some(it=>it.holder===seat && it.kind==='shoot');
+      const headline=schemeHeadline(run,resultNotice ? result : null,heldGun);
+      const key=[run.startedAt,run.endedAt,run.kills,headline.phase,headline.action].join('|');
+      if (key!==headlineKey) { headlineKey=key; headlineAt=now; }
+      const line=schemeLine(run,headline,{
+        age:now-headlineAt, elapsedTicks:trainingTick-run.startedAt, result:resultNotice,
+        reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, unit:hud.unit,
+      });
+      const box=hudPack.reserve('scheme-line','tc',line.width,10*line.unit);
+      projector.overlay(model(({rect,small,text})=>drawSpans({rect:flip(rect),small,text},line.spans,
+        box.x+line.visibleWidth/2-W/2,H/2-box.y-line.unit,line.unit,{tiny:true,shadow:INK})),W,H);
+    } else headlineKey=null;
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
       const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' auto-track', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 10 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);

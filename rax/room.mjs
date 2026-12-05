@@ -171,7 +171,7 @@ export class Room {
       const allowed = microphoneAllowed(r);
       if (allowed) r.micGrant ??= randomUUID();
       else delete r.micGrant;
-      this.send(r.ws, { ...message, self: r.ready ? { ...this.public(r), ...(allowed && {micGrant:r.micGrant}),
+      this.send(r.ws, { ...message, self: r.ready ? { ...this.public(r), signedIn: !!r.signedIn, ...(allowed && {micGrant:r.micGrant}),
         drone: !!r.drone, canTakeBody: r.seat < 0 && (!!r.drone || !!this.counterpart(r.handle, r, true)) } : null });
     }
   }

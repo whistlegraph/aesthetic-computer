@@ -40,6 +40,7 @@ import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-mo
 import { createWalks } from './walks.mjs';
 import { createTapes } from './tapes.mjs';
 import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
+import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { schemeFor } from './schemes.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
@@ -117,7 +118,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+    'world', 'drone-training', 'drone-parts', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
     'objects',
     'object-language',
     'prompt',
@@ -1572,6 +1573,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return opened.parked.get(person)?.seat ?? [...opened.sessions.values()].find(r=>r.seat>=0 && opened.person(r)===person)?.seat;
       };
       opened.trainerSeat = bodySeatFor;
+      opened.match.mayTrain = (seat, pilotEye) => [...opened.sessions.values()].some(m =>
+        m.ready && m.signedIn && (pilotEye ? m.eye === pilotEye && bodySeatFor(m) === seat : m.seat === seat));
+      opened.match.trainingDenied = seat => {
+        const player=[...opened.sessions.values()].find(m=>m.seat===seat);
+        if (player) send(player.ws,{type:'training-reply',message:TRAINING_SIGN_IN});
+      };
       opened.match.trainerEyeOf = seat => [...opened.sessions.values()].find(m=>m.seat===seat)?.eye;
       opened.match.pilotingSideDrone = seat => [...opened.sessions.values()].some(m=>m.ready && m.seat<0 && bodySeatFor(m)===seat);
       opened.match.trainerNameOf = seat => [...opened.sessions.values()].find(m=>m.seat===seat)?.droneName ||
@@ -1715,6 +1722,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (!mine || pass.room !== key || pass.until < Date.now()) return;
       passages.delete(receipt);
       for (const k of ['handle', 'accountId', 'colors', 'token']) if (pass[k] && !member[k]) member[k] = pass[k];
+      if (pass.accountId) member.signedIn = true;
       member.droneName ||= pass.droneName;
       member.lostFans=pass.lostFans || 0;
       member.owner ||= pass.owner; // the page's own word may still be on its way
@@ -1875,13 +1883,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // stands up here: going to where the handle last stood would open a new
     // socket, and the pairing is this socket's alone.
     const signIn = (account, token, paired = false) => {
-      member.signedIn = true; // An account, with or without a handle yet.
+      member.signedIn = !!account?.sub; // A verified account, with or without a handle yet.
       const handle = handleOf(account);
       const micAccount = handle?.toLowerCase() === 'jeffrey' ? account.sub : null;
       const revoked = member.micGrant && member.micAccount !== micAccount;
       member.micAccount = micAccount;
       if (revoked) delete member.micGrant;
-      if (!handle) { if (revoked) room.broadcast(); return false; }
+      if (!handle) { room.broadcast(); return false; }
       if (ws.readyState !== WebSocket.OPEN || !room.sessions.has(ws)) return false;
       // 🗺️ A handle has one home, settled the first time it arrives, and
       // its avatar wakes where it rested if that was this room. A reload
@@ -2126,9 +2134,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🚁 A body's own screen steps back to look on: the body goes to the handle's next screen, and if there is none it stays where it stands, idle (room.mjs `park`). The screen stays a drone until it asks for the body.
       if (data?.type === 'drone-training') {
+        const reply=(message,body=false)=>send(ws,{type:'training-reply',message,body});
+        if (!member.signedIn) return reply(TRAINING_SIGN_IN);
         if (key!==STAGE || !member.ready || waiting || member.seat>=0 || !member.eye || member.respawnAt>Date.now()) return;
         const seat=room.trainerSeat(member);
-        const reply=(message,body=false)=>send(ws,{type:'training-reply',message,body});
         if (seat==null) return reply('Bring your player to the bowl');
         const match=room.match;
         if (match.training && (match.training.seat!==seat || (match.training.eye && match.training.eye!==member.eye)))
@@ -2139,9 +2148,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           return reply('Training finished');
         }
         if (data.action!=='start') return;
-        const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon},member.droneName,null,member.look && {...member.look,eye:member.eye,lostFans:member.lostFans});
+        const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon},member.droneName,null,member.look && {...member.look,lostFans:member.lostFans},member.eye);
         if (!started) return reply('Training unavailable');
-        match.training.eye=member.eye;
         return reply('Training started',room.parked.get(room.person(member))?.seat===seat);
       }
       if (data?.type === 'take-drone') {

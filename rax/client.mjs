@@ -1,4 +1,4 @@
-import { TRAINING, WEAPONS, trainerRows } from './drone-training.mjs';
+import { TRAINING, TRAINING_SIGN_IN, WEAPONS, trainerRows } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
@@ -2646,6 +2646,7 @@ function connect(adopt = null) {
     if (data.type==='training-reply') {
       if (data.message==='Training started') trainingMenu.open=false;
       trainingMenu.note=data.message;
+      if (seat>=0 && data.message===TRAINING_SIGN_IN) streakNote={text:data.message,until:performance.now()+2200,color:0xffd069};
       if (data.body) {trainingMenu.open=false;takeBody();}
       return;
     }
@@ -4764,6 +4765,11 @@ function trainingAvailable() {
 }
 function trainingInput(action) {
   const m=trainingMenu;
+  if (!selfMember?.signedIn) {
+    if (action==='open') Object.assign(m,{open:true,note:''});
+    else if (['close','choose','left','right'].includes(action)) m.open=false;
+    return;
+  }
   if (action==='open') {
     const ownSeat=members.find(p=>p?.seat>=0 && selfMember?.handle && p.handle===selfMember.handle)?.seat;
     const previous=(snapshot.training?.eye===myEye && snapshot.training) || snapshot.trainingResults?.find(r=>r && r.eye===myEye) || snapshot.trainingResults?.[ownSeat];
@@ -7426,7 +7432,7 @@ function step(now, xr) {
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training,
-    trainingPulse:!then && now-trainingCueAt<700,
+    trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
     trainingResult:(then || snapshot)?.trainingResults?.[seat], trainingMenu:trainingAvailable()?trainingMenu:null,
     balloons: then ? then.balloons : renderedBalloons,
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),

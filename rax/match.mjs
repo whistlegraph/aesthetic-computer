@@ -447,6 +447,11 @@ export class Match {
     this.release(it, p, speed, lift, aim);
     it.spent = it.kind === 'shoot' && it.ammo === 0;
     it.thrownBy = p.seat;
+    if (it.kind==='shoot' && this.stageScheme==='practice') {
+      it.schemeThrower=this.trainerEyeOf?.(p.seat);
+      it.schemeEligible=!!this.mayTrain?.(p.seat);
+      it.schemeContact=false;
+    }
     this.emit('throw', { seat:p.seat, item:it.id });
   }
 
@@ -1137,10 +1142,13 @@ export class Match {
           const friendly=side && this.sideDroneVisible(side) && side.friendlyDrone;
           const distance=friendly ? rayBox(it,dir,cube(friendly,.48),speed*DT) : Infinity;
           const ownEye=contact.watcher?.ownerSeat===owner && !wallFirst;
-          if (ownEye || (distance<contact.at && (!wall || distance<wall.t))) {
+          if (!it.schemeContact && (ownEye || (distance<contact.at && (!wall || distance<wall.t)))) {
+            it.schemeContact=true;
             const at=ownEye?contact.watcher:friendly;
             const name=(ownEye && at.name) || this.seats[owner]?.trainerName || this.trainerNameOf?.(owner);
-            if (this.startTraining(owner,{weapon:trainingWeapon(it)},name,it,at)) {
+            const sameThrower=it.schemeThrower===this.trainerEyeOf?.(owner);
+            if (sameThrower && !it.schemeEligible) this.trainingDenied?.(owner);
+            if (sameThrower && it.schemeEligible && this.startTraining(owner,{weapon:trainingWeapon(it)},name,it,at)) {
               if (ownEye) this.training.eye=at.eye;
               this.emit('practiceDown',{attacker:owner,at:{x:at.x,y:at.y,z:at.z}});
               it.thrownBy=-1; it.vx*=.15; it.vy=0; it.vz*=.15;
@@ -1790,13 +1798,14 @@ export class Match {
     x/=scale; z/=scale;
     return {x,z,y:Math.max(bowlHeight(x,z,this.slab.round)+1.2,p.y-.1)};
   }
-  startTraining(seat, options, name, tossed=null, origin=null) {
+  startTraining(seat, options, name, tossed=null, origin=null, pilotEye=null) {
+    if (!this.mayTrain?.(seat, pilotEye)) return false;
     const settings=trainingOptions(options), s=this.seats[seat];
     if (!settings || !s?.player.alive || !this.slab?.round ||
         !['practice',TRAINING].includes(this.stageScheme) || (this.training && this.training.seat!==seat)) return false;
     if (this.training) this.setStageScheme('practice');
     const p=s.player, spot=this.trainerSpot(p,2.3);
-    this.training={...settings,seat,eye:origin?.eye || this.trainerEyeOf?.(seat),name:name || s.trainerName || 'Drone',kills:tossed ? 1 : 0,
+    this.training={...settings,seat,startedAt:this.tick,eye:pilotEye || origin?.eye || this.trainerEyeOf?.(seat),name:name || s.trainerName || 'Drone',kills:tossed ? 1 : 0,
       oneHit:!!tossed, original:tossed?.id, phase:'approach', since:this.tick,life:p.life};
     s.trainerName=this.training.name;
     s.sideDroneStowed=false;

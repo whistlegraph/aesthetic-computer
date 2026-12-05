@@ -4,12 +4,14 @@ import { Match, AUTO_CLIP } from '../match.mjs';
 import { HZ, STAGE, STAGE_HALF, slabOf, muzzleAt } from '../world.mjs';
 import { houseSmg, rackFor } from '../armory.mjs';
 import { TRAINING, TRAINING_GUN, trainingLoan, WEAPONS } from '../drone-training.mjs';
+import { schemeHeadline, schemeLine } from '../scheme-line.mjs';
 import { FAN_SLOTS, droneContact } from '../drone-parts.mjs';
 import { moveFreecam } from '../freecam.mjs';
 import { backflipPose } from '../trick-hud.mjs';
 
 function bowl() {
   const m = new Match({random:()=>.5}), seat = m.join(), s = m.seats[seat];
+  m.mayTrain = () => true;
   m.setWalls([{...slabOf(STAGE_HALF),round:STAGE_HALF}]);
   const original=houseSmg({id:TRAINING_GUN,x:0,z:0});
   m.stageChanged=()=>{
@@ -75,6 +77,14 @@ test('only a real thrown weapon hit on your friendly drone starts the one-hit sc
   }
   toss({x:6,y:1.5,z:0});
   assert.equal(m.training,null);assert(m.gunSafe);
+  let denials=0;
+  m.trainingDenied=owner=>{assert.equal(owner,seat);denials++;};
+  delete m.mayTrain;
+  assert.equal(m.startTraining(seat,{goal:3},'Cobalt'), false);
+  toss(s.friendlyDrone);
+  assert.equal(m.training,null);assert(m.gunSafe);
+  assert.equal(denials,1);
+  m.mayTrain = () => true;
   toss(s.friendlyDrone);
   assert.equal(m.training.name,'Cobalt');
   assert.equal(m.training.kills,1);assert(m.training.oneHit);
@@ -193,4 +203,22 @@ test('a piloted drone replaces its side companion and a stranger remains indepen
   assert.equal(m.watchers.length,2);
   m.railShot({x:5,y:4,z:5},{x:0,y:-1,z:0},seat,gun.id);
   assert.deepEqual(m.watchers.map(w=>w.eye),['other']);
+});
+
+test('the headline settles to a timer and action, expands on events, and keeps results readable', () => {
+  const run={phase:'attack',name:'Hizo',weapon:'SMG',kills:1,goal:3};
+  const line=(age,result=null,options={})=>schemeLine(run,schemeHeadline(run,result,true),{
+    age,elapsedTicks:67*HZ,result,reduced:false,pulse:false,width:640,unit:1,...options,
+  });
+  const words=line=>line.spans.map(s=>s.text).join('');
+  const full=line(500), compact=line(3000);
+  assert.match(words(full), /ATTACK.*Gibs 1\/3.*Gib Hizo/);
+  assert.equal(words(compact),'1:07 | Gib Hizo_');
+  assert(compact.width<full.width);
+  assert.equal(line(0).width,full.width);
+  assert(line(0).visibleWidth<full.width);
+  assert.equal(words(line(0,null,{reduced:true})),words(full));
+  assert.match(words(line(4500,'won')), /WON.*Free skate/);
+  assert(line(500,null,{width:85}).width<=85);
+  assert.equal(schemeHeadline(run,null,false).action,'Pick up SMG');
 });

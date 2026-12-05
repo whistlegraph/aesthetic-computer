@@ -1,5 +1,5 @@
 export const TRAINING = 'drone-training';
-export const TRAINING_THEME = 'scheme-theme:scroll';
+export const TRAINING_SIGN_IN = 'Sign in to train';
 export const TRAINING_GUN = 'house-smg-stage';
 export const WEAPONS = {SMG:TRAINING_GUN, Pistol:'house-gun-stage', Shotgun:'house-shotgun-stage', Railgun:'house-railgun-stage'};
 export const trainingWeapon = it => it.rail ? 'Railgun' : it.scatter ? 'Shotgun' : it.auto ? 'SMG' : 'Pistol';
