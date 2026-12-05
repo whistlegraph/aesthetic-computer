@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
+import { raxMarkTiny } from '../rax-mark.mjs';
 import { joinCode, joinPatchQr } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
 import { createRaxServer } from '../server.mjs';
@@ -58,6 +59,25 @@ try {
         const py=Math.floor((top+(y+4.5)*m.module*scale)*dpr);
         const i=4*(py*img.width+px), shade=(img.data[i]+img.data[i+1]+img.data[i+2])/3;
         assert(cells[y]?.[x] ? shade<120 : shade>135,tag+' module '+[x,y,shade,px,py]);
+      }
+      const luminanceAt = (x, y) => {
+        const px = Math.floor((bounds.x + (x + 0.5) * scale) * dpr);
+        const py = Math.floor((bounds.y + (y + 0.5) * scale) * dpr);
+        const i = 4 * (py * img.width + px);
+        const linear = byte => {
+          const c = byte / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * linear(img.data[i]) + 0.7152 * linear(img.data[i+1]) + 0.0722 * linear(img.data[i+2]);
+      };
+      const mark = raxMarkTiny({ suffix: '.ac' });
+      const markX = badge.x + Math.round((badge.w - mark.w) / 2);
+      const markY = badge.y + frameUnit + m.size + 1;
+      for (const pixel of mark.pixels) {
+        const y = markY + pixel.y;
+        const face = luminanceAt(markX + pixel.x, y), backing = luminanceAt(badge.x + 2, y);
+        const contrast = (face + 0.05) / (backing + 0.05);
+        assert(contrast >= 4.5, tag+' '+pixel.role+' caption contrast '+contrast.toFixed(2));
       }
       console.log(tag+' '+Math.round(badge.w*scale)+' × '+Math.round(badge.h*scale)+' CSS px, '+face.x+' grid pixels at both edges');
     }

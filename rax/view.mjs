@@ -8,7 +8,7 @@ import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
-import { wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, NADE_SLOTS, nadeSlotX, tableNade, STAGE_GUN_NAMES, rackSlotX } from './stage-furniture.mjs';
+import { wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
@@ -1987,14 +1987,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const elevatorDoor = model(({box}) => box(0,0,0,.84,.06,1.36,0x798599,0x485363,0x556676));
   const nadeTable = model(({box}) => buildNadeTable(box));
-  const nadeSigns = NADE_SLOTS.map(slot => model(({small}) => small(slot.effect, 0, 0, 0, .026, slot.color)));
   const nadeFlash = model(({box}) => {
     box(0, 0, 0, .25, .25, .25, 0xfff6bd);
     for (const [w,h,d] of [[1,.065,.065],[.065,1,.065],[.065,.065,1]]) box(0,0,0,w,h,d,0xffd876);
   });
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
   const gunRack = model(({ box }) => buildGunRack(box));
-  const rackSigns = STAGE_GUN_NAMES.map(name => model(({ small }) => small(name, 0, 0, 0, .024, 0xffe4a2)));
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
@@ -4877,16 +4875,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(ribbon, 0, 0, 0, 0, 0, 1, 0, false);
       }
       draw(nadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);
-      for (const [index, sign] of nadeSigns.entries()) {
-        const x = NADE_TABLE.x + nadeSlotX(index), y = NADE_TABLE.height - .13;
-        for (const side of [-1, 1]) draw(sign, x, y, NADE_TABLE.z + side * (NADE_TABLE.depth / 2 + .004), side > 0 ? Math.PI : 0);
-      }
       draw(gunRack, 0, 0, STAGE_RACK.z);
-      for (const [index, sign] of rackSigns.entries()) {
-        const x = rackSlotX(index), y = STAGE_RACK.height - .045;
-        draw(sign, x, y, STAGE_RACK.z - .245);
-        draw(sign, x, y, STAGE_RACK.z + .245, Math.PI);
-      }
     } else if (skySlices.length) {
       skySlices.length = 0;
       sliceAt = -Infinity;
@@ -7175,7 +7164,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(m, W, H);
       }
       if (haveJoinPatch) {
-        projector.overlay(inviteMesh.backing,W,H,true);
+        projector.overlay(inviteMesh.backing,W,H);
         projector.overlay(inviteMesh.mesh,W,H);
       }
     }
@@ -7244,7 +7233,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const backing = model(({ quad }) => {
               const x0 = -left, x1 = -(left + at.w), bottom = captionTop - captionH, z = .000004;
               quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop, z], [x1, captionTop, z],
-                [0x22102f, 0x22102f, 0x203850, 0x203850]);
+                [0x210c26, 0x210c26, 0x081b26, 0x081b26]);
             });
             const mesh = model(({ rect, small }) => {
               const paint = flip(rect), bottom = captionTop - captionH;

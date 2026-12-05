@@ -19,7 +19,7 @@ function advance(match, count) {
   for (let tick = 0; tick < count; tick++) match.step();
 }
 
-test('the three labeled slots share one physical stage table with movement and the atlas', () => {
+test('the three grenade slots share one physical stage table with movement and the atlas', () => {
   const slots = nadesFor(STAGE), boxes = roofBoxes(STAGE_HALF, STAGE), t = NADE_TABLE;
   assert.deepEqual(slots.map(s => s.effect), ['smoke', 'flash', 'bang']);
   assert.equal(new Set(slots.map(s => s.id)).size, 3);
