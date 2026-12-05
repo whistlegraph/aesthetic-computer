@@ -2517,6 +2517,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const consoleDisplay = displayOptions.has('console') ? displayOptions.get('console') !== '0' : (globalThis.raxConsole ?? ff1Player);
   const smoothWorld = backend !== 'canvas2d' && !consoleDisplay && displayOptions.get('smooth') !== '0';
   let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid)
+  const earsEased = { left: 0, right: 0, bass: 0 }, warbleSeen = []; // 🌊 (headphones' warble: lens-host.mjs)
   // 📄 The prompt's paper lies over the world: what shows in its corner is drawn on the paper's own pixels, no finer, as the prompt is (2026-12-04, @jeffrey: "in the page flip corner view can we make sure the pixels match and aren't higher resolution in webgpu too"). Lifted, the world takes its finer picture again.
   let paperParked = true;
   function resizeGrid(cols, rows, cssWidth) {
@@ -3541,7 +3542,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     gauge = null, // 🚁 { mph, rpm, feet }: the drone's flight instruments
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
-    reveal = null, deathLeave = false, // 🪽 (death-show.mjs: how far round the fallen body the world is in yet; whether it may stand again)
+    reveal = null, deathLeave = false, ears = null, // 🌊 (ears: this page's own headphones, each side's loudness and the bass: sfx.mjs phonesEars)
+    // 🪽 (death-show.mjs: how far round the fallen body the world is in yet; whether it may stand again)
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
     replayHeld = false, replayWhole = false, decks = [], wristFrames = null, shareWrist = null, wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
     replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
@@ -4431,7 +4433,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.ground = ground;
     projector.frame();
     // 🧱 What stays as it is goes to the card once and stays there (resident.mjs): the main view only, not in a headset, and not with ?resident=0.
-    projector.resident = (!xr && globalThis.raxResident !== false && host.resident) || null; // (raxResident = false in the console: all in the page again, for a side by side)
+    projector.resident = (!xr && globalThis.raxResident !== false && host.resident) || null;
+    // 🌊 This frame's warbling air (lens-host.mjs): eased ears, and the places it is pushed from, filled in as the heads are drawn.
+    if (ears) for (const k of ['left', 'right', 'bass']) earsEased[k] += ((ears[k] || 0) - earsEased[k]) * (ears[k] > earsEased[k] ? .6 : .18);
+    else earsEased.left = earsEased.right = earsEased.bass = 0;
+    warbleSeen.length = 0; // (raxResident = false in the console: all in the page again, for a side by side)
     host.resident?.begin();
     hungNow = hung.map((b, i) => {
       if (!projector.planet) return { ...b, sx: 0, sy: 0, sz: 0, hold: b.r + 3.2 };
@@ -5740,6 +5746,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (p.wings !== undefined && !p.bike) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, trunkYaw, headLean, 1, headTilt);
         if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, trunkYaw, headLean, 1, headTilt, false);
+        // 🌊 …and the air about each cup is pushed by what plays in it (lens-host.mjs u.warble): this page's own ears side by side, anyone else's by the loudness the room passes on.
+        if (headed && p.phones && projector.card) {
+          const own = (p.seat ?? i) === seat && earsEased, c = Math.cos(trunkYaw), sn = Math.sin(trunkYaw);
+          for (const side of [1, -1]) {
+            const push = own ? (side > 0 ? earsEased.left : earsEased.right) : (p.loud || 0) / 100;
+            if (push < .03) continue;
+            const at = projector.project(hx + side * .262 * c, hb + 1.56, hz - side * .262 * sn, 0.3);
+            if (at && Math.abs(at.x) < 1.6 && Math.abs(at.y) < 1.6) warbleSeen.push([at.x, at.y, Math.min(1.2, 1.1 / at.depth), push * Math.min(1, 5 / at.depth)]);
+          }
+        }
         // Name tags are screen text drawn after the world (see below), so
         // they stay crisp and never fight the scene for depth.
         if (!whole) { /* no tag over your own eye */ }
@@ -9661,6 +9677,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       metalNow.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
+    // 🌊 In first person the cups are either side of the eye: the air at the left and right of the view is pushed by each ear.
+    if ((me?.phones || ears?.debug) && !third && orbit <= 0 && !xr) for (const [x, push] of [[-1.02, earsEased.left], [1.02, earsEased.right]]) if (push > .03) warbleSeen.unshift([x, -.1, 1.15, push]);
+    if (lensNow) { lensNow.warble = warbleSeen.slice(0, 4); lensNow.warbleBass = [earsEased.bass, Math.max(earsEased.left, earsEased.right), 0, 0]; }
     else if (host.present({ portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);

@@ -946,6 +946,29 @@ export class Sfx {
     for (const v of radio.earSamples) energy += v * v;
     return Math.min(1, 2.2 * Math.sqrt(energy / radio.earSamples.length));
   }
+  // 🌊 Each ear's loudness and the bass, 0 to 1, out of the headphones themselves (after the widener): what warbles the air at each side of the wearer's view (lens-host.mjs). null with no headphones on or nothing playing.
+  phonesEars() {
+    const radio = this.radios?.get('wrist');
+    if (!this.phonesOn || !radio?.playing || !radio.volume || !radio.wide) return null;
+    if (!radio.ears) {
+      const a = this.audio, split = a.createChannelSplitter(2), ear = () => { const m = a.createAnalyser(); m.fftSize = 512; m.smoothingTimeConstant = .5; return m; };
+      radio.ears = { left: ear(), right: ear(), split, wave: new Float32Array(512), bins: new Uint8Array(256) };
+      radio.wide.out.connect(split);
+      split.connect(radio.ears.left, 0);
+      split.connect(radio.ears.right, 1);
+    }
+    const e = radio.ears, rms = (m) => {
+      m.getFloatTimeDomainData(e.wave);
+      let energy = 0;
+      for (const v of e.wave) energy += v * v;
+      return Math.min(1, 2.2 * Math.sqrt(energy / e.wave.length));
+    };
+    e.left.getByteFrequencyData(e.bins);
+    const lowest = Math.max(1, Math.round(160 / (this.audio.sampleRate / 512))); // (the bins under ~160 Hz: the kick and the bass)
+    let low = 0;
+    for (let i = 0; i < lowest; i++) low += e.bins[i];
+    return { left: rms(e.left), right: rms(e.right), bass: Math.min(1, low / lowest / 200) };
+  }
   roomRadio(speaker, at, channel, volume = 1) {
     const gain = (speaker === 'tower' ? .62 : .42) * volume;
     this.radios ||= new Map();

@@ -3131,10 +3131,18 @@ function connect(adopt = null) {
         openDeathWrist(event,data);
       }
       if (currentDecals && !Array.isArray(data.stains) && event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
-      if (event.type === 'shot' && event.seat === seat && seat >= 0) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
+      // 🔊 (Your own shot, heard already as the trigger broke: the room's word of it is not played again.)
+      let heardHere = false;
+      if (event.type === 'shot' && event.seat === seat && seat >= 0) {
+        const now = performance.now();
+        while (heardShots.length && now - heardShots[0] > 900) heardShots.shift();
+        heardHere = !event.beam && heardShots.length > 0;
+        if (heardHere) heardShots.shift();
+      }
+      if (event.type === 'shot' && event.seat === seat && seat >= 0 && !heardHere) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
       if (event.type === 'shot' && event.seat === seat) ownShotAt = performance.now(); // 🔥 (when this body's gun last went off, by the room: its cooling starts there)
       if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, beam: event.beam, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
-      if (event.type === 'shot') {
+      if (event.type === 'shot' && !heardHere) {
         const at = event.seat !== seat ? event.at : null, dynamics = event.seat === seat ? shotDynamics() : null;
         if (event.rack && !event.beam) sfx.rackShot(event.arp, !!event.scatter, at, dynamics);
         else sfx.shot(event.arp, !!event.scatter, at, dynamics, !!event.beam);
@@ -4857,6 +4865,8 @@ addEventListener('mouseup', (e) => {
   mouseFiring = false;
 });
 addEventListener('blur', () => { wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
+let phonesEars = null;
+let heardShotAt = -Infinity, heardRun = 0, heardShots = []; // 🔊 (own shots already heard here, waiting for the room's word of them)
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 let safetyAt = -Infinity, safetyHeld = false;
 function safetyClick(now) {
@@ -6742,6 +6752,18 @@ function step(now, xr) {
     }
     if (c.use && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
       lastShotAt = performance.now();
+      // 🔊 Your own shot is heard as the trigger breaks, not a round trip later when the room says it went off (2026-12-04, @jeffrey: "why do bullet sounds feel delayed when i shoot"). Not a coded gun's (the room picks its note) nor the rail's; the room's echo of it is then not played again.
+      const cool = heldScatter() ? 800 : heldAuto() ? 90 : 300, coded = objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code;
+      // (Not with the safety on, where the room only clicks. An SMG's note is the room's count of its run, counted here the same way: match.mjs it.run.)
+      const safe = snapshot?.gunSafe ?? (snapshot?.heads?.length === 0);
+      if (!heldRail() && !coded && !safe && lastShotAt - heardShotAt >= cool - 8) {
+        const arp = heldAuto() ? (heardRun = lastShotAt - heardShotAt > 400 ? 0 : heardRun + 1) : null;
+        heardShotAt = lastShotAt;
+        heardShots.push(lastShotAt);
+        if (snapshot?.balloons) sfx.rackShot(arp, heldScatter(), null, shotDynamics());
+        else sfx.shot(arp, heldScatter(), null, shotDynamics(), false);
+        kick.shot(arp !== null);
+      }
       if (!heldRail()) rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
         heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight);
     }
@@ -6974,6 +6996,7 @@ function step(now, xr) {
     sfx.phones(inPhones);
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
     phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);
+    phonesEars = inPhones ? sfx.phonesEars() : null; // 🌊 (each ear and the bass: the air warbles by them, view.mjs)
     tendCaptions();
     tendNowPlaying(listening ? radioChannel || (nearTower ? towerChannel : null) : null);
     if (at) {
@@ -7169,7 +7192,7 @@ function step(now, xr) {
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   view.render({
     fullscreenInsets, matPhase,
-    reveal: deathView?.reveal || null, deathLeave: !!deathShow?.leave,
+    reveal: deathView?.reveal || null, deathLeave: !!deathShow?.leave, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,
